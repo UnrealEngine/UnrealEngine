@@ -443,7 +443,7 @@ namespace UnrealBuildTool
 			{
 				if (Framework.ZipFile != null)
 				{
-					FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph);
+					FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph, LinkEnvironment.IntermediateDirectory!, Logger);
 					LinkAction.PrerequisiteItems.Add(ExtractedTokenFile);
 				}
 			}
@@ -606,9 +606,10 @@ namespace UnrealBuildTool
 		/// Generates debug info for a given executable
 		/// </summary>
 		/// <param name="Executable">FileItem describing the executable to generate debug info for</param>
+		/// <param name="bIsForLTOBuild">Was this build made with LTO enabled?</param>
 		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
 		/// <param name="Logger">Logger for output</param>
-		private List<FileItem> GenerateDebugInfo(FileItem Executable, IActionGraphBuilder Graph, ILogger Logger)
+		private List<FileItem> GenerateDebugInfo(FileItem Executable, bool bIsForLTOBuild, IActionGraphBuilder Graph, ILogger Logger)
 		{
 			// Make a file item for the source and destination files
 			string FullDestPathRoot = GetdSYMPath(Executable);
@@ -1028,7 +1029,7 @@ namespace UnrealBuildTool
 			// For IOS/tvOS, generate the dSYM file if needed or requested
 			if (Target!.IOSPlatform.bGeneratedSYM)
 			{
-				List<FileItem> Files = GenerateDebugInfo(Executable, Graph, Logger);
+				List<FileItem> Files = GenerateDebugInfo(Executable, BinaryLinkEnvironment.bAllowLTCG, Graph, Logger);
 				foreach (FileItem item in Files)
 				{
 					OutputFiles.Add(item);
@@ -1177,7 +1178,7 @@ namespace UnrealBuildTool
 			//This chunk looks to be required to pipe output to VS giving information on the status of a remote build.
 			public bool OutputReceivedDataEventHandlerEncounteredError = false;
 			public string OutputReceivedDataEventHandlerEncounteredErrorMessage = "";
-			public void OutputReceivedDataEventHandler(DataReceivedEventArgs Line, ILogger Logger)
+			public void OutputReceivedDataEventHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
 			{
 				if ((Line != null) && (Line.Data != null))
 				{
@@ -1195,7 +1196,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			public void OutputReceivedDataEventLogger(DataReceivedEventArgs Line, ILogger Logger)
+			public void OutputReceivedDataEventLogger(object Sender, DataReceivedEventArgs Line, ILogger Logger)
 			{
 				if ((Line != null) && (Line.Data != null))
 				{
@@ -1204,7 +1205,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private static void GenerateCrashlyticsData(string DsymZip, ILogger Logger)
+		private static void GenerateCrashlyticsData(string DsymZip, string ProjectDir, string ProjectName, ILogger Logger)
 		{
 			Logger.LogInformation("Generating and uploading Crashlytics Data");
 
@@ -1230,8 +1231,8 @@ namespace UnrealBuildTool
 
 				ProcessOutput Output = new ProcessOutput();
 
-				FabricProcess.OutputDataReceived += new DataReceivedEventHandler((_, e) => Output.OutputReceivedDataEventHandler(e, Logger));
-				FabricProcess.ErrorDataReceived += new DataReceivedEventHandler((_, e) => Output.OutputReceivedDataEventHandler(e, Logger));
+				FabricProcess.OutputDataReceived += new DataReceivedEventHandler((s, e) => Output.OutputReceivedDataEventHandler(s, e, Logger));
+				FabricProcess.ErrorDataReceived += new DataReceivedEventHandler((s, e) => Output.OutputReceivedDataEventHandler(s, e, Logger));
 
 				Utils.RunLocalProcess(FabricProcess);
 				if (Output.OutputReceivedDataEventHandlerEncounteredError)
@@ -1246,7 +1247,7 @@ namespace UnrealBuildTool
 			return FileReference.Combine(Executable.Directory, "Payload", TargetName + ".app", TargetName);
 		}
 
-		private static void WriteEntitlements(IOSPostBuildSyncTarget Target)
+		private static void WriteEntitlements(IOSPostBuildSyncTarget Target, ILogger Logger)
 		{
 			string AppName = Target.TargetName;
 			FileReference? MobileProvisionFile;
@@ -1290,7 +1291,7 @@ namespace UnrealBuildTool
 			FileReference.WriteAllText(MissingPlistPath, Plist);
 		}
 
-		private static void GenerateFrameworkWrapperIfNonexistent(IOSPostBuildSyncTarget Target)
+		private static void GenerateFrameworkWrapperIfNonexistent(IOSPostBuildSyncTarget Target, ILogger Logger)
 		{
 			DirectoryReference ProjectDirectory = GetActualProjectDirectory(Target.ProjectFile);
 			DirectoryReference WrapperDirectory = DirectoryReference.Combine(ProjectDirectory, "Wrapper");
@@ -1365,7 +1366,7 @@ namespace UnrealBuildTool
 
 					PathToDsymZip = Path.Combine(Target.OutputPath.Directory.ParentDirectory!.FullName, Target.OutputPath.GetFileName() + ".dSYM.zip");
 
-					GenerateFrameworkWrapperIfNonexistent(Target);
+					GenerateFrameworkWrapperIfNonexistent(Target, Logger);
 
 					// do not perform any of the .app creation below
 					bPerformFullAppCreation = false;
@@ -1376,7 +1377,7 @@ namespace UnrealBuildTool
 
 			if (!Target.bSkipCrashlytics)
 			{
-				GenerateCrashlyticsData(PathToDsymZip, Logger);
+				GenerateCrashlyticsData(PathToDsymZip, Target.ProjectDirectory.FullName, AppName, Logger);
 			}
 
 			// only make the app if needed
@@ -1587,12 +1588,12 @@ namespace UnrealBuildTool
 				// ensure the plist, entitlements, and provision files are properly copied
 				UEDeployIOS DeployHandler = (Target.Platform == UnrealTargetPlatform.IOS ? new UEDeployIOS(Logger) : new UEDeployTVOS(Logger));
 				DeployHandler.ForDistribution = Target.bForDistribution;
-				DeployHandler.PrepTargetForDeployment(Target.ProjectFile, Target.TargetName, Target.OutputPath, Target.Configuration, Target.UPLScripts, Target.bCreateStubIPA, BundleID, Target.bBuildAsFramework);
+				DeployHandler.PrepTargetForDeployment(Target.ProjectFile, Target.TargetName, Target.OutputPath, Target.Platform, Target.Configuration, Target.UPLScripts, Target.bCreateStubIPA, BundleID, Target.bBuildAsFramework);
 
 				Logger.LogInformation("Executing {Script}", SignProjectScript);
 
 				// write the entitlements file (building remotely)
-				WriteEntitlements(Target);
+				WriteEntitlements(Target, Logger);
 
 				Process SignProcess = new Process();
 				SignProcess.StartInfo.WorkingDirectory = RemoteShadowDirectoryMac;
@@ -1602,8 +1603,8 @@ namespace UnrealBuildTool
 
 				ProcessOutput Output = new ProcessOutput();
 
-				SignProcess.OutputDataReceived += new DataReceivedEventHandler((_, e) => Output.OutputReceivedDataEventHandler(e, Logger));
-				SignProcess.ErrorDataReceived += new DataReceivedEventHandler((_, e) => Output.OutputReceivedDataEventHandler(e, Logger));
+				SignProcess.OutputDataReceived += new DataReceivedEventHandler((s, e) => Output.OutputReceivedDataEventHandler(s, e, Logger));
+				SignProcess.ErrorDataReceived += new DataReceivedEventHandler((s, e) => Output.OutputReceivedDataEventHandler(s, e, Logger));
 
 				Output.OutputReceivedDataEventHandlerEncounteredError = false;
 				Output.OutputReceivedDataEventHandlerEncounteredErrorMessage = "";
@@ -1629,8 +1630,8 @@ namespace UnrealBuildTool
 
 					ProcessOutput CleanOutput = new ProcessOutput();
 
-					SignProcess.OutputDataReceived += new DataReceivedEventHandler((_, e) => CleanOutput.OutputReceivedDataEventLogger(e, Logger));
-					SignProcess.ErrorDataReceived += new DataReceivedEventHandler((_, e) => CleanOutput.OutputReceivedDataEventLogger(e, Logger));
+					SignProcess.OutputDataReceived += new DataReceivedEventHandler((s, e) => CleanOutput.OutputReceivedDataEventLogger(s, e, Logger));
+					SignProcess.ErrorDataReceived += new DataReceivedEventHandler((s, e) => CleanOutput.OutputReceivedDataEventLogger(s, e, Logger));
 
 					Utils.RunLocalProcess(CleanProcess);
 				}
@@ -1666,10 +1667,10 @@ namespace UnrealBuildTool
 				// ensure the plist, entitlements, and provision files are properly copied
 				UEDeployIOS DeployHandler = (Target.Platform == UnrealTargetPlatform.IOS ? new UEDeployIOS(Logger) : new UEDeployTVOS(Logger));
 				DeployHandler.ForDistribution = Target.bForDistribution;
-				DeployHandler.PrepTargetForDeployment(Target.ProjectFile, Target.TargetName, Target.OutputPath, Target.Configuration, Target.UPLScripts, Target.bCreateStubIPA, BundleID, Target.bBuildAsFramework);
+				DeployHandler.PrepTargetForDeployment(Target.ProjectFile, Target.TargetName, Target.OutputPath, Target.Platform, Target.Configuration, Target.UPLScripts, Target.bCreateStubIPA, BundleID, Target.bBuildAsFramework);
 
 				// write the entitlements file (building on Mac)
-				WriteEntitlements(Target);
+				WriteEntitlements(Target, Logger);
 			}
 
 			{

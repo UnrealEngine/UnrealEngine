@@ -44,13 +44,20 @@ namespace UnrealBuildTool
 		/// <param name="availableConfigurations"></param>
 		/// <param name="InPlatforms"></param>
 		/// <param name="InConfigurations"></param>
+		/// <param name="PlatformProjectGenerators"></param>
+		/// <param name="Minimize"></param>
+		/// <param name="Logger"></param>
 		public void CollectAvailableConfigurations(Dictionary<string, AvailableConfiguration> availableConfigurations,
 			List<UnrealTargetPlatform> InPlatforms,
-			List<UnrealTargetConfiguration> InConfigurations)
+			List<UnrealTargetConfiguration> InConfigurations,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			JsonWriterStyle Minimize,
+			ILogger Logger)
 		{
 			ProcessProjectFiles(
 				InPlatforms,
 				InConfigurations,
+				PlatformProjectGenerators,
 				// always provide null in here as we want to collect all available data.
 				null,
 				(UnrealTargetConfiguration Configuration, UnrealTargetPlatform Platform, ProjectTarget ProjectTarget) =>
@@ -100,6 +107,7 @@ namespace UnrealBuildTool
 			ProcessProjectFiles(
 				InPlatforms,
 				InConfigurations,
+				PlatformProjectGenerators,
 				ProjectGenerationDescriptionData,
 				(UnrealTargetConfiguration Configuration, UnrealTargetPlatform Platform, ProjectTarget ProjectTarget) => Task.Run(async () =>
 				{
@@ -172,10 +180,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="InPlatforms"></param>
 		/// <param name="InConfigurations"></param>
+		/// <param name="PlatformProjectGenerators"></param>
 		/// <param name="ProjectGenerationDescriptionData"></param>
 		/// <param name="Handler"></param>
 		private void ProcessProjectFiles(List<UnrealTargetPlatform> InPlatforms,
 			List<UnrealTargetConfiguration> InConfigurations,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
 			Dictionary<string, AvailableConfiguration>? ProjectGenerationDescriptionData,
 			Func<UnrealTargetConfiguration, UnrealTargetPlatform, ProjectTarget, Task> Handler)
 		{

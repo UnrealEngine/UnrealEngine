@@ -119,7 +119,7 @@ namespace UnrealBuildTool
 
 		}
 
-		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile);
+		public override UnrealArchitectures ActiveArchitectures(FileReference? ProjectFile, string? TargetName) => GetProjectArchitectures(ProjectFile, false);
 
 		public override string GetFolderNameForArchitecture(UnrealArch Architecture)
 		{
@@ -128,7 +128,7 @@ namespace UnrealBuildTool
 
 		private static UnrealArchitectures? CachedActiveArchitectures = null;
 		private static FileReference? CachedActiveArchesProject = null;
-		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile)
+		private UnrealArchitectures GetProjectArchitectures(FileReference? ProjectFile, bool bGetAllSupported)
 		{
 			if (CachedActiveArchitectures == null || ProjectFile != CachedActiveArchesProject)
 			{
@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 
 			// look up Android specific settings
 			if (!DoProjectSettingsMatchDefault(Platform, ProjectPath, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings",
-				BoolKeys, null, StringKeys))
+				BoolKeys, null, StringKeys, Logger))
 			{
 				return false;
 			}
@@ -555,7 +555,7 @@ namespace UnrealBuildTool
 			LinkEnvironment.SystemLibraries.Add("atomic");
 		}
 
-		private bool UseTegraGraphicsDebugger(ReadOnlyTargetRules _)
+		private bool UseTegraGraphicsDebugger(ReadOnlyTargetRules Target)
 		{
 			// Disable for now
 			return false;

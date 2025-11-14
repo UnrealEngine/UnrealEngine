@@ -112,7 +112,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> InPlatforms)
+		public bool PlatformRequiresVSUserFileGeneration(List<UnrealTargetPlatform> InPlatforms, List<UnrealTargetConfiguration> InConfigurations)
 		{
 			bool bRequiresVSUserFileGeneration = false;
 			foreach (KeyValuePair<UnrealTargetPlatform, PlatformProjectGenerator> Entry in ProjectGeneratorDictionary)

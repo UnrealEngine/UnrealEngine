@@ -508,16 +508,17 @@ namespace UnrealBuildTool
 		/// Writes the response file with the action's arguments
 		/// </summary>
 		/// <param name="graph">The graph builder</param>
-		public void WriteResponseFile(IActionGraphBuilder graph)
+		/// <param name="logger">Logger for output</param>
+		public void WriteResponseFile(IActionGraphBuilder graph, ILogger logger)
 		{
 			if (ResponseFile != null)
 			{
-				graph.CreateIntermediateTextFile(ResponseFile, GetCompilerArguments());
+				graph.CreateIntermediateTextFile(ResponseFile, GetCompilerArguments(logger));
 				Arguments.Clear();
 			}
 		}
 
-		public List<string> GetCompilerArguments()
+		public List<string> GetCompilerArguments(ILogger logger)
 		{
 			List<string> arguments = [];
 

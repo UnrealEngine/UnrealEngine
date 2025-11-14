@@ -814,7 +814,7 @@ namespace UnrealBuildTool
 			return Result;
 		}
 
-		static string GetArArguments()
+		static string GetArArguments(LinkEnvironment LinkEnvironment)
 		{
 			string Result = "";
 
@@ -1013,7 +1013,7 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
-		void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph)
+		void GenerateEmptyLinkFunctionsForRemovedModules(List<FileItem> SourceFiles, UnrealArch Arch, string ModuleName, DirectoryReference OutputDirectory, IActionGraphBuilder Graph, ILogger Logger)
 		{
 			// Only add to Launch module
 			if (!ModuleName.Equals("Launch", StringComparison.Ordinal))
@@ -1073,12 +1073,12 @@ namespace UnrealBuildTool
 			return StripPath.Replace("-ar", "-strip");
 		}
 
-		public static string GetReadElfExecutablePath()
+		public static string GetReadElfExecutablePath(UnrealArch UnrealArch)
 		{
 			return ReadElfPath!;
 		}
 
-		public static string GetObjDumpExecutablePath()
+		public static string GetObjDumpExecutablePath(UnrealArch UnrealArch)
 		{
 			return ObjDumpPath!;
 		}
@@ -1101,7 +1101,7 @@ namespace UnrealBuildTool
 				// Directly added NDK files for NDK extensions
 				ModifiedInputFiles.Add(FileItem.GetItemByPath(GetNativeGluePath()));
 				// Deal with dynamic modules removed by architecture
-				GenerateEmptyLinkFunctionsForRemovedModules(ModifiedInputFiles, CompileEnvironment.Architecture, ModuleName, OutputDir, Graph);
+				GenerateEmptyLinkFunctionsForRemovedModules(ModifiedInputFiles, CompileEnvironment.Architecture, ModuleName, OutputDir, Graph, Logger);
 
 				HasHandledLaunchModule.Add(CompileEnvironment.Architecture);
 			}
@@ -1172,7 +1172,7 @@ namespace UnrealBuildTool
 			LinkAction.WorkingDirectory = LinkEnvironment.IntermediateDirectory!;
 
 			// Get link arguments.
-			LinkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments() : GetLinkArguments(LinkEnvironment, Arch, Graph);
+			LinkAction.CommandArguments = LinkEnvironment.bIsBuildingLibrary ? GetArArguments(LinkEnvironment) : GetLinkArguments(LinkEnvironment, Arch, Graph);
 
 			// Add the output file as a production of the link action.
 			FileItem OutputFile;
@@ -1422,7 +1422,7 @@ namespace UnrealBuildTool
 			*/
 		}
 
-		public static void OutputReceivedDataEventHandler(DataReceivedEventArgs Line, ILogger Logger)
+		public static void OutputReceivedDataEventHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
 		{
 			if ((Line != null) && (Line.Data != null))
 			{

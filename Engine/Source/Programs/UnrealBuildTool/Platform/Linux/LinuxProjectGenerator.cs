@@ -21,10 +21,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="Arguments">Command line arguments passed to the project generator</param>
 		/// <param name="Logger">Logger for output</param>
-#pragma warning disable IDE0060 // Remove unused parameter - constructor is found by reflection in GenerateProjectFilesMode.ExecuteAsync
 		public LinuxProjectGenerator(CommandLineArguments Arguments, ILogger Logger)
-			: base(Logger)
-#pragma warning restore IDE0060
+			: base(Arguments, Logger)
 		{
 		}
 

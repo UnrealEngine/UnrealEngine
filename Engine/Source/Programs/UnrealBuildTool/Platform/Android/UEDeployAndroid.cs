@@ -1193,7 +1193,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public void WriteCrashlyticsResources(string UEBuildPath, string PackageName, bool bIsEmbedded, UnrealArch UnrealArch)
+		public void WriteCrashlyticsResources(string UEBuildPath, string PackageName, string ApplicationDisplayName, bool bIsEmbedded, UnrealArch UnrealArch)
 		{
 			System.DateTime CurrentDateTime = System.DateTime.Now;
 			string BuildID = Guid.NewGuid().ToString();
@@ -1275,10 +1275,10 @@ namespace UnrealBuildTool
 			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
 		}
 
-		private List<string> GetSODependencies(string SOFilename)
+		private List<string> GetSODependencies(string SOFilename, UnrealArch UnrealArch)
 		{
 			List<string> DependencyList = new List<string>();
-			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath();
+			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath(UnrealArch);
 			string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfExecutable, "--dynamic \"" + SOFilename + "\"");
 			if (Output != null)
 			{
@@ -1318,9 +1318,9 @@ namespace UnrealBuildTool
 			return DependencyList;
 		}
 
-		private static bool IsSO16KbCompatible(string FileName)
+		private static bool IsSO16KbCompatible(string FileName, UnrealArch UnrealArch)
 		{
-			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath();
+			string ReadElfExecutable = AndroidToolChain.GetReadElfExecutablePath(UnrealArch);
 			string StdOutput = Utils.RunLocalProcessAndReturnStdOut(ReadElfExecutable, $"--elf-output-style=JSON --program-headers \"{FileName}\"");
 
 			ReadElfOutput Output = default;
@@ -1411,7 +1411,7 @@ namespace UnrealBuildTool
 			public string Name => !String.IsNullOrEmpty(MaybeName) ? MaybeName : MaybeValueAsString;
 		}
 
-		private void CheckSOInFolderAre16KbCompatible(string FolderPath)
+		private void CheckSOInFolderAre16KbCompatible(string FolderPath, UnrealArch UnrealArch)
 		{
 			try
 			{
@@ -1419,7 +1419,7 @@ namespace UnrealBuildTool
 
 				foreach (string SOFile in SOFiles)
 				{
-					if (!IsSO16KbCompatible(SOFile))
+					if (!IsSO16KbCompatible(SOFile, UnrealArch))
 					{
 						Logger.LogWarning("Library '{SOFile}' is NOT compatible with 16kb page size alignment.", SOFile);
 					}
@@ -1431,10 +1431,10 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void CheckSOInGradleFolderAre16KbCompatible(string GradlePath)
+		private void CheckSOInGradleFolderAre16KbCompatible(string GradlePath, UnrealArch UnrealArch)
 		{
-			CheckSOInFolderAre16KbCompatible($"{GradlePath}/jniLibs/arm64-v8a");
-			CheckSOInFolderAre16KbCompatible($"{GradlePath}/libs/arm64-v8a");
+			CheckSOInFolderAre16KbCompatible($"{GradlePath}/jniLibs/arm64-v8a", UnrealArch);
+			CheckSOInFolderAre16KbCompatible($"{GradlePath}/libs/arm64-v8a", UnrealArch);
 		}
 
 		private static void CopySO(string FinalName, string SourceName)
@@ -1473,7 +1473,7 @@ namespace UnrealBuildTool
 			return "windows-x86_64";
 		}
 
-		private static void CopySTL(string UnrealBuildPath, string NDKArch)
+		private static void CopySTL(AndroidToolChain ToolChain, string UnrealBuildPath, UnrealArch UnrealArch, string NDKArch, bool bForDistribution)
 		{
 			// copy it in!
 			string SourceSTLSOName = Environment.ExpandEnvironmentVariables("%NDKROOT%/sources/cxx-stl/llvm-libc++/libs/") + NDKArch + "/libc++_shared.so";
@@ -1488,7 +1488,7 @@ namespace UnrealBuildTool
 			CopySO(FinalSTLSOName, SourceSTLSOName);
 		}
 
-		private void CopyPSOService(string UnrealBuildPath, string PreBuiltPath, string NDKArch)
+		private void CopyPSOService(string UnrealBuildPath, string PreBuiltPath, UnrealArch UnrealArch, string NDKArch)
 		{
 			// copy it in!
 			string SourceSOName = Path.Combine(PreBuiltPath, "PSOService/Android/Release/" + NDKArch) + "/libpsoservice.so";
@@ -1497,7 +1497,7 @@ namespace UnrealBuildTool
 			CopySO(FinalSOName, SourceSOName);
 		}
 
-		private void CopySwappy(string UnrealBuildPath, string NDKArch, UnrealTargetConfiguration Configuration)
+		private void CopySwappy(string UnrealBuildPath, UnrealArch UnrealArch, string NDKArch, UnrealTargetConfiguration Configuration)
 		{
 			string BuildConfig = Configuration == UnrealTargetConfiguration.Debug ? "debug" : "release";
 			string SourceSOName = Path.Combine(Unreal.EngineDirectory.ToString(), "Source", "ThirdParty", "GoogleGameSDK", "gamesdk", "libs", BuildConfig, NDKArch) + "/libswappy.so";
@@ -1506,7 +1506,7 @@ namespace UnrealBuildTool
 			CopySO(FinalSOName, SourceSOName);
 		}
 
-		private void CopyGfxDebugger(string UnrealBuildPath, string NDKArch)
+		private void CopyGfxDebugger(string UnrealBuildPath, UnrealArch UnrealArch, string NDKArch)
 		{
 			string AndroidGraphicsDebugger;
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -1570,7 +1570,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation("bSupportsVulkan: {SupportsVulkan}", (bSupportsVulkan ? "true" : "false"));
 		}
 
-		void CopyVulkanValidationLayers(string UnrealBuildPath, string NDKArch, string Configuration)
+		void CopyVulkanValidationLayers(string UnrealBuildPath, UnrealArch UnrealArch, string NDKArch, string Configuration)
 		{
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSupportsVulkan", out bool bSupportsVulkan);
@@ -1630,7 +1630,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		void CopyClangSanitizerLib(AndroidToolChain ToolChain, string UnrealBuildPath, string NDKArch, AndroidToolChain.ClangSanitizer Sanitizer)
+		void CopyClangSanitizerLib(AndroidToolChain ToolChain, string UnrealBuildPath, UnrealArch UnrealArch, string NDKArch, AndroidToolChain.ClangSanitizer Sanitizer)
 		{
 			string Architecture = "-aarch64";
 			switch (NDKArch)
@@ -1986,7 +1986,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static void FilterStdOutErr(DataReceivedEventArgs e, ILogger Logger)
+		static void FilterStdOutErr(object sender, DataReceivedEventArgs e, ILogger Logger)
 		{
 			if (e.Data != null)
 			{
@@ -2055,8 +2055,8 @@ namespace UnrealBuildTool
 
 			Process Proc = new Process();
 			Proc.StartInfo = StartInfo;
-			Proc.OutputDataReceived += (_, e) => FilterStdOutErr(e, Logger);
-			Proc.ErrorDataReceived += (_, e) => FilterStdOutErr(e, Logger);
+			Proc.OutputDataReceived += (s, e) => FilterStdOutErr(s, e, Logger);
+			Proc.ErrorDataReceived += (s, e) => FilterStdOutErr(s, e, Logger);
 
 			Proc.Start();
 			Proc.BeginOutputReadLine();
@@ -2275,7 +2275,7 @@ namespace UnrealBuildTool
 		}
 
 		private bool CheckDependencies(UnrealArchitectures Architectures, string ProjectName, string ProjectDirectory, string IntermediateAndroidPath,
-			string UnrealBuildFilesPath, string GameBuildFilesPath, List<string> SettingsFiles, string CookFlavor,
+			string UnrealBuildFilesPath, string GameBuildFilesPath, string EngineDirectory, List<string> SettingsFiles, string CookFlavor,
 			string OutputPath, bool bMakeSeparateApks, bool bPackageDataInsideApk, bool bDontBundleLibrariesInAPK)
 		{
 			// check all input files (.so, java files, .ini files, etc)
@@ -2733,7 +2733,7 @@ namespace UnrealBuildTool
 			return EngineMajorVersion + "." + EngineMinorVersion + "." + EnginePatchVersion;
 		}
 
-		private string GenerateManifest(AndroidToolChain ToolChain, string ProjectName, TargetType InTargetType, bool bIsForDistribution, bool bPackageDataInsideApk, string GameBuildFilesPath, bool bHasOBBFiles, bool bDisableVerifyOBBOnStartUp, UnrealArch UnrealArch, string CookFlavor, bool bUseExternalFilesDir, string Configuration, int SDKLevelInt, bool bIsEmbedded, bool bEnableBundle, bool bUsesZenStreaming)
+		private string GenerateManifest(AndroidToolChain ToolChain, string ProjectName, TargetType InTargetType, string EngineDirectory, bool bIsForDistribution, bool bPackageDataInsideApk, string GameBuildFilesPath, bool bHasOBBFiles, bool bDisableVerifyOBBOnStartUp, UnrealArch UnrealArch, string CookFlavor, bool bUseExternalFilesDir, string Configuration, int SDKLevelInt, bool bIsEmbedded, bool bEnableBundle, bool bUsesZenStreaming)
 		{
 			// Read the engine version
 			string EngineVersion = ReadEngineVersion();
@@ -2741,7 +2741,7 @@ namespace UnrealBuildTool
 			int StoreVersion = GetStoreVersion(UnrealArch);
 
 			string Arch = GetNDKArch(UnrealArch);
-			GetMinTargetSDKVersions(ToolChain, UPL!, Arch, bEnableBundle, out int MinSDKVersion, out int TargetSDKVersion, out _);
+			GetMinTargetSDKVersions(ToolChain, UnrealArch, UPL!, Arch, bEnableBundle, out int MinSDKVersion, out int TargetSDKVersion, out _);
 
 			// get project version from ini
 			ConfigHierarchy GameIni = GetConfigCacheIni(ConfigHierarchyType.Game);
@@ -3640,7 +3640,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private void GetMinTargetSDKVersions(AndroidToolChain ToolChain, UnrealPluginLanguage UPL, string NDKArch, bool bEnableBundle, out int MinSDKVersion, out int TargetSDKVersion, out int NDKLevelInt)
+		private void GetMinTargetSDKVersions(AndroidToolChain ToolChain, UnrealArch Arch, UnrealPluginLanguage UPL, string NDKArch, bool bEnableBundle, out int MinSDKVersion, out int TargetSDKVersion, out int NDKLevelInt)
 		{
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
 			Ini.GetInt32("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MinSDKVersion", out MinSDKVersion);
@@ -3988,7 +3988,7 @@ namespace UnrealBuildTool
 			return true;
 		}
 
-		private void CreateGradlePropertiesFiles(AndroidToolChain ToolChain, int MinSDKVersion, int TargetSDKVersion, string CompileSDKVersion, string BuildToolsVersion, string PackageName,
+		private void CreateGradlePropertiesFiles(AndroidToolChain ToolChain, UnrealArch Arch, int MinSDKVersion, int TargetSDKVersion, string CompileSDKVersion, string BuildToolsVersion, string PackageName,
 			string? DestApkName, string NDKArch, string UnrealBuildFilesPath, string GameBuildFilesPath, string UnrealBuildGradleAppPath, string UnrealBuildPath, string UnrealBuildGradlePath,
 			bool bForDistribution, bool bIsEmbedded, List<string> OBBFiles, bool bJavaPerfettoMarkers)
 		{
@@ -4329,7 +4329,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 		};
 
 		private void MakeApk(AndroidToolChain ToolChain, string ProjectName, TargetType InTargetType, string ProjectDirectory, string OutputPath, string EngineDirectory, bool bForDistribution, string CookFlavor,
-			UnrealTargetConfiguration Configuration, bool bMakeSeparateApks, bool bDisallowPackagingDataInApk, bool bDisallowExternalFilesDir, bool bSkipGradleBuild, bool bIsArchive, bool bIsFromUAT)
+			UnrealTargetConfiguration Configuration, bool bMakeSeparateApks, bool bIncrementalPackage, bool bDisallowPackagingDataInApk, bool bDisallowExternalFilesDir, bool bSkipGradleBuild, bool bIsArchive, bool bIsFromUAT)
 		{
 			Logger.LogInformation("");
 			Logger.LogInformation("===={Time}====PREPARING TO MAKE APK=================================================================", DateTime.Now.ToString());
@@ -4694,7 +4694,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				JavaFiles.AddRange(from t in templates select t.DestinationFile);
 
 				bBuildSettingsMatch = CheckDependencies(Architectures, ProjectName, ProjectDirectory, IntermediateAndroidPath,
-					UnrealBuildFilesPath, GameBuildFilesPath, JavaFiles, CookFlavor, OutputPath,
+					UnrealBuildFilesPath, GameBuildFilesPath, EngineDirectory, JavaFiles, CookFlavor, OutputPath,
 					bMakeSeparateApks, bPackageDataInsideApk, bDontBundleLibrariesInAPK);
 
 			}
@@ -4769,7 +4769,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				// LINQ query is subsequently used multiple times, so must copy results
 				BuildList = (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
-							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
+							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, EngineDirectory, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
 							select Tuple.Create(Arch, manifest)).ToArray();
 			}
 			else
@@ -4778,7 +4778,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				BuildList = (from Arch in Architectures.Architectures
 							let CompileSDKLevelForArch = NDKArchToCompileSDK[GetNDKArch(Arch)]
 							let manifestFile = Path.Combine(IntermediateAndroidPath, Arch + "_AndroidManifest.xml")
-							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
+							let manifest = GenerateManifest(ToolChain, ProjectName, InTargetType, EngineDirectory, bForDistribution, bPackageDataInsideApk, GameBuildFilesPath, bRequiresOBB, bDisableVerifyOBBOnStartUp, Arch, CookFlavor, bUseExternalFilesDir, Configuration.ToString(), CompileSDKLevelForArch, bSkipGradleBuild, bEnableBundle, bUsesZenStreaming)
 							let OldManifest = File.Exists(manifestFile) ? File.ReadAllText(manifestFile) : ""
 							where manifest != OldManifest
 							select Tuple.Create(Arch, manifest)).ToArray();
@@ -5342,8 +5342,8 @@ popd
 				}
 
 				// update GameActivity.java and GameApplication.java if out of date
-				UpdateGameActivity(NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK, bJavaPerfettoMarkers, Configuration, bHasSplashActivity);
-				UpdateGameApplication(NDKArch, EngineDirectory, UnrealBuildPath, bJavaPerfettoMarkers, Configuration, SourceSOName);
+				UpdateGameActivity(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bDontBundleLibrariesInAPK, bJavaPerfettoMarkers, Configuration, bHasSplashActivity);
+				UpdateGameApplication(Arch, NDKArch, EngineDirectory, UnrealBuildPath, bJavaPerfettoMarkers, Configuration, SourceSOName);
 
 				bool bSkipLibCpp = false;
 				Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSkipLibCpp", out bSkipLibCpp);
@@ -5351,16 +5351,16 @@ popd
 				{
 					// after ndk-build is called, we can now copy in the stl .so (ndk-build deletes old files)
 					// copy libc++_shared.so to library
-					CopySTL(UnrealBuildPath, NDKArch);
+					CopySTL(ToolChain, UnrealBuildPath, Arch, NDKArch, bForDistribution);
 				}
-				CopySwappy(UnrealBuildPath, NDKArch, Configuration);
-				CopyPSOService(UnrealBuildPath, UnrealPreBuiltFilesPath, NDKArch);
-				CopyGfxDebugger(UnrealBuildPath, NDKArch);
-				CopyVulkanValidationLayers(UnrealBuildPath, NDKArch, Configuration.ToString());
+				CopySwappy(UnrealBuildPath, Arch, NDKArch, Configuration);
+				CopyPSOService(UnrealBuildPath, UnrealPreBuiltFilesPath, Arch, NDKArch);
+				CopyGfxDebugger(UnrealBuildPath, Arch, NDKArch);
+				CopyVulkanValidationLayers(UnrealBuildPath, Arch, NDKArch, Configuration.ToString());
 
 				if (Sanitizer != AndroidToolChain.ClangSanitizer.None)
 				{
-					CopyClangSanitizerLib(ToolChain, UnrealBuildPath, NDKArch, Sanitizer);
+					CopyClangSanitizerLib(ToolChain, UnrealBuildPath, Arch, NDKArch, Sanitizer);
 
 					if (bEnableScudoMemoryTracing)
 					{
@@ -5415,11 +5415,11 @@ popd
 				int MinSDKVersion = 0;
 				int TargetSDKVersion = 0;
 				int NDKLevelInt = 0;
-				GetMinTargetSDKVersions(ToolChain, UPL, NDKArch, bEnableBundle, out MinSDKVersion, out TargetSDKVersion, out NDKLevelInt);
+				GetMinTargetSDKVersions(ToolChain, Arch, UPL, NDKArch, bEnableBundle, out MinSDKVersion, out TargetSDKVersion, out NDKLevelInt);
 
 				// move JavaLibs into subprojects
 				string JavaLibsDir = Path.Combine(UnrealBuildPath, "JavaLibs");
-				PrepareJavaLibsForGradle(JavaLibsDir, UnrealBuildGradlePath, MinSDKVersion.ToString(), TargetSDKVersion.ToString(), NDKArch);
+				PrepareJavaLibsForGradle(JavaLibsDir, UnrealBuildGradlePath, MinSDKVersion.ToString(), TargetSDKVersion.ToString(), CompileSDKVersion, BuildToolsVersion, NDKArch);
 
 				// Create local.properties
 				string LocalPropertiesFilename = Path.Combine(UnrealBuildGradlePath, "local.properties");
@@ -5428,10 +5428,10 @@ popd
 				LocalProperties.AppendLine(String.Format("sdk.dir={0}", Environment.GetEnvironmentVariable("ANDROID_HOME")!.Replace("\\", "/")));
 				File.WriteAllText(LocalPropertiesFilename, LocalProperties.ToString());
 
-				CreateGradlePropertiesFiles(ToolChain, MinSDKVersion, TargetSDKVersion, CompileSDKVersion, BuildToolsVersion, PackageName, DestApkName, NDKArch,
+				CreateGradlePropertiesFiles(ToolChain, Arch, MinSDKVersion, TargetSDKVersion, CompileSDKVersion, BuildToolsVersion, PackageName, DestApkName, NDKArch,
 					UnrealBuildFilesPath, GameBuildFilesPath, UnrealBuildGradleAppPath, UnrealBuildPath, UnrealBuildGradlePath, bForDistribution, bSkipGradleBuild, RequiredOBBFiles, bJavaPerfettoMarkers);
 
-				CheckSOInGradleFolderAre16KbCompatible(UnrealBuildGradleMainPath);
+				CheckSOInGradleFolderAre16KbCompatible(UnrealBuildGradleMainPath, Arch);
 
 				if (!bSkipGradleBuild && !bOnlyGradleGeneration)
 				{
@@ -6079,7 +6079,7 @@ popd
 			string RelativeEnginePath = Unreal.EngineDirectory.MakeRelativeTo(DirectoryReference.GetCurrentDirectory());
 
 			MakeApk(ToolChain, TargetName, Receipt.TargetType, ProjectDirectory.FullName, BaseSoName, RelativeEnginePath, bForDistribution: false, CookFlavor: "", Configuration: Receipt.Configuration,
-				bMakeSeparateApks: ShouldMakeSeparateApks(), bDisallowPackagingDataInApk: false, bDisallowExternalFilesDir: true, bSkipGradleBuild: bShouldCompileAsDll, bIsArchive: false, bIsFromUAT: false);
+				bMakeSeparateApks: ShouldMakeSeparateApks(), bIncrementalPackage: true, bDisallowPackagingDataInApk: false, bDisallowExternalFilesDir: true, bSkipGradleBuild: bShouldCompileAsDll, bIsArchive: false, bIsFromUAT: false);
 
 			// if we made any non-standard .apk files, the generated debugger settings may be wrong
 			if (ShouldMakeSeparateApks() && (OutputPaths.Count > 1 || !OutputPaths[0].FullName.Contains("-armv7")))
@@ -6156,12 +6156,12 @@ popd
 			SavePackageInfo(ProjectName, ProjectDirectory.FullName, Type, bSkipGradleBuild);
 
 			MakeApk(ToolChain, ProjectName, Type, ProjectDirectory.FullName, ExecutablePath, EngineDirectory, bForDistribution: bForDistribution, CookFlavor: CookFlavor, Configuration: Configuration,
-				bMakeSeparateApks: ShouldMakeSeparateApks(), bDisallowPackagingDataInApk: bIsDataDeploy, bDisallowExternalFilesDir: bIsDataDeploy,
+				bMakeSeparateApks: ShouldMakeSeparateApks(), bIncrementalPackage: false, bDisallowPackagingDataInApk: bIsDataDeploy, bDisallowExternalFilesDir: bIsDataDeploy,
 				bSkipGradleBuild: bSkipGradleBuild, bIsArchive: bIsArchive, bIsFromUAT: true);
 			return true;
 		}
 
-		public static void OutputReceivedDataEventHandler(DataReceivedEventArgs Line, ILogger Logger)
+		public static void OutputReceivedDataEventHandler(object Sender, DataReceivedEventArgs Line, ILogger Logger)
 		{
 			if ((Line != null) && (Line.Data != null))
 			{
@@ -6218,7 +6218,7 @@ popd
 			return "empty";
 		}
 
-		private void UpdateGameActivity(string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK,
+		private void UpdateGameActivity(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath, bool bDontBundleLibrariesInAPK,
 				bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration, bool bHasSplashActivity)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameActivity.java.template");
@@ -6437,7 +6437,7 @@ import java.util.Collection;
 			}
 		}
 
-		private void UpdateGameApplication(string NDKArch, string EngineDir, string UnrealBuildPath,
+		private void UpdateGameApplication(UnrealArch UnrealArch, string NDKArch, string EngineDir, string UnrealBuildPath,
 				bool bJavaPerfettoMarkers, UnrealTargetConfiguration Configuration, string SOName)
 		{
 			string SourceFilename = Path.Combine(EngineDir, "Build", "Android", "Java", "src", "com", "epicgames", "unreal", "GameApplication.java.template");
@@ -6450,7 +6450,7 @@ import java.util.Collection;
 			}
 
 			// add dependencies to early load during SplashActivity (optional)
-			List<string> UnrealDependencies = GetSODependencies(SOName);
+			List<string> UnrealDependencies = GetSODependencies(SOName, UnrealArch);
 			string GameApplicationEarlyLoad = "";
 			if (UnrealDependencies.Count > 0)
 			{
@@ -6659,7 +6659,7 @@ import java.util.Collection;
 			return AARHandler;
 		}
 
-		private void PrepareJavaLibsForGradle(string JavaLibsDir, string UnrealBuildGradlePath, string InMinSdkVersion, string InTargetSdkVersion, string NDKArch)
+		private void PrepareJavaLibsForGradle(string JavaLibsDir, string UnrealBuildGradlePath, string InMinSdkVersion, string InTargetSdkVersion, string CompileSDKVersion, string BuildToolsVersion, string NDKArch)
 		{
 			StringBuilder SettingsGradleContent = new StringBuilder();
 			StringBuilder ProjectDependencyContent = new StringBuilder();

@@ -326,18 +326,19 @@ namespace UnrealBuildTool
 
 			DirectoryReference ProjectIntermediateDirectory = DirectoryReference.Combine(ProjectDirectory, PlatformIntermediateFolder, TargetDescriptor.Name, TargetDescriptor.Configuration.ToString());
 
-			return WriteInitScripts(TargetDescriptor, ProjectIntermediateDirectory, "Init", InitCommandBatches);
+			return WriteInitScripts(TargetDescriptor, BuildHostPlatform.Current.Platform, ProjectIntermediateDirectory, "Init", InitCommandBatches);
 		}
 
 		/// <summary>
-		/// Write scripts containing the custom build steps for the host platform
+		/// Write scripts containing the custom build steps for the given host platform
 		/// </summary>
 		/// <param name="TargetDescriptor">The current target</param>
+		/// <param name="HostPlatform">The current host platform</param>
 		/// <param name="Directory">The output directory for the scripts</param>
 		/// <param name="FilePrefix">Bare prefix for all the created script files</param>
 		/// <param name="CommandBatches">List of custom build steps</param>
 		/// <returns>List of created script files</returns>
-		private static FileReference[] WriteInitScripts(TargetDescriptor TargetDescriptor, DirectoryReference Directory, string FilePrefix, List<string[]> CommandBatches)
+		private static FileReference[] WriteInitScripts(TargetDescriptor TargetDescriptor, UnrealTargetPlatform HostPlatform, DirectoryReference Directory, string FilePrefix, List<string[]> CommandBatches)
 		{
 			List<FileReference> ScriptFiles = new List<FileReference>();
 			foreach (string[] CommandBatch in CommandBatches)
@@ -406,9 +407,10 @@ namespace UnrealBuildTool
 		/// <param name="WriteOutdatedActionsFile">Files to write the list of outdated actions to (rather than building them)</param>
 		/// <param name="cppDependencyCache"></param>
 		/// <param name="Logger">Logger for output</param>
+		/// <param name="bSkipPreBuildTargets">If true then only the current target descriptors will be built.</param>
 		/// <param name="ActionTypeFilter">If specified, only actions of this type will be run</param>
 		/// <returns>Result from the compilation</returns>
-		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, string? ActionTypeFilter = null)
+		public static async Task BuildAsync(List<TargetDescriptor> TargetDescriptors, BuildConfiguration BuildConfiguration, ISourceFileWorkingSet WorkingSet, BuildOptions Options, FileReference? WriteOutdatedActionsFile, CppDependencyCache cppDependencyCache, ILogger Logger, bool bSkipPreBuildTargets = false, string? ActionTypeFilter = null)
 		{
 			List<Task> tasks = [];
 			try
@@ -1164,7 +1166,7 @@ namespace UnrealBuildTool
 					(TargetRules rules, RulesAssembly assembly) = UEBuildTarget.CreateRulesObject(descriptor, skipRulesCompile, forceRulesCompile, usePrecompiled, descriptor.IntermediateEnvironment, logger);
 
 					// Create the target. Ctor does not do much so we can create it regardless if we are building it or not
-					UEBuildTarget buildTarget = new(descriptor, new ReadOnlyTargetRules(rules), assembly);
+					UEBuildTarget buildTarget = new(descriptor, new ReadOnlyTargetRules(rules), assembly, logger);
 					buildTargets[index] = buildTarget;
 
 					// Queue up cppdependencies loading

@@ -485,7 +485,7 @@ namespace UnrealBuildTool
 				if (executor != null)
 				{
 					// We still want to run the executor to give it a chance to clean up in case it has tasks running that can be cancelled
-					await InternalExecuteActions(executor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(executor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
 				}
 			}
 			else
@@ -494,16 +494,16 @@ namespace UnrealBuildTool
 				if (executor == null)
 				{
 					using ActionExecutor SelectedExecutor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
-					await InternalExecuteActions(SelectedExecutor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(SelectedExecutor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
 				}
 				else
 				{
-					await InternalExecuteActions(executor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(executor, BuildConfiguration, ActionsToExecute, TargetDescriptors, Logger, actionArtifactCache);
 				}
 			}
 		}
 
-		static async Task InternalExecuteActions(ActionExecutor Executor, List<LinkedAction> ActionsToExecute, ILogger Logger, IActionArtifactCache? actionArtifactCache = null)
+		static async Task InternalExecuteActions(ActionExecutor Executor, BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, IActionArtifactCache? actionArtifactCache = null)
 		{
 			Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
 

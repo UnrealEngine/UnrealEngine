@@ -150,8 +150,6 @@ dotnet_diagnostic.IDE0059.severity = warning
 
 # IDE0060: Remove unused parameter
 dotnet_diagnostic.IDE0060.severity = warning
-# Don't warn about public methods that are shipped to licensees
-dotnet_code_quality_unused_parameters = non_public
 
 # CA1012: Abstract types should not have public constructors
 dotnet_diagnostic.CA1012.severity = warning

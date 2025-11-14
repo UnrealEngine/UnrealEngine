@@ -1248,7 +1248,7 @@ namespace UnrealBuildTool
 			AddText("}\n\n");
 		}
 
-		private void AddExecAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions)
+		private void AddExecAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions, ILogger Logger)
 		{
 			AddText($"Exec('{ActionToActionString(Action)}')\n{{\n");
 			AddText($"\t.ExecExecutable = '{Action.CommandPath.FullName}' \n");
@@ -1300,7 +1300,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						AddExecAction(Action, DependencyActions);
+						AddExecAction(Action, DependencyActions, Logger);
 					}
 				}
 

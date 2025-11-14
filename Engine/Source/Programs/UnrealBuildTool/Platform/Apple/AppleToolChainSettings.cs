@@ -99,7 +99,7 @@ namespace UnrealBuildTool
 			SDKVersion = ApplePlatformSDK.GetPlatformSDKVersion(OSPrefix) ?? "";
 			SDKVersionFloat = ApplePlatformSDK.GetPlatformSDKVersionFloat(OSPrefix);
 
-			TestXcode(bVerbose);
+			TestXcode(bVerbose, Logger);
 		}
 
 		/// <summary>
@@ -138,8 +138,9 @@ namespace UnrealBuildTool
 		/// Find the Xcode developer directory
 		/// </summary>
 		/// <param name="bVerbose"></param>
+		/// <param name="Logger"></param>
 		/// <exception cref="BuildException"></exception>
-		private static void TestXcode(bool bVerbose)
+		private static void TestXcode(bool bVerbose, ILogger Logger)
 		{
 			DirectoryReference XcodeDeveloperDir = ApplePlatformSDK.DeveloperDir;
 			// make sure we get a full path
