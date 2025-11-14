@@ -300,6 +300,7 @@ export interface EditChangeOpts {
 export interface IntegrateOpts {
 	edgeServerAddress?: string
 	virtual?: boolean
+	nullMerge?: boolean
 }
 
 export interface IntegratedOpts {
@@ -1290,6 +1291,12 @@ export class PerforceContext {
 
 		if (opts.virtual) {
 			cmdList.push('-v')
+		}
+
+		// If we're doing a null merge then the branches and deletes need to be scheduled for resolve
+		if (opts.nullMerge) {
+			cmdList.push('-Rb')
+			cmdList.push('-Rd')
 		}
 
 		let noSuchFilesPossible = false // Helper variable for error catching
