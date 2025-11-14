@@ -54,9 +54,8 @@ export function isUserAKnownBot(user: string) {
 }
 
 export async function postToRobomergeAlerts(message: string) {
-	// 'C044ZUSS71S' is #dt-robomerge-alert-ext
 	if (!args.devMode) {
-		return postMessageToChannel(message, 'C044ZUSS71S')
+		return postMessageToChannel(message, args.slackAlertChannel)
 	}
 }
 

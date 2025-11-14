@@ -219,6 +219,11 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		env: 'ROBO_SLACK_DOMAIN',
 		dflt: 'https://slack.com'
 	},
+	slackAlertChannel: {
+		match: /^-slackAlertChannel=(.+)$/,
+		env: 'ROBO_SLACK_ALERT_CHANNEL',
+		dflt: 'C044ZUSS71S' // #dt-robomerge-alert-ext
+	},
 	mongoDB_URI: {
 		match: /^-mongoDB_URI=(.+)$/,
 		env: 'ROBO_MONGODB_URI',
