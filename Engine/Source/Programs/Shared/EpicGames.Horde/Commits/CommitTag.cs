@@ -3,10 +3,124 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
 
 namespace EpicGames.Horde.Commits
 {
+	internal static class RegexExtensions
+	{
+		public static string? ValueOrNull(this Group group)
+		{
+			return group.Success ? group.Value : null;
+		}
+	}
+
+	/// <summary>
+	/// Convinence data structure that contains all tags associated with a provided commit description.
+	/// </summary>
+	public partial struct CommitDescriptionTagContainer
+	{
+
+		#region -- Compile-time Regex --
+
+		[GeneratedRegex(@"^#ROBOMERGE-OWNER:\s*([^@\s]+)", RegexOptions.Multiline)]
+		private static partial Regex RobomergeOwnerRegex();
+
+		[GeneratedRegex(@"^#ROBOMERGE-SOURCE:\s*(.*)", RegexOptions.Multiline)]
+		private static partial Regex RobomergeSourceRegex();
+
+		[GeneratedRegex(@"^#ROBOMERGE-AUTHOR:\s*(\S+)", RegexOptions.Multiline)]
+		private static partial Regex RobomergeAuthorRegex();
+
+		[GeneratedRegex(@"^#ROBOMERGE-BOT:\s*(.*)", RegexOptions.Multiline)]
+		private static partial Regex RobomergeBotRegex();
+
+		[GeneratedRegex(@"^#jira\s*([^@\s]+)", RegexOptions.Multiline)]
+		private static partial Regex JiraRegex();
+
+		[GeneratedRegex(@"^#tests\s*(.*)", RegexOptions.Multiline)]
+		private static partial Regex TestsRegex();
+
+		[GeneratedRegex(@"^#preflight\s*([^@\s]+)", RegexOptions.Multiline)]
+		private static partial Regex PreflightRegex();
+
+		[GeneratedRegex(@"^#rb\s+(.+)$", RegexOptions.Multiline)]
+		private static partial Regex ReviewRegex();
+
+		#endregion -- Compile-time Regex --
+
+		#region -- Public Properties --
+
+		/// <summary>
+		/// The source description of which the tags are extracted from.
+		/// </summary>
+		public string Description { get; init; }
+
+		/// <summary>
+		/// The jira tag in the commit description.
+		/// </summary>
+		public string? JiraTag { get; init; }
+
+		/// <summary>
+		/// The review tag in the commit description.
+		/// </summary>
+		public string? ReviewTag { get; init; }
+
+		/// <summary>
+		/// The presubmit tag in the commit description.
+		/// </summary>
+		public string? PresubmitTag { get; init; }
+
+		/// <summary>
+		/// The test tag in the commit description.
+		/// </summary>
+		public string? TestTag { get; init; }
+
+		/// <summary>
+		/// The robomerge owner tag in the commit description.
+		/// </summary>
+		public string? RobomergeOwnerTag { get; init; }
+
+		/// <summary>
+		/// The robomerge author tag in the commit description.
+		/// </summary>
+		public string? RobomergeAuthorTag { get; init; }
+
+		/// <summary>
+		/// The robomerge source tag in the commit description.
+		/// </summary>
+		public string? RobomergeSourceTag { get; init; }
+
+		/// <summary>
+		/// The robomerge bot tag in the commit description.
+		/// </summary>
+		public string? RobomergeBotTag { get; init; }
+
+		#endregion -- Public Properties --
+
+		/// <summary>
+		/// Creates a new CommitDescriptionTagContainer from a provided description.
+		/// </summary>
+		/// <param name="description">The description to use as the source for the CommitDescriptionTagContainer.</param>
+		/// <returns>The CommitDescriptionTagContainer as constructed from the input description.</returns>
+		public static CommitDescriptionTagContainer Create(string description)
+		{
+			return new CommitDescriptionTagContainer
+			{
+				Description = description,
+				RobomergeOwnerTag = RobomergeOwnerRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				RobomergeSourceTag = RobomergeSourceRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				RobomergeAuthorTag = RobomergeAuthorRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				RobomergeBotTag = RobomergeBotRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				JiraTag = JiraRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				PresubmitTag = PreflightRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				TestTag = TestsRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				ReviewTag = ReviewRegex().Match(description).Groups[1].ValueOrNull()?.Trim()
+			};
+		}
+	}
+
 	/// <summary>
 	/// Constants for known commit tags
 	/// </summary>

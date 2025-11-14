@@ -10,6 +10,7 @@ using EpicGames.Perforce;
 using EpicGames.Redis;
 using HordeServer.Server;
 using HordeServer.Streams;
+using HordeServer.Telemetry;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
@@ -225,6 +226,7 @@ namespace HordeServer.VersionControl.Perforce
 		readonly IDowntimeService _downtimeService;
 		readonly IMongoCollection<CachedCommitDoc> _commits;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly ITelemetryWriter _telemetryWriter;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
@@ -235,7 +237,7 @@ namespace HordeServer.VersionControl.Perforce
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<PerforceService> logger)
+		public PerforceServiceCache(PerforceLoadBalancer loadBalancer, IMongoService mongoService, IRedisService redisService, IDowntimeService downtimeService, IUserCollection userCollection, IClock clock, IOptions<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ITelemetryWriter telemetryWriter, Tracer tracer, ILogger<PerforceService> logger)
 			: base(loadBalancer, userCollection, settings, buildConfig, tracer, logger)
 		{
 			_mongoService = mongoService;
@@ -248,6 +250,7 @@ namespace HordeServer.VersionControl.Perforce
 			_commits = mongoService.GetCollection<CachedCommitDoc>("CommitsV3", indexes);
 
 			_buildConfig = buildConfig;
+			_telemetryWriter = telemetryWriter;
 			_tracer = tracer;
 			_logger = logger;
 
@@ -547,6 +550,19 @@ namespace HordeServer.VersionControl.Perforce
 							await AddCachedCommitAsync(commitDoc, cancellationToken);
 
 							await _redisService.PublishAsync(s_commitUpdateChannel, streamInfo.StreamConfig.Id, CommandFlags.FireAndForget);
+
+							// Emit telemetry
+							if (!streamInfo.StreamConfig.TelemetryStoreId.IsEmpty)
+							{
+								try
+								{
+									_telemetryWriter.WriteEvent(streamInfo.StreamConfig.TelemetryStoreId, new CommitTelemetry(commit, CommitDescriptionTagContainer.Create(commitDoc.Description)));
+								}
+								catch (Exception ex)
+								{
+									_logger.LogError(ex, "Failed to publish Commit telemetry.");
+								}
+							}
 						}
 					}
 				}
