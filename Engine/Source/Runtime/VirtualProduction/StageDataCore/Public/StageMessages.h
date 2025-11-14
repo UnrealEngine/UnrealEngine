@@ -109,7 +109,7 @@ struct FStageDataBaseMessage
 	GENERATED_BODY()
 
 public:
-	virtual ~FStageDataBaseMessage() = default;
+	virtual UE_API ~FStageDataBaseMessage() = default;
 	
 public:
 

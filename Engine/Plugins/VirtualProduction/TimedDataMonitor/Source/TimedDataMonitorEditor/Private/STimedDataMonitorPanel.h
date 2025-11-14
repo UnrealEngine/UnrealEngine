@@ -14,7 +14,6 @@ enum class ETimedDataMonitorTimeCorrectionReturnCode : uint8;
 
 struct FSlateBrush;
 struct FTimedDataMonitorCalibrationResult;
-class FTabManager;
 class FTimedDataMonitorCalibration;
 class FWorkspaceItem;
 class IMessageLogListing;
@@ -28,10 +27,9 @@ enum class ETimedDataMonitorEvaluationState : uint8;
 class STimedDataMonitorPanel : public SCompoundWidget
 {
 public:
-	static void RegisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager, TSharedRef<FWorkspaceItem> InWorkspaceItem);
-	static void UnregisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager);
+	static void RegisterNomadTabSpawner(TSharedRef<FWorkspaceItem> InWorkspaceItem);
+	static void UnregisterNomadTabSpawner();
 	static TSharedPtr<STimedDataMonitorPanel> GetPanelInstance();
-	static const FName TabName;
 
 private:
 	using Super = SCompoundWidget;
@@ -101,4 +99,6 @@ private:
 
 	bool bRefreshRequested = true;
 	double LastCachedValueUpdateTime = 0.0;
+
+	static FDelegateHandle LevelEditorTabManagerChangedHandle;
 };
