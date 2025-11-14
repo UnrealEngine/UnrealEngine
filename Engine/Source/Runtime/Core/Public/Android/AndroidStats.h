@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-enum class EDeviceThermalState : int32;
-
 class FAndroidStats
 {
 public:
@@ -11,7 +9,4 @@ public:
 	static void OnThermalStatusChanged(int Status);
 	static void OnTrimMemory(int TrimLevel);
 	static void LogGPUStats();
-
-	// Stat accessors
-	static EDeviceThermalState GetThermalStatus();
 };

@@ -649,14 +649,8 @@ void FPerformanceTrackingChart::Reset(const FDateTime& InStartTime)
 	// ignore zero since we can infer that from the frame counter
 	AsyncPackageQueueHistogram.InitFromArray({ 1.0, 250.0, 500.0 });
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StartTemperatureLevel = -1.0f;
 	StopTemperatureLevel = -1.0f;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	StartTemperature = -1.0f;
-	StopTemperature = -1.0f;
-	StartThermalState = EDeviceThermalState::Unsupported;
-	StopThermalState = EDeviceThermalState::Unsupported;
 
 	StartBatteryLevel = -1;
 	StopBatteryLevel = -1;
@@ -703,9 +697,7 @@ void FPerformanceTrackingChart::AccumulateWith(const FPerformanceTrackingChart& 
 	MinDrawnPrimitives = FMath::Min(MinDrawnPrimitives, Chart.MinDrawnPrimitives);
 	TotalDrawnPrimitives += Chart.TotalDrawnPrimitives;
 	// Assume these charts are appended in order. We won't change the start values, but will update the end values.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StopTemperatureLevel = Chart.StopTemperatureLevel;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	StopBatteryLevel = Chart.StopBatteryLevel;
 	AccumulatedChartTime += Chart.AccumulatedChartTime;
 	TimeDisregarded += Chart.TimeDisregarded;
@@ -736,11 +728,7 @@ double FPerformanceTrackingChart::GetTotalHitchFrameTime(bool bSubtractHitchThre
 
 void FPerformanceTrackingChart::StartCharting()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	StartTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel(); // Deprecated in 5.8 in favor of the two stats below.
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	StartTemperature = FPlatformMisc::GetDeviceTemperature();
-	StartThermalState = FPlatformMisc::GetDeviceThermalState();
+	StartTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel();
 	StartBatteryLevel = FPlatformMisc::GetBatteryLevel();
 	DeviceProfileName = UDeviceProfileManager::Get().GetActiveDeviceProfileName();
 	bIsChartingPaused = false;
@@ -748,11 +736,7 @@ void FPerformanceTrackingChart::StartCharting()
 
 void FPerformanceTrackingChart::StopCharting()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	StopTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel(); // Deprecated in 5.8 in favor of the two stats below.
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	StopTemperature = FPlatformMisc::GetDeviceTemperature();
-	StopThermalState = FPlatformMisc::GetDeviceThermalState();
+	StopTemperatureLevel = FPlatformMisc::GetDeviceTemperatureLevel();
 	StopBatteryLevel = FPlatformMisc::GetBatteryLevel();
 }
 
@@ -1056,15 +1040,8 @@ void FPerformanceTrackingChart::DumpChartToAnalyticsParams(const FString& InMapN
 			const float FrameRateLimit = UserSettingsObj->GetFrameRateLimit();
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("FrameRateLimit"), FrameRateLimit));
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartTemp"), StartTemperatureLevel));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopTemp"), StopTemperatureLevel));
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartTemperature"), StartTemperature));
-			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopTemperature"), StopTemperature));
-			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartThermalState"), (int)StartThermalState));
-			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopThermalState"), (int)StopThermalState));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StartBatteryLevel"), StartBatteryLevel));
 			InParamArray.Add(FAnalyticsEventAttribute(TEXT("StopBatteryLevel"), StopBatteryLevel));
 		}

@@ -30,7 +30,6 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FeedbackContext.h"
-#include "Stats/ThermalStats.h"
 #include "IOS/IOSPlatformCrashContext.h"
 
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
@@ -563,7 +562,6 @@ void FAppEntry::Tick()
 #if BUILD_EMBEDDED_APP
 	GWasTickSuspended = false;
 #endif
-	UE::ThermalStats::GetAndPushStats();
     
 	if (AudioContextResumeTime != 0)
 	{

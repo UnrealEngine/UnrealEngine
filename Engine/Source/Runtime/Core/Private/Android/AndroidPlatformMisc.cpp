@@ -2761,17 +2761,7 @@ bool FAndroidMisc::IsInLowPowerMode()
 
 float FAndroidMisc::GetDeviceTemperatureLevel()
 {
-	return FAndroidMisc::GetDeviceTemperature();
-}
-
-float FAndroidMisc::GetDeviceTemperature()
-{
 	return GetBatteryState().Temperature;
-}
-
-EDeviceThermalState FAndroidMisc::GetDeviceThermalState()
-{
-	return FAndroidStats::GetThermalStatus();
 }
 
 bool FAndroidMisc::AreHeadPhonesPluggedIn()

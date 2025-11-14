@@ -555,26 +555,6 @@ enum class EContextSwitchFlags : uint8
 ENUM_CLASS_FLAGS(EContextSwitchFlags);
 
 /**
- * Generic Thermal State Enum returned by platform implementations of FGenericPlatformMisc::GetDeviceThermalState.
- * This is a direct mapping to Android getThermalStatus.  This also means that historical android status data matches.
- * IOS NSProcessInfoThermalState, which provides less detail, will be mapped onto the first 4 values.
- * Unless a platform provides enough to supply at least the None and Severe states GetDeviceThermalState should be left Unsupported.
- * In all cases platform specific stats may have better information.
- */
-enum class EDeviceThermalState : int32
-{
-	Unsupported = -1,	// Feature is unsupported or an error is returned from the platform (which may also means unsupported on this device).
-
-	None = 0,		// No thermal perf impacts.								If this function is supported on a platform this value should be meaningful.
-	Light = 1,		// Device likely warm, but little or no throttling.
-	Moderate = 2,	// Device likely warmer, but little or no throttling.
-	Severe = 3,		// Serious throttling engaged, Device likely hot.		If this function is supported on a platform this value should be meaningful.
-	Critical = 4,	// Fully throttling.
-	Emergency = 5,	// Device functionality limited.
-	Shutdown = 6,	// Device should shutdown.
-};
-
-/**
  * Generic implementation for most platforms
  */
 struct FGenericPlatformMisc
@@ -1527,29 +1507,7 @@ public:
 	 * Level is a relative value that is platform dependent. Lower is cooler, higher is warmer.
 	 * Level of -1 means Unimplemented.
 	 */
-	UE_DEPRECATED(5.8, "GetDeviceTemperatureLevel() has been superseded by GetDeviceTemperature() and/or GetDeviceThermalState() because it's behavior was poorly defined (on android it returned temperature, on ios it returned a thermal status enum value).")
 	static CORE_API float GetDeviceTemperatureLevel();
-
-	/**
-	 * Returns the current device temperature in degrees Celcius.
-	 * Keep in mind that no specific temperature probe position can be assumed.  It will vary across platforms and devices.
-	 * Inspecting the platform implementation might yeild more information about this stat or more detailed platform specific stats.
-	 * -1.0 is returned for a platform that does not support this measure at all.
-	 * A platform that does support it, but is not currently providing data may return -1 or 0.  
-	 * Theoretically -1 and 0 could be real temperatures... 
-	 */
-	static CORE_API float GetDeviceTemperature() { return -1.0f; }
-
-	/**
-	 * Returns the current device temperature in degrees Celcius.
-	 * Keep in mind that no specific temperature probe position can be assumed.  It will vary across platforms and devices.
-	 * Inspecting the platform implementation might yeild more information about this stat or more detailed platform specific stats.
-	 * -1.0 is returned for a platform that does not support this measure at all.
-	 * A platform that does support it, but is not currently providing data may return -1 or 0.
-	 * Theoretically -1 and 0 could be real temperatures, but we will assume they are not.
-	 */
-	static CORE_API EDeviceThermalState GetDeviceThermalState() { return EDeviceThermalState::Unsupported; }
-
 
 	/**
 	 * Allows a game/program/etc to control the game directory in a special place (for instance, monolithic programs that don't have .uprojects)

@@ -149,8 +149,6 @@ public:
 	static CORE_API bool IsRunningOnBattery();
 	static CORE_API bool IsInLowPowerMode();
 	static CORE_API float GetDeviceTemperatureLevel();
-	static CORE_API float GetDeviceTemperature();
-	static CORE_API EDeviceThermalState GetDeviceThermalState();
 	static CORE_API bool AreHeadPhonesPluggedIn();
 	static CORE_API ENetworkConnectionType GetNetworkConnectionType();
 #if USE_ANDROID_JNI

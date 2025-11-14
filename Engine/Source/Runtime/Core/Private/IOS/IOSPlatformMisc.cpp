@@ -463,26 +463,6 @@ float FIOSPlatformMisc::GetDeviceTemperatureLevel()
 	return -1.0f;
 }
 
-EDeviceThermalState FIOSPlatformMisc::GetDeviceThermalState()
-{
-#if !PLATFORM_TVOS
-	// We are mapping the ios thermal state values onto the first four of our thermal state enum values, which are based on 
-	// the android thermal status values.
-	// Nominal and None both refer to states where the device is entirely fine on heat and not throttling.
-	// Fair/Serious Light/Moderate are less exactly comparable.  Android, per docs, does some throttling.  IOS does not.  But
-	// in both cases the device is physically getting warmer.
-	// Critical/Severe indicate that serious throttling is kicking in and the device is probably noticably hot to touch.
-	switch ([[IOSAppDelegate GetDelegate]GetThermalState] )
-	{
-	case NSProcessInfoThermalStateNominal:	return EDeviceThermalState::None; break;
-	case NSProcessInfoThermalStateFair:		return EDeviceThermalState::Light; break;
-	case NSProcessInfoThermalStateSerious:	return EDeviceThermalState::Moderate; break;
-	case NSProcessInfoThermalStateCritical:	return EDeviceThermalState::Severe; break;
-	}
-#endif
-	return EDeviceThermalState::Unsupported;
-}
-
 bool FIOSPlatformMisc::IsInLowPowerMode()
 {
 #if !PLATFORM_TVOS
