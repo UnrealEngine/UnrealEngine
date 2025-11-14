@@ -87,8 +87,7 @@ if exist %BUILD_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
-set NUM_CPU=%NumberOfCores%
+set NUM_CPU=8
 set BUILD_TYPE=Release
 
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...

@@ -149,8 +149,7 @@ if !BOOST_BUILD_LIBRARIES!==1 (
     rem Provide user config to provide tool set version and Python configuration.
     set BOOST_USER_CONFIG=%BUILD_SCRIPT_DIR%\user-config.jam
 
-    for /f "delims=" %%o in ('wmic cpu get NumberOfCores /value ^| find "NumberOfCores"') do set %%o
-    set NUM_CPU=!NumberOfCores!
+    set NUM_CPU=8
 
     rem Build all libraries.
     set LOG_FILE=%BUILD_LOCATION%\%LIBRARY_VERSION_FILENAME%_build.log
