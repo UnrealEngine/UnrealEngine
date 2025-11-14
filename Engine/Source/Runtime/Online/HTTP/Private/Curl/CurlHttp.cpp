@@ -224,19 +224,6 @@ FCurlHttpRequest::~FCurlHttpRequest()
 	}
 }
 
-FString FCurlHttpRequest::GetHeader(const FString& HeaderName) const
-{
-	FString Result;
-
-	const FString* Header = Headers.Find(HeaderName);
-	if (Header != NULL)
-	{
-		Result = *Header;
-	}
-	
-	return Result;
-}
-
 FString FCurlHttpRequest::CombineHeaderKeyValue(const FString& HeaderKey, const FString& HeaderValue)
 {
 	FString Combined;
@@ -252,8 +239,8 @@ FString FCurlHttpRequest::CombineHeaderKeyValue(const FString& HeaderKey, const 
 TArray<FString> FCurlHttpRequest::GetAllHeaders() const
 {
 	TArray<FString> Result;
-	Result.Reserve(Headers.Num());
-	for (const TPair<FString, FString>& It : Headers)
+	Result.Reserve(RequestHeaders.Num());
+	for (const TPair<FString, FString>& It : RequestHeaders)
 	{
 		Result.Emplace(CombineHeaderKeyValue(It.Key, It.Value));
 	}
@@ -359,17 +346,6 @@ bool FCurlHttpRequest::SetContentFromStream(TSharedRef<FArchive, ESPMode::Thread
 	return true;
 }
 
-void FCurlHttpRequest::SetHeader(const FString& HeaderName, const FString& HeaderValue)
-{
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetHeader() - attempted to set header on a request that is inflight"));
-		return;
-	}
-
-	Headers.Add(HeaderName, HeaderValue);
-}
-
 void FCurlHttpRequest::AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
@@ -380,7 +356,7 @@ void FCurlHttpRequest::AppendToHeader(const FString& HeaderName, const FString& 
 
 	if (!HeaderName.IsEmpty() && !AdditionalHeaderValue.IsEmpty())
 	{
-		FString* PreviousValue = Headers.Find(HeaderName);
+		FString* PreviousValue = RequestHeaders.Find(HeaderName);
 		FString NewValue;
 		if (PreviousValue != nullptr && !PreviousValue->IsEmpty())
 		{
@@ -857,7 +833,7 @@ bool FCurlHttpRequest::SetupRequest()
 	CurlAddToMultiResult = CURLM_OK;
 	LastReportedBytesSent = 0;
 
-	UE_LOG(LogHttp, Verbose, TEXT("%p: Custom headers are %s"), this, Headers.Num() ? TEXT("present") : TEXT("NOT present"));
+	UE_LOG(LogHttp, Verbose, TEXT("%p: Custom headers are %s"), this, RequestHeaders.Num() ? TEXT("present") : TEXT("NOT present"));
 	UE_LOG(LogHttp, Verbose, TEXT("%p: Payload size=%llu"), this, RequestPayload->GetContentLength());
 
 	// content-length should be present http://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
@@ -879,17 +855,17 @@ bool FCurlHttpRequest::SetupRequest()
 	return true;
 }
 
-bool FCurlHttpRequest::SetupRequestHttpThread()
+bool FCurlHttpRequest::StartThreadedRequest()
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequestHttpThread);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest);
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_SLIST_FREE_HEADERS);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_SLIST_FREE_HEADERS);
 		curl_slist_free_all(HeaderList);
 		HeaderList = nullptr;
 	}
 
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_EASY_SETOPT);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_EASY_SETOPT);
 
 		curl_easy_setopt(EasyHandle, CURLOPT_URL, TCHAR_TO_ANSI(*GetURL()));
 
@@ -989,57 +965,15 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 		}
 
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_SLIST_APPEND_HEADERS);
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_SLIST_APPEND_HEADERS);
 
-			TArray<FString> AllHeaders = GetAllHeaders();
-			const int32 NumAllHeaders = AllHeaders.Num();
-			for (int32 Idx = 0; Idx < NumAllHeaders; ++Idx)
+			for (const TPair<FString, FString>& HeaderPair : RequestHeaders)
 			{
-				const FString& FullHeader = AllHeaders[Idx];
-				// Note that these FStringViews are _not_ NUL-terminated, and must be printed with `"%.*s", View.Len(), View.GetData()`.
-				FStringView HeaderName;
-				FStringView Separator;
-				FStringView HeaderValue; // Including surrounding whitespace, if any.
-
-				{
-					int32 ColonIndex = -1;
-					if (FullHeader.FindChar(':', ColonIndex))
-					{
-						FStringView FullHeaderView(FullHeader);
-						HeaderName = FullHeaderView.Left(ColonIndex);
-						Separator = FullHeaderView.Mid(ColonIndex, 1);
-						HeaderValue = FullHeaderView.RightChop(ColonIndex + 1);
-					}
-					else
-					{
-						HeaderName = FullHeader;
-					}
-				}
-
-				{
-					static const FStringView Authorization(FHttpConstants::HEADER_AUTHORIZATION);
-					if (HeaderName.Contains(Authorization, ESearchCase::IgnoreCase))
-					{
-						static constexpr TCHAR Redacted[] = TEXT(" [REDACTED]");
-						HeaderValue = Redacted;
-					}
-				}
-
-				UE_LOG(LogHttp, Verbose,
-					TEXT("%p: Adding header '%.*s%.*s%.*s'"),
-					this,
-					HeaderName.Len(), HeaderName.GetData(),
-					Separator.Len(), Separator.GetData(),
-					HeaderValue.Len(), HeaderValue.GetData());
-
+				FString FullHeader = FString::Format(TEXT("{0}: {1}"), { HeaderPair.Key, HeaderPair.Value });
 				curl_slist* NewHeaderList = curl_slist_append(HeaderList, TCHAR_TO_UTF8(ToCStr(FullHeader)));
 				if (!NewHeaderList)
 				{
-					UE_LOG(LogHttp, Warning,
-						TEXT("Failed to append header '%.*s%.*s%.*s'"),
-						HeaderName.Len(), HeaderName.GetData(),
-						Separator.Len(), Separator.GetData(),
-						HeaderValue.Len(), HeaderValue.GetData());
+					UE_LOG(LogHttp, Warning, TEXT("Failed to append header '%s'"), *HeaderPair.Key);
 					continue;
 				}
 
@@ -1067,7 +1001,7 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 #if !WITH_CURL_XCURL
 	{
 		//Tracking the locking in the CURLOPT_SHARE branch of the curl_easy_setopt implementation
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_EASY_CURLOPT_SHARE);
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_StartThreadedRequest_EASY_CURLOPT_SHARE);
 
 		curl_easy_setopt(EasyHandle, CURLOPT_SHARE, FCurlHttpManager::GShareHandle);
 	}
@@ -1078,9 +1012,9 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 	curl_easy_setopt(EasyHandle, CURLOPT_QUICK_EXIT, 1L);
 #endif
 
-	UE_LOG(LogHttp, Log, TEXT("%p: Starting %s request to URL='%s'"), this, *Verb, *GetURL());
-
-	return true;
+	ElapsedTime = 0.0f;
+	
+	return FHttpRequestCommon::StartThreadedRequest();
 }
 
 void FCurlHttpRequest::SetupOptionUnixSocketPath()
@@ -1165,16 +1099,6 @@ void FCurlHttpRequest::ClearInCaseOfRetry()
 			Line.Reset();
 		}
 	}
-}
-
-bool FCurlHttpRequest::StartThreadedRequest()
-{
-	// reset timeout
-	ElapsedTime = 0.0f;
-	
-	UE_LOG(LogHttp, Verbose, TEXT("%p: request (easy handle:%p) has started threaded processing"), this, EasyHandle);
-
-	return true;
 }
 
 bool FCurlHttpRequest::IsThreadedRequestComplete()

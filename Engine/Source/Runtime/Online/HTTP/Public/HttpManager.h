@@ -317,7 +317,7 @@ protected:
 
 	HTTP_API bool HasAnyBoundDelegate() const;
 
-	HTTP_API void UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToInspect(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockResponse(IConsoleVariable* CVar);
 
@@ -389,8 +389,8 @@ protected:
 
 	bool bUseEventLoop = true;
 
-	TArray<FString> UrlPatternsToLogResponse;
-	mutable FCriticalSection UrlPatternsToLogResponseCriticalSection;
+	TArray<FString> UrlPatternsToInspect;
+	mutable FCriticalSection UrlPatternsToInspectCriticalSection;
 
 	TArray<FString> UrlPatternsToDisableFailedLog;
 	mutable FCriticalSection UrlPatternsToDisableFailedLogCriticalSection;
@@ -447,7 +447,7 @@ PACKAGE_SCOPE:
 	/** Record platform specific stats */
 	HTTP_API void RecordPlatformStats(const FHttpStatsPlatform& PlatformStats);
 
-	HTTP_API bool ShouldLogResponse(FStringView Url) const;
+	HTTP_API bool ShouldInspect(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
 	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url, FStringView Verb) const;

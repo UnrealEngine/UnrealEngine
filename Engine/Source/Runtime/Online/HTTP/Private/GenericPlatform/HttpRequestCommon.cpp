@@ -5,13 +5,11 @@
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "Http.h"
+#include "HttpConstants.h"
 #include "HttpManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
-
-namespace UE::HttpRequestCommon::Private
-{
 
 TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly(
 	TEXT("http.LogJsonResponseOnly"),
@@ -19,8 +17,6 @@ TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly(
 	TEXT("When log response payload, log json content only"),
 	ECVF_SaveForNextBoot
 );
-
-}
 
 FHttpRequestCommon::FHttpRequestCommon()
 	: RequestStartTimeAbsoluteSeconds(FPlatformTime::Seconds())
@@ -36,6 +32,30 @@ FString FHttpRequestCommon::GetURLParameter(const FString& ParameterName) const
 		ReturnValue = MoveTemp(OptionalParameterValue.GetValue());
 	}
 	return ReturnValue;
+}
+
+void FHttpRequestCommon::SetHeader(const FString& HeaderName, const FString& HeaderValue)
+{
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetHeader() - attempted to set header on a request that is inflight"));
+		return;
+	}
+
+	RequestHeaders.Add(HeaderName, HeaderValue);
+}
+
+FString FHttpRequestCommon::GetHeader(const FString& HeaderName) const
+{
+	FString Result;
+
+	const FString* Header = RequestHeaders.Find(HeaderName);
+	if (Header != NULL)
+	{
+		Result = *Header;
+	}
+	
+	return Result;
 }
 
 EHttpRequestStatus::Type FHttpRequestCommon::GetStatus() const
@@ -642,6 +662,12 @@ float FHttpRequestCommon::GetElapsedTime() const
 	return ElapsedTime;
 }
 
+bool FHttpRequestCommon::StartThreadedRequest()
+{
+	LogRequest();
+	return true;
+}
+
 void FHttpRequestCommon::StartWaitingInQueue()
 {
 	TimeStartedWaitingInQueue = FPlatformTime::Seconds();
@@ -749,34 +775,63 @@ void FHttpRequestCommon::CloseRequestPayloadDefaultImpl()
 	}
 }
 
-void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse)
+void FHttpRequestCommon::LogRequest() const
 {
-	bool bShouldLogResponse = FHttpModule::Get().GetHttpManager().ShouldLogResponse(GetURL());
-	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p %s %s completed with code %d after %.2fs. Content length: %ld"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime, InResponse->GetContentLength());
+	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s started from http thread"), this, *GetVerb(), *GetURL());
 
-	TArray<FString> AllHeaders = InResponse->GetAllHeaders();
-	for (const FString& HeaderStr : AllHeaders)
+	LogHeaders(RequestHeaders, bShouldLogDetails, false/*bIsResponse*/);
+	LogContent(bShouldLogDetails, *this, false/*bIsResponse*/);
+}
+
+void FHttpRequestCommon::LogResponse(const TSharedPtr<FHttpResponseCommon>& InResponse) const
+{
+	bool bShouldLogDetails = FHttpModule::Get().GetHttpManager().ShouldInspect(GetURL());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogDetails, TEXT("%p %s %s completed with code %d after %.2fs"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime);
+
+	LogHeaders(InResponse->Headers, bShouldLogDetails, true/*bIsResponse*/);
+	LogContent(bShouldLogDetails, *InResponse, true/*bIsResponse*/);
+}
+
+void FHttpRequestCommon::LogHeaders(const TMap<FString, FString>& Headers, bool bShouldLogAsWarning, bool bIsResponse) const
+{
+	for (const TPair<FString, FString>& HeaderPair : Headers)
 	{
-		if (!HeaderStr.StartsWith(TEXT("Authorization")) && !HeaderStr.StartsWith(TEXT("Set-Cookie")))
-		{
-			UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p Response Header %s"), this, *HeaderStr);
-		}
-	}
+		bool bIsSensitiveData = 
+			HeaderPair.Key.Contains(FHttpConstants::HEADER_AUTHORIZATION, ESearchCase::IgnoreCase) || 
+			HeaderPair.Key.Contains(TEXT("Set-Cookie"), ESearchCase::IgnoreCase);
 
-	if (!bShouldLogResponse || InResponse->GetContentLength() == 0)
+		UE_HTTP_LOG_AS_WARNING_IF(bShouldLogAsWarning, TEXT("%p %s Header %s:%s"), 
+			this,
+			bIsResponse ? TEXT("Response") : TEXT("Request"),
+			*HeaderPair.Key,
+			bIsSensitiveData ? TEXT("[REDACTED]") : *HeaderPair.Value);
+	}
+}
+
+void FHttpRequestCommon::LogContent(bool bShouldLogDetails, const IHttpBase& HttpBase, bool bIsResponse) const
+{
+	if (!bShouldLogDetails)
 	{
 		return;
 	}
 
-	if (UE::HttpRequestCommon::Private::CVarHttpLogJsonResponseOnly.GetValueOnAnyThread())
+	if (CVarHttpLogJsonResponseOnly.GetValueOnAnyThread())
 	{
 		// Use Contains instead of Compare, for response header like "Content-Type: application/json;charset=utf-8"
-		bool bIsContentTypeJson = InResponse->GetHeader(TEXT("Content-Type")).Contains(TEXT("application/json"), ESearchCase::IgnoreCase);
+		bool bIsContentTypeJson = HttpBase.GetHeader(FHttpConstants::HEADER_CONTENT_TYPE).Contains(FHttpConstants::MEDIATYPE_JSON, ESearchCase::IgnoreCase);
 		if (!bIsContentTypeJson)
 			return;
 	}
 
-	const TArray<uint8>& Content = InResponse->GetContent();
+	const TArray<uint8>& Content = HttpBase.GetContent();
+	if (Content.IsEmpty())
+	{
+		return;
+	}
+
+	UE_LOGFMT(LogHttp, Warning, "{0} Content({1}):", bIsResponse ? TEXT("Response") : TEXT("Request"), FText::AsMemory(HttpBase.GetContentLength(), EMemoryUnitStandard::IEC).ToString());
+
 	FUtf8StringView ResponseStringView(reinterpret_cast<const UTF8CHAR*>(Content.GetData()), Content.Num());
 	int32 StartPos = 0;
 	int32 EndPos = 0;
@@ -784,16 +839,21 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 	while (StartPos < ResponseStringView.Len())
 	{
 		EndPos = ResponseStringView.Find("\n", StartPos);
-		if (EndPos != INDEX_NONE)
+		if (EndPos == INDEX_NONE)
 		{
-			FUtf8StringView Line(&ResponseStringView[StartPos], EndPos - StartPos);
-			UE_LOGFMT(LogHttp, Warning, "{Line}", Line);
+			EndPos = ResponseStringView.Len();
 		}
-		else
+
+		int32 LengthToLog = EndPos - StartPos;
+		while (LengthToLog > 0 && ResponseStringView[StartPos + LengthToLog - 1] == '\r')
 		{
-			FUtf8StringView Remain(&ResponseStringView[StartPos], ResponseStringView.Len() - StartPos);
-			UE_LOGFMT(LogHttp, Warning, "{Remain}", Remain);
-			break;
+			LengthToLog = LengthToLog - 1;
+		}
+
+		if (LengthToLog > 0)
+		{
+			FUtf8StringView Line(&ResponseStringView[StartPos], LengthToLog);
+			UE_LOGFMT(LogHttp, Warning, "{Line}", Line);
 		}
 
 		StartPos = EndPos + 1;

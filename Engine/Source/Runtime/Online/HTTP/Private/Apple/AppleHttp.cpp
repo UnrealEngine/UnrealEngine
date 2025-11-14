@@ -463,19 +463,12 @@ FAppleHttpRequest::~FAppleHttpRequest()
     [Session release];
 }
 
-FString FAppleHttpRequest::GetHeader(const FString& HeaderName) const
-{
-	SCOPED_AUTORELEASE_POOL;
-	FString Header([Request valueForHTTPHeaderField:HeaderName.GetNSString()]);
-	return Header;
-}
-
-
 void FAppleHttpRequest::SetHeader(const FString& HeaderName, const FString& HeaderValue)
 {
 	SCOPED_AUTORELEASE_POOL;
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetHeader() - %s / %s"), *HeaderName, *HeaderValue );
 	[Request setValue: HeaderValue.GetNSString() forHTTPHeaderField: HeaderName.GetNSString()];
+
+	FHttpRequestCommon::SetHeader(HeaderName, HeaderValue);
 }
 
 void FAppleHttpRequest::AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue)
@@ -725,7 +718,7 @@ bool FAppleHttpRequest::SetupRequest()
 	if(GetContentLength() > 0)
 	{
 		UE_LOG(LogHttp, VeryVerbose, TEXT("Setting content length: %d"), GetContentLength());
-		[Request setValue:[NSString stringWithFormat:@"%llu", GetContentLength()] forHTTPHeaderField:@"Content-Length"];
+		SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), GetContentLength()));
 	}
 
 	PostProcess();
@@ -943,7 +936,7 @@ bool FAppleHttpRequest::StartThreadedRequest()
 
 	[[Task retain] resume];
 	
-	return true;
+	return FFHttpRequestCommon::StartThreadedRequest();
 }
 
 bool FAppleHttpRequest::IsThreadedRequestComplete()

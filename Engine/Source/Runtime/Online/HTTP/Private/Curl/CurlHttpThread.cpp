@@ -74,7 +74,7 @@ bool FCurlHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 	CURL* EasyHandle = CurlRequest->GetEasyHandle();
 	ensure(!HandlesToRequests.Contains(EasyHandle));
 
-	if (!CurlRequest->SetupRequestHttpThread())
+	if (!FLegacyHttpThread::StartThreadedRequest(Request))
 	{
 		UE_LOG(LogHttp, Warning, TEXT("Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information."));
 		return false;
@@ -91,7 +91,7 @@ bool FCurlHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 
 	HandlesToRequests.Add(EasyHandle, Request);
 
-	return FLegacyHttpThread::StartThreadedRequest(Request);
+	return true;
 }
 
 void FCurlHttpThread::CompleteThreadedRequest(FHttpRequestCommon* Request)

@@ -143,7 +143,6 @@ public:
 	friend class FCurlHttpResponse;
 
 	//~ Begin IHttpBase Interface
-	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;
 	virtual FString GetContentType() const override;
 	virtual uint64 GetContentLength() const override;
@@ -159,7 +158,6 @@ public:
 	virtual void SetContentAsString(const FString& ContentString) override;
 	virtual bool SetContentAsStreamedFile(const FString& Filename) override;
 	virtual bool SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream) override;
-	virtual void SetHeader(const FString& HeaderName, const FString& HeaderValue) override;
 	virtual void AppendToHeader(const FString& HeaderName, const FString& AdditionalHeaderValue) override;
 	virtual bool ProcessRequest() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -171,13 +169,6 @@ public:
 	virtual bool IsThreadedRequestComplete() override;
 	virtual void TickThreadedRequest(float DeltaSeconds) override;
 	//~ End IHttpRequestThreaded Interface
-
-	/**
-	 * Perform the http-thread setup of the request
-	 *
-	 * @return true if the request was successfully setup
-	 */
-	bool SetupRequestHttpThread();
 
 	/**
 	 * Perform the http-thread cleanup of the request
@@ -382,8 +373,6 @@ private:
 	CURLcode		CurlCompletionResult;
 	/** Is the request payload seekable? */
 	bool bIsRequestPayloadSeekable = false;
-	/** Mapping of header section to values. */
-	TMap<FString, FString> Headers;
 	/** Have we had any HTTP activity with the host? Sending headers, SSL handshake, etc */
 	bool bAnyHttpActivity;
 	/** Newly received headers we need to inform listeners about */

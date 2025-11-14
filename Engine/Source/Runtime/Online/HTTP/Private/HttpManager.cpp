@@ -26,8 +26,8 @@ TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance(
 	ECVF_SaveForNextBoot
 );
 
-TAutoConsoleVariable<FString> CVarHttpUrlPatternsToLogResponse(
-	TEXT("http.UrlPatternsToLogResponse"),
+TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect(
+	TEXT("http.UrlPatternsToInspect"),
 	TEXT(""),
 	TEXT("List of url patterns to log headers and json content: \"epicgames.com unrealengine.com ...\""),
 	ECVF_SaveForNextBoot
@@ -121,8 +121,8 @@ void FHttpManager::Initialize()
 
 	UpdateConfigs();
 
-	UpdateUrlPatternsToLogResponse(CVarHttpUrlPatternsToLogResponse.AsVariable());
-	CVarHttpUrlPatternsToLogResponse.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToLogResponse);
+	UpdateUrlPatternsToInspect(CVarHttpUrlPatternsToInspect.AsVariable());
+	CVarHttpUrlPatternsToInspect.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToInspect);
 
 	UpdateUrlPatternsToDisableFailedLog(CVarHttpUrlPatternsToDisableFailedLog.AsVariable());
 	CVarHttpUrlPatternsToDisableFailedLog.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToDisableFailedLog);
@@ -133,7 +133,7 @@ void FHttpManager::Initialize()
 
 void FHttpManager::Shutdown()
 {
-	CVarHttpUrlPatternsToLogResponse.AsVariable()->OnChangedDelegate().Clear();
+	CVarHttpUrlPatternsToInspect.AsVariable()->OnChangedDelegate().Clear();
 	CVarHttpUrlPatternsToDisableFailedLog.AsVariable()->OnChangedDelegate().Clear();
 	CVarHttpUrlPatternsToMockResponse.AsVariable()->OnChangedDelegate().Clear();
 
@@ -711,19 +711,19 @@ void FHttpManager::RecordPlatformStats(const FHttpStatsPlatform& PlatformStats)
 	HttpStats.PlatformStats = PlatformStats;
 }
 
-void FHttpManager::UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar)
+void FHttpManager::UpdateUrlPatternsToInspect(IConsoleVariable* CVar)
 {
-	const FScopeLock CacheLock(&UrlPatternsToLogResponseCriticalSection);
-	const FString UrlPatternsToLogResponseStr = CVar->AsVariable()->GetString();
-	UrlPatternsToLogResponseStr.ParseIntoArray(UrlPatternsToLogResponse, TEXT(" "));
+	const FScopeLock CacheLock(&UrlPatternsToInspectCriticalSection);
+	const FString UrlPatternsToInspectStr = CVar->AsVariable()->GetString();
+	UrlPatternsToInspectStr.ParseIntoArray(UrlPatternsToInspect, TEXT(" "));
 }
 
-bool FHttpManager::ShouldLogResponse(FStringView Url) const
+bool FHttpManager::ShouldInspect(FStringView Url) const
 {
-	const FScopeLock CacheLock(&UrlPatternsToLogResponseCriticalSection);
-	for (const FString& UrlPatternToLogResponse : UrlPatternsToLogResponse)
+	const FScopeLock CacheLock(&UrlPatternsToInspectCriticalSection);
+	for (const FString& UrlPatternToInspect : UrlPatternsToInspect)
 	{
-		if (Url.Contains(UrlPatternToLogResponse))
+		if (Url.Contains(UrlPatternToInspect))
 		{
 			return true;
 		}

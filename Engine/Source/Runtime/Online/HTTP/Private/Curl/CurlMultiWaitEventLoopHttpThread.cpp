@@ -119,7 +119,7 @@ bool FCurlMultiWaitEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon*
 	CURL* EasyHandle = CurlRequest->GetEasyHandle();
 	ensure(!HandlesToRequests.Contains(EasyHandle));
 
-	if (!CurlRequest->SetupRequestHttpThread())
+	if (!FEventLoopHttpThread::StartThreadedRequest(Request))
 	{
 		UE_LOG(LogHttp, Warning, TEXT("Could not set libcurl options for easy handle, processing HTTP request failed. Increase verbosity for additional information."));
 		return false;
@@ -136,7 +136,7 @@ bool FCurlMultiWaitEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon*
 
 	HandlesToRequests.Add(EasyHandle, Request);
 
-	return FEventLoopHttpThread::StartThreadedRequest(Request);
+	return true;
 }
 
 void FCurlMultiWaitEventLoopHttpThread::CompleteThreadedRequest(FHttpRequestCommon* Request)

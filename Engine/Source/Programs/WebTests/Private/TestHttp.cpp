@@ -47,6 +47,8 @@ extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
 extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
+extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
+extern TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly;
 
 class FMockHttpModule : public FHttpModule
 {
@@ -448,6 +450,48 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods with payloads", HT
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
 		CHECK(HttpResponse->GetResponseCode() == 200);
+	});
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request can LogContent correctly with different strings", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	CVarHttpUrlPatternsToInspect->Set(TEXT("methods"));
+	CVarHttpLogJsonResponseOnly->Set(false);
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlToTestMethods());
+	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
+
+	const TCHAR* Content = GENERATE(
+		TEXT(""),
+		TEXT("\n"),
+		TEXT("\n\n"),
+		TEXT("\r"),
+		TEXT("\r\r"),
+		TEXT("\n\r"),
+		TEXT("\r\n"),
+		TEXT("l"),
+		TEXT("li"),
+		TEXT("line"),
+		TEXT("line1\r\nl"),
+		TEXT("line1\n\rline2"),
+		TEXT("line1\r\nline2"),
+		TEXT("line1\r\nline2\r"),
+		TEXT("line1\r\nline2\n"),
+		TEXT("line1\r\nline2\r\n"),
+		TEXT("line1\r\nline2\n\r")
+	);
+	HttpRequest->SetContentAsString(Content);
+	HttpRequest->SetHeader(FHttpConstants::HEADER_CONTENT_TYPE, FHttpConstants::MEDIATYPE_JSON);
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		// TODO: Find a way to validate output logs
+
+		CVarHttpUrlPatternsToInspect->Set(TEXT(""));
+		CVarHttpLogJsonResponseOnly->Set(true);
 	});
 	HttpRequest->ProcessRequest();
 }
