@@ -93,10 +93,6 @@ struct FDataflowEditorVertexAttributePaintToolBrushProperties
 	UPROPERTY()
 	EDataflowEditorToolEditOperation BrushMode = EDataflowEditorToolEditOperation::Replace;
 
-	/** Adaptive size of brush - Relative to the model size */
-	UPROPERTY()
-	float BrushSize = 0.25f;
-
 	/** Value to paint on the mesh (dependent on the BrushMode) */
 	UPROPERTY()
 	float AttributeValue = 1.0;
@@ -371,14 +367,15 @@ public:
 	UE_API void ApplyVisibilityFilter(const TArray<int32>& Vertices, TArray<int32>& VisibleVertices);
 	UE_API void ApplyVisibilityFilter(TSet<int32>& Triangles, TArray<int32>& ROIBuffer, TArray<int32>& OutputBuffer);
 
-	// we override these so we can update the separate BrushSize property added for this tool
-	UE_API virtual void IncreaseBrushRadiusAction();
-	UE_API virtual void DecreaseBrushRadiusAction();
-	UE_API virtual void IncreaseBrushRadiusSmallStepAction();
-	UE_API virtual void DecreaseBrushRadiusSmallStepAction();
-
+	using UMeshSculptToolBase::GetCurrentBrushRadius;
+	UE_API float GetBrushAdaptiveSize() const;
 	UE_API float GetBrushMinRadius() const;
 	UE_API float GetBrushMaxRadius() const;
+	UE_API void SetBrushRadius(float NewRadius);
+	UE_API void SetBrushAdaptiveSize(float AdaptiveSize);
+
+	UE_API float GetBrushFalloff() const;
+	UE_API void SetBrushFalloff(float NewFalloff);
 
 	UE_API void SetColorMode(EDataflowEditorToolColorMode NewColorMode);
 

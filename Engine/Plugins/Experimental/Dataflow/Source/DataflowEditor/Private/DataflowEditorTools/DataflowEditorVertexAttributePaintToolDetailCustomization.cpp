@@ -245,7 +245,6 @@ namespace UE::Dataflow::Editor
 		// Hide all customized properties 
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(UDataflowEditorVertexAttributePaintToolProperties, EditingMode));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode));
-		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushAreaMode));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, ValueAtBrush));
 		HideProperty(DetailBuilder, GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue));
@@ -268,10 +267,10 @@ namespace UE::Dataflow::Editor
 				SNew(SSegmentedControl<EDataflowEditorToolEditOperation>)
 				.ToolTipText(LOCTEXT("BrushTooltip",
 					"Select the operation to apply when using the brush.\n"
-					"Add: applies the current value plus the Strength value to the new value.\n"
-					"Replace: applies the current value minus the Strength value to the new value.\n"
-					"Multiply: applies the current value multiplied by the Strength value to the new value.\n"
-					"Relax: applies the average of the connected (by edge) vertex value to the new vertex value, blended by the Strength."))
+					"Add: Applies the current value plus the value to the new value.\n"
+					"Replace: applies the current value minus the value to the new value.\n"
+					"Multiply: applies the current value multiplied by the value to the new value.\n"
+					"Relax: applies the average of the connected (by edge) vertex value to the new vertex value."))
 				.Value_Lambda([this]()
 					{
 						return ToolProperties.IsValid() ? ToolProperties->BrushProperties.BrushMode : EDataflowEditorToolEditOperation::Add;
@@ -349,30 +348,15 @@ namespace UE::Dataflow::Editor
 		.ValueContent()
 		[
 			SNew(SSpinBox<float>)
-			.MinValue_Lambda([this]() 
-				{ 
-					return Tool.IsValid() ? (Tool->GetBrushMinRadius()) : MinBrushRadius;
-				})
-			.MaxSliderValue_Lambda([this]()
-				{
-					return Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius;
-				})
+			.MinValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMinRadius()) : MinBrushRadius; })
+			.MaxSliderValue_Lambda([this]() { return Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius; })
 			.SupportDynamicSliderMaxValue(true)
-			.Value_Lambda([this]()
-				{
-					// BrushSize is adaptive ( [0,1] range ) , we need to scale it to the max value 
-					const float MaxRadius = Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius;
-					return (ToolProperties.IsValid()) ? (ToolProperties->BrushProperties.BrushSize * MaxRadius) : MaxRadius;
-				})
+			.Value_Lambda([this]() { return (Tool.IsValid()) ? Tool->GetCurrentBrushRadius() : MaxBrushRadius; })
 			.OnValueChanged_Lambda([this](float NewValue)
 				{
-					if (ToolProperties.IsValid())
+					if (Tool.IsValid())
 					{
-						// BrushSize is adaptive ( [0,1] range ), we need to divide by max value to set it 
-						const float MaxRadius = FMath::Max((Tool.IsValid() ? (Tool->GetBrushMaxRadius()) : MaxBrushRadius), MinBrushRadius);
-						ToolProperties->BrushProperties.BrushSize = (NewValue / MaxRadius);
-						FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize)));
-						ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+						Tool->SetBrushRadius(NewValue);
 					}
 				})
 			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
@@ -404,7 +388,7 @@ namespace UE::Dataflow::Editor
 			.MaxValue(1.0f)
 			.MaxSliderValue(1.f)
 			.Value(1.0f)
-			.SupportDynamicSliderMaxValue(true)
+			.SupportDynamicSliderMaxValue(false)
 			.Value_Lambda([this]()
 				{
 					return ToolProperties.IsValid() ? ToolProperties->BrushProperties.AttributeValue : 1.f;
@@ -430,6 +414,44 @@ namespace UE::Dataflow::Editor
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	void FVertexAttributePaintToolDetailCustomization::AddBrushFalloffRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushFalloffCategory", "Brush Falloff"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushFalloffLabel", "Falloff"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushFalloffTooltip", "Amount of falloff in the [0,1] range"))
+			]
+			.ValueContent()
+			[
+				SNew(SSpinBox<float>)
+					.MinValue(0)
+					.MaxValue(1.0f)
+					.MaxSliderValue(1.f)
+					.Value(1.0f)
+					.SupportDynamicSliderMaxValue(false)
+					.Value_Lambda([this]() { return (Tool.IsValid()) ? Tool->GetBrushFalloff() : 1.0f; })
+					.OnValueChanged_Lambda([this](float NewValue)
+						{
+							if (Tool.IsValid())
+							{
+								Tool->SetBrushFalloff(NewValue);
+							}
+						})
+					.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+						{
+							if (ToolProperties.IsValid())
+							{
+								// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
+							}
+						})
+			];
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	void FVertexAttributePaintToolDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const
 	{
 		IDetailCategoryBuilder& BrushCategory = DetailBuilder.EditCategory("Brush", FText::GetEmpty(), ECategoryPriority::Important);
@@ -445,6 +467,9 @@ namespace UE::Dataflow::Editor
 
 			// Brush value field
 			AddBrushValueRow(BrushCategory);
+
+			// Brush value field
+			//AddBrushFalloffRow(BrushCategory);
 		}
 	}
 

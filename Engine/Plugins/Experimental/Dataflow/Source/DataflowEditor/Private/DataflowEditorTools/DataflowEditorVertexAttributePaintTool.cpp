@@ -589,10 +589,23 @@ UBaseDynamicMeshComponent* UDataflowEditorVertexAttributePaintTool::GetSculptMes
 
 void UDataflowEditorVertexAttributePaintTool::SetupBrushEditBehaviorSetup(ULocalTwoAxisPropertyEditInputBehavior& OutBehavior)
 {
-	// map the horizontal behavior to change the brush size
-	UMeshSculptToolBase::MapHorizontalBrushEditBehaviorToBrushSize(OutBehavior);
+	// Map the horizontal behavior to change the brush size 
+	// (we do not want to use the default as we are internal set to use the adapative brush size but external display world radius)
+	//UMeshSculptToolBase::MapHorizontalBrushEditBehaviorToBrushSize(OutBehavior);
 
-	// map the vertical ehavior to change the attribiute value
+	OutBehavior.HorizontalProperty.GetValueFunc = [this]() { return GetCurrentBrushRadius(); };
+	OutBehavior.HorizontalProperty.SetValueFunc = [this](float NewValue) { SetBrushRadius(NewValue); };
+	OutBehavior.HorizontalProperty.MutateDeltaFunc = [this](float Delta)
+		{
+			// Scale delta if brush size is in world units.
+			//return Delta * (BrushProperties->BrushSize.SizeType == EBrushToolSizeType::World ? (CameraState.Position - LastBrushFrameWorld.Origin).Length() : 1.f);
+			return Delta * (CameraState.Position - LastBrushFrameWorld.Origin).Length();
+		};
+	OutBehavior.HorizontalProperty.Name = LOCTEXT("BrushRadius", "Radius");
+	OutBehavior.HorizontalProperty.bEnabled = true;
+
+
+	// map the vertical behavior to change the attribiute value
 	OutBehavior.VerticalProperty.GetValueFunc = [this]()
 		{
 			return ToolProperties->BrushProperties.AttributeValue;
@@ -697,9 +710,6 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	// initialize properties
 	ToolProperties = NewObject<UDataflowEditorVertexAttributePaintToolProperties>(this);
 	{
-		ToolProperties->WatchProperty(ToolProperties->BrushProperties.BrushSize,
-			[this](float NewSize) { UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize = NewSize; });
-		//ToolProperties->BrushProperties.BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
 		ToolProperties->DisplayProperties.ColorRamp.ColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &UDataflowEditorVertexAttributePaintTool::OnColorRampChanged);
 		//ToolProperties->RestoreProperties(this);
 	}
@@ -717,18 +727,6 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = true;
 	UMeshSculptToolBase::BrushProperties->bShowLazyness = false;
 	UMeshSculptToolBase::BrushProperties->FlowRate = 0.0f;
-	UMeshSculptToolBase::BrushProperties->GetOnModified().AddLambda(
-		[this](UObject* InBrushProperties, FProperty* Property)
-		{
-			// make sure we update the settings back from updating the brush using B+Mouse drag
-			if (InBrushProperties == UMeshSculptToolBase::BrushProperties)
-			{
-				if (Property->GetFName() == GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize))
-				{
-					ToolProperties->BrushProperties.BrushSize = UMeshSculptToolBase::BrushProperties->BrushSize.AdaptiveSize;
-				}
-			}
-		});
 	CalculateBrushRadius();
 
 	PaintBrushOpProperties = NewObject<UDataflowVertexAttributePaintBrushOpProps>(this);
@@ -787,6 +785,9 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	ToolProperties->LoadConfig();
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
+
+	//SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
+
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetDataflowEditorContextObject(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject)
@@ -870,72 +871,95 @@ void UDataflowEditorVertexAttributePaintTool::OnPropertyModified(UObject* Proper
 	CalculateBrushRadius();
 }
 
-
-void UDataflowEditorVertexAttributePaintTool::IncreaseBrushRadiusAction()
-{
-	Super::IncreaseBrushRadiusAction();
-	ToolProperties->BrushProperties.BrushSize = BrushProperties->BrushSize.AdaptiveSize;
-	NotifyOfPropertyChangeByTool(ToolProperties);
-}
-
-void UDataflowEditorVertexAttributePaintTool::DecreaseBrushRadiusAction()
-{
-	Super::DecreaseBrushRadiusAction();
-	ToolProperties->BrushProperties.BrushSize = BrushProperties->BrushSize.AdaptiveSize;
-	NotifyOfPropertyChangeByTool(ToolProperties);
-}
-
-void UDataflowEditorVertexAttributePaintTool::IncreaseBrushRadiusSmallStepAction()
-{
-	Super::IncreaseBrushRadiusSmallStepAction();
-	ToolProperties->BrushProperties.BrushSize = BrushProperties->BrushSize.AdaptiveSize;
-	NotifyOfPropertyChangeByTool(ToolProperties);
-}
-
-void UDataflowEditorVertexAttributePaintTool::DecreaseBrushRadiusSmallStepAction()
-{
-	Super::DecreaseBrushRadiusSmallStepAction();
-	ToolProperties->BrushProperties.BrushSize = BrushProperties->BrushSize.AdaptiveSize;
-	NotifyOfPropertyChangeByTool(ToolProperties);
-}
-
 float UDataflowEditorVertexAttributePaintTool::GetBrushMinRadius() const
 {
-	return UMeshSculptToolBase::BrushProperties->BrushSize.WorldSizeRange.Min * 0.5f;
+	return BrushProperties? BrushProperties->BrushSize.WorldSizeRange.Min * 0.5f: 0.001f;
 }
 
 float UDataflowEditorVertexAttributePaintTool::GetBrushMaxRadius() const
 {
-	return UMeshSculptToolBase::BrushProperties->BrushSize.WorldSizeRange.Max * 0.5f;
+	return BrushProperties ? BrushProperties->BrushSize.WorldSizeRange.Max * 0.5f: 20.0f;
+}
+
+float UDataflowEditorVertexAttributePaintTool::GetBrushAdaptiveSize() const
+{
+	return BrushProperties ? BrushProperties->BrushSize.AdaptiveSize : 1.0f;
+}
+
+void UDataflowEditorVertexAttributePaintTool::SetBrushAdaptiveSize(float AdaptiveSize)
+{
+	if (BrushProperties)
+	{
+		if (UMeshSculptToolBase::BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+		{
+			BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(AdaptiveSize, 0.0f, 1.0f);
+		}
+		else
+		{
+			BrushProperties->BrushSize.WorldRadius = FMath::Clamp(AdaptiveSize * GetBrushMaxRadius(), BrushProperties->BrushSize.WorldSizeRange.Min, BrushProperties->BrushSize.WorldSizeRange.Max);
+		}
+		NotifyOfPropertyChangeByTool(BrushProperties);
+		CalculateBrushRadius();
+	}
+}
+
+void UDataflowEditorVertexAttributePaintTool::SetBrushRadius(float NewRadius)
+{
+	if (BrushProperties)
+	{
+		if (UMeshSculptToolBase::BrushProperties->BrushSize.SizeType == EBrushToolSizeType::Adaptive)
+		{
+			BrushProperties->BrushSize.AdaptiveSize = FMath::Clamp(NewRadius / FMath::Max(0.0001f, GetBrushMaxRadius()), 0.0f, 1.0f);
+		}
+		else
+		{
+			BrushProperties->BrushSize.WorldRadius = FMath::Clamp(NewRadius, BrushProperties->BrushSize.WorldSizeRange.Min, BrushProperties->BrushSize.WorldSizeRange.Max);
+		}
+		NotifyOfPropertyChangeByTool(BrushProperties);
+		CalculateBrushRadius();
+	}
+}
+
+float UDataflowEditorVertexAttributePaintTool::GetBrushFalloff() const
+{
+	return BrushProperties ? BrushProperties->BrushFalloffAmount : 1.0f;
+}
+
+void UDataflowEditorVertexAttributePaintTool::SetBrushFalloff(float NewFalloff)
+{
+	if (BrushProperties)
+	{
+		BrushProperties->BrushFalloffAmount = FMath::Clamp(NewFalloff, 0.0f, 1.0f);
+		NotifyOfPropertyChangeByTool(BrushProperties);
+	}
 }
 
 void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEditOperation NewBrushMode)
 {
-	if (ToolProperties)
+	if (ToolProperties && BrushProperties)
 	{
 		const EDataflowEditorToolEditOperation CurrentBrushMode = ToolProperties->BrushProperties.BrushMode;
 		ToolProperties->BrushProperties.BrushMode = NewBrushMode;
 
 		// Save the current brush config 
 		FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
-		BrushConfigToSave.BrushSize = ToolProperties->BrushProperties.BrushSize;
+		BrushConfigToSave.BrushSize = GetBrushAdaptiveSize();
 		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
 		ToolProperties->SetBrushConfig(CurrentBrushMode, BrushConfigToSave);
 
 		// Load the new brush config 
 		const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(NewBrushMode);
-		ToolProperties->BrushProperties.BrushSize = NewBrushConfig.BrushSize;
+		SetBrushAdaptiveSize(NewBrushConfig.BrushSize);
 		ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
 
 		// Send notification for the changed properties
 		FPropertyChangedEvent BrushModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
 		ToolProperties->PostEditChangeProperty(BrushModePropertyChangedEvent);
-		FPropertyChangedEvent BrushSizePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushSize)));
-		ToolProperties->PostEditChangeProperty(BrushSizePropertyChangedEvent);
 		FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
 		ToolProperties->PostEditChangeProperty(ValuePropertyChangedEvent);
 
 		ToolProperties->SaveConfig();
+		BrushProperties->SaveConfig();
 	}
 }
 
