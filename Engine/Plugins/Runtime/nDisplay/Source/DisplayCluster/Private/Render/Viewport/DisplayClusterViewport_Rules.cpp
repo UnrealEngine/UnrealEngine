@@ -95,6 +95,22 @@ static FAutoConsoleVariableRef CVarDisplayClusterPreviewEnableConfiguratorViewSt
 	ECVF_RenderThreadSafe
 );
 
+int32 GDisplayClusterEnableViewStateForLightCard = 1;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableViewStateForLightCard(
+	TEXT("nDisplay.render.ViewState.LightCard"),
+	GDisplayClusterEnableViewStateForLightCard,
+	TEXT("Enable view state for LightCard (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
+int32 GDisplayClusterEnableViewStateForChromakey = 0;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableViewStateForChromakey(
+	TEXT("nDisplay.render.ViewState.Chromakey"),
+	GDisplayClusterEnableViewStateForChromakey,
+	TEXT("Enable view state for Chromakey (0 - disable).\n"),
+	ECVF_RenderThreadSafe
+);
+
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewport
@@ -532,28 +548,22 @@ bool FDisplayClusterViewport::ShouldUseViewStates() const
 	// RenderMode rules
 	switch (Configuration->GetRenderFrameSettings().RenderMode)
 	{
-		// Cluster node rendering
-	case EDisplayClusterRenderFrameMode::Mono:
-	case EDisplayClusterRenderFrameMode::Stereo:
-	case EDisplayClusterRenderFrameMode::SideBySide:
-	case EDisplayClusterRenderFrameMode::TopBottom:
-		// These modes use ViewState from ULocalPLayer, outside of nDisplay.
-		return false;
 
-		// MRQ rendering
+	// MRQ has its own ViewState management.
 	case EDisplayClusterRenderFrameMode::MRQ_Mono:
-		// These modes use ViewState from MRQ, outside of nDisplay.
 		return false;
 
 	// Preview-In-Scene
 	case EDisplayClusterRenderFrameMode::PreviewProxyHitInScene:
 	case EDisplayClusterRenderFrameMode::PreviewInScene:
+
+		// CVar 'nDisplay.preview.EnableViewState' disables ViewState for preview in the scene.
 		if (GDisplayClusterPreviewEnableViewState == 0)
 		{
 			return false;
 		}
 
-		// Disable ViewState for the preview inside the Configurator.
+		// CVar 'nDisplay.preview.EnableConfiguratorViewState' disables ViewState for preview inside the Configurator.
 		if (GDisplayClusterPreviewEnableConfiguratorViewState == 0 && Configuration->IsCurrentWorldHasAnyType(EWorldType::EditorPreview))
 		{
 			return false;
@@ -561,26 +571,24 @@ bool FDisplayClusterViewport::ShouldUseViewStates() const
 
 		break;
 
-		// PIE
-	case EDisplayClusterRenderFrameMode::PIE_Mono:
-	case EDisplayClusterRenderFrameMode::PIE_SideBySide:
-	case EDisplayClusterRenderFrameMode::PIE_TopBottom:
-		// We don't have any rules for PIE rendering
-		break;
-
-
 	default:
+		break;
+	}
+
+	// ICVFX Rules
+
+	// CVar 'nDisplay.render.ViewState.Chromakey' disables ViewState for Chromakey.
+	if (!GDisplayClusterEnableViewStateForChromakey
+	&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Chromakey))
+	{
 		return false;
 	}
 
-	// Viewport type rules
-	switch (RenderSettings.CaptureMode)
+	// CVar 'nDisplay.render.ViewState.LightCard' disables ViewState for LightCard.
+	if (!GDisplayClusterEnableViewStateForLightCard
+		&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard | EDisplayClusterViewportRuntimeICVFXFlags::UVLightcard))
 	{
-	case EDisplayClusterViewportCaptureMode::Chromakey:
 		return false;
-
-	default:
-		break;
 	}
 
 	return true;

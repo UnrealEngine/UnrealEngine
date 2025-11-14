@@ -832,28 +832,42 @@ bool ULocalPlayer::CalcSceneViewInitOptions(
 
 	check(PlayerController && PlayerController->GetWorld());
 
-	const uint32 ViewIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
+	// True when this view should use a device-managed ViewState.
+	const bool bUseExternalViewState = GEngine->IsStereoscopic3D(Viewport)
+		&& GEngine->StereoRenderingDevice->HasExternalViewState(StereoViewIndex);
 
-	// Make sure the ViewStates array has enough elements for the given ViewIndex.
+	if (!bUseExternalViewState)
 	{
-		const int32 RequiredViewStates = (ViewIndex + 1) - ViewStates.Num();
-		
-		if (RequiredViewStates > 0)
+		const uint32 ViewIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
+
+		// Make sure the ViewStates array has enough elements for the given ViewIndex.
 		{
-			ViewStates.AddDefaulted(RequiredViewStates);		
+			const int32 RequiredViewStates = (ViewIndex + 1) - ViewStates.Num();
+
+			if (RequiredViewStates > 0)
+			{
+				ViewStates.AddDefaulted(RequiredViewStates);
+			}
 		}
-	}
 
-	// Allocate the current ViewState if necessary
-	if (ViewStates[ViewIndex].GetReference() == nullptr)
+		// Allocate the current ViewState if necessary
+		if (ViewStates[ViewIndex].GetReference() == nullptr)
+		{
+			const UWorld* CurrentWorld = GetWorld();
+			const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
+
+			ViewStates[ViewIndex].Allocate(FeatureLevel);
+		}
+
+		// Use ViewState from ULocalPlayer
+		ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetReference();
+	}
+	else
 	{
-		const UWorld* CurrentWorld = GetWorld();
-		const ERHIFeatureLevel::Type FeatureLevel = CurrentWorld ? CurrentWorld->GetFeatureLevel() : GMaxRHIFeatureLevel;
-
-		ViewStates[ViewIndex].Allocate(FeatureLevel);
+		// Use ViewState from IStereoRendering
+		ViewInitOptions.SceneViewStateInterface = GEngine->StereoRenderingDevice->GetExternalViewState(StereoViewIndex);
 	}
 
-	ViewInitOptions.SceneViewStateInterface = ViewStates[ViewIndex].GetReference();
 	ViewInitOptions.ViewActor = PlayerController->GetViewTarget();
 
 	// TODO: Switch to GetLocalPlayerIndex during GetControllerId deprecation, this is only used by MotionControllerComponent

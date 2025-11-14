@@ -128,7 +128,10 @@ private:
 
 public:
 	virtual IDisplayClusterViewport* FindViewport(const FString& InViewportId) const override;
-	virtual IDisplayClusterViewport* FindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const override;
+	virtual IDisplayClusterViewport* FindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const override
+	{
+		return ImplFindViewport(ViewIndex, OutContextNum);
+	}
 
 	virtual const TArrayView<TSharedPtr<IDisplayClusterViewport, ESPMode::ThreadSafe>> GetCurrentRenderFrameViewports() const override
 	{
@@ -172,6 +175,8 @@ public:
 	FDisplayClusterViewport* CreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
 	bool                     DeleteViewport(const FString& ViewportId);
 
+	FDisplayClusterViewport* ImplFindViewport(const int32 ViewIndex, uint32* OutContextNum = nullptr) const;
+
 	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplCreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
 	TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> ImplFindViewport(const FString& InViewportId) const;
 	void ImplDeleteViewport(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InExistViewport);
@@ -184,8 +189,16 @@ public:
 		return ViewportManagerProxy;
 	}
 
-	/** Return initial StereoViewIndex for the input viewport. */
-	int32 FindFirstViewportStereoViewIndex(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const;
+	/** 
+	* Gets the unique StereoViewIndex base for the viewport.
+	* Each StereoViewIndexBase has a distance to others equal to ViewPerViewportAmount.
+	* 
+	* Note: This function has been renamed. Its previous name was FindFirstViewportStereoViewIndex().
+	*
+	* @param InViewport - viewport asked for a StereoViewIndex base
+	* @return StereoViewIndex base or INDEX_NONE, if the viewport cannot be rendered.
+	*/
+	int32 GetViewportStereoViewIndexBase(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const;
 
 	/** Returns true if the final color is renderable (to support preview in scene). */
 	bool ShouldRenderFinalColor() const;

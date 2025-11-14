@@ -8,6 +8,17 @@
 
 struct FDisplayClusterViewportStereoscopicPass
 {
+	// Base of the reserved StereoViewIndex range for nDisplay; engine indices are below this.
+	static constexpr int32 StereoViewIndexBase = 100;
+
+	/**
+	* True if this view index falls in the nDisplay-reserved range.
+	*/
+	inline static bool IsValidStereoViewIndex(const int32 ViewIndex)
+	{
+		return ViewIndex >= StereoViewIndexBase;
+	}
+
 	// 'EStereoscopicPass': Stereoscopic rendering passes.
 	// FULL implies stereoscopic rendering isn't enabled for this pass
 	// PRIMARY implies the view needs its own pass, while SECONDARY implies the view can be instanced

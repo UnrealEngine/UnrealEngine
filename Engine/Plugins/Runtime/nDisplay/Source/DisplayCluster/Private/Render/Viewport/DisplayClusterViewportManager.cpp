@@ -5,6 +5,7 @@
 #include "Render/Viewport/DisplayClusterViewportManagerViewExtension.h"
 #include "Render/Viewport/DisplayClusterViewportManagerViewPointExtension.h"
 #include "Render/Viewport/DisplayClusterViewportFrameStatsViewExtension.h"
+#include "Render/Viewport/DisplayClusterViewportStereoscopicPass.h"
 
 #include "Render/Viewport/Preview/DisplayClusterViewportManagerPreview.h"
 #include "Render/Viewport/Preview/DisplayClusterViewportPreview.h"
@@ -570,7 +571,7 @@ void FDisplayClusterViewportManager::UnregisterCallbacks()
 #endif
 }
 
-int32 FDisplayClusterViewportManager::FindFirstViewportStereoViewIndex(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const
+int32 FDisplayClusterViewportManager::GetViewportStereoViewIndexBase(const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& InViewport) const
 {
 	const int32 ViewPerViewportAmount = Configuration->GetRenderFrameSettings().GetViewPerViewportAmount();
 	if (InViewport.IsValid() && ViewPerViewportAmount > 0)
@@ -578,10 +579,14 @@ int32 FDisplayClusterViewportManager::FindFirstViewportStereoViewIndex(const TSh
 		const int32 ViewportIndex = ImplGetEntireClusterViewports().Find(InViewport);
 		if (ViewportIndex != INDEX_NONE)
 		{
-			// Begin from 1, because INDEX_NONE use ViewState[0] in LocalPlayer.cpp:786
-			const int32 FirstViewportStereoViewIndex = (ViewportIndex * ViewPerViewportAmount) + 1;
+			// Calculate the unique StereoViewIndex base for the viewport.
+			const int32 ViewportStereoViewIndexBase =
+				// Each StereoViewIndexBase has a distance to others equal to ViewPerViewportAmount.
+				(ViewportIndex * ViewPerViewportAmount)
+				//  Shifts to the nDisplay range; engine indices are below this.
+				+ FDisplayClusterViewportStereoscopicPass::StereoViewIndexBase;
 
-			return FirstViewportStereoViewIndex;
+			return ViewportStereoViewIndexBase;
 		}
 	}
 
@@ -628,8 +633,8 @@ bool FDisplayClusterViewportManager::BeginNewFrame(FViewport* InViewport, FDispl
 			continue;
 		}
 
-		const int32 FirstViewportStereoViewIndex = FindFirstViewportStereoViewIndex(ViewportIt);
-		if (FirstViewportStereoViewIndex != INDEX_NONE)
+		const int32 ViewportStereoViewIndexBase = GetViewportStereoViewIndexBase(ViewportIt);
+		if (ViewportStereoViewIndexBase != INDEX_NONE)
 		{
 			// Save orig viewport contexts
 			TArray<FDisplayClusterViewport_Context> PrevContexts;
@@ -640,7 +645,7 @@ bool FDisplayClusterViewportManager::BeginNewFrame(FViewport* InViewport, FDispl
 				ViewportIt->GetProjectionPolicy()->BeginUpdateFrameContexts(ViewportIt.Get());
 			}
 
-			ViewportIt->UpdateFrameContexts(FirstViewportStereoViewIndex);
+			ViewportIt->UpdateFrameContexts(ViewportStereoViewIndexBase);
 
 			if (ViewportIt->GetProjectionPolicy().IsValid())
 			{
@@ -1045,21 +1050,18 @@ void FDisplayClusterViewportManager::ImplDeleteViewport(const TSharedPtr<FDispla
 	ResetSceneRenderTargetSize();
 }
 
-IDisplayClusterViewport* FDisplayClusterViewportManager::FindViewport(const int32 ViewIndex, uint32* OutContextNum) const
+FDisplayClusterViewport* FDisplayClusterViewportManager::ImplFindViewport(const int32 StereoViewIndex, uint32* OutContextNum) const
 {
 	check(IsInGameThread());
 
-	// ViewIndex == eSSE_MONOSCOPIC(-1) is a special case called for ISR culling math.
-	// Since nDisplay is not ISR compatible, we ignore this request. This won't be neccessary once
-	// we stop using nDisplay as a stereoscopic rendering device (IStereoRendering).
-	if (ViewIndex < 0)
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
 	{
 		return nullptr;
 	}
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ImplGetEntireClusterViewports())
 	{
-		if (ViewportIt.IsValid() && ViewportIt->FindContext(ViewIndex, OutContextNum))
+		if (ViewportIt.IsValid() && ViewportIt->FindContext(StereoViewIndex, OutContextNum))
 		{
 			return ViewportIt.Get();
 		}

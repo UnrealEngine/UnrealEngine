@@ -26,6 +26,7 @@
 #include "Render/Viewport/RenderTarget/DisplayClusterRenderTargetResource.h"
 #include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
+#include "Render/Viewport/DisplayClusterViewportStereoscopicPass.h"
 
 #include "Misc/DisplayClusterLog.h"
 
@@ -732,10 +733,7 @@ FDisplayClusterViewportProxy* FDisplayClusterViewportManagerProxy::ImplFindViewp
 {
 	check(IsInRenderingThread());
 	
-	// ViewIndex == eSSE_MONOSCOPIC(-1) is a special case called for ISR culling math.
-	// Since nDisplay is not ISR compatible, we ignore this request. This won't be neccessary once
-	// we stop using nDisplay as a stereoscopic rendering device (IStereoRendering).
-	if (StereoViewIndex < 0)
+	if (!FDisplayClusterViewportStereoscopicPass::IsValidStereoViewIndex(StereoViewIndex))
 	{
 		return nullptr;
 	}

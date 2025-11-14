@@ -17,7 +17,7 @@
 
 class IDisplayClusterPostProcess;
 class FDisplayClusterPresentationBase;
-class IDisplayClusterViewportManager;
+class FDisplayClusterViewportManager;
 class FDisplayClusterViewportManagerProxy;
 class FSceneView;
 
@@ -61,6 +61,10 @@ public:
 	virtual void AdjustViewRect(int32 ViewIndex, int32& X, int32& Y, uint32& SizeX, uint32& SizeY) const override;
 	virtual void CalculateStereoViewOffset(const int32 ViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation) override;
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const override;
+	
+	virtual bool HasExternalViewState(const int32 ViewIndex) const override;
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex) override;
+
 	virtual void RenderTexture_RenderThread(class FRDGBuilder& GraphBuilder, FRDGTextureRef BackBuffer, FRDGTextureRef SrcTexture, FVector2f WindowSize) const override;
 
 	// So far, we don’t need any region bounds
@@ -100,14 +104,14 @@ protected:
 	virtual void EndFinalPostprocessSettings(struct FPostProcessSettings* FinalPostProcessingSettings, const enum EStereoscopicPass StereoPassType, const int32 StereoViewIndex) override;
 
 	/** Get a pointer to the DC ViewportManager if it still exists. */
-	IDisplayClusterViewportManager* GetViewportManager() const;
+	FDisplayClusterViewportManager* GetViewportManager() const;
 
 	/** Get a pointer to the DC ViewportManagerProxy if it still exists. */
 	FDisplayClusterViewportManagerProxy* GetViewportManagerProxy_RenderThread() const;
 
 private:
 	// Pointer to the DC ViewportManager from the active DCRA that is currently being used for rendering.
-	TWeakPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe> ViewportManagerWeakPtr;
+	TWeakPtr<FDisplayClusterViewportManager, ESPMode::ThreadSafe> ViewportManagerWeakPtr;
 
 	// Pointer to the DC ViewportManagerProxy from the active DCRA that is currently being used for rendering.
 	mutable TWeakPtr<FDisplayClusterViewportManagerProxy, ESPMode::ThreadSafe> ViewportManagerProxyWeakPtr;

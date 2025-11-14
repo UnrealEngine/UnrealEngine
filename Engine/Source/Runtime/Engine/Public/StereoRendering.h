@@ -12,6 +12,7 @@
 class FSceneView;
 class IStereoLayers;
 class IStereoRenderTargetManager;
+class FSceneViewStateInterface;
 
 /**
 * Stereoscopic rendering passes.  FULL implies stereoscopic rendering isn't enabled for this pass
@@ -159,6 +160,25 @@ public:
 	 * Specifying eSSE_MONOSCOPIC for the view index returns a center projection matrix encompassing all views
 	 */
 	virtual FMatrix GetStereoProjectionMatrix(const int32 ViewIndex) const = 0;
+
+
+	/**
+	* True if the device manages the ViewState for the specified view index.
+	*/
+	virtual bool HasExternalViewState(const int32 ViewIndex) const
+	{
+		return false;
+	}
+
+	/**
+	* Gets a ViewState for the device, given the specified view index.
+	* Note: The device may return nullptr, but it is expected to configure
+	*       rendering properly (disable TemporalAA, Postprocessing, etc.).
+	*/
+	virtual FSceneViewStateInterface* GetExternalViewState(const int32 ViewIndex)
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Sets view-specific params (such as view projection matrix) for the canvas.
