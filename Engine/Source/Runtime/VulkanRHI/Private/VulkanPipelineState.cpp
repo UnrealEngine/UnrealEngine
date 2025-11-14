@@ -41,14 +41,12 @@ static bool ShouldAlwaysWriteDescriptors()
 
 FVulkanComputePipelineDescriptorState::FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipeline* InComputePipeline)
 	: FVulkanCommonPipelineDescriptorState(InDevice, ShaderStage::NumComputeStages, InComputePipeline->UsesBindless())
-	, PackedUniformBuffersMask(0)
-	, PackedUniformBuffersDirty(0)
 	, ComputePipeline(InComputePipeline)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
 	check(InComputePipeline);
 	const FVulkanShaderHeader& CodeHeader = InComputePipeline->GetShaderCodeHeader();
-	PackedUniformBuffers.Init(CodeHeader, PackedUniformBuffersMask);
+	PackedUniformBufferState.Init(CodeHeader);
 
 	DescriptorSetsLayout = &InComputePipeline->GetLayout().GetDescriptorSetsLayout();
 
@@ -192,13 +190,13 @@ bool FVulkanComputePipelineDescriptorState::InternalUpdateDescriptorSets(FVulkan
 		return false;
 	}
 
-	if (PackedUniformBuffersDirty != 0)
+	if (PackedUniformBufferState.Dirty != 0)
 	{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanApplyPackedUniformBuffers);
 #endif
-		SubmitPackedUniformBuffers<bUseDynamicGlobalUBs>(DSWriter[ShaderStage::Compute], UpdatePackedUniformBuffers(PackedUniformBuffers, Context));
-		PackedUniformBuffersDirty = 0;
+		SubmitPackedUniformBuffers<bUseDynamicGlobalUBs>(DSWriter[ShaderStage::Compute], UpdatePackedUniformBuffers(PackedUniformBufferState.UniformBuffers, Context));
+		PackedUniformBufferState.Dirty = 0;
 	}
 
 	// We are not using UseVulkanDescriptorCache() for compute pipelines
@@ -255,10 +253,10 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 	VkDescriptorBufferInfo ConstantBufferInfo;
 
 	// UBs are currently set from a fresh batch of descriptors for every call, so ignore PackedUniformBuffersDirty
-	check(PackedUniformBuffersMask <= 1);
-	if (PackedUniformBuffersMask != 0)
+	check(PackedUniformBufferState.Mask <= 1);
+	if (PackedUniformBufferState.Mask != 0)
 	{
-		const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBuffers.GetBuffer();
+		const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBufferState.UniformBuffers.GetBuffer();
 		const int32 UBSize = StagedUniformBuffer.Num();
 		const VkDeviceSize UBOffsetAlignment = Device.GetLimits().minUniformBufferOffsetAlignment;
 
@@ -278,7 +276,7 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 		ConstantBufferInfo.offset = TempAllocation.Offset;
 		ConstantBufferInfo.range = UBSize;
 
-		PackedUniformBuffersDirty = 0;
+		PackedUniformBufferState.Dirty = 0;
 	}
 
 	// Send to descriptor manager
@@ -290,8 +288,6 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 	, GfxPipeline(InGfxPipeline)
 {
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
-	FMemory::Memzero(PackedUniformBuffersMask);
-	FMemory::Memzero(PackedUniformBuffersDirty);
 
 	check(InGfxPipeline && InGfxPipeline->Layout && InGfxPipeline->Layout->IsGfxLayout());
 	DescriptorSetsLayout = &InGfxPipeline->Layout->GetDescriptorSetsLayout();
@@ -302,62 +298,46 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 	TStaticArray<const FVulkanShaderHeader*, ShaderStage::NumGraphicsStages> StageHeaders(InPlace, nullptr);
 
-	uint64 VertexShaderKey = InGfxPipeline->GetShaderKey(SF_Vertex);
-	if (VertexShaderKey)
+	auto InitStage = [this, &StageHeaders](const FVulkanShader* InShader, ShaderStage::EStage InStage)
 	{
-		const FVulkanVertexShader* VertexShader = ShaderFactory.LookupShader<FVulkanVertexShader>(InGfxPipeline->GetShaderKey(SF_Vertex));
-		check(VertexShader);
+		check(InShader);
 
-		PackedUniformBuffers[ShaderStage::Vertex].Init(VertexShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Vertex]);
-		UsedSetsMask |= VertexShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Vertex) : 0u;
-		StageHeaders[ShaderStage::Vertex] = &VertexShader->GetCodeHeader();
+		PackedUniformBufferStates[InStage].Init(InShader->GetCodeHeader());
+		UsedSetsMask |= InShader->GetCodeHeader().Bindings.Num() ? (1u << InStage) : 0u;
+		StageHeaders[InStage] = &InShader->GetCodeHeader();
+	};
+
+	if (uint64 VertexShaderKey = InGfxPipeline->GetShaderKey(SF_Vertex))
+	{
+		const FVulkanVertexShader* VertexShader = ShaderFactory.LookupShader<FVulkanVertexShader>(VertexShaderKey);
+		InitStage(VertexShader, ShaderStage::Vertex);
 	}
 
-	uint64 PixelShaderKey = InGfxPipeline->GetShaderKey(SF_Pixel);
-	if (PixelShaderKey)
+	if (uint64 PixelShaderKey = InGfxPipeline->GetShaderKey(SF_Pixel))
 	{
 		const FVulkanPixelShader* PixelShader = ShaderFactory.LookupShader<FVulkanPixelShader>(PixelShaderKey);
-		check(PixelShader);
-
-		PackedUniformBuffers[ShaderStage::Pixel].Init(PixelShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Pixel]);
-		UsedSetsMask |= PixelShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Pixel) : 0u;
-		StageHeaders[ShaderStage::Pixel] = &PixelShader->GetCodeHeader();
+		InitStage(PixelShader, ShaderStage::Pixel);
 	}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	uint64 MeshShaderKey = InGfxPipeline->GetShaderKey(SF_Mesh);
-	if (MeshShaderKey)
+	if (uint64 MeshShaderKey = InGfxPipeline->GetShaderKey(SF_Mesh))
 	{
 		const FVulkanMeshShader* MeshShader = ShaderFactory.LookupShader<FVulkanMeshShader>(MeshShaderKey);
-		check(MeshShader);
-
-		PackedUniformBuffers[ShaderStage::Mesh].Init(MeshShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Mesh]);
-		UsedSetsMask |= MeshShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Mesh) : 0u;
-		StageHeaders[ShaderStage::Mesh] = &MeshShader->GetCodeHeader();
+		InitStage(MeshShader, ShaderStage::Mesh);
 	}
 
-	uint64 TaskShaderKey = InGfxPipeline->GetShaderKey(SF_Amplification);
-	if (TaskShaderKey)
+	if (uint64 TaskShaderKey = InGfxPipeline->GetShaderKey(SF_Amplification))
 	{
 		const FVulkanTaskShader* TaskShader = ShaderFactory.LookupShader<FVulkanTaskShader>(TaskShaderKey);
-		check(TaskShader);
-
-		PackedUniformBuffers[ShaderStage::Task].Init(TaskShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Task]);
-		UsedSetsMask |= TaskShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Task) : 0u;
-		StageHeaders[ShaderStage::Task] = &TaskShader->GetCodeHeader();
+		InitStage(TaskShader, ShaderStage::Task);
 	}
 #endif
 
 #if VULKAN_SUPPORTS_GEOMETRY_SHADERS
-	uint64 GeometryShaderKey = InGfxPipeline->GetShaderKey(SF_Geometry);
-	if (GeometryShaderKey)
+	if (uint64 GeometryShaderKey = InGfxPipeline->GetShaderKey(SF_Geometry))
 	{
 		const FVulkanGeometryShader* GeometryShader = ShaderFactory.LookupShader<FVulkanGeometryShader>(GeometryShaderKey);
-		check(GeometryShader);
-
-		PackedUniformBuffers[ShaderStage::Geometry].Init(GeometryShader->GetCodeHeader(), PackedUniformBuffersMask[ShaderStage::Geometry]);
-		UsedSetsMask |= GeometryShader->GetCodeHeader().Bindings.Num() ? (1u << ShaderStage::Geometry) : 0u;
-		StageHeaders[ShaderStage::Geometry] = &GeometryShader->GetCodeHeader();
+		InitStage(GeometryShader, ShaderStage::Geometry);
 	}
 #endif
 
@@ -368,8 +348,7 @@ FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(F
 
 	for (int32 StageIndex = 0; StageIndex < StageHeaders.Num(); ++StageIndex)
 	{
-		const FVulkanShaderHeader* CodeHeader = StageHeaders[StageIndex];
-		if (CodeHeader)
+		if (const FVulkanShaderHeader* CodeHeader = StageHeaders[StageIndex])
 		{
 			for (const FVulkanShaderHeader::FGlobalSamplerInfo& GlobalSamplerInfo : CodeHeader->GlobalSamplerInfos)
 			{
@@ -400,10 +379,11 @@ bool FVulkanGraphicsPipelineDescriptorState::InternalUpdateDescriptorSets(FVulka
 #endif
 		for (int32 Stage = 0; Stage < ShaderStage::NumGraphicsStages; ++Stage)
 		{
-			if (PackedUniformBuffersDirty[Stage] != 0)
+			FVulkanPackedUniformBufferState& State = PackedUniformBufferStates[Stage];
+			if (State.Dirty != 0)
 			{
-				MarkDirty(SubmitPackedUniformBuffers<bUseDynamicGlobalUBs>(DSWriter[Stage], UpdatePackedUniformBuffers(PackedUniformBuffers[Stage], Context)));
-				PackedUniformBuffersDirty[Stage] = 0;
+				MarkDirty(SubmitPackedUniformBuffers<bUseDynamicGlobalUBs>(DSWriter[Stage], UpdatePackedUniformBuffers(State.UniformBuffers, Context)));
+				State.Dirty = 0;
 			}
 		}
 	}
@@ -518,10 +498,12 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 			}
 
 			// UBs are currently set from a fresh batch of descriptors for every call, so ignore PackedUniformBuffersDirty
-			check(PackedUniformBuffersMask[Stage] <= 1);
-			if ((UBIndex == 0) && (PackedUniformBuffersMask[Stage] != 0))
+			FVulkanPackedUniformBufferState& State = PackedUniformBufferStates[Stage];
+
+			check(State.Mask <= 1);
+			if (UBIndex == 0 && State.Mask != 0)
 			{
-				const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = PackedUniformBuffers[Stage].GetBuffer();
+				const FPackedUniformBuffers::FPackedBuffer& StagedUniformBuffer = State.UniformBuffers.GetBuffer();
 				const int32 UBSize = StagedUniformBuffer.Num();
 
 				VulkanRHI::FVulkanAllocation TempAllocation;
@@ -536,7 +518,7 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 				ConstantBufferInfo.offset = TempAllocation.Offset;
 				ConstantBufferInfo.range = UBSize;
 
-				PackedUniformBuffersDirty[Stage] = 0;
+				State.Dirty = 0;
 			}
 		}
 	}

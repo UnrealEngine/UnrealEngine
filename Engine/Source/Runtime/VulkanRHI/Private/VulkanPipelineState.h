@@ -177,6 +177,27 @@ protected:
 	const bool bUseBindless;
 };
 
+struct FVulkanPackedUniformBufferState
+{
+	FPackedUniformBuffers UniformBuffers;
+	uint32 Mask = 0;
+	uint32 Dirty = 0;
+
+	void Init(const FVulkanShaderHeader& CodeHeader)
+	{
+		UniformBuffers.Init(CodeHeader, Mask);
+	}
+
+	void Reset()
+	{
+		Dirty = Mask;
+	}
+
+	void SetParameter(uint32 ByteOffset, uint32 NumBytes, const void* NewValue)
+	{
+		UniformBuffers.SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, Dirty);
+	}
+};
 
 class FVulkanComputePipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
@@ -190,41 +211,39 @@ public:
 	void Reset()
 	{
 		FVulkanCommonPipelineDescriptorState::Reset();
-		PackedUniformBuffersDirty = PackedUniformBuffersMask;
+		PackedUniformBufferState.Reset();
 	}
 
-	inline void SetPackedGlobalShaderParameter(uint32 BufferIndex, uint32 ByteOffset, uint32 NumBytes, const void* NewValue)
+	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
-		check(BufferIndex == 0);
-		PackedUniformBuffers.SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty);
+		return PackedUniformBufferState;
+	}
+
+	void SetParameter(uint32 ByteOffset, uint32 NumBytes, const void* NewValue)
+	{
+		PackedUniformBufferState.SetParameter(ByteOffset, NumBytes, NewValue);
 	}
 
 	bool UpdateDescriptorSets(FVulkanCommandListContext& Context)
 	{
 		check(!bUseBindless);
-
-		const bool bUseDynamicGlobalUBs = (GDynamicGlobalUBs->GetInt() > 0);
-		if (bUseDynamicGlobalUBs)
+		if (GDynamicGlobalUBs->GetInt() > 0)
 		{
 			return InternalUpdateDescriptorSets<true>(Context);
 		}
-		else
-		{
-			return InternalUpdateDescriptorSets<false>(Context);
-		}
+
+		return InternalUpdateDescriptorSets<false>(Context);
 	}
 
 	void UpdateBindlessDescriptors(FVulkanCommandListContext& Context);
 
-	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
+	void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
 		Bind(CmdBuffer, ComputePipeline->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
 	}
 
 protected:
-	FPackedUniformBuffers PackedUniformBuffers;
-	uint32 PackedUniformBuffersMask;
-	uint32 PackedUniformBuffersDirty;
+	FVulkanPackedUniformBufferState PackedUniformBufferState;
 
 	FVulkanComputePipeline* ComputePipeline;
 
@@ -244,10 +263,14 @@ public:
 		GfxPipeline->Release();
 	}
 
-	inline void SetPackedGlobalShaderParameter(uint8 Stage, uint32 BufferIndex, uint32 ByteOffset, uint32 NumBytes, const void* NewValue)
+	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
-		check(BufferIndex == 0);
-		PackedUniformBuffers[Stage].SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty[Stage]);
+		return PackedUniformBufferStates[Stage];
+	}
+
+	void SetParameter(uint8 Stage, uint32 ByteOffset, uint32 NumBytes, const void* NewValue)
+	{
+		PackedUniformBufferStates[Stage].SetParameter(ByteOffset, NumBytes, NewValue);
 	}
 
 	bool UpdateDescriptorSets(FVulkanCommandListContext& Context)
@@ -274,15 +297,17 @@ public:
 
 	void Reset()
 	{
-		FMemory::Memcpy(PackedUniformBuffersDirty, PackedUniformBuffersMask);
+		for (FVulkanPackedUniformBufferState& State : PackedUniformBufferStates)
+		{
+			State.Reset();
+		}
+
 		FVulkanCommonPipelineDescriptorState::Reset();
 		bIsResourcesDirty = true;
 	}
 
 protected:
-	TStaticArray<FPackedUniformBuffers, ShaderStage::NumGraphicsStages> PackedUniformBuffers;
-	TStaticArray<uint32, ShaderStage::NumGraphicsStages> PackedUniformBuffersMask;
-	TStaticArray<uint32, ShaderStage::NumGraphicsStages> PackedUniformBuffersDirty;
+	TStaticArray<FVulkanPackedUniformBufferState, ShaderStage::NumGraphicsStages> PackedUniformBufferStates;
 
 	FVulkanGraphicsPipelineState* GfxPipeline;
 

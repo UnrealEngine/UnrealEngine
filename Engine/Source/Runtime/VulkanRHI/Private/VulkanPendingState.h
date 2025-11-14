@@ -61,38 +61,9 @@ public:
 		return CurrentPipeline ? ResourceCast(CurrentPipeline->GetComputeShader()) : nullptr;
 	}
 
-	void SetUAVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV);
-
-	inline void SetUAVForStage(uint32 UAVIndex, FVulkanUnorderedAccessView* UAV)
+	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
-		SetUAVForUBResource(ShaderStage::Compute, UAVIndex, UAV);
-	}
-
-	inline void SetTextureForStage(uint32 TextureIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
-	{
-		CurrentState->SetTexture(ShaderStage::Compute, TextureIndex, Texture, Layout);
-	}
-
-	inline void SetSamplerStateForStage(uint32 SamplerIndex, FVulkanSamplerState* Sampler)
-	{
-		CurrentState->SetSamplerState(ShaderStage::Compute, SamplerIndex, Sampler);
-	}
-
-	inline void SetTextureForUBResource(int32 DescriptorSet, uint32 BindingIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
-	{
-		CurrentState->SetTexture(DescriptorSet, BindingIndex, Texture, Layout);
-	}
-
-	void SetSRVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV);
-
-	inline void SetSRVForStage(uint32 SRVIndex, FVulkanShaderResourceView* SRV)
-	{
-		SetSRVForUBResource(ShaderStage::Compute, SRVIndex, SRV);
-	}
-
-	inline void SetPackedGlobalShaderParameter(uint32 BufferIndex, uint32 Offset, uint32 NumBytes, const void* NewValue)
-	{
-		CurrentState->SetPackedGlobalShaderParameter(BufferIndex, Offset, NumBytes, NewValue);
+		return CurrentState->GetUniformBuffers(Stage);
 	}
 
 	inline void SetSamplerStateForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanSamplerState* Sampler)
@@ -103,6 +74,11 @@ public:
 	void NotifyDeletedPipeline(FVulkanComputePipeline* Pipeline)
 	{
 		PipelineStates.Remove(Pipeline);
+	}
+
+	FVulkanComputePipelineDescriptorState& GetCurrentState()
+	{
+		return *CurrentState;
 	}
 
 protected:
@@ -237,49 +213,15 @@ public:
 		CurrentPipeline->Bind(CmdBuffer);
 	}
 
-	void SetTextureForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
-	{
-		CurrentState->SetTexture(Stage, ParameterIndex, Texture, Layout);
-	}
-
-	void SetTextureForUBResource(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
-	{
-		CurrentState->SetTexture(DescriptorSet, BindingIndex, Texture, Layout);
-	}
-
 	template<bool bDynamic>
 	void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer)
 	{
 		CurrentState->SetUniformBuffer<bDynamic>(DescriptorSet, BindingIndex, UniformBuffer);
 	}
 
-	void SetUAVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV);
-
-	void SetUAVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanUnorderedAccessView* UAV)
+	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
-		SetUAVForUBResource(Stage, ParameterIndex, UAV);
-	}
-
-	void SetSRVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV);
-
-	void SetSRVForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanShaderResourceView* SRV)
-	{
-		SetSRVForUBResource(Stage, ParameterIndex, SRV);
-	}
-
-	void SetSamplerStateForStage(ShaderStage::EStage Stage, uint32 ParameterIndex, FVulkanSamplerState* Sampler)
-	{
-		CurrentState->SetSamplerState(Stage, ParameterIndex, Sampler);
-	}
-
-	void SetSamplerStateForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanSamplerState* Sampler)
-	{
-		CurrentState->SetSamplerState(DescriptorSet, BindingIndex, Sampler);
-	}
-
-	void SetPackedGlobalShaderParameter(ShaderStage::EStage Stage, uint32 BufferIndex, uint32 Offset, uint32 NumBytes, const void* NewValue)
-	{
-		CurrentState->SetPackedGlobalShaderParameter(Stage, BufferIndex, Offset, NumBytes, NewValue);
+		return CurrentState->GetUniformBuffers(Stage);
 	}
 
 	void PrepareForDraw(FVulkanCommandListContext& Context);
@@ -299,6 +241,11 @@ public:
 	void NotifyDeletedPipeline(FVulkanGraphicsPipelineState* Pipeline)
 	{
 		PipelineStates.Remove(Pipeline);
+	}
+
+	FVulkanGraphicsPipelineDescriptorState& GetCurrentState()
+	{
+		return *CurrentState;
 	}
 
 protected:

@@ -329,19 +329,6 @@ FVulkanPendingComputeState::~FVulkanPendingComputeState()
 	}
 }
 
-void FVulkanPendingComputeState::SetSRVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
-{
-	check(SRV);
-	CurrentState->SetSRV(true, DescriptorSet, BindingIndex, SRV);
-}
-
-void FVulkanPendingComputeState::SetUAVForUBResource(uint32 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
-{
-	check(UAV);
-	CurrentState->SetUAV(true, DescriptorSet, BindingIndex, UAV);
-}
-
-
 void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& Context)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
@@ -885,17 +872,6 @@ void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuf
 	}
 }
 
-void FVulkanPendingGfxState::SetSRVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV)
-{
-	check(SRV);
-	CurrentState->SetSRV(false, DescriptorSet, BindingIndex, SRV);
-}
-
-void FVulkanPendingGfxState::SetUAVForUBResource(uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV)
-{
-	check(UAV);
-	CurrentState->SetUAV(false, DescriptorSet, BindingIndex, UAV);
-}
 
 int32 GDSetCacheTargetSetsPerPool = 4096;
 FAutoConsoleVariableRef CVarDSetCacheTargetSetsPerPool(

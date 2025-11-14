@@ -121,22 +121,22 @@ void FVulkanCommandListContext::RHISetStreamSource(uint32 StreamIndex, FRHIBuffe
 	}
 }
 
-template <class PendingStateType>
 struct FVulkanResourceBinder
 {
 	FVulkanCommandListContext& Context;
 	const EShaderFrequency Frequency;
 	const ShaderStage::EStage Stage;
-	PendingStateType* PendingState;
+	FVulkanCommonPipelineDescriptorState& State;
 
 	// Even if no resource are bound when bindless is enabled, we still need to process the Resource Table to go through proper validation
 	const bool bBindless;
 
+	template <class PendingStateType>
 	FVulkanResourceBinder(FVulkanCommandListContext& InContext, EShaderFrequency InFrequency, PendingStateType* InPendingState, bool InUsesBindless)
 		: Context(InContext)
 		, Frequency(InFrequency)
 		, Stage((InFrequency == SF_Compute) ? ShaderStage::Compute : ShaderStage::GetStageForFrequency(InFrequency))
-		, PendingState(InPendingState)
+		, State(InPendingState->GetCurrentState())
 		, bBindless(InUsesBindless)
 	{
 	}
@@ -150,7 +150,7 @@ struct FVulkanResourceBinder
 
 		if (!bBindless)
 		{
-			PendingState->SetUAVForUBResource(Stage, Index, ResourceCast(UAV));
+			State.SetUAV(Frequency == SF_Compute, Stage, Index, ResourceCast(UAV));
 		}
 	}
 
@@ -158,7 +158,7 @@ struct FVulkanResourceBinder
 	{
 		if (!bBindless)
 		{
-			PendingState->SetSRVForUBResource(Stage, Index, ResourceCast(SRV));
+			State.SetSRV(Frequency == SF_Compute, Stage, Index, ResourceCast(SRV));
 		}
 	}
 
@@ -169,7 +169,7 @@ struct FVulkanResourceBinder
 			FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
 			const ERHIAccess RHIAccess = (Frequency == SF_Compute) ? ERHIAccess::SRVCompute : ERHIAccess::SRVGraphics;
 			const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, RHIAccess);
-			PendingState->SetTextureForUBResource(Stage, Index, VulkanTexture, ExpectedLayout);
+			State.SetTexture(Stage, Index, VulkanTexture, ExpectedLayout);
 		}
 	}
 
@@ -177,7 +177,7 @@ struct FVulkanResourceBinder
 	{
 		if (!bBindless)
 		{
-			PendingState->SetSamplerStateForUBResource(Stage, Index, ResourceCast(Sampler));
+			State.SetSamplerState(Stage, Index, ResourceCast(Sampler));
 		}
 	}
 
@@ -319,8 +319,7 @@ void FVulkanCommandListContext::RHISetUAVParameter(FRHIPixelShader* PixelShaderR
 {
 	if (UAVRHI)
 	{
-		FVulkanUnorderedAccessView* UAV = ResourceCast(UAVRHI);
-		PendingGfxState->SetUAVForStage(ShaderStage::Pixel, UAVIndex, UAV);
+		PendingGfxState->GetCurrentState().SetUAV(false, ShaderStage::Pixel, UAVIndex, ResourceCast(UAVRHI));
 	}
 }
 
@@ -329,36 +328,29 @@ void FVulkanCommandListContext::RHISetUAVParameter(FRHIComputeShader* ComputeSha
 	if (UAVRHI)
 	{
 		check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
-
-		FVulkanUnorderedAccessView* UAV = ResourceCast(UAVRHI);
-		PendingComputeState->SetUAVForStage(UAVIndex, UAV);
+		PendingComputeState->GetCurrentState().SetUAV(true, ShaderStage::Compute, UAVIndex, ResourceCast(UAVRHI));
 	}
 }
-
-void FVulkanCommandListContext::RHISetUAVParameter(FRHIComputeShader* ComputeShaderRHI,uint32 UAVIndex, FRHIUnorderedAccessView* UAVRHI, uint32 InitialCount)
-{
-	ensure(0);
-}
-
 
 void FVulkanCommandListContext::RHISetShaderTexture(FRHIGraphicsShader* ShaderRHI, uint32 TextureIndex, FRHITexture* NewTextureRHI)
 {
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
 	const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, ERHIAccess::SRVGraphics);
 
-	ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
-	PendingGfxState->SetTextureForStage(Stage, TextureIndex, VulkanTexture, ExpectedLayout);
+	const ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
+	PendingGfxState->GetCurrentState().SetTexture(Stage, TextureIndex, VulkanTexture, ExpectedLayout);
+
 	NewTextureRHI->SetLastRenderTime((float)FPlatformTime::Seconds());
 }
 
 void FVulkanCommandListContext::RHISetShaderTexture(FRHIComputeShader* ComputeShaderRHI, uint32 TextureIndex, FRHITexture* NewTextureRHI)
 {
-	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
-	check(PendingComputeState->GetCurrentShader() == ComputeShader);
+	check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
 
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
 	const VkImageLayout ExpectedLayout = FVulkanPipelineBarrier::GetDefaultLayout(*VulkanTexture, ERHIAccess::SRVCompute);
-	PendingComputeState->SetTextureForStage(TextureIndex, VulkanTexture, ExpectedLayout);
+	PendingComputeState->GetCurrentState().SetTexture(ShaderStage::Compute, TextureIndex, VulkanTexture, ExpectedLayout);
+
 	NewTextureRHI->SetLastRenderTime((float)FPlatformTime::Seconds());
 }
 
@@ -366,9 +358,8 @@ void FVulkanCommandListContext::RHISetShaderResourceViewParameter(FRHIGraphicsSh
 {
 	if (SRVRHI)
 	{
-		ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
-		FVulkanShaderResourceView* SRV = ResourceCast(SRVRHI);
-		PendingGfxState->SetSRVForStage(Stage, TextureIndex, SRV);
+		const ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
+		PendingGfxState->GetCurrentState().SetSRV(false, Stage, TextureIndex, ResourceCast(SRVRHI));
 	}
 }
 
@@ -377,40 +368,32 @@ void FVulkanCommandListContext::RHISetShaderResourceViewParameter(FRHIComputeSha
 	if (SRVRHI)
 	{
 		check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
-
-		FVulkanShaderResourceView* SRV = ResourceCast(SRVRHI);
-		PendingComputeState->SetSRVForStage(TextureIndex, SRV);
+		PendingComputeState->GetCurrentState().SetSRV(true, ShaderStage::Compute, TextureIndex, ResourceCast(SRVRHI));
 	}
 }
 
 void FVulkanCommandListContext::RHISetShaderSampler(FRHIGraphicsShader* ShaderRHI, uint32 SamplerIndex, FRHISamplerState* NewStateRHI)
 {
-	ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
-	FVulkanSamplerState* Sampler = ResourceCast(NewStateRHI);
-	PendingGfxState->SetSamplerStateForStage(Stage, SamplerIndex, Sampler);
+	const ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
+	PendingGfxState->GetCurrentState().SetSamplerState(Stage, SamplerIndex, ResourceCast(NewStateRHI));
 }
 
 void FVulkanCommandListContext::RHISetShaderSampler(FRHIComputeShader* ComputeShaderRHI, uint32 SamplerIndex, FRHISamplerState* NewStateRHI)
 {
-	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
-	check(PendingComputeState->GetCurrentShader() == ComputeShader);
-
-	FVulkanSamplerState* Sampler = ResourceCast(NewStateRHI);
-	PendingComputeState->SetSamplerStateForStage(SamplerIndex, Sampler);
+	check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
+	PendingComputeState->GetCurrentState().SetSamplerState(ShaderStage::Compute, SamplerIndex, ResourceCast(NewStateRHI));
 }
 
 void FVulkanCommandListContext::RHISetShaderParameter(FRHIGraphicsShader* ShaderRHI, uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue)
 {
-	ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
-	PendingGfxState->SetPackedGlobalShaderParameter(Stage, BufferIndex, BaseIndex, NumBytes, NewValue);
+	const ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
+	PendingGfxState->GetCurrentState().GetUniformBuffers(Stage).SetParameter(BaseIndex, NumBytes, NewValue);
 }
 
 void FVulkanCommandListContext::RHISetShaderParameter(FRHIComputeShader* ComputeShaderRHI,uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const void* NewValue)
 {
-	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
-	check(PendingComputeState->GetCurrentShader() == ComputeShader);
-
-	PendingComputeState->SetPackedGlobalShaderParameter(BufferIndex, BaseIndex, NumBytes, NewValue);
+	check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
+	PendingComputeState->GetCurrentState().GetUniformBuffers(ShaderStage::Compute).SetParameter(BaseIndex, NumBytes, NewValue);
 }
 
 void FVulkanCommandListContext::RHISetShaderParameters(FRHIGraphicsShader* Shader, TConstArrayView<uint8> InParametersData, TConstArrayView<FRHIShaderParameter> InParameters, TConstArrayView<FRHIShaderParameterResource> InResourceParameters, TConstArrayView<FRHIShaderParameterResource> InBindlessParameters)
@@ -508,17 +491,20 @@ void FVulkanCommandListContext::RHISetUniformBufferDynamicOffset(FUniformBufferS
 	}
 }
 
-void FVulkanCommandListContext::RHISetShaderUniformBuffer(FRHIGraphicsShader* ShaderRHI, uint32 BufferIndex, FRHIUniformBuffer* BufferRHI)
+static void BindUniformBuffer(
+	FVulkanCommandListContext& Context,
+	FVulkanCommonPipelineDescriptorState& State,
+	FVulkanShader* Shader,
+	EShaderFrequency Frequency,
+	ShaderStage::EStage Stage,
+	uint32 BufferIndex,
+	FVulkanUniformBuffer* UniformBuffer
+)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanSetUniformBufferTime);
 #endif
 
-	FVulkanShader* Shader = nullptr;
-	const ShaderStage::EStage Stage = GetAndVerifyShaderStageAndVulkanShader(ShaderRHI, PendingGfxState, Shader);
-	check(Shader->GetShaderKey() == PendingGfxState->GetCurrentShaderKey(Stage));
-
-	FVulkanUniformBuffer* UniformBuffer = ResourceCast(BufferRHI);
 	const FVulkanShaderHeader& CodeHeader = Shader->GetCodeHeader();
 	checkfSlow(!CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash || (CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash == UniformBuffer->GetLayout().GetHash()),
 		TEXT("Mismatched UB layout! Got hash 0x%x, expected 0x%x!"), UniformBuffer->GetLayout().GetHash(), CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash);
@@ -532,17 +518,17 @@ void FVulkanCommandListContext::RHISetShaderUniformBuffer(FRHIGraphicsShader* Sh
 	if (BufferIndex < CodeHeader.NumBoundUniformBuffers)
 	{
 		checkSlow(UniformBuffer->GetLayout().ConstantBufferSize > 0);
-		
-		const VkDescriptorType DescriptorType = PendingGfxState->CurrentState->GetDescriptorType(Stage, BufferIndex);
+
+		const VkDescriptorType DescriptorType = State.GetDescriptorType(Stage, BufferIndex);
 
 		if (DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
 		{
-			PendingGfxState->SetUniformBuffer<true>(Stage, BufferIndex, UniformBuffer);
+			State.SetUniformBuffer<true>(Stage, BufferIndex, UniformBuffer);
 		}
 		else
 		{
 			check(DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-			PendingGfxState->SetUniformBuffer<false>(Stage, BufferIndex, UniformBuffer);
+			State.SetUniformBuffer<false>(Stage, BufferIndex, UniformBuffer);
 		}
 
 		bHasResources = (CodeHeader.UniformBufferInfos[BufferIndex].bHasResources != 0);
@@ -555,64 +541,43 @@ void FVulkanCommandListContext::RHISetShaderUniformBuffer(FRHIGraphicsShader* Sh
 
 	if (bHasResources)
 	{
-		checkSlow(Shader->Frequency < SF_NumStandardFrequencies);
-		check(BufferIndex < MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE);
-		BoundUniformBuffers[Shader->Frequency][BufferIndex] = UniformBuffer;
-		DirtyUniformBuffers[Shader->Frequency] |= (1 << BufferIndex);
+		checkSlow(Frequency < SF_NumStandardFrequencies);
+		check(BufferIndex < FVulkanCommandListContext::MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE);
+		Context.BoundUniformBuffers[Frequency][BufferIndex] = UniformBuffer;
+		Context.DirtyUniformBuffers[Frequency] |= (1 << BufferIndex);
 	}
+}
+
+void FVulkanCommandListContext::RHISetShaderUniformBuffer(FRHIGraphicsShader* ShaderRHI, uint32 BufferIndex, FRHIUniformBuffer* BufferRHI)
+{
+	FVulkanShader* Shader = nullptr;
+	const ShaderStage::EStage Stage = GetAndVerifyShaderStageAndVulkanShader(ShaderRHI, PendingGfxState, Shader);
+	check(Shader->GetShaderKey() == PendingGfxState->GetCurrentShaderKey(Stage));
+
+	BindUniformBuffer(
+		*this,
+		PendingGfxState->GetCurrentState(),
+		Shader,
+		Shader->Frequency,
+		Stage,
+		BufferIndex,
+		ResourceCast(BufferRHI)
+	);
 }
 
 void FVulkanCommandListContext::RHISetShaderUniformBuffer(FRHIComputeShader* ComputeShaderRHI, uint32 BufferIndex, FRHIUniformBuffer* BufferRHI)
 {
-	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
-	check(PendingComputeState->GetCurrentShader() == ComputeShader);
+	check(PendingComputeState->GetCurrentShader() == ResourceCast(ComputeShaderRHI));
 
-#if VULKAN_ENABLE_AGGRESSIVE_STATS
-	SCOPE_CYCLE_COUNTER(STAT_VulkanSetUniformBufferTime);
-#endif
-	FVulkanComputePipelineDescriptorState& State = *PendingComputeState->CurrentState;
-
-	// Walk through all resources to set all appropriate states
-	FVulkanComputeShader* Shader = ResourceCast(ComputeShaderRHI);
-	FVulkanUniformBuffer* UniformBuffer = ResourceCast(BufferRHI);
-
-	const FVulkanShaderHeader& CodeHeader = Shader->GetCodeHeader();
-	checkfSlow(!CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash || (CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash == UniformBuffer->GetLayout().GetHash()), 
-		TEXT("Mismatched UB layout! Got hash 0x%x, expected 0x%x!"), UniformBuffer->GetLayout().GetHash(), CodeHeader.UniformBufferInfos[BufferIndex].LayoutHash);
-
-	// Uniform Buffers
-	bool bHasResources = false;
-	if (BufferIndex < CodeHeader.NumBoundUniformBuffers)
-	{
-		checkSlow(UniformBuffer->GetLayout().ConstantBufferSize > 0);
-
-		const VkDescriptorType DescriptorType = State.GetDescriptorType(ShaderStage::Compute, BufferIndex);
-
-		if (DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
-		{
-			State.SetUniformBuffer<true>(ShaderStage::Compute, BufferIndex, UniformBuffer);
-		}
-		else
-		{
-			check(DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-			State.SetUniformBuffer<false>(ShaderStage::Compute, BufferIndex, UniformBuffer);
-		}
-
-		bHasResources = (CodeHeader.UniformBufferInfos[BufferIndex].bHasResources != 0);
-	}
-	else
-	{
-		// If the buffer has no bindings, then it is as resource only ub
-		bHasResources = true;
-	}
-
-	if (bHasResources)
-	{
-		checkSlow(ComputeShaderRHI->GetFrequency() == SF_Compute);
-		check(BufferIndex < MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE);
-		BoundUniformBuffers[SF_Compute][BufferIndex] = UniformBuffer;
-		DirtyUniformBuffers[SF_Compute] |= (1 << BufferIndex);
-	}
+	BindUniformBuffer(
+		*this,
+		PendingComputeState->GetCurrentState(),
+		ResourceCast(ComputeShaderRHI),
+		SF_Compute,
+		ShaderStage::Compute,
+		BufferIndex,
+		ResourceCast(BufferRHI)
+	);
 }
 
 void FVulkanCommandListContext::RHISetStencilRef(uint32 StencilRef)
