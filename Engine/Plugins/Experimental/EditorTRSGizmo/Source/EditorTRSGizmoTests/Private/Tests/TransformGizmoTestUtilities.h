@@ -11,8 +11,6 @@
 #include "EditorTRSSettings.h"
 #include "InteractiveToolsFrameworkTestUtilities.h"
 
-#define UE_API EDITORTRSGIZMOTESTS_API
-
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 {
 	/** Assumes Previous and New transform have the same orientation. */
@@ -129,11 +127,11 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	};
 }
 
-UE_API constexpr const TCHAR* LexToString(EGizmoTransformMode InTransformMode);
+const TCHAR* LexToString(EGizmoTransformMode InTransformMode);
 
-UE_API constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EInteractionType InInteractionType);
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EInteractionType InInteractionType);
 
-UE_API constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType InComponentType);
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType InComponentType);
 
 ENUM_RANGE_BY_FIRST_AND_LAST(
 	EGizmoTransformMode,
@@ -147,7 +145,5 @@ ENUM_RANGE_BY_COUNT(
 ENUM_RANGE_BY_COUNT(
 	UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType,
 	UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType::Max);
-
-#undef UE_API
 
 #endif

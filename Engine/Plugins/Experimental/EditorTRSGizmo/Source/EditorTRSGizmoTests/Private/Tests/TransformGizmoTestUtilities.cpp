@@ -105,7 +105,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	}
 }
 
-constexpr const TCHAR* LexToString(EGizmoTransformMode InTransformMode)
+const TCHAR* LexToString(EGizmoTransformMode InTransformMode)
 {
 	switch (InTransformMode)
 	{
@@ -123,7 +123,7 @@ constexpr const TCHAR* LexToString(EGizmoTransformMode InTransformMode)
 	}
 }
 
-constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EInteractionType InInteractionType)
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EInteractionType InInteractionType)
 {
 	switch (InInteractionType)
 	{
@@ -138,7 +138,7 @@ constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Transf
 	}
 }
 
-constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType InComponentType)
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::TransformGizmoTests::EGizmoComponentType InComponentType)
 {
 	switch (InComponentType)
 	{

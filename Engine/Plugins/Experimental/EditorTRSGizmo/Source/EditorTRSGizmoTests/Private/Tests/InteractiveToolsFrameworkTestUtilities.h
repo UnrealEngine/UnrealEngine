@@ -18,8 +18,6 @@
 #include "Widgets/SWindow.h"
 #include "UnrealWidgetFwd.h"
 
-#define UE_API EDITORTRSGIZMOTESTS_API
-
 namespace UE::Editor::InteractiveToolsFramework::Tests
 {
 	class FEditorProvider;
@@ -231,13 +229,13 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	TUniquePtr<typename TInteractionTest<Derived, AsserterType>::FSharedEnvironment> TInteractionTest<Derived, AsserterType>::SharedEnvironment = nullptr;
 }
 
-UE_API constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Tests::EViewportType InViewportType);
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Tests::EViewportType InViewportType);
 
-UE_API constexpr const TCHAR* LexToString(ECoordSystem InCoordinateSystem);
+const TCHAR* LexToString(ECoordSystem InCoordinateSystem);
 
-UE_API constexpr const TCHAR* LexToString(EAxis::Type InAxis);
+const TCHAR* LexToString(EAxis::Type InAxis);
 
-UE_API constexpr const TCHAR* LexToString(EAxisList::Type InAxisList);
+const TCHAR* LexToString(EAxisList::Type InAxisList);
 
 ENUM_RANGE_BY_COUNT(
 	UE::Editor::InteractiveToolsFramework::Tests::EViewportType,
@@ -247,7 +245,5 @@ ENUM_RANGE_BY_FIRST_AND_LAST(
 	ECoordSystem,
 	ECoordSystem::COORD_World,
 	ECoordSystem::COORD_Explicit);
-
-#undef UE_API
 
 #endif

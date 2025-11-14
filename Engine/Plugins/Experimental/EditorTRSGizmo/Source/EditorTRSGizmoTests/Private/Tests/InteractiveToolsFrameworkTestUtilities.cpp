@@ -359,7 +359,7 @@ namespace UE::Editor::InteractiveToolsFramework
 	}
 }
 
-constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Tests::EViewportType InViewportType)
+const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Tests::EViewportType InViewportType)
 {
 	switch (InViewportType)
 	{
@@ -374,7 +374,7 @@ constexpr const TCHAR* LexToString(UE::Editor::InteractiveToolsFramework::Tests:
 	}
 }
 
-constexpr const TCHAR* LexToString(ECoordSystem InCoordinateSystem)
+const TCHAR* LexToString(ECoordSystem InCoordinateSystem)
 {
 	switch (InCoordinateSystem)
 	{
@@ -395,7 +395,7 @@ constexpr const TCHAR* LexToString(ECoordSystem InCoordinateSystem)
 	}
 }
 
-constexpr const TCHAR* LexToString(EAxis::Type InAxis)
+const TCHAR* LexToString(EAxis::Type InAxis)
 {
 	switch (InAxis)
 	{
@@ -414,7 +414,7 @@ constexpr const TCHAR* LexToString(EAxis::Type InAxis)
 	}
 }
 
-constexpr const TCHAR* LexToString(EAxisList::Type InAxisList)
+const TCHAR* LexToString(EAxisList::Type InAxisList)
 {
 	// Covers used, but not all values
 	switch (InAxisList)
