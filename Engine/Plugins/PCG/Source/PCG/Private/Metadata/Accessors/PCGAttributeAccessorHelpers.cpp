@@ -307,6 +307,7 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 		if (Result && OutResult && ParamData && ParamData->Metadata)
 		{
 			OutResult->bHasMultipleDataInAttributeSet = ParamData->Metadata->GetLocalItemCount() > 1;
+			OutResult->bHasNoEntry = ParamData->Metadata->GetLocalItemCount() == 0;
 			
 			if (InParam.NumContainers > 0)
 			{
@@ -458,28 +459,53 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching, bool bQuiet)
 {
-	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InData, InSelector, bQuiet);
+	FPCGCreateAccessorWithAttributeCreationParams Params =
+	{
+		.InData = InData,
+		.InSelector = &InSelector,
+		.InMatchingAccessor = InMatchingAccessor,
+		.InTypeMatching = InTypeMatching,
+		.bQuiet = bQuiet
+	};
 
-	if (!InSelector.IsBasicAttribute() || !InMatchingAccessor)
+	return CreateAccessorWithAttributeCreation(Params);
+}
+
+TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(const FPCGCreateAccessorWithAttributeCreationParams& InParams)
+{
+	if (!InParams.InData || !InParams.InSelector)
+	{
+		return nullptr;
+	}
+
+	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InParams.InData, *InParams.InSelector, InParams.bQuiet);
+
+	if (!InParams.InSelector->IsBasicAttribute())
 	{
 		return Result;
 	}
 
 	bool bValid = !!Result;
-
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::StrictType))
+	const int16 MatchingType = InParams.InMatchingAccessor ? InParams.InMatchingAccessor->GetUnderlyingType() : InParams.InExpectedType;
+	// The underlying type of the accessor is expected to be valid (otherwise it is ill-formed), so this is mainly to catch if InExpectedType is valid.
+	if (!PCG::Private::IsPCGType(MatchingType))
 	{
-		bValid &= (InMatchingAccessor->GetUnderlyingType() == Result->GetUnderlyingType());
+		return Result;
 	}
 
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::AllowBroadcast))
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::StrictType))
 	{
-		bValid &= PCG::Private::IsBroadcastable(InMatchingAccessor->GetUnderlyingType(), Result->GetUnderlyingType());
+		bValid &= (MatchingType == Result->GetUnderlyingType());
 	}
 
-	if (bValid && !!(InTypeMatching & EPCGAttributeAccessorFlags::AllowConstructible))
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::AllowBroadcast))
 	{
-		bValid &= PCG::Private::IsConstructible(InMatchingAccessor->GetUnderlyingType(), Result->GetUnderlyingType());
+		bValid &= PCG::Private::IsBroadcastable(MatchingType, Result->GetUnderlyingType());
+	}
+
+	if (bValid && !!(InParams.InTypeMatching & EPCGAttributeAccessorFlags::AllowConstructible))
+	{
+		bValid &= PCG::Private::IsConstructible(MatchingType, Result->GetUnderlyingType());
 	}
 
 	if (!bValid)
@@ -487,29 +513,42 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWit
 		Result.Reset();
 
 		// We didn't find the attribute in the data, or we can't Broadcast/Construct, so create a new one
-		UPCGMetadata* Metadata = InData->MutableMetadata();
-		if (!Metadata)
+		UPCGMetadata* Metadata = InParams.InData->MutableMetadata();
+		FPCGMetadataDomain* MetadataDomain = Metadata ? Metadata->GetDefaultMetadataDomain() : nullptr;
+		if (!MetadataDomain)
 		{
 			return Result;
 		}
 
-		const FName AttributeName = InSelector.GetName();
-		if (Metadata->HasAttribute(AttributeName))
+		const FName AttributeName = InParams.InSelector->GetName();
+		if (MetadataDomain->HasAttribute(AttributeName))
 		{
-			Metadata->DeleteAttribute(AttributeName);
+			MetadataDomain->DeleteAttribute(AttributeName);
 		}
 
-		auto CreateAttributeAndAccessor = [InMatchingAccessor, AttributeName, Metadata](auto&& Dummy) -> TUniquePtr<IPCGAttributeAccessor>
+		auto CreateAttributeAndAccessor = [&InParams, AttributeName, MetadataDomain](auto&& Dummy) -> TUniquePtr<IPCGAttributeAccessor>
 		{
 			using AttributeType = std::decay_t<decltype(Dummy)>;
 			AttributeType DefaultValue = PCG::Private::MetadataTraits<AttributeType>::ZeroValue();
-			InMatchingAccessor->Get<AttributeType>(DefaultValue, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey));
-			FPCGMetadataAttribute<AttributeType>* Attribute = Metadata->CreateAttribute<AttributeType>(AttributeName, DefaultValue, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false);
 
-			return Attribute ? MakeUnique<FPCGAttributeAccessor<AttributeType>>(Attribute, Attribute->GetMetadataDomain()) : nullptr;
+			if (InParams.InMatchingAccessor)
+			{
+				if (InParams.InMatchingKeysForDefaultValue)
+				{
+					InParams.InMatchingAccessor->Get<AttributeType>(DefaultValue, *InParams.InMatchingKeysForDefaultValue);
+				}
+				else
+				{
+					InParams.InMatchingAccessor->Get<AttributeType>(DefaultValue, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey));
+				}
+			}
+
+			FPCGMetadataAttribute<AttributeType>* Attribute = MetadataDomain->CreateAttribute<AttributeType>(AttributeName, DefaultValue, /*bAllowInterpolation=*/true, /*bOverrideParent=*/false);
+
+			return Attribute ? MakeUnique<FPCGAttributeAccessor<AttributeType>>(Attribute, MetadataDomain) : nullptr;
 		};
 
-		Result = PCGMetadataAttribute::CallbackWithRightType(InMatchingAccessor->GetUnderlyingType(), std::move(CreateAttributeAndAccessor));
+		Result = PCGMetadataAttribute::CallbackWithRightType(MatchingType, std::move(CreateAttributeAndAccessor));
 	}
 
 	return Result;

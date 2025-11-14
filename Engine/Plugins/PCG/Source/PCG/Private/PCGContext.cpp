@@ -473,7 +473,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bool bSuccess = false;
 			if (Param.NumContainers == 1 && ensure(AccessorResult.Keys))
 			{
-				bSuccess = PCGAttributeAccessorHelpers::ExtractAllValues<PropertyType>(AttributeAccessor.Get(), AccessorResult.Keys.Get(), Values);
+				// Having an attribute with 0 entry means that we should empty the array, but the keys for attributes always have at least one key
+				// in case of default value. So keep Values empty if we know we explicitly don't have entries.
+				if (AccessorResult.bHasNoEntry)
+				{
+					bSuccess = true;
+				}
+				else
+				{
+					bSuccess = PCGAttributeAccessorHelpers::ExtractAllValues<PropertyType>(AttributeAccessor.Get(), AccessorResult.Keys.Get(), Values);
+				}
 			}
 			else
 			{

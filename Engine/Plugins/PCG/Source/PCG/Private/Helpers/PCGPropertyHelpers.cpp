@@ -6,6 +6,7 @@
 #include "PCGElement.h"
 #include "PCGModule.h"
 #include "PCGParamData.h"
+#include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Metadata/PCGMetadata.h"
@@ -274,18 +275,13 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 {
 	check(Parameters.Container && Parameters.Class);
 
-	// TODO: Remove this after we've removed the deprecated PropertySelector.
-	TArrayView<const FPCGAttributePropertySelector> PropertySelectors;
+	TConstArrayView<FPCGAttributePropertySelector> PropertySelectors = MakeArrayView(Parameters.PropertySelectors);
+	static const FPCGAttributePropertySelector DefaultSelector{};
 
-	if (Parameters.PropertySelectors.Num() > 0)
+	// To keep previous behavior where no selectors meant a single default selector. 
+	if (PropertySelectors.IsEmpty())
 	{
-		PropertySelectors = TArrayView<const FPCGAttributePropertySelector>(Parameters.PropertySelectors);
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PropertySelectors = TArrayView<const FPCGAttributePropertySelector>(&Parameters.PropertySelector, 1);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		PropertySelectors = MakeArrayView(&DefaultSelector, 1);
 	}
 
 	UPCGParamData* ParamData = nullptr;
@@ -324,11 +320,8 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			Property = SetProperty->ElementProp;
 		}
 
-		using ExtractablePropertyTuple = TTuple<FString, const FProperty*>;
+		using ExtractablePropertyTuple = TTuple<FString /*PropertyName*/, const FProperty* /*PropertyToExtract*/, const FProperty* /*ContainerProperty*/>;
 		TArray<ExtractablePropertyTuple> ExtractableProperties;
-
-		using GetAddressFunc = TFunction<const void* (const void*)>;
-		GetAddressFunc AddressFunc;
 
 		// Force extraction if the property is not supported by accessors.
 		const bool bShouldExtract = Parameters.bShouldExtract || !PCGAttributeAccessorHelpers::IsPropertyAccessorSupported(Property);
@@ -340,26 +333,24 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		if (ExtractRoot || ((Property->IsA<FStructProperty>() || Property->IsA<FObjectProperty>()) && bShouldExtract))
 		{
 			const UStruct* UnderlyingClass = nullptr;
+			const FProperty* ContainerProperty = nullptr;
 
 			if (ExtractRoot)
 			{
 				UnderlyingClass = Parameters.Class;
-				// Identity
-				AddressFunc = [](const void* InAddress) { return InAddress; };
 			}
 			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 			{
 				UnderlyingClass = StructProperty->Struct;
-				AddressFunc = [StructProperty](const void* InAddress) { return InAddress ? StructProperty->ContainerPtrToValuePtr<void>(InAddress) : nullptr; };
+				ContainerProperty = Property;
 			}
 			else if (ObjectProperty)
 			{
 				UnderlyingClass = ObjectProperty->PropertyClass;
-				AddressFunc = [ObjectProperty](const void* InAddress) { return InAddress ? ObjectProperty->GetObjectPropertyValue_InContainer(InAddress) : nullptr; };
+				ContainerProperty = Property;
 			}
 
 			check(UnderlyingClass);
-			check(!!AddressFunc);
 
 			// Re-use code from overridable params
 			// Limit ourselves to not recurse into more structs.
@@ -378,7 +369,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			{
 				if (ensure(!Param.PropertiesNames.IsEmpty()) && ensure(!Param.Properties.IsEmpty()) && ensure(Param.Properties[0]))
 				{
-					ExtractableProperties.Emplace(Param.PropertiesNames[0].ToString(), Param.Properties[0]);
+					ExtractableProperties.Emplace(Param.PropertiesNames[0].ToString(), Param.Properties[0], ContainerProperty);
 				}
 			}
 		}
@@ -405,10 +396,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 				AttributeName = Parameters.OutputAttributeName.ToString();
 			}
 
-			ExtractableProperties.Emplace(std::move(AttributeName), Property);
-
-			// Identity
-			AddressFunc = [](const void* InAddress) { return InAddress; };
+			ExtractableProperties.Emplace(std::move(AttributeName), Property, nullptr);
 		}
 
 		if (ExtractableProperties.IsEmpty())
@@ -465,69 +453,108 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			}
 		}
 
-		bool bHasWarnNullContainerPtr = false;
-
-		for(int32 ElementAddressIndex = 0; ElementAddressIndex < ElementAddresses.Num(); ++ElementAddressIndex)
+		for (ExtractablePropertyTuple& ExtractableProperty : ExtractableProperties)
 		{
-			const void* ElementAddress = ElementAddresses[ElementAddressIndex];
-			PCGMetadataEntryKey EntryKey = Entries[ElementAddressIndex];
+			FString AttributeNameStr = ExtractableProperty.Get<0>();
+			FName AttributeName = NAME_None;
+			const FProperty* FinalProperty = ExtractableProperty.Get<1>();
+			const FProperty* ContainerProperty = ExtractableProperty.Get<2>();
 
-			// Offset the address if needed
-			const void* ContainerPtr = AddressFunc(ElementAddress);
-
-			if (!ContainerPtr)
+			// Make sure the Attribute name is sanitized, to prevent cases where property names have unsupported characters.
+			if (Parameters.bStrictSanitizeOutputAttributeNames)
 			{
-				if (!bHasWarnNullContainerPtr)
-				{
-					bHasWarnNullContainerPtr = true;
-					PCGLog::LogErrorOnGraph(LOCTEXT("NullPtrContainer", "Some resolved objects were not assigned (null pointers), some results are discarded"), OptionalContext);
-				}
-				
-				continue;
+				AttributeName = MakeObjectNameFromDisplayLabel(AttributeNameStr, NAME_None);
+			}
+			else
+			{
+				FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
+				AttributeName = *AttributeNameStr;
 			}
 
-			for (ExtractablePropertyTuple& ExtractableProperty : ExtractableProperties)
+			TUniquePtr<const IPCGAttributeAccessor> PropertyAccessor;
+			if (ContainerProperty)
 			{
-				FString AttributeNameStr = ExtractableProperty.Get<0>();
-				FName AttributeName = NAME_None;
-				const FProperty* FinalProperty = ExtractableProperty.Get<1>();
-
-				// Make sure the Attribute name is sanitized, to prevent cases where property names have unsupported characters.
-				if (Parameters.bStrictSanitizeOutputAttributeNames)
-				{
-					AttributeName = MakeObjectNameFromDisplayLabel(AttributeNameStr, NAME_None);
-				}
-				else
-				{
-					FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
-					AttributeName = *AttributeNameStr;
-				}
-
-				if (!Metadata->SetAttributeFromDataProperty(AttributeName, EntryKey, ContainerPtr, FinalProperty, /*bCreate=*/ true))
-				{
-					if (!bQuiet)
-					{
-						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ErrorCreatingAttribute", "Error while creating an attribute for property '{0}'. Either the property type is not supported by PCG or attribute creation failed."), FText::FromString(FinalProperty->GetName())), OptionalContext);
-					}
-
-					bValidOperation = false;
-					break;
-				}
+				PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyChainAccessor({ContainerProperty, FinalProperty});
+			}
+			else
+			{
+				PropertyAccessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(FinalProperty);
 			}
 
-			if (!bValidOperation)
+			if (!PropertyAccessor)
 			{
+				if (!bQuiet)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ErrorCreatingPropertyAccessor", "Error while creating an attribute for property '{0}'. The property type is not supported by PCG."), FText::FromString(FinalProperty->GetName())), OptionalContext);
+				}
+
+				bValidOperation = false;
+				break;
+			}
+
+			const FPCGAttributeAccessorKeysGenericPtrs PropertyAccessorKeys{ElementAddresses};
+
+			const FPCGAttributePropertySelector AttributeSelector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeName);
+
+			PCGAttributeAccessorHelpers::FPCGCreateAccessorWithAttributeCreationParams AttributeCreationParams =
+			{
+				.InData = ParamData,
+				.InSelector = &AttributeSelector,
+				.InMatchingAccessor = PropertyAccessor.Get(),
+				.InMatchingKeysForDefaultValue = PropertyAccessorKeys.GetNum() > 0 ? &PropertyAccessorKeys : nullptr
+			};
+			
+			const TUniquePtr<IPCGAttributeAccessor> AttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(AttributeCreationParams);
+			FPCGAttributeAccessorKeysEntries AttributeKeys{TArrayView<PCGMetadataEntryKey>(Entries)};
+
+			if (!AttributeAccessor)
+			{
+				if (!bQuiet)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ErrorCreatingAttribute", "Error while creating an attribute for property '{0}'. Attribute creation failed."), FText::FromString(FinalProperty->GetName())), OptionalContext);
+				}
+
+				bValidOperation = false;
+				break;
+			}
+
+			PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams Params =
+			{
+				.IterationCount = PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams::Out,
+				.InAccessor = PropertyAccessor.Get(),
+				.InKeys = &PropertyAccessorKeys,
+				.OutAccessor = AttributeAccessor.Get(),
+				.OutKeys = &AttributeKeys,
+			};
+			
+			if (!PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params))
+			{
+				bValidOperation = false;
 				break;
 			}
 
 			if (bShouldExtract && OptionalObjectTraversed && ObjectProperty)
 			{
-				const UObject* Object = ObjectProperty->GetPropertyValue_InContainer(ElementAddress);
-				if (IsValid(Object))
+				TArray<FSoftObjectPath> ObjectPaths;
+				ObjectPaths.SetNum(ElementAddresses.Num());
+				if (PropertyAccessor->GetRange<FSoftObjectPath>(ObjectPaths, 0, PropertyAccessorKeys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
 				{
-					OptionalObjectTraversed->Add(Object);
+					for (const FSoftObjectPath& ObjectPath : ObjectPaths)
+					{
+						const UObject* Object = ObjectPath.ResolveObject();
+						if (IsValid(Object))
+						{
+							OptionalObjectTraversed->Add(Object);
+						}
+					}
 				}
+
 			}
+		}
+
+		if (!bValidOperation)
+		{
+			break;
 		}
 	}
 

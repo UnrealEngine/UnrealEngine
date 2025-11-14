@@ -76,10 +76,7 @@ namespace PCGPropertyHelpers
 		// Class or ScriptStruct of the object/struct we want to extract the property from.
 		const UStruct* Class = nullptr;
 
-		// Selector of the property we want to extract
-		UE_DEPRECATED(5.5, "Use the selector array (PropertySelectors) instead.")
-		FPCGAttributePropertySelector PropertySelector;
-
+		// Selector of the properties we want to extract
 		TArray<FPCGAttributePropertySelector> PropertySelectors;
 
 		// Optional name of the attribute that will receive the extracted property. If @Source or @SourceName, will take the property name. 

@@ -73,6 +73,7 @@ namespace PCGAttributeAccessorHelpers
 		bool bPinConnected = false;
 		bool bHasMultipleAttributeSetsOnOverridePin = false;
 		bool bHasMultipleDataInAttributeSet = false;
+		bool bHasNoEntry = false;
 
 		// If the param is in a container, we'll need the keys
 		TUniquePtr<const IPCGAttributeAccessorKeys> Keys;
@@ -107,11 +108,29 @@ namespace PCGAttributeAccessorHelpers
 
 	/**
 	* Creates an accessor to the property or attribute pointed at by the InSelector. If the selector points to a base attribute and the attribute doesn't exist 
-	* or the types doesn't match with the Matching Accessor, create the attribute using the Matching Accessor.
+	* or the types doesn't match with the Matching Accessor or provided type, create the attribute using the Matching Accessor. The default value of this new attribute will either
+	* be the first value get from the provided keys (if provided), the default value of the matching accessor (if it is an attribute) or the zero value (if no matching accessor or not supporting default values).
 	* Note that InData must not be null if the selector points to an attribute,
 	* but in the case of properties, it either has to be the appropriate type or null.
 	* Make sure to update your selector before-hand if you want to support "@Source". Otherwise the creation will fail.
 	*/
+	struct FPCGCreateAccessorWithAttributeCreationParams
+	{
+		UPCGData* InData = nullptr;
+		const FPCGAttributePropertySelector* InSelector = nullptr;
+
+		const IPCGAttributeAccessor* InMatchingAccessor = nullptr;
+		const IPCGAttributeAccessorKeys* InMatchingKeysForDefaultValue = nullptr;
+		// Discarded if InMatchingAccessor is not null.
+		int16 InExpectedType = static_cast<uint16>(EPCGMetadataTypes::Unknown);
+
+		EPCGAttributeAccessorFlags InTypeMatching = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible;
+		bool bQuiet = false;
+	};
+
+	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessorWithAttributeCreation(const FPCGCreateAccessorWithAttributeCreationParams& InParams);
+
+	UE_DEPRECATED(5.8, "Use the version with the params")
 	PCG_API TUniquePtr<IPCGAttributeAccessor> CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, bool bQuiet = false);
 
 	/**
