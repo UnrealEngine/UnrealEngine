@@ -1700,8 +1700,9 @@ void FAnimNode_RigidBodyWithControl::CollectWorldObjects()
 							ImmediatePhysics::MakeKinematicActorSetup(&OverlapComp->BodyInstance, TM));
 						ActorHandle->SetName(FName(OverlapComp->GetName()));
 						Simulation->AddToCollidingPairs(ActorHandle);
-						ComponentsInSim.Add(OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick));
-						// We need this: 
+						ComponentsInSim.Add(
+							OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick, Overlap.Component));
+						// We would need this: 
 						// OverlapComp->BodyInstance.bUpdateKinematicFromSimulation = true;
 						// in order to get velocities from kinematic objects, but we can't as there's no way of 
 						// reliably undoing it (multiple RBWC nodes might be interacting with the same world object).
@@ -1720,13 +1721,13 @@ void FAnimNode_RigidBodyWithControl::ExpireWorldObjects()
 	TArray<const UPrimitiveComponent*> PrunedEntries;
 	for (auto& WorldEntry : ComponentsInSim)
 	{
-		const UPrimitiveComponent* WorldComp = WorldEntry.Key;
 		FWorldObject& WorldObject = WorldEntry.Value;
+		const UPrimitiveComponent* WorldComp = WorldObject.Component.Get();
 
 		// Do we need to expire this object?
 		const int32 ExpireTickCount = RBANWithControl_WorldObjectExpiry;
 		if (((ComponentsInSimTick - WorldObject.LastSeenTick) > ExpireTickCount)	// Haven't seen this object for a while
-			|| !IsComponentDesiredInSim(this, WorldComp))
+			|| !IsComponentDesiredInSim(this, WorldComp) )
 		{
 			WorldObject.bExpired = true;
 		}
@@ -1784,7 +1785,7 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 
 		for (const auto& WorldEntry : ComponentsInSim)
 		{ 
-			const UPrimitiveComponent* OverlapComp = WorldEntry.Key;
+			const UPrimitiveComponent* OverlapComp = WorldEntry.Value.Component.Get();
 			if (OverlapComp != nullptr)
 			{
 				ImmediatePhysics::FActorHandle* ActorHandle = WorldEntry.Value.ActorHandle;
@@ -1831,7 +1832,7 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 	{
 		for (const auto& WorldEntry : ComponentsInSim)
 		{
-			const UPrimitiveComponent* OverlapComp = WorldEntry.Key;
+			const UPrimitiveComponent* OverlapComp = WorldEntry.Value.Component.Get();
 			if (OverlapComp != nullptr)
 			{
 				ImmediatePhysics::FActorHandle* ActorHandle = WorldEntry.Value.ActorHandle;

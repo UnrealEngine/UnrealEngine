@@ -1709,10 +1709,14 @@ void FAnimNode_RigidBody::CollectWorldObjects()
 					const bool bIsSelf = (UnsafeOwner == OverlapComp->GetOwner());
 					if (!bIsSelf)
 					{
-						// Create a kinematic actor. Not using Static as world-static objects may move in the simulation's frame of reference
-						ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(ImmediatePhysics::MakeKinematicActorSetup(&OverlapComp->BodyInstance, OverlapComp->GetComponentTransform()));
+						// Create a kinematic actor. Not using Static as world-static objects may
+						// move in the simulation's frame of reference
+						ImmediatePhysics::FActorHandle* ActorHandle = PhysicsSimulation->CreateActor(
+								ImmediatePhysics::MakeKinematicActorSetup(
+									&OverlapComp->BodyInstance, OverlapComp->GetComponentTransform()));
 						PhysicsSimulation->AddToCollidingPairs(ActorHandle);
-						ComponentsInSim.Add(OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick));
+						ComponentsInSim.Add(
+							OverlapComp, FWorldObject(ActorHandle, ComponentsInSimTick, Overlap.Component));
 					}
 				}
 			}
@@ -1727,8 +1731,8 @@ void FAnimNode_RigidBody::ExpireWorldObjects()
 	TArray<const UPrimitiveComponent*> PrunedEntries;
 	for (auto& WorldEntry : ComponentsInSim)
 	{
-		const UPrimitiveComponent* WorldComp = WorldEntry.Key;
 		FWorldObject& WorldObject = WorldEntry.Value;
+		const UPrimitiveComponent* WorldComp = WorldObject.Component.Get();
 
 		// Do we need to expire this object?
 		const int32 ExpireTickCount = RBAN_WorldObjectExpiry;
@@ -1782,7 +1786,7 @@ void FAnimNode_RigidBody::UpdateWorldObjects(const FTransform& SpaceTransform)
 	{
 		for (TPair<const UPrimitiveComponent*, FWorldObject>& WorldEntry : ComponentsInSim)
 		{ 
-			const UPrimitiveComponent* OverlapComp = WorldEntry.Key;
+			const UPrimitiveComponent* OverlapComp = WorldEntry.Value.Component.Get();
 			if (OverlapComp != nullptr)
 			{
 				FWorldObject& WorldObject = WorldEntry.Value;

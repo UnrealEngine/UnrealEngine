@@ -473,8 +473,15 @@ private:
 	struct FWorldObject
 	{
 		FWorldObject() : ActorHandle(nullptr), LastSeenTick(0), bExpired(false), bNew(true) {}
-		FWorldObject(ImmediatePhysics::FActorHandle* InActorHandle, int32 InLastSeenTick) : ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick), bExpired(false), bNew(true) {}
+		FWorldObject(
+			ImmediatePhysics::FActorHandle*     InActorHandle, 
+			int32                               InLastSeenTick,
+			TWeakObjectPtr<UPrimitiveComponent> InComponent) 
+			: Component(InComponent), ActorHandle(InActorHandle), LastSeenTick(InLastSeenTick)
+			, bExpired(false), bNew(true) {
+		}
 
+		TWeakObjectPtr<UPrimitiveComponent> Component;
 		ImmediatePhysics::FActorHandle* ActorHandle;
 		int32 LastSeenTick;
 		uint8 bExpired : 1;
@@ -508,6 +515,10 @@ private:
 	// List of actors in the sim that represent objects collected from other parts of this character.
 	TArray<FClothCollider> ClothColliders; 
 	
+	// List of actors in the sim that represent objects collected from the world. Note that the key
+	// should never be dereferenced, as it is not a smart pointer, and might have been deleted.
+	// Instead it should just be used for comparisons, and the actual pointer to the component is
+	// stored in the WorldObject.
 	TMap<const UPrimitiveComponent*, FWorldObject> ComponentsInSim;
 	int32 ComponentsInSimTick;
 
