@@ -324,17 +324,19 @@ private:
 	/** return true if the Dataflow is not an asset and is an object embedded into the owner asset */
 	bool IsEmbeddedDataflow() const;
 
-	/** return true if the Dataflow is a seperate asset or no dataflow is assigned to the owner asset */
+	/** return true if the Dataflow is a separate asset or no dataflow is assigned to the owner asset */
 	bool IsExternalDataflow() const;
 
-	/** whether the dataflow is in an editable state */
+	/** whether the Lock/Unlock editing button is visible or not */
+	bool IsEditingLockButtonVisible() const;
+
 	bool IsEditable() const;
 
 	/** Duplicate the current external dataflow and embed it into the owner asset */
 	void ConvertToEmbeddedDataflow();
 
 	/** 
-	* Duplicate the embedded dataflow object and store it into a seperate asset  
+	* Duplicate the embedded dataflow object and store it into a separate asset  
 	* this methid is interactive and will prompt a dialog for the user to choose a path to save the duplicated Dataflow to 
 	*/
 	void ConvertToExternalDataflow();

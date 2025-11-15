@@ -87,6 +87,11 @@ bool bDataflowLogNodeEvaluation = false;
 FAutoConsoleVariableRef CVARDataflowLogNodeEvaluation(TEXT("p.Dataflow.Editor.LogNodeEvaluation"), bDataflowLogNodeEvaluation,
 	TEXT("When enabled, logs the begin and end evaluation of Dataflow nodes - if the graph is large this may cause evry large amounty of log messages to be displayed in the output window.[def:false]"));
 
+bool bDataflowForceGraphEditable = false;
+FAutoConsoleVariableRef CVARbDataflowForceGraphEditable(TEXT("p.Dataflow.Editor.ForceGraphEditable"), bDataflowForceGraphEditable,
+	TEXT("when enabled all graph will be editable and the Unlock/lock editing buttons will not be visible.[def:false]"));
+
+
 const FName FDataflowEditorToolkit::GraphCanvasTabId(TEXT("DataflowEditor_GraphCanvas"));
 const FName FDataflowEditorToolkit::SubGraphCanvasTabId(TEXT("DataflowEditor_SubGraphTab"));
 const FName FDataflowEditorToolkit::NodeDetailsTabId(TEXT("DataflowEditor_NodeDetails"));
@@ -1129,7 +1134,7 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 		FExecuteAction::CreateSP(this, &FDataflowEditorToolkit::ToggleDataflowEditingLock),
 		FCanExecuteAction::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow),
 		FIsActionChecked::CreateSP(this, &FDataflowEditorToolkit::IsEditable),
-		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsExternalDataflow)
+		FIsActionButtonVisible::CreateSP(this, &FDataflowEditorToolkit::IsEditingLockButtonVisible)
 	);
 
 	const FSlateIcon UnlockedIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlock");
@@ -1169,7 +1174,12 @@ bool FDataflowEditorToolkit::IsExternalDataflow() const
 
 bool FDataflowEditorToolkit::IsEditable() const
 {
-	return (IsEmbeddedDataflow() || bAllowExternalDataflowEditing);
+	return (IsEmbeddedDataflow() || bAllowExternalDataflowEditing || bDataflowForceGraphEditable);
+}
+
+bool FDataflowEditorToolkit::IsEditingLockButtonVisible() const
+{
+	return IsExternalDataflow() && !bDataflowForceGraphEditable;
 }
 
 void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
