@@ -28,6 +28,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogApp, Log, All);
 bool FApp::bIsDebugGame = false;
 #endif
 
+FGuid FApp::InstanceId = FGuid::NewGuid();
 FGuid FApp::SessionId = ToGuid(FApp::GetSessionObjectId());
 FString FApp::SessionName = FString();
 FString FApp::SessionOwner = FString();
@@ -177,7 +178,6 @@ void FApp::InitializeSession()
 {
 	// parse session details on command line
 	FString InstanceIdString;
-	FGuid InstanceId = GetInstanceId();
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("-InstanceId="), InstanceIdString))
 	{
@@ -188,7 +188,6 @@ void FApp::InitializeSession()
 	}
 
 	FString SessionIdString;
-
 	if (FParse::Value(FCommandLine::Get(), TEXT("-SessionId="), SessionIdString))
 	{
 		if (FGuid::Parse(SessionIdString, SessionId))
@@ -485,7 +484,6 @@ FString FApp::GetZenStoreProjectIdForProject(FStringView ProjectFilePath, FStrin
 
 FGuid FApp::GetInstanceId()
 {
-	static FGuid InstanceId = FGuid::NewGuid();
 	return InstanceId;
 }
 

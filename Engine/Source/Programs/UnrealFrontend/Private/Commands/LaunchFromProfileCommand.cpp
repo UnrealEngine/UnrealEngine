@@ -9,11 +9,9 @@
 #include "ILauncher.h"
 #include "ILauncherServicesModule.h"
 #include "ITargetDeviceServicesModule.h"
-#include "UserInterfaceCommand.h"
+#include "UnrealFrontendMain.h"
 #include "Misc/CommandLine.h"
 #include "Misc/OutputDeviceRedirector.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogUFECommands, All, All);
 
 void FLaunchFromProfileCommand::Run(const FString& Params)
 {

@@ -871,6 +871,9 @@ private:
 	static CORE_API bool bIsDebugGame;
 #endif
 
+	/** Holds the instance identifier. */
+	static CORE_API FGuid InstanceId;
+
 	/** Holds the session identifier. */
 	static CORE_API FGuid SessionId;
 

@@ -6,10 +6,11 @@
 #include "StatsConvertCommand.h"
 #include "UserInterfaceCommand.h"
 #include "LaunchFromProfileCommand.h"
+#include "ExecuteConsoleCommand.h"
 
+DEFINE_LOG_CATEGORY(LogUFECommands);
 
 IMPLEMENT_APPLICATION(UnrealFrontend, "UnrealFrontend");
-
 
 /**
  * Platform agnostic implementation of the main entry point.
@@ -80,6 +81,11 @@ int32 UnrealFrontendMain( const TCHAR* CommandLine )
 		{
 			FLaunchFromProfileCommand* ProfileLaunch = new FLaunchFromProfileCommand;
 			ProfileLaunch->Run(Params);
+		}
+		else if (Command.Equals(TEXT("CONSOLE"), ESearchCase::IgnoreCase))
+		{
+			FExecuteConsoleCommand* ConsoleCommand = new FExecuteConsoleCommand;
+			ConsoleCommand->Run(Params);
 		}
 	}
 	else
