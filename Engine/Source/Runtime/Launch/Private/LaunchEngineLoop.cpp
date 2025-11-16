@@ -331,6 +331,10 @@ static const FColor SystemColor = FColor::Orange;
 static const FColor CoreDelegatesColor = FColor::Cyan;
 #endif // ENABLE_NAMED_EVENTS
 
+#ifndef UE_WITH_DUMP_PACKAGE_TO_JSON
+#define UE_WITH_DUMP_PACKAGE_TO_JSON 0
+#endif
+
 bool GIsConsoleExecutable = false;
 
 static TAutoConsoleVariable<int32> CVarDoAsyncEndOfFrameTasksRandomize(
@@ -4625,6 +4629,13 @@ bool FEngineLoop::LoadStartupCoreModules()
 	FModuleManager::Get().LoadModule(TEXT("NetworkReplayStreaming"));
 
 	FModuleManager::Get().LoadModule(TEXT("MassEntity"));
+
+#if UE_WITH_DUMP_PACKAGE_TO_JSON
+	if (FParse::Param(FCommandLine::Get(), TEXT("DumpPackageToJson")))
+	{
+		FModuleManager::Get().LoadModule("DumpPackageToJson");
+	}
+#endif
 
 	return bSuccess;
 }

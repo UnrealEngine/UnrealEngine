@@ -8,6 +8,9 @@
 #include "Containers/DirectoryTree.h"
 #include "IO/IoDispatcher.h"
 #include "IStorageServerPlatformFile.h"
+#include "StorageServerConnection.h"
+#include "StorageServerIoDispatcherBackend.h"
+#include "StorageServerPackageStore.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -126,7 +129,17 @@ public:
 	{
 		CustomProjectStorePath = InProjectStorePath;
 	}
+	
 	void UpdateFileList() override;
+
+	bool IsConnectionValid() const
+	{
+		return Connection.IsValid();
+	}
+
+	TSharedPtr<IPackageStoreBackend> CreatePackageStoreBackend() const;
+	TSharedPtr<IIoDispatcherBackend> CreateIoDispatcherBackend() const;
+
 private:
 	friend class FStorageServerFileHandle;
 	template<typename ParentVisitorClass, typename DataType> friend class FUniqueDirectoryStatVisitor;

@@ -6,8 +6,10 @@
 #include "HAL/IPlatformFileModule.h"
 #include "HAL/PlatformFileManager.h"
 #include "IStorageServerPlatformFile.h"
+#include "IO/IoDispatcherBackend.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Serialization/PackageStore.h"
 
 #if !UE_BUILD_SHIPPING
 
@@ -24,6 +26,16 @@ public:
 	}
 
 	virtual IStorageServerPlatformFile* TryCreateCustomPlatformFile(FStringView StoreDirectory, IPlatformFile* Inner) = 0;
+
+	// Creates a platform file, package store and io dispatcher backends,
+	// without mounting them in FPackageStore and FIoDispatcher.
+	struct FDetachedPlatformFileResult
+	{
+		TUniquePtr<IStorageServerPlatformFile> PlatformFile;
+		TSharedPtr<IPackageStoreBackend> PackageStoreBackend;
+		TSharedPtr<IIoDispatcherBackend> IoDispatcherBackend;
+	};
+	virtual bool CreateDetachedPlatformFile(FString Host, uint16 Port, FString Project, FString Platform, FDetachedPlatformFileResult& OutResult) = 0;
 };
 
 #endif // !UE_BUILD_SHIPPING

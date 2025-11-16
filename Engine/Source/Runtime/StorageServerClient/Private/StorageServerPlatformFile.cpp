@@ -1210,7 +1210,7 @@ bool FStorageServerPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR*
 	}
 
 	FString Host;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-ZenStoreHost="), Host))
+	if (FParse::Value(CmdLine, TEXT("-ZenStoreHost="), Host))
 	{
 		UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Adding connection settings from command line: -ZenStoreHost='%s'"), *Host);
 		if (!Host.ParseIntoArray(HostAddrs, TEXT("+"), true))
@@ -1450,6 +1450,25 @@ void FStorageServerPlatformFile::UpdateFileList()
 		FStringView HostAddr = Connection->GetHostAddr();
 		UE_LOG(LogStorageServerPlatformFile, Fatal, TEXT("Failed to get file list from Zen at '%.*s'"), HostAddr.Len(), HostAddr.GetData());
 	}
+}
+
+TSharedPtr<IPackageStoreBackend> FStorageServerPlatformFile::CreatePackageStoreBackend() const
+{
+#if WITH_COTF
+	if (CookOnTheFlyServerConnection)
+	{
+		return MakeShared<FCookOnTheFlyPackageStoreBackend>(*CookOnTheFlyServerConnection.Get());
+	}
+	else
+#endif
+	{
+		return MakeShared<FStorageServerPackageStoreBackend>(*Connection.Get());
+	}
+}
+
+TSharedPtr<IIoDispatcherBackend> FStorageServerPlatformFile::CreateIoDispatcherBackend() const
+{
+	return MakeShared<FStorageServerIoDispatcherBackend>(*Connection.Get());
 }
 
 bool FStorageServerPlatformFile::FileExists(const TCHAR* Filename)
