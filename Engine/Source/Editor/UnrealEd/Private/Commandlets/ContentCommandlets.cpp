@@ -777,6 +777,10 @@ void UResavePackagesCommandlet::LoadAndSaveOnePackage(const FString& Filename)
 		// Get the package linker.
 		VerboseMessage(TEXT("Pre GetPackageLinker"));
 
+		// Load the package before accessing its linker to prevent interference with async loads in case
+		// that package was already queued and being loaded asynchronously.
+		LoadPackage(nullptr, PackagePath, LOAD_NoVerify);
+
 		FLinkerLoad* Linker = GetPackageLinker(nullptr, PackagePath, LOAD_NoVerify, nullptr);
 
 		// Bail early if we don't have a valid linker (package was out of date, etc)
@@ -3106,6 +3110,10 @@ int32 UWrangleContentCommandlet::Main( const FString& Params )
 					UE_LOG(LogContentCommandlet, Warning, TEXT("Scanning %s..."), *PackagePath.GetDebugName());
 				}
 			}
+
+			// Load the package before accessing its linker to prevent interference with async loads in case
+			// that package was already queued and being loaded asynchronously.
+			LoadPackage(nullptr, PackagePath, LOAD_Quiet | LOAD_NoWarn | LOAD_NoVerify);
 
 			FLinkerLoad* Linker = GetPackageLinker(nullptr, PackagePath, LOAD_Quiet | LOAD_NoWarn | LOAD_NoVerify, nullptr);
 
