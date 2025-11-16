@@ -359,7 +359,8 @@ static void ApplyBasePropertyOverrides(
 	OutProperties.bHasPixelAnimation = InChildOverrideFlags.bOverride_bHasPixelAnimation ? InChildOverrideProperties.bHasPixelAnimation : InParentProperties.bHasPixelAnimation;
 	OutProperties.bEnableTessellation = InChildOverrideFlags.bOverride_bEnableTessellation ? InChildOverrideProperties.bEnableTessellation : InParentProperties.bEnableTessellation;
 	OutProperties.BlendMode = InChildOverrideFlags.bOverride_BlendMode ? InChildOverrideProperties.BlendMode : InParentProperties.BlendMode;
-	OutProperties.ShadingModel = InChildOverrideFlags.bOverride_ShadingModel ? InChildOverrideProperties.ShadingModel : InParentProperties.ShadingModel;
+	// Note that we don't allow override with MSM_FromMaterialExpression.
+	OutProperties.ShadingModel = InChildOverrideFlags.bOverride_ShadingModel && InChildOverrideProperties.ShadingModel != MSM_FromMaterialExpression ? InChildOverrideProperties.ShadingModel : InParentProperties.ShadingModel;
 	OutProperties.OpacityMaskClipValue = InChildOverrideFlags.bOverride_OpacityMaskClipValue ? InChildOverrideProperties.OpacityMaskClipValue : InParentProperties.OpacityMaskClipValue;
 	OutProperties.UsageFlags = (InParentProperties.UsageFlags & ~InChildOverrideFlags.Override_UsageFlags) | (InChildOverrideFlags.Override_UsageFlags & InChildOverrideProperties.UsageFlags);
 }
@@ -553,6 +554,11 @@ static void GetMaterialInstanceHierarchy(UMaterial const& InMaterial, TArray<FNa
 
 		for (const FName& PackageName : ChildPackageNames)
 		{
+			if (OutPackageNames.Contains(PackageName) || NameStack.Contains(PackageName))
+			{
+				continue;
+			}
+
 			TArray<FAssetData> AssetDatas;
 			AssetRegistry.GetAssetsByPackageName(PackageName, AssetDatas, true);
 
@@ -563,10 +569,6 @@ static void GetMaterialInstanceHierarchy(UMaterial const& InMaterial, TArray<FNa
 					continue;
 				}
 				if (!AssetData.IsInstanceOf(UMaterialInstanceConstant::StaticClass()))
-				{
-					continue;
-				}
-				if (OutPackageNames.Contains(PackageName))
 				{
 					continue;
 				}
