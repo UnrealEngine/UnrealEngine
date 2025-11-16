@@ -799,20 +799,6 @@ FLinkerLoad* GetPackageLinker
 	return Result;
 }
 
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, UPackageMap* Sandbox, FArchive* InReaderOverride, TFunctionRef<void(FLinkerLoad* LoadedLinker)> LinkerLoadedCallback)
-{
-	FLinkerLoad* Linker = GetPackageLinker(InOuter, PackagePath, LoadFlags, Sandbox, InReaderOverride);
-	LinkerLoadedCallback(Linker);
-	return Linker;
-}
-
-FLinkerLoad* LoadPackageLinker(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, UPackageMap* Sandbox, FArchive* InReaderOverride)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return LoadPackageLinker(InOuter, PackagePath, LoadFlags, Sandbox, InReaderOverride, [](FLinkerLoad* InLinker) {});
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 void ResetLinkerExports(UPackage* InPackage)
 {
 	FLinkerManager::Get().ResetLinkerExports(InPackage);
