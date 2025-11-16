@@ -394,6 +394,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void GetChildInstances(UMaterialInterface* Parent, TArray<FAssetData>& ChildInstances);
 
+	/** Gets all materials that use a material function */
+	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
+	static UE_API void GetMaterialsReferencingFunction(UMaterialFunction* InFunction, TArray<FAssetData>& OutMaterials);
+
 	/** Gets all scalar parameter names */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
 	static UE_API void GetScalarParameterNames(UMaterialInterface* Material, TArray<FName>& ParameterNames);

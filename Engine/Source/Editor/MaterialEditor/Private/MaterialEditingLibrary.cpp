@@ -1406,6 +1406,63 @@ void UMaterialEditingLibrary::GetChildInstances(UMaterialInterface* Parent, TArr
 	}
 }
 
+void UMaterialEditingLibrary::GetMaterialsReferencingFunction(UMaterialFunction* InFunction, TArray<FAssetData>& OutMaterials)
+{
+	if (InFunction == nullptr)
+	{
+		return;
+	}
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+	const FAssetData FunctionAssetData = AssetRegistry.GetAssetByObjectPath(InFunction->GetPathName());
+	if (!FunctionAssetData.IsValid())
+	{
+		return;
+	}
+
+	TArray<FName> Visited;
+	TArray<FName> ToVisit;
+	ToVisit.Push(FunctionAssetData.PackageName);
+
+	while (!ToVisit.IsEmpty())
+	{
+		const FName FunctionPackageName = ToVisit.Pop(EAllowShrinking::No);
+
+		TArray<FName> ReferencerPackageNames;
+		AssetRegistry.GetReferencers(FunctionPackageName, ReferencerPackageNames);
+
+		for (const FName& PackageName : ReferencerPackageNames)
+		{
+			if (Visited.Contains(PackageName))
+			{
+				continue;
+			}
+			Visited.Add(PackageName);
+
+			TArray<FAssetData> AssetDatas;
+			AssetRegistry.GetAssetsByPackageName(PackageName, AssetDatas, true);
+
+			for (FAssetData const& AssetData : AssetDatas)
+			{
+				if (!AssetData.IsValid())
+				{
+					continue;
+				}
+				else if (AssetData.IsInstanceOf(UMaterial::StaticClass()))
+				{
+					OutMaterials.Add(AssetData);
+				}
+				else if (AssetData.IsInstanceOf(UMaterialFunction::StaticClass()))
+				{
+					ToVisit.Push(PackageName);
+				}
+			}
+		}
+	}
+}
+
 void UMaterialEditingLibrary::GetScalarParameterNames(UMaterialInterface* Material, TArray<FName>& ParameterNames)
 {
 	ParameterNames.Empty();

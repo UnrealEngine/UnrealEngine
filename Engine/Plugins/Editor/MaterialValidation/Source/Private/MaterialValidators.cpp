@@ -93,7 +93,17 @@ EDataValidationResult UEditorValidator_MaterialPermutation::ValidateLoadedAsset_
 
 	if (MaterialFunction)
 	{
-		//todo: Add UMaterial refs to BaseMaterials. Note this will require loading assets, but is probably OK.
+		// Add the base materials that use the material function for later valiation.
+		// Note this will require loading UMaterial assets which could be slow for very commonly used material functions.
+		TArray<FAssetData> MaterialAssetDatas;
+		UMaterialEditingLibrary::GetMaterialsReferencingFunction(MaterialFunction, MaterialAssetDatas);
+		for (FAssetData const& AssetData : MaterialAssetDatas)
+		{
+			if (UMaterial* BaseMaterial = Cast<UMaterial>(AssetData.GetAsset()))
+			{
+				BaseMaterials.AddUnique(BaseMaterial);
+			}
+		}
 	}
 
 	if (GetValidationResult() != EDataValidationResult::Invalid)
