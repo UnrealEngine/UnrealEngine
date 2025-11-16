@@ -40,6 +40,7 @@ FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorMode
 		FOVAngle = Options->SimulationViewFOV;
 		ViewFOV = FOVAngle;
 		ExposureSettings.bFixed = Options->bSimulationViewFixedExposure;
+		SetCameraSpeedSettings(Options->SimulationCameraSpeedSettings);
 	}
 }
 
@@ -49,6 +50,7 @@ FDataflowSimulationViewportClient::~FDataflowSimulationViewportClient()
 	{
 		Options->SimulationViewFOV = FOVAngle;
 		Options->bSimulationViewFixedExposure = ExposureSettings.bFixed;
+		Options->SimulationCameraSpeedSettings = GetCameraSpeedSettings();
 		Options->SaveConfig();
 	}
 }

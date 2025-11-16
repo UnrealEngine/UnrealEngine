@@ -4,6 +4,7 @@
 
 #include "UObject/Object.h"
 #include "Engine/DeveloperSettings.h"
+#include "Settings/EditorViewportSettings.h"
 #include "DataflowEditorOptions.generated.h"
 
 UENUM(BlueprintType)
@@ -58,6 +59,13 @@ class UDataflowEditorOptions : public UDeveloperSettings
 	/** Preview Scene Profile for the Simulation viewport */
 	UPROPERTY(config)
 	FString SimulationProfileName;
+
+	/** The default camera speed settings for the viewport */
+	UPROPERTY(config)
+	FEditorViewportCameraSpeedSettings ConstructionCameraSpeedSettings;
+
+	UPROPERTY(config)
+	FEditorViewportCameraSpeedSettings SimulationCameraSpeedSettings;
 
 	/** Which mouse button controls camera panning in the Construction Viewport in 2D view mode */
 	UPROPERTY(Config, EditAnywhere, Category = UI)

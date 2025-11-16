@@ -48,6 +48,8 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 	if (UDataflowEditorOptions* const MutableOptions = GetMutableDefault<UDataflowEditorOptions>())
 	{
 		OnSettingsChangeHandle = MutableOptions->OnSettingChanged().AddLambda([this](UObject*, FPropertyChangedEvent& Event) { UpdateFromSettings(); });
+
+		SetCameraSpeedSettings(MutableOptions->ConstructionCameraSpeedSettings);
 	}
 
 	WidgetMode = UE::Widget::WM_None;
@@ -125,6 +127,7 @@ FDataflowConstructionViewportClient::~FDataflowConstructionViewportClient()
 	{
 		Options->ConstructionViewFOV = FOVAngle;
 		Options->bConstructionViewFixedExposure = ExposureSettings.bFixed;
+		Options->ConstructionCameraSpeedSettings = GetCameraSpeedSettings();
 		Options->SaveConfig();
 	}
 }
