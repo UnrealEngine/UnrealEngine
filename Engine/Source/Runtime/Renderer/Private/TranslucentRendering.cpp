@@ -307,6 +307,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SceneColorTextureSampler)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -362,6 +363,7 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 			auto* PassParameters = GraphBuilder.AllocParameters<FCopySceneColorPS::FParameters>();
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->SceneColorTexture = SceneColor.Resolve;
+			PassParameters->SceneColorTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorCopyTexture, LoadAction);
 
 			if (!View.Family->bMultiGPUForkAndJoin)
@@ -416,6 +418,7 @@ static void AddCopySceneColorAlphaPass(FRDGBuilder& GraphBuilder, TArrayView<con
 		auto* PassParameters = GraphBuilder.AllocParameters<FCopySceneColorPS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneColorTexture = SourceTexture;
+		PassParameters->SceneColorTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetTexture, LoadAction);
 
 		if (!View.Family->bMultiGPUForkAndJoin)

@@ -50,10 +50,15 @@ MaterialFloat3 EncodeSceneColorForMaterialNode(MaterialFloat3 LinearSceneColor)
 }
 
 Texture2D SceneColorTexture;
+#if SUPPORTS_INDEPENDENT_SAMPLERS
+	#define SceneColorTextureSampler GlobalPointClampedSampler
+#else
+	SamplerState SceneColorTextureSampler;
+#endif
 
 void CopySceneColorMain(FScreenVertexOutput Input, out float4 OutColor : SV_Target0)
 {
-	float4 LinearColor = Texture2DSample(SceneColorTexture, GlobalPointClampedSampler, Input.UV);
+	float4 LinearColor = Texture2DSample(SceneColorTexture, SceneColorTextureSampler, Input.UV);
 	OutColor = float4(EncodeSceneColorForMaterialNode(LinearColor.rgb), LinearColor.a);
 }
 
