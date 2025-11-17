@@ -134,7 +134,7 @@ FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParamete
 
 	if(SCCProvider.IsValid())
 	{
-		UE_LOG(LogSubmitTool, Log, TEXT("Setting Perforce Connection parameters: %s | User: %s | Workspace: %s"), *PerforceServerAndPort, *PerforceUserName, *PerforceClientName);
+		UE_LOG(LogSubmitTool, Log, TEXT("Setting Perforce Connection parameters: '%s' | User: '%s' | Workspace: '%s'"), *PerforceServerAndPort, *PerforceUserName, *PerforceClientName);
 
 		ISourceControlProvider::FInitResult ConnectionResult = SCCProvider->Init(ISourceControlProvider::EInitFlags::None);
 		if(!ConnectionResult.bIsAvailable)

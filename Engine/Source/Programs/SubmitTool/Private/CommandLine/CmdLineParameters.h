@@ -77,8 +77,9 @@ public:
 	bool GetValue(const FString& InKey, FString& OutValue) const;
 private:
 	const static FCmdLineParameters Instance;
-	void ConfigureTrace() const;
 	void ConfigureCoreLimit() const;
+	void ConfigurePerforce() const;
+	void ConfigureTrace() const;
 
 	const TArray<TSharedPtr<FCmdLineParameter>> Parameters;
 };
