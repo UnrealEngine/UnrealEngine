@@ -10,7 +10,16 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Serialization/ObjectReader.h"
 #include "UObject/PropertyBagRepository.h"
+
+
+static bool bEnableTypeConversions = true;
+
+static FAutoConsoleVariableRef CVarEnableTypeConversions(
+	TEXT("IDO.DataRecoveryTool.TypeConversions"),
+	bEnableTypeConversions,
+	TEXT("Enable the menu entry to convert types in the data recovery tool"));
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupDetails"
 
@@ -187,6 +196,11 @@ static bool DoesRedirectRespectContainerIndices(const FPropertyPath& Src, const 
 	return true;
 }
 
+static bool PropertiesAreMatchingTypes(const FProperty* A, const FProperty* B)
+{
+	return UE::FPropertyTypeName(A) == UE::FPropertyTypeName(B);
+}
+
 TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedirectMenu(FPropertyPath Path) const
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
@@ -226,7 +240,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 			const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
 			if (ThisProperty->GetFName() == OptionProperty->GetFName())
 			{
-				if (OptionProperty->SameType(ThisProperty))
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 				{
 					FText DisplayName = GetCleanVersePath(Option);
 					FText Tooltip = FText::Format(LOCTEXT("MovePropertyTooltip", "Move property to '{0}'"), DisplayName);
@@ -253,7 +267,7 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 			{
 				continue; // handled in the "move" category
 			}
-			if (OptionProperty->SameType(ThisProperty))
+			if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
 			{
 				FText DisplayName = GetCleanVersePath(Option);
 				FText Tooltip = FText::Format(LOCTEXT("RenamePropertyTooltip", "Rename property to '{0}'"), DisplayName);
@@ -265,75 +279,61 @@ TSharedRef<SWidget> FInstanceDataObjectNameWidgetOverride::GeneratePropertyRedir
 	}
 	MenuBuilder.EndSection();
 
-	//MenuBuilder.BeginSection(NAME_None, LOCTEXT("ChangeToDifferingTypeConversion", "Convert Type"));
-	//{
-	//	for (const FPropertyPath& Option : RedirectOptions)
-	//	{
-	//		const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
-	//		const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
-	//		if (OptionProperty->SameType(ThisProperty))
-	//		{
-	//			continue; // same type handled above
-	//		}
-	//		if (ThisProperty->GetFName() != OptionProperty->GetFName())
-	//		{
-	//			continue; // renames to handled below
-	//		}
-	//		if (FInstanceDataObjectFixupPanel::FTypeConverter Converter = Panel->CreateTypeConverter(Path, Option))
-	//		{
-	//			FText DisplayName = GetCleanVersePath(Option);
-	//			FText TypeName = FText::FromName(Option.GetLeafMostProperty().Property->GetID());
-	//			FText Warning = Converter.GetWarning();
-	//			FText Tooltip = FText::Format(LOCTEXT("ConvertTypeTooltip", "Change type to {0}"), TypeName);
-	//			if (!Warning.IsEmpty())
-	//			{
-	//				DisplayName = FText::Format(LOCTEXT("ConvertTypeDisplayNameWithWarning", "⚠{0}"), DisplayName);
-	//				Tooltip = FText::Format(LOCTEXT("ConvertTypeTooltipWithWarning", "⚠{0}\n Warning: {1}"), Tooltip, Warning);
-	//			}
-	//			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-	//			, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option, Converter))
-	//			, NAME_None
-	//			, EUserInterfaceActionType::RadioButton);
-	//		}
-	//	}
-	//}
-	//MenuBuilder.EndSection();
+	if (bEnableTypeConversions)
+	{
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ChangeToDifferingTypeConversion", "Convert Type"));
+		{
+			for (const FPropertyPath& Option : RedirectOptions)
+			{
+				const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
+				const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
+				{
+					continue; // same type handled above
+				}
+				if (ThisProperty->GetFName() != OptionProperty->GetFName())
+				{
+					continue; // renames to handled below
+				}
+				if (Panel->CanConvert(Path, const_cast<FProperty*>(OptionProperty)))
+				{
+					FText DisplayName = GetCleanVersePath(Option);
+					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, NAME_None);
+				}
+			}
+		}
+		MenuBuilder.EndSection();
 
-	//MenuBuilder.BeginSection(NAME_None, LOCTEXT("RenameToDifferingTypeConversion", "Convert Type and Rename"));
-	//{
-	//	for (const FPropertyPath& Option : RedirectOptions)
-	//	{
-	//		const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
-	//		const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
-	//		if (OptionProperty->SameType(ThisProperty))
-	//		{
-	//			continue; // same type handled above
-	//		}
-	//		if (ThisProperty->GetFName() == OptionProperty->GetFName())
-	//		{
-	//			continue; // renames to handled below
-	//		}
-	//		if (FInstanceDataObjectFixupPanel::FTypeConverter Converter = Panel->CreateTypeConverter(Path, Option))
-	//		{
-	//			FText DisplayName = GetCleanVersePath(Option);
-	//			FText PropDisplayName = Option.GetLeafMostProperty().Property->GetDisplayNameText();
-	//			FText TypeName = FText::FromName(Option.GetLeafMostProperty().Property->GetID());
-	//			FText Warning = Converter.GetWarning();
-	//			FText Tooltip = FText::Format(LOCTEXT("ConvertTypeAndRenameTooltip", "Change type to {0} and rename to {1}"), TypeName, PropDisplayName);
-	//			if (!Warning.IsEmpty())
-	//			{
-	//				DisplayName = FText::Format(LOCTEXT("ConvertTypeAndRenameDisplayNameWithWarning", "⚠{0}"), DisplayName);
-	//				Tooltip = FText::Format(LOCTEXT("ConvertTypeAndRenameTooltipWithWarning", "⚠{0}\n Warning: {1}"), Tooltip, Warning);
-	//			}
-	//			MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon()
-	//			, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option, Converter))
-	//			, NAME_None
-	//			, EUserInterfaceActionType::RadioButton);
-	//		}
-	//	}
-	//}
-	//MenuBuilder.EndSection();
-	
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("RenameToDifferingTypeConversion", "Convert Type and Rename"));
+		{
+			for (const FPropertyPath& Option : RedirectOptions)
+			{
+				const FProperty* ThisProperty = Path.GetLeafMostProperty().Property.Get();
+				const FProperty* OptionProperty = Option.GetLeafMostProperty().Property.Get();
+				if (PropertiesAreMatchingTypes(OptionProperty, ThisProperty))
+				{
+					continue; // same type handled above
+				}
+				if (ThisProperty->GetFName() == OptionProperty->GetFName())
+				{
+					continue; // renames to handled below
+				}
+				if (Panel->CanConvert(Path, const_cast<FProperty*>(OptionProperty)))
+				{
+					FText DisplayName = GetCleanVersePath(Option);
+					FText Tooltip = FText::Format(LOCTEXT("ConvertPropertyTooltip", "Convert property to '{0}'"), DisplayName);
+					MenuBuilder.AddMenuEntry(DisplayName, Tooltip, FSlateIcon(FAppStyle::GetAppStyleSetName(), FName("Icons.Convert"))
+						, FUIAction(FExecuteAction::CreateSP(Panel.Get(), &FInstanceDataObjectFixupPanel::OnRedirectProperty, Path, Option))
+						, NAME_None);
+				}
+			}
+		}
+		MenuBuilder.EndSection();
+	}
+
 	return MenuBuilder.MakeWidget();
 }
 

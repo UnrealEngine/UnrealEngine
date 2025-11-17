@@ -241,7 +241,7 @@ FReply SDataRecoveryTool::OnApplyClicked() const
 
 			TArray<UObject*> AllInstancesOfClasses;
 
-			uint8 InstanceWithUnknownPropertiesCount = 0;
+			uint32 InstanceWithUnknownPropertiesCount = 0;
 
 			GetObjectsOfClass(Class, AllInstancesOfClasses);
 
@@ -253,7 +253,10 @@ FReply SDataRecoveryTool::OnApplyClicked() const
 					{
 						ApplyTransforms(StagedTransforms, Ido, Instance);
 
-						++InstanceWithUnknownPropertiesCount;
+						if (UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+						{
+							++InstanceWithUnknownPropertiesCount;
+						}
 					}
 				}
 			}
@@ -317,7 +320,7 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 
 			TArray<UObject*> AllInstancesOfClasses;
 
-			uint8 InstanceWithUnknownPropertiesCount = 0;
+			uint32 InstanceWithUnknownPropertiesCount = 0;
 
 			// Could not use PatchTransformSet inside ForEachObjectOfClass lambda, so we have to get the objects first
 			GetObjectsOfClass(Class, AllInstancesOfClasses);
@@ -330,7 +333,10 @@ FReply SDataRecoveryTool::OnSaveAndApplyClicked() const
 					{
 						UE::FInstanceDataTransforms::Get().PatchInstanceDataObject(Ido, Instance);
 
-						++InstanceWithUnknownPropertiesCount;
+						if (UE::FPropertyBagRepository::Get().RequiresFixup(Instance))
+						{
+							++InstanceWithUnknownPropertiesCount;
+						}
 					}
 				}
 			}

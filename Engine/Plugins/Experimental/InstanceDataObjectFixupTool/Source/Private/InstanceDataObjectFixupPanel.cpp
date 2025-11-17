@@ -24,10 +24,114 @@
 
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/InstanceDataTransforms.h"
+#include "UObject/UObjectThreadContext.h"
 
 #define LOCTEXT_NAMESPACE "InstanceDataObjectFixupPanel"
 
 static const FName NAME_IsLooseMetadata(TEXT("IsLoose"));
+
+static void* ResolvePath(const FPropertyPath& Path, void* Value)
+{
+	for (int32 PathIndex = 0; PathIndex < Path.GetNumProperties(); ++PathIndex)
+	{
+		const FPropertyInfo& PropertyInfo = Path.GetPropertyInfo(PathIndex);
+		const FProperty* Property = PropertyInfo.Property.Get();
+		if (!Property)
+		{
+			return nullptr;
+		}
+
+		Value = Property->ContainerPtrToValuePtr<void>(Value, PropertyInfo.ArrayIndex != INDEX_NONE ? PropertyInfo.ArrayIndex : 0);
+
+		if (const FObjectProperty* AsObjectProperty = CastField<FObjectProperty>(Property))
+		{
+			UObject* Object = AsObjectProperty->GetObjectPropertyValue(Value);
+			UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
+			if (UObject* Found = PropertyBagRepository.FindInstanceDataObject(Object))
+			{
+				Object = Found;
+			}
+			Value = Object;
+		}
+		else if (PathIndex + 1 < Path.GetNumProperties())
+		{
+			if (const FArrayProperty* AsArrayProperty = CastField<FArrayProperty>(Property))
+			{
+				FScriptArrayHelper Helper(AsArrayProperty, Value);
+				Value = Helper.GetElementPtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
+			}
+			if (const FSetProperty* AsSetProperty = CastField<FSetProperty>(Property))
+			{
+				FScriptSetHelper Helper(AsSetProperty, Value);
+				Value = Helper.FindNthElementPtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
+			}
+			if (const FMapProperty* AsMapProperty = CastField<FMapProperty>(Property))
+			{
+				FScriptMapHelper Helper(AsMapProperty, Value);
+				Value = Helper.FindNthValuePtr(Path.GetPropertyInfo(++PathIndex).ArrayIndex);
+			}
+		}
+	}
+
+	return Value;
+}
+
+
+bool FInstanceDataObjectFixupPanel::CanConvert(const FPropertyPath& SourcePropertyPath, FProperty* DestinationProperty)
+{
+	FProperty* SourceProperty = SourcePropertyPath.GetLeafMostProperty().Property.Get();
+
+	if (SourceProperty->GetID() == DestinationProperty->GetID())
+	{
+		return true;
+	}
+
+	const void* SourceData = ResolvePath(SourcePropertyPath, InstanceDataObject);
+
+	if (SourceData == nullptr)
+	{
+		return false;
+	}
+
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
+
+	TArray<uint8, TInlineAllocator<64>> Buffer;
+	TMemoryWriterBase<TInlineAllocator<64>> MemoryWriter(Buffer);
+	FStructuredArchiveFromArchive StructuredWriter(MemoryWriter);
+
+	SourceProperty->SerializeItem(StructuredWriter.GetSlot(), (uint8*)SourceData);
+	FMemoryReaderView MemoryReader(Buffer);
+	FStructuredArchiveFromArchive StructuredReader(MemoryReader);
+
+
+	TArray<uint8, TInlineAllocator<64>> SourceToDest;
+	SourceToDest.SetNumUninitialized(DestinationProperty->GetElementSize());
+	DestinationProperty->InitializeValue(SourceToDest.GetData());
+	void* DestinationContainer = SourceToDest.GetData();
+
+	// todo: handle static arrays
+	FPropertyTag SourceTag(SourceProperty, 0, (uint8*)SourceData);
+
+	bool bResult = false;
+	switch (DestinationProperty->ConvertFromType(SourceTag, StructuredReader.GetSlot(), (uint8*)DestinationContainer, SourceProperty->GetOwnerStruct(), nullptr))
+	{
+	case EConvertFromTypeResult::UseSerializeItem:
+		break;
+	case EConvertFromTypeResult::Serialized:
+		bResult = true;
+		break;
+	case EConvertFromTypeResult::CannotConvert:
+		break;
+	case EConvertFromTypeResult::Converted:
+		bResult = true;
+		break;
+	}
+
+	DestinationProperty->DestroyValue(SourceToDest.GetData());
+
+	return bResult;
+}
 
 static bool IsPathOverridden(UObject* Object, const FPropertyPath& Path)
 {

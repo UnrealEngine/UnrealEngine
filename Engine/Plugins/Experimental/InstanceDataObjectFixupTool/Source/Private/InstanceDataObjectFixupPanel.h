@@ -26,7 +26,7 @@ public:
 		// display only properties found in latest version of the class but allow value edits
 		DefaultRightPanel = HideLooseProperties,
 	};
-	
+
 	FInstanceDataObjectFixupPanel(const TObjectPtr<UObject>& InstanceDataObject, EViewFlags ViewFlags, const TWeakPtr<TMap<FTopLevelAssetPath, UE::FInstanceDataTransformSet>>& StagedTransforms);
 
 	void RefreshDetailsView();
@@ -38,7 +38,7 @@ public:
 	TSharedPtr<FAsyncDetailViewDiff> GetDiffAgainstRight() const;
 
 	bool AreAllConflictsRedirected() const;
-	
+
 	void MarkForDelete(const FPropertyPath& Path);
 	// pass-by-copy version for delegates. Use MarkForDelete when possible
 	void OnMarkForDelete(FPropertyPath Path);
@@ -61,6 +61,8 @@ private:
 	UE::FInstanceDataTransformSet* GetStagedTransformsForStruct(UStruct* ClassOrStruct);
 
 	void RedirectProperty(const FPropertyPath& From, const FPropertyPath& To);
+
+	bool CanConvert(const FPropertyPath& SourcePropertyPath, FProperty* DestinationProperty);
 
 	// pass-by-copy version for delegates. Use RedirectProperty when possible
 	void OnRedirectProperty(FPropertyPath From, FPropertyPath To);
