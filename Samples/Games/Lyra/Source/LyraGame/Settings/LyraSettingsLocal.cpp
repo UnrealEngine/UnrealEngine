@@ -79,7 +79,7 @@ static TAutoConsoleVariable<int32> CVarDeviceProfileDrivenMobileDefaultFrameRate
 
 static TAutoConsoleVariable<int32> CVarDeviceProfileDrivenMobileMaxFrameRate(
 	TEXT("Lyra.DeviceProfile.Mobile.MaxFrameRate"),
-	30,
+	120,
 	TEXT("Max FPS when being driven by device profile"),
 	ECVF_Default | ECVF_Preview);
 
