@@ -1021,9 +1021,6 @@ namespace UE::Mutable::Private
         		{
         		case 0:
         			{
-        				// Must pass in a Material op
-        				check(Args.Material);
-
         				AddOp(FScheduledOp(Item.At, Item, 1),
 							FScheduledOp(Args.Instance, Item),
 							FScheduledOp(Args.Material, Item));
@@ -1061,6 +1058,51 @@ namespace UE::Mutable::Private
         		break;
         	}
 
+        case EOpType::IN_ADDOVERRIDEMATERIAL:
+        	{
+        		OP::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(Item.At);
+        		switch (Item.Stage)
+        		{
+        		case 0:
+        			{
+        				AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Instance, Item),
+							FScheduledOp(Args.Material, Item));
+
+        				break;
+        			}
+
+        		case 1:
+        			{
+        				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+        				TSharedPtr<FInstance> Result;
+        				if (!Base)
+        				{
+        					Result = MakeShared<FInstance>();
+        				}
+        				else
+        				{
+        					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
+        				}
+
+        				if (Args.Material)
+        				{
+        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
+        					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
+        					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
+        				}
+
+        				StoreInstance(Item, Result);
+        				break;
+        			}
+
+        		default:
+        			check(false);
+        		}
+
+        		break;
+        	}
+        	
         case EOpType::IN_ADDMATERIAL:
         	{
         		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
@@ -6864,6 +6906,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDIMAGE:
         case EOpType::IN_ADDMATERIAL:
         case EOpType::IN_ADDOVERLAYMATERIAL:
+        case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
             RunCode_InstanceAddResource(Item, InModel, pParams);
             break;

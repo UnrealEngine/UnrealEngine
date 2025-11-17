@@ -354,6 +354,9 @@ namespace UE::Mutable::Private
 		//! Add overlay material to an instance
 		IN_ADDOVERLAYMATERIAL,
 
+		//! Add override material to an instance
+		IN_ADDOVERRIDEMATERIAL,
+
 		//! Add a material to an instance
 		IN_ADDMATERIAL,
 
@@ -1131,6 +1134,13 @@ namespace UE::Mutable::Private
 			// be added to.
 			ADDRESS Instance;
 			ADDRESS Material;
+		};
+
+		struct InstanceAddOverrideMaterialArgs
+		{
+			ADDRESS Instance;
+			ADDRESS Material;
+			CONSTANT_STRING_INDEX SlotName;
 		};
 
         struct LayoutPackArgs

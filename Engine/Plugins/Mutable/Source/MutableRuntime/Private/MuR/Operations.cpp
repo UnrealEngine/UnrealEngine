@@ -155,6 +155,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Instance,		},	// IN_ADDSKELETALMESH
 		{ EDataType::Instance,		},	// IN_ADDEXTENSIONDATA
 		{ EDataType::Instance,		},	// IN_ADDOVERLAYMATERIAL
+		{ EDataType::Instance,		},	// IN_ADDOVERRIDEMATERIAL
 		{ EDataType::Instance,		},	// IN_ADDMATERIAL
 
 		{ EDataType::Layout,			},	// LA_PACK
@@ -891,6 +892,16 @@ namespace UE::Mutable::Private
 			f(Args.ExtensionData);
 
 			break;
+		}
+
+		case EOpType::IN_ADDOVERRIDEMATERIAL:
+		{
+        		const OP::InstanceAddOverrideMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(at);
+
+        		f(Args.Instance);
+        		f(Args.Material);
+
+        		break;
 		}
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:

@@ -2,6 +2,7 @@
 
 #include "MuT/CodeGenerator.h"
 
+#include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "Containers/Array.h"
 #include "Logging/LogCategory.h"
@@ -609,6 +610,20 @@ namespace UE::Mutable::Private
 					AddOverlayMaterialOp->Material = MaterialResult.op;
 
 					LastInstOp = AddOverlayMaterialOp;
+				}
+				
+				for (TPair<const FName, Ptr<NodeMaterial>> Pair : InNode->OverrideMaterials)
+				{
+					Ptr<ASTOpAddOverrideMaterial> AddOverrideMaterialOp = new ASTOpAddOverrideMaterial();
+					AddOverrideMaterialOp->SlotName = Pair.Key;
+					AddOverrideMaterialOp->Instance = LastInstOp;
+
+					FMaterialGenerationOptions MaterialOptions;
+					FMaterialGenerationResult MaterialResult;
+					GenerateMaterial(MaterialOptions, MaterialResult, Pair.Value);
+					AddOverrideMaterialOp->Material = MaterialResult.op;
+
+					LastInstOp = AddOverrideMaterialOp;
 				}
 
 				Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();

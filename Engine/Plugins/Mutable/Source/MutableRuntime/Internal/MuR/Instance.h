@@ -77,6 +77,8 @@ namespace UE::Mutable::Private
 
 		FMaterialId OverlayMaterialId;
 
+		TMap<FName, FMaterialId> OverrideMaterialIds;
+
 		FSkeletalMeshId SkeletalMeshId;
 
 		TArray<FInstanceLOD, TInlineAllocator<1>> LODs;
@@ -298,6 +300,8 @@ namespace UE::Mutable::Private
 		void SetSkeletalMeshId(int32 ComponentIndex, const FSkeletalMeshId& SkeletalMeshId);
 
 		void SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId);
+		
+		void AddOverrideMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId);
 
 		void SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name);
 		

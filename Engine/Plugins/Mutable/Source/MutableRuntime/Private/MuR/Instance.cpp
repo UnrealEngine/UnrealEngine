@@ -550,7 +550,18 @@ namespace UE::Mutable::Private
 		Components[ComponentIndex].OverlayMaterialId = MaterialId;
 	}
 
-	
+
+	void FInstance::AddOverrideMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId)
+	{
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].OverrideMaterialIds.Add(SlotName, MaterialId);
+	}
+
+
 	void FInstance::SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name)
 	{
 		NamedExtensionData& Entry = ExtensionData.AddDefaulted_GetRef();

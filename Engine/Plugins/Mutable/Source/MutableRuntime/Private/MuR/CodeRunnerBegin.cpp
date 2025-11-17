@@ -946,6 +946,56 @@ namespace UE::Mutable::Private
 
 					break;
 				}
+
+			case EOpType::IN_ADDOVERRIDEMATERIAL:
+				{
+					OP::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(Item.At);
+					switch (Item.Stage)
+					{
+					case 0:
+						{
+							PushOp(FScheduledOpInline(Item, 1));
+							PushOp(FScheduledOpInline(Args.Instance, Item));
+							PushOp(FScheduledOpInline(Args.Material, Item));
+
+							break;
+						}
+
+					case 1:
+						{
+							TSharedPtr<const FInstance> InInstance;
+							if (Args.Instance)
+							{
+								InInstance = LoadInstance(Args.Instance);
+							}
+
+							TSharedPtr<FInstance> Instance;
+							if (InInstance)
+							{
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+							}
+							else
+							{
+								Instance = MakeShared<FInstance>();
+							}
+
+							if (Args.Material)
+							{
+								FMaterialId MaterialId = FSystem::GetMaterialId(System.GetPrivate()->WorkingMemoryManager.CurrentMaterialIdRegistry, Model, Params.Get(), Args.Material);
+								const FString& SlotName = Program.ConstantStrings[Args.SlotName];
+								Instance->AddOverrideMaterial(0, FName(SlotName), MaterialId);
+							}
+							
+							StoreInstance( Item, Instance);
+							break;
+						}
+
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
 				
 			case EOpType::IN_ADDCOMPONENT:
 				{
