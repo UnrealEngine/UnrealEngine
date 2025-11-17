@@ -80,6 +80,7 @@ namespace Gauntlet
 			RpcExecutor.Instance.StartListenThread();
 			RpcExecutor.Instance.SetRpcTargetRegistry(TargetRegistry);
 			TargetRegistry.UpdateAvailableRpcForAllTargets();
+			TargetRegistry.UpdateIPsForRemoteAndNonDesktopTargets(UnrealApp, ReportInterrupt);
 		}
 
 		/// <summary>
