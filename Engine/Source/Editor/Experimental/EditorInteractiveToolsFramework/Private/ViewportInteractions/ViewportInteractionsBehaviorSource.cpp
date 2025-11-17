@@ -501,6 +501,7 @@ void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 		}
 		else
 		{
+			bCameraHasMoved = false;
 			ClearMouseCursorOverride();
 		}
 
@@ -508,6 +509,11 @@ void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 	}
 
 	OnMouseLookingStateChanged().Broadcast(bInIsLooking);
+}
+
+void UViewportInteractionsBehaviorSource::SetCameraHasMoved(bool bInHasMoved)
+{
+	bCameraHasMoved = bInHasMoved;
 }
 
 FEditorModeTools* UViewportInteractionsBehaviorSource::GetModeTools() const

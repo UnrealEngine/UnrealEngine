@@ -232,6 +232,13 @@ public:
 
 	void SetIsMouseLooking(bool bInIsLooking);
 
+	bool HasCameraMoved() const
+	{
+		return bCameraHasMoved;
+	}
+
+	void SetCameraHasMoved(bool bInHasMoved);
+
 	/** Whether the Editor Transform Gizmo is being interacted with */
 	bool IsGizmoDragging() const
 	{
@@ -340,4 +347,5 @@ private:
 	TObjectPtr<UEditorTransformGizmo> TransformGizmo;
 
 	bool bGizmoDragging = false;
+	bool bCameraHasMoved = false;
 };

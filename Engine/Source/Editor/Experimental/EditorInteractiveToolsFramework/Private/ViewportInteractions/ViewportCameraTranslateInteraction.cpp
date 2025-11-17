@@ -154,6 +154,8 @@ void UViewportCameraTranslateInteraction::Tick(float InDeltaTime) const
 
 	if (ForwardBackwardImpulse != 0 || RightLeftImpulse != 0 || WorldUpDownImpulse != 0 || LocalUpDownImpulse != 0)
 	{
+		BehaviorSource->SetCameraHasMoved(true);
+
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
 			if (FViewportClientNavigationHelper* NavigationHelper = EditorViewportClient->GetViewportNavigationHelper())

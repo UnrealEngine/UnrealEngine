@@ -96,6 +96,11 @@ void UViewportFOVInteraction::Tick(float InDeltaTime) const
 		{
 			if (ZoomOutInImpulse != 0)
 			{
+				if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+				{
+					BehaviorSource->SetCameraHasMoved(true);
+				}
+
 				NavigationHelper->ImpulseDataDelta.ZoomOutInImpulse += ZoomOutInImpulse;
 			}
 		}

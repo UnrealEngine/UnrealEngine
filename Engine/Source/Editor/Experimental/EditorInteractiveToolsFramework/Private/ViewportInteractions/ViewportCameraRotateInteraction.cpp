@@ -89,6 +89,8 @@ void UViewportCameraRotateInteraction::Tick(float InDeltaTime) const
 
 	if (RotateYawImpulse != 0 || RotatePitchImpulse != 0)
 	{
+		BehaviorSource->SetCameraHasMoved(true);
+
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
 			if (FViewportClientNavigationHelper* NavigationHelper = EditorViewportClient->GetViewportNavigationHelper())

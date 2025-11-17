@@ -41,7 +41,15 @@ void UViewportClickInteraction::OnClicked(const FInputDeviceRay& InClickPos)
 	{
 		if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
 		{
+			// Store info about camera movement locally, since SetIsMouseLooking call will reset it
+			const bool bCameraHasMoved = ViewportInteractionBehaviorSource->HasCameraMoved();
 			ViewportInteractionBehaviorSource->SetIsMouseLooking(false);
+
+			// If camera has moved, this was definitely not a click
+			if (bCameraHasMoved)
+			{
+				return;
+			}
 		}
 	}
 
