@@ -19,12 +19,24 @@ UTickableConstraint* IMovieSceneConstrainedSection::FindConstraint(const FName I
 {
 	const TArray<FConstraintAndActiveChannel>& Constraints = GetConstraintsChannels();
 	const int32 ConstraintIndex = Constraints.IndexOfByPredicate([InConstraintName](const FConstraintAndActiveChannel& ConstraintChannel)
-	{
-		UTickableConstraint* Constraint = ConstraintChannel.GetConstraint().Get();
-		return Constraint && Constraint->GetFName() == InConstraintName;
-	});
+		{
+			UTickableConstraint* Constraint = ConstraintChannel.GetConstraint().Get();
+			return Constraint && Constraint->GetFName() == InConstraintName;
+		});
 	return ConstraintIndex != INDEX_NONE ? Constraints[ConstraintIndex].GetConstraint() : nullptr;
 }
+
+UTickableConstraint* IMovieSceneConstrainedSection::FindConstraint(FMovieSceneChannel* InChannel) const
+{
+	const TArray<FConstraintAndActiveChannel>& Constraints = GetConstraintsChannels();
+	const int32 ConstraintIndex = Constraints.IndexOfByPredicate([InChannel](const FConstraintAndActiveChannel& ConstraintChannel)
+		{
+			return (InChannel && &ConstraintChannel.ActiveChannel == InChannel);
+
+		});
+	return ConstraintIndex != INDEX_NONE ? Constraints[ConstraintIndex].GetConstraint() : nullptr;
+}
+
 
 bool IMovieSceneConstrainedSection::RemoveConstraint(UWorld* InWorld, const FName InConstraintName, const bool bDoNotCompensate) const
 {

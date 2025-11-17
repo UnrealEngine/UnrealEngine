@@ -42,6 +42,7 @@
 #include "ControlRigHierarchyCommands.h"
 #include "ControlRigModularRigCommands.h"
 #include "Editor/ModularRigEventQueueCommands.h"
+#include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 #include "RigDependencyGraph/RigDependencyGraphCommands.h"
 #include "Animation/AnimSequence.h"
 #include "Editor/ControlRigEditorEditMode.h"
@@ -102,6 +103,8 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "SequencerUtilities.h"
+#include "Sequencer/Scripting/MovieSceneScriptingSpace.h"
+#include "Sequencer/Scripting/MovieSceneScriptingConstraint.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/ControlRigLegacyEditor.h"
@@ -118,6 +121,7 @@
 #define LOCTEXT_NAMESPACE "ControlRigEditorModule"
 
 DEFINE_LOG_CATEGORY(LogControlRigEditor);
+
 
 void FControlRigEditorModule::StartupModule()
 {
@@ -190,19 +194,19 @@ void FControlRigEditorModule::StartupModule()
 
 	PropertiesToUnregisterOnShutdown.Add(FRigUnit_HierarchyAddControl_ShapeSettings::StaticStruct()->GetFName());
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(PropertiesToUnregisterOnShutdown.Last(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FControlRigShapeSettingsDetails::MakeInstance));
-	
+
 
 	// Register asset tools
 	auto RegisterAssetTypeAction = [this](const TSharedRef<IAssetTypeActions>& InAssetTypeAction)
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		RegisteredAssetTypeActions.Add(InAssetTypeAction);
-		AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
-	};
+		{
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			RegisteredAssetTypeActions.Add(InAssetTypeAction);
+			AssetTools.RegisterAssetTypeActions(InAssetTypeAction);
+		};
 
 	RegisterAssetTypeAction(MakeShareable(new FControlRigBlueprintActions()));
 	RegisterAssetTypeAction(MakeShareable(new FControlRigShapeLibraryActions()));
-	
+
 	// Register sequencer track editor
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	SequencerModule.RegisterChannelInterface<FMovieSceneControlRigSpaceChannel>();
@@ -211,7 +215,7 @@ void FControlRigEditorModule::StartupModule()
 	// register UTransformableControlHandle animatable interface
 	FConstraintChannelInterfaceRegistry& ConstraintChannelInterfaceRegistry = FConstraintChannelInterfaceRegistry::Get();
 	ConstraintChannelInterfaceRegistry.RegisterConstraintChannelInterface<UTransformableControlHandle>(MakeUnique<FControlConstraintChannelInterface>());
-	
+
 	AddControlRigExtenderToToolMenu("AssetEditor.AnimationEditor.ToolBar");
 
 	FEditorModeRegistry::Get().RegisterMode<FControlRigEditMode>(
@@ -266,6 +270,35 @@ void FControlRigEditorModule::StartupModule()
 
 	RigDependencyGraphPanelNodeFactory = MakeShareable(new FRigDependencyGraphPanelNodeFactory());
 	FEdGraphUtilities::RegisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
+
+	auto RegisterSpaceChannel = [](UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels) -> bool
+		{
+			if (ChannelType == UMovieSceneScriptingChannel::StaticClass() ||
+				ChannelType == UMovieSceneScriptingSpaceChannel::StaticClass())
+			{
+				FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+				TWeakObjectPtr<UMovieSceneSequence> Sequence = Section->GetTypedOuter<UMovieSceneSequence>();
+				GetScriptingChannelsForChannel<FMovieSceneControlRigSpaceChannel, UMovieSceneScriptingSpaceChannel>(ChannelProxy, Sequence, Section, OutChannels);
+				return true;
+			}
+			return false;
+		};
+	auto RegisterConstraintChannel = [](UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)-> bool
+		{
+			if (ChannelType == UMovieSceneScriptingChannel::StaticClass() ||
+				ChannelType == UMovieSceneScriptingConstraintChannel::StaticClass())
+			{
+				FMovieSceneChannelProxy& ChannelProxy = Section->GetChannelProxy();
+				TWeakObjectPtr<UMovieSceneSequence> Sequence = Section->GetTypedOuter<UMovieSceneSequence>();
+				GetScriptingChannelsForChannel<FMovieSceneConstraintChannel, UMovieSceneScriptingConstraintChannel>(ChannelProxy, Sequence, Section, OutChannels);
+				return true;
+			}
+			return false;
+		};
+
+	SpaceCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterSpaceChannel);
+	ConstraintCustomChannelGuid = UMovieSceneSectionExtensions::SetGetCustomChannelsFunction(RegisterConstraintChannel);
+
 }
 
 void FControlRigEditorModule::ShutdownModule()
@@ -334,6 +367,8 @@ void FControlRigEditorModule::ShutdownModule()
 		FEdGraphUtilities::UnregisterVisualNodeFactory(RigDependencyGraphPanelNodeFactory);
 		RigDependencyGraphPanelNodeFactory.Reset();
 	}
+	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(SpaceCustomChannelGuid);
+	UMovieSceneSectionExtensions::RemoveGetCustomChannelsFunction(ConstraintCustomChannelGuid);
 }
 
 UClass* FControlRigEditorModule::GetRigVMAssetClass() const

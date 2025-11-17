@@ -13,13 +13,16 @@
 #include "MovieScene.h"
 #include "MovieSceneScriptingChannel.generated.h"
 
-UCLASS(abstract, BlueprintType)
+#define UE_API SEQUENCERSCRIPTING_API
+
+UCLASS(abstract, BlueprintType, MinimalAPI)
 class UMovieSceneScriptingKey : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	/**
+
 	* Gets the time for this key from the owning channel.
 	* @param TimeUnit (Optional) Should the time be returned in Display Rate frames (possibly with a sub-frame value) or in Tick Resolution with no sub-frame values? Defaults to Display Rate.
 	* @return					 The FrameTime of this key which combines both the frame number and the sub-frame it is on. Sub-frame will be zero if you request Tick Resolution.
@@ -32,7 +35,7 @@ public:
 };
 
 
-UCLASS(abstract, BlueprintType)
+UCLASS(abstract, BlueprintType, MinimalAPI)
 class UMovieSceneScriptingChannel : public UObject
 {
 	GENERATED_BODY()
@@ -518,3 +521,4 @@ public:
 	TMovieSceneChannelHandle<ChannelType> ChannelHandle;
 };
 
+#undef UE_API

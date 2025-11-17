@@ -55,7 +55,9 @@
 #include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
 #include "Sequencer/SelectionSets/SelectionSets.h"
-
+#include "Sequencer/Scripting/MovieSceneScriptingSpace.h"
+#include "Sequencer/Scripting/MovieSceneScriptingConstraint.h"
+#include "ExtensionLibraries/MovieSceneSectionExtensions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSequencerEditorLibrary)
 
@@ -2998,6 +3000,77 @@ bool UControlRigSequencerEditorLibrary::CollapseControlRigAnimLayers(ULevelSeque
 		bValid = FControlRigParameterTrackEditor::CollapseAllLayers(SequencerPtr,InTrack, CollapseControlsSettings);	
 	}
 	return bValid;
+}
+
+UMovieSceneScriptingChannel* UControlRigSequencerEditorLibrary::GetSpaceChannel(UMovieSceneSequence* InSequence, UControlRig* ControlRig, FName ControlName, bool bCreateIfNeeded)
+{
+	UMovieSceneScriptingChannel* ScriptingChannel = nullptr;
+	if (InSequence == nullptr ||  ControlRig == nullptr)
+	{
+		return ScriptingChannel;
+	}
+	UMovieScene* MovieScene = InSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return ScriptingChannel;
+
+	}
+
+	bool bFoundTrack = false;
+
+	const TArray<FMovieSceneBinding>& Bindings = ((const UMovieScene*)MovieScene)->GetBindings();
+	bool bRecreateCurves = false;
+	TArray<TPair<UControlRig*, FName>> ControlRigPairsToReselect;
+	for (const FMovieSceneBinding& Binding : Bindings)
+	{
+		TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+		for (UMovieSceneTrack* Track : Tracks)
+		{
+			UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+			if (ControlRigParameterTrack && ControlRigParameterTrack->GetControlRig() == ControlRig)
+			{
+				TArray<UMovieSceneSection*> AllSections = ControlRigParameterTrack->GetAllSections();
+				if (UMovieSceneControlRigParameterSection* ActiveSection = Cast<UMovieSceneControlRigParameterSection>(AllSections.Num() > 0 ? AllSections[0] : nullptr))
+				{
+					FSpaceControlNameAndChannel* NameAndChannel = ActiveSection->GetSpaceChannel(ControlName);
+					if (NameAndChannel == nullptr && bCreateIfNeeded)
+					{
+						ControlRig->Modify();
+						ActiveSection->AddSpaceChannel(ControlName, true /*ReconstructChannelProxy*/);
+						NameAndChannel = ActiveSection->GetSpaceChannel(ControlName);
+						//important we don't want the adding of the space channel to be in the undo since we want the channel to stick around if we get undone
+						ActiveSection->Modify();
+					}
+
+					if (NameAndChannel)
+					{
+						FMovieSceneChannelProxy& ChannelProxy = ActiveSection->GetChannelProxy();
+						TArray<UMovieSceneScriptingChannel*> Channels;
+						GetScriptingChannelsForChannel<FMovieSceneControlRigSpaceChannel, UMovieSceneScriptingSpaceChannel>(ChannelProxy, InSequence, ActiveSection, Channels);
+						if (Channels.Num() > 0)
+						{
+							for (UMovieSceneScriptingChannel* Channel : Channels)
+							{
+								if (Channel)
+								{
+									FString ChannelName = Channel->ChannelName.ToString();
+									FString CName, SpaceName;
+									ChannelName.Split(".", &CName, &SpaceName);
+									if (NameAndChannel->ControlName == FName(*CName))
+									{
+										ScriptingChannel = Channel;
+										break;
+									}
+								}
+							}
+						}
+					}
+				}
+				break;
+			}
+		}
+	}
+	return ScriptingChannel;
 }
 
 bool UControlRigSequencerEditorLibrary::SetControlRigSpace(ULevelSequence* LevelSequence, UControlRig* ControlRig, FName ControlName, const FRigElementKey& InSpaceKey, FFrameNumber InTime, EMovieSceneTimeUnit TimeUnit)

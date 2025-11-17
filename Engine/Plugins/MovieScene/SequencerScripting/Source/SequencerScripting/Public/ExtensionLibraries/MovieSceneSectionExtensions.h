@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+
+#include "Channels/MovieSceneChannelProxy.h"
+#include "Channels/MovieSceneChannelHandle.h"
 #include "MovieSceneSectionExtensions.generated.h"
 
 class UMovieSceneScriptingChannel;
@@ -257,7 +260,73 @@ public:
 	*/
 	static UE_API FMovieSceneChannel* GetMovieSceneChannel(UMovieSceneSection* InSection, const FName& InName);
 
+	/**
+	* Function to add a channel type for a section
+	* @param CustommFunc function to get called when asking for custom channels
+	* @return the Guid used to remove it later
+	**/
+	static UE_API FGuid SetGetCustomChannelsFunction(TFunction<bool(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)> CustommFunc);
 
+	/**
+	* Function to remove custom channels function
+	* @param InGuid guid to remove that was returned with SetGetCustomChannelsFunction
+	**/
+	static UE_API void RemoveGetCustomChannelsFunction(const FGuid& InGuid);
+
+private:
+
+	static TMap<FGuid,TFunction<bool(UMovieSceneSection* Section, TSubclassOf<UMovieSceneScriptingChannel> ChannelType, TArray<UMovieSceneScriptingChannel*>& OutChannels)>> CustomChannelsCallbacks;
 };
+
+
+/**
+*   Set of template functions that will help with making custom channel types
+*/
+
+template<typename ChannelType, typename ScriptingChannelType>
+void SetScriptingChannelHandle(ScriptingChannelType* ScriptingChannel, FMovieSceneChannelProxy& ChannelProxy, int32 ChannelIndex)
+{
+	ScriptingChannel->ChannelHandle = ChannelProxy.MakeHandle<ChannelType>(ChannelIndex);
+}
+
+template<typename ChannelType, typename ScriptingChannelType>
+void GetScriptingChannelsForChannel(FMovieSceneChannelProxy& ChannelProxy, TWeakObjectPtr<UMovieSceneSequence> Sequence, TWeakObjectPtr<UMovieSceneSection> Section, TArray<UMovieSceneScriptingChannel*>& OutChannels)
+{
+	const FMovieSceneChannelEntry* Entry = ChannelProxy.FindEntry(ChannelType::StaticStruct()->GetFName());
+	if (Entry)
+	{
+#if WITH_EDITORONLY_DATA
+		TArrayView<const FMovieSceneChannelMetaData> MetaData = Entry->GetMetaData();
+		for (int32 Index = 0; Index < MetaData.Num(); ++Index)
+		{
+			if (MetaData[Index].bEnabled)
+			{
+				const FName ChannelName = MetaData[Index].Name;
+				FName UniqueChannelName = MakeUniqueObjectName(GetTransientPackage(), ScriptingChannelType::StaticClass(), ChannelName);
+				ScriptingChannelType* ScriptingChannel = NewObject<ScriptingChannelType>(GetTransientPackage(), UniqueChannelName);
+				SetScriptingChannelHandle<ChannelType, ScriptingChannelType>(ScriptingChannel, ChannelProxy, Index);
+				ScriptingChannel->OwningSection = Section;
+				ScriptingChannel->OwningSequence = Sequence;
+				ScriptingChannel->ChannelName = ChannelName;
+
+				OutChannels.Add(ScriptingChannel);
+			}
+		}
+#endif
+	}
+}
+
+template<typename ChannelType, typename ScriptingChannelType>
+UMovieSceneScriptingChannel* GetScriptingChannelForChannel(const FMovieSceneChannel* MovieSceneChannel, FMovieSceneChannelProxy& ChannelProxy, const FMovieSceneChannelHandle& ChanneHandle, TWeakObjectPtr<UMovieSceneSequence> Sequence, TWeakObjectPtr<UMovieSceneSection> Section, const FName& ChannelName)
+{
+	FName UniqueChannelName = MakeUniqueObjectName(GetTransientPackage(), ScriptingChannelType::StaticClass(), ChannelName);
+	ScriptingChannelType* ScriptingChannel = NewObject<ScriptingChannelType>(GetTransientPackage(), UniqueChannelName);
+	int32 Index = ChannelProxy.FindIndex(ChanneHandle.GetChannelTypeName(), MovieSceneChannel);
+	SetScriptingChannelHandle<ChannelType, ScriptingChannelType>(ScriptingChannel, ChannelProxy, Index);
+	ScriptingChannel->OwningSection = Section;
+	ScriptingChannel->OwningSequence = Sequence;
+	ScriptingChannel->ChannelName = ChannelName;
+	return ScriptingChannel;
+}
 
 #undef UE_API

@@ -12,6 +12,7 @@
 #include "MovieSceneConstrainedSection.generated.h"
 
 struct FGuid;
+struct FMovieSceneChannel;
 
 /**
  * Functionality to add to sections that contain constraints
@@ -96,6 +97,11 @@ public:
 	* Find the constraint named ConstraintName
 	*/
 	MOVIESCENETRACKS_API UTickableConstraint* FindConstraint(const FName InConstraintName) const;
+
+	/*
+	* Find the constraint from the channel
+	*/
+	MOVIESCENETRACKS_API UTickableConstraint* FindConstraint(FMovieSceneChannel* InChannel) const;
 
 	/*
 	* Removes the constraint named ConstraintName

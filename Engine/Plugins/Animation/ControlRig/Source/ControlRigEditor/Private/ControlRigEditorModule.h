@@ -80,4 +80,9 @@ private:
 	TArray<int32> WorkflowHandles;
 	
 	TSharedPtr<FRigDependencyGraphPanelNodeFactory> RigDependencyGraphPanelNodeFactory;
+
+	/** Guids for registered functions for creating custom UObjects for space and constraint channels for scripting*/
+	FGuid SpaceCustomChannelGuid;
+	FGuid ConstraintCustomChannelGuid;
+
 };

@@ -31,7 +31,7 @@ enum class EMovieSceneControlRigSpaceType : uint8
 	ControlRig
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMovieSceneControlRigSpaceBaseKey
 {
 	GENERATED_BODY()
@@ -48,9 +48,9 @@ struct FMovieSceneControlRigSpaceBaseKey
 
 	UE_API FName GetName() const;
 
-	UPROPERTY(EditAnywhere, Category = "Key")
+	UPROPERTY(BlueprintReadWrite,EditAnywhere, Category = "Key")
 	EMovieSceneControlRigSpaceType SpaceType = EMovieSceneControlRigSpaceType::Parent;
-	UPROPERTY(EditAnywhere, Category = "Key")
+	UPROPERTY(BlueprintReadWrite,EditAnywhere, Category = "Key")
 	FRigElementKey ControlRigElement;
 
 };

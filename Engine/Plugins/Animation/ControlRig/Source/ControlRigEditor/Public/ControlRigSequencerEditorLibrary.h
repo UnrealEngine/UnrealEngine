@@ -18,6 +18,9 @@
 #include "MovieSceneTimeUnit.h"
 #include "RigSpacePickerBakeSettings.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
+
+#include "MovieSceneScriptingChannel.h"
+
 #include "ControlRigSequencerEditorLibrary.generated.h"
 
 #define UE_API CONTROLRIGEDITOR_API
@@ -1022,6 +1025,18 @@ public:
 	static UE_API bool CollapseControlRigAnimLayersWithSettings(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack, const FBakingAnimationKeySettings& InSettings);
 
 	/*
+	 * Get the space channel for the specified control rig and control name. Will create it if needed. Note spaces will always live on the first section.
+	 *
+	 * @param InSequence Sequence that to get space channel
+	 * @param InControlRig ControlRig with the Control
+	 * @param InControlName Name of control to have space channel
+	 * @param bCreateIfNeeded Create the channel if it doesn't exist
+	 * @return return the space channel if one exists or was created based upon bCreateIfNeeded
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UMovieSceneScriptingChannel* GetSpaceChannel(UMovieSceneSequence* InSequence, UControlRig* InControlRig, FName InControlName, bool bCreateIfNeeded = true);
+
+	/*
 	 * Get the default parent key, can be used a parent space.
 	 *
 	*/
@@ -1036,7 +1051,7 @@ public:
 	static UE_API FRigElementKey GetWorldSpaceReferenceKey();
 
 	/*
-	 * Set the a key for the Control Rig Space for the Control at the specified time. If space is the same as the current no key witll be set.
+	 * Set the a key for the Control Rig Space for the Control at the specified time. If space is the same as the current no key will be set.
 	 *
 	 * @param InSequence Sequence to set the space
 	 * @param InControlRig ControlRig with the Control
