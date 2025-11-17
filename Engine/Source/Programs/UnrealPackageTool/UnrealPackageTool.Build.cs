@@ -13,6 +13,7 @@ public class UnrealPackageTool : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Projects",
+				"SQLiteCore",
 				"AssetRegistry"
 			}
 		);

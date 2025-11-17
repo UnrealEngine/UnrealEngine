@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UnrealPackageTool.h"
+
 #include "Algo/MaxElement.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/PackageReader.h"
@@ -38,6 +40,7 @@ THIRD_PARTY_INCLUDES_END
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealPackageTool, Log, All);
 
+
 // These macros are not properly defined by UBT in the case of an engine program with bTreatAsEngineModule=true
 // So define them here as a workaround
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
@@ -46,9 +49,23 @@ IMPLEMENT_APPLICATION(UnrealPackageTool, "UnrealPackageTool");
 
 namespace UE::PackageTool
 {
+
+FSubcommand* SubcommandList = nullptr;
+
+FSubcommand::FSubcommand()
+{
+	Next = SubcommandList;
+	SubcommandList = this;
+}
+
+FSubcommand::~FSubcommand()
+{
+
+}
+	
 	
 // Convert a utf8 command line parameter to an FString path, treating relative paths as relative to the working directory rather than the engine base dir
-FORCENOINLINE FString ConvertPathParameter(const std::string& InParam)
+FString ConvertPathParameter(const std::string& InParam)
 {
 	FString Path = UTF8_TO_TCHAR(InParam.c_str());
 	if (FPaths::IsRelative(Path))
@@ -61,54 +78,44 @@ FORCENOINLINE FString ConvertPathParameter(const std::string& InParam)
 }
 
 // Parameters shared between multiple execution modes
-struct FSharedParameters
+FSharedParameters::FSharedParameters(CLI::App* InApp)
 {
-	bool bJSON = false;
-
-	FSharedParameters(CLI::App* InApp)
-	{
-		InApp->add_flag("--json,-j", bJSON, "Output structured data in JSON format. Without this flag, data is intended to be human readable and not reliably parseable.")
-			->trigger_on_parse(); // Required to allow parsing before subcommands
-	}
-};
+	InApp->add_flag("--json,-j", bJSON, "Output structured data in JSON format. Without this flag, data is intended to be human readable and not reliably parseable.")
+		->trigger_on_parse(); // Required to allow parsing before subcommands
+}
 
 // Utility archive for printing json/package info to stdout
-struct FArchiveStdOut : public FArchive
+FArchiveStdOut::~FArchiveStdOut()
 {
-	int64 Pos = 0;
+	fflush(stdout);
+}
 
-	~FArchiveStdOut()
-	{
-		fflush(stdout);
-	}
-	
-	// Both formatter types provide utf8 text
-	virtual void Serialize(void* Data, int64 Len) override
-	{
+// Both formatter types provide utf8 text
+void FArchiveStdOut::Serialize(void* Data, int64 Len) 
+{
 #if PLATFORM_WINDOWS
-		// replace \r with a space to avoid CRT printf's function expanding \r\n to \r\r\n
-		for (UTF8CHAR* C = (UTF8CHAR*)Data, *End = C + Len / sizeof(UTF8CHAR); C != End; ++C)
-		{
-			if (*C == '\r')
-			{
-				*C = (UTF8CHAR)' ';
-			}
-		}
-		auto Converted = StringCast<WIDECHAR>((const UTF8CHAR*)Data, Len / sizeof(UTF8CHAR));
-		wprintf(TEXT("%.*s"), (int)(Converted.Length()), Converted.Get());
-		Pos += Converted.Length() * sizeof(TCHAR);
-#else
-		printf("%.*s", (int)(Len / sizeof(char)), (const char*)Data);
-		Pos += Len;
-#endif		
-	}
-	
-	// Required for correct formatting of JSON output
-	virtual int64 Tell() override
+	// replace \r with a space to avoid CRT printf's function expanding \r\n to \r\r\n
+	for (UTF8CHAR* C = (UTF8CHAR*)Data, *End = C + Len / sizeof(UTF8CHAR); C != End; ++C)
 	{
-		return Pos;
+		if (*C == '\r')
+		{
+			*C = (UTF8CHAR)' ';
+		}
 	}
-};
+	auto Converted = StringCast<WIDECHAR>((const UTF8CHAR*)Data, Len / sizeof(UTF8CHAR));
+	wprintf(TEXT("%.*s"), (int)(Converted.Length()), Converted.Get());
+	Pos += Converted.Length() * sizeof(TCHAR);
+#else
+	printf("%.*s", (int)(Len / sizeof(char)), (const char*)Data);
+	Pos += Len;
+#endif		
+}
+
+// Required for correct formatting of JSON output
+int64 FArchiveStdOut::Tell() 
+{
+	return Pos;
+}
 
 TArray<FString> GatherAssetsInPaths(TConstArrayView<FString> Roots, bool bRecursive)
 {
@@ -230,465 +237,456 @@ struct FSubcommand_LicenseeVersionIsError
 	}
 };
 
-// Structured archive formatter to print column-aligned human readable data.
-// Allows us to share driving code with JSON output
-// The output of this formatter is not indended for parsing/machine consumption
-class FTextOutputFormatter final : public FStructuredArchiveFormatter
+int32 FTextOutputFormatter::GetIndent()
 {
-	using FBuffer = TUtf8StringBuilder<2048>;
-	static const constexpr int32 IndentWidth = 4;
-	static const constexpr int32 MaxStringLength = 256;
+	if (Stack.Num() == 0)
+	{
+		return -1; // Prevent top-level record from being indented
+	}
+	return Stack.Top().Indent;
+}
 
-	struct FStackEntry
-	{
-		int32 Indent = 0;
-		TArray<TTuple<FString, FString>> MapEntries;
-		TUniquePtr<FBuffer> ValueBuffer;
-	};
-	FArchive& Ar;
-	TArray<FStackEntry> Stack;
-	
-	int32 GetIndent()
-	{
-		if (Stack.Num() == 0)
-		{
-			return -1; // Prevent top-level record from being indented
-		}
-		return Stack.Top().Indent;
-	}
-	
-	FBuffer& GetValueBuffer()
-	{
-		checkf(Stack.Num() && Stack.Top().ValueBuffer.Get(), TEXT("FTextOutputFormatter: Accessing Value buffer without a scope to output to"));
-		return *Stack.Top().ValueBuffer;
-	}
+FTextOutputFormatter::FBuffer& FTextOutputFormatter::GetValueBuffer()
+{
+	checkf(Stack.Num() && Stack.Top().ValueBuffer.Get(), TEXT("FTextOutputFormatter: Accessing Value buffer without a scope to output to"));
+	return *Stack.Top().ValueBuffer;
+}
 
-	void FlushBuffer(FBuffer& Buffer)
-	{
-		Ar.Serialize((void*)Buffer.GetData(), Buffer.Len() * sizeof(FBuffer::ElementType));
-		Buffer.Reset();
-	}
-	
-	static bool LooksLikeBinary(FStringView View)
-	{
-		for (const TCHAR& C : View)
-		{
-			// Treat strings containing low-ascii characters as binary
-			if (C < ' ')
-			{
-				return true;
-			}	
-		}
-		return false;
-	}
+void FTextOutputFormatter::FlushBuffer(FBuffer& Buffer)
+{
+	Ar.Serialize((void*)Buffer.GetData(), Buffer.Len() * sizeof(FBuffer::ElementType));
+	Buffer.Reset();
+}
 
-	static bool CharNeedsEscaping(TCHAR C)
+bool FTextOutputFormatter::LooksLikeBinary(FStringView View)
+{
+	for (const TCHAR& C : View)
 	{
-		switch (C)
+		// Treat strings containing low-ascii characters as binary
+		if (C < ' ')
 		{
-		case '\"':
-		case '\\':
-		case '\b':
-		case '\f':
-		case '\n':
-		case '\r':
-		case '\t':
 			return true;
-		default:
-			if (C < ' ')
-			{
-				return true;
-			}	
-		}
-		return false;
+		}	
 	}
+	return false;
+}
 
-	static bool NeedsEscaping(FStringView View)
+bool FTextOutputFormatter::CharNeedsEscaping(TCHAR C)
+{
+	switch (C)
 	{
-		for (const TCHAR& C : View)
-		{
-			if (CharNeedsEscaping(C))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-	static void WriteEscaped(FBuffer& Buffer, FStringView View)
-	{
-		while(!View.IsEmpty())
-		{
-			bool bEscape = CharNeedsEscaping(View[0]);
-			int32 Count = 1;
-			for (; Count < View.Len() && bEscape == CharNeedsEscaping(View[Count]); ++Count)
-			{
-			}
-			
-			FStringView Section = View.Left(Count);
-			View.RightChopInline(Count);
-			if (bEscape)
-			{
-				for (TCHAR C : Section)
-				{
-					switch (C)
-					{
-					case '\"': Buffer << UTF8TEXTVIEW("\""); break;
-					case '\\': Buffer << UTF8TEXTVIEW("\\"); break;
-					case '\b': Buffer << UTF8TEXTVIEW("\\b"); break;
-					case '\f': Buffer << UTF8TEXTVIEW("\\f"); break;
-					case '\n': Buffer << UTF8TEXTVIEW("\\n"); break;
-					case '\r': Buffer << UTF8TEXTVIEW("\\r"); break;
-					case '\t': Buffer << UTF8TEXTVIEW("\\t"); break;
-					default:
-						if (C < ' ')
-						{
-							Buffer.Appendf("\\u%04x", C);
-						}	
-						else
-						{
-							Buffer.AppendChar(C);
-						}
-					}
-				}	
-			}
-			else
-			{
-				Buffer << Section;
-			}
-		}
-
-	}
-
-public:
-	FTextOutputFormatter(FArchive& InAr)
-		: Ar(InAr)
-	{
-		Ar.SetIsTextFormat(true);
-	}
-	virtual ~FTextOutputFormatter()
-	{
-	}
-
-	virtual FArchive& GetUnderlyingArchive() override
-	{
-		return Ar;
-	}
-
-	virtual bool HasDocumentTree() const override
-	{
+	case '\"':
+	case '\\':
+	case '\b':
+	case '\f':
+	case '\n':
+	case '\r':
+	case '\t':
 		return true;
+	default:
+		if (C < ' ')
+		{
+			return true;
+		}	
 	}
+	return false;
+}
 
-	// Records: accumulate field-value pairs and write out so that key names are aligned together
-	virtual void EnterRecord() override
+bool FTextOutputFormatter::NeedsEscaping(FStringView View)
+{
+	for (const TCHAR& C : View)
 	{
-		if (Stack.Num() == 0)
+		if (CharNeedsEscaping(C))
 		{
-			Stack.Push(FStackEntry{ GetIndent() });				
-		}
-		else
-		{
-			Stack.Push(FStackEntry{ GetIndent()+1 });				
+			return true;
 		}
 	}
-	virtual void LeaveRecord() override
+	return false;
+}
+void FTextOutputFormatter::WriteEscaped(FBuffer& Buffer, FStringView View)
+{
+	while(!View.IsEmpty())
 	{
-		FStackEntry Record = Stack.Pop(EAllowShrinking::No);
-		if (Record.MapEntries.Num() == 0)
+		bool bEscape = CharNeedsEscaping(View[0]);
+		int32 Count = 1;
+		for (; Count < View.Len() && bEscape == CharNeedsEscaping(View[Count]); ++Count)
 		{
-			return;
 		}
-
-		if (Stack.Num() == 0)
+		
+		FStringView Section = View.Left(Count);
+		View.RightChopInline(Count);
+		if (bEscape)
 		{
-			// Nothing
-		}
-		else 
-		{
-			FBuffer& Buffer = GetValueBuffer();
-			TTuple<FString, FString>* Longest = Algo::MaxElementBy(Record.MapEntries, [](const TTuple<FString, FString>& Entry) { return Entry.Key.Len(); });
-			int32 LongestKeyLen = Longest->Key.Len();
-			int32 ColumnSize = LongestKeyLen + 4; 
-			for (const TTuple<FString, FString>& KV : Record.MapEntries)
+			for (TCHAR C : Section)
 			{
-				Buffer.Appendf(LINE_TERMINATOR_ANSI "%*s",
-					Record.Indent * IndentWidth, "");
-				Buffer << KV.Key;
-				Buffer.Appendf("%-*s",
-					ColumnSize - KV.Key.Len(), ":");
-				Buffer << KV.Value;
-				if (Stack.Num() == 1)
+				switch (C)
 				{
-					FlushBuffer(GetValueBuffer());
+				case '\"': Buffer << UTF8TEXTVIEW("\""); break;
+				case '\\': Buffer << UTF8TEXTVIEW("\\"); break;
+				case '\b': Buffer << UTF8TEXTVIEW("\\b"); break;
+				case '\f': Buffer << UTF8TEXTVIEW("\\f"); break;
+				case '\n': Buffer << UTF8TEXTVIEW("\\n"); break;
+				case '\r': Buffer << UTF8TEXTVIEW("\\r"); break;
+				case '\t': Buffer << UTF8TEXTVIEW("\\t"); break;
+				default:
+					if (C < ' ')
+					{
+						Buffer.Appendf("\\u%04x", C);
+					}	
+					else
+					{
+						Buffer.AppendChar(C);
+					}
 				}
 			}	
-			if (Stack.Num() == 1)
-			{
-				GetValueBuffer() << LINE_TERMINATOR_ANSI << LINE_TERMINATOR_ANSI;
-				FlushBuffer(GetValueBuffer());
-			}
-		}
-	}
-	virtual void EnterField(FArchiveFieldName Name) override
-	{
-		if (Stack.Num() == 1 )
-		{
-			// Top level fields should be written as major headings 
-			// Then the contents of them are _not_ indented
-			Stack.Top().ValueBuffer = MakeUnique<FBuffer>();
-			GetValueBuffer() << UTF8TEXTVIEW("# ") << Name.Name << LINE_TERMINATOR_ANSI "---";
 		}
 		else
 		{
-			FString ElemName = Name.Name;
-			EnterMapElement(ElemName);
+			Buffer << Section;
 		}
-	}
-	virtual void LeaveField() override
-	{
-		if (Stack.Num() != 1)
-		{
-			LeaveMapElement();
-		}
-	}
-	virtual bool TryEnterField(FArchiveFieldName Name, bool bEnterWhenSaving) override
-	{
-		EnterField(Name);
-		return true;
 	}
 
-	virtual void EnterArray(int32& NumElements) override
+}
+
+FTextOutputFormatter::FTextOutputFormatter(FArchive& InAr)
+	: Ar(InAr)
+{
+	Ar.SetIsTextFormat(true);
+}
+
+FTextOutputFormatter::~FTextOutputFormatter()
+{
+}
+
+FArchive& FTextOutputFormatter::GetUnderlyingArchive()
+{
+	return Ar;
+}
+
+bool FTextOutputFormatter::HasDocumentTree() const
+{
+	return true;
+}
+
+// Records: accumulate field-value pairs and write out so that key names are aligned together
+void FTextOutputFormatter::EnterRecord()
+{
+	if (Stack.Num() == 0)
 	{
-		if (NumElements == 0)
-		{	
-			GetValueBuffer() << UTF8TEXTVIEW("Empty");
-		}
-		EnterStream();
+		Stack.Push(FStackEntry{ GetIndent() });				
 	}
-	virtual void LeaveArray() override
+	else
 	{
-		LeaveStream();
+		Stack.Push(FStackEntry{ GetIndent()+1 });				
 	}
-	virtual void EnterArrayElement() override
+}
+void FTextOutputFormatter::LeaveRecord()
+{
+	FStackEntry Record = Stack.Pop(EAllowShrinking::No);
+	if (Record.MapEntries.Num() == 0)
 	{
-		EnterStreamElement();
-	}
-	virtual void LeaveArrayElement() override
-	{
-		LeaveStreamElement();
+		return;
 	}
 
-	virtual void EnterStream() override
+	if (Stack.Num() == 0)
 	{
-		if (Stack.Num() == 0)
-		{
-			checkf(false, TEXT("Top level streams are unsupported"));
-		}
-		Stack.Push(FStackEntry{ GetIndent() + 1 });	
+		// Nothing
 	}
-	virtual void LeaveStream() override
+	else 
 	{
-		if (Stack.Top().ValueBuffer)
+		FBuffer& Buffer = GetValueBuffer();
+		TTuple<FString, FString>* Longest = Algo::MaxElementBy(Record.MapEntries, [](const TTuple<FString, FString>& Entry) { return Entry.Key.Len(); });
+		int32 LongestKeyLen = Longest->Key.Len();
+		int32 ColumnSize = LongestKeyLen + 4; 
+		for (const TTuple<FString, FString>& KV : Record.MapEntries)
 		{
-			LeaveStreamElement();
-		}
-		FStackEntry Record = Stack.Pop(EAllowShrinking::No);
+			Buffer.Appendf(LINE_TERMINATOR_ANSI "%*s",
+				Record.Indent * IndentWidth, "");
+			Buffer << KV.Key;
+			Buffer.Appendf("%-*s",
+				ColumnSize - KV.Key.Len(), ":");
+			Buffer << KV.Value;
+			if (Stack.Num() == 1)
+			{
+				FlushBuffer(GetValueBuffer());
+			}
+		}	
 		if (Stack.Num() == 1)
 		{
-			GetValueBuffer() << LINE_TERMINATOR << LINE_TERMINATOR;
+			GetValueBuffer() << LINE_TERMINATOR_ANSI << LINE_TERMINATOR_ANSI;
 			FlushBuffer(GetValueBuffer());
 		}
 	}
-	virtual void EnterStreamElement() override
+}
+void FTextOutputFormatter::EnterField(FArchiveFieldName Name)
+{
+	if (Stack.Num() == 1 )
 	{
-		// Array elements written prefixed with '-' at current indendation level, no other alignment 
-		Stack.Top().ValueBuffer = MakeUnique<FBuffer>();	
-		GetValueBuffer().Appendf(LINE_TERMINATOR_ANSI "%*s- ", Stack.Top().Indent * IndentWidth, "");
+		// Top level fields should be written as major headings 
+		// Then the contents of them are _not_ indented
+		Stack.Top().ValueBuffer = MakeUnique<FBuffer>();
+		GetValueBuffer() << UTF8TEXTVIEW("# ") << Name.Name << LINE_TERMINATOR_ANSI "---";
 	}
-	virtual void LeaveStreamElement() override
+	else
 	{
-		// Write value to parent scope so parent scope can do the alignment it wants 
-		FStackEntry& Parent = Stack[Stack.Num()-2];
-		FStackEntry& This = Stack.Top();
-		(*Parent.ValueBuffer) << This.ValueBuffer->ToView();
-		This.ValueBuffer.Reset();
+		FString ElemName = Name.Name;
+		EnterMapElement(ElemName);
+	}
+}
+void FTextOutputFormatter::LeaveField()
+{
+	if (Stack.Num() != 1)
+	{
+		LeaveMapElement();
+	}
+}
+bool FTextOutputFormatter::TryEnterField(FArchiveFieldName Name, bool bEnterWhenSaving)
+{
+	EnterField(Name);
+	return true;
+}
 
-		// If parent scope is top level, flush
-		if (Stack.Num() == 2)
-		{
-			FlushBuffer(*Parent.ValueBuffer);
-		}
+void FTextOutputFormatter::EnterArray(int32& NumElements)
+{
+	if (NumElements == 0)
+	{	
+		GetValueBuffer() << UTF8TEXTVIEW("Empty");
+	}
+	EnterStream();
+}
+void FTextOutputFormatter::LeaveArray()
+{
+	LeaveStream();
+}
+void FTextOutputFormatter::EnterArrayElement()
+{
+	EnterStreamElement();
+}
+void FTextOutputFormatter::LeaveArrayElement()
+{
+	LeaveStreamElement();
+}
+
+void FTextOutputFormatter::EnterStream()
+{
+	if (Stack.Num() == 0)
+	{
+		checkf(false, TEXT("Top level streams are unsupported"));
+	}
+	Stack.Push(FStackEntry{ GetIndent() + 1 });	
+}
+void FTextOutputFormatter::LeaveStream()
+{
+	if (Stack.Top().ValueBuffer)
+	{
+		LeaveStreamElement();
+	}
+	FStackEntry Record = Stack.Pop(EAllowShrinking::No);
+	if (Stack.Num() == 1)
+	{
+		GetValueBuffer() << LINE_TERMINATOR << LINE_TERMINATOR;
+		FlushBuffer(GetValueBuffer());
+	}
+}
+void FTextOutputFormatter::EnterStreamElement()
+{
+	// Array elements written prefixed with '-' at current indendation level, no other alignment 
+	Stack.Top().ValueBuffer = MakeUnique<FBuffer>();	
+	GetValueBuffer().Appendf(LINE_TERMINATOR_ANSI "%*s- ", Stack.Top().Indent * IndentWidth, "");
+}
+void FTextOutputFormatter::LeaveStreamElement()
+{
+	// Write value to parent scope so parent scope can do the alignment it wants 
+	FStackEntry& Parent = Stack[Stack.Num()-2];
+	FStackEntry& This = Stack.Top();
+	(*Parent.ValueBuffer) << This.ValueBuffer->ToView();
+	This.ValueBuffer.Reset();
+
+	// If parent scope is top level, flush
+	if (Stack.Num() == 2)
+	{
+		FlushBuffer(*Parent.ValueBuffer);
+	}
+}
+
+void FTextOutputFormatter::EnterMap(int32& NumElements)
+{
+	if (NumElements == 0)
+	{
+		GetValueBuffer() << UTF8TEXTVIEW("Empty");
+	}
+	EnterRecord();
+}
+void FTextOutputFormatter::LeaveMap()
+{
+	LeaveRecord();
+}
+void FTextOutputFormatter::EnterMapElement(FString& Name)
+{
+	// Map keys should be aligned like records
+	FStackEntry& Top = Stack.Top();	
+	TTuple<FString, FString>& Entry = Top.MapEntries.AddDefaulted_GetRef();
+	Entry.Key = Name;
+	Top.ValueBuffer = MakeUnique<FBuffer>();
+}
+void FTextOutputFormatter::LeaveMapElement()
+{
+	TUniquePtr<FBuffer> Value = MoveTemp(Stack.Top().ValueBuffer);
+	Stack.Top().MapEntries.Last().Value = Value->ToString();
+}
+
+void FTextOutputFormatter::EnterAttributedValue()
+{
+}
+void FTextOutputFormatter::EnterAttribute(FArchiveFieldName AttributeName)
+{
+}
+void FTextOutputFormatter::EnterAttributedValueValue()
+{
+}
+void FTextOutputFormatter::LeaveAttribute()
+{
+}
+void FTextOutputFormatter::LeaveAttributedValue()
+{
+}
+bool FTextOutputFormatter::TryEnterAttribute(FArchiveFieldName AttributeName, bool bEnterWhenSaving)
+{
+	EnterAttribute(AttributeName);
+	return true;
+}
+
+bool FTextOutputFormatter::TryEnterAttributedValueValue()
+{
+	EnterAttributedValueValue();
+	return true;
+}
+
+void FTextOutputFormatter::Serialize(uint8& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(uint16& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(uint32& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(uint64& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(int8& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(int16& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(int32& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(int64& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(float& Value)
+{
+	GetValueBuffer().Appendf("%f", Value);
+}
+void FTextOutputFormatter::Serialize(double& Value)
+{
+	GetValueBuffer().Appendf("%f", Value);
+}
+void FTextOutputFormatter::Serialize(bool& Value)
+{
+	GetValueBuffer() << (Value ? UTF8TEXTVIEW("true") : UTF8TEXTVIEW("false"));
+}
+void FTextOutputFormatter::Serialize(UTF32CHAR& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(FString& Value)
+{
+	if (LooksLikeBinary(FStringView(Value)))
+	{
+		Serialize((void*)*Value, Value.Len() * sizeof(TCHAR));
+		return;
 	}
 
-	virtual void EnterMap(int32& NumElements) override
+	FBuffer& Buffer = GetValueBuffer();
+	FStringView View = FStringView(Value).Left(MaxStringLength);
+	Buffer << "\"";
+	if (NeedsEscaping(View))
 	{
-		if (NumElements == 0)
-		{
-			GetValueBuffer() << UTF8TEXTVIEW("Empty");
-		}
-		EnterRecord();
-	}
-	virtual void LeaveMap() override
+		WriteEscaped(Buffer, View);
+	}	
+	else
 	{
-		LeaveRecord();
+		Buffer << View;
 	}
-	virtual void EnterMapElement(FString& Name) override
+	Buffer << UTF8TEXTVIEW("\"");
+	if (View.Len() < Value.Len())
 	{
-		// Map keys should be aligned like records
-		FStackEntry& Top = Stack.Top();	
-		TTuple<FString, FString>& Entry = Top.MapEntries.AddDefaulted_GetRef();
-		Entry.Key = Name;
-		Top.ValueBuffer = MakeUnique<FBuffer>();
+		Buffer << " ...";
 	}
-	virtual void LeaveMapElement() override
+}
+void FTextOutputFormatter::Serialize(FName& Value)
+{
+	GetValueBuffer() << Value;
+}
+void FTextOutputFormatter::Serialize(UObject*& Value)
+{
+	FSoftObjectPath Path(Value);
+	Serialize(Path);
+}
+void FTextOutputFormatter::Serialize(FText& Value)
+{
+	GetValueBuffer() << UTF8TEXTVIEW("\"") << Value.ToString() << UTF8TEXTVIEW("\"");
+}
+void FTextOutputFormatter::Serialize(FWeakObjectPtr& Value)
+{
+	FSoftObjectPath Path;
+	if (UObject* Obj = Value.Get())
 	{
-		TUniquePtr<FBuffer> Value = MoveTemp(Stack.Top().ValueBuffer);
-		Stack.Top().MapEntries.Last().Value = Value->ToString();
+		Path = FSoftObjectPath(Obj);
 	}
-
-	virtual void EnterAttributedValue() override{}
-	virtual void EnterAttribute(FArchiveFieldName AttributeName) override{}
-	virtual void EnterAttributedValueValue() override{}
-	virtual void LeaveAttribute() override{}
-	virtual void LeaveAttributedValue() override{}
-	virtual bool TryEnterAttribute(FArchiveFieldName AttributeName, bool bEnterWhenSaving) override
-	{
-		EnterAttribute(AttributeName);
-		return true;
-	}
-
-	virtual bool TryEnterAttributedValueValue() override
-	{
-		EnterAttributedValueValue();
-		return true;
-	}
-
-	virtual void Serialize(uint8& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(uint16& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(uint32& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(uint64& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(int8& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(int16& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(int32& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(int64& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(float& Value) override
-	{
-		GetValueBuffer().Appendf("%f", Value);
-	}
-	virtual void Serialize(double& Value) override
-	{
-		GetValueBuffer().Appendf("%f", Value);
-	}
-	virtual void Serialize(bool& Value) override
-	{
-		GetValueBuffer() << (Value ? UTF8TEXTVIEW("true") : UTF8TEXTVIEW("false"));
-	}
-	virtual void Serialize(UTF32CHAR& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(FString& Value) override
-	{
-		if (LooksLikeBinary(FStringView(Value)))
-		{
-			Serialize((void*)*Value, Value.Len() * sizeof(TCHAR));
-			return;
-		}
-
-		FBuffer& Buffer = GetValueBuffer();
-		FStringView View = FStringView(Value).Left(MaxStringLength);
-		Buffer << "\"";
-		if (NeedsEscaping(View))
-		{
-			WriteEscaped(Buffer, View);
-		}	
-		else
-		{
-			Buffer << View;
-		}
-		Buffer << UTF8TEXTVIEW("\"");
-		if (View.Len() < Value.Len())
-		{
-			Buffer << " ...";
-		}
-	}
-	virtual void Serialize(FName& Value) override
-	{
-		GetValueBuffer() << Value;
-	}
-	virtual void Serialize(UObject*& Value) override
-	{
-		FSoftObjectPath Path(Value);
-		Serialize(Path);
-	}
-	virtual void Serialize(FText& Value) override
-	{
-		GetValueBuffer() << UTF8TEXTVIEW("\"") << Value.ToString() << UTF8TEXTVIEW("\"");
-	}
-	virtual void Serialize(FWeakObjectPtr& Value) override
-	{
-		FSoftObjectPath Path;
-		if (UObject* Obj = Value.Get())
-		{
-			Path = FSoftObjectPath(Obj);
-		}
-		Serialize(Path);
-	}
-	virtual void Serialize(FSoftObjectPtr& Value) override
-	{
-		FSoftObjectPath Path = Value.GetUniqueID();
-		Serialize(Path);
-	}
-	virtual void Serialize(FSoftObjectPath& Value) override
-	{
-		GetValueBuffer() << WriteToString<FName::StringBufferSize>(Value);
-	}
-	virtual void Serialize(FLazyObjectPtr& Value) override
-	{
-		FString S = Value.GetUniqueID().ToString();
-		Serialize(S);
-	}
-	virtual void Serialize(FObjectPtr& Value) override
-	{
-		FSoftObjectPath Path = Value.GetPathName();
-		Serialize(Path);
-	}
-	virtual void Serialize(TArray<uint8>& Value) override
-	{
-		Serialize((void*)Value.GetData(), Value.Num());
-	}
-	virtual void Serialize(void* Data, uint64 DataSize) override
-	{
-		FSHAHash Hash;
-		FSHA1::HashBuffer(Data, DataSize, Hash.Hash);
-		GetValueBuffer() << UTF8TEXTVIEW("BINARY ") << DataSize << UTF8TEXTVIEW(" bytes. SHA1 Hash: ");
-		UE::String::BytesToHex(Hash.Hash, GetValueBuffer());
-	}
-};
+	Serialize(Path);
+}
+void FTextOutputFormatter::Serialize(FSoftObjectPtr& Value)
+{
+	FSoftObjectPath Path = Value.GetUniqueID();
+	Serialize(Path);
+}
+void FTextOutputFormatter::Serialize(FSoftObjectPath& Value)
+{
+	GetValueBuffer() << WriteToString<FName::StringBufferSize>(Value);
+}
+void FTextOutputFormatter::Serialize(FLazyObjectPtr& Value)
+{
+	FString S = Value.GetUniqueID().ToString();
+	Serialize(S);
+}
+void FTextOutputFormatter::Serialize(FObjectPtr& Value)
+{
+	FSoftObjectPath Path = Value.GetPathName();
+	Serialize(Path);
+}
+void FTextOutputFormatter::Serialize(TArray<uint8>& Value)
+{
+	Serialize((void*)Value.GetData(), Value.Num());
+}
+void FTextOutputFormatter::Serialize(void* Data, uint64 DataSize)
+{
+	FSHAHash Hash;
+	FSHA1::HashBuffer(Data, DataSize, Hash.Hash);
+	GetValueBuffer() << UTF8TEXTVIEW("BINARY ") << DataSize << UTF8TEXTVIEW(" bytes. SHA1 Hash: ");
+	UE::String::BytesToHex(Hash.Hash, GetValueBuffer());
+}
 
 struct FSubcommand_PackageInfo
 {
@@ -721,6 +719,7 @@ struct FSubcommand_PackageInfo
 		: Shared(InShared)
 	{
 		CLI::App* Sub = InApp->add_subcommand("PackageInfo", "Print information contained within asset files.")
+		 	// Allow global options to fall through and be parsed
 			->fallthrough()
 			->preparse_callback([this](std::size_t)
 			{
@@ -1261,11 +1260,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	try 
 	{
 		App.ignore_case();
-		App.set_help_all_flag("--help-all", "Expand all help");	
+		App.set_help_flag();	
+		App.set_help_all_flag("--help,-h", "Expand all help");	
 
 		FSharedParameters Params(&App);
 		FSubcommand_LicenseeVersionIsError LicenseeVersionIsError(Params, &App);
 		FSubcommand_PackageInfo PackageInfo(Params, &App);
+		for (FSubcommand* Sub = SubcommandList; Sub != nullptr; Sub = Sub->Next)
+		{
+			Sub->RegisterSubcommand(&Params, &App);
+		}
+
 		if (Ret == 0)
 		{
 			App.parse();
@@ -1285,9 +1290,15 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		Out->Logf(TEXT("%s"), UTF8_TO_TCHAR(App.help().c_str()));
 		Ret = e.get_exit_code();	
 	}
+	catch (CLI::RequiredError& e)
+	{
+		Out->Logf(TEXT("Error: %s"), UTF8_TO_TCHAR(e.what()));
+		Out->Logf(TEXT("%s"), UTF8_TO_TCHAR(App.help().c_str()));
+		Ret = e.get_exit_code();	
+	}
 	catch (CLI::Error& e)
 	{
-		Out->Logf(TEXT("%s"), UTF8_TO_TCHAR(e.what()));
+		Out->Logf(TEXT("Error: %s"), UTF8_TO_TCHAR(e.what()));
 		Ret = e.get_exit_code();
 	}
 	catch(...)
