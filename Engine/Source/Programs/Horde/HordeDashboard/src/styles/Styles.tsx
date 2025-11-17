@@ -110,7 +110,9 @@ registerIcons({
       "Star": IconContents.STAR,
       "Clean": IconContents.CLEAN,
       "Info" : IconContents.INFO_SIGN,
-      "Form": IconContents.FORM
+      "Form": IconContents.FORM,
+      "Grouped": IconContents.GROUP_OBJECTS,
+      "UnGrouped": IconContents.UNGROUP_OBJECTS
    }
 });
 
