@@ -5041,20 +5041,8 @@ void FEngineLoop::Exit()
 
 	// Make sure we're not in the middle of loading something.
 	{
-		bool bFlushOnExit = true;
-		if (GConfig)
-		{
-			FBoolConfigValueHelper FlushStreamingOnExitHelper(TEXT("/Script/Engine.StreamingSettings"), TEXT("s.FlushStreamingOnExit"), GEngineIni);
-			bFlushOnExit = FlushStreamingOnExitHelper;
-		}
-		if (bFlushOnExit)
-		{
-			FlushAsyncLoading();
-		}
-		else
-		{
-			CancelAsyncLoading();
-		}
+		FlushAsyncLoading();
+
 		// From now on it's not allowed to request new async loads
 		// any new requests done during the scope of the flush should have been flushed as well, now prevent any new requests
 		SetAsyncLoadingAllowed(false);

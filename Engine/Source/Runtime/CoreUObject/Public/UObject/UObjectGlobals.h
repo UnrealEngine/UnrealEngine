@@ -907,6 +907,7 @@ COREUOBJECT_API int32 LoadAssetAsync(FTopLevelAssetPath InAssetPath, FLoadAssetA
 /**
 * Cancels all async package loading requests.
 */
+UE_DEPRECATED(5.8, "This function is deprecated and will be removed. Do not use.")
 COREUOBJECT_API void CancelAsyncLoading();
 
 /**

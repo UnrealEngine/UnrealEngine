@@ -975,7 +975,7 @@ void UGameplayStatics::FlushLevelStreaming(const UObject* WorldContextObject)
 
 void UGameplayStatics::CancelAsyncLoading()
 {
-	::CancelAsyncLoading();
+
 }
 
 void UGameplayStatics::OpenLevel(const UObject* WorldContextObject, FName LevelName, bool bAbsolute, FString Options)

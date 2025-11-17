@@ -325,10 +325,9 @@ class UGameplayStatics : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, meta=(WorldContext="WorldContextObject"), Category = "Game")
 	static ENGINE_API void FlushLevelStreaming(const UObject* WorldContextObject);
 		
-	/** Cancels all currently queued streaming packages */
-	UFUNCTION(BlueprintCallable, Category = "Game")
+	/** Does nothing */
+	UFUNCTION(BlueprintCallable, meta=(DeprecatedFunction, DeprecationMessage = "Does nothing, do not use."), Category = "Game")
 	static ENGINE_API void CancelAsyncLoading();
-
 
 	/**
 	 * Travel to another level
