@@ -36,6 +36,7 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
+class FMutableUpdateImageContext;
 class FBoneNames;
 class FUnrealMutableResourceProvider;
 class FMutableStreamRequest;
@@ -304,49 +305,6 @@ public:
 };
 
 
-USTRUCT()
-struct FGeneratedTexture
-{
-	GENERATED_USTRUCT_BODY();
-
-	UPROPERTY(Category = NoCategory, VisibleAnywhere)
-	FString Name;
-
-	UPROPERTY(Category = NoCategory, VisibleAnywhere)
-	TObjectPtr<UTexture> Texture = nullptr;
-
-	bool operator==(const FGeneratedTexture& Other) const = default;
-};
-
-
-USTRUCT()
-struct FGeneratedMaterial
-{
-	GENERATED_USTRUCT_BODY();
-
-	/* Output material */
-	UPROPERTY(Category = NoCategory, VisibleAnywhere)
-	TObjectPtr<UMaterialInterface> MaterialInterface;
-
-	UPROPERTY(Category = NoCategory, VisibleAnywhere)
-	TArray< FGeneratedTexture > Textures;
-
-	// Surface or SharedSurface Id
-	uint32 SurfaceId = 0;
-
-	// Core Material. Strong object pointer to a material or a material index
-	TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
-
-#if WITH_EDITORONLY_DATA
-	// Name of the component that contains this material
-	UPROPERTY(Category = NoCategory, VisibleAnywhere)
-	FName ComponentName;
-#endif
-
-	bool operator==(const FGeneratedMaterial& Other) const { return SurfaceId == Other.SurfaceId && Material == Other.Material; };
-};
-
-
 /** Final data per component. */
 struct FSkeletalMeshMorphTargets
 {
@@ -364,11 +322,11 @@ struct FInstanceUpdateData
 {
 	struct FImage
 	{
-		FName Name;
+		FName Name; // TODO MATERIAL_PIN Remove this hack
+		FName ParameterName; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 		UE::Mutable::Private::FImageId ImageID;
 		
 		// LOD of the ImageId.
-		int32 BaseLOD;
 		int32 BaseMip;
 		
 		uint16 FullImageSizeX;
@@ -384,7 +342,7 @@ struct FInstanceUpdateData
 		bool bIsPassThrough = false;
 		bool bIsNonProgressive = false;
 
-		int32 MaterialLayer;
+		int32 MaterialLayer = INDEX_NONE; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 	};
 
 	struct FVector
@@ -403,7 +361,7 @@ struct FInstanceUpdateData
 		int32 MaterialLayer;
 	};
 
-	struct FSurface
+	struct FMaterial
 	{
 		/** Range in the Images array */
 		uint16 FirstImage = 0;
@@ -417,14 +375,21 @@ struct FInstanceUpdateData
 		uint16 FirstScalar = 0;
 		uint16 ScalarCount = 0;
 
+		bool bGetParameters = true; // TODO MATERIAL_PIN Remove once the Material Pin is completed. Only used to avid GetImages/Vector/Scalar twice (Material and Surface).
+		
+		UE::Mutable::Private::FMaterialId MaterialId;
+		TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
+	};
+	
+	struct FSurface
+	{
 		/** Id of the surface in the mutable core instance. */
 		uint32 SurfaceId = 0;
 
 		/** Id of the metadata associated with this surface. */ 
 		uint32 SurfaceMetadataId = 0;
 
-		UE::Mutable::Private::FMaterialId MaterialId;
-		TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
+		uint32 MaterialIndex = INDEX_NONE;
 	};
 
 	struct FLOD
@@ -453,9 +418,7 @@ struct FInstanceUpdateData
 		uint16 FirstLOD = 0;
 		uint16 LODCount = 0;
 
-		/** Overlay material. Only one per mesh, if any. */
-		UE::Mutable::Private::FMaterialId OverlayMaterialId;
-		TSharedPtr<const UE::Mutable::Private::FMaterial> OverlayMaterial;
+		int32 OverlayMaterialIndex = INDEX_NONE;
 
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 		
@@ -464,6 +427,7 @@ struct FInstanceUpdateData
 
 	TArray<TSharedRef<FComponent>> Components;
 	TArray<TSharedRef<FLOD>> LODs;
+	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
 	TArray<FVector> Vectors;
@@ -516,6 +480,7 @@ struct FInstanceUpdateData
 		LODs.Empty();
 		Components.Empty();
 		Surfaces.Empty();
+		Materials.Empty();
 		Images.Empty();
 		Scalars.Empty();
 		Vectors.Empty();
@@ -524,6 +489,9 @@ struct FInstanceUpdateData
 		ExtendedInputPins.Empty();
 	}
 };
+
+
+uint32 GetMaterialHash(const FInstanceUpdateData& UpdateData, const FInstanceUpdateData::FMaterial& Material, bool bPersistent);
 
 
 struct FComponentDescriptor
@@ -603,7 +571,9 @@ public:
 	
 	/** When this option is enabled it will reuse the Mutable core instance and its temp data between updates.  */
 	bool bLiveUpdateMode = false;
+
 	bool bReuseInstanceTextures = false;
+	
 	bool bUseMeshCache = false;
 	
 	/** Whether the mesh to generate should support Mesh LOD streaming or not. */
@@ -629,6 +599,8 @@ public:
 
 	bool bEnableSkipGenerateResidentMips = false;
 
+	bool bIsUpdateAborted = false;
+
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
 
@@ -645,7 +617,7 @@ public:
 
 	TSharedPtr<FBoneNames> BoneNames;
 
-	bool bIsUpdateAborted = false;
+	TSharedPtr<FMutableUpdateImageContext> UpdateImageContext;
 	
 	// Number of possible components in the entire CO
 	// TODO: Redundant because it is in the CO
@@ -730,6 +702,12 @@ public:
 	TArray<TStrongObjectPtr<const UTexture>> LoadedPassThroughTexturesPendingSetMaterial;
 	
 	TArray<UE::Mutable::Private::FImageId> CachedTextures;
+
+	/** Materials already build in this update. */
+	TMap<uint32, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache; // TODO MATERIAL_PIN replace key with FMaterialId once MaterialPin completed.
+
+	/** Textures already build in this update. */
+	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
 };
 
 
@@ -849,7 +827,6 @@ public:
 	
 	static int32 EnableMutableProgressiveMipStreaming;
 	static int32 EnableMutableLiveUpdate;
-	static int32 EnableReuseInstanceTextures;
 	static int32 EnableMutableAnimInfoDebugging;
 	static int32 EnableSkipGenerateResidentMips;
 	static int32 EnableOnlyGenerateRequestedLODs;

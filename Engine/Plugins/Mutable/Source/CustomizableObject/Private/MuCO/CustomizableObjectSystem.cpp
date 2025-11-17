@@ -273,6 +273,8 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 #if WITH_EDITOR
 	PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
+
+	bReuseInstanceTextures = InInstance.GetPrivate()->bReuseInstanceTextures;
 	
 	bValid = true;
 }
@@ -750,6 +752,41 @@ void FMutablePendingInstanceWork::AddIDRelease(UE::Mutable::Private::FInstance::
 }
 
 
+uint32 GetMaterialHash(const FInstanceUpdateData& UpdateData, const FInstanceUpdateData::FMaterial& Material, bool bPersistent)
+{
+	uint32 Hash = bPersistent ? UE::Mutable::Private::GetTypeHashPersistent(Material.MaterialId) : GetTypeHash(Material.MaterialId);
+	
+	for (int32 Index = Material.FirstScalar; Index < Material.FirstScalar + Material.ScalarCount; ++Index)
+	{
+		const FInstanceUpdateData::FScalar& Scalar = UpdateData.Scalars[Index];
+		
+		Hash = HashCombine(Hash, GetTypeHash(Scalar.Name));
+		Hash = HashCombine(Hash, GetTypeHash(Scalar.Scalar));
+		Hash = HashCombine(Hash, Scalar.MaterialLayer);
+	}
+
+	for (int32 Index = Material.FirstVector; Index < Material.FirstVector + Material.VectorCount; ++Index)
+	{
+		const FInstanceUpdateData::FVector& Vector = UpdateData.Vectors[Index];
+		
+		Hash = HashCombine(Hash, GetTypeHash(Vector.Name));
+		Hash = HashCombine(Hash, GetTypeHash(Vector.Vector));
+		Hash = HashCombine(Hash, Vector.MaterialLayer);
+	}
+
+	for (int32 Index = Material.FirstImage; Index < Material.FirstImage + Material.ImageCount; ++Index)
+	{
+		const TSharedRef<FInstanceUpdateData::FImage>& Image = UpdateData.Images[Index];
+		
+		Hash = HashCombine(Hash, GetTypeHash(Image->ParameterName));
+		Hash = HashCombine(Hash, GetTypeHash(Image->ImageID));
+		Hash = HashCombine(Hash, Image->MaterialLayer);
+	}
+
+	return Hash;
+}
+
+
 UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 {
 	if (!UCustomizableObjectSystemPrivate::SSystem)
@@ -965,11 +1002,10 @@ static FAutoConsoleVariableRef CVarEnableMutableLiveUpdate(
 	ECVF_Default);
 
 
-int32 UCustomizableObjectSystemPrivate::EnableReuseInstanceTextures = 1;
-
-static FAutoConsoleVariableRef CVarEnableMutableReuseInstanceTextures(
-	TEXT("mutable.EnableReuseInstanceTextures"), UCustomizableObjectSystemPrivate::EnableReuseInstanceTextures,
-	TEXT("If set to 1 or greater and set in the corresponding setting in the current Mutable state, Mutable can reuse instance UTextures (only uncompressed and not streaming, so set the options in the state) and their resources between updates when they are modified. If geometry or state is changed they cannot be reused."),
+static TAutoConsoleVariable<bool> CVarEnableMutableReuseInstanceTextures(
+	TEXT("mutable.EnableReuseInstanceTextures"), 
+	true,
+	TEXT("If set to true set in the corresponding setting in the current Mutable state, Mutable can reuse instance UTextures (only uncompressed and not streaming, so set the options in the state) and their resources between updates when they are modified. If geometry or state is changed they cannot be reused."),
 	ECVF_Default);
 
 
@@ -1845,9 +1881,9 @@ bool UCustomizableObjectSystem::CheckIfDiskOrMipUpdateOperationsPending(const UC
 	{
 		if (IsValid(*CustomizableObjectInstance) && CustomizableObjectInstance->GetCustomizableObject() == &Object)
 		{
-			for (const FGeneratedTexture& GeneratedTexture : CustomizableObjectInstance->GetPrivate()->GeneratedTextures)
+			for (const TObjectPtr<UTexture>& GeneratedTexture : CustomizableObjectInstance->GetPrivate()->GeneratedTextures)
 			{
-				if (GeneratedTexture.Texture->HasPendingInitOrStreaming())
+				if (GeneratedTexture->HasPendingInitOrStreaming())
 				{
 					return true;
 				}
@@ -2214,9 +2250,9 @@ namespace impl
 	}
 	
 
-	void Task_Mutable_GetMaterials(const TSharedRef<FUpdateContextPrivate>& OperationData)
+	void Task_Mutable_GetSurfaces(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMaterials)
+		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetSurfaces)
 		
 		const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
 		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
@@ -2271,105 +2307,168 @@ namespace impl
 						continue;
 					}
 
-					OperationData->InstanceUpdateData.Surfaces.Add(MakeShared<FInstanceUpdateData::FSurface>());
-					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Last();
+					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Add_GetRef(MakeShared<FInstanceUpdateData::FSurface>());
 
 					Surface->SurfaceId = SurfaceId;
 					Surface->SurfaceMetadataId = MutableInstance->GetSurfaceCustomId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-					Surface->MaterialId = MutableInstance->GetMaterialId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
 
-					UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = OperationData->MutableSystem->GetMaterial(LastTask, OperationData->InstanceID, Surface->MaterialId);
-					UE::Tasks::AddNested(GetMaterialTask);
-					LastTask = GetMaterialTask;
-					
-					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetMaterialResult"), [Surface, GetMaterialTask]() mutable
+					if (UE::Mutable::Private::FMaterialId MaterialId = MutableInstance->GetMaterialId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex))
 					{
-						Surface->Material = GetMaterialTask.GetResult();
-					},
-					GetMaterialTask,
-					LowLevelTasks::ETaskPriority::Inherit));
+						Surface->MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+						TSharedRef<FInstanceUpdateData::FMaterial>& Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
 
-					// Vectors
-					Surface->FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
-					Surface->VectorCount = MutableInstance->GetVectorCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-					for (int32 VectorIndex = 0; VectorIndex < Surface->VectorCount; ++VectorIndex)
+						Material->MaterialId = MaterialId;
+
+						// TODO MATERIAL_PIN Remove
+
+						Material->bGetParameters = false;
+
+						// Vectors
+						Material->FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
+						Material->VectorCount = MutableInstance->GetVectorCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+						for (int32 VectorIndex = 0; VectorIndex < Material->VectorCount; ++VectorIndex)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(GetVector);
+							OperationData->InstanceUpdateData.Vectors.Push({});
+							FInstanceUpdateData::FVector& Vector = OperationData->InstanceUpdateData.Vectors.Last();
+							Vector.Name = MutableInstance->GetVectorName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+							Vector.Vector = MutableInstance->GetVector(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+							Vector.MaterialLayer = MutableInstance->GetVectorLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+						}
+
+						// Scalars
+						Material->FirstScalar = OperationData->InstanceUpdateData.Scalars.Num();
+						Material->ScalarCount = MutableInstance->GetScalarCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+						for (int32 ScalarIndex = 0; ScalarIndex < Material->ScalarCount; ++ScalarIndex)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(GetScalar)
+
+							const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
+							const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
+
+							const int32 MaterialLayer = MutableInstance->GetScalarLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
+
+							OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue, MaterialLayer });
+						}
+
+						// Images
+						Material->FirstImage = OperationData->InstanceUpdateData.Images.Num();
+						Material->ImageCount = MutableInstance->GetImageCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
+						for (int32 ImageIndex = 0; ImageIndex < Material->ImageCount; ++ImageIndex)
+						{
+							MUTABLE_CPUPROFILER_SCOPE(GetImageId);
+							
+							TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
+
+							Image->Name = MutableInstance->GetImageName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+							Image->ImageID = MutableInstance->GetImageId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+							Image->MaterialLayer = MutableInstance->GetImageLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+							Image->FullImageSizeX = 0;
+							Image->FullImageSizeY = 0;
+							Image->BaseMip = 0;
+
+							FString KeyName = Image->Name.ToString();
+							int32 ImageKey = FCString::Atoi(*KeyName);
+
+							if (ImageKey >= 0 && ImageKey < ModelResources.ImageProperties.Num())
+							{
+								const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
+
+								Image->ParameterName = FName(Props.TextureParameterName);
+								Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
+								Image->bIsPassThrough = Props.IsPassThrough;
+							}
+							else
+							{
+								// This means the compiled model (maybe coming from derived data) has images that the asset doesn't know about.
+								UE_LOG(LogMutable, Error, TEXT("CustomizableObject derived data out of sync with asset for [%s]. Try recompiling it."), *CustomizableObject->GetName());
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+
+	void Task_Mutable_GetMaterials(const TSharedRef<FUpdateContextPrivate>& Context)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMaterials)
+
+		const UCustomizableObjectInstance* Instance = Context->Instance.Get();
+		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+		const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
+
+		UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
+		
+		for (int32 MaterialIndex = 0; MaterialIndex < Context->InstanceUpdateData.Materials.Num(); ++MaterialIndex)
+		{
+			TSharedRef<FInstanceUpdateData::FMaterial> Material = Context->InstanceUpdateData.Materials[MaterialIndex];
+			
+			UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->InstanceID, Material->MaterialId);
+			UE::Tasks::AddNested(GetMaterialTask);
+			LastTask = GetMaterialTask;
+			
+			LastTask = UE::Tasks::Launch(TEXT("GetMaterialResult"), [Context, ModelResources = TStrongObjectPtr(ModelResources), Material, GetMaterialTask]() mutable
+			{
+				Material->Material = GetMaterialTask.GetResult();
+
+				if (Material->bGetParameters)
+				{
+					// Scalars
+					Material->FirstScalar = Context->InstanceUpdateData.Scalars.Num();
+					Material->ScalarCount = Material->Material->ScalarParameters.Num();
+					for (TTuple<FName, float> ScalarParameter : Material->Material->ScalarParameters)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(GetVector);
-						OperationData->InstanceUpdateData.Vectors.Push({});
-						FInstanceUpdateData::FVector& Vector = OperationData->InstanceUpdateData.Vectors.Last();
-						Vector.Name = MutableInstance->GetVectorName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
-						Vector.Vector = MutableInstance->GetVector(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
-						Vector.MaterialLayer = MutableInstance->GetVectorLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
+						FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars.AddDefaulted_GetRef();
+						Scalar.Name = ScalarParameter.Key;
+						Scalar.Scalar = ScalarParameter.Value;
+						//Scalar.MaterialLayer = ScalarParameter.Key.Layer; // TODO MATERIAL_PIN
 					}
 
-					// Scalars
-					Surface->FirstScalar = OperationData->InstanceUpdateData.Scalars.Num();
-					Surface->ScalarCount = MutableInstance->GetScalarCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-					for (int32 ScalarIndex = 0; ScalarIndex < Surface->ScalarCount; ++ScalarIndex)
+					// Vectors
+					Material->FirstVector = Context->InstanceUpdateData.Vectors.Num();
+					Material->VectorCount = Material->Material->ColorParameters.Num();
+					for (TTuple<FName, UE::Math::TVector4<float>> VectorParameter : Material->Material->ColorParameters)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(GetScalar)
-
-						const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-						const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-
-						const int32 MaterialLayer = MutableInstance->GetScalarLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-
-						OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue, MaterialLayer });
+						FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors.AddDefaulted_GetRef();
+						Vector.Name = VectorParameter.Key;
+						Vector.Vector = VectorParameter.Value;
+						//Vector.MaterialLayer =  VectorParameter.Key.Layer; // TODO MATERIAL_PIN
 					}
 
 					// Images
-					Surface->FirstImage = OperationData->InstanceUpdateData.Images.Num();
-					Surface->ImageCount = MutableInstance->GetImageCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-					for (int32 ImageIndex = 0; ImageIndex < Surface->ImageCount; ++ImageIndex)
+					Material->FirstImage = Context->InstanceUpdateData.Images.Num();
+					Material->ImageCount = Material->Material->ImageParameters.Num();
+					for (TTuple<FName, TVariant<uint32, TSharedPtr<const UE::Mutable::Private::FImage>>> ImageParameter : Material->Material->ImageParameters)
 					{
-						MUTABLE_CPUPROFILER_SCOPE(GetImageId);
+						const UE::Mutable::Private::OP::ADDRESS Address = ImageParameter.Value.Get<UE::Mutable::Private::OP::ADDRESS>();
 						
-						TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
-						Image->Name = MutableInstance->GetImageName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
-						Image->ImageID = MutableInstance->GetImageId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
-						Image->MaterialLayer = MutableInstance->GetImageLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
+						TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
+						Image->ParameterName = ImageParameter.Key;
+						// Image->Name = ImageParameter.Key; // TODO MATERIAL_PIN It should not have a name but is it currently used?
+						Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->ImageIdRegistry, Context->Model, Context->Parameters.Get(), Address);
+						//Image->MaterialLayer = ImageParameter.Key.Layer; // TODO MATERIAL_PIN
 						Image->FullImageSizeX = 0;
 						Image->FullImageSizeY = 0;
-						Image->BaseLOD = MutableLODIndex;
 						Image->BaseMip = 0;
 
 						FString KeyName = Image->Name.ToString();
 						int32 ImageKey = FCString::Atoi(*KeyName);
 
-						if (ImageKey >= 0 && ImageKey < ModelResources.ImageProperties.Num())
-						{
-							const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
-
-							Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
-
-							if (Props.IsPassThrough)
-							{
-								Image->bIsPassThrough = true;
-
-								UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, 0);
-								UE::Tasks::AddNested(GetImageTask);
-								LastTask = GetImageTask;
-					
-								UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask]() mutable
-								{
-									Image->Image = GetImageTask.GetResult();
-									check(Image->Image->IsReference());
-								},
-								GetImageTask,
-								LowLevelTasks::ETaskPriority::Inherit));
-							}
-						}
-						else
-						{
-							// This means the compiled model (maybe coming from derived data) has images that the asset doesn't know about.
-							UE_LOG(LogMutable, Error, TEXT("CustomizableObject derived data out of sync with asset for [%s]. Try recompiling it."), *CustomizableObject->GetName());
-						}
+						const FMutableModelImageProperties& Props = ModelResources->ImageProperties[ImageKey];
+						Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
+						Image->bIsPassThrough = Props.IsPassThrough;
 					}
 				}
-			}	
+			},
+			GetMaterialTask,
+			LowLevelTasks::ETaskPriority::Inherit);
+
+			UE::Tasks::AddNested(LastTask);
 		}
 	}
-	
+
 	
 	void Task_Mutable_GetMeshes(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
@@ -2382,8 +2481,6 @@ namespace impl
 
 		check(UCustomizableObjectSystem::GetInstance() != nullptr);
 		check(UCustomizableObjectSystem::GetInstance()->GetPrivate() != nullptr);
-
-		UCustomizableInstancePrivate* CustomizableObjectInstancePrivateData = OperationData->Instance->GetPrivate();
 		
 		if (OperationData->PixelFormatOverride)
 		{
@@ -2435,19 +2532,13 @@ namespace impl
 			},
 			GetSkeletalMeshTask,
 			LowLevelTasks::ETaskPriority::Inherit));
-			
-			Component->OverlayMaterialId = Instance->GetOverlayMaterialId(InstanceComponentIndex);
-			
-			UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialOverrideTask = OperationData->MutableSystem->GetMaterial(LastTask, OperationData->InstanceID, Component->OverlayMaterialId);
-			UE::Tasks::AddNested(GetMaterialOverrideTask);
-			LastTask = GetMaterialOverrideTask;
-			
-			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetMaterialOverrideResult"), [Component, GetMaterialOverrideTask]() mutable
+
+			if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverlayMaterialId(InstanceComponentIndex))
 			{
-				Component->OverlayMaterial = GetMaterialOverrideTask.GetResult();
-			},
-			GetMaterialOverrideTask,
-			LowLevelTasks::ETaskPriority::Inherit));
+				Component->OverlayMaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+				TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+				Material->MaterialId = MaterialId;
+			}
 			
 			Component->LODCount = OperationData->NumLODsAvailable[ComponentName];
 			if (!Component->LODCount)
@@ -2573,95 +2664,107 @@ namespace impl
 
 			if (Image->bIsPassThrough)
 			{
-				continue;
-			}
-			
-			const bool bCached = ImagesInThisInstance->Contains(Image->ImageID) || // See if it is cached from this same instance (can happen with LODs)
-				(UCustomizableObjectSystem::ShouldReuseTexturesBetweenInstances() && OperationData->CachedTextures.Contains(Image->ImageID)); // See if it is cached from another instance
-			
-			if (bCached)
-			{
-				UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
-				continue;
-			}
-
-			ImagesInThisInstance->Add(Image->ImageID);
-			
-			const int32 MaxSize = FMath::Max(Image->FullImageSizeX, Image->FullImageSizeY);
-			const int32 FullLODCount = FMath::CeilLogTwo(MaxSize) + 1;
-			const int32 MinMipsInImage = FMath::Min(FullLODCount, UTexture::GetStaticMinTextureResidentMipCount());
-			const int32 MaxMipsToSkip = FullLODCount - MinMipsInImage;
-			int32 MipsToSkip = FMath::Min(MaxMipsToSkip, OperationData->MipsToSkip);
-
-			if (Image->bIsNonProgressive || !FMath::IsPowerOfTwo(Image->FullImageSizeX) || !FMath::IsPowerOfTwo(Image->FullImageSizeY))
-			{
-				// It doesn't make sense to skip mips as non-power-of-two size textures cannot be streamed anyway
-				MipsToSkip = 0;
-			}
-
-			const int32 MipSizeX = FMath::Max(Image->FullImageSizeX >> MipsToSkip, 1);
-			const int32 MipSizeY = FMath::Max(Image->FullImageSizeY >> MipsToSkip, 1);
-
-			UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask;
-			if (MipsToSkip > 0 && OperationData->bEnableSkipGenerateResidentMips != 0 && OperationData->LowPriorityTextures.Find(Image->Name.ToString()) != INDEX_NONE)
-			{
-				TSharedPtr<const UE::Mutable::Private::FImage> DummyImage = MakeShared<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Format, UE::Mutable::Private::EInitializationType::Black);
-				GetImageTask = UE::Tasks::MakeCompletedTask<TSharedPtr<const UE::Mutable::Private::FImage>>(DummyImage);
+				UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, 0);
+				UE::Tasks::AddNested(GetImageTask);
+				LastTask = GetImageTask;
+					
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask]() mutable
+				{
+					Image->Image = GetImageTask.GetResult();
+					check(Image->Image->IsReference());
+				},
+				GetImageTask,
+				LowLevelTasks::ETaskPriority::Inherit));
 			}
 			else
 			{
-				GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
-				UE::Tasks::AddNested(GetImageTask);
-				LastTask = GetImageTask;
-			}
-
-			UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
-			{
-				Image->Image = GetImageTask.GetResult();
-				check(Image->Image);
-
-				// We should have generated exactly this size.
-				const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY;
-				if (bSizeMissmatch)
+				const bool bCached = ImagesInThisInstance->Contains(Image->ImageID) || // See if it is cached from this same instance (can happen with LODs)
+					(UCustomizableObjectSystem::ShouldReuseTexturesBetweenInstances() && OperationData->CachedTextures.Contains(Image->ImageID)); // See if it is cached from another instance
+			
+				if (bCached)
 				{
-					// Generate a correctly-sized but empty image instead, to avoid crashes.
-					UE_LOG(LogMutable, Warning, TEXT("Mutable generated a wrongly-sized image %s."), *Image->ImageID.ToString());
-					Image->Image = MakeShared<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
+					UE_LOG(LogMutable, VeryVerbose, TEXT("Texture resource with id [%s] is cached."), *Image->ImageID.ToString());
+					continue;
 				}
 
-				// We need one mip or the complete chain. Otherwise there was a bug.
-				const int32 FullMipCount = Image->Image->GetMipmapCount(Image->Image->GetSizeX(), Image->Image->GetSizeY());
-				const int32 RealMipCount = Image->Image->GetLODCount();
+				ImagesInThisInstance->Add(Image->ImageID);
+			
+				const int32 MaxSize = FMath::Max(Image->FullImageSizeX, Image->FullImageSizeY);
+				const int32 FullLODCount = FMath::CeilLogTwo(MaxSize) + 1;
+				const int32 MinMipsInImage = FMath::Min(FullLODCount, UTexture::GetStaticMinTextureResidentMipCount());
+				const int32 MaxMipsToSkip = FullLODCount - MinMipsInImage;
+				int32 MipsToSkip = FMath::Min(MaxMipsToSkip, OperationData->MipsToSkip);
 
-				bool bForceMipchain = 
-					// Did we fail to generate the entire mipchain (if we have mips at all)?
-					(RealMipCount != 1) && (RealMipCount != FullMipCount);
-
-				if (bForceMipchain)
+				if (Image->bIsNonProgressive || !FMath::IsPowerOfTwo(Image->FullImageSizeX) || !FMath::IsPowerOfTwo(Image->FullImageSizeY))
 				{
-					MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
+					// It doesn't make sense to skip mips as non-power-of-two size textures cannot be streamed anyway
+					MipsToSkip = 0;
+				}
 
-					UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image %s."), *Image->ImageID.ToString());
+				const int32 MipSizeX = FMath::Max(Image->FullImageSizeX >> MipsToSkip, 1);
+				const int32 MipSizeY = FMath::Max(Image->FullImageSizeY >> MipsToSkip, 1);
 
-					// Force the right number of mips. The missing data will be black.
-					const TSharedPtr<UE::Mutable::Private::FImage> NewImage = MakeShared<UE::Mutable::Private::FImage>(Image->Image->GetSizeX(), Image->Image->GetSizeY(), FullMipCount, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
-					check(NewImage);	
-					// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
-					check(!NewImage->DataStorage.IsEmpty());
+				UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask;
+				if (MipsToSkip > 0 && OperationData->bEnableSkipGenerateResidentMips != 0 && OperationData->LowPriorityTextures.Find(Image->Name.ToString()) != INDEX_NONE)
+				{
+					TSharedPtr<const UE::Mutable::Private::FImage> DummyImage = MakeShared<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Format, UE::Mutable::Private::EInitializationType::Black);
+					GetImageTask = UE::Tasks::MakeCompletedTask<TSharedPtr<const UE::Mutable::Private::FImage>>(DummyImage);
+				}
+				else
+				{
+					GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
+					UE::Tasks::AddNested(GetImageTask);
+					LastTask = GetImageTask;
+				}
 
-					for (int32 L = 0; L < RealMipCount; ++L)
+				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
+				{
+					Image->Image = GetImageTask.GetResult();
+					check(Image->Image);
+
+					// We should have generated exactly this size.
+					const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY;
+					if (bSizeMissmatch)
 					{
-						TArrayView<uint8> DestView = NewImage->DataStorage.GetLOD(L);
-						TArrayView<const uint8> SrcView = Image->Image->DataStorage.GetLOD(L);
-
-						check(DestView.Num() == SrcView.Num());
-						FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());
+						// Generate a correctly-sized but empty image instead, to avoid crashes.
+						UE_LOG(LogMutable, Warning, TEXT("Mutable generated a wrongly-sized image %s."), *Image->ImageID.ToString());
+						Image->Image = MakeShared<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 					}
-					Image->Image = NewImage;
-				}
-			},
-			GetImageTask,
-			UE::Tasks::ETaskPriority::Inherit));
+
+					// We need one mip or the complete chain. Otherwise there was a bug.
+					const int32 FullMipCount = Image->Image->GetMipmapCount(Image->Image->GetSizeX(), Image->Image->GetSizeY());
+					const int32 RealMipCount = Image->Image->GetLODCount();
+
+					bool bForceMipchain = 
+						// Did we fail to generate the entire mipchain (if we have mips at all)?
+						(RealMipCount != 1) && (RealMipCount != FullMipCount);
+
+					if (bForceMipchain)
+					{
+						MUTABLE_CPUPROFILER_SCOPE(GetImage_MipFix);
+
+						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image %s."), *Image->ImageID.ToString());
+
+						// Force the right number of mips. The missing data will be black.
+						const TSharedPtr<UE::Mutable::Private::FImage> NewImage = MakeShared<UE::Mutable::Private::FImage>(Image->Image->GetSizeX(), Image->Image->GetSizeY(), FullMipCount, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
+						check(NewImage);	
+						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
+						check(!NewImage->DataStorage.IsEmpty());
+
+						for (int32 L = 0; L < RealMipCount; ++L)
+						{
+							TArrayView<uint8> DestView = NewImage->DataStorage.GetLOD(L);
+							TArrayView<const uint8> SrcView = Image->Image->DataStorage.GetLOD(L);
+
+							check(DestView.Num() == SrcView.Num());
+							FMemory::Memcpy(DestView.GetData(), SrcView.GetData(), DestView.Num());
+						}
+						Image->Image = NewImage;
+					}
+				},
+				GetImageTask,
+				UE::Tasks::ETaskPriority::Inherit));
+			}
 		}
 	}
 
@@ -2670,11 +2773,11 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_PrepareTextures)
 
-		for (const TSharedRef<FInstanceUpdateData::FSurface>& Surface : OperationData->InstanceUpdateData.Surfaces)
+		for (const TSharedRef<FInstanceUpdateData::FMaterial>& Material : OperationData->InstanceUpdateData.Materials)
 		{
-			for (int32 ImageIndex = 0; ImageIndex<Surface->ImageCount; ++ImageIndex)
+			for (int32 ImageIndex = 0; ImageIndex < Material->ImageCount; ++ImageIndex)
 			{
-				const TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images[Surface->FirstImage + ImageIndex];
+				const TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images[Material->FirstImage + ImageIndex];
 
 				if (Image->Image)
 				{
@@ -3210,21 +3313,15 @@ namespace impl
 			UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures. Disabling LiveUpdateMode for this update."));
 			Operation->bLiveUpdateMode = false;
 		}
-
-		Operation->bReuseInstanceTextures = false;
 		
-		if (!Operation->bBake && SystemPrivate->EnableReuseInstanceTextures)
-		{
-			Operation->bReuseInstanceTextures = StateData ? StateData->bReuseInstanceTextures : false;
-			Operation->bReuseInstanceTextures |= InstancePrivate->HasCOInstanceFlags(ReuseTextures);
-			
-			if (Operation->bReuseInstanceTextures && !Operation->bNeverStream)
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Instance texture reuse requires that the current Mutable state is in non-streaming mode. Change it in the Mutable graph base node in the state definition."));
-				Operation->bReuseInstanceTextures = false;
-			}
-		}
+		Operation->bReuseInstanceTextures = !Operation->bBake && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread() && (Operation->bReuseInstanceTextures || (StateData ? StateData->bReuseInstanceTextures : false));
 
+		if (Operation->bReuseInstanceTextures && !Operation->bNeverStream)
+		{
+			UE_LOG(LogMutable, Warning, TEXT("Instance texture reuse requires that the current Mutable state is in non-streaming mode. Change it in the Mutable graph base node in the state definition."));
+			Operation->bReuseInstanceTextures = false;
+		}
+		
 		if (!Operation->bLiveUpdateMode && InstancePrivate->LiveUpdateModeInstanceID != 0)
 		{
 			// The instance was in live update mode last update, but now it's not. So the Id and resources have to be released.
@@ -3290,6 +3387,9 @@ namespace impl
 		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
 
+		InstancePrivate->GeneratedMaterials.Empty();
+		InstancePrivate->GeneratedTextures.Empty();
+		
 		if (!InstancePrivate->HasCOInstanceFlags(ForceGenerateMipTail))
 		{
 			ObjectPrivate->GetLowPriorityTextureNames(Operation->LowPriorityTextures);
@@ -3511,14 +3611,21 @@ namespace impl
 			Task_Mutable_GetMeshes(Operation);
 		},
 		{ Prerequisites});
-
+		UE::Tasks::FTask Mutable_GetSurfacesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
+		TEXT("Task_Mutable_GetSurfaces"),
+		[Operation]()
+		{
+			Task_Mutable_GetSurfaces(Operation);
+		},
+		{ Mutable_GetMeshTask });
+		
 		UE::Tasks::FTask Mutable_GetMaterialsTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_GetMaterials"),
 		[Operation]()
 		{
 			Task_Mutable_GetMaterials(Operation);
 		},
-		{ Mutable_GetMeshTask });
+		{ Mutable_GetSurfacesTask });
 
 		UE::Tasks::FTask Mutable_PrepareSkeletonDataTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_PrepareSkeletonData"),

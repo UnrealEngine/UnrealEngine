@@ -139,41 +139,32 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 		const UCustomizableObject* CustomizableObject = PreviewInstance->GetCustomizableObject();
 		check(CustomizableObject)
 
-		for (const FGeneratedMaterial& GeneratedMaterial : PreviewInstance->GetPrivate()->GeneratedMaterials)
+		for (const TObjectPtr<UTexture>& GeneratedTexture : PreviewInstance->GetPrivate()->GeneratedTextures)
 		{
-			UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(GeneratedMaterial.MaterialInterface);
-			if (!Material)
+			UTexture2D* Texture = Cast<UTexture2D>(GeneratedTexture);
+			if (!Texture || !Texture->HasAllFlags(EObjectFlags::RF_Transient))
 			{
 				continue;
 			}
 
-			for (const FGeneratedTexture& GeneratedTexture : GeneratedMaterial.Textures)
-			{
-				UTexture2D* Texture = Cast<UTexture2D>(GeneratedTexture.Texture);
-				if (!Texture || !Texture->HasAllFlags(EObjectFlags::RF_Transient))
-				{
-					continue;
-				}
+			//New Object for the table
+			UCustomizableObjectEditorTextureStats* Entry = NewObject<UCustomizableObjectEditorTextureStats>();
+			TabTextures.Add(Entry);
 
-				//New Object for the table
-				UCustomizableObjectEditorTextureStats* Entry = NewObject<UCustomizableObjectEditorTextureStats>();
-				TabTextures.Add(Entry);
-
-				//Texture Info
-				Entry->Texture = Texture;
-				Entry->TextureName = Texture->GetName();
-				Entry->ResolutionX = Texture->GetSizeX();
-				Entry->ResolutionY = Texture->GetSizeY();
-				Entry->LODBias = Texture->GetCachedLODBias();
-				uint32 TextureSize = Texture->CalcTextureMemorySizeEnum(TMC_AllMips);
-				Entry->Size = TextureSize / 1024.0f;
-				Entry->Format = Texture->GetPixelFormat();
-				Entry->IsStreamed = Texture->IsCurrentlyVirtualTextured() ? "Virtual Streamed" : (!Texture->IsStreamable() ? "Not Streamed" : "Streamed");
-				Entry->LODGroup = Texture->LODGroup;
-
-				//Total size
-				TotalSize += TextureSize;
-			}
+			//Texture Info
+			Entry->Texture = Texture;
+			Entry->TextureName = Texture->GetName();
+			Entry->ResolutionX = Texture->GetSizeX();
+			Entry->ResolutionY = Texture->GetSizeY();
+			Entry->LODBias = Texture->GetCachedLODBias();
+			uint32 TextureSize = Texture->CalcTextureMemorySizeEnum(TMC_AllMips);
+			Entry->Size = TextureSize / 1024.0f;
+			Entry->Format = Texture->GetPixelFormat();
+			Entry->IsStreamed = Texture->IsCurrentlyVirtualTextured() ? "Virtual Streamed" : (!Texture->IsStreamable() ? "Not Streamed" : "Streamed");
+			Entry->LODGroup = Texture->LODGroup;
+			
+			//Total size
+			TotalSize += TextureSize;
 		}
 
 		TextureAnalyzerTable->SetObjects(ObjectPtrDecay(TabTextures));

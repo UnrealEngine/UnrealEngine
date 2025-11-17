@@ -95,124 +95,7 @@ const FString IMAGE_PARAMETER_POSTFIX = FString("_SelectedImages");
 const FString POSE_PARAMETER_POSTFIX = FString("_SelectedPoses");
 
 
-// Struct used by BuildMaterials() to identify common materials between LODs
-struct FMutableMaterialPlaceholder
-{
-	enum class EPlaceHolderParamType { Vector, Scalar, Texture };
-
-	struct FMutableMaterialPlaceHolderParam
-	{
-		FName ParamName;
-		EPlaceHolderParamType Type;
-		int32 LayerIndex; // Set to -1 for non-multilayer params
-		float Scalar = 0.0f;
-		FLinearColor Vector = FLinearColor::Black;
-		FGeneratedTexture Texture;
-
-		FMutableMaterialPlaceHolderParam(const FName& InParamName, const int32 InLayerIndex, const FLinearColor& InVector)
-			: ParamName(InParamName), Type(EPlaceHolderParamType::Vector), LayerIndex(InLayerIndex), Vector(InVector) {}
-
-		FMutableMaterialPlaceHolderParam(const FName& InParamName, const int32 InLayerIndex, const float InScalar)
-			: ParamName(InParamName), Type(EPlaceHolderParamType::Scalar), LayerIndex(InLayerIndex), Scalar(InScalar) {}
-
-		FMutableMaterialPlaceHolderParam(const FName& InParamName, const int32 InLayerIndex, const FGeneratedTexture& InTexture)
-			: ParamName(InParamName), Type(EPlaceHolderParamType::Texture), LayerIndex(InLayerIndex), Texture(InTexture) {}
-
-		bool operator<(const FMutableMaterialPlaceHolderParam& Other) const
-		{
-			if (Type != Other.Type)
-			{
-				return Type < Other.Type;
-			}
-			else
-			{
-				return ParamName.LexicalLess(Other.ParamName);
-			}
-		}
-
-		bool operator==(const FMutableMaterialPlaceHolderParam& Other) const = default;
-	};
-
-	uint32 ParentMaterialID = 0;
-	int32 MatIndex = -1;
-
-private:
-	mutable TArray<FMutableMaterialPlaceHolderParam> Params;
-
-public:
-	void AddParam(const FMutableMaterialPlaceHolderParam& NewParam) { Params.Add(NewParam); }
-	
-	const TArray<FMutableMaterialPlaceHolderParam>& GetParams() const { return Params; }
-
-	bool operator==(const FMutableMaterialPlaceholder& Other) const;
-
-	friend uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder);
-	
-	friend uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, const bool bPersistent);
-};
-
-
-bool FMutableMaterialPlaceholder::operator==(const FMutableMaterialPlaceholder& Other) const
-{
-	return ParentMaterialID == Other.ParentMaterialID &&
-		   Params == Other.Params;
-}
-
-
-uint32 GetTypeHash(const FMutableMaterialPlaceholder& PlaceHolder)
-{
-	return GetHash(PlaceHolder, false);
-}
-
-
-uint32 GetHash(const FMutableMaterialPlaceholder& PlaceHolder, bool bPersistent)
-{
-	auto FastApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
-	{
-		return HashCombineFast(HashA, HashB);
-	};
-
-	auto BackwardsCompatibleApproach = [](const uint32 HashA, const uint32 HashB) -> uint32
-	{
-		return HashCombine(HashA,HashB);
-	};
-
-	auto HashingMethod = bPersistent ? BackwardsCompatibleApproach : FastApproach;
-	
-	uint32 Hash = GetTypeHash(PlaceHolder.ParentMaterialID);
-
-	// Sort parameters before building the hash.
-	PlaceHolder.Params.Sort();
-
-	for (const FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam& Param : PlaceHolder.Params)
-	{
-		uint32 ParamHash = GetTypeHash(Param.ParamName.ToString().ToLower());
-		ParamHash = HashingMethod(ParamHash, (uint32)Param.LayerIndex);
-		ParamHash = HashingMethod(ParamHash, (uint32)Param.Type);
-
-		switch (Param.Type)
-		{
-		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Vector:
-			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Vector));
-			break;
-
-		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Scalar:
-			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Scalar));
-			break;
-
-		case FMutableMaterialPlaceholder::EPlaceHolderParamType::Texture:
-			ParamHash = HashingMethod(ParamHash, GetTypeHash(Param.Texture.Texture.GetName().ToLower()));
-			break;
-		}
-
-		Hash = HashingMethod(Hash, ParamHash);
-	}
-
-	return Hash;
-}
-
-
-UTexture2D* UCustomizableInstancePrivate::CreateTexture(const FName& TextureName)
+UTexture2D* CreateTexture(const FName& TextureName)
 {
 	UTexture2D* NewTexture = NewObject<UTexture2D>(
 		GetTransientPackage(),
@@ -371,6 +254,21 @@ void UCustomizableInstancePrivate::PrepareForUpdate()
 		ComponentData.MeshPartPaths.Empty();
 #endif
 	}
+}
+
+
+uint32 GetTypeHash(const FMaterialReuseCacheKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.MaterialTemplate);
+
+	Hash = HashCombine(Hash, Key.Root);
+	
+	return Hash;
+}
+
+uint32 GetTypeHash(const FTextureReuseCacheKey& Key)
+{
+	return Key.Root;
 }
 
 
@@ -676,15 +574,7 @@ int32 UCustomizableInstancePrivate::GetState() const
 
 void UCustomizableInstancePrivate::SetState(const int32 InState)
 {
-	const int32 OldState = GetState();
-	
 	GetPublic()->Descriptor.SetState(InState);
-
-	if (OldState != InState)
-	{
-		// State may change texture properties, so invalidate the texture reuse cache
-		TextureReuseCache.Empty();
-	}
 }
 
 
@@ -1627,6 +1517,7 @@ namespace
 	}
 }
 
+
 UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	const TSharedRef<FUpdateContextPrivate>& Context,
 	TObjectPtr<UPhysicsAsset> TemplateAsset,
@@ -2074,8 +1965,6 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		return false;
 	}
 	
-	TextureReuseCache.Empty(); // Sections may have changed, so invalidate the texture reuse cache because it's indexed by section
-
 	TMap<FName, TObjectPtr<USkeletalMesh>> OldSkeletalMeshes = SkeletalMeshes;
 
 	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
@@ -3498,7 +3387,7 @@ FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const UE::Mutabl
 		}		
 	}
 
-	FTexturePlatformData* PlatformData = new FTexturePlatformData();
+	FTexturePlatformData* PlatformData = new FTexturePlatformData(); // TODO GMT Change to SharedRef
 	PlatformData->SizeX = SizeX;
 	PlatformData->SizeY = SizeY;
 	PlatformData->PixelFormat = PlatformFormat;
@@ -5685,7 +5574,7 @@ void UpdateTextureRegionsMutable(UTexture2D* Texture, int32 MipIndex, uint32 Num
 }
 
 
-void UCustomizableInstancePrivate::ReuseTexture(UTexture2D* Texture, TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe>& PlatformData)
+void ReuseTexture(UTexture2D* Texture, TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe>& PlatformData)
 {
 	uint32 NumMips = PlatformData->Mips.Num();
 
@@ -5714,6 +5603,402 @@ void UCustomizableInstancePrivate::ReuseTexture(UTexture2D* Texture, TSharedRef<
 }
 
 
+
+FName TextureName(const FInstanceUpdateData::FImage& Image, bool bBake)
+{
+	FString MutableTextureName;
+	{
+		const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID);
+		MutableTextureName = FString::Printf(TEXT("T_%s_h%llu"), *Image.ParameterName.ToString(), MutableImageHash);
+		MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
+
+#if WITH_EDITOR
+		if (bBake)
+		{
+			// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
+			MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
+		}
+#endif
+	}
+		
+	return MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
+}
+
+UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const int32 ImageInex, const bool bInReuseTexture)
+{
+	const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[ImageInex];
+	
+#if WITH_EDITOR // TODO MATERIAL_PIN Remove WITH_EDITOR
+	const FTextureCache::FId TextureCacheKey(Image->ImageID, Context->MipsToSkip, Context->bBake);
+#else
+	const FTextureCache::FId TextureCacheKey(Image->ImageID, Context->MipsToSkip);
+#endif
+	
+	TStrongObjectPtr<UTexture>* CachedTexture = Context->TextureUpdateCache.Find(TextureCacheKey);
+	if (CachedTexture)
+	{
+		return CachedTexture->Get();
+	}
+	
+	if (Image->Image && Image->Image->PassthroughObject)
+	{
+		UTexture* Texture = Image->Image->PassthroughObject.Get(); // TODO GMT Why not also cache Passthrough?
+
+		Context->Instance->GetPrivate()->GeneratedTextures.AddUnique(Texture);
+
+		return Texture;
+	}
+
+	const UModelResources& ModelResources = *Context->Object->GetPrivate()->GetModelResources();
+
+	// Get the cache of resources of all live instances of this object
+	FTextureCache& TextureCache = Context->Object->GetPrivate()->TextureCache;
+
+	FString CurrentState = Context->Instance->GetCurrentState();
+	bool bNeverStream = Context->bNeverStream;
+
+	check((bNeverStream && Context->MipsToSkip == 0) ||
+		(!bNeverStream && Context->MipsToSkip >= 0));
+	
+	FString KeyName = Image->Name.ToString();
+	TSharedPtr<const UE::Mutable::Private::FImage> MutableImage = Image->Image;
+
+	UTexture2D* Texture; // Texture generated by mutable
+
+	const bool bReuseTexture = bInReuseTexture && Context->bReuseInstanceTextures;
+	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& LastTextureReuseCache = Context->Instance->GetPrivate()->LastTextureReuseCache; 
+	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& CurrentTextureReuseCache = Context->Instance->GetPrivate()->CurrentTextureReuseCache;
+	
+	const FTextureReuseCacheKey TextureReuseCacheKey(Image->ImageID.GetKey()->Address);
+	
+	// If the mutable image is null, it must be in the cache
+	if (!MutableImage)
+	{
+		Texture = TextureCache.Get(TextureCacheKey);
+		check(Texture);
+	}
+	else
+	{
+		// Find the additional information for this image
+    	int32 ImageKey = FCString::Atoi(*KeyName);
+    	check (ImageKey >= 0 && ImageKey < ModelResources.ImageProperties.Num());
+    	
+    	const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
+    	
+		UTexture2D* ReusedTexture = nullptr;
+		if (bReuseTexture)
+		{
+			if (TStrongObjectPtr<UTexture2D>* ReuseTexture = LastTextureReuseCache.Find(TextureReuseCacheKey))
+			{
+				ReusedTexture = ReuseTexture->Get();
+				LastTextureReuseCache.Remove(TextureReuseCacheKey);
+			}
+		}
+
+		if (ReusedTexture)
+		{
+			// Only uncompressed textures can be reused. This also fixes an issue in the editor where textures supposedly 
+			// uncompressed by their state, are still compressed because the CO has not been compiled at maximum settings
+			// and the uncompressed setting cannot be applied to them.
+			EPixelFormat PixelFormat = ReusedTexture->GetPixelFormat();
+			if (PixelFormat == EPixelFormat::PF_R8G8B8A8)
+			{
+				Texture = ReusedTexture;
+			}
+			else
+			{
+				ReusedTexture = nullptr;
+				
+				const FName Name = TextureName(Image.Get(), Context->bBake);
+				Texture = CreateTexture(Name);
+#if WITH_EDITOR
+				UE_LOG(LogMutable, Warning,
+					TEXT("Tried to reuse an uncompressed texture with name %s. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings."),
+					*Texture->GetName());
+#endif
+			}
+		}
+		else
+		{
+			const FName Name = TextureName(Image.Get(), Context->bBake);
+			Texture = CreateTexture(Name);
+		}
+
+		if (!Context->ImageToPlatformDataMap.Contains(Image->ImageID))
+		{
+			UE_LOG(LogMutable, Error, TEXT("Required image [%s] with ID [%s] was not generated in the mutable thread, and it is not cached."),
+			*Props.TextureParameterName,
+			*Image->ImageID.ToString());
+			
+			return nullptr;
+		}
+		
+		SetTexturePropertiesFromMutableImageProps(Texture, Props, bNeverStream);
+
+		FTexturePlatformData* PlatformData = Context->ImageToPlatformDataMap[Image->ImageID];
+		Context->ImageToPlatformDataMap.Remove(Image->ImageID);
+
+		if (ReusedTexture)
+		{
+			check(PlatformData->Mips.Num() == ReusedTexture->GetPlatformData()->Mips.Num());
+			check(PlatformData->Mips[0].SizeX == ReusedTexture->GetPlatformData()->Mips[0].SizeX);
+			check(PlatformData->Mips[0].SizeY == ReusedTexture->GetPlatformData()->Mips[0].SizeY);
+
+			// Now the ReusedTexturePlatformData shared ptr owns the platform data
+			// This shared ptr will hold the reused texture platform data (mips) until the reused texture is updated 
+			// and delete it automatically
+			TSharedRef<FTexturePlatformData> PlatformDataRef = TSharedPtr<FTexturePlatformData>(PlatformData).ToSharedRef();
+			ReuseTexture(ReusedTexture, PlatformDataRef);
+		}
+		else
+		{
+			// Now the MutableTexture owns the platform data
+			Texture->SetPlatformData(PlatformData);
+
+			MUTABLE_CPUPROFILER_SCOPE(UpdateResource);
+#if REQUIRES_SINGLEUSE_FLAG_FOR_RUNTIME_TEXTURES
+			for (int32 i = 0; i < Texture->GetPlatformData()->Mips.Num(); ++i)
+			{
+				uint32 DataFlags = Texture->GetPlatformData()->Mips[i].BulkData.GetBulkDataFlags();
+				Texture->GetPlatformData()->Mips[i].BulkData.SetBulkDataFlags(DataFlags | BULKDATA_SingleUse);
+			}
+#endif
+
+			if (bNeverStream)
+			{
+				// To prevent LogTexture Error "Loading non-streamed mips from an external bulk file."
+				for (int32 i = 0; i < Texture->GetPlatformData()->Mips.Num(); ++i)
+				{
+					Texture->GetPlatformData()->Mips[i].BulkData.ClearBulkDataFlags(BULKDATA_PayloadInSeparateFile);
+				}
+			}
+				
+			//if (!bNeverStream) // No need to check bNeverStream. In that case, the texture won't use 
+			// the MutableMipDataProviderFactory anyway and it's needed for detecting Mutable textures elsewhere
+			UMutableTextureMipDataProviderFactory* MutableMipDataProviderFactory = Cast<UMutableTextureMipDataProviderFactory>(Texture->GetAssetUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass()));
+			if (!MutableMipDataProviderFactory)
+			{
+				MutableMipDataProviderFactory = NewObject<UMutableTextureMipDataProviderFactory>();
+
+				if (MutableMipDataProviderFactory)
+				{
+					MutableMipDataProviderFactory->CustomizableObjectInstance = Context->Instance.Get();
+					MutableMipDataProviderFactory->ImageRef.ImageID = Image->ImageID;
+					MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image->BaseMip);
+					MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image->ConstantImagesNeededToGenerate;
+					MutableMipDataProviderFactory->UpdateContext = Context->UpdateImageContext;
+					Texture->AddAssetUserData(MutableMipDataProviderFactory);
+				}
+			}
+
+			Texture->UpdateResource();
+		}
+	}
+
+	if (Texture)
+	{
+		Context->Instance->GetPrivate()->GeneratedTextures.Add(Texture);
+
+		if (bReuseTexture)
+		{
+			CurrentTextureReuseCache.Add(TextureReuseCacheKey, TStrongObjectPtr(Texture));
+		}
+		else
+		{
+			TextureCache.Add(TextureCacheKey, Texture);
+		}
+	}
+
+	Context->TextureUpdateCache.Add(TextureCacheKey, TStrongObjectPtr(Texture));
+	
+	return Texture;
+}
+
+
+struct FBuildMaterialOut
+{
+	UMaterialInterface* Material = nullptr;
+	bool bNotifyPrimitiveUpdated = false;
+};
+
+
+FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context, const int32 MaterialIndex, const bool bReuseMaterial)
+{
+	FBuildMaterialOut Out;
+
+	if (MaterialIndex == INDEX_NONE)
+	{
+		Out.Material = UMaterial::GetDefaultMaterial(MD_Surface); // TODO MATERIAL_PIN. It should be possible to return nullptr (Overlay and Override can be nullptr). The caller then shoud be responsible of setting a Default or not.
+		
+		return Out;
+	}
+
+	const TSharedRef<const FInstanceUpdateData::FMaterial>& Material = Context->InstanceUpdateData.Materials[MaterialIndex];
+
+	const uint32 MaterialHash = GetMaterialHash(Context->InstanceUpdateData, Material.Get(), Context->bBake); // TODO MATERIAL_PIN Replace with FMaterialId once MaterialPin completed
+	TStrongObjectPtr<UMaterialInterface>* CachedMaterial = Context->MaterialUpdateCache.Find(MaterialHash);
+	if (CachedMaterial)
+	{
+		Out.Material = CachedMaterial->Get();
+		
+		return Out;
+	}
+	
+	if (!Material->Material->PassthroughObject.Get())
+	{
+		Out.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		
+		return Out;
+	}
+
+	UMaterialInterface* MaterialTemplate = Material->Material->PassthroughObject.Get();
+
+	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>>& LastMaterialReuseCache = Context->Instance->GetPrivate()->LastMaterialsReuseCache; 
+	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>>& CurrentMaterialReuseCache = Context->Instance->GetPrivate()->CurrentMaterialsReuseCache;
+	
+	const FMaterialReuseCacheKey MaterialReuseCacheKey(TStrongObjectPtr(MaterialTemplate), Material->MaterialId.GetKey()->Address);
+
+	UMaterialInterface* MaterialInterface = nullptr;
+	
+	if (bReuseMaterial)
+	{
+		if (const TStrongObjectPtr<UMaterialInterface>* ReuseMaterial = LastMaterialReuseCache.Find(MaterialReuseCacheKey))
+		{
+			MaterialInterface = ReuseMaterial->Get();	
+			LastMaterialReuseCache.Remove(MaterialReuseCacheKey);
+		}
+	}
+
+	const bool bHasParameters = Material->ScalarCount || Material->VectorCount || Material->ImageCount;
+	
+	if (!MaterialInterface &&
+		bHasParameters)
+	{
+#if WITH_EDITOR
+		FString MIDName = MaterialTemplate->GetName();
+		{
+			// Remove the MI_ or M_ prefixes from the material string so we use it as the name of the MID
+			const FString MaterialPrefix = TEXT("M_");						// Material
+			const FString MaterialInstancePrefix = TEXT("MI_");				// Material Instance
+			const FString MaterialInstanceConstantPrefix = TEXT("MIC_");	// Material Instance Constant
+			
+			if (MIDName.Find(MaterialInstancePrefix, ESearchCase::CaseSensitive) == 0)
+			{
+				MIDName = MIDName.RightChop(MaterialInstancePrefix.Len());
+			}
+			else if (MIDName.Find(MaterialPrefix, ESearchCase::CaseSensitive) == 0)
+			{
+				MIDName = MIDName.RightChop(MaterialPrefix.Len());
+			}
+			else if (MIDName.Find(MaterialInstanceConstantPrefix, ESearchCase::CaseSensitive) == 0)
+			{
+				MIDName = MIDName.RightChop(MaterialInstanceConstantPrefix.Len());
+			}
+
+			MIDName = FString::Printf(TEXT("MID_%s_h%lu"), *MIDName, MaterialHash);
+
+			// Add a "tag" to better identify this asset during the bake
+			if (Context->bBake)
+			{
+				MIDName = FBakingConfiguration::BakedResourcePrefix + MIDName;
+			}
+		}
+		
+		const FName UniqueMIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *MIDName);
+		MaterialInterface = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), UniqueMIDName);
+#else
+		MaterialInterface = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage());
+#endif
+	}
+	
+	if (!MaterialInterface)
+	{
+		MaterialInterface = MaterialTemplate;
+	}
+	
+	if (bHasParameters)
+	{
+		UMaterialInstanceDynamic* MaterialInstance = CastChecked<UMaterialInstanceDynamic>(MaterialInterface);
+		
+		for (int32 VectorIndex = 0; VectorIndex < Material->VectorCount; ++VectorIndex)
+		{
+			const FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors[Material->FirstVector + VectorIndex];
+			if (Vector.MaterialLayer < 0)
+			{
+				FLinearColor Color = Vector.Vector;
+
+				// HACK: We encode an invalid value (Nan) for table option "None.
+				// Decoding "None" color parameters that use the material color
+				if (FMath::IsNaN(Color.R))
+				{
+					FMaterialParameterInfo ParameterInfo(Vector.Name);
+					MaterialTemplate->GetVectorParameterValue(ParameterInfo, Color);
+				}
+
+				MaterialInstance->SetVectorParameterValue(Vector.Name, Color);
+			}
+			else
+			{
+				FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Vector.Name, EMaterialParameterAssociation::LayerParameter, Vector.MaterialLayer);
+				MaterialInstance->SetVectorParameterValueByInfo(ParameterInfo, Vector.Vector);
+			}
+		}
+
+		for (int32 ScalarIndex = 0; ScalarIndex < Material->ScalarCount; ++ScalarIndex)
+		{
+			const FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars[Material->FirstScalar + ScalarIndex];
+			if (Scalar.MaterialLayer < 0)
+			{
+				MaterialInstance->SetScalarParameterValue(FName(Scalar.Name), Scalar.Scalar);
+			}
+			else
+			{
+				FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Scalar.Name, EMaterialParameterAssociation::LayerParameter, Scalar.MaterialLayer);
+				MaterialInstance->SetScalarParameterValueByInfo(ParameterInfo, Scalar.Scalar);
+			}
+		}
+
+		for (int32 ImageIndex = 0; ImageIndex < Material->ImageCount; ++ImageIndex)
+		{
+			const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[Material->FirstImage + ImageIndex];
+				
+			UTexture* Texture = BuildTexture(Context, Material->FirstImage + ImageIndex, bReuseMaterial);
+				
+			if (Image->MaterialLayer < 0)
+			{
+				MaterialInstance->SetTextureParameterValue(Image->ParameterName, Texture);
+			}
+			else
+			{
+				FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Image->ParameterName, EMaterialParameterAssociation::LayerParameter, Image->MaterialLayer);
+				MaterialInstance->SetTextureParameterValueByInfo(ParameterInfo, Texture);
+			}
+
+			if (!bDisableNotifyComponentsOfTextureUpdates)
+			{
+				Out.bNotifyPrimitiveUpdated = true;
+			}
+		}
+	}
+
+	if (MaterialInterface)
+	{
+		Context->Instance->GetPrivate()->GeneratedMaterials.AddUnique(MaterialInterface);
+
+		if (bReuseMaterial)
+		{
+			CurrentMaterialReuseCache.Add(MaterialReuseCacheKey, TStrongObjectPtr(MaterialInterface)); 			
+		}
+	}
+	
+	Context->MaterialUpdateCache.Add(MaterialHash, TStrongObjectPtr(MaterialInterface));
+
+	Out.Material = MaterialInterface;
+	
+	return Out;
+}
+
+
 void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContextPrivate>& Context, UCustomizableObjectInstance* Public)
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildMaterials)
@@ -5721,39 +6006,33 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	UCustomizableObject* CustomizableObject = Public->GetCustomizableObject();
 
 	const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
-
-	TArray<FGeneratedTexture> NewGeneratedTextures;
-
-	// Temp copy to allow reuse of MaterialInstances
-	TArray<FGeneratedMaterial> OldGeneratedMaterials;
-	Exchange(OldGeneratedMaterials, GeneratedMaterials);
 	
 	// Prepare the data to store in order to regenerate resources for this instance (usually texture mips).
-	TSharedPtr<FMutableUpdateImageContext> UpdateContext = MakeShared<FMutableUpdateImageContext>();
-	UpdateContext->CustomizableObjectPathName = CustomizableObject->GetPathName();
-	UpdateContext->InstancePathName = Public->GetPathName();
-	UpdateContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
-	UpdateContext->Model = Context->Model;
-	UpdateContext->MeshIdRegistry = CustomizableObject->GetPrivate()->MeshIdRegistry;
-	UpdateContext->ImageIdRegistry = CustomizableObject->GetPrivate()->ImageIdRegistry;
-    UpdateContext->MaterialIdRegistry = CustomizableObject->GetPrivate()->MaterialIdRegistry,
-    UpdateContext->SkeletalMeshIdRegistry = CustomizableObject->GetPrivate()->SkeletalMeshIdRegistry,
-	UpdateContext->ExternalResourceProvider = Context->ExternalResourceProvider;
-	UpdateContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
-	UpdateContext->Parameters = Context->Parameters;
-	UpdateContext->State = Context->GetCapturedDescriptor().GetState();
+	TSharedRef<FMutableUpdateImageContext> UpdateImageContext = MakeShared<FMutableUpdateImageContext>();
+	UpdateImageContext->CustomizableObjectPathName = CustomizableObject->GetPathName();
+	UpdateImageContext->InstancePathName = Public->GetPathName();
+	UpdateImageContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
+	UpdateImageContext->Model = Context->Model;
+	UpdateImageContext->MeshIdRegistry = CustomizableObject->GetPrivate()->MeshIdRegistry;
+	UpdateImageContext->ImageIdRegistry = CustomizableObject->GetPrivate()->ImageIdRegistry;
+    UpdateImageContext->MaterialIdRegistry = CustomizableObject->GetPrivate()->MaterialIdRegistry,
+    UpdateImageContext->SkeletalMeshIdRegistry = CustomizableObject->GetPrivate()->SkeletalMeshIdRegistry,
+	UpdateImageContext->ExternalResourceProvider = Context->ExternalResourceProvider;
+	UpdateImageContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+	UpdateImageContext->Parameters = Context->Parameters;
+	UpdateImageContext->State = Context->GetCapturedDescriptor().GetState();
 
 	// Cache the descriptor as a string if we want to later report it using our benchmark utility. 
 	if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
 	{
-		UpdateContext->CapturedDescriptor = Context->GetCapturedDescriptor().ToString();
+		UpdateImageContext->CapturedDescriptor = Context->GetCapturedDescriptor().ToString();
 		if (GWorld)
 		{
-			UpdateContext->bLevelBegunPlay = GWorld->GetBegunPlay();
+			UpdateImageContext->bLevelBegunPlay = GWorld->GetBegunPlay();
 		}
 	}
 
-	const bool bReuseTextures = Context->bBake ? false : Context->bReuseInstanceTextures;
+	Context->UpdateImageContext = UpdateImageContext;
 	
 	TArray<bool> RecreateRenderStateOnInstanceComponent;
 	RecreateRenderStateOnInstanceComponent.Init(false, Context->NumInstanceComponents);
@@ -5779,8 +6058,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 			continue;
 		}
 
-		const bool bReuseMaterials = !Context->bBake && !Context->MeshChangedPerInstanceComponent[InstanceComponentIndex];
-
+		const bool bUVChanged = Context->MeshChangedPerInstanceComponent[InstanceComponentIndex];
+		
 		// If the mesh is not transient, it means it's pass-through so it should use material overrides and not be modified in any way
 		const bool bIsTransientMesh = SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient);
 
@@ -5794,11 +6073,14 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		{
 			ComponentData->OverrideMaterials.Reset();
 			ComponentData->OverlayMaterial = nullptr;
-
-			if (Component->OverlayMaterial->PassthroughObject)
+			
+			if (Component->OverlayMaterialIndex != INDEX_NONE)
 			{
-				ComponentData->OverlayMaterial = Component->OverlayMaterial->PassthroughObject.Get();
-				OverlayMaterial = ComponentData->OverlayMaterial;
+				FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
+				OverlayMaterial = Out.Material;
+				ComponentData->OverlayMaterial = Out.Material;
+				
+				NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = Out.bNotifyPrimitiveUpdated;
 			}
 		}
 
@@ -5809,10 +6091,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		}
 
 		TArray<FSkeletalMaterial> Materials;
-
-		// Maps serializations of FMutableMaterialPlaceholder to Created Dynamic Material instances, used to reuse materials across LODs
-		TSet<FMutableMaterialPlaceholder> ReuseMaterialCache;
-
+		
 		// SurfaceId per MaterialSlotIndex
 		TArray<int32> SurfaceIdToMaterialIndex;
 
@@ -5853,34 +6132,13 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 					continue;
 				}
-
-				// Is this a material in a passthrough mesh that we don't modify?
-				if (!Surface->Material)
-				{
-					Materials.Emplace();
-#if WITH_EDITOR
-					// Without this, a change of a referenced material and recompilation doesn't show up in the preview.
-					RecreateRenderStateOnInstanceComponent[InstanceComponentIndex] = true;
-#endif
-					continue;
-				}
-
-				UMaterialInterface* MaterialTemplate = Surface->Material->PassthroughObject.Get();
-				if (!MaterialTemplate)
-				{
-					// Missing MaterialTemplate. Use DefaultMaterial instead. 
-					MaterialTemplate = UMaterial::GetDefaultMaterial(MD_Surface);
-					check(MaterialTemplate);
-					UE_LOG(LogMutable, Error, TEXT("Build Materials: Missing referenced template to use as parent material on CustomizableObject [%s]."), *CustomizableObject->GetName());
-				}
-
+				
 				// This section will require a new slot
 				SurfaceIdToMaterialIndex.Add(Surface->SurfaceId);
 
 				// Add and set up the material data for this slot
 				const int32 MaterialSlotIndex = Materials.Num();
 				FSkeletalMaterial& MaterialSlot = Materials.AddDefaulted_GetRef();
-				MaterialSlot.MaterialInterface = MaterialTemplate;
 
 				uint32 UsedSurfaceMetadataId = Surface->SurfaceMetadataId;
 				
@@ -5944,414 +6202,12 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					}
 				}
 
-				FMutableMaterialPlaceholder MutableMaterialPlaceholder;
-				MutableMaterialPlaceholder.ParentMaterialID = MaterialTemplate->GetUniqueID();
-				MutableMaterialPlaceholder.MatIndex = MaterialSlotIndex;
-
-				{
-					MUTABLE_CPUPROFILER_SCOPE(ParamLoop);
-
-					for (int32 VectorIndex = 0; VectorIndex < Surface->VectorCount; ++VectorIndex)
-					{
-						const FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors[Surface->FirstVector + VectorIndex];
-						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Vector.Name), Vector.MaterialLayer, Vector.Vector));
-					}
-
-					for (int32 ScalarIndex = 0; ScalarIndex < Surface->ScalarCount; ++ScalarIndex)
-					{
-						const FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars[Surface->FirstScalar + ScalarIndex];
-						MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(FName(Scalar.Name), Scalar.MaterialLayer, Scalar.Scalar));
-					}
-				}
-
-				{
-					MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_ImageLoop);
-
-					// Get the cache of resources of all live instances of this object
-					FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
-
-					FString CurrentState = Public->GetCurrentState();
-					bool bNeverStream = Context->bNeverStream;
-
-					check((bNeverStream && Context->MipsToSkip == 0) ||
-						(!bNeverStream && Context->MipsToSkip >= 0));
-
-					for (int32 ImageIndex = 0; ImageIndex < Surface->ImageCount; ++ImageIndex)
-					{
-						const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[Surface->FirstImage + ImageIndex];
-						FString KeyName = Image->Name.ToString();
-						TSharedPtr<const UE::Mutable::Private::FImage> MutableImage = Image->Image;
-
-						UTexture2D* MutableTexture = nullptr; // Texture generated by mutable
-						UTexture* PassThroughTexture = nullptr; // Texture not generated by mutable
-
-						const FTextureReuseCacheKey TextureReuseCacheRef = bReuseTextures ? FTextureReuseCacheKey{Image->BaseLOD, ObjectComponentIndex.GetValue(), Surface->SurfaceId, ImageIndex} : FTextureReuseCacheKey{};
-
-#if WITH_EDITOR
-						const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, Context->MipsToSkip, Context->bBake);
-#else
-						const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, Context->MipsToSkip);
-#endif
-						
-						// If the mutable image is null, it must be in the cache
-						if (!MutableImage)
-						{
-							MutableTexture = TextureCache.Get(TextureCacheKey);
-							check(MutableTexture);
-						}
-
-						// Check if the image is a reference to an engine texture
-						if (MutableImage && Image->bIsPassThrough)
-						{
-							check(MutableImage->IsReference());
-
-							PassThroughTexture = MutableImage->PassthroughObject.Get();
-							
-							if (!PassThroughTexture)
-							{
-								continue;
-							}
-						}
-
-						// Find the additional information for this image
-						int32 ImageKey = FCString::Atoi(*KeyName);
-						if (ImageKey >= 0 && ImageKey < ModelResources.ImageProperties.Num())
-						{
-							const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
-
-							if (!MutableTexture && !PassThroughTexture && MutableImage)
-							{
-								TWeakObjectPtr<UTexture2D>* ReusedTexture = bReuseTextures ? TextureReuseCache.Find(TextureReuseCacheRef) : nullptr;
-								
-								// This shared ptr will hold the reused texture platform data (mips) until the reused texture is updated 
-								// and delete it automatically
-								TSharedPtr<FTexturePlatformData, ESPMode::ThreadSafe> ReusedTexturePlatformData;
-
-								FString MutableTextureName;
-								{
-									const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image->ImageID);
-									MutableTextureName = FString::Printf(TEXT("T_%s_h%llu"), *Props.TextureParameterName, MutableImageHash);
-									MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
-
-#if WITH_EDITOR
-									if (Context->bBake)
-									{
-										// If this is a bake operation just add the baked prefix to make the name unique for all baked instances of this resource
-										MutableTextureName = FBakingConfiguration::BakedResourcePrefix + MutableTextureName;
-									}
-#endif
-								}
-								
-								const FName UniqueMutableTextureName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), *MutableTextureName);
-
-								if (ReusedTexture && (*ReusedTexture).IsValid() && !(*ReusedTexture)->HasAnyFlags(RF_BeginDestroyed))
-								{
-									// Only uncompressed textures can be reused. This also fixes an issue in the editor where textures supposedly 
-									// uncompressed by their state, are still compressed because the CO has not been compiled at maximum settings
-									// and the uncompressed setting cannot be applied to them.
-									EPixelFormat PixelFormat = (*ReusedTexture)->GetPixelFormat();
-
-									if (PixelFormat == EPixelFormat::PF_R8G8B8A8)
-									{
-										MutableTexture = (*ReusedTexture).Get();
-										check(MutableTexture != nullptr);
-									}
-									else
-									{
-										ReusedTexture = nullptr;
-										MutableTexture = CreateTexture(UniqueMutableTextureName);
-#if WITH_EDITOR
-										UE_LOG(LogMutable, Warning,
-											TEXT("Tried to reuse an uncompressed texture with name %s. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings."),
-											*MutableTexture->GetName());
-#endif
-									}
-								}
-								else
-								{
-									ReusedTexture = nullptr;
-									MutableTexture = CreateTexture(UniqueMutableTextureName);
-								}
-
-								if (MutableTexture)
-								{
-									if (Context->ImageToPlatformDataMap.Contains(Image->ImageID))
-									{
-										SetTexturePropertiesFromMutableImageProps(MutableTexture, Props, bNeverStream);
-
-										FTexturePlatformData* PlatformData = Context->ImageToPlatformDataMap[Image->ImageID];
-
-										if (ReusedTexture)
-										{
-											check(PlatformData->Mips.Num() == MutableTexture->GetPlatformData()->Mips.Num());
-											check(PlatformData->Mips[0].SizeX == MutableTexture->GetPlatformData()->Mips[0].SizeX);
-											check(PlatformData->Mips[0].SizeY == MutableTexture->GetPlatformData()->Mips[0].SizeY);
-
-											// Now the ReusedTexturePlatformData shared ptr owns the platform data
-											ReusedTexturePlatformData = TSharedPtr<FTexturePlatformData, ESPMode::ThreadSafe>(PlatformData);
-										}
-										else
-										{
-											// Now the MutableTexture owns the platform data
-											MutableTexture->SetPlatformData(PlatformData);
-										}
-
-										Context->ImageToPlatformDataMap.Remove(Image->ImageID);
-									}
-									else
-									{
-										UE_LOG(LogMutable, Error, TEXT("Required image [%s] with ID [%s] was not generated in the mutable thread, and it is not cached. LOD [%d]. Object Component [%d]"),
-											*Props.TextureParameterName,
-											*Image->ImageID.ToString(),
-											LODIndex, ObjectComponentIndex.GetValue());
-										continue;
-									}
-
-									if (bNeverStream)
-									{
-										// To prevent LogTexture Error "Loading non-streamed mips from an external bulk file."
-										for (int32 i = 0; i < MutableTexture->GetPlatformData()->Mips.Num(); ++i)
-										{
-											MutableTexture->GetPlatformData()->Mips[i].BulkData.ClearBulkDataFlags(BULKDATA_PayloadInSeparateFile);
-										}
-									}
-
-									{
-										MUTABLE_CPUPROFILER_SCOPE(UpdateResource);
-#if REQUIRES_SINGLEUSE_FLAG_FOR_RUNTIME_TEXTURES
-										for (int32 i = 0; i < MutableTexture->GetPlatformData()->Mips.Num(); ++i)
-										{
-											uint32 DataFlags = MutableTexture->GetPlatformData()->Mips[i].BulkData.GetBulkDataFlags();
-											MutableTexture->GetPlatformData()->Mips[i].BulkData.SetBulkDataFlags(DataFlags | BULKDATA_SingleUse);
-										}
-#endif
-
-										if (ReusedTexture)
-										{
-											// Must remove texture from cache since it will be reused with a different ImageID
-											TextureCache.Remove(*MutableTexture);
-											
-											check(ReusedTexturePlatformData.IsValid());
-
-											if (ReusedTexturePlatformData.IsValid())
-											{
-												TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe> PlatformDataRef = ReusedTexturePlatformData.ToSharedRef();
-												ReuseTexture(MutableTexture, PlatformDataRef);
-											}
-										}
-										else if (MutableTexture)
-										{	
-											//if (!bNeverStream) // No need to check bNeverStream. In that case, the texture won't use 
-											// the MutableMipDataProviderFactory anyway and it's needed for detecting Mutable textures elsewhere
-											UMutableTextureMipDataProviderFactory* MutableMipDataProviderFactory = Cast<UMutableTextureMipDataProviderFactory>(MutableTexture->GetAssetUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass()));
-											if (!MutableMipDataProviderFactory)
-											{
-												MutableMipDataProviderFactory = NewObject<UMutableTextureMipDataProviderFactory>();
-
-												if (MutableMipDataProviderFactory)
-												{
-													MutableMipDataProviderFactory->CustomizableObjectInstance = Public;
-													check(LODIndex < 256 && InstanceComponentIndex < 256 && ImageIndex < 256);
-													MutableMipDataProviderFactory->ImageRef.ImageID = Image->ImageID;
-													MutableMipDataProviderFactory->ImageRef.BaseMip = uint8(Image->BaseMip);
-													MutableMipDataProviderFactory->ImageRef.ConstantImagesNeededToGenerate = Image->ConstantImagesNeededToGenerate;
-													MutableMipDataProviderFactory->UpdateContext = UpdateContext;
-													MutableTexture->AddAssetUserData(MutableMipDataProviderFactory);
-												}
-											}
-
-											MutableTexture->UpdateResource();
-										}
-									}
-									
-									TextureCache.Add(TextureCacheKey, MutableTexture);
-								}
-								else
-								{
-									UE_LOG(LogMutable, Error, TEXT("Texture creation failed."));
-								}
-							}
-
-							FGeneratedTexture TextureData;
-							TextureData.Name = Props.TextureParameterName;
-							TextureData.Texture = MutableTexture ? MutableTexture : PassThroughTexture;
-							
-							// Only add textures generated by mutable to the cache
-							if (MutableTexture)
-							{
-								NewGeneratedTextures.Add(TextureData);
-							}
-
-							MutableMaterialPlaceholder.AddParam(FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam(*Props.TextureParameterName, Image->MaterialLayer, TextureData));
-						}
-						else
-						{
-							// This means the compiled model (maybe coming from derived data) has images that the asset doesn't know about.
-							UE_LOG(LogMutable, Error, TEXT("CustomizableObject derived data out of sync with asset for [%s]. Try recompiling it."), *CustomizableObject->GetName());
-						}
-
-						if (bReuseTextures)
-						{
-							if (MutableTexture)
-							{
-								TextureReuseCache.Add(TextureReuseCacheRef, MutableTexture);
-							}
-							else
-							{
-								TextureReuseCache.Remove(TextureReuseCacheRef);
-							}
-						}
-					}
-				}
-
-				// Find or create the material for this slot
-				UMaterialInterface* MaterialInterface = MaterialSlot.MaterialInterface;
-
-				if (FMutableMaterialPlaceholder* FoundMaterialPlaceholder = ReuseMaterialCache.Find(MutableMaterialPlaceholder))
-				{
-					MaterialInterface = Materials[FoundMaterialPlaceholder->MatIndex].MaterialInterface;
-				}
-				else // Material not cached, create a new one
-				{
-					MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_CreateMaterial);
-
-					ReuseMaterialCache.Add(MutableMaterialPlaceholder);
-					
-					FGeneratedMaterial& Material = GeneratedMaterials.AddDefaulted_GetRef();
-					Material.SurfaceId = Surface->SurfaceId;
-					Material.Material = Surface->Material;
-					Material.MaterialInterface = MaterialInterface;
-
-#if WITH_EDITORONLY_DATA
-					Material.ComponentName = ComponentName;
-#endif
-
-					UMaterialInstanceDynamic* MaterialInstance = nullptr;
-
-					if (const int32 OldMaterialIndex = OldGeneratedMaterials.Find(Material); bReuseMaterials && OldMaterialIndex != INDEX_NONE)
-					{
-						const FGeneratedMaterial& OldMaterial = OldGeneratedMaterials[OldMaterialIndex];
-						MaterialInstance = Cast<UMaterialInstanceDynamic>(OldMaterial.MaterialInterface);
-						Material.MaterialInterface = OldMaterial.MaterialInterface;
-					}
-					
-					if (!MaterialInstance && MutableMaterialPlaceholder.GetParams().Num() != 0)
-					{
-#if WITH_EDITOR
-						
-						FString MIDName = MaterialTemplate->GetName();
-						{
-							// Remove the MI_ or M_ prefixes from the material string so we use it as the name of the MID
-							const FString MaterialPrefix = TEXT("M_");						// Material
-							const FString MaterialInstancePrefix = TEXT("MI_");				// Material Instance
-							const FString MaterialInstanceConstantPrefix = TEXT("MIC_");	// Material Instance Constant
-							
-							if (MIDName.Find(MaterialInstancePrefix, ESearchCase::CaseSensitive) == 0)
-							{
-								MIDName = MIDName.RightChop(MaterialInstancePrefix.Len());
-							}
-							else if (MIDName.Find(MaterialPrefix, ESearchCase::CaseSensitive) == 0)
-							{
-								MIDName = MIDName.RightChop(MaterialPrefix.Len());
-							}
-							else if (MIDName.Find(MaterialInstanceConstantPrefix, ESearchCase::CaseSensitive) == 0)
-							{
-								MIDName = MIDName.RightChop(MaterialInstanceConstantPrefix.Len());
-							}
-
-							const uint32 MaterialPlaceHolderHash = GetHash(MutableMaterialPlaceholder, Context->bBake);
-							MIDName = FString::Printf(TEXT("MID_%s_h%lu"), *MIDName, MaterialPlaceHolderHash);
-
-							// Add a "tag" to better identify this asset during the bake
-							if (Context->bBake)
-							{
-								MIDName = FBakingConfiguration::BakedResourcePrefix + MIDName;
-							}
-						}
-						
-						const FName UniqueMIDName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInstanceDynamic::StaticClass(), *MIDName);
-						MaterialInstance = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage(), UniqueMIDName);
-#else
-						MaterialInstance = UMaterialInstanceDynamic::Create(MaterialTemplate, GetTransientPackage());
-#endif
-						
-						Material.MaterialInterface = MaterialInstance;
-					}
-
-					if (MaterialInstance)
-					{
-						for (const FMutableMaterialPlaceholder::FMutableMaterialPlaceHolderParam& Param : MutableMaterialPlaceholder.GetParams())
-						{
-							//TODO: Add the possibility to modify blend parameters not just layer parameters.
-							switch (Param.Type)
-							{
-							case FMutableMaterialPlaceholder::EPlaceHolderParamType::Vector:
-								if (Param.LayerIndex < 0)
-								{
-									FLinearColor Color = Param.Vector;
-
-									// HACK: We encode an invalid value (Nan) for table option "None.
-									// Decoding "None" color parameters that use the material color
-									if (FMath::IsNaN(Color.R))
-									{
-										FMaterialParameterInfo ParameterInfo(Param.ParamName);
-										MaterialTemplate->GetVectorParameterValue(ParameterInfo, Color);
-									}
-
-									MaterialInstance->SetVectorParameterValue(Param.ParamName, Color);
-								}
-								else
-								{
-									FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Param.ParamName, EMaterialParameterAssociation::LayerParameter, Param.LayerIndex);
-									MaterialInstance->SetVectorParameterValueByInfo(ParameterInfo, Param.Vector);
-								}
-
-								break;
-
-							case FMutableMaterialPlaceholder::EPlaceHolderParamType::Scalar:
-								if (Param.LayerIndex < 0)
-								{
-									MaterialInstance->SetScalarParameterValue(FName(Param.ParamName), Param.Scalar);
-								}
-								else
-								{
-									FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Param.ParamName, EMaterialParameterAssociation::LayerParameter, Param.LayerIndex);
-									MaterialInstance->SetScalarParameterValueByInfo(ParameterInfo, Param.Scalar);
-								}
-
-								break;
-
-							case FMutableMaterialPlaceholder::EPlaceHolderParamType::Texture:
-								if (Param.LayerIndex < 0)
-								{
-									MaterialInstance->SetTextureParameterValue(Param.ParamName, Param.Texture.Texture);
-								}
-								else
-								{
-									FMaterialParameterInfo ParameterInfo = FMaterialParameterInfo(Param.ParamName, EMaterialParameterAssociation::LayerParameter, Param.LayerIndex);
-									MaterialInstance->SetTextureParameterValueByInfo(ParameterInfo, Param.Texture.Texture);
-								}
-
-								if (!bDisableNotifyComponentsOfTextureUpdates)
-								{
-									NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = true;
-								}
-
-								Material.Textures.Add(Param.Texture);
-
-								break;
-							}
-						}
-					}
-
-					MaterialInterface = Material.MaterialInterface;
-				}
-
-				// Assign the material to the slot, and add it to the  OverrideMaterials
-				MaterialSlot.MaterialInterface = MaterialInterface;
 				if (ComponentData)
 				{
-					ComponentData->OverrideMaterials.Add(MaterialInterface);
+					FBuildMaterialOut Out = BuildMaterial(Context, Surface->MaterialIndex, !bUVChanged);
+					MaterialSlot.MaterialInterface = Out.Material;
+					ComponentData->OverrideMaterials.Add(Out.Material);
+					NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = Out.bNotifyPrimitiveUpdated;
 				}
 			}
 		}
@@ -6464,7 +6320,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_Exchange);
 
-		Exchange(GeneratedTextures, NewGeneratedTextures);
+		Context->Instance->GetPrivate()->LastMaterialsReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentMaterialsReuseCache);
+		Context->Instance->GetPrivate()->LastTextureReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentTextureReuseCache);
 	}
 }
 
@@ -6477,7 +6334,7 @@ void UCustomizableObjectInstance::SetReplacePhysicsAssets(bool bReplaceEnabled)
 
 void UCustomizableObjectInstance::SetReuseInstanceTextures(bool bTextureReuseEnabled)
 {
-	bTextureReuseEnabled ? GetPrivate()->SetCOInstanceFlags(ReuseTextures) : GetPrivate()->ClearCOInstanceFlags(ReuseTextures);
+	GetPrivate()->bReuseInstanceTextures = bTextureReuseEnabled;
 }
 
 

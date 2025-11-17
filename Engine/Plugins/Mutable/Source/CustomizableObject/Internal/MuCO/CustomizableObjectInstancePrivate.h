@@ -58,7 +58,6 @@ enum ECOInstanceFlags
 	ECONone							= 0,  // Should not use the name None here.. it collides with other enum in global namespace
 
 	// Update process
-	ReuseTextures					= 1 << 3, 	// 
 	ReplacePhysicsAssets			= 1 << 4,	// Merge active PhysicsAssets and replace the base physics asset
 
 	// Update priorities
@@ -188,6 +187,29 @@ struct FExtensionInstanceData
 };
 
 
+struct FMaterialReuseCacheKey
+{
+	TStrongObjectPtr<UMaterialInterface> MaterialTemplate;
+	UE::Mutable::Private::OP::ADDRESS Root;
+
+	bool operator==(const FMaterialReuseCacheKey&) const = default;
+};
+
+
+uint32 GetTypeHash(const FMaterialReuseCacheKey& Key);
+
+
+struct FTextureReuseCacheKey
+{
+	UE::Mutable::Private::OP::ADDRESS Root;
+
+	bool operator==(const FTextureReuseCacheKey&) const = default;
+};
+
+
+uint32 GetTypeHash(const FTextureReuseCacheKey& Key);
+
+
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_OneParam(FObjectInstanceTransactedDelegate, const FTransactionObjectEvent&);
 #endif //WITH_EDITOR
@@ -202,38 +224,6 @@ enum class ESkeletalMeshStatus : uint8
 };
 
 
-USTRUCT()
-struct FTextureReuseCacheKey
-{
-	GENERATED_BODY()
-	
-	FTextureReuseCacheKey() = default;
-	FTextureReuseCacheKey(int32 InLODIndex, int32 InComponentIndex, uint32 InSurfaceIndex, int32 InImageIndex)
-	{
-		LODIndex = InLODIndex;
-		ComponentIndex = InComponentIndex;
-		SurfaceIndex = InSurfaceIndex;
-		ImageIndex = InImageIndex;
-	}
-
-	friend uint32 GetTypeHash(FTextureReuseCacheKey In)
-	{
-		return HashCombine(GetTypeHash(In.LODIndex), GetTypeHash(In.ComponentIndex), GetTypeHash(In.SurfaceIndex), GetTypeHash(In.ImageIndex));
-	}
-	
-	bool operator==(const FTextureReuseCacheKey& Other) const
-	{
-		return	LODIndex == Other.LODIndex && ComponentIndex == Other.ComponentIndex &&
-				SurfaceIndex == Other.SurfaceIndex && ImageIndex == Other.ImageIndex;
-	}
-
-	uint32 SurfaceIndex = 0;
-	int32 LODIndex = -1;
-	int32 ComponentIndex = -1;
-	int32 ImageIndex = -1;
-};
-
-
 UCLASS(MinimalAPI)
 class UCustomizableInstancePrivate : public UObject
 {
@@ -241,23 +231,19 @@ public:
 	GENERATED_BODY()
 
 	/** The generated skeletal meshes for this Instance. They may be null if the component is empty. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory, meta=(DisplayName = "Meshes"))
+	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
 	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshes;
 	
 	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory, meta=(DisplayName = "Materials"))
-	TArray<FGeneratedMaterial> GeneratedMaterials;
+	TArray<TObjectPtr<UMaterialInterface>> GeneratedMaterials;
 
-	UPROPERTY(Transient)
-	TArray<FGeneratedTexture> GeneratedTextures;
+	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory, meta=(DisplayName = "Textures"))
+	TArray<TObjectPtr<UTexture>> GeneratedTextures;
 
 	// Indices of the parameters that are relevant for the given parameter values.
 	// This only gets updated if parameter decorations are generated.
 	TArray<int> RelevantParameters;
 
-	// If Texture reuse is enabled, stores which texture is being used in a particular <LODIndex, ComponentIndex, MeshSurfaceIndex, image>
-	UPROPERTY(Transient)
-	TMap<FTextureReuseCacheKey, TWeakObjectPtr<UTexture2D>> TextureReuseCache;
-	
 	// Only used in LiveUpdateMode to reuse core instances between updates and their temp data to speed up updates, but spend way more memory
 	UE::Mutable::Private::FInstance::FID LiveUpdateModeInstanceID = 0;
 
@@ -283,9 +269,7 @@ public:
 	bool HasCOInstanceFlags(ECOInstanceFlags FlagsToCheck) const { return (InstanceFlagsPrivate & FlagsToCheck) != 0; }
 
 	UE_API void BuildMaterials(const TSharedRef<FUpdateContextPrivate>& Context, UCustomizableObjectInstance* Public);
-
-	UE_API void ReuseTexture(UTexture2D* Texture, TSharedRef<FTexturePlatformData, ESPMode::ThreadSafe>& PlatformData);
-
+	
 	UE_API void TickUpdateCloseCustomizableObjects(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 	UE_API void UpdateInstanceIfNotGenerated(UCustomizableObjectInstance& Public, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 
@@ -316,8 +300,6 @@ public:
 	UE_API FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex);
 	UE_API const FCustomizableInstanceComponentData* GetComponentData(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
 	
-	UE_API UTexture2D* CreateTexture(const FName& TextureName);
-
 	UE_API void InvalidateGeneratedData();
 
 	UE_API bool LoadParametersFromProfile(int32 ProfileIndex);
@@ -406,6 +388,8 @@ public:
 	/** Automatic update required.
 	 * Set to true when a Customizable Object Instance Usage requires an automatic update (e.g., component reattached). */
 	bool bAutomaticUpdateRequired = false;
+
+	bool bReuseInstanceTextures = false;
 	
 	// TEMP VARIABLE to check the Min desired LODs for this instance
 	TWeakObjectPtr<UCustomizableObjectInstanceUsage> NearestToActor;
@@ -426,6 +410,12 @@ public:
 	/** Delegate called when the Instance has been transacted */
 	FObjectInstanceTransactedDelegate OnInstanceTransactedDelegate;
 #endif // WITH_EDITOR
+	
+	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>> LastMaterialsReuseCache;
+	TMap<FMaterialReuseCacheKey, TStrongObjectPtr<UMaterialInterface>> CurrentMaterialsReuseCache;
+
+	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>> LastTextureReuseCache;
+	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>> CurrentTextureReuseCache;
 };
 
 
