@@ -194,7 +194,7 @@ namespace Gauntlet
 				{
 					if (!ConnectedDevices.ContainsKey(Name))
 					{
-						throw new AutomationException("Device with UUID {0} not found in device list", UUID);
+						throw new DeviceException("Device with UUID {0} not found in device list", UUID);
 					}
 				}
 				if (!ConnectedDevices[UUID].bConnected)
@@ -837,16 +837,10 @@ namespace Gauntlet
 			{
 				lock (Mutex)
 				{
-					// we want to make sure Fortnite is in the foreground before we continue
-					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
-
 					// once in foreground, check for the apple sign on screen popup
 					// TODO: use MDM profile to bypass this
 
-					AppiumContainer.CancelAppleSignOnAlert();
-
-					// one more foreground verification in case the button click backgrounds
-					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
+					AppiumContainer.CancelAppleSignOnAlert(IOSInstall.PackageName);
 				}
 			}
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
@@ -1320,7 +1314,7 @@ namespace Gauntlet
 
 			string CopyCommand = string.Format("--bundle_id {0} --download={1} --to {2}",
 				Install.PackageName, SourceArtifactPath, TempPath);
-			DownloadResult = IOSDevice.ExecuteIOSDeployCommand(CopyCommand, 120);
+			DownloadResult = IOSDevice.ExecuteIOSDeployCommand(CopyCommand, 180);
 			if (DownloadResult.ExitCode != 0)
 			{
 				string Error = string.Format("Copying artifacts from device failed with code {0}:\n{1}\nArtifacts will not be saved.",

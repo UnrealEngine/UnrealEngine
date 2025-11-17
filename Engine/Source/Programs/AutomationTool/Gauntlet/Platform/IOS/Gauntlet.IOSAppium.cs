@@ -379,33 +379,53 @@ namespace Gauntlet
 			Driver.ActivateApp(appID);
 		}
 
-		public void CancelAppleSignOnAlert(int retries = 5)
+		public void CancelAppleSignOnAlert(string appID, int maxRetries = 5)
 		{
-			while (retries > 0)
+			var WebDriverTimeout = TimeSpan.FromMilliseconds(5000);
+			var WebDriverWait = new WebDriverWait(new SystemClock(), Driver, WebDriverTimeout, TimeSpan.FromMilliseconds(250));
+			for (int attempt = 0; attempt < maxRetries; attempt++)
 			{
+				Log.Verbose("starting alert attempt #{0}", attempt);
 				try
 				{
-					IAlert Alert = Driver.SwitchTo().Alert();
-
-					Thread.Sleep(1000);
-
-					var CancelButton = Driver.FindElement(By.XPath(".//XCUIElementTypeButton[@name='Cancel' or @label='Cancel']"));
-					if (CancelButton != null)
+					var alert = WebDriverWait.Until(drv =>
 					{
-						Log.Verbose("Click Cancel Button");
-						CancelButton.Click();
+						try 
+						{ 
+							return drv.SwitchTo().Alert(); 
+						}
+						catch (NoAlertPresentException) 
+						{ 
+							return null; 
+						}
+					});
+
+					if (alert == null)
+					{
+						Thread.Sleep(300);
+						continue;
 					}
+
+					alert.Dismiss();
+					Log.Verbose("Alert Dismissed");
+					Driver.ActivateApp(appID);
+
+					return;
 				}
-				catch (NoAlertPresentException)
+				catch (WebDriverTimeoutException)
 				{
-					Log.Verbose("No alert present");
+					Log.Verbose("Did not find alert");
+				}
+				catch (UnhandledAlertException)
+				{
+					Log.Verbose("Did not find alert");
 				}
 				catch (Exception ex)
 				{
-					Log.Verbose("An error occurred when dismissing an alert message: {0}", ex);
+					Log.Verbose("Other exception hit: {0}", ex.Message);
 				}
 
-				retries--;
+				Thread.Sleep(300);
 			}
 		}
 	}
