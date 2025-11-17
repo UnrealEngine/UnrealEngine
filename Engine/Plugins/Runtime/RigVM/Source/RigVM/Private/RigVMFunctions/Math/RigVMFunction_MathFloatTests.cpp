@@ -176,11 +176,20 @@ IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_MathFloatWrap)
 
 	Unit.Value = -0.5f;
 	Execute();
-	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 2.5f), TEXT("unexpected result"));
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 1.5f), TEXT("unexpected result"));
 
 	Unit.Value = 3.5f;
 	Execute();
 	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 1.5f), TEXT("unexpected result"));
+
+	Unit.Value = -1.0f;
+	Execute();
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 1.0f), TEXT("unexpected result"));
+
+	Unit.Value = 5.0f;
+	Execute();
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 3.0f), TEXT("unexpected result"));
+
 	return true;
 }
 
