@@ -247,7 +247,14 @@ namespace JobDriver.Execution
 			await base.FinalizeAsync(logger, cancellationToken);
 		}
 
-		public static async Task ConformAsync(DirectoryReference rootDir, IList<RpcAgentWorkspace> pendingWorkspaces, bool removeUntrackedFiles, Tracer tracer, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ConformAsync(
+			DirectoryReference rootDir,
+			IList<RpcAgentWorkspace> pendingWorkspaces,
+			bool removeUntrackedFiles,
+			List<DirectoryReference> ignoreDirs,
+			Tracer tracer,
+			ILogger logger,
+			CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan("Conform");
 			span.SetAttribute("horde.perforce.workspaces", String.Join(',', pendingWorkspaces.Select(x => x.Identifier)));
@@ -355,6 +362,7 @@ namespace JobDriver.Execution
 						protectDirs.Add(DirectoryReference.Combine(rootDir, "Saved"));
 					}
 					protectDirs.UnionWith(workspaces.Select(x => x.MetadataDir));
+					protectDirs.UnionWith(ignoreDirs);
 
 					// Delete all the directories which aren't a workspace root
 					foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(rootDir))
@@ -448,6 +456,7 @@ namespace JobDriver.Execution
 			DirectoryReference rootDir,
 			IList<RpcAgentWorkspace> workspaces,
 			bool removeUntrackedFiles,
+			List<DirectoryReference> ignoreDirs,
 			Tracer tracer,
 			ILogger logger,
 			CancellationToken cancellationToken)
@@ -494,8 +503,8 @@ namespace JobDriver.Execution
 					protectDirs.Add(DirectoryReference.Combine(rootDir, "Temp"));
 					protectDirs.Add(DirectoryReference.Combine(rootDir, "Saved"));
 				}
-				// protectDirs.UnionWith(workspaces.Select(x => x.MetadataDir));
 				protectDirs.UnionWith(materializers.Select(x => x.BaseDir));
+				protectDirs.UnionWith(ignoreDirs);
 
 				// Delete all the directories which aren't a workspace root
 				foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(rootDir))

@@ -189,7 +189,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		IServiceProvider serviceProvider = services.BuildServiceProvider();
 		List<IWorkspaceMaterializerFactory> factories = [new PerforceMaterializerFactory(serviceProvider)];
 		
-		await PerforceExecutor.ConformMaterializersAsync(factories, TempDir, [raw], removeUntrackedFiles, NoOpTracer, logger, CancellationToken.None);
+		await PerforceExecutor.ConformMaterializersAsync(factories, TempDir, [raw], removeUntrackedFiles, [], NoOpTracer, logger, CancellationToken.None);
 	}
 	
 	private const string Stream = "//Foo/Main";

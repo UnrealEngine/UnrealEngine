@@ -84,16 +84,36 @@ namespace JobDriver.Execution
 						managedWorkspaces, perforceWorkspaces);
 				}
 
+				foreach (RpcAgentWorkspace raw in managedWorkspaces)
+				{
+					_logger.LogInformation("ManagedWorkspace: Stream={Stream} Identifier={Identifier} Incremental={Incremental} Method={Method}",
+						raw.Stream, raw.Identifier, raw.Incremental, raw.Method);
+				}
+				
+				foreach (RpcAgentWorkspace raw in perforceWorkspaces)
+				{
+					_logger.LogInformation("PerforceMaterializer: Stream={Stream} Identifier={Identifier} Incremental={Incremental} Method={Method}",
+						raw.Stream, raw.Identifier, raw.Incremental, raw.Method);
+				}
+
+				// Get the workspace metadata dirs to protect from deletion when running the MW-based vs PerforceMaterialized-based conform
+				// This is cheating a bit since we infer the metadata dir without asking the implementations for it
+				// Conform handling should be rewritten to be strictly materializer-based instead
+				List<DirectoryReference> workspaceMetadataDirs = pendingWorkspaces
+					.Select(x => DirectoryReference.Combine(_workingDir, x.Identifier)).ToList();
+
 				// Run the conform task
 				if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
 				{
 					if (managedWorkspaces.Count > 0)
 					{
-						await PerforceExecutor.ConformAsync(_workingDir, managedWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);	
+						_logger.LogInformation("Conforming ManagedWorkspaces...");
+						await PerforceExecutor.ConformAsync(_workingDir, managedWorkspaces, removeUntrackedFiles, workspaceMetadataDirs, _tracer, _logger, cancellationToken);	
 					}
 					if (perforceWorkspaces.Count > 0)
 					{
-						await PerforceExecutor.ConformMaterializersAsync(_materializerFactories, _workingDir, perforceWorkspaces, removeUntrackedFiles, _tracer, _logger, cancellationToken);	
+						_logger.LogInformation("Conforming PerforceMaterializers...");
+						await PerforceExecutor.ConformMaterializersAsync(_materializerFactories, _workingDir, perforceWorkspaces, removeUntrackedFiles, workspaceMetadataDirs, _tracer, _logger, cancellationToken);	
 					}
 				}
 				else
