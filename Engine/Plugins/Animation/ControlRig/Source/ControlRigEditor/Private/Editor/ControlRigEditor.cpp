@@ -4202,15 +4202,21 @@ const TArray<TSharedPtr<FString>>& FControlRigBaseEditor::GetDirectManipulationT
 
 void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 {
-	DirectManipulationTextList.Reset();
-	(void)GetDirectManipulationTargetTextList();
-	if(DirectManipulationCombo.IsValid())
-	{
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]()
+	const TWeakPtr<FControlRigBaseEditor> WeakThis = SharedRef();
+	ExecuteOnGameThread(UE_SOURCE_LOCATION,
+		[WeakThis, this]()
 		{
-			DirectManipulationCombo->RefreshOptions();
+			if (WeakThis.IsValid())
+			{
+				DirectManipulationTextList.Reset();
+				GetDirectManipulationTargetTextList();
+
+				if (DirectManipulationCombo.IsValid())
+				{
+					DirectManipulationCombo->RefreshOptions();
+				}
+			}
 		});
-	}
 }
 
 EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
