@@ -715,9 +715,12 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 									{
 										// Figure out if this is a monolithic build
 										bool bShouldCompileMonolithic = BuildPlatform.ShouldCompileMonolithicBinary(Platform);
+										bool bForceRetainTargetNameAsExeName = false;
 										try
 										{
-											bShouldCompileMonolithic |= (ProjectTarget.CreateRulesDelegate(Platform, Configuration).LinkType == TargetLinkType.Monolithic);
+											TargetRules ProjectTargetRules = ProjectTarget.CreateRulesDelegate(Platform, Configuration);
+											bShouldCompileMonolithic |= ProjectTargetRules.LinkType == TargetLinkType.Monolithic;
+											bForceRetainTargetNameAsExeName = ProjectTargetRules.MacPlatform.bForceTargetNameAsExeName;
 										}
 										catch (BuildException)
 										{
@@ -752,7 +755,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 											}
 
 											string ExeName = TargetName;
-											if (!bShouldCompileMonolithic && ProjectTarget.TargetRules.Type != TargetType.Program)
+											if (!bShouldCompileMonolithic
+												&& ProjectTarget.TargetRules.Type != TargetType.Program
+												&& !bForceRetainTargetNameAsExeName)
 											{
 												// Figure out what the compiled binary will be called so that we can point the IDE to the correct file
 												if (ProjectTarget.TargetRules.Type != TargetType.Game)

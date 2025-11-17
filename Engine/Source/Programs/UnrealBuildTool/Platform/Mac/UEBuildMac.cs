@@ -34,6 +34,11 @@ namespace UnrealBuildTool
 		public bool bEnableRayTracing = false;
 
 		/// <summary>
+		/// When generating a project file for an editor target, forces the exe name to match the target name instead of being overridden to 'UnrealEditor'. 
+		/// </summary>
+		public bool bForceTargetNameAsExeName { get; set; } = false;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public MacTargetRules()
