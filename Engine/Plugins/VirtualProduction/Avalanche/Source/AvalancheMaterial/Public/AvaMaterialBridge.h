@@ -13,7 +13,12 @@ class UMaterialInterface;
 
 namespace UE::Ava
 {
+	class FMaterialBridgeRegistry;
 
+} // UE::Ava
+
+namespace UE::Ava
+{
 /**
  * Base class that allows interacting with materials from any type of data view (Actors, ActorComponents, etc).
  */
@@ -37,8 +42,9 @@ public:
 	};
 	struct FVisitOptions
 	{
-		/** Declare default ctor explicitly due to https://gcc.gnu.org/bugzilla/show_bug.cgi?id=88165 */
-		FVisitOptions() {};
+		UE_API FVisitOptions();
+		/** The registry to use to visit any materials of sub objects. Defaults to the global registry. */
+		TNotNull<const FMaterialBridgeRegistry*> MaterialBridgeRegistry; 
 		/** Whether to include debug materials */
 		bool bVisitDebugMaterials = false;
 	};

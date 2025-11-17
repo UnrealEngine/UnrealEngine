@@ -3,6 +3,7 @@
 #include "AvaMaterialModule.h"
 #include "AvaActorMaterialBridge.h"
 #include "AvaDecalComponentMaterialBridge.h"
+#include "AvaLevelMaterialBridge.h"
 #include "AvaMaterialBridge.h"
 #include "AvaMaterialBridgeRegistry.h"
 #include "AvaPrimitiveComponentMaterialBridge.h"
@@ -16,6 +17,7 @@ void FAvaMaterialModule::StartupModule()
 	UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::GetMutable();
 
 	// Register built-in material bridges
+	MaterialBridgeRegistry.Register<UE::Ava::FLevelMaterialBridge>();
 	MaterialBridgeRegistry.Register<UE::Ava::FActorMaterialBridge>();
 	MaterialBridgeRegistry.Register<UE::Ava::FPrimitiveComponentMaterialBridge>();
 	MaterialBridgeRegistry.Register<UE::Ava::FDecalComponentMaterialBridge>();
