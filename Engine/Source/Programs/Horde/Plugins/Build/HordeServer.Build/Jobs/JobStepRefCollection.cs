@@ -12,6 +12,7 @@ using HordeServer.Streams;
 using HordeServer.Telemetry;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Options;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
 
@@ -212,6 +213,26 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
+		public async Task<List<IJobStepRef>> FindAsync(JobId jobId, JobStepBatchId batchId)
+		{
+			string prefix = $"^{jobId}:{batchId}:";
+			FilterDefinition<JobStepRef> filter = Builders<JobStepRef>.Filter.Regex(x => x.Id, new BsonRegularExpression(prefix));
+
+			List<JobStepRef> results = await _jobStepRefs.Find(filter).ToListAsync();
+			return results.Cast<IJobStepRef>().ToList();
+		}
+
+		/// <inheritdoc/>
+		public async Task<List<IJobStepRef>> FindAsync(JobId jobId)
+		{
+			string prefix = $"^{jobId}:";
+			FilterDefinition<JobStepRef> filter = Builders<JobStepRef>.Filter.Regex(x => x.Id, new BsonRegularExpression(prefix));
+
+			List<JobStepRef> results = await _jobStepRefs.Find(filter).ToListAsync();
+			return results.Cast<IJobStepRef>().ToList();
+		}
+
+		/// <inheritdoc/>
 		public async Task<IJobStepRef?> FindAsync(JobId jobId, JobStepBatchId batchId, JobStepId stepId)
 		{
 			JobStepRefId id = new JobStepRefId(jobId, batchId, stepId);
@@ -230,7 +251,7 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		public async Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, CancellationToken cancellationToken)
+		public async Task<List<IJobStepRef>> GetStepsForNodeAsync(StreamId streamId, TemplateId templateId, string nodeName, CommitIdWithOrder? commitId, bool includeFailed, int maxCount, bool includePreStartAndSkippedStates, CancellationToken cancellationToken)
 		{
 			// Find all the steps matching the given criteria
 			FilterDefinitionBuilder<JobStepRef> filterBuilder = Builders<JobStepRef>.Filter;
@@ -246,6 +267,12 @@ namespace HordeServer.Jobs
 			if (!includeFailed)
 			{
 				filter &= filterBuilder.Ne(x => x.Outcome, JobStepOutcome.Failure);
+			}
+			if(!includePreStartAndSkippedStates)
+			{
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Skipped);
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Ready);
+				filter &= filterBuilder.Ne(x => x.State, JobStepState.Waiting);
 			}
 
 			List<JobStepRef> steps = await _jobStepRefs.Find(filter).SortByDescending(x => x.CommitOrder).ThenByDescending(x => x.StartTimeUtc).Limit(maxCount).ToListAsync(cancellationToken);

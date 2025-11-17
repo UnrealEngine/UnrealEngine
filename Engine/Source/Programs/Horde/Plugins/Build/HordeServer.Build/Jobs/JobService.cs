@@ -683,7 +683,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Change", commitId?.ToString());
 
 			// Find all the steps matching the given criteria
-			List<IJobStepRef> steps = await _jobStepRefs.GetStepsForNodeAsync(streamId, templateId, nodeName, commitId, false, 10, cancellationToken);
+			List<IJobStepRef> steps = await _jobStepRefs.GetStepsForNodeAsync(streamId, templateId, nodeName, commitId, false, 10, false, cancellationToken);
 
 			// Sum up all the durations and wait times
 			int count = 0;

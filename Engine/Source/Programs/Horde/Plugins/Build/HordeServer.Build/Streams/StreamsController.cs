@@ -409,6 +409,7 @@ namespace HordeServer.Streams
 		/// <param name="count">Number of results to return</param>
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <returns>Http result code</returns>
+		/// <remarks>This will exclude <see cref="JobStepState.Ready"/>, <see cref="JobStepState.Waiting"/>, <see cref="JobStepState.Skipped"/> states.</remarks>
 		[HttpGet]
 		[Route("/api/v1/streams/{streamId}/history")]
 		[ProducesResponseType(typeof(List<GetJobStepRefResponse>), 200)]
@@ -432,7 +433,7 @@ namespace HordeServer.Streams
 				commitIdWithOrder = await _commitService.GetOrderedAsync(streamId, change, HttpContext.RequestAborted);
 			}
 
-			List<IJobStepRef> steps = await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, HttpContext.RequestAborted);
+			List<IJobStepRef> steps = await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, false, HttpContext.RequestAborted);
 			return steps.ConvertAll(x => PropertyFilter.Apply(CreateGetJobStepRefResponse(x), filter));
 		}
 
@@ -449,6 +450,7 @@ namespace HordeServer.Streams
 		/// <param name="filter">The filter to apply to the results</param>
 		/// <param name="cancellationToken">The cancellation token to use for the job.</param>
 		/// <returns>Http result code along with the corresponding filtered list of <see cref="GetJobStepRefResponse"/>.</returns>
+		/// <remarks>This will return all states.</remarks>
 		[HttpPost]
 		[Route("/api/v1/streams/{streamId}/history")]
 		[ProducesResponseType(typeof(List<GetJobStepRefResponse>), 200)]
@@ -485,7 +487,7 @@ namespace HordeServer.Streams
 					await maxStepHistoryActiveRequests.WaitAsync(cancellationToken);
 					try
 					{
-						return await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, cancellationToken);
+						return await _jobStepRefCollection.GetStepsForNodeAsync(streamId, templateIdValue, step, commitIdWithOrder, true, count, true, cancellationToken);
 					}
 					catch (OperationCanceledException)
 					{

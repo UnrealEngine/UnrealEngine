@@ -432,7 +432,7 @@ namespace HordeServer.Jobs
 			[BsonIgnore]
 			public CommitIdWithOrder CommitId
 			{
-				get => (CommitName != null)? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
+				get => (CommitName != null) ? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
 				set => (CommitName, CommitOrder) = (value.Name, value.Order);
 			}
 
@@ -788,6 +788,7 @@ namespace HordeServer.Jobs
 		readonly ITelemetryWriter _telemetryWriter;
 		readonly IClock _clock;
 		readonly IGraphCollection _graphCollection;
+		readonly IJobStepRefCollection _jobStepRefs;
 		readonly ILogCollection _logCollection;
 		readonly ICommitService _commitService;
 		readonly Tracer _tracer;
@@ -798,10 +799,11 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobCollection(IMongoService mongoService, IClock clock, IGraphCollection graphCollection, ILogCollection logCollection, ICommitService commitService, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobCollection> logger, IAuditLog<JobId> auditLog)
+		public JobCollection(IMongoService mongoService, IClock clock, IGraphCollection graphCollection, ILogCollection logCollection, ICommitService commitService, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobCollection> logger, IAuditLog<JobId> auditLog, IJobStepRefCollection jobStepRefCollection)
 		{
 			_clock = clock;
 			_graphCollection = graphCollection;
+			_jobStepRefs = jobStepRefCollection;
 			_logCollection = logCollection;
 			_commitService = commitService;
 			_telemetryWriter = telemetryWriter;
@@ -822,7 +824,7 @@ namespace HordeServer.Jobs
 			indexes.Add(keys => keys.Descending(x => x.SchedulePriority));
 			indexes.Add(_startedByBisectTaskIdIndex = MongoIndex.Create<JobDocument>(keys => keys.Descending(x => x.StartedByBisectTaskId), sparse: true));
 			_jobs = mongoService.GetCollection<JobDocument>("Jobs", indexes);
-		}		
+		}
 
 		/// <summary>
 		/// Get Job Logger
@@ -912,7 +914,7 @@ namespace HordeServer.Jobs
 
 			JobAudit(jobId, "Job {JobId} added, stream {StreamId}, templateRefId {TemplateId}, name {Name}, commitId {CommitId}", jobId, streamId.Id, templateRefId, name, commitId);
 
-			CreateBatches(newJob, graph, _logger, GetJobLogger(jobId));
+			await CreateBatchesInternalAsync(newJob, graph, _logger, GetJobLogger(jobId));
 
 			await _jobs.InsertOneAsync(newJob, null, cancellationToken);
 
@@ -956,7 +958,7 @@ namespace HordeServer.Jobs
 
 		/// <inheritdoc/>
 		async Task<bool> TryDeleteAsync(JobDocument job, CancellationToken cancellationToken)
-		{			
+		{
 			DeleteResult result = await _jobs.DeleteOneAsync(x => x.Id == job.Id && x.UpdateIndex == job.UpdateIndex, null, cancellationToken);
 			foreach (JobStepDocument step in job.Batches.SelectMany(x => x.Steps))
 			{
@@ -1243,14 +1245,14 @@ namespace HordeServer.Jobs
 			// This find call uses an index hint. Modifying the parameter passed to FindAsync can affect execution time a lot as the query planner is forced to use the specified index.
 			return await FindInternalAsync(
 				new FindJobOptions(
-					StreamId: streamId, 
-					Templates: templates, 
-					PreflightStartedByUser: preflightStartedByUser, 
-					ModifiedAfter: modifiedAfter, 
+					StreamId: streamId,
+					Templates: templates,
+					PreflightStartedByUser: preflightStartedByUser,
+					ModifiedAfter: modifiedAfter,
 					MaxCreateTime: maxCreateTime),
 				index: index,
 				count: count,
-				consistentRead: consistentRead, 
+				consistentRead: consistentRead,
 				cancellationToken: cancellationToken);
 		}
 
@@ -1268,7 +1270,7 @@ namespace HordeServer.Jobs
 
 			// Build the update list
 			jobDocument = Clone(jobDocument);
-			
+
 			if (name != null)
 			{
 				jobDocument.Name = name;
@@ -1327,7 +1329,7 @@ namespace HordeServer.Jobs
 					throw new ArgumentException("Cannot update label trigger that already exists");
 				}
 				jobDocument._labelNotifications.Add(new LabelNotificationDocument { _labelIdx = labelIdxToTriggerId.Value.Key, _triggerId = labelIdxToTriggerId.Value.Value });
-				updates.Add(updateBuilder.Set(x => x._labelNotifications, jobDocument._labelNotifications));				
+				updates.Add(updateBuilder.Set(x => x._labelNotifications, jobDocument._labelNotifications));
 			}
 			if (jobTrigger != null)
 			{
@@ -1345,7 +1347,7 @@ namespace HordeServer.Jobs
 						}
 						catch (Exception)
 						{
-						}						
+						}
 					}
 				}
 			}
@@ -1380,7 +1382,7 @@ namespace HordeServer.Jobs
 			// Update the batches
 			if (updateBatches)
 			{
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
+				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
 			}
 
 			// Update the new list of job steps
@@ -1466,7 +1468,7 @@ namespace HordeServer.Jobs
 
 				// Force an update of all batches in the job. This will fail or reschedule any nodes that can no longer be executed in this batch.
 				updates.Clear();
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 				if (retriedNodes.Count > 0)
 				{
@@ -1717,13 +1719,17 @@ namespace HordeServer.Jobs
 			if (refreshBatches)
 			{
 				updates.Clear(); // UpdateBatches will update the entire batches list. We need to remove all the individual step updates to avoid an exception.
-				UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
 			// Update the state of dependent jobsteps
 			if (refreshDependentJobSteps)
 			{
 				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+
+				IJob jobObj = CreateJobObject(jobDocument, graph);
+				await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
+
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
@@ -1860,7 +1866,7 @@ namespace HordeServer.Jobs
 			jobDocument.GraphHash = newGraph.Id;
 			updates.Add(updateBuilder.Set(x => x.GraphHash, jobDocument.GraphHash));
 
-			UpdateBatches(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
+			await UpdateBatchesInternalAsync(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			// Update the new list of job steps
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
@@ -1940,7 +1946,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -1971,7 +1977,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			UpdateBatches(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -2080,6 +2086,64 @@ namespace HordeServer.Jobs
 			RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updateBuilder.Combine(updates), cancellationToken);
+		}
+
+		private async Task UpdateRefStateAsync(IJob job, IGraph graph, IJobStepRefCollection jobStepRefCollection)
+		{
+			ICollection<JobStepRefId> jobStepRefSet;
+			ICollection<string> jobBatchSet = new HashSet<string>(job.Batches.Count);
+
+			foreach (IJobStepBatch batch in job.Batches)
+			{
+				jobBatchSet.Add($"{job.Id}:{batch.Id}");
+				jobStepRefSet = new HashSet<JobStepRefId>(batch.Steps.Count);
+
+				foreach (IJobStep step in batch.Steps)
+				{
+					await jobStepRefCollection.UpdateAsync(job, batch, step, graph);
+					JobStepRefId refId = new JobStepRefId(job.Id, batch.Id, step.Id);
+					jobStepRefSet.Add(refId);
+				}
+
+				// verify against known steps
+				List<IJobStepRef> jobBatchStepRefItems = await _jobStepRefs.FindAsync(job.Id, batch.Id);
+
+				// Some early cancel steps may have been removed; mark closed on those not contained within the set.
+				if (jobBatchStepRefItems.Count != batch.Steps.Count)
+				{
+					foreach (IJobStepRef item in jobBatchStepRefItems)
+					{
+						if (!jobStepRefSet.Contains(item.Id))
+						{
+							await _jobStepRefs.UpdateAsync(job, batch, item);
+						}
+					}
+				}
+			}
+
+			// Som batches may have been entirely culled, attempt to update at the job level.
+			List<IJobStepRef> jobStepRefItems = await _jobStepRefs.FindAsync(job.Id);
+			foreach (IJobStepRef item in jobStepRefItems)
+			{
+				if (!jobBatchSet.Contains($"{item.Id.JobId}:{item.Id.BatchId}"))
+				{
+					await _jobStepRefs.UpdateAsync(job, item);
+				}
+			}
+		}
+
+		private async Task UpdateBatchesInternalAsync(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		{
+			UpdateBatches(job, graph, updates, logger, jobAudit);
+			IJob jobObj = CreateJobObject(job, graph);
+			await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
+		}
+
+		private async Task CreateBatchesInternalAsync(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		{
+			CreateBatches(job, graph, logger, jobAudit);
+			IJob jobObj = CreateJobObject(job, graph);
+			await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
 		}
 
 		/// <summary>
@@ -2192,7 +2256,7 @@ namespace HordeServer.Jobs
 					{
 						if (JobStepExtensions.IsPendingState(step.State))
 						{
-							step.State = JobStepState.Skipped;							
+							step.State = JobStepState.Skipped;
 							JobAudit(job.Id, logger, jobAudit, "Setting batch {BatchId}, step {StepId} to Skipped", batch.Id, step.Id);
 						}
 					}
@@ -2270,7 +2334,7 @@ namespace HordeServer.Jobs
 				{
 					newNodesToExecute.UnionWith(aggregate.Nodes.Select(x => graph.GetNode(x)));
 				}
-			}			
+			}
 
 			// Add any individual nodes
 			foreach (INode node in graph.Groups.SelectMany(x => x.Nodes))
@@ -2378,7 +2442,7 @@ namespace HordeServer.Jobs
 			if (newNodesToExecute.Count > 0)
 			{
 				JobAudit(job.Id, logger, jobAudit, "New Nodes to execute {Nodes}", String.Join(',', newNodesToExecute.Select(x => x.Name)));
-			}				
+			}
 
 			// Figure out the existing batch for each group
 			JobStepBatchDocument?[] appendToBatches = new JobStepBatchDocument?[graph.Groups.Count];
@@ -2436,7 +2500,7 @@ namespace HordeServer.Jobs
 							job.Batches.Add(batch);
 							appendToBatches[groupIdx] = batch;
 
-							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batchId, node.Name);							
+							JobAudit(job.Id, logger, jobAudit, "Created new batch {BatchId} for {NodeName}", batchId, node.Name);
 						}
 
 						// Don't re-add nodes that have already executed in this batch. If we were missing a dependency, we would have already nulled out the entry in appendToBatches above; anything else
@@ -2745,14 +2809,14 @@ namespace HordeServer.Jobs
 				if (stepMetadata != null)
 				{
 					foreach (KeyValuePair<JobStepId, List<string>> entry in stepMetadata)
-					{						
+					{
 						int batchIdx = job.Batches.FindIndex(x => x.Steps.FirstOrDefault(y => y.Id == entry.Key) != null);
 						if (batchIdx >= 0)
 						{
 							int stepIdx = job.Batches[batchIdx].Steps.FindIndex(x => x.Id == entry.Key);
 							updates.Add(updateBuilder.AddToSetEach(x => x.Batches[batchIdx].Steps[stepIdx].Metadata, entry.Value));
 						}
-					}						
+					}
 				}
 
 				job = await TryUpdateAsync(job, updates, cancellationToken);
@@ -2763,7 +2827,7 @@ namespace HordeServer.Jobs
 			{
 				_logger.LogError(ex, "Failed to update job {JobId} meta data", jobId);
 				return null;
-			}			
+			}
 		}
 
 		/// <inheritdoc/>
