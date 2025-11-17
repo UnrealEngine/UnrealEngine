@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundFrontendDocumentVersioning.h"
 
+#include "Misc/CoreMiscDefines.h"
+
 #if WITH_EDITORONLY_DATA
 #include "Algo/Transform.h"
 #include "Algo/Unique.h"
@@ -10,9 +12,12 @@
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAccessPtr.h"
+#include "MetasoundAssetManager.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentController.h"
+#include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundFrontendTransform.h"
@@ -20,11 +25,11 @@
 #include "MetasoundTrace.h"
 #include "Misc/App.h"
 
+#define METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::GetVersioningLoggingEnabled()) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
+
 
 namespace Metasound::Frontend
 {
-#define METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::GetVersioningLoggingEnabled()) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
-
 	namespace VersioningPrivate
 	{
 		static int32 MetaSoundAutoUpdateUseAssetChangeIDsCVar = 0;
@@ -35,6 +40,113 @@ namespace Metasound::Frontend
 			TEXT("If true, use soft-deprecated Change ID system to speed up diffing interface or metadata changes during auto-update. If false, ignore change IDs and always do \"deep check\" for changes. \n")
 			TEXT("0: Don't use Change Ids (default), !0: Use ChangeIDs"),
 			ECVF_Default);
+
+		FMetasoundFrontendVersion GetTargetInterfaceVersion(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendVersion& InterfaceVersion)
+		{
+			using namespace Metasound::Frontend;
+
+			// Find registered target interface.
+			FMetasoundFrontendVersion TargetInterfaceVersion;
+			bool bFoundTargetInterface = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceVersion.Name, TargetInterfaceVersion);
+			if (!bFoundTargetInterface)
+			{
+				METASOUND_VERSIONING_LOG(Warning,
+					TEXT("Could not check for interface updates. Target interface is not registered [InterfaceVersion:%s] when attempting to update root graph of asset (%s). "
+						"Ensure that the module which registers the interface has been loaded before the asset is loaded."),
+					*InterfaceVersion.ToString(),
+					*Builder.GetDebugName());
+				return { };
+			}
+
+			if (TargetInterfaceVersion == InterfaceVersion)
+			{
+				return { };
+			}
+
+			return TargetInterfaceVersion;
+		}
+
+		void GetUpdatePathForDocument(const FMetasoundFrontendVersion& InCurrentVersion, const FMetasoundFrontendVersion& InTargetVersion, TArray<TSharedPtr<IBuilderVersionTransform>>& OutUpgradePath)
+		{
+			OutUpgradePath.Reset();
+
+			if (InCurrentVersion.Name == InTargetVersion.Name)
+			{
+				// Get all associated registered interfaces
+				TArray<FMetasoundFrontendVersion> RegisteredVersions = ISearchEngine::Get().FindAllRegisteredInterfacesWithName(InTargetVersion.Name);
+
+				// Filter registry entries that exist between current version and target version
+				auto FilterRegistryEntries = [&InCurrentVersion, &InTargetVersion](const FMetasoundFrontendVersion& InVersion)
+				{
+					const bool bIsGreaterThanCurrent = InVersion.Number > InCurrentVersion.Number;
+					const bool bIsLessThanOrEqualToTarget = InVersion.Number <= InTargetVersion.Number;
+
+					return bIsGreaterThanCurrent && bIsLessThanOrEqualToTarget;
+				};
+				RegisteredVersions = RegisteredVersions.FilterByPredicate(FilterRegistryEntries);
+
+				// sort registry entries to create an ordered upgrade path.
+				RegisteredVersions.Sort();
+
+				// Get registry entries from registry keys.
+				auto GetUpdateTransform = [](const FMetasoundFrontendVersion& InVersion)
+				{
+					return IInterfaceRegistry::Get().FindInterfaceUpdateTransform(InVersion);
+				};
+				Algo::Transform(RegisteredVersions, OutUpgradePath, GetUpdateTransform);
+			}
+		}
+
+		bool UpdateDocumentInterface(const TArray<TSharedPtr<IBuilderVersionTransform>>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FMetaSoundFrontendDocumentBuilder& Builder)
+		{
+			const FMetasoundFrontendVersionNumber* LastVersionUpdated = nullptr;
+			for (const TSharedPtr<IBuilderVersionTransform>& Transform : InUpgradePath)
+			{
+				if (ensureAlwaysMsgf(Transform.IsValid(), TEXT("Transform should always be provided, even if referencing the default transform, by this point in updating document interfaces")))
+				{
+					if (Transform->Transform(Builder))
+					{
+						LastVersionUpdated = &Transform->GetVersion().Number;
+					}
+				}
+			}
+
+			if (LastVersionUpdated)
+			{
+				const FMetasoundFrontendClassMetadata& Metadata = Builder.GetMetasoundAsset().GetDocumentChecked().RootGraph.Metadata;
+#if WITH_EDITOR
+				const FString AssetName = *Metadata.GetDisplayName().ToString();
+#else
+				const FString AssetName = *Metadata.GetClassName().ToString();
+#endif // !WITH_EDITOR
+				UE_LOG(LogMetaSound, Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
+					*AssetName,
+					*InterfaceVersion.Name.ToString(),
+					*InterfaceVersion.Number.ToString(),
+					*LastVersionUpdated->ToString());
+				return true;
+			}
+
+			return false;
+		}
+
+		// Checks if version is up-to-date. If so, returns true. If false, updates the interfaces within the given asset's document to the most recent version.
+		bool TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder)
+		{
+			using namespace Metasound::Frontend;
+
+			const FMetasoundFrontendVersion TargetInterfaceVersion = GetTargetInterfaceVersion(Builder, Version);
+			if (TargetInterfaceVersion.IsValid())
+			{
+				TArray<TSharedPtr<IBuilderVersionTransform>> UpgradePath;
+				GetUpdatePathForDocument(Version, TargetInterfaceVersion, UpgradePath);
+				const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, Builder);
+				ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterfaceVersion.ToString());
+				return bUpdated;
+			}
+
+			return false;
+		}
 
 		class FMigratePagePropertiesTransform : public FMetaSoundFrontendDocumentBuilder::IPropertyVersionTransform
 		{
@@ -99,21 +211,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		};
 
-		class FVersionDocumentInterfacesTransform : public FMetaSoundFrontendDocumentBuilder::IPropertyVersionTransform
+		class FMigratePropertiesTransform : public FMetaSoundFrontendDocumentBuilder::IPropertyVersionTransform
 		{
 		public:
-			virtual ~FVersionDocumentInterfacesTransform() = default;
+			virtual ~FMigratePropertiesTransform() = default;
 
 			bool Transform(FMetaSoundFrontendDocumentBuilder& OutBuilder) const override
 			{
-				FMetasoundFrontendDocument& Document = GetDocumentUnsafe(OutBuilder);
-				if (Document.RequiresInterfaceVersioning())
-				{
-					Document.VersionInterfaces();
-					return true;
-				}
-
-				return false;
+				const bool bMigrated = GetDocumentUnsafe(OutBuilder).MigrateProperties();
+				return bMigrated;
 			}
 		};
 
@@ -870,28 +976,174 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	} // namespace VersioningPrivate
 
-	bool ChangeIDComparisonEnabledInAutoUpdate()
+	TUniquePtr<FVersioningManager> FVersioningManager::Instance;
+
+	FVersioningManager::~FVersioningManager()
+	{
+		using namespace UE::Tasks;
+
+		TArray<FTask> PendingTasks;
+		Algo::Transform(ActiveVersionTaskData, PendingTasks, [](const TPair<FUniqueId, FTaskData>& Pair) { return Pair.Value.Task; });
+		UE::Tasks::Wait(PendingTasks);
+		ActiveVersionTaskData.Reset();
+	}
+
+	FVersioningManager& FVersioningManager::Get()
+	{
+		// Its possible some commandlets load MetaSounds prior
+		// to the MetaSoundEngine module loading (ex. generating
+		// asset manifests), so attempt to generate one on the fly
+		// when accessing here.
+		if (!Instance.IsValid())
+		{
+			Instance = MakeUnique<FVersioningManager>();
+		}
+		return *Instance;
+	}
+
+	void FVersioningManager::Initialize()
+	{
+		if (!Instance.IsValid())
+		{
+			Instance = MakeUnique<FVersioningManager>();
+		}
+	}
+
+	void FVersioningManager::Shutdown()
+	{
+		Instance.Reset();
+	}
+
+	bool FVersioningManager::ChangeIDComparisonEnabledInAutoUpdate()
 	{
 		return VersioningPrivate::MetaSoundAutoUpdateUseAssetChangeIDsCVar != 0;
 	}
 
-	bool VersionDocument(FMetaSoundFrontendDocumentBuilder& Builder)
+	FMetasoundFrontendVersionNumber FVersioningManager::GetMaxDocumentVersion()
+	{
+		return FMetasoundFrontendVersionNumber { 1, 16 };
+	}
+
+	FMetasoundFrontendVersionNumber FVersioningManager::GetPageMigrationVersion()
+	{
+		return FMetasoundFrontendVersionNumber { 1, 13 };
+	}
+
+	void FVersioningManager::VersionAssetAsync(UObject& InMetaSound, bool bIsDeterministic)
+	{
+		TScriptInterface<IMetaSoundDocumentInterface> DocInterface(&InMetaSound);
+		if (!ensureAlwaysMsgf(DocInterface.GetObject(), TEXT("Failed to version MetaSound '%s': Object does not implement MetaSound Document Interface."), *InMetaSound.GetName()))
+		{
+			return;
+		}
+
+		if (!ensureAlwaysMsgf(InMetaSound.IsAsset(), TEXT("Failed to version MetaSound '%s': Only serialized MetaSound assets require versioning."), *InMetaSound.GetName()))
+		{
+			return;
+		}
+
+		const FUniqueId AssetId = InMetaSound.GetUniqueID();
+		if (!ActiveVersionTaskData.Contains(AssetId))
+		{
+			InMetaSound.SetInternalFlags(EInternalObjectFlags::Async);
+			TStrongObjectPtr<UObject> AssetPtr(&InMetaSound);
+
+			check(DocInterface.GetObject());
+			const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
+			const FMetasoundFrontendClassName& ClassName = Document.RootGraph.Metadata.GetClassName();
+
+			// Ensure nothing is currently holding on to a builder and use a local builder for versioning. All other call sites
+			// (such as a request to register and grabbing a new builder) should wait until versioning is complete for safety.
+			IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, DocInterface->GetAssetPathChecked());
+
+			FScopeLock Lock(&ActiveVersionCritSection);
+			ActiveVersionTaskData.Add(AssetId, FTaskData
+			{
+				.AssetPtr = MoveTemp(AssetPtr),
+				.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, AssetId, bIsDeterministic]()
+				{
+					FScopeLock VersionLock(&ActiveVersionCritSection);
+					FTaskData& TaskData = ActiveVersionTaskData.FindChecked(AssetId);
+					FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
+					FMetaSoundFrontendDocumentBuilder DocBuilder(TaskData.AssetPtr.Get());
+
+					const bool bVersionedDoc = VersionDocument(DocBuilder);
+					const bool bVersionedInterfaces = VersionInterfacesInternal(DocBuilder);
+
+					if (bVersionedDoc || bVersionedInterfaces)
+					{
+						DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
+					}
+
+					TaskData.AssetPtr->ClearInternalFlags(EInternalObjectFlags::Async);
+					TaskData.AssetPtr.Reset();
+					ActiveVersionTaskData.Remove(AssetId);
+				})
+			});
+		}
+	}
+
+	bool FVersioningManager::VersionInterfaces(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
+	{
+		WaitUntilVersioningComplete(DocBuilder.CastDocumentObjectChecked<UObject>());
+		return VersionInterfacesInternal(DocBuilder);
+	}
+
+	bool FVersioningManager::VersionInterfacesInternal(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
+	{
+		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		bool bDidEdit = false;
+		{
+			const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+			bool bInterfaceUpdated = false;
+			bool bPassUpdated = true;
+
+			// Has to be re-run until no pass reports an update in case versions
+			// fork (ex. an interface splits into two newly named interfaces).
+			while (bPassUpdated)
+			{
+				bPassUpdated = false;
+
+				const TArray<FMetasoundFrontendVersion> Versions = Document.Interfaces.Array();
+
+				for (const FMetasoundFrontendVersion& Version : Versions)
+				{
+					bPassUpdated |= VersioningPrivate::TryUpdateInterfaceFromVersion(Version, DocBuilder);
+				}
+
+				bInterfaceUpdated |= bPassUpdated;
+			}
+
+			if (bInterfaceUpdated)
+			{
+				DocBuilder.ConformObjectToDocument();
+			}
+			bDidEdit |= bInterfaceUpdated;
+
+			return bDidEdit;
+		}
+	}
+
+	bool FVersioningManager::VersionDocument(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
 	{
 		using namespace VersioningPrivate;
 
-		bool bWasUpdated = false;
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FVersioningManager::VersionDocument);
 
-		UObject& MetaSoundAsset = Builder.CastDocumentObjectChecked<UObject>();
-		const FName Name(*MetaSoundAsset.GetName());
-		const FString Path = MetaSoundAsset.GetPathName();
+		// Applies all property migration for data prior to versioning schema.
+		// Only runs if data has yet to be migrated.
+		bool bWasUpdated = FMigratePropertiesTransform().Transform(DocBuilder);
+
+		UObject& MetaSoundObject = DocBuilder.CastDocumentObjectChecked<UObject>();
+		const FName Name(*MetaSoundObject.GetName());
+		const FString Path = MetaSoundObject.GetPathName();
 
 		// Copied as value will be mutated with each applicable transform below
-		const FMetasoundFrontendVersionNumber InitVersionNumber = Builder.GetConstDocumentChecked().Metadata.Version.Number;
+		const FMetasoundFrontendVersionNumber InitVersionNumber = DocBuilder.GetConstDocumentChecked().Metadata.Version.Number;
 
-		// Old manual property transform that was applied prior to versioning schema being added.
-		// Only runs if internal logic finds necessary.
-		bWasUpdated = FVersionDocumentInterfacesTransform().Transform(Builder);
-
+		using namespace Metasound::Frontend;
 		if (InitVersionNumber < GetMaxDocumentVersion())
 		{
 			// Controller (Soft Deprecated) Transforms
@@ -899,9 +1151,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				// Page Graph migration must be completed for graph accessor back
 				// compat prior to all controller versioning, so just do it here.
-				FMigratePagePropertiesTransform().Transform(Builder);
+				FMigratePagePropertiesTransform().Transform(DocBuilder);
 
-				FDocumentHandle DocHandle = Builder.GetMetasoundAsset().GetDocumentHandle();
+				FDocumentHandle DocHandle = DocBuilder.GetMetasoundAsset().GetDocumentHandle();
 
 				bWasUpdated |= FVersionDocument_1_1(Name, Path).Transform(DocHandle);
 				bWasUpdated |= FVersionDocument_1_2(Name, Path).Transform(DocHandle);
@@ -917,16 +1169,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// No longer supported, new versions should go in VersioningPrivate::VersionBuilderDocument
 			}
 
-			bWasUpdated |= VersionBuilderDocument(Builder);
+			bWasUpdated |= VersionBuilderDocument(DocBuilder);
 			if (bWasUpdated)
 			{
-				const FMetasoundFrontendVersionNumber& NewVersionNumber = Builder.GetConstDocumentChecked().Metadata.Version.Number;
+				const FMetasoundFrontendVersionNumber& NewVersionNumber = DocBuilder.GetConstDocumentChecked().Metadata.Version.Number;
 				METASOUND_VERSIONING_LOG(Verbose, TEXT("MetaSound at '%s' Document Versioned: '%s' --> '%s'"), *Path, *InitVersionNumber.ToString(), *NewVersionNumber.ToString());
 			}
 		}
 
 		return bWasUpdated;
 	}
-#undef METASOUND_VERSIONING_LOG
+
+	void FVersioningManager::WaitUntilVersioningComplete(const UObject& InMetaSound) const
+	{
+		// Async reference load must be waited for prior to versioning wait as this is a
+		// required step to kick off versioning for older assets with soft object references.
+		if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
+		{
+			if (const FMetasoundAssetBase* MetaSoundAsset = AssetManager->GetAsAsset(InMetaSound))
+			{
+				AssetManager->WaitUntilAsyncLoadReferencedAssetsComplete(*MetaSoundAsset);
+			}
+		}
+
+		if (const FTaskData* TaskData = ActiveVersionTaskData.Find(InMetaSound.GetUniqueID()))
+		{
+			TaskData->Task.Wait();
+		}
+	}
 } // namespace Metasound::Frontend
+
+#undef METASOUND_VERSIONING_LOG
 #endif // WITH_EDITORONLY_DATA

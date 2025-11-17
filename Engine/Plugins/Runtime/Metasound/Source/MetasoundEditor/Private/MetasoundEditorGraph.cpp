@@ -2613,12 +2613,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Cache data to be used in edge swapping below, being careful to not reference the input node pointer
 		// or vertex reference within the lower inner loop as the underlying node array may be reallocated by
 		// template nodes being added.
-		const FName InputName = Input.GetMemberName();
-		const FMetasoundFrontendNode* InputNode = OutBuilder.FindGraphInputNode(InputName);
+		const FMetasoundFrontendNode* InputNode = OutBuilder.FindNode(Input.NodeID);
 
 		// Potentially not used input, which is perfectly valid so early out
 		if (!InputNode)
 		{
+			return;
+		}
+
+		const FName InputName = InputNode->Name;
+		if (InputNode->Interface.Outputs.IsEmpty())
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to migrate input node '%s': Input has no outputs assigned on interface."), *InputName.ToString());
 			return;
 		}
 

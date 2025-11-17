@@ -1695,6 +1695,28 @@ void FMetasoundFrontendGraphClass::IterateGraphPages(TFunctionRef<void(const FMe
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+bool FMetasoundFrontendDocument::MigrateProperties()
+{
+	bool bMigrated = false;
+	if (ArchetypeVersion.IsValid())
+	{
+		bMigrated = true;
+		Interfaces.Add(ArchetypeVersion);
+		ArchetypeVersion = FMetasoundFrontendVersion::GetInvalid();
+	}
+
+	if (!InterfaceVersions.IsEmpty())
+	{
+		bMigrated = true;
+		Interfaces.Append(InterfaceVersions);
+		InterfaceVersions.Reset();
+	}
+
+	return bMigrated;
+}
+#endif // WITH_EDITORONLY_DATA
+
 void FMetasoundFrontendGraphClass::ResetGraphs()
 {
 	PagedGraphs.Empty();
@@ -1708,7 +1730,8 @@ TArray<FMetasoundFrontendGraph>& FMetasoundFrontendGraphClass::IPropertyVersionT
 
 FMetasoundFrontendVersionNumber FMetasoundFrontendDocument::GetMaxVersion()
 {
-	return Metasound::Frontend::GetMaxDocumentVersion();
+	using namespace Metasound::Frontend;
+	return FVersioningManager::GetMaxDocumentVersion();
 }
 #endif // WITH_EDITORONLY_DATA
 

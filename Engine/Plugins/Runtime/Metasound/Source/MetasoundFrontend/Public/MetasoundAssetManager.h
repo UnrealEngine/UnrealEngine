@@ -320,8 +320,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) = 0;
 #endif // WITH_EDITOR
 
-		// Requests an async load of all async referenced assets of the input asset.
-		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase) = 0;
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8, "This is a deprecated feature, and exists to port old soft object references to hard references.")
+		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) { }
+#endif // WITH_EDITORONLY_DATA
 
 		// Synchronously requests unregister and re-register of all loaded MetaSound assets node class entries.
 		virtual void ReloadMetaSoundAssets() const = 0;
@@ -345,10 +347,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Populates the provided array with MetaSound packages whose document versions were out-of-date and consequently updated.
 		// Returns resulting versioned and unversioned paths.
 		virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const = 0;
-#endif // WITH_EDITORONLY_DATA
 
 		// Waits until all async load requests related to this asset are complete.
- 		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) = 0;
+		virtual void WaitUntilAsyncLoadReferencedAssetsComplete(const FMetasoundAssetBase& InAssetBase) = 0;
+#endif // WITH_EDITORONLY_DATA
 	};
 
 	class FMetaSoundAssetManagerBase : public IMetaSoundAssetManager

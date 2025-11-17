@@ -121,13 +121,21 @@ public:
 
 	// Returns set of class references set call to serialize in the editor
 	// Used at runtime load register referenced classes.
-	virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() = 0;
+	virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const = 0;
 
-	// Return all dependent asset paths to load asynchronously
-	virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const = 0;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Dynamic loading of referenced assets is deprecated")
+	virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const
+	{
+		static TSet<FSoftObjectPath> Empty;
+		return Empty;
+	}
+#endif // WITH_EDITORONLY_DATA
 
-	// Called when async assets have finished loading.
-	virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) = 0;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
+	virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) { }
+#endif // WITH_EDITORONLY_DATA
 
 	UE_API bool AddingReferenceCausesLoop(const FMetasoundAssetBase& InMetaSound) const;
 
@@ -158,6 +166,7 @@ public:
 	UE_API const Metasound::Frontend::FGraphRegistryKey& GetGraphRegistryKey() const;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Implementation is now internal and moved to VersioningManager.")
 	UE_API bool VersionAsset(FMetaSoundFrontendDocumentBuilder& Builder);
 #endif // WITH_EDITORONLY_DATA
 
@@ -223,16 +232,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 #if WITH_EDITORONLY_DATA
 	UE_API void UpdateAndRegisterReferencesForSerialization(const Metasound::Frontend::FMetaSoundAssetCookOptions& InCookOptions);
-#endif // WITH_EDITORONLY_DATA
 
-	// Checks if version is up-to-date. If so, returns true. If false, updates the interfaces within the given asset's document to the most recent version.
-	UE_API bool TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder);
-
-	// Returns new interface to be versioned to from the given version. If no interface versioning is
-	// required, returns invalid interface version (no name and invalid version number).
-	FMetasoundFrontendVersion GetTargetInterfaceVersion(const FMetasoundFrontendVersion& InterfaceVersion) const;
-
-#if WITH_EDITORONLY_DATA
 	bool bVersionedOnLoad = false;
 #endif // WITH_EDITORONLY_DATA
 

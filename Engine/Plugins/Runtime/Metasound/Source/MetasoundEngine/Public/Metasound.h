@@ -87,10 +87,10 @@ protected:
 	UPROPERTY()
 	TSet<TObjectPtr<UObject>> ReferencedAssetClassObjects;
 
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Soft reference cache is no longer supported"))
 	TSet<FSoftObjectPath> ReferenceAssetClassCache;
 
-#if WITH_EDITORONLY_DATA
 	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "Use EditorGraph instead as it is now transient and generated via the FrontendDocument dynamically."))
 	TObjectPtr<UMetasoundEditorGraphBase> Graph;
 
@@ -175,9 +175,12 @@ public:
 	{
 		return ReferencedAssetClassKeys;
 	}
-	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() override;
-	UE_API virtual const TSet<FSoftObjectPath>& GetAsyncReferencedAssetClassPaths() const override;
+	UE_API virtual TArray<FMetasoundAssetBase*> GetReferencedAssets() const override;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "This is deprecated behavior and will become UE_INTERNAL API in a future release for back compat.")
 	UE_API virtual void OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences) override;
+#endif // WITH_EDITORONLY_DATA
 
 	UObject* GetOwningAsset() override
 	{

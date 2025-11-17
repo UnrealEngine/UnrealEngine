@@ -285,6 +285,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API bool ConfigureDocument(bool bLogFailure = false);
 #endif // WITH_EDITORONLY_DATA
 
+	UE_API bool ConformObjectToDocument();
+
 	UE_API bool ContainsDependencyOfType(EMetasoundFrontendClassType ClassType) const;
 	UE_API bool ContainsEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 	UE_API bool ContainsNode(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;

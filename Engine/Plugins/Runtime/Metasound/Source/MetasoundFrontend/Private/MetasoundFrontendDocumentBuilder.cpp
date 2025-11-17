@@ -2283,7 +2283,7 @@ Metasound::Frontend::EAutoUpdateEligibility FMetaSoundFrontendDocumentBuilder::C
 	// to ensure a change wasn't created that didn't contain a version change.
 	if (RegistryClassInfo.Version == NodeClassMetadata.GetVersion())
 	{
-		if (ChangeIDComparisonEnabledInAutoUpdate())
+		if (FVersioningManager::ChangeIDComparisonEnabledInAutoUpdate())
 		{
 			// WIP: Merging these paths.  Should no longer require using different
 			// logic to determine changes in native vs asset class definitions.
@@ -2508,6 +2508,11 @@ bool FMetaSoundFrontendDocumentBuilder::ConformGraphOutputNodeToClass(const FMet
 	}
 
 	return false;
+}
+
+bool FMetaSoundFrontendDocumentBuilder::ConformObjectToDocument()
+{
+	return GetDocumentInterfaceChecked().ConformObjectToDocument();
 }
 
 #if WITH_EDITORONLY_DATA
@@ -4213,7 +4218,7 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 		// Set default doc version Metadata
 		{
 			FMetasoundFrontendDocumentMetadata& DocMetadata = Document.Metadata;
-			DocMetadata.Version.Number = GetMaxDocumentVersion();
+			DocMetadata.Version.Number = FVersioningManager::GetMaxDocumentVersion();
 		}
 #endif // WITH_EDITORONLY_DATA
 

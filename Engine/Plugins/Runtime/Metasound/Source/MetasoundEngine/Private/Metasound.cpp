@@ -227,7 +227,12 @@ FTopLevelAssetPath UMetaSoundPatch::GetAssetPathChecked() const
 void UMetaSoundPatch::PostLoad() 
 {
 	Super::PostLoad();
-	Metasound::Engine::FAssetHelper::PostLoad(*this);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Metasound::Engine::FAssetHelper::PostLoad(*this, ReferenceAssetClassCache);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 }
 
 #if WITH_EDITOR
@@ -248,20 +253,17 @@ TSharedPtr<Audio::IProxyData> UMetaSoundPatch::CreateProxyData(const Audio::FPro
 	return FMetasoundAssetBase::CreateProxyData(InitParams);
 }
 
-TArray<FMetasoundAssetBase*> UMetaSoundPatch::GetReferencedAssets()
+TArray<FMetasoundAssetBase*> UMetaSoundPatch::GetReferencedAssets() const
 {
 	return Metasound::Engine::FAssetHelper::GetReferencedAssets(*this);
 }
 
-const TSet<FSoftObjectPath>& UMetaSoundPatch::GetAsyncReferencedAssetClassPaths() const 
-{
-	return ReferenceAssetClassCache;
-}
-
+#if WITH_EDITORONLY_DATA
 void UMetaSoundPatch::OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences)
 {
 	Metasound::Engine::FAssetHelper::OnAsyncReferencedAssetsLoaded(*this, InAsyncReferences);
 }
+#endif // WITH_EDITORONLY_DATA
 
 bool UMetaSoundPatch::IsActivelyBuilding() const
 {

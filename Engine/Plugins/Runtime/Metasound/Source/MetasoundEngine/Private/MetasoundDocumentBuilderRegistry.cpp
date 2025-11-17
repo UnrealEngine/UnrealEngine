@@ -4,6 +4,8 @@
 
 #include "HAL/PlatformProperties.h"
 #include "MetasoundAssetManager.h"
+#include "MetasoundEngineAsset.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundGlobals.h"
 #include "MetasoundSettings.h"
 #include "MetasoundTrace.h"
@@ -39,6 +41,14 @@ namespace Metasound::Engine
 		}
 		UE_CLOG(NumStale > 0, LogMetaSound, Display, TEXT("BuilderRegistry is shutting down with %i stale entries"), NumStale);
 	}
+
+#if WITH_EDITORONLY_DATA
+	void FDocumentBuilderRegistry::WaitUntilVersioningComplete(UObject& InMetaSoundObject) const
+	{
+		using namespace Frontend;
+		FVersioningManager::Get().WaitUntilVersioningComplete(InMetaSoundObject);
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	void FDocumentBuilderRegistry::AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const
 	{

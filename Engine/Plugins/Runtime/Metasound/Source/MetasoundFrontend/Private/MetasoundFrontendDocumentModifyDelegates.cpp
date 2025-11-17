@@ -29,7 +29,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Modify delegates may register when a builder is constructed prior to a document
 		// being versioned. In this legacy case, add the default page ID delegates as the
 		// default page is the only version that exists on legacy documents.
-		if (Document.Metadata.Version.Number < Frontend::GetPageMigrationVersion())
+		if (Document.Metadata.Version.Number < FVersioningManager::GetPageMigrationVersion())
 		{
 			if (Document.RootGraph.GetConstGraphPages().IsEmpty())
 			{

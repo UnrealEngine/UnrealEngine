@@ -130,70 +130,6 @@ namespace Metasound
 				FMetasoundFrontendClass FrontendClass;
 				FTopLevelAssetPath AssetPath;
 			};
-
-			void GetUpdatePathForDocument(const FMetasoundFrontendVersion& InCurrentVersion, const FMetasoundFrontendVersion& InTargetVersion, TArray<TSharedPtr<IBuilderVersionTransform>>& OutUpgradePath)
-			{
-				OutUpgradePath.Reset();
-
-				if (InCurrentVersion.Name == InTargetVersion.Name)
-				{
-					// Get all associated registered interfaces
-					TArray<FMetasoundFrontendVersion> RegisteredVersions = ISearchEngine::Get().FindAllRegisteredInterfacesWithName(InTargetVersion.Name);
-
-					// Filter registry entries that exist between current version and target version
-					auto FilterRegistryEntries = [&InCurrentVersion, &InTargetVersion](const FMetasoundFrontendVersion& InVersion)
-					{
-						const bool bIsGreaterThanCurrent = InVersion.Number > InCurrentVersion.Number;
-						const bool bIsLessThanOrEqualToTarget = InVersion.Number <= InTargetVersion.Number;
-
-						return bIsGreaterThanCurrent && bIsLessThanOrEqualToTarget;
-					};
-					RegisteredVersions = RegisteredVersions.FilterByPredicate(FilterRegistryEntries);
-
-					// sort registry entries to create an ordered upgrade path.
-					RegisteredVersions.Sort();
-
-					// Get registry entries from registry keys.
-					auto GetUpdateTransform = [](const FMetasoundFrontendVersion& InVersion)
-					{
-						return IInterfaceRegistry::Get().FindInterfaceUpdateTransform(InVersion);
-					};
-					Algo::Transform(RegisteredVersions, OutUpgradePath, GetUpdateTransform);
-				}
-			}
-
-			bool UpdateDocumentInterface(const TArray<TSharedPtr<IBuilderVersionTransform>>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FMetaSoundFrontendDocumentBuilder& Builder)
-			{
-				const FMetasoundFrontendVersionNumber* LastVersionUpdated = nullptr;
-				for (const TSharedPtr<IBuilderVersionTransform>& Transform : InUpgradePath)
-				{
-					if (ensureAlwaysMsgf(Transform.IsValid(), TEXT("Transform should always be provided, even if referencing the default transform, by this point in updating document interfaces")))
-					{
-						if (Transform->Transform(Builder))
-						{
-							LastVersionUpdated = &Transform->GetVersion().Number;
-						}
-					}
-				}
-
-				if (LastVersionUpdated)
-				{
-					const FMetasoundFrontendClassMetadata& Metadata = Builder.GetMetasoundAsset().GetDocumentChecked().RootGraph.Metadata;
-#if WITH_EDITOR
-					const FString AssetName = *Metadata.GetDisplayName().ToString();
-#else
-					const FString AssetName = *Metadata.GetClassName().ToString();
-#endif // !WITH_EDITOR
-					UE_LOG(LogMetaSound, Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
-						*AssetName,
-						*InterfaceVersion.Name.ToString(),
-						*InterfaceVersion.Number.ToString(),
-						*LastVersionUpdated->ToString());
-					return true;
-				}
-
-				return false;
-			}
 		} // namespace AssetBasePrivate
 
 		FConsoleVariableMulticastDelegate CVarMetaSoundBlockRateChanged;
@@ -460,6 +396,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Fro
 
 	UObject* Owner = GetOwningAsset();
 	check(Owner);
+
 	IMetaSoundAssetManager::GetChecked().AddOrUpdateFromObject(*Owner);
 
 	bool bDidUpdate = false;
@@ -591,44 +528,7 @@ bool FMetasoundAssetBase::IsInterfaceDeclared(const FMetasoundFrontendVersion& I
 #if WITH_EDITORONLY_DATA
 bool FMetasoundAssetBase::VersionAsset(FMetaSoundFrontendDocumentBuilder& Builder)
 {
-	using namespace Metasound;
-
-	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::VersionAsset);
-
-	bool bDidEdit = Frontend::VersionDocument(Builder);
-
-	// TODO: Move this logic to builder API above, which will require rewriting update transforms to
-	// take in builder instead of DocumentHandle.
-	{
-		const FMetasoundFrontendDocument& Document = Builder.GetConstDocumentChecked();
-		bool bInterfaceUpdated = false;
-		bool bPassUpdated = true;
-
-		// Has to be re-run until no pass reports an update in case versions
-		// fork (ex. an interface splits into two newly named interfaces).
-		while (bPassUpdated)
-		{
-			bPassUpdated = false;
-
-			const TArray<FMetasoundFrontendVersion> Versions = Document.Interfaces.Array();
-
-			for (const FMetasoundFrontendVersion& Version : Versions)
-			{
-				bPassUpdated |= TryUpdateInterfaceFromVersion(Version, Builder);
-			}
-
-			bInterfaceUpdated |= bPassUpdated;
-		}
-
-		if (bInterfaceUpdated)
-		{
-			TScriptInterface<IMetaSoundDocumentInterface> Interface(GetOwningAsset());
-			Interface->ConformObjectToDocument();
-		}
-		bDidEdit |= bInterfaceUpdated;
-	}
-
-	return bDidEdit;
+	return false;
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -898,52 +798,7 @@ void FMetasoundAssetBase::UpdateAndRegisterReferencesForSerialization(const Meta
 		}
 	}
 }
-#endif // WITH_EDITORONLY_DATA
 
-bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontendVersion& Version, FMetaSoundFrontendDocumentBuilder& Builder)
-{
-	using namespace Metasound::Frontend;
-	using namespace AssetBasePrivate;
-
-	const FMetasoundFrontendVersion TargetInterfaceVersion = GetTargetInterfaceVersion(Version);
-	if (TargetInterfaceVersion.IsValid())
-	{
-		TArray<TSharedPtr<IBuilderVersionTransform>> UpgradePath;
-		GetUpdatePathForDocument(Version, TargetInterfaceVersion, UpgradePath);
-		const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, Builder);
-		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterfaceVersion.ToString());
-		return bUpdated;
-	}
-
-	return false;
-}
-
-FMetasoundFrontendVersion FMetasoundAssetBase::GetTargetInterfaceVersion(const FMetasoundFrontendVersion& InterfaceVersion) const
-{
-	using namespace Metasound::Frontend;
-
-	// Find registered target interface.
-	FMetasoundFrontendVersion TargetInterfaceVersion;
-	bool bFoundTargetInterface = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceVersion.Name, TargetInterfaceVersion);
-	if (!bFoundTargetInterface)
-	{
-		UE_LOG(LogMetaSound, Warning,
-			TEXT("Could not check for interface updates. Target interface is not registered [InterfaceVersion:%s] when attempting to update root graph of asset (%s). "
-				"Ensure that the module which registers the interface has been loaded before the asset is loaded."),
-			*InterfaceVersion.ToString(),
-			*GetOwningAssetName());
-		return { };
-	}
-
-	if (TargetInterfaceVersion == InterfaceVersion)
-	{
-		return { };
-	}
-
-	return TargetInterfaceVersion;
-}
-
-#if WITH_EDITORONLY_DATA
 bool FMetasoundAssetBase::GetVersionedOnLoad() const
 {
 	return bVersionedOnLoad;

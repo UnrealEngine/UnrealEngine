@@ -719,22 +719,17 @@ void UMetaSoundSource::SetReferencedAssets(TSet<Metasound::Frontend::IMetaSoundA
 }
 #endif // WITH_EDITOR
 
-TArray<FMetasoundAssetBase*> UMetaSoundSource::GetReferencedAssets()
+TArray<FMetasoundAssetBase*> UMetaSoundSource::GetReferencedAssets() const
 {
 	return Metasound::Engine::FAssetHelper::GetReferencedAssets(*this);
 }
 
-const TSet<FSoftObjectPath>& UMetaSoundSource::GetAsyncReferencedAssetClassPaths() const 
-{
-	return ReferenceAssetClassCache;
-}
-
+#if WITH_EDITORONLY_DATA
 void UMetaSoundSource::OnAsyncReferencedAssetsLoaded(const TArray<FMetasoundAssetBase*>& InAsyncReferences)
 {
 	Metasound::Engine::FAssetHelper::OnAsyncReferencedAssetsLoaded(*this, InAsyncReferences);
 }
 
-#if WITH_EDITORONLY_DATA
 void UMetaSoundSource::MigrateEditorGraph(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -767,7 +762,12 @@ FText UMetaSoundSource::GetDisplayName() const
 void UMetaSoundSource::PostLoad()
 {
 	Super::PostLoad();
-	Metasound::Engine::FAssetHelper::PostLoad(*this);
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Metasound::Engine::FAssetHelper::PostLoad(*this, ReferenceAssetClassCache);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 
 	Duration = GetDuration();
 	bLooping = IsLooping();

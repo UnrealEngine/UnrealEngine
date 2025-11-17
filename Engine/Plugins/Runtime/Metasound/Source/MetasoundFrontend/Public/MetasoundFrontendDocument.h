@@ -2039,6 +2039,7 @@ struct FMetasoundFrontendDocument
 
 public:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "MaxVersion is now externally accessible via FVersioningManager::GetMaxDocumentVersion()")
 	static UE_API FMetasoundFrontendVersionNumber GetMaxVersion();
 #endif // WITH_EDITORONLY_DATA
 
@@ -2088,27 +2089,19 @@ private:
 
 public:
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Moved to internal implementation. See 'MigrateProperties'")
 	bool RequiresInterfaceVersioning() const
 	{
-		return ArchetypeVersion.IsValid() || !InterfaceVersions.IsEmpty();
+		return false;
 	}
 
-	// Data migration for 5.0 Early Access data. ArchetypeVersion/InterfaceVersions properties can be removed post 5.0 release
-	// and this fix-up can be removed post 5.0 release.
+	UE_DEPRECATED(5.8, "Moved to internal implementation. See 'MigrateProperties'")
 	void VersionInterfaces()
 	{
-		if (ArchetypeVersion.IsValid())
-		{
-			Interfaces.Add(ArchetypeVersion);
-			ArchetypeVersion = FMetasoundFrontendVersion::GetInvalid();
-		}
-
-		if (!InterfaceVersions.IsEmpty())
-		{
-			Interfaces.Append(InterfaceVersions);
-			InterfaceVersions.Reset();
-		}
 	}
+
+	// Migrates data from deprecated properties to new properties
+	UE_INTERNAL bool MigrateProperties();
 #endif // WITH_EDITORONLY_DATA
 };
 

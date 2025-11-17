@@ -168,10 +168,12 @@ namespace Metasound::Engine
 
 	void FMetaSoundAssetManager::AddReferencedObjects(FReferenceCollector& Collector)
 	{
+#if WITH_EDITORONLY_DATA
 		for (FMetaSoundAsyncAssetDependencies& Dependencies : LoadingDependencies)
 		{
 			Collector.AddReferencedObject(Dependencies.MetaSound);
 		}
+#endif // WITH_EDITORONLY_DATA
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -285,8 +287,10 @@ namespace Metasound::Engine
 			return FMetaSoundAssetKey::GetInvalid();
 		}
 
-		const FMetasoundAssetBase* MetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&InObject);
-		check(MetaSoundAsset);
+#if WITH_EDITORONLY_DATA
+		// DocInterface needs to be updated and ready for extracting class info, so wait until versioning is finished
+		FVersioningManager::Get().WaitUntilVersioningComplete(InObject);
+#endif // WITH_EDITORONLY_DATA
 
 		TScriptInterface<const IMetaSoundDocumentInterface> ScriptInterface(&InObject);
 		check(ScriptInterface.GetObject() != nullptr);
@@ -413,6 +417,7 @@ namespace Metasound::Engine
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 	FMetaSoundAsyncAssetDependencies* FMetaSoundAssetManager::FindLoadingDependencies(const UObject* InParentAsset)
 	{
 		auto IsEqualMetaSoundUObject = [InParentAsset](const FMetaSoundAsyncAssetDependencies& InDependencies) -> bool
@@ -432,6 +437,7 @@ namespace Metasound::Engine
 
 		return LoadingDependencies.FindByPredicate(IsEqualID);
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	FMetasoundAssetBase* FMetaSoundAssetManager::FindAsset(const FMetaSoundAssetKey& InKey) const
 	{
@@ -589,6 +595,7 @@ namespace Metasound::Engine
 		return AssetSubsystemPrivate::InitialAssetScanComplete;
 	}
 
+#if WITH_EDITORONLY_DATA
 	void FMetaSoundAssetManager::OnReferencedAssetsLoaded(int32 InLoadID)
 	{
 		FMetaSoundAsyncAssetDependencies* LoadedDependencies = FindLoadingDependencies(InLoadID);
@@ -620,8 +627,10 @@ namespace Metasound::Engine
 							}
 						}
 
-						// Update parent asset with loaded assets. 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						// Update parent asset with loaded assets.
 						ParentAssetBase->OnAsyncReferencedAssetsLoaded(LoadedAssetBases);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 			}
@@ -630,6 +639,7 @@ namespace Metasound::Engine
 			RemoveLoadingDependencies(InLoadID);
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	void FMetaSoundAssetManager::OnPackageLoaded(const FPackageLoadedArgs& PackageLoadedArgs)
 	{
@@ -1005,6 +1015,7 @@ namespace Metasound::Engine
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 	void FMetaSoundAssetManager::RemoveLoadingDependencies(int32 InLoadID)
 	{
 		auto IsEqualID = [InLoadID](const FMetaSoundAsyncAssetDependencies& InDependencies) -> bool
@@ -1013,6 +1024,7 @@ namespace Metasound::Engine
 		};
 		LoadingDependencies.RemoveAllSwap(IsEqualID);
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	void FMetaSoundAssetManager::RenameAsset(const FAssetData& InAssetData, const FString& InOldObjectPath)
 	{
@@ -1081,14 +1093,14 @@ namespace Metasound::Engine
 	}
 #endif // WITH_EDITOR
 
-	void FMetaSoundAssetManager::RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase)
+#if WITH_EDITORONLY_DATA
+	void FMetaSoundAssetManager::RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths)
 	{
-		const TSet<FSoftObjectPath>& AsyncReferences = InAssetBase.GetAsyncReferencedAssetClassPaths();
-		if (AsyncReferences.Num() > 0)
+		if (Paths && !Paths->IsEmpty())
 		{
 			if (UObject* OwningAsset = InAssetBase.GetOwningAsset())
 			{
-				TArray<FSoftObjectPath> PathsToLoad = AsyncReferences.Array();
+				TArray<FSoftObjectPath> PathsToLoad = Paths->Array();
 
 				// Protect against duplicate calls to async load assets. 
 				if (FMetaSoundAsyncAssetDependencies* ExistingAsyncLoad = FindLoadingDependencies(OwningAsset))
@@ -1102,9 +1114,12 @@ namespace Metasound::Engine
 
 				int32 AsyncLoadID = AsyncLoadIDCounter++;
 
-				auto AssetsLoadedDelegate = [this, AsyncLoadID]()
+				auto AssetsLoadedDelegate = [AsyncLoadID]()
 				{
-					this->OnReferencedAssetsLoaded(AsyncLoadID);
+					if (FMetaSoundAssetManager* ThisManager = FMetaSoundAssetManager::Get())
+					{
+						ThisManager->OnReferencedAssetsLoaded(AsyncLoadID);
+					}
 				};
 
 				// Store async loading data for use when async load is complete.
@@ -1122,6 +1137,7 @@ namespace Metasound::Engine
 		}
 
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	void FMetaSoundAssetManager::ReloadMetaSoundAssets() const
 	{
@@ -1382,7 +1398,7 @@ namespace Metasound::Engine
 			const bool bWasLoaded = AssetData.IsAssetLoaded();
 			if (!bWasLoaded && ClassInfo.bIsValid)
 			{
-				if (ClassInfo.DocInfo.DocumentVersion >= FMetasoundFrontendDocument::GetMaxVersion())
+				if (ClassInfo.DocInfo.DocumentVersion >= FVersioningManager::GetMaxDocumentVersion())
 				{
 					Results.PackagesUpToDate.Add(PackagePath);
 					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' already versioned & contains valid asset tags. Skipping reserialization."), *AssetData.GetFullName());
@@ -1394,6 +1410,7 @@ namespace Metasound::Engine
 			FMetasoundAssetBase* MetaSound = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObject);
 			if (MetaSound)
 			{
+				FVersioningManager::Get().WaitUntilVersioningComplete(*MetaSoundObject);
 				bool bVersioned = MetaSound->GetVersionedOnLoad();
 				TScriptInterface<IMetaSoundDocumentInterface> DocInterface(MetaSoundObject);
 				const FMetasoundFrontendDocumentMetadata& DocMetadata = DocInterface->GetConstDocument().Metadata;
@@ -1404,13 +1421,9 @@ namespace Metasound::Engine
 				}
 				else
 				{
-					FMetaSoundFrontendDocumentBuilder& DocBuilder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
-					bVersioned = MetaSound->VersionAsset(DocBuilder);
-					DocVersion = DocMetadata.Version.Number.ToString();
-					if (bVersioned)
-					{
-						MetaSound->SetVersionedOnLoad();
-					}
+					FVersioningManager::Get().VersionAssetAsync(*MetaSoundObject, false /* bIsDeterministic */);
+					FVersioningManager::Get().WaitUntilVersioningComplete(*MetaSoundObject);
+					bVersioned = MetaSound->GetVersionedOnLoad();
 				}
 
 				constexpr bool bAlwaysMarkDirty = true;
@@ -1439,16 +1452,17 @@ namespace Metasound::Engine
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	void FMetaSoundAssetManager::WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase)
+#if WITH_EDITORONLY_DATA
+	void FMetaSoundAssetManager::WaitUntilAsyncLoadReferencedAssetsComplete(const FMetasoundAssetBase& InAssetBase)
 	{
-		TSet<FMetasoundAssetBase*> TransitiveReferences;
-		TArray<FMetasoundAssetBase*> TransitiveReferencesQueue;
+		TSet<const FMetasoundAssetBase*> TransitiveReferences;
+		TArray<const FMetasoundAssetBase*> TransitiveReferencesQueue;
 		TransitiveReferences.Add(&InAssetBase);
 		TransitiveReferencesQueue.Add(&InAssetBase);
 		while (!TransitiveReferencesQueue.IsEmpty())
 		{
-			FMetasoundAssetBase* Reference = TransitiveReferencesQueue.Pop();
-			UObject* OwningAsset = Reference->GetOwningAsset();
+			const FMetasoundAssetBase* Reference = TransitiveReferencesQueue.Pop();
+			const UObject* OwningAsset = Reference->GetOwningAsset();
 			if (!OwningAsset)
 			{
 				continue;
@@ -1479,7 +1493,7 @@ namespace Metasound::Engine
 				}
 			}
 
-			for (FMetasoundAssetBase* NextReference : Reference->GetReferencedAssets())
+			for (const FMetasoundAssetBase* NextReference : Reference->GetReferencedAssets())
 			{
 				bool bAlreadyInSet;
 				TransitiveReferences.Add(NextReference, &bAlreadyInSet);
@@ -1490,6 +1504,7 @@ namespace Metasound::Engine
 			}
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	void DeinitializeAssetManager()
 	{

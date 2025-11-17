@@ -80,6 +80,10 @@ namespace Metasound::Engine
 				return *CastChecked<BuilderClass>(Builder);
 			}
 
+#if WITH_EDITORONLY_DATA
+			WaitUntilVersioningComplete(InMetaSoundObject);
+#endif // WITH_EDITORONLY_DATA
+
 			FNameBuilder BuilderName;
 			BuilderName.Append(InMetaSoundObject.GetName());
 			BuilderName.Append(TEXT("_Builder"));
@@ -166,6 +170,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API void SetEventLogVerbosity(ELogEvent Event, ELogVerbosity::Type Verbosity);
 
 	private:
+#if WITH_EDITORONLY_DATA
+		UE_API void WaitUntilVersioningComplete(UObject& InMetaSoundObject) const;
+#endif // WITH_EDITORONLY_DATA
+
 		UE_API void AddBuilderInternal(const FMetasoundFrontendClassName& InClassName, UMetaSoundBuilderBase* NewBuilder) const;
 		UE_API bool CanPostEventLog(ELogEvent Event, ELogVerbosity::Type Verbosity) const;
 		UE_API void FinishBuildingInternal(UMetaSoundBuilderBase& Builder, bool bForceUnregisterNodeClass) const;

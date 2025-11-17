@@ -386,8 +386,7 @@ bool UMetaSoundBuilderBase::ClearMemberMetadata(const FGuid& InMemberID)
 
 bool UMetaSoundBuilderBase::ConformObjectToDocument()
 {
-	TScriptInterface<IMetaSoundDocumentInterface> DocInterface(&Builder.CastDocumentObjectChecked<UObject>());
-	return DocInterface->ConformObjectToDocument();
+	return Builder.ConformObjectToDocument();
 }
 
 bool UMetaSoundBuilderBase::ContainsNode(const FMetaSoundNodeHandle& NodeHandle) const

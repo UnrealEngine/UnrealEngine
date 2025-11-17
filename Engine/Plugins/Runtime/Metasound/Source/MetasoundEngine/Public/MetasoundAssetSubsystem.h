@@ -98,10 +98,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 		UE_API bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const FNodeRegistryKey& OldClassKey, const FNodeRegistryKey& NewClassKey) const;
 #endif // WITH_EDITOR
-		UE_API void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
 
-		UE_DEPRECATED(5.6, "Implementation has been privatized")
-		void OnAssetScanComplete() { }
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8,
+			"This is a deprecated feature, and exists to port old soft object references to hard references. "
+			"This will become UE_INTERNAL API in a future release.")
+		UE_API virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase, const TSet<FSoftObjectPath>* Paths = nullptr) override;
+#endif // WITH_EDITORONLY_DATA
 
 		UE_API void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
 
@@ -156,9 +159,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITORONLY_DATA
 		UE_API FMetaSoundAssetManager::FVersionAssetResults SetAccessFlagsOnAssetsInFolders(const TArray<FString>& FolderPaths, EMetasoundFrontendClassAccessFlags Flags, bool bRecursePaths) const override;
 		UE_API virtual FVersionAssetResults VersionAssetsInFolders(const TArray<FString>& FolderPaths, bool bRecursePaths = true) const override;
+		UE_API virtual void WaitUntilAsyncLoadReferencedAssetsComplete(const FMetasoundAssetBase& InAssetBase) override;
 #endif // WITH_EDITORONLY_DATA
-
-		UE_API virtual void WaitUntilAsyncLoadReferencedAssetsComplete(FMetasoundAssetBase& InAssetBase) override;
 
 		/* FGCObject */
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -169,7 +171,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	private:
 		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);
 
+#if WITH_EDITORONLY_DATA
 		TArray<FMetaSoundAsyncAssetDependencies> LoadingDependencies;
+#endif // WITH_EDITORONLY_DATA
 
 		static UE_API void DepthFirstVisit_AssetKey(const FMetaSoundAssetKey& InKey, TFunctionRef<TSet<FMetaSoundAssetKey>(const FMetaSoundAssetKey&)> VisitFunction);
 
@@ -179,10 +183,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// or may be out-of-date if edited after last registration attempt via AddOrUpdate... calls.
 		TArray<Frontend::FMetaSoundAssetClassInfo> FindAssetClassInfoInternal(const FMetaSoundAssetKey& InKey) const;
 
+#if WITH_EDITORONLY_DATA
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(const UObject* InParentAsset);
 		FMetaSoundAsyncAssetDependencies* FindLoadingDependencies(int32 InLoadID);
 		void RemoveLoadingDependencies(int32 InLoadID);
 		void OnReferencedAssetsLoaded(int32 InLoadID);
+#endif // WITH_EDITORONLY_DATA
 
 		bool GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const;
 
@@ -229,6 +235,7 @@ struct FMetaSoundAsyncAssetDependencies
 {
 	GENERATED_BODY()
 
+#if WITH_EDITORONLY_DATA
 	// ID of the async load
 	int32 LoadID = 0;
 
@@ -241,6 +248,7 @@ struct FMetaSoundAsyncAssetDependencies
 
 	// Handle to in-flight streaming request
 	TSharedPtr<FStreamableHandle> StreamableHandle;
+#endif // WITH_EDITORONLY_DATA
 };
 
 

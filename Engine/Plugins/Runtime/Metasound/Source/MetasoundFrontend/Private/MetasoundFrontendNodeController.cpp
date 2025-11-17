@@ -1244,7 +1244,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// to ensure a change wasn't created that didn't contain a version change.
 			if (RegistryClass.Metadata.GetVersion() == NodeClassMetadata.GetVersion())
 			{
-				if (Frontend::ChangeIDComparisonEnabledInAutoUpdate())
+				if (FVersioningManager::ChangeIDComparisonEnabledInAutoUpdate())
 				{
 					// WIP: Merging these paths.  Should no longer require using different
 					// logic to determine changes in native vs asset class definitions.
