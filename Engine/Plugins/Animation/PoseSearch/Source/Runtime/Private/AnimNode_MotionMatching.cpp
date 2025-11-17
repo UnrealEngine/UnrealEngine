@@ -313,6 +313,11 @@ void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
 
 	Super::Evaluate_AnyThread(Output);
 
+	if (!bEnableWarp)
+	{
+		return;
+	}
+
 	// calculating the animation time we want the full alignment transforms from
 	UAnimInstance* AnimInstance = Cast<UAnimInstance>(Output.AnimInstanceProxy->GetAnimInstanceObject());
 	if (!AnimInstance)

@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AlphaBlend.h"
+#include "Animation/TrajectoryTypes.h"
+#include "AnimNextInteractionIslandDependency.h"
 #include "CoreMinimal.h"
+#include "Features/IModularFeatures.h"
 #include "Module/AnimNextModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
-#include "RigVMCore/RigVMRegistry.h"
-
-#include "AlphaBlend.h"
-#include "AnimNextInteractionIslandDependency.h"
-#include "Features/IModularFeatures.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
-#include "Animation/TrajectoryTypes.h"
+#include "PoseSearchInteractionAlignment.h"
+#include "RigVMCore/RigVMRegistry.h"
 
 namespace UE::UAF::PoseSearch
 {
@@ -47,10 +47,14 @@ public:
 		RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
 
 		IModularFeatures::Get().RegisterModularFeature(UE::PoseSearch::IInteractionIslandDependency::FeatureName, &UE::PoseSearch::FAnimNextInteractionIslandDependency::ModularFeature);
+
+		UE::UAF::FEvaluationNotifiesTrait::RegisterEvaluationHandler(UNotifyState_PoseSearchInteractionAlignment::StaticClass(), FEvaluationNotify_PoseSearchInteractionAlignment::StaticStruct());
 	}
 
 	virtual void ShutdownModule() override
 	{
+		UE::UAF::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_PoseSearchInteractionAlignment::StaticClass());
+
 		IModularFeatures::Get().UnregisterModularFeature(UE::PoseSearch::IInteractionIslandDependency::FeatureName, &UE::PoseSearch::FAnimNextInteractionIslandDependency::ModularFeature);
 	}
 };

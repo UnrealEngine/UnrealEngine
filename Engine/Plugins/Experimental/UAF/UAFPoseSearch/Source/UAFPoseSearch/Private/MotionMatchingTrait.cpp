@@ -4,6 +4,7 @@
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "AnimNext/EvaluationNotifiesTrait.h"
 #include "AnimNextAnimGraphSettings.h"
 #include "Component/AnimNextComponent.h"
 #include "EvaluationVM/EvaluationVM.h"
@@ -317,6 +318,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (!bSkipBlend)
 				{
 					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
+
+					// currently the default params for sequences and blend spaces lack the FEvaluationNotifiesTrait, necessary trait to be able to evaluate 
+					// FEvaluationNotify_BaseInstance(s) during trait post evaluation task (FAnimNextEvaluationNotifiesTask::Execute).
+					// Since it's required for MM interaction warp aligment, and there's no data driven way to do so, we have to hard code it here for now.
+					FactoryParams.PushPublicTraitStruct<FEvaluationNotifiesTraitSharedData>();
+
 					if (bIsBlendSpace)
 					{
 						FSynchronizeUsingGroupsData SynchronizeUsingGroups;
@@ -534,41 +541,43 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif // WITH_EDITOR
 
-		// if it's not a multi character interaction we can skip the warping logic entirely
-		const FPoseSearchBlueprintResult& SearchResult = InstanceData->MotionMatchingState.SearchResult;
-		if (SearchResult.bIsInteraction)
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		check(SharedData);
+		if (SharedData->GetbEnableWarp(Binding))
 		{
-			if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(SearchResult.SelectedAnim))
+			// if it's not a multi character interaction we can skip the warping logic entirely
+			const FPoseSearchBlueprintResult& SearchResult = InstanceData->MotionMatchingState.SearchResult;
+			if (SearchResult.bIsInteraction)
 			{
-				const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, SearchResult.Role);
-				if (CurrentResultRoleIndex != INDEX_NONE)
+				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(SearchResult.SelectedAnim))
 				{
-					// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
-					if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+					const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, SearchResult.Role);
+					if (CurrentResultRoleIndex != INDEX_NONE)
 					{
-						if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+						// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
+						if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 						{
-							const AActor* Actor = AnimNextComponent->GetOwner();
-							check(Actor);
-							if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+							if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
 							{
-								const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-								check(SharedData);
-
-								FAnimNextMotionMatchingTask Task;
-								Task.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
-								Task.InstanceData = InstanceData;
-								Task.CurrentResultRoleIndex = CurrentResultRoleIndex;
-								Task.bWarpUsingRootBone = SharedData->GetbWarpUsingRootBone(Binding);
-								Task.WarpingRotationRatio = SharedData->GetWarpingRotationRatio(Binding);
-								Task.WarpingTranslationRatio = SharedData->GetWarpingTranslationRatio(Binding);
-								Task.WarpingRotationCurveName = SharedData->GetWarpingRotationCurveName(Binding);
-								Task.WarpingTranslationCurveName = SharedData->GetWarpingTranslationCurveName(Binding);
+								const AActor* Actor = AnimNextComponent->GetOwner();
+								check(Actor);
+								if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+								{
+									FAnimNextMotionMatchingTask Task;
+									Task.ComponentTransform = SkeletalMeshComponent->GetComponentTransform();
+									Task.InstanceData = InstanceData;
+									Task.CurrentResultRoleIndex = CurrentResultRoleIndex;
+									Task.bWarpUsingRootBone = SharedData->GetbWarpUsingRootBone(Binding);
+									Task.WarpingRotationRatio = SharedData->GetWarpingRotationRatio(Binding);
+									Task.WarpingTranslationRatio = SharedData->GetWarpingTranslationRatio(Binding);
+									Task.WarpingRotationCurveName = SharedData->GetWarpingRotationCurveName(Binding);
+									Task.WarpingTranslationCurveName = SharedData->GetWarpingTranslationCurveName(Binding);
 #if ENABLE_ANIM_DEBUG
-								// Debug Object for VisualLogger
-								Task.HostObject = Context.GetHostObject();
+									// Debug Object for VisualLogger
+									Task.HostObject = Context.GetHostObject();
 #endif // ENABLE_ANIM_DEBUG 
-								Context.AppendTask(Task);
+									Context.AppendTask(Task);
+								}
 							}
 						}
 					}
@@ -664,7 +673,6 @@ void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		DeltaTranslation.Z = 0.0f;
 		DeltaAlignment.SetTranslation(DeltaTranslation);
 	}
-
 
 	const FTransform DeltaAlignmentWithRootMotion = DeltaAlignment * RootMotionDelta;
 

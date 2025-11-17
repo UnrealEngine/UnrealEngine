@@ -18,11 +18,11 @@
 	"Plugins":
 	[
 		{
-			"Name": "UAF",
+			"Name": "Chooser",
 			"Enabled": true
 		},
 		{
-			"Name": "UAFAnimGraph",
+			"Name": "EvaluationNotifies",
 			"Enabled": true
 		},
 		{
@@ -30,9 +30,13 @@
 			"Enabled": true
 		},
 		{
-			"Name": "Chooser",
+			"Name": "UAF",
 			"Enabled": true
-		}
+		},
+		{
+			"Name": "UAFAnimGraph",
+			"Enabled": true
+		}		
 	],
 	"Modules" :
 	[

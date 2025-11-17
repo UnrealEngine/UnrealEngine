@@ -193,6 +193,13 @@ private:
 	bool bKeepInteractionAlive = false;
 
 	// Experimental, this feature might be removed without warning, not for production use
+	// if bEnableWarp is true and this node is performing an interaction, warp aligment will be caluculated
+	// and requested to be applied by the anim root motion provider (IAnimRootMotionProvider interface)
+	// set it to false if a different warp aligment strategy is used
+	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))
+	bool bEnableWarp = false;
+
+	// Experimental, this feature might be removed without warning, not for production use
 	// if bWarpUsingRootBone is true, warping will be calculated using the interacting actors previous frame root bone transforms (effective for setups with OffsetRootBone node allowing root bone drifting from capsule)
 	// if bWarpUsingRootBone is true, warping will be calculated using the previous frame root transforms (effective root motion driven for setups)
 	UPROPERTY(EditAnywhere, Category = "Interaction | Experimental", meta = (PinHiddenByDefault))

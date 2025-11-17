@@ -9,16 +9,17 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"UAF",
-					"UAFAnimGraph",
+					"Chooser",
 					"Core",
 					"CoreUObject",
 					"Engine",
-					"HierarchyTableRuntime",
+					"EvaluationNotifiesRuntime",
 					"HierarchyTableAnimationRuntime",
+					"HierarchyTableRuntime",
 					"PoseSearch",
-					"Chooser",
 					"RigVM",
+					"UAF",
+					"UAFAnimGraph"
 				}
 			);
 		}

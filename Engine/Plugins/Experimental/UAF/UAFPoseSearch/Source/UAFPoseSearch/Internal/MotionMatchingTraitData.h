@@ -108,6 +108,13 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bKeepInteractionAlive = false;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	// if bEnableWarp is true and this node is performing an interaction, warp aligment will be caluculated
+	// and requested to be applied by the anim root motion provider (IAnimRootMotionProvider interface)
+	// set it to false if a different warp aligment strategy is used
+	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
+	bool bEnableWarp = false;
+
 	UPROPERTY(EditAnywhere, Category = Interaction, meta = (PinHiddenByDefault))
 	bool bWarpUsingRootBone = true;
 
@@ -149,6 +156,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 		GeneratorMacro(Availabilities) \
 		GeneratorMacro(bValidateResultAgainstAvailabilities) \
 		GeneratorMacro(bKeepInteractionAlive) \
+		GeneratorMacro(bEnableWarp) \
 		GeneratorMacro(bWarpUsingRootBone) \
 		GeneratorMacro(WarpingRotationRatio) \
 		GeneratorMacro(WarpingTranslationRatio) \
