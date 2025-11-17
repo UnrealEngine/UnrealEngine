@@ -141,12 +141,6 @@ static FAutoConsoleVariableRef CVarAllowIncrementalPreUnregisterComponents(
 	GAllowIncrementalPreUnregisterComponents,
 	TEXT("Whether to allow level streaming incremental pre-unregistration of actor components."));
 
-bool GAlwaysCallDetachWhenRemovingActors = false;
-static FAutoConsoleVariableRef CVarAlwaysCallDetachWhenRemovingActors(
-	TEXT("LevelStreaming.AlwaysCallDetachWhenRemovingActors"),
-	GAlwaysCallDetachWhenRemovingActors,
-	TEXT("Whether to always call DetachFromActor when removing loaded actors from the level."));
-
 #if WITH_EDITOR
 
 TArray<ULevel::FLevelExternalActorsPathsProviderDelegate> ULevel::LevelExternalActorsPathsProviders;
@@ -1206,13 +1200,6 @@ void ULevel::RemoveLoadedActors(const TArray<AActor*>& ActorList, const FTransfo
 		// UnregisterAllComponents can destroy child actors
 		if (IsValid(Actor))
 		{
-			//Prevent the DetachFromActor call when cooking.
-			//While validating content, actors are added and removed from world partition.
-			//If we detach from our parent that change can be saved out in the cooked data causing the actor to be permanently detached.
-			if (GAlwaysCallDetachWhenRemovingActors || !IsRunningCookCommandlet())
-			{
-				Actor->DetachFromActor(FDetachmentTransformRules(EDetachmentRule::KeepWorld, /*bCallModify=*/false));
-			}
 			Actor->UnregisterAllComponents();
 			Actor->RegisterAllActorTickFunctions(false, true);
 			Actor->OnLoadedActorRemovedFromLevel();
