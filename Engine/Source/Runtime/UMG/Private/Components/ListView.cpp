@@ -486,6 +486,15 @@ bool UListView::OnIsSelectableOrNavigableInternal(UObject* FirstSelectedItem)
 	return BP_OnIsItemSelectableOrNavigable.IsBound() ? BP_OnIsItemSelectableOrNavigable.Execute(FirstSelectedItem) : ITypedUMGListView::OnIsSelectableOrNavigableInternal(FirstSelectedItem);
 }
 
+void UListView::SetReturnFocusToSelection(bool bEnabled)
+{
+	bReturnFocusToSelection = bEnabled;
+	if (MyListView.IsValid())
+	{
+		MyListView->SetReturnFocusToSelection(bEnabled);
+	}
+}
+
 void UListView::SetVerticalEntrySpacing(float InVerticalEntrySpacing)
 {
 	if (VerticalEntrySpacing != InVerticalEntrySpacing)

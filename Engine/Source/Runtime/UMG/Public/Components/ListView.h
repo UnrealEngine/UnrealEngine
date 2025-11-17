@@ -294,6 +294,10 @@ public:
 	UFUNCTION(Category = ListView)
 	FMargin GetScrollBarPadding() const { return ScrollBarPadding; }
 
+	/** Set the return Focus to selection flag. */
+	UFUNCTION(BlueprintCallable, Category = ListView)
+	void SetReturnFocusToSelection(bool bEnabled);
+
 	/** Set the vertical spacing between entries. */
 	UMG_API void SetVerticalEntrySpacing(float InVerticalEntrySpacing);
 
@@ -305,6 +309,7 @@ public:
 
 	/** Gets the Shadow Brush Style when scrolling */
 	UMG_API const FScrollBoxStyle& GetShadowBrushStyle() const;
+
 
 protected:
 	UE_DEPRECATED(5.6, "InitHorizontalEntrySpacing is deprecated, please use SetHorizontalEntrySpacing instead.")

@@ -2090,6 +2090,11 @@ public:
 		ScrollIntoViewAlignment = NewScrollIntoViewAlignment;
 	}
 
+	void SetReturnFocusToSelection(bool bEnabled)
+	{
+		bReturnFocusToSelection = bEnabled;
+	}
+
 	/**
 	 * Find a widget for this item if it has already been constructed.
 	 *
