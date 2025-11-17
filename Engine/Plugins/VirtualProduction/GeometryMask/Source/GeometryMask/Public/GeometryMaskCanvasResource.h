@@ -95,9 +95,8 @@ private:
 	UPROPERTY()
 	int32 NumUsedChannels = 0;
 
-	/** Underlying UCanvas object. */
-	UPROPERTY(Transient)
-	TObjectPtr<UCanvas> CanvasObject;
+	/** Canvas used for drawing. Using FCanvas over UCanvas for perf */
+	TSharedPtr<FCanvas> Canvas;
 
 	/** The default viewport size to use when it can't be resolved from the actual viewport. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "Auto", Category = "Rendering", meta = (AllowPrivateAccess = "true"))
