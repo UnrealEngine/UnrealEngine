@@ -540,6 +540,42 @@ struct FRigVMFunction_MathDoubleClamp : public FRigVMFunction_MathDoubleBase
 };
 
 /**
+ * Wraps the given value to be within minimum and maximum, inclusive
+ * When the value can wrap to both Min and Max, it will wrap to Min if it lies below the range and wrap to Max if it is above the range.
+ */
+USTRUCT(meta = (DisplayName = "Wrap", TemplateName = "Wrap", Keywords = "Range,Remap"))
+struct FRigVMFunction_MathDoubleWrap : public FRigVMFunction_MathDoubleBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathDoubleWrap()
+	{
+		Value = Result = 0.0;
+		Minimum = -1.0;
+		Maximum = 1.0;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	// The number to wrap
+	UPROPERTY(meta = (Input))
+	double Value;
+
+	// The Minimum for the resulting range
+	UPROPERTY(meta = (Input))
+	double Minimum;
+
+	// The Maximum for the resulting range
+	UPROPERTY(meta = (Input))
+	double Maximum;
+
+	// The resulting wrapped value
+	UPROPERTY(meta = (Output))
+	double Result;
+};
+
+/**
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
@@ -887,7 +923,7 @@ struct FRigVMFunction_MathDoubleRad : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the sinus value of the given value (in radians)
+ * Returns the trigonometric sine value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Sin", TemplateName="Sin"))
 struct FRigVMFunction_MathDoubleSin : public FRigVMFunction_MathDoubleUnaryOp
@@ -899,7 +935,7 @@ struct FRigVMFunction_MathDoubleSin : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the cosinus value of the given value (in radians)
+ * Returns the trigonometric cosine value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Cos", TemplateName="Cos"))
 struct FRigVMFunction_MathDoubleCos : public FRigVMFunction_MathDoubleUnaryOp
@@ -911,7 +947,7 @@ struct FRigVMFunction_MathDoubleCos : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the tangens value of the given value (in radians)
+ * Returns the trigonometric tangent value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Tan", TemplateName="Tan"))
 struct FRigVMFunction_MathDoubleTan : public FRigVMFunction_MathDoubleUnaryOp
@@ -923,7 +959,7 @@ struct FRigVMFunction_MathDoubleTan : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the inverse sinus value (in radians) of the given value
+ * Returns the inverse sine value (in radians between -pi/2 and pi/2) of the given value
  */
 USTRUCT(meta=(DisplayName="Asin", TemplateName="Asin", Keywords="Arcsin"))
 struct FRigVMFunction_MathDoubleAsin : public FRigVMFunction_MathDoubleUnaryOp
@@ -935,7 +971,7 @@ struct FRigVMFunction_MathDoubleAsin : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the inverse cosinus value (in radians) of the given value
+ * Returns the inverse cosine value (in radians between 0 and pi) of the given value
  */
 USTRUCT(meta=(DisplayName="Acos", TemplateName="Acos", Keywords="Arccos"))
 struct FRigVMFunction_MathDoubleAcos : public FRigVMFunction_MathDoubleUnaryOp
@@ -947,7 +983,7 @@ struct FRigVMFunction_MathDoubleAcos : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the inverse tangens value (in radians) of the given value
+ * Returns the inverse tangent value (in radians between -pi/2 and pi/2) of the given value
  */
 USTRUCT(meta=(DisplayName="Atan", TemplateName="Atan", Keywords="Arctan"))
 struct FRigVMFunction_MathDoubleAtan : public FRigVMFunction_MathDoubleUnaryOp
@@ -959,7 +995,7 @@ struct FRigVMFunction_MathDoubleAtan : public FRigVMFunction_MathDoubleUnaryOp
 };
 
 /**
- * Returns the arctangent of the specified A and B coordinates.
+ * Returns the inverse tangent value (in radians between -pi and pi) of A/B, using the signs of A and B to determine the correct quadrant.
  */
 USTRUCT(meta=(DisplayName="Atan2", TemplateName="Atan2", Keywords="Arctan"))
 struct FRigVMFunction_MathDoubleAtan2 : public FRigVMFunction_MathDoubleBinaryOp

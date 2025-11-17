@@ -166,6 +166,24 @@ IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_MathFloatClamp)
 	return true;
 }
 
+IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_MathFloatWrap)
+{
+	Unit.Minimum = 1.f;
+	Unit.Maximum = 3.f;
+	Unit.Value = 2.f;
+	Execute();
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 2.f), TEXT("unexpected result"));
+
+	Unit.Value = -0.5f;
+	Execute();
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 2.5f), TEXT("unexpected result"));
+
+	Unit.Value = 3.5f;
+	Execute();
+	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 1.5f), TEXT("unexpected result"));
+	return true;
+}
+
 IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_MathFloatLerp)
 {
 	Unit.A = 2.f;

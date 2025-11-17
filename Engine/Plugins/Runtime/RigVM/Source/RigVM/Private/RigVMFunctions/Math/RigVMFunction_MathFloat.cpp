@@ -146,6 +146,11 @@ FRigVMFunction_MathFloatClamp_Execute()
 	Result = FMath::Clamp<float>(Value, Minimum, Maximum);
 }
 
+FRigVMFunction_MathFloatWrap_Execute()
+{
+	Result = FMath::Wrap<float>(Value, Minimum, Maximum);
+}
+
 FRigVMFunction_MathFloatLerp_Execute()
 {
 	Result = FMath::Lerp<float>(A, B, T);

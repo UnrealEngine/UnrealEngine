@@ -146,6 +146,11 @@ FRigVMFunction_MathDoubleClamp_Execute()
 	Result = FMath::Clamp<double>(Value, Minimum, Maximum);
 }
 
+FRigVMFunction_MathDoubleWrap_Execute()
+{
+	Result = FMath::Wrap<double>(Value, Minimum, Maximum);
+}
+
 FRigVMFunction_MathDoubleLerp_Execute()
 {
 	Result = FMath::Lerp<double>(A, B, T);

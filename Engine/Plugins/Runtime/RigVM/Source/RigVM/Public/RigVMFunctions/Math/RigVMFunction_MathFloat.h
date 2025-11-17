@@ -542,6 +542,42 @@ struct FRigVMFunction_MathFloatClamp : public FRigVMFunction_MathFloatBase
 };
 
 /**
+ * Wraps the given value to be within minimum and maximum, inclusive
+ * When the value can wrap to both Min and Max, it will wrap to Min if it lies below the range and wrap to Max if it is above the range.
+ */
+USTRUCT(meta = (DisplayName = "Wrap", TemplateName = "Wrap", Keywords = "Range,Remap"))
+struct FRigVMFunction_MathFloatWrap : public FRigVMFunction_MathFloatBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathFloatWrap()
+	{
+		Value = Result = 0.0f;
+		Minimum = -1.0f;
+		Maximum = 1.0f;
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The number to wrap
+	UPROPERTY(meta = (Input))
+	float Value;
+
+	// The Minimum for the resulting range
+	UPROPERTY(meta = (Input))
+	float Minimum;
+
+	// The Maximum for the resulting range
+	UPROPERTY(meta = (Input))
+	float Maximum;
+
+	// The resulting wrapped value
+	UPROPERTY(meta = (Output))
+	float Result;
+};
+
+/**
  * Linearly interpolates between A and B using the ratio T
  */
 USTRUCT(meta=(DisplayName="Interpolate", TemplateName="Interpolate", Keywords="Lerp,Mix,Blend"))
@@ -922,7 +958,7 @@ struct FRigVMFunction_MathFloatRad : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the sinus value of the given value (in radians)
+ * Returns the trigonometric sine value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Sin", TemplateName="Sin"))
 struct FRigVMFunction_MathFloatSin : public FRigVMFunction_MathFloatUnaryOp
@@ -934,7 +970,7 @@ struct FRigVMFunction_MathFloatSin : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the cosinus value of the given value (in radians)
+ * Returns the trigonometric cosine value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Cos", TemplateName="Cos"))
 struct FRigVMFunction_MathFloatCos : public FRigVMFunction_MathFloatUnaryOp
@@ -946,7 +982,7 @@ struct FRigVMFunction_MathFloatCos : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the tangens value of the given value (in radians)
+ * Returns the trigonometric tangent value of the given angle (in radians)
  */
 USTRUCT(meta=(DisplayName="Tan", TemplateName="Tan"))
 struct FRigVMFunction_MathFloatTan : public FRigVMFunction_MathFloatUnaryOp
@@ -958,7 +994,7 @@ struct FRigVMFunction_MathFloatTan : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the inverse sinus value (in radians) of the given value
+ * Returns the inverse sine value (in radians between -pi/2 and pi/2) of the given value
  */
 USTRUCT(meta=(DisplayName="Asin", TemplateName="Asin", Keywords="Arcsin"))
 struct FRigVMFunction_MathFloatAsin : public FRigVMFunction_MathFloatUnaryOp
@@ -970,7 +1006,7 @@ struct FRigVMFunction_MathFloatAsin : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the inverse cosinus value (in radians) of the given value
+ * Returns the inverse cosine value (in radians between 0 and pi) of the given value
  */
 USTRUCT(meta=(DisplayName="Acos", TemplateName="Acos", Keywords="Arccos"))
 struct FRigVMFunction_MathFloatAcos : public FRigVMFunction_MathFloatUnaryOp
@@ -982,7 +1018,7 @@ struct FRigVMFunction_MathFloatAcos : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the inverse tangens value (in radians) of the given value
+ * Returns the inverse tangent value (in radians between -pi/2 and pi/2) of the given value
  */
 USTRUCT(meta=(DisplayName="Atan", TemplateName="Atan", Keywords="Arctan"))
 struct FRigVMFunction_MathFloatAtan : public FRigVMFunction_MathFloatUnaryOp
@@ -994,7 +1030,7 @@ struct FRigVMFunction_MathFloatAtan : public FRigVMFunction_MathFloatUnaryOp
 };
 
 /**
- * Returns the arctangent of the specified A and B coordinates.
+ * Returns the inverse tangent value (in radians between -pi and pi) of A/B, using the signs of A and B to determine the correct quadrant.
  */
 USTRUCT(meta=(DisplayName="Atan2", TemplateName="Atan2", Keywords="Arctan"))
 struct FRigVMFunction_MathFloatAtan2 : public FRigVMFunction_MathFloatBinaryOp
