@@ -138,6 +138,7 @@ namespace UnrealBuildBase
 		/// <param name="RulesFileType"></param>
 		/// <param name="ScriptsForProjectFileName"></param>
 		/// <param name="AdditionalScriptsFolders"></param>
+		/// <param name="AutomationProjectIncludeFilter"></param>
 		/// <param name="bForceCompile"></param>
 		/// <param name="bNoCompile"></param>
 		/// <param name="bUseBuildRecords"></param>
@@ -145,7 +146,7 @@ namespace UnrealBuildBase
 		/// <param name="Logger"></param>
 		/// <returns>Collection of all the projects.  They will have been compiled.</returns>
 		public static HashSet<FileReference> InitializeScriptModules(Rules.RulesFileType RulesFileType,
-			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
+			string? ScriptsForProjectFileName, List<string>? AdditionalScriptsFolders, List<string>? AutomationProjectIncludeFilter, bool bForceCompile, bool bNoCompile, bool bUseBuildRecords,
 			out bool bBuildSuccess, ILogger Logger)
 		{
 			Stopwatch Timer = Stopwatch.StartNew();
@@ -169,6 +170,10 @@ namespace UnrealBuildBase
 				// Project scripts require source engine builds
 				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [],
 				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
+			if (AutomationProjectIncludeFilter != null && AutomationProjectIncludeFilter.Count > 0)
+			{
+				FoundProjects = FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase))).ToHashSet();
+			}
 			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count(), Timer.Elapsed.TotalSeconds);
 
 			BuildFlags BuildFlags = BuildFlags.None;

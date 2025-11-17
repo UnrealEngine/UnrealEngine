@@ -40,8 +40,9 @@ namespace AutomationToolDriver
 			bool bGlobalParam = AutomationToolCommandLine.TrySetGlobal(CurrentParam);
 
 			// Global value parameters, handled explicitly
-			string Option_ScriptsForProject = "-ScriptsForProject";
-			string Option_ScriptDir = "-ScriptDir";
+			string Option_ScriptsForProject = "-ScriptsForProject";	// restrict game search directories to the the specified uproject
+			string Option_ScriptDir = "-ScriptDir";					// additional search directory for .csproj files
+			string Option_AutomationProjects = "-AutomationProject";// filter the found .csproj projects to build and load, specified as name1+name2+...+nameN
 			string Option_Telemetry = "-Telemetry";
 			string Option_WaitForStdStreams = "-WaitForStdStreams";
 
@@ -99,6 +100,20 @@ namespace AutomationToolDriver
 					{
 						throw new Exception($"Specified ScriptDir doesn't exist relative to any entries in *.uprojectdirs: {ScriptDir}");
 					}
+				}
+			}
+			else if (CurrentParam.StartsWith(Option_AutomationProjects + "=", StringComparison.InvariantCultureIgnoreCase))
+            {
+				string AutomationProjectString = CurrentParam.Substring(CurrentParam.IndexOf('=') + 1);
+				List<string> AutomationProjects = AutomationProjectString.Split("+".ToCharArray()).ToList();
+				if (AutomationProjects.Count > 0)
+				{
+					// AutomationUtils is a necessity, see MainProc()
+					if (!AutomationProjects.Contains("AutomationUtils"))
+					{
+						AutomationProjects.Add("AutomationUtils");
+					}
+					AutomationToolCommandLine.SetUnchecked(Option_AutomationProjects, AutomationProjects);
 				}
 			}
 			else if (CurrentParam.StartsWith(Option_Telemetry + "=", StringComparison.InvariantCultureIgnoreCase))
@@ -487,6 +502,7 @@ namespace AutomationToolDriver
 			Stopwatch Timer = Stopwatch.StartNew();
 			string ScriptsForProject = (string)AutomationToolCommandLine.GetValueUnchecked("-ScriptsForProject");
 			List<string> AdditionalScriptDirs = (List<string>) AutomationToolCommandLine.GetValueUnchecked("-ScriptDir");
+			List<string> AutomationProjects = (List<string>) AutomationToolCommandLine.GetValueUnchecked("-AutomationProject");
 			bool bForceCompile = AutomationToolCommandLine.IsSetGlobal("-Compile");
 			bool bNoCompile = AutomationToolCommandLine.IsSetGlobal("-NoCompile");
 			bool bUseBuildRecords = !AutomationToolCommandLine.IsSetGlobal("-IgnoreBuildRecords");
@@ -495,8 +511,15 @@ namespace AutomationToolDriver
 				: AutomationToolCommandLine.CommandsToExecute;
 			bool bBuildSuccess;
 			HashSet<FileReference> ScriptModuleAssemblyPaths = CompileScriptModule.InitializeScriptModules(
-					Rules.RulesFileType.AutomationModule, ScriptsForProject, AdditionalScriptDirs, bForceCompile, bNoCompile, bUseBuildRecords, 
-					out bBuildSuccess, Logger);
+					Rules.RulesFileType.AutomationModule,
+					ScriptsForProject,
+					AdditionalScriptDirs,
+					AutomationProjects,
+					bForceCompile,
+					bNoCompile,
+					bUseBuildRecords, 
+					out bBuildSuccess,
+					Logger);
 
 			if (!bBuildSuccess)
             {
