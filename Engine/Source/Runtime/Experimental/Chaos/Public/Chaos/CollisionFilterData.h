@@ -117,8 +117,6 @@ namespace Chaos::Filter
 
 		uint32 OwnerId = 0;
 		uint32 ComponentId = 0;
-		// TODO @ JoshD: Remove if possible
-		uint32 BodyIndex = 0;
 	};
 
 	struct FShapeFilterData
@@ -159,12 +157,10 @@ namespace Chaos::Filter
 		friend FCombinedShapeFilterData;
 		friend struct FShapeUnionFilterData;
 
-		uint32 QueryBlockChannels = 0;
-		uint32 QueryOverlapChannels = 0;
-		uint32 SimBlockChannels = 0;
+		uint64 QueryBlockChannels = 0;
+		uint64 QueryOverlapChannels = 0;
+		uint64 SimBlockChannels = 0;
 		uint32 Word3 = 0;
-		// TODO @ JoshD: Remove this eventually. This is kept here for legacy conversions until usage is cleaned up.
-		uint32 SimWord3 = 0;
 	};
 
 	struct FShapeUnionFilterData
@@ -182,11 +178,10 @@ namespace Chaos::Filter
 
 	private:
 		friend class FShapeFilterBuilder;
-		uint32 QueryBlockChannels = 0;
-		uint32 QueryOverlapChannels = 0;
-		uint32 QueryChannelMask = 0;
-		uint32 SimBlockChannels = 0;
-		uint32 SimChannelMask = 0;
+		uint64 QueryBlockChannels = 0;
+		uint64 QueryOverlapChannels = 0;
+		uint64 SimBlockChannels = 0;
+		uint64 SimChannelMask = 0;
 	};
 
 	struct FQueryFilterData
@@ -234,14 +229,14 @@ namespace Chaos::Filter
 		friend class FQueryObjectFilterBuilder;
 		friend class FQueryTraceFilterBuilder;
 
-		void SetMaskChannelAndFlags(const uint8 IgnoreMask, const uint8 ChannelIndex, const EFilterFlags FilterFlags);
 		ENarrowFilterResult ChannelTypeNarrowFilter(const FShapeFilterData& ShapeFilter, bool bSimBlock) const;
 		ENarrowFilterResult ObjectTypeNarrowFilter(const FShapeFilterData& ShapeFilter) const;
 
 		uint32 Word0 = 0;
-		uint32 Word1 = 0;
-		uint32 Word2 = 0;
 		uint32 Word3 = 0;
+		// Note: These are the old word names, but they're arranged for memory packing
+		uint64 Word1 = 0;
+		uint64 Word2 = 0;
 	};
 
 	struct FCombinedShapeFilterData
@@ -286,7 +281,6 @@ namespace Chaos::Filter
 		CHAOS_API static FShapeFilterData BuildBlockAll(const EFilterFlags InFilterFlags = EFilterFlags::None);
 		CHAOS_API static FShapeFilterData BuildSimBlockAll(const EFilterFlags InFilterFlags = EFilterFlags::None);
 
-		UE_INTERNAL CHAOS_API static FShapeFilterData BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilter);
 		UE_INTERNAL CHAOS_API static FShapeFilterData BuildFromLegacySimFilter(const FCollisionFilterData& SimFilter);
 		UE_INTERNAL CHAOS_API static FCombinedShapeFilterData BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData);
 
