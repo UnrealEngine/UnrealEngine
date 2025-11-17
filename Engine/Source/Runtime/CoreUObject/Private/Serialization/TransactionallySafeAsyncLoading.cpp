@@ -106,11 +106,6 @@ public:
 		WrappedPackageLoader->StartThread();
 	}
 
-	bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
-	{
-		return AutoRTFM::IsClosed() || WrappedPackageLoader->ShouldAlwaysLoadPackageAsync(PackagePath);
-	}
-
 	int32 LoadPackage(
 			const FPackagePath& PackagePath,
 			FName CustomPackageName,

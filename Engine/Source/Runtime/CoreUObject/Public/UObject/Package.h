@@ -483,7 +483,6 @@ public:
 
 private:
 	friend class FLinkerLoad;
-	friend class FUnsafeLinkerLoad;
 	friend class FSaveContext;
 	friend struct FAsyncPackage2;
 

@@ -29,7 +29,6 @@
 class FArchive;
 class FIoDispatcher;
 class IAsyncPackageLoader;
-class IEDLBootNotificationManager;
 class UPackage;
 
 class FPackageImportReference

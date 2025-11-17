@@ -1615,26 +1615,6 @@ public:
 	}
 };
 
-// this class is a hack to work around calling private functions in the linker 
-// I just want to replace the Linkers loader with a custom one
-class FUnsafeLinkerLoad : public FLinkerLoad
-{
-public:
-	FUnsafeLinkerLoad(UPackage *Package, const FPackagePath& PackagePath, const FPackagePath& DiffPackagePath, uint32 LoadFlags)
-		: FLinkerLoad(Package, PackagePath, LoadFlags)
-	{
-		Package->SetLinker(this);
-		while ( Tick(0.0, false, false, nullptr) == FLinkerLoad::LINKER_TimedOut ) 
-		{ 
-		}
-
-		FOpenPackageResult OtherFile = IPackageResourceManager::Get().OpenReadPackage(DiffPackagePath);
-		checkf(!OtherFile.Archive.IsValid() || OtherFile.Format == EPackageFormat::Binary, TEXT("Text format is not yet supported with DiffPackage"));
-		FDiffFileArchive* DiffArchive = new FDiffFileArchive(GetLoader(), OtherFile.Archive.Release());
-		SetLoader(DiffArchive, true /* bInLoaderNeedsEngineVersionChecks */);
-	}
-};
-
 #endif
 
 // Temporary load counter for the game thread, used mostly for checking if we're still loading
@@ -1642,35 +1622,9 @@ public:
 static int32 GGameThreadLoadCounter = 0;
 static int32 GGameThreadEndLoadCounter = -1;
 
-/** Notify delegate listeners of all the packages that loaded; called only once per explicit call to LoadPackage. */
-void BroadcastEndLoad(TArray<UPackage*>&& LoadedPackages)
-{
-#if WITH_EDITOR
-	// check(IsInGameThread()) was called by the caller, but we still need to test !IsInAsyncLoadingThread to exclude that callsite when the engine is single-threaded
-	if (!IsInAsyncLoadingThread() && GGameThreadLoadCounter == 0)
-	{
-		LoadedPackages.RemoveAllSwap([](UPackage* Package)
-			{
-				return Package->HasAnyFlags(RF_Transient) || Package->HasAnyPackageFlags(PKG_InMemoryOnly);
-			});
-		for (UPackage* LoadedPackage : LoadedPackages)
-		{
-			LoadedPackage->SetHasBeenEndLoaded(true);
-		}
-		++GGameThreadEndLoadCounter; // Starts at -1, so the first increment takes it to 0
-		FCoreUObjectDelegates::OnEndLoadPackage.Broadcast(
-			FEndLoadPackageContext{ LoadedPackages, GGameThreadEndLoadCounter, true/* bSynchronous */ });
-		--GGameThreadEndLoadCounter;
-		ensure(GGameThreadEndLoadCounter >= -1);
-	}
-#endif
-}
-
 UE_TRACE_EVENT_BEGIN(CUSTOM_LOADTIMER_LOG, LoadPackageInternal, NoSync)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, PackageName)
 UE_TRACE_EVENT_END()
-
-bool ShouldAlwaysLoadPackageAsync(const FPackagePath& InPackagePath);
 
 UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath, uint32 LoadFlags, FLinkerLoad* ImportLinker, FArchive* InReaderOverride,
 	const FLinkerInstancingContext* InstancingContext, const FPackagePath* DiffPackagePath)
@@ -1694,328 +1648,68 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 	}
 
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	if (ShouldAlwaysLoadPackageAsync(PackagePath))
+
+	checkf(!InOuter || !InOuter->GetOuter(), TEXT("Loading into subpackages is not implemented.")); // Subpackages are no longer supported in UE
+	FName PackageName(InOuter ? InOuter->GetFName() : PackagePath.GetPackageFName());
+	if (PackageName.IsNone())
 	{
-		checkf(!InOuter || !InOuter->GetOuter(), TEXT("Loading into subpackages is not implemented.")); // Subpackages are no longer supported in UE
-		FName PackageName(InOuter ? InOuter->GetFName() : PackagePath.GetPackageFName());
-		if (PackageName.IsNone())
-		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to LoadPackage from non-mounted path %s. This is not supported."), *PackagePath.GetDebugName());
-			return nullptr;
-		}
+		UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to LoadPackage from non-mounted path %s. This is not supported."), *PackagePath.GetDebugName());
+		return nullptr;
+	}
 
-		// This delegate is not thread-safe and the subscribers are mostly interested by sync loads
-		// that might stall the game thread anyway. So for now, do not broadcast when sync loading
-		// from the loading thread.
-		if (IsInGameThread() && FCoreDelegates::OnSyncLoadPackage.IsBound())
-		{
-			FCoreDelegates::OnSyncLoadPackage.Broadcast(PackageName.ToString());
-		}
+	// This delegate is not thread-safe and the subscribers are mostly interested by sync loads
+	// that might stall the game thread anyway. So for now, do not broadcast when sync loading
+	// from the loading thread.
+	if (IsInGameThread() && FCoreDelegates::OnSyncLoadPackage.IsBound())
+	{
+		FCoreDelegates::OnSyncLoadPackage.Broadcast(PackageName.ToString());
+	}
 
-		ThreadContext.SyncLoadUsingAsyncLoaderCount++;
-		EPackageFlags PackageFlags = PKG_None;
+	ThreadContext.SyncLoadUsingAsyncLoaderCount++;
+	EPackageFlags PackageFlags = PKG_None;
 #if WITH_EDITOR
-		// If we are loading a package for diffing, set the package flag
-		if (LoadFlags & LOAD_ForDiff)
-		{
-			PackageFlags |= PKG_ForDiffing;
-		}
-		if ((!FApp::IsGame() || GIsEditor) && (LoadFlags & LOAD_PackageForPIE) != 0)
-		{
-			PackageFlags |= PKG_PlayInEditor;
-		}
+	// If we are loading a package for diffing, set the package flag
+	if (LoadFlags & LOAD_ForDiff)
+	{
+		PackageFlags |= PKG_ForDiffing;
+	}
+	if ((!FApp::IsGame() || GIsEditor) && (LoadFlags & LOAD_PackageForPIE) != 0)
+	{
+		PackageFlags |= PKG_PlayInEditor;
+	}
 #endif
-		FLoadPackageAsyncOptionalParams OptionalParams
-		{
-			.CustomPackageName = PackageName,
-			.PackageFlags = PackageFlags,
-			.PackagePriority = INT32_MAX,
-			.InstancingContext = InstancingContext,
-			.LoadFlags = LoadFlags
-		};
-		int32 RequestID = LoadPackageAsync(PackagePath, MoveTemp(OptionalParams));
-
-		if (RequestID != INDEX_NONE)
-		{
-			UE_SCOPED_IO_ACTIVITY(*WriteToString<512>(TEXT("Sync "), PackagePath.GetDebugName()));
-			FlushAsyncLoading(RequestID);
-		}
-		ThreadContext.SyncLoadUsingAsyncLoaderCount--;
-
-		if (InOuter)
-		{
-			return InOuter;
-		}
-		else
-		{
-			UPackage* Result = FindObjectFast<UPackage>(nullptr, PackageName);
-			if (!Result)
-			{
-				// Might have been redirected
-				const FCoreRedirectObjectName NewPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(NAME_None, NAME_None, PackageName));
-				if (NewPackageName.PackageName != PackageName)
-				{
-					Result = FindObjectFast<UPackage>(nullptr, NewPackageName.PackageName);
-				}
-			}
-			return Result;
-		}
-	}
-
-	checkf(IsInGameThread(), TEXT("Unable to load %s. Objects and Packages can only be loaded from the game thread with the currently active loader '%s'."), *PackagePath.GetDebugName(), LexToString(GetLoaderType()));
-	UPackage* Result = nullptr;
-
-#if WITH_EDITOR
-	// In the editor loading cannot be part of a transaction as it cannot be undone, and may result in recording half-loaded objects. So we suppress any active transaction while in this stack, and set the editor loading flag
-	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
-	TGuardValueAccessors<bool> IsEditorLoadingPackage(UE::GetIsEditorLoadingPackage, UE::SetIsEditorLoadingPackage, GIsEditor || UE::GetIsEditorLoadingPackage());
-#endif
-
-	TOptional<FScopedSlowTask> SlowTask;
-	if (ShouldCreateThrottledSlowTask())
+	FLoadPackageAsyncOptionalParams OptionalParams
 	{
-		static const FTextFormat LoadingPackageTextFormat = NSLOCTEXT("Core", "LoadingPackage_Scope", "Loading Package '{0}'");
-		SlowTask.Emplace(100.0f, FText::Format(LoadingPackageTextFormat, PackagePath.GetDebugNameText()));
-		SlowTask->Visibility = ESlowTaskVisibility::Invisible;
-		SlowTask->EnterProgressFrame(10);
-	}
-
-	if (FCoreDelegates::OnSyncLoadPackage.IsBound())
-	{
-		FCoreDelegates::OnSyncLoadPackage.Broadcast(PackagePath.GetPackageNameOrFallback());
-	}
-	
-	TRACE_LOADTIME_POSTLOAD_SCOPE;
-
-	// Set up a load context
-	TRefCountPtr<FUObjectSerializeContext> LoadContext = ThreadContext.GetSerializeContext();
-
-	UE_SCOPED_IO_ACTIVITY(*WriteToString<512>(TEXT("Sync "), PackagePath.GetDebugName()));
-
-	// Try to load.
-	BeginLoad(LoadContext, *PackagePath.GetDebugName());
-
-	if (!ImportLinker)
-	{
-		TRACE_LOADTIME_BEGIN_REQUEST(0);
-	}
-	ON_SCOPE_EXIT
-	{
-		if (!ImportLinker)
-		{
-			TRACE_LOADTIME_END_REQUEST(0);
-		}
+		.CustomPackageName = PackageName,
+		.PackageFlags = PackageFlags,
+		.PackagePriority = INT32_MAX,
+		.InstancingContext = InstancingContext,
+		.LoadFlags = LoadFlags
 	};
+	int32 RequestID = LoadPackageAsync(PackagePath, MoveTemp(OptionalParams));
 
-	bool bFullyLoadSkipped = false;
-
-	if (SlowTask)
+	if (RequestID != INDEX_NONE)
 	{
-		SlowTask->EnterProgressFrame(30);
+		UE_SCOPED_IO_ACTIVITY(*WriteToString<512>(TEXT("Sync "), PackagePath.GetDebugName()));
+		FlushAsyncLoading(RequestID);
+	}
+	ThreadContext.SyncLoadUsingAsyncLoaderCount--;
+
+	if (InOuter)
+	{
+		return InOuter;
 	}
 
-	// Declare here so that the linker does not get destroyed before ResetLoaders is called
-	FLinkerLoad* Linker = nullptr;
-	TArray<UPackage*> LoadedPackages;
+	UPackage* Result = FindObjectFast<UPackage>(nullptr, PackageName);
+	if (!Result)
 	{
-		// Keep track of start time.
-		const double StartTime = FPlatformTime::Seconds();
-
-		// Create a new linker object which goes off and tries load the file.
-#if WITH_EDITOR
-		if (DiffPackagePath)
+		// Might have been redirected
+		const FCoreRedirectObjectName NewPackageName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, FCoreRedirectObjectName(NAME_None, NAME_None, PackageName));
+		if (NewPackageName.PackageName != PackageName)
 		{
-			// Create the package with the provided long package name.
-			if (!InOuter)
-			{
-				InOuter = CreatePackage(*PackagePath.GetPackageName());
-			}
-			
-			new FUnsafeLinkerLoad(InOuter, PackagePath, *DiffPackagePath, LOAD_ForDiff);
-		}
-#endif
-
-		{
-			FUObjectSerializeContext* InOutLoadContext = LoadContext;
-			Linker = GetPackageLinker(InOuter, PackagePath, LoadFlags, nullptr, InReaderOverride, &InOutLoadContext, ImportLinker, InstancingContext);
-			if (ImportLinker)
-			{
-				TRACE_LOADTIME_ASYNC_PACKAGE_IMPORT_DEPENDENCY(ImportLinker, Linker);
-			}
-			else
-			{
-				TRACE_LOADTIME_ASYNC_PACKAGE_REQUEST_ASSOCIATION(Linker, 0);
-			}
-			if (InOutLoadContext != LoadContext && InOutLoadContext)
-			{
-				// The linker already existed and was associated with another context
-				LoadContext->DecrementBeginLoadCount();
-				LoadContext = InOutLoadContext;
-				LoadContext->IncrementBeginLoadCount();
-			}			
-		}
-
-		if (!Linker)
-		{
-			EndLoad(LoadContext, &LoadedPackages);
-			BroadcastEndLoad(MoveTemp(LoadedPackages));
-			return nullptr;
-		}
-
-		Result = Linker->LinkerRoot;
-		checkf(Result, TEXT("LinkerRoot is null"));
-		UE_TRACK_REFERENCING_PACKAGE_SCOPED(Result, PackageAccessTrackingOps::NAME_Load);
-
-		auto EndLoadAndCopyLocalizationGatherFlag = [&]
-		{
-			EndLoad(LoadContext, &LoadedPackages);
-			// Set package-requires-localization flags from archive after loading. This reinforces flagging of packages that haven't yet been resaved.
-			Result->ThisRequiresLocalizationGather(Linker->RequiresLocalizationGather());
-		};
-
-		if (Result->HasAnyFlags(RF_WasLoaded))
-		{
-			// The linker is associated with a package that has already been loaded.
-			// Loading packages that have already been loaded is unsupported.
-			EndLoadAndCopyLocalizationGatherFlag();	
-			BroadcastEndLoad(MoveTemp(LoadedPackages));
-			return Result;
-		}
-
-		// The time tracker keeps track of time spent in LoadPackage.
-		FExclusiveLoadPackageTimeTracker::FScopedPackageTracker Tracker(Result);
-
-		// If we are loading a package for diffing, set the package flag
-		if(LoadFlags & LOAD_ForDiff)
-		{
-			Result->SetPackageFlags(PKG_ForDiffing);
-		}
-
-		// Save the PackagePath we loaded from
-		Result->SetLoadedPath(PackagePath);
-		
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// ScriptSHAHash is no longer supported; delete this block when deleting it.
-		uint8 SavedScriptSHA[20];
-		bool bHasScriptSHAHash = FSHA1::GetFileSHAHash(*Linker->LinkerRoot->GetName(), SavedScriptSHA, false);
-		if (bHasScriptSHAHash)
-		{
-			Linker->StartScriptSHAGeneration();
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		if (SlowTask)
-		{
-			SlowTask->EnterProgressFrame(30);
-		}
-
-		uint32 DoNotLoadExportsFlags = LOAD_Verify;
-#if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-		// if this linker already has the DeferDependencyLoads flag, then we're
-		// already loading it earlier up the load chain (don't let it invoke any
-		// deeper loads that may introduce a circular dependency)
-		DoNotLoadExportsFlags |= LOAD_DeferDependencyLoads;
-#endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-
-		if ((LoadFlags & DoNotLoadExportsFlags) == 0)
-		{
-			// Make sure we pass the property that's currently being serialized by the linker that owns the import 
-			// that triggered this LoadPackage call
-			FSerializedPropertyScope SerializedProperty(*Linker, ImportLinker ? ImportLinker->GetSerializedProperty() : Linker->GetSerializedProperty());
-			Linker->LoadAllObjects(GEventDrivenLoaderEnabled);
-
-			// @todo: remove me when loading can be self-contained (and EndLoad doesn't check for IsInAsyncLoadingThread) or there's just one loading path
-			// If we start a non-async loading during async loading and the serialization context is not associated with any other package and
-			// doesn't come from an async package, queue this package to be async loaded, otherwise we'll end up not loading its exports
-			if (!Linker->AsyncRoot && LoadContext->GetBeginLoadCount() == 1 && IsInAsyncLoadingThread())
-			{
-				LoadPackageAsync(Linker->LinkerRoot->GetName());
-			}
-		}
-		else
-		{
-			bFullyLoadSkipped = true;
-		}
-
-		if (SlowTask)
-		{
-			SlowTask->EnterProgressFrame(30);
-		}
-
-		Linker->FinishExternalReadDependencies(0.0);
-
-		EndLoadAndCopyLocalizationGatherFlag();
-
-#if WITH_EDITOR
-		UE::SetIsEditorLoadingPackage(IsEditorLoadingPackage.GetOriginalValue());
-#endif
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// ScriptSHAHash is no longer supported; delete this if block when deleting it.
-		if (bHasScriptSHAHash)
-		{
-			uint8 LoadedScriptSHA[20];
-			Linker->GetScriptSHAKey(LoadedScriptSHA);
-			if (FMemory::Memcmp(SavedScriptSHA, LoadedScriptSHA, 20) != 0)
-			{
-				appOnFailSHAVerification(*Linker->GetPackagePath().GetLocalFullPath(), false);
-			}
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		Linker->Flush();
-
-		if (!FPlatformProperties::RequiresCookedData())
-		{
-			// Flush cache on uncooked platforms to free precache memory
-			Linker->FlushCache();
-		}
-
-		// With UE and single asset per package, we load so many packages that some platforms will run out
-		// of file handles. So, this will close the package, but just things like bulk data loading will
-		// fail, so we only currently do this when loading on consoles.
-		// The only exception here is when we're in the middle of async loading where we can't reset loaders yet. This should only happen when
-		// doing synchronous load in the middle of streaming.
-		if (FPlatformProperties::RequiresCookedData())
-		{
-			if (!IsInAsyncLoadingThread())
-			{				
-				if (GGameThreadLoadCounter == 0)
-				{
-					// Sanity check to make sure that Linker is the linker that loaded our Result package or the linker has already been detached
-					check(!Result || Result->GetLinker() == Linker || Result->GetLinker() == nullptr);
-					if (Result && Linker->HasLoader())
-					{
-						ResetLoaders(Result);
-					}
-					// Reset loaders could have already deleted Linker so guard against deleting stale pointers
-					if (Result && Result->GetLinker())
-					{
-						Linker->DestroyLoader();
-					}
-					// And make sure no one can use it after it's been deleted
-					Linker = nullptr;
-				}
-				// Async loading removes delayed linkers on the game thread after streaming has finished
-				else
-				{
-					LoadContext->AddDelayedLinkerClosePackage(Linker);
-				}
-			}
-			else
-			{
-				LoadContext->AddDelayedLinkerClosePackage(Linker);
-			}
+			Result = FindObjectFast<UPackage>(nullptr, NewPackageName.PackageName);
 		}
 	}
-
-	if (!bFullyLoadSkipped)
-	{
-		// Mark package as loaded.
-		Result->SetFlags(RF_WasLoaded);
-	}
-
-	BroadcastEndLoad(MoveTemp(LoadedPackages));
 	return Result;
 }
 

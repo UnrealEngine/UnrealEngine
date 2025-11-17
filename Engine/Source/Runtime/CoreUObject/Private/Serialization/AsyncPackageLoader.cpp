@@ -217,57 +217,20 @@ void InitAsyncThread()
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 	
-	bool bCommandLineDisabled = FParse::Param(FCommandLine::Get(), TEXT("NoZenLoader"));
-
-	if (FIoDispatcher::IsInitialized())
+	if (!FIoDispatcher::IsInitialized())
 	{
-		bool bSettingsEnabled = false;
-		bool bCommandLineEnabled = false;
-		bool bHasUseIoStoreParamInEditor = false;
-#if WITH_EDITOR
-		// enable zenloader by default in editor case
-		bSettingsEnabled = true;
-
-		bCommandLineEnabled = FParse::Param(FCommandLine::Get(), TEXT("ZenLoader"));
-		check(GConfig);
-		GConfig->GetBool(TEXT("/Script/Engine.EditorStreamingSettings"), TEXT("s.ZenLoaderEnabled"), bSettingsEnabled, GEngineIni);
-		bHasUseIoStoreParamInEditor = UE_FORCE_USE_IOSTORE || FParse::Param(FCommandLine::Get(), TEXT("UseIoStore"));
-#endif
-		FIoDispatcher& IoDispatcher = FIoDispatcher::Get();
-		const bool bHasScriptObjectsChunk = FIoDispatcherInternal::HasPackageData();
-
-		// If there is no IODispatcher data, enable the loose file loading path for zenloader so 
-		// the user can attempt to find content on disk, otherwise they will have no loading capabilities
-		if (!bHasScriptObjectsChunk)
-		{
-			FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled = true;
-		}
-		if (!bCommandLineDisabled && (bSettingsEnabled || bCommandLineEnabled))
-		{
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
-		}
-		else if (bHasScriptObjectsChunk)
-		{
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(IoDispatcher));
-		}
+		FIoDispatcher::Initialize();
+		GIoDispatcherInitializedByLoader = true;
 	}
-	if (!GPackageLoader.IsValid())
+
+	// If there is no IODispatcher data, enable the loose file loading path for zenloader so 
+	// the user can attempt to find content on disk, otherwise they will have no loading capabilities
+	if (!FIoDispatcherInternal::HasPackageData())
 	{
-		if (GUseOldLoaderAsFallback || bCommandLineDisabled)
-		{
-			GPackageLoader = MakeUnique<FAsyncLoadingThread>(/** ThreadIndex = */ 0);
-		}
-		else
-		{
-			if (!FIoDispatcher::IsInitialized())
-			{
-				FIoDispatcher::Initialize();
-				GIoDispatcherInitializedByLoader = true;
-			}
-
-			GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
-		}
+		FAsyncLoadingThreadSettings::Get().bLooseFileLoadingEnabled = true;
 	}
+
+	GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
 
 #if UE_AUTORTFM_ENABLED
 	// If we are using AutoRTFM we need to layer a transactionally safe package loader over
@@ -639,15 +602,6 @@ static FPackagePath GetLoadPackageAsyncPackagePath(FStringView InPackageNameOrFi
 	}
 
 	return PackagePath;
-}
-
-bool ShouldAlwaysLoadPackageAsync(const FPackagePath& InPackagePath)
-{
-	if (!GPackageLoader)
-	{
-		return false;
-	}
-	return GPackageLoader->ShouldAlwaysLoadPackageAsync(InPackagePath);
 }
 
 int32 LoadPackageAsync(const FPackagePath& InPackagePath, FLoadPackageAsyncOptionalParams InOptionalParams)

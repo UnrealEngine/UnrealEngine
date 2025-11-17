@@ -150,24 +150,3 @@ private:
 
 	FLinkerLoad* OwnerLinker;
 };
-
-/**
- * The Linker export archive converts Export relative offsets
- * to file relative offsets when exports are cooked to separate
- * archives.
- */
-class FLinkerExportArchive final
-	: public FArchiveProxy
-{
-public:
-	FLinkerExportArchive(class FLinkerLoad& InLinker, int64 InExportSerialOffset, int64 InExportSerialSize);
-
-	COREUOBJECT_API virtual int64 Tell() override;
-	COREUOBJECT_API virtual void Seek(int64 Position) override;
-
-private:
-	int64 ExportSerialOffset;
-	int64 ExportSerialSize;
-	bool bExportsCookedToSeparateArchive;
-};
-

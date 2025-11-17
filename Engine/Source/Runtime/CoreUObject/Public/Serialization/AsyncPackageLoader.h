@@ -42,12 +42,14 @@ extern const FName PrestreamPackageClassNameLoad;
 /** Returns true if we're inside a FGCScopeGuard */
 extern bool IsGarbageCollectionLocked();
 
+UE_DEPRECATED(5.8, "This method will be removed.")
 bool IsNativeCodePackage(UPackage* Package);
 
 /** Checks if the object can have PostLoad called on the Async Loading Thread */
 bool CanPostLoadOnAsyncLoadingThread(UObject* Object);
 
 template <typename T>
+UE_DEPRECATED(5.8, "This method will be removed.")
 void ClearFlagsAndDissolveClustersFromLoadedObjects(T& LoadedObjects)
 {
 	const EObjectFlags ObjectLoadFlags = RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_WasLoaded;
@@ -101,7 +103,8 @@ public:
 
 	virtual void StartThread() = 0;
 
-	virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) = 0;
+	UE_DEPRECATED(5.8, "This method will be removed.")
+	virtual bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) { return true; }
 
 	/**
 	 * Asynchronously load a package.
