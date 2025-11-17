@@ -56,11 +56,27 @@ namespace UE::Interchange::Private
 			}
 		}
 
+		bool ComputeTangent(const ufbx_tangent& Tangent, const float ScaleValue, float& OutTangent, float& OutTangentWeight)
+		{
+			if (FMath::IsNearlyZero(Tangent.dx))
+			{
+				return false;
+			}
+
+			// ufbx computes tangent dx/dy as
+			// Tangent.dx = Weight*Delta
+			// Tangent.dy = Tangent.dx * Slope
+			// also, see UE::Curves::WeightedEvalForTwoKeys for cubic curve evaluation
+
+			const float Slope = (Tangent.dy / Tangent.dx) * ScaleValue;
+			OutTangent = Slope;
+			OutTangentWeight = FMath::Sqrt(FMath::Square(Tangent.dx) + FMath::Square(Tangent.dx*Slope));
+			return true;
+		};
+
 		// inspired by UE::Interchange::Private::ImportCurve - Engine/Plugins/Interchange/Runtime/Source/Parsers/Fbx/Private/FbxAnimation.cpp
 		void ConvertCurve(const ufbx_anim_curve& SourceFloatCurves, const float ScaleValue, TArray<FInterchangeCurveKey>& DestinationFloatCurve)
 		{
-			const float DefaultCurveWeight = FbxAnimCurveDef::sDEFAULT_WEIGHT;
-			
 			int32 KeyCount = SourceFloatCurves.keyframes.count;
 			for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
 			{
@@ -73,258 +89,65 @@ namespace UE::Interchange::Private
 				InterchangeCurveKey.Time = KeyTimeValue;
 				InterchangeCurveKey.Value = Value;
 
-				const bool bIncludeOverrides = true;
-
-				// #ufbx_todo: 
-				// FbxAnimCurveDef::EWeightedMode KeyTangentWeightMode = Key.GetTangentWeightMode();
-
 				EInterchangeCurveInterpMode NewInterpMode = EInterchangeCurveInterpMode::Linear;
-				EInterchangeCurveTangentMode NewTangentMode = EInterchangeCurveTangentMode::Auto;
-				EInterchangeCurveTangentWeightMode NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
 
-				//#ufbx_todo:  tangents - investigate, implement and refine how tangents are done in ufbx compared to FBX SDK
-				float RightTangent = [Key, ScaleValue]
-				{
-					if (FMath::Abs(Key.right.dx) > UE_SMALL_NUMBER)
-					{
-						return Key.right.dy/Key.right.dx * ScaleValue;
-					}
-
-					return 0.f;
-				}();
-
-				float LeftTangent = [Key, ScaleValue]
-				{
-					if (FMath::Abs(Key.left.dx) > UE_SMALL_NUMBER)
-					{
-						 return Key.left.dy/Key.left.dx * ScaleValue; 
-					}
-
-					return 0.f;
-				}();
-
-				float RightTangentWeight = 0.0f;
-				float LeftTangentWeight = 0.0f; //This one is dependent on the previous key.
-				bool bLeftWeightActive = false;
-				bool bRightWeightActive = false;
-
-				const bool bPreviousKeyValid = KeyIndex > 0;
-				const bool bNextKeyValid = KeyIndex < KeyCount - 1;
-				float PreviousValue = 0.0f;
-				float PreviousKeyTimeValue = 0.0f;
-				float NextValue = 0.0f;
-				float NextKeyTimeValue = 0.0f;
-				if (bPreviousKeyValid)
-				{
-					const ufbx_keyframe& PreviousKey = SourceFloatCurves.keyframes[KeyIndex - 1];
-					FbxTime PreviousKeyTime = PreviousKey.time;
-					PreviousKeyTimeValue = static_cast<float>(PreviousKeyTime.GetSecondDouble());
-					PreviousValue = PreviousKey.value * ScaleValue;
-					//The left tangent is driven by the previous key. If the previous key have a the NextLeftweight or both flag weighted mode, it mean the next key is weighted on the left side
-
-					// #ufbx_todo:
-					// bLeftWeightActive = (PreviousKey.GetTangentWeightMode() & FbxAnimCurveDef::eWeightedNextLeft) > 0;
-					// if (bLeftWeightActive)
-					// {
-					// 	LeftTangentWeight = PreviousKey.GetDataFloat(FbxAnimCurveDef::eNextLeftWeight);
-					// }
-				}
-				if (bNextKeyValid)
-				{
-					const ufbx_keyframe& NextKey = SourceFloatCurves.keyframes[KeyIndex + 1];
-					FbxTime NextKeyTime = NextKey.time;
-					NextKeyTimeValue = static_cast<float>(NextKeyTime.GetSecondDouble());
-					NextValue = NextKey.value * ScaleValue;
-
-					// #ufbx_todo:
-					// bRightWeightActive = (KeyTangentWeightMode & FbxAnimCurveDef::eWeightedRight) > 0;
-					if (bRightWeightActive)
-					{
-						//The right tangent weight should be use only if we are not the last key since the last key do not have a right tangent.
-						//Use the current key to gather the right tangent weight
-						// #ufbx_todo: 
-						// RightTangentWeight = Key.GetDataFloat(FbxAnimCurveDef::eRightWeight);
-					}
-				}
-
-				// When this flag is true, the tangent is flat if the value has the same value as the previous or next key.
-				// FbxAnimCurveDef::ETangentMode KeyTangentMode = Key.GetTangentMode(bIncludeOverrides);
-				const bool bTangentGenericClamp = false; //(KeyTangentMode & FbxAnimCurveDef::eTangentGenericClamp);
-				//Time independent tangent this is consider has a spline tangent key
-				const bool bTangentGenericTimeIndependent = true; //(KeyTangentMode & FbxAnimCurveDef::ETangentMode::eTangentGenericTimeIndependent);
-				// When this flag is true, the tangent is flat if the value is outside of the [previous key, next key] value range.
-				//Clamp progressive is (eTangentGenericClampProgressive |eTangentGenericTimeIndependent)
-				const bool bTangentGenericClampProgressive = true; //(KeyTangentMode & FbxAnimCurveDef::ETangentMode::eTangentGenericClampProgressive) == FbxAnimCurveDef::ETangentMode::eTangentGenericClampProgressive;
-				// if (KeyTangentMode & FbxAnimCurveDef::eTangentGenericBreak)
-				// {
-				// 	NewTangentMode = EInterchangeCurveTangentMode::Break;
-				// }
-				// else if (KeyTangentMode & FbxAnimCurveDef::eTangentUser)
-				// {
-				// 	NewTangentMode = EInterchangeCurveTangentMode::User;
-				// }
-
-				
 				switch (Key.interpolation)
 				{
-					// #ufbx_todo: distinguish two const interps
-				case UFBX_INTERPOLATION_CONSTANT_NEXT://! Constant value until next key.
-				case UFBX_INTERPOLATION_CONSTANT_PREV://! Constant value until next key.
+					// #ufbx_todo: distinguish two const interps?
+				case UFBX_INTERPOLATION_CONSTANT_NEXT:
+				case UFBX_INTERPOLATION_CONSTANT_PREV:
 					NewInterpMode = EInterchangeCurveInterpMode::Constant;
 					break;
-				case UFBX_INTERPOLATION_LINEAR://! Linear progression to next key.
+				case UFBX_INTERPOLATION_LINEAR:
 					NewInterpMode = EInterchangeCurveInterpMode::Linear;
 					break;
-				case UFBX_INTERPOLATION_CUBIC://! Cubic progression to next key.
-					NewInterpMode = EInterchangeCurveInterpMode::Cubic;
-					// get tangents
+				case UFBX_INTERPOLATION_CUBIC:
 					{
-						bool bIsFlatTangent = false;
-						bool bIsComputedTangent = false;
-						if (bTangentGenericClampProgressive)
+						NewInterpMode = EInterchangeCurveInterpMode::Cubic;
+						EInterchangeCurveTangentMode NewTangentMode = EInterchangeCurveTangentMode::User;
+						EInterchangeCurveTangentWeightMode NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
+
+						float RightTangent = 0.0f;
+						float LeftTangent = 0.0f;
+						float RightTangentWeight = 0.0f;
+						float LeftTangentWeight = 0.0f;
+
+						if (ComputeTangent(Key.left, ScaleValue, LeftTangent, LeftTangentWeight))
 						{
-							if (bPreviousKeyValid && bNextKeyValid)
+							if (KeyIndex > 0)
 							{
-								const float PreviousNextHalfDelta = (NextValue - PreviousValue) * 0.5f;
-								const float PreviousNextAverage = PreviousValue + PreviousNextHalfDelta;
-								// If the value is outside of the previous-next value range, the tangent is flat.
-								bIsFlatTangent = FMath::Abs(Value - PreviousNextAverage) >= FMath::Abs(PreviousNextHalfDelta);
-							}
-							else
-							{
-								//Start/End tangent with the ClampProgressive flag are flat.
-								bIsFlatTangent = true;
+								NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedArrive;
 							}
 						}
-						else if (bTangentGenericClamp && (bPreviousKeyValid || bNextKeyValid))
+						
+						if (ComputeTangent(Key.right, ScaleValue, RightTangent, RightTangentWeight))
 						{
-							if (bPreviousKeyValid && PreviousValue == Value)
+							if (KeyIndex < KeyCount-1)
 							{
-								bIsFlatTangent = true;
-							}
-							if (bNextKeyValid)
-							{
-								bIsFlatTangent |= Value == NextValue;
-							}
-						}
-						else if (bTangentGenericTimeIndependent)
-						{
-							//Spline tangent key, because bTangentGenericClampProgressive include bTangentGenericTimeIndependent, we must treat this case after bTangentGenericClampProgressive
-							if (KeyCount == 1)
-							{
-								bIsFlatTangent = true;
-							}
-							else
-							{
-								//Spline tangent key must be User mode since we want to keep the tangents provide by the fbx key left and right derivatives
-								NewTangentMode = EInterchangeCurveTangentMode::User;
+								NewTangentWeightMode = NewTangentWeightMode == EInterchangeCurveTangentWeightMode::WeightedArrive
+								   ? EInterchangeCurveTangentWeightMode::WeightedBoth
+								   : EInterchangeCurveTangentWeightMode::WeightedLeave;
 							}
 						}
 
-						if (bIsFlatTangent)
-						{
-							RightTangent = 0;
-							LeftTangent = 0;
-							//To force flat tangent we need to set the tangent mode to user
-							NewTangentMode = EInterchangeCurveTangentMode::User;
-						}
+						// #ufbx_todo: possible to optimize curve by checking value, tangents and tangent weights for equality, in case cubic curve segment is actually constant/linear
+						// 
+						InterchangeCurveKey.TangentMode = NewTangentMode;
+						InterchangeCurveKey.TangentWeightMode = NewTangentWeightMode;
 
+						InterchangeCurveKey.ArriveTangent = LeftTangent;
+						InterchangeCurveKey.LeaveTangent = RightTangent;
+						InterchangeCurveKey.ArriveTangentWeight = LeftTangentWeight;
+						InterchangeCurveKey.LeaveTangentWeight = RightTangentWeight;
 					}
 					break;
+				default: ;
 				}
 
-				//auto with weighted give the wrong result, so when auto is weighted we set user mode and set the Right tangent equal to the left tangent.
-				//Auto has only the left tangent set
-				if (NewTangentMode == EInterchangeCurveTangentMode::Auto && (bLeftWeightActive || bRightWeightActive))
-				{
-
-					NewTangentMode = EInterchangeCurveTangentMode::User;
-					RightTangent = LeftTangent;
-				}
-
-				if (NewTangentMode != EInterchangeCurveTangentMode::Auto)
-				{
-					const bool bEqualTangents = FMath::IsNearlyEqual(LeftTangent, RightTangent);
-					//If tangents are different then broken.
-					if (bEqualTangents)
-					{
-						NewTangentMode = EInterchangeCurveTangentMode::User;
-					}
-					else
-					{
-						NewTangentMode = EInterchangeCurveTangentMode::Break;
-					}
-				}
-
-				//Only cubic interpolation allow weighted tangents
-				if (Key.interpolation == UFBX_INTERPOLATION_CUBIC)
-				{
-					if (bLeftWeightActive && bRightWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedBoth;
-					}
-					else if (bLeftWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedArrive;
-						RightTangentWeight = DefaultCurveWeight;
-					}
-					else if (bRightWeightActive)
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedLeave;
-						LeftTangentWeight = DefaultCurveWeight;
-					}
-					else
-					{
-						NewTangentWeightMode = EInterchangeCurveTangentWeightMode::WeightedNone;
-						LeftTangentWeight = DefaultCurveWeight;
-						RightTangentWeight = DefaultCurveWeight;
-					}
-
-					auto ComputeWeightInternal = [](float TimeA, float TimeB, const float TangentSlope, const float TangentWeight)
-					{
-						const float X = TimeA - TimeB;
-						const float Y = TangentSlope * X;
-						return FMath::Sqrt(X * X + Y * Y) * TangentWeight;
-					};
-
-					if (!FMath::IsNearlyZero(LeftTangentWeight))
-					{
-						if (bPreviousKeyValid)
-						{
-							LeftTangentWeight = ComputeWeightInternal(KeyTimeValue, PreviousKeyTimeValue, LeftTangent, LeftTangentWeight);
-						}
-						else
-						{
-							LeftTangentWeight = 0.0f;
-						}
-					}
-
-					if (!FMath::IsNearlyZero(RightTangentWeight))
-					{
-						if (bNextKeyValid)
-						{
-							RightTangentWeight = ComputeWeightInternal(NextKeyTimeValue, KeyTimeValue, RightTangent, RightTangentWeight);
-						}
-						else
-						{
-							RightTangentWeight = 0.0f;
-						}
-					}
-				}
-
-				const bool bForceDisableTangentRecompute = false; //No need to recompute all the tangents of the curve every time we change de key.
 				InterchangeCurveKey.InterpMode = NewInterpMode;
-				InterchangeCurveKey.TangentMode = NewTangentMode;
-				InterchangeCurveKey.TangentWeightMode = NewTangentWeightMode;
-
-				InterchangeCurveKey.ArriveTangent = LeftTangent;
-				InterchangeCurveKey.LeaveTangent = RightTangent;
-				InterchangeCurveKey.ArriveTangentWeight = LeftTangentWeight;
-				InterchangeCurveKey.LeaveTangentWeight = RightTangentWeight;
 			}
 		}
 
-		// UE::Interchange::Private::CreateTrackNodeUid
 		FString CreateTrackNodeUid(const FString& JointUid, const int32 AnimationIndex)
 		{
 			FString TrackNodeUid = TEXT("\\SkeletalAnimation\\") + JointUid + TEXT("\\") + FString::FromInt(AnimationIndex);
@@ -416,6 +239,7 @@ namespace UE::Interchange::Private
 		// #ufbx_todo: FAnimationPayloadContext::InternalFetchCurveNodePayloadToFile does some pivot handling, see ResetPivotsPrePostRotationsAndSetRotationOrder
 
 		// ufbx doesn't convert transform curve data to desired coord space(or unit scale), so need to handle node transform curve mapping here
+
 		ufbx_real TranslationScaling = 1;
 
 		int32 AxisMap[3] = {0, 1, 2};

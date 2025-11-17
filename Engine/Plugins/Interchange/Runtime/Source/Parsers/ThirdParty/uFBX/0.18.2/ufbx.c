@@ -14460,8 +14460,9 @@ ufbxi_nodiscard ufbxi_noinline static int ufbxi_read_animation_curve(ufbxi_conte
 			key->left.dx = (float)(weight_left * delta);
 			key->left.dy = key->left.dx * slope_left;
 		} else {
-			key->left.dx = 0.0f;
-			key->left.dy = 0.0f;
+			double delta = 1.0;
+			key->left.dx = (float)(weight_left * delta);
+			key->left.dy = key->left.dx * slope_left;
 		}
 
 		if (next_time > key->time) {
@@ -14469,8 +14470,9 @@ ufbxi_nodiscard ufbxi_noinline static int ufbxi_read_animation_curve(ufbxi_conte
 			key->right.dx = (float)(weight_right * delta);
 			key->right.dy = key->right.dx * slope_right;
 		} else {
-			key->right.dx = 0.0f;
-			key->right.dy = 0.0f;
+			double delta = 1.0;
+			key->right.dx = (float)(weight_right * delta);
+			key->right.dy = key->right.dx * slope_right;
 		}
 
 		slope_left = next_slope_left;
