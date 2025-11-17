@@ -26,14 +26,6 @@ namespace UE::Core::ArrayView::Private
 	template <typename T, typename ElementType>
 	constexpr bool TIsCompatibleElementType_V =std::is_convertible_v<T**, ElementType* const*>;
 
-	// Simply forwards to an unqualified GetData(), but can be called from within TArrayView
-	// where GetData() is already a member and so hides any others.
-	template <typename T>
-	UE_FORCEINLINE_HINT constexpr auto GetDataHelper(T&& Arg) -> decltype(GetData(Forward<T>(Arg)))
-	{
-		return GetData(Forward<T>(Arg));
-	}
-
 	// Gets the data from the passed argument and proceeds to reinterpret the resulting elements
 	template <typename T>
 	inline decltype(auto) GetReinterpretedDataHelper(T&& Arg)
@@ -59,7 +51,7 @@ namespace UE::Core::ArrayView::Private
 		template <typename T>
 		static constexpr decltype(auto) GetData(T&& Arg)
 		{
-			return UE::Core::ArrayView::Private::GetDataHelper(Forward<T>(Arg));
+			return GetDataHelper(Forward<T>(Arg));
 		}
 	};
 
@@ -260,7 +252,7 @@ public:
 	 * The caller is responsible for ensuring that the view does not outlive the initializer list.
 	 */
 	[[nodiscard]] constexpr TArrayView(std::initializer_list<ElementType> List UE_LIFETIMEBOUND)
-		: DataPtr(UE::Core::ArrayView::Private::GetDataHelper(List))
+		: DataPtr(GetDataHelper(List))
 		, ArrayNum(GetNum(List))
 	{
 		static_assert(std::is_const_v<ElementType>, "Only views of const elements can bind to initializer lists");
@@ -836,11 +828,11 @@ public:
 	 * @returns True if this array view's contents and the other ranged type match. False otherwise.
 	 */
 	template <typename RangeType>
-		requires (std::is_convertible_v<decltype(UE::Core::ArrayView::Private::GetDataHelper(std::declval<RangeType&>())), const ElementType*>)
+		requires (std::is_convertible_v<decltype(GetDataHelper(std::declval<RangeType&>())), const ElementType*>)
 	[[nodiscard]] bool UEOpEquals(RangeType&& Rhs) const
 	{
 		auto Count = GetNum(Rhs);
-		return Count == ArrayNum && CompareItems(DataPtr, UE::Core::ArrayView::Private::GetDataHelper(Rhs), Count);
+		return Count == ArrayNum && CompareItems(DataPtr, GetDataHelper(Rhs), Count);
 	}
 
 private:

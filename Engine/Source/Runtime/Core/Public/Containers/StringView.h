@@ -27,14 +27,7 @@
 
 namespace UE::Core::Private
 {
-	/** Allow GetData to called unqualified from a scope with its own overload of GetData. */
-	template <typename... ArgTypes>
-	constexpr inline auto StringViewGetData(ArgTypes&&... Args) -> decltype(GetData(Forward<ArgTypes>(Args)...))
-	{
-		return GetData(Forward<ArgTypes>(Args)...);
-	}
-
-	template<UE::CCharType CharType>
+	template <UE::CCharType CharType>
 	constexpr int32 StringLength(const CharType* InString)
 	{
 		int32 Count = 0;
@@ -148,7 +141,7 @@ public:
 		// !std::is_pointer is used here to force the pointer constructor to be used when passed an array or pointer.
 		requires (!std::is_pointer_v<std::decay_t<CharRangeType>> && UE::CCompatibleStringViewable<CharRangeType, CharType>)
 	[[nodiscard]] constexpr inline TStringView(const CharRangeType& InRange UE_LIFETIMEBOUND)
-		: DataPtr((const CharType*)UE::Core::Private::StringViewGetData(InRange))
+		: DataPtr((const CharType*)GetDataHelper(InRange))
 		, Size(IntCastChecked<int32>(GetNum(InRange)))
 	{
 	}

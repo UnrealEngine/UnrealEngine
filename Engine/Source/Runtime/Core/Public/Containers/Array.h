@@ -426,14 +426,6 @@ private:
 
 namespace UE::Core::Private
 {
-	// Simply forwards to an unqualified GetData(), but can be called from within a container or view
-	// where GetData() is already a member and so hides any others.
-	template <typename T>
-	[[nodiscard]] UE_FORCEINLINE_HINT decltype(auto) GetDataHelper(T&& Arg)
-	{
-		return GetData(Forward<T>(Arg));
-	}
-
 	template <typename FromArrayType, typename ToArrayType>
 	UE_NODEBUG [[nodiscard]] constexpr bool CanMoveTArrayPointersBetweenArrayTypes()
 	{
@@ -507,7 +499,6 @@ namespace UE::Core::Private
 		return Result;
 	}
 
-	
 	// Called only when we KNOW we are going to do a realloc increasing by 1.
 	// In this case, we know that max == num and can simplify things in a very 
 	// hot location in the code.
@@ -756,7 +747,7 @@ namespace UE::Core::Private
 		}
 		ArrayMax = NewMax;
 	}
-}
+} // namespace UE::Core::Private
 
 
 /**
@@ -2603,7 +2594,7 @@ public:
 
 		// Allocate memory for the new elements.
 		SizeType Pos = AddUninitialized(SourceCount);
-		ConstructItems<ElementType>((void*)(GetData() + Pos), UE::Core::Private::GetDataHelper(Source), SourceCount);
+		ConstructItems<ElementType>((void*)(GetData() + Pos), GetDataHelper(Source), SourceCount);
 	}
 
 	/**

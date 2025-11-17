@@ -93,6 +93,16 @@ constexpr const T* GetData(std::initializer_list<T> List)
 }
 
 /**
+ * Forwards to an unqualified GetData(), but can be called from within a scope
+ * where GetData() is a member and hides any other
+ */
+template <typename T>
+[[nodiscard]] UE_REWRITE constexpr auto GetDataHelper(T&& Arg) -> decltype(GetData((T&&)Arg))
+{
+	return GetData((T&&)Arg);
+}
+
+/**
 * Generically gets the number of items in a contiguous container
 */
 template <
