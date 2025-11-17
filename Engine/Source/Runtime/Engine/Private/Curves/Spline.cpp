@@ -112,6 +112,13 @@ FAutoConsoleVariableRef CVarSkipDoubleUpdate(
 	TEXT("When true, skip updating the spline twice if UpdateSpline with parameters is called.")
 );
 
+bool GSkipRebuildingLegacyCurvesInUpdate = true;
+FAutoConsoleVariableRef CVarSkipRebuildingLegacyCurvesInUpdate(
+	TEXT("Spline.SkipRebuildingLegacyCurvesInUpdate"),
+	GSkipRebuildingLegacyCurvesInUpdate,
+	TEXT("When true, only mark legacy curves as dirty in UdpateSpline rather than rebuilding immediately.")
+);
+
 }
 
 UE::Geometry::Spline::EParameterizationPolicy GetParameterizationPolicy()
@@ -2574,8 +2581,15 @@ void FNewSpline::UpdateSpline()
 
     MarkReparamTableDirty();
 
-	// Updates legacy curves based on points, never evaluates internal spline.
-    RebuildLegacyCurves();					
+	if (UE::Spline::GSkipRebuildingLegacyCurvesInUpdate)
+	{
+		MarkLegacyCurvesDirty();
+	}
+	else
+	{
+		// Updates legacy curves based on points, never evaluates internal spline.
+		RebuildLegacyCurves();
+	}
 }
 
 void FNewSpline::UpdateSpline(const FSpline::FUpdateSplineParams& Params)
