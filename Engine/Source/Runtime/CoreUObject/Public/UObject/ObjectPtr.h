@@ -94,7 +94,7 @@ public:
 	}
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
+#if !UE_OBJECT_HANDLE_IS_OBJECT_PTR
 	[[nodiscard]] explicit FORCEINLINE FObjectPtr(FObjectHandle Handle)
 		: Handle(Handle)
 	{
