@@ -1937,12 +1937,6 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 								// Serialize the value if it contains a struct or enum because only those may contain an unknown property.
 								if (bSerializeValue)
 								{
-#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
-									// The Link call above may have preloaded an object, which will clear
-									// bIsSerializingScriptProperties and cause the linker to stop reading
-									// tagged properties, force setting it here:
-									UnderlyingArchive.MarkScriptSerializationStart(nullptr);
-#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 									UnderlyingArchive.Seek(StartOfProperty);
 									FStructuredArchive::FSlot ValueSlotCopy = PropertyRecord.EnterField(TEXT("Value"));
 									void* TempData = TempProperty->AllocateAndInitializeValue();

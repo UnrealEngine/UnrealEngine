@@ -5256,6 +5256,9 @@ void FLinkerLoad::Preload( UObject* Object )
 #endif
 
 					UE::FScopedObjectSerializeContext ObjectSerializeScope(Object, *this);
+#if WITH_EDITOR
+					FGuardValue_Bitfield(bIsSerializingScriptProperties, false);
+#endif // WITH_EDITOR
 
 					if (Object->HasAnyFlags(RF_ClassDefaultObject))
 					{
