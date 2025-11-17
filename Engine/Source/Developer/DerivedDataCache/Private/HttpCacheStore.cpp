@@ -760,7 +760,7 @@ private:
 //----------------------------------------------------------------------------------------------------------
 // FHttpCacheStore::FPutPackageOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FPutPackageOp final : public FThreadSafeRefCountedObject
+class FHttpCacheStore::FPutPackageOp final : public FRefCountedObject
 {
 public:
 	struct FResponse
@@ -1140,7 +1140,7 @@ void FHttpCacheStore::FPutPackageOp::EndPut(EStatus Status)
 //----------------------------------------------------------------------------------------------------------
 // FHttpCacheStore::FGetRecordOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FGetRecordOp final : public FThreadSafeRefCountedObject
+class FHttpCacheStore::FGetRecordOp final : public FRefCountedObject
 {
 public:
 	static TRefCountPtr<FGetRecordOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner, const FSharedString& Name)
@@ -1768,7 +1768,7 @@ void FHttpCacheStore::FGetRecordOp::RecordStats(EStatus Status)
 //----------------------------------------------------------------------------------------------------------
 // FHttpCacheStore::FGetValueOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FGetValueOp final : public FThreadSafeRefCountedObject
+class FHttpCacheStore::FGetValueOp final : public FRefCountedObject
 {
 public:
 	struct FResponse
@@ -1985,7 +1985,7 @@ void FHttpCacheStore::FGetValueOp::EndGet(FResponse&& Response)
 //----------------------------------------------------------------------------------------------------------
 // FHttpCacheStore::FExistsBatchOp
 //----------------------------------------------------------------------------------------------------------
-class FHttpCacheStore::FExistsBatchOp final : public FThreadSafeRefCountedObject
+class FHttpCacheStore::FExistsBatchOp final : public FRefCountedObject
 {
 public:
 	static TRefCountPtr<FExistsBatchOp> New(FHttpCacheStore& CacheStore, IRequestOwner& Owner)

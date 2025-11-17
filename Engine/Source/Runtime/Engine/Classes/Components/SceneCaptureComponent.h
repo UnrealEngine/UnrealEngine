@@ -32,7 +32,7 @@ struct FSceneCaptureViewInfo : public FSceneViewProjectionData
 
 #if WITH_EDITORONLY_DATA
 /** Editor only structure for gathering memory size */
-struct FSceneCaptureMemorySize : public FThreadSafeRefCountedObject
+struct FSceneCaptureMemorySize : public FRefCountedObject
 {
 	uint64 Size = 0;
 };

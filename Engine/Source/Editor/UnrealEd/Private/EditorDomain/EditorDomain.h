@@ -197,7 +197,7 @@ private:
 	 * Reference-counted struct holding the locks used for multithreaded synchronization.
 	 * Shared with Archives and other helpers that might outlive *this.
 	 */
-	class FLocks : public FThreadSafeRefCountedObject
+	class FLocks : public FRefCountedObject
 	{
 	public:
 		FLocks(FEditorDomain& InOwner);
@@ -208,7 +208,7 @@ private:
 	 * Data about which domain a package comes from. Multiple queries of the same
 	 * package have to align (for e.g. BulkData offsets) so we have to keep track of this.
 	 */
-	struct FPackageSource : public FThreadSafeRefCountedObject
+	struct FPackageSource : public FRefCountedObject
 	{
 		FPackageSource()
 			: bHasSaved(false), bHasLoaded(false), bHasQueriedCatalog(false), bLoadedAfterCatalogLoaded(false)

@@ -868,7 +868,7 @@ namespace VulkanRHI
 		void ProcessPendingUBFrees(bool bForce);
 	};
 
-	class FStagingBuffer : public FThreadSafeRefCountedObject
+	class FStagingBuffer : public FRefCountedObject
 	{
 	public:
 		FStagingBuffer(FVulkanDevice* InDevice);

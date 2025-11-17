@@ -2989,7 +2989,7 @@ void FFileSystemCacheStore::UpdateStatus()
 
 bool FFileSystemCacheStore::RunInitialSpeedTest(const FFileSystemCacheStoreParams& Params, FDerivedDataCacheSpeedStats& OutSpeedStats)
 {
-	struct FSpeedTestState : public FThreadSafeRefCountedObject
+	struct FSpeedTestState : public FRefCountedObject
 	{
 		FDerivedDataCacheSpeedStats SpeedStats;
 		std::atomic<uint32> NumLatencyTestsCompleted = 0;

@@ -50,7 +50,7 @@ using FVulkanSyncPointRef = TRefCountPtr<FVulkanSyncPoint>;
 // Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
 // Use FVulkanSyncPoint::Create() to make a new sync point and hold a reference to it via a FVulkanSyncPointRef object.
 //
-class FVulkanSyncPoint final : public FThreadSafeRefCountedObject
+class FVulkanSyncPoint final : public FRefCountedObject
 {
 	friend FVulkanDynamicRHI;
 	friend FVulkanQueue;

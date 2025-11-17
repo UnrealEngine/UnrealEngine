@@ -18,7 +18,7 @@ namespace UE::UAF
 
 	// Our baked abstract skeleton binding data
 	// This class is ref counted and all named/typed sets increment/decrement its ref count
-	class FAttributeBindingData : public FThreadSafeRefCountedObject
+	class FAttributeBindingData : public FRefCountedObject
 	{
 	public:
 		using NamedSetMapType = TSortedMap<FName, FAttributeNamedSet*, FDefaultAllocator, FNameFastLess>;
@@ -93,7 +93,7 @@ namespace UE::UAF
 		// Returns a collection of the default attribute values for the specified named set
 		[[nodiscard]] UE_API FAttributeCollectionPtr GetDefaultAttributeValues(FName SetName) const;
 
-		// FThreadSafeRefCountedObject API
+		// FRefCountedObject API
 		UE_API uint32 Release() const;
 
 	private:

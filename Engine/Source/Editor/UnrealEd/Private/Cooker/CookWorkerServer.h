@@ -58,7 +58,7 @@ struct FAssignPackageExtraData
 };
 
 /** Class in a Director process that communicates over a Socket with FCookWorkerClient in a CookWorker process. */
-class FCookWorkerServer : public FThreadSafeRefCountedObject
+class FCookWorkerServer : public FRefCountedObject
 {
 public:
 	FCookWorkerServer(FCookDirector& InDirector, int32 InProfileId, FWorkerId InWorkerId);

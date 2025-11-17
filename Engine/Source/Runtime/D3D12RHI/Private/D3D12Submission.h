@@ -73,7 +73,7 @@ struct FD3D12ResolvedFence
 // Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
 // Use FD3D12SyncPoint::Create() to make a new sync point and hold a reference to it via a FD3D12SyncPointRef object.
 //
-class FD3D12SyncPoint final : public FThreadSafeRefCountedObject
+class FD3D12SyncPoint final : public FRefCountedObject
 {
 	friend FD3D12DynamicRHI;
 	friend FD3D12Queue;

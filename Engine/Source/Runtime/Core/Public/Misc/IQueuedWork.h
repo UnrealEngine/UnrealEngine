@@ -31,7 +31,7 @@ ENUM_CLASS_FLAGS(EQueuedWorkFlags);
 * This interface can be used to track some data between the individual function invokations of the FQueuedThreadPool
 * Usually it is used to store some internal state to support cancellation without having to look it up from a map.
 */
-class IQueuedWorkInternalData : public FThreadSafeRefCountedObject
+class IQueuedWorkInternalData : public FRefCountedObject
 {
 public:
 	/**

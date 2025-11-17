@@ -235,7 +235,7 @@ public:
 ENUM_CLASS_FLAGS(IPackageWriter::EWriteOptions);
 
 /** Struct containing hashes computed during cooked package writing. */
-struct FPackageHashes : FThreadSafeRefCountedObject
+struct FPackageHashes : FRefCountedObject
 {
 	/** Hashes for each chunk saved by the package. */
 	TMap<FIoChunkId, FIoHash> ChunkHashes;

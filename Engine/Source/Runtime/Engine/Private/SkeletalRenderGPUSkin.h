@@ -317,7 +317,7 @@ private:
 /**
 * Pooled morph vertex buffers that store the vertex deltas.
 */
-class FMorphVertexBufferPool : public FThreadSafeRefCountedObject
+class FMorphVertexBufferPool : public FRefCountedObject
 {
 public:
 	FMorphVertexBufferPool(FSkeletalMeshRenderData* InSkelMeshRenderData, int32 InLOD, ERHIFeatureLevel::Type InFeatureLevel)

@@ -644,7 +644,7 @@ struct FGlobalDistanceFieldStreamingReadback
 	uint32 ReadbackBuffersNumPending = 0;
 };
 
-struct FPersistentGlobalDistanceFieldData : public FThreadSafeRefCountedObject
+struct FPersistentGlobalDistanceFieldData : public FRefCountedObject
 {
 	// Array of ClipmapIndex
 	TArray<int32> DeferredUpdates[GDF_Num];

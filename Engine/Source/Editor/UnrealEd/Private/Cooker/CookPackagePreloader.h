@@ -19,7 +19,7 @@ namespace UE::Cook
  * Helper class for the Load state on FPackageData. Also supports loads of other packages that depend on the owner
  * package. Handles preloading or asyncloading the package before we call LoadPackage on it.
  */
-class FPackagePreloader : public FThreadSafeRefCountedObject
+class FPackagePreloader : public FRefCountedObject
 {
 public:
 	FPackagePreloader(FPackageData& InPackageData);

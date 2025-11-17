@@ -256,7 +256,7 @@ private:
 		State = New;
 	}
 
-	struct FState : public FThreadSafeRefCountedObject
+	struct FState : public FRefCountedObject
 	{
 		TArray<T> Arr;
 	};

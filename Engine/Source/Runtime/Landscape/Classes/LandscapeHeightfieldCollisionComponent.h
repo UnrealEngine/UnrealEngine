@@ -99,7 +99,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API ULandscapeComponent* GetRenderComponent() const;
 
-	struct FHeightfieldGeometryRef : public FThreadSafeRefCountedObject
+	struct FHeightfieldGeometryRef : public FRefCountedObject
 	{
 		FGuid Guid;
 

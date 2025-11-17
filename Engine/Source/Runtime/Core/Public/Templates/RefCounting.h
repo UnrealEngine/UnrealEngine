@@ -58,7 +58,7 @@ private:
 
 /**
  * UE::Private::TTransactionalAtomicRefCount manages a transactionally-safe atomic refcount value.
- * This is used by FRefCountBase, FThreadSafeRefCountedObject and TRefCountingMixin (in thread-safe mode).
+ * This is used by FRefCountedObject and TRefCountingMixin (in thread-safe mode).
  */
 namespace UE::Private
 {
@@ -246,9 +246,7 @@ private:
 // some uses of this as a friend class declaration.
 class FRefCountBase : public FRefCountedObject {};
 
-// TODO (SOL-7350): deprecate and remove this entirely. This is a class because there are
-// some uses of this as a friend class declaration.
-class FThreadSafeRefCountedObject : public FRefCountedObject {};
+class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FThreadSafeRefCountedObject : public FRefCountedObject {};
 
 /**
  * ERefCountingMode is used select between either 'fast' or 'thread safe' ref-counting types.

@@ -19,7 +19,7 @@ namespace
 		int Value;
 	};
 
-	struct ThreadSafeRefCountedInt : public FThreadSafeRefCountedObject
+	struct ThreadSafeRefCountedInt : public FRefCountedObject
 	{
 		ThreadSafeRefCountedInt(int InValue) : Value(InValue) {}
 		int Value;

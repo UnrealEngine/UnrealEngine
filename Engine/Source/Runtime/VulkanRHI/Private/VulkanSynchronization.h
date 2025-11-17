@@ -123,7 +123,7 @@ ENUM_CLASS_FLAGS(EVulkanSemaphoreFlags);
 
 
 // Internal Vulkan Semaphore class that wrap VkSemaphore management (binary or timeline)
-class FVulkanSemaphore : public FThreadSafeRefCountedObject
+class FVulkanSemaphore : public FRefCountedObject
 {
 public:
 	FVulkanSemaphore(FVulkanDevice& InDevice, EVulkanSemaphoreFlags InFlags=EVulkanSemaphoreFlags::None, uint64 InInitialTimelineValue=0);

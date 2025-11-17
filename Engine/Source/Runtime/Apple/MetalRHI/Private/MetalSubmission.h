@@ -60,7 +60,7 @@ struct FMetalResolvedFence
 // Sync points are one-shot, meaning they represent a single timeline point, and are released after use, via ref-counting.
 // Use FMetalSyncPoint::Create() to make a new sync point and hold a reference to it via a FMetalSyncPointRef object.
 //
-class FMetalSyncPoint final : public FThreadSafeRefCountedObject
+class FMetalSyncPoint final : public FRefCountedObject
 {
 	friend FMetalDynamicRHI;
 	friend FMetalCommandQueue;

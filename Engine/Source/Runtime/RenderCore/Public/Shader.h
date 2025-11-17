@@ -517,7 +517,7 @@ private:
 	std::atomic<int32> NumRefs;
 };
 
-class FShaderMapResourceCode : public FThreadSafeRefCountedObject
+class FShaderMapResourceCode : public FRefCountedObject
 {
 public:
 #if WITH_EDITORONLY_DATA

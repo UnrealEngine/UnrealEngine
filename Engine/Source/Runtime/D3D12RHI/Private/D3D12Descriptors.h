@@ -91,7 +91,7 @@ namespace UE::D3D12Descriptors
 	void FreeOfflineCopy(FD3D12Device* Device, FD3D12OfflineDescriptor& InDescriptor, ERHIDescriptorHeapType InType);
 }
 
-struct FD3D12DescriptorHeap : public FD3D12DeviceChild, public FThreadSafeRefCountedObject
+struct FD3D12DescriptorHeap : public FD3D12DeviceChild, public FRefCountedObject
 {
 public:
 	FD3D12DescriptorHeap() = delete;

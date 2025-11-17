@@ -385,7 +385,7 @@ bool FZenCacheStore::ValidateAndPrepareReceivedValue(
 	return true;
 }
 
-class FZenCacheStore::FPutOp final : public FThreadSafeRefCountedObject
+class FZenCacheStore::FPutOp final : public FRefCountedObject
 {
 public:
 	FPutOp(FZenCacheStore& InCacheStore,
@@ -622,7 +622,7 @@ private:
 	FOnCachePutComplete OnComplete;
 };
 
-class FZenCacheStore::FGetOp final : public FThreadSafeRefCountedObject
+class FZenCacheStore::FGetOp final : public FRefCountedObject
 {
 public:
 	FGetOp(FZenCacheStore& InCacheStore,
@@ -865,7 +865,7 @@ private:
 	FOnCacheGetComplete OnComplete;
 };
 
-class FZenCacheStore::FPutValueOp final : public FThreadSafeRefCountedObject
+class FZenCacheStore::FPutValueOp final : public FRefCountedObject
 {
 public:
 	FPutValueOp(FZenCacheStore& InCacheStore,
@@ -1081,7 +1081,7 @@ private:
 	FOnCachePutValueComplete OnComplete;
 };
 
-class FZenCacheStore::FGetValueOp final : public FThreadSafeRefCountedObject
+class FZenCacheStore::FGetValueOp final : public FRefCountedObject
 {
 public:
 	FGetValueOp(FZenCacheStore& InCacheStore,
@@ -1295,7 +1295,7 @@ private:
 	FOnCacheGetValueComplete OnComplete;
 };
 
-class FZenCacheStore::FGetChunksOp final : public FThreadSafeRefCountedObject
+class FZenCacheStore::FGetChunksOp final : public FRefCountedObject
 {
 public:
 	FGetChunksOp(FZenCacheStore& InCacheStore,

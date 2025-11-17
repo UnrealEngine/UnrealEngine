@@ -176,7 +176,7 @@ private:
 };
 
 /** Container for name -> data for FPackageStreamInstancedPackage held by the PackageTracker. */
-struct FPackageStreamInstancedPackageContainer : public FThreadSafeRefCountedObject
+struct FPackageStreamInstancedPackageContainer : public FRefCountedObject
 {
 	FRWLock Lock;
 	TMap<FName, FPackageStreamInstancedPackage*> Map;
@@ -187,7 +187,7 @@ struct FPackageStreamInstancedPackageContainer : public FThreadSafeRefCountedObj
  * loaded into it. We need to handle the recording of packages imported by instanced package loads in a special manner
  * since their AssetRegistry dependencies will not be found by querying the AssetRegistry for their name.
  */
-struct FPackageStreamInstancedPackage : public FThreadSafeRefCountedObject
+struct FPackageStreamInstancedPackage : public FRefCountedObject
 {
 public:
 	// FPackageStreamInstancedPackages are only createable by FPackageTracker, and they

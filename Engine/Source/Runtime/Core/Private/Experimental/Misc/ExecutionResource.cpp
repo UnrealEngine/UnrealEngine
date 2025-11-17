@@ -85,7 +85,7 @@ FExecutionResourceContextScope::~FExecutionResourceContextScope()
 	ExecutionResourceImpl::State.Pop(LowLevelTasks::FTask::GetActiveTask());
 }
 
-class FCompositeExecutionResource : public IExecutionResource, public FThreadSafeRefCountedObject
+class FCompositeExecutionResource : public IExecutionResource, public FRefCountedObject
 {
 public:
 	FCompositeExecutionResource(const TArray<TRefCountPtr<IExecutionResource>>& InExecutionResources)
@@ -95,17 +95,17 @@ public:
 
 	FReturnedRefCountValue AddRef() const override
 	{
-		return FThreadSafeRefCountedObject::AddRef();
+		return FRefCountedObject::AddRef();
 	}
 
 	uint32 Release() const override
 	{
-		return FThreadSafeRefCountedObject::Release();
+		return FRefCountedObject::Release();
 	}
 	
 	uint32 GetRefCount() const override
 	{
-		return FThreadSafeRefCountedObject::GetRefCount();
+		return FRefCountedObject::GetRefCount();
 	}
 
 private:

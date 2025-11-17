@@ -90,7 +90,7 @@ public:
 
 struct FGfxPipelineDesc;
 
-class FVulkanShaderModule : public FThreadSafeRefCountedObject
+class FVulkanShaderModule : public FRefCountedObject
 {
 	static FVulkanDevice* Device;
 	VkShaderModule ActualShaderModule;

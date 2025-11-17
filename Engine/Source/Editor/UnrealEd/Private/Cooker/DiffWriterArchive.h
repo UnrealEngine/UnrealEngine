@@ -133,7 +133,7 @@ class FCallstacks
 {
 public:
 	/** Struct to hold the actual Serialize call callstack and any associated data */
-	struct FCallstackData : public FThreadSafeRefCountedObject
+	struct FCallstackData : public FRefCountedObject
 	{
 		/** Full callstack */
 		TUniquePtr<ANSICHAR[]> Callstack;
@@ -149,10 +149,10 @@ public:
 
 		FCallstackData() = default;
 		FCallstackData(TUniquePtr<ANSICHAR[]>&& InCallstack, uint32 InCppCallstackHash, UObject* InSerializedObject, FProperty* InSerializedProperty);
-		FCallstackData(FCallstackData&&) = delete; // FThreadSafeRefCountedObject doesn't allow it
+		FCallstackData(FCallstackData&&) = delete; // FRefCountedObject doesn't allow it
 		FCallstackData(const FCallstackData&) = delete;
 
-		FCallstackData& operator=(FCallstackData&&) = delete; // FThreadSafeRefCountedObject doesn't allow it
+		FCallstackData& operator=(FCallstackData&&) = delete; // FRefCountedObject doesn't allow it
 		FCallstackData& operator=(const FCallstackData&) = delete;
 
 		/** Converts the callstack and associated data to human readable string */

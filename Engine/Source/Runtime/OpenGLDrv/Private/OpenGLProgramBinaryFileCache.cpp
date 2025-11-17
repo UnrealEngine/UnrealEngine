@@ -165,7 +165,7 @@ namespace UE
 
 // This contains the mapping for a binary program cache file.
 // It also contains a list of programs that the cache contains.
-class FOpenGLProgramBinaryMapping : public FThreadSafeRefCountedObject
+class FOpenGLProgramBinaryMapping : public FRefCountedObject
 {
 public:
 	FOpenGLProgramBinaryMapping(TUniquePtr<IMappedFileHandle> MappedCacheFileIn, uint32 ProgramCountIfKnown) : MappedCacheFile(MoveTemp(MappedCacheFileIn)) { Content.Reserve(ProgramCountIfKnown); }
