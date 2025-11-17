@@ -443,6 +443,7 @@ FRecastNavMeshTileGenerationDebug::FRecastNavMeshTileGenerationDebug()
 	MaxTileCoordinate = FIntVector::ZeroValue;
 	bGenerateDebugTileOnly = false;
 	bCollisionGeometry = false;
+	bDynamicAreas = false;
 	HeightFieldRenderMode = EHeightFieldRenderMode::Solid;
 	bHeightfieldFromRasterization = false;
 	bHeightfieldPostInclusionBoundsFiltering = false;

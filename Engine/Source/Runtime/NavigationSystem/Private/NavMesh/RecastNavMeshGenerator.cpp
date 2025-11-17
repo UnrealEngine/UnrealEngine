@@ -2395,6 +2395,27 @@ void FRecastTileGenerator::PrepareVoxelCache(const TNavStatArray<uint8>& RawColl
 	return PrepareVoxelCache(RawCollisionCache, FBox(ForceInit), InModifier, SpanData);
 }
 
+// Deprecated
+void FRecastTileGenerator::MarkDynamicAreas(dtTileCacheLayer& Layer)
+{
+	FNavMeshBuildContext BuildContext(*this);
+	return MarkDynamicAreas(BuildContext, Layer);
+}
+
+// Deprecated
+void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer)
+{
+	FNavMeshBuildContext BuildContext(*this);
+	return MarkDynamicArea(BuildContext, Modifier, LocalToWorld, Layer);
+}
+
+// Deprecated
+void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer, const int32 AreaId, const int32* ReplaceAreaIdPtr)
+{
+	FNavMeshBuildContext BuildContext(*this);
+	return MarkDynamicArea(BuildContext, Modifier, LocalToWorld, Layer, AreaId, ReplaceAreaIdPtr);
+}
+
 void FRecastTileGenerator::PrepareVoxelCache(const TNavStatArray<uint8>& RawCollisionCache, const FBox& RecastBounds, const FCompositeNavModifier& InModifier, TNavStatArray<rcSpanCache>& SpanData)
 {
 	// tile's geometry: voxel cache (only for synchronous rebuilds)
@@ -4099,7 +4120,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	}
 
 	// Rasterize obstacles.
-	MarkDynamicAreas(*GenerationContext.Layer);
+	MarkDynamicAreas(BuildContext, *GenerationContext.Layer);
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastBuildRegions)
@@ -4548,7 +4569,7 @@ void FRecastTileGenerator::ComputeRasterizationMasks(FNavMeshBuildContext& Build
 	}
 }
 
-void FRecastTileGenerator::MarkDynamicAreas(dtTileCacheLayer& Layer)
+void FRecastTileGenerator::MarkDynamicAreas(FNavMeshBuildContext& BuildContext, dtTileCacheLayer& Layer)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastMarkAreas);
 
@@ -4584,12 +4605,12 @@ void FRecastTileGenerator::MarkDynamicAreas(dtTileCacheLayer& Layer)
 						{
 							for (const FTransform& LocalToWorld : Element.PerInstanceTransform)
 							{
-								MarkDynamicArea(AreaMod, LocalToWorld, Layer, *AreaIDPtr, ReplaceAreaIDPtr);
+								MarkDynamicArea(BuildContext, AreaMod, LocalToWorld, Layer, *AreaIDPtr, ReplaceAreaIDPtr);
 							}
 
 							if (Element.PerInstanceTransform.Num() == 0)
 							{
-								MarkDynamicArea(AreaMod, FTransform::Identity, Layer, *AreaIDPtr, ReplaceAreaIDPtr);
+								MarkDynamicArea(BuildContext, AreaMod, FTransform::Identity, Layer, *AreaIDPtr, ReplaceAreaIDPtr);
 							}
 						}
 					}
@@ -4618,12 +4639,12 @@ void FRecastTileGenerator::MarkDynamicAreas(dtTileCacheLayer& Layer)
 				{
 					for (const FTransform& LocalToWorld : Element.PerInstanceTransform)
 					{
-						MarkDynamicArea(Area, LocalToWorld, Layer, *AreaIDPtr, ReplaceIDPtr);
+						MarkDynamicArea(BuildContext, Area, LocalToWorld, Layer, *AreaIDPtr, ReplaceIDPtr);
 					}
 
 					if (Element.PerInstanceTransform.Num() == 0)
 					{
-						MarkDynamicArea(Area, FTransform::Identity, Layer, *AreaIDPtr, ReplaceIDPtr);
+						MarkDynamicArea(BuildContext, Area, FTransform::Identity, Layer, *AreaIDPtr, ReplaceIDPtr);
 					}
 				}
 			}
@@ -4638,13 +4659,13 @@ void FRecastTileGenerator::MarkDynamicAreas(dtTileCacheLayer& Layer)
 	}
 }
 
-void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer)
+void FRecastTileGenerator::MarkDynamicArea(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer)
 {
 	const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(Modifier.GetAreaClass());
 	const int32* ReplaceIDPtr = Modifier.GetAreaClassToReplace() ? AdditionalCachedData.AreaClassToIdMap.Find(Modifier.GetAreaClassToReplace()) : nullptr;
 	if (AreaIDPtr)
 	{
-		MarkDynamicArea(Modifier, LocalToWorld, Layer, *AreaIDPtr, ReplaceIDPtr);
+		MarkDynamicArea(BuildContext, Modifier, LocalToWorld, Layer, *AreaIDPtr, ReplaceIDPtr);
 	}
 }
 
@@ -4809,7 +4830,7 @@ void FRecastTileGenerator::MarkRasterizationMask(rcContext* /*BuildContext*/, rc
 	}
 }
 
-void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer, const int32 AreaID, const int32* ReplaceIDPtr)
+void FRecastTileGenerator::MarkDynamicArea(FNavMeshBuildContext& BuildContext, const FAreaNavModifier& Modifier, const FTransform& LocalToWorld, dtTileCacheLayer& Layer, const int32 AreaID, const int32* ReplaceIDPtr)
 {
 	const float ExpandBy = TileConfig.AgentRadius;
 
@@ -4828,6 +4849,23 @@ void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, con
 	{
 		return;
 	}
+
+#if RECAST_INTERNAL_DEBUG_DATA
+	const bool bAddShapesToDebugDraw = IsTileDebugActive() && TileDebugSettings.bDynamicAreas;
+	const ARecastNavMesh* RecastParentNavmesh = nullptr;
+	if (bAddShapesToDebugDraw)
+	{
+		TSharedPtr<FNavDataGenerator, ESPMode::ThreadSafe> ParentGenerator = ParentGeneratorWeakPtr.Pin();
+		if (ParentGenerator.IsValid())
+		{
+			TSharedPtr<FRecastNavMeshGenerator> RecastParentGenerator = StaticCastSharedPtr<FRecastNavMeshGenerator>(ParentGenerator);
+			if (const FRecastNavMeshGenerator* RecastNavMeshGeneratorPtr = RecastParentGenerator.Get())
+			{
+				RecastParentNavmesh = RecastNavMeshGeneratorPtr->GetOwner();
+			}
+		}
+	}
+#endif // RECAST_INTERNAL_DEBUG_DATA
 
 	const FVector::FReal* LayerRecastOrig = Layer.header->bmin;
 	switch (Modifier.GetShapeType())
@@ -4849,7 +4887,7 @@ void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, con
 			CylinderData.Height += FMath::Abs(OffsetZMid) * 2.f;
 			CylinderData.Radius += ExpandBy;
 			
-			FVector RecastPos = Unreal2RecastPoint(CylinderData.Origin);
+			const FVector RecastPos = Unreal2RecastPoint(CylinderData.Origin);
 
 			if (ReplaceIDPtr)
 			{
@@ -4859,7 +4897,16 @@ void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, con
 			else
 			{
 				dtMarkCylinderArea(Layer, LayerRecastOrig, TileConfig.cs, TileConfig.ch,
-					&(RecastPos.X), CylinderData.Radius, CylinderData.Height, IntCastChecked<unsigned char>(AreaID));			}
+					&(RecastPos.X), CylinderData.Radius, CylinderData.Height, IntCastChecked<unsigned char>(AreaID));
+			}
+
+#if RECAST_INTERNAL_DEBUG_DATA
+			if (bAddShapesToDebugDraw)
+			{
+				const FColor AreaColor = RecastParentNavmesh ? RecastParentNavmesh->GetAreaIDColor(IntCastChecked<unsigned char>(AreaID)) : FColor::White;
+				duDrawCylinderArea(&BuildContext.InternalDebugData, &(RecastPos.X), CylinderData.Radius, CylinderData.Height, AreaColor.ToPackedRGBA());
+			}
+#endif // RECAST_INTERNAL_DEBUG_DATA
 		}
 		break;
 
@@ -4887,6 +4934,14 @@ void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, con
 				dtMarkBoxArea(Layer, LayerRecastOrig, TileConfig.cs, TileConfig.ch,
 					&(RecastPos.X), &(RecastExtent.X), IntCastChecked<unsigned char>(AreaID));
 			}
+
+#if RECAST_INTERNAL_DEBUG_DATA
+			if (bAddShapesToDebugDraw)
+			{
+				const FColor AreaColor = RecastParentNavmesh ? RecastParentNavmesh->GetAreaIDColor(IntCastChecked<unsigned char>(AreaID)) : FColor::White;
+				duDrawBoxArea(&BuildContext.InternalDebugData, &(RecastPos.X), &(RecastExtent.X), AreaColor.ToPackedRGBA());
+			}
+#endif // RECAST_INTERNAL_DEBUG_DATA
 		}
 		break;
 
@@ -4934,6 +4989,14 @@ void FRecastTileGenerator::MarkDynamicArea(const FAreaNavModifier& Modifier, con
 					dtMarkConvexArea(Layer, LayerRecastOrig, TileConfig.cs, TileConfig.ch,
 						ConvexCoords.GetData(), ConvexVerts.Num(), ConvexData.MinZ, ConvexData.MaxZ, IntCastChecked<unsigned char>(AreaID));
 				}
+
+#if RECAST_INTERNAL_DEBUG_DATA
+				if (bAddShapesToDebugDraw)
+				{
+					const FColor AreaColor = RecastParentNavmesh ? RecastParentNavmesh->GetAreaIDColor(IntCastChecked<unsigned char>(AreaID)) : FColor::White;
+					duDrawConvexArea(&BuildContext.InternalDebugData,ConvexCoords.GetData(), ConvexVerts.Num(), ConvexData.MinZ, ConvexData.MaxZ, AreaColor.ToPackedRGBA());
+				}
+#endif // RECAST_INTERNAL_DEBUG_DATA
 			}
 		}
 		break;

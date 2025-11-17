@@ -375,6 +375,11 @@ struct FRecastNavMeshTileGenerationDebug
 	UPROPERTY(EditAnywhere, Category = Debug)
 	uint32 bCollisionGeometry : 1;
 
+	/** Display the nav area modifier shapes.
+	 * Note: The visualization is affected by the DrawOffset of the RecastNavmesh owner*/
+	UPROPERTY(EditAnywhere, Category = Debug)
+	uint32 bDynamicAreas : 1;
+
 	UPROPERTY(EditAnywhere, Category = Debug)
 	EHeightFieldRenderMode HeightFieldRenderMode;
 

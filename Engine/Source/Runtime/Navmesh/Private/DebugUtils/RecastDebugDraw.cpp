@@ -1093,3 +1093,37 @@ void duDebugDrawPolyMeshDetail(duDebugDraw* dd, const struct rcPolyMeshDetail& d
 	}
 	dd->end();
 }
+
+void duDrawCylinderArea(duDebugDraw* dd, const duReal* pos, const duReal radius, const duReal height, const unsigned int areaRGBAColor)
+{
+	duDebugDrawCylinderWire(dd, pos[0] - radius, pos[1], pos[2] - radius, pos[0] + radius, pos[1] + height, pos[2] + radius, duRGBA(areaRGBAColor), 4.f);
+}
+
+void duDrawBoxArea(duDebugDraw* dd, const duReal* pos, const duReal* extent, const unsigned int areaRGBAColor)
+{
+	duDebugDrawBoxWire(dd, pos[0] - extent[0], pos[1] - extent[1], pos[2] - extent[2], pos[0] + extent[0], pos[1] + extent[1], pos[2] + extent[2], duRGBA(areaRGBAColor), 4.f);
+}
+
+void duDrawConvexArea(duDebugDraw* dd, const duReal* verts, const int nverts, const duReal hmin, const duReal hmax, const unsigned int areaRGBAColor)
+{
+	dd->begin(DU_DRAW_LINES, 4.0f);
+
+	const unsigned int areaColor = duRGBA(areaRGBAColor);
+	for (int i = 0; i < nverts; ++i)
+	{
+		const duReal* vert = &verts[i*3];
+
+		// vertical line
+		dd->vertex(vert[0], hmin, vert[2], areaColor);
+		dd->vertex(vert[0], hmax, vert[2], areaColor);
+
+		// horizontal lines
+		int ni = (i+1)%nverts;
+		const duReal* nextVert = &verts[ni*3];
+		dd->vertex(vert[0], hmin, vert[2], areaColor);
+		dd->vertex(nextVert[0], hmin, nextVert[2], areaColor);
+		dd->vertex(vert[0], hmax, vert[2], areaColor);
+		dd->vertex(nextVert[0], hmax, nextVert[2], areaColor);
+	}
+	dd->end();
+}
