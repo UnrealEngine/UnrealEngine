@@ -409,6 +409,7 @@ namespace Audio
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 		void SendSubmixesAlivePing();
 		void UpdateSubmixesAlivePingTime();
+		void SendSubmixesSendLevelTraceMessages();
 
 		void RegisterSubmixEnvelopeFollowerCVars();
 		void UnregisterSubmixEnvelopeFollowerCVars();

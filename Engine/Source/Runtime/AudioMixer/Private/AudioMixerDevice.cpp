@@ -144,6 +144,15 @@ UE_TRACE_EVENT_BEGIN(Audio, SubmixAlivePing)
 	UE_TRACE_EVENT_FIELD(bool, IsMainSubmix)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, SubmixToSubmixSend)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32, ReceiverID)
+	UE_TRACE_EVENT_FIELD(float, SendLevel)
+	UE_TRACE_EVENT_FIELD(bool, IsFinalStage)
+UE_TRACE_EVENT_END()
+
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 // Link to "Audio" profiling category
@@ -440,6 +449,36 @@ namespace Audio
 		{
 			SendSubmixesAlivePing();
 			SubmixesAlivePingTimeSec = 0.0;
+		}
+	}
+
+	void FMixerDevice::SendSubmixesSendLevelTraceMessages()
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (bChannelEnabled)
+		{
+			Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
+			{
+				const FMixerSubmixPtr& Submix = SubmixPair.Value;
+				if (!Submix.IsValid())
+				{
+					return;
+				}
+
+				const Audio::FMixerSubmixPtr OutputSubmix = Submix->GetParentSubmix().Pin();
+				
+				// If this submix has no parent, send the Audio Device as the receiver ID and mark as a final stage of the chain
+				const bool bIsFinalStage = !OutputSubmix.IsValid();
+				const uint32 ReceiverID = bIsFinalStage ? DeviceID : GetTypeHash(OutputSubmix->GetPathName());
+				
+				UE_TRACE_LOG(Audio, SubmixToSubmixSend, AudioMixerChannel)
+					<< SubmixToSubmixSend.DeviceId(DeviceID)
+					<< SubmixToSubmixSend.Timestamp(FPlatformTime::Cycles64())
+					<< SubmixToSubmixSend.SenderID(GetTypeHash(Submix->GetPathName()))
+					<< SubmixToSubmixSend.ReceiverID(ReceiverID)
+					<< SubmixToSubmixSend.SendLevel(Submix->CurrentOutputVolume)
+					<< SubmixToSubmixSend.IsFinalStage(bIsFinalStage);
+			});
 		}
 	}
 
@@ -1246,6 +1285,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		UpdateSubmixesAlivePingTime();
+		SendSubmixesSendLevelTraceMessages();
 #endif //UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// notify interested parties

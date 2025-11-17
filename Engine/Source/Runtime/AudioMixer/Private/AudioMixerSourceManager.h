@@ -399,6 +399,9 @@ namespace Audio
 
 		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar  = nullptr;
+
+		double BusIsAlivePingTimeSec = 0.0;
+		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Critical section to ensure mutating effect chains is thread-safe
