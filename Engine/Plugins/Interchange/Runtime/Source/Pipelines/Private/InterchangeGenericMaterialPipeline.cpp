@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Import/Private/MaterialX/MaterialExpressions/MaterialExpressionLuminance.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeManager.h"
@@ -3051,6 +3052,32 @@ void UInterchangeGenericMaterialPipeline::HandleSlabBSDFNode(const UInterchangeS
 	AddSpecularProfileToFactoryNode(ShaderNode, SlabBSDFFactoryNode, BaseNodeContainer);
 }
 
+void UInterchangeGenericMaterialPipeline::HandleLuminanceNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* LuminanceFactoryNode)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	LuminanceFactoryNode->SetCustomExpressionClassName(UMaterialExpressionMaterialXLuminance::StaticClass()->GetName());
+
+	// Input
+	{
+		TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> InputExpression =
+			CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, Luminance::Inputs::Input.ToString(), LuminanceFactoryNode->GetUniqueID());
+
+		if (InputExpression.Get<0>())
+		{
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(LuminanceFactoryNode, GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialXLuminance, Input).ToString(),
+																  InputExpression.Get<0>()->GetUniqueID(), InputExpression.Get<1>());
+		}
+	}
+
+	// LuminanceFactors
+	if (FLinearColor LuminanceFactors; ShaderNode->GetLinearColorAttribute(Luminance::Attributes::LuminanceFactors.ToString(), LuminanceFactors))
+	{
+		const FName LuminanceFactorsMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialXLuminance, LuminanceFactors);
+		LuminanceFactoryNode->AddLinearColorAttribute(LuminanceFactorsMemberName.ToString(), LuminanceFactors);
+		LuminanceFactoryNode->AddApplyAndFillDelegates<FLinearColor>(LuminanceFactorsMemberName.ToString(), UMaterialExpressionMaterialXLuminance::StaticClass(), LuminanceFactorsMemberName);
+	}
+}
+
 /** Trigonometry expressions are unitless and sets the period to 1 by default to let the user sets their period*/
 void UInterchangeGenericMaterialPipeline::HandleTrigonometryNode(const UInterchangeShaderNode* ShaderNode, UClass* StaticClass, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TrigonometryFactoryNode)
 {
@@ -3186,6 +3213,10 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 	else if (*ShaderType == Nodes::Lerp::Name)
 	{
 		HandleLerpNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
+	}
+	else if (*ShaderType == Nodes::Luminance::Name)
+	{
+		HandleLuminanceNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
 	}
 	else if(*ShaderType == Nodes::Mask::Name)
 	{

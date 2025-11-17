@@ -109,7 +109,6 @@ FMaterialXManager::FMaterialXManager()
 	   {{mx::Category::Rotate3D,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::RotationAngle)},
 	   {{mx::Category::Rotate3D,              TEXT("axis")},		ExpressionInput(UE::Expressions::Inputs::NormalizedRotationAxis)},
 	   {{mx::Category::Rotate3D,              TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Position)},
-	   {{mx::Category::Saturate,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Fraction)},
 	   {{mx::Category::Smoothstep,            TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Value)},
 	   {{mx::Category::Separate2,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Float2)},
 	   {{mx::Category::Separate3,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Float3)},
@@ -199,11 +198,9 @@ FMaterialXManager::FMaterialXManager()
 		// Adjustment nodes,
 		{mx::Category::Contrast,     UE::Expressions::Names::Contrast},
 		{mx::Category::HsvToRgb,     UE::Expressions::Names::HsvToRgb},
-		{mx::Category::Luminance,    UE::Expressions::Names::MaterialXLuminance},
 		{mx::Category::Range,        UE::Expressions::Names::MaterialXRange},
 		{mx::Category::Remap,        UE::Expressions::Names::MaterialXRemap},
 		{mx::Category::RgbToHsv,     UE::Expressions::Names::RgbToHsv},
-		{mx::Category::Saturate,     UE::Expressions::Names::Desaturation},
 		{mx::Category::Smoothstep,   UE::Expressions::Names::SmoothStep}
 	}
 	, MaterialXContainerDelegates {
@@ -317,7 +314,6 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::RandomColor,
 		mx::Category::Range,
 		mx::Category::Refract,
-		mx::Category::Saturate,
 		mx::Category::Separate2,
 		mx::Category::Separate3,
 		mx::Category::Separate4,
