@@ -137,6 +137,8 @@ namespace UE::Learning
 			const TArrayView<const TLearningArrayView<1, const int32>> InRangeOffsets,
 			const TLearningArrayView<1, const int32> RangeLengths)>;
 
+		/** Checks if two frame attributes are equal */
+		UE_API bool Equal(const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
 		/** Computes the intersection of a frame attribute and frame range set */
 		UE_API void Intersection(FFrameAttribute& OutFrameAttribute, const FFrameAttribute& FrameAttribute, const FFrameRangeSet& FrameRangeSet);

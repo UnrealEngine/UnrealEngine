@@ -1719,6 +1719,11 @@ namespace UE::Learning
 
 	namespace FrameAttribute
 	{
+		bool Equal(const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
+		{
+			return FrameRangeSet::Equal(Lhs.FrameRangeSet, Rhs.FrameRangeSet) && Array::Equal(Lhs.AttributeData, Rhs.AttributeData);
+		}
+
 		void Intersection(FFrameAttribute& OutFrameAttribute, const FFrameAttribute& FrameAttribute, const FFrameRangeSet& FrameRangeSet)
 		{
 			if (FrameRangeSet::Equal(FrameAttribute.FrameRangeSet, FrameRangeSet))
