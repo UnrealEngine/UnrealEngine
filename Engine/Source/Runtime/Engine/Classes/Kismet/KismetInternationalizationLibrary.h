@@ -141,6 +141,13 @@ public:
 	static ENGINE_API TArray<FString> GetLocalizedCultures(const ELocalizationLoadFlags LoadFlags);
 
 	/**
+	 * Get the language that we last loaded localization data for.
+	 * eg) If the available languages were [en, fr, de] and the current language was "en-US", this function would return "en".
+	 */
+	UFUNCTION(BlueprintPure, Category="Utilities|Internationalization")
+	static ENGINE_API FString GetLocalizedLanguage();
+
+	/**
 	 * Given a list of available cultures, try and find the most suitable culture from the list based on culture prioritization.
 	 *   eg) If your list was [en, fr, de] and the given culture was "en-US", this function would return "en".
 	 *   eg) If your list was [zh, ar, pl] and the given culture was "en-US", this function would return the fallback culture.

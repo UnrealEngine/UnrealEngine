@@ -558,6 +558,8 @@ void InitEngineTextLocalization()
 	TextLocalizationResourceUtil::ClearNativeEditorCultureName();
 #endif
 
+	FTextLocalizationManager::Get().CacheLocalizedLanguageName(LocLoadFlags);
+
 	FTextLocalizationManager::Get().QueueAsyncTask([LocLoadFlags, AvailableTextSources = FTextLocalizationManager::Get().LocalizedTextSources]()
 	{
 		FTextLocalizationManager::Get().LoadLocalizationResourcesForCulture_Sync(AvailableTextSources, FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags);
@@ -605,6 +607,8 @@ void InitGameTextLocalization()
 		LocLoadFlags |= ELocalizationLoadFlags::Engine;
 		LocLoadFlags |= ELocalizationLoadFlags::Additional;
 	}
+
+	FTextLocalizationManager::Get().CacheLocalizedLanguageName(LocLoadFlags);
 
 	FTextLocalizationManager::Get().QueueAsyncTask([LocLoadFlags, AvailableTextSources = FTextLocalizationManager::Get().LocalizedTextSources]()
 	{
@@ -906,6 +910,11 @@ TArray<FString> FTextLocalizationManager::GetLocalizedCultureNames(const ELocali
 	});
 	
 	return LocalizedCultureNames;
+}
+
+FString FTextLocalizationManager::GetLocalizedLanguageName() const
+{
+	return LocalizedLanguageName;
 }
 
 int32 FTextLocalizationManager::GetLocalizationTargetPathId(FStringView InLocalizationTargetPath)
@@ -1239,6 +1248,8 @@ void FTextLocalizationManager::RefreshResources(TUniqueFunction<void()>&& Notifi
 	LocLoadFlags |= ELocalizationLoadFlags::Engine;
 	LocLoadFlags |= ELocalizationLoadFlags::Native;
 	LocLoadFlags |= ELocalizationLoadFlags::Additional;
+
+	CacheLocalizedLanguageName(LocLoadFlags);
 
 	LoadLocalizationResourcesForCulture_Async(FInternationalization::Get().GetCurrentLanguage()->GetName(), LocLoadFlags, MoveTemp(Notification));
 }
@@ -1800,6 +1811,36 @@ void FTextLocalizationManager::DirtyTextRevision()
 			FTextLocalizationManager::Get().OnTextRevisionChangedEvent.Broadcast();
 		});
 	}
+}
+
+void FTextLocalizationManager::CacheLocalizedLanguageName(const ELocalizationLoadFlags InLoadFlags)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTextLocalizationManager::CacheLocalizedLanguageName);
+
+	{
+		const TArray<FString> AvailableCultures = GetLocalizedCultureNames(InLoadFlags);
+		const TArray<FString> PrioritizedCulturesToMatch = FInternationalization::Get().GetPrioritizedCultureNames(FInternationalization::Get().GetCurrentLanguage()->GetName());
+		for (const FString& PrioritizedCulture : PrioritizedCulturesToMatch)
+		{
+			if (AvailableCultures.Contains(PrioritizedCulture))
+			{
+				LocalizedLanguageName = PrioritizedCulture;
+				return;
+			}
+		}
+	}
+
+	if (EnumHasAnyFlags(InLoadFlags, ELocalizationLoadFlags::Game))
+	{
+		// If this is a game, use the native culture of the game as the fallback
+		LocalizedLanguageName = GetNativeCultureName(ELocalizedTextSourceCategory::Game);
+		if (!LocalizedLanguageName.IsEmpty())
+		{
+			return;
+		}
+	}
+	
+	LocalizedLanguageName = TEXT("en");
 }
 
 #if WITH_EDITOR
