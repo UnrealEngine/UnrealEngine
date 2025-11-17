@@ -898,15 +898,20 @@ public:
 	void CustomizeConnectorTargets(IDetailLayoutBuilder& DetailBuilder);
 
 private:
-
 	TOptional<EConnectorType> GetConnectorType() const;
 	TOptional<bool> GetIsConnectorArray() const;
-	bool IsArrayEnabled() const;
+	bool CanBeArray() const;
 	bool OnTargetsChanged(TArray<FRigElementKey> InTargets);
+
+	/** Requests to refresh these details */
+	void RequestRefresh();
 
 	TSharedPtr<IPropertyHandle> ConnectorTypeHandle;
 	TSharedPtr<IPropertyHandle> IsArrayHandle;
 	TSharedPtr<IPropertyHandle> IsPostConstructionHandle;
+
+	/** Property utils for this customization */
+	TSharedPtr<IPropertyUtilities> PropertyUtils;
 };
 
 class FRigSocketElementDetails : public FRigNullElementDetails
