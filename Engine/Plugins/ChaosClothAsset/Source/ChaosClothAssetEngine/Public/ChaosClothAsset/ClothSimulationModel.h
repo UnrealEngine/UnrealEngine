@@ -79,6 +79,9 @@ struct FChaosClothSimulationLodModel
 	bool Serialize(FArchive& Ar);
 
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
+
+	/** Calculate the maximum number of bone influences used by the skinning weights. */
+	int32 CalcMaxBoneInfluences() const;
 };
 
 template<>

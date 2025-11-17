@@ -6676,238 +6676,80 @@ void FPersonaMeshDetails::CustomizeClothingProperties(IDetailLayoutBuilder& Deta
 //
 void FPersonaMeshDetails::OnGenerateElementForClothingAsset( TSharedRef<IPropertyHandle> StructProperty, int32 ElementIndex, IDetailChildrenBuilder& ChildrenBuilder, IDetailLayoutBuilder* DetailLayout )
 {
-	const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
-
-	// Remove and reimport asset buttons
-	ChildrenBuilder.AddCustomRow( FText::GetEmpty() ) 
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.FillWidth(1)
-		// remove button
-		+ SHorizontalBox::Slot()
-		.VAlign( VAlign_Center )
-		.Padding(2.f)
-		.AutoWidth()
-		[
-			SNew( SButton )
-			.Text( LOCTEXT("ClearButtonLabel", "Remove") )
-			.OnClicked( this, &FPersonaMeshDetails::OnRemoveClothingAssetClicked, ElementIndex, DetailLayout )
-			.IsFocusable( false )
-			.ContentPadding(0.f)
-			.ForegroundColor( FSlateColor::UseForeground() )
-			.ButtonColorAndOpacity(FLinearColor(1.0f,1.0f,1.0f,0.0f))
-			.ToolTipText(LOCTEXT("RemoveClothingAssetTip", "Remove this clothing asset"))
-			[ 
-				SNew( SImage )
-				.Image( FAppStyle::GetBrush("PropertyWindow.Button_Clear") )
-				.ColorAndOpacity( FSlateColor::UseForeground() )
-			]
-		]
-	];	
-
-	USkeletalMesh* CurrentMesh = GetPersonaToolkit()->GetMesh();
-	UClothingAssetBase* CurrentAsset = CurrentMesh->GetMeshClothingAssets()[ElementIndex];
-
-	ChildrenBuilder.AddCustomRow(LOCTEXT("ClothingAsset_Search_Name", "Name"))
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("ClothingAsset_Label_Name", "Name"))
-		.Font(DetailFontInfo)
-	]
-	.ValueContent()
-	.HAlign(HAlign_Fill)
-	[
-		SNew(STextBlock)
-		.Text(CurrentAsset ? FText::FromString(CurrentAsset->GetName()) : FText())
-	];
-
-	ChildrenBuilder.AddCustomRow(LOCTEXT("ClothingAsset_Search_Details", "Details"))
-	.NameContent()
-	[
-		SNew(STextBlock)
-		.Text(LOCTEXT("Details", "Details"))
-		.Font(DetailFontInfo)
-	]
-	.ValueContent()
-	.HAlign(HAlign_Fill)
-	[
-		MakeClothingDetailsWidget(ElementIndex)
-	];	
-
-	// Properties are now inside the clothing data, so we just add a new inspector and handle everything through that
-	FDetailWidgetRow& ClothPropRow = ChildrenBuilder.AddCustomRow(LOCTEXT("ClothingAsset_Search_Properties", "Properties"));
-
-	TSharedPtr<SKismetInspector> Inspector = nullptr;
-
-	ClothPropRow.WholeRowWidget
-	[
-		SNew(SExpandableArea)
-		.InitiallyCollapsed(true)
-		.HeaderContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("Properties_Header", "Clothing Properties"))
-		]
-		.BodyContent()
-		[
-			SAssignNew(Inspector, SKismetInspector)
-			.ShowTitleArea(false)
-			.ShowPublicViewControl(false)
-			.HideNameArea(true)
-			.IsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FPersonaMeshDetails::IsClothingPanelEnabled))
-		]
-	];
-
-	SKismetInspector::FShowDetailsOptions Options;
-	Options.bHideFilterArea = true;
-	Options.bShowComponents = false;
-
-	if (CurrentAsset)
+	if (const USkeletalMesh* const CurrentMesh = GetPersonaToolkit()->GetMesh())
 	{
-		Inspector->ShowDetailsForSingleObject(CurrentAsset, Options);
+		if (const UClothingAssetBase* const CurrentAsset = CurrentMesh->GetMeshClothingAssets()[ElementIndex])
+		{
+			const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
+
+			constexpr bool bStartExpanded = true;
+			IDetailGroup& Group = ChildrenBuilder.AddGroup(CurrentAsset->GetFName(), LOCTEXT("ClothingAssets_GroupName", "ClothingAssets"), bStartExpanded);
+			Group.HeaderRow()
+				.NameContent()
+				.HAlign(HAlign_Fill)
+				[
+					SNew(STextBlock)
+						.Text(FText::Format(LOCTEXT("ClothingAsset_Label", "Index [ {0} ]"), FText::AsNumber(ElementIndex)))
+						.Font(DetailFontInfo)
+				]
+				.ValueContent()
+				[
+					SNew(STextBlock)
+						.Text(FText::FromString(CurrentAsset->GetName()))
+						.Font(DetailFontInfo)
+				];
+			Group.AddWidgetRow()
+				.WholeRowContent()
+				[
+					MakeClothingDetailsWidget(ElementIndex)
+				];
+		}
 	}
 }
 
 TSharedRef<SUniformGridPanel> FPersonaMeshDetails::MakeClothingDetailsWidget(int32 AssetIndex) const
 {
-	TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(2.0f);
+	const TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(2.0f);
 
-	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
-
-	if (UClothingAssetCommon* const ClothingAsset = Cast<UClothingAssetCommon>(SkelMesh->GetMeshClothingAssets()[AssetIndex]))
+	if (const USkeletalMesh* const SkeletalMesh = GetPersonaToolkit()->GetMesh())
 	{
-		const FSlateFontInfo DetailFontInfo = IDetailLayoutBuilder::GetDetailFont();
-		const int32 NumLODs = ClothingAsset->GetNumLods();
-		int32 RowNumber = 0;
-		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		if (UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetMeshClothingAssets()[AssetIndex])
 		{
-			Grid->AddSlot(0, RowNumber) // x, y
-				.HAlign(HAlign_Left)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(FText::Format(LOCTEXT("LODIndexLabel", "LOD {0}"), FText::AsNumber(LODIndex)))
-				];
+			const FSlateFontInfo DetailFont = IDetailLayoutBuilder::GetDetailFont();
+			const FSlateFontInfo DetailFontBold = IDetailLayoutBuilder::GetDetailFontBold();
+			const TArray<TPair<FText, FText>> Stats = ClothingAsset->GetStats();
 
-			++RowNumber;
-
-			const FClothLODDataCommon& LodData = ClothingAsset->LodData[LODIndex];
-			const FClothPhysicalMeshData& PhysMeshData = LodData.PhysicalMeshData;
-
-			Grid->AddSlot(0, RowNumber)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(LOCTEXT("SimulVertexCount", "Simul Verts"))
-				];
-
-			Grid->AddSlot(0, RowNumber + 1)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(FText::AsNumber(PhysMeshData.Vertices.Num() - PhysMeshData.NumFixedVerts))
-				];
-
-			Grid->AddSlot(1, RowNumber)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(LOCTEXT("FixedVertexCount", "Fixed Verts"))
-				];
-
-			Grid->AddSlot(1, RowNumber + 1)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(FText::AsNumber(PhysMeshData.NumFixedVerts))
-				];
-
-			Grid->AddSlot(2, RowNumber)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(LOCTEXT("TriangleCount", "Sim Triangles"))
-				];
-
-			Grid->AddSlot(2, RowNumber + 1)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(FText::AsNumber(PhysMeshData.Indices.Num() / 3))
-				];
-
-			Grid->AddSlot(3, RowNumber)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(LOCTEXT("NumUsedBones", "Bones"))
-				];
-
-			Grid->AddSlot(3, RowNumber + 1)
-				.HAlign(HAlign_Center)
-				[
-					SNew(STextBlock)
-					.Font(DetailFontInfo)
-					.Text(FText::AsNumber(PhysMeshData.MaxBoneWeights))
-				];
-
-			RowNumber += 2;
-		}
-	}
-
-	return Grid;
-}
-
-FReply FPersonaMeshDetails::OnRemoveClothingAssetClicked(int32 AssetIndex, IDetailLayoutBuilder* DetailLayout)
-{
-	USkeletalMesh* SkelMesh = GetPersonaToolkit()->GetMesh();
-	check(SkelMesh);
-
-	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(SkelMesh);
-	// Now we can remove the asset.
-	if(SkelMesh->GetMeshClothingAssets().IsValidIndex(AssetIndex))
-	{
-		// Need to unregister our components so they shut down their current clothing simulation
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkelMesh);
-
-		if (UClothingAssetBase* AssetToRemove = SkelMesh->GetMeshClothingAssets()[AssetIndex])
-		{
-			AssetToRemove->UnbindFromSkeletalMesh(SkelMesh);
-		}
-		SkelMesh->GetMeshClothingAssets().RemoveAt(AssetIndex);
-
-		// Need to fix up asset indices on sections.
-		if(FSkeletalMeshModel* MeshResource = SkelMesh->GetImportedModel())
-		{
-			for(FSkeletalMeshLODModel& LodModel : MeshResource->LODModels)
+			int32 RowNumber = 0;
+			int32 ColumnNumber = 0;
+			for (const TPair<FText, FText>& Stat : Stats)
 			{
-				for(int32 SectionIndex = 0; SectionIndex < LodModel.Sections.Num(); ++SectionIndex)
+				if (Stat.Value.IsEmpty())  // Header
 				{
-					FSkelMeshSection& Section = LodModel.Sections[SectionIndex];
-					if(Section.CorrespondClothAssetIndex > AssetIndex)
+					if (ColumnNumber)
 					{
-						--Section.CorrespondClothAssetIndex;
-						//Keep the user section data (build source data) in sync
-						SetSkelMeshSourceSectionUserData(LodModel, SectionIndex, Section.OriginalDataSectionIndex);
+						RowNumber += 2;
+						ColumnNumber = 0;
 					}
 				}
+				Grid->AddSlot(ColumnNumber, RowNumber)
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Font(DetailFont)
+							.Text(Stat.Key)
+					];
+				Grid->AddSlot(ColumnNumber, RowNumber + 1)
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Font(DetailFont)
+							.Text(Stat.Value)
+					];
+				++ColumnNumber;
 			}
 		}
 	}
-
-	UpdateClothingEntries();
-	RefreshClothingComboBoxes();
-
-	return FReply::Handled();
+	return Grid;
 }
 
 void FPersonaMeshDetails::UpdateClothingEntries()
@@ -7051,7 +6893,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx))
 			{
 				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx);
+				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx, InSectionIdx);
 				ClearOriginalSectionUserData();
 			}
 
@@ -7081,7 +6923,7 @@ void FPersonaMeshDetails::OnClothingSelectionChanged(TSharedPtr<FClothingEntry> 
 			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIdx, InSectionIdx))
 			{
 				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx);
+				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIdx, InSectionIdx);
 				ClearOriginalSectionUserData();
 			}
 		}

@@ -903,10 +903,15 @@ void USkeletalMesh::AddClothingAsset(UClothingAssetBase* InNewAsset)
 void USkeletalMesh::RemoveClothingAsset(int32 InLodIndex, int32 InSectionIndex)
 {
 	check(IsInGameThread());
-	if (UClothingAssetBase* Asset = GetSectionClothingAsset(InLodIndex, InSectionIndex))
+	if (UClothingAssetBase* const Asset = GetSectionClothingAsset(InLodIndex, InSectionIndex))
 	{
-		Asset->UnbindFromSkeletalMesh(this, InLodIndex);
-		GetMeshClothingAssets().Remove(Asset);
+		Asset->UnbindFromSkeletalMesh(this, InLodIndex, InSectionIndex);
+		TArray<UClothingAssetBase*> ClothingAssetsInUse;
+		GetClothingAssetsInUse(ClothingAssetsInUse);
+		if (!ClothingAssetsInUse.Contains(Asset))
+		{
+			GetMeshClothingAssets().Remove(Asset);
+		}
 		OnClothingChange.Broadcast();
 	}
 }
@@ -4248,7 +4253,7 @@ void USkeletalMesh::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context
 				FScopedSkeletalMeshPostEditChange ScopedPostEditChange(this, false, false);
 				//Make sure the asset is unbind, some old code path was allowing to have bind cloth asset not present in the imported model.
 				//The old inline reduction code was not rebinding the cloth asset nor unbind it.
-				MeshClothingAsset->UnbindFromSkeletalMesh(this);
+				MeshClothingAsset->UnbindFromSkeletalMesh(this, INDEX_NONE, INDEX_NONE);
 			}
 		}
 	}

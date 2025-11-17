@@ -54,7 +54,7 @@ namespace UE::Chaos::ClothAsset::Private
 							if (Binding.LODIndex == LODIndex && Binding.Asset == &ClothingAsset)
 							{
 								const int32 OriginalDataSectionIndex = LODModel.Sections[Binding.SectionIndex].OriginalDataSectionIndex;
-								Binding.Asset->UnbindFromSkeletalMesh(&SkeletalMesh, Binding.LODIndex);
+								Binding.Asset->UnbindFromSkeletalMesh(&SkeletalMesh, Binding.LODIndex, Binding.SectionIndex);
 								Binding.SectionIndex = OriginalDataSectionIndex;
 
 								FSkelMeshSourceSectionUserData& SectionUserData = LODModel.UserSectionsData.FindChecked(OriginalDataSectionIndex);
@@ -473,25 +473,38 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 	return true;
 }
 
-void UChaosClothAssetSKMClothingAsset::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh)
+void UChaosClothAssetSKMClothingAsset::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex)
 {
 	if (SkeletalMesh)
 	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh);
-	}
-}
-
-void UChaosClothAssetSKMClothingAsset::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex)
-{
-	if (SkeletalMesh)
-	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex);
+		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex, SectionIndex);
 	}
 }
 
 void UChaosClothAssetSKMClothingAsset::UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
 {
 	// TODO: Implement a generic form of LOD Bias mapping in ClothingAssetUtils (need to rework the clothing asset interface for this)
+}
+
+TArray<TPair<FText, FText>> UChaosClothAssetSKMClothingAsset::GetStats() const
+{
+	TArray<TPair<FText, FText>> Stats;
+	if (Asset && ClothSimulationModelIndex != INDEX_NONE)
+	{
+		if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex))
+		{
+			for (int32 LodIndex = 0; LodIndex < ClothSimulationModel->GetNumLods(); ++LodIndex)
+			{
+				Stats.Emplace(FText::Format(LOCTEXT("LodIndexLabel", "LOD {0}"), FText::AsNumber(LodIndex)), FText{});
+				Stats.Emplace(LOCTEXT("VertexCount", "Vertices"), FText::AsNumber(ClothSimulationModel->GetNumVertices(LodIndex)));
+				Stats.Emplace(LOCTEXT("TriangleCount", "Triangles"), FText::AsNumber(ClothSimulationModel->GetNumTriangles(LodIndex)));
+				const FChaosClothSimulationLodModel& ClothSimulationLodModel = ClothSimulationModel->ClothSimulationLodModels[LodIndex];
+				Stats.Emplace(LOCTEXT("WeightMapCount", "Weight Maps"), FText::AsNumber(ClothSimulationLodModel.WeightMaps.Num()));
+				Stats.Emplace(LOCTEXT("MaxBoneWeights", "Bone Weights"), FText::AsNumber(ClothSimulationLodModel.CalcMaxBoneInfluences()));
+			}
+		}
+	}
+	return Stats;
 }
 
 void UChaosClothAssetSKMClothingAsset::OnModelChanged()

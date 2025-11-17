@@ -41,63 +41,97 @@
 //==============================================================================
 
 #if WITH_EDITOR
-void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh)
+void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex, const int32 LodSectionIndex)
 {
-	if (HasAnyMeshClothingAssetBindings(&SkeletalMesh))
+	FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
+	if (!Mesh)
 	{
-		FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
-
-		if (const FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel())
-		{
-			const int32 NumLods = Mesh->LODModels.Num();
-			for (int32 LodIndex = 0; LodIndex < NumLods; ++LodIndex)
-			{
-				UnbindFromSkeletalMesh(Asset, SkeletalMesh, LodIndex);
-			}
-		}
+		UE_LOG(LogClothingAsset, Warning,
+			TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], the Skeletal Mesh imported model doesn't exist."),
+			*Asset.GetName(),
+			*SkeletalMesh.GetName());
+		return;
 	}
-}
 
-void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex)
-{
-	if (HasAnyLodMeshClothingAssetBindings(&SkeletalMesh, MeshLodIndex))
+	int32 StartMeshLodIndex = 0;
+	int32 EndMeshLodIndex = -1;
+	if (MeshLodIndex == INDEX_NONE)
 	{
-		FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
-		if (!Mesh || !Mesh->LODModels.IsValidIndex(MeshLodIndex))
+		EndMeshLodIndex += Mesh->LODModels.Num();
+	}
+	else if (Mesh->LODModels.IsValidIndex(MeshLodIndex))
+	{
+		StartMeshLodIndex = EndMeshLodIndex = MeshLodIndex;
+	}
+	else
+	{
+		UE_LOG(LogClothingAsset, Warning,
+			TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], LOD%d doesn't exist."),
+			*Asset.GetName(),
+			*SkeletalMesh.GetName(),
+			MeshLodIndex);
+		return;
+	}
+
+	bool bChangedMesh = false;
+	ON_SCOPE_EXIT  // If the mesh changed we need to re-register any components that use it to reflect the changes
 		{
-			UE_LOG(LogClothingAsset, Warning, TEXT("Failed to remove clothing asset [%s] from mesh LOD%d as that LOD doesn't exist."),
+			if (bChangedMesh)
+			{
+				FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
+			}
+		};
+	for (int32 LodIndex = StartMeshLodIndex; LodIndex <= EndMeshLodIndex; ++LodIndex)
+	{
+		FSkeletalMeshLODModel& LodModel = Mesh->LODModels[LodIndex];
+
+		int32 StartLodSectionIndex = 0;
+		int32 EndLodSectionIndex = -1;
+
+		if (MeshLodIndex == INDEX_NONE || LodSectionIndex == INDEX_NONE)
+		{
+			EndLodSectionIndex += LodModel.Sections.Num();
+		}
+		else if (LodModel.Sections.IsValidIndex(LodSectionIndex))
+		{
+			StartLodSectionIndex = EndLodSectionIndex = LodSectionIndex;
+		}
+		else
+		{
+			UE_LOG(LogClothingAsset, Warning,
+				TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], LOD%d section %d doesn't exist."),
 				*Asset.GetName(),
-				MeshLodIndex);
+				*SkeletalMesh.GetName(),
+				MeshLodIndex,
+				LodSectionIndex);
 			return;
 		}
 
-		bool bChangedMesh = false;
-		FSkeletalMeshLODModel& LodModel = Mesh->LODModels[MeshLodIndex];
-
-		for (int32 SectionIdx = LodModel.Sections.Num() - 1; SectionIdx >= 0; --SectionIdx)
+		for (int32 SectionIndex = EndLodSectionIndex; SectionIndex >= StartLodSectionIndex; --SectionIndex)
 		{
-			FSkelMeshSection& Section = LodModel.Sections[SectionIdx];
+			FSkelMeshSection& Section = LodModel.Sections[SectionIndex];
 			if (Section.HasClothingData() && Section.ClothingData.AssetGuid == Asset.GetAssetGuid())
 			{
 				// Don't do this when in async task, this should have been done before initiating the build
-				if (IsInGameThread())
+				if (IsInGameThread() && !bChangedMesh)
 				{
 					SkeletalMesh.PreEditChange(nullptr);
 				}
 
 				// Log the LOD bias mapping data that will be removed
-				for (int32 LodIndex = 0; LodIndex < MeshLodIndex; ++LodIndex)
+				for (int32 BiasLodIndex = 0; BiasLodIndex < LodIndex; ++BiasLodIndex)
 				{
-					const int32 LODBias = MeshLodIndex - LodIndex;
+					const int32 LodBias = LodIndex - BiasLodIndex;
 
-					UE_CLOG(Section.ClothMappingDataLODs.IsValidIndex(LODBias) && Section.ClothMappingDataLODs[LODBias].Num(),
-						LogClothingAsset, Verbose, TEXT("Removed deformer data for [%s/%s], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+					UE_CLOG(Section.ClothMappingDataLODs.IsValidIndex(LodBias) && Section.ClothMappingDataLODs[LodBias].Num(),
+						LogClothingAsset, Verbose,
+						TEXT("Removed deformer data for [%s/%s], section %d LOD bias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
 						*SkeletalMesh.GetName(),
 						*Asset.GetName(),
-						SectionIdx,
-						LODBias,
-						MeshLodIndex,
-						LodIndex);
+						SectionIndex,
+						LodBias,
+						LodIndex,
+						BiasLodIndex);
 				}
 
 				Section.ClothingData.AssetGuid = FGuid();
@@ -113,17 +147,10 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 				}
 
 				// Clear all remaining LOD bias mapping data from other LODs that relied on this section
-				ClothingAssetUtils::ClearLODBiasMappings(SkeletalMesh, MeshLodIndex, SectionIdx);
+				ClothingAssetUtils::ClearLODBiasMappings(SkeletalMesh, LodIndex, SectionIndex);
 
 				bChangedMesh = true;
 			}
-		}
-
-		// If the mesh changed we need to re-register any components that use it to reflect the changes
-		if (bChangedMesh)
-		{
-			//Register the scope post edit change
-			FScopedSkeletalMeshPostEditChange SkeletalMeshPostEditChange(&SkeletalMesh);
 		}
 	}
 }
@@ -708,32 +735,24 @@ void UClothingAssetCommon::UpdateLODBiasMappings(const USkeletalMesh* SkeletalMe
 	}
 }
 
-void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh)
+void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex)
 {
-	// Clear the entire LOD map to allow for rebinding a new asset
-	for (int32& LodMapIndex : LodMap)
+	// Clear the LOD map entries to allow for rebinding a new asset
+	if (InMeshLodIndex == INDEX_NONE)
 	{
-		LodMapIndex = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		for (int32& LodMapIndex : LodMap)
+		{
+			LodMapIndex = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		}
 	}
-
-	// Unbind from the Skeletal Mesh
-	if (SkeletalMesh)
+	else if (LodMap.IsValidIndex(InMeshLodIndex))
 	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh);
-	}
-}
-
-void UClothingAssetCommon::UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex)
-{
-	// Clear the LOD map entry to allow for rebinding a new asset
-	if (LodMap.IsValidIndex(MeshLodIndex))
-	{
-		LodMap[MeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
+		LodMap[InMeshLodIndex] = INDEX_NONE;  // Note: This must be done prior calling UnbindFromSkeletalMesh(), so that the info is correct when rebuilding the mesh
 	}
 	// Unbind from the Skeletal Mesh
-	if (SkeletalMesh)
+	if (InSkelMesh)
 	{
-		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex);
+		ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *InSkelMesh, InMeshLodIndex, InSectionIndex);
 	}
 }
 
@@ -901,6 +920,22 @@ void UClothingAssetCommon::PostEditUndo()
 			}
 		}
 	}
+}
+
+TArray<TPair<FText, FText>> UClothingAssetCommon::GetStats() const
+{
+	TArray<TPair<FText, FText>> Stats;
+
+	for (int32 LodIndex = 0; LodIndex < LodData.Num(); ++LodIndex)
+	{
+		Stats.Emplace(FText::Format(LOCTEXT("LodIndexLabel", "LOD {0}"), FText::AsNumber(LodIndex)), FText{});
+		const FClothPhysicalMeshData& PhysMeshData = LodData[LodIndex].PhysicalMeshData;
+		Stats.Emplace(LOCTEXT("SimulVertexCount", "Simul Verts"), FText::AsNumber(PhysMeshData.Vertices.Num() - PhysMeshData.NumFixedVerts));
+		Stats.Emplace(LOCTEXT("FixedVertexCount", "Fixed Verts"), FText::AsNumber(PhysMeshData.NumFixedVerts));
+		Stats.Emplace(LOCTEXT("TriangleCount", "Sim Triangles"), FText::AsNumber(PhysMeshData.Indices.Num() / 3));
+		Stats.Emplace(LOCTEXT("MaxBoneWeights", "Bone Weights"), FText::AsNumber(PhysMeshData.MaxBoneWeights));
+	}
+	return Stats;
 }
 #endif // WITH_EDITOR
 
@@ -1578,7 +1613,7 @@ void UClothingAssetCommon::RemoveLastLod()
 			if (SkeletalMesh)
 			{
 				// Unbind from the Skeletal Mesh
-				ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex);
+				ClothingAssetUtils::UnbindFromSkeletalMesh(*this, *SkeletalMesh, MeshLodIndex, INDEX_NONE);
 			}
 		}
 		LodData.RemoveAt(LodIndex, EAllowShrinking::Yes);

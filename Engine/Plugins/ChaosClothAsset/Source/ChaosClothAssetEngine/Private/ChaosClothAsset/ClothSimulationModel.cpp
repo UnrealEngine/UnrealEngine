@@ -178,6 +178,16 @@ void FChaosClothSimulationLodModel::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Ar.TotalSize());
 }
 
+int32 FChaosClothSimulationLodModel::CalcMaxBoneInfluences() const
+{
+	int32 MaxBoneInfluences = 0;
+	for (const FClothVertBoneData& ClothVertBoneData : BoneData)
+	{
+		MaxBoneInfluences = FMath::Max(MaxBoneInfluences, ClothVertBoneData.NumInfluences);
+	}
+	return MaxBoneInfluences;
+}
+
 FChaosClothSimulationModel::FChaosClothSimulationModel(const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections, 
 	const FReferenceSkeleton& ReferenceSkeleton,
 	TArray<FChaosClothAssetLodTransitionDataCache>* InOutTransitionCache)

@@ -61,9 +61,9 @@ private:
 
 	//~ Begin UClothingAssetBase Interface
 	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh) override;
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex) override;
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndexx, const int32 SectionIndex) override;
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+	virtual TArray<TPair<FText, FText>> GetStats() const override;
 #endif  // #if WITH_EDITOR
 	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}
 	virtual bool IsValid() const override

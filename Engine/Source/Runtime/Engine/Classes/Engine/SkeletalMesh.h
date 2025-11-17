@@ -2256,7 +2256,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	/** If the given section of the specified LOD has a clothing asset, unbind it's data and remove it from the asset array */
+	/** If the given section of the specified LOD has a clothing asset, unbind it and remove it from the asset array if it is no longer used. */
 	ENGINE_API void RemoveClothingAsset(int32 InLodIndex, int32 InSectionIndex);
 
 	/**
@@ -2290,7 +2290,7 @@ public:
 	 * whenever possible
 	 */
 	UE_DEPRECATED(4.27, "Please do not access this member directly; use USkeletalMesh::GetMeshClothingAssets() or USkeletalMesh::SetMeshClothingAssets().")
-	UPROPERTY(EditAnywhere, editfixedsize, BlueprintGetter = GetMeshClothingAssets, BlueprintSetter = SetMeshClothingAssets, Category = Clothing)
+	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetMeshClothingAssets, BlueprintSetter = SetMeshClothingAssets, Category = Clothing)
 	TArray<TObjectPtr<UClothingAssetBase>> MeshClothingAssets;
 
 	static FName GetMeshClothingAssetsMemberName()

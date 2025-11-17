@@ -12,6 +12,12 @@
 DEFINE_LOG_CATEGORY(LogClothingAsset)
 
 #if WITH_EDITOR
+void UClothingAssetBase::PostInitProperties()
+{
+	Super::PostInitProperties();
+	SetFlags(RF_Transactional);
+}
+
 void UClothingAssetBase::WarningNotification(const FText& Text)
 {
 	FNotificationInfo* const NotificationInfo = new FNotificationInfo(Text);

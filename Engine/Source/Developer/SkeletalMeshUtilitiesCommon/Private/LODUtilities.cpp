@@ -3503,7 +3503,7 @@ void FLODUtilities::UnbindClothingAndBackup(USkeletalMesh* SkeletalMesh, TArray<
 			int32 OriginalDataSectionIndex = LODModel.Sections[Binding.SectionIndex].OriginalDataSectionIndex;
 			if (Binding.Asset)
 			{
-				Binding.Asset->UnbindFromSkeletalMesh(SkeletalMesh, Binding.LODIndex);
+				Binding.Asset->UnbindFromSkeletalMesh(SkeletalMesh, Binding.LODIndex, INDEX_NONE);
 				Binding.SectionIndex = OriginalDataSectionIndex;
 			}
 			

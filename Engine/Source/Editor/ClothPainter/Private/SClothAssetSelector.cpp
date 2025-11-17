@@ -179,6 +179,8 @@ public:
 							MakeUniqueObjectName(Asset->GetOuter(), UClothingAssetBase::StaticClass(), FName(SanitizedName)).ToString() :
 							SanitizedName;
 
+						FScopedTransaction CurrTransaction(LOCTEXT("RenameClothingAsset_Transaction", "Rename Clothing Data."));
+						Asset->Modify();
 						Asset->Rename(*NewName, Asset->GetOuter());
 					}
 				}
@@ -285,13 +287,17 @@ private:
 				int32 AssetIndex;
 				if(SkelMesh->GetMeshClothingAssets().Find(Asset, AssetIndex))
 				{
+					FScopedTransaction CurrTransaction(LOCTEXT("DeleteClothingAsset_Transaction", "Delete Clothing Data."));
+					SkelMesh->Modify();
+					Asset->Modify();
+
 					// Need to unregister our components so they shut down their current clothing simulation
 					FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkelMesh);
 					SkelMesh->PreEditChange(nullptr);
 
-					Asset->UnbindFromSkeletalMesh(SkelMesh);
+					Asset->UnbindFromSkeletalMesh(SkelMesh, INDEX_NONE, INDEX_NONE);
 					SkelMesh->GetMeshClothingAssets().RemoveAt(AssetIndex);
-					Asset->ConditionalBeginDestroy();  // Mark the clothing data as to be destroyed asap, so that the object name can be reused if needed
+					Asset->Rename(nullptr, GetTransientPackage());  // Rename so that the old object name can be reused if needed
 					Asset = nullptr;
 
 					// Need to fix up asset indices on sections.
@@ -1440,16 +1446,13 @@ TSharedRef<ITableRow> SClothAssetSelector::OnGenerateWidgetForClothingAssetItem(
 
 void SClothAssetSelector::OnAssetListSelectionChanged(TSharedPtr<FClothingAssetListItem> InSelectedItem, ESelectInfo::Type InSelectInfo)
 {
-	if (InSelectInfo != ESelectInfo::Direct)
+	if (InSelectedItem.IsValid())
 	{
-		if (InSelectedItem.IsValid())
-		{
-			SetSelectedAsset(InSelectedItem->ClothingAsset);
-		}
-		else
-		{
-			SetSelectedAsset(nullptr);
-		}
+		SetSelectedAsset(InSelectedItem->ClothingAsset);
+	}
+	else
+	{
+		SetSelectedAsset(nullptr);
 	}
 }
 
@@ -1560,6 +1563,10 @@ void SClothAssetSelector::RefreshAssetList()
 		if(SelectedItem != INDEX_NONE)
 		{
 			AssetList->SetSelection(AssetListItems[SelectedItem]);
+		}
+		else
+		{
+			AssetList->ClearSelection();
 		}
 	}
 

@@ -1002,6 +1002,10 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 	}
 
 	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
+	if (!LODModel.Sections.IsValidIndex(InSectionIndex))
+	{
+		return;
+	}
 	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
@@ -1024,7 +1028,7 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
 			{
 				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
+				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
 				ClearOriginalSectionUserData();
 			}
 
@@ -1044,7 +1048,7 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 			if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
 			{
 				CurrentAsset->Modify();
-				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
+				CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
 				ClearOriginalSectionUserData();
 			}
 		}
@@ -1053,14 +1057,19 @@ void FSkeletalMeshEditor::ApplyClothing(UClothingAssetBase* InAsset, int32 InLod
 
 void FSkeletalMeshEditor::RemoveClothing(int32 InLodIndex, int32 InSectionIndex)
 {
-	USkeletalMesh* Mesh = GetPersonaToolkit()->GetPreviewMesh();
+	USkeletalMesh* const Mesh = GetPersonaToolkit()->GetPreviewMesh();
 
-	if (Mesh->GetImportedModel() == nullptr || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
+	if (!Mesh || !Mesh->GetImportedModel() || !Mesh->GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
 	{
 		return;
 	}
 
 	FSkeletalMeshLODModel& LODModel = Mesh->GetImportedModel()->LODModels[InLodIndex];
+	if (!LODModel.Sections.IsValidIndex(InSectionIndex))
+	{
+		return;
+	}
+
 	const FSkelMeshSection& Section = LODModel.Sections[InSectionIndex];
 	FScopedSuspendAlternateSkinWeightPreview ScopedSuspendAlternateSkinnWeightPreview(Mesh);
 	{
@@ -1079,7 +1088,7 @@ void FSkeletalMeshEditor::RemoveClothing(int32 InLodIndex, int32 InSectionIndex)
 		if (UClothingAssetBase* CurrentAsset = Mesh->GetSectionClothingAsset(InLodIndex, InSectionIndex))
 		{
 			CurrentAsset->Modify();
-			CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex);
+			CurrentAsset->UnbindFromSkeletalMesh(Mesh, InLodIndex, InSectionIndex);
 			ClearOriginalSectionUserData();
 		}
 	}

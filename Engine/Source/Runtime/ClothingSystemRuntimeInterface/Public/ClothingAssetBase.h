@@ -4,8 +4,14 @@
 
 #include "UObject/Object.h"
 #include "Misc/Guid.h"
+#if WITH_EDITOR
+#include "Containers/Array.h"
+#include "Internationalization/Text.h"
+#include "Templates/Tuple.h"
+#endif
 #include "ClothingAssetBase.generated.h"
 
+class ITransactionObjectAnnotation;
 class USkeletalMesh;
 
 #define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
@@ -24,36 +30,41 @@ class UClothingAssetBase : public UObject
 public:
 
 #if WITH_EDITOR
-	/** Binds a clothing asset submesh to a skeletal mesh section
-	* @param InSkelMesh Skel mesh to bind to
-	* @param InSectionIndex Section in the skel mesh to replace
-	* @param InSubmeshIdx Submesh in this asset to replace section with
-	* @param InAssetLodIndex Internal clothing LOD to use
-	*/
+	/**
+	 * Binds a clothing asset submesh to a skeletal mesh section.
+	 * @param InSkelMesh Skel mesh to bind to.
+	 * @param InMeshLodIndex Mesh LOD to bind this asset to.
+	 * @param InSectionIndex Section in the skel mesh to replace.
+	 * @param InAssetLodIndex Internal clothing LOD to use.
+	 */
 	virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex)
 	PURE_VIRTUAL(UClothingAssetBase::BindToSkeletalMesh, return false;);
 
 	/**
-	* Unbinds this clothing asset from the provided skeletal mesh, will remove all LODs
-	* @param InSkelMesh skeletal mesh to remove from
-	*/
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh)
-	PURE_VIRTUAL(UClothingAssetBase::UnbindFromSkeletalMesh, );
+	 * Unbind Clothing Data from the specified Skeletal Mesh LOD sections.
+	 * If MeshLodIndex is INDEX_NONE, the Clothing Data will get unbound from all LODs and all sections (ignoring SectionIndex in this case).
+	 * If SectionIndex is INDEX_NONE, the Clothing Data will get unbound from all sections of the specified LOD.
+	 * @param InSkelMesh The Skeletal Mesh to unbind the Clothing Data from.
+	 * @param InMeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs), or INDEX_NONE to unbind all LODs.
+	 * @param InSectionIndex The Skeletal Mesh section to unbind, or INDEX_NONE to unbind all sections.
+	 */
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PURE_VIRTUAL(UClothingAssetBase::UnbindFromSkeletalMesh, UnbindFromSkeletalMesh(InSkelMesh, InMeshLodIndex); return;);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/**
-	* Unbinds this clothing asset from the provided skeletal mesh
-	* @param InSkelMesh skeletal mesh to remove from
-	* @param InMeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs)
-	*/
-	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex)
-	PURE_VIRTUAL(UClothingAssetBase::UnbindFromSkeletalMesh,);
+	UE_DEPRECATED(5.8, "Implement and use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) {}
+
+	UE_DEPRECATED(5.8, "Implement and use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) {}
 
 	/**
 	 * Update all extra LOD deformer mappings.
 	 * This should be called whenever the raytracing LOD bias is changed.
 	 */
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
-	PURE_VIRTUAL(UClothingAssetBase::UpdateAllLODBiasMappings,);
+	PURE_VIRTUAL(UClothingAssetBase::UpdateAllLODBiasMappings, return;);
 
 	/** Add a new LOD class instance. */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::AddNewLod() instead.")
@@ -63,12 +74,27 @@ public:
 	}
 
 	/**
-	*	Builds the LOD transition data
-	*	When we transition between LODs we skin the incoming mesh to the outgoing mesh
-	*	in exactly the same way the render mesh is skinned to create a smooth swap
-	*/
+	 * Builds the LOD transition data
+	 * When we transition between LODs we skin the incoming mesh to the outgoing mesh
+	 * in exactly the same way the render mesh is skinned to create a smooth swap
+	 */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::BuildLodTransitionData() instead.")
 	virtual void BuildLodTransitionData() {}
+
+	/**
+	 * Gather stats for the Skeletal Mesh editor details view.
+	 * @return An array of pairs stat name, stat value that will be displayed in a row.
+	 * @note Stats without values are displayed as the line header and act as a newline for the following entries.
+	 */
+	virtual TArray<TPair<FText, FText>> GetStats() const
+	{
+		return {};
+	}
+
+	//~ Begin UObject Interface
+	/** Make sure the object is transactional. */
+	UE_API virtual void PostInitProperties() override;
+	//~ End UObject Interface
 #endif
 
 #if WITH_EDITORONLY_DATA
@@ -87,7 +113,7 @@ public:
 	 * @param InSkelMesh - The mesh to use to remap the bones
 	 */
 	virtual void RefreshBoneMapping(USkeletalMesh* InSkelMesh)
-	PURE_VIRTUAL(UClothingAssetBase::RefreshBoneMapping, );
+	PURE_VIRTUAL(UClothingAssetBase::RefreshBoneMapping, return;);
 
 	/** Check the validity of this clothing data, for example for when it is dependent from an asset that isn't ready or accessible. */
 	virtual bool IsValid() const
@@ -111,19 +137,13 @@ public:
 
 	/** Called after all cloth assets sharing the same simulation are added or loaded */
 	virtual void PostUpdateAllAssets()
-	PURE_VIRTUAL(UClothingAssetBase::PostUpdateAllAssets(), );
+	PURE_VIRTUAL(UClothingAssetBase::PostUpdateAllAssets(), return;);
 
 	/** Get the guid identifying this asset */
 	const FGuid& GetAssetGuid() const
 	{
 		return AssetGuid;
 	}
-
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.6, "This is an old Apex file path which is no longer used and will be removed.")
-	UPROPERTY()
-	FString ImportedFilePath;
-#endif
 
 protected:
 

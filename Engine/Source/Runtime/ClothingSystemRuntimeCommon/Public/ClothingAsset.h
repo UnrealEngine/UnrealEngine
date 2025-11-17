@@ -32,19 +32,15 @@ namespace ClothingAssetUtils
 
 #if WITH_EDITOR
 	/**
-	 * Unbind this clothing asset from the provided skeletal mesh, will remove all LODs.
+	 * Unbind Clothing Data from the specified Skeletal Mesh LOD sections.
+	 * If MeshLodIndex is INDEX_NONE, the Clothing Data will get unbound from all LODs and all sections (ignoring SectionIndex in this case).
+	 * If SectionIndex is INDEX_NONE, the Clothing Data will get unbound from all sections of the specified LOD.
 	 * @param Asset The clothing data to unbind.
-	 * @param SkeletalMesh skeletal mesh to remove from.
+	 * @param SkeletalMesh The Skeletal Mesh to unbind the Clothing Data from.
+	 * @param MeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs), or INDEX_NONE to unbind all LODs.
+	 * @param SectionIndex The Skeletal Mesh section to unbind, or INDEX_NONE to unbind all sections.
 	 */
-	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh);
-
-	/**
-	 * Unbind this clothing asset from the provided skeletal mesh.
-	 * @param Asset The clothing data to unbind.
-	 * @param SkeletalMesh The Skeletal mesh to remove from.
-	 * @param MeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs).
-	 */
-	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex);
+	UE_API void UnbindFromSkeletalMesh(const UClothingAssetBase& Asset, USkeletalMesh& SkeletalMesh, const int32 MeshLodIndex = INDEX_NONE, const int32 SectionIndex = INDEX_NONE);
 
 	/**
 	 * Return whether there are any cloth bindings whithin the skeletal mesh model.
@@ -141,11 +137,26 @@ public:
 	UE_API virtual bool BindToSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex, const int32 InAssetLodIndex) override;
 
 	/**
-	 * Helper that invokes \c UnbindFromSkeletalMesh() for each avilable entry in 
-	 * \p InSkelMesh->GetImportedModel()'s LODModel.
+	 * Unbind Clothing Data from the specified Skeletal Mesh LOD sections.
+	 * If MeshLodIndex is INDEX_NONE, the Clothing Data will get unbound from all LODs and all sections (ignoring SectionIndex in this case).
+	 * If SectionIndex is INDEX_NONE, the Clothing Data will get unbound from all sections of the specified LOD.
+	 * @param InSkelMesh The Skeletal Mesh to unbind the Clothing Data from.
+	 * @param InMeshLodIndex Mesh LOD to remove this asset from (could still be bound to other LODs), or INDEX_NONE to unbind all LODs.
+	 * @param InSectionIndex The Skeletal Mesh section to unbind, or INDEX_NONE to unbind all sections.
 	 */
-	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override;
-	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override;
+	UE_API virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) override;
+	
+	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh) override
+	{
+		UnbindFromSkeletalMesh(InSkelMesh, INDEX_NONE, INDEX_NONE);
+	}
+
+	UE_DEPRECATED(5.8, "Use UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex, const int32 InSectionIndex) instead.")
+	virtual void UnbindFromSkeletalMesh(USkeletalMesh* InSkelMesh, const int32 InMeshLodIndex) override
+	{
+		UnbindFromSkeletalMesh(InSkelMesh, InMeshLodIndex, INDEX_NONE);
+	}
 
 	/**
 	 * Update all extra LOD deformer mappings.
@@ -343,6 +354,9 @@ private:
 	}
 
 #if WITH_EDITOR
+	// Return all LODs' stats.
+	virtual TArray<TPair<FText, FText>> GetStats() const override;
+
 	// Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
 	void UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
 
