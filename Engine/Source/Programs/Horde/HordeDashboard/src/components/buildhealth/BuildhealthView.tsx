@@ -15,7 +15,7 @@ import { KEY_SEPARATOR, LabelRefData, PARAMETER_KEY_PREFIX, StepRefData, Templat
 import { ALL_JOB_START_METHODS_LIST, ALL_STATES_TUPLE_LIST, BuildHealthOptionsState, BuildHealthOptionStateDiff, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, MANUAL_START_METHOD, parseBuildHealthQueryParams, SCHEDULED_START_METHOD, TimeSpan, toNavigationQuery, upgradeBuildHealthQueryParams } from "./BuildHealthOptions";
 import { decodeStepKey, decodeTemplateKey, encodeFullyQualifiedLabelName, encodeLabelKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
-import { runInAction } from "mobx";
+import { makeAutoObservable, observable, runInAction } from "mobx";
 import { BuildHealthOptionsController, StreamDescriptor, TemplateDescriptor } from "./BuildHealthOptionsController";
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { StepOutcomeDataHandler, StepOutcomeFilters } from "./stepoutcome/StepOutcomeDataHandler";
@@ -501,7 +501,7 @@ const ProjectDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, buildHe
     );
 });
 
-const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     const streamDropdownParams: BuildHealthOptionList = {
         label: "Select Stream(s)",
         items: [
@@ -542,33 +542,52 @@ const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpt
                         .map((x) => ({ id: x.data!.id, name: x.data!.text! }));
 
             // Do not close the transaction session; the user still has the modal open
-            buildHealthOptions
-                .getTransactionSession()
-                .toggleAllStreams(streamIds, isSelected);
+            buildHealthOptions.getTransactionSession().toggleAllStreams(streamIds, isSelected);
+
+            buildHealthLinkedModeNotepad.dirtyTemplate(true);
         },
         [buildHealthOptions, handler]
     );
 
     let selectedStreamKeys: string[] = Object.keys(buildHealthOptions.state.enabledStreams);
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
+    let linkString = buildHealthLinkedModeNotepad.releaseDirty ? "Current State: Unlinked - Some templates, steps, and labels may require linking." : "Current State: Linked";
 
     return streamDropdownParams.items.length > 0 && (
         <Stack>
             <Label>Stream(s)</Label>
-            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKeys={selectedStreamKeys} request={request}
-                enabledSelectAll={true}
-                onSelectAll={handleSelectAll}
-                onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
-                    const key = option.key as string;
-                    const isSelected = !!option.selected;
+            <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="end">
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={streamDropdownParams} selectedKeys={selectedStreamKeys} request={request}
+                    enabledSelectAll={true}
+                    onSelectAll={handleSelectAll}
+                    onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                        const key = option.key as string;
+                        const isSelected = !!option.selected;
 
-                    buildHealthOptions.getTransactionSession().toggleStream(key, option.text, isSelected);
-                }} />
+                        buildHealthOptions.getTransactionSession().toggleStream(key, option.text, isSelected);
+
+                        // Workflow special case to cascade all links, and only in the affirmitive case otherwise we will cascade disables
+                        if (buildHealthOptions.uiState.linkedSelectionModeEnabled && isSelected) {
+                            let linkRequest: DataHandlerRefreshRequest = expandRefreshRequest({ jobs: true });
+
+                            // We do not want to re-issue select all steps for all newly linked templates, as it can be quite destructive.
+                            buildHealthOptions.getTransactionSession().toggleAllLinkableTemplates(true);
+
+                            // We commit a hierarchical refresh so we can build any newly added template's step & label list
+                            handler.requestHierarchicalRefresh(linkRequest, true, (request) => {
+                                buildHealthOptions.getTransactionSession().toggleAllLinkableSteps(true);
+                                buildHealthOptions.getTransactionSession().toggleAllLinkableLabels(true);
+
+                                buildHealthLinkedModeNotepad.dirtyTemplate(false);
+                            });
+                        }
+                    }} />
+            </Stack>
         </Stack>
     );
 });
 
-const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     const templateDropdownParams: BuildHealthOptionList = {
         label: "Select Template(s)",
         items: [
@@ -621,6 +640,7 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
 
     let selectedTemplateKeys: string[] = Object.keys(buildHealthOptions.state.enabledTemplates);
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ jobs: true });
+    let linkString = buildHealthLinkedModeNotepad.labelDirty ? "Current State: Unlinked - Some templates, steps, and labels may require linking." : "Current State: Linked";
 
     return templateDropdownParams.items.length > 0 && (
         <Stack id={`job_dropdown`}>
@@ -631,20 +651,36 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
                         const key = option.key as string;
                         const isSelected = !!option.selected;
                         buildHealthOptions.getTransactionSession().toggleTemplate(key, option.text, isSelected);
+                        buildHealthLinkedModeNotepad.dirtyTemplateDependents(true);
                     }} />
                 {
                     buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
-                            content={"Link templates: Apply selected templates across selected streams."}
+                            content={
+                                <span>
+                                    Link templates: Apply selected templates across selected streams, as well as steps and labels.
+                                    <br /><br />
+                                    {linkString}
+                                </span>
+                            }
                             calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                             <IconButton
-                                iconProps={{ iconName: 'Link' }}
+                                iconProps={{ iconName: buildHealthLinkedModeNotepad.templateDirty ? 'UnGrouped' : 'Grouped' }}
                                 styles={{ root: { width: 15, minWidth: 15, padding: 0 } }} onClick={() => {
+                                    let linkRequest: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
                                     // We do not want to re-issue select all steps for all newly linked templates, as it can be quite destructive.
                                     buildHealthOptions.getTransactionSession().toggleAllLinkableTemplates(true);
-                                    buildHealthOptions.commitTransactionSession();
-                                    handler.requestHierarchicalRefresh(request);
+
+                                    // We commit a hierarchical refresh so we can build any newly added template's step & label list
+                                    handler.requestHierarchicalRefresh(linkRequest, true, (request) => {
+                                        buildHealthOptions.getTransactionSession().toggleAllLinkableSteps(true);
+                                        buildHealthOptions.getTransactionSession().toggleAllLinkableLabels(true);
+
+                                        buildHealthLinkedModeNotepad.dirtyTemplate(false);
+
+                                        buildHealthOptions.commitTransactionSession();
+                                    });
                                 }
                                 } />
                         </TooltipHost>
@@ -655,7 +691,7 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
     );
 });
 
-const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     let selectedStepKeys: string[] = Object.keys(buildHealthOptions.state.enabledSteps);
     let request: DataHandlerRefreshRequest = { steps: false };
 
@@ -719,6 +755,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
             buildHealthOptions
                 .getTransactionSession()
                 .toggleAllSteps(streamId, templateId, stepNames, isSelected);
+
         },
         [buildHealthOptions, handler]
     );
@@ -728,7 +765,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
             // Close the transaction session; the modal is not open so there will be no such transaction completion otherwise.
             buildHealthOptions.getTransactionSession().toggleAllLinkableSteps(true);
             buildHealthOptions.commitTransactionSession();
-            handler.requestHierarchicalRefresh(request);
+            buildHealthLinkedModeNotepad.stepDirty = false;
         },
         [buildHealthOptions, handler]
     );
@@ -743,6 +780,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
     };
 
     stepDropdownParams.items = items;
+    let linkString = buildHealthLinkedModeNotepad.stepDirty ? "Current State: Unlinked - steps may require linking." : "Current State: Linked";
 
     return stepDropdownParams.items.length > 0 && (
         <Stack id={`step_dropdown`}>
@@ -756,10 +794,16 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
                     buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
-                            content={"Link steps: Apply selected steps across selected templates."}
+                            content={
+                                <span>
+                                    Link steps: Apply selected steps across selected templates.
+                                    <br /><br />
+                                    {linkString}
+                                </span>
+                            }
                             calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                             <IconButton
-                                iconProps={{ iconName: 'Link' }}
+                                iconProps={{ iconName: buildHealthLinkedModeNotepad.stepDirty ? 'UnGrouped' : 'Grouped' }}
                                 styles={{ root: { width: 15, minWidth: 15, padding: 0 } }}
                                 onClick={handleLinkSteps} />
                         </TooltipHost>
@@ -770,7 +814,7 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
     );
 });
 
-const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions }) {
+const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     let selectedLabelKeys: string[] = Object.keys(buildHealthOptions.state.enabledLabels);
     let request: DataHandlerRefreshRequest = { steps: false };
 
@@ -838,12 +882,12 @@ const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpti
         [buildHealthOptions, handler]
     );
 
-    const handleLinkSteps = useCallback(
+    const handleLinkLabels = useCallback(
         () => {
             // Close the transaction session; the modal is not open so there will be no such transaction completion otherwise.
             buildHealthOptions.getTransactionSession().toggleAllLinkableLabels(true);
             buildHealthOptions.commitTransactionSession();
-            handler.requestHierarchicalRefresh(request);
+            buildHealthLinkedModeNotepad.labelDirty = false;
         },
         [buildHealthOptions, handler]
     );
@@ -858,6 +902,7 @@ const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpti
     };
 
     labelDropdownParams.items = items;
+    let linkString = buildHealthLinkedModeNotepad.templateDirty ? "Current State: Unlinked - labels may require linking." : "Current State: Linked";
 
     return labelDropdownParams.items.length > 0 && (
         <Stack id={`label_dropdown`}>
@@ -871,12 +916,18 @@ const LabelDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpti
                     buildHealthOptions.uiState.linkedSelectionModeEnabled &&
                     (
                         <TooltipHost
-                            content={"Link labels: Apply selected labels across selected templates."}
+                            content={
+                                <span>
+                                    Link labels: Apply selected labels across selected templates.
+                                    <br /><br />
+                                    {linkString}
+                                </span>
+                            }
                             calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                             <IconButton
-                                iconProps={{ iconName: 'Link' }}
+                                iconProps={{ iconName: buildHealthLinkedModeNotepad.labelDirty ? 'UnGrouped' : 'Grouped' }}
                                 styles={{ root: { width: 15, minWidth: 15, padding: 0 } }}
-                                onClick={handleLinkSteps} />
+                                onClick={handleLinkLabels} />
                         </TooltipHost>
                     )
                 }
@@ -1096,10 +1147,43 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
 };
 
 /**
+ * Data structure used to keep track of the current linked selection mode session.
+ */
+class BuildHealthLinkNotepad {
+    @observable releaseDirty: boolean = true;
+    @observable templateDirty: boolean = true;
+    @observable stepDirty: boolean = true;
+    @observable labelDirty: boolean = true;
+
+    constructor() {
+        makeAutoObservable(this);
+    }
+
+    dirtyTemplate(isDirty: boolean): void {
+        this.templateDirty = isDirty;
+        this.stepDirty = isDirty;
+        this.labelDirty = isDirty;
+    }
+
+    dirtyStep(isDirty: boolean): void {
+        this.stepDirty = isDirty;
+    }
+
+    dirtyLabel(isDirty: boolean): void {
+        this.labelDirty = isDirty;
+    }
+
+    dirtyTemplateDependents(isDirty: boolean) {
+        this.stepDirty = isDirty;
+        this.labelDirty = isDirty;
+    }
+}
+
+/**
  * React Component that represents the Build Health sidebar. All filters are present here.
  * @returns React Component.
  */
-const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions }) {
+const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = function ConstrucBuildHealthSidebar({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includeCancelledJobs, setIncludeCancelledJobs] = useState(() => buildHealthOptions.state.includeCancelledJobs)
@@ -1137,6 +1221,17 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const updateLinkedSelectionMode = (isChecked) => {
         setLinkedSelectionMode(isChecked);
         buildHealthOptions.setLinkedSelectionMode(isChecked);
+
+        // Determine the linkable state of each of the primary sets.
+        let dirtyTemplates = buildHealthOptions.getTransactionSession().toggleAllLinkableTemplates(true, true);
+        let dirtyLabels = buildHealthOptions.getTransactionSession().toggleAllLinkableLabels(true, true);
+        let dirtySteps = buildHealthOptions.getTransactionSession().toggleAllLinkableSteps(true, true);
+
+        buildHealthLinkedModeNotepad.dirtyTemplate(dirtyTemplates || dirtyLabels || dirtySteps);
+        buildHealthLinkedModeNotepad.dirtyLabel(dirtyLabels);
+        buildHealthLinkedModeNotepad.dirtyStep(dirtySteps);
+
+        buildHealthOptions.commitTransactionSession();
     }
 
     const updateIncludeDateAnchors = (isChecked) => {
@@ -1199,10 +1294,10 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         },
                     }}>
                         <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
-                        <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                        <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                        <LabelDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                        <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} buildHealthLinkedModeNotepad={buildHealthLinkedModeNotepad} />
+                        <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} buildHealthLinkedModeNotepad={buildHealthLinkedModeNotepad} />
+                        <LabelDropdown handler={handler} buildHealthOptions={buildHealthOptions} buildHealthLinkedModeNotepad={buildHealthLinkedModeNotepad} />
+                        <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} buildHealthLinkedModeNotepad={buildHealthLinkedModeNotepad} />
                         <StateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <StartDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
                         <TooltipHost content={
@@ -1416,7 +1511,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
                 <Stack horizontalAlign="center" grow styles={{ root: { width: "100%", padding: 12, backgroundColor: modeColors.background } }}>
                     <Stack styles={{ root: { width: "100%" } }}>
                         <Stack horizontal styles={{ root: { minHeight: '85vh' } }} >
-                            <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} />
+                            <BuildHealthSidebar handler={handler} buildHealthOptions={buildHealthController} buildHealthLinkedModeNotepad={buildHealthLinkedModeNotepad} />
                             <Stack id="parent-buildhealth-stepoutcome" className={stepOutcomeTableClasses.root} grow style={{ overflowX: "auto", overflowY: "visible", minWidth: "800px", position: "relative", border: `${modeColors.content} solid 2px` }}>
                                 <StepOutcomeView key="step-outcome-inline" filter={filter} uiOptions={uiOptions} />
                             </Stack>
@@ -1431,7 +1526,7 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
 // #endregion -- Primary View Components --
 
 // #region -- Script --
-
+const buildHealthLinkedModeNotepad = new BuildHealthLinkNotepad();
 const buildHealthState = new BuildHealthOptionsState();
 const buildHealthUIState = new BuildHealthUIOptionsState();
 const buildHealthController = new BuildHealthOptionsController(buildHealthState, buildHealthUIState);

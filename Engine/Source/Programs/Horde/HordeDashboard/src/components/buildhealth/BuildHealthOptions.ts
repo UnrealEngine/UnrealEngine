@@ -586,6 +586,7 @@ export interface BuildHealthOptionStateDiff {
     removed?: BuildHealthOptionStateReceipt;
     enabledPreflight?: FlagDiff<boolean>;
     timespan?: FlagDiff<TimeSpan>;
+    hasDiff?: boolean;
 }
 
 /**
@@ -666,8 +667,23 @@ export class BuildHealthOptionStateReceipt {
 
         const enabledPreflight: FlagDiff<boolean> = { old: prev.enabledPreflight, new: next.enabledPreflight };
         const timespan: FlagDiff<TimeSpan> = { old: prev.timespan, new: next.timespan };
+        const preflightChanged = prev.enabledPreflight !== next.enabledPreflight;
+        const timespanChanged = prev.timespan !== next.timespan;
+        const hasDiff = this.receiptHasChanges(added) || this.receiptHasChanges(removed) || preflightChanged || timespanChanged;
 
-        return { added, removed, enabledPreflight, timespan };
+        return { added, removed, enabledPreflight, timespan, hasDiff };
+    }
+
+    private static receiptHasChanges(r: BuildHealthOptionStateReceipt): boolean {
+        return (
+            r.enabledProjects.size > 0 ||
+            r.enabledStreams.size > 0 ||
+            r.enabledTemplates.size > 0 ||
+            r.enabledLabels.size > 0 ||
+            r.enabledSteps.size > 0 ||
+            r.enabledStates.size > 0 ||
+            r.enabledJobStartMethods.size > 0
+        );
     }
 
     private static difference<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): Set<T> {

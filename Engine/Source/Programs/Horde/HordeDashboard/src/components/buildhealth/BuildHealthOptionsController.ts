@@ -140,8 +140,10 @@ export interface IBuildHealthOptionWriter {
     /**
      * Toggles all linkable templates, for all active streams.
      * @param enabled Whether it's enabled or not.
+     * @param queryOnly Whether to query the linkability of templates solely, or not. If false, apply the toggle action.
+     * @returns Whether a linking action is required happened.
      */
-    toggleAllLinkableTemplates(enabled: boolean): void;
+    toggleAllLinkableTemplates(enabled: boolean, queryOnly?: boolean): boolean;
 
     /**
      * Toggles all provided templates for a given stream.
@@ -162,8 +164,10 @@ export interface IBuildHealthOptionWriter {
     /**
      * Toggles all linkable steps, for all active templates.
      * @param enabled True if we want to enable, false otherwise.
+     * @param queryOnly Whether to query the linkability of steps solely, or not. If false, apply the toggle action.
+     * @returns Whether a linking action is required happened.
      */
-    toggleAllLinkableSteps(enabled: boolean): void;
+    toggleAllLinkableSteps(enabled: boolean, queryOnly?: boolean): boolean;
 
     /**
      * Toggles all provided steps for a given stream & template, given they are valid.
@@ -178,8 +182,10 @@ export interface IBuildHealthOptionWriter {
     /**
      * Toggles all linkable labels, for all active templates.
      * @param enabled True if we want to enable, false otherwise.
+     * @param queryOnly Whether to query the linkability of labels solely, or not. If false, apply the toggle action.
+     * @returns Whether a linking action is required happened.
      */
-    toggleAllLinkableLabels(enabled: boolean): void;
+    toggleAllLinkableLabels(enabled: boolean, queryOnly?: boolean): boolean;
 
     /**
      * Toggles all provided labels for a given stream & template, given they are valid.
@@ -404,39 +410,49 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
      * @inheritdoc
      */
     @action
-    toggleAllLinkableTemplates(enabled: boolean) {
+    toggleAllLinkableTemplates(enabled: boolean, queryOnly: boolean = false) {
+        let requiresLinking: boolean = false;
         if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledTemplates).forEach(templateKey => {
                 let templateName = this.state.enabledTemplates[templateKey];
-                this.toggleLinkedTemplates(templateKey, templateName, enabled);
+                requiresLinking ||= this.toggleLinkedTemplates(templateKey, templateName, enabled, queryOnly);
             });
         }
+
+        return requiresLinking;
     }
 
     /**
      * @inheritdoc
      */
     @action
-    toggleAllLinkableLabels(enabled: boolean) {
+    toggleAllLinkableLabels(enabled: boolean, queryOnly: boolean = false): boolean {
+        let requiresLinking: boolean = false;
         if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledLabels).forEach(labelKey => {
                 let fullyQualifiedLabelName = this.state.enabledLabels[labelKey];
-                this.toggleLinkedLabels(labelKey, fullyQualifiedLabelName, enabled);
+                requiresLinking ||= this.toggleLinkedLabels(labelKey, fullyQualifiedLabelName, enabled, queryOnly);
             });
         }
+
+        return requiresLinking;
     }
 
     /**
      * @inheritdoc
      */
     @action
-    toggleAllLinkableSteps(enabled: boolean) {
+    toggleAllLinkableSteps(enabled: boolean, queryOnly: boolean = false): boolean {
+        let requiresLinking: boolean = false;
         if (this.uiState.linkedSelectionModeEnabled) {
             Object.keys(this.state.enabledSteps).forEach(stepKey => {
                 let stepName = this.state.enabledSteps[stepKey];
-                this.toggleLinkedSteps(stepKey, stepName, enabled);
+                let result = this.toggleLinkedSteps(stepKey, stepName, enabled, queryOnly);
+                requiresLinking ||= result;
             });
         }
+
+        return requiresLinking;
     }
 
     /**
@@ -671,16 +687,25 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         }
     }
 
-    private toggleLinkedTemplates(sourceId: string, name: string, enabled: boolean) {
+    private toggleLinkedTemplates(sourceId: string, name: string, enabled: boolean, queryOnly: boolean = false): boolean {
         let { streamId, templateId } = decodeTemplateKey(sourceId);
+        let requiresLink: boolean = false;
         Object.keys(this.state.enabledStreams).forEach(streamKey => {
             if (streamKey !== streamId) {
                 let linkedTempalteId = encodeTemplateKeyFromStrings(streamKey, templateId);
-                if (this.hierarchyValidator?.isValidTemplate(streamKey, templateId)) { // we need to see if this is a valid pair?
-                    this.toggleTemplateInternal(linkedTempalteId, name, enabled);
+                if (this.hierarchyValidator?.isValidTemplate(streamKey, templateId)) {
+                    let areDifferentStates: boolean = this.state.enabledTemplates[linkedTempalteId] != this.state.enabledTemplates[sourceId];
+                    if (areDifferentStates) {
+                        if (!queryOnly) {
+                            this.toggleTemplateInternal(linkedTempalteId, name, enabled);
+                        } else {
+                            requiresLink ||= true;
+                        }
+                    }
                 }
             }
         });
+        return requiresLink;
     }
 
     private toggleLabelInternal(id: string, name: string, enabled: boolean) {
@@ -691,18 +716,27 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         }
     }
 
-    private toggleLinkedLabels(sourceId: string, name: string, enabled: boolean) {
+    private toggleLinkedLabels(sourceId: string, name: string, enabled: boolean, queryOnly: boolean = false): boolean {
         let sourceDecodedLabelKey = decodeLabelKey(sourceId);
+        let requiresLink: boolean = false;
         Object.keys(this.state.enabledTemplates).forEach(key => {
             let targetDecodedTempalteKey = decodeTemplateKey(key);
-            // Set this step on every other enabled template, except the narrow case of the stream-template-step - we've just come from there.
+            // Set this label on every other enabled template, except the narrow case of the stream-template-label - we've just come from there.
             if (targetDecodedTempalteKey.templateId !== sourceDecodedLabelKey.templateId || targetDecodedTempalteKey.streamId !== sourceDecodedLabelKey.streamId) {
-                let linkedEncodedStepId = encodeLabelKeyFromStrings(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedLabelKey.dashboardCategory, sourceDecodedLabelKey.dashboardName);
+                let linkedEncodedLabelId = encodeLabelKeyFromStrings(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedLabelKey.dashboardCategory, sourceDecodedLabelKey.dashboardName);
                 if (this.hierarchyValidator?.isValidLabel(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, name)) {
-                    this.toggleLabelInternal(linkedEncodedStepId, name, enabled);
+                    let areDifferentStates: boolean = this.state.enabledLabels[linkedEncodedLabelId] != this.state.enabledLabels[sourceId];
+                    if (areDifferentStates) {
+                        if (!queryOnly) {
+                            this.toggleLabelInternal(linkedEncodedLabelId, name, enabled);
+                        } else {
+                            requiresLink ||= true;
+                        }
+                    }
                 }
             }
         });
+        return requiresLink;
     }
 
     private toggleStepInternal(id: string, name: string, enabled: boolean) {
@@ -713,18 +747,27 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         }
     }
 
-    private toggleLinkedSteps(sourceId: string, name: string, enabled: boolean) {
+    private toggleLinkedSteps(sourceId: string, name: string, enabled: boolean, queryOnly: boolean = false): boolean {
         let sourceDecodedStepKey = decodeStepKey(sourceId);
+        let requiresLink: boolean = false;
         Object.keys(this.state.enabledTemplates).forEach(key => {
             let targetDecodedTempalteKey = decodeTemplateKey(key);
             // Set this step on every other enabled template, except the narrow case of the stream-template-step - we've just come from there.
             if (targetDecodedTempalteKey.templateId !== sourceDecodedStepKey.templateId || targetDecodedTempalteKey.streamId !== sourceDecodedStepKey.streamId) {
                 let linkedEncodedStepId = encodeStepNameFromStringsPreserveCase(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName);
-                if (this.hierarchyValidator?.isValidStep(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName)) { // we need to see if this is a valid pair?
-                    this.toggleStepInternal(linkedEncodedStepId, name, enabled);
+                if (this.hierarchyValidator?.isValidStep(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName)) {
+                    let areDifferentStates: boolean = this.state.enabledSteps[linkedEncodedStepId] != this.state.enabledSteps[sourceId];
+                    if (areDifferentStates) {
+                        if (!queryOnly) {
+                            this.toggleStepInternal(linkedEncodedStepId, name, enabled);
+                        } else {
+                            requiresLink ||= true;
+                        }
+                    }
                 }
             }
         });
+        return requiresLink;
     }
 
     // #endregion -- Private API --
@@ -840,14 +883,16 @@ export class BuildHealthOptionsController {
             };
         }
 
-        let finalReceiptes = this.writer.produceReceiptDiff();
+        let finalReceipts = this.writer.produceReceiptDiff();
         this.writer = null;
 
-        // We can be smarter here, and only only request synchronization if we need to (by checking the option state diff).
-        this.setOptionsChanged();
-        this.synchronizeDerivedKeys();
+        // Only request a synchronization if we have produced diffs in our receipt.
+        if (finalReceipts.hasDiff) {
+            this.setOptionsChanged();
+            this.synchronizeDerivedKeys();
+        }
 
-        return finalReceiptes;
+        return finalReceipts;
     }
 
     // #endregion -- Public API --
