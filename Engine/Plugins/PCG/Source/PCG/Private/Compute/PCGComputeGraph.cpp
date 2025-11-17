@@ -221,7 +221,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 			TSharedPtr<const FPCGProxyForGPUDataCollection> UpstreamDataCollectionInfo;
 
-			if (const FName* VirtualLabel = GetVirtualPinLabelFromBindingIndex(GetBindingIndex(InKernelPin)))
+			if (const FName* VirtualLabel = GetVirtualPinLabelFromKernelInputPin(InKernelPin))
 			{
 				TArray<FPCGTaggedData> PinInputs = InBinding->GetInputDataCollection().GetInputsByPin(*VirtualLabel);
 

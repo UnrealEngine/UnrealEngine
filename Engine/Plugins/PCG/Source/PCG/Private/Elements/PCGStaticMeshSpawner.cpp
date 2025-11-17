@@ -161,7 +161,7 @@ TArray<FPCGPinProperties> UPCGStaticMeshSpawnerSettings::InputPinProperties() co
 		FPCGPinProperties& PrimitiveDataPin = Properties.Emplace_GetRef(PCGStaticMeshSpawner::PrimitiveTablePinLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/false);
 		PrimitiveDataPin.SetRequiredPin();
 #if WITH_EDITOR
-		PrimitiveDataPin.Tooltip = LOCTEXT("PrimitiveDataPinTooltip", "Table of attributes that drive primitive properties. The primitive index attribute on the input points index into rows of this table.");
+		PrimitiveDataPin.Tooltip = LOCTEXT("PrimitiveDataPinTooltip", "Table of attributes that drive primitive properties. The primitive index attribute on the input points index into rows of this table. This data is only used on the CPU; GPU data will be read back to CPU.");
 #endif
 	}
 

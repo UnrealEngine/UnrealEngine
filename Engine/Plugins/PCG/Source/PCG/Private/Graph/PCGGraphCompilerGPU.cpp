@@ -1002,11 +1002,17 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 		// Create DIs for all output pins regardless of outbound connections, because the kernels currently need their outputs to be bound to valid resources.
 
-		if (UPCGComputeKernel* const* Kernel = InTaskIdToKernel.Find(TaskId))
+		const UPCGComputeKernel* TaskKernel = nullptr;
+		if (UPCGComputeKernel* const* FoundKernel = InTaskIdToKernel.Find(TaskId))
+		{
+			TaskKernel = *FoundKernel;
+		}
+
+		if (TaskKernel)
 		{
 			// Get output pins from kernel.
 			TArray<FPCGPinPropertiesGPU> OutputPins;
-			(*Kernel)->GetOutputPins(OutputPins);
+			TaskKernel->GetOutputPins(OutputPins);
 
 			for (const FPCGPinPropertiesGPU& Pin : OutputPins)
 			{
@@ -1095,6 +1101,12 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 			if (!Input.UpstreamPin.IsSet())
 			{
+				continue;
+			}
+
+			if (TaskKernel && !TaskKernel->UploadInputPinDataToGPU(Input.DownstreamPin->Label))
+			{
+				UE_LOG(LogPCG, Verbose, TEXT("Kernel '%s' input pin '%s' does not require data on GPU, skipped creating data interface."), *TaskKernel->GetName(), *Input.DownstreamPin->Label.ToString());
 				continue;
 			}
 
@@ -1331,6 +1343,14 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				continue;
 			}
 
+			// Setup maps related to virtual pins.
+			if (const FName* VirtualPin = InOriginalToVirtualPin.Find(FNodePin(TaskId, Input.DownstreamPin->Label, /*IsInput*/true)))
+			{
+				InOutComputeGraph->KernelPinToVirtualPinLabel.Add(FPCGKernelPin(KernelIndex, Input.DownstreamPin->Label, /*bInIsInput=*/true), *VirtualPin);
+				InOutComputeGraph->VirtualInputPinToType.FindOrAdd(*VirtualPin) = Input.DownstreamPin->AllowedTypes;
+				OriginalToVirtualInputPin.Add(Input.DownstreamPin->Label, *VirtualPin);
+			}
+
 			UPCGComputeDataInterface* const* FoundDI = InOutputPinToDataInterface.Find({ Input.TaskId, Input.UpstreamPin->Label });
 			if (!FoundDI || !*FoundDI)
 			{
@@ -1346,12 +1366,6 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			}
 
 			InputDataInterfaces.Emplace(Index, /*Prefix=*/Input.DownstreamPin->Label, /*PinLabel=*/Input.DownstreamPin->Label);
-
-			if (const FName* VirtualPin = InOriginalToVirtualPin.Find(FNodePin(TaskId, Input.DownstreamPin->Label, /*IsInput*/true)))
-			{
-				OriginalToVirtualInputPin.Add(Input.DownstreamPin->Label, *VirtualPin);
-				InOutComputeGraph->VirtualInputPinToType.FindOrAdd(*VirtualPin) = Input.DownstreamPin->AllowedTypes;
-			}
 
 			CreateDataResolverDataInterface(InputDataInterfaces, Input.DownstreamPin->Label, /*bIsInput=*/true);
 		}

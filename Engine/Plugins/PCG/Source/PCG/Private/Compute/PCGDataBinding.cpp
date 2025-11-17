@@ -280,17 +280,12 @@ int32 UPCGDataBinding::GetFirstInputDataIndex(const UPCGComputeKernel* InKernel,
 {
 	int32 FirstDataIndex = INDEX_NONE;
 
-	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
-
-	if (ensure(BindingIndex != INDEX_NONE))
+	if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)))
 	{
-		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
+		FirstDataIndex = InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
 		{
-			FirstDataIndex = InputDataCollection.TaggedData.IndexOfByPredicate([VirtualLabel](const FPCGTaggedData& InData)
-			{
-				return InData.Pin == *VirtualLabel;
-			});
-		}
+			return InData.Pin == *VirtualLabel;
+		});
 	}
 
 	return FirstDataIndex;
@@ -300,20 +295,15 @@ TArray<int32> UPCGDataBinding::GetPinInputDataIndices(const UPCGComputeKernel* I
 {
 	TArray<int32> PinDataIndices;
 
-	const int32 BindingIndex = Graph ? Graph->GetBindingIndex(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)) : INDEX_NONE;
-
-	if (ensure(BindingIndex != INDEX_NONE))
+	if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromKernelInputPin(FPCGKernelPin(InKernel->GetKernelIndex(), InPinLabel, /*bIsInput=*/true)))
 	{
-		if (const FName* VirtualLabel = Graph->GetVirtualPinLabelFromBindingIndex(BindingIndex))
-		{
-			PinDataIndices.Reserve(InputDataCollection.TaggedData.Num());
+		PinDataIndices.Reserve(InputDataCollection.TaggedData.Num());
 
-			for (int32 DataIndex = 0; DataIndex < InputDataCollection.TaggedData.Num(); ++DataIndex)
+		for (int32 DataIndex = 0; DataIndex < InputDataCollection.TaggedData.Num(); ++DataIndex)
+		{
+			if (InputDataCollection.TaggedData[DataIndex].Pin == *VirtualLabel)
 			{
-				if (InputDataCollection.TaggedData[DataIndex].Pin == *VirtualLabel)
-				{
-					PinDataIndices.Add(DataIndex);
-				}
+				PinDataIndices.Add(DataIndex);
 			}
 		}
 	}

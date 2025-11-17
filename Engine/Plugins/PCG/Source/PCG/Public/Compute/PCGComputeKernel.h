@@ -151,6 +151,9 @@ public:
 
 	/** Create a data interface for the given output pin. */
 	PCG_API virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const;
+
+	/** Whether the data on the input pin is used on the GPU (and thus requires a data interface) or not. */
+	virtual bool UploadInputPinDataToGPU(FName InPinLabel) const { return true; }
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */

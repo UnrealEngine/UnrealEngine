@@ -199,6 +199,12 @@ void UPCGStaticMeshSpawnerKernel::CreateAdditionalOutputDataInterfaces(FPCGGPUCo
 	InstanceDI->InputPinProvidingData = PCGPinConstants::DefaultInputLabel;
 	OutDataInterfaces.Add(InstanceDI);
 }
+
+bool UPCGStaticMeshSpawnerKernel::UploadInputPinDataToGPU(FName InPinLabel) const
+{
+	// Primitive table is not actually needed on GPU, is only used statically on CPU for scheduling and primitive setup.
+	return InPinLabel != PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel;
+}
 #endif
 
 void UPCGStaticMeshSpawnerKernel::AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const
@@ -228,7 +234,6 @@ void UPCGStaticMeshSpawnerKernel::GetInputPins(TArray<FPCGPinProperties>& OutPin
 	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::InstanceCountsPinLabel, bUseRawInstanceCountsBuffer ? FPCGDataTypeInfoRawBuffer::AsId() : FPCGDataTypeInfoParam::AsId());
 
 	// Used when spawning from primitive table. This data is not actually used by the kernel/on the GPU.
-	// todo_pcg: In the future it might be nice to signal the pin doesn't require data upload to GPU.
 	OutPins.Emplace(PCGStaticMeshSpawnerKernelConstants::PrimitiveTablePinLabel, FPCGDataTypeInfoParam::AsId());
 }
 
