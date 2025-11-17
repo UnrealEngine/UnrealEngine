@@ -35,6 +35,7 @@ void FCurlMultiPollIOManager::Shutdown()
 
 void FCurlMultiPollIOManager::Notify()
 {
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlMultiPollIOManager_Notify);
 	CheckMultiCodeOk(curl_multi_wakeup(Params.MultiHandle));
 }
 

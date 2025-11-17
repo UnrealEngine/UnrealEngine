@@ -21,6 +21,8 @@ static FAutoConsoleVariableRef CVarHttpEventLoopNotifierUseThreadPool(
 	ECVF_SaveForNextBoot
 );
 
+std::atomic<bool> FEventLoopNotifierEventFd::bNotified = false;
+
 bool FEventLoopNotifierEventFd::Init()
 {
 	FileDescriptorRead = eventfd(0, EFD_NONBLOCK);
@@ -57,10 +59,15 @@ void FEventLoopNotifierEventFd::Notify()
 
 #if PLATFORM_WRITES_ARE_SLOW
 	if (bHttpEventLoopNotifierUseThreadPool && GIOThreadPool)
-	{
-		AsyncPool(*GIOThreadPool, [Fd = FileDescriptorRead] {
-			EventLoopNotifierEventFd::NotifyImpl(Fd);
-		});
+	{ 
+		// When Notify() get called several times in same frame, we only need to notify once
+		if (!bNotified.exchange(true))
+		{
+			AsyncPool(*GIOThreadPool, [Fd = FileDescriptorRead] {
+				bNotified = false;
+				EventLoopNotifierEventFd::NotifyImpl(Fd);
+			});
+		}
 	}
 	else
 #endif

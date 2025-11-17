@@ -4,6 +4,7 @@
 
 #include "BSDSocketTypes.h"
 #include "CoreTypes.h"
+#include <atomic>
 
 #if HAS_EVENTLOOP_NOTIFIER_EVENTFD
 
@@ -22,6 +23,7 @@ public:
 
 private:
 	int32 FileDescriptorRead = INVALID_SOCKET;
+	static std::atomic<bool> bNotified;
 };
 
 /* UE::EventLoop */ }

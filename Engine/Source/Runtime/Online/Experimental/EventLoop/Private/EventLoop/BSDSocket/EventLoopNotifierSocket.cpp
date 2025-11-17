@@ -2,6 +2,7 @@
 
 #include "EventLoop/BSDSocket/EventLoopNotifierSocket.h"
 #include "BSDSocketTypesPrivate.h"
+#include "EventLoop/EventLoopLog.h"
 #include "Stats/Stats.h"
 
 #if PLATFORM_HAS_BSD_SOCKETS && !PLATFORM_HAS_BSD_SOCKET_FEATURE_WINSOCKETS
@@ -135,7 +136,8 @@ void FEventLoopNotifierSocket::Notify()
 		// The notifier just cares that the socket is set to a readable state.
 		if (write(FileDescriptorWrite, "1", 1) == SOCKET_RESULT_FAILED)
 		{
-			Shutdown();
+			int Err = errno;
+			UE_CLOG(Err != EAGAIN, LogEventLoop, Warning, TEXT("Failed to notify by socket fd write %d with error %d"), FileDescriptorWrite, Err);
 		}
 	}
 }
@@ -145,10 +147,7 @@ void FEventLoopNotifierSocket::Clear()
 	if (FileDescriptorRead != INVALID_SOCKET)
 	{
 		char Buffer[1];
-		if (read(FileDescriptorRead, &Buffer[0], 1) == SOCKET_RESULT_FAILED)
-		{
-			Shutdown();
-		}
+		ensure(read(FileDescriptorRead, &Buffer[0], 1) != SOCKET_RESULT_FAILED);
 	}
 }
 
