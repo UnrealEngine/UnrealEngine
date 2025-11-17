@@ -36,7 +36,7 @@ EStateTreeRunStatus FAvaTransitionExecutionContext::Start(const FInstancedProper
 
 	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
 		{
-			.GlobalParameters = InitialParameters,
+			.InitialGlobalParameters = InitialParameters ? InitialParameters->GetValue() : FConstStructView(),
 			.ExecutionExtension = TInstancedStruct<FAvaTransitionExecutionExtension>::Make(MoveTemp(Extension))
 		});
 }

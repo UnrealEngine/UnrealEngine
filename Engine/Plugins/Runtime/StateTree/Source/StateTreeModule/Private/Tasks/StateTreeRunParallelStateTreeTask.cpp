@@ -48,6 +48,8 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExe
 	if (InstanceData.ScheduledTickHandle.IsValid())
 	{
 		Context.RemoveScheduledTickRequest(InstanceData.ScheduledTickHandle);
+		InstanceData.ScheduledTickHandle = UE::StateTree::FScheduledTickHandle();
+		InstanceData.TreeInstanceData.GetMutableExecutionState()->ExecutionExtension.GetMutable<FStateTreeRunParallelStateTreeExecutionExtension>().ScheduledTickHandle = InstanceData.ScheduledTickHandle;
 	}
 
 	// Share event queue with parent tree.
@@ -67,12 +69,15 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExe
 	Extension.WeakExecutionContext = Context.MakeWeakExecutionContext();
 	const EStateTreeRunStatus RunStatus = ParallelTreeContext.Start(FStateTreeExecutionContext::FStartParameters
 		{
-			.GlobalParameters = &StateTreeToRun.GetParameters(),
+			.InitialGlobalParameters = StateTreeToRun.GetGlobalParameters(),
 			.ExecutionExtension = TInstancedStruct<FStateTreeRunParallelStateTreeExecutionExtension>::Make(MoveTemp(Extension))
 		});
 
-	InstanceData.ScheduledTickHandle = Context.AddScheduledTickRequest(ParallelTreeContext.GetNextScheduledTick());
-	InstanceData.TreeInstanceData.GetMutableExecutionState()->ExecutionExtension.GetMutable<FStateTreeRunParallelStateTreeExecutionExtension>().ScheduledTickHandle = InstanceData.ScheduledTickHandle;
+	if (RunStatus == EStateTreeRunStatus::Running)
+	{
+		InstanceData.ScheduledTickHandle = Context.AddScheduledTickRequest(ParallelTreeContext.GetNextScheduledTick());
+		InstanceData.TreeInstanceData.GetMutableExecutionState()->ExecutionExtension.GetMutable<FStateTreeRunParallelStateTreeExecutionExtension>().ScheduledTickHandle = InstanceData.ScheduledTickHandle;
+	}
 
 	return RunStatus;
 }

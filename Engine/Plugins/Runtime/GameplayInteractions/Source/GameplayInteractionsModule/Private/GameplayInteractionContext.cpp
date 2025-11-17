@@ -93,7 +93,7 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	});
 
 	// Start State Tree
-	StateTreeContext.Start(&StateTreeReference.GetParameters());
+	StateTreeContext.Start(StateTreeReference.GetGlobalParameters());
 	
 	return true;
 }

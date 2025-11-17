@@ -659,8 +659,13 @@ void FStateTreeInstanceStorage::ResetTemporaryInstances()
 	TemporaryInstances.Reset();
 }
 
-
+// Deprecated
 void FStateTreeInstanceStorage::SetGlobalParameters(const FInstancedPropertyBag& Parameters)
+{
+	SetGlobalParameters(Parameters.GetValue());
+}
+
+void FStateTreeInstanceStorage::SetGlobalParameters(const FConstStructView Parameters)
 {
 	GlobalParameters = Parameters;
 }

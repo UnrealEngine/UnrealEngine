@@ -37,7 +37,7 @@ EBTNodeResult::Type UBTTask_RunStateTree::ExecuteTask(UBehaviorTreeComponent& Ow
 		FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 		if (SetContextRequirements(OwnerComp, Context))
 		{
-			const EStateTreeRunStatus StartStatus = Context.Start(&StateTreeRef.GetParameters());
+			const EStateTreeRunStatus StartStatus = Context.Start(StateTreeRef.GetGlobalParameters());
 			if (StartStatus == EStateTreeRunStatus::Running)
 			{
 				SchemaActor = UE::GameplayStateTree::Private::GetSchemeActorContext(Context);

@@ -522,7 +522,7 @@ struct FStateTreeTest_TransitionReactivateTargetState : FStateTreeTestBase
 		Exec.LogClear();
 
 		GlobalParameters.SetValueInt32(FName(TEXT("Int")), 0);
-		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters);
+		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
 
 		// Transition from State1A -> State1A reactivate
 		Status = Exec.Tick(0.1f);
@@ -537,7 +537,7 @@ struct FStateTreeTest_TransitionReactivateTargetState : FStateTreeTestBase
 		Exec.LogClear();
 
 		GlobalParameters.SetValueInt32(FName(TEXT("Int")), 1);
-		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters);
+		InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
 
 		// Transition from State1A -> State1A final non-reactivate after condition reset
 		Status = Exec.Tick(0.1f);
@@ -971,7 +971,7 @@ struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
 			Parameters.MigrateToNewBagInstance(StateTree.GetDefaultParameters());
 			Parameters.SetValueInt32("Value", 111);
 
-			Status = Exec.Start(&Parameters);
+			Status = Exec.Start(Parameters.GetValue());
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("Start should enter Global tasks"), Exec.Expect("GlobalTask", TEXT("EnterState111")));
 			AITEST_TRUE(TEXT("Start should enter StateA"), Exec.Expect("TaskA", TEXT("EnterState111")));

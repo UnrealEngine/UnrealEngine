@@ -194,7 +194,7 @@ void UStateTreeComponent::StartTree()
 		Extension.Component = this;
 		const EStateTreeRunStatus CurrentRunStatus = Context.Start(FStateTreeExecutionContext::FStartParameters
 			{
-				.GlobalParameters = &StateTreeRef.GetParameters(),
+				.InitialGlobalParameters = StateTreeRef.GetGlobalParameters(),
 				.ExecutionExtension = TInstancedStruct<FStateTreeComponentExecutionExtension>::Make(MoveTemp(Extension))
 			});
 

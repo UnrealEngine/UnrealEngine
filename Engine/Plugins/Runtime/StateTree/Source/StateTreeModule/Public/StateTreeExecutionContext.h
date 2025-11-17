@@ -435,8 +435,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	struct FStartParameters
 	{
-		/** Optional override of parameters initial values. */
-		const FInstancedPropertyBag* GlobalParameters = nullptr;
+		/** Optional override of global parameters initial values. */
+		FConstStructView InitialGlobalParameters;
 
 		/** Optional extension for the execution context. */
 		TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
@@ -446,22 +446,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/** Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used. */
 		TOptional<int32> RandomSeed;
+
+#if WITH_EDITORONLY_DATA
+		UE_DEPRECATED(5.8, "Use InitialGlobalParameters instead.")
+		/** Optional override of global parameters initial values. */
+		const FInstancedPropertyBag* GlobalParameters = nullptr;
+#endif
 	};
 
 	/**
 	 * Start executing.
-	 * @param InitialParameters Optional override of parameters initial values
-	 * @param RandomSeed Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used.
 	 * @return Tree execution status after the start.
 	 */
-	UE_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters = nullptr, int32 RandomSeed = -1);
+	UE_API EStateTreeRunStatus Start();
+
+	/**
+	 * Start executing.
+	 * @param InitialGlobalParameters Optional override of parameters initial values
+	 * @return Tree execution status after the start.
+	 */
+	UE_API EStateTreeRunStatus Start(FConstStructView InitialGlobalParameters);
 	
 	/**
 	 * Start executing.
 	 * @return Tree execution status after the start.
 	 */
 	UE_API EStateTreeRunStatus Start(FStartParameters Parameter);
-	
+
+	UE_DEPRECATED(5.8, "Use the version with the FStartParameters")
+	UE_API EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialGlobalParameters, int32 RandomSeed = -1);
+
 	/**
 	 * Stop executing if the tree is running.
 	 * @param CompletionStatus Status (and terminal state) reported in the transition when the tree is stopped.
@@ -1483,6 +1497,9 @@ protected:
 	 * @param Parameters parameters to copy
 	 * @returns true if successfully set the parameters
 	 */
+	UE_API bool SetGlobalParameters(FConstStructView Parameters);
+
+	UE_DEPRECATED(5.8, "Use the version with a FConstStructView")
 	UE_API bool SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

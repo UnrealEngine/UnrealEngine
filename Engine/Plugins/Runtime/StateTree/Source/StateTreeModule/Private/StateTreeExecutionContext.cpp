@@ -1369,10 +1369,28 @@ FStateTreeWeakTaskRef FStateTreeExecutionContext::MakeWeakTaskRefInternal() cons
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+// Deprecated
 EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed)
 {
 	const TOptional<int32> ParamRandomSeed = RandomSeed == -1 ? TOptional<int32>() : RandomSeed;
-	return Start(FStartParameters{ .GlobalParameters = InitialParameters, .RandomSeed = ParamRandomSeed });
+	return Start(FStartParameters
+		{
+			.InitialGlobalParameters = InitialParameters ? InitialParameters->GetValue() : FConstStructView(),
+			.RandomSeed = ParamRandomSeed
+		});
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::Start()
+{
+	return Start(FStartParameters());
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::Start(const FConstStructView InitialParameters)
+{
+	return Start(FStartParameters
+		{
+			.InitialGlobalParameters = InitialParameters
+		});
 }
 
 void FStateTreeExecutionContext::SetUpdatePhaseInExecutionState(FStateTreeExecutionState& ExecutionState, const EStateTreeUpdatePhase UpdatePhase) const
@@ -1441,9 +1459,9 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 	GetInstanceDebugId();
 #endif
 
-	if (!Parameters.GlobalParameters || !SetGlobalParameters(*Parameters.GlobalParameters))
+	if (!Parameters.InitialGlobalParameters.IsValid() || !SetGlobalParameters(Parameters.InitialGlobalParameters))
 	{
-		SetGlobalParameters(RootStateTree.GetDefaultParameters());
+		SetGlobalParameters(RootStateTree.GetDefaultParameters().GetValue());
 	}
 
 	Exec.RandomStream.Initialize(Parameters.RandomSeed.IsSet() ? Parameters.RandomSeed.GetValue() : FPlatformTime::Cycles());
@@ -3392,9 +3410,9 @@ FStateTreeIndex16 FStateTreeExecutionContext::CollectExternalData(const UStateTr
 	return FStateTreeIndex16(Result);
 }
 
-bool FStateTreeExecutionContext::SetGlobalParameters(const FInstancedPropertyBag& Parameters)
+bool FStateTreeExecutionContext::SetGlobalParameters(const FConstStructView Parameters)
 {
-	if (ensureMsgf(RootStateTree.GetDefaultParameters().GetPropertyBagStruct() == Parameters.GetPropertyBagStruct(),
+	if (ensureMsgf(RootStateTree.GetDefaultParameters().GetPropertyBagStruct() == Parameters.GetScriptStruct(),
 		TEXT("Parameters must be of the same struct type. Make sure to migrate the provided parameters to the same type as the StateTree default parameters.")))
 	{
 		Storage.SetGlobalParameters(Parameters);

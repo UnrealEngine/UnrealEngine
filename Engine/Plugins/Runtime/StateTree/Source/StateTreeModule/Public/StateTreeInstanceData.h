@@ -315,18 +315,21 @@ struct FStateTreeInstanceStorage
 	}
 
 	/** Stores copy of provided parameters as State Tree global parameters. */
+	UE_API void SetGlobalParameters(FConstStructView Parameters);
+
+	UE_DEPRECATED(5.8, "Use the version with a FConstStructView")
 	UE_API void SetGlobalParameters(const FInstancedPropertyBag& Parameters);
 
 	/** @return view to global parameters. */
 	FConstStructView GetGlobalParameters() const
 	{
-		return GlobalParameters.GetValue();
+		return GlobalParameters;
 	}
 
 	/** @return mutable view to global parameters. */
 	FStructView GetMutableGlobalParameters()
 	{
-		return GlobalParameters.GetMutableValue();
+		return GlobalParameters;
 	}
 
 	/** @return a unique number used to make active frame id and active state id. */
@@ -353,7 +356,7 @@ struct FStateTreeInstanceStorage
 	/** Get the data used at runtime to confirm the inner working of the StateTree. */
 	UE_API UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const;
 
-protected:
+private:
 	/**
 	 * Struct for global and active instances.
 	 * The buffer format is:
@@ -402,7 +405,7 @@ protected:
 
 	/** Global parameters */
 	UPROPERTY(Transient)
-	FInstancedPropertyBag GlobalParameters;
+	FInstancedStruct GlobalParameters;
 
 	/** Unique id.  */
 	UPROPERTY(Transient)

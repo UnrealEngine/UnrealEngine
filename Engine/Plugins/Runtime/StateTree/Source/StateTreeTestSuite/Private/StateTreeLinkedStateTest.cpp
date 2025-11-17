@@ -1422,7 +1422,7 @@ struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
 			const EStateTreeRunStatus Status = Exec.Start(FStateTreeExecutionContext::FStartParameters
 				{
-					.GlobalParameters = &StateTreeRef.GetParameters(),
+					.InitialGlobalParameters = StateTreeRef.GetGlobalParameters(),
 				});
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1State1", "Tree2StateRoot", "Tree2State1"));
@@ -1449,7 +1449,7 @@ struct FStateTreeTest_Linked_GlobalParameter : FStateTreeTestBase
 			StateTreeRef.GetMutableParameters().SetValueInt32("Tree1GlobalInt", 6);
 
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
-			InstanceData.GetMutableStorage().SetGlobalParameters(StateTreeRef.GetParameters());
+			InstanceData.GetMutableStorage().SetGlobalParameters(StateTreeRef.GetGlobalParameters());
 
 			const EStateTreeRunStatus Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("Tick should complete with Running"), Status, EStateTreeRunStatus::Running);

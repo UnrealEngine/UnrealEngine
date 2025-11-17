@@ -43,6 +43,20 @@ struct FStateTreeReference
 		return StateTree;
 	}
 
+	/** @return the parameters for the referenced StateTree asset. */
+	FConstStructView GetGlobalParameters() const
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetValue();
+	}
+
+	/** @return the parameters for the referenced StateTree asset. */
+	FStructView GetMutableGlobalParameters()
+	{
+		ConditionallySyncParameters();
+		return Parameters.GetMutableValue();
+	}
+
 	/** @return reference to the parameters for the referenced StateTree asset. */
 	const FInstancedPropertyBag& GetParameters() const
 	{

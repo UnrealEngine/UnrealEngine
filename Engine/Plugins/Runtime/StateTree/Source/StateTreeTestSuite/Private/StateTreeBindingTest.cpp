@@ -1150,7 +1150,7 @@ struct FStateTreeTest_MutableArray : FStateTreeTestBase
 				ValueArrayRef.EmptyAndAddValues(2);
 				ValueArrayRef.SetValueInt32(0, 911);
 				ValueArrayRef.SetValueInt32(1, 922);
-				Status = Exec.Start(&GlobalParameters);
+				Status = Exec.Start(GlobalParameters.GetValue());
 			}
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("Start should enter Global tasks"), Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState11"))
@@ -1255,7 +1255,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 
 			{
 				GlobalParameters.SetValueInt32("Value", 99);
-				Status = Exec.Start(&GlobalParameters);
+				Status = Exec.Start(GlobalParameters.GetValue());
 			}
 			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
 			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
@@ -1272,7 +1272,7 @@ struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
 			Exec.LogClear();
 
 			GlobalParameters.SetValueInt32("Value", 88);
-			InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters);
+			InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters.GetValue());
 
 			Status = Exec.Tick(1.0f);
 			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);

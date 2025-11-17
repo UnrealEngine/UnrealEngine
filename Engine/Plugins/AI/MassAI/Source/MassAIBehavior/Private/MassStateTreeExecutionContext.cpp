@@ -145,7 +145,7 @@ EStateTreeRunStatus FMassStateTreeExecutionContext::Start(const FInstancedProper
 	Extension.Entity = Entity;
 	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
 		{
-			.GlobalParameters = InitialParameters,
+			.InitialGlobalParameters = InitialParameters ? InitialParameters->GetValue() : FConstStructView(),
 			.ExecutionExtension = TInstancedStruct<FMassExecutionExtension>::Make(MoveTemp(Extension)),
 			.RandomSeed = ParamRandomSeed
 		});
