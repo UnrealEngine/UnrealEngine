@@ -66,7 +66,7 @@ protected:
 		return CastChecked<UClass>(Type);
 	}
 
-	bool IsTypeOf(UObject* Obj) const
+	bool IsTypeOf(const UObject* Obj) const
 	{
 		if (UClass* Class = Cast<UClass>(Type))
 		{
