@@ -29,7 +29,9 @@ public class LiveLinkHubTarget : TargetRules
 
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-
+		
+		MacPlatform.bForceTargetNameAsExeName = true;
+		
 		// These plugins are required for running LiveLinkHub. 
 		// They may be a direct dependency or a dependency of another plugin.
 		EnablePlugins.AddRange(new string[]
@@ -59,6 +61,7 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkOpenVR",
 
 			"LiveLinkOpenTrackIO",
+			"TextureFormatOodle",
 
 			"CaptureManagerApp",
 			"CaptureManagerDevices",

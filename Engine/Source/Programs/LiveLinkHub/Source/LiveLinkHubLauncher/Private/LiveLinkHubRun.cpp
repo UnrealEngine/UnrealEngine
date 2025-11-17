@@ -55,14 +55,20 @@ int32 RunLiveLinkHub(const TCHAR* CommandLine)
 #endif
 
 	bool bPendingRestart = false;
+	
+	FString DevelopmentProjectPath = TEXT("../../Source/Programs/LiveLinkHub/LiveLinkHub.uproject");
+	FString StagedProjectPath = TEXT("../../../LiveLinkHub/LiveLinkHub.uproject");
 
-	const TCHAR* const DevelopmentProjectPath = TEXT("../../Source/Programs/LiveLinkHub/LiveLinkHub.uproject");
-	const TCHAR* const StagedProjectPath = TEXT("../../../LiveLinkHub/LiveLinkHub.uproject");
-
-	if (FPaths::FileExists(DevelopmentProjectPath))
+#if PLATFORM_MAC
+	// On Mac the following FileExists calls will fail unless it's an absolute path.
+	DevelopmentProjectPath = FPaths::ConvertRelativePathToFull(DevelopmentProjectPath);
+	StagedProjectPath = FPaths::ConvertRelativePathToFull(StagedProjectPath);
+#endif
+	
+	if (FPaths::FileExists(*DevelopmentProjectPath))
 	{
 		// This is a 'in-tree' version of LiveLinkHub, meaning it could be a development build or the version of LLH that is shipped with UnrealEngine.
-		FPaths::SetProjectFilePath(DevelopmentProjectPath);
+		FPaths::SetProjectFilePath(*DevelopmentProjectPath);
 	}
 	else if (FPaths::FileExists(StagedProjectPath))
 	{
