@@ -48,7 +48,7 @@ extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockResponse;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToInspect;
-extern TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly;
+extern TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly;
 
 class FMockHttpModule : public FHttpModule
 {
@@ -459,7 +459,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request can LogContent cor
 	DisableWarningsInThisTest();
 
 	CVarHttpUrlPatternsToInspect->Set(TEXT("methods"));
-	CVarHttpLogJsonResponseOnly->Set(false);
+	CVarHttpLogJsonContentOnly->Set(false);
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetURL(UrlToTestMethods());
@@ -491,7 +491,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request can LogContent cor
 		// TODO: Find a way to validate output logs
 
 		CVarHttpUrlPatternsToInspect->Set(TEXT(""));
-		CVarHttpLogJsonResponseOnly->Set(true);
+		CVarHttpLogJsonContentOnly->Set(true);
 	});
 	HttpRequest->ProcessRequest();
 }

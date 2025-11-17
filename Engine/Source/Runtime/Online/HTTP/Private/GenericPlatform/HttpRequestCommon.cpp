@@ -11,10 +11,10 @@
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
 
-TAutoConsoleVariable<bool> CVarHttpLogJsonResponseOnly(
-	TEXT("http.LogJsonResponseOnly"),
+TAutoConsoleVariable<bool> CVarHttpLogJsonContentOnly(
+	TEXT("http.LogJsonContentOnly"),
 	true,
-	TEXT("When log response payload, log json content only"),
+	TEXT("When log request/response payload, log json content only"),
 	ECVF_SaveForNextBoot
 );
 
@@ -816,9 +816,9 @@ void FHttpRequestCommon::LogContent(bool bShouldLogDetails, const IHttpBase& Htt
 		return;
 	}
 
-	if (CVarHttpLogJsonResponseOnly.GetValueOnAnyThread())
+	if (CVarHttpLogJsonContentOnly.GetValueOnAnyThread())
 	{
-		// Use Contains instead of Compare, for response header like "Content-Type: application/json;charset=utf-8"
+		// Use Contains instead of Compare, for request/response header like "Content-Type: application/json;charset=utf-8"
 		bool bIsContentTypeJson = HttpBase.GetHeader(FHttpConstants::HEADER_CONTENT_TYPE).Contains(FHttpConstants::MEDIATYPE_JSON, ESearchCase::IgnoreCase);
 		if (!bIsContentTypeJson)
 			return;
