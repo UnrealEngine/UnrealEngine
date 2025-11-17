@@ -81,6 +81,9 @@ private:
 
 	/** Refreshes the selected media items, reopening media sources and outputs */
 	void RefreshSelectedMediaItems(const TArray<int32>& InMediaSources,const TArray<int32>& InMediaOutputs);
+
+	/** Cleans up and saves the media profile editor user settings config */
+	void CleanUpAndSaveUserSettings();
 	
 	void OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex);
 	void OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs);

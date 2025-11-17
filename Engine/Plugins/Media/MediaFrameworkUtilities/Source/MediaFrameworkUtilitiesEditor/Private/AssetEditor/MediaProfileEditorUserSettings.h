@@ -7,6 +7,26 @@
 
 #include "MediaProfileEditorUserSettings.generated.h"
 
+/** Settings for a media source/output in the media profile editor */
+USTRUCT()
+struct FMediaProfileEditorPerMediaItemSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** The saved color channel mask applied to the media source/output */
+	UPROPERTY(Config)
+	int32 ColorChannelMask = INDEX_NONE;
+
+	/** The saved invert alpha flag applied to the media source/output */
+	UPROPERTY(Config)
+	bool bInvertAlphaChannelMask = false;
+
+	/** The saved draw checkerboard flag applied to the media source/output */
+	UPROPERTY(Config)
+	bool bDrawAlphaBlendedCheckerboard = false;
+};
+
 /** Config class to store editor user settings for the media profile editor */
 UCLASS(MinimalAPI, Config=EditorPerProjectUserSettings)
 class UMediaProfileEditorUserSettings : public UObject
@@ -21,6 +41,14 @@ public:
 	/** Whether to show the genlock entry in the viewport toolbar */
 	UPROPERTY(Config)
 	bool bShowGenlockInViewportToolbar = true;
+
+	/** Whether to show the Channels menu in the viewports */
+	UPROPERTY(Config)
+	bool bShowChannelsInViewportToolbar = true;
+
+	/** Config settings specific to individual media sources/outputs, indexed by the media item's name */
+	UPROPERTY(Config)
+	TMap<FName, FMediaProfileEditorPerMediaItemSettings> PerMediaItemSettings;
 };
 
 /**

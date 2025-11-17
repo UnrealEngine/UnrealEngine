@@ -136,6 +136,7 @@ FMediaProfileEditor::~FMediaProfileEditor()
 	FEditorDelegates::PostPIEStarted.RemoveAll(this);
 
 	CloseAllMediaSources();
+	CleanUpAndSaveUserSettings();
 }
 
 void FMediaProfileEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -410,6 +411,51 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 			}
 		}
 	}
+}
+
+void FMediaProfileEditor::CleanUpAndSaveUserSettings()
+{
+	if (!IsValid(MediaProfileBeingEdited))
+	{
+		return;
+	}
+	
+	UMediaProfileEditorUserSettings* UserSettings = GetMutableDefault<UMediaProfileEditorUserSettings>();
+	if (!UserSettings)
+	{
+		return;
+	}
+	
+	// Remove any per media item settings that reference media items no longer in the media profile
+	TSet<FName> CurrentMediaItemNames;
+	for (int32 Index = 0; Index < MediaProfileBeingEdited->NumMediaSources(); ++Index)
+	{
+		if (UMediaSource* MediaSource = MediaProfileBeingEdited->GetMediaSource(Index))
+		{
+			CurrentMediaItemNames.Add(MediaSource->GetFName());
+		}
+	}
+
+	for (int32 Index = 0; Index < MediaProfileBeingEdited->NumMediaOutputs(); ++Index)
+	{
+		if (UMediaOutput* MediaOutput = MediaProfileBeingEdited->GetMediaOutput(Index))
+		{
+			CurrentMediaItemNames.Add(MediaOutput->GetFName());
+		}
+	}
+	
+	TSet<FName> StoredMediaItemNames;
+	UserSettings->PerMediaItemSettings.GetKeys(StoredMediaItemNames);
+
+	for (const FName& MediaItemName : StoredMediaItemNames)
+	{
+		if (!CurrentMediaItemNames.Contains(MediaItemName))
+		{
+			UserSettings->PerMediaItemSettings.Remove(MediaItemName);
+		}
+	}
+
+	UserSettings->SaveConfig();
 }
 
 void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex)

@@ -8,13 +8,13 @@
 #include "MediaPlayer.h"
 #include "MediaTexture.h"
 #include "ShowFlagMenuCommands.h"
+#include "SMaskedMediaImage.h"
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Slate/SceneViewport.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
-#include "Widgets/SMediaImage.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
@@ -104,8 +104,12 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 		.MinAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		.MaxAspectRatio(this, &SMediaProfileMediaSourceDisplay::GetSourceAspectRatio)
 		[
-			SNew(SMediaImage, MediaTexture)
-			.BrushImageSize(TextureSize)
+			SNew(SMaskedMediaImage, MediaTexture)
+			.IsAlphaPremultiplied(false)
+			.ChannelMask(this, &SMediaProfileMediaSourceDisplay::GetChannelMask)
+			.InvertAlphaChannel(this, &SMediaProfileMediaSourceDisplay::GetInvertAlphaChannelMask)
+			.DrawCheckerboard(this, &SMediaProfileMediaSourceDisplay::GetDrawAlphaBlendedCheckerboard)
+			.ImageSize(TextureSize)
 		]);
 }
 
@@ -257,6 +261,15 @@ public:
 		];
 	}
 	
+	/** Sets the current color channel being displayed in the viewport */
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) { }
+
+	/** Sets whether the alpha color channel is inverted when displayed as the color channel mask */
+	virtual void SetAlphaInverted(bool bInAlphaInverted) { }
+
+	/** Sets whether to draw the alpha blended checkerboard background when rendering the viewport */
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) { }
+
 protected:
 	virtual TSharedRef<SWidget> GetContentWidget() { return SNullWidget::NullWidget; }
 	
@@ -402,6 +415,65 @@ public:
 		SMediaCaptureImageBase::Construct(BaseArgs);
 	}
 
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.ColorChannelMask = InChannelMask;
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+	
+	virtual void SetAlphaInverted(bool bInAlphaInverted) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = bInAlphaInverted;
+				
+				if (!bInAlphaInverted)
+				{
+					EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+				}
+				
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = bInDrawAlphaBlendedCheckerboard;
+				EditorViewportClient->Invalidate();
+			}
+		}
+	}
+
+	void SetMediaItemConfigSettings(FMediaProfileEditorPerMediaItemSettings* InMediaItemSettings)
+	{
+		TWeakPtr<FSceneViewport> Viewport = GetActiveEditorViewport();
+		if (TSharedPtr<FSceneViewport> PinnedViewport = Viewport.Pin())
+		{
+			if (FEditorViewportClient* EditorViewportClient = static_cast<FEditorViewportClient*>(PinnedViewport->GetClient()))
+			{
+				InMediaItemSettings->ColorChannelMask = (int32)EditorViewportClient->ChannelMaskParams.ColorChannelMask;
+				InMediaItemSettings->bInvertAlphaChannelMask = EditorViewportClient->ChannelMaskParams.bInvertAlphaChannelMask;
+				InMediaItemSettings->bDrawAlphaBlendedCheckerboard = EditorViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
+			}
+		}
+	}
+	
 protected:
 	virtual TSharedRef<SWidget> GetContentWidget() override
 	{
@@ -504,6 +576,45 @@ public:
 		}
 	}
 	
+	virtual void SetChannelMask(EColorChannelMask InChannelMask) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.ColorChannelMask = InChannelMask;
+		ViewportClient->Invalidate();
+	}
+
+	virtual void SetAlphaInverted(bool bInAlphaInverted) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.bInvertAlphaChannelMask = bInAlphaInverted;
+
+		if (!bInAlphaInverted)
+		{
+			ViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
+		}
+		
+		ViewportClient->Invalidate();
+	}
+
+	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override
+	{
+		if (!ViewportClient.IsValid())
+		{
+			return;
+		}
+		
+		ViewportClient->ChannelMaskParams.bDrawAlphaBlendedCheckerboard = bInDrawAlphaBlendedCheckerboard;
+		ViewportClient->Invalidate();
+	}
+
 	/** Updates the display if the capture's locked actors have been changed */
 	void Refresh(const TArray<TSoftObjectPtr<AActor>>& InLockedActors)
 	{
@@ -648,10 +759,17 @@ public:
 	SLATE_BEGIN_ARGS(SMediaCaptureRenderTargetImage) {}
 		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
 		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
+		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
+		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UTextureRenderTarget2D* InRenderTarget)
 	{
+		ChannelMaskAttr = InArgs._ChannelMask;
+		InvertAlphaChannelAttr = InArgs._InvertAlphaChannel;
+		DrawCheckerboardAttr = InArgs._DrawCheckerboard;
+		
 		SMediaCaptureImageBase::FArguments BaseArgs;
 		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
 		BaseArgs.AspectRatio(InArgs._AspectRatio);
@@ -674,7 +792,11 @@ public:
 		{
 			Container->SetContent
 			(
-				SNew(SMediaImage, InRenderTarget)
+				SNew(SMaskedMediaImage, InRenderTarget)
+				.IsAlphaPremultiplied(true)
+				.ChannelMask(ChannelMaskAttr)
+				.InvertAlphaChannel(InvertAlphaChannelAttr)
+				.DrawCheckerboard(DrawCheckerboardAttr)
 			);
 		}
 		else
@@ -706,8 +828,14 @@ private:
 	/** The render target being used by the capture */
 	TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
 	
-	/** Attribute for querying if the viewport capture is currently actively being captured */
-	TAttribute<bool> IsCapturing;
+	/** Attribute for the color channel to mask to */
+	TAttribute<EColorChannelMask> ChannelMaskAttr;
+
+	/** Attribute for the invert alpha flag */
+	TAttribute<bool> InvertAlphaChannelAttr;
+
+	/** Attribute for drawing the alpha-blended checkerboard background */
+	TAttribute<bool> DrawCheckerboardAttr;
 };
 
 void SMediaProfileMediaOutputDisplay::Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport)
@@ -772,11 +900,22 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 	{
 		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 		{
+			TSharedPtr<SMediaCaptureEditorViewportImage> CurrentViewportImage;
 			MediaImageContainer->SetContent(
-				SAssignNew(ImageWidget, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
+				SAssignNew(CurrentViewportImage, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
+
+			ImageWidget = CurrentViewportImage;
+
+			// Instead of overriding with the color channel masking settings from the config, respect the current viewport's settings,
+			// and write them to the config instead
+			if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+			{
+				CurrentViewportImage->SetMediaItemConfigSettings(MediaItemSettings);
+			}
+			
 			return;
 		}
 		
@@ -806,6 +945,15 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			
 			FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportImage->GetViewportClient());
 			bDisplayShowFlags = true;
+
+			// Sync the viewport's color channel mask settings with the saved settings in the editor config
+			if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+			{
+				ViewportImage->SetChannelMask((EColorChannelMask)MediaItemSettings->ColorChannelMask);
+				ViewportImage->SetAlphaInverted(MediaItemSettings->bInvertAlphaChannelMask);
+				ViewportImage->SetDrawAlphaBlendedCheckerboard(MediaItemSettings->bDrawAlphaBlendedCheckerboard);
+			}
+			
 			return;
 		}
 
@@ -821,6 +969,9 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
+				.InvertAlphaChannel(this, &SMediaProfileMediaOutputDisplay::GetInvertAlphaChannelMask)
+				.DrawCheckerboard(this, &SMediaProfileMediaOutputDisplay::GetDrawAlphaBlendedCheckerboard)
 			);
 			return;
 		}
@@ -861,6 +1012,51 @@ FText SMediaProfileMediaOutputDisplay::GetMediaItemLabel() const
 FText SMediaProfileMediaOutputDisplay::GetBaseMediaTypeLabel() const
 {
 	return LOCTEXT("MediaOutputBaseTypeLabel", "Media Output");
+}
+
+void SMediaProfileMediaOutputDisplay::SetChannelMask(EColorChannelMask InChannelMask)
+{
+	SMediaProfileMediaItemDisplayBase::SetChannelMask(InChannelMask);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+    {
+    	CaptureImageWidget->SetChannelMask(InChannelMask);
+    }
+}
+
+void SMediaProfileMediaOutputDisplay::SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask)
+{
+	SMediaProfileMediaItemDisplayBase::SetInvertAlphaChannelMask(bInInvertAlphaChannelMask);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+	{
+		CaptureImageWidget->SetAlphaInverted(bInInvertAlphaChannelMask);
+
+		if (!bInInvertAlphaChannelMask && RenderTargetOutputInfoIndex == INDEX_NONE)
+		{
+			// For viewports, automatically disable the checkerboard if the alpha is set to non-inverted match the behavior
+			// of the level editor viewport RGBA feature.
+			SetDrawAlphaBlendedCheckerboard(false);
+		}
+	}
+}
+
+void SMediaProfileMediaOutputDisplay::SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard)
+{
+	SMediaProfileMediaItemDisplayBase::SetDrawAlphaBlendedCheckerboard(bInDrawAlphaBlendedCheckerboard);
+	
+	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
+	{
+		return CaptureImageWidget->SetDrawAlphaBlendedCheckerboard(bInDrawAlphaBlendedCheckerboard);
+	}
+}
+
+bool SMediaProfileMediaOutputDisplay::IsDrawAlphaBlendedCheckerboardEnabled() const
+{
+	// For viewports, don't allow checkerboard to be enabled if the alpha is not inverted to match the behavior
+	// of the level editor viewport RGBA feature. Allow it for render targets since render targets may have
+	// a standard alpha content instead of scene color
+	return RenderTargetOutputInfoIndex != INDEX_NONE ? true : GetInvertAlphaChannelMask();
 }
 
 void SMediaProfileMediaOutputDisplay::AddToolbarEntries(FToolMenuSection& Section)
