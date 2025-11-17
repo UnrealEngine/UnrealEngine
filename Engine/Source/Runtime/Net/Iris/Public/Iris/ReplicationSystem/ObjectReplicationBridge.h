@@ -253,10 +253,10 @@ public:
 
 	struct FRootObjectReplicationParams
 	{
-		/** When true it means the object wants to receive a PreUpdate callback just before it gets polled. */
+		/** *Actor only* When true the actor will receive a PreReplication callback just before it gets polled. */
 		bool bNeedsPreUpdate = false;
 
-		/** When true the object has a dynamic world location and we should ask the bridge to update its current location everytime it is polled. */
+		/** When true the object has a dynamic world location and we should ask the bridge to update its current location every time it is polled. */
 		bool bNeedsWorldLocationUpdate = false;
 
 		/** Whether the object is dormant or not */

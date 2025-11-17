@@ -95,18 +95,16 @@ bool IsActorValidForIrisReplication(const AActor* Actor)
 
 void ActorReplicationBridgePreUpdateFunction(TArrayView<UObject*> Instances, const UObjectReplicationBridge* Bridge)
 {
-	if (const UEngineReplicationBridge* EngineReplicationBridge = Cast<const UEngineReplicationBridge>(Bridge))
+	const UEngineReplicationBridge* EngineReplicationBridge = CastChecked<const UEngineReplicationBridge>(Bridge);
+	if (!EngineReplicationBridge->AllowExecutePreReplication())
 	{
-		if (!EngineReplicationBridge->AllowExecutePreReplication())
-		{
-			return;
-		}
+		return;
 	}
 	
-	UNetDriver* NetDriver = CastChecked<const UEngineReplicationBridge>(Bridge)->GetNetDriver();
+	UNetDriver* NetDriver = EngineReplicationBridge->GetNetDriver();
 	for (UObject* Instance : Instances)
 	{
-		AActor* Actor = Cast<AActor>(Instance);
+		AActor* Actor = CastChecked<AActor>(Instance);
 		if (IsActorValidForIrisReplication(Actor))
 		{
 			Actor->CallPreReplication(NetDriver);
