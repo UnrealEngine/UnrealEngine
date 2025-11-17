@@ -603,6 +603,7 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	float3 IndirectIrradiance;
 	uint ShadingModelID;
 	float3 RayDirection;
+	bool bIsThinSurface;
 
 	// Quite some code assume FRayHitInfo has a WorldPos
 	// So keep it here and force to re-construct it in Unpack call using ray information.
@@ -718,12 +719,14 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	bool IsFrontFace()						{ return (Flags & RAY_TRACING_PAYLOAD_OUTPUT_FLAG_FRONT_FACE) != 0; }
 	uint  GetBlendingMode()					{ return (Flags >> 16u) & 0x7; }
 	uint  GetPrimitiveLightingChannelMask() { return (Flags >> 19u) & 0x7; }
+	bool  IsThinSurface() 					{ return (Flags >> 22u) & 0x1; }
 	float GetOpacity()						{ return UnpackR8(Flags >> 24u); }
-	float3 GetTransmittancePreCoverage()		{ return UnpackR11G11B10F(TransmittancePreCoverage); }
+	float3 GetTransmittancePreCoverage()	{ return UnpackR11G11B10F(TransmittancePreCoverage); }
 
 	void SetFlags(uint In)							{ Flags |= ((In & 0xFF)); }
 	void SetBlendingMode(uint In)					{ Flags  = (Flags & 0xFFF8FFFF) | ((In & 0x7)<<16u); }
 	void SetPrimitiveLightingChannelMask(uint In)	{ Flags  = (Flags & 0xFFC7FFFF) | ((In & 0x7)<<19u); }
+	void SetIsThinSurface(bool In)					{ Flags  = (Flags & 0xFFBFFFFF) | ((In & 0x1)<<22u); }
 	void SetOpacity(float In)						{ Flags  = (Flags & 0x00FFFFFF) | (PackR8(In) << 24u); }
 	void SetTransmittancePreCoverage(float3 In)		{ TransmittancePreCoverage  = PackR11G11B10F(In); }
 
@@ -765,7 +768,7 @@ FPackedMaterialClosestHitPayload PackRayTracingPayload(FMaterialClosestHitPayloa
 	Out.SetIndirectIrradiance(In.IndirectIrradiance);
 	Out.SetOpacity(In.Opacity);
 	Out.SetTransmittancePreCoverage(In.TransmittancePreCoverage);
-
+	Out.SetIsThinSurface(In.bIsThinSurface);
 	return Out;
 }
 
@@ -786,6 +789,7 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	Out.RayDirection = In.GetRayDirection();
 	Out.Opacity = In.GetOpacity();
 	Out.TransmittancePreCoverage = In.GetTransmittancePreCoverage();
+	Out.bIsThinSurface = In.IsThinSurface();
 	return Out;
 }
 

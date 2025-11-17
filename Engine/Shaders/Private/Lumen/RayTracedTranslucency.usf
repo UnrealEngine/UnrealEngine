@@ -323,6 +323,19 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 						bool bRefracted = SampleRefraction(Ray.Direction, WorldH, Eta, RandSample, RefractedDirection, Fresnel);
 						// verify(bRefracted);
 
+						// For thin surface, refraction should be handled, but the ray bending is cancelled out by the two successive interfaces. 
+						// To emulate this, RefractedDirection is generated as a reflection ray, and flipped based on the normal orientation
+						#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+						if (Payload.IsThinSurface())
+						{
+							const float CosI = abs(dot(Ray.Direction, WorldH));
+							RefractedDirection = Ray.Direction + (2 * CosI) * WorldH;
+
+							const float CosN = abs(dot(RefractedDirection, Payload.GetWorldNormal()));
+							RefractedDirection = RefractedDirection - (2 * CosN) * Payload.GetWorldNormal();
+						}
+						#endif
+
 						if (IsPrimaryRay(SecondaryPathIndex))
 						{
 							// Save the primary ray before we branch off to the secondary ray so we can restart primary later

@@ -340,6 +340,9 @@ void GetMaterialPayload(
 		SSSData, TopLayerData, OpaqueRoughRefractionData
 	);
 
+	// Thin surface tracking
+	Payload.bIsThinSurface = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && BSDF_GETISTHIN(SubstrateData.InlinedBSDF);
+
 	// Sky lighting and lightmap
 	Payload.IndirectIrradiance = 0;
 	if (bIsEnableSkyLightContribution)
