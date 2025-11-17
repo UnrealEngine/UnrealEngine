@@ -63,8 +63,8 @@ uint32 FStormSyncDiscoveryManager::Run()
 {
 	while (bRunning)
 	{
-		const double CurrentTime = FApp::GetCurrentTime();
-		
+		const double CurrentTime = FPlatformTime::Seconds();
+
 		TArray<FStormSyncDelegateItem> DelegateQueue;
 		{
 			FScopeLock Lock(&ConnectionLastActiveSection);
@@ -162,7 +162,7 @@ void FStormSyncDiscoveryManager::PublishConnectMessage()
 		Message->StormSyncServerAddressId = FStormSyncTransportNetworkUtils::GetServerEndpointMessageAddress();
 		Message->StormSyncClientAddressId = FStormSyncTransportNetworkUtils::GetClientEndpointMessageAddress();
 
-		LastPublishTime = FApp::GetCurrentTime();
+		LastPublishTime = FPlatformTime::Seconds();
 		MessageEndpoint->Publish(Message.Release());
 	}
 }
