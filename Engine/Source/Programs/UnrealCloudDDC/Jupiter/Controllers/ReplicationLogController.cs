@@ -46,10 +46,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			try
@@ -69,10 +69,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			try
@@ -97,10 +97,10 @@ namespace Jupiter.Controllers
 			[FromQuery] int count = 1000
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			if (((lastBucket == null && lastEvent.HasValue) || (lastBucket != null && !lastEvent.HasValue)) && lastBucket != "now")
@@ -162,10 +162,10 @@ namespace Jupiter.Controllers
 			[Required] string replicationBucket
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 			try
 			{

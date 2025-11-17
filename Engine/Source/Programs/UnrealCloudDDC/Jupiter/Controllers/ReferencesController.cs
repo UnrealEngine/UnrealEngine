@@ -94,7 +94,7 @@ namespace Jupiter.Controllers
 				List<NamespaceId> namespacesWithAccess = new();
 				foreach (NamespaceId ns in namespaces)
 				{
-					ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+					ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
 					if (accessResult == null)
 					{
 						namespacesWithAccess.Add(ns);
@@ -129,7 +129,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] RefId key,
 			[FromRoute] string? format = null)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -478,7 +478,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] RefId key,
 			[FromQuery] string[] fields)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -520,7 +520,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.AdminAction });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.AdminAction });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -579,7 +579,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -669,7 +669,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -737,12 +737,11 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns,
 			[FromQuery][Required] List<string> names)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (accessResult != null)
+			ActionResult? accessResultNamespace = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadObject });
+			if (accessResultNamespace != null)
 			{
-				return accessResult;
+				return accessResultNamespace;
 			}
-
 			ConcurrentBag<(BucketId, RefId)> missingObject = new();
 
 			List<(BucketId, RefId)> requestedNames = new List<(BucketId, RefId)>();
@@ -757,6 +756,16 @@ namespace Jupiter.Controllers
 				BucketId bucket = new BucketId(name.Substring(0, separatorIndex));
 				RefId key = new RefId(name.Substring(separatorIndex + 1));
 				requestedNames.Add((bucket, key));
+			}
+
+			// verify we have access to each of the buckets we are requesting info on
+			foreach (BucketId bucket in requestedNames.Select(tuple => tuple.Item1).Distinct())
+			{
+				ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+				if (accessResult != null)
+				{
+					return accessResult;
+				}
 			}
 
 			IEnumerable<Task> tasks = requestedNames.Select(async pair =>
@@ -807,7 +816,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] RefId key,
 			[FromHeader(Name = CommonHeaders.AllowOverwrite)] bool allowOverwrite = false)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -974,7 +983,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -1047,7 +1056,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] RefId key,
 			[FromRoute][Required] BlobId hash)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -1092,10 +1101,10 @@ namespace Jupiter.Controllers
 			[Required] ContentId id,
 			[FromQuery] bool supportsRedirect = false)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			try
@@ -1152,10 +1161,10 @@ namespace Jupiter.Controllers
 #pragma warning restore IDE0060
 			[Required] BlobId id)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
@@ -1234,12 +1243,13 @@ namespace Jupiter.Controllers
 				}
 			}
 
-			JupiterAclAction[] requiredActions = ops.Ops.Select(op => ActionForOp(op.Op)).ToArray();
-
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, requiredActions);
-			if (accessResult != null)
+			foreach (BatchOps.BatchOp op in ops.Ops)
 			{
-				return accessResult;
+				ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, op.Bucket), new[] { ActionForOp(op.Op) });
+				if (accessResult != null)
+				{
+					return accessResult;
+				}
 			}
 
 			Tracer.CurrentSpan.SetAttribute("CountOfOps", ops.Ops.Length);
@@ -1446,7 +1456,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns
 		)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteNamespace });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.DeleteNamespace });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -1479,7 +1489,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteBucket });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.DeleteBucket });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -1516,7 +1526,7 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.DeleteObject });
 			if (accessResult != null)
 			{
 				return accessResult;

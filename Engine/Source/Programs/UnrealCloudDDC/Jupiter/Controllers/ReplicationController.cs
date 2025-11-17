@@ -34,10 +34,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.ReadTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -77,10 +77,10 @@ namespace Jupiter.Controllers
 			[Required] long offset
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -115,10 +115,10 @@ namespace Jupiter.Controllers
 			[Required][FromBody] NewReplicationState replicationState
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			IEnumerable<IReplicator>? replicators = _replicationService.GetReplicators(ns);
@@ -158,10 +158,10 @@ namespace Jupiter.Controllers
 			[Required] NamespaceId ns
 		)
 		{
-			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteTransactionLog });
-			if (result != null)
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns), new[] { JupiterAclAction.WriteTransactionLog });
+			if (accessResult != null)
 			{
-				return result;
+				return accessResult;
 			}
 
 			List<IReplicator> replicators = _replicationService.GetReplicators(ns).ToList();

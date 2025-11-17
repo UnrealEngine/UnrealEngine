@@ -39,7 +39,7 @@ namespace Jupiter.Controllers
 		[HttpPost("refCleanup")]
 		public async Task<IActionResult> RefCleanupAsync()
 		{
-			ActionResult? result = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.AdminAction });
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, AccessScope.GlobalScope, new[] { JupiterAclAction.AdminAction });
 			if (result != null)
 			{	
 				return result;
@@ -56,7 +56,7 @@ namespace Jupiter.Controllers
 		[HttpGet("settings")]
 		public async Task<IActionResult> SettingsAsync()
 		{
-			ActionResult? result = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.AdminAction });
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, AccessScope.GlobalScope, new[] { JupiterAclAction.AdminAction });
 			if (result != null)
 			{
 				return result;

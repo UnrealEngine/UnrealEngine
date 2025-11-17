@@ -281,7 +281,8 @@ public class BlobService : IBlobService
 					throw;
 				}
 
-				ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(user, request, policy.FallbackNamespace.Value, new[] { JupiterAclAction.ReadObject });
+				AccessScope accessScope = bucketHint == null ? new AccessScope(policy.FallbackNamespace) : new AccessScope(policy.FallbackNamespace, bucketHint.Value); 
+				ActionResult? result = await _requestHelper.HasAccessToScopeAsync(user, request, accessScope, new[] { JupiterAclAction.ReadObject });
 				if (result != null)
 				{
 					_logger.LogInformation("Authorization error when attempting to fallback to namespace {FallbackNamespace}. This may be confusing for users that as they had access to original namespace {Namespace}", policy.FallbackNamespace.Value, ns);

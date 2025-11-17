@@ -81,14 +81,14 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] string fileName,
 			[FromQuery] bool supportsRedirect = false)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			BucketId bucket = new BucketId(moduleName);
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
 			{
 				return accessResult;
 			}
 
 			LogAuditEntry(HttpMethod.Get, ns, moduleName, identifier, fileName);
-			BucketId bucket = new BucketId(moduleName);
 			BlobContents? refContents;
 			try
 			{
@@ -198,7 +198,8 @@ namespace Jupiter.Controllers
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] string moduleName)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			BucketId bucket = new BucketId(moduleName);
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -220,7 +221,6 @@ namespace Jupiter.Controllers
 				payloadToUse = await _bufferedPayloadFactory.CreateFromStreamAsync(compressedStream, compressedStream.Length, "symbol-put-recompress", HttpContext.RequestAborted);
 			}
 
-			BucketId bucketName = new BucketId(moduleName);
 			using IBufferedPayload payload = payloadToUse;
 			await using Stream hashStream = payload.GetStream();
 			BlobId attachmentHash = await BlobId.FromStreamAsync(hashStream, HttpContext.RequestAborted);
@@ -248,9 +248,9 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucketName, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+				await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 
-				(ContentId[], BlobId[]) missingHashes = await _refService.PutAsync(ns, bucketName, RefId.FromName($"{moduleName}.{pdbIdentifier}{pdbAge}.{filename}"), blobHeader, o, cancellationToken: HttpContext.RequestAborted);
+				(ContentId[], BlobId[]) missingHashes = await _refService.PutAsync(ns, bucket, RefId.FromName($"{moduleName}.{pdbIdentifier}{pdbAge}.{filename}"), blobHeader, o, cancellationToken: HttpContext.RequestAborted);
 
 				if (missingHashes.Item1.Any() || missingHashes.Item2.Any())
 				{
