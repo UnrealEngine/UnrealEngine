@@ -5152,7 +5152,7 @@ void FMaterialEditor::OnResetToDefault(const FToolMenuContext& InMenuContext) co
 		switch (PropertyId)
 		{
 			case MP_BaseColor:
-				EditorOnlyData->BaseColor.Constant = FLinearColor::Gray;
+				EditorOnlyData->BaseColor.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_BaseColor);
 				TargetPin->GetSchema()->TrySetDefaultValue(*TargetPin, EditorOnlyData->BaseColor.GetDefaultValue());
 				break;
 
