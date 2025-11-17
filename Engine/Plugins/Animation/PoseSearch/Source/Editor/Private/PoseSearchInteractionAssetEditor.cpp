@@ -86,8 +86,6 @@ bool FInteractionAssetPreviewActor::SpawnPreviewActor(UWorld* World, const UPose
 		AnimInstance->SetBlendSpacePosition(BlendParameters);
 
 		ActorPtr->SetActorTransform(ActorTransform);
-
-		UE_LOG(LogPoseSearchEditor, Log, TEXT("Spawned preview Actor: %s"), *GetNameSafe(ActorPtr.Get()));
 	}
 	return true;
 }

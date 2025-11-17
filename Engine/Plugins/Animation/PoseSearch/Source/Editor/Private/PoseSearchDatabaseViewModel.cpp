@@ -160,7 +160,6 @@ bool FDatabasePreviewActor::SpawnPreviewActor(UWorld* World, const UPoseSearchDa
 		TrajectorySpeed[0] = NumPoses > 1 ? TrajectorySpeed[1] : 0.f;
 	}
 
-	UE_LOG(LogPoseSearchEditor, Log, TEXT("Spawned preview Actor: %s"), *GetNameSafe(ActorPtr.Get()));
 	return true;
 }
 
