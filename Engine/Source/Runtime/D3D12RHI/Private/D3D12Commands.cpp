@@ -620,34 +620,41 @@ static void SetShaderParametersOnContext(
 	{
 		if (FRHIResource* Resource = Parameter.Resource)
 		{
-			FRHIDescriptorHandle Handle;
-
-			switch (Parameter.Type)
+			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
-			case FRHIShaderParameterResource::EType::Texture:
-				Handle = static_cast<FRHITexture*>(Resource)->GetDefaultBindlessHandle();
-				Binder.SetTexture(static_cast<FRHITexture*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::ResourceView:
-				Handle = static_cast<FRHIShaderResourceView*>(Resource)->GetBindlessHandle();
-				Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::UnorderedAccessView:
-				Handle = static_cast<FRHIUnorderedAccessView*>(Resource)->GetBindlessHandle();
-				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource), Parameter.Index, true);
-				break;
-			case FRHIShaderParameterResource::EType::Sampler:
-				Handle = static_cast<FRHISamplerState*>(Resource)->GetBindlessHandle();
-				Binder.SetSampler(static_cast<FRHISamplerState*>(Resource), Parameter.Index);
-				break;
-			case FRHIShaderParameterResource::EType::ResourceCollection:
-				Handle = static_cast<FRHIResourceCollection*>(Resource)->GetBindlessHandle();
-				Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), Parameter.Index);
-				break;
+				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
 			}
+			else
+			{
+				FRHIDescriptorHandle Handle;
 
-			checkf(Handle.IsValid(), TEXT("D3D12 resource did not provide a valid descriptor handle. Please validate that all D3D12 types can provide this or that the resource is still valid."));
-			Binder.SetBindlessHandle(Handle, Parameter.Index);
+				switch (Parameter.Type)
+				{
+				case FRHIShaderParameterResource::EType::Texture:
+					Handle = static_cast<FRHITexture*>(Resource)->GetDefaultBindlessHandle();
+					Binder.SetTexture(static_cast<FRHITexture*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::ResourceView:
+					Handle = static_cast<FRHIShaderResourceView*>(Resource)->GetBindlessHandle();
+					Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::UnorderedAccessView:
+					Handle = static_cast<FRHIUnorderedAccessView*>(Resource)->GetBindlessHandle();
+					Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource), Parameter.Index, true);
+					break;
+				case FRHIShaderParameterResource::EType::Sampler:
+					Handle = static_cast<FRHISamplerState*>(Resource)->GetBindlessHandle();
+					Binder.SetSampler(static_cast<FRHISamplerState*>(Resource), Parameter.Index);
+					break;
+				case FRHIShaderParameterResource::EType::ResourceCollection:
+					Handle = static_cast<FRHIResourceCollection*>(Resource)->GetBindlessHandle();
+					Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), Parameter.Index);
+					break;
+				}
+
+				checkf(Handle.IsValid(), TEXT("D3D12 resource did not provide a valid descriptor handle. Please validate that all D3D12 types can provide this or that the resource is still valid."));
+				Binder.SetBindlessHandle(Handle, Parameter.Index);
+			}
 		}
 	}
 #endif

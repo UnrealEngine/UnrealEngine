@@ -1467,6 +1467,7 @@ static void ModifyCompilerInput(FSpirvShaderCompilerInternalState& InternalState
 
 	Input.Environment.SetDefine(TEXT("BINDLESS_SRV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessSRVArrayPrefix);
 	Input.Environment.SetDefine(TEXT("BINDLESS_UAV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessUAVArrayPrefix);
+	Input.Environment.SetDefine(TEXT("BINDLESS_CBV_ARRAY_PREFIX"), FShaderParameterParser::kBindlessCBVArrayPrefix);
 	Input.Environment.SetDefine(TEXT("BINDLESS_SAMPLER_ARRAY_PREFIX"), FShaderParameterParser::kBindlessSamplerArrayPrefix);
 
 	if (InternalState.IsAndroid())

@@ -21,6 +21,19 @@ inline bool AreBindlessUniformConstantsEnabled(FD3D12Device* Device)
 	return false;
 }
 
+inline bool DoesUniformBufferNeedBindlessHandle(FD3D12Device* Device, const FRHIUniformBufferLayout* Layout)
+{
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (EnumHasAnyFlags(Layout->Flags, ERHIUniformBufferFlags::BindlessAccessible))
+	{
+		FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
+		return IsBindlessEnabledForAnyGraphics(Manager.GetConfiguration());
+	}
+#endif
+
+	return false;
+}
+
 FUniformBufferRHIRef FD3D12DynamicRHI::RHICreateUniformBuffer(const void* Contents, const FRHIUniformBufferLayout* Layout, EUniformBufferUsage Usage, EUniformBufferValidation Validation)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12UpdateUniformBufferTime);
@@ -47,10 +60,14 @@ FUniformBufferRHIRef FD3D12DynamicRHI::RHICreateUniformBuffer(const void* Conten
 			check(Align(Contents, 16) == Contents);
 			check(NumBytesActualData <= D3D12_REQ_CONSTANT_BUFFER_ELEMENT_COUNT * 16);
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-			// Create an offline CBV descriptor
-			NewUniformBuffer->View = new FD3D12ConstantBufferView(Device, FirstLinkedObject ? FirstLinkedObject->View : nullptr);
+			const bool bCreateBindlessHandle = DoesUniformBufferNeedBindlessHandle(Device, Layout);
+#if !D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
+			if (bCreateBindlessHandle)
 #endif
+			{
+				// Create an offline CBV descriptor
+				NewUniformBuffer->View = new FD3D12ConstantBufferView(Device, FirstLinkedObject ? FirstLinkedObject->View : nullptr, bCreateBindlessHandle ? ERHIDescriptorType::CBV : ERHIDescriptorType::Invalid);
+			}
 
 			// Uniform buffers can be created without contents and updated later.
 			if (Contents)
@@ -75,9 +92,11 @@ FUniformBufferRHIRef FD3D12DynamicRHI::RHICreateUniformBuffer(const void* Conten
 
 				UE::RHICore::UpdateUniformBufferConstants(MappedData, Contents, *Layout, AreBindlessUniformConstantsEnabled(Device));
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
-				NewUniformBuffer->View->CreateView(&NewUniformBuffer->ResourceLocation, 0, NumBytesActualData);
-#endif
+				if (NewUniformBuffer->View)
+				{
+					const uint32 NumBytes = Align(NumBytesActualData, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
+					NewUniformBuffer->View->CreateView(&NewUniformBuffer->ResourceLocation, 0, NumBytes);
+				}
 			}
 		}
 
@@ -111,51 +130,25 @@ FUniformBufferRHIRef FD3D12DynamicRHI::RHICreateUniformBuffer(const void* Conten
 	return UniformBufferOut;
 }
 
-FRHICOMMAND_MACRO(FRHICommandD3D12UpdateUniformBuffer)
+static void DoUpdateD3D12UniformBuffer(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* UniformBuffer, FD3D12ResourceLocation&& UpdatedLocation, TArrayView<FRHIResource*> UpdatedResources)
 {
-	TRefCountPtr<FD3D12UniformBuffer> UniformBuffer;
-	FD3D12ResourceLocation UpdatedLocation;
-	TArrayView<FRHIResource*> UpdatedResources;
-
-	FORCEINLINE_DEBUGGABLE FRHICommandD3D12UpdateUniformBuffer(FD3D12UniformBuffer* InUniformBuffer, FD3D12ResourceLocation& InUpdatedLocation, FRHIResource** InUpdatedResources, int32 InNumResources)
-		: UniformBuffer(InUniformBuffer)
-		, UpdatedLocation(InUpdatedLocation.GetParentDevice())
-		, UpdatedResources(InUpdatedResources, InNumResources)
+	for (int32 Index = 0; Index < UpdatedResources.Num(); Index++)
 	{
-		FD3D12ResourceLocation::TransferOwnership(UpdatedLocation, InUpdatedLocation);
+		UniformBuffer->GetResourceTable()[Index] = UpdatedResources[Index];
 
-		for (FRHIResource* Resource : UpdatedResources)
-		{
-			Resource->AddRef();
-		}
+		check(UniformBuffer->GetResourceTable()[Index]);
 	}
+	FD3D12ResourceLocation::TransferOwnership(UniformBuffer->ResourceLocation, UpdatedLocation);
 
-	~FRHICommandD3D12UpdateUniformBuffer()
+	if (UniformBuffer->View)
 	{
-		for (FRHIResource* Resource : UpdatedResources)
-		{
-			Resource->Release();
-		}
-	}
-
-	void Execute(FRHICommandListBase& CmdList)
-	{
-		for (int32 i = 0; i < UpdatedResources.Num(); ++i)
-		{
-			//check(UniformBuffer->ResourceTable[i]);
-			UniformBuffer->GetResourceTable()[i] = UpdatedResources[i];
-			check(UniformBuffer->GetResourceTable()[i]);
-		}
-		FD3D12ResourceLocation::TransferOwnership(UniformBuffer->ResourceLocation, UpdatedLocation);
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 		const uint32 NumBytes = Align(UniformBuffer->GetLayout().ConstantBufferSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
-		UniformBuffer->View->CreateView(&UniformBuffer->ResourceLocation, 0, NumBytes);
-#endif
-
-		// Notify the listeners now that the resource location on the uniform buffer has been updated
-		UniformBuffer->UniformBufferUpdated(CmdList);
+		UniformBuffer->View->UpdateView(Contexts, &UniformBuffer->ResourceLocation, 0, NumBytes);
 	}
-};
+
+	// Notify the listeners now that the resource location on the uniform buffer has been updated
+	UniformBuffer->UniformBufferUpdated(Contexts);
+}
 
 void FD3D12DynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, FRHIUniformBuffer* UniformBufferRHI, const void* Contents)
 {
@@ -169,17 +162,16 @@ void FD3D12DynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 	FD3D12UniformBuffer* FirstUniformBuffer = ResourceCast(UniformBufferRHI);
 
 	const uint32 NumBytes = Layout.ConstantBufferSize;
-	const int32 NumResources = Layout.Resources.Num();
 
-	FRHIResource** CmdListResources = nullptr;
+	TArrayView<FRHIResource*> CmdListResources;
 
-	if (NumResources)
+	if (const int32 NumResources = Layout.Resources.Num())
 	{
 		CmdListResources = bBypass
-			? (FRHIResource**)FMemory_Alloca(sizeof(FRHIResource*) * NumResources) 
-			: (FRHIResource**)RHICmdList.Alloc(sizeof(FRHIResource*) * NumResources, alignof(FRHIResource*));
+			? TArrayView<FRHIResource*>((FRHIResource**)FMemory_Alloca(sizeof(FRHIResource*) * NumResources), NumResources)
+			: RHICmdList.AllocArrayUninitialized<FRHIResource*>(NumResources);
 
-		for (int32 Index = 0; Index < NumResources; ++Index)
+		for (int32 Index = 0; Index < NumResources; Index++)
 		{
 			const FRHIUniformBufferResource& Parameter = Layout.Resources[Index];
 			CmdListResources[Index] = GetShaderParameterResourceRHI(Contents, Parameter.MemberOffset, Parameter.MemberType);
@@ -189,7 +181,7 @@ void FD3D12DynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 	// Update buffers on all GPUs by looping over FD3D12LinkedAdapterObject chain
 	for (FD3D12UniformBuffer& UniformBuffer : *FirstUniformBuffer)
 	{
-		check(UniformBuffer.GetResourceTable().Num() == NumResources);
+		check(UniformBuffer.GetResourceTable().Num() == CmdListResources.Num());
 
 		FD3D12Device* Device = UniformBuffer.GetParentDevice();
 
@@ -215,20 +207,29 @@ void FD3D12DynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 			UE::RHICore::UpdateUniformBufferConstants(MappedData, Contents, Layout, AreBindlessUniformConstantsEnabled(Device));
 		}
 
-		if (bBypass)
+		if (!bBypass)
 		{
-			FRHICommandD3D12UpdateUniformBuffer Cmd(&UniformBuffer, UpdatedResourceLocation, CmdListResources, NumResources);
-			Cmd.Execute(RHICmdList);
+			for (FRHIResource* Resource : CmdListResources)
+			{
+				Resource->AddRef();
+			}
 		}
-		else
-		{
-			new (RHICmdList.AllocCommand<FRHICommandD3D12UpdateUniformBuffer>()) FRHICommandD3D12UpdateUniformBuffer(&UniformBuffer, UpdatedResourceLocation, CmdListResources, NumResources);
 
-			//fence is required to stop parallel recording threads from recording with the old bad state of the uniformbuffer resource table.  This command MUST execute before dependent recording starts.
-			RHICmdList.RHIThreadFence(true);
-		}
+		//fence is required to stop parallel recording threads from recording with the old bad state of the uniformbuffer resource table.  This command MUST execute before dependent recording starts.
+		RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("FD3D12DynamicRHI::RHIUpdateUniformBuffer"),
+			[bReleaseResources = !bBypass, UniformBuffer = &UniformBuffer, UpdatedLocation = MoveTemp(UpdatedResourceLocation), CmdListResources = MoveTemp(CmdListResources)](const FRHIContextArray& Contexts) mutable
+			{
+				DoUpdateD3D12UniformBuffer(Contexts, UniformBuffer, MoveTemp(UpdatedLocation), CmdListResources);
+
+				if (bReleaseResources)
+				{
+					for (FRHIResource* Resource : CmdListResources)
+					{
+						Resource->Release();
+					}
+				}
+			});
 	}
-
 }
 
 FD3D12UniformBuffer::~FD3D12UniformBuffer()
@@ -251,7 +252,10 @@ FD3D12UniformBuffer::~FD3D12UniformBuffer()
 	int64 BufferSize = ResourceLocation.GetSize();
 	DEC_MEMORY_STAT_BY(STAT_UniformBufferMemory, BufferSize);
 
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	delete View;
-#endif
+}
+
+FRHIDescriptorHandle FD3D12UniformBuffer::GetBindlessHandle() const
+{
+	return View ? View->GetBindlessHandle() : FRHIDescriptorHandle();
 }

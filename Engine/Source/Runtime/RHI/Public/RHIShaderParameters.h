@@ -294,8 +294,12 @@ struct FRHIBatchedShaderParameters
 
 	inline void SetShaderUniformBuffer(uint32 Index, FRHIUniformBuffer* UniformBuffer)
 	{
-		Allocator.Attach(this);
 		AddResourceParameter(UniformBuffer, (uint16)Index);
+	}
+
+	inline void SetBindlessShaderUniformBuffer(FRHIUniformBuffer* UniformBuffer)
+	{
+		AddBindlessParameter(UniformBuffer, (uint16)0);
 	}
 
 	inline void SetShaderTexture(uint32 Index, FRHITexture* Texture)

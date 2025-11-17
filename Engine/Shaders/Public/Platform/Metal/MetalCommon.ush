@@ -84,6 +84,7 @@
 #if PLATFORM_SUPPORTS_BINDLESS
 	#define GetSRVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
 	#define GetUAVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
+	#define GetCBVFromHeap(Type, Index) ResourceDescriptorHeap[Index]
 	#define GetSamplerFromHeap(Type, Index) SamplerDescriptorHeap[Index]
 #endif
 

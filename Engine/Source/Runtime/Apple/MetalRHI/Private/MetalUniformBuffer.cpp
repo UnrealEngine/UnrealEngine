@@ -15,6 +15,18 @@
 
 #pragma mark Suballocated Uniform Buffer Implementation
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+inline bool DoesUniformBufferNeedBindlessHandle(FMetalDevice& InDevice, const FRHIUniformBufferLayout* Layout)
+{
+	if (EnumHasAnyFlags(Layout->Flags, ERHIUniformBufferFlags::BindlessAccessible))
+	{
+		return IsMetalBindlessEnabled();
+	}
+
+	return false;
+}
+#endif
+
 FMetalSuballocatedUniformBuffer::FMetalSuballocatedUniformBuffer(FMetalDevice& InDevice, const void *Contents, const FRHIUniformBufferLayout* Layout,
 																EUniformBufferUsage Usage, EUniformBufferValidation InValidation)
     : FRHIUniformBuffer(Layout)
@@ -31,6 +43,20 @@ FMetalSuballocatedUniformBuffer::FMetalSuballocatedUniformBuffer(FMetalDevice& I
 		CopyResourceTable(Contents, ResourceTable);
 		PushToGPUBacking(Shadow);
 	}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (DoesUniformBufferNeedBindlessHandle(InDevice, Layout))
+	{
+		if (BackingBuffer)
+		{
+			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV, BackingBuffer.Get(), 0);
+		}
+		else
+		{
+			BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::CBV);
+		}
+	}
+#endif
 }
 
 FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
@@ -40,15 +66,29 @@ FMetalSuballocatedUniformBuffer::~FMetalSuballocatedUniformBuffer()
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
 		BackingBuffer.Reset();
 	}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BindlessHandle.IsValid())
+	{
+		FMetalDynamicRHI::Get().DeferredDelete(BindlessHandle);
+	}
+#endif
 	
 	FMemory::Free(Shadow);
 }
 
-void FMetalSuballocatedUniformBuffer::Update(const void* Contents)
+void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, const void* Contents)
 {
     UE::RHICore::UpdateUniformBufferConstants(Shadow, Contents, GetLayout());
 	CopyResourceTable(Contents, ResourceTable);
 	PushToGPUBacking(Shadow);
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BackingBuffer && BindlessHandle.IsValid())
+	{
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(RHICmdList, BindlessHandle, BackingBuffer.Get(), EMetalDescriptorUpdateType::GPU);
+	}
+#endif
 }
 
 // Acquires a region in the current frame's uniform buffer and

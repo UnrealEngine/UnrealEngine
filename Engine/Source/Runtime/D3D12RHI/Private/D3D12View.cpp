@@ -337,8 +337,8 @@ void FD3D12View::UpdateView(FD3D12ContextArray const& Contexts, const FResourceI
 //
 // -----------------------------------------------------------------------------------------------------
 
-FD3D12ConstantBufferView::FD3D12ConstantBufferView(FD3D12Device* InDevice, FD3D12ConstantBufferView* FirstLinkedObject)
-	: TD3D12View(InDevice, ERHIDescriptorType::CBV, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+FD3D12ConstantBufferView::FD3D12ConstantBufferView(FD3D12Device* InDevice, FD3D12ConstantBufferView* FirstLinkedObject, ERHIDescriptorType InDescriptorType)
+	: TD3D12View(InDevice, InDescriptorType, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
 {
 }
 
@@ -351,6 +351,17 @@ void FD3D12ConstantBufferView::CreateView(FResourceInfo const& InResource, uint3
 	CBVDesc.SizeInBytes = InAlignedSize;
 
 	TD3D12View::CreateView(InResource, CBVDesc);
+}
+
+void FD3D12ConstantBufferView::UpdateView(const FD3D12ContextArray& Contexts, const FResourceInfo& InResource, uint32 InOffset, uint32 InAlignedSize)
+{
+	Offset = InOffset;
+
+	D3D12_CONSTANT_BUFFER_VIEW_DESC CBVDesc = {};
+	CBVDesc.BufferLocation = InResource.ResourceLocation->GetGPUVirtualAddress() + Offset;
+	CBVDesc.SizeInBytes = InAlignedSize;
+
+	TD3D12View::UpdateView(Contexts, InResource, CBVDesc);
 }
 
 void FD3D12ConstantBufferView::ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation)

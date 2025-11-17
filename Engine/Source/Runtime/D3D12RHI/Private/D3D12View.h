@@ -337,8 +337,9 @@ class FD3D12ConstantBufferView final : public TD3D12View<FD3D12ConstantBufferVie
 public:
 	static constexpr FD3D12OfflineDescriptor FD3D12DefaultViews::*Null { &FD3D12DefaultViews::NullCBV };
 
-	FD3D12ConstantBufferView(FD3D12Device* InParent, FD3D12ConstantBufferView* FirstLinkedObject);
-	void CreateView(FResourceInfo const& InResource, uint32 InOffset, uint32 InAlignedSize);
+	FD3D12ConstantBufferView(FD3D12Device* InParent, FD3D12ConstantBufferView* FirstLinkedObject, ERHIDescriptorType InDescriptorType = ERHIDescriptorType::Invalid);
+	void CreateView(const FResourceInfo& InResource, uint32 InOffset, uint32 InAlignedSize);
+	void UpdateView(const FD3D12ContextArray& Contexts, const FResourceInfo& InResource, uint32 InOffset, uint32 InAlignedSize);
 
 private:
 	virtual void ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation) override;

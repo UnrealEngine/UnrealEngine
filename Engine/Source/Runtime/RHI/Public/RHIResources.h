@@ -1251,6 +1251,11 @@ public:
 
 	const TArray<TRefCountPtr<FRHIResource>>& GetResourceTable() const { return ResourceTable; }
 
+	virtual FRHIDescriptorHandle GetBindlessHandle() const
+	{
+		return FRHIDescriptorHandle();
+	}
+
 protected:
 	TArray<TRefCountPtr<FRHIResource>> ResourceTable;
 

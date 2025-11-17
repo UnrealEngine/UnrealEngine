@@ -52,6 +52,7 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 	#define VULKAN_SAMPLER_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_SAMPLER_ARRAY_PREFIX,Type)
 	#define VULKAN_SRV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_SRV_ARRAY_PREFIX,Type)
 	#define VULKAN_UAV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_UAV_ARRAY_PREFIX,Type)
+	#define VULKAN_CBV_HEAP(Type) VULKAN_HEAP_NAME(BINDLESS_CBV_ARRAY_PREFIX,Type)
 
 	#if (RAYCALLABLESHADER || RAYHITGROUPSHADER || RAYGENSHADER || RAYMISSSHADER)
 		#define VULKAN_HEAP_ACCESS(BindlessIndex) NonUniformResourceIndex(BindlessIndex)
@@ -61,10 +62,12 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 
 	#define UE_BINDLESS_SRV_HEAP_DECL(Type) Type VULKAN_SRV_HEAP(Type)[];
 	#define UE_BINDLESS_UAV_HEAP_DECL(Type) Type VULKAN_UAV_HEAP(Type)[];
+	#define UE_BINDLESS_CBV_HEAP_DECL(Type) Type VULKAN_CBV_HEAP(Type)[];
 	#define UE_BINDLESS_SAMPLER_HEAP_DECL(Type) Type VULKAN_SAMPLER_HEAP(Type)[];
 
 	#define GetSRVFromHeap(Type, Index) VULKAN_SRV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 	#define GetUAVFromHeap(Type, Index) VULKAN_UAV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
+	#define GetCBVFromHeap(Type, Index) VULKAN_CBV_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 	#define GetSamplerFromHeap(Type, Index) VULKAN_SAMPLER_HEAP(Type)[VULKAN_HEAP_ACCESS(Index)]
 #endif
 

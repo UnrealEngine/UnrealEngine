@@ -921,7 +921,7 @@ class FD3D12UniformBuffer;
 struct ID3D12UniformBufferUpdateListener
 {
 	virtual void RemoveListener(FD3D12UniformBuffer* InUniformBufferToRemove) = 0;
-	virtual void UniformBufferUpdated(FRHICommandListBase& CmdList, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
+	virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) = 0;
 };
 
 /** Uniform buffer resource class. */
@@ -931,9 +931,7 @@ private:
 	mutable FCriticalSection UpdateListenersCS;
 	TArray<ID3D12UniformBufferUpdateListener*> UpdateListeners;
 public:
-#if D3D12RHI_USE_CONSTANT_BUFFER_VIEWS
 	class FD3D12ConstantBufferView* View = nullptr;
-#endif
 
 	/** The D3D12 constant buffer resource */
 	FD3D12ResourceLocation ResourceLocation;
@@ -950,6 +948,8 @@ public:
 	}
 
 	virtual ~FD3D12UniformBuffer();
+
+	virtual FRHIDescriptorHandle GetBindlessHandle() const override;
 
 	// Provides public non-const access to ResourceTable.
 	// @todo refactor uniform buffers to perform updates as a member function, so this isn't necessary.
@@ -976,12 +976,12 @@ public:
 		return UpdateListeners.Num() != 0;
 	}
 
-	void UniformBufferUpdated(FRHICommandListBase& CmdList)
+	void UniformBufferUpdated(const FD3D12ContextArray& Contexts)
 	{
 		FScopeLock Lock(&UpdateListenersCS);
 		for (ID3D12UniformBufferUpdateListener* UpdateListener : UpdateListeners)
 		{
-			UpdateListener->UniformBufferUpdated(CmdList, this);
+			UpdateListener->UniformBufferUpdated(Contexts, this);
 		}
 	}
 };

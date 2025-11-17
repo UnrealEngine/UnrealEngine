@@ -251,12 +251,11 @@ void FMetalBindlessDescriptorManager::FreeDescriptor(FRHIDescriptorHandle Descri
 	}
 }
 
-void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType)
+
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, IRDescriptorTableEntry Descriptor, EMetalDescriptorUpdateType InUpdateType)
 {
-	IRDescriptorTableEntry Descriptor = CreateDescriptor(Texture);
-	
-	UpdateType = !GIsRHIInitialized ? EMetalDescriptorUpdateType::Immediate : UpdateType;
-	
+	const EMetalDescriptorUpdateType UpdateType = !GIsRHIInitialized ? EMetalDescriptorUpdateType::Immediate : InUpdateType;
+
 	RHICmdList.EnqueueLambda([this, UpdateType, Descriptor, DescriptorHandle](FRHICommandListBase& RHICmdList)
 	{
 		if (UpdateType == EMetalDescriptorUpdateType::Immediate)
@@ -264,13 +263,25 @@ void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHIC
 			StandardResources.UpdateDescriptorImmediately(DescriptorHandle, Descriptor);
 		}
 		else
-		{	
+		{
 			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(RHICmdList);
 			Context.EnqueueDescriptorUpdate(DescriptorHandle, Descriptor);
 		}
 	});
-	
+
 	RHICmdList.RHIThreadFence(true);
+}
+
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType)
+{
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Texture);
+	UpdateDescriptor(RHICmdList, DescriptorHandle, Descriptor, UpdateType);
+}
+
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHICmdList, FRHIDescriptorHandle DescriptorHandle, FMetalBuffer* Buffer, EMetalDescriptorUpdateType UpdateType)
+{
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Buffer);
+	UpdateDescriptor(RHICmdList, DescriptorHandle, Descriptor, UpdateType);
 }
 
 void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType)

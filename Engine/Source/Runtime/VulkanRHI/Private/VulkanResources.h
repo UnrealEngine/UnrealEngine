@@ -994,7 +994,7 @@ public:
 		return UniformViewSRV != nullptr;
 	}
 
-	FRHIDescriptorHandle GetBindlessHandle() const
+	FRHIDescriptorHandle GetBindlessHandle() const override
 	{
 		checkfSlow(!BindlessHandle.IsValid() || (CachedDeviceAddress == GetDeviceAddress()), TEXT("Uniform Buffer bindless handle is out of date!"));
 		return BindlessHandle;

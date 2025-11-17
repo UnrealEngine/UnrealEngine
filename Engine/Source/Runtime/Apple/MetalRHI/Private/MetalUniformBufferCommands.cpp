@@ -29,7 +29,7 @@ void FMetalDynamicRHI::RHIUpdateUniformBuffer(FRHICommandListBase& RHICmdList, F
 
 	RHICmdList.EnqueueLambda([UniformBuffer, SrcContents](FRHICommandListBase& RHICmdList)
 	{
-		UniformBuffer->Update(SrcContents);
+		UniformBuffer->Update(RHICmdList, SrcContents);
 	});
 	
 	RHICmdList.RHIThreadFence(true);

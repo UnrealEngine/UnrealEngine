@@ -715,6 +715,9 @@ enum class ERHIUniformBufferFlags : uint8
 
 	/** This struct is a view into uniform buffer object, on platforms that support UBO */
 	UniformView             = 1 << 3,
+
+	/** When bindless is enabled, make sure this uniform buffer can be accessed bindlessly. */
+	BindlessAccessible      = 1 << 4,
 };
 ENUM_CLASS_FLAGS(ERHIUniformBufferFlags);
 

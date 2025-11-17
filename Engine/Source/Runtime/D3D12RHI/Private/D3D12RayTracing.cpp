@@ -1896,7 +1896,7 @@ public:
 			ShaderTable.RemoveUpdateUniformBufferListener(RecordIndex, this);
 		}
 
-		virtual void UniformBufferUpdated(FRHICommandListBase& CmdList, FD3D12UniformBuffer* InUpdatedUniformBuffer) final override
+		virtual void UniformBufferUpdated(const FD3D12ContextArray& Contexts, FD3D12UniformBuffer* InUpdatedUniformBuffer) final override
 		{
 			check(UniformBuffer == InUpdatedUniformBuffer);
 			ShaderTable.SetLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, InUpdatedUniformBuffer->ResourceLocation.GetGPUVirtualAddress());

@@ -51,6 +51,42 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 	}
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+// Helper to call the respective setters for each FRHIResource contained inside the provided uniform buffer.
+template<typename TBinder>
+void SetAllUniformBufferResourcesForBindless(TBinder&& Binder, const FRHIUniformBuffer* Buffer)
+{
+	float CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+
+	for (const TRefCountPtr<FRHIResource>& Resource : Buffer->GetResourceTable())
+	{
+		if (Resource)
+		{
+			const ERHIResourceType ResourceType = Resource->GetType();
+			switch (ResourceType)
+			{
+			case RRT_Texture:
+				static_cast<FRHITexture*>(Resource.GetReference())->SetLastRenderTime(CurrentTimeForTextureTimes);
+				Binder.SetTexture(static_cast<FRHITexture*>(Resource.GetReference()), 0);
+				break;
+			case RRT_ShaderResourceView:
+				Binder.SetSRV(static_cast<FRHIShaderResourceView*>(Resource.GetReference()), 0);
+				break;
+			case RRT_UnorderedAccessView:
+				Binder.SetUAV(static_cast<FRHIUnorderedAccessView*>(Resource.GetReference()), 0);
+				break;
+			case RRT_ResourceCollection:
+				Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource.GetReference()), 0);
+				break;
+			case RRT_SamplerState:
+				Binder.SetSampler(static_cast<FRHISamplerState*>(Resource.GetReference()), 0);
+				break;
+			}
+		}
+	}
+}
+#endif
+
 template<typename TBinder, typename TUniformBufferArrayType, typename TBitMaskType, bool bFullyBindless = false>
 void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Shader, TBitMaskType& DirtyUniformBuffers, TUniformBufferArrayType const& BoundUniformBuffers
                                          #if ENABLE_RHI_VALIDATION
