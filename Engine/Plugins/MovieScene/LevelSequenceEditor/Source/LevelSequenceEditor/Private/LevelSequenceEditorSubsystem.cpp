@@ -7,20 +7,16 @@
 #include "SequencerCurveEditorObject.h"
 #include "Evaluation/MovieScenePlayback.h"
 #include "ISequencerModule.h"
-#include "Framework/Commands/UICommandList.h"
 #include "LevelSequence.h"
 #include "ISceneOutliner.h"
-#include "LevelSequenceEditorCommands.h"
 #include "MovieScenePossessable.h"
 #include "SequenceBindingTree.h"
-#include "SequencerSettings.h"
 #include "MovieScene.h"
 #include "MovieSceneSpawnable.h"
 #include "SequencerUtilities.h"
 #include "Selection.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
-#include "ActorTreeItem.h"
 #include "PropertyEditorModule.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Input/SButton.h"
@@ -35,7 +31,6 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Modules/ModuleManager.h"
-#include "SceneOutlinerModule.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -621,54 +616,9 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerCreated));
 
-	auto AreActorsSelected = [this]{
-		TArray<AActor*> SelectedActors;
-		GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors); 
-		return SelectedActors.Num() > 0;
-	};
-
-	/* Commands for this subsystem */
-	CommandList = MakeShareable(new FUICommandList);
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().AddActorsToBinding,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::AddActorsToBindingInternal),
-		FCanExecuteAction::CreateLambda(AreActorsSelected));
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().ReplaceBindingWithActors,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::ReplaceBindingWithActorsInternal),
-		FCanExecuteAction::CreateLambda(AreActorsSelected));
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().RemoveActorsFromBinding,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::RemoveActorsFromBindingInternal),
-		FCanExecuteAction::CreateLambda(AreActorsSelected));
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().RemoveAllBindings,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::RemoveAllBindingsInternal));
-
-	CommandList->MapAction(FLevelSequenceEditorCommands::Get().RemoveInvalidBindings,
-		FExecuteAction::CreateUObject(this, &ULevelSequenceEditorSubsystem::RemoveInvalidBindingsInternal));
-
 	/* Menu extenders */
-	AssignActorMenuExtender = MakeShareable(new FExtender);
-	AssignActorMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-
-		if (!IsSelectedBindingRootPossessable())
-		{
-			return;
-		}
-		
-		FFormatNamedArguments Args;
-		MenuBuilder.AddSubMenu(
-			FText::Format(LOCTEXT("AssignActor", "Assign Actor"), Args),
-			FText::Format(LOCTEXT("AssignActorTooltip", "Assign an actor to this track"), Args),
-			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder) { AddAssignActorMenu(SubMenuBuilder); } ));
-		}));
-
-	SequencerModule.GetObjectBindingContextMenuExtensibilityManager()->AddExtender(AssignActorMenuExtender);
-
-	// For now we have the binding properties being a separate menu. When the UX is worked out we will likely merge the AssignActor menu away.
 	BindingPropertiesMenuExtender = MakeShareable(new FExtender);
-	BindingPropertiesMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
+	BindingPropertiesMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 
 		FFormatNamedArguments Args;
 		MenuBuilder.AddSubMenu(
@@ -680,7 +630,7 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	SequencerModule.GetObjectBindingContextMenuExtensibilityManager()->AddExtender(BindingPropertiesMenuExtender);
 
 	RebindComponentMenuExtender = MakeShareable(new FExtender);
-	RebindComponentMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
+	RebindComponentMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 		// Only add menu entries where the focused sequence is a ULevelSequence
 		if (!GetActiveSequencer())
 		{
@@ -699,7 +649,7 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 		}
 		}));
 
-	BindingPropertiesMenuExtender->AddMenuExtension("CustomBinding", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
+	BindingPropertiesMenuExtender->AddMenuExtension("CustomBinding", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 
 		FFormatNamedArguments Args;
 		MenuBuilder.AddSubMenu(
@@ -708,7 +658,7 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder) { AddBindingPropertiesMenu(SubMenuBuilder); }));
 		}));
 
-	BindingPropertiesMenuExtender->AddMenuExtension("ConvertBinding", EExtensionHook::First, CommandList, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
+	BindingPropertiesMenuExtender->AddMenuExtension("ConvertBinding", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 		 AddConvertBindingsMenu(MenuBuilder);
 		}));
 
@@ -716,7 +666,7 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 
 	SidebarMenuExtender = MakeShared<FExtender>();
 
-	SidebarMenuExtender->AddMenuExtension(TEXT("Possessable"), EExtensionHook::First, CommandList,
+	SidebarMenuExtender->AddMenuExtension(TEXT("Possessable"), EExtensionHook::First, nullptr,
 		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 			{
 				// Only add menu entries where the focused sequence is a ULevelSequence
@@ -728,13 +678,13 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 				AddBindingPropertiesSidebar(MenuBuilder);
 			}));
 
-	SidebarMenuExtender->AddMenuExtension(TEXT("CustomBinding"), EExtensionHook::First, CommandList,
+	SidebarMenuExtender->AddMenuExtension(TEXT("CustomBinding"), EExtensionHook::First, nullptr,
 		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 			{
 				AddBindingPropertiesMenu(MenuBuilder);
 			}));
 
-	SidebarMenuExtender->AddMenuExtension(TEXT("TrackRowMetadata"), EExtensionHook::First, CommandList,
+	SidebarMenuExtender->AddMenuExtension(TEXT("TrackRowMetadata"), EExtensionHook::First, nullptr,
 		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 			{
 				AddTrackRowMetadataMenu(MenuBuilder);
@@ -1445,316 +1395,44 @@ void ULevelSequenceEditorSubsystem::FixActorReferences()
 	}
 }
 
-void ULevelSequenceEditorSubsystem::AddActorsToBindingInternal()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	TArray<AActor*> SelectedActors;
-	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors); 
-	AddActorsToBinding(SelectedActors, BindingProxy);
-}
-
 void ULevelSequenceEditorSubsystem::AddActorsToBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::AddActorsToBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
-
-	FSequencerUtilities::AddActorsToBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
-}
-
-void ULevelSequenceEditorSubsystem::ReplaceBindingWithActorsInternal()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	TArray<AActor*> SelectedActors;
-	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors); 
-	ReplaceBindingWithActors(SelectedActors, BindingProxy);
 }
 
 void ULevelSequenceEditorSubsystem::ReplaceBindingWithActors(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::ReplaceBindingWithActors(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
-
-	FSequencerUtilities::ReplaceBindingWithActors(Sequencer.ToSharedRef(), Actors, ObjectBinding);
-}
-
-void ULevelSequenceEditorSubsystem::RemoveActorsFromBindingInternal()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	TArray<AActor*> SelectedActors;
-	GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors); 
-	RemoveActorsFromBinding(SelectedActors, BindingProxy);
 }
 
 void ULevelSequenceEditorSubsystem::RemoveActorsFromBinding(const TArray<AActor*>& Actors, const FMovieSceneBindingProxy& ObjectBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::RemoveActorsFromBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
 	}
-
-	FSequencerUtilities::RemoveActorsFromBinding(Sequencer.ToSharedRef(), Actors, ObjectBinding);
-}
-
-void ULevelSequenceEditorSubsystem::RemoveAllBindingsInternal()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	RemoveAllBindings(BindingProxy);
 }
 
 void ULevelSequenceEditorSubsystem::RemoveAllBindings(const FMovieSceneBindingProxy& ObjectBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::RemoveAllBindings(Sequencer.ToSharedRef(), ObjectBinding);
 	}
-
-	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-	if (!Sequence)
-	{
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (!MovieScene)
-	{
-		return;
-	}
-
-	FScopedTransaction RemoveAllBindings(LOCTEXT("RemoveAllBindings", "Remove All Bound Objects"));
-
-	Sequence->Modify();
-	MovieScene->Modify();
-
-	// Unbind objects
-	FGuid Guid = ObjectBinding.BindingID;
-	Sequence->UnbindPossessableObjects(Guid);
-
-	Sequencer->RestorePreAnimatedState();
-
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-}
-
-void ULevelSequenceEditorSubsystem::RemoveInvalidBindingsInternal()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	RemoveInvalidBindings(BindingProxy);
 }
 
 void ULevelSequenceEditorSubsystem::RemoveInvalidBindings(const FMovieSceneBindingProxy& ObjectBinding)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		FSequencerUtilities::RemoveInvalidBindings(Sequencer.ToSharedRef(), ObjectBinding);
 	}
-
-	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-	if (!Sequence)
-	{
-		return;
-	}
-
-	UMovieScene* MovieScene = Sequence->GetMovieScene();
-	if (!MovieScene)
-	{
-		return;
-	}
-	
-	FScopedTransaction RemoveInvalidBindings(LOCTEXT("RemoveMissing", "Remove Missing Objects"));
-
-	Sequence->Modify();
-	MovieScene->Modify();
-
-	// Unbind objects
-	FGuid Guid = ObjectBinding.BindingID;
-	Sequence->UnbindInvalidObjects(Guid, Sequencer->GetPlaybackContext());
-
-	// Update label
-	UClass* ActorClass = nullptr;
-
-	TArray<AActor*> ValidActors;
-	for (TWeakObjectPtr<> Ptr : Sequencer->FindObjectsInCurrentSequence(Guid))
-	{
-		if (AActor* Actor = Cast<AActor>(Ptr.Get()))
-		{
-			ActorClass = Actor->GetClass();
-			ValidActors.Add(Actor);
-		}
-	}
-
-	FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Guid);
-	if (Possessable && ActorClass != nullptr && ValidActors.Num() != 0)
-	{
-		if (ValidActors.Num() > 1)
-		{
-			FString NewLabel = ActorClass->GetName() + FString::Printf(TEXT(" (%d)"), ValidActors.Num());
-
-			Possessable->SetName(NewLabel);
-		}
-		else
-		{
-			Possessable->SetName(ValidActors[0]->GetActorLabel());
-		}
-	}
-
-	Sequencer->RestorePreAnimatedState();
-
-	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-}
-
-void ULevelSequenceEditorSubsystem::AddAssignActorMenu(FMenuBuilder& MenuBuilder)
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().AddActorsToBinding);
-	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ReplaceBindingWithActors);
-	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveActorsFromBinding);
-	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveAllBindings);
-	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveInvalidBindings);
-
-	FMovieSceneBindingProxy BindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
-
-	TSet<const AActor*> BoundObjects;
-	{
-		for (TWeakObjectPtr<> Ptr : Sequencer->FindObjectsInCurrentSequence(ObjectBindings[0]))
-		{
-			if (const AActor* Actor = Cast<AActor>(Ptr.Get()))
-			{
-				BoundObjects.Add(Actor);
-			}
-		}
-	}
-
-	auto IsActorValidForAssignment = [BoundObjects](const AActor* InActor){
-		return !BoundObjects.Contains(InActor);
-	};
-
-	// Set up a menu entry to assign an actor to the object binding node
-	FSceneOutlinerInitializationOptions InitOptions;
-	{
-		// We hide the header row to keep the UI compact.
-		InitOptions.bShowHeaderRow = false;
-		InitOptions.bShowSearchBox = true;
-		InitOptions.bShowCreateNewFolder = false;
-		InitOptions.bFocusSearchBoxWhenOpened = true;
-		// Only want the actor label column
-		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0));
-		
-		// Only display actors that are not possessed already
-		InitOptions.Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda( IsActorValidForAssignment ) );
-	}
-
-	const float WidthOverride = Sequencer.IsValid() ? Sequencer->GetSequencerSettings()->GetAssetBrowserWidth() : 500.f;
-	const float HeightOverride = Sequencer.IsValid() ? Sequencer->GetSequencerSettings()->GetAssetBrowserHeight() : 400.f;
-
-	// actor selector to allow the user to choose an actor
-	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
-	TSharedRef< SWidget > MiniSceneOutliner =
-		SNew( SBox )
-		.WidthOverride(WidthOverride)
-		.HeightOverride(HeightOverride)
-		[
-			SceneOutlinerModule.CreateActorPicker(
-				InitOptions,
-				FOnActorPicked::CreateLambda([=](AActor* Actor){
-					// Create a new binding for this actor
-					FSlateApplication::Get().DismissAllMenus();
-					FSequencerUtilities::AssignActor(Sequencer.ToSharedRef(), Actor, ObjectBindings[0]);
-				})
-			)
-		];
-
-	MenuBuilder.AddMenuSeparator();
-	MenuBuilder.AddWidget(MiniSceneOutliner, FText::GetEmpty(), true);
 }
 
 void ULevelSequenceEditorSubsystem::AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder)
@@ -2319,32 +1997,6 @@ void ULevelSequenceEditorSubsystem::RebindComponent(const TArray<FMovieSceneBind
 	{
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 	}
-}
-
-bool ULevelSequenceEditorSubsystem::IsSelectedBindingRootPossessable()
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer)
-	{
-		TArray<FGuid> ObjectBindings;
-		Sequencer->GetSelectedObjects(ObjectBindings);
-		if (ObjectBindings.Num() > 0)
-		{
-			UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-			UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
-			if (MovieScene)
-			{
-				if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectBindings[0]))
-				{
-					if (!Possessable->GetParent().IsValid() && !Possessable->GetSpawnableObjectBindingID().IsValid())
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
 }
 
 void ULevelSequenceEditorSubsystem::RefreshBindingDetails(IDetailsView* DetailsView, FGuid ObjectBindingID)

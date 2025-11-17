@@ -2,6 +2,9 @@
 
 #include "Misc/LevelSequenceCustomization.h"
 
+#include "ActorTreeItem.h"
+#include "Bindings/MovieSceneSpawnableBinding.h"
+#include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Engine/LevelStreaming.h"
 #include "Framework/Application/SlateApplication.h"
@@ -14,16 +17,18 @@
 #include "LevelSequenceFBXInterop.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "MovieSceneBindingReferences.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/ObjectBindingModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "SceneOutlinerModule.h"
+#include "SceneOutlinerPublicTypes.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "SequencerCommands.h"
+#include "SequencerSettings.h"
 #include "SequencerUtilities.h"
-#include "MovieSceneBindingReferences.h"
-#include "Bindings/MovieSceneSpawnableBinding.h"
-#include "ClassViewerFilter.h"
 
 #define LOCTEXT_NAMESPACE "LevelSequenceCustomization"
 
@@ -39,7 +44,7 @@ void FLevelSequenceCustomization::RegisterSequencerCustomization(FSequencerCusto
 {
 	WeakSequencer = Builder.GetSequencer().AsShared();
 
-	BindActionMenuCommands();
+	BindCommands();
 
 	FSequencerCustomizationInfo Customization;
 	Customization.ActionsMenuExtender = CreateActionsMenuExtender();
@@ -60,41 +65,64 @@ void FLevelSequenceCustomization::UnregisterSequencerCustomization()
 		ExternalCustomization->UnregisterSequencerCustomization();
 	}
 
-	ActionsMenuCommandList = nullptr;
+	CommandList = nullptr;
 	WeakSequencer = nullptr;
 }
 
-void FLevelSequenceCustomization::BindActionMenuCommands()
+void FLevelSequenceCustomization::BindCommands()
 {
 	const FLevelSequenceEditorCommands& Commands = FLevelSequenceEditorCommands::Get();
 
-	ActionsMenuCommandList = MakeShared<FUICommandList>().ToSharedPtr();
+	CommandList = MakeShared<FUICommandList>().ToSharedPtr();
 
-	ActionsMenuCommandList->MapAction(
+	CommandList->MapAction(
 		Commands.ImportFBX,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ImportFBX),
 		FCanExecuteAction::CreateLambda([] { return true; }));
 
-	ActionsMenuCommandList->MapAction(
+	CommandList->MapAction(
 		Commands.ExportFBX,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ExportFBX),
 		FCanExecuteAction::CreateLambda([] { return true; }));
 
 	constexpr int32 MinSectionsRequiredForSnapping = 1;
-	ActionsMenuCommandList->MapAction(
+	CommandList->MapAction(
 		Commands.SnapSectionsToTimelineUsingSourceTimecode,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::SnapSectionsToTimelineUsingSourceTimecode),
 		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::DoesMovieSceneHaveEnoughSectionsSelected, MinSectionsRequiredForSnapping));
 
 	constexpr int32 MinSectionsRequiredForSyncing = 2;
-	ActionsMenuCommandList->MapAction(
+	CommandList->MapAction(
 		Commands.SyncSectionsUsingSourceTimecode,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::SyncSectionsUsingSourceTimecode),
 		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::DoesMovieSceneHaveEnoughSectionsSelected, MinSectionsRequiredForSyncing));
 
-	ActionsMenuCommandList->MapAction(
+	CommandList->MapAction(
 		Commands.FixActorReferences,
 		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::FixActorReferences));
+
+	CommandList->MapAction(
+		Commands.AddActorsToBinding,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AddActorsToBinding),
+		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AreAnyActorsSelected));
+
+	CommandList->MapAction(
+		Commands.ReplaceBindingWithActors,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::ReplaceBindingWithActors),
+		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AreAnyActorsSelected));
+
+	CommandList->MapAction(
+		Commands.RemoveActorsFromBinding,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::RemoveActorsFromBinding),
+		FCanExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::AreAnyActorsSelected));
+
+	CommandList->MapAction(
+		Commands.RemoveAllBindings,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::RemoveAllBindings));
+
+	CommandList->MapAction(
+		Commands.RemoveInvalidBindings,
+		FExecuteAction::CreateRaw(this, &FLevelSequenceCustomization::RemoveInvalidBindings));
 }
 
 TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
@@ -102,7 +130,7 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 	TSharedPtr<FExtender> ActionsMenuExtender = MakeShared<FExtender>();
 
 	ActionsMenuExtender->AddMenuExtension(
-		"SequenceOptions", EExtensionHook::First, ActionsMenuCommandList,
+		"SequenceOptions", EExtensionHook::First, CommandList,
 		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
 			{
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ImportFBX);
@@ -110,7 +138,7 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 			}));
 
 	ActionsMenuExtender->AddMenuExtension(
-		"Transform", EExtensionHook::After, ActionsMenuCommandList,
+		"Transform", EExtensionHook::After, CommandList,
 		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
 			{
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().SnapSectionsToTimelineUsingSourceTimecode);
@@ -118,7 +146,7 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateActionsMenuExtender()
 			}));
 
 	ActionsMenuExtender->AddMenuExtension(
-		"Bindings", EExtensionHook::First, ActionsMenuCommandList,
+		"Bindings", EExtensionHook::First, CommandList,
 		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 			{
 				MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().FixActorReferences);
@@ -186,7 +214,7 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateObjectBindingContextMen
 	TSharedRef<FExtender> Extender = MakeShared<FExtender>();
 	TSharedPtr<FObjectBindingModel> ObjectBindingModel = InViewModel->CastThisShared<FObjectBindingModel>();
 	Extender->AddMenuExtension(
-			"ObjectBindingActions", EExtensionHook::Before, nullptr,
+			"ObjectBindingActions", EExtensionHook::Before, CommandList,
 			FMenuExtensionDelegate::CreateRaw(this, &FLevelSequenceCustomization::ExtendObjectBindingContextMenu, ObjectBindingModel));
 	return Extender.ToSharedPtr();
 }
@@ -259,8 +287,16 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 		if (!bCustomBinding)
 		{
 			// Regular possessable
-			// We don't add anything here, but the extension will
 			MenuBuilder.BeginSection("Possessable");
+
+			if (IsSelectedBindingRootPossessable())
+			{
+				MenuBuilder.AddSubMenu(
+					LOCTEXT("AssignActor", "Assign Actor"),
+					LOCTEXT("AssignActorTooltip", "Assign an actor to this track"),
+					FNewMenuDelegate::CreateRaw(this, &FLevelSequenceCustomization::AddAssignActorSubMenu));
+			}
+
 			MenuBuilder.EndSection();
 		}
 		else
@@ -352,6 +388,185 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 		));
 
 	MenuBuilder.EndSection();
+}
+
+void FLevelSequenceCustomization::AddAssignActorSubMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().AddActorsToBinding);
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().ReplaceBindingWithActors);
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveActorsFromBinding);
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveAllBindings);
+	MenuBuilder.AddMenuEntry(FLevelSequenceEditorCommands::Get().RemoveInvalidBindings);
+
+	// Set up a menu entry to assign an actor to the object binding node
+	TSharedRef<SWidget> ActorPickerWidget = BuildActorPicker();
+
+	MenuBuilder.AddMenuSeparator();
+	MenuBuilder.AddWidget(ActorPickerWidget, FText::GetEmpty(), true);
+}
+
+TSharedRef<SWidget> FLevelSequenceCustomization::BuildActorPicker()
+{
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TArray<FGuid> ObjectBindings;
+	Sequencer->GetSelectedObjects(ObjectBindings);
+	if (ObjectBindings.IsEmpty())
+	{
+		return SNullWidget::NullWidget;
+	}
+	const FGuid SelectedObjectBinding = ObjectBindings[0];
+
+	// Find the set of already bound actors and create a filter to exclude those from the actor picker widget
+	TSet<const AActor*> AlreadyBoundActors;
+	for (TWeakObjectPtr<> Ptr : Sequencer->FindObjectsInCurrentSequence(SelectedObjectBinding))
+	{
+		if (const AActor* Actor = Cast<AActor>(Ptr.Get()))
+		{
+			AlreadyBoundActors.Add(Actor);
+		}
+	}
+
+	auto IsActorValidForAssignment = [AlreadyBoundActors](const AActor* InActor)
+	{
+		return !AlreadyBoundActors.Contains(InActor);
+	};
+
+	FSceneOutlinerInitializationOptions InitOptions;
+	InitOptions.bShowHeaderRow = false;
+	InitOptions.bShowSearchBox = true;
+	InitOptions.bShowCreateNewFolder = false;
+	InitOptions.bFocusSearchBoxWhenOpened = true;
+
+	// Only display the actor label column
+	InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Label(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0));
+
+	// Only display actors that are not possessed already
+	InitOptions.Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda(IsActorValidForAssignment));
+
+	const float WidthOverride = Sequencer->GetSequencerSettings() ? Sequencer->GetSequencerSettings()->GetAssetBrowserWidth() : 500.0f;
+	const float HeightOverride = Sequencer->GetSequencerSettings() ? Sequencer->GetSequencerSettings()->GetAssetBrowserHeight() : 400.0f;
+
+	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+
+	return SNew(SBox)
+		.WidthOverride(WidthOverride)
+		.HeightOverride(HeightOverride)
+		[
+			SceneOutlinerModule.CreateActorPicker(
+				InitOptions,
+				FOnActorPicked::CreateLambda([Sequencer, SelectedObjectBinding](AActor* Actor)
+				{
+					// Create a new binding for this actor
+					FSlateApplication::Get().DismissAllMenus();
+					FSequencerUtilities::AssignActor(Sequencer.ToSharedRef(), Actor, SelectedObjectBinding);
+				})
+			)
+		];
+}
+
+void FLevelSequenceCustomization::AddActorsToBinding()
+{
+	TArray<AActor*> SelectedActors = GetSelectedActors();
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+
+	if (WeakSequencer.IsValid() && BindingProxy.BindingID.IsValid())
+	{
+		FSequencerUtilities::AddActorsToBinding(WeakSequencer.Pin().ToSharedRef(), SelectedActors, BindingProxy);
+	}
+}
+
+void FLevelSequenceCustomization::ReplaceBindingWithActors()
+{
+	TArray<AActor*> SelectedActors = GetSelectedActors();
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+
+	if (WeakSequencer.IsValid() && BindingProxy.BindingID.IsValid())
+	{
+		FSequencerUtilities::ReplaceBindingWithActors(WeakSequencer.Pin().ToSharedRef(), SelectedActors, BindingProxy);
+	}
+}
+
+void FLevelSequenceCustomization::RemoveActorsFromBinding()
+{
+	TArray<AActor*> SelectedActors = GetSelectedActors();
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+
+	if (WeakSequencer.IsValid() && BindingProxy.BindingID.IsValid())
+	{
+		FSequencerUtilities::RemoveActorsFromBinding(WeakSequencer.Pin().ToSharedRef(), SelectedActors, BindingProxy);
+	}
+}
+
+void FLevelSequenceCustomization::RemoveAllBindings()
+{
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+	if (WeakSequencer.IsValid() && BindingProxy.BindingID.IsValid())
+	{
+		FSequencerUtilities::RemoveAllBindings(WeakSequencer.Pin().ToSharedRef(), BindingProxy);
+	}
+}
+
+void FLevelSequenceCustomization::RemoveInvalidBindings()
+{
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+	if (WeakSequencer.IsValid() && BindingProxy.BindingID.IsValid())
+	{
+		FSequencerUtilities::RemoveInvalidBindings(WeakSequencer.Pin().ToSharedRef(), BindingProxy);
+	}
+}
+
+FMovieSceneBindingProxy FLevelSequenceCustomization::GetSelectedBindingProxy()
+{
+	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		TArray<FGuid> ObjectBindings;
+		Sequencer->GetSelectedObjects(ObjectBindings);
+		if (!ObjectBindings.IsEmpty())
+		{
+			return FMovieSceneBindingProxy(ObjectBindings[0], Sequencer->GetFocusedMovieSceneSequence());
+		}
+	}
+
+	return FMovieSceneBindingProxy();
+}
+
+TArray<AActor*> FLevelSequenceCustomization::GetSelectedActors()
+{
+	TArray<AActor*> SelectedActors;
+	if (USelection* ActorSelection = GEditor->GetSelectedActors())
+	{
+		ActorSelection->GetSelectedObjects<AActor>(SelectedActors);
+	}
+	return SelectedActors;
+}
+
+bool FLevelSequenceCustomization::AreAnyActorsSelected()
+{
+	TArray<AActor*> SelectedActors = GetSelectedActors();
+	return !SelectedActors.IsEmpty();
+}
+
+bool FLevelSequenceCustomization::IsSelectedBindingRootPossessable()
+{
+	const FMovieSceneBindingProxy BindingProxy = GetSelectedBindingProxy();
+	UMovieScene* MovieScene = BindingProxy.GetMovieScene();
+
+	if (BindingProxy.BindingID.IsValid() && MovieScene)
+	{
+		if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(BindingProxy.BindingID))
+		{
+			if (!Possessable->GetParent().IsValid() && !Possessable->GetSpawnableObjectBindingID().IsValid())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 TSharedPtr<FExtender> FLevelSequenceCustomization::CreateObjectBindingSidebarMenuExtender(FViewModelPtr InViewModel)

@@ -309,14 +309,8 @@ private:
 
 	UE_API TSharedPtr<ISequencer> GetActiveSequencer();
 	
-	UE_API void AddActorsToBindingInternal();
-	UE_API void ReplaceBindingWithActorsInternal();
-	UE_API void RemoveActorsFromBindingInternal();
-	UE_API void RemoveAllBindingsInternal();
-	UE_API void RemoveInvalidBindingsInternal();
 	UE_API void RebindComponentInternal(const FName& ComponentName);
 
-	UE_API void AddAssignActorMenu(FMenuBuilder& MenuBuilder);
 	UE_API void AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder);
 	UE_API void AddConvertBindingsMenu(FMenuBuilder& MenuBuilder);
 
@@ -345,8 +339,6 @@ private:
 	UE_API void GetRebindComponentNames(TArray<FName>& OutComponentNames);
 	UE_API void RebindComponentMenu(FMenuBuilder& MenuBuilder);
 
-	UE_API bool IsSelectedBindingRootPossessable();
-
 	FDelegateHandle OnSequencerCreatedHandle;
 
 	/* List of sequencers that have been created */
@@ -358,12 +350,6 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<USequencerCurveEditorObject>> CurveEditorArray;
 
-	TSharedPtr<FUICommandList> CommandList;
-
-	TSharedPtr<FExtender> TransformMenuExtender;
-	TSharedPtr<FExtender> FixActorReferencesMenuExtender;
-
-	TSharedPtr<FExtender> AssignActorMenuExtender;
 	TSharedPtr<FExtender> BindingPropertiesMenuExtender;
 	TSharedPtr<FExtender> RebindComponentMenuExtender;
 	TSharedPtr<FExtender> SidebarMenuExtender;

@@ -4342,6 +4342,78 @@ void FSequencerUtilities::RemoveActorsFromBinding(TSharedRef<ISequencer> Sequenc
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 
+void FSequencerUtilities::RemoveAllBindings(TSharedRef<ISequencer> Sequencer, const FMovieSceneBindingProxy& ObjectBinding)
+{
+	UMovieSceneSequence* Sequence = ObjectBinding.Sequence;
+	UMovieScene* MovieScene = ObjectBinding.GetMovieScene();
+	if (!Sequence || !MovieScene)
+	{
+		return;
+	}
+
+	FScopedTransaction RemoveAllBindings(LOCTEXT("RemoveAllBindings", "Remove All Bound Objects"));
+
+	Sequence->Modify();
+	MovieScene->Modify();
+
+	FGuid Guid = ObjectBinding.BindingID;
+	Sequence->UnbindPossessableObjects(Guid);
+
+	Sequencer->RestorePreAnimatedState();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
+void FSequencerUtilities::RemoveInvalidBindings(TSharedRef<ISequencer> Sequencer, const FMovieSceneBindingProxy& ObjectBinding)
+{
+	UMovieSceneSequence* Sequence = ObjectBinding.Sequence;
+	UMovieScene* MovieScene = ObjectBinding.GetMovieScene();
+	if (!Sequence || !MovieScene)
+	{
+		return;
+	}
+
+	FScopedTransaction RemoveInvalidBindings(LOCTEXT("RemoveMissing", "Remove Missing Objects"));
+
+	Sequence->Modify();
+	MovieScene->Modify();
+
+	FGuid Guid = ObjectBinding.BindingID;
+	Sequence->UnbindInvalidObjects(Guid, Sequencer->GetPlaybackContext());
+
+	// Update label
+	UClass* ActorClass = nullptr;
+
+	TArray<AActor*> ValidActors;
+	for (TWeakObjectPtr<> Ptr : Sequencer->FindObjectsInCurrentSequence(Guid))
+	{
+		if (AActor* Actor = Cast<AActor>(Ptr.Get()))
+		{
+			ActorClass = Actor->GetClass();
+			ValidActors.Add(Actor);
+		}
+	}
+
+	FMovieScenePossessable* Possessable = MovieScene->FindPossessable(Guid);
+	if (Possessable && ActorClass != nullptr && ValidActors.Num() != 0)
+	{
+		if (ValidActors.Num() > 1)
+		{
+			FString NewLabel = ActorClass->GetName() + FString::Printf(TEXT(" (%d)"), ValidActors.Num());
+
+			Possessable->SetName(NewLabel);
+		}
+		else
+		{
+			Possessable->SetName(ValidActors[0]->GetActorLabel());
+		}
+	}
+
+	Sequencer->RestorePreAnimatedState();
+
+	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
 struct FBakeData
 {
 	TArray<FVector> Locations;
