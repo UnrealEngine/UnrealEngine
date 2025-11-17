@@ -8,6 +8,8 @@ namespace uba
 {
 	struct StringView;
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	bool StartsWith(const tchar* data, const tchar* str, bool ignoreCase = true);
 	bool EndsWith(const tchar* str, u64 strLen, const tchar* value, u64 valueLen, bool ignoreCase);
 	bool Contains(const tchar* str, const tchar* sub, bool ignoreCase = true, const tchar** pos = nullptr);
@@ -20,6 +22,8 @@ namespace uba
 	inline tchar ToLower(tchar c) { return (c >= 'A' && c <= 'Z') ? (c - 'A' + 'a') : c;}
 	inline tchar ToUpper(tchar c) { return (c >= 'a' && c <= 'z') ? (c - 'a' + 'A') : c;}
 	const tchar* GetFileName(const tchar* path);
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class StringBufferBase
 	{
@@ -105,6 +109,8 @@ namespace uba
 		tchar buf[Capacity];
 	};
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	enum NoInitEnum { NoInit };
 
 	struct StringView
@@ -146,6 +152,8 @@ namespace uba
 
 	#define TCV(x) AsView(TC(x))
 
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	struct LastErrorToText : StringBuffer<256>
 	{
 		LastErrorToText();
@@ -166,4 +174,6 @@ namespace uba
 		}
 		return *this;
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

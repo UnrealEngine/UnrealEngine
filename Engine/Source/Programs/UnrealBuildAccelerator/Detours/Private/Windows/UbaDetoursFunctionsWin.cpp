@@ -58,6 +58,7 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 
 namespace uba
 {
+	extern HANDLE g_hostProcess;
 
 bool g_useMiMalloc;
 constexpr u64  g_pageSize = 64*1024;
@@ -525,7 +526,15 @@ UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const
 	#endif
 }
 
-extern HANDLE g_hostProcess;
+LastErrorToText::LastErrorToText(u32 lastError)
+{
+	SuppressDetourScope _;
+	size_t size = ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, lastError, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US), data, capacity, NULL);
+	if (!size)
+		AppendValue(lastError);
+	else
+		Resize(size - 2);
+}
 
 const wchar_t* HandleToName(HANDLE handle)
 {

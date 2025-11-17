@@ -3036,6 +3036,11 @@ namespace uba
 		CloseCom();
 		TRUE_WRAPPER(_exit)(int(terminateCode));
 	}
+
+	LastErrorToText::LastErrorToText(u32 lastError)
+	{
+		Append(strerror(int(lastError)));
+	}
 }
 
 extern "C"

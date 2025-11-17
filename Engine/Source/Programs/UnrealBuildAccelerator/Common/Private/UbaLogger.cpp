@@ -350,10 +350,6 @@ namespace uba
 #endif
 	}
 
-	LastErrorToText::LastErrorToText() : LastErrorToText(GetLastError())
-	{
-	}
-
 	LastErrorToText::LastErrorToText(u32 lastError)
 	{
 #if PLATFORM_WINDOWS
