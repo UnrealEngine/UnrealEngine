@@ -99,6 +99,97 @@ public:
 	virtual int32 GetPerBoneInterpolationIndex(const FSkeletonPoseBoneIndex InSkeletonBoneIndex, const USkeleton* TargetSkeleton, const IInterpolationIndexProvider::FPerBoneInterpolationData* Data) const = 0;
 };
 
+/**
+ * Intermediary Interface class to be implemented to access FAnimationRuntime::RetargetBoneTransform.
+ * This is specialized in FBoneContainerRetargetBoneTransformContext, for example.
+ */
+class FAnimationRuntimeRetargetBoneTransformContext
+{
+public:
+
+	FAnimationRuntimeRetargetBoneTransformContext() {}
+	virtual ~FAnimationRuntimeRetargetBoneTransformContext() {}
+
+	/** Returns the skeleton of this context. Typically maps to the desired target skeleton for the retarget */
+	virtual const USkeleton* GetSkeleton(bool bEvenIfUnreachable = false) const = 0;
+
+	/**
+	 * Returns the skeleton bone index for a context bone index.
+	 * Context bone index in this case is index within the wrapped context - for example the pose.
+	 */
+	virtual int32 GetSkeletonBoneIndex(const int32& InContextBoneIndex) const = 0;
+
+	/**
+	 * Returns the number of bones within this context - for example the number of bones within a pose
+	 */
+	virtual int32 GetNumBonesInContext() const = 0;
+	
+	/**
+	 * Returns true if retargeting for this context is disabled.
+	 */
+	virtual bool IsRetargetingDisabled() const = 0;
+
+	/**
+	 * Returns the reference pose transform for a given context bone index. The context bone index refers 
+	 * to the index of the bone within the context - for example a wrapped pose.
+	 */
+	virtual const FTransform& GetRefPoseTransform(const int32& InContextBoneIndex) const = 0;
+
+	/**
+	 * Returns the cached source data for retargeting within this context.
+	 * This is current implemented only against the FBoneContainer.
+	 */
+	virtual const FRetargetSourceCachedData& GetRetargetSourceCachedData(const FName& InSourceName, const FSkeletonRemapping& InRemapping, const TArray<FTransform>& InRetargetTransforms) const = 0;
+};
+
+/**
+ * Specialization of the FAnimationRuntimeRetargetBoneTransformContext to map against a FBoneContainer.
+ * This allows to Retarget Bone Transforms for all elements in an FBoneContainer.
+ */ 
+class FBoneContainerRetargetBoneTransformContext : public FAnimationRuntimeRetargetBoneTransformContext
+{
+public:
+
+	FBoneContainerRetargetBoneTransformContext(const FBoneContainer& InBoneContainer)
+		: BoneContainer(InBoneContainer)
+	{
+	}
+
+	virtual const USkeleton* GetSkeleton(bool bEvenIfUnreachable = false) const override
+	{
+		return BoneContainer.GetSkeletonAsset(bEvenIfUnreachable);
+	}
+	
+	virtual int32 GetSkeletonBoneIndex(const int32& InContextBoneIndex) const override
+	{
+		return BoneContainer.GetSkeletonIndex(FCompactPoseBoneIndex(InContextBoneIndex));
+	}
+	
+	virtual int32 GetNumBonesInContext() const override
+	{
+		return BoneContainer.GetCompactPoseNumBones();
+	}
+	
+	virtual bool IsRetargetingDisabled() const override
+	{
+		return BoneContainer.GetDisableRetargeting();
+	}
+	
+	virtual const FTransform& GetRefPoseTransform(const int32& InContextBoneIndex) const override
+	{
+		return BoneContainer.GetRefPoseTransform(FCompactPoseBoneIndex(InContextBoneIndex));
+	}
+	
+	virtual const FRetargetSourceCachedData& GetRetargetSourceCachedData(const FName& InSourceName, const FSkeletonRemapping& InRemapping, const TArray<FTransform>& InRetargetTransforms) const override
+	{
+		return BoneContainer.GetRetargetSourceCachedData(InSourceName, InRemapping, InRetargetTransforms);
+	}
+
+private:
+
+	const FBoneContainer& BoneContainer;
+};
+
 /** In AnimationRunTime Library, we extract animation data based on Skeleton hierarchy, not ref pose hierarchy. 
 	Ref pose will need to be re-mapped later **/
 class FAnimationRuntime
@@ -657,7 +748,9 @@ public:
 	* @param	RequiredBones		BoneContainer to which this is retargeting
 	*/
 	static ENGINE_API void RetargetBoneTransform(const USkeleton* SourceSkeleton, const FName& RetargetSource, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FBoneContainer& RequiredBones, const bool bIsBakedAdditive);
-	static ENGINE_API void RetargetBoneTransform(const USkeleton* MySkeleton, const FName& SourceName, const TArray<FTransform>& RetargetTransforms, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FBoneContainer& RequiredBones, const bool bIsBakedAdditive);
+	static ENGINE_API void RetargetBoneTransform(const USkeleton* SourceSkeleton, const FName& SourceName, const TArray<FTransform>& RetargetTransforms, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FBoneContainer& RequiredBones, const bool bIsBakedAdditive);
+	static ENGINE_API void RetargetBoneTransform(const USkeleton* SourceSkeleton, const FName& SourceName, const TArray<FTransform>& RetargetTransforms, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FAnimationRuntimeRetargetBoneTransformContext* InContext, const bool bIsBakedAdditive);
+	
 	/** 
 	 * Calculate distance how close two strings are. 
 	 * By close, it calculates how many operations to transform First to Second 

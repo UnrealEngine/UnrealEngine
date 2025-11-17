@@ -118,6 +118,22 @@ void FPoseDataContainer::BlendPoseCurve(const FPoseData* PoseData, FBlendedCurve
 	}
 }
 
+void FPoseDataContainer::BlendPoseCurve(const FPoseData* PoseData, FPoseAssetExtractionContext* InOutContext, float Weight) const
+{
+	if (PoseData)
+	{
+		const TArray<float>& CurveValues = PoseData->CurveData;
+		checkSlow(CurveValues.Num() == Curves.Num());
+
+		FBlendedCurve Curve;
+		Curve.SetFilter(InOutContext->GetCurveFilter());
+
+		GetPoseCurve(PoseData, Curve);
+
+		InOutContext->BlendPoseCurve(Curve, Weight);
+	}
+}
+
 FPoseData* FPoseDataContainer::FindPoseData(FName PoseName)
 {
 	int32 PoseIndex = PoseFNames.Find(PoseName);
@@ -604,37 +620,134 @@ bool UPoseAsset::GetAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& O
 	return GetAnimationPose(OutPoseData, ExtractionContext);
 }
 
+class FPoseAssetAnimBPExtractionContext : public FPoseAssetExtractionContext
+{
+public:
+
+	FPoseAssetAnimBPExtractionContext(const FAnimExtractContext& InExtractionContext, struct FAnimationPoseData& OutAnimationPoseData)
+		: FPoseAssetExtractionContext()
+		, ExtractionContext(InExtractionContext)
+		, AnimationPoseData(OutAnimationPoseData)
+		, RetargetBoneTransformContext(OutAnimationPoseData.GetPose().GetBoneContainer())
+	{
+	}
+
+	virtual int32 NumPoses() const override
+	{
+		return ExtractionContext.PoseCurves.Num();
+	}
+	
+	virtual const FName& GetPoseName(const int32& InPoseIndex) const override
+	{
+		return ExtractionContext.PoseCurves[InPoseIndex].Name;
+	}
+
+	virtual int32 GetPoseIndexInPoseAsset(const int32& InPoseIndex) const override
+	{
+		return ExtractionContext.PoseCurves[InPoseIndex].PoseIndex;
+	}
+
+	virtual float GetPoseWeight(const int32& InPoseIndex) const override
+	{
+		return ExtractionContext.PoseCurves[InPoseIndex].Value;
+	}
+
+	virtual const USkeleton* GetTargetSkeleton(bool bEvenIfUnreachable) const override
+	{
+		return AnimationPoseData.GetPose().GetBoneContainer().GetSkeletonAsset(bEvenIfUnreachable);
+	}
+
+	virtual bool IsOutputBoneRequired(const int32& InOutputBoneIndex) const override
+	{
+		return ExtractionContext.IsBoneRequired(InOutputBoneIndex);
+	}
+
+	virtual int32 GetOutputPoseBoneIndexFromSkeletonPoseBoneIndex(const int32& InSkeletonBoneIndex) const override
+	{
+		return AnimationPoseData.GetPose().GetBoneContainer().GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(InSkeletonBoneIndex)).GetInt();
+	}
+
+	virtual const UE::Anim::FCurveFilter* GetCurveFilter() const override
+	{
+		return AnimationPoseData.GetCurve().GetFilter();
+	}
+
+	virtual void ResetPoseToAdditiveIdentity() override
+	{
+		AnimationPoseData.GetPose().ResetToAdditiveIdentity();
+	}
+
+	virtual void ResetPoseToRefPose() override
+	{
+		AnimationPoseData.GetPose().ResetToRefPose();
+	}
+
+	virtual FTransform& GetOutputTransform(const int32& InOutputBoneIndex) override
+	{
+		return AnimationPoseData.GetPose()[FCompactPoseBoneIndex(InOutputBoneIndex)];
+	}
+
+	virtual const FAnimationRuntimeRetargetBoneTransformContext* GetRetargetBoneTransformContext() const override
+	{
+		return &RetargetBoneTransformContext;
+	}
+
+	virtual int32 NumCurves() const override
+	{
+		return AnimationPoseData.GetCurve().Num();
+	}
+
+	virtual void BlendPoseCurve(const FBlendedCurve& InCurve, float InWeight) override
+	{
+		UE::Anim::FNamedValueArrayUtils::Union(AnimationPoseData.GetCurve(), InCurve,
+			[InWeight](UE::Anim::FCurveElement& InOutElement, const UE::Anim::FCurveElement& InElement, UE::Anim::ENamedValueUnionFlags InFlags)
+			{
+				InOutElement.Value = InElement.Value * InWeight + InOutElement.Value;
+				InOutElement.Flags |= InElement.Flags;
+			});
+	}
+
+private:
+
+	const FAnimExtractContext& ExtractionContext;
+	struct FAnimationPoseData& AnimationPoseData;
+	FBoneContainerRetargetBoneTransformContext RetargetBoneTransformContext;
+};
+
 bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const bool bIgnoreSourceAnimationCurves, const bool bAllowNegativeWeights) const
 {
+	FPoseAssetAnimBPExtractionContext PoseAssetExtractionContext(ExtractionContext, OutAnimationPoseData);
+	return GetAnimationPose(&PoseAssetExtractionContext, bIgnoreSourceAnimationCurves, bAllowNegativeWeights);
+}
+
+bool UPoseAsset::GetAnimationPose(FPoseAssetExtractionContext* InOutContext, const bool bIgnoreSourceAnimationCurves, const bool bAllowNegativeWeights) const
+{
 	ANIM_MT_SCOPE_CYCLE_COUNTER(PoseAssetGetAnimationPose, !IsInGameThread());
+	check(InOutContext);
 
 	// if we have any pose curve
-	if (ExtractionContext.PoseCurves.Num() > 0)
+	if (InOutContext->NumPoses())
 	{
-		FCompactPose& OutPose = OutAnimationPoseData.GetPose();
-		FBlendedCurve& OutCurve = OutAnimationPoseData.GetCurve();
-
-		const FBoneContainer& RequiredBones = OutPose.GetBoneContainer();
 		USkeleton* MySkeleton = GetSkeleton();
 		
 		check(PoseContainer.IsValid());
 
 		if (bAdditivePose)
 		{
-			OutPose.ResetToAdditiveIdentity();
+			InOutContext->ResetPoseToAdditiveIdentity();
 		}
 		else
 		{
-			OutPose.ResetToRefPose();
+			InOutContext->ResetPoseToRefPose();
 		}
 
 		const int32 TrackNum = PoseContainer.Tracks.Num();
 
-		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(GetSkeleton(), RequiredBones.GetSkeletonAsset());
+		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(GetSkeleton(), InOutContext->GetTargetSkeleton());
 		// Single pose optimized evaluation path - explicitly used by PoseByName Animation Node
-		if (ExtractionContext.PoseCurves.Num() == 1)
+		if (InOutContext->NumPoses() == 1)
 		{
-			const FPoseCurve& Curve = ExtractionContext.PoseCurves[0];
+			FPoseCurve Curve = InOutContext->GetPoseCurve(0);
 			const int32 PoseIndex = Curve.PoseIndex; 
 			if (ensure(PoseIndex != INDEX_NONE))
 			{
@@ -649,17 +762,17 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 					if (!bIgnoreSourceAnimationCurves)
 					{
 						// Blend curve
-						PoseContainer.BlendPoseCurve(&Pose, OutCurve, Weight);
+						PoseContainer.BlendPoseCurve(&Pose, InOutContext, Weight);
 					}
 
 					// Per-track (bone) transform
 					for (int32 TrackIndex = 0; TrackIndex < TrackNum; ++TrackIndex)
 					{
 						const FSkeletonPoseBoneIndex SkeletonBoneIndex = FSkeletonPoseBoneIndex(SkeletonRemapping.IsValid() ? SkeletonRemapping.GetTargetSkeletonBoneIndex(PoseContainer.TrackBoneIndices[TrackIndex]) : PoseContainer.TrackBoneIndices[TrackIndex]);
-						const FCompactPoseBoneIndex CompactIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIndex);
-						
+						const FCompactPoseBoneIndex CompactIndex(InOutContext->GetOutputPoseBoneIndexFromSkeletonPoseBoneIndex(SkeletonBoneIndex.GetInt()));
+
 						// If bone index is invalid, or not required for the pose - skip
-						if (!CompactIndex.IsValid() || !ExtractionContext.IsBoneRequired(CompactIndex.GetInt()))
+						if (!CompactIndex.IsValid() || !InOutContext->IsOutputBoneRequired(CompactIndex.GetInt()))
 						{
 							continue;
 						}
@@ -673,7 +786,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 
 						if (InfluenceIndex != INDEX_NONE)
 						{
-							FTransform& OutBoneTransform =  OutPose[CompactIndex];
+							FTransform& OutBoneTransform = InOutContext->GetOutputTransform(CompactIndex.GetInt());
 							const FPoseAssetInfluence& Influence = PoseInfluences[InfluenceIndex];
 							const int32& BonePoseIndex = Influence.BoneTransformIndex;
 
@@ -696,7 +809,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 							}
 
 							// Retarget the bone transform
-							FAnimationRuntime::RetargetBoneTransform(MySkeleton, GetRetargetTransformsSourceName(), GetRetargetTransforms(), OutBoneTransform, SkeletonBoneIndex.GetInt(), CompactIndex, RequiredBones, bAdditivePose);
+							FAnimationRuntime::RetargetBoneTransform(MySkeleton, GetRetargetTransformsSourceName(), GetRetargetTransforms(), OutBoneTransform, SkeletonBoneIndex.GetInt(), CompactIndex, InOutContext->GetRetargetBoneTransformContext(), bAdditivePose);
 							OutBoneTransform.NormalizeRotation();
 						}
 					}					
@@ -717,7 +830,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 			for(int32 TrackIndex = 0; TrackIndex < TrackNum; ++TrackIndex)
 			{
 				const FSkeletonPoseBoneIndex SkeletonBoneIndex = FSkeletonPoseBoneIndex(SkeletonRemapping.IsValid() ? SkeletonRemapping.GetTargetSkeletonBoneIndex(PoseContainer.TrackBoneIndices[TrackIndex]) : PoseContainer.TrackBoneIndices[TrackIndex]);
-				const FCompactPoseBoneIndex CompactIndex = RequiredBones.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIndex);
+				const FCompactPoseBoneIndex CompactIndex(InOutContext->GetOutputPoseBoneIndexFromSkeletonPoseBoneIndex(SkeletonBoneIndex.GetInt()));
 
 				// we add even if it's invalid because we want it to match with track index
 				BoneIndices[TrackIndex].SkeletonBoneIndex = SkeletonBoneIndex.GetInt();
@@ -742,10 +855,10 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 			float TotalWeight = 0.f;
 			// we iterate through to see if we have that corresponding pose
 
-			const int32 NumPoseCurves = ExtractionContext.PoseCurves.Num();
+			const int32 NumPoseCurves = InOutContext->NumPoses();
 			for (int32 CurveIndex = 0; CurveIndex < NumPoseCurves; ++CurveIndex)
 			{
-				const FPoseCurve& Curve = ExtractionContext.PoseCurves[CurveIndex];
+				const FPoseCurve Curve = InOutContext->GetPoseCurve(CurveIndex);
 				const int32 PoseIndex = Curve.PoseIndex; 
 				if (ensure(PoseIndex != INDEX_NONE))
 				{
@@ -757,7 +870,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 					const float WeightToCheck = bAllowNegativeWeights ? FMath::Abs(Value) : Value;
 					if ((!bAdditivePose || PoseIndex != BasePoseIndex) && FAnimationRuntime::HasWeight(WeightToCheck))
 					{
-						TotalWeight += Value;
+						TotalWeight += WeightToCheck;
 
 						// Set pose weight and bit, and add weighted pose index
 						PoseWeights[PoseIndex] = Value;
@@ -782,7 +895,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 						{
 							// Do curve blending inline as we are looping over weights anyway
 							const FPoseData& Pose = PoseContainer.Poses[WeightedPoseIndex];
-							PoseContainer.BlendPoseCurve(&Pose, OutCurve, PoseWeight);
+							PoseContainer.BlendPoseCurve(&Pose, InOutContext, PoseWeight);
 						}
 					}
 				}
@@ -798,7 +911,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 						{
 							const FPoseData& Pose = PoseContainer.Poses[WeightedPoseIndex];
 							const float& Weight = PoseWeights[WeightedPoseIndex];
-							PoseContainer.BlendPoseCurve(&Pose, OutCurve, Weight);
+							PoseContainer.BlendPoseCurve(&Pose, InOutContext, Weight);
 						}
 					}
 				}
@@ -810,7 +923,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 					const FCompactPoseBoneIndex& CompactIndex = BoneIndices[TrackIndex].CompactBoneIndex;
 
 					// If bone index is invalid, or not required for the pose - skip
-					if (CompactIndex == INDEX_NONE || !ExtractionContext.IsBoneRequired(CompactIndex.GetInt()))
+					if (CompactIndex == INDEX_NONE || !InOutContext->IsOutputBoneRequired(CompactIndex.GetInt()))
 					{
 						continue;
 					}
@@ -820,7 +933,7 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 					// When additive, or for any bone that has no pose influences. Set transform to input.
 					if (bAdditivePose || PoseInfluences.Num() == 0)
 					{
-						OutBoneTransform = OutPose[CompactIndex];
+						OutBoneTransform = InOutContext->GetOutputTransform(CompactIndex.GetInt());
 					}
 
 					const int32 NumInfluences = PoseInfluences.Num();
@@ -867,19 +980,19 @@ bool UPoseAsset::GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseDat
 						// In case no influencing poses had any weight, set transform to input
 						if(!FAnimWeight::IsRelevant(TotalLocalWeight))
 						{
-							OutBoneTransform = OutPose[CompactIndex];
+							OutBoneTransform = InOutContext->GetOutputTransform(CompactIndex.GetInt());
 						}
 						else if (!FAnimWeight::IsFullWeight(TotalLocalWeight) && !bAdditivePose)
 						{
-							OutBoneTransform.AccumulateWithShortestRotation(OutPose[CompactIndex], ScalarRegister(1.f - TotalLocalWeight));
+							OutBoneTransform.AccumulateWithShortestRotation(InOutContext->GetOutputTransform(CompactIndex.GetInt()), ScalarRegister(1.f - TotalLocalWeight));
 						}
 					}
 
 					// Retarget the blended transform, and copy to output pose
-					FAnimationRuntime::RetargetBoneTransform(MySkeleton, GetRetargetTransformsSourceName(), GetRetargetTransforms(), OutBoneTransform,  BoneIndices[TrackIndex].SkeletonBoneIndex, CompactIndex, RequiredBones, bAdditivePose);
+					FAnimationRuntime::RetargetBoneTransform(MySkeleton, GetRetargetTransformsSourceName(), GetRetargetTransforms(), OutBoneTransform,  BoneIndices[TrackIndex].SkeletonBoneIndex, CompactIndex, InOutContext->GetRetargetBoneTransformContext(), bAdditivePose);
 
-					OutPose[CompactIndex] = OutBoneTransform;
-					OutPose[CompactIndex].NormalizeRotation();
+					InOutContext->GetOutputTransform(CompactIndex.GetInt()) = OutBoneTransform;
+					InOutContext->GetOutputTransform(CompactIndex.GetInt()).NormalizeRotation();
 				}
 
 				return true;
@@ -2201,21 +2314,37 @@ bool UPoseAsset::ConvertToFullPose(const int32 PoseIndex, TArray<FTransform>& Ou
 		return false;
 	}
 
-	if (PoseIndex == BasePoseIndex || BasePoseIndex == INDEX_NONE || !bAdditivePose)
+	if (PoseIndex == BasePoseIndex || !bAdditivePose)
 	{
 		OutFullPose = PoseContainer.Poses[PoseIndex].LocalSpacePose;
 	}
+	else if (BasePoseIndex == INDEX_NONE)
+	{
+		const TArray<FTransform>& AdditivePose = PoseContainer.Poses[PoseIndex].LocalSpacePose;
+		const TArray<FTransform>& RetargetTransforms = GetRetargetTransforms();
+
+		OutFullPose.Reset();
+		OutFullPose.Reserve(OutInfluences.Num());
+
+		for (const FPoseAssetInfluenceForPose& Influence : OutInfluences)
+		{
+			const FTransform& BaseTransform = PoseContainer.GetDefaultTransform(Influence.TrackIndex, RetargetTransforms);
+			FTransform& BoneTransform = OutFullPose.Add_GetRef(BaseTransform);
+			BlendFromIdentityAndAccumulateAdditively_Custom(BoneTransform, AdditivePose[Influence.BoneTransformIndex], 1);
+		}
+	}
 	else
 	{
-		const TArray<FTransform> BasePose = PoseContainer.Poses[BasePoseIndex].LocalSpacePose;
-		const TArray<FTransform> AdditivePose = PoseContainer.Poses[PoseIndex].LocalSpacePose;
+		const TArray<FTransform>& AdditivePose = PoseContainer.Poses[PoseIndex].LocalSpacePose;
+		const TArray<FTransform>& BasePose = PoseContainer.Poses[BasePoseIndex].LocalSpacePose;
+
 		OutFullPose.Reset();
 		OutFullPose.Reserve(OutInfluences.Num());
 
 		for (const FPoseAssetInfluenceForPose& Influence : OutInfluences)
 		{
 			FTransform& BoneTransform = OutFullPose.Add_GetRef(BasePose[Influence.TrackIndex]);
-			BoneTransform.AccumulateWithAdditiveScale(AdditivePose[Influence.BoneTransformIndex], ScalarRegister(1));
+			BlendFromIdentityAndAccumulateAdditively_Custom(BoneTransform, AdditivePose[Influence.BoneTransformIndex], 1);
 		}
 	}
 
@@ -2230,8 +2359,8 @@ bool UPoseAsset::ConvertToFullPose(const int32 PoseIndex, TArray<float>& OutFull
 	}
 	else
 	{
-		const TArray<float> BaseCurves = PoseContainer.Poses[BasePoseIndex].CurveData;
-		const TArray<float> AdditiveCurves = PoseContainer.Poses[PoseIndex].CurveData;
+		const TArray<float>& BaseCurves = PoseContainer.Poses[BasePoseIndex].CurveData;
+		const TArray<float>& AdditiveCurves = PoseContainer.Poses[PoseIndex].CurveData;
 		check(BaseCurves.Num() == AdditiveCurves.Num());
 		OutFullCurves.Reset();
 		OutFullCurves.Reserve(BaseCurves.Num());

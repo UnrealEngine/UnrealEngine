@@ -2892,15 +2892,22 @@ EBoneTranslationRetargetingMode::Type FAnimationRuntime::GetBoneTranslationRetar
 
 void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, const FName& SourceName, const TArray<FTransform>& RetargetTransforms, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FBoneContainer& RequiredBones, const bool bIsBakedAdditive)
 {
+	FBoneContainerRetargetBoneTransformContext Context(RequiredBones);
+	RetargetBoneTransform(SourceSkeleton, SourceName, RetargetTransforms, BoneTransform, SkeletonBoneIndex, BoneIndex, &Context, bIsBakedAdditive);
+}
+
+void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, const FName& SourceName, const TArray<FTransform>& RetargetTransforms, FTransform& BoneTransform, const int32 SkeletonBoneIndex, const FCompactPoseBoneIndex& BoneIndex, const FAnimationRuntimeRetargetBoneTransformContext* InContext, const bool bIsBakedAdditive)
+{
+	check(InContext);
 	check(!RetargetTransforms.IsEmpty());
 	if (SourceSkeleton)
 	{
 		// Retrieve skeleton, even if it is unreachable (but not GC-ed yet)
 		constexpr bool bEvenIfUnreachable = true; 
-		const USkeleton* TargetSkeleton = RequiredBones.GetSkeletonAsset(bEvenIfUnreachable);
+		const USkeleton* TargetSkeleton = InContext->GetSkeleton(bEvenIfUnreachable);
 		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
 
-		const int32 TargetSkeletonBoneIndex = RequiredBones.GetSkeletonIndex(BoneIndex);
+		const int32 TargetSkeletonBoneIndex = InContext->GetSkeletonBoneIndex(BoneIndex.GetInt());
 		int32 SourceSkeletonBoneIndex = SkeletonBoneIndex;
 
 		// Apply compatible skeleton remapping if required
@@ -2922,7 +2929,7 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 			TargetSkeletonBoneIndex,
 			SourceSkeleton,
 			TargetSkeleton,
-			RequiredBones.GetDisableRetargeting());
+			InContext->IsRetargetingDisabled());
 			
 		switch (RetargetMode)
 		{
@@ -2935,7 +2942,7 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 					const float SourceTranslationLength = SkeletonRefPoseArray[SourceSkeletonBoneIndex].GetTranslation().Size();
 					if (SourceTranslationLength > UE_KINDA_SMALL_NUMBER)
 					{
-						const float TargetTranslationLength = RequiredBones.GetRefPoseTransform(BoneIndex).GetTranslation().Size();
+						const float TargetTranslationLength = InContext->GetRefPoseTransform(BoneIndex.GetInt()).GetTranslation().Size();
 						BoneTransform.ScaleTranslation(TargetTranslationLength / SourceTranslationLength);
 					}
 				}
@@ -2944,7 +2951,7 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 
 			case EBoneTranslationRetargetingMode::Skeleton:
 			{
-				BoneTransform.SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : RequiredBones.GetRefPoseTransform(BoneIndex).GetTranslation());
+				BoneTransform.SetTranslation(bIsBakedAdditive ? FVector::ZeroVector : InContext->GetRefPoseTransform(BoneIndex.GetInt()).GetTranslation());
 				break;
 			}
 
@@ -2955,7 +2962,7 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 				if (!bIsBakedAdditive)
 				{
 					const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
-					const FTransform& RefPoseTransform = RequiredBones.GetRefPoseTransform(BoneIndex);
+					const FTransform& RefPoseTransform = InContext->GetRefPoseTransform(BoneIndex.GetInt());
 
 					// Remap the base pose onto the target skeleton so that we are working entirely in target space
 					if(AuthoredOnRefSkeleton.IsValidIndex(SourceSkeletonBoneIndex))
@@ -2994,12 +3001,12 @@ void FAnimationRuntime::RetargetBoneTransform(const USkeleton* SourceSkeleton, c
 			{
 				if (!bIsBakedAdditive)
 				{
-					const FRetargetSourceCachedData& RetargetSourceCachedData = RequiredBones.GetRetargetSourceCachedData(SourceName, SkeletonRemapping, RetargetTransforms);
+					const FRetargetSourceCachedData& RetargetSourceCachedData = InContext->GetRetargetSourceCachedData(SourceName, SkeletonRemapping, RetargetTransforms);
 					const TArray<FOrientAndScaleRetargetingCachedData>& OrientAndScaleDataArray = RetargetSourceCachedData.OrientAndScaleData;
 					const TArray<int32>& CompactPoseIndexToOrientAndScaleIndex = RetargetSourceCachedData.CompactPoseIndexToOrientAndScaleIndex;
 
 					// If we have any cached retargeting data.
-					if ((OrientAndScaleDataArray.Num() > 0) && (CompactPoseIndexToOrientAndScaleIndex.Num() == RequiredBones.GetCompactPoseNumBones()))
+					if ((OrientAndScaleDataArray.Num() > 0) && (CompactPoseIndexToOrientAndScaleIndex.Num() == InContext->GetNumBonesInContext()))
 					{
 						const int32 OrientAndScaleIndex = CompactPoseIndexToOrientAndScaleIndex[BoneIndex.GetInt()];
 						if (OrientAndScaleIndex != INDEX_NONE)

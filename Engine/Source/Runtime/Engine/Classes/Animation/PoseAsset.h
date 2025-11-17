@@ -20,6 +20,7 @@ class USkeletalMeshComponent;
 struct FLiveLinkCurveElement;
 struct FReferenceSkeleton;
 class FPoseAssetDetails;
+class FAnimationRuntimeRetargetBoneTransformContext;
 
 /** 
  * Pose data 
@@ -91,6 +92,121 @@ struct FPoseAssetInfluenceForPose
 };
 
 /**
+ * Intermediary Interface class to be implemented to extract information from a pose asset.
+ * This is used for UPoseAsset::GetAnimationPose, for example.
+ */
+class FPoseAssetExtractionContext
+{
+public:
+	FPoseAssetExtractionContext() {}
+	virtual ~FPoseAssetExtractionContext() {}
+
+	/**
+	 * The number of pose curves available in this context
+	 * @return The number of pose curves available in this context
+	 */
+	virtual int32 NumPoses() const = 0;
+
+	/**
+	 * Retrieves the name of the pose given an index.
+	 * @param InPoseIndexInContext The index of the pose to return the name of
+	 * @return The name of the pose given the index
+	 */
+	virtual const FName& GetPoseName(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the index of the pose in the pose asset given the index of the pose within the context.
+	 * @param InPoseIndexInContext The index of the pose within the context
+	 * @return The index of the pose in the pose asset
+	 */
+	virtual int32 GetPoseIndexInPoseAsset(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the weight / value of a pose in the context
+	 * @param InPoseIndexInContext The index of the pose in the context
+	 * @return The weight / value of a pose in the context
+	 */
+	virtual float GetPoseWeight(const int32& InPoseIndexInContext) const = 0;
+
+	/**
+	 * Retrieves the pose stored in the context as a FPoseCurve
+	 * @param InPoseIndexInContext The index of the pose in the context
+	 * @return The FPoseCurve representing the stored pose in the context
+	 */
+	virtual FPoseCurve GetPoseCurve(const int32& InPoseIndexInContext) const
+	{
+		return FPoseCurve(
+			GetPoseIndexInPoseAsset(InPoseIndexInContext),
+			GetPoseName(InPoseIndexInContext),
+			GetPoseWeight(InPoseIndexInContext)
+		);
+	}
+
+	/**
+	 * Returns the number of curves stored in the context
+	 * @return The number of curves stored in the context
+	 */
+	virtual int32 NumCurves() const = 0;
+
+	/**
+	 * Blends an existing blended curve onto this context given a weight
+	 * @param InCurve The curve to blend onto this context
+	 * @param InWeight The weight to use when blending
+	 */
+	virtual void BlendPoseCurve(const FBlendedCurve& InCurve, float InWeight) = 0;
+
+	/**
+	 * Returns the target skeleton this context is using
+	 * @param bEvenIfUnreachable If true the skeleton will be returned using a most expensive lookup if the cached weakptr is invalid
+	 * @return The target skeleton this context is using
+	 */
+	virtual const USkeleton* GetTargetSkeleton(bool bEvenIfUnreachable = false) const = 0;
+
+	/**
+	 * Returns true if a given bone is required to be computed.
+	 * @param InOutputBoneIndex The bone index within the context
+	 * @return True if a given bone is required to be computed.
+	 */
+	virtual bool IsOutputBoneRequired(const int32& InOutputBoneIndex) const = 0;
+
+	/**
+	 * Returns the bone index within the output pose of this context given the skeleton pose bone index
+	 * @param InSkeletonBoneIndex The index of the bone in the skeleton's pose
+	 * @return The bone index within the output pose
+	 */
+	virtual int32 GetOutputPoseBoneIndexFromSkeletonPoseBoneIndex(const int32& InSkeletonBoneIndex) const = 0;
+
+	/**
+	 * Returns the curve filter to apply when blending curves (or nullptr)
+	 * @return The curve filter to apply when blending curves (or nullptr)
+	 */
+	virtual const UE::Anim::FCurveFilter* GetCurveFilter() const = 0;
+
+	/**
+	 * Resets the output pose to additive identity (with zero scale)
+	 */
+	virtual void ResetPoseToAdditiveIdentity() = 0;
+
+	/**
+	 * Resets the output pose to the reference pose
+	 */
+	virtual void ResetPoseToRefPose() = 0;
+
+	/**
+	 * Returns the transform within the output pose given a bone index
+	 * @param InOutputBoneIndex The index of the bone within this context
+	 * @return The transform within the output pose given a bone index
+	 */
+	virtual FTransform& GetOutputTransform(const int32& InOutputBoneIndex) = 0;
+
+	/**
+	 * Returns the context to use for FAnimationRuntime::RetargetBoneTransform
+	 * @return The context to use for FAnimationRuntime::RetargetBoneTransform
+	 */
+	virtual const FAnimationRuntimeRetargetBoneTransformContext* GetRetargetBoneTransformContext() const = 0;
+};
+
+/**
 * Pose data container
 * 
 * Contains animation and curve for all poses
@@ -150,6 +266,7 @@ private:
 	bool IsValid() const { return PoseFNames.Num() == Poses.Num() && Tracks.Num() == TrackBoneIndices.Num(); }
 	ENGINE_API void GetPoseCurve(const FPoseData* PoseData, FBlendedCurve& OutCurve) const;
 	ENGINE_API void BlendPoseCurve(const FPoseData* PoseData, FBlendedCurve& OutCurve, float Weight) const;
+	ENGINE_API void BlendPoseCurve(const FPoseData* PoseData, FPoseAssetExtractionContext* InOutContext, float Weight) const;
 
 	// we have to delete tracks if skeleton has modified
 	// usually this may not be issue since once cooked, it should match
@@ -188,7 +305,6 @@ struct TStructOpsTypeTraits<FPoseDataContainer> : public TStructOpsTypeTraitsBas
 		WithPostSerialize = true,
 	};
 };
-
 
 /**
  * Pose Asset that can be blended by weight of curves 
@@ -248,6 +364,7 @@ public:
 	UE_DEPRECATED(4.26, "Use GetAnimationPose with other signature")
 	ENGINE_API bool GetAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve, const FAnimExtractContext& ExtractionContext) const;
 	ENGINE_API bool GetAnimationPose(struct FAnimationPoseData& OutAnimationPoseData, const FAnimExtractContext& ExtractionContext, const bool bIgnoreSourceAnimationCurves = false, const bool bAllowNegativeWeights = false) const;
+	ENGINE_API bool GetAnimationPose(FPoseAssetExtractionContext* InOutContext, const bool bIgnoreSourceAnimationCurves = false, const bool bAllowNegativeWeights = false) const;
 
 	UE_DEPRECATED(4.26, "Use GetBaseAnimationPose with other signature")
 	ENGINE_API void GetBaseAnimationPose(struct FCompactPose& OutPose, FBlendedCurve& OutCurve) const;
