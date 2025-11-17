@@ -1667,6 +1667,16 @@ float FGenericPlatformMisc::GetDeviceTemperatureLevel()
 	return -1.0f;
 }
 
+float FGenericPlatformMisc::GetDeviceTemperature()
+{ 
+	return -1.0f; 
+}
+
+EDeviceThermalState FGenericPlatformMisc::GetDeviceThermalState()
+{ 
+	return EDeviceThermalState::Unsupported; 
+}
+
 void FGenericPlatformMisc::SetOverrideProjectDir(const FString& InOverrideDir)
 {
 	GOverrideProjectDir = InOverrideDir;

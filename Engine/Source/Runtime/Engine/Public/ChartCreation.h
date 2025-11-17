@@ -12,6 +12,8 @@
 #include "Scalability.h"
 #include "Delegates/IDelegateInstance.h"
 
+enum class EDeviceThermalState : int32;
+
 //////////////////////////////////////////////////////////////////////
 
 // What kind of hitch was detected (if any)
@@ -140,6 +142,11 @@ public:
 class FPerformanceTrackingChart : public IPerformanceDataConsumer
 {
 public:
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FPerformanceTrackingChart(const FPerformanceTrackingChart&) = default;
+	FPerformanceTrackingChart& operator=(const FPerformanceTrackingChart&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// The mode being tracked by this chart
 	FString ChartLabel;
 
@@ -223,8 +230,14 @@ public:
 	/** Number of frames that were disregarded because the frame was too long. This is probably a clock glitch or an app returning from background, suspend, etc, and can really skew the data. */
 	int FramesDisregarded;
 
+	UE_DEPRECATED(5.8, "StartTemperatureLevel has been superseded by StartTemperature and/or StartThermalState because it's behavior was poorly defined (on android it was temperature, on ios it was a thermal status enum value).")
 	float StartTemperatureLevel;
+	UE_DEPRECATED(5.8, "StopTemperatureLevel has been superseded by StopTemperature and/or StopThermalState because it's behavior was poorly defined (on android it was temperature, on ios it was a thermal status enum value).")
 	float StopTemperatureLevel;
+	float StartTemperature;
+	float StopTemperature;
+	EDeviceThermalState StartThermalState;
+	EDeviceThermalState StopThermalState;
 
 	int StartBatteryLevel;
 	int StopBatteryLevel;
