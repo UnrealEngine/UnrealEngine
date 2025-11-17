@@ -46,6 +46,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	, bEnableDynamicComponentInputBinding(true)
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, bEnabledLegacyMappingDeprecationWarnings(true)
+	, bEnablePreferredInputAPIPreferences(false)
 	, DefaultViewportMouseCaptureMode(EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown)
 	, DefaultViewportMouseLockMode(EMouseLockMode::LockOnCapture)
 	, DefaultPlayerInputClass(UPlayerInput::StaticClass())

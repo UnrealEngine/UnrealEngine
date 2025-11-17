@@ -824,6 +824,12 @@ public:
 		return TSharedPtr< class IInputDevice >(nullptr);
 #endif
 	}
+
+	virtual const TCHAR* GetPreferredDeviceAPIString() const override
+	{
+		static const TCHAR* APIName = TEXT("WinDualShock"); 
+		return APIName;
+	}
 };
 
 IMPLEMENT_MODULE(FWinDualShockPlugin, WinDualShock)

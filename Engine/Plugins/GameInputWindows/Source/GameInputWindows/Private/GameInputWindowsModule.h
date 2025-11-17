@@ -16,6 +16,7 @@ public:
 	static bool IsAvailable();
 
 	//~ Begin IInputDeviceModule interface
-	virtual TSharedPtr<IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;		
+	virtual TSharedPtr<IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) override;
+	virtual const TCHAR* GetPreferredDeviceAPIString() const override;
 	//~ End IInputDeviceModule interface
 };

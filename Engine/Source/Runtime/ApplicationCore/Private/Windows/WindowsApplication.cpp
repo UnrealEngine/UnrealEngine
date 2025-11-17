@@ -4103,7 +4103,7 @@ void FWindowsApplication::OnInputDeviceModuleRegistered(const FName& Type, IModu
 	{
 		IInputDeviceModule* Module = static_cast<IInputDeviceModule*>(ModularFeature);
 
-		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
+		TSharedPtr<IInputDevice> Device = Module->CreateInputDeviceIfPreferred(MessageHandler);
 		AddExternalInputDevice(MoveTemp(Device));
 	}
 }
@@ -4180,7 +4180,7 @@ void FWindowsApplication::PollGameDeviceState( const float TimeDelta )
 		TArray<IInputDeviceModule*> PluginImplementations = IModularFeatures::Get().GetModularFeatureImplementations<IInputDeviceModule>( IInputDeviceModule::GetModularFeatureName() );
 		for( auto InputPluginIt = PluginImplementations.CreateIterator(); InputPluginIt; ++InputPluginIt )
 		{
-			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
+			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDeviceIfPreferred(MessageHandler);
 			AddExternalInputDevice(MoveTemp(Device));			
 		}
 

@@ -1317,6 +1317,39 @@ public:
 	static CORE_API IPlatformHostCommunication& GetPlatformHostCommunication();
 
 	/**
+	 * If bEnablePreferredInputAPIPreferences is enabled, then check if the given input device is
+	 * "Preferred" by the user. If a null device name is given, then this function will always treat 
+	 * that as a preferred API and return true.
+	 * 
+	 * @param DeviceName	The name of the input device API to check if it is preferred. This should come from
+	 *						an IInputDeviceModule::GetPreferredDeviceAPIString call.
+	 * @return True if the given input device API is preferred.
+	 */
+	static CORE_API bool IsPreferredInputDevice(const TCHAR* DeviceName);
+
+	/**
+	 * Sets the [GamepadAPIPreference]PreferredAPI config value in the GGameUserSettingsIni ini to the
+	 * given value. This will then be used to determine if an input API is preferred on the next boot.
+	 *
+	 * NOTE: This will not take affect immediately. An engine reboot is required to determine which input APIs should be created.
+	 * 
+	 * @param DeviceName The full comma-seperated list of preferred input APIs this application should use.
+	 */
+	static CORE_API void SetPreferredInputDevices(const TCHAR* DeviceName);
+
+	/**
+	 * Resets the users [GamepadAPIPreference]PreferredAPI config value
+	 * and calls SetPreferredInputDevices with the project's default preferred
+	 * input API list if available.
+	 */
+	static CORE_API void ResetPreferredInputDevicesToDefault();
+
+	/**
+	 * @return A comma-seperated string value which represents a list of the preferred input APIs.
+	 */
+	static CORE_API FString GetCurrentPreferredInputDevices();
+
+	/**
 	 * Has the OS execute a command and path pair (such as launch a browser)
 	 *
 	 * @param ComandType OS hint as to the type of command

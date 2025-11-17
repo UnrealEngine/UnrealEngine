@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "Features/IModularFeatures.h"
 #include "Features/IModularFeature.h"
 #include "Modules/ModuleInterface.h"
@@ -55,12 +56,27 @@ public:
 	}
 
 	/**
+	 * Calls the normal "CreateInputDevice" logic only if this input device module is preferred.
+	 *
+	 * Returns null if this device is not preferred
+	 */
+	TSharedPtr<IInputDevice> CreateInputDeviceIfPreferred(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+	{
+		if (!FGenericPlatformMisc::IsPreferredInputDevice(GetPreferredDeviceAPIString()))
+		{
+			return nullptr;
+		}
+		
+		return CreateInputDevice(InMessageHandler);
+	}
+
+	/**
 	 * Attempts to create a new input device with the given message handler.  This version will eventually be deprecated and users should
 	 * migrate to the new version with an additional parameters struct.
 	 *
 	 * @return	Interface to the new input device, if we were able to successfully create one
 	 */
-	virtual TSharedPtr<class IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) = 0;
+	virtual TSharedPtr<IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) = 0;
 
 	/**
 	 * Attempts to create a new input device interface with the specified input
@@ -70,7 +86,7 @@ public:
 	 *
 	 * @return	Interface to the new input device, if we were able to successfully create one
 	 */
-	virtual TSharedPtr<class IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, FInputDeviceCreationParameters InParams)
+	virtual TSharedPtr<IInputDevice> CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, FInputDeviceCreationParameters InParams)
 	{
 		// If this is a primary device and it should be constructed for the input system then call the default implementation.
 		if (InParams.bInitAsPrimaryDevice)
@@ -78,6 +94,21 @@ public:
 			return CreateInputDevice(InMessageHandler);
 		}
 
+		return nullptr;
+	}
+
+protected:
+	
+	/**
+	 * Override this function if you would like your IInputDeviceModule to support
+	 * "Preferred Device API" settings.
+	 * 
+	 * @return Name of the input API as it would appear in the list of preferred input API names in the 
+	 * user settings. If null, then this input device module will never be checked for if the user prefers
+	 * it and will always be created.
+	 */
+	virtual const TCHAR* GetPreferredDeviceAPIString() const
+	{
 		return nullptr;
 	}
 };

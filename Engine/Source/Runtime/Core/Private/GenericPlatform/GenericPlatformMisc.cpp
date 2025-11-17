@@ -1303,6 +1303,85 @@ IPlatformHostCommunication& FGenericPlatformMisc::GetPlatformHostCommunication()
 	return Singleton;
 }
 
+bool FGenericPlatformMisc::IsPreferredInputDevice(const TCHAR* DeviceName)
+{
+	// If given a null treat it as always being enabled.
+	// This ensures that users who have written their own IInputDeviceModule code will
+	// continue working and they can add support for this feature if they want to.
+	if (!DeviceName)
+	{
+		return true;
+	}
+	
+	bool bIsPreferredAPICheckEnabled = false;
+	
+	GConfig->GetBool(TEXT("/Script/Engine.InputSettings"), TEXT("bEnablePreferredInputAPIPreferences"), OUT bIsPreferredAPICheckEnabled, GInputIni);
+	
+	// If the project setting is not enabled, always return true because we want every API to be enabled
+	if (!bIsPreferredAPICheckEnabled)
+	{
+		return true;
+	}
+
+	const FString CurrentPreferredInputAPIs = FGenericPlatformMisc::GetCurrentPreferredInputDevices();
+
+	UE_CLOG(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, TEXT("bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect"));
+	
+	// If the given device is contained in our comma-seperated string value, then it is preferred
+	return CurrentPreferredInputAPIs.Contains(DeviceName);
+}
+
+void FGenericPlatformMisc::SetPreferredInputDevices(const TCHAR* DeviceNames)
+{
+	GConfig->SetString(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), DeviceNames, GGameUserSettingsIni);
+
+	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Changed preferred gamepad API to '%s'"), DeviceNames);
+}
+
+void FGenericPlatformMisc::ResetPreferredInputDevicesToDefault()
+{
+	// Clear the user set value
+	GConfig->RemoveKey(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), GGameUserSettingsIni);
+
+	// Set it to the default specified in the project if there is one
+	FString DefaultPreferredAPIs = TEXT("");
+	const bool bHasDefaultPreferredList = GConfig->GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultPreferredInputAPIList"), DefaultPreferredAPIs, GInputIni);
+	if (bHasDefaultPreferredList && !DefaultPreferredAPIs.IsEmpty())
+	{
+		SetPreferredInputDevices(*DefaultPreferredAPIs);
+	}
+
+	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Changed preferred gamepad API to '%s'"), *DefaultPreferredAPIs);
+}
+
+FString FGenericPlatformMisc::GetCurrentPreferredInputDevices()
+{
+	// If the API check is enabled, we want to look at the game's user preference INI and see what the use has selected for their API 
+	FString CurrentPreferredAPIs = TEXT("");
+
+#if WITH_EDITOR
+	// First, check the editor preference for overriden API preferences here allowing for easier testing
+	if (GConfig->GetString(TEXT("/Script/UnrealEd.LevelEditorPlaySettings"), TEXT("PreferredInputAPIOverride"), OUT CurrentPreferredAPIs, GEditorPerProjectIni) && !CurrentPreferredAPIs.IsEmpty())
+	{
+		return CurrentPreferredAPIs;
+	}
+#endif
+
+	// Next, check if the user has set a preference yet. If they have, use that
+	if (GConfig->GetString(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), OUT CurrentPreferredAPIs, GGameUserSettingsIni))
+	{
+		return CurrentPreferredAPIs;
+	}
+		
+	// Lastly, use the project's default preferred list if there is one.
+	if (GConfig->GetString(TEXT("/Script/Engine.InputSettings"), TEXT("DefaultPreferredInputAPIList"), OUT CurrentPreferredAPIs, GInputIni))
+	{
+		return CurrentPreferredAPIs;
+	}
+		
+	return CurrentPreferredAPIs;
+}
+
 void GenericPlatformMisc_GetProjectFilePathProjectDir(FString& OutGameDir)
 {
 	// Here we derive the game path from the project file location.

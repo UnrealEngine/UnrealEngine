@@ -56,4 +56,10 @@ TSharedPtr<IInputDevice> FGameInputWindowsModule::CreateInputDevice(const TShare
 #endif	// GAME_INPUT_SUPPORT
 }
 
+const TCHAR* FGameInputWindowsModule::GetPreferredDeviceAPIString() const
+{
+	static const TCHAR* APIName = TEXT("GameInput");
+	return APIName;
+}
+
 IMPLEMENT_MODULE(FGameInputWindowsModule, GameInputWindows)

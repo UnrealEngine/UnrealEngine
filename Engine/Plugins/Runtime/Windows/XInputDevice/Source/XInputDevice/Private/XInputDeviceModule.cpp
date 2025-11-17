@@ -15,4 +15,10 @@ TSharedPtr<IInputDevice> FXInputDeviceModule::CreateInputDevice(const TSharedRef
 	return XInputInterface::Create(InMessageHandler, InParameters.bInitAsPrimaryDevice);
 }
 
+const TCHAR* FXInputDeviceModule::GetPreferredDeviceAPIString() const
+{
+	static const TCHAR* APIName = TEXT("XInput"); 
+	return APIName;
+}
+
 IMPLEMENT_MODULE(FXInputDeviceModule, XInputDevice)
