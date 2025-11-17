@@ -27,7 +27,7 @@ struct FSharedParameters
 struct FSubcommand
 {
 	FSubcommand();
-	~FSubcommand();
+	virtual ~FSubcommand();
 	UE_NONCOPYABLE(FSubcommand);
 
 	virtual void RegisterSubcommand(FSharedParameters* InShared, CLI::App*) = 0;
