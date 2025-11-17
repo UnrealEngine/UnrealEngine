@@ -28,6 +28,7 @@ namespace uba
 		UBA_TEST(TestMemoryBlock) \
 		UBA_TEST(TestParseArguments) \
 		UBA_TEST(TestBinaryWriter) \
+		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestSockets) \
 		UBA_TEST(TestClientServer) \
@@ -38,7 +39,6 @@ namespace uba
 		UBA_TEST(TestRemoteStorageStore) \
 		UBA_TEST(TestRemoteStorageFetch) \
 		UBA_TEST(TestRemoteStorageStore2) \
-		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestSharedEvents) \
 		UBA_TEST(TestSharedEvents2) \
 		UBA_TEST(TestDetouredTestApp) \
@@ -84,6 +84,7 @@ namespace uba
 		UBA_TEST(TestRemoteVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
 		UBA_TEST(TestSessionSpecialCopy) \
+		UBA_TEST(TestSharedMemory) \
 
 
 #define UBA_LINUX_TESTS \

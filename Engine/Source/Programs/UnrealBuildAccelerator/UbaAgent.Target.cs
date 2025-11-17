@@ -46,6 +46,7 @@ public class UbaAgentTarget : TargetRules
 		Rules.bIsBuildingConsoleApplication = true;
 
 		Rules.WindowsPlatform.TargetWindowsVersion = 0x0A00;
+		Rules.WindowsPlatform.TargetWindowsMinorVersion = 0x0A000005;
 		Rules.bUseStaticCRT = true;
 
 		Rules.SolutionDirectory = "Programs/UnrealBuildAccelerator";

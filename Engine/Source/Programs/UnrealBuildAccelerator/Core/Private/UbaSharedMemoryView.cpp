@@ -1,0 +1,202 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UbaSharedMemoryView.h"
+#include "UbaBinaryReaderWriter.h"
+#include "UbaHash.h"
+#include "UbaProcessStats.h"
+#include "UbaTimer.h"
+
+#if PLATFORM_WINDOWS
+#include <windows.h>
+#pragma comment(lib, "onecore.lib")
+#else
+#define GetCurrentProcess() 0
+#define UnmapViewOfFile2(...) false
+#define VirtualFree(...) false
+#define VirtualAlloc2(...) nullptr
+#define MapViewOfFile3(...) nullptr
+#define PAGE_READONLY 0x02
+#define PAGE_READWRITE 0x04
+#define PAGE_WRITECOPY 0x08
+#endif
+
+namespace uba
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool SharedMemoryView::Init(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
+	{
+		return InternalInit(handle, capacity, baseAddress, hint);
+	}
+
+	bool SharedMemoryView::Init(SharedMemoryAllocatorHandle handle, u8* sharedMemory, BinaryReader& reader, u64 capacity, const tchar* hint)
+	{
+		u32 sliceCount = reader.ReadU32();
+		if (sliceCount == 1 && sharedMemory)
+		{
+			u64 sliceOffset = reader.Read7BitEncoded();
+			m_mappedSize = capacity;
+			m_capacity = ~0ull;
+			m_memory = sharedMemory + sliceOffset;
+			return true;
+		}
+
+		if (!InternalInit(handle, capacity, nullptr, hint))
+			return false;
+		AddRequestedMemory(handle, reader, sliceCount, SharedMemoryMapType_ReadOnly, 0, hint, 0);
+		return true;
+	}
+
+	bool SharedMemoryView::AddRequestedMemory(SharedMemoryAllocatorHandle handle, BinaryReader& reader, SharedMemoryMapType mapType, u64 offset, const tchar* hint, u8 init)
+	{
+		u32 sliceCount = reader.ReadU32();
+		return AddRequestedMemory(handle, reader, sliceCount, mapType, offset, hint, init);
+	}
+
+	void SharedMemoryView::Reset()
+	{
+		if (!m_memory)
+			return;
+
+		if (m_capacity == ~0ull)
+		{
+			m_memory = nullptr;
+			m_capacity = 0;
+			m_mappedSize = 0;
+			return;
+		}
+
+		bool res; (void)res;
+
+		if (m_mappedSize)
+		{
+			auto& stats = KernelStats::GetCurrent().unmapViewOfFile2;
+			{
+				TimerScope ts(stats);
+				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory, MEM_PRESERVE_PLACEHOLDER);
+				UBA_ASSERT(res);
+			}
+
+			for (u64 mapping : m_additionalMappings)
+			{
+				TimerScope ts(stats);
+				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory + mapping, MEM_PRESERVE_PLACEHOLDER);
+				UBA_ASSERT(res);
+			}
+
+			if (m_mappedSize < m_capacity || !m_additionalMappings.empty())
+			{
+				res = VirtualFree(m_memory, m_capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
+				UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
+			}
+
+			m_additionalMappings.clear();
+
+			m_mappedSize = 0;
+		}
+		res = VirtualFree(m_memory, 0, MEM_RELEASE);
+		UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
+
+		m_memory = nullptr;
+		m_capacity = 0;
+	}
+
+	SharedMemoryView::~SharedMemoryView()
+	{
+		Reset();
+	}
+
+	bool SharedMemoryView::InternalInit(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
+	{
+		m_capacity = AlignUp(capacity, 64 * 1024);
+		m_memory = (u8*)VirtualAlloc2(GetCurrentProcess(), baseAddress, m_capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
+		UBA_ASSERTF(m_memory, TC("VirtualAlloc2 failed (%s)"), LastErrorToText().data);
+		return m_memory != 0;
+	}
+
+	bool SharedMemoryView::AddRequestedMemory(SharedMemoryAllocatorHandle handle, BinaryReader& reader, u32 sliceCount, SharedMemoryMapType mapType, u64 offset, const tchar* hint, u8 init)
+	{
+		while (sliceCount--)
+		{
+			u64 sliceOffset = reader.Read7BitEncoded();
+			u64 sliceSize = reader.Read7BitEncoded();
+
+			if (offset)
+			{
+				if (offset >= sliceSize)
+				{
+					offset -= sliceSize;
+					continue;
+				}
+				else
+				{
+					sliceOffset += offset;
+					sliceSize -= offset;
+					offset = 0;
+				}
+			}
+
+			if (!ExtendMemory(handle, sliceOffset, sliceSize, mapType, hint, init))
+				return false;
+		}
+		return true;
+	}
+
+	void SharedMemoryView::ReferenceExternalMemory(u8* memory, u64 mappedSize)
+	{
+		m_memory = memory;
+		m_mappedSize = mappedSize;
+		m_capacity = ~0ull;
+	}
+
+	bool SharedMemoryView::ExtendMemory(SharedMemoryAllocatorHandle handle, u64 offset, u64 size, SharedMemoryMapType mapType, const tchar* hint, u8 init)
+	{
+		UBA_ASSERTF(handle.internalHandle, TC("Allocator handle not initialized (%s)"), hint);
+		UBA_ASSERTF(m_memory, TC("Init failed?"));
+		UBA_ASSERTF(m_capacity != ~0ull, TC("Can't extend memory on a view directly mapped on to allocator mapping (%s)"), hint);
+		UBA_ASSERTF(AlignUp(offset, 64 * 1024) == offset, TC("ExtendMemory got offset %llu parameter which is not aligned (%s)"), offset, hint);
+		UBA_ASSERTF(AlignUp(size, 64 * 1024) == size, TC("ExtendMemory got size %llu which is not aligned (%s)"), size, hint);
+
+		u8* targetAddress = m_memory + m_mappedSize;
+
+		u64 left = m_capacity - m_mappedSize;
+		UBA_ASSERTF(left >= size, TC("Want to extend memory more than capacity (Capacity: %llu, Committed: %llu, Requested: %llu)"), m_capacity, m_mappedSize, size);
+		if (left < size)
+			return false;
+
+		if (u64 toRelease = m_capacity - m_mappedSize - size)
+		{
+			bool res = VirtualFree(targetAddress + size, toRelease, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+			UBA_ASSERTF(res, TC("VirtualFree for placeholder failed releasing %llu at %llu (Capacity: %llu MappedSize: %llu) - %s (%s)"), toRelease, size, m_capacity, m_mappedSize, LastErrorToText().data, hint);
+			if (!res)
+				return false;
+		}
+
+		u32 protect = PAGE_READWRITE;
+		if (mapType == SharedMemoryMapType_ReadOnly)
+			protect = PAGE_READONLY;
+		else if (mapType == SharedMemoryMapType_CopyOnWrite)
+			protect = PAGE_WRITECOPY;
+
+		auto& stats = KernelStats::GetCurrent().mapViewOfFile3;
+		stats.bytes += size;
+		TimerScope ts(stats);
+
+		void* viewA = MapViewOfFile3((HANDLE)handle.internalHandle, GetCurrentProcess(), targetAddress, offset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
+		UBA_ASSERTF(viewA, TC("MapViewOfFile3 failed - %s (%s)"), LastErrorToText().data, hint);
+		if (!viewA)
+			return false;
+
+		if (init)
+			memset(viewA, init, size);
+
+		if (m_mappedSize)
+			m_additionalMappings.push_back(m_mappedSize);
+
+		m_mappedSize += size;
+
+		return true;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+}
