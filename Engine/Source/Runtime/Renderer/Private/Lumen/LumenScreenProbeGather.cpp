@@ -1923,11 +1923,13 @@ void UpdateHistoryScreenProbeGather(
 		const FVector2f HistoryUVToScreenPositionBias = -FVector2f(PassParameters->HistoryScreenPositionScaleBias.W, PassParameters->HistoryScreenPositionScaleBias.Z) * HistoryUVToScreenPositionScale;
 
 		// Pull in the max UV to exclude the region which will read outside the viewport due to bilinear filtering
+		// Add extra 1/512 in order to account for GPU texture coordinate precision
+		const float BilinearTexelOffset = 0.5f + 1.0f / 512.0f;
 		PassParameters->HistoryUVMinMax = FVector4f(
-			(DiffuseIndirectHistoryViewRect.Min.X + 0.5f) * HistoryBufferSizeAndInvSize.Z,
-			(DiffuseIndirectHistoryViewRect.Min.Y + 0.5f) * HistoryBufferSizeAndInvSize.W,
-			(DiffuseIndirectHistoryViewRect.Max.X - 1.0f) * HistoryBufferSizeAndInvSize.Z,
-			(DiffuseIndirectHistoryViewRect.Max.Y - 1.0f) * HistoryBufferSizeAndInvSize.W);
+			(DiffuseIndirectHistoryViewRect.Min.X + BilinearTexelOffset) * HistoryBufferSizeAndInvSize.Z,
+			(DiffuseIndirectHistoryViewRect.Min.Y + BilinearTexelOffset) * HistoryBufferSizeAndInvSize.W,
+			(DiffuseIndirectHistoryViewRect.Max.X - BilinearTexelOffset) * HistoryBufferSizeAndInvSize.Z,
+			(DiffuseIndirectHistoryViewRect.Max.Y - BilinearTexelOffset) * HistoryBufferSizeAndInvSize.W);
 
 		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
