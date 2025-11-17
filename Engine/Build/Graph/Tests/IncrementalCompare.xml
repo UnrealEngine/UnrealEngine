@@ -188,17 +188,9 @@
 			<Commandlet Name="Cook" Project="$(RelativeProjectFile)" Arguments="$(CommonCookArgs) -forcerecook"/>
 		</Node>
 		<Node Name="$(DiffCDOsNodeName)" Requires="$(FullCookNodeName)">
-			<!-- The First run of DumpArchetypeInfo to dump the CDOs into a folder -->
-			<Log Message="$(NewLine)========== IncrementalCompare.xml: 1st Dump CDO =========="/>
-			<Commandlet Name="DumpArchetypeInfo" Project="$(RelativeProjectFile)" Arguments="test_001"/>
-
-			<!-- The Second run of DumpArchetypeInfo to dump the CDOs into a folder -->
-			<Log Message="$(NewLine)========== IncrementalCompare.xml: 2nd Dump CDO =========="/>
-			<Commandlet Name="DumpArchetypeInfo" Project="$(RelativeProjectFile)" Arguments="test_002"/>
-
-			<!-- Diff the two CDOs -->
+			<!-- Generate and Diff the two CDO folders -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Diff CDOs =========="/>
-			<Command Name="DiffCDOFolders" Arguments="-FirstRunFolder=$(RelativeProjectDir)\\Saved\\Temp\\test_001 -SecondRunFolder=$(RelativeProjectDir)\\Saved\\Temp\\test_002"/>
+			<Command Name="DiffCDOFolders" Arguments="-UnrealProjectPath=$(RelativeProjectFile) -FirstRunFolderName=test_001 -SecondRunFolderName=test_002"/>
 		</Node>
 		<Node Name="$(StoreFullCookNodeName)" Requires="$(DiffCDOsNodeName)">
 			<!-- Copy all cook artifacts to the compare_incremental dir. Copy rather than move so they remain
