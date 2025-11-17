@@ -59,10 +59,14 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerBase();
 
+	//~ Begin UObject Interface
+	UE_API virtual void BeginDestroy() override;
+
 #if WITH_EDITOR
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	//~ End UObject Interface
 
 	/**
 	 * End-of-frame update callback to inherit.
@@ -82,7 +86,7 @@ public:
 	*
 	* @param LastOwner - Last composite actor owner, from which the layer was removed. Ignore if null.
 	*/
-	UE_API virtual void OnRemoved(ACompositeActor* LastOwner);
+	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) {}
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
@@ -135,6 +139,9 @@ protected:
 	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FTraversalContext& InContext) const;
 
 private:
+	/** Private end of frame callback implementation to condition the inherited function. */
+	void ConditionalOnEndOfFrameUpdate(UWorld* InWorld);
+
 	/** Post-viewport update callback. */
 	FDelegateHandle OnWorldPreSendAllEndOfFrameUpdatesHandle;
 };

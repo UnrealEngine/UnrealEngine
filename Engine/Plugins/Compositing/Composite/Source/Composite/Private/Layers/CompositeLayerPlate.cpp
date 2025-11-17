@@ -190,8 +190,6 @@ void UCompositeLayerPlate::PostLoad()
 
 void UCompositeLayerPlate::OnRemoved(ACompositeActor* LastOwner)
 {
-	Super::OnRemoved(LastOwner);
-
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 

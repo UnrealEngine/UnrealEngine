@@ -27,8 +27,6 @@ UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
 
 void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 {
-	Super::OnRemoved(LastOwner);
-
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
 	if (LastOwner != nullptr)
 	{

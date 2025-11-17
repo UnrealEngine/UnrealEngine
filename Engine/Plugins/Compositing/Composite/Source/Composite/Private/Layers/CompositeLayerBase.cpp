@@ -25,12 +25,15 @@ UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitial
 #endif
 }
 
-UCompositeLayerBase::~UCompositeLayerBase()
+UCompositeLayerBase::~UCompositeLayerBase() = default;
+
+void UCompositeLayerBase::BeginDestroy()
 {
+	Super::BeginDestroy();
+
 	constexpr bool bEnabled = false;
 	RegisterEndOfFrameUpdate(bEnabled);
 }
-
 
 #if WITH_EDITOR
 bool UCompositeLayerBase::CanEditChange(const FProperty* InProperty) const
@@ -71,12 +74,6 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
-void UCompositeLayerBase::OnRemoved(ACompositeActor* LastOwner)
-{
-	constexpr bool bEnabled = false;
-	RegisterEndOfFrameUpdate(bEnabled);
-}
-
 bool UCompositeLayerBase::IsEnabled() const
 {
 	return bIsEnabled;
@@ -93,7 +90,7 @@ void UCompositeLayerBase::RegisterEndOfFrameUpdate(bool bInEnabled)
 	{
 		if (!OnWorldPreSendAllEndOfFrameUpdatesHandle.IsValid())
 		{
-			OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerBase::OnEndOfFrameUpdate);
+			OnWorldPreSendAllEndOfFrameUpdatesHandle = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerBase::ConditionalOnEndOfFrameUpdate);
 		}
 	}
 	else
@@ -167,6 +164,23 @@ UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(con
 	}
 
 	return InputDecl;
+}
+
+void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
+{
+	/**
+	 * Only call the virtual end-of-frame method if our layer hasn't been disabled or removed.
+	 * This is simpler than unregistering and re-registering if the removal is undone.
+	*/
+	if (IsEnabled())
+	{
+		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		{
+			OnEndOfFrameUpdate(InWorld);
+		}
+	}
 }
 
 UE::CompositeCore::ResourceId UCompositeLayerBase::FTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
