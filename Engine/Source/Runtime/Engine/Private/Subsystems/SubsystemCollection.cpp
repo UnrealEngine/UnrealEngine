@@ -659,7 +659,10 @@ void FSubsystemModuleWatcher::RemoveClassesForModule(const FName& InModuleName)
 	TArray<UClass*>* SubsystemClasses = GlobalDynamicSystemModuleMap.Find(InModuleName);
 	if (SubsystemClasses)
 	{
-		FSubsystemCollectionBase::RemoveAllInstances(*SubsystemClasses);
+		for (UClass* SubsystemClass : *SubsystemClasses)
+		{
+			FSubsystemCollectionBase::RemoveAllInstances(MakeArrayView(&SubsystemClass, 1));
+		}
 		GlobalDynamicSystemModuleMap.Remove(InModuleName);
 	}
 }
