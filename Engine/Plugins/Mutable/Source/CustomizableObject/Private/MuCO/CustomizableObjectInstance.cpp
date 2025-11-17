@@ -4085,11 +4085,16 @@ void BuildOrCopyMorphTargetsData(const TSharedRef<FUpdateContextPrivate>& Contex
 
 		if (Context->bStreamMeshLODs)
 		{
+			const int32 FirstResidentLOD = Context->FirstResidentLOD[ComponentName];
 			MorphLODModels.SetNum(ComponentMorphTargets->RealTimeMorphsLODData[MorphTargetIndex].Num());
-			
+#if !WITH_EDITOR
+			// Allocate compressed LODModels storage. This will be filled by the streaming LOD update if CPU Morphs are needed. 
+			// Only allocate for streamed LODs, the resident will use the non-compressed generated here.
+			NewMorphTarget->GetCompressedLODModels().SetNum(FirstResidentLOD);
+#endif
 			// Streamed LODs
 			const int32 FirstLODAvailable = Context->FirstLODAvailable[ComponentName];
-			for (int32 LODIndex = FirstLODAvailable; LODIndex < Context->FirstResidentLOD[ComponentName]; ++LODIndex)
+			for (int32 LODIndex = FirstLODAvailable; LODIndex < FirstResidentLOD; ++LODIndex)
 			{
 				// Copy data required for streaming
 				MorphLODModels[LODIndex].NumVertices = 1; // Trick the engine

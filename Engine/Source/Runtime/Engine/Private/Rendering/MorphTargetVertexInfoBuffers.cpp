@@ -165,9 +165,15 @@ void FMorphTargetVertexInfoBuffers::InitMorphResources(EShaderPlatform ShaderPla
 	ValidateVertexBuffers(true);
 }
 
-void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance)
+void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(EShaderPlatform ShaderPlatform, const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, int32 NumVertices, float TargetPositionErrorTolerance)
 {
 	ResetCPUData();
+
+	// UseGPUMorphTargets() can be toggled only on SM5 atm
+	if (!IsPlatformShaderSupported(ShaderPlatform) || MorphTargets.Num() == 0)
+	{
+		return;
+	}
 
 	const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargets.Num());
 	Compress(RenderSections, MorphTargets, UsesBuiltinMorphTargetCompression, NumVertices, TargetPositionErrorTolerance);
@@ -177,6 +183,157 @@ void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(const TArray<FSk
 	bResourcesInitialized = true;
 	ValidateVertexBuffers(true);
 }
+
+#if !WITH_EDITOR
+void FMorphTargetVertexInfoBuffers::InitMorphResourcesStreaming(
+		EShaderPlatform ShaderPlatform,
+		TConstArrayView<const FMorphTargetCompressedLODModel*> InCompressedMorphTargets, 
+		TConstArrayView<FVector4f> InMinimumValuePerMorph,  
+		TConstArrayView<FVector4f> InMaximumValuePerMorph)
+{
+	ResetCPUData();
+
+	// UseGPUMorphTargets() can be toggled only on SM5 atm
+	if (!IsPlatformShaderSupported(ShaderPlatform) || InCompressedMorphTargets.Num() == 0)
+	{
+		return;
+	}
+
+	InitDataFromCompressedMorphs(InCompressedMorphTargets, InMinimumValuePerMorph, InMaximumValuePerMorph);
+
+	bRHIInitialized = false;
+	bIsMorphCPUDataValid = true;
+	bResourcesInitialized = true;
+	ValidateVertexBuffers(true);
+}
+
+void FMorphTargetVertexInfoBuffers::InitDataFromCompressedMorphs(
+		TConstArrayView<const FMorphTargetCompressedLODModel*> InCompressedMorphTargets, 
+		TConstArrayView<FVector4f> InMinimumValuePerMorph,  
+		TConstArrayView<FVector4f> InMaximumValuePerMorph)
+{
+	// Assum all morphs targets have the same PositionPrecision and TangentZPrecision.
+	{
+		PositionPrecision = 0.0f;
+		TangentZPrecision = 0.0f;
+
+		int32 MorphIndex = 0;
+		for (; MorphIndex < InCompressedMorphTargets.Num(); ++MorphIndex)
+		{
+			const FMorphTargetCompressedLODModel* CompressedMorph = InCompressedMorphTargets[MorphIndex];
+			if (CompressedMorph)
+			{
+				PositionPrecision = CompressedMorph->PositionPrecision;
+				TangentZPrecision = CompressedMorph->TangentPrecision;
+				break;
+			}
+		}
+
+#if DO_CHECK
+		for (; MorphIndex < InCompressedMorphTargets.Num(); ++MorphIndex)
+		{
+			const FMorphTargetCompressedLODModel* CompressedMorph = InCompressedMorphTargets[MorphIndex];
+			if (CompressedMorph)
+			{
+				check(PositionPrecision == CompressedMorph->PositionPrecision);
+				check(TangentZPrecision == CompressedMorph->TangentPrecision);
+			}
+		}
+#endif
+	}	
+
+	BatchStartOffsetPerMorph.Empty(InCompressedMorphTargets.Num());
+	BatchesPerMorph.Empty(InCompressedMorphTargets.Num());
+	MaximumValuePerMorph.Empty(InCompressedMorphTargets.Num());
+	MinimumValuePerMorph.Empty(InCompressedMorphTargets.Num());
+
+	check(InMaximumValuePerMorph.Num() == InCompressedMorphTargets.Num());
+	check(InMinimumValuePerMorph.Num() == InCompressedMorphTargets.Num());
+
+	// Compute allocation size and add metadata.
+	int32 TotalDataSizeInDwords = 0;
+	NumTotalBatches = 0;
+
+	int32 CurrentMorphBatchStartOffsetInBatches = 0;
+	for (int32 MorphIndex = 0; MorphIndex < InCompressedMorphTargets.Num(); ++MorphIndex)
+	{
+		using namespace UE::MorphTargetVertexCodec;
+		
+		const FMorphTargetCompressedLODModel* CompressedMorph = InCompressedMorphTargets[MorphIndex];
+
+		if (CompressedMorph)
+		{
+			const int32 MorphTargetNumBatches = CompressedMorph->PackedDeltaHeaders.Num();
+		
+			BatchesPerMorph.Add(MorphTargetNumBatches);
+			BatchStartOffsetPerMorph.Add(CurrentMorphBatchStartOffsetInBatches);
+			MinimumValuePerMorph.Add(InMinimumValuePerMorph[MorphIndex]);
+			MaximumValuePerMorph.Add(InMaximumValuePerMorph[MorphIndex]);
+
+			CurrentMorphBatchStartOffsetInBatches += MorphTargetNumBatches;
+
+			NumTotalBatches += MorphTargetNumBatches;
+			TotalDataSizeInDwords += 
+					MorphTargetNumBatches * UE::MorphTargetVertexCodec::NumBatchHeaderDwords + 
+					CompressedMorph->PackedDeltaData.Num();
+
+			static_assert(sizeof(decltype(CompressedMorph->PackedDeltaData)::ElementType) == sizeof(uint32));
+		}
+		else
+		{
+			BatchesPerMorph.Add(0);
+			BatchStartOffsetPerMorph.Add(CurrentMorphBatchStartOffsetInBatches);
+			MinimumValuePerMorph.Add(FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
+			MaximumValuePerMorph.Add(FVector4f(0.0f, 0.0f, 0.0f, 0.0f));
+		}
+	}
+
+	// Add extra padding to make sure it is always safe to access the data with load4s.
+	MorphData.Empty(TotalDataSizeInDwords > 0 ? TotalDataSizeInDwords + 3 : 0);
+
+	// Fixup and append headers to the bitstream.
+	int32 AccumulatedDataOffsetFixupInBytes = NumTotalBatches * UE::MorphTargetVertexCodec::NumBatchHeaderDwords * sizeof(uint32);
+	for (const FMorphTargetCompressedLODModel* CompressedMorph : InCompressedMorphTargets)
+	{
+		using namespace UE::MorphTargetVertexCodec;
+
+		if (CompressedMorph)
+		{
+			for (const FDeltaBatchHeader& BatchHeader : CompressedMorph->PackedDeltaHeaders)
+			{
+				TStaticArray<uint32, NumBatchHeaderDwords> HeaderData;
+				WriteHeader(BatchHeader, HeaderData);
+
+				// Fixup data offsets. 
+				// First header dword corresponds to the DataOffset. See UE::MorphTargetVertexCodec::WriteHeader.
+				HeaderData[0] += AccumulatedDataOffsetFixupInBytes;
+				MorphData.Append(HeaderData);
+			}	
+
+			AccumulatedDataOffsetFixupInBytes += CompressedMorph->PackedDeltaData.NumBytes();
+		}
+	}
+
+	// Append deltas data to the bitstream.
+	for (const FMorphTargetCompressedLODModel* CompressedMorph : InCompressedMorphTargets)
+	{
+		if (CompressedMorph)
+		{
+			MorphData.Append(CompressedMorph->PackedDeltaData);
+		}
+	}
+
+	check(TotalDataSizeInDwords == MorphData.Num());
+
+	if (MorphData.Num() > 0)
+	{
+		// Pad to make sure it is always safe to access the data with load4s.
+		MorphData.Add(0u);
+		MorphData.Add(0u);
+		MorphData.Add(0u);
+	}
+}
+#endif
 
 void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection>& RenderSections, const TArray<const FMorphTargetLODModel*>& MorphTargets, const TBitArray<>& UsesBuiltinMorphTargetCompression, int32 NumVertices, float TargetPositionErrorTolerance)
 {
@@ -193,18 +350,14 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 	MinimumValuePerMorph.Empty(MorphTargets.Num());
 
 	// Mark vertices that are in a section that doesn't recompute tangents as needing tangents
-	const int32 RecomputeTangentsMode = GSkinCacheRecomputeTangents;
 	TBitArray<> VertexNeedsTangents;
 	VertexNeedsTangents.Init(false, NumVertices);
 	for (const FSkelMeshRenderSection& RenderSection : RenderSections)
 	{
-		const bool bRecomputeTangents = RecomputeTangentsMode > 0 && (RenderSection.bRecomputeTangent || RecomputeTangentsMode == 1);
-		if (!bRecomputeTangents)
+		const bool bNeedsTangents = FMorphTargetVertexInfoBuffers::NeedsTangents(RenderSection.bRecomputeTangent);
+		if (bNeedsTangents)
 		{
-			for (uint32 i = 0; i < RenderSection.NumVertices; i++)
-			{
-				VertexNeedsTangents[RenderSection.BaseVertexIndex + i] = true;
-			}
+			VertexNeedsTangents.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
 		}
 	}
 	
@@ -296,4 +449,9 @@ void FMorphTargetVertexInfoBuffers::Compress(const TArray<FSkelMeshRenderSection
 bool FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(EShaderPlatform ShaderPlatform)
 {
 	return IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM5);
+}
+
+bool FMorphTargetVertexInfoBuffers::NeedsTangents(bool bRecomputeTangents)
+{
+	return !(GSkinCacheRecomputeTangents > 0 && (bRecomputeTangents || GSkinCacheRecomputeTangents == 1));
 }

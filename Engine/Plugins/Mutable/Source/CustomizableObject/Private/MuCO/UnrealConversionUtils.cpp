@@ -22,6 +22,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/MorphTargetVertexCodec.h"
 
+
 class USkeleton;
 
 namespace UnrealConversionUtils
@@ -167,8 +168,54 @@ namespace UnrealConversionUtils
 			}
 	
 		}
-	}
 
+		/** 
+		 * Compute the minimum and maximum values for the morphs models.
+		 *
+		 * @param MorphTargets     Morph target form which to compute the minimum an maximum values.
+		 * @param OutMinimumValues Per morph minimum values result. Must have the same size as MorphTargets.
+		 * @param OutMaximumValues Per morph maximum values result. Must have the same size as MorphTargets. 
+		 */
+		void ComputeMorphTargetsMinAndMaxValues(TConstArrayView<const FMorphTargetLODModel*> MorphTargets, TArrayView<FVector4f> OutMinimumValues, TArrayView<FVector4f> OutMaximumValues)
+		{
+			check(OutMinimumValues.Num() == MorphTargets.Num());
+			check(OutMaximumValues.Num() == MorphTargets.Num());
+
+			for (int32 MorphIndex = 0; MorphIndex < MorphTargets.Num(); ++MorphIndex)
+			{
+				const FMorphTargetLODModel* MorphLODModel = MorphTargets[MorphIndex];
+
+				FVector4f MaximumValues = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				FVector4f MinimumValues = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+
+				if (MorphLODModel && MorphLODModel->Vertices.Num())
+				{
+					MaximumValues = FVector4f(-FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX);
+					MinimumValues = FVector4f( FLT_MAX,  FLT_MAX,  FLT_MAX,  FLT_MAX);
+
+					for (const FMorphTargetDelta& MorphDelta : MorphLODModel->Vertices)
+					{
+						const FVector3f& PositionDelta = MorphDelta.PositionDelta;
+						const FVector3f& TangentZDelta = MorphDelta.TangentZDelta;
+
+						MaximumValues[0] = FMath::Max(MaximumValues[0], PositionDelta.X);
+						MaximumValues[1] = FMath::Max(MaximumValues[1], PositionDelta.Y);
+						MaximumValues[2] = FMath::Max(MaximumValues[2], PositionDelta.Z);
+						MaximumValues[3] = FMath::Max(MaximumValues[3], FMath::Max(TangentZDelta.X, FMath::Max(TangentZDelta.Y, TangentZDelta.Z)));
+
+						MinimumValues[0] = FMath::Min(MinimumValues[0], PositionDelta.X);
+						MinimumValues[1] = FMath::Min(MinimumValues[1], PositionDelta.Y);
+						MinimumValues[2] = FMath::Min(MinimumValues[2], PositionDelta.Z);
+						MinimumValues[3] = FMath::Min(MinimumValues[3], FMath::Min(TangentZDelta.X, FMath::Min(TangentZDelta.Y, TangentZDelta.Z)));
+
+					}
+				}
+
+				OutMinimumValues[MorphIndex] = MinimumValues;
+				OutMaximumValues[MorphIndex] = MaximumValues;
+			}
+		}
+	}
 
 	void SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
@@ -832,8 +879,7 @@ namespace UnrealConversionUtils
 		}
 	}
 
-
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex)
+	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, const TMap<uint32, FMorphTargetMeshData>& MorphTargetMeshData, int32 LODIndex, bool bGenerateCPUMorphTargetsIfNeeded)
 	{
 		if (Owner.GetMorphTargets().IsEmpty())
 		{
@@ -880,14 +926,104 @@ namespace UnrealConversionUtils
 
 		TArray<const FMorphTargetLODModel*> MorphsToInit;
 		MorphsToInit.Reserve(MorphTargetLODs.Num());
-		for (FMorphTargetLODModel& MorphTargetLOD : MorphTargetLODs)
+		Algo::Transform(MorphTargetLODs, MorphsToInit, [](const FMorphTargetLODModel& Morph) { return &Morph; });
+
+		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
+		const int32 NumVertices = LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices();
+
+		const bool bGenerateCPUMorphTargets = 
+				bGenerateCPUMorphTargetsIfNeeded && !FMorphTargetVertexInfoBuffers::IsPlatformShaderSupported(GMaxRHIShaderPlatform);
+
+#if !WITH_EDITOR
+		TArray<FMorphTargetCompressedLODModel> CompressedMorphs;
+		CompressedMorphs.SetNum(MorphTargetLODs.Num());
+		
+		TBitArray<> SectionNeedsTangents;
+		SectionNeedsTangents.Init(false, LODResource.RenderSections.Num());
+		for (int32 SectionIndex = 0; SectionIndex < SectionNeedsTangents.Num(); ++SectionIndex)
 		{
-			MorphsToInit.Add(&MorphTargetLOD);
+			SectionNeedsTangents[SectionIndex] = FMorphTargetVertexInfoBuffers::NeedsTangents(
+					LODResource.RenderSections[SectionIndex].bRecomputeTangent);
 		}
 
+		const bool bAllRenderSectionsNeedTangents = SectionNeedsTangents.CountSetBits() == SectionNeedsTangents.Num();
+
+		TBitArray<> VertexNeedsTangentsStorage;
+		TBitArray<>* VertexNeedsTangents = nullptr;
+
+		// When generating CPU Morph targets we need to generate tangents.
+		if (!(bGenerateCPUMorphTargets || bAllRenderSectionsNeedTangents))
+		{
+			VertexNeedsTangentsStorage.Init(false, NumVertices);
+			for (int32 SectionIndex = 0; SectionIndex < SectionNeedsTangents.Num(); ++SectionIndex)
+			{
+				const FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+				if (SectionNeedsTangents[SectionIndex])
+				{
+					VertexNeedsTangentsStorage.SetRange(RenderSection.BaseVertexIndex, RenderSection.NumVertices, true);
+				}
+			}
+
+			VertexNeedsTangents = &VertexNeedsTangentsStorage;
+		}
+
+		for (int32 Index = 0, NumMorphs = MorphTargetLODs.Num(); Index < NumMorphs; ++Index)
+		{
+			using namespace UE::MorphTargetVertexCodec;
+
+			CompressedMorphs[Index].PositionPrecision = ComputePositionPrecision(ErrorTolerance);
+			CompressedMorphs[Index].TangentPrecision = ComputeTangentPrecision();
+
+			Encode(MorphTargetLODs[Index].Vertices, 
+					VertexNeedsTangents,
+					CompressedMorphs[Index].PositionPrecision,
+					CompressedMorphs[Index].TangentPrecision,
+					CompressedMorphs[Index].PackedDeltaHeaders,
+					CompressedMorphs[Index].PackedDeltaData);
+
+			// The uncompressed data for this Morph is no longer needed, free it.
+			MorphTargetLODs[Index].Vertices.Empty();
+		}
+#endif
+		
+#if WITH_EDITOR
 		const TBitArray UsesBuiltinMorphTargetCompression(true, MorphTargetLODs.Num());
-		const float ErrorTolerance = Owner.GetLODInfo(LODIndex)->MorphTargetPositionErrorTolerance;
-		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(LODResource.RenderSections, MorphsToInit, LODResource.StaticVertexBuffers.StaticMeshVertexBuffer.GetNumVertices(), ErrorTolerance);
+		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, LODResource.RenderSections, MorphsToInit, NumVertices, ErrorTolerance);
+#else
+		TArray<FVector4f> MorphTargetMinimumValues;
+		TArray<FVector4f> MorphTargetMaximumValues;
+
+		MorphTargetMinimumValues.SetNum(MorphTargetLODs.Num());
+		MorphTargetMaximumValues.SetNum(MorphTargetLODs.Num());
+	
+		ComputeMorphTargetsMinAndMaxValues(MorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
+
+		TArray<const FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
+		CompressedMorphsToInit.Reserve(CompressedMorphs.Num());
+		Algo::Transform(CompressedMorphs, CompressedMorphsToInit, [](const FMorphTargetCompressedLODModel& Morph) { return &Morph; });
+
+		LODResource.MorphTargetVertexInfoBuffers.InitMorphResourcesStreaming(GMaxRHIShaderPlatform, CompressedMorphsToInit, MorphTargetMinimumValues, MorphTargetMaximumValues);
+#endif
+		if (bGenerateCPUMorphTargets)
+		{
+#if !WITH_EDITOR
+			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
+			{
+				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
+				check(MorphLOD->GetCompressedLODModels().IsValidIndex(LODIndex));
+				MorphLOD->GetCompressedLODModels()[LODIndex] = MoveTemp(CompressedMorphs[Index]);
+			}
+#else
+			for (int32 Index = 0, NumMorphs = Owner.GetMorphTargets().Num(); Index < NumMorphs; ++Index)
+			{
+				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[Index];
+
+				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
+				MorphLOD->GetMorphLODModels()[LODIndex].NumVertices = MorphTargetLODs[Index].Vertices.Num();
+				MorphLOD->GetMorphLODModels()[LODIndex].Vertices    = MoveTemp(MorphTargetLODs[Index].Vertices);
+			}
+#endif
+		}
 	}
 
 	
@@ -1366,28 +1502,14 @@ namespace UnrealConversionUtils
 						}
 						
 						uint32 BatchStartOffset = BatchHeaders.Num();
-
-						float MaximumValues[4] = { -FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX };
-						float MinimumValues[4] = { +FLT_MAX, +FLT_MAX, +FLT_MAX, +FLT_MAX };
-
-						int32 NumSrcDeltas = MorphModel ? MorphModel->Vertices.Num() : 0;
 						
-						TConstArrayView<FMorphTargetDelta> MorphDeltas(MorphModel->Vertices);
-						for (int32 DeltaIndex = 0; DeltaIndex < NumSrcDeltas; ++DeltaIndex)
-						{
-							const FMorphTargetDelta& MorphDelta = MorphDeltas[DeltaIndex];
-							const FVector3f TangentZDelta = MorphDelta.TangentZDelta;
+						FVector4f MinimumValues;
+						FVector4f MaximumValues;
 
-							MaximumValues[0] = FMath::Max(MaximumValues[0], MorphDelta.PositionDelta.X);
-							MaximumValues[1] = FMath::Max(MaximumValues[1], MorphDelta.PositionDelta.Y);
-							MaximumValues[2] = FMath::Max(MaximumValues[2], MorphDelta.PositionDelta.Z);
-							MaximumValues[3] = FMath::Max(MaximumValues[3], FMath::Max(TangentZDelta.X, FMath::Max(TangentZDelta.Y, TangentZDelta.Z)));
-
-							MinimumValues[0] = FMath::Min(MinimumValues[0], MorphDelta.PositionDelta.X);
-							MinimumValues[1] = FMath::Min(MinimumValues[1], MorphDelta.PositionDelta.Y);
-							MinimumValues[2] = FMath::Min(MinimumValues[2], MorphDelta.PositionDelta.Z);
-							MinimumValues[3] = FMath::Min(MinimumValues[3], FMath::Min(TangentZDelta.X, FMath::Min(TangentZDelta.Y, TangentZDelta.Z)));
-						}
+						ComputeMorphTargetsMinAndMaxValues(
+								TConstArrayView<const FMorphTargetLODModel*>(&MorphModel, 1),
+								TArrayView<FVector4f>(&MinimumValues, 1),
+								TArrayView<FVector4f>(&MaximumValues, 1));
 
 						// Encode the actual morph vertex info into the quantized bitstream.
 						Encode(MorphModel->Vertices, &VertexNeedsTangents, PositionPrecision, TangentZPrecision, BatchHeaders, BitstreamData);
@@ -1395,8 +1517,8 @@ namespace UnrealConversionUtils
 						const uint32 MorphNumBatches = BatchHeaders.Num() - BatchStartOffset;
 						Result->Morph.BatchStartOffsetPerMorph.Add(BatchStartOffset);
 						Result->Morph.BatchesPerMorph.Add(MorphNumBatches);
-						Result->Morph.MaximumValuePerMorph.Add(FVector4f(MaximumValues[0], MaximumValues[1], MaximumValues[2], MaximumValues[3]));
-						Result->Morph.MinimumValuePerMorph.Add(FVector4f(MinimumValues[0], MinimumValues[1], MinimumValues[2], MinimumValues[3]));
+						Result->Morph.MaximumValuePerMorph.Add(MaximumValues);
+						Result->Morph.MinimumValuePerMorph.Add(MinimumValues);
 					}
 				
 					Result->Morph.PositionPrecision = PositionPrecision;
