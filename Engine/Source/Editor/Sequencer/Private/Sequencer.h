@@ -1577,6 +1577,7 @@ private:
 
 	FAcquiredResources AcquiredResources;
 
+	bool bDraggingMarks;
 	bool bGlobalMarkedFramesCached;
 	TArray<FMovieSceneMarkedFrame> GlobalMarkedFramesCache;
 

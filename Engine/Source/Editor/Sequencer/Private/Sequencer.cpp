@@ -2460,7 +2460,10 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 				FocusedMovieScene->SetMarkedFrame(MarkIndex, FrameNumber);
 			}
 
-			FocusedMovieScene->SortMarkedFrames();
+			if (!bDraggingMarks)
+			{
+				FocusedMovieScene->SortMarkedFrames();
+			}
 		}
 	}
 	
@@ -5974,13 +5977,15 @@ void FSequencer::OnSelectionRangeEndDrag()
 
 
 void FSequencer::OnMarkBeginDrag()
-{
+{	
+	bDraggingMarks = true;
 	GEditor->BeginTransaction(LOCTEXT("SetMark_Transaction", "Set Mark"));
 }
 
 
 void FSequencer::OnMarkEndDrag()
 {
+	bDraggingMarks = false;
 	UMovieSceneSequence* Sequence = GetFocusedMovieSceneSequence();
 	UMovieScene* OwnerMovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 	if (OwnerMovieScene)
