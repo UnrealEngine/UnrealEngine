@@ -171,36 +171,6 @@ public:
 	void DiscardSandbox(TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge);
 
 	/**
-	 *	Add a list of files as persisted from the sandbox.
-	 *	Persisted files will will ignored when returning changed files 
-	 *	from the sandbox if the modified date match.
-	 *
-	 *	@param InFiles		List of files to add to the persisted list.
-	 */
-	void AddFilesAsPersisted(TArrayView<const FString> InFiles);
-
-	/**
-	 *	Remove a list of files as persisted from the sandbox.
-	 *	@see AddFilesAsPersisted, PersistSandbox
-	 *
-	 *	@param InFiles		Array of files to remove
-	 */
-	void RemoveFilesAsPersisted(TArrayView<const FString> InFiles);
-
-	/**
-	 *	Return the list of files currently in the persisted list.
-	 *	@see AddFilesAsPersisted, PersistSandbox
-	 */
-	const TMap<FString, FDateTime>& GetPersistedFiles() const;
-
-	/** 
-	 *	Gather all files changes that are currently in the sandbox
-	 *	while ignoring files marked as persisted.
-	 *	@return Array of filepaths in not particular order.
-	 */
-	TArray<FString> GatherSandboxChangedFilenames() const;
-
-	/**
 	 * Returns true if the given package file exists on non sandbox path.
 	 */
 	bool DeletedPackageExistsInNonSandbox(FString InFilename) const;

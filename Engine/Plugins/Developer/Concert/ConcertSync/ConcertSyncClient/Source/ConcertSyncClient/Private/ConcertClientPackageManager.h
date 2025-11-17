@@ -42,18 +42,7 @@ public:
 	 * @return true if dirty even should be ignored for InPackage
 	 */
 	bool ShouldIgnorePackageDirtyEvent(class UPackage* InPackage) const;
-
-	/** 
-	 * @return the map of persisted files to their current package ledger version.
-	 */
-	TMap<FString, int64> GetPersistedFiles() const;
-
-	/**
-	 * Synchronize files that should be considered as already persisted from session.
-	 * @param PersistedFiles Map of persisted files to their package version to mark as persisted if their ledger version match.
-	 */
-	void SynchronizePersistedFiles(const TMap<FString, int64>& PersistedFiles);
-
+	
 	/**
 	 * Discard dirty packages changes by queuing them for hot reload
 	 */

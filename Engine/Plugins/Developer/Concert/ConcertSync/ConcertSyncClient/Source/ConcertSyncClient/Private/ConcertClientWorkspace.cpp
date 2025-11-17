@@ -640,17 +640,12 @@ void FConcertClientWorkspace::LoadSessionData()
 	if (SessionData.SessionIdentifier != LiveSession->GetSession().GetSessionServerEndpointId())
 	{
 		SessionData.SessionIdentifier.Invalidate();
-		SessionData.PersistedFiles.Empty();
 	}
 }
 
 void FConcertClientWorkspace::SaveSessionData()
 {
 	SessionData.SessionIdentifier = LiveSession->GetSession().GetSessionServerEndpointId();
-	if (PackageManager)
-	{
-		SessionData.PersistedFiles = PackageManager->GetPersistedFiles();
-	}
 	
 	FString ClientWorkspaceDataPath = LiveSession->GetSession().GetSessionWorkingDirectory() / TEXT("WorkspaceData.json");
 	if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*ClientWorkspaceDataPath)))
@@ -888,7 +883,6 @@ void FConcertClientWorkspace::OnEndFrame()
 		}
 		if (PackageManager)
 		{
-			PackageManager->SynchronizePersistedFiles(SessionData.PersistedFiles);
 			PackageManager->QueueDirtyPackagesForReload();
 			PackageManager->ApplyAllHeadPackageData();
 			PackageManager->SynchronizeInMemoryPackages();

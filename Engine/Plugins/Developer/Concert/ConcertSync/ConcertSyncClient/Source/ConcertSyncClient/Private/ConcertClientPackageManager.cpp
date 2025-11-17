@@ -174,67 +174,6 @@ bool FConcertClientPackageManager::ShouldIgnorePackageDirtyEvent(class UPackage*
 		|| (!PassesPackageFilters(InPackage));
 }
 
-TMap<FString, int64> FConcertClientPackageManager::GetPersistedFiles() const
-{
-	TMap<FString, int64> PersistedFiles;
-#if WITH_EDITOR
-	if (SandboxPlatformFile)
-	{
-		FString PackagePath;
-		for (const auto& PersistedFilePair : SandboxPlatformFile->GetPersistedFiles())
-		{
-			if (FPackageName::TryConvertFilenameToLongPackageName(PersistedFilePair.Key, PackagePath))
-			{
-				int64 PackageRevision = 0;
-				if (LiveSession->GetSessionDatabase().GetPackageHeadRevision(*PackagePath, PackageRevision))
-				{
-					PersistedFiles.Add(PackagePath, PackageRevision);
-				}
-			}
-		}
-	}
-#endif
-	return PersistedFiles;
-}
-
-void FConcertClientPackageManager::SynchronizePersistedFiles(const TMap<FString, int64>& PersistedFiles)
-{
-#if WITH_EDITOR
-	if (SandboxPlatformFile)
-	{
-		auto GetPackageFilenameForRevision = [this](const FString& PackageName, const int64 PackageRevision, FString& OutPackageFilename) -> bool
-		{
-			FConcertPackageInfo PackageInfo;
-			if (LiveSession->GetSessionDatabase().GetPackageInfoForRevision(*PackageName, PackageInfo, &PackageRevision))
-			{
-				if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, OutPackageFilename, PackageInfo.PackageFileExtension))
-				{
-					OutPackageFilename = FPaths::ConvertRelativePathToFull(MoveTemp(OutPackageFilename));
-					return true;
-				}
-			}
-			return false;
-		};
-
-		FString PackageFilename;
-		TArray<FString> PersistedFilePaths;
-		for (const auto& PersistedFilePair : PersistedFiles)
-		{
-			int64 PackageRevision = 0;
-			if (LiveSession->GetSessionDatabase().GetPackageHeadRevision(*PersistedFilePair.Key, PackageRevision))
-			{
-				// If the current package ledger head revision match the persisted file revision, add the file as persisted
-				if (PackageRevision == PersistedFilePair.Value && GetPackageFilenameForRevision(PersistedFilePair.Key, PackageRevision, PackageFilename))
-				{
-					PersistedFilePaths.Add(PackageFilename);
-				}
-			}
-		}
-		SandboxPlatformFile->AddFilesAsPersisted(PersistedFilePaths);
-	}
-#endif
-}
-
 void FConcertClientPackageManager::QueueDirtyPackagesForReload()
 {
 	TArray<UPackage*> DirtyPkgs;
