@@ -47,6 +47,7 @@ namespace UE
 			FAnimNode_EvaluationNotifies::UnregisterEvaluationHandler(UNotifyState_TwoBoneIK::StaticClass());
 			
 			UE::UAF::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_Alignment::StaticClass());
+			UE::UAF::FEvaluationNotifiesTrait::UnregisterEvaluationHandler(UNotifyState_AlignToGround::StaticClass());
 		}
 	}
 }
