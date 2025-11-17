@@ -10,6 +10,7 @@
 FLevelViewportLayoutEntity::FLevelViewportLayoutEntity(TSharedPtr<SAssetEditorViewport> InLevelViewport)
 	: LevelViewport(StaticCastSharedRef<SLevelViewport>(InLevelViewport.ToSharedRef()))
 {
+	InLevelViewport->SetTag("LevelViewport");
 }
 
 TSharedRef<SWidget> FLevelViewportLayoutEntity::AsWidget() const
