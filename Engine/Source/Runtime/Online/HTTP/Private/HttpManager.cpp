@@ -115,6 +115,11 @@ void FHttpManager::Initialize()
 		// Can't set cvar CVarHttpEventLoopEnableChance through runtime args or .ini files because http module initialized too early
 		FParse::Bool(FCommandLine::Get(), TEXT("useeventloop="), bUseEventLoop);
 
+		if (CVarHttpEventLoopEnableChance.GetValueOnGameThread() < 100 || !bUseEventLoop)
+		{
+			UE_LOG(LogHttp, Error, TEXT("Legacy http thread has been deprecated, please always use event loop thread instead."));
+		}
+
 		Thread = CreateHttpThread();
 		Thread->StartThread();
 	}
