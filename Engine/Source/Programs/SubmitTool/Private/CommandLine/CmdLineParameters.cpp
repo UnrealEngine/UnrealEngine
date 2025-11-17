@@ -14,8 +14,10 @@ FCmdLineParameters::FCmdLineParameters()
 
 const TCHAR* FCmdLineParameters::InitializeParameters() const
 {
+	UE_LOG(LogSubmitTool, Log, TEXT("Original command line: %s"), FCommandLine::Get());
 	ConfigureCoreLimit();
 	ConfigureTrace();
+	UE_LOG(LogSubmitTool, Log, TEXT("Modified command line: %s"), FCommandLine::Get());
 	return FCommandLine::Get();
 }
 
@@ -31,7 +33,7 @@ void FCmdLineParameters::ConfigureTrace() const
 		{
 			IFileManager::Get().Delete(*TraceFile);
 		}
-		FString TraceArgs = FString::Printf(TEXT("-trace=cpu,log,bookmark,region,tasks -tracefile=\"%s\""), *TraceFile);
+		FString TraceArgs = FString::Printf(TEXT(" -trace=cpu,log,bookmark,region,tasks -tracefile=\"%s\""), *TraceFile);
 		FCommandLine::Append(*TraceArgs);
 	}
 }
@@ -42,7 +44,7 @@ void FCmdLineParameters::ConfigureCoreLimit() const
 	FString CommandLine = FCommandLine::Get();
 	if (CommandLine.Find("-corelimit") == INDEX_NONE)
 	{
-		FCommandLine::Append(TEXT("-corelimit=16"));
+		FCommandLine::Append(TEXT(" -corelimit=16"));
 	}
 }
 
