@@ -12,6 +12,7 @@
 #include "MassProcessor.h"
 #include "MassEntityTrace.h"
 #include "MassRequirementAccessDetector.h"
+#include "Hash/xxhash.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugLogging.h"
 #endif // WITH_MASSENTITY_DEBUG
@@ -598,6 +599,27 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 				}, ParallelForFlags);
 		}
 	}
+}
+
+uint64 FMassEntityQuery::CalculateArchetypeEntityOrderHash()
+{
+	CacheArchetypes();
+
+	// The hash is created as a cumulative hash to make sure that the order of archetypes doesn't matter.
+	uint64 Hash = 0;
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	{
+		if (const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle))
+		{
+			int32 EntityOrderRevision = Archetype->GetEntityOrderVersion();
+			// Accept the possible overflow as a desired side effect.
+			Hash += FXxHash64::HashBuffer(&EntityOrderRevision, sizeof(int32)).Hash;
+		}
+	}
+	// Further reduce the risk of a hash collision between two different sized archetype lists.
+	int32 ArchetypeCount = ValidArchetypes.Num();
+	Hash += FXxHash64::HashBuffer(&ArchetypeCount, sizeof(int32)).Hash;
+	return Hash;
 }
 
 int32 FMassEntityQuery::GetNumMatchingEntities()

@@ -157,6 +157,13 @@ public:
 		return ValidArchetypes; 
 	}
 
+	/**
+	 * Calculates a hash of the entity order revisions in all archetypes. If returned value ever differs from
+	 * a previous call it indicates that one or more archetypes associated with this query have been updated
+	 * by having entities added, removed or reordered.
+	 */
+	UE_API uint64 CalculateArchetypeEntityOrderHash();
+
 	/** 
 	 * Goes through ValidArchetypes and sums up the number of entities contained in them.
 	 * Note that the function is not const because calling it can result in re-caching of ValidArchetypes 
