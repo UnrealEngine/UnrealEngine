@@ -2,6 +2,7 @@
 
 #include "OnDemandConfig.h"
 
+#include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
@@ -277,36 +278,50 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 	}
 #endif
 
-	const FString ConfigFileName = "IoStoreOnDemand.ini";
-	const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
-
-	if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath) == false)
+	// Check for global TOC
+	bool bGlobalToc = false;
 	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::NotFound)
-			<< TEXT("Failed to find config file '")
-			<< ConfigPath
-			<< TEXT("'");
-		return Status;
-	}
-
-	const FString ConfigContent = FPlatformMisc::LoadTextFileFromPlatformPackage(ConfigPath);
-	if (TryParseConfigContent(ConfigContent, ConfigFileName, OutConfig) == false || OutConfig.IsValid() == false)
-	{
-		FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
-			<< TEXT("Failed to read config file '")
-			<< ConfigPath
-			<< TEXT("'");
-		return Status;
-	}
-
-	{
-		TStringBuilder<256> TocFilePath;
-		FPathViews::Append(TocFilePath, TEXT("Cloud"), FPaths::GetBaseFilename(OutConfig.TocPath));
-		TocFilePath.Append(TEXT(".iochunktoc"));
-
-		if (FPlatformMisc::FileExistsInPlatformPackage(*TocFilePath))
+		const FString GlobalTocPath = FString::Printf(TEXT("%sPaks/global.uondemandtoc"), *FPaths::ProjectContentDir());
+		if (bGlobalToc = IFileManager::Get().FileExists(*GlobalTocPath); bGlobalToc)
 		{
-			OutConfig.TocFilePath = TocFilePath;
+			OutConfig.TocFilePath = GlobalTocPath;
+		}
+	}
+
+	// Look for the global TOC in the cloud directory (legacy path)
+	if (bGlobalToc == false)
+	{
+		const FString ConfigFileName = "IoStoreOnDemand.ini";
+		const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
+
+		if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath) == false)
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::NotFound)
+				<< TEXT("Failed to find config file '")
+				<< ConfigPath
+				<< TEXT("'");
+			return Status;
+		}
+
+		const FString ConfigContent = FPlatformMisc::LoadTextFileFromPlatformPackage(ConfigPath);
+		if (TryParseConfigContent(ConfigContent, ConfigFileName, OutConfig) == false || OutConfig.IsValid() == false)
+		{
+			FIoStatus Status = FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< TEXT("Failed to read config file '")
+				<< ConfigPath
+				<< TEXT("'");
+			return Status;
+		}
+
+		{
+			TStringBuilder<256> TocFilePath;
+			FPathViews::Append(TocFilePath, TEXT("Cloud"), FPaths::GetBaseFilename(OutConfig.TocPath));
+			TocFilePath.Append(TEXT(".iochunktoc"));
+
+			if (FPlatformMisc::FileExistsInPlatformPackage(*TocFilePath))
+			{
+				OutConfig.TocFilePath = TocFilePath;
+			}
 		}
 	}
 
@@ -320,6 +335,10 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 		{
 			Host.TrimStartAndEndInline();
 		}
+	}
+	else if (FParse::Param(CommandLine, TEXT("Iax.Zen")))
+	{
+		OutConfig.ServiceUrls.Add(TEXT("http://localhost:8558"));
 	}
 #endif
 
