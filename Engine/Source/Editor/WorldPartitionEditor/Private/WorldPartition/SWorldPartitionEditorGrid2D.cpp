@@ -986,12 +986,17 @@ TSharedRef<SWidget> SWorldPartitionEditorGrid2D::GenerateContextualMenu() const
 		SectionRegions.AddMenuEntry(Commands.UnloadSelectedRegions);
 		SectionRegions.AddSeparator(TEXT("RegionsSeparator"));
 		SectionRegions.AddMenuEntry(Commands.ConvertSelectedRegionsToActors);
+	}
 
+	if (GetWorldPartition() && GetWorldPartition()->IsStreamingEnabled())
+	{
 		static const FName SectionHLODName(TEXT("ContextMenu.HLOD"));
 		FToolMenuSection& SectionHLOD = ContextualMenu->AddSection(SectionHLODName, LOCTEXT("WorldPartitionHLODHeader", "HLOD"));
 		SectionHLOD.AddMenuEntry(Commands.BuildHLODsForSelection);
-		SectionHLOD.AddMenuEntry(Commands.BuildHLODsForSelectedRegions);
-
+		if (GetDefault<UWorldPartitionEditorSettings>()->GetEnableLoadingInEditor())
+		{
+			SectionHLOD.AddMenuEntry(Commands.BuildHLODsForSelectedRegions);
+		}
 	}
 
 	static const FName SectionMiscName(TEXT("ContextMenu.Misc"));

@@ -199,7 +199,12 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 			}),
 			FCanExecuteAction::CreateLambda([World]()
 			{
-				return (World.IsValid());
+				if (World.IsValid())
+				{
+					TWeakObjectPtr<UWorldPartition> WorldPartition = World->GetWorldPartition();
+					return WorldPartition.IsValid() && WorldPartition->IsStreamingEnabled();
+				}
+				return false;
 			})
 		);
 
