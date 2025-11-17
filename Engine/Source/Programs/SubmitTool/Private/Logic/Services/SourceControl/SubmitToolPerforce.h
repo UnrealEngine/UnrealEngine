@@ -111,12 +111,15 @@ protected:
 private:
 	bool RunP4Command(FSCCommand& Command, EP4ClientUserFlags CmdFlags = DefaultFlags);
 
-	const FSubmitToolParameters& Parameters;
 	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStream(const FString& InStream = FString());
 	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
+	void WaitForInitialStreamTask();
+
+	const FSubmitToolParameters& Parameters;
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> InitialStreamTask;
 	bool bUserTaskIsRunning = false;
 	std::atomic<bool> bGroupTaskIsRunning = false;
 	bool bIsUnicodeServer = false;

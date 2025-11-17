@@ -152,12 +152,7 @@ FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParamete
 	}
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSubmitToolPerforce::Tick));
-	UE::Tasks::TTask<TSharedRef<FSCCommand>> GetStreamTask = GetStream();
-
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, GetStreamTask] () mutable
-	{
-		ParseStreamCommand(*GetStreamTask.GetResult());
-	}, GetStreamTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	InitialStreamTask = GetStream();
 }
 
 FSubmitToolPerforce::~FSubmitToolPerforce()
@@ -801,9 +796,20 @@ const FSCCStream* FSubmitToolPerforce::GetSCCStream(const FString& InStreamName)
 	return nullptr;
 }
 
+void FSubmitToolPerforce::WaitForInitialStreamTask()
+{
+	if (InitialStreamTask.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::WaitForInitialStreamTask);
+		ParseStreamCommand(*InitialStreamTask.GetResult());
+		InitialStreamTask = {};
+	}
+}
+
 const FString FSubmitToolPerforce::GetRootStreamName()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetRootStreamName);
+	WaitForInitialStreamTask();
 	for (int32 I = 0; I < 2; ++I)
 	{
 		if (StreamHierarchy.Num() > 0)
@@ -822,6 +828,7 @@ const FString FSubmitToolPerforce::GetRootStreamName()
 const FString FSubmitToolPerforce::GetCurrentStreamName()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::GetCurrentStreamName);
+	WaitForInitialStreamTask();
 	for (int32 I = 0; I < 2; ++I)
 	{
 		if (StreamHierarchy.Num() > 0)
