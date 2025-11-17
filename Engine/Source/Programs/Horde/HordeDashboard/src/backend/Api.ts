@@ -3235,9 +3235,6 @@ export type GetIssueResponse = {
 	/**Root cause commit id */
 	rootCommitId?: CommitId;
 
-	/**Root cause owner id*/
-	rootCauseOwnerId?: string;
-
 	/**Root cause owner info*/
 	rootCauseOwnerInfo?: GetThinUserInfoResponse;
 
