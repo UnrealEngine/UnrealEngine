@@ -1478,6 +1478,14 @@ void FCustomizableObjectEditor::GraphViewer() const
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
 	
+	if (!RootNode)
+	{
+		FNotificationInfo Info(LOCTEXT("GraphViewerError", "Unable to open Graph Viewer: No root node"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+		
+		return;
+	}
+	
 	const TSharedPtr<SDockTab> NewMutableObjectTab = SNew(SDockTab)
 	.Label(LOCTEXT("GraphViewer", "Graph Viewer"))
 	[
@@ -1501,7 +1509,15 @@ void FCustomizableObjectEditor::CodeViewer() const
 	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeMeshes;
 	TArray<FMutableSourceMeshData> CompilerMeshes;
 
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> RootNode = DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	DebuggerCompile(Model, RuntimeTextures, CompilerTextures, RuntimeMeshes, CompilerMeshes);
+	
+	if (!Model)
+	{
+		FNotificationInfo Info(LOCTEXT("CodeViewerError", "Unable to open Code Viewer: No model"));
+		FSlateNotificationManager::Get().AddNotification(Info);
+
+		return;
+	}
 	
 	const TSharedRef<FBoneNames> BoneNames = MakeShared<FBoneNames>(); // TODO DebuggerCompile does not create a UModelResource
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
