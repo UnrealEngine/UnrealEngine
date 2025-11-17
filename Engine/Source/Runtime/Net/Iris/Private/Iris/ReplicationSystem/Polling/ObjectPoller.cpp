@@ -387,7 +387,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 		if (bIsDirtyObject || bWantsFullPoll)
 		{
 			IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
-			UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+			UE_NET_IRIS_STATS_TIMER(Timer, InNetStatsContext);
 			UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
 			// We need to do a poll if object is marked as dirty
@@ -402,7 +402,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 		else if (bIsGCAffectedObject)
 		{
 			IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
-			UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+			UE_NET_IRIS_STATS_TIMER(Timer, InNetStatsContext);
 			UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
 			// If this object might have been affected by GC, only refresh cached references
@@ -419,7 +419,7 @@ void FObjectPoller::PushModelPollObject(FInternalNetRefIndex ObjectIndex, FNetSt
 	else
 	{
 		IRIS_PROFILER_PROTOCOL_NAME_CONDITIONAL(ObjectData.Protocol->DebugName->Name, CVars::bEnableVerbosePollProfiling);
-		UE_NET_IRIS_STATS_TIMER(Timer, NetStatsContext);
+		UE_NET_IRIS_STATS_TIMER(Timer, InNetStatsContext);
 		UE_NET_TRACE_POLL_OBJECT_SCOPE(ObjectData.RefHandle, Timer);
 
 		// If the object has fragments with pushed based properties, and is not marked dirty and object is affected by GC we need to make sure that we refresh cached references for all fragments with push based properties
