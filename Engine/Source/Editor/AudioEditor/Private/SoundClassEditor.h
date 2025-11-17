@@ -4,12 +4,12 @@
 
 #include "AudioDefines.h"
 #include "CoreMinimal.h"
-#include "UObject/GCObject.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Toolkits/IToolkitHost.h"
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
 #include "ISoundClassEditor.h"
+#include "Toolkits/IToolkitHost.h"
+#include "UObject/GCObject.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
 
 class IDetailsView;
 class UEdGraph;
@@ -63,7 +63,7 @@ public:
 	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 
 	/** ISoundClassEditor interface */
-	void CreateSoundClass(class UEdGraphPin* FromPin, const FVector2D& Location, const FString& Name) override;
+	virtual void CreateSoundClass(class UEdGraphPin* FromPin, const FVector2D& Location, const FString& Name) override;
 
 	/** FEditorUndoClient Interface */
 	virtual void PostUndo(bool bSuccess) override;
@@ -110,6 +110,9 @@ private:
 	void ToggleMute();
 	bool CanExcuteToggleMute() const;
 	bool IsMuteToggled() const;
+	
+	virtual void FindInContentBrowser_Execute() override;
+	void OnLaunchReferenceViewer() const;
 
 private:
 	/** The SoundClass asset being inspected */

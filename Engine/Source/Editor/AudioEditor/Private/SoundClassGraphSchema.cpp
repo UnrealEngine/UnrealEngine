@@ -11,6 +11,7 @@
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
 #include "ScopedTransaction.h"
+#include "SoundClassEditorCommands.h"
 #include "Sound/SoundClass.h"
 #include "SoundClassEditorUtilities.h"
 #include "SoundClassGraph/SoundClassGraph.h"
@@ -19,6 +20,7 @@
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
+#include "Toolkits/GlobalEditorCommonCommands.h"
 #include "UObject/ObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundClassGraphSchema)
@@ -56,16 +58,13 @@ void USoundClassGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Co
 
 void USoundClassGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
-	if (Context->Node)
-	{
-		const USoundClassGraphNode* SoundGraphNode = Cast<const USoundClassGraphNode>(Context->Node);
-
-		{
-			FToolMenuSection& Section = Menu->AddSection("SoundClassGraphSchemaNodeActions", LOCTEXT("ClassActionsMenuHeader", "SoundClass Actions"));
-			Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
-			Section.AddMenuEntry(FGenericCommands::Get().Delete);
-		}
-	}
+	FToolMenuSection& Section = Menu->AddSection("SoundClassGraphSchemaNodeActions", LOCTEXT("ClassActionsMenuHeader", "SoundClass Actions"));
+	Section.AddMenuEntry(FGraphEditorCommands::Get().BreakNodeLinks);
+	Section.AddMenuEntry(FGenericCommands::Get().Delete);
+	
+	FToolMenuSection& AssetSection = Menu->AddSection("AssetGraphSchemaNodeActions", LOCTEXT("AssetActionsMenuHeader", "Asset Actions"));
+	AssetSection.AddMenuEntry(FGlobalEditorCommonCommands::Get().FindInContentBrowser);
+	AssetSection.AddMenuEntry(FSoundClassEditorCommands::Get().ViewReferences);
 
 	// No Super call so Node comments option is not shown
 }

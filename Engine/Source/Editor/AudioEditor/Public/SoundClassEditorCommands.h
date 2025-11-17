@@ -31,6 +31,9 @@ public:
 	/** Plays the SoundCue or stops the currently playing cue/node */
 	TSharedPtr<FUICommandInfo> ToggleMute;
 
+	/** Shows the reference viewer for the selected assets */
+	TSharedPtr<FUICommandInfo> ViewReferences;
+
 	/** Initialize commands */
 	virtual void RegisterCommands() override;
 };
