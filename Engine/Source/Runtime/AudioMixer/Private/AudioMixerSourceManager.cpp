@@ -1499,16 +1499,16 @@ namespace Audio
 
 			SourceSubmixOutputBuffer.Reset(SourceSubmixOutputResetSettings);
 
-			if (AudioMixerCVars::UseRenderScheduler)
-			{
-				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()), &SourceInfo);
-			}
-
 #if AUDIO_MIXER_ENABLE_DEBUG_MODE
 			AUDIO_MIXER_CHECK(!SourceInfo.bIsDebugMode);
 			SourceInfo.bIsDebugMode = InitParams.bIsDebugMode;
 			SourceInfo.DebugName = InitParams.DebugName;
 #endif 
+
+			if (AudioMixerCVars::UseRenderScheduler)
+			{
+				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()), &SourceInfo);
+			}
 
 			AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is initializing"));
 		});
@@ -2870,7 +2870,10 @@ namespace Audio
 				continue;
 			}
 
-			AudioBus->Update();
+			if (!AudioMixerCVars::UseRenderScheduler)
+			{
+				AudioBus->Update();
+			}
 			
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 			if (bChannelEnabled)
@@ -3915,10 +3918,10 @@ namespace Audio
 
 			// Now generate bus audio (bGenerateBuses = true)
 			GenerateSourceAudio(true);
-
-			// Update the buses now
-			UpdateBuses();
 		}
+
+		// Update the buses now
+		UpdateBuses();
 
 		// Let the plugin know we finished processing all sources
 		if (bUsingSpatializationPlugin)

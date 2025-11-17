@@ -254,7 +254,11 @@ namespace Audio
 
 	const TCHAR* FMixerAudioBus::GetRenderStepName()
 	{
+#if ENABLE_AUDIO_DEBUG
+		return *BusName;
+#else
 		return TEXT("FMixerAudioBus mixing");
+#endif
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
