@@ -1290,14 +1290,6 @@ FToolMenuEntry CreateTransformsSubmenu()
 					));
 					GizmoScaleEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
 
-					// Hide Gizmo Scale, since at the moment it is not used by new Gizmo
-					GizmoScaleEntry.Visibility = TAttribute<bool>::CreateLambda(
-						[]()
-						{
-							return !UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
-						}
-					);
-
 					{
 						FUIAction PreserveNonUniformScaleAction;
 						PreserveNonUniformScaleAction.ExecuteAction.BindLambda([]

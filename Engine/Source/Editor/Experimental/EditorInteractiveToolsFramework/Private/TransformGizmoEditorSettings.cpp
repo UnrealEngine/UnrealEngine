@@ -132,6 +132,10 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 	if (TransformGizmoSize != InTransformGizmoSize)
 	{
 		TransformGizmoSize = InTransformGizmoSize;
+
+		// Fire off BroadcastGizmosParametersChange 
+		BroadcastGizmosParametersChange();
+
 		SaveConfig();
 
 		if (GEditor)

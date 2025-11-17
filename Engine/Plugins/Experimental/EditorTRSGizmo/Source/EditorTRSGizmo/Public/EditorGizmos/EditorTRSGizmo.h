@@ -118,7 +118,7 @@ public:
 	// Varying
 
 #pragma region Shared
-	/** Applies to axis lengths and radii. */
+	/** Applies to axis lengths and radii. Use the GetModifiedAxisSizeMultiplier to account for various other project/editor settings. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f, DisplayPriority = -1))
 	float AxisSizeMultiplier = 0.5f;
 
@@ -222,6 +222,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
 	FGizmoElementScaleStyle ScaleStyle;
 #pragma endregion Scale
+
+public:
+#pragma region Shared
+	/** Gets the AxisSizeMultiplier, modified by project/editor level settings, etc., or the given Modifier if specified. */
+	UE_API float GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride = { }) const;
+#pragma endregion Shared
 };
 
 USTRUCT(MinimalAPI)

@@ -45,6 +45,7 @@
 #include "SGizmoCursor.h"
 #include "ToolDataVisualizer.h"
 #include "Tools/AssetEditorContextInterface.h"
+#include "TransformGizmoEditorSettings.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 
 #define LOCTEXT_NAMESPACE "UEditorTRSGizmo"
@@ -288,7 +289,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				FGizmoElementTranslateAxisStyle ElementStyle = InParentStyle.TranslateStyle.AxisStyle;
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
-				ElementStyle.AxisLengthMultiplier = InParentStyle.AxisSizeMultiplier;
+				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
@@ -349,7 +350,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				FGizmoElementRotateAxisStyle ElementStyle = InParentStyle.RotateStyle.AxisStyle;
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
-				ElementStyle.RadiusMultiplier = InParentStyle.AxisSizeMultiplier;
+				ElementStyle.RadiusMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.CursorColor = FLinearColor::Black;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
@@ -393,7 +394,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				FGizmoElementScaleAxisStyle ElementStyle = InParentStyle.ScaleStyle.AxisStyle;
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
-				ElementStyle.AxisLengthMultiplier = InParentStyle.AxisSizeMultiplier;
+				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
@@ -1076,6 +1077,24 @@ TMap<ETransformGizmoPartIdentifier, UEditorTRSGizmo::FGizmoElementInteraction::F
 	},
 };
 #pragma endregion FGizmoElementInteraction
+
+float FTransformGizmoStyle::GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride) const
+{
+	if (InModifierOverride.IsSet())
+	{
+		return InModifierOverride.GetValue()(AxisSizeMultiplier);
+	}
+
+	/** Adjustment for TransformGizmoSize to apply to AxisSizeMultiplier. */
+	constexpr float TransformGizmoSizeToMultiplierDivisor = 0.25f;
+
+	const UTransformGizmoEditorSettings* TransformGizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
+
+	constexpr float MinSizeMultiplier = 0.1f;
+
+	// Legacy Gizmo Size is an offset (0-based, default 1), in world units. New is a multiplier, so we need to compensate (1.0 based), such that scaling is in TransformGizmoSizeToMultiplierDivisor increments.
+	return FMath::Max(MinSizeMultiplier, AxisSizeMultiplier * (1.0f + (TransformGizmoSettings->TransformGizmoSize - 1.0f) * TransformGizmoSizeToMultiplierDivisor)); 
+}
 
 FTransformGizmoInteraction::FTransformGizmoInteraction()
 {
@@ -2674,7 +2693,7 @@ void UEditorTRSGizmo::UpdateRotateAxis(UGizmoElementTorus* InElement)
 
 	const float SizeCoeff = GetSizeCoefficient();
 
-	InElement->SetRadius(((Style.RotateStyle.AxisStyle.Radius * Style.AxisSizeMultiplier)) * SizeCoeff);
+	InElement->SetRadius(((Style.RotateStyle.AxisStyle.Radius * Style.GetModifiedAxisSizeMultiplier())) * SizeCoeff);
 	InElement->SetInnerRadius(FMath::Max(Style.MinLineThickness * 0.5f, Style.RotateStyle.AxisStyle.LineThickness * Style.LineThicknessMultiplier) * SizeCoeff);
 
 	InElement->SetHoverLineColor(Style.HoverColor);
@@ -2821,7 +2840,7 @@ void UEditorTRSGizmo::UpdateRotateAxisArc(UGizmoElementArc* InElement, UMaterial
 
 	const float SizeCoeff = GetSizeCoefficient();
 
-	InElement->SetRadius(((Style.RotateStyle.AxisStyle.Radius * Style.AxisSizeMultiplier)) * SizeCoeff);
+	InElement->SetRadius(((Style.RotateStyle.AxisStyle.Radius * Style.GetModifiedAxisSizeMultiplier())) * SizeCoeff);
 	InElement->SetInnerRadius(0.0f); // We want a pizza slice here, so the inner radius is 0
 
 	InElement->SetPartialStartAngle(0.0);
@@ -2911,7 +2930,7 @@ void UEditorTRSGizmo::UpdateArcballCircleHandle(UGizmoElementCircle* InElement)
 		InElement->SetSelectLineColor(LineColor);
 	}
 
-	InElement->SetRadius((Style.RotateStyle.ArcballStyle.Radius * Style.AxisSizeMultiplier) * SizeCoeff);
+	InElement->SetRadius((Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier()) * SizeCoeff);
 	InElement->SetLineThickness(FMath::Max(Style.MinLineThickness, Style.RotateStyle.AxisStyle.LineThickness * Style.LineThicknessMultiplier));
 	InElement->SetHoverLineThicknessMultiplier(Style.HoverLineThicknessMultiplier);
 	InElement->SetInteractLineThicknessMultiplier(1.0f);
@@ -5149,7 +5168,7 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 	}
 
 	// @see: UGizmoElementScaleAxis::ApplyStyle
-	InteractionDeltaDivisor = Style.ScaleStyle.AxisStyle.AxisOffsetFromCenter + Style.ScaleStyle.AxisStyle.AxisLength * Style.AxisSizeMultiplier * GetSizeCoefficient();
+	InteractionDeltaDivisor = Style.ScaleStyle.AxisStyle.AxisOffsetFromCenter + Style.ScaleStyle.AxisStyle.AxisLength * Style.GetModifiedAxisSizeMultiplier() * GetSizeCoefficient();
 
 	FVector::FReal HitDepth;
 	if (GetRayParamIntersectionWithInteractionPlane(PressPos, HitDepth))
@@ -6167,7 +6186,7 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 	
 	const FVector& RayOrigin = PressPos.WorldRay.Origin;
 	const FVector& RayDir = PressPos.WorldRay.Direction;
-	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.AxisSizeMultiplier);
+	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier());
 
 	StartRotation = CurrentRotation = CurrentTransform.GetRotation();
 	InteractionPlanarOrigin = CurrentTransform.GetLocation();
@@ -6227,7 +6246,7 @@ void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	
 	const FVector& RayOrigin = DragPos.WorldRay.Origin;
 	const FVector& RayDir = DragPos.WorldRay.Direction;		
-	const float SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.AxisSizeMultiplier);
+	const float SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier());
 
 	// compute projection
 	ArcBallLocals2::GetSphereAndHyperbolicProjection(
