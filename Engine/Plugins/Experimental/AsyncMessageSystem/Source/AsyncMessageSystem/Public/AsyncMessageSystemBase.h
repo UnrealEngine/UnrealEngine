@@ -311,6 +311,17 @@ protected:
 	 */
 	TMpscQueue<FAsyncMessageHandle> MessageHandlesPendingRemoval;		
 
+	/**
+	* A set of handles which have been marked for removal, but their associated listeners have not been
+	* fully bound yet (their binding endpoint does not have any data about them yet). 
+	* 
+	* Handles in this set will be skipped if they are seen during ProcessListenersPendingBinding, as they 
+	* have already been marked for removal.
+	* 
+	* This should only be utilized behind the MessageListenerMapCS scope lock
+	*/
+	TSet<FAsyncMessageHandle> IncompleteBoundHandlesToRemove;
+
 #if WITH_DEV_AUTOMATION_TESTS
 public:
     /**

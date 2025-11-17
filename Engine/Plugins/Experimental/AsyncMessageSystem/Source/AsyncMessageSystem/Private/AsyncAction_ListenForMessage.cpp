@@ -138,6 +138,8 @@ void UAsyncAction_ListenForAsyncMessage::UnbindListener()
 
 void UAsyncAction_ListenForAsyncMessage::HandleMessageReceived(const FAsyncMessage& Message)
 {
+	ensure(BoundListenerHandle.IsValid());
+	
 	OnMessageReceived.Broadcast(Message);
 }
 

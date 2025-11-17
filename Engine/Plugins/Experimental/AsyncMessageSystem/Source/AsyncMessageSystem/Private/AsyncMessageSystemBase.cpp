@@ -413,6 +413,18 @@ void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
 					}
 				}
 			}
+			else
+			{
+				// If we get here, then the current handle has been unbound before we have actually had a chance to fully set up its binding yet.
+				// For example, if you call Bind/Unbind immediately in a blueprint node. 
+				// Keep track of these handles which we couldn't fully unbind yet so that we don't bother to set up their bindings.
+				UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("Handle: %s -- No binding data found. That means this listener has not been fully added yet. We will prevent it from being added instead of removing it."), *HandleToRemove.ToString());				
+				IncompleteBoundHandlesToRemove.Add(HandleToRemove);
+			}
+		}
+		else
+		{
+			UE_LOG(LogAsyncMessageSystem, Error, TEXT("Attempting to unbind from an invalid endpoint. Failed to remove listeners for handle: %s"), *HandleToRemove.ToString());
 		}
 
 		// Get the next handle to remove
@@ -438,15 +450,29 @@ void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
 	while (ListenerToBind.IsSet())
 	{
 		TSharedPtr<FAsyncMessageBindingEndpoint> MessageHandler = ListenerToBind->Data.Handle.GetBindingEndpoint();
-		
-		// Bind a new listener to the message handler
-		FAsyncMessageBindingEndpoint::FAsyncMessageBoundData& MessageData = MessageHandler->FindOrAddMessageData(ListenerToBind->MessageId);
 
-		// Add a new listener which we can broadcast the callback to later
-		MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
+		// Only finish setting up the bindings for handles which have not been unbound already.
+		if (!IncompleteBoundHandlesToRemove.Contains(ListenerToBind->Data.Handle))
+		{
+			// Bind a new listener to the message handler
+			FAsyncMessageBindingEndpoint::FAsyncMessageBoundData& MessageData = MessageHandler->FindOrAddMessageData(ListenerToBind->MessageId);
+
+			// Add a new listener which we can broadcast the callback to later
+			MessageData.ListenerMap.FindOrAdd(ListenerToBind->Options).Add(MoveTemp(ListenerToBind->Data));
+		}				
+		else
+		{
+			UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("Skipping pending binding to handle %s because it was already marked for unbinding."), *ListenerToBind->Data.Handle.ToString());
+		}
 
 		ListenerToBind = PendingBoundListenerQueue.Dequeue();
 	}
+
+	// We have processed all the pending bound listeners so we can now empty this
+	IncompleteBoundHandlesToRemove.Empty();
+
+	// After iterating and dequeue'ing off the listener map it should be empty
+	check(PendingBoundListenerQueue.IsEmpty());
 }
 
 FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(const FAsyncMessageId ForMessageId, TWeakPtr<FAsyncMessageBindingEndpoint> Endpoint)
@@ -464,7 +490,7 @@ FAsyncMessageHandle FAsyncMessageSystemBase::GenerateNextValidMessageHandle(cons
 		UE_LOG(LogAsyncMessageSystem, Warning, TEXT("The Async Message Handle index has been wrapped!"));
 	}
 	
-	return FAsyncMessageHandle(HandleValue, ForMessageId, Endpoint.IsValid() ? Endpoint: DefaultBindingEndpoint);
+	return FAsyncMessageHandle(HandleValue, ForMessageId, Endpoint.IsValid() ? Endpoint : DefaultBindingEndpoint);
 }
 
 // Dev test function only to test creation of valid handles, just to make unit testing easier.
