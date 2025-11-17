@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 			}
 
 			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.ReturnTypeWarningLevel = WarningLevel.Error;
 		}
 	}
 }
