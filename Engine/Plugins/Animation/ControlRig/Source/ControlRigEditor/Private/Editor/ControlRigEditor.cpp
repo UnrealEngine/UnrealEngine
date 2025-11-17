@@ -4203,18 +4203,20 @@ const TArray<TSharedPtr<FString>>& FControlRigBaseEditor::GetDirectManipulationT
 void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 {
 	const TWeakPtr<FControlRigBaseEditor> WeakThis = SharedRef();
+	const TWeakPtr<SComboBox<TSharedPtr<FString>>> WeakDirectManipulationCombo = DirectManipulationCombo;
 	ExecuteOnGameThread(UE_SOURCE_LOCATION,
-		[WeakThis, this]()
+		[WeakThis, WeakDirectManipulationCombo]()
 		{
-			if (WeakThis.IsValid())
-			{
-				DirectManipulationTextList.Reset();
-				GetDirectManipulationTargetTextList();
+			const TSharedPtr<FControlRigBaseEditor> SharedThis = WeakThis.IsValid() ? WeakThis.Pin() : nullptr;
+			const TSharedPtr<SComboBox<TSharedPtr<FString>>> SharedDirectManipulationCombo = WeakDirectManipulationCombo.IsValid() ? WeakDirectManipulationCombo.Pin() : nullptr;
 
-				if (DirectManipulationCombo.IsValid())
-				{
-					DirectManipulationCombo->RefreshOptions();
-				}
+			if (SharedThis.IsValid() &&
+				SharedDirectManipulationCombo.IsValid())
+			{
+				SharedThis->DirectManipulationTextList.Reset();
+				SharedThis->GetDirectManipulationTargetTextList();
+
+				SharedDirectManipulationCombo->RefreshOptions();
 			}
 		});
 }
