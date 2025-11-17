@@ -51,7 +51,7 @@ struct FRigUnit_DiscardMatches : public FRigUnitMutable
 /**
  * Set default match during a connector event
  */
-USTRUCT(meta=(DisplayName="Set Default Match", Category="Modules", TitleColor="1 0 0", NodeColor="1 1 1", Keywords="Connection,Resolve,Match,Default", Varying))
+USTRUCT(meta=(DisplayName="Set Default Match", Category="Modules", TitleColor="1 0 0", NodeColor="1 1 1", TemplateName = "Set Default Match", Keywords="Connection,Resolve,Match,Default"))
 struct FRigUnit_SetDefaultMatch : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -59,9 +59,25 @@ struct FRigUnit_SetDefaultMatch : public FRigUnitMutable
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	// The items being interacted on
+	// The item being interacted on
 	UPROPERTY(EditAnywhere, Transient, Category = "Modules", meta = (Input))
 	FRigElementKey Default;
+};
+
+/**
+ * Set default matches for an array of connectors during a connector event
+ */
+USTRUCT(meta = (DisplayName = "Set Default Match (Array)", Category = "Modules", TitleColor = "1 0 0", NodeColor = "1 1 1", TemplateName = "Set Default Match", Keywords = "Connection,Resolve,Match,Array,Default"))
+struct FRigUnit_SetDefaultMatchArray : public FRigUnitMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The items being interacted on
+	UPROPERTY(EditAnywhere, Transient, Category = "Modules", meta = (Input, ExpandByDefault))
+	TArray<FRigElementKey> Default;
 };
 
 #undef UE_API

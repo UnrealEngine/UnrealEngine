@@ -72,15 +72,6 @@ FRigUnit_SetDefaultMatch_Execute()
 	}
 
 	FModularRigResolveResult& Resolve = ExecuteContext.UnitContext.ConnectionResolve;
-	TArray<FRigElementResolveResult>& Matches = Resolve.Matches;
-
-	// Make sure the Default element is contained in the matches array
-	FRigElementResolveResult* NewDefault = const_cast<FRigElementResolveResult*>(Resolve.FindMatch(Default));
-	if (!NewDefault)
-	{
-		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Cannot set default match %s because it is not part of %s matches."), *Default.ToString(), *Resolve.GetConnectorKey().ToString());
-		return;
-	}
 
 	// Remove the old default if it exists (set to just possible target)
 	FRigElementResolveResult* OldDefault = const_cast<FRigElementResolveResult*>(Resolve.GetDefaultMatch());
@@ -89,8 +80,48 @@ FRigUnit_SetDefaultMatch_Execute()
 		OldDefault->SetPossibleTarget();
 	}
 
+	// Make sure the Default element is contained in the matches array
+	FRigElementResolveResult* NewDefault = const_cast<FRigElementResolveResult*>(Resolve.FindMatch(Default));
 	if (NewDefault)
 	{
 		NewDefault->SetDefaultTarget();
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Cannot set default match %s because it is not part of %s matches."), *Default.ToString(), *Resolve.GetConnectorKey().ToString());
+	}
+}
+
+FRigUnit_SetDefaultMatchArray_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT()
+
+	// only allow these nodes during connector resolval event
+	if (ExecuteContext.GetEventName() != FRigUnit_ConnectorExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Can only use SetDefaultMatchForArray during %s event."), *FRigUnit_ConnectorExecution::EventName.ToString());
+		return;
+	}
+
+	FModularRigResolveResult& Resolve = ExecuteContext.UnitContext.ConnectionResolve;
+
+	// Make sure the Default element is contained in the matches array
+	TArray<FRigElementResolveResult*> NewDefaults;
+	for (const FRigElementKey& DefaultEntry : Default)
+	{
+		if (FRigElementResolveResult* OldDefault = const_cast<FRigElementResolveResult*>(Resolve.GetDefaultMatch()))
+		{
+			OldDefault->SetPossibleTarget();
+		}
+
+		if (FRigElementResolveResult* NewDefault = const_cast<FRigElementResolveResult*>(Resolve.FindMatch(DefaultEntry)))
+		{
+			NewDefault->SetDefaultTarget();
+		}
+		else
+		{
+			UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("Cannot set default match for %s because it is not part of %s matches."), *DefaultEntry.ToString(), *Resolve.GetConnectorKey().ToString());
+			return;
+		}
 	}
 }

@@ -2576,6 +2576,7 @@ private:
 	friend struct FRigUnit_GetCandidates;
 	friend struct FRigUnit_DiscardMatches;
 	friend struct FRigUnit_SetDefaultMatch;
+	friend struct FRigUnit_SetDefaultMatchArray;
 };
 
 /* 
