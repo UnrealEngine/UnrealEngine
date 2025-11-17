@@ -112,26 +112,6 @@ FAutoConsoleVariableRef CvarAllowReverbForMultichannelSources(
 	ECVF_Default);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN(Audio, SoundWaveStart)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
-UE_TRACE_EVENT_END()
-
-UE_TRACE_EVENT_BEGIN(Audio, SoundWaveIsAlivePing)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
-	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
-	UE_TRACE_EVENT_FIELD(uint32, ActiveSoundPlayOrder)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, AssetPath)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SoundClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ActorLabel)
-UE_TRACE_EVENT_END()
-
 UE_TRACE_EVENT_BEGIN(Audio, SoundPriority)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -4001,45 +3981,6 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 
 	if (bChannelEnabled && bWaveIsActive && WaveInstance->SoundClass != nullptr)
 	{
-		if (bIsNewWave)
-		{
-			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
-			if (SoundWaveObjectPtr)
-			{
-				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
-
-				UE_TRACE_LOG(Audio, SoundWaveStart, AudioMixerChannel)
-					<< SoundWaveStart.DeviceId(AudioDevice->DeviceID)
-					<< SoundWaveStart.Timestamp(FPlatformTime::Cycles64())
-					<< SoundWaveStart.PlayOrder(WaveInstance->GetPlayOrder())
-					<< SoundWaveStart.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveStart.AssetPath(*SoundWaveObjectPtr->GetPathName())
-					<< SoundWaveStart.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveStart.ActorLabel(*OwnerActorLabel);
-			}
-		}
-		// Occasionally send a ping to Audio Insights to confirm the sound is still playing.
-		// This is to ensure long duration sounds (such as ambiences) will still appear in snapshot files if their start action was before the snapshot start
-		else if (FMath::Floor(ActiveSound.PlaybackTimeUnscaled + AudioDevice->GetDeviceDeltaTime()) - FMath::Floor(ActiveSound.PlaybackTimeUnscaled) > 0.0f)
-		{
-			const TObjectPtr<UObject> SoundWaveObjectPtr = FSoftObjectPath(WaveInstance->WaveData->GetPathName()).ResolveObject();
-			if (SoundWaveObjectPtr)
-			{
-				const FString SoundWaveBaseAssetName = Audio::Trace::Util::GetSoundBaseAssetName(SoundWaveObjectPtr->GetClass());
-				const FString OwnerActorLabel = Audio::Trace::Util::GetOwnerActorLabel(ActiveSound);
-
-				UE_TRACE_LOG(Audio, SoundWaveIsAlivePing, AudioMixerChannel)
-					<< SoundWaveIsAlivePing.DeviceId(AudioDevice->DeviceID)
-					<< SoundWaveIsAlivePing.Timestamp(FPlatformTime::Cycles64())
-					<< SoundWaveIsAlivePing.PlayOrder(WaveInstance->GetPlayOrder())
-					<< SoundWaveIsAlivePing.ActiveSoundPlayOrder(ActiveSound.GetPlayOrder())
-					<< SoundWaveIsAlivePing.AssetPath(*SoundWaveObjectPtr->GetPathName())
-					<< SoundWaveIsAlivePing.SoundClassName(*SoundWaveBaseAssetName)
-					<< SoundWaveIsAlivePing.ActorLabel(*OwnerActorLabel);
-			}
-		}
-
 		UE_TRACE_LOG(Audio, SoundPriority, AudioMixerChannel)
 			<< SoundPriority.DeviceId(AudioDevice->DeviceID)
 			<< SoundPriority.Timestamp(FPlatformTime::Cycles64())

@@ -98,6 +98,12 @@ namespace Audio
 		void UpdateCPUCoreUtilization();
 #endif // ENABLE_AUDIO_DEBUG
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void SendSoundWaveStartTraceMessage() const;
+		void SendSoundWaveStopTraceMessage() const;
+		void UpdateIsAlivePingTraceMessage() const;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 		/** Computes the mono-channel map. */
 		bool ComputeMonoChannelMap(Audio::FAlignedFloatBuffer& OutChannelMap);
 

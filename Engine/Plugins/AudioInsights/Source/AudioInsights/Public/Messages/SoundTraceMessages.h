@@ -45,6 +45,7 @@ namespace UE::Audio::Insights
 		extern const FName SoundWaveStart;
 		extern const FName SoundWaveIsAlivePing;
 		extern const FName SoundStop;
+		extern const FName SoundWaveStop;
 		
 		extern const FName PriorityParam;
 		extern const FName DistanceParam;
@@ -123,6 +124,8 @@ namespace UE::Audio::Insights
 		{
 			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+
+			InContext.EventData.GetString("ActorIconName", ActorIconName);
 		}
 
 		virtual uint32 GetSizeOf() const override;
@@ -130,6 +133,7 @@ namespace UE::Audio::Insights
 		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
 
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
+		FString ActorIconName;
 	};
 
 	struct FSoundWaveIsAlivePingMessage : public FSoundWaveStartMessage
@@ -156,6 +160,25 @@ namespace UE::Audio::Insights
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStop; }
 		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
 
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
+	};
+
+	struct FSoundWaveStopMessage : public FSoundMessageBase
+	{
+		FSoundWaveStopMessage() = default;
+
+		FSoundWaveStopMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSoundMessageBase(InContext)
+		{
+			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
+		}
+
+		virtual uint32 GetSizeOf() const override;
+		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStop; }
+		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
+
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 

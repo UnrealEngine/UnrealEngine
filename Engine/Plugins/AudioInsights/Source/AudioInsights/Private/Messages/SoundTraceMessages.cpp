@@ -10,6 +10,7 @@ namespace UE::Audio::Insights
 		const FName SoundWaveStart = "SoundWaveStart";
 		const FName SoundWaveIsAlivePing = "SoundWaveIsAlivePing";
 		const FName SoundStop = "SoundStop";
+		const FName SoundWaveStop = "SoundWaveStop";
 
 		const FName PriorityParam = "Priority";
 		const FName DistanceParam = "Distance";
@@ -91,12 +92,20 @@ namespace UE::Audio::Insights
 
 	uint32 FSoundWaveStartMessage::GetSizeOf() const
 	{
-		return FSoundStartMessage::GetSizeOf() + sizeof(ActiveSoundPlayOrder);
+		uint32 MemorySize = sizeof(FSoundWaveStartMessage);
+
+		MemorySize += ActorIconName.GetAllocatedSize();
+		return MemorySize;
 	}
 
 	uint32 FSoundStopMessage::GetSizeOf() const
 	{
 		return sizeof(FSoundStopMessage);
+	}
+
+	uint32 FSoundWaveStopMessage::GetSizeOf() const
+	{
+		return sizeof(FSoundWaveStopMessage);
 	}
 
 	FSoundDashboardEntry::FSoundDashboardEntry()
