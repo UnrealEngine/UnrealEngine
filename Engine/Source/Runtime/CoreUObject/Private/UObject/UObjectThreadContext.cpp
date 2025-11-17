@@ -149,6 +149,7 @@ FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject* InObject, 
 	bSavedTrackUnknownProperties = SerializeContext->bTrackUnknownProperties;
 	bSavedTrackUnknownEnumNames = SerializeContext->bTrackUnknownEnumNames;
 	bSavedImpersonateProperties = SerializeContext->bImpersonateProperties;
+	SavedSerializedPropertyPath = SerializeContext->SerializedPropertyPath;
 
 	SerializeContext->SerializedObjectScriptStartOffset = -1;
 	SerializeContext->SerializedObjectScriptEndOffset = -1;
@@ -203,7 +204,21 @@ FScopedObjectSerializeContext::~FScopedObjectSerializeContext()
 	SerializeContext->bTrackUnknownProperties = bSavedTrackUnknownProperties;
 	SerializeContext->bTrackUnknownEnumNames = bSavedTrackUnknownEnumNames;
 	SerializeContext->bImpersonateProperties = bSavedImpersonateProperties;
+	SerializeContext->SerializedPropertyPath = SavedSerializedPropertyPath;
 #endif
+}
+
+FScopedObjectSerializeContext::FScopedObjectSerializeContext(UObject*const InObject, FArchive& InArchive, const FPropertyPathName& PathBeingSerialized)
+	: FScopedObjectSerializeContext(InObject, InArchive)
+{
+#if WITH_EDITORONLY_DATA
+	const bool bIsLoading = Archive.IsLoading();
+	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+	SerializeContext->bTrackSerializedPropertyPath = bIsLoading;
+	SerializeContext->bTrackUnknownProperties = bIsLoading;
+	SerializeContext->bTrackUnknownEnumNames = bIsLoading;
+	SerializeContext->SerializedPropertyPath = PathBeingSerialized;
+#endif // WITH_EDITORONLY_DATA
 }
 
 } // UE

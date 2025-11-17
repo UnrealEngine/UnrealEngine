@@ -126,7 +126,7 @@ bool FPropertyPathNameResolver::BuildChangeEvent(TSharedPtr<FPropertyChangedChai
 
 void FPropertyPathNameResolver::Reset()
 {
-	ActiveContainerIterators.Empty();
+	ActiveContainerIterators.Reset();
 	Resolve();
 }
 
@@ -141,6 +141,7 @@ FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
 		NextContainer = Object;
 		PathIndex = 0;
 		EventChain.Empty();
+		ContainerValues.Reset();
 	}
 	else
 	{
@@ -152,6 +153,12 @@ FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
 		{
 			EventChain.RemoveNode(EventChain.GetTail());
 		}
+		int32 NewContainerValuesNum = ActiveContainerIterators.Last().ContainerValuesNum;
+		if (ContainerValues.Num() > NewContainerValuesNum)
+		{
+			ContainerValues.RemoveAt(NewContainerValuesNum, ContainerValues.Num() - NewContainerValuesNum, EAllowShrinking::No);
+		}
+		
 	}
 
 	for (const int32 SegmentCount = Path.GetSegmentCount(); PathIndex < SegmentCount; ++PathIndex)
@@ -185,11 +192,15 @@ FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
 				else if (Property->ArrayDim > 1 || Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>() || Property->IsA<FMapProperty>())
 				{
 					Segment.Index = 0;
-					ActiveContainerIterators.Emplace(PathIndex, Property, NextContainer, NextStruct, EventChain.Num(), Segment.Index);
+					ActiveContainerIterators.Emplace(PathIndex, Property, NextContainer, NextStruct, EventChain.Num(), ContainerValues.Num(), Segment.Index);
 				}
 			}
 		}
 
+		if (Value)
+		{
+			ContainerValues.Push(Value);
+		}
 		Value.Property = Property;
 		Value.Struct = NextStruct;
 		Value.Container = NextContainer;

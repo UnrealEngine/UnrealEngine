@@ -87,6 +87,10 @@ public:
 	UE_API explicit FPropertyPathNameResolver(const FPropertyPathName& Path, UObject* Object);
 
 	FPropertyValueInContainer Value;
+	const FPropertyPathName& Path;
+	UObject* const Object;
+	FEditPropertyChain EventChain;
+	TArray<FPropertyValueInContainer> ContainerValues; // all the values of containers
 
 	// returns true if the path was resolvable. In the case of a wildcarded path, returns false when all indices have been visited
 	inline explicit operator bool() const
@@ -98,11 +102,9 @@ public:
 	UE_API FPropertyPathNameResolver& Next();
 	UE_API bool BuildChangeEvent(TSharedPtr<FPropertyChangedChainEvent>& OutEvent, int32 ChangeType);
 	UE_API void Reset();
+
 private:
 	FPropertyPathNameResolver& Resolve();
-	const FPropertyPathName& Path;
-	UObject* Object;
-	FEditPropertyChain EventChain;
 	TArray<TMap<FString, int32>> EventArrayIndices;
 
 	struct FContainerIterator
@@ -112,6 +114,7 @@ private:
 		void* NextContainer;
 		const UStruct* NextStruct;
 		int32 ChainLength;
+		int32 ContainerValuesNum;
 		int32 CurIndex;
 	};
 

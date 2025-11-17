@@ -827,60 +827,6 @@ const UObject* FPropertyBagRepository::FindInstanceForDataObject(const UObject* 
 	return Owner ? *Owner : nullptr;
 }
 
-// Compare unknown property tree with the override set. If there's a branch that's not overridden but still in the tree, it should be pruned because
-// it's no longer needed given that the non-overridden properties won't get saved.
-static void PruneUnknownPropertyTree(FPropertyPathNameTree* UnknownPropertyTree, const UStruct* Struct, const FOverriddenPropertyNode* Overrides)
-{
-	TArray<FPropertyPathName> PathsToRemove;
-	auto PushPathToRemove = [&PathsToRemove](const FPropertyPathNameSegment& Segment) {
-		FPropertyPathName SubPath;
-		SubPath.Push(Segment);
-		PathsToRemove.Add(SubPath);
-	};
-
-	for (UE::FPropertyPathNameTree::FConstIterator Itr = UnknownPropertyTree->CreateConstIterator(); Itr; ++Itr)
-	{
-		const FProperty* Property = UE::FindPropertyByNameAndTypeName(Struct, Itr.GetName(), Itr.GetType());
-		if (!Property)
-		{
-			PushPathToRemove({ Itr.GetName(), Itr.GetType() });
-			continue;
-		}
-
-		// const cast needed because there's no non-const iterator. I'm being very careful to not iterate and modify at the same time so this is fine.
-		FPropertyPathNameTree* SubTree = const_cast<FPropertyPathNameTree*>(Itr.GetNode().GetSubTree());
-		const FStructProperty* AsStructProperty = CastField<FStructProperty>(Property);
-		const FOverriddenPropertyNode* FoundOverride = Overrides->GetSubPropertyNodes().FindByKey(FOverriddenPropertyNodeID(Property));
-		if (!FoundOverride)
-		{
-			PushPathToRemove({ Itr.GetName(), Itr.GetType() });
-			continue;
-		}
-
-		// recurse into struct properties with children
-		if (SubTree && !SubTree->IsEmpty() && AsStructProperty)
-		{
-			PruneUnknownPropertyTree(SubTree, AsStructProperty->Struct, FoundOverride);
-		}
-		
-		// TODO: should we handle other containers here?
-
-		// prune overridden leaves if they aren't marked as loose
-		if (!SubTree || SubTree->IsEmpty())
-		{
-			if (!Property->GetBoolMetaData(NAME_IsLooseMetadata))
-			{
-				PushPathToRemove({ Itr.GetName(), Itr.GetType() });
-			}
-			continue;
-		}
-	}
-	for (FPropertyPathName& Path : PathsToRemove)
-	{
-		UnknownPropertyTree->Remove(Path);
-	}
-}
-
 UObject* FPropertyBagRepository::ReinstanceWithCachedUnknownPropertyTree(UObject* Owner)
 {
 	if (FPropertyBagRepositoryLock LockRepo(this); FPropertyBagAssociationData* BagData = AssociatedData.Find(Owner))
@@ -918,15 +864,6 @@ UObject* FPropertyBagRepository::ReinstanceWithCachedUnknownPropertyTree(UObject
 		UObject* NewIDO = StaticConstructObject_Internal(ConstructParams);
 
 		CopyTaggedProperties(IDO, NewIDO);
-
-		// Cull nodes in the UnknownPropertyTree if they're not overridden
-		if (const FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(NewIDO))
-		{
-			if (const FOverriddenPropertyNode* OverrideTree = OverriddenProperties->GetOverriddenPropertyNode(nullptr))
-			{
-				PruneUnknownPropertyTree(UnknownPropertyTree.Get(), NewIdoClass, OverrideTree);
-			}
-		}
 
 		// replace the old IDO with the new one in the repository
 		InstanceDataObjectToOwner.Remove(BagData->InstanceDataObject);

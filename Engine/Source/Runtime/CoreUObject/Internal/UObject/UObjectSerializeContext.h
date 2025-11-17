@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/PropertyPathName.h"
 
 #define UE_API COREUOBJECT_API
 
@@ -23,6 +24,9 @@ struct FScopedObjectSerializeContext
 	UE_API FScopedObjectSerializeContext(UObject* Object, FArchive& Archive);
 	UE_API ~FScopedObjectSerializeContext();
 
+	// specialized context specifically for serializing individual properties during IDTs
+	FScopedObjectSerializeContext(UObject* Object, FArchive& Archive, const FPropertyPathName& PathBeingSerialized);
+
 	FScopedObjectSerializeContext(const FScopedObjectSerializeContext&) = delete;
 	FScopedObjectSerializeContext& operator=(const FScopedObjectSerializeContext&) = delete;
 
@@ -42,6 +46,7 @@ private:
 	bool bSavedTrackUnknownEnumNames;
 	bool bSavedImpersonateProperties;
 	bool bCreateInstanceDataObject;
+	FPropertyPathName SavedSerializedPropertyPath;
 #endif
 };
 

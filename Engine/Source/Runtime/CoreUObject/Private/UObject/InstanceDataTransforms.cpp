@@ -18,11 +18,13 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectSerializeContext.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -71,26 +73,67 @@ namespace UE::Private
 		}
 	};
 
-
-	// TODO: this method allows dangerous and narrowing conversions. That's fine for now because the user explicitly asked to do so but in the future it could be good
-	// to include a flag in the RedirectProperty params that specifies weather the user is ok with narrowing conversions
-	bool TryCopyOrConvert(const FProperty* SourceProperty, const void* SourceContainer, int32 SourceIndex, FProperty* DestinationProperty, void* DestinationContainer, int32 DestinationIndex)
+	TArray<uint8> WriteToBuffer(UObject* Owner, const FPropertyPathNameResolver& Src)
 	{
+		const FProperty* SourceProperty = Src.Value.Property;
+		const void* SourceContainer = Src.Value.Container;
+		int32 SourceIndex = Src.Value.ArrayIndex;
 		const void* SourceData = SourceProperty->ContainerPtrToValuePtr<void>(SourceContainer, SourceIndex == INDEX_NONE ? 0 : SourceIndex);
-		void* DestinationData = DestinationProperty->ContainerPtrToValuePtr<void>(DestinationContainer, DestinationIndex == INDEX_NONE ? 0 : DestinationIndex);
 
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
 		TArray<uint8> Buffer;
+
 		FObjectWriter ObjectWriter(Buffer); // using FObjectWriter so that object properties will serialize correctly
 		FStructuredArchiveFromArchive StructuredWriter(ObjectWriter);
+
+		// set up all the flags to act as if we're serializing all of 'Owner' and the TPS is about to write the Src data.
+		FScopedObjectSerializeContext SerializeContext(Owner, ObjectWriter, Src.Path);
+
+		// enable overridable serialization
+		if (FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(Src.Object))
+		{
+			FOverridableSerializationLogic::Enable(OverriddenProperties);
+			for (const FEditPropertyChain::TDoubleLinkedListNode* Itr = Src.EventChain.GetHead(); Itr != Src.EventChain.GetTail(); Itr = Itr->GetNextNode())
+			{
+				ObjectWriter.PushSerializedProperty(Itr->GetValue(), Itr->GetValue()->IsEditorOnlyProperty());
+			}
+		}
+
 		// todo: handle static arrays
 		FPropertyTag WriteTag(const_cast<FProperty*>(SourceProperty), SourceIndex, (uint8*)SourceData);
 		StructuredWriter.GetSlot() << WriteTag;
-		WriteTag.SerializeTaggedProperty(StructuredWriter.GetSlot(), const_cast<FProperty*>(SourceProperty), (uint8*)SourceData, nullptr);
+		WriteTag.SerializeTaggedProperty(StructuredWriter.GetSlot(), const_cast<FProperty*>(SourceProperty), (uint8*)SourceData, (uint8*)SourceData);
+		if (FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(Src.Object))
+		{
+			FOverridableSerializationLogic::Disable();
+		}
 
+		return Buffer;
+	}
+
+	bool ReadFromBuffer(UObject* Owner, const FPropertyPathNameResolver& Dst, TArray<uint8> Buffer, bool bAllowNoConvert)
+	{
+		bool bResult = false;
+
+		FProperty* DestinationProperty = const_cast<FProperty*>(Dst.Value.Property);
+		void* DestinationContainer = Dst.Value.Container;
+		int32 DestinationIndex = Dst.Value.ArrayIndex;
+		void* DestinationData = DestinationProperty->ContainerPtrToValuePtr<void>(DestinationContainer, DestinationIndex == INDEX_NONE ? 0 : DestinationIndex);
+		
 		FObjectReader ObjectReader(Buffer);
 		FStructuredArchiveFromArchive StructuredReader(ObjectReader);
+
+		// set up all the flags to act as if we're serializing all of 'Owner' and the TPS is about to read the Dst data.
+		FScopedObjectSerializeContext ScopedSerializeContext(Owner, ObjectReader, Dst.Path);
+
+		// enable overridable serialization
+		if (FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(Dst.Object))
+		{
+			FOverridableSerializationLogic::Enable(OverriddenProperties);
+			for (const FEditPropertyChain::TDoubleLinkedListNode* Itr = Dst.EventChain.GetHead(); Itr != Dst.EventChain.GetTail(); Itr = Itr->GetNextNode())
+			{
+				ObjectReader.PushSerializedProperty(Itr->GetValue(), Itr->GetValue()->IsEditorOnlyProperty());
+			}
+		}
 
 		FPropertyTag ReadTag;
 		StructuredReader.GetSlot() << ReadTag;
@@ -98,13 +141,12 @@ namespace UE::Private
 		ReadTag.ArrayIndex = DestinationIndex;
 		ReadTag.Name = DestinationProperty->GetFName();
 
-		bool bResult = false;
-		switch (DestinationProperty->ConvertFromType(ReadTag, StructuredReader.GetSlot(), (uint8*)DestinationContainer, SourceProperty->GetOwnerStruct(), nullptr))
+		switch (DestinationProperty->ConvertFromType(ReadTag, StructuredReader.GetSlot(), (uint8*)DestinationContainer, Dst.Value.Struct, (uint8*)DestinationContainer))
 		{
 		case EConvertFromTypeResult::UseSerializeItem:
-			if (SourceProperty->GetID() == DestinationProperty->GetID())
+			if (bAllowNoConvert)
 			{
-				ReadTag.SerializeTaggedProperty(StructuredReader.GetSlot(), DestinationProperty, (uint8*)DestinationData, nullptr);
+				ReadTag.SerializeTaggedProperty(StructuredReader.GetSlot(), DestinationProperty, (uint8*)DestinationData, (uint8*)DestinationData);
 				bResult = true;
 			}
 			break;
@@ -117,6 +159,38 @@ namespace UE::Private
 			bResult = true;
 			break;
 		}
+
+		if (FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(Dst.Object))
+		{
+			FOverridableSerializationLogic::Disable();
+		}
+
+		return bResult;
+	}
+
+	// TODO: this method allows dangerous and narrowing conversions. That's fine for now because the user explicitly asked to do so but in the future it could be good
+	// to include a flag in the RedirectProperty params that specifies weather the user is ok with narrowing conversions
+	bool TryCopyOrConvert(const FPropertyPathNameResolver& Src, const FPropertyPathNameResolver& Dst)
+	{
+		const FProperty* SourceProperty = Src.Value.Property;
+		const void* SourceContainer = Src.Value.Container;
+		int32 SourceIndex = Src.Value.ArrayIndex;
+		FProperty* DestinationProperty = const_cast<FProperty*>(Dst.Value.Property);
+		void* DestinationContainer = Dst.Value.Container;
+		int32 DestinationIndex = Dst.Value.ArrayIndex;
+
+		const void* SourceData = SourceProperty->ContainerPtrToValuePtr<void>(SourceContainer, SourceIndex == INDEX_NONE ? 0 : SourceIndex);
+		void* DestinationData = DestinationProperty->ContainerPtrToValuePtr<void>(DestinationContainer, DestinationIndex == INDEX_NONE ? 0 : DestinationIndex);
+
+		UObject* Owner = Dst.Object;
+		if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(Dst.Object))
+		{
+			Owner = const_cast<UObject*>(Instance);
+		}
+
+		// attempt regular TPS conversion
+		TArray<uint8> Buffer = WriteToBuffer(Owner, Src);
+		bool bResult = ReadFromBuffer(Owner, Dst, Buffer, SourceProperty->GetID() == DestinationProperty->GetID());
 
 		if (!bResult)
 		{
@@ -156,14 +230,21 @@ namespace UE::Private
 			}
 		}
 
-		return bResult;
-	}
+		if (bResult)
+		{
+			UE::FInitializedPropertyValueState(Dst.Value.Struct, DestinationContainer).Set(DestinationProperty, DestinationIndex);
+			for (const FPropertyValueInContainer& Value : Dst.ContainerValues)
+			{
+				if (Value.IsDynamicContainerElement())
+				{
+					// elements of dynamic containers (like TArray) don't store Initialized property value state
+					continue;
+				}
+				UE::FInitializedPropertyValueState(Value.Struct, Value.Container).Set(Value.Property, Value.ArrayIndex);
+			}
+		}
 
-	bool TryCopyOrConvert(const FPropertyValueInContainer& SourceValue, const FPropertyValueInContainer& DestValue)
-	{
-		return TryCopyOrConvert(
-			SourceValue.Property, SourceValue.Container, SourceValue.ArrayIndex,
-			const_cast<FProperty*>(DestValue.Property), DestValue.Container, DestValue.ArrayIndex);
+		return bResult;
 	}
 
 	bool InferMisingTypeInfo(FPropertyTypeName& Type, UStruct*& CurrentStruct)
@@ -296,6 +377,119 @@ namespace UE::Private
 		}
 		return false;
 	}
+
+	// When performing a copy from a struct to another struct we may need to create unknown properties in the new location. This occurs when either the struct types
+	// differ, or when the old struct has unknown properties that the new one doesn't. This method is called before ReinstanceWithCachedUnknownPropertyTree to grow
+	// the property tree to fit the desired unknown properties.
+	// 
+	// To determine which unknown properties need to be added to the tree, we'll set up a serialization pass that copies the struct into a temp location but turn on
+	// property tree collection flags in the serialization context. This will automatically grow the tree to fit the mismatched data.
+	void AnticipateUnknownPropertiesForTypeConversion(const TSharedPtr<FPropertyPathNameTree>& UnknownPropertyTree, const FPropertyPathNameResolver& SrcValue, FPropertyPathName DstPath)
+	{
+		const FPropertyTypeName& SrcType = SrcValue.Path.GetSegment(SrcValue.Path.GetSegmentCount() - 1).Type;
+		const FPropertyTypeName& DstType = DstPath.GetSegment(DstPath.GetSegmentCount() - 1).Type;
+
+		// for now this method only handles converting structs
+		if (SrcType.GetName() != NAME_StructProperty || DstType.GetName() != NAME_StructProperty)
+		{
+			return;
+		}
+
+		// if types don't match, we'll need to attempt serializing and see if any unknown properties were discovered
+		FProperty* SrcProperty = const_cast<FProperty*>(SrcValue.Value.Property);
+		const void* SourceData = SrcProperty->ContainerPtrToValuePtr<void>(SrcValue.Value.Container, SrcValue.Value.ArrayIndex == INDEX_NONE ? 0 : SrcValue.Value.ArrayIndex);
+		
+		UObject* Owner = SrcValue.Object;
+		if (const UObject* Instance = UE::FPropertyBagRepository::Get().FindInstanceForDataObject(SrcValue.Object))
+		{
+			Owner = const_cast<UObject*>(Instance);
+		}
+
+		// WRITE TO BUFFER
+		TArray<uint8> Buffer = WriteToBuffer(Owner, SrcValue);
+
+		// READ FROM BUFFER into a temp location
+		{
+			FObjectReader ObjectReader(Buffer);
+			FStructuredArchiveFromArchive StructuredReader(ObjectReader);
+			FScopedObjectSerializeContext ScopedSerializeContext(Owner, ObjectReader, DstPath);
+
+			FPropertyTag ReadTag;
+			StructuredReader.GetSlot() << ReadTag;
+			ReadTag.ArrayIndex = DstPath.GetSegment(DstPath.GetSegmentCount() - 1).Index;
+			ReadTag.Name = DstType.GetName();
+
+			TUniquePtr<FField> DstField(FField::TryConstruct(DstType.GetName(), nullptr, ReadTag.Name, RF_NoFlags));
+			FProperty* DstProperty = CastField<FProperty>(DstField.Get());
+			if (!(DstProperty && DstProperty->LoadTypeName(DstType, &ReadTag)))
+			{
+				return;
+			}
+			DstProperty->Link(ObjectReader);
+			ReadTag.SetProperty(DstProperty);
+			void* DestinationData = DstProperty->AllocateAndInitializeValue();
+
+			// because the ScopedSerializeContext has enabled unknown property tracking, the unknown property tree has now grown to include any needed unknown properties
+			ReadTag.SerializeTaggedProperty(StructuredReader.GetSlot(), DstProperty, (uint8*)DestinationData, nullptr);
+			DstProperty->DestroyAndFreeValue(DestinationData);
+		}
+	}
+
+	static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
+
+	// Compare unknown property tree with the override set. If there's a branch that's not overridden but still in the tree, it should be pruned because
+	// it's no longer needed given that the non-overridden properties won't get saved.
+	void PruneUnknownPropertyTree(FPropertyPathNameTree* UnknownPropertyTree, const UStruct* Struct, const FOverriddenPropertyNode* Overrides)
+	{
+		TArray<FPropertyPathName> PathsToRemove;
+		auto PushPathToRemove = [&PathsToRemove](const FPropertyPathNameSegment& Segment) {
+			FPropertyPathName SubPath;
+			SubPath.Push(Segment);
+			PathsToRemove.Add(SubPath);
+			};
+
+		for (UE::FPropertyPathNameTree::FConstIterator Itr = UnknownPropertyTree->CreateConstIterator(); Itr; ++Itr)
+		{
+			const FProperty* Property = UE::FindPropertyByNameAndTypeName(Struct, Itr.GetName(), Itr.GetType());
+			if (!Property)
+			{
+				PushPathToRemove({ Itr.GetName(), Itr.GetType() });
+				continue;
+			}
+
+			// const cast needed because there's no non-const iterator. I'm being very careful to not iterate and modify at the same time so this is fine.
+			FPropertyPathNameTree* SubTree = const_cast<FPropertyPathNameTree*>(Itr.GetNode().GetSubTree());
+			const FStructProperty* AsStructProperty = CastField<FStructProperty>(Property);
+			const FOverriddenPropertyNode* FoundOverride = Overrides->GetSubPropertyNodes().FindByKey(FOverriddenPropertyNodeID(Property));
+			if (!FoundOverride)
+			{
+				PushPathToRemove({ Itr.GetName(), Itr.GetType() });
+				continue;
+			}
+
+			// recurse into struct properties with children
+			if (SubTree && !SubTree->IsEmpty() && AsStructProperty)
+			{
+				PruneUnknownPropertyTree(SubTree, AsStructProperty->Struct, FoundOverride);
+			}
+
+			// TODO: should we handle other containers here?
+
+			// prune overridden leaves if they aren't marked as loose
+			if (!SubTree || SubTree->IsEmpty())
+			{
+				if (!Property->GetBoolMetaData(NAME_IsLooseMetadata))
+				{
+					PushPathToRemove({ Itr.GetName(), Itr.GetType() });
+				}
+				continue;
+			}
+		}
+		for (FPropertyPathName& Path : PathsToRemove)
+		{
+			UnknownPropertyTree->Remove(Path);
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -337,6 +531,15 @@ namespace UE::Private::IDT
 			// create a new IDO with the modified property tree
 			TObjectPtr<UObject> OldIDO = IDO;
 			IDO = UE::FPropertyBagRepository::Get().ReinstanceWithCachedUnknownPropertyTree(Owner);
+
+			// Cull nodes in the UnknownPropertyTree if they're not overridden
+			if (const FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(IDO))
+			{
+				if (const FOverriddenPropertyNode* OverrideTree = OverriddenProperties->GetOverriddenPropertyNode(nullptr))
+				{
+					PruneUnknownPropertyTree(UnknownPropertyTree.Get(), IDO->GetClass(), OverrideTree);
+				}
+			}
 
 #if WITH_EDITOR
 			FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({ {OldIDO, IDO} });
@@ -393,17 +596,7 @@ namespace UE::Private::IDT
 				return ETransformResult::Continue;
 			}
 
-			// clear override(s) on souce value(s)
-			while (SrcValue)
-			{
-				TSharedPtr<FPropertyChangedChainEvent> ClearOverrideChangeEvent;
-				SrcValue.BuildChangeEvent(ClearOverrideChangeEvent, EPropertyChangeType::ResetToDefault);
-				UE::SendClearOverriddenPropertyEvent(IDO, *ClearOverrideChangeEvent, ClearOverrideChangeEvent->PropertyChain);
-				SrcValue.Next();
-			}
-			// reset source value to the beginning of the iteration list (needed in the case of wildcards)
-			SrcValue.Reset();
-			check(SrcValue);
+			AnticipateUnknownPropertiesForTypeConversion(UnknownPropertyTree, SrcValue, DstPath);
 
 			// create a new IDO with the modified property tree
 			TObjectPtr<UObject> OldIDO = IDO;
@@ -420,8 +613,12 @@ namespace UE::Private::IDT
 
 				// copy property from SrcValue to DstIDOValue (note that because we're using change events, the value will be changed in the instance as well)
 				IDO->PreEditChange(DstIdoChangeEvent->PropertyChain);
-				TryCopyOrConvert(SrcValue.Value, DstIDOValue.Value);
+				TryCopyOrConvert(SrcValue, DstIDOValue);
 				IDO->PostEditChangeChainProperty(*DstIdoChangeEvent);
+
+				TSharedPtr<FPropertyChangedChainEvent> ClearOverrideChangeEvent;
+				SrcValue.BuildChangeEvent(ClearOverrideChangeEvent, EPropertyChangeType::ResetToDefault);
+				UE::SendClearOverriddenPropertyEvent(IDO, *ClearOverrideChangeEvent, ClearOverrideChangeEvent->PropertyChain);
 
 				/*
 					because containers may contain more than one instance of a struct being redirected, we redirect them all by using wildcards in the path. 
@@ -435,6 +632,15 @@ namespace UE::Private::IDT
 			// this should never fail unless a user has used wildcards in the path they manually wrote into the IDT
 			ensureMsgf(!SrcValue && !DstIDOValue, TEXT("An IDT ran that operates on every element of a container but the source and destination had a " 
 				"different number of elements! This may have caused corruption in your data. Save at your own risk."));
+
+			// Cull nodes in the UnknownPropertyTree if they're not overridden
+			if (const FOverriddenPropertySet* OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(IDO))
+			{
+				if (const FOverriddenPropertyNode* OverrideTree = OverriddenProperties->GetOverriddenPropertyNode(nullptr))
+				{
+					PruneUnknownPropertyTree(UnknownPropertyTree.Get(), IDO->GetClass(), OverrideTree);
+				}
+			}
 
 #if WITH_EDITOR
 			FCoreUObjectDelegates::OnObjectsReinstanced.Broadcast({ {OldIDO, IDO} });
