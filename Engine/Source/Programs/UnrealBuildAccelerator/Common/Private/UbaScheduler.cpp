@@ -1318,7 +1318,7 @@ namespace uba
 			StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
 			SCOPED_FUTEX(m_processesLock, l);
 			bool res = m_processes.erase(key) == 1;
-			UBA_ASSERT(res);(void)res;
+			UBA_ASSERTF(res, TC("Tried to erase local process from process list but can't find it (%s)"), info.GetDescription());(void)res;
 		}
 	}
 
