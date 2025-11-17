@@ -63,7 +63,7 @@ inline void InitStaticUniformBufferSlots(FRHIShaderData* ShaderData)
 
 template <typename TApplyFunction>
 void ApplyStaticUniformBuffers(
-	FRHIShader* Shader,
+	const FRHIShader* Shader,
 	const TArray<FRHIUniformBuffer*>& UniformBuffers,
 	TApplyFunction&& ApplyFunction
 )
@@ -94,7 +94,7 @@ void ApplyStaticUniformBuffers(
 template <typename TRHIContext, typename TRHIShader>
 void ApplyStaticUniformBuffers(
 	TRHIContext* CommandContext,
-	TRHIShader* Shader,
+	const TRHIShader* Shader,
 	const TArray<FRHIUniformBuffer*>& UniformBuffers)
 {
 	ApplyStaticUniformBuffers(Shader, UniformBuffers,

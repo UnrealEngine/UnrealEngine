@@ -270,7 +270,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, ER
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 	PendingComputeState = new FVulkanPendingComputeState(Device);
 
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FVulkanParallelRenderPassInfo* InParallelRenderPassInfo)
@@ -285,7 +285,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	// Only graphic commands can be used
 	PendingGfxState = new FVulkanPendingGfxState(Device);
 
-	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
 void FVulkanCommandListContext::NotifyDeletedRenderTarget(VkImage Image)
@@ -709,10 +709,10 @@ void FVulkanCommandListContext::ApplyShaderBindingLayout(VkShaderStageFlags Shad
 		uint32 UBBindlessIndices[FRHIShaderBindingLayout::MaxUniformBufferEntries];
 		for (uint32 Index = 0; Index < ShaderBindingLayout->GetNumUniformBufferEntries(); ++Index)
 		{
-			checkf(GlobalUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
+			checkf(StaticUniformBuffers[Index], TEXT("Missing static uniform buffer for shader binding layout (%s)."),
 				*ShaderBindingLayout->GetUniformBufferEntry(Index).LayoutName);
 
-			FVulkanUniformBuffer* StaticUniformBuffer = ResourceCast(GlobalUniformBuffers[Index]);
+			FVulkanUniformBuffer* StaticUniformBuffer = ResourceCast(StaticUniformBuffers[Index]);
 			const FRHIDescriptorHandle BindlessHandle = StaticUniformBuffer->GetBindlessHandle();
 			check(BindlessHandle.IsValid());
 

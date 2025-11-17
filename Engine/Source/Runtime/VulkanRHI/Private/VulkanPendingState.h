@@ -213,12 +213,6 @@ public:
 		CurrentPipeline->Bind(CmdBuffer);
 	}
 
-	template<bool bDynamic>
-	void SetUniformBuffer(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanUniformBuffer* UniformBuffer)
-	{
-		CurrentState->SetUniformBuffer<bDynamic>(DescriptorSet, BindingIndex, UniformBuffer);
-	}
-
 	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
 		return CurrentState->GetUniformBuffers(Stage);
