@@ -10,7 +10,7 @@ public class SSL : ModuleRules
 		{
 			return
 				Target.Platform == UnrealTargetPlatform.Mac ||
-				Target.Platform == UnrealTargetPlatform.Win64 ||
+				Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) ||
 				Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) ||
 				Target.Platform == UnrealTargetPlatform.IOS ||
 				Target.Platform == UnrealTargetPlatform.Android;
@@ -44,7 +44,7 @@ public class SSL : ModuleRules
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
 
-			if (Target.Platform == UnrealTargetPlatform.Win64)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
 				PublicSystemLibraries.Add("crypt32.lib");
 			}
