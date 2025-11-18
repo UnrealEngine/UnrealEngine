@@ -1511,14 +1511,6 @@ void SContentBrowser::PrepareToSyncItems(TArrayView<const FContentBrowserItem> I
 		bSomePluginPathFiltersChanged = true;
 		bRepopulate = true;
 	}
-
-	// Check to see if any item paths don't exist (this can happen if we haven't ticked since the path was created)
-	if (!bRepopulate)
-	{
-		bRepopulate = Algo::AnyOf(ItemsToSync, [this](const FContentBrowserItem& Item) {
-			return Item.IsFolder() && !LegacyContentSourceWidgets->PathViewPtr->DoesItemExist(Item.GetVirtualPath());
-		});
-	}
 	
 	if (bDisableFiltersThatHideAssets)
 	{
@@ -2253,17 +2245,12 @@ void SContentBrowser::SetSelectedPaths(const TArray<FString>& FolderPaths, bool 
 
 		if (bNeedsRefresh)
 		{
-			LegacyContentSourceWidgets->PathViewPtr->RequestPopulation(FSimpleMulticastDelegate::FDelegate::CreateSPLambda(this, [this, NormalizedFolderPaths]()
-				{
-					LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
-				}));
+			LegacyContentSourceWidgets->PathViewPtr->RequestPopulation();	
 			LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
 		}
-		else
-		{
-			LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
-		}
 
+		// Need to set selected paths on PathViewPtr here even if we just called RequestPopulation above because PathSelected below expects it to be set 
+		LegacyContentSourceWidgets->PathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
 		LegacyContentSourceWidgets->FavoritePathViewPtr->SetSelectedPaths(NormalizedFolderPaths);
 		PathSelected(NormalizedFolderPaths[0]);
 	}
