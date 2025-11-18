@@ -530,16 +530,11 @@ void FFXSystem::PreRender(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneVie
 				SCOPED_DRAW_EVENT(RHICmdList, GPUParticles_PreRender);
 				UpdateMultiGPUResources(RHICmdList);
 
-				PrepareGPUSimulation(RHICmdList);
 				SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::Main, {}, nullptr);
-				FinalizeGPUSimulation(RHICmdList);
 
 				if (IsParticleCollisionModeSupported(GetShaderPlatform(), PCM_DistanceField))
 				{
-					PrepareGPUSimulation(RHICmdList);
 					SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::CollisionDistanceField, ViewUniformBuffer, GlobalDistanceFieldParameterData);
-					//particles rendered during basepass may need to read pos/velocity buffers; must finalize unless we know for sure that nothing in base pass will read it.
-					FinalizeGPUSimulation(RHICmdList);
 				}
 			}
 		);
@@ -562,9 +557,7 @@ void FFXSystem::PostRenderOpaque(FRDGBuilder& GraphBuilder, TConstStridedView<FS
 			[this, ViewUniformBuffer](FRHICommandListImmediate& RHICmdList)
 			{
 				SCOPED_DRAW_EVENT(RHICmdList, GPUParticles_PostRenderOpaque);
-				PrepareGPUSimulation(RHICmdList);
 				SimulateGPUParticles(RHICmdList, EParticleSimulatePhase::CollisionDepthBuffer, ViewUniformBuffer, nullptr);
-				FinalizeGPUSimulation(RHICmdList);
 			}
 		);
 	}

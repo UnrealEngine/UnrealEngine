@@ -270,9 +270,6 @@ public:
 	 */
 	bool AddSortedGPUSimulation(FRHICommandListBase& RHICmdList, FParticleSimulationGPU* Simulation, const FVector& ViewOrigin, bool bIsTranslucent, FGPUSortManager::FAllocationInfo& OutInfo);
 
-	void PrepareGPUSimulation(FRHICommandListImmediate& RHICmdList);
-	void FinalizeGPUSimulation(FRHICommandListImmediate& RHICmdList);
-
 	/** Get the shared SortManager, used in the rendering loop to call FGPUSortManager::OnPreRender() and FGPUSortManager::OnPostRenderOpaque() */
 	virtual FGPUSortManager* GetGPUSortManager() const override;
 
