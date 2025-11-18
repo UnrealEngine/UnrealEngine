@@ -437,3 +437,65 @@ struct FRigVMFunction_MathBoolToInteger : public FRigVMFunction_MathBoolBase
 	UPROPERTY(meta= (Output))
 	int32 Result;
 };
+
+/**
+* Returns true if any item in the array is true
+*/
+USTRUCT(meta = (DisplayName = "Any", Keywords = "Any"))
+struct FRigVMFunction_MathBoolAny : public FRigVMFunction_MathBoolBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathBoolAny()
+	{
+		Array.Reset();
+		Result = false;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	//The input array
+	UPROPERTY(meta = (Input))
+	TArray<bool> Array;
+
+	//The resulting value. False if input array is empty
+	UPROPERTY(meta = (Output))
+	bool Result;
+
+	//True if the array is empty
+	UPROPERTY(meta = (Output))
+	bool IsEmpty;
+
+};
+
+/**
+* Returns true if all the items in the array are true
+*/
+USTRUCT(meta = (DisplayName = "All", Keywords = "All"))
+struct FRigVMFunction_MathBoolAll : public FRigVMFunction_MathBoolBase
+{
+	GENERATED_BODY()
+
+	FRigVMFunction_MathBoolAll()
+	{
+		Array.Reset();
+		Result = false;
+	}
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	//The input array
+	UPROPERTY(meta = (Input))
+	TArray<bool> Array;
+
+	//The resulting value. True if input array is empty
+	UPROPERTY(meta = (Output))
+	bool Result;
+
+	//True if the array is empty
+	UPROPERTY(meta = (Output))
+	bool IsEmpty;
+
+};

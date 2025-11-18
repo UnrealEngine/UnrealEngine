@@ -132,3 +132,27 @@ FRigVMFunction_MathBoolToInteger_Execute()
 {
 	Result = Value ? 1 : 0;
 }
+
+FRigVMFunction_MathBoolAny_Execute()
+{
+	Result = false;
+	for (const bool& Item : Array)
+	{
+		if (Item)
+		{
+			Result = true;
+			break;
+		}
+	}
+	IsEmpty = Array.IsEmpty();
+}
+
+FRigVMFunction_MathBoolAll_Execute()
+{
+	Result = true;
+	for (const bool& Item : Array)
+	{
+		Result &= Item;
+	}
+	IsEmpty = Array.IsEmpty();
+}
