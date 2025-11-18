@@ -569,15 +569,15 @@ struct FLightingChannels
 	{}
 
 	/** Default channel for all primitives and lights. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel0:1;
 
 	/** First custom channel */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel1:1;
 
 	/** Second custom channel */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Channels)
+	UPROPERTY(Interp, EditAnywhere, BlueprintReadOnly, Category=Channels)
 	uint8 bChannel2:1;
 };
 
