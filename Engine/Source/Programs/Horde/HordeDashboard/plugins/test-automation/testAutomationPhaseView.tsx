@@ -57,7 +57,7 @@ const TestPhaseExpandPane: React.FC<{ phase: TestPhaseStatus, onEventsLoaded?: (
     useEffect(() => {
         // query phase data
         setSessionId(undefined);
-        handler.queryPhase(phase, handler.stream!).then(() => {
+        handler.queryPhase(phase, phase.testSession?.streamId ?? handler.stream!).then(() => {
             setComparison(comparisonContext.isEnable);
             setSessionId(phase.session?.id ?? "");
             if (!phase.session) {
