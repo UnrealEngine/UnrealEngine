@@ -937,13 +937,15 @@ void TextureHelper::RawFromResource_Tiled(FTextureRHIRef ResourceRHI, const Buff
 		return;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	uint32 stride;
-	const uint8* SrcData = (const uint8*)RHILockTexture2D(ResourceRHI, 0, RLM_ReadOnly, stride, false);
+	const uint8* SrcData = (const uint8*)RHICmdList.LockTexture2D(ResourceRHI, 0, RLM_ReadOnly, stride, false);
 	size_t srcDataLength = Desc.Size();
 
 	RawFromMem_Tiled(SrcData, srcDataLength, Desc, TileSizeX, TileSizeY, Tiles);
 
-	RHIUnlockTexture2D(ResourceRHI, 0, false);
+	RHICmdList.UnlockTexture2D(ResourceRHI, 0, false);
 }
 
 BufferFormat TextureHelper::FindOptimalSupportedFormat(BufferFormat SrcFormat)

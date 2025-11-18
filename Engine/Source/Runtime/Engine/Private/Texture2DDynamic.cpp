@@ -105,8 +105,10 @@ void FTexture2DDynamicResource::WriteRawToTexture_RenderThread(TArrayView64<cons
 		return;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	uint32 DestStride = 0;
-	uint8* DestData = reinterpret_cast<uint8*>(RHILockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestStride, false, false));
+	uint8* DestData = reinterpret_cast<uint8*>(RHICmdList.LockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestStride, false, false));
 
 
 	for (uint32 y = 0; y < Height; y++)
@@ -125,7 +127,7 @@ void FTexture2DDynamicResource::WriteRawToTexture_RenderThread(TArrayView64<cons
 		}
 	}
 
-	RHIUnlockTexture2D(Texture2DRHI, 0, false, false);
+	RHICmdList.UnlockTexture2D(Texture2DRHI, 0, false, false);
 }
 
 #endif
