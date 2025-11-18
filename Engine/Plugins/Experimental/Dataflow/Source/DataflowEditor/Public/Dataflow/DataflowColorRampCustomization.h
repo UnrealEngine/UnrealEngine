@@ -13,8 +13,22 @@ namespace UE::Dataflow
 		/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 		DATAFLOWEDITOR_API static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
-		/** IDetailCustomization interface */
+		//~ Begin - IPropertyTypeCustomization interface
 		DATAFLOWEDITOR_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> /*StructPropertyHandle*/, IDetailChildrenBuilder& /*ChildBuilder*/, IPropertyTypeCustomizationUtils& /*CustomizationUtils*/) override {}
+		//~ End - IPropertyTypeCustomization interface
+	};
+
+	class FDataflowLinearColorRampCustomization : public IPropertyTypeCustomization
+	{
+	public:
+
+		/** Makes a new instance of this detail layout class for a specific detail view requesting it */
+		DATAFLOWEDITOR_API static TSharedRef<IPropertyTypeCustomization> MakeInstance();
+
+		//~ Begin - IPropertyTypeCustomization interface
+		DATAFLOWEDITOR_API virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+		virtual void CustomizeChildren(TSharedRef<IPropertyHandle> /*StructPropertyHandle*/, IDetailChildrenBuilder& /*ChildBuilder*/, IPropertyTypeCustomizationUtils& /*CustomizationUtils*/) override {}
+		//~ End - IPropertyTypeCustomization interface
 	};
 }

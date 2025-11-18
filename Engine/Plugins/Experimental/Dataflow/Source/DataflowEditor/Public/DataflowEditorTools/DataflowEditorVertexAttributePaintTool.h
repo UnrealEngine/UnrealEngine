@@ -179,11 +179,14 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 
 	// Color ramp to use when the color mode is set to "Ramp"
 	UPROPERTY()
-	FDataflowColorRamp ColorRamp;
+	FDataflowLinearColorRamp ColorRamp;
+
+	UPROPERTY()
+	TArray<FDataflowLinearColorRamp> ColorRampPresets;
 
 	// Used by UI customization 
-	FDataflowColorCurveOwner GreyScaleColorRamp;
-	FDataflowColorCurveOwner WhiteColorRamp;
+	FDataflowLinearColorRamp GreyScaleColorRamp;
+	FDataflowLinearColorRamp WhiteColorRamp;
 };
 
 USTRUCT()
@@ -242,6 +245,8 @@ public:
 
 	UPROPERTY(config)
 	FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigRelax;
+
+	void ResetColorRamp();
 
 private:
 	void CreateDefaultColorRamp();

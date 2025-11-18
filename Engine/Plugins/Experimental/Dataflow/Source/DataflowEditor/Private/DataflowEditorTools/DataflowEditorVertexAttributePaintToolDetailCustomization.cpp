@@ -10,9 +10,10 @@
 #include "DetailWidgetRow.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "SColorGradientEditor.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SSpinBox.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Drawing/MeshElementsVisualizer.h"
@@ -134,12 +135,175 @@ namespace UE::Dataflow::Editor
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+
+	TSharedRef<SWidget> FVertexAttributePaintToolDetailCustomization::BuildColorRampMenu() const
+	{
+		const bool bShouldCloseWindowAfterMenuSelection = true;
+		const bool bCloseSelfOnly = true;
+		const bool bSearchable = false;
+		FMenuBuilder MenuBuilder(true, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable);
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ColorRampOperations", "Color Ramp"));
+		{
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("ColorRamp_ResetToDefault_Label", "Reset to default"),
+				LOCTEXT("ColorRamp_ResetToDefault_Tooltip", "Reset the ramp to its default"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakToolProperties = ToolProperties]()
+						{
+							if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+							{
+								ToolProperties->ResetColorRamp();
+								ToolProperties->SaveConfig();
+
+								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+							}
+						}),
+					FCanExecuteAction()
+				)
+			);
+
+			MenuBuilder.AddMenuEntry
+			(
+				LOCTEXT("ColorRamp_AddToPresets_Label", "Add to presets"),
+				LOCTEXT("ColorRamp_AddToPresets_Tooltip", "Add current ramp to presets"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([WeakToolProperties = ToolProperties]()
+						{
+							if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+							{
+								ToolProperties->DisplayProperties.ColorRampPresets.Add(ToolProperties->DisplayProperties.ColorRamp);
+								ToolProperties->SaveConfig();
+
+								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+							}
+						}),
+					FCanExecuteAction()
+				)
+			);
+		}
+		MenuBuilder.EndSection();
+
+		auto MakeColorRampPresetWidget =
+			[WeakToolProperties = ToolProperties](int32 PresetIndex)
+			{
+				TSharedRef<SColorGradientEditor> GradientEditor = SNew(SColorGradientEditor)
+					.ViewMinInput(0.0f)
+					.ViewMaxInput(1.0f)
+					.ClampStopsToViewRange(true)
+					.DrawColorAndAlphaSeparate(false)
+					.IsEditingEnabled(false)
+					.HideStops(true)
+					.DesiredSizeOverride(FVector2D{ 256, 32 })
+					;
+
+				if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+				{
+					GradientEditor->SetCurveOwner(&ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex]);
+				}
+
+				return SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.OnClicked_Lambda(
+					[WeakToolProperties, PresetIndex]()
+					{
+						if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+						{
+							if (ToolProperties->DisplayProperties.ColorRampPresets.IsValidIndex(PresetIndex))
+							{
+								ToolProperties->DisplayProperties.ColorRamp = ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex];
+								ToolProperties->SaveConfig();
+
+								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+
+								FSlateApplication::Get().DismissAllMenus();
+							}
+						}
+						return FReply::Handled();
+					})
+					[
+						GradientEditor
+					]
+					;
+			};
+
+		auto MakeColorRampPresetButton =
+			[WeakToolProperties = ToolProperties](int32 PresetIndex)
+			{
+				return SNew(SButton)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.ToolTipText(LOCTEXT("ColorRamp_PresetDelete_Tooltip", "Delete this preset from preset list."))
+					.OnClicked_Lambda(
+					[WeakToolProperties, PresetIndex]()
+					{
+						if (TStrongObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties = WeakToolProperties.Pin())
+						{
+							if (ToolProperties->DisplayProperties.ColorRampPresets.IsValidIndex(PresetIndex))
+							{
+								ToolProperties->DisplayProperties.ColorRampPresets.RemoveAt(PresetIndex);
+								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));
+								ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+								ToolProperties->SaveConfig();
+
+								FSlateApplication::Get().DismissAllMenus();
+							}
+						}
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete").GetIcon())
+						//.DesiredSizeOverride(FVector2D(24.0, 24.f))
+					]
+					;
+			};
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ColorRampPreset", "Presets"));
+		{
+			const int32 NumPresets = ToolProperties->DisplayProperties.ColorRampPresets.Num();
+			for (int32 PresetIndex = 0; PresetIndex < NumPresets; ++PresetIndex)
+			{
+				TSharedRef<SWidget> ColorRampPresetWidget = MakeColorRampPresetWidget(PresetIndex);
+				TSharedRef<SWidget> ColorRampPresetButton = MakeColorRampPresetButton(PresetIndex);
+
+				TSharedRef<SWidget> ColorRampPresetCombinedWidget =
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.Padding(2.f)
+					.AutoWidth()
+					[
+						ColorRampPresetWidget
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(2.f)
+					.AutoWidth()
+					[
+						ColorRampPresetButton
+					];
+	
+				MenuBuilder.AddWidget(ColorRampPresetCombinedWidget, FText::GetEmpty());
+			}
+		}
+		MenuBuilder.EndSection();
+
+		return MenuBuilder.MakeWidget();
+	}
+
 	void FVertexAttributePaintToolDetailCustomization::AddColorRampRow(IDetailCategoryBuilder& EditModeCategory) const
 	{
 		auto MakeColorRampWidget =
 			[](
 				EDataflowEditorToolColorMode ColorMode, 
-				FCurveOwnerInterface* CurveOwner,
+				FDataflowLinearColorRamp* ColorRamp,
 				TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties
 				)
 			{
@@ -160,12 +324,21 @@ namespace UE::Dataflow::Editor
 								: EVisibility::Collapsed;
 						})
 					;
-				if (ToolProperties.IsValid())
+				if (ToolProperties.IsValid() && ColorRamp)
 				{
-					GradientEditor->SetCurveOwner(CurveOwner);
+					GradientEditor->SetCurveOwner(ColorRamp);
 				}
 				return GradientEditor;
 			};
+
+		auto MakeColorRampOptionMenuWidget = [this]()
+		{
+			return SNew(SComboButton)
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
+				.ForegroundColor(FSlateColor::UseStyle())
+				.ToolTipText(LOCTEXT("ColorRampOptionMenuToolTip", "Color Ramp Options Menu"))
+				.OnGetMenuContent(this, &FVertexAttributePaintToolDetailCustomization::BuildColorRampMenu);
+		};
 
 		if (ToolProperties.IsValid())
 		{
@@ -173,7 +346,9 @@ namespace UE::Dataflow::Editor
 				MakeColorRampWidget(EDataflowEditorToolColorMode::Greyscale, &ToolProperties->DisplayProperties.GreyScaleColorRamp, ToolProperties);
 
 			TSharedRef<SColorGradientEditor> CustomRampWidget =
-				MakeColorRampWidget(EDataflowEditorToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp.ColorRamp, ToolProperties);
+				MakeColorRampWidget(EDataflowEditorToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp, ToolProperties);
+
+			TSharedRef<SComboButton> CustomRampWidgetOptionMenu = MakeColorRampOptionMenuWidget();
 
 			TSharedRef<SColorGradientEditor> MaterialRampWidget =
 				MakeColorRampWidget(EDataflowEditorToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
@@ -190,7 +365,19 @@ namespace UE::Dataflow::Editor
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					CustomRampWidget
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.Padding(2.f)
+					.FillWidth(1.0f)
+					[
+						CustomRampWidget
+					]
+					+ SHorizontalBox::Slot()
+					.Padding(2.f)
+					.AutoWidth()
+					[
+						CustomRampWidgetOptionMenu
+					]
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()

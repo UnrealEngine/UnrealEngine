@@ -72,16 +72,17 @@ namespace FColorGradientEditorGeometry
 			FSlateLayoutTransform(FVector2D(0.0f, WidgetGeometry.GetLocalSize().Y - HandleHeight)) );
 	}
 
-	FGeometry GetGradientAreaPaintGeometry( const FGeometry& WidgetGeometry )
+	FGeometry GetGradientAreaPaintGeometry( const FGeometry& WidgetGeometry, bool bHideStops = false)
 	{
 		return WidgetGeometry.MakeChild(
-			FVector2D( WidgetGeometry.GetLocalSize().X - HandleWidth, WidgetGeometry.GetLocalSize().Y - (2 * HandleHeight) ),
-			FSlateLayoutTransform(FVector2D(HandleWidth / 2, HandleHeight)) );
+			FVector2D( WidgetGeometry.GetLocalSize().X - (bHideStops ? 0: HandleWidth), WidgetGeometry.GetLocalSize().Y - (bHideStops ? 0 : (2 * HandleHeight)) ),
+			bHideStops? FSlateLayoutTransform(): FSlateLayoutTransform(FVector2D(HandleWidth / 2, HandleHeight)) 
+		);
 	}
 
-	FTrackScaleInfo GetTimeScaleForWidgetGeometry(const FGeometry& WidgetGeometry, float ViewMinInput, float ViewMaxInput)
+	FTrackScaleInfo GetTimeScaleForWidgetGeometry(const FGeometry& WidgetGeometry, float ViewMinInput, float ViewMaxInput, bool bHideStops = false)
 	{
-		return FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, GetGradientAreaPaintGeometry(WidgetGeometry).GetLocalSize());
+		return FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, GetGradientAreaPaintGeometry(WidgetGeometry, bHideStops).GetLocalSize());
 	}
 
 	FTrackScaleInfo GetTimeScaleForAreaPaintGeomtry(const FGeometry& AreaGeometry, float ViewMinInput, float ViewMaxInput)
@@ -89,9 +90,9 @@ namespace FColorGradientEditorGeometry
 		return FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, AreaGeometry.GetLocalSize());
 	}
 
-	float GetTimeForAbsolutePosition(const FGeometry& WidgetGeometry, float ViewMinInput, float ViewMaxInput, const FVector2D& AbsolutePosition)
+	float GetTimeForAbsolutePosition(const FGeometry& WidgetGeometry, float ViewMinInput, float ViewMaxInput, bool bHideStops, const FVector2D& AbsolutePosition)
 	{
-		FGeometry GradientAreaPaintGeometry = GetGradientAreaPaintGeometry(WidgetGeometry);
+		FGeometry GradientAreaPaintGeometry = GetGradientAreaPaintGeometry(WidgetGeometry, bHideStops);
 		FTrackScaleInfo TimeScaleInfo = FTrackScaleInfo(ViewMinInput, ViewMaxInput, 0.0f, 1.0f, GradientAreaPaintGeometry.GetLocalSize());
 		return TimeScaleInfo.LocalXToInput(GradientAreaPaintGeometry.AbsoluteToLocal(AbsolutePosition).X);
 	}
@@ -199,6 +200,15 @@ void FGradientStopMark::SetTime( float NewTime, FCurveOwnerInterface& CurveOwner
 	Time = NewTime;
 }
 
+SColorGradientEditor::SColorGradientEditor()
+	: DesiredSizeOverride(*this)
+{}
+
+bool SColorGradientEditor::ShouldHideStops() const
+{
+	return (bRequestHideStops.Get() && !IsEditingEnabled.Get());
+}
+
 void SColorGradientEditor::Construct( const FArguments& InArgs )
 {
 	IsEditingEnabled = InArgs._IsEditingEnabled;
@@ -211,6 +221,8 @@ void SColorGradientEditor::Construct( const FArguments& InArgs )
 	bDraggingStop = false;
 	DistanceDragged = 0.0f;
 	ContextMenuPosition = FVector2D::ZeroVector;
+	DesiredSizeOverride.Assign(*this, InArgs._DesiredSizeOverride);
+	bRequestHideStops = InArgs._HideStops;
 }
 
 int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
@@ -219,10 +231,12 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 
 	if( CurveOwner )
 	{
+		const bool bHideStops = ShouldHideStops();
+
 		// Split the geometry into areas for stops and the gradient
 		FGeometry ColorMarkAreaGeometry = FColorGradientEditorGeometry::GetColorMarkAreaPaintGeometry( AllottedGeometry );
 		FGeometry AlphaMarkAreaGeometry = FColorGradientEditorGeometry::GetAlphaMarkAreaPaintGeometry( AllottedGeometry );
-		FGeometry GradientAreaGeometry = FColorGradientEditorGeometry::GetGradientAreaPaintGeometry( AllottedGeometry );
+		FGeometry GradientAreaGeometry = FColorGradientEditorGeometry::GetGradientAreaPaintGeometry( AllottedGeometry , bHideStops);
 
 		bool bEnabled = ShouldBeEnabled( bParentEnabled );
 		ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
@@ -274,14 +288,14 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 		}
 			
 		// Sample the curve every 2 units.  THe curve could be non-linear so sampling at each stop would display an incorrect gradient
-		for( int32 CurrentStep = Start; CurrentStep < Finish; CurrentStep+=2 )
+		for (int32 CurrentStep = Start; CurrentStep < Finish; CurrentStep += 2)
 		{
 			// Figure out the time from the current screen unit
 			const float Time = ScaleInfo.LocalXToInput(CurrentStep);
 
 			// Sample the curve
-			FLinearColor Color = CurveOwner->GetLinearColorValue( Time );
-			if( !bHasAnyAlphaKeys )
+			FLinearColor Color = CurveOwner->GetLinearColorValue(Time);
+			if (!bHasAnyAlphaKeys)
 			{
 				// Only show alpha if there is at least one key.  For some curves, alpha may not be important
 				Color.A = 1.0f;
@@ -303,7 +317,7 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 			}
 		}
 
-		if ( ColorStops.Num() > 0 )
+		if (ColorStops.Num() > 0)
 		{
 			// Draw the color gradient
 			if (bDrawColorAndAlphaSeparate)
@@ -358,83 +372,85 @@ int32 SColorGradientEditor::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 			}
 		}
 
-		// Get actual editable stop marks
-		TArray<FGradientStopMark> ColorMarks;
-		TArray<FGradientStopMark> AlphaMarks;
-		GetGradientStopMarks( ColorMarks, AlphaMarks );
-
-		// Draw each color stop
-		for( int32 ColorIndex = 0; ColorIndex < ColorMarks.Num(); ++ColorIndex )
+		if (!bHideStops)
 		{
-			const FGradientStopMark& Mark = ColorMarks[ColorIndex];
+			// Get actual editable stop marks
+			TArray<FGradientStopMark> ColorMarks;
+			TArray<FGradientStopMark> AlphaMarks;
+			GetGradientStopMarks(ColorMarks, AlphaMarks);
 
-			float XVal = ScaleInfo.InputToLocalX( Mark.Time );
-
-			// Dont draw stops which are not visible
-			if( XVal >= 0 && XVal <= ColorMarkAreaGeometry.GetLocalSize().X )
+			// Draw each color stop
+			for (int32 ColorIndex = 0; ColorIndex < ColorMarks.Num(); ++ColorIndex)
 			{
-				FLinearColor Color = CurveOwner->GetLinearColorValue( Mark.Time );
-				Color.A = 1.0f;
-				DrawGradientStopMark( Mark, ColorMarkAreaGeometry, XVal, Color, OutDrawElements, LayerId, MyCullingRect, DrawEffects, true, InWidgetStyle );
+				const FGradientStopMark& Mark = ColorMarks[ColorIndex];
+
+				float XVal = ScaleInfo.InputToLocalX(Mark.Time);
+
+				// Dont draw stops which are not visible
+				if (XVal >= 0 && XVal <= ColorMarkAreaGeometry.GetLocalSize().X)
+				{
+					FLinearColor Color = CurveOwner->GetLinearColorValue(Mark.Time);
+					Color.A = 1.0f;
+					DrawGradientStopMark(Mark, ColorMarkAreaGeometry, XVal, Color, OutDrawElements, LayerId, MyCullingRect, DrawEffects, true, InWidgetStyle);
+				}
+			}
+
+			// Draw each alpha stop
+			for (int32 ColorIndex = 0; ColorIndex < AlphaMarks.Num(); ++ColorIndex)
+			{
+				const FGradientStopMark& Mark = AlphaMarks[ColorIndex];
+
+				float XVal = ScaleInfo.InputToLocalX(Mark.Time);
+
+				// Dont draw stops which are not visible
+				if (XVal >= 0 && XVal <= AlphaMarkAreaGeometry.GetLocalSize().X)
+				{
+					float Alpha = CurveOwner->GetLinearColorValue(Mark.Time).A;
+					DrawGradientStopMark(Mark, AlphaMarkAreaGeometry, XVal, FLinearColor(Alpha, Alpha, Alpha, 1.0f), OutDrawElements, LayerId, MyCullingRect, DrawEffects, false, InWidgetStyle);
+				}
+			}
+
+			// Draw some hint messages about how to add stops if no stops exist
+			if (ColorMarks.Num() == 0 && AlphaMarks.Num() == 0 && IsEditingEnabled.Get() == true)
+			{
+				static FString GradientColorMessage(LOCTEXT("ClickToAddColorStop", "Click in this area add color stops").ToString());
+				static FString GradientAlphaMessage(LOCTEXT("ClickToAddAlphaStop", "Click in this area add opacity stops").ToString());
+
+				// Draw the text centered in the color region
+				{
+					FVector2D StringSize = FontMeasureService->Measure(GradientColorMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
+					FPaintGeometry PaintGeom = ColorMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D((ColorMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
+
+					FSlateDrawElement::MakeText
+					(
+						OutDrawElements,
+						LayerId,
+						PaintGeom,
+						GradientColorMessage,
+						FCoreStyle::GetDefaultFontStyle("Regular", 8),
+						DrawEffects,
+						FLinearColor(.5f, .5f, .5f, .85f)
+					);
+				}
+
+				// Draw the text centered in the alpha region
+				{
+					FVector2D StringSize = FontMeasureService->Measure(GradientAlphaMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
+					FPaintGeometry PaintGeom = AlphaMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D((AlphaMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
+
+					FSlateDrawElement::MakeText
+					(
+						OutDrawElements,
+						LayerId,
+						PaintGeom,
+						GradientAlphaMessage,
+						FCoreStyle::GetDefaultFontStyle("Regular", 8),
+						DrawEffects,
+						FLinearColor(.5f, .5f, .5f, .85f)
+					);
+				}
 			}
 		}
-
-		// Draw each alpha stop
-		for( int32 ColorIndex = 0; ColorIndex < AlphaMarks.Num(); ++ColorIndex )
-		{
-			const FGradientStopMark& Mark = AlphaMarks[ColorIndex];
-
-			float XVal = ScaleInfo.InputToLocalX( Mark.Time );
-		
-			// Dont draw stops which are not visible
-			if( XVal >= 0 && XVal <= AlphaMarkAreaGeometry.GetLocalSize().X )
-			{
-				float Alpha = CurveOwner->GetLinearColorValue( Mark.Time ).A;
-				DrawGradientStopMark( Mark, AlphaMarkAreaGeometry, XVal, FLinearColor( Alpha, Alpha, Alpha, 1.0f ), OutDrawElements, LayerId, MyCullingRect, DrawEffects, false, InWidgetStyle );
-			}
-		}
-
-		// Draw some hint messages about how to add stops if no stops exist
-		if( ColorMarks.Num() == 0 && AlphaMarks.Num() == 0 && IsEditingEnabled.Get() == true )
-		{
-			static FString GradientColorMessage( LOCTEXT("ClickToAddColorStop", "Click in this area add color stops").ToString() );
-			static FString GradientAlphaMessage( LOCTEXT("ClickToAddAlphaStop", "Click in this area add opacity stops").ToString() );
-				
-			// Draw the text centered in the color region
-			{
-				FVector2D StringSize = FontMeasureService->Measure(GradientColorMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
-				FPaintGeometry PaintGeom = ColorMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D((ColorMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
-
-				FSlateDrawElement::MakeText
-				( 
-					OutDrawElements, 
-					LayerId,
-					PaintGeom,
-					GradientColorMessage,
-					FCoreStyle::GetDefaultFontStyle("Regular", 8),
-					DrawEffects,
-					FLinearColor( .5f, .5f, .5f, .85f )
-				);	
-			}
-
-			// Draw the text centered in the alpha region
-			{
-				FVector2D StringSize = FontMeasureService->Measure(GradientAlphaMessage, FCoreStyle::GetDefaultFontStyle("Regular", 8));
-				FPaintGeometry PaintGeom = AlphaMarkAreaGeometry.ToPaintGeometry(FSlateLayoutTransform(FVector2D((AlphaMarkAreaGeometry.GetLocalSize().X - StringSize.X) * 0.5f, 1.0f)));
-
-				FSlateDrawElement::MakeText
-				( 
-					OutDrawElements, 
-					LayerId,
-					PaintGeom,
-					GradientAlphaMessage,
-					FCoreStyle::GetDefaultFontStyle("Regular", 8),
-					DrawEffects,
-					FLinearColor( .5f, .5f, .5f, .85f )
-				);	
-			}
-		}
-		
 	}
 
 	return LayerId;
@@ -529,7 +545,8 @@ FReply SColorGradientEditor::OnMouseMove( const FGeometry& MyGeometry, const FPo
 			else
 			{
 				// Already dragging a stop, move it
-				float MouseTime = FColorGradientEditorGeometry::GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), MouseEvent.GetScreenSpacePosition());
+				const bool bHideStops = ShouldHideStops();
+				float MouseTime = FColorGradientEditorGeometry::GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), bHideStops, MouseEvent.GetScreenSpacePosition());
 				if (bClampStopsToViewRange)
 				{
 					MouseTime = FMath::Clamp(MouseTime, ViewMinInput.Get(), ViewMaxInput.Get());
@@ -608,7 +625,8 @@ FReply SColorGradientEditor::OnMouseButtonUp( const FGeometry& MyGeometry, const
 				}
 				else
 				{
-					const FGeometry GradientAreaPaintGeometry = FColorGradientEditorGeometry::GetGradientAreaPaintGeometry(MyGeometry);
+					const bool bHideStops = ShouldHideStops();
+					const FGeometry GradientAreaPaintGeometry = FColorGradientEditorGeometry::GetGradientAreaPaintGeometry(MyGeometry, bHideStops);
 					if (GradientAreaPaintGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()))
 					{
 						OpenGradientOptionsMenu(MouseEvent);
@@ -655,6 +673,11 @@ void SColorGradientEditor::OnMouseLeave(const FPointerEvent& MouseEvent)
 
 FVector2D SColorGradientEditor::ComputeDesiredSize( float ) const
 {
+	const TOptional<FVector2D>& CurrentSizeOverride = DesiredSizeOverride.Get();
+	if (CurrentSizeOverride.IsSet())
+	{
+		return CurrentSizeOverride.GetValue();
+	}
 	return FVector2D( 1000, 75 );
 }
 	
@@ -1092,7 +1115,8 @@ FGradientStopMark SColorGradientEditor::AddStop( const FVector2D& Position, cons
 
 	CurveOwner->ModifyOwner();
 
-	float NewStopTime = FColorGradientEditorGeometry::GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), Position);
+	const bool bHideStops = ShouldHideStops();
+	float NewStopTime = FColorGradientEditorGeometry::GetTimeForAbsolutePosition(MyGeometry, ViewMinInput.Get(), ViewMaxInput.Get(), bHideStops, Position);
 
 	TArray<FRichCurveEditInfo> Curves = CurveOwner->GetCurves();
 

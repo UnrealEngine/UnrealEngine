@@ -42,6 +42,39 @@ namespace UE::Dataflow
 			}
 		}
 	}
+
+	TSharedRef<IPropertyTypeCustomization> FDataflowLinearColorRampCustomization::MakeInstance()
+	{
+		return MakeShareable(new FDataflowLinearColorRampCustomization);
+	}
+
+	void FDataflowLinearColorRampCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
+	{
+		if (const FStructProperty* const StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty()))
+		{
+			if (StructProperty->Struct)
+			{
+				void* Data = nullptr;
+
+				if (PropertyHandle->GetValueData(Data) == FPropertyAccess::Success)
+				{
+					FDataflowLinearColorRamp* ColorRamp = reinterpret_cast<FDataflowLinearColorRamp*>(Data);
+
+					TSharedPtr<SColorGradientEditor> GradientEditor;
+
+					HeaderRow
+						[
+							SAssignNew(GradientEditor, SColorGradientEditor)
+								.ViewMinInput(0.0f)
+								.ViewMaxInput(1.0f)
+								.ClampStopsToViewRange(true)
+						];
+
+					GradientEditor->SetCurveOwner(ColorRamp);
+				}
+			}
+		}
+	}
 }  
 
 

@@ -261,7 +261,7 @@ UDataflowEditorVertexAttributePaintToolProperties::UDataflowEditorVertexAttribut
 {
 	LoadConfig();
 
-	if (DisplayProperties.ColorRamp.ColorRamp.IsEmpty())
+	if (DisplayProperties.ColorRamp.IsEmpty())
 	{
 		CreateDefaultColorRamp();
 	}
@@ -275,6 +275,11 @@ UDataflowEditorVertexAttributePaintToolProperties::UDataflowEditorVertexAttribut
 }
 
 void UDataflowEditorVertexAttributePaintToolProperties::CreateDefaultColorRamp()
+{
+	ResetColorRamp();
+}
+
+void UDataflowEditorVertexAttributePaintToolProperties::ResetColorRamp()
 {
 	constexpr FLinearColor HeatMapColors[] =
 	{
@@ -290,13 +295,13 @@ void UDataflowEditorVertexAttributePaintToolProperties::CreateDefaultColorRamp()
 	ensure(NumColors > 1);
 
 	// Set ColorRamp
-	FDataflowColorCurveOwner& Ramp = DisplayProperties.ColorRamp.ColorRamp;
+	DisplayProperties.ColorRamp.Reset();
 	for (int32 Index = 0; Index < NumColors; ++Index)
 	{
 		const float Time = (float)Index / ((float)NumColors - 1.f);
-		Ramp.SetColorAtTime(Time, HeatMapColors[Index], /*bOnlyRGB*/true);
+		DisplayProperties.ColorRamp.SetColorAtTime(Time, HeatMapColors[Index], /*bOnlyRGB*/true);
 	}
-	Ramp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f); // single alpha  value
+	DisplayProperties.ColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f); // single alpha  value
 }
 
 const FDataflowEditorVertexAttributePaintToolBrushConfig& UDataflowEditorVertexAttributePaintToolProperties::GetBrushConfig(EDataflowEditorToolEditOperation BrushMode) const
@@ -710,8 +715,8 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	// initialize properties
 	ToolProperties = NewObject<UDataflowEditorVertexAttributePaintToolProperties>(this);
 	{
-		ToolProperties->DisplayProperties.ColorRamp.ColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &UDataflowEditorVertexAttributePaintTool::OnColorRampChanged);
-		//ToolProperties->RestoreProperties(this);
+		ToolProperties->RestoreProperties(this);
+		ToolProperties->DisplayProperties.ColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &UDataflowEditorVertexAttributePaintTool::OnColorRampChanged);
 	}
 	AddToolPropertySource(ToolProperties);
 
@@ -783,7 +788,6 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	//DynamicMeshComponent->FastNotifyVertexAttributesUpdated(EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
 
-	ToolProperties->LoadConfig();
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
 
 	//SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
@@ -2364,7 +2368,7 @@ void UDataflowEditorVertexAttributePaintTool::UpdateVertexColorOverlay(const TSe
 			case EDataflowEditorToolColorMode::Greyscale:
 				return FMath::Lerp(FLinearColor::Black, FLinearColor::White, Value);
 			case EDataflowEditorToolColorMode::Ramp:
-				return ToolProperties->DisplayProperties.ColorRamp.ColorRamp.GetLinearColorValue(Value);
+				return ToolProperties->DisplayProperties.ColorRamp.GetLinearColorValue(Value);
 			case EDataflowEditorToolColorMode::FullMaterial:
 				return FLinearColor::White;
 			}

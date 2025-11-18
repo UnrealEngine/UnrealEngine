@@ -59,6 +59,7 @@ namespace UE::Dataflow::Private
 	static const FName DataflowVariableOverridesName = TEXT("DataflowVariableOverrides");
 	static const FName DataflowFreezeActionsName = TEXT("DataflowFreezeActions");
 	static const FName DataflowColorRampName = TEXT("DataflowColorRamp");
+	static const FName DataflowLinearColorRampName = TEXT("DataflowLinearColorRamp");
 
 	class FDataflowEditorWeightMapPaintToolActionCommands : public TInteractiveToolCommands<FDataflowEditorWeightMapPaintToolActionCommands>
 	{
@@ -238,6 +239,7 @@ void FDataflowEditorModule::StartupModule()
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFreezeActionsName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFreezeActionsCustomization::MakeInstance));
 
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowColorRampCustomization::MakeInstance));
+		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowLinearColorRampName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FDataflowLinearColorRampCustomization::MakeInstance));
 		PropertyModule->RegisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&UE::Dataflow::Editor::FVertexAttributePaintToolDetailCustomization::MakeInstance));
 
 		UE::Dataflow::RegisterAnyTypeCustomizations(*PropertyModule);
@@ -312,6 +314,10 @@ void FDataflowEditorModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFunctionPropertyName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowVariableOverridesName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFreezeActionsName);
+		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowColorRampName);
+		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowLinearColorRampName);
+		PropertyModule->UnregisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName());
+
 		UE::Dataflow::UnregisterAnyTypeCustomizations(*PropertyModule);
 	}
 

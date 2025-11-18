@@ -33,6 +33,7 @@ namespace UE::Dataflow::Editor
 		void AddEditingModeRow(IDetailCategoryBuilder& EditModeCategory) const;
 		void AddColorModeRow(IDetailCategoryBuilder& EditModeCategory) const;
 		void AddColorRampRow(IDetailCategoryBuilder& EditModeCategory) const;
+		TSharedRef<SWidget> BuildColorRampMenu() const;
 		
 		void AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const;
 		void AddBrushModeRow(IDetailCategoryBuilder& BrushCategory) const;
