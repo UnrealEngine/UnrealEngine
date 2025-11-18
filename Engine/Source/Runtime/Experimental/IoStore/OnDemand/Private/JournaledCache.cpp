@@ -537,6 +537,13 @@ void FDiskJournal::GetPath(TStringBuilder<64>& Out)
 ////////////////////////////////////////////////////////////////////////////////
 FDiskPhrase FDiskJournal::OpenPhrase(uint32 DataSize)
 {
+	// We may have ended up exactly on the end of the journal file, immediately
+	// wrap in that case.
+	if (Cursor >= MaxSize)
+	{
+		Cursor = 0;
+	}
+
 	check((Cursor & (sizeof(FDataEntry) - 1)) == 0);
 
 	Entries.Add(FDataEntry{});
@@ -611,13 +618,6 @@ int32 FDiskJournal::Flush()
 		JrnHandle->Write((uint8*)(Entries.GetData()), Size);
 		JrnHandle.Reset();
 		Cursor += Size;
-	}
-
-	// We may end up exactly on the end of the journal file,
-	// immediately wrap in that case.
-	if (Cursor >= MaxSize)
-	{
-		Cursor = 0;
 	}
 
 	Entries.Reset();
