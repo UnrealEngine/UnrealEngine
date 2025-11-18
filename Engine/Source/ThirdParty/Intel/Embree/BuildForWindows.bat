@@ -62,8 +62,16 @@ pushd %BUILD_LOCATION%
 
 set NUM_CPU=8
 
+rem For maximum compatibility, we build the binaries for Windows using the
+rem engine's minimum supported version of msvc. This is done by specifying
+rem the toolchain version using cmake's -T option. Ensure this version has
+rem been installed using Visual Studio Installer.
+rem Check "MinimumVisualCppVersion" in the config file here for updates:
+rem     Engine/Config/Windows/Windows_SDK.json
+
 echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %SOURCE_LOCATION%^
+    -T "version=14.38"^
     -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DCMAKE_PREFIX_PATH="%TBB_CMAKE_LOCATION%"^
