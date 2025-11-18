@@ -370,23 +370,26 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						UAnimNextSharedVariables* Asset = CastChecked<UAnimNextSharedVariables>(InAssetData.GetAsset());
 						NewTrait.InternalAsset = Asset;
 						const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
-						TConstArrayView<FPropertyBagPropertyDesc> Descs = VariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();
-						NewTrait.InternalVariableNames.Reserve(Descs.Num());
-						for(const FPropertyBagPropertyDesc& Desc : Descs)
+						if (VariableDefaults.GetPropertyBagStruct())
 						{
-							if (Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+							TConstArrayView<FPropertyBagPropertyDesc> Descs = VariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();
+							NewTrait.InternalVariableNames.Reserve(Descs.Num());
+							for(const FPropertyBagPropertyDesc& Desc : Descs)
 							{
-								NewTrait.InternalVariableNames.Add(Desc.Name);
+								if (Desc.CachedProperty->HasAnyPropertyFlags(CPF_NativeAccessSpecifierPublic))
+								{
+									NewTrait.InternalVariableNames.Add(Desc.Name);
+								}
 							}
+							FRigVMTrait_AnimNextPublicVariables::StaticStruct()->ExportText(DefaultValue, &NewTrait, &DefaultTrait, nullptr, PPF_SerializedAsImportText, nullptr);
+
+							const FName ValidTraitName = URigVMSchema::GetUniqueName(Private::VariablesTraitBaseName, [ModelNode](const FName& InName)
+							{
+								return ModelNode->FindPin(InName.ToString()) == nullptr;
+							}, false, false);
+
+							VMController->AddTrait(ModelNode->GetFName(), *FRigVMTrait_AnimNextPublicVariables::StaticStruct()->GetPathName(), ValidTraitName, DefaultValue, INDEX_NONE, true, true);
 						}
-						FRigVMTrait_AnimNextPublicVariables::StaticStruct()->ExportText(DefaultValue, &NewTrait, &DefaultTrait, nullptr, PPF_SerializedAsImportText, nullptr);
-
-						const FName ValidTraitName = URigVMSchema::GetUniqueName(Private::VariablesTraitBaseName, [ModelNode](const FName& InName)
-						{
-							return ModelNode->FindPin(InName.ToString()) == nullptr;
-						}, false, false);
-
-						VMController->AddTrait(ModelNode->GetFName(), *FRigVMTrait_AnimNextPublicVariables::StaticStruct()->GetPathName(), ValidTraitName, DefaultValue, INDEX_NONE, true, true);
 					});
 
 					AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([](const FAssetData& InAssetData)
@@ -399,10 +402,10 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 							{
 								if (const FAnimNextVariableDeclarationData* VariableDeclaration = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
 								{
-									if (EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableDeclaration->Flags),EAnimNextExportedVariableFlags::Public))
+									if (EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableDeclaration->Flags),EAnimNextExportedVariableFlags::Public | EAnimNextExportedVariableFlags::Declared))
 									{
 										return false;
-									}					
+									}
 								}
 							}
 						}
