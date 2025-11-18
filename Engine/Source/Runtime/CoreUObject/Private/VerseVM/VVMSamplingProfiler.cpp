@@ -50,7 +50,6 @@ public:
 		FSamplingProfiler* Sampler = GetSamplingProfiler();
 		if (Sampler == nullptr)
 		{
-			UE_LOG(LogVerseVM, Error, TEXT("Verse channel OnToggled callback encountered a null Sampling Profiler."));
 			return;
 		}
 
