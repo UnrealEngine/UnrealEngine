@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 	public static class StaticTargetRulesInitializer
 	{
 		[AssemblyInitialize]
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Required for UnitTesting")]
 		public static void InitializeBuildEnvironment(TestContext context)
 		{
 			// Clean any previous runs linger temp folder

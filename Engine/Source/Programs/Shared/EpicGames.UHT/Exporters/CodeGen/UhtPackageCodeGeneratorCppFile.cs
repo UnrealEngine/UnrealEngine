@@ -382,5 +382,4 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			? new SimpleExpression("", "{}")
 			: new SimpleExpression("Z_LinkedModules_", module.ShortName);
 	}
-
 }

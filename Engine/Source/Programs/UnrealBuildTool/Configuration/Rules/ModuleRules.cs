@@ -1201,10 +1201,7 @@ namespace UnrealBuildTool
 
                 return false;
             }
-			set
-			{
-				bDisableAutoRTFMInstrumentationPrivate = value;
-			}
+			set => bDisableAutoRTFMInstrumentationPrivate = value;
 		}
 		private bool? bDisableAutoRTFMInstrumentationPrivate;
 

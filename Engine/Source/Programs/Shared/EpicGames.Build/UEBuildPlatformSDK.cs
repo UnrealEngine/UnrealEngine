@@ -468,7 +468,6 @@ namespace EpicGames.Core
 			// walk over the valid software ranges, potentially setting the current verison if one was passed in
 			// if there is only one known SDK named "Software" we allow any DeviceType
 			IEnumerable<SDKDescriptor> SoftwareSDKs = GetValidSoftwareVersions().Sdks;
-			bool bAllowAnyDeviceType = DeviceType == null || (SoftwareSDKs.Count() == 1 && SoftwareSDKs.First().Name == "Software");
 
 			foreach (SDKDescriptor Desc in SoftwareSDKs)
 			{
