@@ -6299,12 +6299,6 @@ void UCustomizableObjectInstance::SetReuseInstanceTextures(bool bTextureReuseEna
 }
 
 
-void UCustomizableObjectInstance::SetForceGenerateResidentMips(bool bForceGenerateResidentMips)
-{
-	bForceGenerateResidentMips ? GetPrivate()->SetCOInstanceFlags(ForceGenerateMipTail) : GetPrivate()->ClearCOInstanceFlags(ForceGenerateMipTail);
-}
-
-
 void UCustomizableObjectInstance::SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponentInPlay)
 {
 	bIsUsedByComponentInPlay ? GetPrivate()->SetCOInstanceFlags(UsedByComponentInPlay) : GetPrivate()->ClearCOInstanceFlags(UsedByComponentInPlay);

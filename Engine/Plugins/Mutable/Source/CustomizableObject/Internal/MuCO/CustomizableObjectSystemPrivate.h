@@ -575,8 +575,6 @@ public:
 
 	const FInstanceUpdateData::FComponent* GetComponentUpdateData(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 
-	TArray<FString> LowPriorityTextures;
-
 	/** This option comes from the operation request */
 	bool bNeverStream = false;
 	
@@ -607,9 +605,7 @@ public:
 	
 	/** User config. */
 	bool bIsOnlyGenerateRequestedLODsEnabled = false;
-
-	bool bEnableSkipGenerateResidentMips = false;
-
+	
 	bool bIsUpdateAborted = false;
 
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */

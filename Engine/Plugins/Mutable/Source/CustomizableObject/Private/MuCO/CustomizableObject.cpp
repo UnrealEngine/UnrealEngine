@@ -1964,25 +1964,6 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 }
 
 
-void UCustomizableObjectPrivate::GetLowPriorityTextureNames(TArray<FString>& OutTextureNames)
-{
-	OutTextureNames.Reset(GetPublic()->LowPriorityTextures.Num());
-
-	const UModelResources* LocalModelResources = GetModelResources();
-	if (LocalModelResources && !GetPublic()->LowPriorityTextures.IsEmpty())
-	{
-		const int32 ImageCount = LocalModelResources->ImageProperties.Num();
-		for (int32 ImageIndex = 0; ImageIndex < ImageCount; ++ImageIndex)
-		{
-			if (GetPublic()->LowPriorityTextures.Find(FName(LocalModelResources->ImageProperties[ImageIndex].TextureParameterName)) != INDEX_NONE)
-			{
-				OutTextureNames.Add(FString::FromInt(ImageIndex));
-			}
-		}
-	}
-}
-
-
 uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) const
 {
 	uint8 MinLODIdx = 0;

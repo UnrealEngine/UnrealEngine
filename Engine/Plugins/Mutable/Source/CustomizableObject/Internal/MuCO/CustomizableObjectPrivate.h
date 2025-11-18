@@ -1900,10 +1900,7 @@ public:
 	CUSTOMIZABLEOBJECT_API bool TryUpdateIsChildObject();
 
 	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
-
-	/** Return the names used by mutable to identify which UE::Mutable::Private::FImage should be considered of LowPriority. */
-	CUSTOMIZABLEOBJECT_API void GetLowPriorityTextureNames(TArray<FString>& OutTextureNames);
-
+	
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
 	CUSTOMIZABLEOBJECT_API uint8 GetMinLODIndex(const FName& ComponentName) const;
 

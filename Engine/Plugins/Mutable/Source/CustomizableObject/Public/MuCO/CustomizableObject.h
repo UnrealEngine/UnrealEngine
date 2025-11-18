@@ -508,11 +508,6 @@ public:
 #endif
 	
 private:
-	/** Textures marked as low priority will generate defaulted resident mips (if texture streaming is enabled).
-	  * Generating defaulted resident mips greatly reduce initial generation times. */
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TArray<FName> LowPriorityTextures;
-
 	// Customizable Object Population data start ------------------------------------------------------
 	/** Array to store the selected Population Class tags for this Customizable Object */
 	UPROPERTY()

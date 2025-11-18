@@ -1016,13 +1016,6 @@ static FAutoConsoleVariableRef CVarEnableOnlyGenerateRequestedLODs(
 	TEXT("If 1 or greater, Only the RequestedLOD will be generated. If 0, all LODs will be build."),
 	ECVF_Default);
 
-int32 UCustomizableObjectSystemPrivate::EnableSkipGenerateResidentMips = 1;
-
-static FAutoConsoleVariableRef CVarSkipGenerateResidentMips(
-	TEXT("mutable.EnableSkipGenerateResidentMips"), UCustomizableObjectSystemPrivate::EnableSkipGenerateResidentMips,
-	TEXT("If 1 or greater, resident mip generation will be optional. If 0, resident mips will be always generated"),
-	ECVF_Default);
-
 int32 UCustomizableObjectSystemPrivate::MaxTextureSizeToGenerate = 0;
 
 FAutoConsoleVariableRef CVarMaxTextureSizeToGenerate(
@@ -2720,18 +2713,9 @@ namespace impl
 				const int32 MipSizeX = FMath::Max(Image->FullImageSizeX >> MipsToSkip, 1);
 				const int32 MipSizeY = FMath::Max(Image->FullImageSizeY >> MipsToSkip, 1);
 
-				UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask;
-				if (MipsToSkip > 0 && OperationData->bEnableSkipGenerateResidentMips != 0 && OperationData->LowPriorityTextures.Find(Image->Name.ToString()) != INDEX_NONE)
-				{
-					TSharedPtr<const UE::Mutable::Private::FImage> DummyImage = MakeShared<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Format, UE::Mutable::Private::EInitializationType::Black);
-					GetImageTask = UE::Tasks::MakeCompletedTask<TSharedPtr<const UE::Mutable::Private::FImage>>(DummyImage);
-				}
-				else
-				{
-					GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
-					UE::Tasks::AddNested(GetImageTask);
-					LastTask = GetImageTask;
-				}
+				UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
+				UE::Tasks::AddNested(GetImageTask);
+				LastTask = GetImageTask;
 
 				UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("GetImageResult"), [Image, GetImageTask, MipSizeX, MipSizeY, FullLODCount, MipsToSkip]() mutable
 				{
@@ -3285,7 +3269,6 @@ namespace impl
 
 		Operation->bNeverStream = false;
 		Operation->MipsToSkip = 0;
-		Operation->bEnableSkipGenerateResidentMips = static_cast<bool>(SystemPrivate->EnableSkipGenerateResidentMips);
 
 		SystemPrivate->GetMipStreamingConfig(*Instance, Operation->bProgressiveMipStreamingEnabled, Operation->bNeverStream, Operation->MipsToSkip);
 		
@@ -3371,11 +3354,6 @@ namespace impl
 		InstancePrivate->GeneratedMaterials.Empty();
 		InstancePrivate->GeneratedTextures.Empty();
 		
-		if (!InstancePrivate->HasCOInstanceFlags(ForceGenerateMipTail))
-		{
-			ObjectPrivate->GetLowPriorityTextureNames(Operation->LowPriorityTextures);
-		}
-
 		bool bRequestAllLODs = !Operation->bIsOnlyGenerateRequestedLODsEnabled ||
 			!SystemPrivate->CurrentInstanceLODManagement->IsOnlyGenerateRequestedLODLevelsEnabled();
 

@@ -795,9 +795,6 @@ public:
 	  * WARNING! If texture reuse is enabled, do NOT keep external references to the textures of the instance. The instance owns the textures. */
 	CUSTOMIZABLEOBJECT_API void SetReuseInstanceTextures(bool bTextureReuseEnabled);
 	
-	/** If enabled, low-priority textures will generate resident mipmaps too. */
-	CUSTOMIZABLEOBJECT_API void SetForceGenerateResidentMips(bool bForceGenerateResidentMips);
-	
 	// The following methods should only be used in an LOD management class
 	CUSTOMIZABLEOBJECT_API void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);
 	CUSTOMIZABLEOBJECT_API bool GetIsBeingUsedByComponentInPlay() const;
