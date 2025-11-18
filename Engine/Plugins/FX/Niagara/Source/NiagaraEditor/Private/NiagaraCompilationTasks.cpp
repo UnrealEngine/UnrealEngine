@@ -2024,6 +2024,7 @@ void FNiagaraSystemCompilationTask::Precompile()
 	for (int32 EmitterIt = 0; EmitterIt < EmitterCount; ++EmitterIt)
 	{
 		const FEmitterInfo& EmitterInfo = SystemInfo.EmitterInfo[EmitterIt];
+		UE_LOG_CONTEXT("NiagaraEmitter", EmitterInfo.UniqueEmitterName);
 
 		if (EmitterInfo.Enabled) // Don't pull in the emitter if it isn't going to be used.
 		{
