@@ -7,7 +7,7 @@
 
 namespace
 {
-	struct RefCountedInt : public FRefCountBase
+	struct RefCountedInt : public FRefCountedObject
 	{
 		RefCountedInt(int InValue) : Value(InValue) {}
 		int Value;

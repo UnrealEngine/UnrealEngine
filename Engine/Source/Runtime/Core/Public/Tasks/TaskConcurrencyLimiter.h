@@ -54,7 +54,7 @@ class FPimpl : public TSharedFromThis<FPimpl>
 {
 	// Reference counted wrapper for FTask to manage the task lifetime between worker threads and 
 	// any thread that might retract the task once it is submitted to the scheduler
-	struct FLimiterTask : FRefCountBase
+	struct FLimiterTask : FRefCountedObject
 	{
 		LowLevelTasks::FTask Task;
 	};

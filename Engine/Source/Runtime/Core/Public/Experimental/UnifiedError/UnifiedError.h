@@ -302,16 +302,16 @@ namespace UE::UnifiedError
 	/// <summary>
 	/// FRefCountedErrorDetails; base implementation of refcounting for IErrorDetails, this is used for heap allocated IErrorDetails implementations
 	/// </summary>
-	class FRefCountedErrorDetails : public IErrorDetails, public FRefCountBase
+	class FRefCountedErrorDetails : public IErrorDetails, public FRefCountedObject
 	{
 		UE_DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FRefCountedErrorDetails);
 
 
 		CORE_API virtual ~FRefCountedErrorDetails();
 
-		virtual FReturnedRefCountValue AddRef() const final { return FRefCountBase::AddRef(); }
-		virtual uint32 Release() const final { return FRefCountBase::Release(); }
-		virtual uint32 GetRefCount() const final { return FRefCountBase::GetRefCount(); }
+		virtual FReturnedRefCountValue AddRef() const final override { return FRefCountedObject::AddRef(); }
+		virtual uint32 Release() const final override { return FRefCountedObject::Release(); }
+		virtual uint32 GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
 	};
 
 

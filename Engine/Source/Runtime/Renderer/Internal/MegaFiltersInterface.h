@@ -20,7 +20,7 @@ class IMegaFilters : public ISceneViewFamilyExtention
 public:
 
 	/** Ref counted history to be saved in the history*/
-	class IHistory : public FRefCountBase
+	class IHistory : public FRefCountedObject
 	{
 	public:
 		virtual ~IHistory() {}
