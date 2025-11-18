@@ -33,7 +33,7 @@ export const healthColors: Map<TestHealth, string> = new Map([
 
 export enum TestCadence {
     Nightly = "Nightly",
-    Incremental = "Incremental",
+    Incremental = "Incrementally",
     Daily = "Daily",
     Limited = "Limited",
     Weekly = "Weekly",
