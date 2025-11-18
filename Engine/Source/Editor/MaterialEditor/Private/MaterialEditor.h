@@ -314,8 +314,8 @@ public:
 	/**
 	 * Updates list of Material Info used to show stats
 	 */
-	void UpdateMaterialInfoList();
-	void UpdateMaterialinfoList_Old();
+	void UpdateMaterialInfoLog();
+	void UpdateMaterialPlatformStats();
 
 	/**
 	 * Updates flags on the Material Nodes to avoid expensive look up calls when rendering
