@@ -6,7 +6,7 @@
     <IsPackable>false</IsPackable>
     <NeutralLanguage>en-US</NeutralLanguage>
     <Configurations>Debug;Release;Development;Analyze</Configurations>
-    <NoWarn>1701;1702;1591</NoWarn>
+    <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>
     <GenerateProgramFile>false</GenerateProgramFile>
     <RunAnalyzersDuringBuild>False</RunAnalyzersDuringBuild>
   </PropertyGroup>

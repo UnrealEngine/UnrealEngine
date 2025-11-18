@@ -34,7 +34,7 @@
     <LangVersion>10</LangVersion>
 	<Configurations>Debug;Release;Analyze</Configurations>
     <DocumentationFile>Jupiter.xml</DocumentationFile>
-    <NoWarn>1701;1702;1591</NoWarn>
+    <NoWarn>$(NoWarn);1701;1702;1591</NoWarn>
     <WarningsNotAsErrors>NU1902;NU1903</WarningsNotAsErrors>
 
     <!--- SourceLink -->

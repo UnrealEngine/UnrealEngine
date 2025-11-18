@@ -12,7 +12,7 @@
     <WarningsAsErrors />
     <LangVersion>10</LangVersion>
 	
-    <NoWarn>1591</NoWarn>
+    <NoWarn>$(NoWarn);1591</NoWarn>
 	<Configurations>Debug;Release;Analyze</Configurations>
   </PropertyGroup>
 
