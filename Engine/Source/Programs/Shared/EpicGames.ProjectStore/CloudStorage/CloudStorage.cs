@@ -300,7 +300,7 @@ namespace EpicGames.ProjectStore
 					StringId.TryParse(new Utf8String(bucketIdString), 256, out StringId bucketId, out string? _);
 					string buildIdString = result["buildId"].AsString();
 					CbObjectId buildId = CbObjectId.Parse(buildIdString);
-					DateTime createdAt = result["createdAt"].AsDateTime();
+					DateTime createdAt = metadata["createdAt"].IsDateTime() ? metadata["createdAt"].AsDateTime() : DateTime.Parse(metadata["createdAt"].AsString());
 					CbField commitField = metadata["commit"];
 
 					string? commit = null;
