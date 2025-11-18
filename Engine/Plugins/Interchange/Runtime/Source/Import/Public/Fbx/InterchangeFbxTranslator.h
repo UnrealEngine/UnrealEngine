@@ -55,6 +55,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
 	bool bKeepFbxNamespace = false;
 
+	/** Whether to first consider Fbx Clusters instead of FbxPoses for Bind Pose Calculations. */
+	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
+	bool bConsiderClusterBeforePoseForMeshBindPose = false;
+
 	/** Whether to use the uFBX parser. */
 	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use ufbx translator (Experimental)", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK. This feature is experimental"))
 	bool bUseUfbxParser = false;
@@ -148,7 +152,7 @@ public:
 	
 	/* IInterchangeAnimationPayloadInterface End */
 private:
-	INTERCHANGEIMPORT_API FString CreateLoadFbxFileCommand(const FString& FbxFilePath, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, const bool bKeepFbxNamespace) const;
+	INTERCHANGEIMPORT_API FString CreateLoadFbxFileCommand(const FString& FbxFilePath, const bool bConvertScene, const bool bForceFrontXAxis, const bool bConvertSceneUnit, const bool bKeepFbxNamespace, const bool bConsiderClusterBeforePoseForMeshBindPose) const;
 
 	INTERCHANGEIMPORT_API FString CreateFetchMeshPayloadFbxCommand(const FString& FbxPayloadKey, const FTransform& MeshGlobalTransform) const;
 

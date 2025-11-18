@@ -29,7 +29,7 @@ namespace UE
 				TMap<const FbxNode*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseJointMap;
 				TMap<const FbxNode*, FbxAMatrix> JointToBindPoseMap;
 
-				FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser);
+				FFbxJointMeshBindPoseGenerator(FbxScene* SDKScene, FFbxParser& Parser, const bool bConsiderClusterBeforePoseForMeshBindPose);
 
 				TMap<FString, FMatrix>& GetMeshIdToGlobalBindPoseReferenceMap(const FbxNode* Joint);
 				TMap<FString, FMatrix>& GetMeshIdToGlobalBindPoseJointMap(const FbxNode* Joint);

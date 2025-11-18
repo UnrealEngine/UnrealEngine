@@ -661,7 +661,7 @@ namespace UE
 					RootJointInfo.Value.bValidBindPose = IsValidBindPose(SDKScene, RootJointInfo.Key);
 				}
 
-				FFbxJointMeshBindPoseGenerator FbxJointMeshBindPoseGenerator(SDKScene, Parser);
+				FFbxJointMeshBindPoseGenerator FbxJointMeshBindPoseGenerator(SDKScene, Parser, Parser.GetUseFbxClustersForBindPoseMatrices());
 
 				bool bBadBindPoseMessageDisplay = false;
 				AddHierarchyRecursively(nullptr, RootNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
@@ -956,7 +956,7 @@ namespace UE
 
 					int32 AttributeCount = Node->GetNodeAttributeCount();
 
-					bool bNewSkeltalAnimationStarted = false;
+					bool bNewSkeletalAnimationStarted = false;
 
 					for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount && !HasSkeletonAttribute; ++AttributeIndex)
 					{
@@ -971,7 +971,7 @@ namespace UE
 							}
 						case FbxNodeAttribute::eSkeleton:
 							bIsNodeContainJointAttribute = true;
-							bNewSkeltalAnimationStarted = ApplySkeletonAttribute() || bNewSkeltalAnimationStarted;
+							bNewSkeletalAnimationStarted = ApplySkeletonAttribute() || bNewSkeletalAnimationStarted;
 							break;
 						default:
 							break;
@@ -983,15 +983,15 @@ namespace UE
 						//Make sure to treat the node like a joint if it's in the ForcejointNodes array
 						if (ForceJointNodes.Contains(Node))
 						{
-							bNewSkeltalAnimationStarted = ApplySkeletonAttribute() || bNewSkeltalAnimationStarted;
+							bNewSkeletalAnimationStarted = ApplySkeletonAttribute() || bNewSkeletalAnimationStarted;
 						}
 						else if (!bIsRootNode && IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes))
 						{
-							bNewSkeltalAnimationStarted = ApplySkeletonAttribute() || bNewSkeltalAnimationStarted;
+							bNewSkeletalAnimationStarted = ApplySkeletonAttribute() || bNewSkeletalAnimationStarted;
 						}
 					}
 
-					if (bNewSkeltalAnimationStarted)
+					if (bNewSkeletalAnimationStarted)
 					{
 						ProcessCustomAttributes(Parser, Node, SkeletalAnimationTrackNode);
 					}
@@ -1007,7 +1007,7 @@ namespace UE
 					else if (SkeletalAnimationTrackNode)
 					{
 						//Scene node transform can be animated, add the transform animation payload key.
-						if (FFbxAnimation::AddSkeletalTransformAnimation(NodeContainer, SDKScene, Parser, Node, UnrealNode, PayloadContexts, SkeletalAnimationTrackNode, AnimationIndex, bNewSkeltalAnimationStarted)
+						if (FFbxAnimation::AddSkeletalTransformAnimation(NodeContainer, SDKScene, Parser, Node, UnrealNode, PayloadContexts, SkeletalAnimationTrackNode, AnimationIndex, bNewSkeletalAnimationStarted)
 							&& !SkeletalAnimationAddedToContainer)
 						{
 							SkeletalAnimationAddedToContainer = true;

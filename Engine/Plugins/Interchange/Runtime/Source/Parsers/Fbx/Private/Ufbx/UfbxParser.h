@@ -94,7 +94,7 @@ namespace UE::Interchange::Private
 		virtual bool IsThreadSafe() override { return true; }
 
 		virtual void SetResultContainer(UInterchangeResultsContainer* Result) override;
-		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) override
+		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace, const bool InbConsiderClusterBeforePoseForMeshBindPose)  override
 		{
 			bKeepFbxNamespace = InbKeepFbxNamespace;
 		}

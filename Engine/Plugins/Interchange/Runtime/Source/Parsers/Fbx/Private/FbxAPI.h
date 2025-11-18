@@ -46,7 +46,7 @@ namespace UE
 				virtual bool IsThreadSafe() { return false; }
 
 				virtual void SetResultContainer(UInterchangeResultsContainer* Result) = 0;
-				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) = 0;
+				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace, const bool InbConsiderClusterBeforePoseForMeshBindPose) = 0;
 
 				/* Load an fbx file into the fbx sdk, return false if the file could not be load. */
 				virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) = 0;
@@ -92,12 +92,13 @@ namespace UE
 					ResultsContainer = Result;
 				}
 
-				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace) override
+				virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace, const bool InbConsiderClusterBeforePoseForMeshBindPose) override
 				{
 					bConvertScene = InbConvertScene;
 					bForceFrontXAxis = InbForceFrontXAxis;
 					bConvertSceneUnit = InbConvertSceneUnit;
 					bKeepFbxNamespace = InbKeepFbxNamespace;
+					bConsiderClusterBeforePoseForMeshBindPose = InbConsiderClusterBeforePoseForMeshBindPose;
 				}
 
 				//return the fbx helper for this parser
@@ -151,6 +152,8 @@ namespace UE
 
 				const FString& GetSourceFilename() const { return SourceFilename; }
 
+				bool GetUseFbxClustersForBindPoseMatrices() const { return bConsiderClusterBeforePoseForMeshBindPose; }
+
 				FbxAMatrix JointOrientationMatrix;
 
 				/**
@@ -184,6 +187,7 @@ namespace UE
 				bool bConvertSceneUnit = true;
 				bool bKeepFbxNamespace = false;
 				bool bCreatorIsBlender = false;
+				bool bConsiderClusterBeforePoseForMeshBindPose = false;
 
 				struct FileDetails
 				{
