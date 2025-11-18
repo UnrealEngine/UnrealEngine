@@ -27,6 +27,10 @@
 #include "Widgets/Text/SRichTextBlock.h"
 #include "Widgets/Input/SButton.h"
 
+// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
+// Should instead be driven by view model.
+#include "StateCentricView/StateCentricViewSettings.h"
+
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
 namespace UE::StateTree::Editor
@@ -1247,19 +1251,21 @@ FSlateColor SStateTreeViewRow::GetTitleColor(const float Alpha, const float Ligh
 	const UStateTreeEditorData* EditorData = WeakEditorData.Get();
 
 	FLinearColor Color(FColor(31, 151, 167));
-	
-	if (State != nullptr && EditorData != nullptr)
+
+	if (State && StateTreeViewModel)
 	{
-		if (const FStateTreeEditorColor* FoundColor = EditorData->FindColor(State->ColorRef))
+		Color = StateTreeViewModel->GetStateColor(State);
+
+		// @TODO: Dependency onto state centric to enable hierarchy driven colors. 
+		// Should instead be driven by view model.
+		if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(StateTreeViewModel.Get()).bEnableHierarchyDrivenColors)
 		{
-			if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
-			{
-				Color = UE::StateTree::Editor::LerpColorSRGB(FoundColor->Color, FColor::Black, 0.25f);
-			}
-			else
-			{
-				Color = FoundColor->Color;
-			}
+			Color = StateTreeViewModel->GetHierarchyBasedBackgroundColor(State);
+		}
+
+		if (IsRootState() || State->Type == EStateTreeStateType::Subtree)
+		{
+			Color = UE::StateTree::Editor::LerpColorSRGB(Color, FColor::Black, 0.25f);
 		}
 	}
 

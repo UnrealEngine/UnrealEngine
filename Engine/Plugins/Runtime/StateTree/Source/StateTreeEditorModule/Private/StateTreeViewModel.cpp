@@ -4,6 +4,7 @@
 
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorStyle.h"
 #include "StateTreeDelegates.h"
 #include "Debugger/StateTreeDebugger.h"
 #include "Editor.h"
@@ -17,6 +18,7 @@
 #include "StateTreeConsiderationBase.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeEditorDataClipboardHelpers.h"
+#include "Styling/SlateBrush.h"
 #include "Misc/NotNull.h"
 #include "Misc/StringOutputDevice.h"
 
@@ -24,8 +26,21 @@
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
+bool bEnableSimpleHierarchyDrivenColors = false;
+FAutoConsoleVariableRef CVarEnableSimpleHierarchyDrivenColors(
+	TEXT("StateTree.Editor.Experimental.EnableSimpleHierarchyDrivenColors"),
+	bEnableSimpleHierarchyDrivenColors,
+	TEXT("Set true to use a straightforward approach of replacing base colors for hierarchy colors. Disable hierarchy colors in settings to use.")
+);
+
 namespace UE::StateTree::Editor
 {
+	static const FLinearColor DefaultStateColor = FLinearColor(FColor(31, 151, 167));
+
+	// These defaults only apply when using hierarchy driven colors
+	static const FLinearColor DefaultRootColor = FLinearColor(0.347f, 0.347f, 0.347f);
+	static const FLinearColor DefaultParentColor = FLinearColor(1.0f, 0.125f, 0.913f);
+
 	class FStateTreeStateTextFactory : public FCustomizableTextObjectFactory
 	{
 	public:
@@ -438,6 +453,37 @@ UStateTreeState* FStateTreeViewModel::GetMutableStateByID(const FGuid StateID) c
 		return TreeData->GetMutableStateByID(StateID);
 	}
 	return nullptr;
+}
+
+const FStateTreeTransition* FStateTreeViewModel::GetTransitionByID(const FGuid TransitionID) const
+{
+	return GetMutableTransitionByID(TransitionID);
+}
+
+FStateTreeTransition* FStateTreeViewModel::GetMutableTransitionByID(const FGuid TransitionID) const
+{
+	FStateTreeTransition* Result = nullptr;
+
+	auto FindMatchingTransition = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		for (FStateTreeTransition& Transition : HierarchyState.Transitions)
+		{
+			if (Transition.ID == TransitionID)
+			{
+				Result = &Transition;
+				return EStateTreeVisitor::Break;
+			}
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(FindMatchingTransition);
+	}
+
+	return Result;
 }
 
 void FStateTreeViewModel::HandleIdentifierChanged(const UStateTree& StateTree) const
@@ -858,9 +904,9 @@ void FStateTreeViewModel::GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn,
 	}
 }
 
-UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UStateTreeState*> State, const FGuid TransitionID) const
+UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UStateTreeState*> TransitionOwningState, const FGuid TransitionID) const
 {
-	const FStateTreeTransition* Transition = State->GetTransitionByID(TransitionID);
+	const FStateTreeTransition* Transition = TransitionOwningState->GetTransitionByID(TransitionID);
 	ensure(Transition);
 	if (Transition == nullptr)
 	{
@@ -872,13 +918,13 @@ UStateTreeState* FStateTreeViewModel::GetTransitionToState(TNotNull<const UState
 	case EStateTreeTransitionType::GotoState:
 		return GetMutableStateByID(Transition->State.ID);
 	case EStateTreeTransitionType::Parent:
-		return State->Parent ? State->Parent.Get() : nullptr;
+		return TransitionOwningState->Parent ? TransitionOwningState->Parent.Get() : nullptr;
 	case EStateTreeTransitionType::NextState:
 	case EStateTreeTransitionType::NextSelectableState:
-		return State->GetNextSelectableSiblingState();
+		return TransitionOwningState->GetNextSelectableSiblingState();
 	case EStateTreeTransitionType::NextParent:
 	case EStateTreeTransitionType::NextSelectableParent:
-		return State->Parent ? State->Parent->GetNextSelectableSiblingState() : nullptr;
+		return TransitionOwningState->Parent ? TransitionOwningState->Parent->GetNextSelectableSiblingState() : nullptr;
 	case EStateTreeTransitionType::None:
 	case EStateTreeTransitionType::Succeeded:
 	case EStateTreeTransitionType::Failed:
@@ -908,6 +954,7 @@ void FStateTreeViewModel::ClearSelection()
 	SelectedStates.Reset();
 
 	const TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
+	LastSelectedState = FGuid();
 	OnSelectionChanged.Broadcast(SelectedStatesArr);
 }
 
@@ -923,10 +970,9 @@ void FStateTreeViewModel::SetSelection(UStateTreeState* Selected)
 	{
 		SelectedStates.Add(Selected);
 	}
-
-	TArray<TWeakObjectPtr<UStateTreeState>> SelectedStatesArr;
-	SelectedStatesArr.Add(Selected);
-	OnSelectionChanged.Broadcast(SelectedStatesArr);
+	
+	LastSelectedState = Selected ? Selected->ID : FGuid();
+	OnSelectionChanged.Broadcast({ Selected });
 }
 
 void FStateTreeViewModel::DeleteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID)
@@ -1318,6 +1364,7 @@ void FStateTreeViewModel::SetSelection(const TArray<TWeakObjectPtr<UStateTreeSta
 		if (State.Get())
 		{
 			SelectedStates.Add(State);
+			LastSelectedState = State->ID;
 		}
 	}
 
@@ -1379,10 +1426,34 @@ bool FStateTreeViewModel::HasSelection() const
 	return SelectedStates.Num() > 0;
 }
 
+UStateTreeState* FStateTreeViewModel::GetLastSelectedState() const
+{
+	return GetMutableStateByID(LastSelectedState);
+}
+
 void FStateTreeViewModel::BringNodeToFocus(UStateTreeState* State, const FGuid NodeID)
 {
 	SetSelection(State);
 	OnBringNodeToFocus.Broadcast(State, NodeID);
+}
+
+UStateTreeState* FStateTreeViewModel::GetViewState() const
+{
+	UStateTreeState* ViewState = GetLastSelectedState();
+
+	// Try to view the first root when we have no selection
+	if (!ViewState)
+	{
+		TArray<TWeakObjectPtr<UStateTreeState>> OutSubtrees;
+		GetSubTrees(OutSubtrees);
+
+		if (!OutSubtrees.IsEmpty())
+		{
+			ViewState = OutSubtrees[0].Get();
+		}
+	}
+
+	return ViewState;
 }
 
 void FStateTreeViewModel::GetPersistentExpandedStates(TSet<TWeakObjectPtr<UStateTreeState>>& OutExpandedStates)
@@ -1849,6 +1920,319 @@ void FStateTreeViewModel::SetSelectedStatesEnabled(const bool bEnable)
 
 		OnAssetChanged.Broadcast();
 	}
+}
+
+void FStateTreeViewModel::ForEachParent(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ParentState)> InFunc) const
+{
+	UStateTreeState* ParentState = State->Parent;
+	while (ParentState)
+	{
+		EStateTreeVisitor ContinueVisitor = InFunc(*ParentState);
+		if (ContinueVisitor != EStateTreeVisitor::Continue)
+		{
+			return;
+		}
+
+		ParentState = ParentState->Parent;
+	}
+}
+
+void FStateTreeViewModel::ForEachInTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionToState)> InFunc) const
+{
+	auto VisitStateTransitionsToState = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		for (FStateTreeTransition& Transition : HierarchyState.Transitions)
+		{
+			if (Transition.State.ID == State->GetLinkToState().ID)
+			{
+				EStateTreeVisitor ContinueVisitor = InFunc(Transition);
+				if (ContinueVisitor != EStateTreeVisitor::Continue)
+				{
+					return EStateTreeVisitor::Break;
+				}
+			}
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(VisitStateTransitionsToState);
+	}
+}
+
+void FStateTreeViewModel::ForEachOutTransition(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(FStateTreeTransition& TransitionFromState)> InFunc) const
+{
+	// Note: Yes this is trivial. But the view doesn't need to know that.
+	for (FStateTreeTransition& Transition : State->Transitions)
+	{
+		EStateTreeVisitor ContinueVisitor = InFunc(Transition);
+		if (ContinueVisitor != EStateTreeVisitor::Continue)
+		{
+			return;
+		}
+	}
+}
+
+void FStateTreeViewModel::ForEachChild(TNotNull<UStateTreeState*> State, TFunctionRef<EStateTreeVisitor(UStateTreeState& ChildState)> InFunc) const
+{
+	// Note: Yes this is trivial. But the view doesn't need to know that.
+	for (UStateTreeState* Child : State->Children)
+	{
+		if (Child)
+		{
+			EStateTreeVisitor ContinueVisitor = InFunc(*Child);
+			if (ContinueVisitor != EStateTreeVisitor::Continue)
+			{
+				return;
+			}
+		}
+	}
+}
+
+TArray<UStateTreeState*> FStateTreeViewModel::GetStateParents(TNotNull<UStateTreeState*> State) const
+{
+	TArray<UStateTreeState*> ParentStates;
+	auto GatherParentStates = [&](UStateTreeState& ParentState)
+	{
+		ParentStates.Add(&ParentState);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachParent(State, GatherParentStates);
+	return ParentStates;
+}
+
+TArray<FStateTreeTransition*> FStateTreeViewModel::GetStateInTransitions(TNotNull<UStateTreeState*> State) const
+{
+	TArray<FStateTreeTransition*> TransitionsToState;
+	auto GatherInTransitions = [&](FStateTreeTransition& Transition)
+	{
+		TransitionsToState.Add(&Transition);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachInTransition(State, GatherInTransitions);
+	return TransitionsToState;
+}
+
+TArray<FStateTreeTransition*> FStateTreeViewModel::GetStateOutTransitions(TNotNull<UStateTreeState*> State) const
+{
+	TArray<FStateTreeTransition*> TransitionsFromState;
+	auto GatherOutTransitions = [&](FStateTreeTransition& Transition)
+	{
+			TransitionsFromState.Add(&Transition);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachOutTransition(State, GatherOutTransitions);
+	return TransitionsFromState;
+}
+
+TArray<UStateTreeState*> FStateTreeViewModel::GetStateChildren(TNotNull<UStateTreeState*> State) const
+{
+	TArray<UStateTreeState*> ChildStates;
+	auto GatherChildStates = [&](UStateTreeState& ChildState)
+	{
+		ChildStates.Add(&ChildState);
+		return EStateTreeVisitor::Continue;
+	};
+
+	ForEachChild(State, GatherChildStates);
+	return ChildStates;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetSourceStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	const UStateTreeState* SourceState = nullptr;
+
+	auto VisitStateFindTransitionSource = [&](UStateTreeState& HierarchyState, UStateTreeState* ParentState)
+	{
+		auto TransitionCompareID = [&](const FStateTreeTransition& Other)
+		{
+			return Other.ID == Transition->ID;
+		};
+
+		if (HierarchyState.Transitions.ContainsByPredicate(TransitionCompareID))
+		{
+			SourceState = &HierarchyState;
+			return EStateTreeVisitor::Break;
+		}
+
+		return EStateTreeVisitor::Continue;
+	};
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy(VisitStateFindTransitionSource);
+	}
+
+	return SourceState;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetSourceParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionState = GetSourceStateFromTransition(Transition))
+	{
+		return TransitionState->Parent;
+	}
+
+	return nullptr;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetTargetStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionOwningState = GetSourceStateFromTransition(Transition))
+	{
+		return GetTransitionToState(TransitionOwningState, Transition->ID);
+	}
+
+	return nullptr;
+}
+
+const UStateTreeState* FStateTreeViewModel::GetTargetParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const
+{
+	if (const UStateTreeState* TransitionState = GetTargetStateFromTransition(Transition))
+	{
+		return TransitionState->Parent;
+	}
+
+	return nullptr;
+}
+
+FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	if (bEnableSimpleHierarchyDrivenColors)
+	{
+		return GetColorAdjusted(GetHierarchyBasedBackgroundColor(State), ColorAdjustment);
+	}
+
+	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;
+
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		if (const FStateTreeEditorColor* StateColor = TreeData->FindColor(FStateTreeEditorColorRef(State->ColorRef)))
+		{
+			Result = StateColor->Color;
+		}
+	}
+
+	return GetColorAdjusted(Result, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetHierarchyBasedHighlightColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	// If we are a leaf, then just use leaf color
+	if (State->Children.IsEmpty())
+	{
+		return GetColorAdjusted(UE::StateTree::Editor::DefaultStateColor, ColorAdjustment);
+	}
+
+	int8 NumParents = 0;
+	auto CountNumParents = [&](UStateTreeState& ParentState)
+	{
+		NumParents++;
+		return NumParents == 1 ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+	};
+	ForEachParent(const_cast<UStateTreeState*>(NotNullGet(State)), CountNumParents);
+
+	return GetColorAdjusted(NumParents > 0 ? UE::StateTree::Editor::DefaultParentColor : UE::StateTree::Editor::DefaultRootColor, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetHierarchyBasedBackgroundColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	// If we are a leaf, then just use leaf color
+	if (State->Children.IsEmpty())
+	{
+		return GetColorAdjusted(UE::StateTree::Editor::DefaultStateColor, ColorAdjustment);
+	}
+
+	// We have 4 parent value levels and 1 root value level. Find our depth.
+	int8 NumParents = 0;
+	auto CountNumParents = [&](UStateTreeState& ParentState)
+	{
+		NumParents++;
+		return NumParents == 4 ? EStateTreeVisitor::Break : EStateTreeVisitor::Continue;
+	};
+	ForEachParent(const_cast<UStateTreeState*>(NotNullGet(State)), CountNumParents);
+
+	const FLinearColor DefaultParentColorHSV = UE::StateTree::Editor::DefaultParentColor.LinearRGBToHSV();
+	const FLinearColor BrightnessScale = { 0.0f, 0.0f, 1.0f, 0.0f };
+
+	FLinearColor Result = UE::StateTree::Editor::DefaultStateColor;
+	switch (NumParents)
+	{
+	case 0:
+		Result = UE::StateTree::Editor::DefaultRootColor;
+		break;
+	case 1:
+		Result = UE::StateTree::Editor::DefaultParentColor;
+		break;
+	case 2:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.515f).HSVToLinearRGB();
+		break;
+	case 3:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.300f).HSVToLinearRGB();
+		break;
+	case 4:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.150f).HSVToLinearRGB();
+		break;
+	default:
+		Result = (DefaultParentColorHSV - DefaultParentColorHSV * BrightnessScale + BrightnessScale * 0.150f).HSVToLinearRGB();
+		break;
+	}
+
+	return GetColorAdjusted(Result, ColorAdjustment);
+}
+
+FLinearColor FStateTreeViewModel::GetColorAdjusted(const FLinearColor& InColor, EStateTreeViewModelColorAdjustment ColorAdjustment) const
+{
+	FLinearColor ValueShift;
+	FLinearColor ValueScale;
+	FLinearColor InColorHSV = InColor.LinearRGBToHSV();
+
+	switch (ColorAdjustment)
+	{
+	case EStateTreeViewModelColorAdjustment::Normal:
+		return InColor;
+
+	case EStateTreeViewModelColorAdjustment::Bright:
+		ValueShift = { 0.0f, 0.0f, 0.5f, 0.0f };
+		ValueScale = { 1.0f, 1.0f, 0.5f, 1.0f };
+		return (InColorHSV * ValueScale + ValueShift).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Brighter:
+		ValueShift = { 0.0f, 0.0f, 0.7f, 0.0f };
+		ValueScale = { 1.0f, 1.0f, 0.3f, 1.0f };
+		return (InColorHSV * ValueScale + ValueShift).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Dark:
+		ValueScale = { 1.0f, 1.0f, 0.3f, 1.0f };
+		return (InColorHSV * ValueScale).HSVToLinearRGB();
+
+	case EStateTreeViewModelColorAdjustment::Darker:
+		ValueScale = { 1.0f, 1.0f, 0.18f, 1.0f };
+		return (InColorHSV * ValueScale).HSVToLinearRGB();
+
+	default:
+		return InColor;
+	}
+}
+
+const FSlateBrush* FStateTreeViewModel::GetSelectorIcon(TNotNull<const UStateTreeState*> State) const
+{
+	return FStateTreeEditorStyle::GetBrushForSelectionBehaviorType(State->SelectionBehavior, !State->Children.IsEmpty(), State->Type);
+}
+
+FText FStateTreeViewModel::GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting) const
+{
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		return TreeData->GetNodeDescription(Node, Formatting);
+	}
+
+	return FText::GetEmpty();
 }
 
 void FStateTreeViewModel::MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation)

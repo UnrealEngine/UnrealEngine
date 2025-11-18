@@ -190,6 +190,7 @@ int32 FStateTreeEditorPropertyBindings::GetNumBindings() const
 FStateTreeBindingLookup::FStateTreeBindingLookup(const IStateTreeEditorPropertyBindingsOwner* InBindingOwner)
 	: BindingOwner(InBindingOwner)
 {
+	check(BindingOwner);
 }
 
 const FPropertyBindingPath* FStateTreeBindingLookup::GetPropertyBindingSource(const FPropertyBindingPath& InTargetPath) const

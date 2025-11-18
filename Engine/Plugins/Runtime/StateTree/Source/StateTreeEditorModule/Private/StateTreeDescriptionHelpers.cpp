@@ -170,6 +170,11 @@ const FSlateBrush* GetStateLinkIcon(const UStateTreeEditorData* EditorData, cons
 
 FSlateColor GetStateLinkColor(const UStateTreeEditorData* EditorData, const FStateTreeStateLink& Link)
 {
+	if (!EditorData)
+	{
+		return FLinearColor::White;
+	}
+
 	if (Link.LinkType == EStateTreeTransitionType::GotoState)
 	{
 		if (const UStateTreeState* State = EditorData->GetStateByID(Link.ID))

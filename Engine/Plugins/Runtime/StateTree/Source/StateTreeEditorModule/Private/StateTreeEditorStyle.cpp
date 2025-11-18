@@ -211,6 +211,157 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 			.SetEditableTextBoxStyle(EditableTextBlockStyle));
 	}
 
+	// State Centric Styling
+	{
+		// Note: AccentBlue below used as placeholder for state color, final color will be determined by state. See 'FStateCentricViewUtils'
+
+		// Parent styles
+		{
+			// How do we get a half-rounded rectangle border w/ no bottom in slate? There is no built in way, 
+			// so we set crazy high curve edges to cause the bottom corners to cull (90000.0f).
+			// To use correctly will need to negative pad to extend the half outline (Depends, -100 is safe).
+			Set("StateTree.CentricView.Parent.HalfTopOutline", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue.GetSpecifiedColor().CopyWithNewOpacity(0.0f)
+				, FVector4{ 10.0, 10.0, 90000.0, 90000.0 }
+				, FStyleColors::AccentBlue
+				, 2.0f));
+
+			Set("StateTree.CentricView.Parent.Outline", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue.GetSpecifiedColor().CopyWithNewOpacity(0.0f)
+				, FVector4{ 10.0, 10.0, 10.0, 10.0 }
+				, FStyleColors::AccentBlue
+				, 2.0f));
+
+			Set("StateTree.CentricView.Parent.Header.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 10.0, 10.0, 0.0, 0.0 }
+				, FStyleColors::AccentBlue
+				, 0.0f
+				, FVector2f{ 32.0f, 22.0f }));
+
+			Set("StateTree.CentricView.Parent.Header.Background.Muted", new FSlateRoundedBoxBrush(
+				FStyleColors::Header
+				, FVector4{ 10.0, 10.0, 0.0, 0.0 }
+				, FStyleColors::Header
+				, 0.0f
+				, FVector2f{ 32.0f, 22.0f }));
+
+			Set("StateTree.CentricView.Parent.Background.Muted.Outlined", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 10.0, 10.0, 10.0, 10.0 }
+				, FStyleColors::AccentBlue
+				, 2.0f
+				, FVector2f{ 32.0f, 22.0f }));
+
+			// Same hack used to get a correctly culling bottom rounded corner (90000.0f). Also needs negative padding for correct spacing (-10)
+			Set("StateTree.CentricView.Parent.Footnote.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 90000.0, 90000.0, 10.0, 10.0 }
+				, FStyleColors::AccentBlack
+				, 0.0f
+				, FVector2f{ 32.0f, 20.0f }));
+
+			Set("StateTree.CentricView.Parent.Subnode.Background.Outlined", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 5.0, 5.0, 5.0, 5.0 }
+				, FStyleColors::AccentBlue // Note: Will have bright state color outline
+				, 1.0f
+				, FVector2f{ 32.0f, 18.0f }));
+
+			Set("StateTree.CentricView.Parent.SubNode.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 5.0, 5.0, 5.0, 5.0 }
+				, FStyleColors::AccentBlue
+				, 0.0f
+				, FVector2f{ 32.0f, 18.0f }));
+		}
+
+		// Leaf styles
+		{
+			Set("StateTree.CentricView.Leaf.Outline", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue.GetSpecifiedColor().CopyWithNewOpacity(0.0f)
+				, FVector4{ 0.0 }
+				, FStyleColors::AccentBlue
+				, 2.0f));
+
+			Set("StateTree.CentricView.Leaf.Header.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 0.0 }
+				, FStyleColors::AccentBlue
+				, 0.0f
+				, FVector2f{ 32.0f, 22.0f }));
+
+			Set("StateTree.CentricView.Leaf.Footnote.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 0.0 }
+				, FStyleColors::AccentBlack
+				, 0.0f
+				, FVector2f{ 32.0f, 10.0f }));
+
+			Set("StateTree.CentricView.Leaf.Background.Outlined", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 10.0, 10.0, 10.0, 10.0 }
+				, FStyleColors::AccentBlue
+				, 0.0f
+				, FVector2f{ 32.0f, 22.0f }));
+
+			Set("StateTree.CentricView.Leaf.Subnode.Background.Outlined", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 0.0 }
+				, FStyleColors::AccentBlue // Note: Will have bright state color outline
+				, 1.0f
+				, FVector2f{ 32.0f, 18.0f }));
+
+			Set("StateTree.CentricView.Leaf.SubNode.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlue
+				, FVector4{ 0.0 }
+				, FStyleColors::AccentBlue
+				, 0.0f
+				, FVector2f{ 32.0f, 18.0f }));
+		}
+
+		// General node styling
+		{
+			Set("StateTree.CentricView.SubNode.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 5.0, 5.0, 5.0, 5.0 }
+				, FStyleColors::AccentBlack
+				, 0.0f));
+
+			// Same hack used to get a correctly culling bottom rounded corner (90000.0f). Also needs negative padding for correct spacing (-5)
+			Set("StateTree.CentricView.SubNode.Footnote.Background", new FSlateRoundedBoxBrush(
+				FStyleColors::AccentBlack
+				, FVector4{ 90000.0, 90000.0, 5.0, 5.0 }
+				, FStyleColors::AccentBlack
+				, 0.0f
+				, FVector2f{ 32.0f, 10.0f }));
+		}
+
+		// State centric text, these values don't exist elsewhere
+		{
+			Set("StateTree.CentricView.StateTitle.Bold",
+				FTextBlockStyle(NormalText)
+				.SetFont(DEFAULT_FONT("Bold", 12))
+				.SetColorAndOpacity(FStyleColors::White));
+
+			Set("StateTree.CentricView.StateTitle.Regular",
+				FTextBlockStyle(NormalText)
+				.SetFont(DEFAULT_FONT("Regular", 12))
+				.SetColorAndOpacity(FStyleColors::White));
+		}
+
+		// State Centric Button Styles
+		{
+			const FButtonStyle& SimpleButtonStyle = FAppStyle::GetWidgetStyle<FButtonStyle>("SimpleButton");
+
+			FButtonStyle HoverHighlight = FButtonStyle(SimpleButtonStyle)
+				.SetHovered(FSlateRoundedBoxBrush(FStyleColors::White.GetSpecifiedColor().CopyWithNewOpacity(0.2f), 5.0f))
+				.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Black.GetSpecifiedColor().CopyWithNewOpacity(0.1f), 5.0f));
+
+			Set("StateTree.CentricView.HoverHighlight", HoverHighlight);
+		}
+	}
+
 	// Command icons
 	{
 		// From generic Engine

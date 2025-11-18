@@ -1,0 +1,406 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StateCentricView/View/STransitionNode.h"
+
+#include "StateCentricView/View/StateCentricViewUtils.h"
+#include "StateTreeEditorStyle.h"
+
+#include "Customizations/StateTreeTransitionDetails.h"
+#include "DetailsViewArgs.h"
+#include "IDetailsView.h"
+#include "IStructureDetailsView.h"
+#include "Layout/Visibility.h"
+#include "Modules/ModuleManager.h"
+#include "ObjectEditorUtils.h"
+#include "PropertyEditorModule.h"
+#include "PropertyPathHelpers.h"
+#include "Styling/SlateBrush.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+
+// Bad API, need to make not private
+#include "Editor/PropertyEditor/Private/PropertyNode.h"
+
+#define LOCTEXT_NAMESPACE "STransitionNode"
+
+namespace UE::StateTree::Editor::StateCentricView
+{
+
+
+//////////////////////////////////////////////////////////////////////////
+// STransitionNode
+
+void STransitionNode::Construct(const SExtendableNode::FArguments& InArgs
+		, TSharedRef<FStateTreeViewModel> InViewModel
+		, TNotNull<UStateTreeState*> InViewState
+		, TNotNull<FStateTreeTransition*> InTransition)
+{
+	TransitionID = InTransition->ID;
+
+	SStateTreeExtendableNode::Construct(InArgs, InViewModel, InViewState);
+}
+
+void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD)
+{
+	// @TODO: Rather than handle the transition arrow via padding. Maybe just add an inner node for the transition & make the 
+	// transition arrow not part of this node
+
+	FStateTreeTransition* Transition = ViewModel->GetMutableTransitionByID(TransitionID);
+	if (Transition && ViewState.IsValid())
+	{
+		// Parent state name as top extension
+		if (const UStateTreeState* ParentState = TransitionDirection == EStateTransitionDirection::In 
+			? ViewModel->GetSourceParentStateFromTransition(Transition)
+			: ViewModel->GetTargetParentStateFromTransition(Transition))
+		{
+			TransitionParentStateBrush = FStateCentricViewUtils::MakeStateSubnodeBackgroundOutlined(ViewModel.ToSharedRef(), ParentState);
+
+			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
+				.SetPadding(FMargin(0.0));
+
+			// @TODO: Make sure to add a warning icon if one of the parents in the nested hierachy has a entry condition
+			TSharedRef<SWidget> ParentStateNameTopExtension = SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(TransitionParentStateBrush->GetSlateBrush())
+				]
+				+ SOverlay::Slot()
+				[
+					FStateCentricViewUtils::GenerateGotoStateButton(InLOD, ViewModel.ToSharedRef(), ParentState)
+				]
+				+ SOverlay::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(12.0, 0.0, 2.0, 0.0))
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(ViewModel->GetSelectorIcon(ParentState))
+						.ColorAndOpacity(FStyleColors::Foreground)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(FText::FromName(ParentState->Name))
+						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
+						.ColorAndOpacity(FStyleColors::White)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+				];
+
+			AddExtension(ParentStateNameTopExtension)
+				.SetLocation(EExtensionLocation::Top)
+				.SetAutoSize()
+				.SetPadding(FMargin(0.0, 0.0, 0.0, 4.0));
+		}
+
+		// Target state entry conditions in subheader depending on LOD
+		if (InLOD == EExtendableNodeLOD::Full)
+		{
+			if (const UStateTreeState* State = TransitionDirection == EStateTransitionDirection::In
+				? ViewModel->GetSourceStateFromTransition(Transition)
+				: ViewModel->GetTargetStateFromTransition(Transition))
+			{
+				TransitionStateBackgroundBrush = FStateCentricViewUtils::MakeStateSubnodeBackground(ViewModel.ToSharedRef(), State);
+
+				TSharedPtr<SVerticalBox> EnterConditionsBox;
+
+				TSharedRef<SWidget> EnterConditionsExtension = SNew(SOverlay)
+				+SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(TransitionStateBackgroundBrush->GetSlateBrush())
+				]
+				+ SOverlay::Slot()
+				[
+					SAssignNew(EnterConditionsBox, SVerticalBox)
+				];
+
+				for (const FStateTreeEditorNode& EnterCondition : State->EnterConditions)
+				{
+					FText EnterConditionDesc = ViewModel->GetNodeDescription(EnterCondition, EStateTreeNodeFormatting::Text);
+
+					EnterConditionsBox->AddSlot()
+					.Padding(FMargin(8.0, 2.0, 8.0, 2.0))
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.AutoWrapText(true)
+						.Text(EnterConditionDesc)
+					];
+				}
+
+				if (State->EnterConditions.Num() > 0)
+				{
+					SVerticalBox::FSlot& FirstSlot = EnterConditionsBox->GetSlot(0);
+					FirstSlot.SetPadding(FirstSlot.GetPadding() + FMargin(0.0, 12.0, 0.0, 0.0));
+
+					AddExtension(EnterConditionsExtension)
+						.SetLocation(EExtensionLocation::SubHeader)
+						.SetPadding(FMargin(0.0, -10.0, 0.0, 0.0));
+				}
+			}
+		}
+
+		// Small arrow used to indicate transition on left / right depending on direction
+		{
+			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
+				.SetFillSize(1.0f)
+				.SetPadding(FMargin(0.0));
+
+			TSharedRef<SWidget> TransitionArrowExtension =
+				SNew(SButton)
+				.NormalPaddingOverride(FMargin(2.0, 4.0))
+				.PressedPaddingOverride(FMargin(2.0, 4.0))
+				.ContentPadding(FMargin(0.0f))
+				[
+					SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						[
+							SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
+								.DesiredSizeOverride(FVector2D(10, 24))
+								.ColorAndOpacity(FStyleColors::Foreground)
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(FMargin(-8.0, 0.0, 0.0, 0.0))
+						[
+							SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.ChevronRight"))
+								.DesiredSizeOverride(FVector2D(10, 24))
+								.ColorAndOpacity(FStyleColors::Foreground)
+						]
+				];
+
+			EExtensionLocation TransitionArrowLocation = TransitionDirection == EStateTransitionDirection::In
+				? EExtensionLocation::Right
+				: EExtensionLocation::Left;
+
+			FMargin TransitionArrowPadding = TransitionDirection == EStateTransitionDirection::In
+				? FMargin(6.0, 0.0, -6.0, 0.0)
+				: FMargin(-6.0, 0.0, 6.0, 0.0);
+				
+			AddExtension(TransitionArrowExtension)
+				.SetLocation(TransitionArrowLocation)
+				.SetVAlign(VAlign_Center)
+				.SetAutoSize()
+				.SetPadding(TransitionArrowPadding);
+		}
+
+		// Generic background extension, padded to not overlap with the small transition arrow
+		{
+			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
+				.SetPadding(FMargin(4.0));
+
+			FMargin TransitionArrowPadding = TransitionDirection == EStateTransitionDirection::In
+				? FMargin(0.0, 0.0, 16.0, 0.0)
+				: FMargin(16.0, 0.0, 0.0, 0.0);
+
+			const FSlateBrush* SubNodeBackgroundBrush = FStateCentricViewUtils::GetSubNodeBackground();
+
+			TSharedPtr<SWidget> SubNodeBackground = SNew(SBorder)
+				.BorderImage(SubNodeBackgroundBrush)
+				.Visibility(EVisibility::HitTestInvisible);
+
+			AddExtension(SubNodeBackground.ToSharedRef())
+				.SetLocation(EExtensionLocation::Background)
+				.SetAddLocationBehavior(EExtensionAddLocationBehavior::OverlayEntireNode)
+				.SetPadding(TransitionArrowPadding);
+		}
+	}
+}
+
+TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtendableNodeLOD InLOD)
+{
+	NodeBodyPadding = FMargin(0.0, 0.0, 0.0, 0.0);
+
+	FStateTreeTransition* Transition = ViewModel->GetMutableTransitionByID(TransitionID);
+	if (Transition && ViewState.IsValid())
+	{
+		NodeBodyPadding = FMargin(0.0, 2.0, 0.0, 0.0);
+
+		if (const UStateTreeState* State = TransitionDirection == EStateTransitionDirection::In
+			? ViewModel->GetSourceStateFromTransition(Transition)
+			: ViewModel->GetTargetStateFromTransition(Transition))
+		{
+			TransitionStateBrush = FStateCentricViewUtils::MakeStateSubnodeBackgroundOutlined(ViewModel.ToSharedRef(), State);
+
+			// @TODO move this logic below into FStateCentricViewUtils
+
+			return SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SImage)
+					.Image(TransitionStateBrush->GetSlateBrush())
+				]
+				+ SOverlay::Slot()
+				[
+					// Draw twice to force our background on top of subheader 
+					SNew(SImage)
+					.Image(TransitionStateBrush->GetSlateBrush())
+				]
+				+ SOverlay::Slot()
+				[
+					FStateCentricViewUtils::GenerateGotoStateButton(InLOD, ViewModel.ToSharedRef(), State)
+				]
+				+ SOverlay::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(12.0, 0.0, 2.0, 0.0))
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(ViewModel->GetSelectorIcon(State))
+						.ColorAndOpacity(FStyleColors::Foreground)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(FText::FromName(State->Name))
+						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
+						.ColorAndOpacity(FStyleColors::White)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+				];
+		}
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendableNodeLOD InLOD)
+{
+	if (InLOD == EExtendableNodeLOD::Full)
+	{
+		FStateTreeTransition* Transition = ViewModel->GetMutableTransitionByID(TransitionID);
+		if (UStateTreeState* StateOwningTransition = TransitionDirection == EStateTransitionDirection::In
+			? const_cast<UStateTreeState*>(ViewModel->GetSourceStateFromTransition(Transition))
+			: ViewState.Get())
+		{
+			// Struct view doesn't work since the customization is only on the object.
+			// So show the object and filter to the transition
+
+			// @TODO: This seems slow, revist & profile
+
+			FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+			FDetailsViewArgs DetailsViewArgs;
+			DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+			DetailsViewArgs.InitialCategories = TSet<FName>{ "Transitions" };
+			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.bShowOptions = false;
+			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.bShowObjectLabel = false;
+			DetailsViewArgs.bShowHeaders = false;
+			DetailsViewArgs.ShouldForceHideProperty.BindLambda([ViewModel = ViewModel, TransitionID = TransitionID, StateOwningTransition = StateOwningTransition](const TSharedRef<FPropertyNode>& InNode)
+			{
+				const FStructProperty* TransitionPropertyStruct = nullptr;
+
+				if (const FStructProperty* PropertyStruct = CastField<FStructProperty>(InNode->GetProperty()))
+				{
+					if (PropertyStruct->Struct == FStateTreeTransition::StaticStruct())
+					{
+						TransitionPropertyStruct = PropertyStruct;
+					}
+				}
+
+				const FPropertyNode* TransitionPropertyNode = TransitionPropertyStruct ? &InNode.Get() : InNode->GetParentNode();
+
+				// Search parents for transition property
+				while (TransitionPropertyNode && !TransitionPropertyStruct)
+				{
+					if (const FProperty* ParentProperty = TransitionPropertyNode->GetProperty())
+					{
+						if (const FStructProperty* ParentPropertyStruct = CastField<FStructProperty>(ParentProperty))
+						{
+							if (ParentPropertyStruct->Struct == FStateTreeTransition::StaticStruct())
+							{
+								TransitionPropertyStruct = ParentPropertyStruct;
+							}
+						}
+					}
+
+					if (!TransitionPropertyStruct)
+					{
+						TransitionPropertyNode = TransitionPropertyNode->GetParentNode();
+					}
+				}
+
+				if (TransitionPropertyStruct && TransitionPropertyNode)
+				{
+					FStateTreeTransition TransitionValue; 
+					if (PropertyPathHelpers::GetPropertyValue(StateOwningTransition, TransitionPropertyNode->GetPropertyPath(), OUT TransitionValue))
+					{
+						return TransitionValue.ID != TransitionID;
+					}
+				}
+
+				return true;
+			});
+
+			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+			StateDetailsView->SetObject(StateOwningTransition);
+
+			return StateDetailsView;
+		}
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+// SInTransitionNode
+
+const FName SInTransitionNode::NodeID(TEXT("StateCentricView.Transition.InNode"));
+
+FName SInTransitionNode::GetNodeName() const
+{
+	return NodeID;
+}
+
+void SInTransitionNode::Construct_InitializeNodePersistentPreLOD()
+{
+	TransitionDirection = EStateTransitionDirection::In;
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+// SMainStateOutTransitionExtensionNode
+
+const FName SOutTransitionNode::NodeID(TEXT("StateCentricView.Transition.OutNode"));
+
+FName SOutTransitionNode::GetNodeName() const
+{
+	return NodeID;
+}
+
+void SOutTransitionNode::Construct_InitializeNodePersistentPreLOD()
+{
+	TransitionDirection = EStateTransitionDirection::Out;
+}
+
+
+//////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::StateTree::Editor::StateCentricView
+
+#undef LOCTEXT_NAMESPACE
+

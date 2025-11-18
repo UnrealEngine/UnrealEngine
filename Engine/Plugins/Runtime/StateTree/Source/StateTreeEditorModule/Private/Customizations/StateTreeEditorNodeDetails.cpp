@@ -1804,6 +1804,11 @@ FText FStateTreeEditorNodeDetails::GetName() const
 {
 	check(StructProperty);
 
+	if (!EditorData.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	// Multiple names do not make sense, just if only one node is selected.
 	TArray<void*> RawNodeData;
 	StructProperty->AccessRawData(RawNodeData);

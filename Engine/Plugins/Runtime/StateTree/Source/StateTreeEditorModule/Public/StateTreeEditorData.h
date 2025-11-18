@@ -214,6 +214,23 @@ public:
 		return CastChecked<ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed);
 	}
 
+	/** Find the first extension of the requested type or create it on this editor data if it doesn't exist. */
+	template<typename ExtensionType>
+	ExtensionType* GetOrCreateExtension()
+	{
+		static_assert(std::is_base_of_v<UStateTreeEditorDataExtension, ExtensionType>, "Using a non state tree editor data class as extension.");
+
+		if (ExtensionType* FoundExtension = CastChecked<ExtensionType>(K2_GetExtension(ExtensionType::StaticClass()), ECastCheckedType::NullAllowed))
+		{
+			return FoundExtension;
+		}
+
+		UStateTreeEditorDataExtension* Result = NewObject<UStateTreeEditorDataExtension>(this, ExtensionType::StaticClass());
+		Extensions.Add(Result);
+
+		return CastChecked<ExtensionType>(Result);
+	}
+
 	/** Find the first extension of the requested type. */
 	UFUNCTION(BlueprintCallable, Category = "StateTree|Extension", Meta = (DisplayName="Get Extension", DeterminesOutputType = "ExtensionType"))
 	UE_API UStateTreeEditorDataExtension* K2_GetExtension(TSubclassOf<UStateTreeEditorDataExtension> ExtensionType);
