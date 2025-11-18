@@ -535,4 +535,15 @@ pas_heap_summary pas_all_heaps_compute_total_non_utility_summary(void)
         pas_all_heaps_compute_total_non_utility_large_summary());
 }
 
+pas_heap_summary pas_all_heaps_lock_and_compute_total_non_utility_summary(pas_lock_hold_mode heap_lock_hold_mode)
+{
+    pas_heap_summary result;
+
+    pas_heap_lock_lock_conditionally(heap_lock_hold_mode);
+    result = pas_all_heaps_compute_total_non_utility_summary();
+    pas_heap_lock_unlock_conditionally(heap_lock_hold_mode);
+
+    return result;
+}
+
 #endif /* LIBPAS_ENABLED */

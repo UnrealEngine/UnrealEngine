@@ -105,6 +105,7 @@ PAS_API pas_heap_summary pas_all_heaps_compute_total_non_utility_segregated_summ
 PAS_API pas_heap_summary pas_all_heaps_compute_total_non_utility_bitfit_summary(void);
 PAS_API pas_heap_summary pas_all_heaps_compute_total_non_utility_large_summary(void);
 PAS_API pas_heap_summary pas_all_heaps_compute_total_non_utility_summary(void);
+PAS_API pas_heap_summary pas_all_heaps_lock_and_compute_total_non_utility_summary(pas_lock_hold_mode heap_lock_hold_mode);
 
 PAS_END_EXTERN_C;
 
