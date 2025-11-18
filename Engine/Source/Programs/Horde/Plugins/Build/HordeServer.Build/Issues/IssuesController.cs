@@ -518,8 +518,6 @@ namespace HordeServer.Issues
 			response.FixCommitId = issue.FixCommitId;
 			response.FixSystemic = issue.FixSystemic;
 			response.RootCommitId = issue.RootCommitId;
-			response.RootCauseOwner = details.RootCauseOwner?.Login;
-			response.RootCauseOwnerId = details.RootCauseOwner?.Id.ToString();
 			response.RootCauseOwnerInfo = details.RootCauseOwner?.ToThinApiResponse();
 			response.RootCauseCategory = issue.RootCauseCategory;
 			response.RootCauseSummary = issue.RootCauseSummary;

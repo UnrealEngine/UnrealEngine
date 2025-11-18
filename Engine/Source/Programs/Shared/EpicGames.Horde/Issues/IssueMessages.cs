@@ -411,16 +411,6 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// User that provided the root cause analysis
 		/// </summary>
-		public string? RootCauseOwnerId { get; set; }
-
-		/// <summary>
-		/// User that provided the root cause analysis
-		/// </summary>
-		public string? RootCauseOwner { get; set; }
-
-		/// <summary>
-		/// User that provided the root cause analysis
-		/// </summary>
 		public GetThinUserInfoResponse? RootCauseOwnerInfo { get; set; }
 
 		/// <summary>
