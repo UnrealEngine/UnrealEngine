@@ -342,13 +342,30 @@ namespace UE::MovieScene
 			TStrongObjectPtr<UAnimInstance> PreviousAnimInstance = InOutCachedValue.CachedAnimInstance.Pin();
 			if (PreviousAnimInstance && IsValid(PreviousAnimInstance.Get()) && PreviousAnimInstance->GetSkelMeshComponent() == Component)
 			{
-				Component->AnimScriptInstance = PreviousAnimInstance.Get();
+				bool bNeedsReInit = false;
+
+				if (Component->AnimScriptInstance != PreviousAnimInstance.Get())
+				{
+					Component->AnimScriptInstance = PreviousAnimInstance.Get();
+					bNeedsReInit = true;
+				}
+
 				InOutCachedValue.CachedAnimInstance.Reset();
-				if (Component->AnimScriptInstance && Component->GetSkeletalMeshAsset() && Component->AnimScriptInstance->CurrentSkeleton != Component->GetSkeletalMeshAsset()->GetSkeleton())
+
+				if (Component->AnimScriptInstance)
 				{
 					//the skeleton may have changed so need to recalc required bones as needed.
-					Component->AnimScriptInstance->CurrentSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
-					//Need at least RecalcRequiredbones and UpdateMorphTargetrs
+					if (Component->GetSkeletalMeshAsset() && Component->AnimScriptInstance->CurrentSkeleton != Component->GetSkeletalMeshAsset()->GetSkeleton())
+					{
+						Component->AnimScriptInstance->CurrentSkeleton = Component->GetSkeletalMeshAsset()->GetSkeleton();
+						bNeedsReInit = true;
+					}
+				}
+
+				if (bNeedsReInit)
+				{
+					// When Changing anim instances or skeletons, RecalcRequiredBones and UpdateMorphTargets need to be called, and InitializeAnimation needs to be called regardless, when changing script instances
+					// Playing montages does not work on uninitialized anim script instances with the EarlyOutMontageWhenUninitialized cvar enabled.
 					Component->InitializeAnimScriptInstance(true);
 				}
 			}
