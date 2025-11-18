@@ -699,7 +699,7 @@ namespace UE::Mover
 	{
 		MOVER_API void Reset();
 		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs);
-		MOVER_API bool IsValid() const
+		bool IsValid() const
 		{
 			return bIsValid && (SyncState.SyncStateCollection.GetDataArray().Num() > 0);
 		}
