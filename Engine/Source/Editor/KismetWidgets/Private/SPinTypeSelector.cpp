@@ -1071,7 +1071,7 @@ TSharedRef<SWidget>	SPinTypeSelector::GetMenuContent(bool bForSecondaryType)
 	// Remove types not supported by schema
 	FilterUnsupportedTypes(TypeTreeRoot);
 
-	if( !MenuContent.IsValid() || (bForSecondaryType != bMenuContentIsSecondary) )
+	if( !MenuContent.IsValid() || (bForSecondaryType != bMenuContentIsSecondary) || (MenuContextPinType != TargetPinType.Get()) )
 	{
 		bMenuContentIsSecondary = bForSecondaryType;
 		// Pre-build the tree view and search box as it is needed as a parameter for the context menu's container.
@@ -1102,6 +1102,7 @@ TSharedRef<SWidget>	SPinTypeSelector::GetMenuContent(bool bForSecondaryType)
 		TSharedPtr<SHorizontalBox> CustomWidgetContainer;
 		TSharedPtr<SVerticalBox> TreeWrapper;
 
+		MenuContextPinType = TargetPinType.Get();
 		MenuContent = SAssignNew(PinTypeSelectorMenuOwner, SMenuOwner)
 			[
 				SAssignNew(TreeWrapper, SVerticalBox)

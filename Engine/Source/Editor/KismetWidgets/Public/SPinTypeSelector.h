@@ -255,6 +255,8 @@ protected:
 
 	/** Reference to the menu content that's displayed when the type button is clicked on */
 	TSharedPtr<SMenuOwner> MenuContent;
+	FEdGraphPinType MenuContextPinType;
+	 
 	UE_API virtual TSharedRef<SWidget>	GetMenuContent(bool bForSecondaryType);
 	UE_API TSharedRef<SWidget> GetPinContainerTypeMenuContent();
 
