@@ -253,6 +253,7 @@ protected:
 	UE_API virtual TFuture<void> SetupCommonAccount();
 	// This method should be extended in derived classes to make any additional subsystem user info checks needed that might modify the services provider used in GetDisplayName
 	UE_API virtual bool ShouldSpecifyDisplayNameServicesProvider(const FSubsystemUserInfo* SubsystemInfo) const;
+	UE_API virtual UE::Online::EOnlinePlatformType GetDisplayNameOnlinePlatformTypeFromUserPlatform(const FString& UserCurrentPlatformStr) const;
 
 	UE_API bool ShouldReadUserInfoFromOnlineServices() const;
 

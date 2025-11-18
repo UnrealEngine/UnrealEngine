@@ -711,17 +711,41 @@ bool USocialUser::ShouldReadUserInfoFromOnlineServices() const
 	return false;
 }
 
+UE::Online::EOnlinePlatformType USocialUser::GetDisplayNameOnlinePlatformTypeFromUserPlatform(const FString& UserCurrentPlatformStr) const
+{
+	using namespace UE::Online;
+
+	if (UserCurrentPlatformStr == TEXT("PS5") || UserCurrentPlatformStr == TEXT("PSN"))
+	{
+		return EOnlinePlatformType::PSN;
+	}
+	else if (UserCurrentPlatformStr == TEXT("XSX") || UserCurrentPlatformStr == TEXT("XBL"))
+	{
+		return EOnlinePlatformType::XBL;
+	}
+	else if (UserCurrentPlatformStr == TEXT("SWT2") || UserCurrentPlatformStr == TEXT("SWT"))
+	{
+		return EOnlinePlatformType::Nintendo;
+	}
+	else
+	{
+		// Intentional fall-through for all other platforms
+		return EOnlinePlatformType::Epic;
+	}
+}
+
 FString USocialUser::GetDisplayName() const
 {
 	FString DisplayName;
 
 	if(const FSubsystemUserInfo* SubsystemInfo = SubsystemInfoByType.Find(ESocialSubsystem::Primary))
 	{
+		const FUserPlatform& UserCurrentPlatform = GetCurrentPlatform();
+
 		// We always retrieve the V1 name during the transition period, for the redundancy check
 		if (TSharedPtr<FOnlineUser> PrimaryUserInfo = SubsystemInfo->UserInfo.Pin())
 		{
 			// The primary user info has knowledge of display names on all linked accounts
-			const FUserPlatform& UserCurrentPlatform = GetCurrentPlatform();
 			DisplayName = PrimaryUserInfo->GetDisplayName(UserCurrentPlatform.ToString());
 		}
 		else
@@ -757,16 +781,7 @@ FString USocialUser::GetDisplayName() const
 
 							if (ShouldSpecifyDisplayNameServicesProvider(SubsystemInfo))
 							{
-								// We try to get the user platform from presence
-								EOnlinePlatformType OnlinePlatformType = EOnlinePlatformType::Unknown;
-								if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
-								{
-									TOnlineResult<FGetCachedPresence> GetCachedPresenceResult = Presence->GetCachedPresence({ LocalUserAccountId, SocialUserAccountId });
-									if (GetCachedPresenceResult.IsOk())
-									{
-										OnlinePlatformType = GetCachedPresenceResult.GetOkValue().Presence->PlatformType;
-									}
-								}
+								EOnlinePlatformType OnlinePlatformType = GetDisplayNameOnlinePlatformTypeFromUserPlatform(UserCurrentPlatform.ToString());
 								
 								TOnlineResult<FGetUserInfo> GetUserInfoResult = UserInfo->GetUserInfo({ LocalUserAccountId, SocialUserAccountId, OnlinePlatformType });
 								if (GetUserInfoResult.IsOk())
