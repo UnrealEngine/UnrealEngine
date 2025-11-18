@@ -244,12 +244,23 @@ namespace FixedTagPrivate
 		return FPlatformString::Strnicmp(A.GetData(), B, A.Len()) == 0 && B[A.Len()] == '\0';
 	}
 
+	static bool EqualsInsensitive(FStringView A, const UTF8CHAR* B)
+	{
+		auto BStringCast = StringCast<TCHAR>(B);
+		return A.Equals(FStringView(BStringCast.Get(), BStringCast.Length()), ESearchCase::IgnoreCase);
+	}
+
 	static bool EqualsInsensitive(const ANSICHAR* A, const ANSICHAR* B)
 	{
 		return FPlatformString::Stricmp(A, B) == 0;
 	}
 
 	static bool EqualsInsensitive(const WIDECHAR* A, const WIDECHAR* B)
+	{
+		return FPlatformString::Stricmp(A, B) == 0;
+	}
+
+	static bool EqualsInsensitive(const UTF8CHAR* A, const UTF8CHAR* B)
 	{
 		return FPlatformString::Stricmp(A, B) == 0;
 	}
