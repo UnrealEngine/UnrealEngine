@@ -327,9 +327,9 @@ TArray<FPCGLandscapeLayerWeight> UPCGBlueprintHelpers::GetInterpolatedPCGLandsca
 		return Result;
 	}
 
-	if(FailureReason.Len())
+	if (!FailureReason.IsEmpty())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *FailureReason);
+		UE_LOG(LogPCG, Warning, TEXT("[%s] %s"), *WorldContextObject->GetName(), *FailureReason);
 	}
 
 	return {};
