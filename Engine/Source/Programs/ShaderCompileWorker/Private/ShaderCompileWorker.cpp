@@ -829,9 +829,7 @@ private:
 				InputFile << NumStages;
 				FShaderPipelineCompileJob& PipelineJob = OutPipelineJobs.Emplace_GetRef(NumStages);
 
-				// if debug source files are specified ensure the number of files matches the number of pipeline stages
-				check(!bIsDebugCompile || DebugSourceFiles.Num() == NumStages);
-
+				int32 DebugSourceFileIndex = 0, DebugSourceFileCount = DebugSourceFiles.Num();
 				for (int32 StageIndex = 0; StageIndex < NumStages; ++StageIndex)
 				{
 					// Deserialize the job's inputs.
@@ -841,7 +839,9 @@ private:
 
 					if (bIsDebugCompile)
 					{
-						SetupDebugCompile(*Job, *DebugSourceFiles[StageIndex]);
+						const TCHAR* DebugSourceFile = DebugSourceFileIndex < DebugSourceFileCount ? *DebugSourceFiles[DebugSourceFileIndex++] : nullptr;
+						const TCHAR* DebugSecondarySourceFile = (Job->SecondaryPreprocessOutput.IsValid() && (DebugSourceFileIndex < DebugSourceFileCount)) ? *DebugSourceFiles[DebugSourceFileIndex++] : nullptr;
+						SetupDebugCompile(*Job, DebugSourceFile, DebugSecondarySourceFile);
 					}
 
 					// SCW doesn't run DDPI, GShaderHasCache Initialize is run  at start with no knowledge of the CustomPlatforms
