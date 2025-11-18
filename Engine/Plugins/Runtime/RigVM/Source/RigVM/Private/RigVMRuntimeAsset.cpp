@@ -394,7 +394,7 @@ FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariab
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 
-	FRigVMPropertyDescription Description(InVariableToCreate.Name, CPPType, CPPTypeObject, InDefaultValue);
+	FRigVMPropertyDescription Description(InVariableToCreate.Name, CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
 	if (InVariableToCreate.bIsPublic)
 	{
