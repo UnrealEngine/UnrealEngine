@@ -273,10 +273,10 @@ void FConstraints::ProcessAll(const UMultiAnimAsset* MultiAnimAsset, float Delta
 							const FColor Color = DrawAnimContext == AnimContext ? FColor::Red : FColor::Blue;
 
 							// current characters poses
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentBoneWorldLocation, CurrentParentBoneWorldLocation, Color, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentBoneWorldLocation, CurrentParentBoneWorldLocation, Color, TEXT(""));
 
 							// sampled poses from UAnimationAsset
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, AnimBoneWorldLocation, AnimParentBoneWorldLocation, Color, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, AnimBoneWorldLocation, AnimParentBoneWorldLocation, Color, TEXT(""));
 						}
 					}
 				}
@@ -367,17 +367,21 @@ void FConstraints::ProcessAll(const UMultiAnimAsset* MultiAnimAsset, float Delta
 							const UObject* DrawAnimContext = AnimContexts[DrawAnimContextIndex];
 
 							// current characters poses
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentFromTransform.GetTranslation(), CurrentToTransform.GetTranslation(), FColor::Yellow, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentFromTransform.GetTranslation(), CurrentToTransform.GetTranslation(), FColor::Yellow, TEXT(""));
 
 							// sampled poses from UAnimationAsset
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, AnimFromTransform.GetTranslation(), AnimToTransform.GetTranslation(), FColor::Yellow, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, AnimFromTransform.GetTranslation(), AnimToTransform.GetTranslation(), FColor::Yellow, TEXT(""));
 
 							// wanted transforms
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentFromTransform.GetTranslation(), WantedCurrentToTransform.GetTranslation(), FColor::Green, TEXT(""));
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentToTransform.GetTranslation(), WantedCurrentFromTransform.GetTranslation(), FColor::Green, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentFromTransform.GetTranslation(), WantedCurrentToTransform.GetTranslation(), FColor::Green, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentToTransform.GetTranslation(), WantedCurrentFromTransform.GetTranslation(), FColor::Green, TEXT(""));
 
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentFromTransform.GetTranslation(), Constraint.FromSocketTransform.GetTranslation(), FColor::Orange, TEXT(""));
-							UE_VLOG_SEGMENT(DrawAnimContext, LogName, Display, CurrentToTransform.GetTranslation(), Constraint.ToSocketTransform.GetTranslation(), FColor::Orange, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentFromTransform.GetTranslation(), Constraint.FromSocketTransform.GetTranslation(), FColor::Orange, TEXT(""));
+							UE_VLOG_SEGMENT(DrawAnimContext, LogName, VeryVerbose, CurrentToTransform.GetTranslation(), Constraint.ToSocketTransform.GetTranslation(), FColor::Orange, TEXT(""));
+
+							const FColor DesiredReachColor = (FLinearColor::Red* (1.f - Constraint.DesiredReach) + FLinearColor::Green * Constraint.DesiredReach).ToFColor(true);
+							UE_VLOG_SPHERE(DrawAnimContext, LogName, Display, Constraint.FromSocketTransform.GetTranslation(), 2.f, DesiredReachColor, TEXT(""));
+							UE_VLOG_SPHERE(DrawAnimContext, LogName, Display, Constraint.ToSocketTransform.GetTranslation(), 2.f, DesiredReachColor, TEXT(""));
 						}
 					}
 #endif // WITH_EDITORONLY_DATA && ENABLE_ANIM_DEBUG && ENABLE_VISUAL_LOG
