@@ -15,6 +15,7 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
 #include "Misc/Base64.h"
+#include "Stats/Stats.h"
 
 @implementation FAppleHttpResponseDelegate
 @synthesize Response;
