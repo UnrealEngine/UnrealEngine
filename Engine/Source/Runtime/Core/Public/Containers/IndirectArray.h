@@ -21,6 +21,7 @@ class TIndirectArray
 public:
 	typedef T                        ElementType;
 	typedef TArray<void*, Allocator> InternalArrayType;
+	typedef Allocator 				 AllocatorType;
 
 	/** Default constructors. */
 	[[nodiscard]] TIndirectArray() = default;
