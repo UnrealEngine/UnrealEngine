@@ -105,17 +105,6 @@ public:
 
 	RHI_API FString ToString() const;
 
-	UE_DEPRECATED(5.6,
-		"FDebugName::ToString(TCHAR* Out, uint32 OutSize) is dangerous and can lead to buffer overflow if the provided "
-		"buffer is smaller than FDebugName::StringBufferSize, even if the OutSize parameter indicates the buffer is "
-		"smaller than this value. Use the templated ToString() or ToStringTruncate() functions to format the name "
-		"string into a pre-allocated array, or use the allocating ToString() function that returns an FString.")
-	uint32 ToString(TCHAR* Out, uint32 OutSize) const
-	{
-		check(OutSize >= StringBufferSize);
-		return ToStringInternal(Out, OutSize);
-	}
-
 	/**
 	 * Converts the FDebugName to a string buffer, avoiding dynamic allocations.
 	 * Returns the length of the string, excluding the null terminator.
@@ -288,12 +277,6 @@ enum
 	MaxSimultaneousRenderTargets_NumBits = 3,
 };
 static_assert(MaxSimultaneousRenderTargets <= (1 << MaxSimultaneousRenderTargets_NumBits), "MaxSimultaneousRenderTargets will not fit on MaxSimultaneousRenderTargets_NumBits");
-
-/** The number of UAVs that may be simultaneously bound to a shader. */
-enum
-{
-	MaxSimultaneousUAVs UE_DEPRECATED(5.6, "Do not use MaxSimultaneousUAVs, this is now device reported by GRHIGlobals.MaxSimultaneousUAVs") = 8
-};
 
 enum class ERHIZBuffer
 {

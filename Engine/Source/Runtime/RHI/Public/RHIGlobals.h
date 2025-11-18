@@ -758,10 +758,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 extern RHI_API FRHIGlobals GRHIGlobals;
 
-/** The GPU time taken to render the last frame. Same metric as FPlatformTime::Cycles(). */
-UE_DEPRECATED(5.6, "Direct use of GGPUFrameTime is deprecated. Call the global scope RHIGetGPUFrameCycles() function instead.")
-extern RHI_API uint32 GGPUFrameTime;
-
 //
 // Deprecated old-style names
 

@@ -989,15 +989,6 @@ namespace UE::RHICore::Nvidia::Aftermath
 		FScopeLock Lock(&ShaderRegistration.Lock);
 		ShaderRegistration.ShaderBinaryToDebugHash.Remove(Hash);
 	}
-
-	FCrashResult OnGPUCrash()
-	{
-		TArray<FCrashResult> Results;
-		OnGPUCrash(Results);
-
-		// Just report the last one, this method is pending deprecation
-		return !Results.IsEmpty() ? Results.Last() : FCrashResult {};
-	}
 	
 	bool OnGPUCrash(TArray<FCrashResult>& OutResults)
 	{

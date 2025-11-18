@@ -68,13 +68,6 @@
 		// Called by platform RHIs when a GPU crash is detected.
 		// Waits for Aftermath to finish crash dump processing, then returns the result.
 		//
-		UE_DEPRECATED(5.6, "Use OnGPUCrash(OutResults) overload instead, Aftermath may report multiple crashes")
-		RHICORE_API FCrashResult OnGPUCrash();
-
-		//
-		// Called by platform RHIs when a GPU crash is detected.
-		// Waits for Aftermath to finish crash dump processing, then returns the result.
-		//
 		RHICORE_API bool OnGPUCrash(TArray<FCrashResult>& OutResults);
 
 		static inline constexpr TCHAR RootNodeName[] = TEXT("<root>");

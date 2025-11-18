@@ -353,9 +353,6 @@ public:
 	// true if the named PSOFC is currently open.
 	RHI_API static bool HasPipelineFileCache(const FString& PSOCacheKey);
 
-	UE_DEPRECATED(5.6, "Do not call this function, please instead use the OutStats parameter in CacheGraphicsPSO/CacheComputePSO")
-	RHI_API static FPipelineStateStats* RegisterPSOStats(uint32 RunTimeHash);
-	
 	/*
 	 * This PSO has failed compile and is invalid - this cache should not return this invalid PSO from subsequent calls for PreCompile requests.
 	 * Note: Not implementated for Compute that has no flag to say it came from this cache - don't want to consume failures that didn't propagate from this cache.

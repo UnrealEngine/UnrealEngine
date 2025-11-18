@@ -324,35 +324,9 @@ struct FRHITransientAliasingInfo
 		return Info;
 	}
 
-	UE_DEPRECATED(5.5, "Discard aliasing ops are no longer necessary.")
-	static FRHITransientAliasingInfo Discard(class FRHITexture* Texture)
-	{
-		FRHITransientAliasingInfo Info;
-		Info.Texture = Texture;
-		Info.Type = EType::Texture;
-		Info.Action = EAction::Discard;
-		return Info;
-	}
-
-	UE_DEPRECATED(5.5, "Discard aliasing ops are no longer necessary.")
-	static FRHITransientAliasingInfo Discard(class FRHIBuffer* Buffer)
-	{
-		FRHITransientAliasingInfo Info;
-		Info.Buffer = Buffer;
-		Info.Type = EType::Buffer;
-		Info.Action = EAction::Discard;
-		return Info;
-	}
-
 	bool IsAcquire() const
 	{
 		return Action == EAction::Acquire;
-	}
-
-	UE_DEPRECATED(5.5, "Discard aliasing ops are no longer necessary.")
-	bool IsDiscard() const
-	{
-		return Action == EAction::Discard;
 	}
 
 	bool IsTexture() const

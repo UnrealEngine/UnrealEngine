@@ -811,83 +811,6 @@ public:
 		return Initializer.Finalize();
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateNullBuffer(ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
-	{
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::CreateNull(CreateInfo.DebugName)
-			.SetGPUMask(CreateInfo.GPUMask)
-			.SetInitialState(ResourceState)
-			.SetClassName(CreateInfo.ClassName)
-			.SetOwnerName(CreateInfo.OwnerName);
-
-		return CreateBuffer(CreateDesc);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateBuffer(uint32 Size, EBufferUsageFlags Usage, uint32 Stride, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
-	{
-		if (CreateInfo.bWithoutNativeResource)
-		{
-			return CreateNullBuffer(ResourceState, CreateInfo);
-		}
-
-		FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::Create(CreateInfo.DebugName, Size, Stride, Usage)
-			.SetGPUMask(CreateInfo.GPUMask)
-			.SetInitialState(ResourceState)
-			.SetClassName(CreateInfo.ClassName)
-			.SetOwnerName(CreateInfo.OwnerName);
-
-		if (CreateInfo.ResourceArray)
-		{
-			CreateDesc.SetInitActionResourceArray(CreateInfo.ResourceArray);
-		}
-
-		return CreateBuffer(CreateDesc);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateVertexBuffer(uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
-	{
-		return CreateBuffer(Size, Usage | EBufferUsageFlags::VertexBuffer, 0, ResourceState, CreateInfo);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateVertexBuffer(uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
-	{
-		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::VertexBuffer, false);
-		return CreateVertexBuffer(Size, Usage, ResourceState, CreateInfo);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateStructuredBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
-	{
-		return CreateBuffer(Size, Usage | EBufferUsageFlags::StructuredBuffer, Stride, ResourceState, CreateInfo);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateStructuredBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
-	{
-		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::StructuredBuffer, false);
-		return CreateStructuredBuffer(Stride, Size, Usage, ResourceState, CreateInfo);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateIndexBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, ERHIAccess ResourceState, FRHIResourceCreateInfo& CreateInfo)
-	{
-		return CreateBuffer(Size, Usage | EBufferUsageFlags::IndexBuffer, Stride, ResourceState, CreateInfo);
-	}
-
-	UE_DEPRECATED(5.6, "CreateBuffer without FRHIBufferCreateDesc is deprecated")
-	inline FBufferRHIRef CreateIndexBuffer(uint32 Stride, uint32 Size, EBufferUsageFlags Usage, FRHIResourceCreateInfo& CreateInfo)
-	{
-		ERHIAccess ResourceState = RHIGetDefaultResourceState(Usage | EBufferUsageFlags::IndexBuffer, false);
-		return CreateIndexBuffer(Stride, Size, Usage, ResourceState, CreateInfo);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	inline void UpdateUniformBuffer(FRHIUniformBuffer* UniformBufferRHI, const void* Contents)
 	{
 		FRHICommandListScopedPipelineGuard ScopedPipeline(*this);
@@ -1006,142 +929,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline FShaderResourceViewRHIRef CreateShaderResourceView(const FShaderResourceViewInitializer& Initializer)
 	{
 		return CreateShaderResourceView(Initializer.Buffer, Initializer);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateUnorderedAccessView function that takes an FRHIViewDesc.")
-	inline FUnorderedAccessViewRHIRef CreateUnorderedAccessView(FRHIBuffer* Buffer, bool bUseUAVCounter, bool bAppendBuffer)
-	{
-		return CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV()
-			.SetTypeFromBuffer(Buffer)
-			.SetAtomicCounter(bUseUAVCounter)
-			.SetAppendBuffer(bAppendBuffer)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateUnorderedAccessView function that takes an FRHIViewDesc.")
-	inline FUnorderedAccessViewRHIRef CreateUnorderedAccessView(FRHIBuffer* Buffer, uint8 Format)
-	{
-		// For back-compat reasons, SRVs of byte-address buffers created via this function ignore the Format, and instead create raw views.
-		if (Buffer && EnumHasAnyFlags(Buffer->GetDesc().Usage, BUF_ByteAddressBuffer))
-		{
-			return CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV()
-				.SetType(FRHIViewDesc::EBufferType::Raw)
-			);
-		}
-		else
-		{
-			return CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateBufferUAV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(EPixelFormat(Format))
-			);
-		}
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateUnorderedAccessView function that takes an FRHIViewDesc.")
-	inline FUnorderedAccessViewRHIRef CreateUnorderedAccessView(FRHITexture* Texture, uint32 MipLevel = 0, uint16 FirstArraySlice = 0, uint16 NumArraySlices = 0)
-	{
-		check(MipLevel < 256);
-
-		return CreateUnorderedAccessView(Texture, FRHIViewDesc::CreateTextureUAV()
-			.SetDimensionFromTexture(Texture)
-			.SetMipLevel(uint8(MipLevel))
-			.SetArrayRange(FirstArraySlice, NumArraySlices)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateUnorderedAccessView function that takes an FRHIViewDesc.")
-	inline FUnorderedAccessViewRHIRef CreateUnorderedAccessView(FRHITexture* Texture, uint32 MipLevel, uint8 Format, uint16 FirstArraySlice = 0, uint16 NumArraySlices = 0)
-	{
-		check(MipLevel < 256);
-
-		return CreateUnorderedAccessView(Texture, FRHIViewDesc::CreateTextureUAV()
-			.SetDimensionFromTexture(Texture)
-			.SetMipLevel(uint8(MipLevel))
-			.SetFormat(EPixelFormat(Format))
-			.SetArrayRange(FirstArraySlice, NumArraySlices)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceView(FRHIBuffer* Buffer)
-	{
-		FShaderResourceViewRHIRef SRVRef = CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV()
-			.SetTypeFromBuffer(Buffer));
-		checkf(SRVRef->GetDesc().Buffer.SRV.BufferType != FRHIViewDesc::EBufferType::Typed,
-			TEXT("Typed buffer should be created using CreateShaderResourceView where Format is specified."));
-		return SRVRef;
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceView(FRHIBuffer* Buffer, uint32 Stride, uint8 Format)
-	{
-		check(Format != PF_Unknown);
-		check(Stride == GPixelFormats[Format].BlockBytes);
-
-		// For back-compat reasons, SRVs of byte-address buffers created via this function ignore the Format, and instead create raw views.
-		if (Buffer && EnumHasAnyFlags(Buffer->GetDesc().Usage, BUF_ByteAddressBuffer))
-		{
-			return CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Raw)
-			);
-		}
-		else
-		{
-			return CreateShaderResourceView(Buffer, FRHIViewDesc::CreateBufferSRV()
-				.SetType(FRHIViewDesc::EBufferType::Typed)
-				.SetFormat(EPixelFormat(Format))
-			);
-		}
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceView(FRHITexture* Texture, const FRHITextureSRVCreateInfo& CreateInfo)
-	{
-		return CreateShaderResourceView(Texture, FRHIViewDesc::CreateTextureSRV()
-			.SetDimensionFromTexture(Texture)
-			.SetFormat     (CreateInfo.Format)
-			.SetMipRange   (CreateInfo.MipLevel, CreateInfo.NumMipLevels)
-			.SetDisableSRGB(CreateInfo.SRGBOverride == SRGBO_ForceDisable)
-			.SetArrayRange (CreateInfo.FirstArraySlice, CreateInfo.NumArraySlices)
-			.SetPlane      (CreateInfo.MetaData)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceView(FRHITexture* Texture, uint8 MipLevel)
-	{
-		return CreateShaderResourceView(Texture, FRHIViewDesc::CreateTextureSRV()
-			.SetDimensionFromTexture(Texture)
-			.SetMipRange(MipLevel, 1)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceView(FRHITexture* Texture, uint8 MipLevel, uint8 NumMipLevels, EPixelFormat Format)
-	{
-		return CreateShaderResourceView(Texture, FRHIViewDesc::CreateTextureSRV()
-			.SetDimensionFromTexture(Texture)
-			.SetMipRange(MipLevel, NumMipLevels)
-			.SetFormat(Format)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceViewWriteMask(FRHITexture* Texture2DRHI)
-	{
-		return CreateShaderResourceView(Texture2DRHI, FRHIViewDesc::CreateTextureSRV()
-			.SetDimensionFromTexture(Texture2DRHI)
-			.SetPlane(ERHITexturePlane::CMask)
-		);
-	}
-
-	UE_DEPRECATED(5.6, "Use the CreateShaderResourceView function that takes an FRHIViewDesc.")
-	inline FShaderResourceViewRHIRef CreateShaderResourceViewFMask(FRHITexture* Texture2DRHI)
-	{
-		return CreateShaderResourceView(Texture2DRHI, FRHIViewDesc::CreateTextureSRV()
-			.SetDimensionFromTexture(Texture2DRHI)
-			.SetPlane(ERHITexturePlane::FMask)
-		);
 	}
 
 	inline FRHIResourceCollectionRef CreateResourceCollection(TConstArrayView<FRHIResourceCollectionMember> InMembers)
@@ -3782,12 +3569,6 @@ public:
 				{
 					InlineParams[Index].ReferencedGeometries = AllocArray(Params[Index].ReferencedGeometries);
 				}
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (Params[Index].PerInstanceGeometries.Num())
-				{
-					InlineParams[Index].PerInstanceGeometries = AllocArray(Params[Index].PerInstanceGeometries);
-				}
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			ALLOC_COMMAND(FRHICommandBuildSceneAccelerationStructures)(MakeConstArrayView(InlineParams, Params.Num()));
@@ -4759,19 +4540,6 @@ public:
 		LLM_SCOPE(ELLMTag::Textures);
 		return GDynamicRHI->AsyncReallocateTexture2D_RenderThread(*this, Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
 	}
-	
-	UE_DEPRECATED(5.6, "FinalizeAsyncReallocateTexture2D is no longer implemented.")
-	inline ETextureReallocationStatus FinalizeAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted)
-	{
-		LLM_SCOPE(ELLMTag::Textures);
-		return TexRealloc_Succeeded;
-	}
-	
-	UE_DEPRECATED(5.6, "CancelAsyncReallocateTexture2D is no longer implemented.")
-	inline ETextureReallocationStatus CancelAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted)
-	{
-		return TexRealloc_Succeeded;
-	}
 
 	inline FRHILockTextureResult LockTexture(const FRHILockTextureArgs& Arguments)
 	{
@@ -4926,12 +4694,6 @@ public:
 		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
 		 
 		return GDynamicRHI->RHIFlushResources();
-	}
-
-	UE_DEPRECATED(5.6, "GetGPUFrameCycles is deprecated. Use the global scope RHIGetGPUFrameCycles() function.")
-	inline uint32 GetGPUFrameCycles()
-	{
-		return RHIGetGPUFrameCycles(GetGPUMask().ToIndex());
 	}
 
 	inline void SubmitAndBlockUntilGPUIdle()

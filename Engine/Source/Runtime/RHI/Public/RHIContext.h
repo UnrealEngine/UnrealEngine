@@ -626,19 +626,7 @@ struct FRayTracingSceneBuildParams
 	// Any referenced geometry is kept alive while the scene is alive.
 	TConstArrayView<FRHIRayTracingGeometry*> ReferencedGeometries;
 
-	UE_DEPRECATED(5.6, "No longer necessary.")
-	TConstArrayView<FRHIRayTracingGeometry*> PerInstanceGeometries;
-
 	EAccelerationStructureBuildMode BuildMode = EAccelerationStructureBuildMode::Build;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingSceneBuildParams() = default;
-	FRayTracingSceneBuildParams(const FRayTracingSceneBuildParams&) = default;
-	FRayTracingSceneBuildParams& operator=(const FRayTracingSceneBuildParams&) = default;
-	FRayTracingSceneBuildParams(FRayTracingSceneBuildParams&&) = default;
-	FRayTracingSceneBuildParams& operator=(FRayTracingSceneBuildParams&&) = default;
-	~FRayTracingSceneBuildParams() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FRayTracingClusterOperationParams

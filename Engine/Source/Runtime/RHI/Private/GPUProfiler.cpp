@@ -2810,6 +2810,8 @@ FRHIGPUFrameTimeHistory::EResult FRHIGPUFrameTimeHistory::PopFrameCycles(FState&
 	}
 }
 
+uint32 GGPUFrameTime = 0;
+
 void FRHIGPUFrameTimeHistory::PushFrameCycles(double GPUFrequency, uint64 GPUCycles)
 {
 	double Seconds = double(GPUCycles) / GPUFrequency;
@@ -2821,16 +2823,12 @@ void FRHIGPUFrameTimeHistory::PushFrameCycles(double GPUFrequency, uint64 GPUCyc
 		History[NextIndex++ % MaxLength] = uint64(Cycles64);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPlatformAtomics::InterlockedExchange(reinterpret_cast<volatile int32*>(&GGPUFrameTime), int32(Cycles32));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return (uint32)FPlatformAtomics::AtomicRead(reinterpret_cast<volatile int32*>(&GGPUFrameTime));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

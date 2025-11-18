@@ -735,10 +735,6 @@ extern RHI_API void RHIGetPresentThresholds(float& OutTopPercent, float& OutBott
 /** Returns the value of the rhi.SyncAllowVariable CVar. */
 extern RHI_API bool RHIGetSyncAllowVariable();
 
-/** Signals the completion of the specified task graph event when the given frame has flipped. */
-UE_DEPRECATED(5.4, "RHICompleteGraphEventOnFlip is replaced with RHITriggerTaskEventOnFlip")
-inline void RHICompleteGraphEventOnFlip(uint64 PresentIndex, FGraphEventRef Event) { checkNoEntry(); }
-
 extern RHI_API void RHITriggerTaskEventOnFlip(uint64 PresentIndex, const UE::Tasks::FTaskEvent& TaskEvent);
 
 /** Sets the FrameIndex and InputTime for the current frame. */

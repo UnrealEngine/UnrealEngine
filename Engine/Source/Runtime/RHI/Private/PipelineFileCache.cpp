@@ -3850,17 +3850,6 @@ void FPipelineFileCacheManager::RegisterPSOCompileFailure(uint32 RunTimeHash, FG
 	}
 }
 
-FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStats(uint32 RunTimeHash)
-{
-	if(IsPipelineFileCacheEnabled() && LogPSOtoFileCache())
-	{
-		FRWScopeLock Lock(FileCacheLock, SLT_ReadOnly);
-		return RegisterPSOStatsInternal(Lock, RunTimeHash);
-	}
-	
-	return nullptr;
-}
-
 FPipelineStateStats* FPipelineFileCacheManager::RegisterPSOStatsInternal(FRWScopeLock& Lock, uint32 RunTimeHash)
 {
 	// May fail registration if the user cache has been closed

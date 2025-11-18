@@ -368,43 +368,6 @@ struct FClearValueBinding
 	static RHI_API const FClearValueBinding DefaultNormal8Bit;
 };
 
-struct UE_DEPRECATED(5.6, "FRHIResourceCreateInfo is no longer used. Please use FRHIBufferCreateDesc or FRHITextureCreateDesc.") FRHIResourceCreateInfo
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRHIResourceCreateInfo() = default;
-
-	FRHIResourceCreateInfo(const TCHAR* InDebugName)
-		: DebugName(InDebugName)
-	{
-		check(InDebugName);
-	}
-
-	// for CreateBuffer calls
-	FRHIResourceCreateInfo(const TCHAR* InDebugName, FResourceArrayUploadInterface* InResourceArray)
-		: FRHIResourceCreateInfo(InDebugName)
-	{
-		ResourceArray = InResourceArray;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	FName GetTraceClassName() const									{ const static FLazyName FRHIBufferName(TEXT("FRHIBuffer")); return (ClassName == NAME_None) ? FRHIBufferName : ClassName; }
-
-	// for CreateBuffer calls
-	UE_DEPRECATED(5.6, "Please use FRHIBufferCreateDesc for creating buffers with Resource Arrays")
-	FResourceArrayUploadInterface* ResourceArray = nullptr;
-
-	// set of GPUs on which to create the resource
-	FRHIGPUMask GPUMask = FRHIGPUMask::All();
-
-	// whether to create an RHI object with no underlying resource
-	bool bWithoutNativeResource = false;
-
-	const TCHAR* DebugName;
-
-	FName ClassName = NAME_None;	// The owner class of FRHIBuffer used for Insight asset metadata tracing
-	FName OwnerName = NAME_None;	// The owner name used for Insight asset metadata tracing
-};
-
 class FExclusiveDepthStencil
 {
 public:
@@ -2145,16 +2108,6 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 	{
 		BulkData = InBulkData;
 		return SetInitAction(ERHITextureInitAction::BulkData);
-	}
-
-	UE_DEPRECATED(5.6, "SetBulkData has been renamed to SetInitActionBulkData")
-	FRHITextureCreateDesc& SetBulkData(FResourceBulkDataInterface* InBulkData)
-	{
-		if (InBulkData)
-		{
-			SetInitActionBulkData(InBulkData);
-		}
-		return *this;
 	}
 
 	FName GetTraceClassName() const
@@ -3942,12 +3895,6 @@ public:
 	const FRayTracingShaderBindingTableInitializer& GetInitializer() const
 	{
 		return Initializer;
-	}
-
-	UE_DEPRECATED(5.6, "GetOrCreateInlineBufferSRV is deprecated. Use GetInlineBufferSize and provide the buffer to RHICommitInlineRayTracingBuffer function.")
-	FRHIShaderResourceView* GetOrCreateInlineBufferSRV(FRHICommandListBase& RHICmdList)
-	{
-		return nullptr;
 	}
 
 	// Returns the size and stride of the structured buffer for RHI-specific inline parameters associated with this SBT.
