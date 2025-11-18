@@ -643,7 +643,7 @@ public:
 	
 	TMap<FName, uint8> FirstResidentLOD;
 
-	TMap<UE::Mutable::Private::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
+	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
 
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 
@@ -708,13 +708,6 @@ public:
 
 	/** Textures already build in this update. */
 	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;
-};
-
-
-/** Runtime data used during a mutable instance update */
-struct FMutableReleasePlatformOperationData
-{
-	TMap<UE::Mutable::Private::FImageId, FTexturePlatformData*> ImageToPlatformDataMap;
 };
 
 
@@ -981,7 +974,7 @@ private:
 
 
 /** Set OnlyLOD to -1 to generate all mips */
-CUSTOMIZABLEOBJECT_API FTexturePlatformData* MutableCreateImagePlatformData(TSharedPtr<const UE::Mutable::Private::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
+CUSTOMIZABLEOBJECT_API TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(TSharedPtr<const UE::Mutable::Private::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
 
 
 /** Return true if Streaming is enabled for the given Object. */

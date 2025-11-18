@@ -2786,8 +2786,7 @@ namespace impl
 					{
 						if (!OperationData->ImageToPlatformDataMap.Contains(Image->ImageID))
 						{
-							FTexturePlatformData* PlatformData = MutableCreateImagePlatformData(Image->Image, -1, Image->FullImageSizeX, Image->FullImageSizeY);
-							OperationData->ImageToPlatformDataMap.Add(Image->ImageID, PlatformData);
+							OperationData->ImageToPlatformDataMap.Add(Image->ImageID, MutableCreateImagePlatformData(Image->Image, -1, Image->FullImageSizeX, Image->FullImageSizeY));
 						}
 						else
 						{
@@ -2845,21 +2844,6 @@ namespace impl
 		{
 			MutableSystem->ClearWorkingMemory();
 		}
-	}
-
-
-	void Task_Game_ReleasePlatformData(const TSharedPtr<FMutableReleasePlatformOperationData>& OperationData)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Game_ReleasePlatformData)
-
-		check(OperationData);
-		
-		TMap<UE::Mutable::Private::FImageId, FTexturePlatformData*>& ImageToPlatformDataMap = OperationData->ImageToPlatformDataMap;
-		for (const TPair<UE::Mutable::Private::FImageId, FTexturePlatformData*>& Pair : ImageToPlatformDataMap)
-		{
-			delete Pair.Value; // If this is not null then it must mean it hasn't been used, otherwise they would have taken ownership and nulled it
-		}
-		ImageToPlatformDataMap.Reset();
 	}
 
 	
@@ -2991,44 +2975,25 @@ namespace impl
 			});
 
 
-		// Next Task: Release Platform Data
-		//-------------------------------------------------------------
-		if (!bInstanceInvalid)
-		{
-			TSharedPtr<FMutableReleasePlatformOperationData> ReleaseOperationData = MakeShared<FMutableReleasePlatformOperationData>();
-			check(ReleaseOperationData);
-			
-			static_assert(
-					std::is_same_v<
-						decltype(std::declval<FMutableReleasePlatformOperationData>().ImageToPlatformDataMap), 
-						decltype(std::declval<FUpdateContextPrivate>().ImageToPlatformDataMap)
-					>, 
-					"Cannot move FMutableReleasePlatformOperationData::ImageToPlatformDataMap to FUpdateContextPrivate::ImageToPlatformDataMap, types do not match.");
-
-			ReleaseOperationData->ImageToPlatformDataMap = MoveTemp(OperationData->ImageToPlatformDataMap);
-			CustomizableObjectSystemPrivate->MutableTaskGraph.AddAnyThreadTask(
-				TEXT("Mutable_ReleasePlatformData"),
-				[ReleaseOperationData]()
-				{
-					Task_Game_ReleasePlatformData(ReleaseOperationData);
-				}
-			);
-
-			// Next Task: Callbacks
-			//-------------------------------------------------------------
-			CustomizableObjectSystemPrivate->MutableTaskGraph.AddGameThreadTask(
-				TEXT("Task_Game_Callbacks"),
-				[OperationData]()
-				{
-					Task_Game_Callbacks(OperationData);
-				},
-				false);
-		}
-		else
+		// If they are still in this container it means they have not been used. No longer required. Free some memory now.
+		OperationData->ImageToPlatformDataMap.Empty();
+		
+		if (bInstanceInvalid)
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
+			return;
 		}
+		
+		// Next Task: Callbacks
+		//-------------------------------------------------------------
+		CustomizableObjectSystemPrivate->MutableTaskGraph.AddGameThreadTask(
+			TEXT("Task_Game_Callbacks"),
+			[OperationData]()
+			{
+				Task_Game_Callbacks(OperationData);
+			},
+			false);
 	}
 
 
