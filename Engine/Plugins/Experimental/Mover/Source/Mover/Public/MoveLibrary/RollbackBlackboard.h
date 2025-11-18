@@ -148,6 +148,11 @@ private:
 	struct BlackboardEntryBase
 	{
 	public:
+
+		virtual ~BlackboardEntryBase()
+		{
+		}
+		
 		void OnSimulationFrameEnd()
 		{
 			//Advances the external index to match
