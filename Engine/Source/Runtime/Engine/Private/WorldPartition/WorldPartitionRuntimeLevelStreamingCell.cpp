@@ -328,46 +328,43 @@ void UWorldPartitionRuntimeLevelStreamingCell::AddActorToCell(const FStreamingGe
 		ParentContainerInstance = CurrentContainerInstance->GetParentContainerInstance();
 	}
 
-	if (!IsRunningCookCommandlet())
+	for (const FGuid& EditorReferenceGuid : ActorDescView.GetEditorReferences())
 	{
-		for (const FGuid& EditorReferenceGuid : ActorDescView.GetEditorReferences())
+		FName ReferencePackage;
+		FName ReferencePath;
+		FTopLevelAssetPath ReferenceBaseClass;
+		FTopLevelAssetPath ReferenceNativeClass;
+
+		// Special case where the actor descriptor view has an invalid references, use invalid reference information as the actor guid isn't necessarily in the container instance.
+		if (const FStreamingGenerationActorDescView::FInvalidReference* InvalidReference = ActorDescView.GetInvalidReference(EditorReferenceGuid))
 		{
-			FName ReferencePackage;
-			FName ReferencePath;
-			FTopLevelAssetPath ReferenceBaseClass;
-			FTopLevelAssetPath ReferenceNativeClass;
-
-			// Special case where the actor descriptor view has an invalid references, use invalid reference information as the actor guid isn't necessarily in the container instance.
-			if (const FStreamingGenerationActorDescView::FInvalidReference* InvalidReference = ActorDescView.GetInvalidReference(EditorReferenceGuid))
-			{
-				ReferencePackage = InvalidReference->ActorPackage;
-				ReferencePath = *InvalidReference->ActorSoftPath.ToString();
-				ReferenceBaseClass = InvalidReference->BaseClass;
-				ReferenceNativeClass = InvalidReference->NativeClass;
-			}
-			else
-			{
-				const FWorldPartitionActorDescInstance& ReferenceActorDesc = ContainerInstance->GetActorDescInstanceChecked(EditorReferenceGuid);
-				ReferencePackage = ReferenceActorDesc.GetActorPackage();
-				ReferencePath = *ReferenceActorDesc.GetActorSoftPath().ToString();
-				ReferenceBaseClass = ReferenceActorDesc.GetBaseClass();
-				ReferenceNativeClass = ReferenceActorDesc.GetNativeClass();
-			}
-
-			Packages.Emplace(
-				ReferencePackage,
-				ReferencePath,
-				ReferenceBaseClass,
-				ReferenceNativeClass,
-				ContainerID,
-				ContainerTransform,
-				FTransform::Identity,
-				ContainerPackage,
-				GetWorld()->GetPackage()->GetFName(),
-				ContainerID.GetActorGuid(EditorReferenceGuid),
-				true
-			);
+			ReferencePackage = InvalidReference->ActorPackage;
+			ReferencePath = *InvalidReference->ActorSoftPath.ToString();
+			ReferenceBaseClass = InvalidReference->BaseClass;
+			ReferenceNativeClass = InvalidReference->NativeClass;
 		}
+		else
+		{
+			const FWorldPartitionActorDescInstance& ReferenceActorDesc = ContainerInstance->GetActorDescInstanceChecked(EditorReferenceGuid);
+			ReferencePackage = ReferenceActorDesc.GetActorPackage();
+			ReferencePath = *ReferenceActorDesc.GetActorSoftPath().ToString();
+			ReferenceBaseClass = ReferenceActorDesc.GetBaseClass();
+			ReferenceNativeClass = ReferenceActorDesc.GetNativeClass();
+		}
+		
+		Packages.Emplace(
+			ReferencePackage,
+			ReferencePath,
+			ReferenceBaseClass,
+			ReferenceNativeClass,
+			ContainerID,
+			ContainerTransform,
+			FTransform::Identity,
+			ContainerPackage,
+			GetWorld()->GetPackage()->GetFName(),
+			ContainerID.GetActorGuid(EditorReferenceGuid),
+			true
+		);
 	}
 
 	FWorldPartitionRuntimeCellObjectMapping ActorMapping(
