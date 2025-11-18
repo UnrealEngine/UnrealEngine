@@ -870,11 +870,11 @@ struct FNiagaraSimCacheHelper
 
 		FNiagaraGpuComputeDispatchInterface* DispathInterface = EmitterInstance.GetParentSystemInstance()->GetComputeDispatchInterface();
 		FNiagaraComputeExecutionContext* GPUExecContext = EmitterInstance.GetGPUContext();
-		++GPUExecContext->ParticleCountReadFence;
+		GPUExecContext->ParticleCountReadFence.fetch_add(1, std::memory_order_relaxed);
 		GPUExecContext->bResetPending_GT = false;
 
 		ENQUEUE_RENDER_COMMAND(NiagaraSimCacheGpuReadFrame)(
-			[DispathInterface, GPUExecContext, ParticleCountFence=GPUExecContext->ParticleCountReadFence, FrameFraction=InFrameFraction, FrameDeltaSeconds=InFrameDeltaSeconds, SimDeltaSeconds=InSimDeltaSeconds, RebaseATransform=InRebaseATransform, RebaseBTransform=InRebaseBTransform, CacheLayout=&InCacheLayout, CacheBufferA=&InCacheBufferA, CacheBufferB=&InCacheBufferB, DataSet=&InDataSet, PendingCommandsCounter=&InPendingCommandsCounter](FRHICommandListImmediate& RHICmdList)
+			[DispathInterface, GPUExecContext, ParticleCountFence=GPUExecContext->ParticleCountReadFence.load(std::memory_order_relaxed), FrameFraction = InFrameFraction, FrameDeltaSeconds = InFrameDeltaSeconds, SimDeltaSeconds = InSimDeltaSeconds, RebaseATransform = InRebaseATransform, RebaseBTransform = InRebaseBTransform, CacheLayout = &InCacheLayout, CacheBufferA = &InCacheBufferA, CacheBufferB = &InCacheBufferB, DataSet = &InDataSet, PendingCommandsCounter = &InPendingCommandsCounter](FRHICommandListImmediate& RHICmdList)
 			{
 				const uint32 NumInstances = FMath::Min(CacheBufferA->NumInstances, DataSet->GetMaxAllocationCount());
 
@@ -890,7 +890,7 @@ struct FNiagaraSimCacheHelper
 					DataBuffer.SetGPUInstanceCountBufferOffset(GPUExecContext->CountOffset_RT);
 
 					GPUExecContext->CurrentNumInstances_RT = NumInstances;
-					GPUExecContext->ParticleCountWriteFence = ParticleCountFence;
+					GPUExecContext->ParticleCountWriteFence.store(ParticleCountFence, std::memory_order_relaxed);
 
 					const FRWBuffer& CountBuffer = CountManager.GetInstanceCountBuffer();
 					const TPair<uint32, int32> DataToSet(GPUExecContext->CountOffset_RT, NumInstances);

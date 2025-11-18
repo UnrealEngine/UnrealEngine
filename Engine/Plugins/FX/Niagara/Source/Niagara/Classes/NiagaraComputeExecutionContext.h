@@ -159,8 +159,8 @@ public:
 
 private:
 	TSharedPtr<const FNiagaraScriptRuntimeData> ScriptRuntimeData;
-public:
 
+public:
 	// persistent layouts used to create the constant buffers for the compute sim shader
 	uint32 ExternalCBufferLayoutSize = 0;
 	TRefCountPtr<FNiagaraRHIUniformBufferLayout> ExternalCBufferLayout;
@@ -193,9 +193,11 @@ public:
 	// Do we have a reset pending, controlled by the game thread and passed to instance data
 	bool bResetPending_GT = true;
 
-	// Particle count read fence, used to allow us to snoop the count written by the render thread but also avoid racing on a reset value
-	uint32 ParticleCountReadFence = 1;
-	uint32 ParticleCountWriteFence = 0;
+	// Particle count read / write fence used when to avoid racing with the render thread
+	// Read count is used on the game thread / game concurrent threads and allows us to read the particle count when <= the write fence
+	// When the fence has not been passed we fallback to the potentially spawned particles
+	std::atomic<uint32> ParticleCountReadFence = 1;
+	std::atomic<uint32> ParticleCountWriteFence = 0;
 
 	// Render thread data
 	FNiagaraDataBuffer* GetPrevDataBuffer() { check(IsInRenderingThread() && (BufferSwapsThisFrame_RT > 0)); return DataBuffers_RT[(BufferSwapsThisFrame_RT & 1) ^ 1]; }

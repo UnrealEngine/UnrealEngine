@@ -38,7 +38,7 @@ int32 FNiagaraEmitterInstance::GetNumParticles() const
 	// but hopefully adequate for a system script update.
 	if (GPUExecContext)
 	{
-		if (GPUExecContext->ParticleCountReadFence <= GPUExecContext->ParticleCountWriteFence)
+		if (GPUExecContext->ParticleCountReadFence.load(std::memory_order_relaxed) <= GPUExecContext->ParticleCountWriteFence.load(std::memory_order_relaxed))
 		{
 			// Fence has passed we read directly from the GPU Exec Context which will have the most up-to-date information
 			return GPUExecContext->CurrentNumInstances_RT;

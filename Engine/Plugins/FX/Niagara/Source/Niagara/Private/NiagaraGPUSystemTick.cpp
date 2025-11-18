@@ -180,9 +180,9 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 				InstanceData->bResetData = GPUContext->bResetPending_GT;
 				GPUContext->bResetPending_GT = false;
 
-				++GPUContext->ParticleCountReadFence;
+				GPUContext->ParticleCountReadFence.fetch_add(1, std::memory_order_relaxed);
 			}
-			InstanceData->ParticleCountFence = GPUContext->ParticleCountReadFence;
+			InstanceData->ParticleCountFence = GPUContext->ParticleCountReadFence.load(std::memory_order_relaxed);
 
 			InstanceData->EmitterParamData = ParamDataBufferPtr;
 			ParamDataBufferPtr += InterpFactor * sizeof(FNiagaraEmitterParameters);
@@ -332,7 +332,7 @@ void FNiagaraGPUSystemTick::Destroy()
 {
 	for ( FNiagaraComputeInstanceData& Instance : GetInstances() )
 	{
-		Instance.Context->ParticleCountWriteFence = Instance.ParticleCountFence;
+		Instance.Context->ParticleCountWriteFence.store(Instance.ParticleCountFence, std::memory_order_relaxed);
 		Instance.~FNiagaraComputeInstanceData();
 	}
 
