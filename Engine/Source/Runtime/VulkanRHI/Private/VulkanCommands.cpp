@@ -344,9 +344,7 @@ static void SetShaderParametersOnBinder(
 		{
 			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
-				// ue-todo: christopher.waters - Enable SetAllUniformBufferResourcesForBindless once it's checked in.
-				//UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
-				checkNoEntry();
+				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
 			}
 			else
 			{
