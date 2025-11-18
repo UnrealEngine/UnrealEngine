@@ -339,3 +339,7 @@ FString FCLionSourceCodeAccessor::FindExecutablePath()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif

@@ -262,3 +262,7 @@ bool FVisualStudioCodeSourceCodeAccessor::Launch(const TArray<FString>& InArgs)
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#if PLATFORM_WINDOWS
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
