@@ -11,18 +11,33 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "RigVMCore/RigVMRegistry.h"
 #include "RigVM/Public/RigVMCore/RigVMDrawInterface.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DrawDebugLibrary)
 
 void FDrawDebugLibraryModule::StartupModule()
 {
-	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+	static UScriptStruct* const AllowedStructTypes[] =
+	{
+		FDrawDebugPointStyle::StaticStruct(),
+		FDrawDebugLineStyle::StaticStruct(),
+		FDrawDebugArrowSettings::StaticStruct(),
+		FDrawDebugChairSettings::StaticStruct(),
+		FDrawDebugBackpackSettings::StaticStruct(),
+		FDrawDebugBriefcaseSettings::StaticStruct(),
+		FDrawDebugDoorSettings::StaticStruct(),
+		FDrawDebugSkeletonSettings::StaticStruct(),
+		FDrawDebugStringSettings::StaticStruct(),
+		FDrawDebugGraphAxesSettings::StaticStruct(),
+		FDebugDrawer::StaticStruct(),
+	};
+
+	FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
+	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);
 }
 
-void FDrawDebugLibraryModule::ShutdownModule()
-{
-	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
-	// we call this function before unloading the module.
-}
+void FDrawDebugLibraryModule::ShutdownModule() {}
 	
 IMPLEMENT_MODULE(FDrawDebugLibraryModule, DrawDebugLibrary)
 
@@ -476,7 +491,7 @@ FDebugDrawer FDebugDrawer::MakeDebugDrawer(FRigVMDrawInterface* InRigVMDrawInter
 }
 
 FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
-	UObject* Object, 
+	const UObject* Object,
 	const FName Category, 
 	const EDrawDebugLogVerbosity Verbosity, 
 	const bool bDrawToScene,
@@ -492,7 +507,7 @@ FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
 }
 
 FDebugDrawer FDebugDrawer::MakeVisualLoggerDebugDrawer(
-	UObject* Object, 
+	const UObject* Object,
 	const FLogCategoryBase& Category, 
 	const ELogVerbosity::Type Verbosity, 
 	const bool bDrawToScene,
@@ -796,17 +811,22 @@ FDebugDrawer UDrawDebugLibrary::MakePDIDebugDrawer(FPrimitiveDrawInterface* Prim
 	return FDebugDrawer::MakeDebugDrawer(PrimitiveDrawInterface);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene,const bool bDrawToSceneWhileRecording)
+FDebugDrawer UDrawDebugLibrary::MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface)
+{
+	return FDebugDrawer::MakeDebugDrawer(InRigVMDrawInterface);
+}
+
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawer(const UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene,const bool bDrawToSceneWhileRecording)
 {
 	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObject(UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObject(const UObject* Object, const FName Category, const EDrawDebugLogVerbosity Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
 {
 	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }
 
-FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObjectWithCategory(UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
+FDebugDrawer UDrawDebugLibrary::MakeVisualLoggerDebugDrawerFromObjectWithCategory(const UObject* Object, const FLogCategoryBase& Category, const ELogVerbosity::Type Verbosity, const bool bDrawToScene, const bool bDrawToSceneWhileRecording)
 {
 	return FDebugDrawer::MakeVisualLoggerDebugDrawer(Object, Category, Verbosity, bDrawToScene, bDrawToSceneWhileRecording);
 }

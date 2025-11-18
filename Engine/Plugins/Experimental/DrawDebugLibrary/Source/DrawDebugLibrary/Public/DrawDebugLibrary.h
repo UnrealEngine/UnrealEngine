@@ -523,7 +523,7 @@ public: // Constructors
 
 	/** Make a debug drawer for the Visual Logger */
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
-		UObject* Object, 
+		const UObject* Object,
 		const FName Category = TEXT("LogDrawDebugLibrary"), 
 		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
 		const bool bDrawToScene = true,
@@ -531,7 +531,7 @@ public: // Constructors
 
 	/** Make a debug drawer for the Visual Logger */
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
-		UObject* Object, 
+		const UObject* Object, 
 		const FLogCategoryBase& Category, 
 		const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, 
 		const bool bDrawToScene = true,
@@ -569,7 +569,7 @@ private:
 
 	/** Visual Logger Object - used for writing to the visual logger. */
 	UPROPERTY()
-	TObjectPtr<UObject> VisualLoggerObject = nullptr;
+	TObjectPtr<const UObject> VisualLoggerObject = nullptr;
 
 	/** Visual Logger Category. */
 	FName VisualLoggerCategory = NAME_None;
@@ -624,10 +624,13 @@ public: // Drawers
 	/** Make a debug drawer for a FPrimitiveDrawInterface */
 	static UE_API FDebugDrawer MakePDIDebugDrawer(FPrimitiveDrawInterface* PrimitiveDrawInterface);
 
+	/** Make a debug drawer for a FRigVMDrawInterface */
+	static UE_API FDebugDrawer MakeRigVMDebugDrawer(FRigVMDrawInterface* InRigVMDrawInterface);
+
 	/** Make a debug drawer for the Visual Logger from the current "Self" object */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly, DefaultToSelf = "Object", HidePin = "Object"))
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawer(
-		UObject* Object, 
+		const UObject* Object,
 		const FName Category = TEXT("LogDrawDebugLibrary"), 
 		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
 		const bool bDrawToScene = true,
@@ -636,14 +639,14 @@ public: // Drawers
 	/** Make a debug drawer for the Visual Logger */
 	UFUNCTION(BlueprintPure, Category = "Draw Debug Library", meta = (DevelopmentOnly))
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObject(
-		UObject* Object, 
+		const UObject* Object,
 		const FName Category = TEXT("LogDrawDebugLibrary"), 
 		const EDrawDebugLogVerbosity Verbosity = EDrawDebugLogVerbosity::Display, 
 		const bool bDrawToScene = true, 
 		const bool bDrawToSceneWhileRecording = true);
 
 	static UE_API FDebugDrawer MakeVisualLoggerDebugDrawerFromObjectWithCategory(
-		UObject* Object, 
+		const UObject* Object,
 		const FLogCategoryBase& Category, 
 		const ELogVerbosity::Type Verbosity = ELogVerbosity::Display, 
 		const bool bDrawToScene = true, 
