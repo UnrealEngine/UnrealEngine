@@ -118927,8 +118927,6 @@
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Images/NamespaceBorder.png" Hash="58b1d2a55647fa50736f71019ca76ccf40ea6bf5" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Images/default_texture.png" Hash="b63ebfd938eed35ed410dd58359ae2e9e478b0f1" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Resources/Images/t_defaulthdcanvasgeneric.jpg" Hash="0d9a67fa7fd330bb64492e6fb7cfaa383bd52ab7" />
-    <File Name="Engine/Plugins/VirtualProduction/Avalanche/Templates/TP_ME_BroadcastBP/Media/TP_ME_BroadcastBP.png" Hash="eec5ef4a3f6bdd4431e277538f2b51c3c45b3176" />
-    <File Name="Engine/Plugins/VirtualProduction/Avalanche/Templates/TP_ME_BroadcastBP/Media/TP_ME_BroadcastBP_Preview.png" Hash="b4f983f0e9b9cb24da1930d564a2160a097713de" />
     <File Name="Engine/Plugins/VirtualProduction/AvalancheSceneState/Content/Icons/Tasks/PlaySequence.svg" Hash="cb080b9a36e321130e24db2732ef635ed4042855" />
     <File Name="Engine/Plugins/VirtualProduction/AvalancheSceneState/Content/Icons/Tasks/RemoteControl.png" Hash="d4223e8b04a270e8b06642c57a09f00289e3830e" />
     <File Name="Engine/Plugins/VirtualProduction/CameraCalibration/Content/Data/Objects/TrackingAlignmentSampleObject.uasset" Hash="76fd567875afa6aa2bf0b3bb0081d7e5a7995b2e" />
