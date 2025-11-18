@@ -88,6 +88,8 @@ struct FDetailsViewArgs
 	bool bShowPropertyMatrixButton : 1;
 	/** Allow options to be changed */
 	bool bShowOptions : 1;
+	/** Allow headers to be hidden */
+	bool bShowHeaders : 1;
 	/** True if you want to show the object label */
 	bool bShowObjectLabel : 1;
 	UE_DEPRECATED(5.0, "bShowActorLabel has been renamed bShowObjectLabel")
@@ -131,6 +133,9 @@ struct FDetailsViewArgs
 	/** Initial sections to be shown enabled in the filter */
 	TSet<FName> InitialSections;
 
+	/** Initial categories to be shown enabled in the filter */
+	TSet<FName> InitialCategories;
+
 public:
 
 	FDetailsViewArgs()
@@ -149,6 +154,7 @@ public:
 		, bSearchInitialKeyFocus(false)
 		, bShowPropertyMatrixButton(true)
 		, bShowOptions(true)
+		, bShowHeaders(true)
 		, bShowObjectLabel(true)
 		, bShowModifiedPropertiesOption(true)
 		, bShowDifferingPropertiesOption(false)

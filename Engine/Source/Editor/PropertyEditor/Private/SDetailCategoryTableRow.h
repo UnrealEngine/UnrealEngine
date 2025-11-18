@@ -21,6 +21,7 @@ public:
 		: _InnerCategory(false)
 		, _WholeRowHeaderContent(false)
 		, _ShowBorder(true)
+		, _ShowHeader(true)
 		, _IsEmpty(false)
 		, _Objects(nullptr)
 	{}
@@ -29,6 +30,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, HeaderContent)
 		SLATE_ARGUMENT(bool, WholeRowHeaderContent)
 		SLATE_ARGUMENT(bool, ShowBorder)
+		SLATE_ARGUMENT(bool, ShowHeader)
 		
 		/** If true, this Category should have no UProperty data associated with it, and will be shown as an 
 		* empty stub with no expansion arrow */
@@ -87,6 +89,7 @@ private:
 
 	bool bIsInnerCategory = false;
 	bool bShowBorder = false;
+	bool bShowHeader = true;
 
 	/**
 	* If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub

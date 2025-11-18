@@ -17,19 +17,22 @@ struct FDetailFilter
 		, bShowFavoritesCategory(false)
 		, bShowOnlyAllowed(false)
 		, bShowLooseProperties(false)
+		, bShowHeaders(true)
 	{}
 
 	bool IsEmptyFilter() const
 	{
 		return FilterStrings.Num() == 0
 			&& VisibleSections.Num() == 0
+			&& VisibleCategories.Num() == 0
 			&& bShowOnlyModified == false
 			&& bShowAllAdvanced == false
 			&& bShowOnlyAllowed == false
 			&& bShowAllChildrenIfCategoryMatches == false
 			&& bShowOnlyKeyable == false
 			&& bShowOnlyAnimated == false
-			&& bShowLooseProperties == false;
+			&& bShowLooseProperties == false
+			&& bShowHeaders == true;
 	}
 
 	/** Any user search terms that items must match */
@@ -50,10 +53,14 @@ struct FDetailFilter
 	bool bShowOnlyAllowed;
 	/* If true, will also show loose properties */
 	bool bShowLooseProperties;
+	/* If true, category headers */
+	bool bShowHeaders;
 	/** The set of allowed properties to show. */
 	TSet<FPropertyPath> PropertyAllowList;
 	/** The set of selected sections to show. If empty, all sections are shown.*/
 	TSet<FName> VisibleSections;
+	/** The set of selected categories to show. If empty, all categories are shown.*/
+	TSet<FName> VisibleCategories;
 
 	/** Delegate that determines whether a property should be forced hidden - evaluated on panel refresh */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<class FPropertyNode>&);

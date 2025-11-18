@@ -935,7 +935,8 @@ TSharedRef<ITableRow> FDetailCategoryImpl::GenerateWidgetForTableView(const TSha
 		.InnerCategory(ParentLayout.IsValid() ? ParentLayout->IsLayoutForExternalRoot() : false)
 		.DisplayName(GetDisplayName())
 		.HeaderContent(HeaderContent)
-		.WholeRowHeaderContent(bHeaderContentWholeRowContent);
+		.WholeRowHeaderContent(bHeaderContentWholeRowContent)
+		.ShowHeader(ParentLayout.IsValid() ? ParentLayout->GetCurrentFilter().bShowHeaders : true);
 
 	if (ToolTip.IsSet() && !ToolTip->IsEmpty())
 	{
