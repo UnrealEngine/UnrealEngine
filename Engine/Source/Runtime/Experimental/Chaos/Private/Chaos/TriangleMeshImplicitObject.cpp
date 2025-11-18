@@ -813,6 +813,112 @@ TArray<int32> FTrimeshBVH::FindAllIntersections (const FAABB3& Intersection) con
 }
 
 
+void FTrimeshBVH::Serialize(FChaosArchive& Ar)
+{
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
+	Ar << Nodes;
+	Ar << FaceBounds;
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RemoveTriangleMeshBVHFaces)
+	{
+		TArray<int32> TmpFaces;
+		Ar << TmpFaces;
+	}
+}
+
+void FTrimeshBVH::InitializeQuantizedBounds(const TParticles<FRealSingle, 3>& Particles, const FTrimeshIndexBuffer& IndexBuffer)
+{
+	// Make sure we don't have the full bounds in memory if we're using quantized bounds
+	FaceBounds.Empty();
+
+	// Helper to convert vectorized AABB to a standard AABB
+	auto StoreAABBVectorized = [](const FAABBVectorized& VecBounds) -> TAABB<FRealSingle, 3>
+	{
+		FVector3f StoreMin, StoreMax;
+		VectorStoreFloat3(VecBounds.GetMin(), &StoreMin.X);
+		VectorStoreFloat3(VecBounds.GetMax(), &StoreMax.X);
+		return TAABB<FRealSingle, 3>(StoreMin, StoreMax);
+	};
+
+	auto GetTriBounds = [&Particles]<typename IndexBufferType>(const IndexBufferType& Buffer, int32 Idx)
+	{
+		FAABB3f Bounds;
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].X));
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].Y));
+		Bounds.GrowToInclude(Particles.GetX(Buffer[Idx].Z));
+		return Bounds;
+	};
+	
+	QuantizedFaceBoundData.SetNumUninitialized(IndexBuffer.GetNumTriangles() * 6 + 1);
+	for (const FNode& Node : Nodes)
+	{
+		for (int32 ChildIndex = 0; ChildIndex < 2; ++ChildIndex)
+		{
+			const FChildData& ChildData = Node.Children;
+			const int32 FaceIndex = ChildData.GetChildOrFaceIndex(ChildIndex);
+			if (FaceIndex != INDEX_NONE)
+			{
+				const uint32 FaceCount = ChildData.GetFaceCount(ChildIndex);
+				if (FaceCount > 0)
+				{
+					TAABB<FRealSingle, 3> NodeBounds = StoreAABBVectorized(ChildData.GetBounds(ChildIndex));
+					uint8* QuantizedBounds = &QuantizedFaceBoundData[FaceIndex * 6];
+					for (uint32 Idx = FaceIndex, End = FaceIndex + FaceCount; Idx < End; ++Idx, QuantizedBounds += 6)
+					{
+						FAABB3f TriBounds = IndexBuffer.RequiresLargeIndices() ?
+							GetTriBounds(IndexBuffer.GetLargeIndexBuffer(), Idx) :
+							GetTriBounds(IndexBuffer.GetSmallIndexBuffer(), Idx);
+						SetQuantizedBounds(QuantizedBounds, NodeBounds, TriBounds);
+					}
+				}
+			}
+		}
+	}
+}
+
+bool FTrimeshBVH::NeedsQuantizedBounds()
+{
+	return !Nodes.IsEmpty() && FaceBounds.IsEmpty();
+}
+
+void FTrimeshBVH::ResetFaceBounds(int32 NumTris, bool bUseQuantized)
+{
+	if (bUseQuantized)
+	{
+		FaceBounds.Empty();
+		QuantizedFaceBoundData.Reset(NumTris * 6 + 1);
+	}
+	else
+	{
+		QuantizedFaceBoundData.Empty();
+		FaceBounds.Reset(NumTris);
+	}
+}
+
+void FTrimeshBVH::AddQuantizedFaceBound(const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds)
+{
+	QuantizedFaceBoundData.AddUninitialized(6 + (int32)(QuantizedFaceBoundData.IsEmpty()));
+	// Note we always want to leave the last byte for padding, so we use Last(6) instead of Last(5) here
+	SetQuantizedBounds(&QuantizedFaceBoundData.Last(6), NodeBounds, TriBounds);
+}
+
+void FTrimeshBVH::SetQuantizedBounds(uint8* QuantizedData, const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds)
+{
+	for (int32 Idx = 0; Idx < 3; ++Idx)
+	{
+		FRealSingle NodeBoundsRange = NodeBounds.Max()[Idx] - NodeBounds.Min()[Idx];
+		if (NodeBoundsRange < UE_SMALL_NUMBER)
+		{
+			QuantizedData[Idx] = 0;
+			QuantizedData[Idx + 3] = 255;
+		}
+		else
+		{
+			QuantizedData[Idx] = static_cast<uint8>(FMath::Clamp(FMath::FloorToInt(255.f * (TriBounds.Min()[Idx] - NodeBounds.Min()[Idx]) / NodeBoundsRange), 0, 255));
+			QuantizedData[Idx + 3] = static_cast<uint8>(FMath::Clamp(FMath::CeilToInt(255.f * (TriBounds.Max()[Idx] - NodeBounds.Min()[Idx]) / NodeBoundsRange), 0, 255));
+		}
+	}
+}
+
 FReal FTriangleMeshImplicitObject::PhiWithNormal(const FVec3& x, FVec3& Normal) const
 {
 	FSphere TestSphere(x, 0.0f);
@@ -827,7 +933,7 @@ FReal FTriangleMeshImplicitObject::PhiWithNormal(const FVec3& x, FVec3& Normal) 
 template <typename IdxType>
 bool FTriangleMeshImplicitObject::RaycastImp(const TArray<TVector<IdxType, 3>>& Elements, const FVec3& StartPoint, const FVec3& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex) const
 {
-	FTriangleMeshRaycastVisitor<IdxType> SQVisitor(StartPoint, Dir, Thickness, MParticles, Elements, bCullsBackFaceRaycast);
+	FTriangleMeshRaycastVisitor<IdxType> SQVisitor(StartPoint, Dir, Thickness, MParticles, Elements, bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast));
 
 	if (Thickness > 0)
 	{
@@ -1040,12 +1146,19 @@ int32 FTriangleMeshImplicitObject::GetExternalFaceIndexFromInternal(int32 Intern
 
 bool FTriangleMeshImplicitObject::GetCullsBackFaceRaycast() const
 {
-	return bCullsBackFaceRaycast;
+	return bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast);
 }
 
 void FTriangleMeshImplicitObject::SetCullsBackFaceRaycast(const bool bInCullsBackFace)
 {
-	bCullsBackFaceRaycast = bInCullsBackFace;
+	if (bInCullsBackFace)
+	{
+		MeshSettingsFlags |= ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
+	else
+	{
+		MeshSettingsFlags &= ~ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
 }
 
 template <typename IdxType>
@@ -1655,7 +1768,7 @@ bool FTriangleMeshImplicitObject::SweepGeomImp(const QueryGeomType& QueryGeom, c
 	{
 		// When length is zero, the direction of the ray is currently a hardcoded value (since it's computed from the start/end which would be equal). 
 		// We don't want the backface culling check to be arbitrary based upon the hardcoded direction, so we disable it with zero-length sweeps.
-		const FReal CullsBackFaceRaycastCode = (bCullsBackFaceRaycast && Length != 0) ? GetWindingOrder(TriMeshScale) : 0.f;
+		const FReal CullsBackFaceRaycastCode = (bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast) && Length != 0) ? GetWindingOrder(TriMeshScale) : 0.f;
 		using VisitorType = FTriangleMeshSweepVisitor<QueryGeomType,decltype(Elements[0][0])>;
 		VisitorType SQVisitor(*this, Elements, QueryGeom, ScaledDirNormalized, LengthScale, ScaledStartTM, bComputeMTD, TriMeshScale, CullsBackFaceRaycastCode);
 
@@ -1743,7 +1856,7 @@ bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom
 		const FReal IgnorePenetration = CVars::bCCDNewTargetDepthMode ? InIgnorePenetration : 0;
 		const FReal TargetPenetration = CVars::bCCDNewTargetDepthMode ? InTargetPenetration : 0;
 
-		const FReal CullsBackFaceRaycastCode = bCullsBackFaceRaycast ? GetWindingOrder(TriMeshScale) : 0.f;
+		const FReal CullsBackFaceRaycastCode = bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::CullsBackFaceRaycast) ? GetWindingOrder(TriMeshScale) : 0.f;
 		using VisitorType = FTriangleMeshSweepVisitorCCD<QueryGeomType, decltype(Elements[0][0])>;
 		VisitorType SQVisitor(*this, Elements, QueryGeom, ScaledDirNormalized, LengthScale, Length, ScaledStartTM, TriMeshScale, CullsBackFaceRaycastCode, IgnorePenetration, TargetPenetration);
 
@@ -1939,7 +2052,7 @@ FImplicitObjectPtr FTriangleMeshImplicitObject::CopySlowImpl(const TArray<TVecto
 		ExternalVertexIndexMapCopy = MakeUnique<TArray<int32>>(*ExternalVertexIndexMap.Get());
 	}
 
-	return FImplicitObjectPtr(new FTriangleMeshImplicitObject(MoveTemp(ParticlesCopy), MoveTemp(ElementsCopy), MoveTemp(MaterialIndicesCopy), MoveTemp(ExternalFaceIndexMapCopy), MoveTemp(ExternalVertexIndexMapCopy), bCullsBackFaceRaycast));
+	return FImplicitObjectPtr(new FTriangleMeshImplicitObject(MoveTemp(ParticlesCopy), MoveTemp(ElementsCopy), MoveTemp(MaterialIndicesCopy), MoveTemp(ExternalFaceIndexMapCopy), MoveTemp(ExternalVertexIndexMapCopy), GetCullsBackFaceRaycast()));
 }
 
 FImplicitObjectPtr FTriangleMeshImplicitObject::DeepCopyGeometry() const
@@ -2081,6 +2194,21 @@ void FTriangleMeshImplicitObject::RebuildBVImp(const TArray<TVec3<IdxType>>& Ele
 FTriangleMeshImplicitObject::~FTriangleMeshImplicitObject() = default;
 
 
+FTriangleMeshImplicitObject::ETriangleMeshSettingsFlags FTriangleMeshImplicitObject::PackSettingsFlags(bool bInCullsBackFaceRaycast, FTriangleMeshImplicitObject::FBuildSettings BuildSettings)
+{
+	ETriangleMeshSettingsFlags Flags{ 0 };
+	if (bInCullsBackFaceRaycast)
+	{
+		Flags |= ETriangleMeshSettingsFlags::CullsBackFaceRaycast;
+	}
+	if (BuildSettings.PerFaceBounds == FTrimeshBVH::EPerFaceBoundsRepresentation::Byte)
+	{
+		Flags |= ETriangleMeshSettingsFlags::QuantizePerFaceBounds;
+	}
+	return Flags;
+}
+
+
 void FTriangleMeshImplicitObject::RebuildFastBVH()
 {
 	BVHType TreeBVH;
@@ -2148,7 +2276,8 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 	const TArray<LeafType>& Leaves = TreeBVH.GetLeaves();
 
 	FastBVH.Nodes.Reset();
-	FastBVH.FaceBounds.Reset();
+	const bool bUseQuantizedBounds = bool(MeshSettingsFlags & ETriangleMeshSettingsFlags::QuantizePerFaceBounds);
+	FastBVH.ResetFaceBounds(MElements.GetNumTriangles(), bUseQuantizedBounds);
 
 	int32 FaceNum = 0;
 	TArray<TVec3<FTrimeshIndexBuffer::LargeIdxType>> LargeIndices;
@@ -2189,7 +2318,14 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 		NewNode.Children.SetBounds(0, BoundingBox());
 		for (const TPayloadBoundsElement<int32, FRealSingle>& LeafPayload: Leaf.Elems)
 		{
-			FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+			if (bUseQuantizedBounds)
+			{
+				FastBVH.AddQuantizedFaceBound(BoundingBoxf(), LeafPayload.BoundingBox());
+			}
+			else
+			{
+				FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+			}
 			// Reorder triangle indices, triangles will be in the same order as the bounding volume in the BVH structure.
 			// And all triangles in a leaf will be contiguous in memory.
 			AddTriangles(LargeIndices, SmallIndices, MElements, LeafPayload.Payload);
@@ -2276,7 +2412,14 @@ void FTriangleMeshImplicitObject::RebuildFastBVHFromTree(const BVHType& TreeBVH)
 						// copy indices in the linear face array
 						for (const auto& LeafPayload: Leaf.Elems)
 						{
-							FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+							if (bUseQuantizedBounds)
+							{
+								FastBVH.AddQuantizedFaceBound(Node.ChildrenBounds[ChildIndex], LeafPayload.Bounds);
+							}
+							else
+							{
+								FastBVH.FaceBounds.Add(FAABBVectorized(LeafPayload.Bounds));
+							}
 							// Reorder triangle indices, triangles will be in the same order as the bounding volume in the BVH structure.
 							// And all triangles in a leaf will be contiguous in memory.
 							AddTriangles(LargeIndices, SmallIndices, MElements, LeafPayload.Payload);

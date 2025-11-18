@@ -50,11 +50,15 @@ struct FTriMeshCollisionData
 	/** Turn off ActiveEdgePrecompute (This makes cooking faster, but will slow contact generation) */
 	uint32 bDisableActiveEdgePrecompute : 1;
 
+	/** Use a reduced memory representation for the triangle mesh data, which may have additional query cost */
+	uint32 bReducedMemoryRepresentation : 1;
+
 	FTriMeshCollisionData()
 		: bFlipNormals(false)
 		, bDeformableMesh(false)
 		, bFastCook(false)
 		, bDisableActiveEdgePrecompute(false)
+		, bReducedMemoryRepresentation(false)
 	{
 	}
 };

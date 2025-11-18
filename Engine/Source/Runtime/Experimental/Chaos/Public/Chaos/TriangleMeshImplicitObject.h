@@ -36,9 +36,17 @@ namespace Chaos
 	class FTriangleMeshImplicitObject;
 	FArchive& operator<<(FArchive& Ar, FAABBVectorized& Bounds);
 
+	class FTrimeshIndexBuffer;
+
 	struct FTrimeshBVH
 	{
 		using FAABBType = TAABB<FRealSingle, 3>;
+
+		enum class EPerFaceBoundsRepresentation : uint8
+		{
+			VectorizedFloat = 0,
+			Byte
+		};
 
 		enum class EVisitorResult
 		{
@@ -89,7 +97,7 @@ namespace Chaos
 				Bounds[ChildIndex] = FAABBVectorized(AABB);
 			}
 
-			const FAABBVectorized& GetBounds(int ChildIndex) const { return Bounds[ChildIndex]; }
+			FORCEINLINE const FAABBVectorized& GetBounds(int ChildIndex) const { return Bounds[ChildIndex]; }
 
 			void Serialize(FArchive& Ar)
 			{
@@ -213,7 +221,8 @@ namespace Chaos
 		template <typename QueryGeomType>
 		bool FindAllIntersectionsNoMTD(const FAABB3& Intersection, const TRigidTransform<FReal, 3>& Transform, const QueryGeomType& QueryGeom, FReal Thickness, const FVec3& TriMeshScale, const FTriangleMeshImplicitObject* TriMesh) const;
 		CHAOS_API TArray<int32> FindAllIntersections(const FAABB3& Intersection) const;
-
+		
+		// original visit faces method, using original/full-float face bounds
 		template <typename BoundsFilterType, typename FaceVisitorType>
 		FORCEINLINE_DEBUGGABLE EVisitorResult VisitFaces(int32 StartIndex, int32 IndexCount, BoundsFilterType& BoundsFilter, FaceVisitorType& FaceVisitor) const
 		{
@@ -238,6 +247,19 @@ namespace Chaos
 			{
 				return;
 			}
+			if (!FaceBounds.IsEmpty())
+			{
+				VisitTreeImpl<BoundsFilterType, FaceVisitorType, false>(BoundsFilter, FaceVisitor);
+			}
+			else
+			{
+				VisitTreeImpl<BoundsFilterType, FaceVisitorType, true>(BoundsFilter, FaceVisitor);
+			}
+		}
+private:
+		template <typename BoundsFilterType, typename FaceVisitorType, bool bUseQuantizedBounds>
+		FORCEINLINE_DEBUGGABLE void VisitTreeImpl(BoundsFilterType& BoundsFilter, FaceVisitorType& FaceVisitor) const
+		{
 			TArray<int32, TInlineAllocator<16>> NodeIndexStack;
 			NodeIndexStack.Push(0);
 			while (NodeIndexStack.Num())
@@ -257,9 +279,19 @@ namespace Chaos
 							const uint32 FaceCount = ChildData.GetFaceCount(ChildIndex);
 							if (FaceCount > 0)
 							{
-								if (EVisitorResult::Stop == VisitFaces(FaceIndex, FaceCount, BoundsFilter, FaceVisitor))
+								if constexpr (!bUseQuantizedBounds)
 								{
-									return;
+									if (EVisitorResult::Stop == VisitFaces(FaceIndex, FaceCount, BoundsFilter, FaceVisitor))
+									{
+										return;
+									}
+								}
+								else
+								{
+									if (EVisitorResult::Stop == VisitFacesQuantized(ChildData.GetBounds(ChildIndex), FaceIndex, FaceCount, BoundsFilter, FaceVisitor))
+									{
+										return;
+									}
 								}
 							}
 							else
@@ -271,21 +303,65 @@ namespace Chaos
 				}
 			}
 		}
+public:
 
-		void Serialize(FChaosArchive& Ar)
-		{
-			Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-			Ar << Nodes;
-			Ar << FaceBounds;
-			if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RemoveTriangleMeshBVHFaces)
-			{
-				TArray<int32> TmpFaces;
-				Ar << TmpFaces;
-			}
-		}
+		CHAOS_API void Serialize(FChaosArchive& Ar);
 		
 		TArray<FNode> Nodes;
 		TArray<FAABBVectorized> FaceBounds;
+
+		/// Quantized bounds data/methods:
+		/// Optionally stores the FaceBounds as uint8 fractions of their parent node bounds
+		/// to save storage costs, instead of using the FaceBounds array
+
+private:
+		// Array of quantized face bound data; with 6 elements per triangle + one buffer element at the end to allow safe use of vectorized loads
+		TArray<uint8> QuantizedFaceBoundData;
+
+		// @return true if the BVH should use quantized bounds -- i.e., if it is not empty and has no FaceBounds
+		bool NeedsQuantizedBounds();
+		
+		// Set quantized bounds from mesh data
+		void InitializeQuantizedBounds(const TParticles<FRealSingle, 3>& Particles, const FTrimeshIndexBuffer& IndexBuffer);
+		
+		// Reset face bounds data
+		void ResetFaceBounds(int32 NumTris, bool bUseQuantized);
+		
+		// Add a new quantized bound
+		void AddQuantizedFaceBound(const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds);	
+
+		// alternate visit faces method, using quantized face bounds
+		template <typename BoundsFilterType, typename FaceVisitorType>
+		FORCEINLINE_DEBUGGABLE EVisitorResult VisitFacesQuantized(const FAABBVectorized& NodeBounds, int32 StartIndex, int32 IndexCount, BoundsFilterType& BoundsFilter, FaceVisitorType& FaceVisitor) const
+		{
+			// compute the scale factor to convert quantized uint8 values to relative positions within the node
+			constexpr VectorRegister4Float DeQuantFracScale = MakeVectorRegisterFloatConstant(1.f / 255.f, 1.f / 255.f, 1.f / 255.f, 1.f);
+			const VectorRegister4Float DeQuantScale = VectorMultiply(VectorSubtract(NodeBounds.GetMax(), NodeBounds.GetMin()), DeQuantFracScale);
+
+			const int32 EndIndex = (StartIndex + IndexCount);
+			int32 FaceIndex = StartIndex;
+			// Note EndIndex*6 is 1 element *past* the actual quantized bounds data, but should still be valid because we store an extra buffer byte to allow VectorLoadByte4 to be safely used
+			checkSlow(IndexCount > 0 && (QuantizedFaceBoundData.IsValidIndex(FaceIndex * 6) && QuantizedFaceBoundData.IsValidIndex(EndIndex * 6)));
+			for (const uint8* QBoundPtr = QuantizedFaceBoundData.GetData() + StartIndex * 6; FaceIndex < EndIndex; ++FaceIndex, QBoundPtr += 6)
+			{
+				if (BoundsFilter(FAABBVectorized(
+					VectorMultiplyAdd(DeQuantScale, VectorLoadByte4(&QBoundPtr[0]), NodeBounds.GetMin()),
+					VectorMultiplyAdd(DeQuantScale, VectorLoadByte4(&QBoundPtr[3]), NodeBounds.GetMin()))) == EFilterResult::Keep)
+				{
+					if (FaceVisitor(FaceIndex) == EVisitorResult::Stop)
+					{
+						return EVisitorResult::Stop;
+					}
+				}
+			}
+			return EVisitorResult::Continue;
+		}
+		
+		// Private helper to set quantized bound data
+		void SetQuantizedBounds(uint8* QuantizedData, const TAABB<FRealSingle, 3>& NodeBounds, const TAABB<FRealSingle, 3>& TriBounds);
+		
+		// FTriangleMeshImplicitObject has friend access to build the quantized bounds data
+		friend class FTriangleMeshImplicitObject;
 	};
 
 	FORCEINLINE_DEBUGGABLE FChaosArchive& operator<<(FChaosArchive& Ar, FTrimeshBVH::FChildData& ChildData)
@@ -494,8 +570,29 @@ namespace Chaos
 		using ParticlesType = TParticles<FRealSingle, 3>;
 		using ParticleVecType = TVec3<FRealSingle>;
 
+		struct FBuildSettings
+		{
+			// Whether to store "quantized" bounds per triangle, instead of full vectorized bounds
+			// This can save roughly 40% memory for the in-RAM representation of the triangle mesh, for some additional access cost (depending on the platform)
+			FTrimeshBVH::EPerFaceBoundsRepresentation PerFaceBounds = FTrimeshBVH::EPerFaceBoundsRepresentation::VectorizedFloat;
+			
+			FBuildSettings() {}
+		};
+
+		// Bitflag representation to pack triangle mesh settings
+		enum class ETriangleMeshSettingsFlags : uint8
+		{
+			CullsBackFaceRaycast = 1 << 0,
+			QuantizePerFaceBounds = 1 << 1
+		};
+		FRIEND_ENUM_CLASS_FLAGS(ETriangleMeshSettingsFlags);
+
 		template <typename IdxType>
-		FTriangleMeshImplicitObject(ParticlesType&& Particles, TArray<TVec3<IdxType>>&& Elements, TArray<uint16>&& InMaterialIndices, TUniquePtr<TArray<int32>>&& InExternalFaceIndexMap = nullptr, TUniquePtr<TArray<int32>>&& InExternalVertexIndexMap = nullptr, const bool bInCullsBackFaceRaycast = false)
+		FTriangleMeshImplicitObject(ParticlesType&& Particles, TArray<TVec3<IdxType>>&& Elements, TArray<uint16>&& InMaterialIndices,
+			TUniquePtr<TArray<int32>>&& InExternalFaceIndexMap = nullptr,
+			TUniquePtr<TArray<int32>>&& InExternalVertexIndexMap = nullptr,
+			const bool bInCullsBackFaceRaycast = false,
+			const FBuildSettings InBuildSettings = FBuildSettings())
 		: FImplicitObject(EImplicitObject::HasBoundingBox | EImplicitObject::DisableCollisions, ImplicitObjectType::TriangleMesh)
 		, MParticles(MoveTemp(Particles))
 		, MElements(MoveTemp(Elements))
@@ -503,7 +600,7 @@ namespace Chaos
 		, MaterialIndices(MoveTemp(InMaterialIndices))
 		, ExternalFaceIndexMap(MoveTemp(InExternalFaceIndexMap))
 		, ExternalVertexIndexMap(MoveTemp(InExternalVertexIndexMap))
-		, bCullsBackFaceRaycast(bInCullsBackFaceRaycast)
+		, MeshSettingsFlags(PackSettingsFlags(bInCullsBackFaceRaycast, InBuildSettings))
 		{
 			const int32 NumTriangles = MElements.GetNumTriangles();
 			if(NumTriangles > 0)
@@ -589,6 +686,7 @@ namespace Chaos
 		CHAOS_API bool GetCullsBackFaceRaycast() const;
 		CHAOS_API void SetCullsBackFaceRaycast(const bool bInCullsBackFace);
 
+		CHAOS_API static ETriangleMeshSettingsFlags PackSettingsFlags(bool bInCullsBackFaceRaycast, FBuildSettings BuildSettings);
 
 		CHAOS_API virtual int32 FindMostOpposingFace(const FVec3& Position, const FVec3& UnitDir, int32 HintFaceIndex, FReal SearchDistance) const override;
 		CHAOS_API virtual int32 FindMostOpposingFaceScaled(const FVec3& Position, const FVec3& UnitDir, int32 HintFaceIndex, FReal SearchDist, const FVec3& Scale) const override;
@@ -720,6 +818,13 @@ namespace Chaos
 					}
 				}
 			}
+
+			// Quantized bounds are not serialized; we recompute them on load
+			if (Ar.IsLoading() && FastBVH.NeedsQuantizedBounds())
+			{
+				MeshSettingsFlags |= ETriangleMeshSettingsFlags::QuantizePerFaceBounds;
+				FastBVH.InitializeQuantizedBounds(MParticles, MElements);
+			}
 		}
 
 		CHAOS_API virtual void Serialize(FChaosArchive& Ar) override;
@@ -813,11 +918,14 @@ namespace Chaos
 		TArray<uint16> MaterialIndices;
 		TUniquePtr<TArray<int32>> ExternalFaceIndexMap;
 		TUniquePtr<TArray<int32>> ExternalVertexIndexMap;
-		bool bCullsBackFaceRaycast;
+		ETriangleMeshSettingsFlags MeshSettingsFlags;
 
 		// Initialising constructor privately declared for use in CopySlow to copy the underlying BVH
 		template <typename IdxType>
-		FTriangleMeshImplicitObject(ParticlesType&& Particles, TArray<TVec3<IdxType>>&& Elements, TArray<uint16>&& InMaterialIndices, const BVHType& InBvhToCopy, TUniquePtr<TArray<int32>>&& InExternalFaceIndexMap = nullptr, TUniquePtr<TArray<int32>>&& InExternalVertexIndexMap = nullptr, const bool bInCullsBackFaceRaycast = false)
+		FTriangleMeshImplicitObject(ParticlesType&& Particles, TArray<TVec3<IdxType>>&& Elements, TArray<uint16>&& InMaterialIndices, const BVHType& InBvhToCopy,
+			TUniquePtr<TArray<int32>>&& InExternalFaceIndexMap = nullptr, TUniquePtr<TArray<int32>>&& InExternalVertexIndexMap = nullptr, 
+			const bool bInCullsBackFaceRaycast = false,
+			const FBuildSettings InBuildSettings = FBuildSettings())
 			: FImplicitObject(EImplicitObject::HasBoundingBox | EImplicitObject::DisableCollisions, ImplicitObjectType::TriangleMesh)
 			, MParticles(MoveTemp(Particles))
 			, MElements(MoveTemp(Elements))
@@ -825,7 +933,7 @@ namespace Chaos
 			, MaterialIndices(MoveTemp(InMaterialIndices))
 			, ExternalFaceIndexMap(MoveTemp(InExternalFaceIndexMap))
 			, ExternalVertexIndexMap(MoveTemp(InExternalVertexIndexMap))
-			, bCullsBackFaceRaycast(bInCullsBackFaceRaycast)
+			, MeshSettingsFlags(PackSettingsFlags(bInCullsBackFaceRaycast, InBuildSettings))
 		{
 			const int32 NumTriangles = MElements.GetNumTriangles();
 			if(NumTriangles > 0)
@@ -937,5 +1045,7 @@ namespace Chaos
 		template <typename IdxType>
 		FImplicitObjectPtr CopySlowImpl(const TArray < TVector<IdxType, 3>>& InElements) const;
 	};
+
+	ENUM_CLASS_FLAGS(FTriangleMeshImplicitObject::ETriangleMeshSettingsFlags);
 
 }
