@@ -138,6 +138,14 @@ class SAppleWebBrowserWidget : public SViewport
 	void UpdateFrameWithViewport(FIntPoint WindowSize, FIntPoint WindowPos) {
 		CGRect NewFrame;
 #if PLATFORM_MAC
+		TSharedPtr<FWebBrowserWindow> BrowserWindow = WebBrowserWindowPtr.Pin();
+		
+		if(!BrowserWindow.IsValid() || !BrowserWindow->GetParentWindow().IsValid() ||
+		   !BrowserWindow->GetParentWindow()->GetNativeWindow().IsValid())
+		{
+			return;
+		}
+		
 		TSharedPtr<FGenericWindow> EnclosedWindow = WebBrowserWindowPtr.Pin()->GetParentWindow()->GetNativeWindow();
 		
 		if(!Is3DBrowser) 
@@ -641,63 +649,6 @@ class SAppleWebBrowserWidget : public SViewport
 	bool InKeyWindow()
 	{
 		return WebViewWrapper != nil && [WebViewWrapper inKeyWindow];
-	}
-	
-	void OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab)
-	{
-		TSharedPtr<FWebBrowserWindow> WebBrowserWindowStrongPtr = WebBrowserWindowPtr.Pin();
-		
-		if(WebBrowserWindowStrongPtr.IsValid())
-		{
-			TSharedPtr<SDockTab> CurrentTab = WebBrowserWindowStrongPtr->GetParentDockTab().Pin();
-			
-			// this should only be called when the active browser has an active parent dock tab
-			check(CurrentTab.IsValid());
-			
-			// Deal with a new major tab being foregrounded that could host our CurrentTab
-			if (ActiveTab && ActiveTab->GetTabRole() == ETabRole::MajorTab)
-			{
-				if (TSharedPtr<FTabManager> CurrentTabManager = CurrentTab->GetTabManagerPtr())
-				{
-					if (TSharedPtr<SDockTab> CurrentMajorTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(CurrentTabManager.ToSharedRef()))
-					{
-						if (ActiveTab == CurrentMajorTab)
-						{
-							if (CurrentTab->IsForeground())
-							{
-								[WebViewWrapper setVisibility : YES];
-								bForceRecomputeWindowOnPaint = true;
-							}
-						}
-					}
-				}
-			}
-
-			// Deal with a major tab being move to the background that could host our CurrentTab
-			if (PreviouslyActiveTab && PreviouslyActiveTab->GetTabRole() == ETabRole::MajorTab)
-			{
-				if (TSharedPtr<FTabManager> CurrentTabManager = CurrentTab->GetTabManagerPtr())
-				{
-					if (TSharedPtr<SDockTab> CurrentMajorTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(CurrentTabManager.ToSharedRef()))
-					{
-						if (PreviouslyActiveTab == CurrentMajorTab)
-						{
-							[WebViewWrapper setVisibility : NO ];
-						}
-					}
-				}
-			}
-
-			if(ActiveTab == CurrentTab)
-			{
-				[WebViewWrapper setVisibility: YES ];
-				bForceRecomputeWindowOnPaint = true;
-			}
-			else if(PreviouslyActiveTab == CurrentTab)
-			{
-				[WebViewWrapper setVisibility: NO ];
-			}
-		}
 	}
 	
 	~SAppleWebBrowserWidget()
@@ -1522,14 +1473,6 @@ TSharedRef<SViewport> FWebBrowserWindow::CreateWidget()
 	return BrowserWidgetRef;
 }
 
-void FWebBrowserWindow::OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab)
-{
-	if(BrowserWidget != nullptr)
-	{
-		BrowserWidget->OnActiveTabChanged(ActiveTab, PreviouslyActiveTab);
-	}
-}
-
 void FWebBrowserWindow::SetViewportSize(FIntPoint ViewportSize, FIntPoint ViewportPos)
 {
 	WindowSize = ViewportSize;
@@ -1828,38 +1771,6 @@ TSharedPtr<SWindow> FWebBrowserWindow::GetParentWindow() const
 void FWebBrowserWindow::SetParentWindow(TSharedPtr<SWindow> Window)
 {
 	ParentWindow = Window;
-}
-
-void FWebBrowserWindow::SetParentDockTab(TSharedPtr<SDockTab> DockTab)
-{
-	if(DockTab == nullptr && ParentDockTabDelegate.IsValid())
-	{
-		FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(ParentDockTabDelegate);
-	}
-	
-	ParentDockTab = DockTab;
-	
-	if(ParentDockTab != nullptr)
-	{
-		FOnActiveTabChanged::FDelegate ActiveTabChangedDelegate;
-		
-		if(!ParentDockTabDelegate.IsValid())
-		{
-			ActiveTabChangedDelegate.BindSP(AsShared(), &FWebBrowserWindow::OnActiveTabChanged);
-			
-			ParentDockTabDelegate = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(ActiveTabChangedDelegate);
-		}
-	}
-	else
-	{
-		// if the browser is disabled and we are setting this dock tab to nullptr, we are closing the tab
-		BrowserWidget->SetWebBrowserVisibility(!bIsDisabled);
-	}
-}
-
-TWeakPtr<SDockTab> FWebBrowserWindow::GetParentDockTab()
-{
-	return ParentDockTab;
 }
 
 void FWebBrowserWindow::ShowFloatingCloseButton(bool bShow, bool bDraggable)

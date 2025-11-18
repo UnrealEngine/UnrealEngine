@@ -1207,10 +1207,6 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 			return SNullWidget::NullWidget;
 		}
 		
-		if (InParentDockTab)
-		{
-			WebBrowserWindow->SetParentDockTab(InParentDockTab);
-		}
 		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
 		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
 		{

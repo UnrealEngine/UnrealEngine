@@ -60,7 +60,6 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		WindowSettings.BrowserFrameRate = 60;
 
 		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-		WebBrowserWindow->SetParentDockTab(InParentTab);
 	}
 	else
 	{

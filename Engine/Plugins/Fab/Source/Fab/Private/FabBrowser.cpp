@@ -371,8 +371,6 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 #if PLATFORM_MAC && !WITH_CEF3
 	FSlateApplication::Get().ToggleDisableLastDragOnDragEnter(true);
 #endif
-	
-	WebBrowserWindow->SetParentDockTab(DockTab);
 
 	return DockTab.ToSharedRef();
 }
@@ -394,8 +392,10 @@ void FFabBrowser::OnPluginTabClosed(TSharedRef<SDockTab> InParentTab)
 	);
 
 #if PLATFORM_MAC && !WITH_CEF3
-	WebBrowserWindow->SetIsDisabled(true);
-	WebBrowserWindow->SetParentDockTab(nullptr);
+	if(WebBrowserWindow.IsValid())
+	{
+		WebBrowserWindow->SetIsDisabled(true);
+	}
 #endif
 	
 	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
