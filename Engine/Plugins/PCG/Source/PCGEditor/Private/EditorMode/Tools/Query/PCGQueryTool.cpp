@@ -5,7 +5,9 @@
 #include "PCGEditorModule.h"
 #include "EditorMode/PCGEdModeStyle.h"
 
+#include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
+#include "Helpers/PCGHelpers.h"
 
 #include "EditorViewportClient.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -33,6 +35,57 @@ namespace PCGIsolateTool
 	namespace Constants
 	{
 		const FName ToolTag = TEXT("IsolateTool");
+	}
+
+	AActor* Isolate(AActor* Actor, const TArray<FName>& Tags)
+	{
+		UPCGComponent* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponent>() : nullptr;
+
+		if (!Actor || !PCGComponent)
+		{
+			return nullptr;
+		}
+
+		// Will store data temporarily (output from the ClearPCGLink) until we move it to the created actor
+		FPCGDataCollection TempCollection;
+
+		FPCGMoveResourceParams Params
+		{
+			.TemplateTargetClass = APCGIsolatedActor::StaticClass(),
+			.RequiredTags = Tags,
+			.TargetDataCollection = &TempCollection,
+		};
+
+		AActor* IsolatedActor = PCGComponent->ClearPCGLink(Params);
+
+		if (IsolatedActor)
+		{
+			// @todo_pcg: Push tags onto actor?
+			// Remove all PCG Generated tags, so we don't ignore those elsewhere
+			IsolatedActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [](UActorComponent* Component)
+			{
+				Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
+			});
+
+			if (APCGIsolatedActor* IsolatedPCGActor = Cast<APCGIsolatedActor>(IsolatedActor))
+			{
+				IsolatedPCGActor->Origin = Actor;
+
+				// Move collection to isolated actor
+				IsolatedPCGActor->Data = MoveTemp(TempCollection);
+
+				// Re-outer data
+				for (FPCGTaggedData& TaggedData : IsolatedPCGActor->Data.TaggedData)
+				{
+					TaggedData.Data->VisitDataNetwork([IsolatedPCGActor](const UPCGData* InData)
+					{
+						const_cast<UPCGData*>(InData)->Rename(nullptr, IsolatedPCGActor, REN_DontCreateRedirectors);
+					});
+				}
+			}
+		}
+
+		return IsolatedActor;
 	}
 }
 
@@ -228,6 +281,11 @@ UInteractiveTool* UPCGQueryToolBuilder::BuildTool(const FToolBuilderState& Scene
 	}
 }
 
+bool UPCGQueryToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
+{
+	return !!ToolClass;
+}
+
 void UPCGQueryToolBuilder::SetToolClass(TSubclassOf<UPCGQueryTool> InClass)
 {
 	ToolClass = InClass;
@@ -237,21 +295,7 @@ void UPCGInteractiveToolSettings_Isolate::Apply(UInteractiveTool* OwningTool)
 {
 	if (AActor* Actor = SelectedActor.Get())
 	{
-		if (UPCGComponent* PCGComponent = Actor->GetComponentByClass<UPCGComponent>())
-		{
-			FPCGMoveResourceParams Params
-			{
-				.RequiredTags = SelectedTags
-			};
-
-			AActor* IsolatedActor = PCGComponent->ClearPCGLink(Params);
-
-			if (IsolatedActor)
-			{
-				// @todo_pcg: Push tags onto actor?
-				// @todo_pcg: Clear PCG generated component?
-			}
-		}
+		PCGIsolateTool::Isolate(Actor, SelectedTags);
 	}
 }
 

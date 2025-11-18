@@ -22,13 +22,21 @@ class UActorComponent;
 class UInstancedSkinnedMeshComponent;
 class UInstancedStaticMeshComponent;
 class USplineMeshComponent;
+struct FPCGDataCollection;
+struct FPCGTaggedData;
 
 struct FPCGMoveResourceParams
 {
+	/** Class of the object that needs to be created as part of moving the resources. */
 	UClass* TemplateTargetClass = nullptr;
+	/** Target object to move resources to. Can be null, in which case we'll create one from the TemplateTargetClass. */
 	UObject* Target = nullptr;
+	/** Additional validation object owner. */
 	const UObject* ExpectedPreviousOwner = nullptr;
+	/** Conjunction of tags required to move a resource to the target. */
 	TArray<FName> RequiredTags;
+	/** If there is generated data on the source objects, it will be moved using the same requirements, into the target collection. */
+	FPCGDataCollection* TargetDataCollection = nullptr;
 
 	template<typename ObjectType>
 	TSubclassOf<ObjectType> GetTemplateClass() const
@@ -56,6 +64,7 @@ struct FPCGMoveResourceParams
 	}
 
 	bool Accepts(const UObject* InObject) const;
+	bool Accepts(const FPCGTaggedData& InData) const;
 };
 
 /** 

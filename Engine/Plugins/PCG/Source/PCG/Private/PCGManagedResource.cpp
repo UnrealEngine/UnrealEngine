@@ -57,6 +57,22 @@ bool FPCGMoveResourceParams::Accepts(const UObject* InObject) const
 	}
 }
 
+bool FPCGMoveResourceParams::Accepts(const FPCGTaggedData& InData) const
+{
+	if (!InData.Data)
+	{
+		return false;
+	}
+	else if (RequiredTags.IsEmpty())
+	{
+		return true;
+	}
+	else
+	{
+		return Algo::AllOf(RequiredTags, [&InData](FName Tag) { return InData.Tags.Contains(Tag.ToString()); });
+	}
+}
+
 void UPCGManagedResource::PostApplyToComponent()
 {
 	// Nothing - apply to component should already properly remap most of everything we need to do

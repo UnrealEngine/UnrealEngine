@@ -1439,6 +1439,26 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 		}
 	}
 
+	// Move generated output if the params indicate to do so.
+	if (Params.TargetDataCollection)
+	{
+		for(int DataIndex = GeneratedGraphOutput.TaggedData.Num() - 1; DataIndex >= 0; --DataIndex)
+		{
+			FPCGTaggedData OutputData = GeneratedGraphOutput.TaggedData[DataIndex];
+
+			if (Params.Accepts(OutputData))
+			{
+				check(OutputData.Data);
+				// Remove it from the generated graph output (incl. cache)
+				OutputData.Data->ClearUsage(EPCGDataUsage::ComponentOutputData);
+				GeneratedGraphOutput.TaggedData.RemoveAt(DataIndex);
+				Params.TargetDataCollection->TaggedData.Add(OutputData);
+
+				bHasMovedResources = true;
+			}
+		}
+	}
+
 	if (CreatedChildActor)
 	{
 		// No resources moved destroy stamp actor

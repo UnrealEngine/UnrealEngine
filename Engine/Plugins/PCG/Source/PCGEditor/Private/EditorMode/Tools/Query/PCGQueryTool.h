@@ -11,9 +11,16 @@
 
 #include "PCGQueryTool.generated.h"
 
+class AActor;
 class HHitProxy;
 class UActorComponent;
 class USingleClickInputBehavior;
+
+namespace PCGIsolateTool
+{
+	/** Extracts (like Clear PCG Link) content from the target actor, assuming it has a PCG component, into a PCG Isolated Actor. */
+	AActor* Isolate(AActor* Actor, const TArray<FName>& RequiredTags);
+}
 
 /**
 * Simple editor tool to gather information from a picked object in the world. 
@@ -62,14 +69,14 @@ class UPCGQueryToolBuilder : public UPCGInteractiveToolBuilder
 	GENERATED_BODY()
 
 public:
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override { return true; }
+	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
 	void SetToolClass(TSubclassOf<UPCGQueryTool> InClass);
 
 private:
 	UPROPERTY()
-	TSubclassOf<UPCGQueryTool> ToolClass;
+	TSubclassOf<UPCGQueryTool> ToolClass = nullptr;
 };
 
 UCLASS()
