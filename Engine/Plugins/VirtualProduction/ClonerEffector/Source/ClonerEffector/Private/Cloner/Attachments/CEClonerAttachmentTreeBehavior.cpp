@@ -420,7 +420,7 @@ void FCEClonerAttachmentGroupBehavior::OnComponentTransformed(FCEClonerAttachmen
 		return;
 	}
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Transform state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Verbose, TEXT("%s : Transform state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
 
 	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
 	InvalidateMesh(InTree, Owner);
@@ -458,7 +458,7 @@ void FCEClonerAttachmentGroupBehavior::OnMeshChanged(FCEClonerAttachmentTree& In
 		return;
 	}
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Detected mesh change for %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Verbose, TEXT("%s : Detected mesh change for %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
 
 	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
 	InvalidateMesh(InTree, InActor);
@@ -489,7 +489,7 @@ void FCEClonerAttachmentGroupBehavior::OnRenderStateDirty(FCEClonerAttachmentTre
 		return;
 	}
 
-	UE_LOG(LogCECloner, Log, TEXT("%s : Render state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
+	UE_LOG(LogCECloner, Verbose, TEXT("%s : Render state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
 
 	// Rebind delegates as new components might be available
 	BindActorDelegates(InTree, Owner);
@@ -555,7 +555,7 @@ void FCEClonerAttachmentGroupBehavior::OnCheckMaterialChanged(FCEClonerAttachmen
 			}
 		}
 
-		UE_LOG(LogCECloner, Log, TEXT("%s : Detected material change for %s"), *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
+		UE_LOG(LogCECloner, Verbose, TEXT("%s : Detected material change for %s"), *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
 
 		if (AttachmentItem->MeshStatus == ECEClonerAttachmentStatus::Outdated)
 		{

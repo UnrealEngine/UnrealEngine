@@ -1079,7 +1079,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 	{
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
-			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while component is not registered yet. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while component is not registered yet. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
 			QueueRebuild(InUpdateFlags);
 		}
 
@@ -1090,7 +1090,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 	{
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
-			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			UE_LOG(LogText3D, Verbose, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
 			QueueRebuild(InUpdateFlags);
 		}
 

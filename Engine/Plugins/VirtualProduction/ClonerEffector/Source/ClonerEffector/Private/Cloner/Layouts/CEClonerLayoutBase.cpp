@@ -464,7 +464,7 @@ void UCEClonerLayoutBase::OnLevelCleanup()
 {
 	if (IsLayoutLoaded())
 	{
-		UE_LOG(LogCECloner, Log, TEXT("%s : Cloner layout cleanup %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
+		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner layout cleanup %s"), *GetClonerActor()->GetActorNameOrLabel(), *LayoutName.ToString())
 
 		DeactivateLayout();
 

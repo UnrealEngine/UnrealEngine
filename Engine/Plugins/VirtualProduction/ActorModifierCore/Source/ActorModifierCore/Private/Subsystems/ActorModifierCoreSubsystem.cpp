@@ -1481,7 +1481,7 @@ bool UActorModifierCoreSubsystem::RegisterModifierSharedProvider(AActorModifierC
 	UActorModifierCoreSubsystem* MutableThis = const_cast<UActorModifierCoreSubsystem*>(this);
 	MutableThis->ModifierSharedProviders.Add(Level, InSharedActor);
 
-	UE_LOG(LogActorModifierCoreSubsystem, Log, TEXT("Modifier shared provider registered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
+	UE_LOG(LogActorModifierCoreSubsystem, Verbose, TEXT("Modifier shared provider registered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
 
 	return true;
 }
@@ -1510,7 +1510,7 @@ bool UActorModifierCoreSubsystem::UnregisterModifierSharedProvider(const AActor*
 		return false;
 	}
 
-	UE_LOG(LogActorModifierCoreSubsystem, Log, TEXT("Modifier shared provider unregistered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
+	UE_LOG(LogActorModifierCoreSubsystem, Verbose, TEXT("Modifier shared provider unregistered for world %s and level %s"), *Level->GetWorld()->GetDebugDisplayName(), *Level->GetName());
 
 	UActorModifierCoreSubsystem* MutableThis = const_cast<UActorModifierCoreSubsystem*>(this);
 	return MutableThis->ModifierSharedProviders.Remove(Level) > 0;

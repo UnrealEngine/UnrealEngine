@@ -245,7 +245,7 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 			UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(ExposedProperty->GetBoundObject());
 			StaticMeshComponent->SetStaticMesh(Cast<UStaticMesh>(SetterObject));
 			
-			UE_LOG(LogRemoteControl, Display, TEXT("Path Behaviour sets Static Mesh Asset %s"), *SetterObject->GetName());
+			UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Static Mesh Asset %s"), *SetterObject->GetName());
 			return true;
 		}
 		
@@ -256,7 +256,7 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 				MaterialOwnerComponent->SetMaterial(0, Cast<UMaterial>(SetterObject));
 			}
 			
-			UE_LOG(LogRemoteControl, Display, TEXT("Path Behaviour sets Material Asset %s"), *SetterObject->GetName());
+			UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Material Asset %s"), *SetterObject->GetName());
 			return true;
 		}
 
@@ -296,7 +296,7 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 			{
 				World->DestroyActor(OldActor);
 				
-				UE_LOG(LogRemoteControl, Display, TEXT("Path Behaviour sets Blueprint Asset %s"), *SetterObject->GetName());
+				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Blueprint Asset %s"), *SetterObject->GetName());
 				return true;
 			}
 

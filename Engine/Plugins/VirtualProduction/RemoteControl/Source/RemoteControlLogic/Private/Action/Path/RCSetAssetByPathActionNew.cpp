@@ -242,7 +242,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 			{
 				World->DestroyActor(OldActor);
 
-				UE_LOG(LogRemoteControl, Display, TEXT("Path Behavior sets Blueprint Asset %s"), *InSetterObject->GetName());
+				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Blueprint Asset %s"), *InSetterObject->GetName());
 				return true;
 			}
 
@@ -272,7 +272,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 						{
 							if (ObjectProperty->PropertyClass && (SetterObjectClass == ObjectProperty->PropertyClass || SetterObjectClass->IsChildOf(ObjectProperty->PropertyClass)))
 							{
-								UE_LOG(LogRemoteControl, Display, TEXT("Path Behavior sets Array Property %s"), *InSetterObject->GetName());
+								UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Array Property %s"), *InSetterObject->GetName());
 								SubPropertyHandle->SetValue(InSetterObject);
 								return true;
 							}
@@ -285,7 +285,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 		{
 			if (ObjectProperty->PropertyClass && (SetterObjectClass == ObjectProperty->PropertyClass || SetterObjectClass->IsChildOf(ObjectProperty->PropertyClass)))
 			{
-				UE_LOG(LogRemoteControl, Display, TEXT("Path Behavior sets Property %s"), *InSetterObject->GetName());
+				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Property %s"), *InSetterObject->GetName());
 				PropertyHandle->SetValue(InSetterObject);
 				return true;
 			}
