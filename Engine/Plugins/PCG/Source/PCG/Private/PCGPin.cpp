@@ -237,7 +237,7 @@ bool UPCGPin::BreakEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes/*= 
 	return false;
 }
 
-bool UPCGPin::BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullptr*/)
+bool UPCGPin::BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes, TSet<UPCGPin*>* OptionalOtherPinsTouched)
 {
 	bool bChanged = false;
 
@@ -267,6 +267,11 @@ bool UPCGPin::BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullptr*/)
 			{
 				InTouchedNodes->Add(OtherPin->Node);
 			}
+
+			if (OptionalOtherPinsTouched)
+			{
+				OptionalOtherPinsTouched->Add(OtherPin);
+			}
 		}
 	}
 
@@ -275,22 +280,60 @@ bool UPCGPin::BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullptr*/)
 	return bChanged;
 }
 
-bool UPCGPin::BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullptr*/)
+bool UPCGPin::BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes/*= nullptr*/, FString* OptionalReason)
 {
 	bool bChanged = false;
 	bool bHasAValidEdge = false;
+
+	auto AppendReason = [OptionalReason](FString InReason)
+	{
+		if (!OptionalReason)
+		{
+			return;
+		}
+
+		if (OptionalReason->IsEmpty())
+		{
+			*OptionalReason = MoveTemp(InReason);
+		}
+		else
+		{
+			*OptionalReason = FString::Printf(TEXT("%s\n%s"), **OptionalReason, *InReason);
+		}
+	};
+
+	const FName ThisPinName = Properties.Label;
 
 	for (int32 EdgeIndex = Edges.Num() - 1; EdgeIndex >= 0; --EdgeIndex)
 	{
 		UPCGEdge* Edge = Edges[EdgeIndex];
 		UPCGPin* OtherPin = Edge->GetOtherPin(this);
 
+		const UPCGNode* OtherNode = Cast<const UPCGNode>(OtherPin->GetOuter());
+		const FName OtherNodeName = OtherNode ? OtherNode->GetFName() : FName("Unknown");
+		const FName OtherPinName = OtherPin ? OtherPin->Properties.Label : FName("Unknown");
+
 		bool bRemoveEdge = (!AllowsMultipleConnections() && bHasAValidEdge);
+		if (bRemoveEdge && OptionalReason)
+		{
+			AppendReason(FString::Printf(TEXT("Breaking edge between %s on node %s and %s because the pin does not support multi connection."),
+				*OtherPinName.ToString(),
+				*OtherNodeName.ToString(),
+				*ThisPinName.ToString()));
+		}
 
 		// If the edge is not compatible because of a subtype mismatch, we do not want to break it for deprecation purposes.
 		const EPCGDataTypeCompatibilityResult Compatibility = GetCompatibilityWithOtherPin(OtherPin);
 		if (!PCGDataTypeCompatibilityResult::IsValid(Compatibility) && Compatibility != EPCGDataTypeCompatibilityResult::TypeCompatibleSubtypeNotCompatible)
 		{
+			if (OptionalReason)
+			{
+				AppendReason(FString::Printf(TEXT("Breaking edge between %s on node %s and %s because the pin types are not compatible."),
+					*OtherPinName.ToString(),
+					*OtherNodeName.ToString(),
+					*ThisPinName.ToString()));
+			}
+			
 			bRemoveEdge = true;
 		}
 

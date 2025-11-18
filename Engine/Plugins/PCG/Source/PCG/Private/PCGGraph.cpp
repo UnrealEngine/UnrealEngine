@@ -22,6 +22,7 @@
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "AssetRegistry/AssetData.h"
+#include "Logging/StructuredLog.h"
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -50,6 +51,11 @@ namespace PCGGraph
 		TEXT("pcg.GPU.ComputeGraphInstancePooling"),
 		false,
 		TEXT("Caches compute graph instances rather than creating each instance and its data providers from scratch each time."));
+
+	static TAutoConsoleVariable<bool> CVarEnableWarningOnPinDestructiveChangesInPostLoad(
+		TEXT("pcg.Graph.EnableWarningOnPinDestructiveChangesInPostLoad"),
+		false,
+		TEXT("Output warnings when destructive changes happens on PostLoad in UpdatePins."));
 }
 
 namespace PCGGraphUtils
@@ -481,6 +487,8 @@ void UPCGGraph::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	UE_LOG_CONTEXT("PCGGraph", FSoftObjectPath(this));
+	
 	// TODO: review this once the data has been updated, it's unwanted weight going forward
 	// Deprecation
 	InputNode->ConditionalPostLoad();
@@ -552,7 +560,8 @@ void UPCGGraph::PostLoad()
 	ForEachNode([](UPCGNode* InNode) { InNode->ApplyDeprecationBeforeUpdatePins(); return true; });
 
 	// Update pins on all nodes
-	ForEachNode([](UPCGNode* InNode) { InNode->UpdatePins(); return true; });
+	bool bQuiet = !PCGGraph::CVarEnableWarningOnPinDestructiveChangesInPostLoad.GetValueOnAnyThread();
+	ForEachNode([bQuiet](UPCGNode* InNode) { InNode->UpdatePins(bQuiet); return true; });
 
 	// Finally, apply deprecation that changes edges/rebinds
 	ForEachNode([](UPCGNode* InNode) { InNode->ApplyDeprecation(); return true; });

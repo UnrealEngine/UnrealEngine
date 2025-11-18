@@ -220,10 +220,10 @@ public:
 #endif // WITH_EDITOR
 	
 protected:
-	/** Updates pins based on node settings. Attempts to migrate pins via matching. Broadcasts node change events for affected nodes. */
-	UE_API EPCGChangeType UpdatePins();
-	/** Updates pins based on node settings PinAllocator creates new pin objects. Attempts to migrate pins via matching. Broadcasts node change events for affected nodes. */
-	UE_API EPCGChangeType UpdatePins(TFunctionRef<UPCGPin* (UPCGNode*)> PinAllocator);
+	/** Updates pins based on node settings. Attempts to migrate pins via matching. Broadcasts node change events for affected nodes. Can provide warning messages when something destructive happens. */
+	UE_API EPCGChangeType UpdatePins(bool bQuiet = true);
+	/** Updates pins based on node settings PinAllocator creates new pin objects. Attempts to migrate pins via matching. Broadcasts node change events for affected nodes. Can provide warning messages when something destructive happens. */
+	UE_API EPCGChangeType UpdatePins(TFunctionRef<UPCGPin* (UPCGNode*)> PinAllocator, bool bQuiet = true);
 
 	// When we create a new graph, we initialize the input/output nodes as default, with default pins.
 	// Those default pins are not serialized, therefore if we change the default pins, combined with the use

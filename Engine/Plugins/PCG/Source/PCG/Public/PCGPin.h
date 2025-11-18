@@ -293,10 +293,10 @@ public:
 	UE_API bool BreakEdgeTo(UPCGPin* OtherPin, TSet<UPCGNode*>* InTouchedNodes = nullptr);
 
 	/** Breaks all connected edges. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr);
+	UE_API bool BreakAllEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, TSet<UPCGPin*>* OptionalOtherPinsTouched = nullptr);
 
 	/** Break all edges the connect pins of invalid type. Optionally returns list of affected nodes (including the pin owner). */
-	UE_API bool BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr);
+	UE_API bool BreakAllIncompatibleEdges(TSet<UPCGNode*>* InTouchedNodes = nullptr, FString* OptionalReason = nullptr);
 
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API bool IsConnected() const;
