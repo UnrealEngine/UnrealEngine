@@ -68,7 +68,7 @@ protected:
 
 	bool IsTypeOf(const UObject* Obj) const
 	{
-		if (UClass* Class = Cast<UClass>(Type))
+		if (const UClass* Class = Cast<const UClass>(Type))
 		{
 			return Obj->IsA(Class);
 		}
@@ -177,7 +177,7 @@ protected:
 		return Result;
 	}
 
-	bool IsTypeOf(UObject* Obj) const
+	bool IsTypeOf(const UObject* Obj) const
 	{
 		return Obj->IsA(AsUEClassNullableUnsafeDoNotUse());
 	}
