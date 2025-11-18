@@ -46,12 +46,6 @@ UE::Editor::DataStorage::TableHandle FSubobjectDataSubsystemContextData_TedsRow:
 	return Factory->GetSubobjectDataTableHandle();
 }
 
-UE::Editor::DataStorage::FHierarchyHandle FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(
-	const UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	return DataStorage.FindHierarchyByName(USubobjectDataTedsFactory::GetReferencedDataHierarchy());
-}
-
 FSubobjectDataSubsystemAdapterBase::~FSubobjectDataSubsystemAdapterBase() = default;
 
 bool FSubobjectDataSubsystemAdapterBase::CanIntercept_GatherSubobjectData(const UE::Editor::FSubobjectEditorContext& Context) const

@@ -813,15 +813,18 @@ void SActorDetails::RefreshSubobjectTreeElements(TArrayView<const FSubobjectEdit
 						if (TedsRowAdapter)
 						{
 							RowHandle ComponentRowHandle = TedsRowAdapter->GetRow();
-
-							FHierarchyHandle ReferenceObjectHierarchyName = FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(*CoreProvider);
-							CoreProvider->WalkDepthFirst(ReferenceObjectHierarchyName, ComponentRowHandle, [&Components](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+							
+							if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(ComponentRowHandle))
 							{
-								if (const Compatibility::FTypedElementColumn* TypedElementColumn = Context.GetColumn<UE::Editor::DataStorage::Compatibility::FTypedElementColumn>(Target))
+								for (UE::Editor::DataStorage::RowHandle Row : Collection->Rows)
 								{
-									Components.Add(TypedElementColumn->Handle);
+									if (const Compatibility::FTypedElementColumn* TypedElementColumn = CoreProvider->GetColumn<UE::Editor::DataStorage::Compatibility::FTypedElementColumn>(Row))
+									{
+										Components.Add(TypedElementColumn->Handle);
+									}
 								}
-							});
+							}
+							
 						}
 					}
 				}

@@ -53,6 +53,17 @@ struct FSubobjectDataTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// TEDS column to store a collection of rows that are being displayed under a node in the subobject editor component tree
+// Used when SubobjectEditor::UseTedsHierarchies() is false
+USTRUCT()
+struct FSubobjectDataSubsystemRowReferenceCollection : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TArray<FTedsRowHandle> Rows;
+};
+
 // An implementation of the ContextData that supports containing a single UObject
 // This is to provide interoperability with the existing ContextObject used in APIs of the SubobjectDataSubsystem
 USTRUCT()
@@ -84,10 +95,6 @@ FSubobjectDataSubsystemContextData_TedsRow : public FSubobjectDataSubsystemConte
 
 	UE_API static UE::Editor::DataStorage::TableHandle GetSubobjectItemTable(const UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	
-	// Can be used along with TEDS API to walk any data rows that are referenced by this SubobjectData
-	// For example, a SubobjectData could represent multiple UActorComponent instances, they would be represented
-	// as children in the ReferencedDataHierarchy
-	UE_API static UE::Editor::DataStorage::FHierarchyHandle GetReferencedDataHierarchy(const UE::Editor::DataStorage::ICoreProvider& DataStorage);
 private:
 
 	TSharedPtr<UE::Editor::DataStorage::FScopedRow> Row;

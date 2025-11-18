@@ -14,14 +14,9 @@ class USubobjectDataTedsFactory final : public UEditorDataStorageFactory
 public:
 	~USubobjectDataTedsFactory() override = default;
 
-	void RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 	UE::Editor::DataStorage::TableHandle GetSubobjectDataTableHandle() const;
-
-	static FName GetReferencedDataHierarchy();
-	
-
 private:
 	UE::Editor::DataStorage::TableHandle SubobjectDataTableHandle = UE::Editor::DataStorage::InvalidTableHandle;
 };

@@ -3446,19 +3446,22 @@ void SSubobjectEditor::GetSelectedItemsForContextMenu(TArray<FComponentEventCons
 				using namespace UE::Editor::DataStorage;
 				ICoreProvider* CoreProvider = UE::Editor::DataStorage::GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				check(CoreProvider);
-				
-				FHierarchyHandle ReferenceObjectHierarchyName = FSubobjectDataSubsystemContextData_TedsRow::GetReferencedDataHierarchy(*CoreProvider);
+
 				RowHandle ComponentRowHandle = AsTedsRow->GetRow();
-				CoreProvider->WalkDepthFirst(ReferenceObjectHierarchyName, ComponentRowHandle, [&OutSelectedItems](const ICoreProvider& Context, RowHandle Owner, RowHandle Target)
+				if (const FSubobjectDataSubsystemRowReferenceCollection* Collection = CoreProvider->GetColumn<FSubobjectDataSubsystemRowReferenceCollection>(ComponentRowHandle))
 				{
-					const FTypedElementUObjectColumn* UObjectColumn = Context.GetColumn<FTypedElementUObjectColumn>(Target);
-					if (UObjectColumn)
+					for (UE::Editor::DataStorage::RowHandle Row : Collection->Rows)
 					{
-						UObject* Object = UObjectColumn->Object.Get();
-						FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
-						ContextItem.Component = Object;
+						const FTypedElementUObjectColumn* UObjectColumn = CoreProvider->GetColumn<FTypedElementUObjectColumn>(Row);
+						if (UObjectColumn)
+						{
+							UObject* Object = UObjectColumn->Object.Get();
+							FComponentEventConstructionData& ContextItem = OutSelectedItems.AddDefaulted_GetRef();
+							ContextItem.Component = Object;
+						}
 					}
-				});
+				}
+				
 			}
 			else if (AsSingleUObject)
 			{
