@@ -444,6 +444,13 @@ void UControlRigPoseAsset::SelectControls(UControlRig* InControlRig, bool bDoMir
 	{
 		if (bDoMirror)
 		{
+			if (FRigControlElement* ControlElement = InControlRig->GetHierarchy()->Find<FRigControlElement>((FRigElementKey(Name, ERigElementType::Control))))
+			{
+				if (ControlElement->IsAnimationChannel())
+				{
+					continue;
+				}
+			}
 			FRigControlCopy* CopyRigControl = MirrorTable.GetControl(InControlRig, TempPose, Name, bDoMirror);
 			if (CopyRigControl)
 			{
