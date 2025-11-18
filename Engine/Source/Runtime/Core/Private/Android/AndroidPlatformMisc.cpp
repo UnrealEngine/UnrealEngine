@@ -21,6 +21,7 @@
 #include <sched.h>
 
 #include "Android/AndroidPlatformCrashContext.h"
+#include "Android/AndroidStats.h"
 #include "HAL/PlatformMallocCrash.h"
 #include "Android/AndroidJavaMessageBox.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
@@ -37,7 +38,6 @@
 #include <cpu-features.h>
 #include <android_native_app_glue.h>
 #include "Templates/Function.h"
-#include "Android/AndroidStats.h"
 #endif
 
 #include "Misc/CoreDelegates.h"
