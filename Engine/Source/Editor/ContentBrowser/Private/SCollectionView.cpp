@@ -624,9 +624,19 @@ void SCollectionView::SetSelectedCollections(const TArray<FCollectionNameType>& 
 	// Prevent the selection changed delegate since the invoking code requested it
 	FScopedPreventSelectionChangedDelegate DelegatePrevention( SharedThis(this) );
 
-
 	// Clear the selection to start, then add the selected items as they are found
 	CollectionTreePtr->ClearSelection();
+
+	if (CollectionsToSelect.IsEmpty())
+	{
+		return;
+	}
+
+	if (bQueueCollectionItemsUpdate)
+	{
+		bQueueCollectionItemsUpdate = false;
+		UpdateCollectionItems();
+	}
 
 	for (const FCollectionNameType& CollectionToSelect : CollectionsToSelect)
 	{
