@@ -205,6 +205,25 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 
 	const bool bDoNotProcessDuplicateCapabilitiesForSingleUser = GetDefault<UGameInputDeveloperSettings>()->bDoNotProcessDuplicateCapabilitiesForSingleUser;
 
+#if UE_GAME_INPUT_SUPPORTS_DLI
+	// We can send a Synchronization Hint to Game Input to make possible improvements to input latency with
+	// Dynamic Latency Input (DLI) interface. The docs say to send this hint just before the first read of any input
+	// on the device for the simulation, which will be directly below in the "GetCurrentReading" call.
+	// 
+	// For supported devices, DLI will then attempt to sync the reporting rate of the controller 
+	// with that of the game simulation, providing better input latency.
+	//
+	// Note: If you call this at higher than 125hz, the DLI interface will disable itself
+	{
+		const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
+		
+		if (Info && (Info->capabilities & GameInputDeviceCapabilitySynchronization) != 0)
+		{
+			Device->SendInputSynchronizationHint();
+		}
+	}
+#endif	// #if UE_GAME_INPUT_SUPPORTS_DLI
+	
 	// keep reading the input snapshots for this device
 	if (!LastReading.IsValid())
 	{				

@@ -12,6 +12,11 @@ namespace UnrealBuildTool.Rules
 		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
 
 		/**
+		* True on platforms which support the "Dynamic Latency Input" API of Game Input.
+		*/
+		protected virtual bool bSupportsDynamicLatencyInput => false;
+
+		/**
 		 * Array of required module names to be added to PublicDependencyModuleNames
 		 * if the target supports game input
 		 */
@@ -44,6 +49,8 @@ namespace UnrealBuildTool.Rules
 			// without any Game Input support. It is up to the platform-specific submodules to define 
 			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (HasGameInputSupport ? "1" : "0"));			
 
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_DLI=" + (bSupportsDynamicLatencyInput ? "1" : "0"));
+			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
 			if (HasGameInputSupport)
 			{
