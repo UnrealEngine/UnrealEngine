@@ -114,7 +114,7 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 
 	if (FontFaceRemoved > 0 || GlyphMeshRemoved > 0)
 	{
-		UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)"), GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
+		UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)"), GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
 	}
 
 	return true;

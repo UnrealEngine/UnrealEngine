@@ -51,7 +51,7 @@ TSharedPtr<IAvaObjectHandle> UAvaObjectHandleSubsystem::MakeHandleDirect(const F
 		}
 	}
 
-	UE_LOG(LogAvaMask, Display, TEXT("No ObjectHandle found for '%s'"), *InInstance.ToString());
+	UE_LOG(LogAvaMask, Verbose, TEXT("No ObjectHandle found for '%s'"), *InInstance.ToString());
 	return nullptr;
 }
 

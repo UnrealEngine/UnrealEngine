@@ -319,8 +319,6 @@ void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("ConvertToStaticMesh", "Converting Text3D to static mesh"));
 	SlowTask.MakeDialog();
 
-	UE_LOG(LogText3D, Log, TEXT("%s : Request ConvertToStaticMesh..."), *Owner->GetActorNameOrLabel())
-
 	if (UE::Text3D::Utilities::Conversion::ConvertToStaticMesh(Text3DComponent))
 	{
 		UE_LOG(LogText3D, Log, TEXT("%s : ConvertToStaticMesh Completed"), *Owner->GetActorNameOrLabel())
