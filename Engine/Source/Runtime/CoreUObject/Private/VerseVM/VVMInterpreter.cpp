@@ -2544,9 +2544,10 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		const VValue Container = GetOperand(Op.Container);
 		REQUIRE_CONCRETE(Container);
-		if (Container.IsCellOfType<VMutableArray>())
+		if (VMutableArray* MutableArray = Container.DynamicCast<VMutableArray>())
 		{
-			Container.StaticCast<VMutableArray>().InPlaceMakeImmutable(Context);
+			Context.CurrentTrail()->LogEmergentTypeBeforeWrite(Context, MutableArray);
+			MutableArray->InPlaceMakeImmutable(Context);
 			checkSlow(Container.IsCellOfType<VArray>() && !Container.IsCellOfType<VMutableArray>());
 		}
 		else

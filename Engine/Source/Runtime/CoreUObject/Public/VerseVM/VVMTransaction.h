@@ -208,17 +208,32 @@ private:
 
 struct FTrailLogEntry
 {
+	enum class EType : uint8
+	{
+		Mode, // VPlaceholder::Mode
+		Value,
+		EmergentType
+	};
+
 	explicit FTrailLogEntry(VPlaceholder::EMode& Mode)
 		: Ptr{&Mode}
 		, Value{static_cast<uint64>(Mode)}
-		, bMode{true}
+		, Type{EType::Mode}
 	{
 	}
 
 	explicit FTrailLogEntry(TWriteBarrier<VValue>& InValue)
 		: Ptr{&InValue}
 		, Value{InValue.Get().GetEncodedBits()}
-		, bMode{false}
+		, Type{EType::Value}
+	{
+	}
+
+	// InValue == Cell who's EmergentType we want to log
+	explicit FTrailLogEntry(VCell* InValue)
+		: Ptr{InValue}
+		, Value{InValue->EmergentTypeOffset}
+		, Type{EType::EmergentType}
 	{
 	}
 
@@ -229,13 +244,21 @@ struct FTrailLogEntry
 
 	void Backtrack(FAccessContext Context)
 	{
-		if (bMode)
+		if (Type == EType::Mode)
 		{
 			*static_cast<EMode*>(Ptr) = static_cast<EMode>(Value);
 		}
-		else
+		else if (Type == EType::Value)
 		{
 			static_cast<TWriteBarrier<VValue>*>(Ptr)->Set(Context, VValue::Decode(Value));
+		}
+		else if (Type == EType::EmergentType)
+		{
+			static_cast<VCell*>(Ptr)->SetEmergentType(Context, static_cast<uint32>(Value));
+		}
+		else
+		{
+			V_DIE("Unknown FTrailLogEntry::EType encountered!");
 		}
 	}
 
@@ -244,7 +267,7 @@ private:
 
 	void* Ptr; // VPlaceholder::Mode() is byte-aligned, leaving no bits for TPtrVariant.
 	uint64 Value;
-	bool bMode;
+	EType Type;
 };
 
 struct FTrailLog : FWriteLog<FTrailLogEntry>
@@ -255,6 +278,11 @@ struct FTrailLog : FWriteLog<FTrailLogEntry>
 	}
 
 	void Add(FAllocationContext Context, TWriteBarrier<VValue>& Value)
+	{
+		AddImpl(Context, FTrailLogEntry{Value});
+	}
+
+	void Add(FAllocationContext Context, VCell* Value)
 	{
 		AddImpl(Context, FTrailLogEntry{Value});
 	}
@@ -313,6 +341,11 @@ struct FTrail
 	}
 
 	void LogBeforeWrite(FAllocationContext Context, TWriteBarrier<VValue>& Value)
+	{
+		Log.Add(Context, Value);
+	}
+
+	void LogEmergentTypeBeforeWrite(FAllocationContext Context, VCell* Value)
 	{
 		Log.Add(Context, Value);
 	}

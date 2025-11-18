@@ -41,6 +41,12 @@ void VCell::SetEmergentType(FAccessContext Context, VEmergentType* EmergentType)
 	EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
 }
 
+void VCell::SetEmergentType(FAccessContext Context, uint32 Offset)
+{
+	Context.RunWriteBarrierNonNull(FHeap::EmergentTypeOffsetToPtr(Offset));
+	EmergentTypeOffset = Offset;
+}
+
 FString VCell::DebugName() const
 {
 	return GetEmergentType()->CppClassInfo->DebugName();
