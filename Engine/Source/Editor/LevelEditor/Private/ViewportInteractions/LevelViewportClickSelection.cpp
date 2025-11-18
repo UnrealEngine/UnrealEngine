@@ -94,8 +94,8 @@ void ProcessClick(FEditorViewportClient* InEditorViewportClient, const FViewport
 
 ULevelViewportClickSelection::ULevelViewportClickSelection()
 {
-	ToolType = UE::Editor::ViewportInteractions::SingleClick;
 	InteractionName = TEXT("Level Viewport Click Selection");
+	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 }
 
 void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
@@ -106,8 +106,8 @@ void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& I
 
 ULevelViewportClickContextMenu::ULevelViewportClickContextMenu()
 {
-	ToolType = UE::Editor::ViewportInteractions::ContextMenu;
 	InteractionName = TEXT("Level Viewport Context Menu");
+	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 
 	MouseButton = EKeys::RightMouseButton;
 
@@ -123,8 +123,8 @@ ULevelViewportDoubleClick::ULevelViewportDoubleClick()
 	DoubleClickInputBehavior->Initialize(this);
 	DoubleClickInputBehavior->SetDefaultPriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY - 1);
 
-	ToolType = UE::Editor::ViewportInteractions::DoubleClick;
 	InteractionName = TEXT("Level Viewport Double Click");
+	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
 
 	RegisterInputBehavior(DoubleClickInputBehavior);
 }

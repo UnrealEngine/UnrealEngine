@@ -155,16 +155,53 @@ bool UsesViewportInteractions(const FEditorModeTools* InModeTools)
 }
 
 /**
- * Returns true if any viewport interaction of the specified type is active
+ * Returns true if a viewport interaction with the specified name is enabled and able to act 
+ */
+bool IsViewportInteractionEnabled(const FEditorModeTools* InModeTools, FName InViewportInteraction)
+{
+	if (InModeTools)
+	{
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		{
+			if (UViewportInteraction* Interaction = InputToolsBehaviorSource->FindInteraction(InViewportInteraction))
+			{
+				return Interaction->IsEnabled();
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Returns true if a viewport interaction with the specified name is active and currently acting 
  */
 bool IsViewportInteractionActive(const FEditorModeTools* InModeTools, FName InViewportInteraction)
 {
 	if (InModeTools)
 	{
-		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource =
-				InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
 		{
-			return InputToolsBehaviorSource->IsViewportInteractionActive(InViewportInteraction);
+			if (UViewportInteraction* Interaction = InputToolsBehaviorSource->FindInteraction(InViewportInteraction))
+			{
+				return Interaction->IsActive();
+			}
+		}
+	}
+
+	return false;
+}
+
+/**
+ * Returns true if any viewport interaction in the specified group is enabled and able to act. 
+ */
+bool IsViewportInteractionGroupEnabled(const FEditorModeTools* InModeTools, FName InViewportInteractionGroup)
+{
+	if (InModeTools)
+	{
+		if (UViewportInteractionsBehaviorSource* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource())
+		{
+			return InputToolsBehaviorSource->IsAnyInteractionInGroupEnabled(InViewportInteractionGroup);\
 		}
 	}
 
@@ -2125,7 +2162,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 	const bool bIsITFInteractions = UsesViewportInteractions(ModeTools.Get());
 	
 	// We only want to move perspective cameras around like this
-	if( Viewport != nullptr && IsPerspective() && (bIsITFInteractions ? (ViewportNavigationHelper && ViewportNavigationHelper->OrbitDelta.IsNearlyZero()) : !ShouldOrbitCamera()))
+	if( Viewport && IsPerspective() && (bIsITFInteractions ? !IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit) : !ShouldOrbitCamera()))
 	{
 		const bool bEnable = false;
 		ToggleOrbitCamera(bEnable);
@@ -2463,6 +2500,7 @@ bool FEditorViewportClient::ConsumeExternalCameraMovement()
 		
 		if (!Translation.IsNearlyZero() || !Rotation.IsNearlyZero())
 		{
+			ToggleOrbitCamera(false);
 			MoveViewportPerspectiveCamera(Translation * GetCameraSpeed(), Rotation);
 		}
 	}
@@ -2575,8 +2613,6 @@ void FEditorViewportClient::OrbitPerspectiveCamera(const FRotator& InOrbit)
 		 * Recalculates the view location according to the new SetViewRotation() did earlier.
 		 */
 		SetViewLocation(ViewTransform.ComputeOrbitMatrix().Inverse().GetOrigin());
-
-		ToggleOrbitCamera(false);
 	}
 	
 	PerspectiveCameraMoved();
@@ -2606,8 +2642,6 @@ void FEditorViewportClient::DollyPerspectiveCamera(double InDelta)
 	FVector TransformedDelta = RotMat.InverseFast().TransformVector(DeltaLocation);
 
 	SetViewLocation( OrbitMatrix.GetOrigin() + TransformedDelta );
-
-	ToggleOrbitCamera(false);
 }
 
 /**
@@ -2929,7 +2963,7 @@ void FEditorViewportClient::UpdateMouseDelta()
 void FEditorViewportClient::PeformDefaultCameraMovement(FVector& Drag, FRotator& Rot, FVector& Scale)
 {
 	// Check if there is an active ITF Orbit interaction, and if there's an orbit delta it might have generated 
-	const bool bUseITFOrbitDelta = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit)
+	const bool bUseITFOrbitDelta = IsViewportInteractionEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit)
 					  && !ViewportNavigationHelper->OrbitDelta.IsNearlyZero();
 
 	FVector DragDelta;
@@ -3720,10 +3754,10 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 		bHasMouseMovedSinceClick = false;
 	}
 
-	const bool bIsMultiMouseButtonInteractionActive = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Zoom) || IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag);
+	const bool bIsMultiMouseButtonInteractionEnabled = IsViewportInteractionEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::CameraDrag);
 
 	// Make sure ITF viewport interactions dealing with multiple mouse buttons pressed at the same time DO NOT trigger StartTrackingDueToInput when a button is released
-	if (!bIsMultiMouseButtonInteractionActive)
+	if (!bIsMultiMouseButtonInteractionEnabled)
 	{
 		// Start tracking if any mouse button is down and it was a tracking event (MouseButton/Ctrl/Shift/Alt):
 		if ( InputState.IsAnyMouseButtonDown()
@@ -3735,10 +3769,10 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 		}
 	}
 
-	const bool bIsITFSingleClickActive = IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::SingleClick);
+	const bool bIsITFSingleClickEnabled = IsViewportInteractionGroupEnabled(ModeTools.Get(), UE::Editor::ViewportInteractions::ViewportClick);
 
 	// If we are tracking and no mouse button is down and this input event released the mouse button stop tracking and process any clicks if necessary
-	if ( bIsTracking && !InputState.IsAnyMouseButtonDown() && InputState.IsMouseButtonEvent() && !bIsITFSingleClickActive)
+	if ( bIsTracking && !InputState.IsAnyMouseButtonDown() && InputState.IsMouseButtonEvent() && !bIsITFSingleClickEnabled)
 	{
 		// Handle possible mouse click viewport
 		ProcessClickInViewport( InputState, *View );

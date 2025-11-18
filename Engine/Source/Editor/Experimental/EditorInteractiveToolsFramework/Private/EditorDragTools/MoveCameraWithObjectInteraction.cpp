@@ -10,9 +10,7 @@
 
 UMoveCameraWithObjectInteraction::UMoveCameraWithObjectInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::DragMovesCamera;
-	InteractionName = TEXT("Drag Moves Camera");
-	GroupName = UE::Editor::ViewportInteractions::DragToolsGroupName;
+	InteractionName = UE::Editor::ViewportInteractions::DragMovesCamera;
 }
 
 void UMoveCameraWithObjectInteraction::BeginDestroy()

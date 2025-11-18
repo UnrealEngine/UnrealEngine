@@ -8,9 +8,8 @@
 
 UViewportOrthoPanInteraction::UViewportOrthoPanInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("Orthographic Panning");
+	InteractionName = UE::Editor::ViewportInteractions::OrthographicPan;
+	Groups = { UE::Editor::ViewportInteractions::CameraDrag };
 
 	ViewportClickDragBehavior->SetBindings({ EKeys::RightMouseButton });
 }

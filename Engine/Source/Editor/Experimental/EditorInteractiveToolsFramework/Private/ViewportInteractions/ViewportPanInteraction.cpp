@@ -11,9 +11,11 @@
 
 UViewportPanInteraction::UViewportPanInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("Perspective Panning");
+	InteractionName = UE::Editor::ViewportInteractions::PerspectivePan;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly,
+	};
 
 	using namespace UE::Editor::ViewportInteractions;
 	ViewportClickDragBehavior->SetBindings({

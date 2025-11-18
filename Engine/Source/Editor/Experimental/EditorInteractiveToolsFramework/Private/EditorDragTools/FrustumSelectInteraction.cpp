@@ -139,8 +139,7 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 
 UFrustumSelectInteraction::UFrustumSelectInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::FrustumSelect;
-	InteractionName = TEXT("Frustum Select");
+	InteractionName = UE::Editor::ViewportInteractions::FrustumSelect;
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{

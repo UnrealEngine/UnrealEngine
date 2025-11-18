@@ -14,9 +14,7 @@
 
 UDuplicateDragSelectionInteraction::UDuplicateDragSelectionInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::DuplicateDrag;
-	InteractionName = TEXT("Duplicate Drag");
-	GroupName = UE::Editor::ViewportInteractions::DragToolsGroupName;
+	InteractionName = UE::Editor::ViewportInteractions::DuplicateDrag;
 }
 
 void UDuplicateDragSelectionInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)

@@ -9,9 +9,7 @@
 
 UViewportDollyInteraction::UViewportDollyInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("Perspective Dolly");
+	InteractionName = UE::Editor::ViewportInteractions::PerspectiveDolly;
 	
 	ViewportClickDragBehavior->SetBindings({
 		EKeys::RightMouseButton,

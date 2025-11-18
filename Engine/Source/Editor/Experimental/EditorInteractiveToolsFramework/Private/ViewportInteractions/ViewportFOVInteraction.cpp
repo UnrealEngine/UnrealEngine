@@ -8,10 +8,8 @@
 
 UViewportFOVInteraction::UViewportFOVInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::FOV;
-
-	InteractionName = TEXT("FOV");
-	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
+	InteractionName = UE::Editor::ViewportInteractions::FOV;
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Separating keys which work only when Mouse Looking from numpad ones and arrows, which always work.
 	// This prevents this IKeyInputBehaviorTarget from capturing unwanted inputs

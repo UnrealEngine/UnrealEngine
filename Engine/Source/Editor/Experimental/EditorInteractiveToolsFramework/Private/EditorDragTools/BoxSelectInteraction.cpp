@@ -67,8 +67,7 @@ void RemoveHoverEffect(const FViewportHoverTarget& InHoverTarget)
 
 UBoxSelectInteraction::UBoxSelectInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::BoxSelect;
-	InteractionName = TEXT("Box Select");
+	InteractionName = UE::Editor::ViewportInteractions::BoxSelect;
 
 	if (UViewportClickDragBehavior* ClickDragBehavior = ClickDragInputBehavior.Get())
 	{

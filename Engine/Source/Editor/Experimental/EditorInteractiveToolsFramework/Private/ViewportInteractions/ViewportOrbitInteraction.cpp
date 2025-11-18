@@ -10,9 +10,8 @@
 
 UViewportOrbitInteraction::UViewportOrbitInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::Orbit;
-
-	InteractionName = TEXT("Orbit");
+	InteractionName = UE::Editor::ViewportInteractions::Orbit;
+	Groups = { UE::Editor::ViewportInteractions::CameraDrag };
 	
 	using namespace UE::Editor::ViewportInteractions;
 	ViewportClickDragBehavior->SetBindings({

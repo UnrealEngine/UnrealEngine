@@ -56,17 +56,26 @@ EDITORINTERACTIVETOOLSFRAMEWORK_API void LOG(const TCHAR* InMessage);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMouseLookingChanged, bool /* bIsMouseLooking*/)
 
-    DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierKeyChanged, bool /* bIsDown*/)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnModifierKeyChanged, bool /* bIsDown*/)
 
-    /**
-     * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
-     * instances required by those Viewport Interactions.
-     * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
-     * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
-     * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
-     * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
-     */
-	UCLASS(Transient, MinimalAPI)
+USTRUCT()
+struct FViewportInteractionGroup
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	TArray<TObjectPtr<UViewportInteraction>> Interactions;
+};
+
+/**
+ * This class hosts a list of ITF Viewport Interactions and a UBehaviorSet containing the UInteractionBehavior
+ * instances required by those Viewport Interactions.
+ * It also acts as a behavior target, registering the status of Shift, Alt, Ctrl modifier keys. That and other
+ * pieces of information can be accessed externally, so that e.g. Viewport Interactions can know about modifier
+ * states without having to implement themselves what would be duplicate logic to handle those inputs. This class
+ * can also be used to know whether the Viewport camera is being moved using the mouse,or to mark it as such.
+ */
+UCLASS(Transient, MinimalAPI)
 class UViewportInteractionsBehaviorSource final
 	: public UObject
 	, public IInputBehaviorSource
@@ -126,6 +135,21 @@ public:
 	 * Finds an interaction with a given class if one exists
 	 */
 	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* FindInteraction(const UClass* InInteractionClass) const;
+
+	/**
+	 * Finds an interaction with a given name if one exists
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* FindInteraction(const FName& InName) const;
+
+	/**
+	 * Returns true if any interaction in the given group is enabled. An enabled interaction can potentially take action.
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsAnyInteractionInGroupEnabled(const FName& InName) const;
+	
+	/**
+	 * Returns true if any interaction in the given group is active. An active interaction is currently taking action.
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsAnyInteractionInGroupActive(const FName& InName) const;
 
 	/**
 	 * Removes the specified interaction from the active ones.
@@ -257,17 +281,6 @@ public:
 
 	FEditorViewportClient* GetHoveredEditorViewportClient() const;
 
-	/**
-	 * Marks the specified interaction type as active (meaning a viewport interaction of that type is currently active)
-	 * Internally keeps count of how many interactions of this type are active
-	 */
-	void SetViewportInteractionActive(FName InViewportInteraction, bool bInActive);
-
-	/**
-	 * Checks if there is any active viewport interaction of the specified type (at least one)
-	 */
-	bool EDITORINTERACTIVETOOLSFRAMEWORK_API IsViewportInteractionActive(FName InViewportInteraction);
-
 	FOnMouseLookingChanged& OnMouseLookingStateChanged()
 	{
 		return OnMouseLookingChangedDelegate;
@@ -295,7 +308,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 	
-	/** Behaviors that are garuanteed to always be present */
+	/** Behaviors that are guaranteed to always be present */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInputBehavior>> CoreBehaviors;
 
@@ -306,6 +319,12 @@ private:
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<UViewportInteraction>> ViewportInteractions;
 
+	/**
+	 * Groups <-> Interactions is a many-to-many relationship. This provides easy access to a list of interactions by group.
+	 */
+	UPROPERTY(Transient)
+	TMap<FName, FViewportInteractionGroup> ViewportInteractionGroups;
+	
 	void SetAltKeyState(bool bInDown);
 	void SetCtrlKeyState(bool bInDown);
 	void SetShiftKeyState(bool bInDown);
@@ -330,12 +349,6 @@ private:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
-
-	/**
-	 * Keeping track of active Viewport Interactions, so that FEditorViewportClient can disable legacy behaviors
-	 * accordingly e.g. if viewport interactions for zooming are enabled, skip the legacy ones doing the same
-	 */
-	TMap<FName, bool> ViewportInteractionsStatusMap;
 
 	FOnMouseLookingChanged OnMouseLookingChangedDelegate;
 

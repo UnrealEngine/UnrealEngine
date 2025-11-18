@@ -18,8 +18,7 @@ UMeasureToolInteraction::UMeasureToolInteraction()
 	: PixelStart()
 	, PixelEnd()
 {
-	ToolType = UE::Editor::ViewportInteractions::Measure;
-	InteractionName = TEXT("Measure Tool");
+	InteractionName = UE::Editor::ViewportInteractions::Measure;
 
 	bUseSnapping = true;
 	bConvertDelta = false;

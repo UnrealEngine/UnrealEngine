@@ -27,9 +27,8 @@ namespace UE::Editor::ViewportInteractions::Private
 
 UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraTranslate;
-	InteractionName = TEXT("Camera Translate");
-	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
+	InteractionName = UE::Editor::ViewportInteractions::CameraTranslate;
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Camera translate
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();

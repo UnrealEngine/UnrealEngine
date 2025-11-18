@@ -109,7 +109,6 @@ UDragToolInteraction::UDragToolInteraction()
 	, bIsDragging(false)
 	, EditorViewportClientProxy(nullptr)
 {
-	GroupName = UE::Editor::ViewportInteractions::DragToolsGroupName;
 }
 
 void UDragToolInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)

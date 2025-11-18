@@ -373,10 +373,16 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 
 	UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Initializing Viewport Interaction \"%s\""), *InInteractionClass->GetName()));
 	ViewportInteractions.Add(Interaction->GetInteractionName(), Interaction);
+	
+	for (const FName& GroupName : Interaction->GetInteractionGroups())
+	{
+		FViewportInteractionGroup& Group = ViewportInteractionGroups.FindOrAdd(GroupName);
+		Group.Interactions.Add(Interaction);
+	}
 
 	for (UInputBehavior* const InputBehavior : Interaction->GetInputBehaviors())
 	{
-		BehaviorSet->Add(InputBehavior, Interaction, Interaction->GetInteractionGroup().ToString());
+		BehaviorSet->Add(InputBehavior, Interaction);
 	}
 
 	if (bInReregister)
@@ -401,6 +407,41 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::FindInteraction(const
 	return nullptr;
 }
 
+UViewportInteraction* UViewportInteractionsBehaviorSource::FindInteraction(const FName& InName) const
+{
+	return ViewportInteractions.FindRef(InName);
+}
+
+bool UViewportInteractionsBehaviorSource::IsAnyInteractionInGroupEnabled(const FName& InName) const
+{
+	if (const FViewportInteractionGroup* Group = ViewportInteractionGroups.Find(InName))
+	{
+		for (const UViewportInteraction* Interaction : Group->Interactions)
+		{
+			if (Interaction->IsEnabled())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool UViewportInteractionsBehaviorSource::IsAnyInteractionInGroupActive(const FName& InName) const
+{
+	if (const FViewportInteractionGroup* Group = ViewportInteractionGroups.Find(InName))
+	{
+		for (const UViewportInteraction* Interaction : Group->Interactions)
+		{
+			if (Interaction->IsActive())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InInteractionName, bool bInReregister)
 {
 	if (UViewportInteraction* Interaction = ViewportInteractions.FindRef(InInteractionName))
@@ -408,6 +449,15 @@ void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InIntera
 		UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Removing Viewport Interaction \"%s\""), *Interaction->GetInteractionName().ToString()));
 
 		ViewportInteractions.Remove(Interaction->GetInteractionName());
+		
+		for (const FName& GroupName : Interaction->GetInteractionGroups())
+		{
+			if (FViewportInteractionGroup* Group = ViewportInteractionGroups.Find(GroupName))
+			{
+				Group->Interactions.Remove(Interaction);
+			}
+		}
+		
 		Interaction->Shutdown();
 
 		BehaviorSet->RemoveBySource(Interaction);
@@ -438,7 +488,7 @@ void UViewportInteractionsBehaviorSource::Reset()
 	}
 
 	ViewportInteractions.Reset();
-	ViewportInteractionsStatusMap.Reset();
+	ViewportInteractionGroups.Reset();
 	
 	for (const TObjectPtr<UInputBehavior>& Behavior : CoreBehaviors)
 	{
@@ -581,21 +631,6 @@ FEditorViewportClient* UViewportInteractionsBehaviorSource::GetHoveredEditorView
 	}
 
 	return EditorViewportClient;
-}
-
-void UViewportInteractionsBehaviorSource::SetViewportInteractionActive(FName InViewportInteraction, bool bInActive)
-{
-	ViewportInteractionsStatusMap.Emplace(InViewportInteraction, bInActive);
-}
-
-bool UViewportInteractionsBehaviorSource::IsViewportInteractionActive(FName InViewportInteraction)
-{
-	if (ViewportInteractionsStatusMap.Contains(InViewportInteraction))
-	{
-		return ViewportInteractionsStatusMap[InViewportInteraction];
-	}
-
-	return false;
 }
 
 void UViewportInteractionsBehaviorSource::SetAltKeyState(bool bInDown)

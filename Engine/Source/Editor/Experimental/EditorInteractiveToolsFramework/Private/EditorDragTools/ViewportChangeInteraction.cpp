@@ -11,8 +11,7 @@
 
 UViewportChangeInteraction::UViewportChangeInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::ViewportChange;
-	InteractionName = TEXT("Viewport Change");
+	InteractionName = UE::Editor::ViewportInteractions::ViewportChange;
 
 	ViewOptionOffset = FVector2D::ZeroVector;
 	bUseSnapping = true;

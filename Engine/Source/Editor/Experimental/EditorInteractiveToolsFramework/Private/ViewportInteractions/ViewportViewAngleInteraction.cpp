@@ -10,9 +10,11 @@
 
 UViewportViewAngleInteraction::UViewportViewAngleInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("View Angle");
+	InteractionName = UE::Editor::ViewportInteractions::PerspectiveViewAngle;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly
+	};
 	
 	ViewportClickDragBehavior->SetBindings({
 		EKeys::RightMouseButton

@@ -12,10 +12,11 @@
 
 UViewportZoomInteraction::UViewportZoomInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::Zoom;
-
-	InteractionName = TEXT("Zoom");
-	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
+	InteractionName = UE::Editor::ViewportInteractions::Zoom;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly
+	};
 
 	// Mousewheel zoom
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelInputBehavior>();

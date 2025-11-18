@@ -43,16 +43,15 @@ static constexpr int DRAG_PRIORITY = FInputCapturePriority::DEFAULT_TOOL_PRIORIT
 // Camera Movement
 static FName Zoom = TEXT("Zoom");
 static FName Orbit = TEXT("Orbit");
-static FName CameraDrag= TEXT("CameraDrag");
+static FName PerspectiveViewAngle = TEXT("PerspectiveCameraAngle");
+static FName PerspectiveDolly = TEXT("PerspectiveDolly");
+static FName PerspectivePan = TEXT("PerspectivePan");
+static FName PerspectiveMoveYaw = TEXT("PerspectiveMoveYaw");
+static FName OrthographicPan = TEXT("OrthographicPan");
 static FName CameraTranslate = TEXT("CameraTranslate");
 static FName CameraRotate = TEXT("CameraRotate");
 static FName FOV = TEXT("FOV");
 static FName Commands = TEXT("Commands");
-
-// Clicking
-static FName SingleClick = TEXT("SingleClick");
-static FName DoubleClick = TEXT("DoubleClick");
-static FName ContextMenu = TEXT("ContextMenu");
 
 // Drag Tools
 static FName BoxSelect = TEXT("BoxSelect");
@@ -62,10 +61,13 @@ static FName ViewportChange = TEXT("ViewportChange");
 static FName DuplicateDrag = TEXT("DuplicateDrag");
 static FName DragMovesCamera = TEXT("DragMovesCamera");
 
-// We use these strings to group Behavior Inputs so that we can selectively remove them if needed, without touching other inputs we might add (e.g. the ones added by Initialize)
-static const FName DefaultGroupName = TEXT("ViewportInteractions");
-static const FName CameraAndSelectionGroupName = TEXT("CameraAndSelection");
-static const FName DragToolsGroupName = TEXT("DragTools");
+// Groups
+/** Interactions that click on the viewport */
+static const FName ViewportClick = TEXT("ViewportClick");
+/** Interactions that move the camera via mouse motion */
+static const FName CameraDrag = TEXT("CameraDrag");
+/** Interactions the enable FPS camera movement */
+static const FName CameraFly = TEXT("CameraFly");
 
 } // namespace UE::Editor::ViewportInteractions
 
@@ -96,6 +98,8 @@ public:
 
 	UE_API void SetEnabled(bool bInEnabled);
 	UE_API bool IsEnabled() const;
+	
+	virtual bool IsActive() const { return false; }
 
 	/** Called when the interaction is removed from its behavior source. Override to make sure the interaction is properly cleaned up */
 	virtual void Shutdown() {}
@@ -118,9 +122,9 @@ public:
 	UE_API FName GetInteractionName() const;
 
 	/**
-	 * The Group this interaction belongs to.
+	 * The Groups this interaction belongs to, if any
 	 */
-	UE_API FName GetInteractionGroup() const;
+	UE_API const TArray<FName>& GetInteractionGroups() const;
 
 	/**
 	 * Initialization code which can be expanded by derived classes
@@ -170,8 +174,6 @@ protected:
 
 	bool bEnabled = true;
 
-	FName ToolType;
-
 	/**
 	 * Name for this interaction, used by Viewport Interactions Behavior Source to identify it.
 	 * If NAME_None, static class name will be used.
@@ -179,10 +181,9 @@ protected:
 	FName InteractionName = NAME_None;
 
 	/**
-	 * The Group this interaction belongs to. It can be specified to allow the selective removal/unregistering of interactions.
-	 * If NAME_None, a default group will be used.
+	 * The groups this interaction belongs to. Interactions can belong to many groups.
 	 */
-	FName GroupName = NAME_None;
+	TArray<FName> Groups;
 
 private:
 	UE_API void OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo);

@@ -22,8 +22,6 @@ UViewportDragInteraction::UViewportDragInteraction()
 	ViewportClickDragBehavior = ClickDragBehavior;
 
 	RegisterInputBehavior(ClickDragBehavior);
-
-	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
 }
 
 FInputRayHit UViewportDragInteraction::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)

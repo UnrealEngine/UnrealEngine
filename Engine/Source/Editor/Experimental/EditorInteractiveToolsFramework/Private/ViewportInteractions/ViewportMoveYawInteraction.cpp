@@ -11,9 +11,11 @@
 
 UViewportMoveYawInteraction::UViewportMoveYawInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraDrag;
-
-	InteractionName = TEXT("Move-Yaw");
+	InteractionName = UE::Editor::ViewportInteractions::PerspectiveMoveYaw;
+	Groups = {
+		UE::Editor::ViewportInteractions::CameraDrag,
+		UE::Editor::ViewportInteractions::CameraFly,
+	};
 
 	ViewportClickDragBehavior->SetBindings({ EKeys::LeftMouseButton });
 }

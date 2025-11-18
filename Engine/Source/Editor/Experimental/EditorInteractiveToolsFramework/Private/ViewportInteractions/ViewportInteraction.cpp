@@ -93,18 +93,6 @@ bool UViewportInteraction::IsMouseLooking() const
 void UViewportInteraction::SetEnabled(bool bInEnabled)
 {
 	bEnabled = bInEnabled;
-
-	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
-	{
-		if (ToolType != NAME_None)
-		{
-			BehaviorSource->SetViewportInteractionActive(ToolType, bEnabled);
-		}
-	}
-	else
-	{
-		UE_LOG(LogTemp,Log,TEXT("Trying to initialize an instance of %s with an invalid UViewportInteractionsBehaviorSource"), *GetClass()->GetName());
-	}
 }
 
 bool UViewportInteraction::IsEnabled() const
@@ -117,9 +105,9 @@ FName UViewportInteraction::GetInteractionName() const
 	return InteractionName.IsNone() ? StaticClass()->GetFName() : InteractionName;
 }
 
-FName UViewportInteraction::GetInteractionGroup() const
+const TArray<FName>& UViewportInteraction::GetInteractionGroups() const
 {
-	return GroupName.IsNone() ? UE::Editor::ViewportInteractions::DefaultGroupName : GroupName;
+	return Groups;
 }
 
 void UViewportInteraction::Initialize(UViewportInteractionsBehaviorSource* const InViewportInteractionsBehaviorSource)

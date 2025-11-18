@@ -8,9 +8,8 @@
 
 UViewportCameraSpeedMouseWheelInteraction::UViewportCameraSpeedMouseWheelInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::CameraTranslate;
-	InteractionName = TEXT("Camera Speed");
-	GroupName = UE::Editor::ViewportInteractions::CameraAndSelectionGroupName;
+	InteractionName	= TEXT("Mouse Wheel Camera Speed");
+	Groups = { UE::Editor::ViewportInteractions::CameraFly };
 
 	// Set camera speed using mouse wheel
 	UMouseWheelInputBehavior* MouseWheelInputBehavior = NewObject<UMouseWheelModifierInputBehavior>();

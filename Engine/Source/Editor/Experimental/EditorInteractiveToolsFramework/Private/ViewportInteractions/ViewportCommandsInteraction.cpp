@@ -7,7 +7,7 @@
 
 UViewportCommandsInteraction::UViewportCommandsInteraction()
 {
-	ToolType = UE::Editor::ViewportInteractions::Commands;
+	InteractionName = UE::Editor::ViewportInteractions::Commands;
 
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	KeyInputBehavior->Initialize(this, GetKeys());
