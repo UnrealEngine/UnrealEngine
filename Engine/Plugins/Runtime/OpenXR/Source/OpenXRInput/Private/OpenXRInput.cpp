@@ -690,10 +690,15 @@ void FOpenXRInputPlugin::FOpenXRInput::BuildEnhancedActions(TMap<FString, FInter
 			if (ActionIndex == INDEX_NONE)
 			{
 				// No action found, create a new one
-				FString NewActionDescription = Mapping.Action->ActionDescription.ToString();
 
-				// Handle any description string duplicates
+				if (!ensureMsgf(!NewActionName.GetDisplayNameEntry()->IsWide(), TEXT("Input Action %s has wide characters in its name, This name will be passed to OpenXR which does not support wide characters in path names (see spec).  Ignoring this action, it will not function."), *NewActionName.ToString()))
 				{
+					continue;
+				}
+
+				FString NewActionDescription = Mapping.Action->ActionDescription.ToString();
+				{
+					// Handle any description string duplicates
 					FName* ExistingActionName = ActionDescriptionMap.Find(NewActionDescription);
 					if (ExistingActionName != nullptr)
 					{
