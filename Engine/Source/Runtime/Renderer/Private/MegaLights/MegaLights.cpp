@@ -9,6 +9,7 @@
 #include "Shadows/ShadowSceneRenderer.h"
 #include "HairStrands/HairStrandsData.h"
 #include "StochasticLighting/StochasticLighting.h"
+#include "Froxel/FroxelGridUtils.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsSupported(
 	TEXT("r.MegaLights.Supported"),
@@ -1058,17 +1059,8 @@ static FVector GetVolumeGridZParams(float VolumeStartDistance, float NearPlane, 
 
 static FIntVector GetVolumeGridSize(const FIntPoint& TargetResolution, int32& OutGridPixelSize)
 {
-	int32 GridPixelSize = GetVolumeGridPixelSize();
-	FIntPoint GridSizeXY = FIntPoint::DivideAndRoundUp(TargetResolution, GridPixelSize);
-	if (GridSizeXY.X > GMaxVolumeTextureDimensions || GridSizeXY.Y > GMaxVolumeTextureDimensions) //clamp to max volume texture dimensions. only happens for extreme resolutions (~8x2k)
-	{
-		float PixelSizeX = (float)TargetResolution.X / GMaxVolumeTextureDimensions;
-		float PixelSizeY = (float)TargetResolution.Y / GMaxVolumeTextureDimensions;
-		GridPixelSize = FMath::Max(FMath::CeilToInt(PixelSizeX), FMath::CeilToInt(PixelSizeY));
-		GridSizeXY = FIntPoint::DivideAndRoundUp(TargetResolution, GridPixelSize);
-	}
-	OutGridPixelSize = GridPixelSize;
-	return FIntVector(GridSizeXY.X, GridSizeXY.Y, GetVolumeGridSizeZ());
+	OutGridPixelSize = GetVolumeGridPixelSize();
+	return GetFroxelGridSize(TargetResolution, OutGridPixelSize, GetVolumeGridSizeZ());
 }
 
 FIntVector GetVolumeResourceGridSize(const FViewInfo& View, int32& OutGridPixelSize)
@@ -1079,33 +1071,6 @@ FIntVector GetVolumeResourceGridSize(const FViewInfo& View, int32& OutGridPixelS
 FIntVector GetVolumeViewGridSize(const FViewInfo& View, int32& OutGridPixelSize)
 {
 	return GetVolumeGridSize(View.ViewRect.Size(), OutGridPixelSize);
-}
-
-FVector2f GetVolumeUVMaxForSampling(const FVector2f& ViewRectSize, FIntVector ResourceGridSize, int32 ResourceGridPixelSize)
-{
-	float ViewRectSizeXSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.X), ResourceGridPixelSize) * ResourceGridPixelSize - (ResourceGridPixelSize / 2 + 1);
-	float ViewRectSizeYSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.Y), ResourceGridPixelSize) * ResourceGridPixelSize - (ResourceGridPixelSize / 2 + 1);
-	return FVector2f(ViewRectSizeXSafe, ViewRectSizeYSafe) / (FVector2f(ResourceGridSize.X, ResourceGridSize.Y) * ResourceGridPixelSize);
-}
-
-FVector2f GetVolumePrevUVMaxForTemporalBlend(const FVector2f& ViewRectSize, FIntVector VolumeResourceGridSize, int32 VolumeResourceGridPixelSize)
-{
-	float ViewRectSizeXSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.X), VolumeResourceGridPixelSize) * VolumeResourceGridPixelSize;
-	float ViewRectSizeYSafe = FMath::DivideAndRoundUp<int32>(int32(ViewRectSize.Y), VolumeResourceGridPixelSize) * VolumeResourceGridPixelSize;
-	return FVector2f(ViewRectSizeXSafe, ViewRectSizeYSafe) / (FVector2f(VolumeResourceGridSize.X, VolumeResourceGridSize.Y) * VolumeResourceGridPixelSize);
-}
-
-FVector2f GetVolumeFroxelToScreenSVPosRatio(const FViewInfo& View)
-{
-	const FIntPoint ViewRectSize = View.ViewRect.Size();
-
-	// Calculate how much the Fog froxel volume "overhangs" the actual view frustum to the right and bottom.
-	// This needs to be applied on SVPos because froxel pixel size (see r.VolumetricFog.GridPixelSize) does not align perfectly with view rect.
-	int32 VolumeGridPixelSize;
-	const FIntVector VolumeGridSize = GetVolumeViewGridSize(View, VolumeGridPixelSize);
-	const FVector2f FogPhysicalSize = FVector2f(VolumeGridSize.X, VolumeGridSize.Y) * VolumeGridPixelSize;
-	const FVector2f ClipRatio = FogPhysicalSize / FVector2f(ViewRectSize);
-	return ClipRatio;
 }
 
 void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetricFog, bool bShouldRenderTranslucencyVolume, FMegaLightsVolumeData& Parameters)
