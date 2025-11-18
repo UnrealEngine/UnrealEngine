@@ -237,7 +237,13 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeBod
 {
 	if (ViewState.IsValid())
 	{
-		TSubclassOf<UStateTreeSchema> SchemaClass = ViewModel->GetStateTree()->GetSchema()->GetClass();
+		TSubclassOf<UStateTreeSchema> SchemaClass = nullptr;
+		
+		// If compilation never passed. Then our outer statetree can be missing a schema.
+		if (const UStateTreeSchema* Schema = ViewModel->GetStateTree()->GetSchema())
+		{
+			SchemaClass = Schema->GetClass();
+		}
 
 		if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(SchemaClass).bJustifyCentralViewTransitions)
 		{
