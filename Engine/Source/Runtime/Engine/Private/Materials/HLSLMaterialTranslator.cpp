@@ -3005,6 +3005,11 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_EYE"), TEXT("1"));
 		}
 
+		if (EnumHasAnyFlags(EnvironmentDefines->SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::Toon))
+		{
+			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_TOON"), TEXT("1"));
+		}
+
 		if (EnvironmentDefines->bMaterialShadingModelEyeUseCurvature)
 		{
 			OutEnvironment.SetDefine(TEXT("MATERIAL_SHADINGMODEL_EYE_USE_CURVATURE"), TEXT("1"));
@@ -13534,6 +13539,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 		bool bHasHair = false;
 		bool bHasEye = false;
 		bool bHasSLW = false;
+		bool bHasToon = false;
 		bool bHasSlab = false;
 		bool bHasUI = false;
 		bool bHasDecal = false;
@@ -13604,6 +13610,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					bHasHair |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_HAIR;
 					bHasEye |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_EYE;
 					bHasSLW |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
+					bHasToon |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_TOON;
 					bHasSlab |= CurrentOperator.BSDFType == SUBSTRATE_BSDF_TYPE_SLAB;
 					break;
 				}
@@ -13632,7 +13639,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			}
 			bSubstrateMaterialIsUnlitNode = bHasUnlit;
 
-			if ((bHasVFogCloud || bHasHair || bHasEye || bHasSLW) && bOperatorEncountered)
+			if ((bHasVFogCloud || bHasHair || bHasEye || bHasSLW || bHasToon) && bOperatorEncountered)
 			{
 				Compiler->Errorf(TEXT("Fog/Cloud, Hair, Eye or SingleLayerWater cannot be used with operators. See %s (asset: %s).\r\n"), *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 				return false;
@@ -13652,7 +13659,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				return false;
 			}
 
-			if ((bHasUnlit || bHasVFogCloud || bHasHair || bHasEye || bHasSLW) && SubstrateMaterialEffectiveClosureCount > 1)
+			if ((bHasUnlit || bHasVFogCloud || bHasHair || bHasEye || bHasSLW || bHasToon) && SubstrateMaterialEffectiveClosureCount > 1)
 			{
 				Compiler->Errorf(TEXT("Unlit, Fog/Cloud, Hair or SingleLayerWater must result in a single one Closure (Found %d). See %s (asset: %s).\r\n"), SubstrateMaterialEffectiveClosureCount, *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 				// Even though technically we could support Unlit parameter blending with Slab.
@@ -13942,6 +13949,13 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 						bIsFastWaterPath		= true;
 						break;
 					}
+					case SUBSTRATE_BSDF_TYPE_TOON:
+					{
+						// Use the complex path for now.
+						SubstrateMaterialComplexity.bIsSimple = false;
+						SubstrateMaterialComplexity.bIsSingle = false;
+						break;
+					}
 					}
 					break;
 				}
@@ -14118,6 +14132,12 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 						Compiler->Errorf(TEXT("Substrate error: single layer water should go through through a dedicated fast path in %s (asset: %s).\r\n"), *CompilerMaterial->GetDebugName(), *CompilerMaterial->GetAssetPath().ToString());
 						return false;
 					}
+					case SUBSTRATE_BSDF_TYPE_TOON:
+					{
+						SubstrateMaterialRequestedSizeByte += UintByteSize;
+						SubstrateMaterialRequestedSizeByte += UintByteSize;
+						break;
+					}
 					case SUBSTRATE_BSDF_TYPE_UNLIT:
 					{
 						// Never stored, it goes directly into the scene as emitted luminance.
@@ -14225,6 +14245,10 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				else if (bHasSLW)
 				{
 					Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_SINGLELAYERWATER;
+				}
+				else if (bHasToon)
+				{
+					Compiler->MaterialCompilationOutput.SubstrateMaterialCompilationOutput.MaterialType = SUBSTRATE_MATERIAL_TYPE_TOON;
 				}
 				else
 				{
@@ -14890,6 +14914,29 @@ int32 FHLSLMaterialTranslator::SubstrateSingleLayerWaterBSDF(
 		*SubstrateGetCastParameterCode(WaterPhaseG,			MCT_Float),
 		*SubstrateGetCastParameterCode(ColorScaleBehindWater,	MCT_Float3),
 		*SharedLocalBasisIndexMacro,
+		PromoteToOperator->Index,
+		PromoteToOperator->BSDFIndex,
+		PromoteToOperator->LayerDepth,
+		PromoteToOperator->bIsBottom ? 1 : 0,
+		*GetParameterCode(Normal)
+	);
+}
+
+int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
+	int32 DiffuseColor, int32 SpecularColor, int32 Roughness, int32 Anisotropy,
+	int32 EmissiveColor, int32 Normal,
+	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
+{
+	return AddCodeChunk(
+		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
+		*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
+		*SubstrateGetCastParameterCode(DiffuseColor, MCT_Float3),
+		*SubstrateGetCastParameterCode(SpecularColor, MCT_Float3),
+		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
+		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
+		*SharedLocalBasisIndexMacro,
+		*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext),
 		PromoteToOperator->Index,
 		PromoteToOperator->BSDFIndex,
 		PromoteToOperator->LayerDepth,
@@ -16523,7 +16570,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 						{
 							if (!It.IsDiscarded() && It.MaxDistanceFromLeaves == DistanceToLeaves)
 							{
-								SubstrateMaterialContextDescription += FString::Printf(TEXT("\tIdx=%d Op=%s ParentIdx=%d LeftIndex=%d RightIndex=%d BSDFIdx=%d LayerDepth=%d IsTop=%d IsBot=%d BSDFType=%s SSS=%d MFP=%d F90=%d Rough2=%d Fuzz=%d Aniso=%d Glint=%d SpecularProfile=%d Eye=%d Hair=%d\n GUID=%s\n"),
+								SubstrateMaterialContextDescription += FString::Printf(TEXT("\tIdx=%d Op=%s ParentIdx=%d LeftIndex=%d RightIndex=%d BSDFIdx=%d LayerDepth=%d IsTop=%d IsBot=%d BSDFType=%s SSS=%d MFP=%d F90=%d Rough2=%d Fuzz=%d Aniso=%d Glint=%d SpecularProfile=%d Eye=%d Hair=%d Toon=%d\n GUID=%s\n"),
 									It.Index, GetSubstrateOperatorStr(It.OperatorType), It.ParentIndex, It.LeftIndex, It.RightIndex, It.BSDFIndex, It.LayerDepth, It.bIsTop, It.bIsBottom,
 									*GetSubstrateBSDFName(It.BSDFType), 
 									It.Has(ESubstrateBsdfFeature::SSS), 
@@ -16536,6 +16583,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 									It.Has(ESubstrateBsdfFeature::SpecularProfile), 
 									It.Has(ESubstrateBsdfFeature::Eye), 
 									It.Has(ESubstrateBsdfFeature::Hair),
+									It.Has(ESubstrateBsdfFeature::Toon),
 									*It.MaterialExpressionGuid.ToString());
 
 								// Aggregate all the features used within the material

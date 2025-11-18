@@ -207,4 +207,10 @@ void SetGBufferForShadingModel(
 	#endif
 	}
 #endif
+#if MATERIAL_SHADINGMODEL_TOON
+	else if (ShadingModel == SHADINGMODELID_SUBSTRATE_TOON)
+	{
+		// GBuffer.CustomData is used
+	}
+#endif
 }

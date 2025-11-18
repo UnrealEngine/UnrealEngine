@@ -530,6 +530,9 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 						Type = TEXT("SingleLayerWater");
 						break;
+					case SUBSTRATE_BSDF_TYPE_TOON:
+						Type = TEXT("Toon");
+						break;
 					case SUBSTRATE_BSDF_TYPE_EYE:
 						Type = TEXT("Eye");
 						break;
@@ -861,6 +864,24 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 
 						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("TopMatOpacity"), Orange);
 						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSOpacity);
+						NewLine();
+					}
+					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_TOON)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Diffuse Color"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Specular Color"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R, Closure.F0G, Closure.F0B);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Anisotropy"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Anisotropy);
 						NewLine();
 					}
 

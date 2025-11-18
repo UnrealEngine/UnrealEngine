@@ -418,19 +418,26 @@ struct FSubstrateBSDF
 #define HEADER_BIT_COUNT_BSDF_COUNT					4
 #define HEADER_BIT_COUNT_SHAREDLOCALBASES_COUNT		3
 #define HEADER_BIT_COUNT_SHAREDLOCALBASES_TYPE		4
-#define HEADER_BIT_COUNT_COMPLEXPATH_SPECIAL		1
-#define HEADER_BIT_COUNT___UNUSED___				4
+#define HEADER_BIT_COUNT_COMPLEXPATH_MODE			2
+#define HEADER_BIT_COUNT___UNUSED___				3
 // End of header bits.
+
+// When following the complex path, we can have complex slabs or toon shading BSDF.
+// This is needed from the head to know how to unpack the incoming data.
+#define COMPLEXPATH_MODE_SLAB						0
+#define COMPLEXPATH_MODE_SLABSPECIAL				1
+#define COMPLEXPATH_MODE_TOON						2
+#define COMPLEXPATH_MODE_UNUSED						3		// Reserved for custom BSDF?
 
 #define HEADER_BIT_OFFSET_STATE						0
 #define HEADER_BIT_OFFSET_IRRADIANCE_AO				(HEADER_BIT_OFFSET_STATE					+ HEADER_BIT_COUNT_STATE)
 #define HEADER_BIT_OFFSET_BSDF_COUNT				(HEADER_BIT_OFFSET_IRRADIANCE_AO			+ HEADER_BIT_COUNT_IRRADIANCE_AO)
 #define HEADER_BIT_OFFSET_SHAREDLOCALBASES_COUNT	(HEADER_BIT_OFFSET_BSDF_COUNT				+ HEADER_BIT_COUNT_BSDF_COUNT)
 #define HEADER_BIT_OFFSET_SHAREDLOCALBASES_TYPE		(HEADER_BIT_OFFSET_SHAREDLOCALBASES_COUNT	+ HEADER_BIT_COUNT_SHAREDLOCALBASES_COUNT)
-#define HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL		(HEADER_BIT_OFFSET_SHAREDLOCALBASES_TYPE	+ HEADER_BIT_COUNT_SHAREDLOCALBASES_TYPE)
+#define HEADER_BIT_OFFSET_COMPLEXPATH_MODE			(HEADER_BIT_OFFSET_SHAREDLOCALBASES_TYPE	+ HEADER_BIT_COUNT_SHAREDLOCALBASES_TYPE)
 
 // Sanity check
-#if (HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL + HEADER_BIT_COUNT_COMPLEXPATH_SPECIAL) > 32
+#if (HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL + HEADER_BIT_COUNT_COMPLEXPATH_MODE) > 32
 #error Substrate Header is larger than 32 bits
 #endif
 
@@ -477,9 +484,9 @@ struct FSubstrateBSDF
 #define HEADER_GETSHAREDLOCALBASESTYPE(X)			READ_BITS( X, HEADER_BIT_COUNT_SHAREDLOCALBASES_TYPE, HEADER_BIT_OFFSET_SHAREDLOCALBASES_TYPE)
 #define HEADER_SETSHAREDLOCALBASESTYPE(X, NewValue)	WRITE_BITS(X, HEADER_BIT_COUNT_SHAREDLOCALBASES_TYPE, HEADER_BIT_OFFSET_SHAREDLOCALBASES_TYPE, NewValue)
 
-#define HEADER_GETCOMPLEXSPECIALPATH(X)				READ_BITS( X, HEADER_BIT_COUNT_COMPLEXPATH_SPECIAL, HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL)
-#define HEADER_SETCOMPLEXSPECIALPATH(X, NewValue)	WRITE_BITS(X, HEADER_BIT_COUNT_COMPLEXPATH_SPECIAL, HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL, NewValue)
-#define HEADER_COMPLEXSPECIALPATH_MASK				TO_OFFSET_BITMASK(HEADER_BIT_COUNT_COMPLEXPATH_SPECIAL, HEADER_BIT_OFFSET_COMPLEXPATH_SPECIAL)
+#define HEADER_GETCOMPLEXPATHMODE(X)				READ_BITS( X, HEADER_BIT_COUNT_COMPLEXPATH_MODE, HEADER_BIT_OFFSET_COMPLEXPATH_MODE)
+#define HEADER_SETCOMPLEXPATHMODE(X, NewValue)		WRITE_BITS(X, HEADER_BIT_COUNT_COMPLEXPATH_MODE, HEADER_BIT_OFFSET_COMPLEXPATH_MODE, NewValue)
+#define HEADER_COMPLEXPATHMODE_MASK					TO_OFFSET_BITMASK(HEADER_BIT_COUNT_COMPLEXPATH_MODE, HEADER_BIT_OFFSET_COMPLEXPATH_MODE)
 
 ///////////////////////////////////////////////////////////////////////////////
 // BSDF State
@@ -703,6 +710,13 @@ struct FSubstrateBSDF
 #define SLW_WATERPHASEG(X)				X.InlineVGPRs[1].w
 #define SLW_COLORSCALEBEHINDWATER(X)	X.InlineVGPRs[2].xyz
 #endif
+
+///////////////////////////////////////////////////////////////////////////////
+// Toon BSDF members
+#define TOON_DIFFUSEALBEDO(X)			X.VGPRs[0].xyz
+#define TOON_ROUGHNESS(X)				X.VGPRs[0].w
+#define TOON_SPECULARCOLOR(X)			X.VGPRs[1].xyz
+#define TOON_ANISOTROPY(X)				X.VGPRs[1].w
 
 ///////////////////////////////////////////////////////////////////////////////
 // Forward declarations
@@ -1953,6 +1967,50 @@ FSubstrateData GetSubstrateSingleLayerWaterBSDF(
 	return SubstrateData;
 }
 
+FSubstrateData GetSubstrateToonBSDF(
+	float3 DiffuseColor, float3 SpecularColor, float Roughness, float Anisotropy, 
+	float3 Emissive,
+	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
+{
+	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
+
+#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
+	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
+	if (bHasAnisotropy)
+	{
+		SubstrateRequestSharedLocalBasisTangent(SharedLocalBasisTypes, SharedLocalBasisIndex);
+	}
+#else
+	const uint bHasAnisotropy = 0;
+	Anisotropy = 0.0f;
+#endif
+
+#if (SUBSTRATE_FASTPATH==0 || MATERIALBLENDING_ANY_TRANSLUCENT) // !Fast path or rendering translucent materials
+	BSDF_SETHASANISOTROPY			(SubstrateData.InlinedBSDF, bHasAnisotropy);
+	BSDF_SETISTOPLAYER				(SubstrateData.InlinedBSDF, 1);
+#endif
+
+	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_TOON);
+	BSDF_SETSHAREDLOCALBASISID		(SubstrateData.InlinedBSDF, SharedLocalBasisIndex);
+	BSDF_SETEMISSIVE				(SubstrateData.InlinedBSDF, Emissive);
+	TOON_DIFFUSEALBEDO				(SubstrateData.InlinedBSDF) = DiffuseColor;
+	TOON_SPECULARCOLOR				(SubstrateData.InlinedBSDF) = SpecularColor;
+	TOON_ROUGHNESS					(SubstrateData.InlinedBSDF) = Roughness;
+#if MATERIAL_USES_ANISOTROPY
+	TOON_ANISOTROPY					(SubstrateData.InlinedBSDF) = Anisotropy;
+#endif
+
+#if SUBSTRATE_INLINE_SHADING
+	SubstrateData.InlinedBSDF.Coverage	= 1.0f;
+#endif
+
+#if USE_DEVELOPMENT_SHADERS
+	SubstrateData.PreviewColor			= DiffuseColor;
+#endif
+
+	return SubstrateData;
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 // Raytracing material buffer
 
@@ -2398,7 +2456,7 @@ struct FSubstratePixelHeader
 	bool IsSingleMaterial()										{ return (this.State & HEADER_MASK_MATERIALMODE) == HEADER_MATERIALMODE_SLAB_SINGLE; }
 	bool IsComplexMaterial()									{ return (this.State & HEADER_MASK_MATERIALMODE) == HEADER_MATERIALMODE_SLAB_COMPLEX; }
 	#endif
-	bool IsComplexSpecialMaterial()								{ return (this.State & HEADER_COMPLEXSPECIALPATH_MASK) != 0; }
+	bool IsComplexSpecialMaterial()								{ return HEADER_GETCOMPLEXPATHMODE(this.State) == COMPLEXPATH_MODE_SLABSPECIAL; }
 	bool IsSingleLayerWater()									{ return (this.State & HEADER_MASK_MATERIALMODE) == HEADER_MATERIALMODE_SLWATER; }
 	bool IsHair()												{ return (this.State & HEADER_MASK_MATERIALMODE) == HEADER_MATERIALMODE_HAIR; }
 	bool IsEye()												{ return (this.State & HEADER_MASK_MATERIALMODE) == HEADER_MATERIALMODE_EYE; }
@@ -2408,7 +2466,7 @@ struct FSubstratePixelHeader
 		{
 		case HEADER_MATERIALMODE_SLAB_SIMPLE:
 		case HEADER_MATERIALMODE_SLAB_SINGLE:
-		case HEADER_MATERIALMODE_SLAB_COMPLEX:	return SUBSTRATE_BSDF_TYPE_SLAB;
+		case HEADER_MATERIALMODE_SLAB_COMPLEX:	return HEADER_GETCOMPLEXPATHMODE(this.State) == COMPLEXPATH_MODE_TOON ? SUBSTRATE_BSDF_TYPE_TOON : SUBSTRATE_BSDF_TYPE_SLAB; // Get the general type for unpacking. So far, SUBSTRATE_BSDF_TYPE_SLAB that can also be SUBSTRATE_BSDF_TYPE_TOON
 		case HEADER_MATERIALMODE_SLWATER:		return SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER;
 		case HEADER_MATERIALMODE_HAIR:			return SUBSTRATE_BSDF_TYPE_HAIR;
 		case HEADER_MATERIALMODE_EYE:			return SUBSTRATE_BSDF_TYPE_EYE;
@@ -2443,7 +2501,8 @@ struct FSubstratePixelHeader
 	bool IsSubstrateMaterial()									{ return this.GetMaterialMode() != HEADER_MATERIALMODE_NONE; }
 	void SetMaterialMode(uint MaterialMode)						{ this.State = (this.State & ~HEADER_MASK_MATERIALMODE) | (MaterialMode & HEADER_MASK_MATERIALMODE); }
 
-	void SetIsComplexSpecialMaterial(bool bIn)					{ this.State |= (bIn ? HEADER_COMPLEXSPECIALPATH_MASK : 0u); }
+	uint GetComplexPathMode()									{ return HEADER_GETCOMPLEXPATHMODE(this.State); }
+	void SetComplexPathMode(uint ComplexPathMode)				{ HEADER_SETCOMPLEXPATHMODE(this.State, ComplexPathMode); }
 
 #if SUBSTRATE_DEFERRED_SHADING
 	uint GetLocalBasesCount()									{ return GetMaterialMode() == HEADER_MATERIALMODE_SLAB_COMPLEX ? HEADER_GETSHAREDLOCALBASESCOUNT(PackedHeader) : 1; }
@@ -3625,6 +3684,7 @@ float3 SubstrateGetBSDFBaseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_DIFFUSEALBEDO(BSDF);
 	}
 	return 0.f;
 }
@@ -3637,6 +3697,7 @@ float3 SubstrateGetBSDFDiffuseColor(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return HAIR_BASECOLOR(BSDF);
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_DIFFUSEALBEDO(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_BASECOLOR(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_DIFFUSEALBEDO(BSDF);
 	}
 	return 0.f;
 }
@@ -3648,7 +3709,8 @@ void SubstrateSetBSDFDiffuseColor(inout FSubstrateBSDF BSDF, float3 InColor)
 	case SUBSTRATE_BSDF_TYPE_SLAB: 				SLAB_DIFFUSEALBEDO(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				HAIR_BASECOLOR(BSDF) = InColor; break;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				EYE_DIFFUSEALBEDO(BSDF) = InColor; break;
-	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: SLW_BASECOLOR(BSDF) = InColor; break;
+	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_BASECOLOR(BSDF) = InColor; break;
+	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_DIFFUSEALBEDO(BSDF) = InColor; break;
 	}
 }
 
@@ -3660,6 +3722,7 @@ float3 SubstrateGetBSDFSpecularF0(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				return DielectricSpecularToF0(HAIR_SPECULAR(BSDF));
 	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_F0(BSDF);
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return DielectricSpecularToF0(SLW_SPECULAR(BSDF));
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_SPECULARCOLOR(BSDF);
 	}
 	return 0.f;
 }
@@ -3684,6 +3747,7 @@ void SubstrateSetBSDFSpecularF0(in FSubstrateBSDF BSDF, float3 F0)
 	case SUBSTRATE_BSDF_TYPE_HAIR: 				HAIR_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
 	case SUBSTRATE_BSDF_TYPE_EYE: 				/* EYE_F0 us hardcoded */ break;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_SPECULAR(BSDF) = F0RGBToDielectricSpecular(F0); break;
+	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_SPECULARCOLOR(BSDF) = F0; break;
 	}
 }
 
@@ -3776,9 +3840,10 @@ float SubstrateGetBSDFRoughness(in FSubstrateBSDF BSDF)
 			#endif
 			return Out;
 		}
-	case SUBSTRATE_BSDF_TYPE_HAIR: 			return HAIR_ROUGHNESS(BSDF);
-	case SUBSTRATE_BSDF_TYPE_EYE: 				return EYE_ROUGHNESS(BSDF);
-	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: return SLW_ROUGHNESS(BSDF);
+	case SUBSTRATE_BSDF_TYPE_HAIR:				return HAIR_ROUGHNESS(BSDF);
+	case SUBSTRATE_BSDF_TYPE_EYE:				return EYE_ROUGHNESS(BSDF);
+	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return SLW_ROUGHNESS(BSDF);
+	case SUBSTRATE_BSDF_TYPE_TOON:				return TOON_ROUGHNESS(BSDF);
 	}
 	return 0.f;
 }
@@ -3787,10 +3852,11 @@ void FSubstrateBSDF::SubstrateSetBSDFRoughness(in float Roughness)
 {
 	switch (BSDF_GETTYPE(this))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 			SLAB_ROUGHNESS(this) = Roughness; break;
-	case SUBSTRATE_BSDF_TYPE_HAIR: 			HAIR_ROUGHNESS(this) = Roughness; break;
-	case SUBSTRATE_BSDF_TYPE_EYE: 				EYE_ROUGHNESS(this)  = Roughness; break;
-	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: SLW_ROUGHNESS(this)  = Roughness; break;
+	case SUBSTRATE_BSDF_TYPE_SLAB:				SLAB_ROUGHNESS(this) = Roughness; break;
+	case SUBSTRATE_BSDF_TYPE_HAIR:				HAIR_ROUGHNESS(this) = Roughness; break;
+	case SUBSTRATE_BSDF_TYPE_EYE:				EYE_ROUGHNESS(this)  = Roughness; break;
+	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	SLW_ROUGHNESS(this)  = Roughness; break;
+	case SUBSTRATE_BSDF_TYPE_TOON:				TOON_ROUGHNESS(this)  = Roughness; break;
 	}
 }
 
@@ -3798,10 +3864,11 @@ float SubstrateGetBSDFAnisotropy(in FSubstrateBSDF BSDF)
 {
 	switch (BSDF_GETTYPE(BSDF))
 	{
-	case SUBSTRATE_BSDF_TYPE_SLAB: 			return BSDF_GETHASANISOTROPY(BSDF) ? SLAB_ANISOTROPY(BSDF) : 0.f;
-	case SUBSTRATE_BSDF_TYPE_HAIR: 			return 0;
-	case SUBSTRATE_BSDF_TYPE_EYE: 				return 0;
-	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: return 0;
+	case SUBSTRATE_BSDF_TYPE_SLAB:				return BSDF_GETHASANISOTROPY(BSDF) ? SLAB_ANISOTROPY(BSDF) : 0.f;
+	case SUBSTRATE_BSDF_TYPE_HAIR:				return 0;
+	case SUBSTRATE_BSDF_TYPE_EYE:				return 0;
+	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
+	case SUBSTRATE_BSDF_TYPE_TOON:				return BSDF_GETHASANISOTROPY(BSDF) ? TOON_ANISOTROPY(BSDF) : 0.0f;
 	}
 	return 0.f;
 }
@@ -4238,7 +4305,7 @@ uint PackSubstrateHeader(uint InBSDFCount, FSubstratePixelHeader InHeader)
 #endif
 
 #if SUBSTRATE_COMPLEXPATH
-	Out |= InHeader.State & HEADER_COMPLEXSPECIALPATH_MASK;
+	Out |= InHeader.State & HEADER_COMPLEXPATHMODE_MASK;
 #endif
 
 	HEADER_SETCOMMONSTATES(Out, InHeader.State);
@@ -4276,7 +4343,7 @@ FSubstratePixelHeader UnpackSubstrateHeaderIn(uint PackedHeader, inout FSubstrat
 		uint SharedLocalBasesCount = HEADER_GETSHAREDLOCALBASESCOUNT(PackedHeader);
 		uint SharedLocalBasesTypes = HEADER_GETSHAREDLOCALBASESTYPE(PackedHeader);
 
-		Out.SetIsComplexSpecialMaterial((PackedHeader & HEADER_COMPLEXSPECIALPATH_MASK) > 0);
+		Out.SetComplexPathMode(HEADER_GETCOMPLEXPATHMODE(PackedHeader));
 
 	#if SUBSTRATE_DEFERRED_SHADING
 		Out.PackedHeader = PackedHeader;
@@ -4733,10 +4800,23 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			}
 
 			#if SUBSTRATE_DEFERRED_SHADING
-			OutBSDF.UnpackSingleOrComplexPathSlabBSDF(DataX, DataY);
+			if (SubstrateHeader.GetComplexPathMode() == COMPLEXPATH_MODE_TOON)
+			{
+				float4 DiffuseRoughness		= UnpackColorGamma2ToLinearAlphaLinear(DataX);
+				float4 SpecularAnisotropy	= UnpackColorGamma2ToLinearAlphaLinear(DataY);
+	
+				TOON_DIFFUSEALBEDO(OutBSDF)	= DiffuseRoughness.xyz;
+				TOON_ROUGHNESS(OutBSDF)		= DiffuseRoughness.w;
+				TOON_SPECULARCOLOR(OutBSDF)	= SpecularAnisotropy.xyz;
+				TOON_ANISOTROPY(OutBSDF)	= SpecularAnisotropy.w;
+				return OutBSDF;
+			}
+			else
+			{
+				OutBSDF.UnpackSingleOrComplexPathSlabBSDF(DataX, DataY);
+			}
 			#endif
 		}
-
 
 		SLAB_F90(OutBSDF) = 1.0f;
 		const bool bHasF90 = BSDF_GETHASF90(OutBSDF);

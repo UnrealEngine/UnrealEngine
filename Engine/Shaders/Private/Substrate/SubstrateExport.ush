@@ -239,7 +239,7 @@ void PackSubstrateOut(
 						const bool bSSSMask = BSDF.bIsBottom;	// SSS and Thin can only be on the bottom layer, so ignoring bIsSimpleVolume here.
 						SubstratePixelHeader.SetHasSubsurface(bSSSMask && bHasSSS && !bIsSimpleVolume);
 
-						SubstratePixelHeader.SetIsComplexSpecialMaterial(bForceComplexSpecialPath);
+						SubstratePixelHeader.SetComplexPathMode(bForceComplexSpecialPath ? COMPLEXPATH_MODE_SLABSPECIAL : COMPLEXPATH_MODE_SLAB);
 						break;
 					}
 
@@ -294,6 +294,25 @@ void PackSubstrateOut(
 						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLWATER);
 						break;
 					}
+
+					case SUBSTRATE_BSDF_TYPE_TOON:
+					{
+						bIsOnlySlab	= false;
+						bIsSimpleMaterial = false;
+						bIsSingleMaterial = false;
+						OutEmissiveLuminance += BSDF_GETEMISSIVE(BSDF) * BSDF.LuminanceWeightV;
+
+						TopLayerTotalWeight				+= BSDF.TopLayerDataWeight;
+						TopLayerData.Roughness			+= BSDF.TopLayerDataWeight * TOON_ROUGHNESS(BSDF);
+						TopLayerData.UnlitViewBaseColor += BSDF.TopLayerDataWeight * SubstrateGetBSDFBaseColor(BSDF);
+
+						TopLayerData.Material = TOP_LAYER_MATERIAL_VALID;
+
+						SubstratePixelHeader.SetMaterialMode(HEADER_MATERIALMODE_SLAB_COMPLEX); // Use the complex path for Toon for now.
+						SubstratePixelHeader.SetComplexPathMode(COMPLEXPATH_MODE_TOON);
+						break;
+					}
+
 					}
 
 					float3x3 TangentBasis = SubstrateGetBSDFSharedBasis_InlineShading(SubstratePixelHeader, BSDF);
@@ -856,6 +875,13 @@ void PackSubstrateOut(
 							}
 						}
 						break;
+						case SUBSTRATE_BSDF_TYPE_TOON:
+						{
+							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_DIFFUSEALBEDO(BSDF), TOON_ROUGHNESS(BSDF))));
+							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_SPECULARCOLOR(BSDF), TOON_ANISOTROPY(BSDF))));
+							// 8 bytes
+						}
+						break;
 						//case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: 
 						//{
 						//	// SLW always use the path defined by bHasFastWaterEncoding.
@@ -1212,6 +1238,20 @@ FExportResult SubstrateMaterialExportOut(
 				#endif
 				}
 			}
+			else
+#endif
+#if MATERIAL_SHADINGMODEL_TOON || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION
+				if (BSDFType == SUBSTRATE_BSDF_TYPE_TOON)
+			{
+				Out.ShadingModelID = SHADINGMODELID_SUBSTRATE_TOON;
+
+				// DiffuseColor in BaseColor
+				// Roughness in Roughness
+				Out.Metallic = 0.0;
+				Out.Specular = 1.0;
+				Out.CustomData = float4(TOON_SPECULARCOLOR(CurrentBSDF), TOON_ANISOTROPY(CurrentBSDF));
+			}
+			else
 #endif
 			// In case of an else, we need to provide a code block.
 			{}

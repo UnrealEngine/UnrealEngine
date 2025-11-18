@@ -36,6 +36,8 @@
 #define SUBSTRATE_BSDF_TYPE_HAIR						3
 #define SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER			4
 #define SUBSTRATE_BSDF_TYPE_EYE							5
+#define SUBSTRATE_BSDF_TYPE_TOON						6
+//define SUBSTRATE_BSDF_TYPE_CUSTOM						7 Reserved for Custom shading model
 // When more than 7 BSDF must exists, please update STATE_BIT_COUNT_BSDF and FSubstrateClassification.ShadingModels packing in Substrate.ush
 
 // The size of Substrate material classification tiles on screen

@@ -678,6 +678,19 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		}
 		break;
 
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+			Data.Closures[i].DiffuseR	= TOON_DIFFUSEALBEDO(BSDF).r;
+			Data.Closures[i].DiffuseG	= TOON_DIFFUSEALBEDO(BSDF).g;
+			Data.Closures[i].DiffuseB	= TOON_DIFFUSEALBEDO(BSDF).b;
+			Data.Closures[i].F0R		= TOON_SPECULARCOLOR(BSDF).r;
+			Data.Closures[i].F0G		= TOON_SPECULARCOLOR(BSDF).g;
+			Data.Closures[i].F0B		= TOON_SPECULARCOLOR(BSDF).b;
+			Data.Closures[i].Roughness	= TOON_ROUGHNESS(BSDF);
+			Data.Closures[i].Anisotropy	= TOON_ANISOTROPY(BSDF);
+		}
+		break;
+
 		default:
 		{
 			// Error

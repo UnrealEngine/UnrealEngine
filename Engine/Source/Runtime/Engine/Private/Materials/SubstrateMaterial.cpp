@@ -22,6 +22,8 @@ FString GetSubstrateBSDFName(uint8 BSDFType)
 		return TEXT("EYE");
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 		return TEXT("SINGLELAYERWATER");
+	case SUBSTRATE_BSDF_TYPE_TOON:
+		return TEXT("TOON");
 	}
 	check(false);
 	return "";

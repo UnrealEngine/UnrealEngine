@@ -41,6 +41,7 @@ enum class ESubstrateBsdfFeature : uint16
 	EyeIrisNormalPluggedIn           = 1u<<9u,
 	EyeIrisTangentPluggedIn          = 1u<<10u,
 	Hair                             = 1u<<11u,
+	Toon                             = 1u<<12u,
 
 	// Complexity masks
 	SingleMask =	
@@ -54,7 +55,8 @@ enum class ESubstrateBsdfFeature : uint16
 		  Anisotropy
 		| SpecularProfile
 		| Eye
-		| Hair,
+		| Hair
+		| Toon,
 
 	ComplexSpecialMask = 
 		  Glint
@@ -172,6 +174,7 @@ public:
 #define SUBSTRATE_MATERIAL_TYPE_POSTPROCESS			8
 #define SUBSTRATE_MATERIAL_TYPE_UI					9
 #define SUBSTRATE_MATERIAL_TYPE_DECAL				10
+#define SUBSTRATE_MATERIAL_TYPE_TOON				11
 
 struct FSubstrateMaterialCompilationOutput
 {

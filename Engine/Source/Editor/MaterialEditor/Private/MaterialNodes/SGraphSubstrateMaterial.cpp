@@ -187,7 +187,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 
 			FString BSDFDesc = OutputType == ESubstrateWidgetOutputType::Node ? 
 											 FString(TEXT("BSDF")) : 
-											 FString::Printf(TEXT("BSDF (%s%s%s%s%s%s%s%s%s%s)")
+											 FString::Printf(TEXT("BSDF (%s%s%s%s%s%s%s%s%s%s%s)")
 											, Op.Has(ESubstrateBsdfFeature::EdgeColor) ? TEXT("F90 ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature::SSS) ? TEXT("SSS ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature::MFPPluggedIn) ? TEXT("MFP ") : TEXT("")
@@ -198,6 +198,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 											, Op.Has(ESubstrateBsdfFeature::SpecularProfile) ? TEXT("Spc ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature::Eye) ? *GetEyeDesc() : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature::Hair) ? TEXT("Hai ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature::Toon) ? TEXT("Toon ") : TEXT("")
 											);
 
 			static FString ToolTip;

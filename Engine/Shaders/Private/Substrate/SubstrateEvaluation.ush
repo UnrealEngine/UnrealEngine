@@ -1304,6 +1304,27 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 		}
 		break;
 
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
+			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+
+			Sample.DiffuseColor				= DiffuseColor;
+
+			// TOON_TODO Hardcoded Toon Lambert diffuse before we implement the profile.
+			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor) * floor(saturate(AreaLight.NoL) * 10)*0.1;
+			Sample.IntegratedDiffuseValue	= ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
+
+			Sample.DiffusePDF				= BSDFContext.SatNoL / PI;
+			Sample.bPostProcessSubsurface	= false;
+
+			Sample.EmissivePathValue		= BSDF_GETEMISSIVE(BSDFContext.BSDF);
+
+			Sample.ThroughputV				= OpaqueBSDFThroughput;
+			Sample.TransmittanceAlongN		= OpaqueBSDFThroughput;
+		}
+		break;
+
 		//case SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD:
 		//case SUBSTRATE_BSDF_TYPE_UNLIT:
 		//case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
@@ -1539,6 +1560,20 @@ FSubstrateImportanceSampleResult SubstrateImportanceSampleBSDF(FSubstrateBSDFCon
 			}
 			break;
 		}
+
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
+			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+
+			float4 ImportanceSample	= CosineSampleHemisphere(E);
+			Out.L					= mul(ImportanceSample.xyz, BSDFContext.TangentBasis);
+			Out.PDF					= ImportanceSample.w;
+			Out.Term				= SHADING_TERM_DIFFUSE;
+			Out.Weight				= 1.0f;
+			break;
+		}
+		break;
 
 		//case SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD:
 		//case SUBSTRATE_BSDF_TYPE_UNLIT:
@@ -1958,6 +1993,19 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 
 			break;
 		}
+
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+			const float3 DiffuseColor						= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
+			const float3 SpecularColor						= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+
+			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
+			SubstrateEnvLightResult.bPostProcessSubsurface	= false;
+
+			SubstrateEnvLightResult.DiffuseWeight			= DiffuseColor;
+			SubstrateEnvLightResult.DiffuseColor			= DiffuseColor;
+		}
+		break;
 
 		//case SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD:
 		//case SUBSTRATE_BSDF_TYPE_UNLIT:

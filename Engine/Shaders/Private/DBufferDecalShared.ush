@@ -350,6 +350,21 @@ void ApplyDBufferData(in FSubstrateDBuffer SubstrateDBufferData, inout FSubstrat
 			#endif
 				break;
 			}
+
+			case SUBSTRATE_BSDF_TYPE_TOON:
+			{
+			#if SUBSTRATE_DBUFFER_RESPONSE_BASECOLOR
+				TOON_DIFFUSEALBEDO(BSDF) = TOON_DIFFUSEALBEDO(BSDF) * SubstrateDBufferData.OneMinusCoverage_BaseColor + SubstrateDBufferData.BaseColor;
+			#endif
+
+			#if SUBSTRATE_DBUFFER_RESPONSE_ROUGHNESS
+				const float DBufferAnisotropy = 0.0f;
+				TOON_ROUGHNESS(BSDF)		= TOON_ROUGHNESS(BSDF) * SubstrateDBufferData.OneMinusCoverage_Roughness		+ SubstrateDBufferData.Roughness;
+				TOON_SPECULARCOLOR(BSDF)	= TOON_SPECULARCOLOR(BSDF)  * SubstrateDBufferData.OneMinusCoverage_Roughness	+ SubstrateDBufferData.Specular;
+				TOON_ANISOTROPY(BSDF)		= TOON_ANISOTROPY(BSDF)  * SubstrateDBufferData.OneMinusCoverage_Roughness		+ DBufferAnisotropy;
+			#endif
+				break;
+			}
 		} // switch
 
 	#undef BSDF

@@ -172,6 +172,11 @@ void SubstratePrintBSDF(
 		}
 		break;
 
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+		}
+		break;
+
 	default:
 		{
 			Print(Context, TEXT("Error - Uknown BSDF type"), FontRed);

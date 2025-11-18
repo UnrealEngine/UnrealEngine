@@ -777,6 +777,35 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 					Payload.GlintValue = 1.f;
 					break;
 				}
+				case SUBSTRATE_BSDF_TYPE_TOON:
+				{
+					Payload.BSDFOpacity = BaseBSDFOpacity;
+					Payload.WorldNormal = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
+					if (SubstrateGetSharedLocalBasisType(SubstratePixelHeader.SharedLocalBases.Types, BSDFIdx) == SUBSTRATE_BASIS_TYPE_TANGENT)
+					{
+						Payload.WorldTangent = SubstratePixelHeader.SharedLocalBases.Tangents[BSDF_GETSHAREDLOCALBASISID(BSDF)];
+					}
+					Payload.WeightV               = BSDF.LuminanceWeightV;
+					Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
+					Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
+					Payload.ShadingModelID    	  = SHADINGMODELID_SUBSTRATE;
+					Payload.Ior                   = 0.0f;
+					Payload.DiffuseColor          = float3(1,0,1); // TOON_TODO
+					Payload.SpecularColor         = 0.0f;
+					Payload.SpecularEdgeColor     = 0.0f;
+					Payload.RoughnessData         = 0.0f;
+					Payload.BottomNormalOct16bits = 0;
+
+					// Handle special-case specular features
+					Payload.Anisotropy			= 0.0f;
+					Payload.FuzzAmount			= 0.0f;
+					Payload.FuzzColor			= 0.0f;
+					Payload.FuzzRoughness		= 0.0f;
+					Payload.SpecularProfileId	= 0.0f;
+					Payload.GlintValue			= 1.0f;
+
+					break;
+				}
 			}  // switch on slab tyype
 		} // for loop over BSDFs
 
@@ -1556,6 +1585,11 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 						float F0 = DielectricSpecularToF0(SLW_SPECULAR(BSDF));
 						Ior = DielectricF0ToIor(F0);
 						RefractMix = 1;
+						break;
+					}
+					case SUBSTRATE_BSDF_TYPE_TOON
+					{
+						// No refraction
 						break;
 					}
 				}

@@ -113,6 +113,16 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		#endif
 			BSDF = GetSubstrateEyeBSDF(DiffuseAlbedo, F0, GBuffer.Roughness, IrisMask, IrisDistance, IrisNormal, IrisPlaneNormal, SSSProfileID, Emissive, SharedLocalBasisIndex).InlinedBSDF;
 		}
+		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+		{
+			float3 SpecularColor= GBuffer.CustomData.rgb;
+			float Anisotropy	= GBuffer.CustomData.a;
+
+			BSDF = GetSubstrateToonBSDF(
+				GBuffer.BaseColor, SpecularColor, GBuffer.Roughness, Anisotropy,
+				Emissive,
+				SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;
+		}
 		else
 	#endif
 		{
