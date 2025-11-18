@@ -779,7 +779,11 @@ void SMutableConstantsWidget::Construct(const FArguments& InArgs,const UE::Mutab
 			]
 		]
 
-
+		+ SScrollBox::Slot()
+		[
+			SNew(SSeparator)
+		]
+		
 		// Physics Constants
 		+ SScrollBox::Slot()
 		.Padding(0,InBetweenListsVerticalPadding)
