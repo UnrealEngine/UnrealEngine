@@ -457,6 +457,11 @@ public:
 	/** Returns the description of a previously registered query. If the query no longer exists an empty description will be returned. */
 	virtual const FQueryDescription& GetQueryDescription(QueryHandle Query) const = 0;
 	/**
+	 * Calculates a hash based on the topology revision id of the tables associated with the provided query. If this value changes
+	 * it indicates that one or more tables has new rows added, had rows removed and/or rows have been reordered.
+	 */
+	virtual uint64 CalculateQueryTablesTopologyHash(QueryHandle Query) const = 0;
+	/**
 	 * Tick groups for queries can be given any name and the Data Storage will figure out the order of execution based on found
 	 * dependencies. However keeping processors within the same query group can help promote better performance through parallelization.
 	 * Therefore a collection of common tick group names is provided to help create consistent tick group names.
@@ -491,7 +496,6 @@ public:
 	 */
 	template<typename ResultType, Queries::FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback);
-	
 	/**
 	 * Triggers all queries registered under the activation name to run for one update cycle. The activatable queries will be activated at
 	 * start of the cycle and disabled at the end of the cycle and act like regular queries for that cycle. This includes not running

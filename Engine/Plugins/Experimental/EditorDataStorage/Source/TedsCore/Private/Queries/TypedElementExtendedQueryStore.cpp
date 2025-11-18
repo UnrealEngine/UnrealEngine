@@ -274,6 +274,17 @@ namespace UE::Editor::DataStorage
 		return QueryData ? QueryData->Description : EmptyDescription;
 	}
 
+	uint64 FExtendedQueryStore::CalculateQueryTablesTopologyHash(Handle Query) const
+	{
+		const FExtendedQuery* QueryData = Get(Query);
+		// Const cast used because CalculateArchetypeEntityOrderHash is not const as it may need to redetermine what
+		// archetypes match with the native query. This is however conceptually const from TEDS' point of view.
+		return
+			QueryData
+			? const_cast<FExtendedQuery*>(QueryData)->NativeQuery.CalculateArchetypeEntityOrderHash()
+			: 0;
+	}
+
 	bool FExtendedQueryStore::IsAlive(Handle Entry) const
 	{
 		return Queries.IsAlive(Entry);

@@ -1233,6 +1233,12 @@ const UE::Editor::DataStorage::FQueryDescription& UEditorDataStorage::GetQueryDe
 	return Environment->GetQueryStore().GetQueryDescription(StorageHandle);
 }
 
+uint64 UEditorDataStorage::CalculateQueryTablesTopologyHash(UE::Editor::DataStorage::QueryHandle Query) const
+{
+	const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
+	return Environment->GetQueryStore().CalculateQueryTablesTopologyHash(StorageHandle);
+}
+
 FName UEditorDataStorage::GetQueryTickGroupName(UE::Editor::DataStorage::EQueryTickGroups Group) const
 {
 	using namespace UE::Editor::DataStorage;

@@ -98,6 +98,12 @@ namespace UE::Editor::DataStorage
 		/** Gets the original description used to create an extended query or an empty default if the provided query isn't alive. */
 		const FQueryDescription& GetQueryDescription(Handle Query) const;
 
+		/**
+		 * Calculates a hash based on the topology revision id of the tables associated with the provided query. If this value changes
+		 * it indicates that one or more tables has new rows added, had rows removed and/or rows have been reordered.
+		 */
+		uint64 CalculateQueryTablesTopologyHash(Handle Query) const;
+
 		/** Checks to see if a query is still available or has been removed. */
 		bool IsAlive(Handle Entry) const;
 
