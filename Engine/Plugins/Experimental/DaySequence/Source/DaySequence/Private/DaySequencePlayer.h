@@ -117,6 +117,8 @@ public:
 	
 public:
 
+	UE_API virtual bool HasEverEvaluated() const override;
+
 	/**
 	 * Get the current playback position
 	 * @return The current playback position
@@ -644,6 +646,8 @@ private:
 	float LastUnpausedTimeSeconds = -1;
 	/** The value of UWorld::GetTimeSeconds last time this player was evaluated */
 	float LastTimeSeconds = -1;
+
+	bool bHasEverEvaluated = false;
 };
 
 #undef UE_API

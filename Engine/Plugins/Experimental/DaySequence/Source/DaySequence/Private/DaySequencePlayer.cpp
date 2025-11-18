@@ -552,6 +552,11 @@ TSharedPtr<UE::DaySequence::FOverrideUpdateIntervalHandle> UDaySequencePlayer::G
 	return MakeShareable(new UE::DaySequence::FOverrideUpdateIntervalHandle(this));
 }
 
+bool UDaySequencePlayer::HasEverEvaluated() const
+{
+	return bHasEverEvaluated;
+}
+
 FQualifiedFrameTime UDaySequencePlayer::GetCurrentTime() const
 {
 	FFrameTime Time = PlayPosition.GetCurrentPosition();
@@ -785,6 +790,7 @@ void UDaySequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 		StopAtCurrentTime();
 	}
 
+	bHasEverEvaluated = false;
 	Sequence = InSequence;
 
 	FFrameTime StartTimeWithOffset = StartTime;
@@ -1197,6 +1203,8 @@ void UDaySequencePlayer::PreEvaluation(const FMovieSceneContext& Context)
 
 void UDaySequencePlayer::PostEvaluation(const FMovieSceneContext& Context)
 {
+	bHasEverEvaluated = true;
+
 	FFrameTime CurrentTime  = ConvertFrameTime(Context.GetTime(),         Context.GetFrameRate(), PlayPosition.GetInputRate());
 	FFrameTime PreviousTime = ConvertFrameTime(Context.GetPreviousTime(), Context.GetFrameRate(), PlayPosition.GetInputRate());
 	OnDaySequencePlayerUpdate.Broadcast(*this, CurrentTime, PreviousTime);
