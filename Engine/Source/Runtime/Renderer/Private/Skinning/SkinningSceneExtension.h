@@ -215,7 +215,7 @@ private:
 
 	bool Tick(float DeltaTime);
 
-	struct FTickState : public FRefCountedObject
+	struct FTickState : public FRefCountBase
 	{
 		FVector CameraLocation = FVector::ZeroVector;
 	};

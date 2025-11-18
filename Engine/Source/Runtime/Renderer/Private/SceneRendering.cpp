@@ -3601,7 +3601,7 @@ struct FCrossGPUTarget
 	TArray<FCrossGPUTransfer> Transfers;
 };
 
-class FCrossGPUTransfersDeferred : public FRefCountedObject
+class FCrossGPUTransfersDeferred : public FRefCountBase
 {
 public:
 	TArray<FCrossGPUTarget> Targets;

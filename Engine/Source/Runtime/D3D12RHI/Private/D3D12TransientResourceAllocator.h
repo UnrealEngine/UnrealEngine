@@ -7,7 +7,7 @@
 
 class FD3D12TransientHeap final
 	: public FRHITransientHeap
-	, public FRefCountedObject
+	, public FRefCountBase
 	, public FD3D12LinkedAdapterObject<FD3D12TransientHeap>
 {
 public:

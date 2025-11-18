@@ -365,7 +365,7 @@ private:
  *
  * This class is not ThreadSafe; The FAssetDataDiscovery reads/writes its data only while holding TreeLock.
  */
-class FScanDir : public FRefCountedObject
+class FScanDir : public FRefCountBase
 {
 public:
 	/** Holder for fields on FScanDir that are inherited from parents */

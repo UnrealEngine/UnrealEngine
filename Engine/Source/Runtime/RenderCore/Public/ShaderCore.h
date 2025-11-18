@@ -727,7 +727,7 @@ private:
 	} while(0)
 
 
-struct FSharedShaderCompilerEnvironment final : public FShaderCompilerEnvironment, public FRefCountedObject
+struct FSharedShaderCompilerEnvironment final : public FShaderCompilerEnvironment, public FRefCountBase
 {
 	virtual ~FSharedShaderCompilerEnvironment() = default;
 };

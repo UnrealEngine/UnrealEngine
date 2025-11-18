@@ -3947,7 +3947,7 @@ private:
 * Structure containing intermediate data required for async loading of all exports of a package.
 */
 
-struct FAsyncPackage2 : public FRefCountedObject
+struct FAsyncPackage2 : public FRefCountBase
 {
 	friend struct FAsyncPackageScope2;
 	friend class FAsyncLoadingThread2;

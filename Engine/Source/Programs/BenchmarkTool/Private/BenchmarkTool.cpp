@@ -586,7 +586,7 @@ void BM_TSharedPtrAssign_NoTS(BenchmarkState& State)
 	}
 }
 
-struct DummyRefCount : public FRefCountedObject
+struct DummyRefCount : public FRefCountBase
 {
 	int _ = 0;
 };
