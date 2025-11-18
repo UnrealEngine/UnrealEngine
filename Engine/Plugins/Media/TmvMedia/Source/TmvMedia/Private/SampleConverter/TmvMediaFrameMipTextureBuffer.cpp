@@ -428,7 +428,7 @@ void FTmvMediaFrameMipTextureBuffer::CopyTileRegions(int32 InFrameId, const FTmv
 	ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([BufferData, BufferRegionsToCopy = MoveTemp(TmpBufferRegionsToCopy), FrameId = InFrameId](FRHICommandListImmediate& InRHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(InRHICmdList, TmvConverter_UploadTextureRegions, "TmvMediaConverter.StartCopy", "TmvMediaConverter.StartCopy %d", FrameId);
-		SCOPED_GPU_STAT(RHICmdList, TmvConverter_UploadTextureRegions);
+		SCOPED_GPU_STAT(InRHICmdList, TmvConverter_UploadTextureRegions);
 
 		FTmvMediaFrameMipTextureBuffer* TextureBuffer = static_cast<FTmvMediaFrameMipTextureBuffer*>(BufferData.Get());
 
