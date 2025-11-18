@@ -142,7 +142,7 @@ private:
 	TArray<FBoneIndexType> Indices;
 };
 
-class FSkeletalMeshLODRenderData : public FRefCountBase
+class FSkeletalMeshLODRenderData : public FRefCountedObject
 {
 public:
 

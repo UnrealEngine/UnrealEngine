@@ -40,7 +40,7 @@ struct FShaderMapCompileResults
 
 struct FPendingShaderMapCompileResults
 	: public FShaderMapCompileResults
-	, public FRefCountBase
+	, public FRefCountedObject
 {};
 using FPendingShaderMapCompileResultsPtr = TRefCountPtr<FPendingShaderMapCompileResults>;
 

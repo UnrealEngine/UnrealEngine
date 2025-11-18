@@ -60,7 +60,7 @@ namespace UE::ConfigAccessTracking
  * data about their FConfigFile when their FConfigValues are accessed. Due to FConfigSection being movable out of
  * FConfigFiles, this struct might outlive its FConfigFile (but its backpointer will be set to null).
  */
-struct FFile : public FRefCountBase
+struct FFile : public FRefCountedObject
 {
 	CORE_API FFile(const FConfigFile* InConfigFile);
 	CORE_API FName GetFilenameToLoad() const;
@@ -88,7 +88,7 @@ private:
  * of FConfigFiles, this struct might outlive the existence of its FConfigSection in the FConfigFile, or even outlive
  * the FConfigFile.
  */
-struct FSection : public FRefCountBase
+struct FSection : public FRefCountedObject
 {
 	CORE_API FSection(FFile& InFileAccess, FStringView InSectionName);
 
