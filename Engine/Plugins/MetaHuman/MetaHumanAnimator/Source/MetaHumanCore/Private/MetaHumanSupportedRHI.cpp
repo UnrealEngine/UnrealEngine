@@ -27,7 +27,15 @@ bool FMetaHumanSupportedRHI::IsSupported()
 
 		if (CVarCheckRHI.GetValueOnAnyThread())
 		{
+#if PLATFORM_WINDOWS
 			bIsSupported = GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D12;
+#elif PLATFORM_LINUX
+			bIsSupported = GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Vulkan;
+#elif PLATFORM_MAC
+			bIsSupported = GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Metal;
+#elif
+			bIsSupported = false;
+#endif
 		}
 		else
 		{
@@ -41,7 +49,20 @@ bool FMetaHumanSupportedRHI::IsSupported()
 
 FText FMetaHumanSupportedRHI::GetSupportedRHINames()
 {
-	return LOCTEXT("SupportedRHI", "DirectX 12");
+#if PLATFORM_WINDOWS
+	return LOCTEXT("SupportedRHIDX12", "DirectX 12");
+#elif PLATFORM_LINUX
+	return LOCTEXT("SupportedRHIVulkan", "Vulkan");
+#elif PLATFORM_MAC
+	return LOCTEXT("SupportedRHIMetal", "Metal");
+#elif
+	return LOCTEXT("SupportedRHIUnknown", "Unknown");
+#endif
+}
+
+void FMetaHumanSupportedRHI::Reset()
+{
+	bIsInitialized = false;
 }
 
 #undef LOCTEXT_NAMESPACE

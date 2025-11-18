@@ -2,12 +2,12 @@
 
 #include "HAL/Platform.h"
 
-#if !PLATFORM_WINDOWS
+#if !PLATFORM_WINDOWS && !PLATFORM_LINUX && !PLATFORM_MAC
 
 #include "MetaHumanPhysicalDeviceProvider.h"
 
 /**
-  * The ability to query hardware GPU devices is only supported on Windows.
+  * The ability to query hardware GPU devices is only supported on certain platforms.
   * For other platforms we simply return false which generally indicates that
   * a software based fallback should be used.
   *

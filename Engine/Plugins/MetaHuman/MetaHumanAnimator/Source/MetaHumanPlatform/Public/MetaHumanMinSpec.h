@@ -14,6 +14,7 @@ public:
 
 	static UE_API bool IsSupported();
 	static UE_API FText GetMinSpec();
+	static UE_API void Reset();
 
 private:
 

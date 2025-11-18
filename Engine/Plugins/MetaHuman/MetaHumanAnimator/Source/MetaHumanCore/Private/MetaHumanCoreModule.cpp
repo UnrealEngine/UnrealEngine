@@ -54,12 +54,29 @@ public:
 		{
 			UE_LOG(LogMetaHumanCore, Warning, TEXT("Unsupported RHI. Set RHI to %s"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString());
 		}
+
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Core.CheckRHI"));
+
+		if (ConsoleVariable)
+		{
+			ConsoleVariable->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+			{
+				FMetaHumanSupportedRHI::Reset();
+			}));
+		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		FMetaHumanCoreStyle::Unregister();
 		MemoryResource.Reset();
+
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Core.CheckRHI"));
+
+		if (ConsoleVariable)
+		{
+			ConsoleVariable->ClearOnChangedCallback();
+		}
 	}
 
 private:

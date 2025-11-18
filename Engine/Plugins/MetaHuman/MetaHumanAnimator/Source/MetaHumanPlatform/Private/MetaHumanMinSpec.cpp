@@ -59,7 +59,12 @@ bool FMetaHumanMinSpec::IsSupported()
 
 FText FMetaHumanMinSpec::GetMinSpec()
 {
-	return LOCTEXT("MinSpec", "8 CPU threads, 32Gb memory, 8Gb VRAM, DirectX 12 RHI and Vulkan");
+	return FText::FromString(FString::Printf(TEXT("8 CPU threads, 32Gb memory, 8Gb VRAM, %s RHI and Vulkan"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString()));
+}
+
+void FMetaHumanMinSpec::Reset()
+{
+	bIsInitialized = false;
 }
 
 #undef LOCTEXT_NAMESPACE

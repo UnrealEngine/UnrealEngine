@@ -14,6 +14,7 @@ public:
 
 	static UE_API bool IsSupported();
 	static UE_API FText GetSupportedRHINames();
+	static UE_API void Reset();
 
 private:
 

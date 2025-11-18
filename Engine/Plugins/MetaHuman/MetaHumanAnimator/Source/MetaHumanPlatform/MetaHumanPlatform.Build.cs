@@ -39,5 +39,13 @@ public class MetaHumanPlatform : ModuleRules
 				"DX12"
 			});
 		}
+
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
+		{
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"VulkanRHI",
+			});
+		}
 	}
 }
