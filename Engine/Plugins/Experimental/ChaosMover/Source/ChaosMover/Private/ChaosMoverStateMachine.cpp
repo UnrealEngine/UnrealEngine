@@ -18,6 +18,9 @@
 #include "Framework/Threading.h"
 #include "Engine/World.h"
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#endif
 namespace UE::ChaosMover
 {
 	FMoverStateMachine::FMoverStateMachine()
@@ -332,6 +335,10 @@ namespace UE::ChaosMover
 		{
 			ReceiveInstantMovementEffects(TimeStep, InstantMovementEffectsQueue);
 		}
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		CaptureUnprocessedInstantMovementEffectsForCVD();
+#endif
 
 		TStrongObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition = QueuedModeTransitionWeakPtr.Pin();
 		if (QueuedModeTransition && !QueuedModeTransition->IsSet())
@@ -755,6 +762,10 @@ namespace UE::ChaosMover
 	void FMoverStateMachine::QueueInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect)
 	{
 		QueuedInstantEffects.Add(ScheduledEffect);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		TraceInstantMovementEffect(ScheduledEffect);
+#endif
 	}
 
 	void FMoverStateMachine::ConstructDefaultModes()
@@ -943,4 +954,44 @@ namespace UE::ChaosMover
 		}
 		return false;
 	}
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	void FMoverStateMachine::CaptureUnprocessedInstantMovementEffectsForCVD()
+	{
+		// Record the list of instant movement effects we ended up with at the start of OnSimulationTick
+		// These could be a combination of effects we will process on the current frame or effects that are scheduled to be processed later.
+		// The fact that we have scheduled effects that stay in the queue for a while is the reason we can't simply capture effects for recording in QueueInstantMovementEffect
+		// Some of these effects come from the FChaosNetInstantMovementEffectsQueue found in StartState.InputCmd.InputCollection (transferred in ReceiveInstantMovementEffects)
+		// while others come from direct calls to QueueInstantMovementEffect on the simulation
+		// Since we want to also record the effects that are added during OnSimulationTick after this point, we set a flag so any calls to QueueInstantMovementEffect
+		// from now till post solve when we trace data to CVD are to be added to DebugInstantMovementEffectsQueue
+		if (FChaosVisualDebuggerTrace::IsTracing())
+		{
+			if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
+			{
+				FChaosNetInstantMovementEffectsQueue& DebugInstantMovementEffectsQueue = SimStrongObjPtr->GetDebugSimData().FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+				DebugInstantMovementEffectsQueue = QueuedInstantEffects;
+				bCaptureInstantMovementEffectsForCVD = true;
+			}
+		}
+	}
+
+	void FMoverStateMachine::TraceInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect)
+	{
+		if (bCaptureInstantMovementEffectsForCVD && FChaosVisualDebuggerTrace::IsTracing())
+		{
+			if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
+			{
+				FChaosNetInstantMovementEffectsQueue& DebugInstantMovementEffectsQueue = SimStrongObjPtr->GetDebugSimData().FindOrAddMutableDataByType<FChaosNetInstantMovementEffectsQueue>();
+				DebugInstantMovementEffectsQueue.Add(ScheduledEffect.ScheduledEffect, ScheduledEffect.IssuanceServerFrame, 0xFF);
+			}
+		}
+	}
+
+	void FMoverStateMachine::OnEndTraceMoverData()
+	{
+		bCaptureInstantMovementEffectsForCVD = false;
+	}
+#endif
+
 } // End of namespace UE::ChaosMover

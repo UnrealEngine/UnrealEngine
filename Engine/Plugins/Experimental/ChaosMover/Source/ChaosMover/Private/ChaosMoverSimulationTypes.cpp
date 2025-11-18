@@ -91,12 +91,25 @@ UScriptStruct* FChaosMoverTimeStepDebugData::GetScriptStruct() const
 
 void FChaosNetInstantMovementEffectsQueue::Add(const FScheduledInstantMovementEffect& InScheduledEffect, int32 IssuanceServerFrame, uint8 UniqueID)
 {
-	FChaosNetInstantMovementEffect& AddedInstancedEffect = Effects.AddDefaulted_GetRef();
-	AddedInstancedEffect.ExecutionServerFrame = InScheduledEffect.ExecutionServerFrame;
-	AddedInstancedEffect.IssuanceServerFrame = IssuanceServerFrame;	
-	AddedInstancedEffect.UniqueID = UniqueID;
 	TCheckedObjPtr<FInstantMovementEffect> InstantMovementEffect = InScheduledEffect.Effect.Get();
-	AddedInstancedEffect.Effect.InitializeAsScriptStruct(InstantMovementEffect->GetScriptStruct(), (const uint8*)InScheduledEffect.Effect.Get());
+	if (ensure(InstantMovementEffect.IsValid()))
+	{
+		FChaosNetInstantMovementEffect& AddedInstancedEffect = Effects.AddDefaulted_GetRef();
+		AddedInstancedEffect.ExecutionServerFrame = InScheduledEffect.ExecutionServerFrame;
+		AddedInstancedEffect.IssuanceServerFrame = IssuanceServerFrame;	
+		AddedInstancedEffect.UniqueID = UniqueID;
+		AddedInstancedEffect.Effect.InitializeAsScriptStruct(InstantMovementEffect->GetScriptStruct(), (const uint8*)InScheduledEffect.Effect.Get());
+	}
+}
+
+FChaosNetInstantMovementEffectsQueue& FChaosNetInstantMovementEffectsQueue::operator=(const TArray<FChaosScheduledInstantMovementEffect>& ScheduledInstantEffects)
+{
+	Effects.Empty(/*Slack =*/ ScheduledInstantEffects.Num());
+	for (const FChaosScheduledInstantMovementEffect& ScheduledInstantEffect : ScheduledInstantEffects)
+	{
+		Add(ScheduledInstantEffect.ScheduledEffect, ScheduledInstantEffect.IssuanceServerFrame, 0xFF/* This is used for debugging, unique ID doesn't apply */);
+	}
+	return *this;
 }
 
 bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
@@ -277,11 +290,6 @@ bool FAsyncLocalOnlyInstantMovementEffect::ApplyMovementEffect_Async(FApplyMovem
 FInstantMovementEffect* FAsyncLocalOnlyInstantMovementEffect::Clone() const
 {
 	return new FAsyncLocalOnlyInstantMovementEffect(*this);
-}
-
-void FAsyncLocalOnlyInstantMovementEffect::NetSerialize(FArchive& Ar)
-{
-	// No serialization, this is a local only effect
 }
 
 UScriptStruct* FAsyncLocalOnlyInstantMovementEffect::GetScriptStruct() const

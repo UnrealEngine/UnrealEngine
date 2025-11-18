@@ -410,6 +410,9 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 
 	void Add(const FScheduledInstantMovementEffect& Effect, int32 IssuanceServerFrame, uint8 UniqueID);
 
+	// This function is used for debugging (sending to CVD)
+	FChaosNetInstantMovementEffectsQueue& operator=(const TArray<FChaosScheduledInstantMovementEffect>& ScheduledInstantEffects);
+
 	virtual FMoverDataStructBase* Clone() const override;
 	virtual bool NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess) override;
 	virtual UScriptStruct* GetScriptStruct() const override;
@@ -420,9 +423,8 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 	virtual void Decay(float DecayAmount) override;
 };
 
-
 // This instant movement effect is ChaosMover only and executes AsyncFunction on the issuing end point only
-// AsyncFunction does not (cannot) be serialized, so this is local only
+// Being local only, this instant movement effect does not serialize anything, doesn't override NetSerialize
 USTRUCT()
 struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 {
@@ -437,7 +439,7 @@ struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 
 	CHAOSMOVER_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
 	CHAOSMOVER_API virtual FInstantMovementEffect* Clone() const override;
-	CHAOSMOVER_API virtual void NetSerialize(FArchive& Ar) override;
+	// No NetSerialize override, this is a local only effect
 	CHAOSMOVER_API virtual UScriptStruct* GetScriptStruct() const override;
 	CHAOSMOVER_API virtual FString ToSimpleString() const override;
 };

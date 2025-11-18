@@ -72,6 +72,11 @@ namespace UE::ChaosMover
 		void SetOwnerActorName(const FString& InOwnerActorName);
 		void SetOwnerActorLocalNetRole(ENetRole InOwnerActorLocalNetRole);
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		void CaptureUnprocessedInstantMovementEffectsForCVD();
+		void OnEndTraceMoverData();
+#endif
+
 	protected:
 
 		CHAOSMOVER_API void QueueNextModeInternal(FName DesiredNextModeName, bool bShouldReenter = false, bool bIsFromRollback=false);
@@ -132,5 +137,14 @@ namespace UE::ChaosMover
 		};
 
 		FIDHistory InstantMovementEffectsIDHistory;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		// If true, queued instant movement effects will be added to DebugSimData
+		// It is false from the last time we traced movement data to the time we call CaptureUnprocessedInstantMovementEffectsForCVD in FMoverStateMachine::OnSimulationTick
+		// which allows us to trace any unprocessed effects, including scheduled ones, that exist on that frame
+		// It is true after that point until we trace, so that we can capture the ones queued after that, for instance those queued by movement modes
+		bool bCaptureInstantMovementEffectsForCVD = false;
+		void TraceInstantMovementEffect(const FChaosScheduledInstantMovementEffect& ScheduledEffect);
+#endif
 	};
 }

@@ -934,6 +934,12 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 
 		// Clear debug sim data to avoid recording past debug data as current on the next frame
 		DebugSimData.Empty();
+
+		// Let the state machine know we have traced data. From this point on, the state machine no longer records instant movement effects directly into DebugSimData
+		// but instead will log all its unprocessed instant movement effects into DebugSimData at the beginning of the next OnSimulationTick. This allows
+		// us to capture both the instant movement effects that were added outside of SimulationTick AND any scheduled movement effects which are waiting for their
+		// execution server frame to arrive
+		StateMachine.OnEndTraceMoverData();
 	}
 #endif
 }
