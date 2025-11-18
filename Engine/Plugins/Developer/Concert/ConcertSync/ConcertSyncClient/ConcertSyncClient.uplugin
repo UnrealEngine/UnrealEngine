@@ -31,10 +31,6 @@
 		{
 			"Name": "ConcertMain",
 			"Enabled": true
-		},
-		{
-			"Name": "FileSandbox",
-			"Enabled": true
 		}
 	]
 }

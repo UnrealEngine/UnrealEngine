@@ -27,8 +27,6 @@
 #include "HAL/PlatformFileManager.h"
 
 #include "ISourceControlModule.h"
-#include "Sandbox/ConcertPackageSandbox.h"
-#include "Sandbox/IConcertSandbox.h"
 #include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
@@ -72,8 +70,6 @@ FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSy
 	, bIgnorePackageDirtyEvent(false)
 	, FileSharingService(MoveTemp(InFileSharingService))
 {
-	using namespace UE::ConcertClient;
-	
 	check(LiveSession->IsValidSession());
 	check(EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages));
 	check(PackageBridge);
@@ -82,7 +78,8 @@ FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSy
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::ShouldUsePackageSandbox))
 	{
 		// Create Sandbox
-		SandboxManager = FConcertPackageSandbox::Make(LiveSession->GetSession().GetSessionWorkingDirectory());
+		SandboxPlatformFile = MakeUnique<FConcertSandboxPlatformFile>(LiveSession->GetSession().GetSessionWorkingDirectory() / TEXT("Sandbox"));
+		SandboxPlatformFile->Initialize(&FPlatformFileManager::Get().GetPlatformFile(), TEXT(""));
 	}
 
 	// Previously these event handlers were wrapped in the GIsEditor below.  We moved them out to support take recording
@@ -107,11 +104,11 @@ FConcertClientPackageManager::~FConcertClientPackageManager()
 	UPackage::PackageDirtyStateChangedEvent.RemoveAll(this);
 	PackageBridge->OnLocalPackageEvent().RemoveAll(this);
 
-	if (SandboxManager)
+	if (SandboxPlatformFile)
 	{
 		// Discard Sandbox and gather packages to be reloaded/purged
-		SandboxManager->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge);
-		SandboxManager.Reset();
+		SandboxPlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge);
+		SandboxPlatformFile.Reset();
 	}
 	FEditorDelegates::OnDuplicateActorsBegin.RemoveAll(this);
 	FEditorDelegates::OnDuplicateActorsEnd.RemoveAll(this);
@@ -306,14 +303,14 @@ TOptional<FString> FConcertClientPackageManager::GetValidPackageSessionPath(FNam
 TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName PackageName) const
 {
 #if WITH_EDITOR
-	check(SandboxManager.IsValid());
-	UE::ConcertClient::IConcertSandbox* Sandbox = SandboxManager.Get();
-	auto ShouldPersistPackageWithExtension = [Sandbox](const FString& PackageName, const FString& Extension) -> TOptional<FString>
+	check(SandboxPlatformFile.IsValid());
+	FConcertSandboxPlatformFile* PlatformFile = SandboxPlatformFile.Get();
+	auto ShouldPersistPackageWithExtension = [PlatformFile](const FString& PackageName, const FString& Extension) -> TOptional<FString>
 	{
 		FString FullPath;
 		if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, FullPath, Extension))
 		{
-			if (Sandbox->DeletedPackageExistsInNonSandbox(FullPath))
+			if (PlatformFile->DeletedPackageExistsInNonSandbox(FullPath))
 			{
 				return MoveTemp(FullPath);
 			}
@@ -336,7 +333,7 @@ TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName Pac
 FPersistResult FConcertClientPackageManager::PersistSessionChanges(FPersistParameters InParam)
 {
 #if WITH_EDITOR
-	if (SandboxManager)
+	if (SandboxPlatformFile)
 	{
 		// Transform all the package names into actual filenames
 		TArray<FString, TInlineAllocator<8>> FilesToPersist;
@@ -347,7 +344,7 @@ FPersistResult FConcertClientPackageManager::PersistSessionChanges(FPersistParam
 				FilesToPersist.Add(MoveTemp(ValidPath.GetValue()));
 			}
 		}
-		return SandboxManager->PersistSandbox(FilesToPersist, MoveTemp(InParam));
+		return SandboxPlatformFile->PersistSandbox(FilesToPersist, MoveTemp(InParam));
 	}
 #endif
 	return {};

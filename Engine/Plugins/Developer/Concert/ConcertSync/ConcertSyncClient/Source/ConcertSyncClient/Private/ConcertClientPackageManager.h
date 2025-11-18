@@ -7,7 +7,6 @@
 #include "IConcertClientPackageBridge.h"
 
 #include "ConcertClientPersistData.h"
-#include "Sandbox/IConcertSandbox.h"
 
 class FConcertSyncClientLiveSession;
 class FConcertSandboxPlatformFile;
@@ -185,8 +184,10 @@ private:
 	void AddPendingReloadForNewExternalMaps(const FConcertPackageInfo& PackageInfo, const FString& PackagePathname);
 
 #if WITH_EDITOR
-	/** Sandbox for storing package changes to disk within a Concert session. */
-	TUniquePtr<UE::ConcertClient::IConcertSandbox> SandboxManager; // TODO: Will need to ensure the sandbox also works on cooked clients
+	/**
+	 * Sandbox for storing package changes to disk within a Concert session.
+	 */
+	TUniquePtr<FConcertSandboxPlatformFile> SandboxPlatformFile; // TODO: Will need to ensure the sandbox also works on cooked clients
 #endif
 
 	/**
