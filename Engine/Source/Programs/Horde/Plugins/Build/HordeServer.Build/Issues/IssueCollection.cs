@@ -939,6 +939,7 @@ namespace HordeServer.Issues
 					issueLogger.LogInformation("Issue was marked as not fixed as a systemic issue");
 				}
 			}
+
 			if (newIssue.RootCommitId != oldIssue.RootCommitId)
 			{
 				if (newIssue.RootCommitId == null)
@@ -949,6 +950,28 @@ namespace HordeServer.Issues
 				{
 					issueLogger.LogInformation("{Commit} marked as root commit for Issue", newIssue.RootCommitId);
 				}
+			}
+
+			if (newIssue.RootCauseOwnerId != oldIssue.RootCauseOwnerId)
+			{
+				if (newIssue.RootCauseOwnerId == null)
+				{
+					issueLogger.LogInformation("Root cause owner was cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("Root cause owner is {UserName} ({UserId})", await GetUserNameAsync(newIssue.RootCauseOwnerId, cancellationToken), newIssue.RootCauseOwnerId);
+				}
+			}
+
+			if (newIssue.RootCauseCategory != oldIssue.RootCauseCategory)
+			{
+				issueLogger.LogInformation("Changed root cause category to \"{Category}\"", newIssue.RootCauseCategory);
+			}
+
+			if (newIssue.RootCauseSummary != oldIssue.RootCauseSummary)
+			{
+				issueLogger.LogInformation("Changed root cause summary to \"{Summary}\"", newIssue.RootCauseSummary);
 			}
 
 			if (newIssue.DuplicateIssueId != oldIssue.DuplicateIssueId)
