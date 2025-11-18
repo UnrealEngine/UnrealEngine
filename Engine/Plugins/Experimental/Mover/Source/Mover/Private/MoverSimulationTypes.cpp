@@ -88,6 +88,7 @@ namespace UE::Mover
 		LastUsedInputCmd.Reset();
 		AdditionalOutputData.Empty();
 		Events.Empty();
+		bIsValid = false;
 	}
 
 	void FSimulationOutputData::Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs)

@@ -840,6 +840,9 @@ void UChaosMoverSimulation::OnPostSimulationTick(const FMoverTimeStep& TimeStep,
 
 	// Extract the events into the output data
 	UpdateEvents(TimeStep, OutputData);
+
+	// Set the output data to be valid if we've reached here
+	OutputData.bIsValid = true;
 }
 
 void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)

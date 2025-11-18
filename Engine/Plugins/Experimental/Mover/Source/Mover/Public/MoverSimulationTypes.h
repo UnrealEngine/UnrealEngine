@@ -699,11 +699,16 @@ namespace UE::Mover
 	{
 		MOVER_API void Reset();
 		MOVER_API void Interpolate(const FSimulationOutputData& From, const FSimulationOutputData& To, float Alpha, double SimTimeMs);
+		MOVER_API bool IsValid() const
+		{
+			return bIsValid && (SyncState.SyncStateCollection.GetDataArray().Num() > 0);
+		}
 
 		FMoverSyncState SyncState;
 		FMoverInputCmdContext LastUsedInputCmd;
 		FMoverDataCollection AdditionalOutputData;
 		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
+		bool bIsValid = false;
 	};
 
 	class FSimulationOutputRecord

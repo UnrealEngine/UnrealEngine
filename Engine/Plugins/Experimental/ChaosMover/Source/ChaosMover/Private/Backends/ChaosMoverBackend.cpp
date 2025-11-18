@@ -614,7 +614,10 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 		return;
 	}
 
-	SimOutputRecord.Add(TimeStep, OutputData);
+	if (OutputData.IsValid())
+	{
+		SimOutputRecord.Add(TimeStep, OutputData);
+	}
 }
 
 void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
