@@ -341,7 +341,24 @@ namespace NAryOperation
 			// We use argument unpacking, since our InArgs contains all the arrays with our values.
 			// If in InArgs we have TArray<int>& IntValues, TArray<float>& FloatValues, the unpack will do:
 			// (IntValues[0], FloatValues[0])
-			auto OutValue = InCallbacks.template Get<OutputIndex>()(InArgs[0]...);
+
+			// Implementation note: If we have just a single callback, it is safe to move InArgs, as it will only be used once.
+			// But if we have multiple callbacks, it is not until the last one. So only move if we are at the last callback.
+			// Since we move backward, it is if OutputIndex == 0
+			auto InvokeCallback = [&InCallbacks, &InArgs...](const int32 i)
+			{
+				constexpr bool bCanMove = OutputIndex == 0;
+				if constexpr (bCanMove)
+				{
+					return InCallbacks.template Get<OutputIndex>()(MoveTemp(InArgs[i])...);
+				}
+				else
+				{
+					return InCallbacks.template Get<OutputIndex>()(InArgs[i]...);
+				}
+			};
+			
+			auto OutValue = InvokeCallback(0);
 			using OutType = decltype(OutValue);
 
 			TArray<OutType, TInlineAllocator<DefaultChunkSize>> OutValues;
@@ -358,7 +375,7 @@ namespace NAryOperation
 
 			for (int32 i = 1; i < Range; ++i)
 			{
-				OutValues[i] = InCallbacks.template Get<OutputIndex>()(InArgs[i]...);
+				OutValues[i] = InvokeCallback(i);
 			}
 
 			bool bSuccess = true;
@@ -390,7 +407,7 @@ namespace NAryOperation
 	template <typename... Callbacks, typename... Args>
 	bool Gather(PCGMetadataOps::FOperationData& InOperationData, int32 StartIndex, int32 Range, const Options& InOptions, const TTuple<Callbacks...>& InCallbacks, int InputIndex, Signature<> S, Args&& ...InArgs)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Apply);
+		//TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Apply);
 
 		constexpr int LastOutputIndex = (int)sizeof...(Callbacks) - 1;
 		return Apply<LastOutputIndex>(InOperationData, StartIndex, Range, InOptions, InCallbacks, std::forward<Args>(InArgs)...);
@@ -447,7 +464,7 @@ namespace NAryOperation
 	template <typename... InputTypes, typename... Callbacks>
 	bool Operation(PCGMetadataOps::FOperationData& InOperationData, int32 StartIndex, int32 Range, const Options& InOptions, const TTuple<Callbacks...>& InCallbacks)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Operation);
+		//TRACE_CPUPROFILER_EVENT_SCOPE(PCG::Private::NAryOperation::Operation);
 		return Gather(InOperationData, StartIndex, Range, InOptions, InCallbacks, 0, Signature<InputTypes...>());
 	}
 }
