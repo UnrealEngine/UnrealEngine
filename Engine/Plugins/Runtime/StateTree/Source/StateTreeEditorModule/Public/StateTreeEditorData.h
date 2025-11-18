@@ -248,11 +248,12 @@ public:
 	 * Adds new Subtree with specified name.
 	 * @return Pointer to the new Subtree.
 	 */
-	UStateTreeState& AddSubTree(const FName Name)
+	UStateTreeState& AddSubTree(const FName Name, EStateTreeStateType StateType = EStateTreeStateType::State)
 	{
 		UStateTreeState* SubTreeState = NewObject<UStateTreeState>(this, FName(), RF_Transactional);
 		check(SubTreeState);
 		SubTreeState->Name = Name;
+		SubTreeState->Type = StateType;
 		SubTrees.Add(SubTreeState);
 		return *SubTreeState;
 	}

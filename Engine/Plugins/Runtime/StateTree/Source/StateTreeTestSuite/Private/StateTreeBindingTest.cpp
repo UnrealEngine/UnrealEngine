@@ -1058,6 +1058,195 @@ struct FStateTreeTest_ReferencesOnNode : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ReferencesOnNode, "System.StateTree.Binding.ReferencesOnNode");
 
+struct FStateTreeTest_ChainedReferences : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// TreeA(Global Parameter: 10)
+		//	RootA
+		//    LinkedStateB -> SubtreeB (Parameter : PropertyRef linked to Global Parameter)
+		//  SubtreeB (Parameter : PropertyRef)
+		//    LinkedStateC -> SubtreeC (Parameter : PropertyRef)
+		//  SubtreeC (Parameter : PropertyRef)
+		//    LinkedAssetStateD -> TreeD (Parameter : PropertyRef)
+		// TreeD(Global Parameter: PropertyRef)
+		//  RootE
+		//   LinkedStateF -> SubtreeF
+		//  SubtreeF
+		//    LinkedStateG -> SubtreeG
+		//  SubtreeG(ConditionG with PropertyRef, TaskG with PropertyRef)
+
+		const void* GlobalParamAddressFromCondition = nullptr;
+		const void* GlobalParamAddressFromTask = nullptr;
+
+		auto AddPropertyRefPropertyToPropertyBag = [](FInstancedPropertyBag& PropertyBag, FName VarName)
+			{
+				PropertyBag.AddProperty(VarName, EPropertyBagPropertyType::Struct, FStateTreePropertyRef::StaticStruct());
+				const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(VarName);
+				check(PropertyDesc && PropertyDesc->CachedProperty);
+				const_cast<FProperty*>(PropertyDesc->CachedProperty)->SetMetaData(TEXT("Optional"), nullptr);
+				const_cast<FProperty*>(PropertyDesc->CachedProperty)->SetMetaData(TEXT("RefType"), TEXT("int32"));
+
+				return PropertyDesc->ID;
+			};
+
+		constexpr auto PropertyRefName = TEXT("PropertyRef");
+
+		FGuid StateTreeDPropertyRefParameterID;
+		UStateTree& StateTreeD = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataD = *Cast<UStateTreeEditorData>(StateTreeD.EditorData);
+			{
+				StateTreeDPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(const_cast<FInstancedPropertyBag&>(EditorDataD.GetRootParametersPropertyBag()), PropertyRefName);
+
+				auto& RootE = EditorDataD.AddSubTree(TEXT("RootE"));
+
+				auto& SubtreeF = EditorDataD.AddSubTree(TEXT("SubtreeF"), EStateTreeStateType::Subtree);
+
+				auto& SubtreeG = EditorDataD.AddSubTree(TEXT("SubtreeG"), EStateTreeStateType::Subtree);
+				{
+					constexpr auto NodePropertyRefName = TEXT("RefOnNode");
+
+					TStateTreeEditorNode<FTestCondition_PropertyRefOnNodeAndInstance>& ConditionNode = SubtreeG.AddEnterCondition<FTestCondition_PropertyRefOnNodeAndInstance>(TEXT("SubtreeGStateCondition"));
+					{
+						ConditionNode.GetNode().CustomTestConditionFunc = [&GlobalParamAddressFromCondition](FStateTreeExecutionContext& Context, const FTestCondition_PropertyRefOnNodeAndInstance& Node)
+						{
+								GlobalParamAddressFromCondition = Node.RefOnNode.GetMutablePtr<int32>(Context);
+						};
+
+						EditorDataD.AddPropertyBinding(
+							FPropertyBindingPath(EditorDataD.GetRootParametersGuid(), PropertyRefName),
+							FPropertyBindingPath(ConditionNode.GetNodeID(), NodePropertyRefName)
+						);
+					}
+
+					TStateTreeEditorNode<FTestTask_PropertyRefOnNodeAndInstance>& TaskNode = SubtreeG.AddTask<FTestTask_PropertyRefOnNodeAndInstance>(TEXT("SubtreeGStateTask"));
+					{
+						TaskNode.GetNode().CustomEnterStateFunc = [&GlobalParamAddressFromTask](FStateTreeExecutionContext& Context, const FTestTask_PropertyRefOnNodeAndInstance& Node)
+							{
+								GlobalParamAddressFromTask = Node.RefOnNode.GetMutablePtr<int32>(Context);
+							};
+
+						EditorDataD.AddPropertyBinding(
+							FPropertyBindingPath(EditorDataD.GetRootParametersGuid(), PropertyRefName),
+							FPropertyBindingPath(TaskNode.GetNodeID(), NodePropertyRefName)
+						);
+					}
+				}
+
+				auto& LinkedF = RootE.AddChildState(TEXT("LinkedF"), EStateTreeStateType::Linked);
+				LinkedF.SetLinkedState(SubtreeF.GetLinkToState());
+
+				auto& LinkedG = SubtreeF.AddChildState(TEXT("LinkedG"), EStateTreeStateType::Linked);
+				LinkedG.SetLinkedState(SubtreeG.GetLinkToState());
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeD);
+			AITEST_TRUE(TEXT("StateTreeD should get compiled"), bResult);
+		}
+
+		constexpr auto GlobalIntParameterName = TEXT("GlobalInt");
+		UStateTree& StateTreeA = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataA = *Cast<UStateTreeEditorData>(StateTreeA.EditorData);
+			{
+				const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()).AddProperty(GlobalIntParameterName, EPropertyBagPropertyType::Int32);
+				const_cast<FInstancedPropertyBag&>(EditorDataA.GetRootParametersPropertyBag()).SetValueInt32(GlobalIntParameterName, 10);
+
+				auto& RootA = EditorDataA.AddSubTree(TEXT("RootA"));
+
+				FGuid SubtreeBPropertyRefParameterID;
+				auto& SubtreeB = EditorDataA.AddSubTree(TEXT("SubtreeB"), EStateTreeStateType::Subtree);
+				{
+					SubtreeBPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(SubtreeB.Parameters.Parameters, PropertyRefName);
+				}
+
+				FGuid SubtreeCPropertyRefParameterID;
+				auto& SubtreeC = EditorDataA.AddSubTree(TEXT("SubtreeC"), EStateTreeStateType::Subtree);
+				{
+					SubtreeCPropertyRefParameterID = AddPropertyRefPropertyToPropertyBag(SubtreeC.Parameters.Parameters, PropertyRefName);
+				}
+
+				auto& LinkedB = RootA.AddChildState(TEXT("LinkedB"), EStateTreeStateType::Linked);
+				{
+					LinkedB.SetLinkedState(SubtreeB.GetLinkToState());
+
+					constexpr bool bIsOverridden = true;
+					LinkedB.SetParametersPropertyOverridden(SubtreeBPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(EditorDataA.GetRootParametersGuid(), GlobalIntParameterName),
+						FPropertyBindingPath(LinkedB.Parameters.ID, PropertyRefName));
+				}
+
+				auto& LinkedC = SubtreeB.AddChildState(TEXT("LinkedC"), EStateTreeStateType::Linked);
+				{
+					LinkedC.SetLinkedState(SubtreeC.GetLinkToState());
+
+					constexpr bool bIsOverridden = true;
+					LinkedC.SetParametersPropertyOverridden(SubtreeCPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeB.Parameters.ID, PropertyRefName),
+						FPropertyBindingPath(LinkedC.Parameters.ID, PropertyRefName));
+				}
+
+				auto& LinkedAssetD = SubtreeC.AddChildState(TEXT("LinkedAssetD"), EStateTreeStateType::LinkedAsset);
+				{
+					LinkedAssetD.SetLinkedStateAsset(&StateTreeD);
+
+					constexpr bool bIsOverridden = true;
+					LinkedAssetD.SetParametersPropertyOverridden(StateTreeDPropertyRefParameterID, bIsOverridden);
+
+					EditorDataA.AddPropertyBinding(
+						FPropertyBindingPath(SubtreeC.Parameters.ID, PropertyRefName),
+						FPropertyBindingPath(LinkedAssetD.Parameters.ID, PropertyRefName));
+				}
+			}
+		}
+
+		{
+			FStateTreeCompilerLog Log;
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTreeA);
+			AITEST_TRUE(TEXT("StateTreeA should get compiled"), bResult);
+		}
+
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTreeA, StateTreeA, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+			Status = Exec.Start();
+
+			const void* GlobalIntParameterActualAddress =
+				InstanceData.GetStorage().GetGlobalParameters().GetMemory() + StateTreeA.GetDefaultParameters().FindPropertyDescByName(GlobalIntParameterName)->CachedProperty->GetOffset_ForInternal();
+
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("RootA", "LinkedB", "SubtreeB", "LinkedC", "SubtreeC", "LinkedAssetD", "RootE", "LinkedF", "SubtreeF", "LinkedG", "SubtreeG"));
+
+			AITEST_TRUE(TEXT("Condition Node should correctly fetch global parameter address."), GlobalIntParameterActualAddress == GlobalParamAddressFromCondition);
+			AITEST_TRUE(TEXT("Task Node should correctly fetch global parameter address."), GlobalIntParameterActualAddress == GlobalParamAddressFromTask);
+
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ChainedReferences, "System.StateTree.Binding.ChainedReferences");
+
 struct FStateTreeTest_MutableArray : FStateTreeTestBase
 {
 	virtual bool InstantTest() override

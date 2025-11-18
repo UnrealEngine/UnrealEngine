@@ -789,9 +789,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return UE::StateTree::InstanceData::GetDataView(InstanceDataStorage, CurrentlyProcessedSharedInstanceStorage, CurrentFrame, Handle);
 	}
 
-	//@todo deprecate in favor of a find with frameID
 	/** Looks for a frame in provided list of frames. */
+	UE_DEPRECATED(5.8, "Use UE::StateTree::ExecutionContext::FindExecutionFrame instead.")
 	static UE_API const FStateTreeExecutionFrame* FindFrame(const UStateTree* StateTree, FStateTreeStateHandle RootState, TConstArrayView<FStateTreeExecutionFrame> Frames, const FStateTreeExecutionFrame*& OutParentFrame);
+
+protected:
+	static UE_API FStateTreeExecutionFrame* FindMutableExecutionFrame(UE::StateTree::FActiveFrameID InFrameID, TArrayView<FStateTreeExecutionFrame> ActiveFrames, TArrayView<FStateTreeExecutionFrame> InTemporaryFrames);
+
+public:
 
 	/**
 	 * Forces transition to a state. It will skip all conditions.
@@ -857,6 +862,7 @@ protected:
 		//~ITemporaryStorage
 		virtual FFrameAndParent GetExecutionFrame(UE::StateTree::FActiveFrameID ID) override;
 		virtual UE::StateTree::FActiveState GetStateHandle(UE::StateTree::FActiveStateID ID) const override;
+		virtual TConstArrayView<FStateTreeExecutionFrame> GetTemporaryFrames() const override;
 	};
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

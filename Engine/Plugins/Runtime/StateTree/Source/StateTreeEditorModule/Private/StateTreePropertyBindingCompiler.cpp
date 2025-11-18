@@ -374,12 +374,20 @@ bool FStateTreePropertyBindingCompiler::CompileReferences(const FStateTreeBindab
 			}
 		}
 
-		if (!ReferenceIndex.IsValid())
+		if (!ReferenceIndex.IsValid() && UE::StateTree::PropertyRefHelpers::IsPropertyRef(*SourceIndirections.Last().GetProperty()))
 		{
-			// If referencing another non global or subtree parameter PropertyRef, reuse it's index.
-			if (UE::StateTree::PropertyRefHelpers::IsPropertyRef(*SourceIndirections.Last().GetProperty())
-				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::GlobalParameterData
-				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::ExternalGlobalParameterData
+			if (SourceStruct->DataHandle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData)
+			{
+				Log->Reportf(EMessageSeverity::Error, TargetStruct, 
+					TEXT("ExternalGlobalParameter doesn't support chained Property Reference from %s to %s."), 
+					*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()), 
+					*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+
+				return false;
+			}
+
+			// If referencing another non-global or non-subtree parameter PropertyRef, reuse it's index.
+			if (SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::GlobalParameterData
 				&& SourceStruct->DataHandle.GetSource() != EStateTreeDataSourceType::SubtreeParameterData)
 			{
 				const FCompiledReference* ReferencedReference = CompiledReferences.FindByPredicate([&Binding](const FCompiledReference& CompiledReference)

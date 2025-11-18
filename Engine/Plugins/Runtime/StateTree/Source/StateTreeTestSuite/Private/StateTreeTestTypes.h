@@ -766,7 +766,7 @@ struct FTestTask_PropertyRefOnNodeAndInstance_InstanceData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32"))
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional))
 	FStateTreePropertyRef RefOnInstance;
 };
 
@@ -795,10 +795,41 @@ struct FTestTask_PropertyRefOnNodeAndInstance : public FStateTreeTaskBase
 		return EStateTreeRunStatus::Running;
 	}
 
-	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32"))
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional))
 	FStateTreePropertyRef RefOnNode;
 
 	TFunction<void(FStateTreeExecutionContext&, const FTestTask_PropertyRefOnNodeAndInstance&)> CustomEnterStateFunc;
+};
+
+USTRUCT()
+struct FTestCondition_PropertyRefOnNodeAndInstance : public FStateTreeConditionBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FTestTask_PropertyRefOnNodeAndInstance_InstanceData;
+
+	FTestCondition_PropertyRefOnNodeAndInstance() = default;
+	FTestCondition_PropertyRefOnNodeAndInstance(FName InName)
+	{
+		Name = InName;
+	}
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
+	{
+		if (CustomTestConditionFunc)
+		{
+			CustomTestConditionFunc(Context, *this);
+		}
+
+		return true;
+	}
+
+	UPROPERTY(EditAnywhere, Category = Parameter, meta = (RefType = "int32", Optional))
+	FStateTreePropertyRef RefOnNode;
+
+	TFunction<void(FStateTreeExecutionContext&, const FTestCondition_PropertyRefOnNodeAndInstance&)> CustomTestConditionFunc;
 };
 
 USTRUCT()

@@ -6,90 +6,91 @@
 #include "StateTreeExecutionContext.h"
 #include "StateTreeIndexTypes.h"
 #include "StateTreeInstanceData.h"
-#include "StateTreePropertyRefHelpers.h"
 #include "Templates/Tuple.h"
 #include "StateTreePropertyRef.generated.h"
+
+#define UE_API STATETREEMODULE_API
 
 struct FStateTreePropertyRef;
 
 namespace UE::StateTree::PropertyRefHelpers
 {
+	namespace Private
+	{
+		struct FResolvePropertyReferenceIndirectionsResult
+		{
+			FStateTreeDataView SourceView;
+			const FStateTreePropertyAccess* PropertyAccess = nullptr;
+			const FStateTreePropertyBindings* PropertyBindings = nullptr;
+		};
+		UE_API TOptional<FResolvePropertyReferenceIndirectionsResult> ResolvePropertyReferenceIndirections(
+			const FStateTreePropertyRef& InPropertyRef,
+			FStateTreeInstanceStorage& InInstanceDataStorage,
+			const ExecutionContext::ITemporaryStorage* InTemporaryStorage,
+			const FStateTreeExecutionFrame& InExecutionFrame);
+	}
+
+	template <class T>
+	UE_DEPRECATED(5.8, "Use the version with TemporaryStorage instead of ParentFrame")
+	T* GetMutablePtrToProperty(const FStateTreePropertyRef& PropertyRef, FStateTreeInstanceStorage& InstanceDataStorage, const FStateTreeExecutionFrame& ExecutionFrame, const FStateTreeExecutionFrame* ParentExecutionFrame, const FProperty** OutSourceProperty = nullptr)
+	{
+		constexpr ExecutionContext::ITemporaryStorage* TemporaryStorage = nullptr;
+		return GetMutablePtrToProperty<T>(PropertyRef, InstanceDataStorage, TemporaryStorage, ExecutionFrame, OutSourceProperty);
+	}
+
 	/**
-	 * @param PropertyRef Property's reference to get pointer to.
-	 * @param InstanceDataStorage Instance Data Storage.
-	 * @param ExecutionFrame Execution frame owning referenced property.
-	 * @param ParentExecutionFrame Parent of execution frame owning referenced property.
+	 * @param InPropertyRef Property's reference to get pointer to.
+	 * @param InInstanceDataStorage Instance Data Storage.
+	 * @param InTemporaryStorage Temporary Data Storage.
+	 * @param InExecutionFrame Execution frame owning referenced property.
 	 * @param OutSourceProperty On success, returns referenced property.
 	 * @return Pointer to referenced property value if succeeded.
 	 */
 	template <class T>
-	static T* GetMutablePtrToProperty(const FStateTreePropertyRef& PropertyRef, FStateTreeInstanceStorage& InstanceDataStorage, const FStateTreeExecutionFrame& ExecutionFrame, const FStateTreeExecutionFrame* ParentExecutionFrame, const FProperty** OutSourceProperty = nullptr)
+	T* GetMutablePtrToProperty(const FStateTreePropertyRef& InPropertyRef, FStateTreeInstanceStorage& InInstanceDataStorage, const ExecutionContext::ITemporaryStorage* InTemporaryStorage, const FStateTreeExecutionFrame& InExecutionFrame, const FProperty** OutSourceProperty = nullptr)
 	{
-		const FStateTreePropertyBindings& PropertyBindings = ExecutionFrame.StateTree->GetPropertyBindings();
-		if (const FStateTreePropertyAccess* PropertyAccess = PropertyBindings.GetPropertyAccess(PropertyRef))
+		using namespace Private;
+		if (TOptional<FResolvePropertyReferenceIndirectionsResult> OptionalResult = ResolvePropertyReferenceIndirections(InPropertyRef, InInstanceDataStorage, InTemporaryStorage, InExecutionFrame))
 		{
-			const FStateTreeDataView SourceView = InstanceData::GetDataViewOrTemporary(InstanceDataStorage, nullptr, ExecutionFrame, PropertyAccess->SourceDataHandle);
-			
-			// The only possibility when PropertyRef references another PropertyRef is when source one is a global or subtree parameter, i.e lives in parent execution frame.
-			// If that's the case, referenced PropertyRef is obtained and we recursively take the address where it points to.
-			if (IsPropertyRef(*PropertyAccess->SourceLeafProperty))
+			const FResolvePropertyReferenceIndirectionsResult& Result = OptionalResult.GetValue();
+			check(Result.PropertyAccess && Result.PropertyBindings);
+
+			if (OutSourceProperty)
 			{
-				check(PropertyAccess->SourceDataHandle.GetSource() == EStateTreeDataSourceType::GlobalParameterData ||
-					PropertyAccess->SourceDataHandle.GetSource() == EStateTreeDataSourceType::ExternalGlobalParameterData ||
-					PropertyAccess->SourceDataHandle.GetSource() == EStateTreeDataSourceType::SubtreeParameterData);
-
-				if (ParentExecutionFrame == nullptr)
-				{
-					return nullptr;
-				}
-
-				const FStateTreePropertyRef* ReferencedPropertyRef = PropertyBindings.GetMutablePropertyPtr<FStateTreePropertyRef>(SourceView, *PropertyAccess);
-				if (ReferencedPropertyRef == nullptr)
-				{
-					return nullptr;
-				}
-
-				const FStateTreeExecutionFrame* ParentFrame = nullptr;		
-				TConstArrayView<FStateTreeExecutionFrame> ActiveFrames = InstanceDataStorage.GetExecutionState().ActiveFrames;
-				const FStateTreeExecutionFrame* Frame = FStateTreeExecutionContext::FindFrame(ParentExecutionFrame->StateTree, ParentExecutionFrame->RootState, ActiveFrames, ParentFrame);
-				
-				if (Frame == nullptr)
-				{
-					return nullptr;
-				}
-
-				return GetMutablePtrToProperty<T>(*ReferencedPropertyRef, InstanceDataStorage, *Frame, ParentFrame, OutSourceProperty);
+				*OutSourceProperty = Result.PropertyAccess->SourceLeafProperty;
 			}
-			else
-			{
-				if (OutSourceProperty)
-				{
-					*OutSourceProperty = PropertyAccess->SourceLeafProperty;
-				}
 
-				return PropertyBindings.GetMutablePropertyPtr<T>(SourceView, *PropertyAccess);
-			}
+			return Result.PropertyBindings->GetMutablePropertyPtr<T>(Result.SourceView, *Result.PropertyAccess);
 		}
 
 		return nullptr;
 	}
 
+	template <class... T>
+	UE_DEPRECATED(5.8, "Use the version with ITemporaryStorage instead of ParentFrame")
+	TTuple<T*...> GetMutablePtrTupleToProperty(const FStateTreePropertyRef& PropertyRef, FStateTreeInstanceStorage& InstanceDataStorage, const FStateTreeExecutionFrame& ExecutionFrame, const FStateTreeExecutionFrame* ParentExecutionFrame)
+	{
+		constexpr ExecutionContext::ITemporaryStorage* TemporaryStorage = nullptr;
+		return GetMutablePtrTupleToProperty<T...>(PropertyRef, InstanceDataStorage, TemporaryStorage, ExecutionFrame);
+	}
+
 	/**
-	 * @param PropertyRef Property's reference to get pointer to.
-	 * @param InstanceDataStorage Instance Data Storage
-	 * @param ExecutionFrame Execution frame owning referenced property
-	 * @param ParentExecutionFrame Parent of execution frame owning referenced property
+	 * @param InPropertyRef Property's reference to get pointer to.
+	 * @param InInstanceDataStorage Instance Data Storage
+	 * @param InTemporaryStorage Temporary Data Storage
+	 * @param InExecutionFrame Execution frame owning referenced property
 	 * @return A tuple of pointer to referenced property if succeeded.
 	 */
 	template <class... T>
-	static TTuple<T*...> GetMutablePtrTupleToProperty(const FStateTreePropertyRef& PropertyRef, FStateTreeInstanceStorage& InstanceDataStorage, const FStateTreeExecutionFrame& ExecutionFrame, const FStateTreeExecutionFrame* ParentExecutionFrame)
+	TTuple<T*...> GetMutablePtrTupleToProperty(const FStateTreePropertyRef& InPropertyRef, FStateTreeInstanceStorage& InInstanceDataStorage, const ExecutionContext::ITemporaryStorage* InTemporaryStorage, const FStateTreeExecutionFrame& InExecutionFrame)
 	{
-		const FStateTreePropertyBindings& PropertyBindings = ExecutionFrame.StateTree->GetPropertyBindings();
-		if (const FStateTreePropertyAccess* PropertyAccess = PropertyBindings.GetPropertyAccess(PropertyRef))
+		using namespace Private;
+		if (TOptional<FResolvePropertyReferenceIndirectionsResult> OptionalResult = ResolvePropertyReferenceIndirections(InPropertyRef, InInstanceDataStorage, InTemporaryStorage, InExecutionFrame))
 		{
-			// Passing empty ContextAndExternalDataViews, as PropertyRef is not allowed to point to context or external data.
-			const FStateTreeDataView SourceView = InstanceData::GetDataViewOrTemporary(InstanceDataStorage, nullptr, ExecutionFrame, PropertyAccess->SourceDataHandle);
-			return TTuple<T*...>(PropertyBindings.GetMutablePropertyPtr<T>(SourceView, *PropertyAccess)...);
+			const FResolvePropertyReferenceIndirectionsResult& Result = OptionalResult.GetValue();
+			check(Result.PropertyAccess && Result.PropertyBindings);
+
+			return TTuple<T*...>(Result.PropertyBindings->GetMutablePropertyPtr<T>(Result.SourceView, *Result.PropertyAccess)...);
 		}
 
 		return TTuple<T*...>{};
@@ -99,7 +100,7 @@ namespace UE::StateTree::PropertyRefHelpers
 /**
  * Property ref allows to get a pointer to selected property in StateTree.
  * The expected type of the reference should be set in "RefType" meta specifier.
- *
+ * PropertyRef is recommended to be used to avoid copying large struct. Otherwise, Output Binding offers a simpler workflow and designers can author the write-back inside Editor.   
  * Meta specifiers for the type:
  *  - RefType = "<type>"
  *		- Specifies a comma separated list of type of property to reference
@@ -145,7 +146,7 @@ struct FStateTreePropertyRef
 		const FStateTreeExecutionFrame* CurrentlyProcessedFrame = Context.GetCurrentlyProcessedFrame();
 		check(CurrentlyProcessedFrame);
 
-		return UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<T>(*this, Context.GetMutableInstanceData()->GetMutableStorage(), *CurrentlyProcessedFrame, Context.GetCurrentlyProcessedParentFrame());
+		return UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<T>(*this, Context.GetMutableInstanceData()->GetMutableStorage(), Context.GetCurrentlyProcessedTemporaryStorage().Get(), *CurrentlyProcessedFrame);
 	}
 
 	/** @return pointer to the property if possible, nullptr otherwise. */
@@ -155,7 +156,7 @@ struct FStateTreePropertyRef
 		UE::StateTree::Async::FActivePathInfo ActivePath = Context.GetActivePathInfo();
 		if (ActivePath.IsValid())
 		{
-			return UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<T>(*this, *Context.Storage, *ActivePath.Frame, ActivePath.ParentFrame);
+			return UE::StateTree::PropertyRefHelpers::GetMutablePtrToProperty<T>(*this, *Context.Storage, Context.TemporaryStorage.Get(), *ActivePath.Frame);
 		}
 
 		return nullptr;
@@ -168,7 +169,7 @@ struct FStateTreePropertyRef
 		const FStateTreeExecutionFrame* CurrentlyProcessedFrame = Context.GetCurrentlyProcessedFrame();
 		check(CurrentlyProcessedFrame);
 
-		return UE::StateTree::PropertyRefHelpers::GetMutablePtrTupleToProperty<T...>(*this, Context.GetMutableInstanceData()->GetMutableStorage(), *CurrentlyProcessedFrame, Context.GetCurrentlyProcessedParentFrame());
+		return UE::StateTree::PropertyRefHelpers::GetMutablePtrTupleToProperty<T...>(*this, Context.GetMutableInstanceData()->GetMutableStorage(), Context.GetCurrentlyProcessedTemporaryStorage().Get(), *CurrentlyProcessedFrame, Context.GetCurrentlyProcessedParentFrame());
 	}
 
 	/** @return a tuple of pointers of the given types to the property if possible, nullptr otherwise. */
@@ -178,7 +179,7 @@ struct FStateTreePropertyRef
 		UE::StateTree::Async::FActivePathInfo ActivePath = Context.GetActivePathInfo();
 		if (ActivePath.IsValid())
 		{
-			return UE::StateTree::PropertyRefHelpers::GetMutablePtrTupleToProperty<T...>(*this, *Context.Storage, *ActivePath.Frame, ActivePath.ParentFrame);
+			return UE::StateTree::PropertyRefHelpers::GetMutablePtrTupleToProperty<T...>(*this, *Context.Storage, Context.TemporaryStorage.Get(), *ActivePath.Frame);
 		}
 
 		return {};
@@ -252,15 +253,29 @@ template <class TRef>
 struct TStateTreePropertyRef
 {
 	/** @return pointer to the property if possible, nullptr otherwise. */
-	TRef* GetMutablePtr(FStateTreeExecutionContext& Context) const
+	TRef* GetMutablePtr(const FStateTreeExecutionContext& Context) const
 	{
 		return PropertyRef.GetMutablePtr<TRef>(Context);
 	}
 
+	/** @return pointer to the property if possible, nullptr otherwise. */
+	template<bool bWithWriteAccess>
+	std::conditional_t<bWithWriteAccess, TRef*, const TRef*> GetPtrFromStrongExecutionContext(const TStateTreeStrongExecutionContext<bWithWriteAccess>& Context)
+	{
+		return PropertyRef.GetPtrFromStrongExecutionContext<TRef, bWithWriteAccess>(Context);
+	}
+
 	/** @return a tuple of pointer to the property of the type or array of type, nullptr otherwise. */
-	TTuple<TRef*, TArray<TRef>*> GetMutablePtrTuple(FStateTreeExecutionContext& Context) const
+	TTuple<TRef*, TArray<TRef>*> GetMutablePtrTuple(const FStateTreeExecutionContext& Context) const
 	{
 		return PropertyRef.GetMutablePtrTuple<TRef, TArray<TRef>>(Context);
+	}
+
+	/** @return a tuple of pointers of the given types to the property if possible, nullptr otherwise. */
+	template <bool bWithWriteAccess>
+	std::conditional_t<bWithWriteAccess, TTuple<TRef*, TArray<TRef>*>, TTuple<const TRef*, const TArray<TRef>*>> GetPtrTupleFromStrongExecutionContext(const TStateTreeStrongExecutionContext<bWithWriteAccess>& Context) const
+	{
+		return PropertyRef.GetPtrTupleFromStrongExecutionContext<TRef, TArray<TRef>>(Context);
 	}
 
 	/**
@@ -276,10 +291,8 @@ private:
 	FStateTreePropertyRef PropertyRef;
 };
 
-/**
- * External Handle allows to wrap-up property reference to make it accessible without having an access to StateTreeExecutionContext. Useful for capturing property reference in callbacks.
- */
-struct FStateTreePropertyRefExternalHandle
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.8, "PropertyRefExternalHandle is deprecated. Use PropertyRef with ExecutionContext/StrongExecutionContext instead, which is a general async pattern for data access using Frame/StateID.") FStateTreePropertyRefExternalHandle
 {
 	FStateTreePropertyRefExternalHandle(FStateTreePropertyRef InPropertyRef, FStateTreeExecutionContext& InContext)
 		: WeakInstanceStorage(InContext.GetMutableInstanceData()->GetWeakMutableStorage())
@@ -325,11 +338,8 @@ protected:
 	FStateTreePropertyRef PropertyRef;
 };
 
-/**
- * Single type safe external handle allows to wrap-up property reference to make it accessible without having an access to StateTreeExecutionContext. Useful for capturing property reference in callbacks.
- */
 template <class TRef>
-struct TStateTreePropertyRefExternalHandle : public FStateTreePropertyRefExternalHandle
+struct UE_DEPRECATED(5.8, "PropertyRefExternalHandle is deprecated. Use PropertyRef with ExecutionContext/StrongExecutionContext instead, which is a general async pattern for data access using Frame/StateID.") TStateTreePropertyRefExternalHandle : public FStateTreePropertyRefExternalHandle
 {
 	using FStateTreePropertyRefExternalHandle::FStateTreePropertyRefExternalHandle;
 	TStateTreePropertyRefExternalHandle(TStateTreePropertyRef<TRef> InPropertyRef, FStateTreeExecutionContext& InContext)
@@ -353,6 +363,7 @@ private:
 	using FStateTreePropertyRefExternalHandle::GetMutablePtr;
 	using FStateTreePropertyRefExternalHandle::GetMutablePtrTuple;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UENUM()
 enum class EStateTreePropertyRefType : uint8
@@ -416,3 +427,5 @@ private:
 
 	friend class FStateTreeBlueprintPropertyRefDetails;
 };
+
+#undef UE_API

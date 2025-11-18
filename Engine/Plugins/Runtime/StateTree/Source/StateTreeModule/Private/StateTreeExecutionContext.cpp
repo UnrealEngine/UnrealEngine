@@ -109,27 +109,6 @@ namespace UE::StateTree::ExecutionContext::Private
 			return Number;
 	}
 
-	// @todo: should use const TConstArrayView instead
-	template<typename FrameType>
-	FrameType* FindExecutionFrame(FActiveFrameID FrameID, const TArrayView<FrameType> Frames, const TArrayView<FrameType> TemporaryFrames)
-	{
-		FrameType* Frame = Frames.FindByPredicate(
-			[FrameID](const FStateTreeExecutionFrame& Frame)
-			{
-				return Frame.FrameID == FrameID;
-			});
-		if (Frame)
-		{
-			return Frame;
-		}
-
-		return TemporaryFrames.FindByPredicate(
-			[FrameID](const FStateTreeExecutionFrame& Frame)
-			{
-				return Frame.FrameID == FrameID;
-			});
-	}
-
 	const FCompactStateTreeFrame* FindStateTreeFrame(const FExecutionFrameHandle& FrameHandle)
 	{
 		check(FrameHandle.IsValid());
@@ -1003,6 +982,11 @@ UE::StateTree::FActiveState FStateTreeExecutionContext::FSelectStateResult::GetS
 		return SelectedStates[FoundIndex];
 	}
 	return {};
+}
+
+TConstArrayView<FStateTreeExecutionFrame> FStateTreeExecutionContext::FSelectStateResult::GetTemporaryFrames() const
+{
+	return TemporaryFrames;
 }
 
 /**
@@ -2368,7 +2352,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 			// Global
 			if (SelectedState.GetFrameID() != CurrentFrameID)
 			{
-				ParentFrame = FindExecutionFrame(CurrentFrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(Args->TemporaryFrames));
+				ParentFrame = FindExecutionFrame(CurrentFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(Args->TemporaryFrames));
 				CurrentFrameID = SelectedState.GetFrameID();
 				CurrentFrame = Exec.FindActiveFrame(CurrentFrameID);
 
@@ -2510,7 +2494,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 									if (!bIsLastFrame)
 									{
 										const FActiveState& FollowingSelectedState = Args->SelectedStates[SelectedStateIndex + 1];
-										const FStateTreeExecutionFrame* FollowingNextFrame = FindExecutionFrame(FollowingSelectedState.GetFrameID(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(Args->TemporaryFrames));
+										const FStateTreeExecutionFrame* FollowingNextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(FollowingSelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(Args->TemporaryFrames));
 										if (ensure(FollowingNextFrame))
 										{
 											ParamsInstanceData = FConstStructView::Make(TempParams.Emplace_GetRef(FollowingNextFrame->StateTree->GetDefaultParameters()));
@@ -3005,6 +2989,11 @@ const FStateTreeExecutionFrame* FStateTreeExecutionContext::FindFrame(const USta
 	return &Frames[FrameIndex];
 }
 
+FStateTreeExecutionFrame* FStateTreeExecutionContext::FindMutableExecutionFrame(UE::StateTree::FActiveFrameID InFrameID, TArrayView<FStateTreeExecutionFrame> InActiveFrames, TArrayView<FStateTreeExecutionFrame> InTemporaryFrames)
+{
+	return const_cast<FStateTreeExecutionFrame*>(UE::StateTree::ExecutionContext::FindExecutionFrame(InFrameID, InActiveFrames, InTemporaryFrames));
+}
+
 bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle) const
 {
 	switch (Handle.GetSource())
@@ -3457,7 +3446,7 @@ void FStateTreeExecutionContext::CaptureNewStateEvents(const TSharedRef<const FS
 		if (SelectedState.GetFrameID() != CurrentFrameID)
 		{
 			CurrentFrameID = SelectedState.GetFrameID();
-			CurrentFrame = FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(Args->TemporaryFrames));
+			CurrentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(Args->TemporaryFrames));
 		}
 
 		check(CurrentFrame);
@@ -5436,7 +5425,7 @@ bool FStateTreeExecutionContext::RequestTransitionInternal(
 					}
 
 					FStateTreeExecutionState& Exec = Storage.GetMutableExecutionState();
-					const FStateTreeExecutionFrame* ParentFrame = FindExecutionFrame(TemporaryFrameAndParent.ParentFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(PrevSelectStateResult->TemporaryFrames));
+					const FStateTreeExecutionFrame* ParentFrame = ExecutionContext::FindExecutionFrame(TemporaryFrameAndParent.ParentFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(PrevSelectStateResult->TemporaryFrames));
 
 					if (TemporaryFrame->bIsGlobalFrame && TemporaryFrame->bHaveEntered)
 					{
@@ -5469,7 +5458,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (SelectedState.GetFrameID() != PreviousFrameID)
 				{
 					PreviousFrameID = SelectedState.GetFrameID();
-					const FStateTreeExecutionFrame* Frame = FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
+					const FStateTreeExecutionFrame* Frame = UE::StateTree::ExecutionContext::FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
 					if (ensure(Frame))
 					{
 						RequestedTransition->Transition.NextActiveFrames.Add(*Frame);
@@ -5503,7 +5492,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Consume events from states, if required. The transition might also want to consume the event. (Not a bug.)
 		for (FSelectionEventWithID& Event : RequestedTransition->Selection->SelectionEvents)
 		{
-			const FStateTreeExecutionFrame* Frame = FindExecutionFrame(Event.State.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
+			const FStateTreeExecutionFrame* Frame = UE::StateTree::ExecutionContext::FindExecutionFrame(Event.State.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
 			if (ensure(Frame))
 			{
 				const FCompactStateTreeState* State = Frame->StateTree->GetStateFromHandle(Event.State.GetStateHandle());
@@ -5518,7 +5507,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			check(RequestedTransition->Selection->SelectedStates.Num() > 0);
 			const FActiveState& LastSelectedState = RequestedTransition->Selection->SelectedStates.Last();
-			const FStateTreeExecutionFrame* SelectedFrame = FindExecutionFrame(LastSelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
+			const FStateTreeExecutionFrame* SelectedFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(LastSelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(RequestedTransition->Selection->TemporaryFrames));
 			check(SelectedFrame);
 			STATETREE_LOG(Verbose, TEXT("Transition Request. Source:'%s'. Target:'%s'. Selected:'%s'"),
 				*GetSafeStateName(SourceFrame, SourceStateHandle),
@@ -6383,7 +6372,7 @@ FRecordedStateTreeTransitionResult FStateTreeExecutionContext::MakeRecordedTrans
 	Recorded.States.Reserve(SelectStateResult->SelectedStates.Num());
 	for (const UE::StateTree::FActiveState& SelectedState : SelectStateResult->SelectedStates)
 	{
-		const FStateTreeExecutionFrame* ProcessFrame = FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(SelectStateResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* ProcessFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(SelectedState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(SelectStateResult->TemporaryFrames));
 		if (ProcessFrame == nullptr)
 		{
 			return FRecordedStateTreeTransitionResult();
@@ -6578,7 +6567,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 		}
 	}
 	checkf(SourceStates.Num() == 0 || FActiveStatePath::StartsWith(Args.ActiveStates, SourceStates), TEXT("Source is part of the active path."));
-	FStateTreeExecutionFrame* SourceExecFrame = FindExecutionFrame(Args.SourceState.GetFrameID(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+	const FStateTreeExecutionFrame* SourceExecFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(Args.SourceState.GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 	if (!ensure(SourceExecFrame))
 	{
 		return false;
@@ -6625,7 +6614,7 @@ bool FStateTreeExecutionContext::SelectState(const FSelectStateArguments& Args, 
 					const FActiveFrameID CurrentActiveFrameID = SourceStates[FoundActiveStateIndex].GetFrameID();
 					if (CurrentActiveFrameID != CurrentFrameID)
 					{
-						FStateTreeExecutionFrame* ProcessFrame = FindExecutionFrame(CurrentActiveFrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+						const FStateTreeExecutionFrame* ProcessFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(CurrentActiveFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 						if (!ensure(ProcessFrame))
 						{
 							return false;
@@ -6834,7 +6823,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			}
 
 			const FActiveState PreviousSelectedState = OutSelectionResult->SelectedStates.Last();
-			FStateTreeExecutionFrame* PreviousFramePtr = FindExecutionFrame(PreviousSelectedState.GetFrameID(), MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+			FStateTreeExecutionFrame* PreviousFramePtr = FindMutableExecutionFrame(PreviousSelectedState.GetFrameID(), MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 			check(PreviousFramePtr);
 			check(PreviousFramePtr->StateTree == NextStateTree);
 
@@ -6852,7 +6841,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		{
 			// We are building the path toward the desired target.
 			const FActiveFrameID MissingFrameID = InternalArgs.MissingSourceStates.Num() != 0 ? InternalArgs.MissingSourceStates[0].GetFrameID() : InternalArgs.MissingSourceFrameID;
-			FStateTreeExecutionFrame* MissingFramePtr = FindExecutionFrame(MissingFrameID, MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+			FStateTreeExecutionFrame* MissingFramePtr = FindMutableExecutionFrame(MissingFrameID, MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 			check(MissingFramePtr);
 			if (!ensure(MissingFramePtr->StateTree == NextStateTree))
 			{
@@ -6912,12 +6901,12 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	const FStateTreeExecutionFrame* NextParentFrame = nullptr;
 	auto CacheNextFrame = [&NextFrame, &NextParentFrame, &NextFrameID, &Exec, &OutSelectionResult]()
 		{
-			NextFrame = FindExecutionFrame(NextFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+			NextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(NextFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 			check(NextFrame);
 
 	if (OutSelectionResult->SelectedFrames.Num() > 1)
 	{
-		NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 	}
 		};
@@ -7325,22 +7314,22 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 namespace UE::StateTree::ExecutionContext::Private
 {
 	bool PreventRecursionCheck(const FExecutionFrameHandle& LinkStateFrameHandle,
-		TArrayView<const FActiveFrameID> SelectedFrames,
-		TArrayView<const FStateTreeExecutionFrame> ActiveFrames,
-		TArrayView<const FStateTreeExecutionFrame> TemporaryFrames)
+		TConstArrayView<const FActiveFrameID> SelectedFrames,
+		TConstArrayView<const FStateTreeExecutionFrame> ActiveFrames,
+		TConstArrayView<const FStateTreeExecutionFrame> TemporaryFrames)
 	{
 		// Check and prevent recursion.
 		return SelectedFrames.ContainsByPredicate(
 			[&LinkStateFrameHandle, &ActiveFrames, &TemporaryFrames](const FActiveFrameID& FrameID)
 			{
-				const FStateTreeExecutionFrame* Frame = FindExecutionFrame(FrameID, ActiveFrames, TemporaryFrames);
+				const FStateTreeExecutionFrame* Frame = UE::StateTree::ExecutionContext::FindExecutionFrame(FrameID, ActiveFrames, TemporaryFrames);
 				return Frame && Frame->HasRoot(LinkStateFrameHandle);
 			});
 	}
 
 	FStateTreeExecutionFrame* SelectedFrameLinkedFrame(FStateTreeExecutionState& Exec,
 		const bool bShouldCreateNewState,
-		TArrayView<const UE::StateTree::FActiveState> MatchingActiveStates,
+		TConstArrayView<const UE::StateTree::FActiveState> MatchingActiveStates,
 		const FExecutionFrameHandle& LinkStateFrameHandle,
 		const EStateTreeStateSelectionRules StateSelectionRules
 	)
@@ -7468,7 +7457,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 		FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrame(FActiveFrameID(Storage.GenerateUniqueId()), LinkStateFrameHandle, bIsGlobalFrame);
 
 		// Note. Adding to TemporaryFrame can invalidate ParentFrame.
-		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 
 		NewFrame.ExternalDataBaseIndex = NextParentFrame->ExternalDataBaseIndex;
@@ -7650,7 +7639,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		FStateTreeExecutionFrame& NewFrame = OutSelectionResult->MakeAndAddTemporaryFrame(FActiveFrameID(Storage.GenerateUniqueId()), LinkStateFrameHandle, bIsGlobalFrame);
 
 		// Adding to TemporaryFrame can invalidate ParentFrame.
-		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 
 		NewFrame.ExternalDataBaseIndex = ExternalDataBaseIndex;
@@ -7675,10 +7664,10 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	if (bIsNewFrame)
 	{
 		// Adding to TemporaryFrame can invalidate ParentFrame.
-		const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 
-		FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(SelectedFrame->FrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+		FStateTreeExecutionFrame* NextFrame = FindMutableExecutionFrame(SelectedFrame->FrameID, MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextFrame && SelectedFrame == NextFrame);
 
 		// Start global tasks and evaluators temporarily, so that their data is available already during select.
@@ -7718,8 +7707,8 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 		if (bIsNewFrame)
 		{
 			// Adding to TemporaryFrame can invalidate ParentFrame
-			const FStateTreeExecutionFrame* NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
-			FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+			const FStateTreeExecutionFrame* NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+			FStateTreeExecutionFrame* NextFrame = FindMutableExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(Exec.ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
 
 			constexpr EStateTreeRunStatus CompletionStatus = EStateTreeRunStatus::Stopped;
 			StopTemporaryEvaluatorsAndGlobalTasks(NextParentFrame, *NextFrame, CompletionStatus);
@@ -7838,9 +7827,9 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenWithHighes
 	{
 		using namespace UE::StateTree::ExecutionContext::Private;
 		const FStateTreeExecutionFrame* NextParentFrame = OutSelectionResult->SelectedFrames.Num() > 1
-			? FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
+			? UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
 			: nullptr;
-		FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* NextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextFrame);
 
 		for (uint16 ChildState = NextState.ChildrenBegin; ChildState < NextState.ChildrenEnd; ChildState = NextStateTree->States[ChildState].GetNextSibling())
@@ -7913,9 +7902,9 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenAtRandomWe
 	{
 		using namespace UE::StateTree::ExecutionContext::Private;
 		const FStateTreeExecutionFrame* NextParentFrame = OutSelectionResult->SelectedFrames.Num() > 1
-			? FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
+			? UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
 			: nullptr;
-		FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+		const FStateTreeExecutionFrame* NextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextFrame);
 
 		for (uint16 ChildState = NextState.ChildrenBegin; ChildState < NextState.ChildrenEnd; ChildState = NextStateTree->States[ChildState].GetNextSibling())
@@ -8042,9 +8031,9 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 			{
 				using namespace UE::StateTree::ExecutionContext::Private;
 				const FStateTreeExecutionFrame* NextParentFrame = OutSelectionResult->SelectedFrames.Num() > 1
-					? FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
+					? UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames))
 					: nullptr;
-				FStateTreeExecutionFrame* NextFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeArrayView(GetExecState().ActiveFrames), MakeArrayView(OutSelectionResult->TemporaryFrames));
+				const FStateTreeExecutionFrame* NextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(), MakeConstArrayView(GetExecState().ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 				check(NextFrame);
 
 				FCurrentlyProcessedTransitionEventScope TransitionEventScope(*this, SelectedStateTransitionEvent.IsValid() ? SelectedStateTransitionEvent.Get() : nullptr);

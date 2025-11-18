@@ -84,6 +84,12 @@ struct TStateTreeStrongExecutionContext
 		return Storage;
 	}
 
+	/** @return the Temporary Storage. */
+	TSharedPtr<const UE::StateTree::ExecutionContext::ITemporaryStorage> GetTemporaryStorage() const
+	{
+		return TemporaryStorage;
+	}
+
 	/**
 	 * Sends event for the StateTree.
 	 * @return false if the context is not valid or the event could not be sent.
