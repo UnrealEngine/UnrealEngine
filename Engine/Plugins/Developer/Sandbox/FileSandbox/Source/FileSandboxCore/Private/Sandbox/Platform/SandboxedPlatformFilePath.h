@@ -6,6 +6,9 @@
 
 namespace UE::FileSandboxCore
 {
+using FNonSandboxPath = FString;
+using FSandboxPath = FString;
+	
 /** A pair of file paths: a path to the original file and a path to the sandboxed version, if it exists. */
 class FSandboxedPlatformFilePath
 {
@@ -77,13 +80,13 @@ public:
 	}
 
 	/** Get the absolute sandbox path */
-	const FString& GetSandboxPath() const
+	const FSandboxPath& GetSandboxPath() const
 	{
 		return SandboxPath;
 	}
 
 	/** Get the absolute non-sandbox path */
-	const FString& GetNonSandboxPath() const
+	const FNonSandboxPath& GetNonSandboxPath() const
 	{
 		return NonSandboxPath;
 	}
@@ -96,9 +99,9 @@ public:
 private:
 	
 	/** Absolute sandbox path */
-	FString SandboxPath;
+	FSandboxPath SandboxPath;
 
 	/** Absolute non-sandbox path */
-	FString NonSandboxPath;
+	FNonSandboxPath NonSandboxPath;
 };
 }

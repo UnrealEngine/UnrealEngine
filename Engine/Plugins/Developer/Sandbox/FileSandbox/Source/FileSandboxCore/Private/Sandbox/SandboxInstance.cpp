@@ -61,7 +61,7 @@ FSandboxInstance::FSandboxInstance(
 {
 	PlatformFile->Initialize(&InitArgs.GetPlatformFile(), TEXT(""));
 	ReplayChanges(ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles());
-	PlatformFile->OnDeletionStateChanged().AddRaw(this, &FSandboxInstance::OnFileDeletionStateChanged);
+	PlatformFile->OnNonSandboxFileDeleted().AddRaw(this, &FSandboxInstance::OnFileDeletionStateChanged);
 }
 	
 FSandboxInstance::~FSandboxInstance()
@@ -129,15 +129,7 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 
 TArray<FString> FSandboxInstance::GatherChangedFiles() const
 {
-	return PlatformFile->GatherSandboxChangedFilenames([this](const FSandboxedPlatformFilePath& InFilePath)
-	{
-		// TODO DP: Do we need this?
-		/*const FString& NonSandboxPath = InFilePath.GetNonSandboxPath();
-		const FDateTime* ModifiedTime = ManifestContent.PersistedFiles.Find(NonSandboxPath);
-		const bool bHasBeenPersisted = ModifiedTime && PlatformFile->GetTimeStamp(*NonSandboxPath) <= *ModifiedTime;
-		return !bHasBeenPersisted;*/
-		return false;
-	});
+	return PlatformFile->GatherSandboxChangedFilenames();
 }
 
 bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilename) const

@@ -13,9 +13,9 @@ namespace UE::FileSandboxCore
 {
 struct FPersistResult;
 struct FPersistArgs;
-
+	
 DECLARE_MULTICAST_DELEGATE_TwoParams(FDeletionStateChanged, const FSandboxedPlatformFilePath&, bool /* bIsDeleted */);
-
+	
 class FSandboxPlatformFile : public IPlatformFile
 {
 public:
@@ -84,13 +84,16 @@ public:
 	 * Gather all files changes that are currently in the sandbox.
 	 * @return Array of filepaths in no particular order.
 	 */
-	TArray<FString> GatherSandboxChangedFilenames(TFunctionRef<bool(const FSandboxedPlatformFilePath& InFile)> InShouldSkipFile = [](auto){ return true; }) const;
+	TArray<FString> GatherSandboxChangedFilenames() const;
 	
 	/** @return Whether the given package file was deleted and exists on non sandbox path. */
 	bool DeletedPackageExistsInNonSandbox(FString InFilename) const;
 
-	/** Invoked when a file is deleted. */
-	FDeletionStateChanged& OnDeletionStateChanged() { return OnFileDeletedDelegate; }
+	/**
+	 * Invoked when a file from a non-sandbox path is deleted, i.e. a file that existed before the sandbox is deleted.
+	 * Specifically: NOT invoked for files that were added during sandbox, and then deleted again.
+	 */
+	FDeletionStateChanged& OnNonSandboxFileDeleted() { return OnNonSandboxFileDeletedDelegate; }
 	
 private:
 	
@@ -128,10 +131,12 @@ private:
 	/** Resolve the given path to its non-sandbox path (if any) from an absolute filename */
 	FSandboxedPlatformFilePath FromSandboxPath_Absolute(FString InFilename) const;
 
-	/** Check whether the given absolute sandbox path has been explicitly deleted from the sandbox */
+	/** @return Whether a file or directory that existed in the non-sandbox has been explicitly deleted by the sandbox. */
 	bool IsPathDeleted(const FSandboxedPlatformFilePath& InPath) const;
-	/** Set whether the given absolute sandbox path has been explicitly deleted from the sandbox */
-	void SetPathDeleted(const FSandboxedPlatformFilePath& InPath, const bool bIsDeleted);
+	/** Set that the non-sandbox file or directory is explicitly deleted by the sandbox. */
+	void MarkPathDeleted(const FSandboxedPlatformFilePath& InPath);
+	/** Clears the deletion state. The file or directory is no longer explicitly deleted by the sandbox. */
+	void ClearPathDeleted(const FSandboxedPlatformFilePath& InPath);
 
 	/** Notify that a file has been explicitly deleted from the sandbox */
 	void NotifyFileDeleted(const FSandboxedPlatformFilePath& InPath);
@@ -144,7 +149,7 @@ private:
 
 #if WITH_EDITOR
 	/** Called when a file in a sandbox directory changes on disk */
-	void OnDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath);
+	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath);
 #endif
 
 	/** Copy file using source control (if enabled) */
@@ -168,13 +173,21 @@ private:
 	/** Critical section protecting concurrent access to SandboxMountPoints */
 	mutable FCriticalSection SandboxMountPointsCS;
 
-	/** Set of absolute sandbox paths that have been explicitly deleted from the sandbox and shouldn't fallback to the non-sandbox items */
-	TSet<FSandboxedPlatformFilePath> DeletedSandboxPaths;
+	/**
+	 * Set of absolute paths (file or directory) that have been explicitly deleted by the sandbox, 
+	 * i.e. when persisting these files should be deleted from the non-sandbox.
+	 * 
+	 * This contains the absolute path to the non-sandbox file or directory.
+	 */
+	TSet<FSandboxPath> DeletedSandboxPaths;
 	/** Critical section protecting concurrent access to DeletedSandboxPaths */
 	mutable FCriticalSection DeletedSandboxPathsCS;
 	
-	/** Invoked when a file is deleted. */
-	FDeletionStateChanged OnFileDeletedDelegate;
+	/**
+	 * Invoked when a file from a non-sandbox path is deleted, i.e. a file that existed before the sandbox is deleted.
+	 * Specifically: NOT invoked for files that were added during sandbox, and then deleted again.
+	 */
+	FDeletionStateChanged OnNonSandboxFileDeletedDelegate;
 };
 }
 
