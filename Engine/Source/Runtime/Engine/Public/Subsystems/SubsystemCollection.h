@@ -98,7 +98,7 @@ protected:
 	UObject* GetOuter() const { return Outer; }
 
 	/** Adds a subsystem to the collection and initializes it */
-	ENGINE_API virtual USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
+	ENGINE_API USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
 
 	/** Add and initialize many subsystems at once, handling dependencies between them as with Initialize */
 	ENGINE_API void AddAndInitializeSubsystems(TConstArrayView<UClass*> SubsystemClasses);
@@ -108,6 +108,13 @@ protected:
 
 	// True if we're adding subsystems either from Initialize or piecemeal
 	[[nodiscard]] bool IsPopulating() const;
+
+	/* Hooks for subclasses such as FWorldSubsystemCollection */
+	// Called after a subsystem has been initialized and added to the collection
+	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) { }
+
+	// Called before a subsystem is de-initialized and remove from the collection 
+	virtual void OnPreRemoveSubsystem(TNonNullPtr<USubsystem> Subsystem) { }
 
 private:
 

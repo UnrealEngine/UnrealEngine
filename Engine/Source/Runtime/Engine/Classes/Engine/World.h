@@ -904,10 +904,12 @@ struct FDeferredComponentMoveData
 class FWorldSubsystemCollection : public FObjectSubsystemCollection<UWorldSubsystem>
 {
 public:
+	using Super = FObjectSubsystemCollection<UWorldSubsystem>;
+
 	FWorldSubsystemCollection();
 	virtual ~FWorldSubsystemCollection();
 private:
-	virtual USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass) override;
+	virtual void OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem) override;
 
 };
 

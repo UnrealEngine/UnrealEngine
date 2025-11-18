@@ -43,6 +43,11 @@ struct FSubsystemCollectionInitialization
 	// Value is the concrete class that will be returned
 	// So when key == value, this is a concrete class we intend to initialize
 	TMap<UClass*, UClass*> ClassMap;
+
+	// List of classes to be initialized. Classes may be initialized before we reach them in the queue via
+	// re-entrancy.
+	// We also may add more classes to the queue from re-entrancy, e.g. loading modules.
+	TArray<UClass*> Queue;
 };
 
 FSubsystemCollectionBase::FSubsystemCollectionBase()
@@ -365,6 +370,7 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 			continue;
 		}
 		LocalInitialization.ClassMap.Add(Class, Class);
+		LocalInitialization.Queue.Add(Class);
 	}
 
 	// Store a map of classes we intend to initialize for re-entrant calls to GetSubsystem 
@@ -392,16 +398,32 @@ void FSubsystemCollectionBase::AddAndInitializeSubsystems(TConstArrayView<UClass
 		}
 	}
 
-	// Only mark ourselves as populating now - some subsystems call GetSubsystem in their ShouldCreateSubsystem 
-	TGuardValue PopulatingGuard(Initialization, &LocalInitialization);
-	for (TPair<UClass*, UClass*> Pair : LocalInitialization.ClassMap)
+	// If we're re-entering initialization (e.g. loading a module during subsystem initialization) then add
+	// our classes to the existing set/queue and allow the outer loop to do the creation
+	if (Initialization)
 	{
-		// Only initialize the requested classes, other keys are for finding via the inheritence hierarchy 
-		// with re-entrant calls to GetSubsystem
-		// Skip creation if we created the subsystem re-entrantly
-		if (Pair.Key == Pair.Value && !SubsystemMap.Contains(Pair.Key))
+		for (const TPair<UClass*, UClass*>& Pair : LocalInitialization.ClassMap)
 		{
-			AddAndInitializeValidatedSubsystem(Pair.Key);
+			if (!Initialization->ClassMap.Contains(Pair.Key))
+			{
+				Initialization->ClassMap.Add(Pair.Key, Pair.Value);	
+			}
+		}
+		Initialization->Queue.Append(LocalInitialization.Queue);
+	}
+	else 
+	{
+		// Only mark ourselves as populating now - some subsystems call GetSubsystem in their ShouldCreateSubsystem 
+		TGuardValue PopulatingGuard(Initialization, &LocalInitialization);
+		for (TPair<UClass*, UClass*> Pair : LocalInitialization.ClassMap)
+		{
+			// Only initialize the requested classes, other keys are for finding via the inheritence hierarchy 
+			// with re-entrant calls to GetSubsystem
+			// Skip creation if we created the subsystem re-entrantly
+			if (Pair.Key == Pair.Value && !SubsystemMap.Contains(Pair.Key))
+			{
+				AddAndInitializeValidatedSubsystem(Pair.Key);
+			}
 		}
 	}
 }
@@ -467,6 +489,8 @@ USubsystem* FSubsystemCollectionBase::AddAndInitializeValidatedSubsystem(UClass*
 		}
 	}
 
+	OnSubsystemAdded(Subsystem);
+
 	return Subsystem;
 }
 
@@ -478,6 +502,8 @@ void FSubsystemCollectionBase::RemoveAndDeinitializeSubsystem(USubsystem* Subsys
 	check(Subsystem == SubsystemFound);
 
 	const UClass* SubsystemClass = Subsystem->GetClass();
+
+	OnPreRemoveSubsystem(Subsystem);
 
 	TArray<UClass*> ClassesToRemove;
 

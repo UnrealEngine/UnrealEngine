@@ -739,15 +739,11 @@ void FWorldPartitionEvents::BroadcastWorldPartitionUninitialized(UWorld* InWorld
 FWorldSubsystemCollection::FWorldSubsystemCollection() = default;
 FWorldSubsystemCollection::~FWorldSubsystemCollection() = default;
 
-USubsystem* FWorldSubsystemCollection::AddAndInitializeSubsystem(UClass* SubsystemClass)
+void FWorldSubsystemCollection::OnSubsystemAdded(TNonNullPtr<USubsystem> Subsystem)
 {
-	USubsystem* Subsystem = FObjectSubsystemCollection<UWorldSubsystem>::AddAndInitializeSubsystem(SubsystemClass);
-	if (!Subsystem)
-	{
-		return nullptr;
-	}
+	Super::OnSubsystemAdded(Subsystem);
 
-	UWorldSubsystem* WorldSubsystem = CastChecked<UWorldSubsystem>(Subsystem);
+	UWorldSubsystem* WorldSubsystem = CastChecked<UWorldSubsystem>(Subsystem.Get());
 	UWorld* World = CastChecked<UWorld>(GetOuter());
 
 	//run relevant functions we may have missed if we are initialized after the world has set up
@@ -762,7 +758,6 @@ USubsystem* FWorldSubsystemCollection::AddAndInitializeSubsystem(UClass* Subsyst
 		WorldSubsystem->OnWorldBeginPlay(*World);
 		WorldSubsystem->EnsureHasCalledBeginPlay();
 	}
-	return Subsystem;
 }
 
 
