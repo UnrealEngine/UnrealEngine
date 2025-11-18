@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 
+class FString;
+
 namespace UE::FileSandboxCore
 {
 enum class ENewSandboxErrorReason : uint8
@@ -15,7 +17,10 @@ enum class ENewSandboxErrorReason : uint8
 	IOError,
 
 	/** Dummy error code for initializing to a deterministic value. */
-	Unspecified
+	Unspecified,
+
+	/** ADD NEW MEMBERS ABOVE. Not a real reason. */
+	Count
 };
 
 /** Explains why a new sandbox could not be created. */ 
@@ -23,4 +28,7 @@ struct FNewSandboxError
 {
 	ENewSandboxErrorReason Reason = ENewSandboxErrorReason::Unspecified;
 };
+
+/** @return Error reason converted to a string. */
+FILESANDBOXCORE_API FString LexToString(ENewSandboxErrorReason InReason);
 }
