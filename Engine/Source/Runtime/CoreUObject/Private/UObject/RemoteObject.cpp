@@ -975,6 +975,17 @@ namespace UE::CoreUObject::Private
 			{
 				return FRemoteObjectHandlePrivate(Obj);
 			}
+			else if (const FRemoteObjectStub* const FoundStub = ObjectMaps->FindRemoteObjectStub(ObjectId))
+			{
+				return FRemoteObjectHandlePrivate(FoundStub);
+			}
+			else if (!Obj && ObjectId.IsLocal())
+			{
+				// If we don't have an existing stub or object, and the ID is local, we can assume
+				// the object was never migrated or referenced by another server and is now destroyed.
+				// Create a null handle instead of using the RemoteId because there's no remote object to find.
+				return FRemoteObjectHandlePrivate(Obj);
+			}
 			else if (FRemoteObjectStub* Stub = ObjectMaps->FindOrAddRemoteObjectStub(ObjectId))
 			{
 				return FRemoteObjectHandlePrivate(Stub);
