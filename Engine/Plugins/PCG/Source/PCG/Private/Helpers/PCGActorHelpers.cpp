@@ -3,6 +3,7 @@
 #include "Helpers/PCGActorHelpers.h"
 
 #include "PCGComponent.h"
+#include "PCGIsolatedActor.h"
 #include "PCGManagedResource.h"
 #include "PCGModule.h"
 #include "Elements/PCGSplineMeshParams.h"
@@ -865,4 +866,27 @@ int UPCGActorHelpers::ComputeHashFromActorTagsAndReference(const AActor* InActor
 	}
 
 	return Result;
+}
+
+TArray<APCGIsolatedActor*> UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(const AActor* InActor)
+{
+	TArray<APCGIsolatedActor*> IsolatedActors;
+
+	if (InActor)
+	{
+		TSoftObjectPtr<const AActor> ActorPtr(InActor);
+
+		ForEachActorInWorld(InActor->GetWorld(), APCGIsolatedActor::StaticClass(), [&IsolatedActors, &ActorPtr](AActor* IsolatedActorCandidate)
+		{
+			APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(IsolatedActorCandidate);
+			if (IsolatedActor && IsolatedActor->Origin == ActorPtr)
+			{
+				IsolatedActors.Add(IsolatedActor);
+			}
+
+			return true;
+		});
+	}
+
+	return IsolatedActors;
 }

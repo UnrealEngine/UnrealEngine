@@ -3,6 +3,7 @@
 #include "Elements/PCGActorSelector.h"
 
 #include "PCGComponent.h"
+#include "PCGIsolatedActor.h"
 #include "PCGModule.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
@@ -233,6 +234,44 @@ namespace PCGActorSelector
 			for (int32 i = 0; i < InitialCount; ++i)
 			{
 				ActorsToCheck[i]->GetAttachedActors(ActorsToCheck, /*bResetArray=*/ false, /*bRecursivelyIncludeAttachedActors=*/ true);
+			}
+		}
+
+		if (Settings.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
+		{
+			int ActorIndex = 0;
+			while (ActorIndex < ActorsToCheck.Num())
+			{
+				TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(ActorsToCheck[ActorIndex]);
+
+				if (Settings.IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Include)
+				{
+					++ActorIndex;
+
+					if (IsolatedActors.Num() > 0)
+					{
+						AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+						ActorsToCheck.Insert(IsolatedActorsPtr, IsolatedActors.Num(), ActorIndex);
+						ActorIndex += IsolatedActors.Num();
+					}
+				}
+				else if (Settings.IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Only)
+				{
+					if (IsolatedActors.IsEmpty())
+					{
+						ActorsToCheck.RemoveAt(ActorIndex);
+					}
+					else
+					{
+						ActorsToCheck[ActorIndex++] = IsolatedActors[0];
+						if (IsolatedActors.Num() > 1)
+						{
+							AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+							ActorsToCheck.Insert(IsolatedActorsPtr + 1, IsolatedActors.Num() - 1, ActorIndex);
+							ActorIndex += IsolatedActors.Num() - 1;
+						}
+					}
+				}
 			}
 		}
 
@@ -517,7 +556,7 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 			for (AActor* Current : ActorsToCheck)
 			{
 				// TempActorComponents is reset in GetComponents
-				InActor->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
+				Current->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
 				ActorComponents.Append(TempActorComponents);
 			}
 		}

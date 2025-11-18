@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGCustomVersion.h"
+#include "PCGIsolatedActor.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
 #include "PCGTrackingManager.h"
@@ -523,6 +524,18 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 				
 				FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, std::move(Key), Settings->ActorSelector.bMustOverlapSelf);
+			}
+
+			// Any isolated actors should also be dynamically tracked.
+			if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
+			{
+				for (AActor* FoundActor : Context->FoundActors)
+				{
+					if (APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(FoundActor))
+					{
+						FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, FPCGSelectionKey::CreateFromObjectPtr(IsolatedActor), /*bIsCulled=*/false);
+					}
+				}
 			}
 #endif // WITH_EDITOR
 		}
@@ -1103,6 +1116,17 @@ void FPCGDataFromActorElement::GetDependenciesCrc(const FPCGGetDependenciesCrcPa
 						
 						Crc.Combine(UPCGActorHelpers::ComputeHashFromActorTagsAndReference(Owner, /*bIncludeTags=*/true, bOutputActorReference));
 					}
+				}
+			}
+
+			// Include isolated actors when relevant.
+			// @todo_pcg : is this a good idea if this isn't on the GT?
+			if (Settings->ActorSelector.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore && ComponentToCheck)
+			{
+				TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(ComponentToCheck->GetOwner());
+				for (APCGIsolatedActor* IsolatedActor : IsolatedActors)
+				{
+					Crc.Combine(GetTypeHash(IsolatedActor->GetPathName()));
 				}
 			}
 		}

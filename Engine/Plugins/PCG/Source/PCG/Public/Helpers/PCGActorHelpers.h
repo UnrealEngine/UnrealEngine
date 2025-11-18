@@ -20,6 +20,7 @@
 #define UE_API PCG_API
 
 class AActor;
+class APCGIsolatedActor;
 struct FPCGContext;
 class UActorComponent;
 class UDataLayerInstance;
@@ -257,6 +258,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	static UPackage* CreatePreviewPackage(ULevel* InLevel, const FString& InActorName);
 #endif
+
+	/** Returns all isolated actors that originate from the given actor. */
+	static TArray<APCGIsolatedActor*> GetIsolatedActorsOriginatingFrom(const AActor* InActor);
 };
 
 #undef UE_API

@@ -56,6 +56,17 @@ enum class EPCGActorFilter : uint8
 	FromInput
 };
 
+UENUM()
+enum class EPCGIsolatedActorIncludeFlag : uint8
+{
+	/** Ignores isolated actors that stem from the selection. */
+	Ignore,
+	/** Includes isolated actors that were extracted from the selection. */
+	Include,
+	/** Returns only isolated actors extracted from the original selection. */
+	Only,
+};
+
 /**
  * Base struct to extend FPCGSelectionKey to allow more fine grained and custom selection
  */
@@ -215,6 +226,9 @@ struct FPCGActorSelectorSettings
 	/** Whether to consider child actors. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (EditCondition = "bShowIncludeChildren && ActorFilter!=EPCGActorFilter::AllWorldActors", EditConditionHides))
 	bool bIncludeChildren = false;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings")
+	EPCGIsolatedActorIncludeFlag IncludeIsolatedActors = EPCGIsolatedActorIncludeFlag::Ignore;
 
 	/** Enables/disables fine-grained actor filtering options. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Actor Selector Settings", meta = (PCG_NotOverridable, EditCondition = "ActorFilter!=EPCGActorFilter::AllWorldActors && bIncludeChildren", EditConditionHides))
