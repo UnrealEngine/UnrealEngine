@@ -63,8 +63,23 @@ TSharedRef<SDockTab> FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolT
 	return DockTab;
 }
 
+bool FInstanceDataObjectFixupToolModule::IsDataRecoveryToolEnabled() const
+{
+	if (const IConsoleVariable* CVarEnableDataRecoveryTool = IConsoleManager::Get().FindConsoleVariable(TEXT("IDO.EnableDataRecoveryTool")))
+	{
+		return CVarEnableDataRecoveryTool->GetBool();
+	}
+
+	return false;
+}
+
 void FInstanceDataObjectFixupToolModule::CreateDataRecoveryToolDialog(const TOptional<FTopLevelAssetPath>& ClassPath) const
 {
+	if (!IsDataRecoveryToolEnabled())
+	{
+		return;
+	}
+
 	RegisterTabSpawners(ClassPath);
 
 	if (const TSharedPtr<SDockTab> DockTab = FGlobalTabmanager::Get()->TryInvokeTab(DataRecoveryToolDialogName))
