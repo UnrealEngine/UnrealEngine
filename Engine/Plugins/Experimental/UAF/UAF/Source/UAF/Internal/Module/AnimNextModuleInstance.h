@@ -173,6 +173,22 @@ private:
 	// Accesses value of the specified variable via the proxy double-buffer. Called from any thread.
 	EPropertyBagResult WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction);
 
+	// Access a variable's value given its reference via a raw memory view.
+	// This performs non-recursive locks on the system instance to ensure that concurrent access is respected, so care must be taken calling this from
+	// animation worker tasks as deadlocks can occur.
+	// Type must match strictly, no conversions are performed.
+	// @param	InVariable			The variable to get the value of
+	// @param	InType				The type of the variable
+	// @param	InFunction			Function that will be called if no errors occur
+	// @return see EPropertyBagResult
+	EPropertyBagResult ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction);
+
+	// Access the supplied system component for reading. Component will not be lazily created.
+	// @param	InComponentType		The type of the component we want ot access
+	// @param	InFunction			Function that will be called to access the struct
+	// @return true if the struct was available, otherwise false
+	bool ReadComponentFromExternal(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction);
+
 private:
 	friend UE::UAF::FSystemReference;
 	friend FUAFWeakSystemReference;
@@ -207,6 +223,9 @@ private:
 
 	// Lock to ensure proxy access is thread safe
 	FRWLock ProxyLock;
+
+	// Lock guarding against gross concurrent access via system references (safety only: should rarely contend if dependencies are set correctly)
+	FRWLock SystemReferenceLock;
 
 	// Proxy public variables, double-buffered
 	UPROPERTY(Transient)

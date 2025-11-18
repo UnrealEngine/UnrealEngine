@@ -32,7 +32,6 @@ void FUAFAssetInstance::CopyDefaultComponents()
 
 void FUAFAssetInstance::BindDefaultComponents()
 {
-	Components = GetAsset<UAnimNextRigVMAsset>()->Components;
 	for (TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
 	{
 		FUAFAssetInstanceComponent& Component = InstancedStruct.GetMutable<FUAFAssetInstanceComponent>();

@@ -24,6 +24,7 @@ struct FAnimNextModuleAnimGraphComponent;
 struct FStructView;
 struct FAnimNextModuleInjectionComponent;
 struct FRigUnit_GetPostProcessAnimation;
+struct FEntitySkeletalAnimationStackComponent;
 
 namespace UE::UAF
 {
@@ -105,6 +106,7 @@ private:
 	friend UE::UAF::Editor::FAnimNextGraphDetails;
 	friend FRigUnit_GetPostProcessAnimation;
 	friend UE::UAF::AnimGraph::FAnimNextAnimGraphModule;
+	friend FEntitySkeletalAnimationStackComponent;
 };
 
 #undef UE_API

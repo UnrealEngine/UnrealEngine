@@ -48,7 +48,8 @@ namespace UE::UAF
 		FCoreDelegates::OnEnginePreExit.Remove(DataRegistryPreExitHandle);
 		DataRegistryPreExitHandle.Reset();
 
-		if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+		if (!GAnimationDataRegistry->GCComponentKeysToCleanup.IsEmpty() ||
+			!GAnimationDataRegistry->GCMeshKeysToCleanup.IsEmpty())
 		{
 			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
 
@@ -69,7 +70,8 @@ void FDataRegistry::OnPreExit()
 {
 	checkf(GAnimationDataRegistry, TEXT("Animation Data Registry is not instanced. It is only valid to access this while the engine module is loaded."));
 
-	if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+	if (!GAnimationDataRegistry->GCComponentKeysToCleanup.IsEmpty() ||
+		!GAnimationDataRegistry->GCMeshKeysToCleanup.IsEmpty())
 	{
 		GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
 
@@ -93,9 +95,11 @@ FDataRegistry* FDataRegistry::Get()
 	// Compact the registry on GC
 	if (GAnimationDataRegistry)
 	{
-		FRWScopeLock Lock(GAnimationDataRegistry->SkeletalMeshReferencePosesLock, SLT_Write);
+		FRWScopeLock ComponentLock(GAnimationDataRegistry->SkeletalMeshComponentReferencePosesLock, SLT_Write);
+		FRWScopeLock MeshLock(GAnimationDataRegistry->SkeletalMeshReferencePosesLock, SLT_Write);
 
-		if (GAnimationDataRegistry->SkeletalMeshReferencePoses.IsEmpty())
+		if (GAnimationDataRegistry->SkeletalMeshComponentReferencePoses.IsEmpty() &&
+			GAnimationDataRegistry->SkeletalMeshReferencePoses.IsEmpty())
 		{
 			// Nothing to clean up
 			return;
@@ -103,7 +107,8 @@ FDataRegistry* FDataRegistry::Get()
 
 		// Start our cleanup
 		// If cleanup was already in progress, we purge whatever remains (shouldn't happen unless we force GC to run)
-		if (!GAnimationDataRegistry->GCKeysToCleanup.IsEmpty())
+		if (!GAnimationDataRegistry->GCComponentKeysToCleanup.IsEmpty() ||
+			!GAnimationDataRegistry->GCMeshKeysToCleanup.IsEmpty())
 		{
 			GAnimationDataRegistry->RunGCCleanup(INDEX_NONE);
 		}
@@ -114,8 +119,10 @@ FDataRegistry* FDataRegistry::Get()
 		}
 
 		// Copy our keys into a temporary array, we'll process them in small batches over time
-		GAnimationDataRegistry->SkeletalMeshReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCKeysToCleanup);
-		GAnimationDataRegistry->GCKeysProcessedIndex = 0;
+		GAnimationDataRegistry->SkeletalMeshReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCMeshKeysToCleanup);
+		GAnimationDataRegistry->SkeletalMeshComponentReferencePoses.GenerateKeyArray(GAnimationDataRegistry->GCComponentKeysToCleanup);
+		GAnimationDataRegistry->GCComponentKeysProcessedIndex = 0;
+		GAnimationDataRegistry->GCMeshKeysProcessedIndex = 0;
 
 		const float TickerDelay = 0.0f;
 		GAnimationDataRegistry->GCCleanupTickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("UAF DataRegistry Post-GC Cleanup"), TickerDelay, GCCleanupTicker);
@@ -126,7 +133,7 @@ bool FDataRegistry::GCCleanupTicker(float DeltaTime)
 {
 	bool bIsDone;
 	{
-		FRWScopeLock Lock(GAnimationDataRegistry->SkeletalMeshReferencePosesLock, SLT_Write);
+		FRWScopeLock Lock(GAnimationDataRegistry->SkeletalMeshComponentReferencePosesLock, SLT_Write);
 		bIsDone = GAnimationDataRegistry->RunGCCleanup(CVar_GCCleanupTimeBudget.GetValueOnAnyThread());
 	}
 
@@ -146,15 +153,15 @@ bool FDataRegistry::RunGCCleanup(double TimeBudget)
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	while (GCKeysProcessedIndex < GCKeysToCleanup.Num())
+	while (GCComponentKeysProcessedIndex < GCComponentKeysToCleanup.Num())
 	{
-		const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentKey = GCKeysToCleanup[GCKeysProcessedIndex];
+		const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentKey = GCComponentKeysToCleanup[GCComponentKeysProcessedIndex];
 		if (SkeletalMeshComponentKey.ResolveObjectPtr() == nullptr)
 		{
-			SkeletalMeshReferencePoses.Remove(SkeletalMeshComponentKey);
+			SkeletalMeshComponentReferencePoses.Remove(SkeletalMeshComponentKey);
 		}
 
-		GCKeysProcessedIndex++;
+		GCComponentKeysProcessedIndex++;
 
 		if ((FPlatformTime::Seconds() - StartTime) > TimeBudget)
 		{
@@ -162,11 +169,30 @@ bool FDataRegistry::RunGCCleanup(double TimeBudget)
 		}
 	}
 
-	if (GCKeysProcessedIndex == GCKeysToCleanup.Num())
+	while (GCMeshKeysProcessedIndex < GCMeshKeysToCleanup.Num())
+	{
+		const TObjectKey<USkeletalMesh>& SkeletalMeshKey = GCMeshKeysToCleanup[GCMeshKeysProcessedIndex];
+		if (SkeletalMeshKey.ResolveObjectPtr() == nullptr)
+		{
+			SkeletalMeshReferencePoses.Remove(SkeletalMeshKey);
+		}
+
+		GCMeshKeysProcessedIndex++;
+
+		if ((FPlatformTime::Seconds() - StartTime) > TimeBudget)
+		{
+			break;
+		}
+	}
+
+	if (GCComponentKeysProcessedIndex == GCComponentKeysToCleanup.Num() &&
+		GCMeshKeysProcessedIndex == GCMeshKeysToCleanup.Num())
 	{
 		// We are done
-		GCKeysToCleanup.Empty();
-		GCKeysProcessedIndex = 0;
+		GCComponentKeysToCleanup.Empty();
+		GCMeshKeysToCleanup.Empty();
+		GCComponentKeysProcessedIndex = 0;
+		GCMeshKeysProcessedIndex = 0;
 		return true;
 	}
 
@@ -188,10 +214,10 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 	const uint32 KeyHash = GetTypeHash(Key);
 
 	{
-		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_Write);
 
 		// First check if another thread grabbed the write lock before us to do the same work
-		if (const FReferencePoseData* ExistingPoseData = SkeletalMeshReferencePoses.FindByHash(KeyHash, Key))
+		if (const FReferencePoseData* ExistingPoseData = SkeletalMeshComponentReferencePoses.FindByHash(KeyHash, Key))
 		{
 			// Another thread beat us to it, discard the work we did and re-use what is cached
 			return ExistingPoseData->AnimationDataHandle;
@@ -200,7 +226,36 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 		// Only register the delegate if we are the one to add to the map
 		FDelegateHandle DelegateHandle = SkeletalMeshComponent->RegisterOnLODRequiredBonesUpdate_Member(FOnLODRequiredBonesUpdate::CreateRaw(this, &FDataRegistry::OnLODRequiredBonesUpdate));
 
-		SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
+		SkeletalMeshComponentReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
+	}
+
+	return Handle;
+}
+
+FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMesh* SkeletalMesh)
+{
+	FDataHandle Handle = AllocateData<FAnimNextReferencePose>(1);
+
+	FAnimNextReferencePose& AnimationReferencePose = Handle.GetRef<FAnimNextReferencePose>();
+
+	FGenerationTools::GenerateReferencePose(nullptr, SkeletalMesh, AnimationReferencePose);
+
+	// register even if it fails to generate (register an empty ref pose)
+
+	const TObjectKey<USkeletalMesh> Key(SkeletalMesh);
+	const uint32 KeyHash = GetTypeHash(Key);
+
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+
+		// First check if another thread grabbed the write lock before us to do the same work
+		if (const FReferencePoseData* ExistingPoseData = SkeletalMeshReferencePoses.FindByHash(KeyHash, Key))
+		{
+			// Another thread beat us to it, discard the work we did and re-use what is cached
+			return ExistingPoseData->AnimationDataHandle;
+		}
+		
+		SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, FDelegateHandle()));
 	}
 
 	return Handle;
@@ -217,9 +272,9 @@ FDataHandle FDataRegistry::GetOrGenerateReferencePose(USkeletalMeshComponent* Sk
 	FDataHandle ReturnHandle;
 
 	{
-		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_ReadOnly);
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_ReadOnly);
 
-		if (const FReferencePoseData* ReferencePoseData = SkeletalMeshReferencePoses.Find(SkeletalMeshComponent))
+		if (const FReferencePoseData* ReferencePoseData = SkeletalMeshComponentReferencePoses.Find(SkeletalMeshComponent))
 		{
 			ReturnHandle = ReferencePoseData->AnimationDataHandle;
 		}
@@ -233,21 +288,50 @@ FDataHandle FDataRegistry::GetOrGenerateReferencePose(USkeletalMeshComponent* Sk
 	return ReturnHandle;
 }
 
+
+FDataHandle FDataRegistry::GetOrGenerateReferencePose(USkeletalMesh* SkeletalMesh)
+{
+	FDataHandle ReturnHandle;
+
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_ReadOnly);
+
+		if (const FReferencePoseData* ReferencePoseData = SkeletalMeshReferencePoses.Find(SkeletalMesh))
+		{
+			ReturnHandle = ReferencePoseData->AnimationDataHandle;
+		}
+	}
+	
+	if (ReturnHandle.IsValid() == false)
+	{
+		ReturnHandle = RegisterReferencePose(SkeletalMesh);
+	}
+
+	return ReturnHandle;
+}
+
 void FDataRegistry::RemoveReferencePose(USkeletalMeshComponent* SkeletalMeshComponent)
 {
 	if (SkeletalMeshComponent != nullptr)
 	{
-		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_Write);
 
 		FReferencePoseData ReferencePoseData;
-		if (SkeletalMeshReferencePoses.RemoveAndCopyValue(SkeletalMeshComponent, ReferencePoseData))
+		if (SkeletalMeshComponentReferencePoses.RemoveAndCopyValue(SkeletalMeshComponent, ReferencePoseData))
 		{
 			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(ReferencePoseData.DelegateHandle);
 		}
 	}
 }
 
-
+void FDataRegistry::RemoveReferencePose(USkeletalMesh* SkeletalMesh)
+{
+	if (SkeletalMesh != nullptr)
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+		SkeletalMeshReferencePoses.Remove(SkeletalMesh);
+	}
+}
 
 void FDataRegistry::RegisterData(const FName& Id, const FDataHandle& AnimationDataHandle)
 {
@@ -311,20 +395,26 @@ void FDataRegistry::FreeAllocatedBlock(Private::FAllocatedBlock* AllocatedBlock)
 // Remove any ReferencePoses and unregister all the SkeletalMeshComponent delegates (if any still alive)
 void FDataRegistry::ReleaseReferencePoseData()
 {
-	FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
-
-	for (auto Iter = GAnimationDataRegistry->SkeletalMeshReferencePoses.CreateIterator(); Iter; ++Iter)
 	{
-		const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
-		const FReferencePoseData& ReferencePoseData = Iter.Value();
+		FRWScopeLock Lock(SkeletalMeshComponentReferencePosesLock, SLT_Write);
 
-		if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshComponentPtr.ResolveObjectPtr())
+		for (auto Iter = GAnimationDataRegistry->SkeletalMeshComponentReferencePoses.CreateIterator(); Iter; ++Iter)
 		{
-			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(ReferencePoseData.DelegateHandle);
-		}
-	}
+			const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
+			const FReferencePoseData& ReferencePoseData = Iter.Value();
 
-	SkeletalMeshReferencePoses.Empty();
+			if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshComponentPtr.ResolveObjectPtr())
+			{
+				SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(ReferencePoseData.DelegateHandle);
+			}
+		}
+
+		SkeletalMeshComponentReferencePoses.Empty();
+	}
+	{
+		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
+		SkeletalMeshReferencePoses.Empty();
+	}
 }
 
 } // end namespace UE::UAF

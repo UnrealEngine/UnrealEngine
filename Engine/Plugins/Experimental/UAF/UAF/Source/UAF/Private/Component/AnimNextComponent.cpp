@@ -24,6 +24,11 @@ void UAnimNextComponent::OnRegister()
 		check(!SystemReference.IsValid());
 
 		SystemReference = FSystemReference(Asset, this, InitMethod);
+
+#if WITH_EDITOR
+		SystemReference.RunInitialTickInEditor();
+#endif
+
 #if UE_ENABLE_DEBUG_DRAWING
 		SystemReference.ShowDebugDrawing(bShowDebugDrawing);
 #endif

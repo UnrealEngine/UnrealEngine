@@ -38,7 +38,7 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 			UActorComponent* FoundComponent = Owner->FindComponentByClass(ComponentType);
 			Reference.QueueTask(NAME_None, [FoundComponent, InScriptStruct](const UE::UAF::FModuleTaskContext& InContext)
 			{
-				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFModuleInstanceComponent& InComponent)
+				InContext.TryAccessComponent(InScriptStruct, [FoundComponent](FUAFAssetInstanceComponent& InComponent)
 				{
 					static_cast<FAnimNextActorComponentReferenceComponent&>(InComponent).Component = FoundComponent;
 				});

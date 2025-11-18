@@ -262,17 +262,6 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 		{
 			SetEnabled(false);
 		}
-#if WITH_EDITOR
-		else if(World)
-		{
-			// In editor worlds we run a linearized 'initial tick' to ensure we generate an initial output pose, as these worlds dont always tick
-			if( World->WorldType == EWorldType::Editor ||
-				World->WorldType == EWorldType::EditorPreview)
-			{
-				FModuleEventTickFunction::InitializeAndRunModule(*this);
-			}
-		}
-#endif
 	}
 }
 
@@ -553,6 +542,31 @@ EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVa
 		InFunction(Data);
 	}
 	return Result;
+}
+
+EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
+{
+	FReadScopeLock Lock(SystemReferenceLock);
+
+	TArrayView<uint8> Data;
+	EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, Data);
+	if (Result == EPropertyBagResult::Success)
+	{
+		InFunction(Data);
+	}
+	return Result;
+}
+
+bool FAnimNextModuleInstance::ReadComponentFromExternal(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction)
+{
+	FReadScopeLock Lock(SystemReferenceLock);
+
+	if (const FUAFAssetInstanceComponent* Component = TryGetComponent(InComponentType))
+	{
+		InFunction(FConstStructView(InComponentType, (uint8*)Component));
+		return true;
+	}
+	return false;
 }
 
 void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime)

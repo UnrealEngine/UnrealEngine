@@ -28,6 +28,7 @@ namespace UE::UAF
 	struct FUAFTrace;
 	struct FInstanceTaskContext;
 	struct FVariableOverridesCollection;
+	struct FEntitySkeletalAnimationStackTrait;
 }
 
 // Base struct for instances of UAF assets
@@ -326,6 +327,7 @@ protected:
 	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
+	friend UE::UAF::FEntitySkeletalAnimationStackTrait;
 
 	void SetDebugName(FName Name)
 	{

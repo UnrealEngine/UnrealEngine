@@ -17,7 +17,7 @@ static FDelegateHandle GSystemFactoryPreExitHandle;
 static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextModule>> GSystemMap;
 
 // All registered object -> param mappings
-static TMap<const UClass*, TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>> GDefaultParamsForObject;
+static TMap<TObjectKey<UClass>, TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>> GDefaultParamsForObject;
 static TArray<UClass*> GAllFactoryClasses;
 
 const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FindSystemParamsForClass(const UClass* InClass)

@@ -180,11 +180,11 @@ namespace UE::UAF
 		// Raises an input trait event
 		// The raised event will be seen by every child of the currently updating trait stack
 		// Input trait events can only be raised during PreUpdate
-		virtual void RaiseInputTraitEvent(FAnimNextTraitEventPtr Event) override;
+		UE_API virtual void RaiseInputTraitEvent(FAnimNextTraitEventPtr Event) override;
 
 		// Raises an output trait event
 		// The raised event will be seen by every parent of the currently updating trait stack
-		virtual void RaiseOutputTraitEvent(FAnimNextTraitEventPtr Event) override;
+		UE_API virtual void RaiseOutputTraitEvent(FAnimNextTraitEventPtr Event) override;
 
 	private:
 		// Constructs a new traversal context

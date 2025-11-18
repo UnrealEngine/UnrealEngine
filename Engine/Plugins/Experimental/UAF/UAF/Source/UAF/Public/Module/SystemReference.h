@@ -3,7 +3,9 @@
 #pragma once
 
 #include "EngineDefines.h"
+#include "UAFModuleInstanceComponent.h"
 #include "Module/TaskRunLocation.h"
+#include "StructUtils/StructView.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "SystemReference.generated.h"
 
@@ -23,6 +25,8 @@ class UAnimNextRigVMAsset;
 struct FMassUAFFragment;
 class UMassUAFProcessor;
 class UMassUAFInitializer;
+class UMeshEntityComponentImpl_Skinned;
+class UEntitySkeletonModifierStackImpl;
 
 namespace UE::UAF
 {
@@ -47,20 +51,22 @@ namespace UE::UAF
 struct FSystemReference
 {
 	// Default-constructable only because it needs to be embedded in UObjects/UStructs
-	UE_API FSystemReference() = default;
+	FSystemReference() = default;
 
 	// Move only, non-copyable
 	FSystemReference(const FSystemReference&) = delete;
 	FSystemReference& operator=(const FSystemReference&) = delete;
 	UE_API FSystemReference(FSystemReference&&);
 	UE_API FSystemReference& operator=(FSystemReference&&);
-	
+
 private:
 	friend UAnimNextComponent;
 	friend FUAFWeakSystemReference;
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FAnimNextModuleImpl;
 	friend UE::UAF::Tests::FSystemReference_Creation;
+	friend UEntitySkeletonModifierStackImpl;
+	friend UMeshEntityComponentImpl_Skinned;
 
 	// @TODO: Temporarily friending Mass types, so that Mass can act as a system host similar to UAnimNextComponent.
 	friend FMassUAFFragment;
@@ -174,7 +180,29 @@ private:
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult WriteVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction) const;
 
+	// Access the supplied system component for reading.
+	// @param	InFunction			Function that will be called to access the struct
+	// @return true if the struct was available, otherwise false
+	template<typename ComponentType>
+	bool ReadComponent(TFunctionRef<void(TConstStructView<ComponentType> InComponentStruct)> InFunction) const
+	{
+		static_assert(std::is_base_of_v<FUAFModuleInstanceComponent, ComponentType>, "Component struct must be a child of FUAFModuleInstanceComponent");
+		return ReadComponent(ComponentType::StaticStruct(), [&InFunction](FConstStructView InStructView)
+			{
+				InFunction(TConstStructView<ComponentType>(InStructView.Get<ComponentType>()));
+			});
+	}
+
+#if WITH_EDITOR
+	// Runs a linearized version of the initial tick of the system to support generating an output pose for editor worlds that dont tick
+	// Should be called only from the game thread
+	UE_API void RunInitialTickInEditor() const;
+#endif
+
 private:
+	// Access the supplied system component for reading.
+	UE_API bool ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const;
+
 	// Internal only constructor for selective access to owned-ref APIs
 	explicit FSystemReference(FAnimNextModuleInstance& InInstance);
 

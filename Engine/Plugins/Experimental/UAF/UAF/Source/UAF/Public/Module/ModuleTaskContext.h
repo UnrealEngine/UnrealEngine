@@ -7,7 +7,7 @@
 
 #include "TraitCore/TraitEvent.h"
 
-struct FUAFModuleInstanceComponent;
+struct FUAFAssetInstanceComponent;
 struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
 struct FAnimNextModuleInjectionComponent;
@@ -31,12 +31,12 @@ public:
 	UAF_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const;
 
 	// Access a module instance component of the specified type. If the component exists, then InFunction will be called
-	UAF_API void TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFModuleInstanceComponent&)> InFunction) const;
+	UAF_API void TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const;
 
 	template<typename ComponentType>
 	void TryAccessComponent(TFunctionRef<void(ComponentType&)> InFunction) const
 	{
-		TryAccessComponent(TBaseStructure<ComponentType>::Get(), [&InFunction](FUAFModuleInstanceComponent& InComponent)
+		TryAccessComponent(TBaseStructure<ComponentType>::Get(), [&InFunction](FUAFAssetInstanceComponent& InComponent)
 		{
 			InFunction(static_cast<ComponentType&>(InComponent));
 		});

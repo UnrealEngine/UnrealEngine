@@ -436,6 +436,30 @@ void FSystemReference::RunEvent(FName InEventName, float InDeltaTime) const
 	TickFunction->Run(InDeltaTime);
 }
 
+#if WITH_EDITOR
+void FSystemReference::RunInitialTickInEditor() const
+{
+	if (IsValid())
+	{
+		// In editor worlds we run a linearized 'initial tick' to ensure we generate an initial output pose, as these worlds dont always tick
+		if( Ptr->GetWorldType() == EWorldType::Editor ||
+			Ptr->GetWorldType() == EWorldType::EditorPreview)
+		{
+			FModuleEventTickFunction::InitializeAndRunModule(*Ptr.Get());
+		}
+	}
+}
+#endif
+
+bool FSystemReference::ReadComponent(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction) const
+{
+	if (IsValid())
+	{
+		return Ptr->ReadComponentFromExternal(InComponentType, InFunction);
+	}
+	return false;
+}
+
 } //end namespace UE::UAF
 
 UUAFEngineSubsystem::UUAFEngineSubsystem()
