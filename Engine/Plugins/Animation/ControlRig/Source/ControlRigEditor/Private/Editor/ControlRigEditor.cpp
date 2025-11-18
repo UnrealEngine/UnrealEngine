@@ -291,7 +291,7 @@ URigHierarchy* FControlRigBaseEditor::GetHierarchyBeingDebugged() const
 	return nullptr;
 }
 
-void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, FRigVMAssetInterfacePtr InRigVMBlueprint)
+void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, FRigVMEditorAssetInterfacePtr InRigVMBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -300,7 +300,7 @@ void FControlRigBaseEditor::InitRigVMEditorImpl(const EToolkitMode::Type Mode, c
 	FControlRigAssetInterfacePtr ControlRigBlueprint(InRigVMBlueprint->GetObject());
 
 	CreatePersonaToolKitIfRequired();
-	IControlRigAssetInterface::sCurrentlyOpenedRigBlueprints.AddUnique(ControlRigBlueprint);
+	IControlRigEditorAssetInterface::sCurrentlyOpenedRigBlueprints.AddUnique(ControlRigBlueprint);
 
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
@@ -712,7 +712,7 @@ void FControlRigBaseEditor::FillToolbarImpl(FToolBarBuilder& ToolbarBuilder, boo
 	{
 		if(CVarControlRigHierarchyEnableModules.GetValueOnAnyThread())
 		{
-			TWeakInterfacePtr<IControlRigAssetInterface> WeakBlueprint = GetControlRigAssetInterface();
+			TWeakInterfacePtr<IControlRigEditorAssetInterface> WeakBlueprint = GetControlRigAssetInterface();
 			ToolbarBuilder.AddToolBarButton(
 				FUIAction(
 					FExecuteAction::CreateLambda([WeakBlueprint]()
@@ -1727,10 +1727,10 @@ void FControlRigBaseEditor::CompileBaseImpl()
 	{
 		DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-		TUniquePtr<IControlRigAssetInterface::FControlValueScope> ValueScope;
+		TUniquePtr<IControlRigEditorAssetInterface::FControlValueScope> ValueScope;
 		if (!UControlRigEditorSettings::Get()->bResetControlsOnCompile) // if we need to retain the controls
 		{
-			ValueScope = MakeUnique<IControlRigAssetInterface::FControlValueScope>(GetControlRigAssetInterface());
+			ValueScope = MakeUnique<IControlRigEditorAssetInterface::FControlValueScope>(GetControlRigAssetInterface());
 		}
 
 		FControlRigAssetInterfacePtr ControlRigBlueprint = GetControlRigAssetInterface();
@@ -1927,8 +1927,8 @@ void FControlRigBaseEditor::SaveAsset_ExecuteImpl()
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
-	ActionDatabase.ClearAssetActions(UControlRigAssetInterface::StaticClass());
-	ActionDatabase.RefreshClassActions(UControlRigAssetInterface::StaticClass());
+	ActionDatabase.ClearAssetActions(UControlRigEditorAssetInterface::StaticClass());
+	ActionDatabase.RefreshClassActions(UControlRigEditorAssetInterface::StaticClass());
 }
 
 void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
@@ -1945,8 +1945,8 @@ void FControlRigBaseEditor::SaveAssetAs_ExecuteImpl()
 	}
 
 	FBlueprintActionDatabase& ActionDatabase = FBlueprintActionDatabase::Get();
-	ActionDatabase.ClearAssetActions(UControlRigAssetInterface::StaticClass());
-	ActionDatabase.RefreshClassActions(UControlRigAssetInterface::StaticClass());
+	ActionDatabase.ClearAssetActions(UControlRigEditorAssetInterface::StaticClass());
+	ActionDatabase.RefreshClassActions(UControlRigEditorAssetInterface::StaticClass());
 }
 
 bool FControlRigBaseEditor::IsModularRig() const
@@ -2331,7 +2331,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	// TODO: this is duplicated code from FAnimBlueprintEditor, would be nice to consolidate. 
 	auto GetCompilationStateText = [this]()
 	{
-		if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+		if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 		{
 			switch (Blueprint->GetAssetStatus())
 			{
@@ -2380,7 +2380,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto CompileBlueprint = [this]()
 	{
-		if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+		if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 		{
 			if (!Blueprint->IsUpToDate())
 			{
@@ -2393,7 +2393,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto GetErrorSeverity = [this]()
 	{
-		if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+		if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 		{
 			return (Blueprint->GetAssetStatus() == RVMA_Error) ? EMessageSeverity::Error : EMessageSeverity::Warning;
 		}
@@ -2403,7 +2403,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 
 	auto GetIcon = [this]()
 	{
-		if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+		if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 		{
 			return (Blueprint->GetAssetStatus() == RVMA_Error) ? FEditorFontGlyphs::Exclamation_Triangle : FEditorFontGlyphs::Eye;
 		}
@@ -4215,7 +4215,6 @@ void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 			{
 				SharedThis->DirectManipulationTextList.Reset();
 				SharedThis->GetDirectManipulationTargetTextList();
-
 				SharedDirectManipulationCombo->RefreshOptions();
 			}
 		});
@@ -4862,7 +4861,7 @@ void FControlRigBaseEditor::HandleModularRigModified(EModularRigNotification InN
 	}
 }
 
-void FControlRigBaseEditor::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
+void FControlRigBaseEditor::HandlePostCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	RefreshDetailView();
 }
@@ -4875,7 +4874,7 @@ void FControlRigBaseEditor::SwapModuleWithinAsset()
 
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)
 	{
-		return IControlRigAssetInterface::GetRigType(AssetData) == EControlRigType::RigModule;
+		return IControlRigEditorAssetInterface::GetRigType(AssetData) == EControlRigType::RigModule;
 	});
 	FRigVMAssetDataFilter FilterSourceModules = FRigVMAssetDataFilter::CreateLambda([Blueprint](const FAssetData& AssetData)
 	{
@@ -4962,7 +4961,7 @@ void FControlRigBaseEditor::SwapModuleAcrossProject()
 
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)
 	{
-		return IControlRigAssetInterface::GetRigType(AssetData) == EControlRigType::RigModule;
+		return IControlRigEditorAssetInterface::GetRigType(AssetData) == EControlRigType::RigModule;
 	});
 
 	TArray<FRigVMAssetDataFilter> TargetFilters = {FilterModules};
@@ -4972,7 +4971,7 @@ void FControlRigBaseEditor::SwapModuleAcrossProject()
 		.CloseOnSuccess(true)
 		.OnGetReferences_Lambda([Blueprint, Asset](const FAssetData& ReferencedAsset) -> TArray<FSoftObjectPath>
 		{
-			return IControlRigAssetInterface::GetReferencesToRigModule(Asset);
+			return IControlRigEditorAssetInterface::GetReferencesToRigModule(Asset);
 		})
 		.OnSwapReference_Lambda([](const FSoftObjectPath& ModulePath, const FAssetData& NewModuleAsset) -> bool
 		{
@@ -6447,7 +6446,7 @@ void FControlRigBaseEditor::HandleOnControlModified(UControlRig* Subject, FRigCo
 	}
 }
 
-void FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(FRigVMAssetInterfacePtr InBlueprint)
+void FControlRigBaseEditor::HandleRefreshEditorFromBlueprintImpl(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	OnHierarchyChanged();
 	HandleRefreshEditorFromBlueprintSuper(InBlueprint);

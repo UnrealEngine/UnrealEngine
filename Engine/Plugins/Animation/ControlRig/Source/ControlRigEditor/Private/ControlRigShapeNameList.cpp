@@ -6,8 +6,8 @@
 #include "IDetailChildrenBuilder.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "ControlRig.h"
-#include "ControlRigAsset.h"
 #include "ModularRig.h"
+#include "ControlRigEditorAsset.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigShapeNameList"
 

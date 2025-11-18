@@ -27,7 +27,7 @@
 #include "Styling/AppStyle.h"
 #include "Algo/Transform.h"
 #include "Editor/ControlRigEditor.h"
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 
 #include "ControlRigElementDetails.generated.h"
@@ -301,7 +301,7 @@ public:
 			{
 				return FControlRigAssetInterfacePtr(ControlRig->GetClass()->ClassGeneratedBy);
 			}
-			return IControlRigAssetInterface::GetInterfaceOuter(GetDefaultHierarchy());
+			return IControlRigEditorAssetInterface::GetInterfaceOuter(GetDefaultHierarchy());
 		}
 
 		template<typename T = FRigBaseElement>

@@ -712,7 +712,7 @@ bool FRigVMGraphFunctionData::PatchSharedArgumentOperandsIfRequired()
 				CompleteNodePath = RigVMStringUtils::JoinNodePath(NodePathPrefix, NewNodeName);
 			}
 			TargetPinPath = RigVMStringUtils::JoinPinPath(CompleteNodePath, Argument.Name.ToString());
-			PropertyDescription.Name = FRigVMPropertyDescription::SanitizeName(*TargetPinPath);
+			PropertyDescription.Name = FRigVMPropertyDescription::SanitizeName(*TargetPinPath, false);
 
 			int32 TargetIndex = ArgumentIndex;
 			if(CompilationData.WorkPropertyDescriptions.IsValidIndex(ArgumentIndex))

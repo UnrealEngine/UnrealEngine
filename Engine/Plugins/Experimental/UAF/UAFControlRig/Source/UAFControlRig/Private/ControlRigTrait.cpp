@@ -20,6 +20,7 @@
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
 #include "ControlRigTask.h"
 #if WITH_EDITOR
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMModel/RigVMController.h"
 #include "ControlRigBlueprintLegacy.h" // to get the preview skeleton
 #endif

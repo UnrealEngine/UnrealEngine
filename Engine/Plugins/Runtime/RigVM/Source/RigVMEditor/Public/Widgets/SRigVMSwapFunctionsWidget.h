@@ -272,7 +272,7 @@ public:
 private:
 
 	URigVMFunctionReferenceNode* GetReferenceNode(const TSharedRef<FRigVMTreePhase>& InPhase) const;
-	virtual FRigVMAssetInterfacePtr GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const override;
+	virtual FRigVMEditorAssetInterfacePtr GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const override;
 	
 	FString ObjectPath;
 	FRigVMGraphFunctionIdentifier Identifier;

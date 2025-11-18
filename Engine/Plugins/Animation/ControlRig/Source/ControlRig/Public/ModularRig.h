@@ -365,7 +365,7 @@ private:
 	mutable FRWLock LastExecutionQueueLock;
 
 	friend struct FRigModuleInstance;
-	friend class IControlRigAssetInterface;
+	friend class IControlRigEditorAssetInterface;
 };
 
 #undef UE_API

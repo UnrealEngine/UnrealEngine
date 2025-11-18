@@ -29,6 +29,7 @@
 #include "RigVMPythonUtils.h"
 #include "RigVMSettings.h"
 #include "RigVMTypeUtils.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMStringUtils.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "RigVMFunctions/RigVMDispatch_If.h"
@@ -16027,7 +16028,7 @@ bool URigVMController::RenameLocalVariable(const FName& InVariableName, const FN
 		(void)Graph->MarkPackageDirty();
 		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
 		{
-			Notify(ERigVMGraphNotifType::LocalVariableDefaultValueChanged, LibraryNode);
+			Notify(ERigVMGraphNotifType::LocalVariableRenamed, LibraryNode);
 		}
 		for (URigVMNode* RenamedNode : RenamedNodes)
 		{

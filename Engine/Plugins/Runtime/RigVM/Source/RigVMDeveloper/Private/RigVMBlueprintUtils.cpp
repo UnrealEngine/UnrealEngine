@@ -7,7 +7,7 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "UObject/UObjectIterator.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "Kismet2/Kismet2NameValidators.h"
@@ -15,7 +15,7 @@
 
 #define LOCTEXT_NAMESPACE "RigVMBlueprintUtils"
 
-FName FRigVMBlueprintUtils::ValidateName(FRigVMAssetInterfacePtr InBlueprint, const FString& InName)
+FName FRigVMBlueprintUtils::ValidateName(FRigVMEditorAssetInterfacePtr InBlueprint, const FString& InName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -79,7 +79,7 @@ FName FRigVMBlueprintUtils::ValidateName(FRigVMAssetInterfacePtr InBlueprint, co
 	return *Name;
 }
 
-UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const FRigVMAssetInterfacePtr InBlueprint, const FGuid& InNodeGuid)
+UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const FRigVMEditorAssetInterfacePtr InBlueprint, const FGuid& InNodeGuid)
 {
 	TArray<UEdGraphNode*> Nodes;
 	TArray<UEdGraph*> AllGraphs;
@@ -102,11 +102,11 @@ UEdGraphNode* FRigVMBlueprintUtils::GetNodeByGUID(const FRigVMAssetInterfacePtr 
 	return nullptr;
 }
 
-FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* Graph)
+FRigVMEditorAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* Graph)
 {
 	for (UObject* TestOuter = Graph ? Graph->GetOuter() : nullptr; TestOuter; TestOuter = TestOuter->GetOuter())
 	{
-		if (TestOuter->Implements<URigVMAssetInterface>())
+		if (TestOuter->Implements<URigVMEditorAssetInterface>())
 		{
 			return TestOuter;
 		}
@@ -115,7 +115,7 @@ FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForGraph(const UEdGraph* 
 	return nullptr;
 }
 
-FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNode* Node)
+FRigVMEditorAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNode* Node)
 {
 	if (Node)
 	{
@@ -127,7 +127,7 @@ FRigVMAssetInterfacePtr FRigVMBlueprintUtils::FindAssetForNode(const UEdGraphNod
 	return nullptr;
 }
 
-FName FRigVMBlueprintUtils::FindUniqueVariableName(const IRigVMAssetInterface* InBlueprint, const FString& InBaseName)
+FName FRigVMBlueprintUtils::FindUniqueVariableName(const IRigVMEditorAssetInterface* InBlueprint, const FString& InBaseName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -165,20 +165,20 @@ void FRigVMBlueprintUtils::ForAllRigVMStructs(TFunction<void(UScriptStruct*)> In
 
 void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(UBlueprint* InBlueprint)
 {
-	if (FRigVMAssetInterfacePtr Interface = InBlueprint)
+	if (FRigVMEditorAssetInterfacePtr Interface = InBlueprint)
 	{
 		HandleReconstructAllBlueprintNodes(Interface);
 	}
 }
 
-void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(FRigVMAssetInterfacePtr InBlueprint)
+void FRigVMBlueprintUtils::HandleReconstructAllBlueprintNodes(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 	return HandleRefreshAllNodes(InBlueprint);
 }
 
-void FRigVMBlueprintUtils::HandleRefreshAllNodes(FRigVMAssetInterfacePtr InBlueprint)
+void FRigVMBlueprintUtils::HandleRefreshAllNodes(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	InBlueprint->RefreshAllNodes();
 }
@@ -187,7 +187,7 @@ void FRigVMBlueprintUtils::HandleRefreshAllBlueprintNodes(UBlueprint* InBlueprin
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if (FRigVMAssetInterfacePtr Blueprint = InBlueprint)
+	if (FRigVMEditorAssetInterfacePtr Blueprint = InBlueprint)
 	{
 		Blueprint->RefreshAllNodes();
 	}
@@ -195,7 +195,7 @@ void FRigVMBlueprintUtils::HandleRefreshAllBlueprintNodes(UBlueprint* InBlueprin
 
 void FRigVMBlueprintUtils::HandleAssetDeleted(const FAssetData& InAssetData)
 {
-	if (InAssetData.GetClass() && InAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+	if (InAssetData.GetClass() && InAssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 	{
 		// Make sure any RigVMBlueprint removes any TypeActions related to this asset (e.g. public functions)
 		if (FBlueprintActionDatabase* ActionDatabase = FBlueprintActionDatabase::TryGet())
@@ -205,7 +205,7 @@ void FRigVMBlueprintUtils::HandleAssetDeleted(const FAssetData& InAssetData)
 	}
 }
 
-void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(FRigVMAssetInterfacePtr Blueprint, const FName VarName)
+void FRigVMBlueprintUtils::RemoveMemberVariableIfNotUsed(FRigVMEditorAssetInterfacePtr Blueprint, const FName VarName)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 

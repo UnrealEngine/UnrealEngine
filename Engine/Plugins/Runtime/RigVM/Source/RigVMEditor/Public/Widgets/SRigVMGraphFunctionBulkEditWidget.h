@@ -18,7 +18,7 @@ public:
 	SLATE_BEGIN_ARGS(SRigVMGraphFunctionBulkEditWidget) {}
 	SLATE_END_ARGS()
 
-	UE_API void Construct(const FArguments& InArgs, FRigVMAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
+	UE_API void Construct(const FArguments& InArgs, FRigVMEditorAssetInterfacePtr InBlueprint, URigVMController* InController, URigVMLibraryNode* InFunction, ERigVMControllerBulkEditType InEditType);
 
 private:
 
@@ -31,7 +31,7 @@ private:
 	/** Show a progress bar and load all of the assets */
 	UE_API void LoadAffectedAssets();
 
-	FRigVMAssetInterfacePtr Blueprint;
+	FRigVMEditorAssetInterfacePtr Blueprint;
 	URigVMController* Controller;
 	URigVMLibraryNode* Function;
 	ERigVMControllerBulkEditType EditType;
@@ -49,7 +49,7 @@ public:
 	{
 	}
 
-	SLATE_ARGUMENT(FRigVMAssetInterfacePtr, Blueprint)
+	SLATE_ARGUMENT(FRigVMEditorAssetInterfacePtr, Blueprint)
 	SLATE_ARGUMENT(URigVMController*, Controller)
 	SLATE_ARGUMENT(URigVMLibraryNode*, Function)
 	SLATE_ARGUMENT(ERigVMControllerBulkEditType, EditType)

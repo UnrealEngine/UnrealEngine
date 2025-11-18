@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "RigVMDefines.h"
 #include "RigVMCore/RigVMMemoryStorage.h"
+#include "RigVMCore/RigVMPropertyBag.h"
 #include "RigVMCore/RigVMPropertyPath.h"
 #include "StructUtils/PropertyBag.h"
 #include "RigVMMemoryStorageStruct.generated.h"
@@ -251,30 +251,30 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	//---------------------------------------------------------------------------
 
 	// Returns the exported text for a given property index
-	UE_API FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsString(int32 InPropertyIndex, int32 PortFlags = PPF_None) const;
 
 	// Returns the exported text for given property name 
-	FString GetDataAsStringByName(const FName& InName, int32 PortFlags = PPF_None)
+	FString GetDataAsStringByName(const FName& InName, int32 PortFlags = PPF_None) const
 	{
 		const int32 PropertyIndex = GetPropertyIndexByName(InName);
 		return GetDataAsString(PropertyIndex, PortFlags);
 	}
 
 	// Returns the exported text for a given operand
-	UE_API FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None) const;
 
 	// Returns the exported text for a given property index
-	UE_API FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags = PPF_None) const;
 
 	// Returns the exported text for given property name 
-	FString GetDataAsStringByNameSafe(const FName& InName, int32 PortFlags = PPF_None)
+	FString GetDataAsStringByNameSafe(const FName& InName, int32 PortFlags = PPF_None) const
 	{
 		const int32 PropertyIndex = GetPropertyIndexByName(InName);
 		return GetDataAsStringSafe(PropertyIndex, PortFlags);
 	}
 
 	// Returns the exported text for a given operand
-	UE_API FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None);
+	UE_API FString GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags = PPF_None) const;
 
 	// Sets the content of a property by index given an exported string. Returns true if succeeded
 	UE_API bool SetDataFromString(int32 InPropertyIndex, const FString& InValue);
@@ -310,6 +310,7 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 		PropertyPathDescriptions.Reset();
 	}
 
+	UE_API void Refresh();
 	UE_API void RefreshPropertyPaths();
 
 	bool IsValidPropertyPathDescriptionIndex(int32 Index) const

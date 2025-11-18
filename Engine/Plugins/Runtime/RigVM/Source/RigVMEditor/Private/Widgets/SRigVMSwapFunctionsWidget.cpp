@@ -463,14 +463,14 @@ URigVMFunctionReferenceNode* FRigVMSwapFunctionTask::GetReferenceNode(const TSha
 	return ReferenceNode;
 }
 
-FRigVMAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
+FRigVMEditorAssetInterfacePtr FRigVMSwapFunctionTask::GetRigVMAsset(const TSharedRef<FRigVMTreePhase>& InPhase) const
 {
 	URigVMFunctionReferenceNode* ReferenceNode = GetReferenceNode(InPhase);
 	if(ReferenceNode == nullptr)
 	{
 		return nullptr;
 	}
-	return IRigVMAssetInterface::GetInterfaceOuter(ReferenceNode);
+	return IRigVMEditorAssetInterface::GetInterfaceOuter(ReferenceNode);
 }
 
 void SRigVMSwapFunctionsWidget::Construct(const FArguments& InArgs)
@@ -828,7 +828,7 @@ FReply SRigVMSwapFunctionsWidget::OnNodeDoubleClicked(TSharedRef<FRigVMTreeNode>
 			// force load
 			if(UObject* TopLevelObject = AssetData.GetSoftObjectPath().GetWithoutSubPath().TryLoad())
 			{
-				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+				if(TopLevelObject->GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 				{
 					if(const UObject* ObjectReference = StaticLoadObject(UObject::StaticClass(), nullptr, *Node->GetPath(), nullptr))
 					{

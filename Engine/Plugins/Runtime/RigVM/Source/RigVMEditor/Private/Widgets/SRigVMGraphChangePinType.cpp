@@ -8,6 +8,7 @@
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "DetailLayoutBuilder.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMModel/RigVMController.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "Kismet2/BlueprintEditorUtils.h"

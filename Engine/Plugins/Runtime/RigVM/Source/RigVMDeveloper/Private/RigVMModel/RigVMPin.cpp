@@ -25,6 +25,7 @@
 #include "RigVMModel/Nodes/RigVMInvokeEntryNode.h"
 #include "RigVMModel/Nodes/RigVMSelectNode.h"
 #include "RigVMStringUtils.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMPin)
 

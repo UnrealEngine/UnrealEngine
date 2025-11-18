@@ -14,6 +14,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigObjectBinding.h"
 #include "ModularRig.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "Misc/DefaultValueHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGraphNode_ControlRig)

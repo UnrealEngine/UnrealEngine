@@ -30,9 +30,15 @@ void FRigVMVariantDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 
 	for (UObject* Object : Objects)
 	{
-		if (Object->Implements<URigVMAssetInterface>())
+		if (Object->Implements<URigVMEditorAssetInterface>())
 		{
 			BlueprintBeingCustomized = Object;
+			break;
+		}
+		else if (Object->Implements<URigVMRuntimeAssetInterface>())
+		{
+			TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeInterface = Object;
+			BlueprintBeingCustomized = RuntimeInterface->GetEditorOnlyData();
 			break;
 		}
 	}

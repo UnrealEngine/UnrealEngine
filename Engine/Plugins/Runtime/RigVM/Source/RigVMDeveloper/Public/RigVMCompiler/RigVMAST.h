@@ -843,7 +843,7 @@ public:
 
 	// returns the pin in the model this variable is representing
 	// @return the pin in the model this variable is representing
-	URigVMPin* GetPin() const { return GetProxy().GetSubjectChecked<URigVMPin>(); }
+	URigVMPin* GetPin() const { if (ensure(GetProxy().GetSubject()))  { return GetProxy().GetSubjectChecked<URigVMPin>(); } return nullptr; }
 
 	// returns the C++ data type of this variable
 	// @return the C++ data type of this variable

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Input/Reply.h"
 #include "Widgets/Views/STreeView.h"
 #include "EdGraph/EdGraphPin.h"
@@ -12,7 +12,7 @@
 
 #define UE_API RIGVMEDITOR_API
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class URigVMBlueprint;
 class SWidget;
 class SDockTab;
@@ -27,12 +27,12 @@ public:
 	virtual ~FRigVMFindResult() = default;
 
 	/* Create a root */
-	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMAssetInterfacePtr InBlueprint, const FText& InDisplayText)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindResult(FRigVMEditorAssetInterfacePtr InBlueprint, const FText& InDisplayText)")
 	UE_API explicit FRigVMFindResult(TWeakObjectPtr<URigVMBlueprint> InBlueprint, const FText& InDisplayText);
-	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint);
-	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint, const FText& InDisplayText);
+	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint);
+	UE_API explicit FRigVMFindResult(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint, const FText& InDisplayText);
 
 	/* Called when user clicks on the search item */
 	UE_API virtual FReply OnClick();
@@ -47,10 +47,10 @@ public:
 	virtual void FinalizeSearchData() {};
 
 	/** gets the blueprint housing all these search results */
-	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetRigVMAssetInterface()")
+	UE_DEPRECATED(5.7, "Please use FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface()")
 	UE_API URigVMBlueprint* GetBlueprint() const;
-	UE_API FRigVMAssetInterfacePtr GetRigVMAssetInterface();
-	UE_API const FRigVMAssetInterfacePtr GetRigVMAssetInterface() const;
+	UE_API FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface();
+	UE_API const FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const;
 
 	/**
 	* Parses search info for specific data important for displaying the search result in an easy to understand format
@@ -61,7 +61,7 @@ public:
 	virtual void ParseSearchInfo(FText InKey, FText InValue) {};
 
 	/** Returns the Object represented by this search information give the Blueprint it can be found in */
-	UE_API virtual UObject* GetObject(FRigVMAssetInterfacePtr InBlueprint) const;
+	UE_API virtual UObject* GetObject(FRigVMEditorAssetInterfacePtr InBlueprint) const;
 
 	/** Returns the display string for the row */
 	UE_API FText GetDisplayString() const;
@@ -74,7 +74,7 @@ public:
 	TWeakPtr<FRigVMFindResult> Parent;
 
 	/*If it exists it is the blueprint*/
-	TWeakInterfacePtr<IRigVMAssetInterface> WeakBlueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakBlueprint;
 
 	/*The display text for this item */
 	FText DisplayText;
@@ -115,9 +115,9 @@ namespace RigVMFindReferencesHelpers
 class FRigVMFindReferencesGraphNode : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraphNode(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesGraphNode(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	FRigVMFindReferencesGraphNode(FRigVMAssetInterfacePtr InBlueprint);
+	FRigVMFindReferencesGraphNode(FRigVMEditorAssetInterfacePtr InBlueprint);
 	virtual ~FRigVMFindReferencesGraphNode() = default;
 
 	/** FRigVMFindResult Interface */
@@ -125,7 +125,7 @@ public:
 	virtual TSharedRef<SWidget>	CreateIcon() const override;
 	virtual void ParseSearchInfo(FText InKey, FText InValue) override;
 	virtual void FinalizeSearchData() override;
-	virtual UObject* GetObject(FRigVMAssetInterfacePtr InBlueprint) const override;
+	virtual UObject* GetObject(FRigVMEditorAssetInterfacePtr InBlueprint) const override;
 	virtual FText GetCategory() const override;
 	/** End FRigVMFindResult Interface */
 
@@ -150,9 +150,9 @@ private:
 class FRigVMFindReferencesPin : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName)")
+	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesPin(FRigVMEditorAssetInterfacePtr InBlueprint, FString InSchemaName)")
 	FRigVMFindReferencesPin(TWeakObjectPtr<URigVMBlueprint> InBlueprint, FString InSchemaName);
-	FRigVMFindReferencesPin(FRigVMAssetInterfacePtr InBlueprint, FString InSchemaName);
+	FRigVMFindReferencesPin(FRigVMEditorAssetInterfacePtr InBlueprint, FString InSchemaName);
 	virtual ~FRigVMFindReferencesPin() = default;
 
 	/** FRigVMFindResult Interface */
@@ -177,9 +177,9 @@ private:
 class FRigVMFindReferencesVariable : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint)")
+	UE_DEPRECATED(5.7, "Plase use FRigVMFindReferencesVariable(FRigVMEditorAssetInterfacePtr InBlueprint)")
 	FRigVMFindReferencesVariable(TWeakObjectPtr<URigVMBlueprint> InBlueprint);
-	FRigVMFindReferencesVariable(FRigVMAssetInterfacePtr InBlueprint);
+	FRigVMFindReferencesVariable(FRigVMEditorAssetInterfacePtr InBlueprint);
 	virtual ~FRigVMFindReferencesVariable() = default;
 
 	/** FRigVMFindResult Interface */
@@ -201,9 +201,9 @@ private:
 class FRigVMFindReferencesGraph : public FRigVMFindResult
 {
 public:
-	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType)")
+	UE_DEPRECATED(5.7, "Please use FRigVMFindReferencesGraph(FRigVMEditorAssetInterfacePtr InBlueprint, EGraphType InGraphType)")
 	FRigVMFindReferencesGraph(TWeakObjectPtr<URigVMBlueprint> InBlueprint, EGraphType InGraphType);
-	FRigVMFindReferencesGraph(FRigVMAssetInterfacePtr InBlueprint, EGraphType InGraphType);
+	FRigVMFindReferencesGraph(FRigVMEditorAssetInterfacePtr InBlueprint, EGraphType InGraphType);
 	virtual ~FRigVMFindReferencesGraph() = default;
 
 	/** FRigVMFindResult Interface */

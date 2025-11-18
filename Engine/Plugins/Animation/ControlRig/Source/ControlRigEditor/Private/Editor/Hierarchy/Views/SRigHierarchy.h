@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 #include "Editor/Hierarchy/RigHierarchyImportSettings.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "EditorUndoClient.h"
@@ -156,7 +156,7 @@ private:
 	/** Tree view widget */
 	TSharedPtr<SRigHierarchyTreeView> TreeView;
 
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 	
 	/** Command list we bind to */
@@ -225,7 +225,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnHierarchyModified_AnyThread(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule);
-	void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
+	void HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 	void OnPreConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);
 	void OnPostConstruction_AnyThread(UControlRig* InRig, const FName& InEventName);

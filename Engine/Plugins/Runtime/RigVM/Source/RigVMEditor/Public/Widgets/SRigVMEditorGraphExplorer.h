@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GraphEditorDragDropAction.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMBlueprintLegacy.h"
 #include "DragAndDrop/GraphNodeDragDropOp.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -20,7 +20,7 @@ namespace UE::RigVMEditor { class FRigVMEdGraphNodeRegistry; }
 //
 class URigVMGraph;
 class URigVMEdGraph;
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class SGraphActionMenu;
 struct FCreateWidgetForActionData;
 class FRigVMEditorGraphExplorerTreeElement;
@@ -34,22 +34,22 @@ class FRigVMGraphExplorerDragDropOp : public FGraphEditorDragDropAction
 public:
 	DRAG_DROP_OPERATOR_TYPE(FRigVMExplorerDragDropOp, FGraphEditorDragDropAction)
 
-	UE_DEPRECATED(5.7, "Please use New(const FRigVMExplorerElementKey& InElement, FRigVMAssetInterfacePtr InBlueprint);")
+	UE_DEPRECATED(5.7, "Please use New(const FRigVMExplorerElementKey& InElement, FRigVMEditorAssetInterfacePtr InBlueprint);")
 	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, TObjectPtr<URigVMBlueprint> InBlueprint);
-	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, FRigVMAssetInterfacePtr InBlueprint);
+	static TSharedRef<FRigVMGraphExplorerDragDropOp> New(const FRigVMExplorerElementKey& InElement, FRigVMEditorAssetInterfacePtr InBlueprint);
 
 	const FRigVMExplorerElementKey& GetElement() const
 	{
 		return Element;
 	}
 
-	UE_DEPRECATED(5.7, "Please use FRigVMAssetInterfacePtr GetRigVMAssetInterface() const")
+	UE_DEPRECATED(5.7, "Please use FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const")
 	TObjectPtr<URigVMBlueprint> GetBlueprint() const
 	{
 		return Cast<URigVMBlueprint>(GetRigVMAssetInterface().GetObject());
 	}
 
-	FRigVMAssetInterfacePtr GetRigVMAssetInterface() const
+	FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const
 	{
 		return SourceBlueprint;
 	}
@@ -62,7 +62,7 @@ public:
 private:
 
 	FRigVMExplorerElementKey Element;
-	FRigVMAssetInterfacePtr SourceBlueprint;
+	FRigVMEditorAssetInterfacePtr SourceBlueprint;
 };
 
 class FRigVMEditorGraphExplorerCommands : public TCommands<FRigVMEditorGraphExplorerCommands>
@@ -116,6 +116,8 @@ public:
 
 	/** Returns a registry for Ed Graph Nodes that hold RigVMVariableNodes */
 	const TSharedPtr<FRigVMEdGraphNodeRegistry>& GetEdGraphNodeVariableRegistry() const { return EdGraphNodeVariableRegistry; }
+
+	void HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
 
 private:
 	bool bNeedsRefresh;

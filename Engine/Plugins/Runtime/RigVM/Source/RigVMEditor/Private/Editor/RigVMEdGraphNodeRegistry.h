@@ -8,7 +8,7 @@
 #include "UObject/WeakInterfacePtr.h"
 #include "UObject/WeakObjectPtr.h"
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class UClass;
 class UObject;
 class URigVMEdGraphNode;
@@ -38,7 +38,7 @@ namespace UE::RigVMEditor
 		 * @return								The registry instance
 		 */
 		static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(
-			const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, 
+			const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, 
 			UClass* InRigVMNodeClass,
 			const bool bForceUpdate = false);
 
@@ -56,7 +56,7 @@ namespace UE::RigVMEditor
 
 	private:
 		/** Private constructor, hidden on purpose. Use GetOrCreateRegistry to create instances. */
-		FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass);
+		FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass);
 
 		/** Initializes the registry */
 		void Initialize();
@@ -83,7 +83,7 @@ namespace UE::RigVMEditor
 		TArray<TWeakObjectPtr<URigVMEdGraphNode>> WeakDisconnectedEdGraphNodes;
 
 		/** The asset interface this registry refers to */
-		TWeakInterfacePtr<IRigVMAssetInterface> WeakAssetInterface;
+		TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakAssetInterface;
 
 		/** The Rig VM Node type that is tracked in this registry */
 		UClass* RigVMNodeClass = nullptr;

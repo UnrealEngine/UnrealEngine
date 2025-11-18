@@ -446,11 +446,11 @@ TArray<FString> SModularRigHierarchy::GetSelectedKeys() const
 }
 
 
-void SModularRigHierarchy::HandlePreCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandlePreCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 }
 
-void SModularRigHierarchy::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandlePostCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	if(!bKeepCurrentEditedConnectors)
 	{
@@ -470,7 +470,7 @@ void SModularRigHierarchy::HandlePostCompileModularRigs(FRigVMAssetInterfacePtr 
 	}
 }
 
-void SModularRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
+void SModularRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	RefreshTreeView();
 }

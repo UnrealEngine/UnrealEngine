@@ -118,7 +118,7 @@ void SRigVMGraphPinEnumPicker::HandleControlEnumChanged(TSharedPtr<FString> InIt
 {
 	if(ModelPin)
 	{
-		if(FRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(ModelPin))
+		if(FRigVMEditorAssetInterfacePtr Blueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(ModelPin))
 		{
 			if(URigVMController* Controller = Blueprint->GetOrCreateController(ModelPin->GetGraph()))
 			{

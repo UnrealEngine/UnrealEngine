@@ -101,8 +101,8 @@ private:
 
 	friend class URigVMController;
 	friend class URigVMCompiler;
-	friend class IRigVMAssetInterface;
-	friend class IControlRigAssetInterface;
+	friend class IRigVMEditorAssetInterface;
+	friend class IControlRigEditorAssetInterface;
 	friend struct FRigVMClient;
 	friend class UControlRigBlueprint;
 };

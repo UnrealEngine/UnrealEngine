@@ -4,7 +4,7 @@
 
 #include "RigVMCore/RigVMExternalVariable.h"
 #include "RigVMModel/RigVMNode.h"
-#include "RigVMModel/RigVMVariableDescription.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "RigVMVariableNode.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API

@@ -13,6 +13,7 @@
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMCore/RigVM.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "LocalVariableDetails"
 
@@ -37,7 +38,7 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		}
 		if (ensure(GraphBeingCustomized))
 		{
-			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(GraphBeingCustomized);
+			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(GraphBeingCustomized);
 		}
 
 		NameValidator = FRigVMLocalVariableNameValidator(BlueprintBeingCustomized, GraphBeingCustomized, VariableDescription.Name);
@@ -114,28 +115,29 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 		MemoryStorage = MakeShared<FRigVMMemoryStorageStruct>();
 		MemoryStorage->AddProperties(PropertyDescriptions);
 
-
 		FRigVMMemoryStorageStruct* Memory = MemoryStorage.Get();
-		FProperty* Property = Memory->FindPropertyByName(*SourcePath);
+		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(SourcePath);
+		FProperty* Property = Memory->FindPropertyByName(SanitizedName);
 		if (Property)
 		{
 			IDetailCategoryBuilder& DefaultValueCategory = DetailBuilder.EditCategory(TEXT("DefaultValueCategory"), LOCTEXT("DefaultValueCategoryHeading", "Default Value"));
 			Property->ClearPropertyFlags(CPF_EditConst);
+			Property->PropertyFlags |= CPF_Edit;
 			
-			const FName SanitizedName = FRigVMPropertyDescription::SanitizeName(*SourcePath);
-			IDetailPropertyRow* Row = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(*Memory), SanitizedName);
-
-			Row->DisplayName(FText::FromName(VariableDescription.Name));
-
-			const FSimpleDelegate OnDefaultValueChanged = FSimpleDelegate::CreateLambda([this, Property]()
+			if (IDetailPropertyRow* Row = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(*Memory), SanitizedName))
 			{
-				VariableDescription.DefaultValue = MemoryStorage->GetDataAsString(MemoryStorage->GetPropertyIndex(Property));
-				DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
-			});
+				Row->DisplayName(FText::FromName(VariableDescription.Name));
 
-			TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle();
-			Handle->SetOnPropertyValueChanged(OnDefaultValueChanged);
-			Handle->SetOnChildPropertyValueChanged(OnDefaultValueChanged);
+				const FSimpleDelegate OnDefaultValueChanged = FSimpleDelegate::CreateLambda([this, Property]()
+				{
+					VariableDescription.DefaultValue = MemoryStorage->GetDataAsString(MemoryStorage->GetPropertyIndex(Property));
+					DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
+				});
+
+				TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle();
+				Handle->SetOnPropertyValueChanged(OnDefaultValueChanged);
+				Handle->SetOnChildPropertyValueChanged(OnDefaultValueChanged);
+			}
 		}
 	}
 }
@@ -173,14 +175,18 @@ FEdGraphPinType FRigVMLocalVariableDetailCustomization::OnGetPinInfo() const
 {
 	if (!VariableDescription.Name.IsNone())
 	{
-		return VariableDescription.ToPinType();
+		const FEdGraphPinType EdPinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(VariableDescription);
+		return EdPinType;
 	}
 	return FEdGraphPinType();
 }
 
 void FRigVMLocalVariableDetailCustomization::HandlePinInfoChanged(const FEdGraphPinType& PinType)
 {
-	VariableDescription.ChangeType(PinType);
+	FString CPPType;
+	UObject* CPPTypeObject = nullptr;
+	RigVMTypeUtils::CPPTypeFromPinType(PinType, CPPType, &CPPTypeObject);
+	VariableDescription.ChangeType(CPPType, CPPTypeObject);
 	FRigVMBlueprintCompileScope CompileScope(BlueprintBeingCustomized);
 	TypeHandle->SetValue(VariableDescription.CPPType);
 	TypeObjectHandle->SetValue(VariableDescription.CPPTypeObject);	

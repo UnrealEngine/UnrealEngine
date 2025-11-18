@@ -10,7 +10,6 @@
 #include "Nodes/RigVMFunctionEntryNode.h"
 #include "Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMCompiler/RigVMAST.h"
-#include "UObject/Interface.h"
 #include "ScribbleGraph.h"
 #include "RigVMGraph.generated.h"
 
@@ -252,7 +251,7 @@ private:
 
 	friend class URigVMController;
 	friend class URigVMBlueprint;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 	friend class FRigVMControllerCompileBracketScope;
 	friend class URigVMCompiler;
 	friend class URigVMSchema;

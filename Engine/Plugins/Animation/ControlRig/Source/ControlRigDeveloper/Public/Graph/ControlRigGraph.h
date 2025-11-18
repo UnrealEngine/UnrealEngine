@@ -29,7 +29,7 @@ public:
 	UE_API UControlRigGraph();
 
 	/** Set up this graph */
-	UE_API virtual void InitializeFromAsset(FRigVMAssetInterfacePtr InBlueprint) override;
+	UE_API virtual void InitializeFromAsset(FRigVMEditorAssetInterfacePtr InBlueprint) override;
 
 	UE_API virtual bool HandleModifiedEvent_Internal(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject) override;
 

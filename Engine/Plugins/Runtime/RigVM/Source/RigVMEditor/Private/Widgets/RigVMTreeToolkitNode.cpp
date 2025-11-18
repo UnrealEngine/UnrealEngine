@@ -11,13 +11,13 @@ FAssetData FRigVMTreeNode::GetAssetData() const
 	return FRigVMTreeContext::FindAssetFromAnyPath(GetPath(), false);
 }
 
-IRigVMAssetInterface* FRigVMTreeNode::GetAsset() const
+IRigVMEditorAssetInterface* FRigVMTreeNode::GetAsset() const
 {
 	const FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(GetPath(), true);
 	if(AssetData.IsAssetLoaded())
 	{
 		UObject* Asset = AssetData.GetAsset();
-		return Cast<IRigVMAssetInterface>(Asset);
+		return Cast<IRigVMEditorAssetInterface>(Asset);
 	}
 	return nullptr;
 }
@@ -381,7 +381,7 @@ const TArray<FRigVMTag>& FRigVMTreePackageNode::GetTags() const
 	{
 		if(IsLoaded())
 		{
-			if(const IRigVMAssetInterface* Blueprint = GetAsset())
+			if(const IRigVMEditorAssetInterface* Blueprint = GetAsset())
 			{
 				Tags = Blueprint->GetAssetVariant().Tags;
 			}

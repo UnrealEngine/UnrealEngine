@@ -1017,7 +1017,7 @@ void SRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const 
 	}
 }
 
-void SRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
+void SRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	if (bIsChangingRigHierarchy)
 	{
@@ -3730,7 +3730,7 @@ void SRigHierarchy::HandleResetTransform(bool bSelectionOnly)
 void SRigHierarchy::HandleZeroControls()
 {
 	const TSharedPtr<IControlRigBaseEditor> PinnedControlRigEditor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin() : nullptr;
-	const TScriptInterface<IControlRigAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
+	const TScriptInterface<IControlRigEditorAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
 	URigHierarchy* DefaultHierarchy = GetDefaultHierarchy();
 	URigHierarchy* DebuggedHierarchy = GetHierarchy();
 
@@ -3808,7 +3808,7 @@ bool SRigHierarchy::CanHandleZeroControls() const
 void SRigHierarchy::HandleZeroControlsFromClosestBone()
 {
 	const TSharedPtr<IControlRigBaseEditor> PinnedControlRigEditor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin() : nullptr;
-	const TScriptInterface<IControlRigAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
+	const TScriptInterface<IControlRigEditorAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
 	URigHierarchy* DefaultHierarchy = GetDefaultHierarchy();
 	URigHierarchy* DebuggedHierarchy = GetHierarchy();
 
@@ -3895,7 +3895,7 @@ bool SRigHierarchy::CanHandleZeroControlsFromClosestBone() const
 void SRigHierarchy::HandleZeroControlShape()
 {
 	const TSharedPtr<IControlRigBaseEditor> PinnedControlRigEditor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin() : nullptr;
-	const TScriptInterface<IControlRigAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
+	const TScriptInterface<IControlRigEditorAssetInterface> Blueprint = PinnedControlRigEditor.IsValid() ? PinnedControlRigEditor->GetControlRigAssetInterface() : nullptr;
 	URigHierarchy* DebuggedHierarchy = GetHierarchy();
 
 	if (CanHandleZeroControlShape() &&
@@ -3968,7 +3968,7 @@ bool SRigHierarchy::CanHandleZeroControlShape() const
 
 void SRigHierarchy::HandleSetInitialTransformsAsCurrent()
 {
-	const TScriptInterface<IControlRigAssetInterface> Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
+	const TScriptInterface<IControlRigEditorAssetInterface> Blueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
 	URigHierarchy* DefaultHierarchy = GetDefaultHierarchy();
 	URigHierarchy* DebuggedHierarchy = GetHierarchy();
 

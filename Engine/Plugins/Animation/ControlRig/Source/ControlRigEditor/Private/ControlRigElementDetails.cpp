@@ -168,7 +168,7 @@ FControlRigAssetInterfacePtr RigElementDetails_GetBlueprintFromHierarchy(URigHie
 		return nullptr;
 	}
 
-	FControlRigAssetInterfacePtr Blueprint = IControlRigAssetInterface::GetInterfaceOuter(InHierarchy);
+	FControlRigAssetInterfacePtr Blueprint = IControlRigEditorAssetInterface::GetInterfaceOuter(InHierarchy);
 	if(Blueprint == nullptr)
 	{
 		UControlRig* Rig = InHierarchy->GetTypedOuter<UControlRig>();

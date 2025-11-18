@@ -133,7 +133,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 
 	TArray<FGuid> TemporaryNodeGuids;

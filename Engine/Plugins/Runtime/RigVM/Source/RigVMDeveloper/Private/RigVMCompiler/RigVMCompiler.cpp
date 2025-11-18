@@ -19,6 +19,7 @@
 #include "Algo/Count.h"
 #include "Algo/Sort.h"
 #include "String/Join.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #if WITH_EDITOR
 #include "Widgets/Notifications/SNotificationList.h"
@@ -3322,7 +3323,7 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 					{
 						RegisterNameString = FString::Printf(TEXT("VariableDefault::%s|%lu::Const"), *VariableName.ToString(), (unsigned long)DefaultValueHash);
 					}
-					const FName RegisterName = FRigVMPropertyDescription::SanitizeName(*RegisterNameString);
+					const FName RegisterName = FRigVMPropertyDescription::SanitizeName(*RegisterNameString, false);
 
 					// set up a default value literal based on the value pin configuration
 					const FRigVMOperand RootDefaultValueOperand = WorkData.FindProperty(ERigVMMemoryType::Literal, RegisterName);
@@ -3332,12 +3333,12 @@ bool URigVMCompiler::TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompile
 					if (VariableNode->IsLocalVariable())
 					{
 						VariableRegisterNameString = FString::Printf(TEXT("LocalVariable::%s|%s"), *VariableNode->GetGraph()->GetGraphName(), *VariableName.ToString());
-						const FName VariableRegisterName = FRigVMPropertyDescription::SanitizeName(*VariableRegisterNameString);
+						const FName VariableRegisterName = FRigVMPropertyDescription::SanitizeName(*VariableRegisterNameString, false);
 						VariableOperand = WorkData.FindProperty(ERigVMMemoryType::Work, VariableRegisterName);
 					}
 					else
 					{
-						VariableRegisterNameString = FString::Printf(TEXT("Variable::%s"), *VariableName.ToString());					
+						VariableRegisterNameString = FString::Printf(TEXT("Variable::%s"), *VariableName.ToString());
 						if (const FRigVMOperand* VariableOperandPtr = WorkData.PinPathToOperand->Find(VariableRegisterNameString))
 						{
 							VariableOperand = *VariableOperandPtr;

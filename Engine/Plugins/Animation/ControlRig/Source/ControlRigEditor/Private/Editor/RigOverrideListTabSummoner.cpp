@@ -32,8 +32,8 @@ TSharedRef<SWidget> FRigOverrideListTabSummoner::CreateTabBody(const FWorkflowTa
 			check(RigBlueprint->IsModularRig());
 
 			return SNew(SOverrideListWidget)
-				.SubjectsHash_Raw(RigBlueprint.GetInterface(), &IControlRigAssetInterface::GetOverrideSubjectsHash)
-				.Subjects_Raw(RigBlueprint.GetInterface(), &IControlRigAssetInterface::GetOverrideSubjects);
+				.SubjectsHash_Raw(RigBlueprint.GetInterface(), &IControlRigEditorAssetInterface::GetOverrideSubjectsHash)
+				.Subjects_Raw(RigBlueprint.GetInterface(), &IControlRigEditorAssetInterface::GetOverrideSubjects);
 		}
 	}
 

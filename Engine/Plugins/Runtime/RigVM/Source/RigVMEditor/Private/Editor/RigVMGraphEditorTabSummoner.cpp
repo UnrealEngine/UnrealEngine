@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/RigVMGraphEditorSummoner.h"
+#include "Editor/RigVMGraphEditorTabSummoner.h"
 #include "Editor/RigVMNewEditor.h"
 #include "GraphEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#define LOCTEXT_NAMESPACE "RigVMGraphEditorSummoner"
+#define LOCTEXT_NAMESPACE "RigVMGraphEditorTabSummoner"
 
 FText FRigVMLocalKismetCallbacks::GetGraphDisplayName(const UEdGraph* Graph)
 {
@@ -30,32 +30,32 @@ FText FRigVMLocalKismetCallbacks::GetGraphDisplayName(const UEdGraph* Graph)
 	return LOCTEXT("UnknownGraphName", "UNKNOWN");
 }
 
-FRigVMGraphEditorSummoner::FRigVMGraphEditorSummoner(TSharedPtr<FRigVMNewEditor> InEditorPtr, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback)
-: FDocumentTabFactoryForObjects<UEdGraph>(TabID, InEditorPtr)
-, BlueprintEditorPtr(InEditorPtr)
+FRigVMGraphEditorTabSummoner::FRigVMGraphEditorTabSummoner(const TSharedRef<FRigVMNewEditor>& InRigVMEditor, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback)
+: FDocumentTabFactoryForObjects<UEdGraph>(TabID(), InRigVMEditor.Get().GetHostingApp())
+, BlueprintEditorPtr(InRigVMEditor)
 , OnCreateGraphEditorWidget(CreateGraphEditorWidgetCallback)
 {
 }
 
-void FRigVMGraphEditorSummoner::OnTabActivated(TSharedPtr<SDockTab> Tab) const
+void FRigVMGraphEditorTabSummoner::OnTabActivated(TSharedPtr<SDockTab> Tab) const
 {
 	TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
 	BlueprintEditorPtr.Pin()->OnGraphEditorFocused(GraphEditor);
 }
 
-void FRigVMGraphEditorSummoner::OnTabBackgrounded(TSharedPtr<SDockTab> Tab) const
+void FRigVMGraphEditorTabSummoner::OnTabBackgrounded(TSharedPtr<SDockTab> Tab) const
 {
 	TSharedRef<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(Tab->GetContent());
 	BlueprintEditorPtr.Pin()->OnGraphEditorBackgrounded(GraphEditor);
 }
 
-TSharedRef<SWidget> FRigVMGraphEditorSummoner::CreateTabBodyForObject(const FWorkflowTabSpawnInfo& Info, UEdGraph* DocumentID) const
+TSharedRef<SWidget> FRigVMGraphEditorTabSummoner::CreateTabBodyForObject(const FWorkflowTabSpawnInfo& Info, UEdGraph* DocumentID) const
 {
 	check(Info.TabInfo.IsValid());
 	return OnCreateGraphEditorWidget.Execute(Info.TabInfo.ToSharedRef(), DocumentID);
 }
 
-const FSlateBrush* FRigVMGraphEditorSummoner::GetTabIconForObject(const FWorkflowTabSpawnInfo& Info, UEdGraph* DocumentID) const
+const FSlateBrush* FRigVMGraphEditorTabSummoner::GetTabIconForObject(const FWorkflowTabSpawnInfo& Info, UEdGraph* DocumentID) const
 {
 	return FRigVMNewEditor::GetGlyphForGraph(DocumentID, false);
 }

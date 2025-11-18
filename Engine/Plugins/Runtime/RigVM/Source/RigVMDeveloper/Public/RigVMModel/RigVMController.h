@@ -1704,7 +1704,7 @@ private:
 	friend class URigVMActionStack;
 	friend struct FRigVMBaseAction;
 	friend class URigVMCompiler;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 	friend struct FRigVMControllerObjectFactory;
 	friend struct FRigVMSetPinDefaultValueAction;
 	friend struct FRigVMAddRerouteNodeAction;

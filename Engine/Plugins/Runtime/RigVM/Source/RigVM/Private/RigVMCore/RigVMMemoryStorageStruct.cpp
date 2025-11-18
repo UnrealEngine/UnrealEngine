@@ -9,13 +9,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMMemoryStorageStruct)
 
-namespace UE::RigVM::RigVMCore::Private
-{
-	static const FString EmptyBraces = TEXT("()");
-	static constexpr TCHAR BraceFormat[] = TEXT("(%s)");
-}
-
-
 FRigVMMemoryStorageStruct::FRigVMMemoryStorageStruct()
 	: FInstancedPropertyBag()
 	, MemoryType(ERigVMMemoryType::Invalid)
@@ -175,7 +168,7 @@ void FRigVMMemoryStorageStruct::AddProperties(const TArray<FRigVMPropertyDescrip
 	}
 
 	// Generate the struct with the passed types
-	Super::AddProperties(BagDescriptors);
+	FInstancedPropertyBag::AddProperties(BagDescriptors);
 
 	PropertyPathDescriptions = InPropertyPathDescriptions;
 
@@ -272,7 +265,7 @@ uint32 FRigVMMemoryStorageStruct::GetMemoryHash() const
 const TArray<const FProperty*> FRigVMMemoryStorageStruct::EmptyProperties;
 const TArray<FRigVMPropertyPath> FRigVMMemoryStorageStruct::EmptyPropertyPaths;
 
-FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 PortFlags) const
 {
 	check(IsValidIndex(InPropertyIndex));
 	// Note that it is using Export Direct and also passing Data as the default value, so it forces the text exporter to generate all the elements
@@ -283,14 +276,14 @@ FString FRigVMMemoryStorageStruct::GetDataAsString(int32 InPropertyIndex, int32 
 	return RetValue;
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsString(const FRigVMOperand& InOperand, int32 PortFlags) const
 {
 	const int32 PropertyIndex = InOperand.GetRegisterIndex();
 	check(IsValidIndex(PropertyIndex));
 	return GetDataAsString(PropertyIndex, PortFlags);
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, int32 PortFlags) const
 {
 	if (!IsValidIndex(InPropertyIndex))
 	{
@@ -299,7 +292,7 @@ FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(int32 InPropertyIndex, in
 	return GetDataAsString(InPropertyIndex, PortFlags);
 }
 
-FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags)
+FString FRigVMMemoryStorageStruct::GetDataAsStringSafe(const FRigVMOperand& InOperand, int32 PortFlags) const
 {
 	const int32 PropertyIndex = InOperand.GetRegisterIndex();
 	return GetDataAsStringSafe(PropertyIndex, PortFlags);
@@ -598,6 +591,12 @@ void FRigVMMemoryStorageStruct::RefreshLinkedProperties()
 			Property = CastField<FProperty>(Property->Next);
 		}
 	}
+}
+
+void FRigVMMemoryStorageStruct::Refresh()
+{
+	RefreshLinkedProperties();
+	RefreshPropertyPaths();
 }
 
 void FRigVMMemoryStorageStruct::RefreshPropertyPaths()

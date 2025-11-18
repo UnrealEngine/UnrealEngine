@@ -80,7 +80,7 @@ void SRigVMGraphPinQuat::OnRotatorCommitted(FRotator InRotator, ETextCommit::Typ
 		FString NewDefaultValue;	
 		TBaseStructure<FRotator>::Get()->ExportText(NewDefaultValue, &InRotator, &InRotator, nullptr, PPF_None, nullptr);
 
-		if(FRigVMAssetInterfacePtr Blueprint = IRigVMAssetInterface::GetInterfaceOuter(ModelPin))
+		if(FRigVMEditorAssetInterfacePtr Blueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(ModelPin))
 		{
 			if(URigVMController* Controller = Blueprint->GetOrCreateController(ModelPin->GetGraph()))
 			{

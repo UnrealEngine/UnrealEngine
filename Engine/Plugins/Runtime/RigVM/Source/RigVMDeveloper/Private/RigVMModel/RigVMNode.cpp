@@ -12,6 +12,7 @@
 #include "RigVMUserWorkflowRegistry.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Algo/Count.h"
+#include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
 

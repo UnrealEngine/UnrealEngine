@@ -5600,7 +5600,7 @@ private:
 
 	friend class UControlRig;
 	friend class UModularRig;
-	friend class IControlRigAssetInterface;
+	friend class IControlRigEditorAssetInterface;
 };
 
 struct FRigHierarchyValidityBracket

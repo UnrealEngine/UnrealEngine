@@ -1104,7 +1104,7 @@ FSlateColor SRigVMGraphNode::GetVariableLabelTextColor(
 	return FLinearColor::White;
 }
 
-FText SRigVMGraphNode::GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMAssetInterface> InBlueprint,
+FText SRigVMGraphNode::GetVariableLabelTooltipText(TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint,
 	FName InVariableName) const
 {
 	if(InBlueprint.IsValid())
@@ -1147,13 +1147,23 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 
 	URigVMHost* ActiveObject = Cast<URigVMHost>(K2Context->ActiveObjectBeingDebugged);
 	URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
-	FRigVMAssetInterfacePtr RigBlueprint = K2Context->SourceBlueprint;
+	FRigVMEditorAssetInterfacePtr RigAsset = K2Context->SourceBlueprint;
+
+	if (!RigAsset && RigGraphNode)
+	{
+		RigAsset = RigGraphNode->GetAsset();
+	}
+
+	if (!ActiveObject && RigAsset)
+	{
+		ActiveObject = RigAsset->GetDebuggedRigVMHost();
+	}
 
 	// Display any pending latent actions
-	if (ActiveObject && RigBlueprint && RigGraphNode)
+	if (ActiveObject && RigAsset && RigGraphNode)
 	{
 		// Display pinned watches
-		if (K2Context->WatchedNodeSet.Contains(GraphNode))
+		if (RigAsset->NodeContainsWatchedPins(GraphNode))
 		{
 			const UEdGraphSchema* Schema = GraphNode->GetSchema();
 
@@ -1163,7 +1173,7 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 			for (int32 PinIndex = 0; PinIndex < GraphNode->Pins.Num(); ++PinIndex)
 			{
 				UEdGraphPin* WatchPin = GraphNode->Pins[PinIndex];
-				if (K2Context->WatchedPinSet.Contains(WatchPin))
+				if (RigAsset->IsPinBeingWatched(WatchPin))
 				{
 					if (URigVMPin* ModelPin = RigGraphNode->GetModel()->FindPin(WatchPin->GetName()))
 					{
@@ -1199,7 +1209,7 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 						if(DefaultValues.IsEmpty())
 						{
 							FString PinHash = URigVMCompiler::GetPinHash(ModelPin, nullptr, true);
-							if (const FRigVMOperand* WatchOperand = RigBlueprint->PinToOperandMap.Find(PinHash))
+							if (const FRigVMOperand* WatchOperand = RigAsset->PinToOperandMap.Find(PinHash))
 							{
 								FRigVMMemoryStorageStruct* Memory = ActiveObject->GetDebugMemory();
 								// We mark PPF_ExternalEditor so that default values are also printed
@@ -2888,7 +2898,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 	if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
 	{
 		TWeakObjectPtr<URigVMFunctionReferenceNode> WeakFunctionReferenceNode = FunctionReferenceNode;
-		TWeakInterfacePtr<IRigVMAssetInterface> WeakRigVMBlueprint = Blueprint;
+		TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakRigVMBlueprint = Blueprint;
 
 		// add the entries for the variable remapping
 		for(const TSharedPtr<FRigVMExternalVariable>& ExternalVariable : RigGraphNode->ExternalVariables)

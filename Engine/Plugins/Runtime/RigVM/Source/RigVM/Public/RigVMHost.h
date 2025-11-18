@@ -11,6 +11,7 @@
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
+#include "RigVMCore/RigVMMemoryStorageStruct.h"
 #if WITH_EDITOR
 #include "RigVMCore/RigVMDebugInfo.h"
 #endif
@@ -25,6 +26,8 @@
 #ifndef UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 #define UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM 0
 #endif
+
+class IRigVMRuntimeAssetInterface;
 
 USTRUCT()
 struct FRigVMUserDefinedTypesInfo
@@ -311,7 +314,7 @@ public:
 
 	UE_API virtual USceneComponent* GetOwningSceneComponent(); 
 
-	virtual void PostInitInstanceIfRequired() {};
+	UE_API virtual void PostInitInstanceIfRequired();
 	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
 	static UE_API bool AreNativizedVMsDisabled() ;
 
@@ -361,6 +364,8 @@ public:
 
 	UE_API const TArray<FString>& GetRequiredPlugins() const;
 	
+	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
+
 protected:
 
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
@@ -384,6 +389,12 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<URigVM> VM;
+
+	UPROPERTY()
+	FRigVMPropertyBag Variables;
+
+	UPROPERTY()
+	TScriptInterface<IRigVMRuntimeAssetInterface> GeneratedBy;
 
 #if WITH_EDITOR
 	FRigVMLog* RigVMLog;
@@ -593,11 +604,14 @@ protected:
 #endif
 
 	friend class URigVMBlueprint;
-	friend class IRigVMAssetInterface;
+	friend class IRigVMEditorAssetInterface;
 	friend class URigVMBlueprintGeneratedClass;
 	friend class FRigVMCompileSettingsDetails;
 	friend class FRigVMTrace;
 	friend class URigVM;
+	friend class URigVMRuntimeAsset;
+	friend class URigVMEditorAsset;
+	friend class FRigVMExampleAssetActions;
 };
 
 class FRigVMBracketScope

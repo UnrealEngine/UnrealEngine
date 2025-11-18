@@ -13,7 +13,7 @@
 #include "RigVMCore/RigVMStatistics.h"
 #include "RigVMModel/RigVMClient.h"
 #include "ControlRigValidationPass.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Rigs/RigModuleDefines.h"
 #include "ModularRigModel.h"
 
@@ -21,27 +21,27 @@
 #include "Overrides/SOverrideListWidget.h"
 #endif
 
-#include "ControlRigAsset.generated.h"
+#include "ControlRigEditorAsset.generated.h"
 
 #define UE_API CONTROLRIGDEVELOPER_API
 
 class FRigVMNameValidator;
 struct FRigVMOldPublicFunctionData;
-class IControlRigAssetInterface;
-typedef TScriptInterface<IControlRigAssetInterface> FControlRigAssetInterfacePtr;
+class IControlRigEditorAssetInterface;
+typedef TScriptInterface<IControlRigEditorAssetInterface> FControlRigAssetInterfacePtr;
 
 class USkeletalMesh;
 class UControlRigGraph;
 struct FEndLoadPackageContext;
 
 
-UINTERFACE(NotBlueprintable)
-class UE_API UControlRigAssetInterface : public UInterface
+UINTERFACE(MinimalAPI, NotBlueprintable)
+class UControlRigEditorAssetInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IControlRigAssetInterface 
+class IControlRigEditorAssetInterface 
 {
 	GENERATED_BODY()
 
@@ -49,12 +49,12 @@ public:
 	UE_API static FControlRigAssetInterfacePtr GetInterfaceOuter(const UObject* InObject);
 	static TArray<UClass*> FindAllImplementingClasses();
 	
-	virtual FRigVMAssetInterfacePtr GetRigVMAssetInterface() = 0;
-	virtual const FRigVMAssetInterfacePtr GetRigVMAssetInterface() const { return const_cast<IControlRigAssetInterface*>(this)->GetRigVMAssetInterface(); }
+	virtual FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() = 0;
+	virtual const FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetRigVMAssetInterface(); }
 
 	UFUNCTION(BlueprintCallable, Category = ControlRigAsset)
 	virtual URigHierarchy* GetHierarchy() = 0;
-	virtual URigHierarchy* GetHierarchy() const { return const_cast<IControlRigAssetInterface*>(this)->GetHierarchy(); }
+	virtual URigHierarchy* GetHierarchy() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetHierarchy(); }
 	UE_API virtual FRigVMClient* GetRigVMClient();
 
 protected:
@@ -65,7 +65,7 @@ protected:
 	virtual void SetHierarchy(TObjectPtr<URigHierarchy> InHierarchy) = 0;
 
 	UObject* GetObject() { return GetRigVMAssetInterface()->GetObject(); }
-	const UObject* GetObject() const { return const_cast<IControlRigAssetInterface*>(this)->GetObject(); }
+	const UObject* GetObject() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetObject(); }
 	FControlRigAssetInterfacePtr GetControlRigAssetInterface() { return FControlRigAssetInterfacePtr(GetObject()); }
 
 public:
@@ -74,7 +74,7 @@ public:
 	const UObject* GetObjectBeingDebugged() const { return GetRigVMAssetInterface()->GetObjectBeingDebugged(); }
 
 	static void CommonInitialization(const FObjectInitializer& ObjectInitializer);
-	IControlRigAssetInterface();
+	IControlRigEditorAssetInterface();
 
 	//  --- IRigVMClientHost interface ---
 	virtual UClass* GetRigVMSchemaClass() const { return UControlRigSchema::StaticClass(); }
@@ -155,18 +155,18 @@ public:
 
 	UE_API UTexture2D* GetRigModuleIcon() const;
 
-	DECLARE_EVENT_OneParam(IControlRigAssetInterface, FOnRigTypeChanged, FControlRigAssetInterfacePtr);
+	DECLARE_EVENT_OneParam(IControlRigEditorAssetInterface, FOnRigTypeChanged, FControlRigAssetInterfacePtr);
 
 	FOnRigTypeChanged& OnRigTypeChanged() { return OnRigTypeChangedDelegate; }
 
 	virtual FModularRigSettings& GetModularRigSettings() = 0;
-	const FModularRigSettings& GetModularRigSettings() const { return const_cast<IControlRigAssetInterface*>(this)->GetModularRigSettings(); }
+	const FModularRigSettings& GetModularRigSettings() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetModularRigSettings(); }
 
 	virtual FRigHierarchySettings& GetHierarchySettings() = 0;
-	const FRigHierarchySettings& GetHierarchySettings() const { return const_cast<IControlRigAssetInterface*>(this)->GetHierarchySettings(); }
+	const FRigHierarchySettings& GetHierarchySettings() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetHierarchySettings(); }
 
 	virtual FRigModuleSettings& GetRigModuleSettings() = 0;
-	virtual const FRigModuleSettings& GetRigModuleSettings() const { return const_cast<IControlRigAssetInterface*>(this)->GetRigModuleSettings(); }
+	virtual const FRigModuleSettings& GetRigModuleSettings() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetRigModuleSettings(); }
 
 	// This relates to FAssetThumbnailPool::CustomThumbnailTagName and allows
 	// the thumbnail pool to show the thumbnail of the icon rather than the
@@ -177,7 +177,7 @@ public:
 	virtual TArray<FModuleReferenceData>& GetModuleReferenceData() = 0;
 
 	virtual TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() = 0;
-	const TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() const { return const_cast<IControlRigAssetInterface*>(this)->GetArrayConnectionMap(); }
+	const TMap<FRigElementKey, FRigElementKeyCollection>& GetArrayConnectionMap() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetArrayConnectionMap(); }
 
 	TArray<FModuleReferenceData> FindReferencesToModule() const;
 
@@ -214,14 +214,14 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	virtual TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() = 0;
-	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const { return const_cast<IControlRigAssetInterface*>(this)->GetShapeLibraries(); }
+	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& GetShapeLibraries() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetShapeLibraries(); }
 
 	UE_API const FControlRigShapeDefinition* GetControlShapeByName(const FName& InName) const;
 
 #endif
 
 	virtual FRigVMDrawContainer& GetDrawContainer() = 0;
-	const FRigVMDrawContainer& GetDrawContainer() const { return const_cast<IControlRigAssetInterface*>(this)->GetDrawContainer(); }
+	const FRigVMDrawContainer& GetDrawContainer() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetDrawContainer(); }
 
 #if WITH_EDITOR
 	/** Remove a transient / temporary control used to interact with a pin */
@@ -249,7 +249,7 @@ public:
 	virtual URigHierarchyController* GetHierarchyController() { return GetHierarchy()->GetController(true); }
 
 	virtual FModularRigModel& GetModularRigModel() = 0;
-	const FModularRigModel& GetModularRigModel() const { return const_cast<IControlRigAssetInterface*>(this)->GetModularRigModel(); }
+	const FModularRigModel& GetModularRigModel() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetModularRigModel(); }
 
 	UE_API virtual UModularRigController* GetModularRigController();
 
@@ -270,7 +270,7 @@ protected:
 	/** The default skeletal mesh to use when previewing this asset */
 #if WITH_EDITORONLY_DATA
 	virtual TSoftObjectPtr<USkeletalMesh>& GetPreviewSkeletalMesh() = 0;
-	virtual const TSoftObjectPtr<USkeletalMesh>& GetPreviewSkeletalMesh() const { return const_cast<IControlRigAssetInterface*>(this)->GetPreviewSkeletalMesh(); }
+	virtual const TSoftObjectPtr<USkeletalMesh>& GetPreviewSkeletalMesh() const { return const_cast<IControlRigEditorAssetInterface*>(this)->GetPreviewSkeletalMesh(); }
 #endif
 
 	/** The skeleton from import into a hierarchy */
@@ -310,7 +310,7 @@ public:
 	UE_API void PropagateModuleHierarchyFromBPToInstances() const;
 	void UpdateModularDependencyDelegates();
 	void OnModularDependencyVMCompiled(UObject* InBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext);
-	void OnModularDependencyChanged(FRigVMAssetInterfacePtr InBlueprint);
+	void OnModularDependencyChanged(FRigVMEditorAssetInterfacePtr InBlueprint);
 	void RequestConstructionOnAllModules();
 	UE_API void RefreshModuleVariables();
 	UE_API void RefreshModuleVariables(const FRigModuleReference* InModule);

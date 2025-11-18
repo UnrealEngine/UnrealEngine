@@ -759,7 +759,7 @@ void SRigCurveContainer::HandleSetObjectBeingDebugged(UObject* InObject)
 	RefreshCurveList_AnyThread();
 }
 
-void SRigCurveContainer::HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint)
+void SRigCurveContainer::HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	RefreshCurveList_AnyThread();
 }

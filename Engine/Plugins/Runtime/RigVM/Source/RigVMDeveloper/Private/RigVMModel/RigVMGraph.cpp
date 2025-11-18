@@ -10,6 +10,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMTypeUtils.h"
 #include "RigVMModel/RigVMClient.h"
+#include "RigVMDeveloperModule.h"
 
 #if WITH_EDITOR
 #include "RigVMSettings.h"

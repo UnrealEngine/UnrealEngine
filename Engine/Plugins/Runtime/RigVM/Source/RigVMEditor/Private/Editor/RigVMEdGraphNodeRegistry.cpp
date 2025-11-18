@@ -4,7 +4,7 @@
 
 #include "EdGraph/RigVMEdGraph.h"
 #include "Editor.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMModel/RigVMNode.h"
 
 namespace UE::RigVMEditor
@@ -12,7 +12,7 @@ namespace UE::RigVMEditor
 	TMap<FName, TWeakPtr<FRigVMEdGraphNodeRegistry>> FRigVMEdGraphNodeRegistry::TypeIDToRegistryMap;
 
 	TSharedRef<FRigVMEdGraphNodeRegistry> FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(
-		const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, 
+		const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, 
 		UClass* InRigVMNodeClass,
 		const bool bForceUpdate)
 	{		
@@ -64,7 +64,7 @@ namespace UE::RigVMEditor
 		}
 	}
 
-	FRigVMEdGraphNodeRegistry::FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass)
+	FRigVMEdGraphNodeRegistry::FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass)
 		: WeakAssetInterface(InRigVMAssetInterface)
 		, RigVMNodeClass(InRigVMNodeClass)
 	{}

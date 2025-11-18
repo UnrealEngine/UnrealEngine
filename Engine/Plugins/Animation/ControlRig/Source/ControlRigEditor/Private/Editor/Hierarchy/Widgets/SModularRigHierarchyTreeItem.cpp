@@ -8,7 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
 #include "Rigs/RigHierarchyController.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "ScopedTransaction.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -231,7 +231,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 				return EVisibility::Hidden;
 			}
 
-			if (const TScriptInterface<const IRigVMAssetInterface> ModuleAsset = GetModuleRigVMAsset())
+			if (const TScriptInterface<const IRigVMEditorAssetInterface> ModuleAsset = GetModuleRigVMAsset())
 			{
 				const bool bMarkSubjectAsInvalid = ModuleAsset->GetAssetVariant().Tags.ContainsByPredicate(
 					[](const FRigVMTag& AssetTag)
@@ -262,7 +262,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 	{
 		TArray<FString> ToolTip;
 
-		if (const TScriptInterface<const IRigVMAssetInterface> ModuleAsset = GetModuleRigVMAsset())
+		if (const TScriptInterface<const IRigVMEditorAssetInterface> ModuleAsset = GetModuleRigVMAsset())
 		{
 			for (const FRigVMTag& AssetTag : ModuleAsset->GetAssetVariant().Tags)
 			{
@@ -582,7 +582,7 @@ FText SModularRigHierarchyTreeItem::GetModuleAssetName() const
 	return FText::GetEmpty();
 }
 
-const TScriptInterface<const IRigVMAssetInterface> SModularRigHierarchyTreeItem::GetModuleRigVMAsset() const
+const TScriptInterface<const IRigVMEditorAssetInterface> SModularRigHierarchyTreeItem::GetModuleRigVMAsset() const
 {
 	const UModularRig* ModularRig = Delegates.GetModularRig();
 
@@ -594,9 +594,17 @@ const TScriptInterface<const IRigVMAssetInterface> SModularRigHierarchyTreeItem:
 	
 	if (ModuleRig &&
 		ModuleRig->GetClass()->ClassGeneratedBy &&
-		ModuleRig->GetClass()->ClassGeneratedBy->Implements<URigVMAssetInterface>())
+		ModuleRig->GetClass()->ClassGeneratedBy->Implements<URigVMEditorAssetInterface>())
 	{
-		return TScriptInterface<const IRigVMAssetInterface>(ModuleRig->GetClass()->ClassGeneratedBy);
+		return TScriptInterface<const IRigVMEditorAssetInterface>(ModuleRig->GetClass()->ClassGeneratedBy);
+	}
+
+	if (ModuleRig)
+	{
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> GeneratedByAsset = ModuleRig->GetGeneratedByAsset())
+		{
+			return TScriptInterface<const IRigVMEditorAssetInterface>(GeneratedByAsset->GetEditorOnlyData());
+		}
 	}
 
 	return nullptr;

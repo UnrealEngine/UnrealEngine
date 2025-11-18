@@ -30,9 +30,9 @@ public:
 	}
 
 	virtual FAssetData GetAssetData() const;
-	UE_DEPRECATED(5.7, "Please use IRigVMAssetInterface* GetAsset() const")
+	UE_DEPRECATED(5.7, "Please use IRigVMEditorAssetInterface* GetAsset() const")
 	virtual URigVMBlueprint* GetBlueprint() const { return Cast<URigVMBlueprint>(GetAsset()->GetObject()); }
-	virtual IRigVMAssetInterface* GetAsset() const;
+	virtual IRigVMEditorAssetInterface* GetAsset() const;
 
 	virtual FText GetLabel() const;
 

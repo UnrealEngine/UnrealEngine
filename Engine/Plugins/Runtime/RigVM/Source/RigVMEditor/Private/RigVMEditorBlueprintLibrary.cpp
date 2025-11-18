@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMEditorBlueprintLibrary.h"
+#include "RigVMDeveloperModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectIterator.h"
@@ -312,7 +313,7 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 				continue;
 			}
 
-			if (Class->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+			if (Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 			{
 				Filter.ClassPaths.Add(Class->GetClassPathName());
 			}

@@ -34,7 +34,9 @@
 #include "Editor/RigVMEditorTools.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "UObject/GarbageCollectionSchema.h"
+#include "UObject/ObjectPtr.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "Editor/RigVMLegacyEditor.h"
 #endif
@@ -755,7 +757,12 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 	const TArray<UObject*>* Objects = (InEditor.IsValid() ? InEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if (FRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0])
+		UObject* EditorAssetObject = (*Objects)[0];
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = EditorAssetObject)
+		{
+			EditorAssetObject = RuntimeAsset->GetEditorOnlyData().Get();
+		}
+		if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = EditorAssetObject)
 		{
 			if(RigVMBlueprint.GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
@@ -764,7 +771,7 @@ TSharedRef<IDetailCustomization> FRigVMGraphDetailCustomization::MakeInstance(TS
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMAssetInterfacePtr(nullptr)));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMEditorAssetInterfacePtr(nullptr)));
 }
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -773,9 +780,9 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 	const TArray<UObject*>* Objects = (InBlueprintEditor.IsValid() ? InBlueprintEditor->GetObjectsCurrentlyBeingEdited() : nullptr);
 	if (Objects && Objects->Num() == 1)
 	{
-		if ((*Objects)[0]->Implements<URigVMAssetInterface>())
+		if ((*Objects)[0]->Implements<URigVMEditorAssetInterface>())
 		{
-			FRigVMAssetInterfacePtr RigVMBlueprint = (*Objects)[0];
+			FRigVMEditorAssetInterfacePtr RigVMBlueprint = (*Objects)[0];
 			if(RigVMBlueprint->GetObject()->GetClass() == InExpectedBlueprintClass)
 			{
 				return MakeShareable(new FRigVMGraphDetailCustomization(InBlueprintEditor, RigVMBlueprint));
@@ -783,10 +790,10 @@ TSharedPtr<IDetailCustomization> FRigVMGraphDetailCustomization::MakeLegacyInsta
 		}
 	}
 
-	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMAssetInterfacePtr(nullptr)));
+	return MakeShareable(new FRigVMGraphDetailCustomization((TSharedPtr<IRigVMEditor>)nullptr, FRigVMEditorAssetInterfacePtr(nullptr)));
 }
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBlueprintEditor> RigVMigEditor, FRigVMEditorAssetInterfacePtr RigVMBlueprint)
 	: RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
 {
@@ -794,7 +801,7 @@ FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IBluep
 }
 #endif
 
-FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, FRigVMAssetInterfacePtr RigVMBlueprint)
+FRigVMGraphDetailCustomization::FRigVMGraphDetailCustomization(TSharedPtr<IRigVMEditor> RigVMigEditor, FRigVMEditorAssetInterfacePtr RigVMBlueprint)
 	: RigVMEditorPtr(RigVMigEditor)
 	, RigVMBlueprintPtr(RigVMBlueprint)
 	, RigVMGraphDetailCustomizationImpl(MakeShared<FRigVMGraphDetailCustomizationImpl>())
@@ -809,7 +816,7 @@ void FRigVMGraphDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& Deta
 	GraphPtr = CastChecked<URigVMEdGraph>(Objects[0].Get());
 	URigVMEdGraph* Graph = GraphPtr.Get();
 
-	FRigVMAssetInterfacePtr Blueprint = RigVMBlueprintPtr.GetObject();
+	FRigVMEditorAssetInterfacePtr Blueprint = RigVMBlueprintPtr.GetObject();
 	URigVMGraph* Model = nullptr;
 	URigVMController* Controller = nullptr;
 
@@ -1999,7 +2006,7 @@ void FRigVMWrappedNodeDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 		URigVMDetailsViewWrapperObject* WrapperObject = CastChecked<URigVMDetailsViewWrapperObject>(DetailObject.Get());
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(WrapperObject);
+			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(WrapperObject);
 		}
 
 		ObjectsBeingCustomized.Add(WrapperObject);
@@ -3047,7 +3054,7 @@ void FRigVMGraphEnumDetailCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
+			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)
@@ -3814,7 +3821,7 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeHeader(TSharedRef<IPropert
 	{
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
+			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)
@@ -3872,7 +3879,7 @@ void FRigVMGraphMathTypeDetailCustomization::CustomizeChildren(TSharedRef<IPrope
 	{
 		if(BlueprintBeingCustomized == nullptr)
 		{
-			BlueprintBeingCustomized = IRigVMAssetInterface::GetInterfaceOuter(Object);
+			BlueprintBeingCustomized = IRigVMEditorAssetInterface::GetInterfaceOuter(Object);
 		}
 
 		if(GraphBeingCustomized == nullptr)

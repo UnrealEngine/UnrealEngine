@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "GraphEditorDragDropAction.h"
@@ -87,7 +87,7 @@ class FRigVMLocalVariableNameValidator : public FStringSetNameValidator
 {
 
 public:
-	UE_API FRigVMLocalVariableNameValidator(const FRigVMAssetInterfacePtr Blueprint, const URigVMGraph* Graph, FName InExistingName = NAME_None);
+	UE_API FRigVMLocalVariableNameValidator(const FRigVMEditorAssetInterfacePtr Blueprint, const URigVMGraph* Graph, FName InExistingName = NAME_None);
 
 	// Begin FNameValidatorInterface
 	UE_API virtual EValidatorResult IsValid(const FString& Name, bool bOriginal) override;
@@ -102,7 +102,7 @@ class FRigVMNameValidator : public FStringSetNameValidator
 
 public:
 	UE_API FRigVMNameValidator(const class UBlueprint* Blueprint, const UStruct* ValidationScope, FName InExistingName = NAME_None);
-	UE_API FRigVMNameValidator(const FRigVMAssetInterfacePtr Blueprint, const UStruct* ValidationScope, FName InExistingName = NAME_None);
+	UE_API FRigVMNameValidator(const FRigVMEditorAssetInterfacePtr Blueprint, const UStruct* ValidationScope, FName InExistingName = NAME_None);
 
 	// Begin FNameValidatorInterface
 	UE_API virtual EValidatorResult IsValid(const FString& Name, bool bOriginal) override;
@@ -283,11 +283,11 @@ protected:
 	/** Constructor */
 	UE_API FRigVMFunctionDragDropAction();
 
-	static UE_API TSharedRef<FRigVMFunctionDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InAction, FRigVMAssetInterfacePtr InRigBlueprint, URigVMEdGraph* InRigGraph);
+	static UE_API TSharedRef<FRigVMFunctionDragDropAction> New(TSharedPtr<FEdGraphSchemaAction> InAction, FRigVMEditorAssetInterfacePtr InRigBlueprint, URigVMEdGraph* InRigGraph);
 
 protected:
 
-	TScriptInterface<IRigVMAssetInterface> SourceRigBlueprint;
+	TScriptInterface<IRigVMEditorAssetInterface> SourceRigBlueprint;
 	URigVMEdGraph* SourceRigGraph;
 	bool bControlDrag;
 	bool bAltDrag;
@@ -360,8 +360,9 @@ public:
 	UE_API virtual bool SupportsDropPinOnNode(UEdGraphNode* InTargetNode, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection, FText& OutErrorMessage) const override;
 	virtual void SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const override { PinBeingDropped = InSourcePin; }
 	UE_API virtual void InsertAdditionalActions(TArray<UBlueprint*> InBlueprints, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins, FGraphActionListBuilderBase& OutAllActions) const override;
+	UE_API virtual void InsertAdditionalActions(TArray<FRigVMEditorAssetInterfacePtr> InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins, FGraphActionListBuilderBase& OutAllActions) const;
 	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const UBlueprint* BlueprintObj, const FName& OriginalName, const UStruct* ValidationScope, const FName& ActionTypeId) const override;
-	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const FRigVMAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const;
+	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const FRigVMEditorAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const;
 	UE_API bool CanPromotePinToVariable(const UEdGraphPin& Pin, bool bCond) const;
 	UE_API virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const;
 

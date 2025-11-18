@@ -15,6 +15,7 @@
 #include "BlueprintVariableNodeSpawner.h"
 #include "EditorCategoryUtils.h"
 #include "ObjectEditorUtils.h"
+#include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintDragDropMenuItem.h"

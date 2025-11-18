@@ -6,7 +6,7 @@
 #include "UObject/WeakInterfacePtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-class IControlRigAssetInterface;
+class IControlRigEditorAssetInterface;
 class IControlRigBaseEditor;
 class UControlRig;
 
@@ -32,7 +32,7 @@ class SControlRigAnimAttributeView : public SCompoundWidget
 	void HandleControlRigPostForwardSolve(UControlRig* InControlRig, const FName& InEventName) const;
 	
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 	TSharedPtr<SAnimAttributeView> AttributeView;
 };

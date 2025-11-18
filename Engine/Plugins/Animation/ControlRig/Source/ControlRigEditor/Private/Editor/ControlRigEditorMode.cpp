@@ -22,6 +22,7 @@
 #include "Editor/RigVMDetailsInspectorTabSummoner.h"
 #include "Editor/RigVMFindReferencesTabSummoner.h"
 #include "Editor/RigOverrideListTabSummoner.h"
+#include "Editor/RigVMGraphEditorTabSummoner.h"
 #include "RigDependencyGraph/RigDependencyGraphSummoner.h"
 
 #if WITH_RIGVMLEGACYEDITOR
@@ -289,7 +290,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 
 	if(bCreateDefaultLayout)
 	{
-		TabLayout = FTabManager::NewLayout("Standalone_ControlRigEditMode_Layout_v1.9")
+		TabLayout = FTabManager::NewLayout("Standalone_ControlRigEditMode_Layout_v1.10")
 			->AddArea
 			(
 				// Main application area
@@ -335,7 +336,7 @@ FControlRigEditorMode::FControlRigEditorMode(const TSharedRef<FControlRigEditor>
 							// Middle top - document edit area
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.8f)
-							->AddTab("GraphEditor", ETabState::ClosedTab)
+							->AddTab(FRigVMGraphEditorTabSummoner::TabID(), ETabState::ClosedTab)
 						)
 						->Split
 						(

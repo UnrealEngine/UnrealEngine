@@ -22,7 +22,7 @@ class URigVMEdGraphTemplateNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 public:
 	
-	virtual ~URigVMEdGraphTemplateNodeSpawner() = default;
+	virtual ~URigVMEdGraphTemplateNodeSpawner() {}
 	/**
 	 * Creates a new URigVMEdGraphVariableNodeSpawner, charged with spawning 
 	 * a new member-variable node
@@ -30,7 +30,7 @@ public:
 	 * @return A newly allocated instance of this class.
 	 */
 	UE_DEPRECATED(5.7, "Please use URigVMEdGraphTemplateNodeSpawner(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)")
-	static UE_API URigVMEdGraphTemplateNodeSpawner* CreateFromNotation(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip) { return nullptr; }
+	static URigVMEdGraphTemplateNodeSpawner* CreateFromNotation(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip) { return nullptr; }
 	UE_API URigVMEdGraphTemplateNodeSpawner(const FName& InNotation, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
 
 	// URigVMEdGraphNodeSpawner interface
@@ -46,7 +46,7 @@ private:
 
 	const FRigVMTemplate* Template = nullptr;
 
-	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
+	static UE_API URigVMEdGraphNode* SpawnNode(URigVMEdGraph* ParentGraph, FRigVMEditorAssetInterfacePtr Blueprint, const FRigVMTemplate* Template, FVector2D const Location);
 
 	friend class UEngineTestControlRig;
 	friend class FRigVMEditorBase;

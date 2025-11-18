@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "EdGraph/EdGraph.h"
 
 #include "RigVMEditorMenuContext.generated.h"
@@ -66,7 +66,7 @@ public:
     UE_API URigVMBlueprint* GetRigVMBlueprint() const;
 
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)
-	UE_API TScriptInterface<IRigVMAssetInterface> GetRigVMAssetInterface() const;
+	UE_API TScriptInterface<IRigVMEditorAssetInterface> GetRigVMAssetInterface() const;
 	
 	/** Get the active rigvm host instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = RigVMEditor)

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/RigVMBuildData.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
@@ -78,7 +78,7 @@ TArray<UClass*> URigVMBuildData::FindAllRigVMAssetClasses()
 			ImplementedClasses.AddUnique(*ClassIterator);
 
 			UObject* CDO = ClassIterator->GetDefaultObject();
-			if(const FRigVMAssetInterfacePtr BlueprintCDO = CDO)
+			if(const FRigVMEditorAssetInterfacePtr BlueprintCDO = CDO)
 			{
 				if(UClass* GeneratedClass = BlueprintCDO->GetRigVMGeneratedClass())
 				{
@@ -179,7 +179,7 @@ void URigVMBuildData::TearDownRigVMGraphFunctionPointers()
 TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(const FAssetData& InAssetData)
 {
 	TArray<FRigVMGraphFunctionHeader> Result;
-	if (!InAssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()) &&
+	if (!InAssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()) &&
 		!InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
 	{
 		return Result;
@@ -193,7 +193,7 @@ TArray<FRigVMGraphFunctionHeader> URigVMBuildData::GetFunctionHeadersForAsset(co
 		TScriptInterface<IRigVMGraphFunctionHost> GeneratedClass = AssetObject;
 		if (!GeneratedClass)
 		{
-			if (FRigVMAssetInterfacePtr RigVMBlueprint = AssetObject)
+			if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = AssetObject)
 			{
 				GeneratedClass = RigVMBlueprint->GetRigVMGeneratedClass();
 			}
@@ -530,7 +530,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllFunctionVariantRefs() const
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMEditorAssetInterface::StaticClass()->GetClassPathName());
 	AssetFilter.ClassPaths.Add(URigVMBlueprintGeneratedClass::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
@@ -620,7 +620,7 @@ FRigVMVariantRef URigVMBuildData::CreateFunctionVariant(const FRigVMGraphFunctio
 	{
 		if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
 		{
-			if(IRigVMAssetInterface* RigVMBlueprint = FunctionLibrary->GetImplementingOuter<IRigVMAssetInterface>())
+			if(IRigVMEditorAssetInterface* RigVMBlueprint = FunctionLibrary->GetImplementingOuter<IRigVMEditorAssetInterface>())
 			{
 				if(URigVMController* Controller = RigVMBlueprint->GetOrCreateController(FunctionLibrary))
 				{
@@ -641,7 +641,7 @@ TArray<FRigVMVariantRef> URigVMBuildData::GatherAllAssetVariantRefs() const
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	TArray<FAssetData> Assets;
 	FARFilter AssetFilter;
-	AssetFilter.ClassPaths.Add(URigVMAssetInterface::StaticClass()->GetClassPathName());
+	AssetFilter.ClassPaths.Add(URigVMEditorAssetInterface::StaticClass()->GetClassPathName());
 	AssetFilter.bRecursiveClasses = true;
 	AssetRegistryModule.Get().GetAssets(AssetFilter, Assets);
 
@@ -698,7 +698,7 @@ FRigVMVariantRef URigVMBuildData::CreateAssetVariant(const FAssetData& InAssetDa
 	
 	if(UObject* DuplicatedAsset = EditorAssetSubsystem->DuplicateAsset(SourcePackageLongName, DestinationPackageLongName))
 	{
-		if(FRigVMAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
+		if(FRigVMEditorAssetInterfacePtr RigVMBlueprint = DuplicatedAsset)
 		{
 			// since we duplicated the asset the variant guid will be the same too,
 			// but to be sure we'll run the join code path as well.
@@ -725,13 +725,17 @@ FRigVMVariantRef URigVMBuildData::GetVariantRefForAsset(const FAssetData& InAsse
 	FRigVMVariant AssetVariant;
 	if(InAssetData.IsAssetLoaded())
 	{
-		if(const IRigVMAssetInterface* Blueprint = Cast<IRigVMAssetInterface>(InAssetData.GetAsset()))
+		if(const IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(InAssetData.GetAsset()))
 		{
-			AssetVariant = Blueprint->GetAssetVariant();
+			AssetVariant = RuntimeAsset->GetAssetVariant();
+		}
+		else if(const IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(InAssetData.GetAsset()))
+		{
+			AssetVariant = EditorAsset->GetAssetVariant();
 		}
 	}
-		
-	if (!AssetVariant.Guid.IsValid())
+
+	if (!AssetVariant.IsValid())
 	{
 		static const FName AssetVariantPropertyName = TEXT("AssetVariant");
 		const FProperty* AssetVariantProperty = CastField<FProperty>(InAssetData.GetClass()->FindPropertyByName(AssetVariantPropertyName));
@@ -761,9 +765,9 @@ FRigVMVariantRef URigVMBuildData::SplitVariantFromSet(const FRigVMVariantRef& In
 	if(Result.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
+			FRigVMEditorAssetInterfacePtr RigVMBlueprint(AssetData.GetAsset());
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())
@@ -798,9 +802,9 @@ FRigVMVariantRef URigVMBuildData::JoinVariantSet(const FRigVMVariantRef& InVaria
 	if(Result.IsValid() && InGuid.IsValid())
 	{
 		FAssetData AssetData = GetAssetDataForVariant(Result);
-		if (AssetData.GetClass()->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+		if (AssetData.GetClass()->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 		{
-			FRigVMAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
+			FRigVMEditorAssetInterfacePtr RigVMBlueprint = AssetData.GetAsset();
 			if(UObject* Subject = InVariantRef.ObjectPath.TryLoad())
 			{
 				if(Subject == RigVMBlueprint->GetObject())

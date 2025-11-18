@@ -18,11 +18,12 @@
 #endif
 #include "RigVMEditorModule.h"
 #include "Textures/SlateIcon.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "PropertyPathHelpers.h"
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMBlueprintUtils.h"
 #include "RigVMStringUtils.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCore/RigVMExecuteContext.h"
 #include "RigVMFunctions/RigVMDispatch_CastEnum.h"
 #include "RigVMFunctions/RigVMDispatch_CastObject.h"
@@ -132,7 +133,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 
 				if (SubTitle.Len() == 0)
 				{
-					if(FRigVMAssetInterfacePtr Blueprint = GetAsset())
+					if(FRigVMEditorAssetInterfacePtr Blueprint = GetAsset())
 					{
 						const FName VariableName = VariableNode->GetVariableName();
 						for(const FRigVMGraphVariableDescription& NewVariable : Blueprint->GetAssetVariables())
@@ -146,7 +147,7 @@ FText URigVMEdGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 								}
 								else
 								{
-									const FEdGraphPinType PinType = NewVariable.ToPinType();
+									const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(NewVariable);
 									// Change the order of values in rotators so that they match the pin order
 									if (!PinType.IsContainer() && PinType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
 									{
@@ -248,7 +249,7 @@ void URigVMEdGraphNode::ReconstructNode_Internal(bool bForce)
 	// Maintain watches up to date
 	if (const URigVMNode* Node = GetModelNode())
 	{
-		FRigVMAssetInterfacePtr RigVMBlueprint = GetAsset();
+		FRigVMEditorAssetInterfacePtr RigVMBlueprint = GetAsset();
 		for (UEdGraphPin* NewPin : Pins)
 		{
 			const FString PinName = NewPin->GetName();
@@ -371,7 +372,7 @@ void URigVMEdGraphNode::DestroyPinList(TArray<UEdGraphPin*>& InPins)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	const FRigVMAssetInterfacePtr Blueprint = GetAsset();
+	const FRigVMEditorAssetInterfacePtr Blueprint = GetAsset();
 	bool bNotify = false;
 	if (Blueprint != nullptr)
 	{
@@ -1516,7 +1517,7 @@ float URigVMEdGraphNode::GetFadedOutState() const
 		bool bWasRunDuringLastEval = false;
 		if (CachedModelNode.IsValid())
 		{
-			if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+			if(IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 			{
 				if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 				{
@@ -1666,7 +1667,7 @@ void URigVMEdGraphNode::AllocateDefaultPins()
 
 UClass* URigVMEdGraphNode::GetRigVMGeneratedClass() const
 {
-	if(const IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+	if(const IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 	{
 		if (const UClass* GeneratedClass = Blueprint->GetRigVMGeneratedClass())
 		{
@@ -1834,7 +1835,7 @@ void URigVMEdGraphNode::GetNodeContextMenuActions(class UToolMenu* Menu, class U
 {
 #if WITH_EDITOR
 	const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema());
-	if(const FRigVMAssetInterfacePtr Blueprint = GetAsset())
+	if(const FRigVMEditorAssetInterfacePtr Blueprint = GetAsset())
 	{
 		return Blueprint->GetEditorModule()->GetContextMenuActions(Schema, Menu, Context);
 	}
@@ -1859,7 +1860,7 @@ void URigVMEdGraphNode::DestroyNode()
 	{
 		BreakAllNodeLinks();
 
-		if(IRigVMAssetInterface* RigVMBlueprint = Graph->GetImplementingOuter<IRigVMAssetInterface>())
+		if(IRigVMEditorAssetInterface* RigVMBlueprint = Graph->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if(PropertyName_DEPRECATED.IsValid())
 			{
@@ -1932,7 +1933,7 @@ URigVMBlueprint* URigVMEdGraphNode::GetBlueprint() const
 	return nullptr;
 }
 
-FRigVMAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
+FRigVMEditorAssetInterfacePtr URigVMEdGraphNode::GetAsset() const
 {
 	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetOuter()))
 	{
@@ -2327,12 +2328,12 @@ void URigVMEdGraphNode::UpdateVisualSettings()
 	
 	if(const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetOuter()))
 	{
-		if(const FRigVMAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
+		if(const FRigVMEditorAssetInterfacePtr RigBlueprint = RigGraph->GetAsset())
 		{
 			bEnableProfiling = RigBlueprint->GetVMRuntimeSettings().bEnableProfiling;
 			if (bEnableProfiling.Get(false))
 			{
-				if(IRigVMAssetInterface* Blueprint = GetImplementingOuter<IRigVMAssetInterface>())
+				if(IRigVMEditorAssetInterface* Blueprint = GetImplementingOuter<IRigVMEditorAssetInterface>())
 				{
 					if(URigVMHost* DebuggedHost = Cast<URigVMHost>(Blueprint->GetObjectBeingDebugged()))
 					{

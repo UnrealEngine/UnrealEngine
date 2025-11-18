@@ -7,6 +7,7 @@
 #include "Editor/RigVMEditor.h"
 #include "Editor/RigVMExecutionStackTabSummoner.h"
 #include "Editor/RigVMFindReferencesTabSummoner.h"
+#include "Editor/RigVMGraphEditorTabSummoner.h"
 #include "Editor/RigVMNewEditor.h"
 
 const FName FRigVMNewEditorApplicationModes::StandardRigVMEditorMode() { static FName Mode = TEXT("GraphName"); return Mode; };
@@ -23,7 +24,7 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 	TabFactories.RegisterFactory(MakeShared<FRigVMCompilerResultsTabSummoner>(InRigVMEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMFindReferencesTabSummoner>(InRigVMEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.6")
+	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.7")
 		->AddArea
 		(
 			// Main application area
@@ -52,16 +53,16 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 						// Middle top
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
-						->AddTab("GraphEditor", ETabState::ClosedTab)
+						->AddTab(FRigVMGraphEditorTabSummoner::TabID(), ETabState::ClosedTab)
 					)
 					->Split
-						(
-							// Middle bottom - compiler results & find
-							FTabManager::NewStack()
-							->SetSizeCoefficient(0.2f)
-							->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::OpenedTab)
-							->AddTab(FRigVMFindReferencesTabSummoner::TabID(), ETabState::OpenedTab)
-						)
+					(
+						// Middle bottom - compiler results & find
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.2f)
+						->AddTab(FRigVMCompilerResultsTabSummoner::TabID(), ETabState::OpenedTab)
+						->AddTab(FRigVMFindReferencesTabSummoner::TabID(), ETabState::OpenedTab)
+					)
 				)
 				->Split
 				(

@@ -995,7 +995,7 @@ private:
 	friend class SControlRigAnimAttributeView;
 	friend class UEngineTestControlRig;
  	friend class FControlRigEditMode;
-	friend class IControlRigAssetInterface;
+	friend class IControlRigEditorAssetInterface;
 	friend class UControlRigBlueprint;
 	friend class UControlRigComponent;
 	friend class UControlRigBlueprintGeneratedClass;

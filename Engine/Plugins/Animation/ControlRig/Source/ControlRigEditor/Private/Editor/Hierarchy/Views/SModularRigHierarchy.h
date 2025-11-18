@@ -145,7 +145,7 @@ private:
 	TSharedPtr<SModularRigHierarchyTreeView> TreeView;
 	TSharedPtr<SHeaderRow> HeaderRowWidget;
 
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprint;
 	TWeakObjectPtr<UModularRig> ControlRigBeingDebuggedPtr;
 	
 	/** Command list we bind to */
@@ -157,12 +157,12 @@ private:
 	UModularRig* GetDefaultModularRig() const;
 	const UModularRig* GetModularRigForTreeView() const { return GetModularRig(); }
 	void OnRequestDetailsInspection(const FName& InModuleName);
-	void HandlePreCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint);
-	void HandlePostCompileModularRigs(FRigVMAssetInterfacePtr InBlueprint);
+	void HandlePreCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint);
+	void HandlePostCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint);
 	void OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule);
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 
-	void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
+	void HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
 
 	TSharedRef<SWidget> OnGetOptionsMenu();

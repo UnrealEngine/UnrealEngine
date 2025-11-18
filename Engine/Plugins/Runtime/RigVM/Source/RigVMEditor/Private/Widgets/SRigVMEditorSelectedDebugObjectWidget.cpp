@@ -106,7 +106,7 @@ void SRigVMEditorSelectedDebugObjectWidget::Construct(const FArguments& InArgs, 
 
 void SRigVMEditorSelectedDebugObjectWidget::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
 {
-	if (FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+	if (FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 	{
 		if (UObject* Object = Blueprint->GetObjectBeingDebugged())
 		{
@@ -745,7 +745,7 @@ void SRigVMEditorSelectedDebugObjectWidget::AddDebugObject(UObject* TestObject, 
 	DebugObjects.Add(NewInstance);
 }
 
-FRigVMAssetInterfacePtr SRigVMEditorSelectedDebugObjectWidget::GetRigVMAssetInterface() const
+FRigVMEditorAssetInterfacePtr SRigVMEditorSelectedDebugObjectWidget::GetRigVMAssetInterface() const
 {
 	return Editor.Pin()->GetRigVMAssetInterface();
 }
@@ -775,7 +775,7 @@ FText SRigVMEditorSelectedDebugObjectWidget::GetSelectedDebugObjectTextLabel() c
 	{
 		Label = DebugInstance->ObjectLabel;
 
-		FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
+		FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 		if (Blueprint != nullptr)
 		{
 			UObject* DebugObj = Blueprint->GetObjectBeingDebugged();

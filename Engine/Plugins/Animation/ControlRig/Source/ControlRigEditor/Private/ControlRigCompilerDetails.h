@@ -33,5 +33,5 @@ protected:
 	FReply OnCopyVMExecutionClicked();
 #endif
 	
-	FControlRigAssetInterfacePtr BlueprintBeingCustomized = nullptr;
+	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized = nullptr;
 };

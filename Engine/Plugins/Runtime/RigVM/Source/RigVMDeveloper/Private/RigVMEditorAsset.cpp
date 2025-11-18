@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 
 #include "RigVMBlueprintLegacy.h"
 
@@ -16,6 +16,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "RigVMObjectVersion.h"
 #include "BlueprintCompilationManager.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -23,14 +24,17 @@
 #include "RigVMTypeUtils.h"
 #include "Algo/Count.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "RigVMModel/RigVMExternalDependency.h"
 #include "RigVMModel/Nodes/RigVMAggregateNode.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Stats/StatsHierarchical.h"
+#include "String/ParseTokens.h"
 #include "UObject/UObjectIterator.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/StringOutputDevice.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMAsset)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEditorAsset)
 
 #if WITH_EDITOR
 #include "Kismet2/KismetDebugUtilities.h"
@@ -142,7 +146,7 @@ double FRigVMEdGraphDisplaySettings::AggregateAverage(TArray<double>& InFrames, 
 	return InPrevious;
 }
 
-FRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* InObject)
+FRigVMEditorAssetInterfacePtr IRigVMEditorAssetInterface::GetInterfaceOuter(const UObject* InObject)
 {
 	if (!InObject)
 	{
@@ -152,24 +156,39 @@ FRigVMAssetInterfacePtr IRigVMAssetInterface::GetInterfaceOuter(const UObject* I
 	UObject* Outer = InObject->GetOuter();
 	while (Outer)
 	{
-		if (Outer->Implements<URigVMAssetInterface>())
+		if (Outer->Implements<URigVMEditorAssetInterface>())
 		{
-			return FRigVMAssetInterfacePtr(Outer);
+			return FRigVMEditorAssetInterfacePtr(Outer);
 		}
 		Outer = Outer->GetOuter();
 	}
 	return nullptr;
 }
 
-FSoftObjectPath IRigVMAssetInterface::PreDuplicateAssetPath;
-FSoftObjectPath IRigVMAssetInterface::PreDuplicateHostPath;
-TArray<FRigVMAssetInterfacePtr> IRigVMAssetInterface::sCurrentlyOpenedRigVMBlueprints;
+TScriptInterface<IRigVMRuntimeAssetInterface> IRigVMEditorAssetInterface::GetRuntimeAssetInterface() const
+{
+	if (const UObject* Object = GetObject())
+	{
+		if (UObject* Outer = Object->GetOuter())
+		{
+			if (Outer->Implements<URigVMRuntimeAssetInterface>())
+			{
+				return Outer;
+			}
+		}
+	}
+	return nullptr;
+}
+
+FSoftObjectPath IRigVMEditorAssetInterface::PreDuplicateAssetPath;
+FSoftObjectPath IRigVMEditorAssetInterface::PreDuplicateHostPath;
+TArray<FRigVMEditorAssetInterfacePtr> IRigVMEditorAssetInterface::sCurrentlyOpenedRigVMBlueprints;
 #if WITH_EDITOR
-FCriticalSection IRigVMAssetInterface::QueuedCompilerMessageDelegatesMutex;
-TArray<FOnRigVMReportCompilerMessage::FDelegate> IRigVMAssetInterface::QueuedCompilerMessageDelegates;
+FCriticalSection IRigVMEditorAssetInterface::QueuedCompilerMessageDelegatesMutex;
+TArray<FOnRigVMReportCompilerMessage::FDelegate> IRigVMEditorAssetInterface::QueuedCompilerMessageDelegates;
 #endif
 
-IRigVMAssetInterface::IRigVMAssetInterface(const FObjectInitializer& ObjectInitializer)
+IRigVMEditorAssetInterface::IRigVMEditorAssetInterface(const FObjectInitializer& ObjectInitializer)
 {
 	bSuspendModelNotificationsForSelf = false;
 	bSuspendAllNotifications = false;
@@ -200,18 +219,23 @@ IRigVMAssetInterface::IRigVMAssetInterface(const FObjectInitializer& ObjectIniti
 
 }
 
-void IRigVMAssetInterface::Clear()
+bool IRigVMEditorAssetInterface::IsBlueprintAsset() const
+{
+	return GetObject()->IsA<UBlueprint>();
+}
+
+void IRigVMEditorAssetInterface::BeginDestroy()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 	FRigVMRegistry::Get().OnRigVMRegistryChanged().RemoveAll(this);
 }
 
-TScriptInterface<IRigVMClientHost> IRigVMAssetInterface::GetRigVMClientHost()
+TScriptInterface<IRigVMClientHost> IRigVMEditorAssetInterface::GetRigVMClientHost()
 {
 	return GetObject();
 }
 
-void IRigVMAssetInterface::RequestClientHostRigVMInit()
+void IRigVMEditorAssetInterface::RequestClientHostRigVMInit()
 {
 	if (TScriptInterface<IRigVMClientHost> ClientHost = GetRigVMClientHost())
 	{
@@ -219,7 +243,27 @@ void IRigVMAssetInterface::RequestClientHostRigVMInit()
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const
+FOnRigVMPreVariablesChanged& IRigVMEditorAssetInterface::OnPreVariablesChanged()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->OnPreVariablesChanged();
+	}
+	static FOnRigVMPreVariablesChanged OnPreVariablesChangedDelegate;
+	return OnPreVariablesChangedDelegate;
+}
+
+FOnRigVMPostVariablesChanged& IRigVMEditorAssetInterface::OnPostVariablesChanged()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->OnPostVariablesChanged();
+	}
+	static FOnRigVMPostVariablesChanged OnPostVariablesChangedDelegate;
+	return OnPostVariablesChangedDelegate;
+}
+
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const
 {
 	check(InClient);
 
@@ -230,7 +274,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionStore* InFunctionStore) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionStore* InFunctionStore) const
 {
 	check(InFunctionStore);
 	for(const FRigVMGraphFunctionData& Function : InFunctionStore->PublicFunctions)
@@ -243,14 +287,14 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionData* InFunction) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionData* InFunction) const
 {
 	check(InFunction);
 	CollectExternalDependencies(OutDependencies, InCategory, &InFunction->Header);
 	CollectExternalDependencies(OutDependencies, InCategory, &InFunction->CompilationData);
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionHeader* InHeader) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionHeader* InHeader) const
 {
 	check(InHeader);
 	if(InCategory == IRigVMExternalDependencyManager::RigVMGraphFunctionCategory)
@@ -263,7 +307,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMFunctionCompilationData* InFunction) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMFunctionCompilationData* InFunction) const
 {
 	check(InFunction);
 
@@ -293,7 +337,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMGraph* InGraph) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMGraph* InGraph) const
 {
 	for(const URigVMNode* Node : InGraph->GetNodes())
 	{
@@ -307,7 +351,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMNode* InNode) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMNode* InNode) const
 {
 	for(const URigVMPin* Pin : InNode->GetPins())
 	{
@@ -322,7 +366,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMPin* InPin) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMPin* InPin) const
 {
 	CollectExternalDependenciesForCPPTypeObject(OutDependencies, InCategory, InPin->GetCPPTypeObject());
 	for(const URigVMPin* SubPin : InPin->GetSubPins())
@@ -331,7 +375,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UStruct* InStruct) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UStruct* InStruct) const
 {
 	check(InStruct);
 	if(InCategory == IRigVMExternalDependencyManager::UserDefinedStructCategory)
@@ -369,7 +413,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UEnum* InEnum) const
+void IRigVMEditorAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UEnum* InEnum) const
 {
 	check(InEnum);
 	if(InCategory == IRigVMExternalDependencyManager::UserDefinedEnumCategory)
@@ -381,7 +425,7 @@ void IRigVMAssetInterface::CollectExternalDependencies(TArray<FRigVMExternalDepe
 	}
 }
 
-void IRigVMAssetInterface::CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const
+void IRigVMEditorAssetInterface::CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const
 {
 	if(InObject)
 	{
@@ -396,7 +440,7 @@ void IRigVMAssetInterface::CollectExternalDependenciesForCPPTypeObject(TArray<FR
 	}
 }
 
-void IRigVMAssetInterface::CommonInitialization(const FObjectInitializer& ObjectInitializer)
+void IRigVMEditorAssetInterface::CommonInitialization(const FObjectInitializer& ObjectInitializer)
 {
 	// guard against this running multiple times
 	TScriptInterface<IRigVMClientHost> Host(ObjectInitializer.GetObj());
@@ -432,7 +476,7 @@ void IRigVMAssetInterface::CommonInitialization(const FObjectInitializer& Object
 	FunctionLibraryEdGraph->InitializeFromAsset(ObjectInitializer.GetObj());
 }
 
-void IRigVMAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
+void IRigVMEditorAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -445,6 +489,7 @@ void IRigVMAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 			RigVMClient->GetOrCreateController(Model);
 		}
 
+		TSet<URigVMGraph*> InitializedGraphs;
 		bool bRecompileRequired = false;
 		TArray<TObjectPtr<UEdGraph>> UbergraphPages = GetUberGraphs();
 		for (int32 i = 0; i < UbergraphPages.Num(); ++i)
@@ -457,6 +502,16 @@ void IRigVMAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 				}
 
 				Graph->InitializeFromAsset(GetObject());
+				InitializedGraphs.Add(Graph->GetModel());
+			}
+		}
+
+		// In case there are missing EdGraphs
+		for (URigVMGraph* Model : Models)
+		{
+			if (!InitializedGraphs.Contains(Model))
+			{
+				CreateEdGraph(Model);
 			}
 		}
 
@@ -469,7 +524,7 @@ void IRigVMAssetInterface::InitializeModelIfRequired(bool bRecompileVM)
 	}
 }
 
-bool IRigVMAssetInterface::ExportGraphToText(UEdGraph* InEdGraph, FString& OutText)
+bool IRigVMEditorAssetInterface::ExportGraphToText(UEdGraph* InEdGraph, FString& OutText)
 {
 	OutText.Empty();
 
@@ -490,12 +545,12 @@ bool IRigVMAssetInterface::ExportGraphToText(UEdGraph* InEdGraph, FString& OutTe
 	return true;
 }
 
-bool IRigVMAssetInterface::CanImportGraphFromText(const FString& InClipboardText)
+bool IRigVMEditorAssetInterface::CanImportGraphFromText(const FString& InClipboardText)
 {
 	return GetTemplateController(true)->CanImportNodesFromText(InClipboardText);
 }
 
-bool IRigVMAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
+bool IRigVMEditorAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
 {
 	// only filter if the console variable is enabled
 	if(!CVarRigVMEnablePreLoadFiltering->GetBool())
@@ -517,12 +572,12 @@ bool IRigVMAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
 	return RequiresForceLoadMembersSuper(InObject);
 }
 
-void IRigVMAssetInterface::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+void IRigVMEditorAssetInterface::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	PostEditChangeChainPropertyEvent.Broadcast(PropertyChangedEvent);
 }
 
-void IRigVMAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
+void IRigVMEditorAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 {
 	// Whenever the asset is renamed/moved, generated classes parented to the old package
 	// are not moved to the new package automatically (see FAssetRenameManager), so we
@@ -536,7 +591,7 @@ void IRigVMAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 	{
 		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(ClassObject))
 		{
-			MemoryClass->Rename(nullptr, GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			MemoryClass->Rename(nullptr, GetObject()->GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 		}
 	}
 
@@ -544,9 +599,9 @@ void IRigVMAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 	ReplaceFunctionIdentifiers(OldAssetPath, GetObject()->GetPathName());
 }
 
-void IRigVMAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+void IRigVMEditorAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
-	TArray<UClass*> ClassObjects = GetClassObjectsInPackage(GetPackage());
+	TArray<UClass*> ClassObjects = GetClassObjectsInPackage(GetObject()->GetPackage());
 
 	for (UClass* ClassObject : ClassObjects)
 	{
@@ -557,7 +612,7 @@ void IRigVMAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-UObject* IRigVMAssetInterface::GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const
+UObject* IRigVMEditorAssetInterface::GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const
 {
 	if(InVMGraph)
 	{
@@ -601,7 +656,7 @@ UObject* IRigVMAssetInterface::GetEditorObjectForRigVMGraph(const URigVMGraph* I
 	return nullptr;
 }
 
-URigVMGraph* IRigVMAssetInterface::GetRigVMGraphForEditorObject(UObject* InObject) const
+URigVMGraph* IRigVMEditorAssetInterface::GetRigVMGraphForEditorObject(UObject* InObject) const
 {
 	if(URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InObject))
 	{
@@ -622,7 +677,7 @@ URigVMGraph* IRigVMAssetInterface::GetRigVMGraphForEditorObject(UObject* InObjec
 	return nullptr;
 }
 
-void IRigVMAssetInterface::HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath)
+void IRigVMEditorAssetInterface::HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath)
 {
 	if(URigVMGraph* Model = InClient->GetModel(InNodePath))
 	{
@@ -646,7 +701,7 @@ void IRigVMAssetInterface::HandleRigVMGraphAdded(const FRigVMClient* InClient, c
 	}
 }
 
-void IRigVMAssetInterface::HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath)
+void IRigVMEditorAssetInterface::HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath)
 {
 	if(URigVMGraph* Model = InClient->GetModel(InNodePath))
 	{
@@ -665,7 +720,7 @@ void IRigVMAssetInterface::HandleRigVMGraphRemoved(const FRigVMClient* InClient,
 	}
 }
 
-void IRigVMAssetInterface::HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath)
+void IRigVMEditorAssetInterface::HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath)
 {
 	if(InClient->GetModel(InNewNodePath))
 	{
@@ -684,9 +739,9 @@ void IRigVMAssetInterface::HandleRigVMGraphRenamed(const FRigVMClient* InClient,
 	}
 }
 
-void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
+void IRigVMEditorAssetInterface::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
 {
-	InControllerToConfigure->OnModified().AddRaw(this, &IRigVMAssetInterface::HandleModifiedEvent);
+	InControllerToConfigure->OnModified().AddRaw(this, &IRigVMEditorAssetInterface::HandleModifiedEvent);
 
 	TWeakObjectPtr<UObject> WeakThis(GetObject());
 
@@ -697,7 +752,7 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 		if (InGraph)
 		{
-			if(IRigVMAssetInterface* Asset = InGraph->GetImplementingOuter<IRigVMAssetInterface>())
+			if(IRigVMEditorAssetInterface* Asset = InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>())
 			{
 				return Asset->GetExternalVariables(true /* rely on variables within blueprint */);
 			}
@@ -711,7 +766,7 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (FRigVMAssetInterfacePtr Asset = Object)
+			if (FRigVMEditorAssetInterfacePtr Asset = Object)
 			{
 				if (URigVM* VM = Asset->GetVM(false))
 				{
@@ -734,9 +789,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 		[WeakThis](FRigVMExternalVariable InVariableToCreate, FString InDefaultValue) -> FName {
 			if (UObject* Object = WeakThis.Get())
 			{
-				if (Object->Implements<URigVMAssetInterface>())
+				if (Object->Implements<URigVMEditorAssetInterface>())
 				{
-					FRigVMAssetInterfacePtr Asset = Object;
+					FRigVMEditorAssetInterfacePtr Asset = Object;
 					return Asset->AddHostMemberVariableFromExternal(InVariableToCreate, InDefaultValue);
 				}
 			}
@@ -749,7 +804,7 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	{
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (FRigVMAssetInterfacePtr Asset = Object)
+			if (FRigVMEditorAssetInterfacePtr Asset = Object)
 			{
 				if (URigVMController* Controller = WeakController.Get())
 				{
@@ -767,9 +822,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	{
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (Object->Implements<URigVMAssetInterface>())
+			if (Object->Implements<URigVMEditorAssetInterface>())
 			{
-				FRigVMAssetInterfacePtr BaseAsset = Object;
+				FRigVMEditorAssetInterfacePtr BaseAsset = Object;
 				if (URigVMController* Controller = WeakController.Get())
 				{
 					if(BaseAsset->OnRequestBreakLinksDialog().IsBound())
@@ -786,9 +841,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	{
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (Object->Implements<URigVMAssetInterface>())
+			if (Object->Implements<URigVMEditorAssetInterface>())
 			{
-				FRigVMAssetInterfacePtr BaseAsset = Object;
+				FRigVMEditorAssetInterfacePtr BaseAsset = Object;
 				if(BaseAsset->OnRequestPinTypeSelectionDialog().IsBound())
 				{
 					return BaseAsset->OnRequestPinTypeSelectionDialog().Execute(InTypes);
@@ -802,9 +857,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	{
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (Object->Implements<URigVMAssetInterface>())
+			if (Object->Implements<URigVMEditorAssetInterface>())
 			{
-				FRigVMAssetInterfacePtr BaseAsset = Object;
+				FRigVMEditorAssetInterfacePtr BaseAsset = Object;
 				TArray<FRigVMExternalVariable> ExternalVariables = BaseAsset->GetExternalVariables(true);
 				for (FRigVMExternalVariable& ExistingVariable : ExternalVariables)
 				{
@@ -831,9 +886,9 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 	{
 		if (UObject* Object = WeakThis.Get())
 		{
-			if (Object->Implements<URigVMAssetInterface>())
+			if (Object->Implements<URigVMEditorAssetInterface>())
 			{
-				FRigVMAssetInterfacePtr BaseAsset = Object;
+				FRigVMEditorAssetInterfacePtr BaseAsset = Object;
 				if(BaseAsset->OnRequestJumpToHyperlink().IsBound())
 				{
 					BaseAsset->OnRequestJumpToHyperlink().Execute(InSubject);
@@ -845,27 +900,7 @@ void IRigVMAssetInterface::HandleConfigureRigVMController(const FRigVMClient* In
 #endif
 }
 
-UObject* IRigVMAssetInterface::ResolveUserDefinedTypeById(const FString& InTypeName) const
-{
-	const TMap<FString, FSoftObjectPath>& Info = GetUserDefinedStructGuidToPathName(false);
-	const FSoftObjectPath* ResultPathPtr = Info.Find(InTypeName);
-
-	if (ResultPathPtr == nullptr)
-	{
-		return nullptr;
-	}
-
-	if (UObject* TypeObject = ResultPathPtr->TryLoad())
-	{
-		// Ensure we have a hold on this type so it doesn't get nixed on the next GC.
-		const_cast<IRigVMAssetInterface*>(this)->GetUserDefinedTypesInUse(false).Add(TypeObject);
-		return TypeObject;
-	}
-
-	return nullptr;
-}
-
-bool IRigVMAssetInterface::TryImportGraphFromText(const FString& InClipboardText, UEdGraph** OutGraphPtr)
+bool IRigVMEditorAssetInterface::TryImportGraphFromText(const FString& InClipboardText, UEdGraph** OutGraphPtr)
 {
 	if (OutGraphPtr)
 	{
@@ -910,23 +945,23 @@ bool IRigVMAssetInterface::TryImportGraphFromText(const FString& InClipboardText
 	return true;
 }
 
-URigVMEditorSettings* IRigVMAssetInterface::GetRigVMEditorSettings() const
+URigVMEditorSettings* IRigVMEditorAssetInterface::GetRigVMEditorSettings() const
 {
 	return GetMutableDefault<URigVMEditorSettings>(GetRigVMClientHost()->GetRigVMEditorSettingsClass());
 }
 
 #if WITH_EDITOR
-const FLazyName& IRigVMAssetInterface::GetPanelNodeFactoryName() const
+const FLazyName& IRigVMEditorAssetInterface::GetPanelNodeFactoryName() const
 {
 	return RigVMPanelNodeFactoryName;
 }
 
-const FLazyName& IRigVMAssetInterface::GetPanelPinFactoryName() const
+const FLazyName& IRigVMEditorAssetInterface::GetPanelPinFactoryName() const
 {
 	return RigVMPanelPinFactoryName;
 }
 
-bool IRigVMAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter, int32 InInstruction, bool bRequestHyperLink)
+bool IRigVMEditorAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter, int32 InInstruction, bool bRequestHyperLink)
 {
 	if (InNodeToExitEarlyAfter == nullptr)
 	{
@@ -1028,7 +1063,7 @@ bool IRigVMAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExitEarly
 	return true;
 }
 
-bool IRigVMAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
+bool IRigVMEditorAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
 {
 	GetDebugInfo().Reset();
 
@@ -1055,7 +1090,7 @@ bool IRigVMAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
 	return true;
 }
 
-void IRigVMAssetInterface::TogglePreviewHere(const URigVMGraph* InGraph)
+void IRigVMEditorAssetInterface::TogglePreviewHere(const URigVMGraph* InGraph)
 {
 	if (!InGraph)
 	{
@@ -1099,7 +1134,7 @@ void IRigVMAssetInterface::TogglePreviewHere(const URigVMGraph* InGraph)
 	SetEarlyExitInstruction(Node);
 }
 
-void IRigVMAssetInterface::PreviewHereStepForward()
+void IRigVMEditorAssetInterface::PreviewHereStepForward()
 {
 	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
 	if (!DebuggedHost)
@@ -1304,7 +1339,7 @@ void IRigVMAssetInterface::PreviewHereStepForward()
 	SetEarlyExitInstruction(NextNode, CurrentInstructionIndex,  true);
 }
 
-bool IRigVMAssetInterface::CanPreviewHereStepForward() const
+bool IRigVMEditorAssetInterface::CanPreviewHereStepForward() const
 {
 	URigVMHost* DebuggedHost = Cast<URigVMHost>(GetObjectBeingDebugged());
 	if (!DebuggedHost)
@@ -1316,7 +1351,7 @@ bool IRigVMAssetInterface::CanPreviewHereStepForward() const
 
 }
 
-int32 IRigVMAssetInterface::GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const
+int32 IRigVMEditorAssetInterface::GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const
 {
 	if (!InGraph)
 	{
@@ -1363,15 +1398,15 @@ int32 IRigVMAssetInterface::GetPreviewNodeInstructionIndexFromSelection(const UR
 	return InstructionIndices[IndexInArray];
 }
 
-IRigVMEditorModule* IRigVMAssetInterface::GetEditorModule() const
+IRigVMEditorModule* IRigVMEditorAssetInterface::GetEditorModule() const
 {
 	return &IRigVMEditorModule::Get();
 }
 #endif
 
-void IRigVMAssetInterface::SerializeImpl(FArchive& Ar)
+void IRigVMEditorAssetInterface::SerializeImpl(FArchive& Ar)
 {
-	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("IRigVMAssetInterface(%s)"), *GetObject()->GetName()));
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("IRigVMEditorAssetInterface(%s)"), *GetObject()->GetName()));
 	
 	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
 	
@@ -1426,14 +1461,14 @@ void IRigVMAssetInterface::SerializeImpl(FArchive& Ar)
 
 		if (Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::AddVariantToRigVMAssets)
 		{
-			GetAssetVariant().Guid = FRigVMVariant::GenerateGUID(GetPackage()->GetPathName());
+			GetAssetVariant().Guid = FRigVMVariant::GenerateGUID(GetObject()->GetPackage()->GetPathName());
 		}
 	}
 
 	PostSerialize(Ar);
 }
 
-void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
+void IRigVMEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	GetRigVMClient()->PreSave(ObjectSaveContext);
 
@@ -1516,14 +1551,14 @@ void IRigVMAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 #endif
 }
 
-void IRigVMAssetInterface::PostLoad()
+void IRigVMEditorAssetInterface::PostLoad()
 {
 	const TArray<FString>& RequiredPlugins = GetRequiredPlugins(false);
 	for (const FString& RequiredPlugin : RequiredPlugins)
 	{
 		if (IPluginManager::Get().FindEnabledPlugin(*RequiredPlugin) == nullptr)
 		{
-			const FString Message = FString::Printf(TEXT("%s requires the '%s' plugin to be enabled."), *GetPackage()->GetPathName(), *RequiredPlugin);
+			const FString Message = FString::Printf(TEXT("%s requires the '%s' plugin to be enabled."), *GetObject()->GetPackage()->GetPathName(), *RequiredPlugin);
 			UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
 
 			FNotificationInfo Info(FText::FromString(Message));
@@ -1601,7 +1636,7 @@ void IRigVMAssetInterface::PostLoad()
 			const FRigVMClientPatchResult PatchResult = GetRigVMClient()->PatchModelsOnLoad();
 			if(PatchResult.RequiresToMarkPackageDirty())
 			{
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 				bDirtyDuringLoad = true;
 			}
 			
@@ -1625,7 +1660,7 @@ void IRigVMAssetInterface::PostLoad()
 			const FRigVMClientPatchResult PinDefaultValuePatchResult = GetRigVMClient()->PatchPinDefaultValues();
 			if(PinDefaultValuePatchResult.RequiresToMarkPackageDirty())
 			{
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 				bDirtyDuringLoad = true;
 			}
 		}
@@ -1672,7 +1707,7 @@ void IRigVMAssetInterface::PostLoad()
 				// certain content validation process. It is usually just a simple file-level copy of the source asset
 				// so these references are usually not fixed-up properly. Thus, it is meaningless to validate them.
 				// They should not be allowed to dirty the source asset either.
-				if (!GetPackage()->GetName().StartsWith("/Temp/"))
+				if (!GetObject()->GetPackage()->GetName().StartsWith("/Temp/"))
 				{
 					if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 					{
@@ -1697,7 +1732,7 @@ void IRigVMAssetInterface::PostLoad()
 	if(GIsEditor)
 	{
 		// delay compilation until the package has been loaded
-		FCoreUObjectDelegates::OnEndLoadPackage.AddRaw(this, &IRigVMAssetInterface::HandlePackageDone);
+		FCoreUObjectDelegates::OnEndLoadPackage.AddRaw(this, &IRigVMEditorAssetInterface::HandlePackageDone);
 	}
 #else
 	RecompileVMIfRequired();
@@ -1710,7 +1745,7 @@ void IRigVMAssetInterface::PostLoad()
 		GetAssetVariant().Guid = FRigVMVariant::GenerateGUID();
 	}
 
-	if (UPackage* Package = GetPackage())
+	if (UPackage* Package = GetObject()->GetPackage())
 	{
 		Package->SetDirtyFlag(bDirtyDuringLoad);
 	}
@@ -1727,27 +1762,27 @@ void IRigVMAssetInterface::PostLoad()
 	// RigVMRegistry changes can be triggered when new user defined types(structs/enums) are added/removed
 	// in which case we have to refresh the model
 	FRigVMRegistry::Get().OnRigVMRegistryChanged().RemoveAll(this);
-	FRigVMRegistry::Get().OnRigVMRegistryChanged().AddRaw(this, &IRigVMAssetInterface::OnRigVMRegistryChanged);
+	FRigVMRegistry::Get().OnRigVMRegistryChanged().AddRaw(this, &IRigVMEditorAssetInterface::OnRigVMRegistryChanged);
 }
 
 #if WITH_EDITORONLY_DATA
-void IRigVMAssetInterface::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
+void IRigVMEditorAssetInterface::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
 {
 	OutConstructClasses.Add(FTopLevelAssetPath(URigVMController::StaticClass()));
 }
 #endif
 
 #if WITH_EDITOR
-void IRigVMAssetInterface::HandlePackageDone(const FEndLoadPackageContext& Context)
+void IRigVMEditorAssetInterface::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
-	if (!Context.LoadedPackages.Contains(GetPackage()))
+	if (!Context.LoadedPackages.Contains(GetObject()->GetPackage()))
 	{
 		return;
 	}
 	HandlePackageDone();
 }
 
-void IRigVMAssetInterface::HandlePackageDone()
+void IRigVMEditorAssetInterface::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
@@ -1779,11 +1814,11 @@ void IRigVMAssetInterface::HandlePackageDone()
 						// if the asset has never been loaded - make sure to load it once and mark as dirty
 						if(AssetData.IsValid() && !AssetData.IsAssetLoaded())
 						{
-							if(FRigVMAssetInterfacePtr Dependent = AssetData.GetAsset())
+							if(FRigVMEditorAssetInterfacePtr Dependent = AssetData.GetAsset())
 							{
 								if(Dependent != this)
 								{
-									(void)Dependent->MarkPackageDirty();
+									(void)Dependent->GetObject()->MarkPackageDirty();
 								}
 							}
 						}
@@ -1791,7 +1826,7 @@ void IRigVMAssetInterface::HandlePackageDone()
 				}
 				
 				FunctionLibrary->FunctionReferences_DEPRECATED.Reset();
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 			}
 		}
 
@@ -1813,7 +1848,7 @@ void IRigVMAssetInterface::HandlePackageDone()
 	BroadcastRigVMPackageDone();
 }
 
-void IRigVMAssetInterface::BroadcastRigVMPackageDone()
+void IRigVMEditorAssetInterface::BroadcastRigVMPackageDone()
 {
 	TArray<UObject*> ArchetypeInstances = GetArchetypeInstances(true, false);
 	for (UObject* Instance : ArchetypeInstances)
@@ -1826,7 +1861,7 @@ void IRigVMAssetInterface::BroadcastRigVMPackageDone()
 	}
 }
 
-void IRigVMAssetInterface::RemoveDeprecatedVMMemoryClass() 
+void IRigVMEditorAssetInterface::RemoveDeprecatedVMMemoryClass() 
 {
 	TArray<UObject*> Objects;
 	GetObjectsWithOuter(GetObject(), Objects, false);
@@ -1848,7 +1883,7 @@ void IRigVMAssetInterface::RemoveDeprecatedVMMemoryClass()
 }
 #endif
 
-void IRigVMAssetInterface::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context)
+void IRigVMEditorAssetInterface::GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context)
 {
 	if (URigVM* VM = GetVM(true))
 	{
@@ -1873,7 +1908,7 @@ void IRigVMAssetInterface::GenerateUserDefinedDependenciesData(FRigVMExtendedExe
 	}
 }
 
-void IRigVMAssetInterface::RecompileVM()
+void IRigVMEditorAssetInterface::RecompileVM()
 {
 	if(bIsCompiling)
 	{
@@ -1945,7 +1980,6 @@ void IRigVMAssetInterface::RecompileVM()
 
 		const FRigVMCompileSettings Settings = GetVMCompileSettings();
 		Compiler->Compile(Settings, RigVMClient->GetAllModels(false, false), GetOrCreateController(), VM, *Context, GetExternalVariables(false), &PinToOperandMap);
-		
 
 		VM->Initialize(*Context);
 		GenerateUserDefinedDependenciesData(*Context);
@@ -1962,9 +1996,28 @@ void IRigVMAssetInterface::RecompileVM()
 			{
 				VMCompiledEvent.Broadcast(GetObject(), VM, *Context);
 			}
+			SetAssetStatus(ERigVMAssetStatus::RVMA_Error);
 			return;
 		}
+		else
+		{
+			SetAssetStatus(ERigVMAssetStatus::RVMA_UpToDate);
+		}
 
+		// Update external variables on VM
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+		{
+			URigVM* RuntimeVM = RuntimeAsset->GetVM();
+			FRigVMExtendedExecuteContext* ExtendedExecuteContext = RuntimeAsset->GetRigVMExtendedExecuteContext();
+			ensure(VM == RuntimeVM);
+
+			RuntimeVM->ClearExternalVariables(*ExtendedExecuteContext);
+			RuntimeVM->SetExternalVariableDefs(RuntimeAsset->GetExternalVariables());
+		}
+
+		// Settings.Reportf(EMessageSeverity::Info, GetObject(),
+		// 			TEXT("Compilation successful: %s."), *GetObject()->GetName());
+		
 		InitializeArchetypeInstances();
 
 		bVMRecompilationRequired = false;
@@ -1972,7 +2025,7 @@ void IRigVMAssetInterface::RecompileVM()
 	}
 }
 
-void IRigVMAssetInterface::RecompileVMIfRequired()
+void IRigVMEditorAssetInterface::RecompileVMIfRequired()
 {
 	if (bVMRecompilationRequired)
 	{
@@ -1980,7 +2033,7 @@ void IRigVMAssetInterface::RecompileVMIfRequired()
 	}
 }
 
-void IRigVMAssetInterface::RequestAutoVMRecompilation()
+void IRigVMEditorAssetInterface::RequestAutoVMRecompilation()
 {
 	bVMRecompilationRequired = true;
 	if (bAutoRecompileVM && VMRecompilationBracket == 0)
@@ -1989,12 +2042,12 @@ void IRigVMAssetInterface::RequestAutoVMRecompilation()
 	}
 }
 
-void IRigVMAssetInterface::IncrementVMRecompileBracket()
+void IRigVMEditorAssetInterface::IncrementVMRecompileBracket()
 {
 	VMRecompilationBracket++;
 }
 
-void IRigVMAssetInterface::DecrementVMRecompileBracket()
+void IRigVMEditorAssetInterface::DecrementVMRecompileBracket()
 {
 	if (VMRecompilationBracket == 1)
 	{
@@ -2010,14 +2063,14 @@ void IRigVMAssetInterface::DecrementVMRecompileBracket()
 	}
 }
 
-void IRigVMAssetInterface::RefreshAllModels(ERigVMLoadType InLoadType)
+void IRigVMEditorAssetInterface::RefreshAllModels(ERigVMLoadType InLoadType)
 {
 	const bool bEnablePostLoadHashing = CVarRigVMEnablePostLoadHashing->GetBool();
 
 	GetRigVMClient()->RefreshAllModels(InLoadType, bEnablePostLoadHashing, bIsCompiling);
 }
 
-void IRigVMAssetInterface::OnRigVMRegistryChanged()
+void IRigVMEditorAssetInterface::OnRigVMRegistryChanged()
 {
 	RefreshAllModels();
 	RebuildGraphFromModel();
@@ -2025,12 +2078,12 @@ void IRigVMAssetInterface::OnRigVMRegistryChanged()
 	RefreshAllNodes();
 }
 
-void IRigVMAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+void IRigVMEditorAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
 {
 	UObject* SubjectForMessage = InSubject;
 	if(URigVMNode* ModelNode = Cast<URigVMNode>(SubjectForMessage))
 	{
-		if(IRigVMAssetInterface* RigBlueprint = ModelNode->GetImplementingOuter<IRigVMAssetInterface>())
+		if(IRigVMEditorAssetInterface* RigBlueprint = ModelNode->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if(URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(RigBlueprint->GetEdGraph(ModelNode->GetGraph())))
 			{
@@ -2047,7 +2100,7 @@ void IRigVMAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type InSev
 	if (InSeverity == EMessageSeverity::Error)
 	{
 		SetAssetStatus(ERigVMAssetStatus::RVMA_Error);
-		(void)MarkPackageDirty();
+		(void)GetObject()->MarkPackageDirty();
 
 		// see UnitTest "ControlRig.Basics.OrphanedPins" to learn why errors are suppressed this way
 		if (GetVMCompileSettings().SurpressErrors)
@@ -2116,7 +2169,7 @@ void IRigVMAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type InSev
 	}
 }
 
-TArray<IRigVMGraphFunctionHost*> IRigVMAssetInterface::GetReferencedFunctionHosts(bool bForceLoad) const
+TArray<IRigVMGraphFunctionHost*> IRigVMEditorAssetInterface::GetReferencedFunctionHosts(bool bForceLoad) const
 {
 	TArray<IRigVMGraphFunctionHost*> ReferencedBlueprints;
 	
@@ -2166,7 +2219,7 @@ TArray<IRigVMGraphFunctionHost*> IRigVMAssetInterface::GetReferencedFunctionHost
 
 #if WITH_EDITOR
 
-TArray<FRigVMReferenceNodeData> IRigVMAssetInterface::GetReferenceNodeData() const
+TArray<FRigVMReferenceNodeData> IRigVMEditorAssetInterface::GetReferenceNodeData() const
 {
 	TArray<FRigVMReferenceNodeData> Data;
 	
@@ -2186,23 +2239,23 @@ TArray<FRigVMReferenceNodeData> IRigVMAssetInterface::GetReferenceNodeData() con
 
 #endif
 
-void IRigVMAssetInterface::SetupDefaultObjectDuringCompilation(URigVMHost* InCDO)
+void IRigVMEditorAssetInterface::SetupDefaultObjectDuringCompilation(URigVMHost* InCDO)
 {
 	InCDO->PostInitInstanceIfRequired();
 	InCDO->VMRuntimeSettings = GetVMRuntimeSettings();
 }
 
-void IRigVMAssetInterface::MarkDirtyDuringLoad()
+void IRigVMEditorAssetInterface::MarkDirtyDuringLoad()
 {
 	bDirtyDuringLoad = true;
 }
 
-bool IRigVMAssetInterface::IsMarkedDirtyDuringLoad() const
+bool IRigVMEditorAssetInterface::IsMarkedDirtyDuringLoad() const
 {
 	return bDirtyDuringLoad;
 }
 
-void IRigVMAssetInterface::RequestRigVMInit() const
+void IRigVMEditorAssetInterface::RequestRigVMInit() const
 {
 	TArray<UObject*> Instances = GetArchetypeInstances(true, true);
 	for (UObject* Instance : Instances)
@@ -2215,7 +2268,7 @@ void IRigVMAssetInterface::RequestRigVMInit() const
 	}
 }
 
-URigVMGraph* IRigVMAssetInterface::GetModel(const UEdGraph* InEdGraph) const
+URigVMGraph* IRigVMEditorAssetInterface::GetModel(const UEdGraph* InEdGraph) const
 {
 	const FRigVMClient* RigVMClient = GetRigVMClient();
 #if WITH_EDITORONLY_DATA
@@ -2228,89 +2281,89 @@ URigVMGraph* IRigVMAssetInterface::GetModel(const UEdGraph* InEdGraph) const
 	return RigVMClient->GetModel(InEdGraph);
 }
 
-URigVMGraph* IRigVMAssetInterface::GetModel(const FString& InNodePath) const
+URigVMGraph* IRigVMEditorAssetInterface::GetModel(const FString& InNodePath) const
 {
 	return GetRigVMClient()->GetModel(InNodePath);
 }
 
-URigVMGraph* IRigVMAssetInterface::GetDefaultModel() const
+URigVMGraph* IRigVMEditorAssetInterface::GetDefaultModel() const
 {
 	return GetRigVMClient()->GetDefaultModel();
 }
 
-TArray<URigVMGraph*> IRigVMAssetInterface::GetAllModels() const
+TArray<URigVMGraph*> IRigVMEditorAssetInterface::GetAllModels() const
 {
 	return GetRigVMClient()->GetAllModels(true, true);
 }
 
-URigVMFunctionLibrary* IRigVMAssetInterface::GetLocalFunctionLibrary() const
+URigVMFunctionLibrary* IRigVMEditorAssetInterface::GetLocalFunctionLibrary() const
 {
 	return GetRigVMClient()->GetFunctionLibrary();
 }
 
-URigVMFunctionLibrary* IRigVMAssetInterface::GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo)
+URigVMFunctionLibrary* IRigVMEditorAssetInterface::GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo)
 {
 	return GetRigVMClient()->GetOrCreateFunctionLibrary(bSetupUndoRedo);
 }
 
-URigVMGraph* IRigVMAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+URigVMGraph* IRigVMEditorAssetInterface::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
 	return GetRigVMClient()->AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool IRigVMAssetInterface::RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool IRigVMEditorAssetInterface::RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
 	return GetRigVMClient()->RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-FRigVMGetFocusedGraph& IRigVMAssetInterface::OnGetFocusedGraph()
+FRigVMGetFocusedGraph& IRigVMEditorAssetInterface::OnGetFocusedGraph()
 {
 	return GetRigVMClient()->OnGetFocusedGraph();
 }
 
-const FRigVMGetFocusedGraph& IRigVMAssetInterface::OnGetFocusedGraph() const
+const FRigVMGetFocusedGraph& IRigVMEditorAssetInterface::OnGetFocusedGraph() const
 {
 	return GetRigVMClient()->OnGetFocusedGraph();
 }
 
-URigVMHost* IRigVMAssetInterface::GetDebuggedRigVMHost()
+URigVMHost* IRigVMEditorAssetInterface::GetDebuggedRigVMHost()
 {
 	return Cast<URigVMHost>(GetObjectBeingDebugged());
 }
 
-URigVMGraph* IRigVMAssetInterface::GetFocusedModel() const
+URigVMGraph* IRigVMEditorAssetInterface::GetFocusedModel() const
 {
 	return GetRigVMClient()->GetFocusedModel();
 }
 
-URigVMController* IRigVMAssetInterface::GetController(const URigVMGraph* InGraph) const
+URigVMController* IRigVMEditorAssetInterface::GetController(const URigVMGraph* InGraph) const
 {
 	return GetRigVMClient()->GetController(InGraph);
 }
 
-URigVMController* IRigVMAssetInterface::GetControllerByName(const FString InGraphName) const
+URigVMController* IRigVMEditorAssetInterface::GetControllerByName(const FString InGraphName) const
 {
 	return GetRigVMClient()->GetControllerByName(InGraphName);
 }
 
-URigVMController* IRigVMAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
+URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
 {
 	return GetRigVMClient()->GetOrCreateController(InGraph);
 }
 
-URigVMController* IRigVMAssetInterface::GetController(const UEdGraph* InEdGraph) const
+URigVMController* IRigVMEditorAssetInterface::GetController(const UEdGraph* InEdGraph) const
 {
 	return GetRigVMClient()->GetController(InEdGraph);
 }
 
-URigVMController* IRigVMAssetInterface::GetOrCreateController(const UEdGraph* InEdGraph)
+URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(const UEdGraph* InEdGraph)
 {
 	return GetRigVMClient()->GetOrCreateController(InEdGraph);
 }
 
-TArray<FString> IRigVMAssetInterface::GeneratePythonCommands(const FString InNewBlueprintName)
+TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands(const FString InNewBlueprintName)
 {
 	TArray<FString> InternalCommands;
 
@@ -2578,7 +2631,7 @@ TArray<FString> IRigVMAssetInterface::GeneratePythonCommands(const FString InNew
 	return Commands;
 }
 
-TArray<FRigVMExternalDependency> IRigVMAssetInterface::GetExternalDependenciesForCategory(const FName& InCategory) const
+TArray<FRigVMExternalDependency> IRigVMEditorAssetInterface::GetExternalDependenciesForCategory(const FName& InCategory) const
 {
 	TArray<FRigVMExternalDependency> Dependencies;
 	if(const FRigVMClient* Client = GetRigVMClient())
@@ -2604,7 +2657,7 @@ TArray<FRigVMExternalDependency> IRigVMAssetInterface::GetExternalDependenciesFo
 }
 
 #if WITH_EDITOR
-void IRigVMAssetInterface::AddVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
+void IRigVMEditorAssetInterface::AddVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const
 {
 	for (const FRigVMExternalVariable& Variable : GetExternalVariables(true))
 	{
@@ -2625,7 +2678,7 @@ void IRigVMAssetInterface::AddVariableSearchMetaDataInfo(const FName InVariableN
 }
 #endif
 
-URigVMGraph* IRigVMAssetInterface::GetTemplateModel(bool bIsFunctionLibrary)
+URigVMGraph* IRigVMEditorAssetInterface::GetTemplateModel(bool bIsFunctionLibrary)
 {
 #if WITH_EDITORONLY_DATA
 	URigVMGraph* Model = nullptr;
@@ -2645,7 +2698,7 @@ URigVMGraph* IRigVMAssetInterface::GetTemplateModel(bool bIsFunctionLibrary)
 #endif
 }
 
-URigVMController* IRigVMAssetInterface::GetTemplateController(bool bIsFunctionLibrary)
+URigVMController* IRigVMEditorAssetInterface::GetTemplateController(bool bIsFunctionLibrary)
 {
 #if WITH_EDITORONLY_DATA
 	URigVMController* Controller = nullptr; 
@@ -2667,12 +2720,12 @@ URigVMController* IRigVMAssetInterface::GetTemplateController(bool bIsFunctionLi
 #endif
 }
 
-UEdGraph* IRigVMAssetInterface::GetEdGraph(const URigVMGraph* InModel) const
+UEdGraph* IRigVMEditorAssetInterface::GetEdGraph(const URigVMGraph* InModel) const
 {
 	return Cast<UEdGraph>(GetEditorObjectForRigVMGraph(InModel));
 }
 
-UEdGraph* IRigVMAssetInterface::GetEdGraph(const FString& InNodePath) const
+UEdGraph* IRigVMEditorAssetInterface::GetEdGraph(const FString& InNodePath) const
 {
 	if (URigVMGraph* ModelForNodePath = GetModel(InNodePath))
 	{
@@ -2681,12 +2734,12 @@ UEdGraph* IRigVMAssetInterface::GetEdGraph(const FString& InNodePath) const
 	return nullptr;
 }
 
-bool IRigVMAssetInterface::IsFunctionPublic(const FName& InFunctionName) const
+bool IRigVMEditorAssetInterface::IsFunctionPublic(const FName& InFunctionName) const
 {
 	return GetLocalFunctionLibrary()->IsFunctionPublic(InFunctionName);	
 }
 
-void IRigVMAssetInterface::MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic)
+void IRigVMEditorAssetInterface::MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic)
 {
 	if(IsFunctionPublic(InFunctionName) == bIsPublic)
 	{
@@ -2697,9 +2750,9 @@ void IRigVMAssetInterface::MarkFunctionPublic(const FName& InFunctionName, bool 
 	Controller->MarkFunctionAsPublic(InFunctionName, bIsPublic);
 }
 
-TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependencies(bool bRecursive) const
+TArray<IRigVMEditorAssetInterface*> IRigVMEditorAssetInterface::GetDependencies(bool bRecursive) const
 {
-	TArray<IRigVMAssetInterface*> Dependencies;
+	TArray<IRigVMEditorAssetInterface*> Dependencies;
 
 	TArray<URigVMGraph*> Graphs = GetAllModels();
 	for(URigVMGraph* Graph : Graphs)
@@ -2710,7 +2763,7 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependencies(bool bRecurs
 			{
 				if(const URigVMLibraryNode* LibraryNode = FunctionReferenceNode->LoadReferencedNode())
 				{
-					if(IRigVMAssetInterface* DependencyBlueprint = LibraryNode->GetImplementingOuter<IRigVMAssetInterface>())
+					if(IRigVMEditorAssetInterface* DependencyBlueprint = LibraryNode->GetImplementingOuter<IRigVMEditorAssetInterface>())
 					{
 						if(DependencyBlueprint != this)
 						{
@@ -2720,8 +2773,8 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependencies(bool bRecurs
 
 								if(bRecursive)
 								{
-									TArray<IRigVMAssetInterface*> ChildDependencies = DependencyBlueprint->GetDependencies(true);
-									for(IRigVMAssetInterface* ChildDependency : ChildDependencies)
+									TArray<IRigVMEditorAssetInterface*> ChildDependencies = DependencyBlueprint->GetDependencies(true);
+									for(IRigVMEditorAssetInterface* ChildDependency : ChildDependencies)
 									{
 										Dependencies.AddUnique(ChildDependency);
 									}
@@ -2737,7 +2790,7 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependencies(bool bRecurs
 	return Dependencies;
 }
 
-TArray<FAssetData> IRigVMAssetInterface::GetDependentAssets() const
+TArray<FAssetData> IRigVMEditorAssetInterface::GetDependentAssets() const
 {
 	TArray<FAssetData> Dependents;
 	TArray<FSoftObjectPath> AssetPaths;
@@ -2756,7 +2809,7 @@ TArray<FAssetData> IRigVMAssetInterface::GetDependentAssets() const
 				{
 					if (const URigVMFunctionReferenceNode* ReferencePtr = Reference.Get())
 					{
-						if (const FRigVMAssetInterfacePtr ControlRigBlueprint = IRigVMAssetInterface::GetInterfaceOuter(ReferencePtr))
+						if (const FRigVMEditorAssetInterfacePtr ControlRigBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(ReferencePtr))
 						{
 							const TSoftObjectPtr<UObject> Blueprint = ControlRigBlueprint.GetObject();
 							const FSoftObjectPath AssetPath = Blueprint.ToSoftObjectPath();
@@ -2785,16 +2838,16 @@ TArray<FAssetData> IRigVMAssetInterface::GetDependentAssets() const
 	return Dependents;
 }
 
-TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependentResolvedAssets(bool bRecursive, bool bOnlyLoaded) const
+TArray<IRigVMEditorAssetInterface*> IRigVMEditorAssetInterface::GetDependentResolvedAssets(bool bRecursive, bool bOnlyLoaded) const
 {
 	TArray<FAssetData> Assets = GetDependentAssets();
-	TArray<IRigVMAssetInterface*> Dependents;
+	TArray<IRigVMEditorAssetInterface*> Dependents;
 
 	for(const FAssetData& Asset : Assets)
 	{
 		if (!bOnlyLoaded || Asset.IsAssetLoaded())
 		{
-			if(FRigVMAssetInterfacePtr Dependent = Asset.GetAsset())
+			if(FRigVMEditorAssetInterfacePtr Dependent = Asset.GetAsset())
 			{
 				if(!Dependents.Contains(Dependent.GetInterface()))
 				{
@@ -2802,8 +2855,8 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependentResolvedAssets(b
 
 					if(bRecursive && Dependent != this)
 					{
-						TArray<IRigVMAssetInterface*> ParentDependents = Dependent->GetDependentResolvedAssets(true);
-						for(IRigVMAssetInterface* ParentDependent : ParentDependents)
+						TArray<IRigVMEditorAssetInterface*> ParentDependents = Dependent->GetDependentResolvedAssets(true);
+						for(IRigVMEditorAssetInterface* ParentDependent : ParentDependents)
 						{
 							Dependents.AddUnique(ParentDependent);
 						}
@@ -2816,22 +2869,22 @@ TArray<IRigVMAssetInterface*> IRigVMAssetInterface::GetDependentResolvedAssets(b
 	return Dependents;
 }
 
-void IRigVMAssetInterface::BroadcastRefreshEditor()
+void IRigVMEditorAssetInterface::BroadcastRefreshEditor()
 {
 	return RefreshEditorEvent.Broadcast(GetObject());
 }
 
-FOnRigVMRequestInspectMemoryStorage& IRigVMAssetInterface::OnRequestInspectMemoryStorage()
+FOnRigVMRequestInspectMemoryStorage& IRigVMEditorAssetInterface::OnRequestInspectMemoryStorage()
 {
 	return OnRequestInspectMemoryStorageEvent;
 }
 
-void IRigVMAssetInterface::RequestInspectMemoryStorage(const TArray<FRigVMMemoryStorageStruct*>& InMemoryStorageStructs) const
+void IRigVMEditorAssetInterface::RequestInspectMemoryStorage(const TArray<FRigVMMemoryStorageStruct*>& InMemoryStorageStructs) const
 {
 	OnRequestInspectMemoryStorageEvent.Broadcast(InMemoryStorageStructs);
 }
 
-void IRigVMAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
+void IRigVMEditorAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
 {
 	URigVMHost* PreviousRigBeingDebugged = Cast<URigVMHost>(GetObjectBeingDebugged());
 	if (PreviousRigBeingDebugged && PreviousRigBeingDebugged != NewObject)
@@ -2856,7 +2909,7 @@ void IRigVMAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
 #endif
 }
 
-void IRigVMAssetInterface::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+void IRigVMEditorAssetInterface::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -2884,7 +2937,7 @@ void IRigVMAssetInterface::PostTransacted(const FTransactionObjectEvent& Transac
 			{
 				RefreshEditorEvent.Broadcast(GetObject());
 			}
-			(void)MarkPackageDirty();
+			(void)GetObject()->MarkPackageDirty();
 		}
 
 		if (PropertiesChanged.Contains(TEXT("RigVMClient")) ||
@@ -2897,12 +2950,12 @@ void IRigVMAssetInterface::PostTransacted(const FTransactionObjectEvent& Transac
 			GetRigVMClient()->PostTransacted(TransactionEvent);
 			
 			RecompileVM();
-			(void)MarkPackageDirty();
+			(void)GetObject()->MarkPackageDirty();
 		}
 	}
 }
 
-void IRigVMAssetInterface::ReplaceDeprecatedNodes()
+void IRigVMEditorAssetInterface::ReplaceDeprecatedNodes()
 {
 	TArray<UEdGraph*> EdGraphs;
 	GetAllEdGraphs(EdGraphs);
@@ -2915,7 +2968,7 @@ void IRigVMAssetInterface::ReplaceDeprecatedNodes()
 	ReplaceDeprecatedNodesSuper();
 }
 
-void IRigVMAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
+void IRigVMEditorAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	PreDuplicateSuper(DupParams);
 	PreDuplicateAssetPath = GetObject()->GetPathName();
@@ -2941,7 +2994,7 @@ void IRigVMAssetInterface::PreDuplicate(FObjectDuplicationParameters& DupParams)
 	}
 }
 
-void IRigVMAssetInterface::ReplaceFunctionIdentifiers(const FString& InOldAssetPath, const FString& InNewAssetPath)
+void IRigVMEditorAssetInterface::ReplaceFunctionIdentifiers(const FString& InOldAssetPath, const FString& InNewAssetPath)
 {
 	if (!InOldAssetPath.Equals(GetObject()->GetPathName()))
 	{
@@ -2999,7 +3052,7 @@ void IRigVMAssetInterface::ReplaceFunctionIdentifiers(const FString& InOldAssetP
 	}
 }
 
-void IRigVMAssetInterface::PostDuplicate(bool bDuplicateForPIE)
+void IRigVMEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 {
 	// assuming PostDuplicate is always followed by a PostLoad:
 	// so theoretically, PostDuplicate just makes corrections to the serialized data and does nothing more,
@@ -3038,7 +3091,7 @@ void IRigVMAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	MarkAssetAsStructurallyModified();
 }
 
-void IRigVMAssetInterface::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+void IRigVMEditorAssetInterface::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (CachedAssetTags.IsEmpty())
 	{
@@ -3058,18 +3111,17 @@ void IRigVMAssetInterface::GetAssetRegistryTags(FAssetRegistryTagsContext Contex
 	}
 }
 
-FRigVMGraphModifiedEvent& IRigVMAssetInterface::OnModified()
+FRigVMGraphModifiedEvent& IRigVMEditorAssetInterface::OnModified()
 {
 	return ModifiedEvent;
 }
 
-
-FOnRigVMCompiledEvent& IRigVMAssetInterface::OnVMCompiled()
+FOnRigVMCompiledEvent& IRigVMEditorAssetInterface::OnVMCompiled()
 {
 	return VMCompiledEvent;
 }
 
-URigVMHost* IRigVMAssetInterface::CreateRigVMHostImpl()
+URigVMHost* IRigVMEditorAssetInterface::CreateRigVMHostImpl()
 {
 	RecompileVMIfRequired();
 
@@ -3078,7 +3130,7 @@ URigVMHost* IRigVMAssetInterface::CreateRigVMHostImpl()
 	return Host;
 }
 
-TArray<UStruct*> IRigVMAssetInterface::GetAvailableRigVMStructs() const
+TArray<UStruct*> IRigVMEditorAssetInterface::GetAvailableRigVMStructs() const
 {
 	TArray<UStruct*> Structs;
 	UStruct* BaseStruct = FRigVMStruct::StaticStruct();
@@ -3102,12 +3154,12 @@ TArray<UStruct*> IRigVMAssetInterface::GetAvailableRigVMStructs() const
 #if WITH_EDITOR
 
 
-FRigVMVariantRef IRigVMAssetInterface::GetAssetVariantRefImpl() const
+FRigVMVariantRef IRigVMEditorAssetInterface::GetAssetVariantRefImpl() const
 {
 	return FRigVMVariantRef(FSoftObjectPath(GetObject()), GetAssetVariant());
 }
 
-bool IRigVMAssetInterface::SplitAssetVariantImpl()
+bool IRigVMEditorAssetInterface::SplitAssetVariantImpl()
 {
 	if(GetMatchingVariants().IsEmpty())
 	{
@@ -3131,7 +3183,7 @@ bool IRigVMAssetInterface::SplitAssetVariantImpl()
 	return true;
 }
 
-bool IRigVMAssetInterface::JoinAssetVariantImpl(const FGuid& InGuid)
+bool IRigVMEditorAssetInterface::JoinAssetVariantImpl(const FGuid& InGuid)
 {
 	if(GetAssetVariant().Guid != InGuid)
 	{
@@ -3145,7 +3197,7 @@ bool IRigVMAssetInterface::JoinAssetVariantImpl(const FGuid& InGuid)
 	return false;
 }
 
-TArray<FRigVMVariantRef> IRigVMAssetInterface::GetMatchingVariantsImpl() const
+TArray<FRigVMVariantRef> IRigVMEditorAssetInterface::GetMatchingVariantsImpl() const
 {
 	if(URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
@@ -3162,7 +3214,7 @@ TArray<FRigVMVariantRef> IRigVMAssetInterface::GetMatchingVariantsImpl() const
 
 #endif
 
-void IRigVMAssetInterface::RebuildGraphFromModel()
+void IRigVMEditorAssetInterface::RebuildGraphFromModel()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -3217,12 +3269,12 @@ void IRigVMAssetInterface::RebuildGraphFromModel()
 	}
 }
 
-void IRigVMAssetInterface::Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject)
+void IRigVMEditorAssetInterface::Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject)
 {
 	GetOrCreateController()->Notify(InNotifType, InSubject);
 }
 
-void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+void IRigVMEditorAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -3359,8 +3411,13 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 						RequestAutoVMRecompilation();
 					}
 				}
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 				break;
+			}
+			case ERigVMGraphNotifType::LocalVariableDefaultValueChanged:
+			{
+				RequestAutoVMRecompilation();
+					break;
 			}
 			case ERigVMGraphNotifType::NodeAdded:
 			case ERigVMGraphNotifType::NodeRemoved:
@@ -3394,7 +3451,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 					RequestAutoVMRecompilation();
 					ResetEarlyExitInstruction(true);
 
-					(void)MarkPackageDirty();
+					(void)GetObject()->MarkPackageDirty();
 					MarkBlueprintAsStructurallyModified();
 					break;
 				}
@@ -3426,7 +3483,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			{
 				RequestAutoVMRecompilation();
 				ResetEarlyExitInstruction(true);
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 
 				// we don't need to mark the blueprint as modified since we only
 				// need to recompile the VM here - unless we don't auto recompile.
@@ -3451,14 +3508,14 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 						if(DebuggedHost->GetVM()->GetByteCode().GetFirstInstructionIndexForSubject(Pin->GetNode()) == INDEX_NONE)
 						{
 							RequestAutoVMRecompilation();
-							(void)MarkPackageDirty();
+							(void)GetObject()->MarkPackageDirty();
 						}
 						else
 						{
 							if(DebuggedHost->GetDebugMemory()->Num() == 0)
 							{
 								RequestAutoVMRecompilation();
-								(void)MarkPackageDirty();
+								(void)GetObject()->MarkPackageDirty();
 							}
 							else
 							{
@@ -3500,7 +3557,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 										return;
 									}
 									RequestAutoVMRecompilation();
-									(void)MarkPackageDirty();
+									(void)GetObject()->MarkPackageDirty();
 								}
 							}
 						}
@@ -3536,7 +3593,7 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 			case ERigVMGraphNotifType::VariableRemappingChanged:
 			{
 				RequestAutoVMRecompilation();
-				(void)MarkPackageDirty();
+				(void)GetObject()->MarkPackageDirty();
 				break;
 			}
 			case ERigVMGraphNotifType::NodeRenamed:
@@ -3580,15 +3637,15 @@ void IRigVMAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNotifType,
 	// if the notification still has to be sent...
 	if (bNotifForOthersPending && !GetRigVMClient()->bSuspendModelNotificationsForOthers)
 	{
-		if (ModifiedEvent.IsBound())
+		if (OnModified().IsBound())
 		{
-			ModifiedEvent.Broadcast(InNotifType, InGraph, InSubject);
+			OnModified().Broadcast(InNotifType, InGraph, InSubject);
 		}
 	}
 #endif
 }
 
-void IRigVMAssetInterface::SuspendNotifications(bool bSuspendNotifs)
+void IRigVMEditorAssetInterface::SuspendNotifications(bool bSuspendNotifs)
 {
 	if (bSuspendAllNotifications == bSuspendNotifs)
 	{
@@ -3604,7 +3661,7 @@ void IRigVMAssetInterface::SuspendNotifications(bool bSuspendNotifs)
 	}
 }
 
-void IRigVMAssetInterface::CreateMemberVariablesOnLoad()
+void IRigVMEditorAssetInterface::CreateMemberVariablesOnLoad()
 {
 #if WITH_EDITOR
 
@@ -3623,18 +3680,18 @@ void IRigVMAssetInterface::CreateMemberVariablesOnLoad()
 #endif
 }
 
-void IRigVMAssetInterface::PatchVariableNodesOnLoad()
+void IRigVMEditorAssetInterface::PatchVariableNodesOnLoad()
 {
 #if WITH_EDITOR
 	AddedMemberVariableMap.Reset();
 #endif
 }
 
-void IRigVMAssetInterface::PatchBoundVariables()
+void IRigVMEditorAssetInterface::PatchBoundVariables()
 {
 }
 
-void IRigVMAssetInterface::PatchVariableNodesWithIncorrectType()
+void IRigVMEditorAssetInterface::PatchVariableNodesWithIncorrectType()
 {
 	TGuardValue<bool> GuardNotifsSelf(bSuspendModelNotificationsForSelf, true);
 
@@ -3707,7 +3764,7 @@ void IRigVMAssetInterface::PatchVariableNodesWithIncorrectType()
 	}
 }
 
-void IRigVMAssetInterface::PatchLinksWithCast()
+void IRigVMEditorAssetInterface::PatchLinksWithCast()
 {
 #if WITH_EDITOR
 
@@ -3768,7 +3825,7 @@ void IRigVMAssetInterface::PatchLinksWithCast()
 #endif
 }
 
-void IRigVMAssetInterface::GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders)
+void IRigVMEditorAssetInterface::GetBackwardsCompatibilityPublicFunctions(TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders)
 {
 	TScriptInterface<IRigVMGraphFunctionHost> CRGeneratedClass = GetRigVMClientHost()->GetRigVMGraphFunctionHost();
 	FRigVMGraphFunctionStore* Store = CRGeneratedClass->GetRigVMGraphFunctionStore();
@@ -3796,7 +3853,7 @@ void IRigVMAssetInterface::GetBackwardsCompatibilityPublicFunctions(TArray<FName
 	}
 }
 
-void IRigVMAssetInterface::PropagateRuntimeSettingsFromBPToInstances()
+void IRigVMEditorAssetInterface::PropagateRuntimeSettingsFromBPToInstances()
 {
 	TArray<UObject*> ArchetypeInstances = GetArchetypeInstances(true, false);
 	for (UObject* ArchetypeInstance : ArchetypeInstances)
@@ -3824,7 +3881,7 @@ void IRigVMAssetInterface::PropagateRuntimeSettingsFromBPToInstances()
 	}
 }
 
-void IRigVMAssetInterface::InitializeArchetypeInstances()
+void IRigVMEditorAssetInterface::InitializeArchetypeInstances()
 {
 	if (URigVM* VM = GetVM(true))
 	{
@@ -3847,16 +3904,24 @@ void IRigVMAssetInterface::InitializeArchetypeInstances()
 			{
 				InstanceHost->PostInitInstanceIfRequired();
 			}
+			
 			InstanceHost->ResetEvaluationsLeft();
-			InstanceHost->InstantiateVMFromCDO();
-			InstanceHost->CopyExternalVariableDefaultValuesFromCDO();
+			if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = InstanceHost->GeneratedBy)
+			{
+				RuntimeAsset->InitializeInstance(InstanceHost);
+			}
+			else
+			{
+				InstanceHost->InstantiateVMFromCDO();
+				InstanceHost->CopyExternalVariableDefaultValuesFromCDO();
+			}
 		}
 	}
 }
 
 #if WITH_EDITOR
 
-void IRigVMAssetInterface::OnVariableAdded(const FName& InVarName)
+void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 {
 	FRigVMGraphVariableDescription Variable;
 	for (FRigVMGraphVariableDescription& NewVariable : GetAssetVariables())
@@ -3868,7 +3933,7 @@ void IRigVMAssetInterface::OnVariableAdded(const FName& InVarName)
 		}
 	}
 
-	const FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromRigVMVariableDescription(Variable);
+	const FRigVMExternalVariable ExternalVariable = RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(Variable);
     FString CPPType;
     UObject* CPPTypeObject = nullptr;
     RigVMTypeUtils::CPPTypeFromExternalVariable(ExternalVariable, CPPType, &CPPTypeObject);
@@ -3898,7 +3963,7 @@ void IRigVMAssetInterface::OnVariableAdded(const FName& InVarName)
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMAssetInterface::OnVariableRemoved(const FName& InVarName)
+void IRigVMEditorAssetInterface::OnVariableRemoved(const FName& InVarName)
 {
 	TArray<URigVMGraph*> AllGraphs = GetAllModels();
 	for (URigVMGraph* Graph : AllGraphs)
@@ -3921,7 +3986,7 @@ void IRigVMAssetInterface::OnVariableRemoved(const FName& InVarName)
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMAssetInterface::OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName)
+void IRigVMEditorAssetInterface::OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName)
 {
 	TArray<URigVMGraph*> AllGraphs = GetAllModels();
 	for (URigVMGraph* Graph : AllGraphs)
@@ -3945,7 +4010,7 @@ void IRigVMAssetInterface::OnVariableRenamed(const FName& InOldVarName, const FN
 	BroadcastExternalVariablesChangedEvent();
 }
 
-void IRigVMAssetInterface::OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType)
+void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType)
 {
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
@@ -4005,42 +4070,42 @@ void IRigVMAssetInterface::OnVariableTypeChanged(const FName& InVarName, FEdGrap
 	BroadcastExternalVariablesChangedEvent();
 }
 
-FName IRigVMAssetInterface::AddAssetVariableFromPinType(const FName& InName, const FEdGraphPinType& InType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
+FName IRigVMEditorAssetInterface::AddAssetVariableFromPinType(const FName& InName, const FEdGraphPinType& InType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
 {
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromPinType(InType, CPPType, &CPPTypeObject);
-	return AddMemberVariable(InName, CPPType, bIsPublic, bIsReadOnly, InDefaultValue);
+	return AddMemberVariable(InName, CPPTypeObject ? CPPTypeObject->GetPathName() : CPPType, bIsPublic, bIsReadOnly, InDefaultValue);
 }
 
-void IRigVMAssetInterface::BroadcastExternalVariablesChangedEvent()
+void IRigVMEditorAssetInterface::BroadcastExternalVariablesChangedEvent()
 {
 	ExternalVariablesChangedEvent.Broadcast(GetExternalVariables(false));
 }
 
-void IRigVMAssetInterface::BroadcastNodeDoubleClicked(URigVMNode* InNode)
+void IRigVMEditorAssetInterface::BroadcastNodeDoubleClicked(URigVMNode* InNode)
 {
 	NodeDoubleClickedEvent.Broadcast(GetObject(), InNode);
 }
 
-void IRigVMAssetInterface::BroadcastGraphImported(UEdGraph* InGraph)
+void IRigVMEditorAssetInterface::BroadcastGraphImported(UEdGraph* InGraph)
 {
 	GraphImportedEvent.Broadcast(InGraph);
 }
 
-void IRigVMAssetInterface::BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent)
+void IRigVMEditorAssetInterface::BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent)
 {
 	PostEditChangeChainPropertyEvent.Broadcast(PropertyChangedChainEvent);
 }
 
-void IRigVMAssetInterface::SetProfilingEnabled(const bool bEnabled)
+void IRigVMEditorAssetInterface::SetProfilingEnabled(const bool bEnabled)
 {
 	GetVMRuntimeSettings().bEnableProfiling = bEnabled;
 	PropagateRuntimeSettingsFromBPToInstances();
 	RequestAutoVMRecompilation();
 }
 
-void IRigVMAssetInterface::RefreshAllNodes()
+void IRigVMEditorAssetInterface::RefreshAllNodes()
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 #if WITH_EDITORONLY_DATA
@@ -4094,29 +4159,29 @@ void IRigVMAssetInterface::RefreshAllNodes()
 #endif
 }
 
-void IRigVMAssetInterface::BroadcastRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier InFunction, bool bForce)
+void IRigVMEditorAssetInterface::BroadcastRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier InFunction, bool bForce)
 {
 	RequestLocalizeFunctionDialog.Broadcast(InFunction, GetController(GetDefaultModel()), GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetInterface(), bForce);
 }
 
-const FCompilerResultsLog& IRigVMAssetInterface::GetCompileLog() const
+const FCompilerResultsLog& IRigVMEditorAssetInterface::GetCompileLog() const
 {
 	return CompileLog;
 }
 
-FCompilerResultsLog& IRigVMAssetInterface::GetCompileLog()
+FCompilerResultsLog& IRigVMEditorAssetInterface::GetCompileLog()
 {
 	return CompileLog;
 }
 
-void IRigVMAssetInterface::BroadCastReportCompilerMessage(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
+void IRigVMEditorAssetInterface::BroadCastReportCompilerMessage(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage)
 {
 	ReportCompilerMessageEvent.Broadcast(InSeverity, InSubject, InMessage);
 }
 
 #endif
 
-UEdGraph* IRigVMAssetInterface::CreateEdGraph(URigVMGraph* InModel, bool bForce)
+UEdGraph* IRigVMEditorAssetInterface::CreateEdGraph(URigVMGraph* InModel, bool bForce)
 {
 	check(InModel);
 
@@ -4155,7 +4220,7 @@ UEdGraph* IRigVMAssetInterface::CreateEdGraph(URigVMGraph* InModel, bool bForce)
 	return RigVMEdGraph;
 }
 
-bool IRigVMAssetInterface::RemoveEdGraph(URigVMGraph* InModel)
+bool IRigVMEditorAssetInterface::RemoveEdGraph(URigVMGraph* InModel)
 {
 	if(URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GetEdGraph(InModel)))
 	{
@@ -4171,12 +4236,12 @@ bool IRigVMAssetInterface::RemoveEdGraph(URigVMGraph* InModel)
 	return false;
 }
 
-void IRigVMAssetInterface::DestroyObject(UObject* InObject)
+void IRigVMEditorAssetInterface::DestroyObject(UObject* InObject)
 {
 	GetRigVMClient()->DestroyObject(InObject);
 }
 
-void IRigVMAssetInterface::RenameGraph(const FString& InNodePath, const FName& InNewName)
+void IRigVMEditorAssetInterface::RenameGraph(const FString& InNodePath, const FName& InNewName)
 {
 	FName OldName = NAME_None;
 	UEdGraph* EdGraph = GetEdGraph(InNodePath);
@@ -4193,7 +4258,7 @@ void IRigVMAssetInterface::RenameGraph(const FString& InNodePath, const FName& I
 	}
 }
 
-void IRigVMAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNode* InNode, bool bForce)
+void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNode* InNode, bool bForce)
 {
 	check(InNode);
 
@@ -4283,7 +4348,7 @@ void IRigVMAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNo
 	}
 }
 
-bool IRigVMAssetInterface::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
+bool IRigVMEditorAssetInterface::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
 {
 	check(InNode);
 
@@ -4302,9 +4367,9 @@ bool IRigVMAssetInterface::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNo
 							SubController->OnModified().RemoveAll(RigFunctionGraph);
 						}
 
-						if (ModifiedEvent.IsBound() && bNotify)
+						if (OnModified().IsBound() && bNotify)
 						{
-							ModifiedEvent.Broadcast(ERigVMGraphNotifType::NodeRemoved, InNode->GetGraph(), InNode);
+							OnModified().Broadcast(ERigVMGraphNotifType::NodeRemoved, InNode->GetGraph(), InNode);
 						}
 
 						GetFunctionGraphs().Remove(RigFunctionGraph);
@@ -4335,9 +4400,9 @@ bool IRigVMAssetInterface::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNo
 							SubController->OnModified().RemoveAll(SubRigGraph);
 						}
 
-						if (ModifiedEvent.IsBound() && bNotify)
+						if (OnModified().IsBound() && bNotify)
 						{
-							ModifiedEvent.Broadcast(ERigVMGraphNotifType::NodeRemoved, InNode->GetGraph(), InNode);
+							OnModified().Broadcast(ERigVMGraphNotifType::NodeRemoved, InNode->GetGraph(), InNode);
 						}
 
 						RigGraph->SubGraphs.Remove(SubRigGraph);
@@ -4359,13 +4424,13 @@ bool IRigVMAssetInterface::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNo
 
 #if WITH_EDITOR
 
-void IRigVMAssetInterface::QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate)
+void IRigVMEditorAssetInterface::QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate)
 {
 	FScopeLock Lock(&QueuedCompilerMessageDelegatesMutex);
 	QueuedCompilerMessageDelegates.Add(InDelegate);
 }
 
-void IRigVMAssetInterface::ClearQueuedCompilerMessageDelegates()
+void IRigVMEditorAssetInterface::ClearQueuedCompilerMessageDelegates()
 {
 	FScopeLock Lock(&QueuedCompilerMessageDelegatesMutex);
 	QueuedCompilerMessageDelegates.Reset();
@@ -4373,7 +4438,685 @@ void IRigVMAssetInterface::ClearQueuedCompilerMessageDelegates()
 
 #endif
 
-FRigVMBlueprintCompileScope::FRigVMBlueprintCompileScope(FRigVMAssetInterfacePtr InBlueprint): Blueprint(InBlueprint)
+URigVMEditorAsset::URigVMEditorAsset()
+	: IRigVMEditorAssetInterface()
+{
+	CurrentMessageLog = MakeUnique<FCompilerResultsLog>();
+	CurrentMessageLog->SetSourcePath(GetPathName());
+}
+
+void URigVMEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+	IRigVMEditorAssetInterface::PreSave(SaveContext);
+}
+
+void URigVMEditorAsset::PostLoad()
+{
+	Super::PostLoad();
+	return IRigVMEditorAssetInterface::PostLoad();
+}
+
+void URigVMEditorAsset::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+{
+	Super::PostTransacted(TransactionEvent);
+	return IRigVMEditorAssetInterface::PostTransacted(TransactionEvent);
+}
+
+void URigVMEditorAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
+{
+	Super::PreDuplicate(DupParams);
+	return IRigVMEditorAssetInterface::PreDuplicate(DupParams);
+}
+
+void URigVMEditorAsset::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	return IRigVMEditorAssetInterface::PostDuplicate(bDuplicateForPIE);
+}
+
+void URigVMEditorAsset::BeginDestroy()
+{
+	Super::BeginDestroy();
+	IRigVMEditorAssetInterface::BeginDestroy();
+}
+
+URigVMEditorAsset::URigVMEditorAsset(const FObjectInitializer& ObjectInitializer)
+	: IRigVMEditorAssetInterface(ObjectInitializer)
+{
+	if(GetClass() == URigVMEditorAsset::StaticClass())
+	{
+		CommonInitialization(ObjectInitializer);
+	}
+}
+
+void URigVMEditorAsset::GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const
+{
+	Graphs.Reset();
+	Graphs.Reserve(RootEdGraphs.Num() + FunctionGraphs.Num());
+	for (int32 i = 0; i < RootEdGraphs.Num(); ++i)
+	{
+		UEdGraph* Graph = RootEdGraphs[i];
+		if(Graph)
+		{
+			Graphs.Add(Graph);
+			Graph->GetAllChildrenGraphs(Graphs);
+		}
+	}
+
+	for (int32 i = 0; i < FunctionGraphs.Num(); ++i)
+	{
+		UEdGraph* Graph = FunctionGraphs[i];
+		if(Graph)
+		{
+			Graphs.Add(Graph);
+			Graph->GetAllChildrenGraphs(Graphs);
+		}
+	}
+}
+
+TArray<FRigVMGraphVariableDescription> URigVMEditorAsset::GetAssetVariables() const
+{
+	TArray<FRigVMGraphVariableDescription> Variables;
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetAssetVariables();
+	}
+	return Variables;
+}
+
+FProperty* URigVMEditorAsset::FindGeneratedPropertyByName(const FName& InName)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->FindGeneratedPropertyByName(InName);
+	}
+	return nullptr;
+}
+
+FName URigVMEditorAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
+{
+	FName Result = NAME_None;
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		Result = RuntimeAsset->AddHostMemberVariableFromExternal(InVariableToCreate, InDefaultValue);
+		if (!Result.IsNone())
+		{
+			OnVariableAdded(Result);
+		}
+	}
+	return Result;
+}
+
+FName URigVMEditorAsset::AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
+{
+	FRigVMExternalVariable Variable = RigVMTypeUtils::ExternalVariableFromCPPTypePath(InName, InCPPType, bIsPublic, bIsReadOnly);
+	FName Result = AddHostMemberVariableFromExternal(Variable, InDefaultValue);
+	return Result;
+}
+
+bool URigVMEditorAsset::RemoveMemberVariable(const FName& InName)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		if (RuntimeAsset->RemoveMemberVariable(InName))
+		{
+			OnVariableRemoved(InName);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::BulkRemoveMemberVariables(const TArray<FName>& InNames)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		if (RuntimeAsset->BulkRemoveMemberVariables(InNames))
+		{
+			for (const FName& Name : InNames)
+			{
+				OnVariableRemoved(Name);
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::RenameMemberVariable(const FName& InOldName, const FName& InNewName)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		if (RuntimeAsset->RenameMemberVariable(InOldName, InNewName))
+		{
+			OnVariableRenamed(InOldName, InNewName);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		FString CPPType;
+		UObject* CPPTypeObject = nullptr;
+		RigVMTypeUtils::CPPTypeFromPinType(InType, CPPType, &CPPTypeObject);
+		FRigVMGraphVariableDescription Variable = RuntimeAsset->FindAssetVariable(InName);
+		return ChangeMemberVariableType(InName, CPPType, Variable.bPublic, Variable.bPrivate, Variable.DefaultValue);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic, bool bIsReadOnly, FString InDefaultValue)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		FRigVMGraphVariableDescription OldVariable = RuntimeAsset->FindAssetVariable(InName);
+		FEdGraphPinType OldPinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(OldVariable);
+		if (RuntimeAsset->ChangeMemberVariableType(InName, InCPPType, bIsPublic, bIsReadOnly, InDefaultValue))
+		{
+			FRigVMGraphVariableDescription NewVariable = RuntimeAsset->FindAssetVariable(InName);
+			FEdGraphPinType NewPinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(NewVariable);
+			OnVariableTypeChanged(InName, OldPinType, NewPinType);
+			return true;
+		}
+	}
+	return false;
+}
+
+FText URigVMEditorAsset::GetVariableTooltip(const FName& InName) const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVariableTooltip(InName);
+	}
+	return FText();
+}
+
+FString URigVMEditorAsset::GetVariableCategory(const FName& InName)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVariableCategory(InName);
+	}
+	return FString();
+}
+
+FString URigVMEditorAsset::GetVariableMetadataValue(const FName& InName, const FName& InKey)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVariableMetadataValue(InName, InKey);
+	}
+	return FString();
+}
+
+bool URigVMEditorAsset::SetVariableCategory(const FName& InName, const FString& InCategory)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariableCategory(InName, InCategory);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariableTooltip(const FName& InName, const FText& InTooltip)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariableTooltip(InName, InTooltip);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariableExposeOnSpawn(InName, bInExposeOnSpawn);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariableExposeToCinematics(InName, bInExposeToCinematics);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariablePrivate(const FName& InName, const bool bInPrivate)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariablePrivate(InName, bInPrivate);
+	}
+	return false;
+}
+
+bool URigVMEditorAsset::SetVariablePublic(const FName& InName, const bool bIsPublic)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetVariablePublic(InName, bIsPublic);
+	}
+	return false;
+}
+
+FString URigVMEditorAsset::OnCopyVariable(const FName& InName) const
+{
+	FString OutputString;
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		FRigVMGraphVariableDescription Variable = RuntimeAsset->FindAssetVariable(InName);
+		if (!Variable.Name.IsNone())
+		{
+			FRigVMGraphVariableDescription::StaticStruct()->ExportText(OutputString, &Variable, &Variable, nullptr, 0, nullptr, false);
+			OutputString = TEXT("RigVMVar") + OutputString;
+		}
+	}
+
+	return OutputString;
+}
+
+bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		if (!ensure(InText.StartsWith(TEXT("RigVMVar"), ESearchCase::CaseSensitive)))
+		{
+			return false;
+		}
+
+		FRigVMGraphVariableDescription NewVar;
+		FStringOutputDevice Errors;
+		const TCHAR* Import = InText.GetCharArray().GetData() + FCString::Strlen(TEXT("RigVMVar"));
+		FRigVMGraphVariableDescription::StaticStruct()->ImportText(Import, &NewVar, nullptr, PPF_None, &Errors, FBPVariableDescription::StaticStruct()->GetName());
+		if (Errors.IsEmpty())
+		{
+			FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteVariable", "Paste Variable: {0}"), FText::FromName(NewVar.Name)));
+
+			FRigVMExternalVariable ExternalVariable = RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(NewVar);
+			ExternalVariable.Name = FRigVMBlueprintUtils::FindUniqueVariableName(this, ExternalVariable.Name.ToString());
+			FName Result = RuntimeAsset->AddHostMemberVariableFromExternal(ExternalVariable, NewVar.DefaultValue);
+
+			return !Result.IsNone();
+		}
+	}
+	return false;
+}
+
+TArray<UObject*> URigVMEditorAsset::GetArchetypeInstances(bool bIncludeCDO, bool bIncludeDerivedClass) const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetArchetypeInstances(bIncludeDerivedClass);
+	}
+	static TArray<UObject*> EmptyArray = TArray<UObject*>();
+    return EmptyArray;
+}
+
+ERigVMAssetStatus URigVMEditorAsset::GetAssetStatus() const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetAssetStatus();
+	}
+	return ERigVMAssetStatus::RVMA_Unknown;
+}
+
+void URigVMEditorAsset::SetAssetStatus(const ERigVMAssetStatus& InStatus)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->SetAssetStatus(InStatus);
+	}
+}
+
+bool URigVMEditorAsset::IsUpToDate() const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->IsUpToDate();
+	}
+	return false;
+}
+
+URigVM* URigVMEditorAsset::GetVM(bool bCreateIfNeeded) const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVM();
+	}
+	return nullptr;
+}
+
+FRigVMRuntimeSettings& URigVMEditorAsset::GetVMRuntimeSettings()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVMRuntimeSettings();
+	}
+	static FRigVMRuntimeSettings EmptyVMRuntimeSettings = FRigVMRuntimeSettings();
+	return EmptyVMRuntimeSettings;
+}
+
+void URigVMEditorAsset::AddPinWatch(UEdGraphPin* InPin)
+{
+	WatchedPin.AddUnique(InPin);
+}
+
+void URigVMEditorAsset::RemovePinWatch(UEdGraphPin* InPin)
+{
+	WatchedPin.Remove(InPin);
+}
+
+bool URigVMEditorAsset::IsPinBeingWatched(const UEdGraphPin* InPin) const
+{
+	return WatchedPin.Contains(InPin);
+}
+
+bool URigVMEditorAsset::NodeContainsWatchedPins(const UEdGraphNode* InNode) const
+{
+	for (UEdGraphPin* Pin : WatchedPin)
+	{
+		if (Pin->GetOuter() == InNode)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void URigVMEditorAsset::ClearPinWatches()
+{
+	WatchedPin.Empty();
+}
+
+void URigVMEditorAsset::ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task)
+{
+	for (UEdGraphPin* Pin : WatchedPin)
+	{
+		Task(Pin);
+	}
+}
+
+void URigVMEditorAsset::MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus)
+{
+	//RecompileVM(); // Not sure if we need to recompile, or increment compilation bracket, or just MarkAssetAsModified
+	
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->MarkAssetAsStructurallyModified(bSkipDirtyAssetStatus);
+	}
+}
+
+void URigVMEditorAsset::MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->MarkAssetAsModified(PropertyChangedEvent);
+	}
+}
+
+FRigVMVariant& URigVMEditorAsset::GetAssetVariant()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetAssetVariant();
+	}
+	static FRigVMVariant EmptyVariant = FRigVMVariant();
+	return EmptyVariant;
+}
+
+TArray<FRigVMGraphFunctionHeader>& URigVMEditorAsset::GetPublicGraphFunctions()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetPublicGraphFunctions();
+	}
+	static TArray<FRigVMGraphFunctionHeader> EmptyArray = TArray<FRigVMGraphFunctionHeader>();
+	return EmptyArray;
+}
+
+void URigVMEditorAsset::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister)
+{
+	if (ObjectProvidingWorld != NULL)
+	{
+		// Fix up the registration with the world
+		UWorld* ObjWorld = NULL;
+		UObject* ObjOuter = ObjectProvidingWorld->GetOuter();
+		while (ObjOuter != NULL)
+		{
+			ObjWorld = Cast<UWorld>(ObjOuter);
+			if (ObjWorld != NULL)
+			{
+				break;
+			}
+
+			ObjOuter = ObjOuter->GetOuter();
+		}
+
+		// if we can't find the world on the outer chain, fallback to the GetWorld method
+		if (ObjWorld == NULL)
+		{
+			ObjWorld = ObjectProvidingWorld->GetWorld();
+		}
+
+		//if (ObjWorld != NULL)
+		{
+			// if( !ObjWorld->HasAnyFlags(RF_BeginDestroyed))
+			// {
+			// 	ObjWorld->NotifyOfBlueprintDebuggingAssociation(this, ValueToRegister);
+			// }
+			OnSetObjectBeingDebugged().Broadcast(ValueToRegister);
+		}
+	}
+}
+
+void URigVMEditorAsset::SetObjectBeingDebuggedSuper(UObject* NewObject)
+{
+	// Unregister the old object (even if PendingKill)
+	if (UObject* OldObject = CurrentObjectBeingDebugged.Get(true))
+	{
+		if (OldObject == NewObject)
+		{
+			// Nothing changed
+			return;
+		}
+
+		DebuggingWorldRegistrationHelper(OldObject, nullptr);
+	}
+
+	// Update the current object being debugged
+	CurrentObjectBeingDebugged = NewObject;
+
+	// Register the new object
+	if (NewObject != nullptr)
+	{
+		ObjectPathToDebug = NewObject->GetPathName();
+		DebuggingWorldRegistrationHelper(NewObject, NewObject);
+	}
+	else
+	{
+		ObjectPathToDebug = FString();
+	}
+}
+
+void URigVMEditorAsset::PostDuplicateSuper(bool bDuplicateForPIE)
+{
+	UObject::PostDuplicate(bDuplicateForPIE);
+	RecompileVM();
+}
+
+TArray<FRigVMExternalVariable> URigVMEditorAsset::GetExternalVariables(bool bFallbackToBlueprint) const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetExternalVariables();
+	}
+	return TArray<FRigVMExternalVariable>();
+}
+
+FString URigVMEditorAsset::GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const
+{
+	if (bFromDebuggedObject)
+	{
+		if (TStrongObjectPtr<UObject> Debugged = CurrentObjectBeingDebugged.Pin())
+		{
+			if (URigVMHost* DebuggedHost = Cast<URigVMHost>(Debugged.Get()))
+			{
+				return DebuggedHost->Variables.GetDataAsStringByName(InName);
+			}
+		}
+	}
+	else if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVariableDefaultValue(InName);
+	}
+	return FString();
+}
+
+FRigVMExtendedExecuteContext* URigVMEditorAsset::GetRigVMExtendedExecuteContext()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetRigVMExtendedExecuteContext();
+	}
+	return nullptr;
+}
+
+TMap<FString, FSoftObjectPath>& URigVMEditorAsset::GetUserDefinedStructGuidToPathName(bool bFromCDO)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetUserDefinedStructGuidToPathName();
+	}
+	static TMap<FString, FSoftObjectPath> EmptyArray = TMap<FString, FSoftObjectPath>();
+	return EmptyArray;
+}
+
+TMap<FString, FSoftObjectPath>& URigVMEditorAsset::GetUserDefinedEnumToPathName(bool bFromCDO)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetUserDefinedEnumToPathName();
+	}
+	static TMap<FString, FSoftObjectPath> EmptyArray = TMap<FString, FSoftObjectPath>();
+	return EmptyArray;
+}
+
+TSet<TObjectPtr<UObject>>& URigVMEditorAsset::GetUserDefinedTypesInUse(bool bFromCDO)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetUserDefinedTypesInUse();
+	}
+	static TSet<TObjectPtr<UObject>> EmptyArray = TSet<TObjectPtr<UObject>>();
+	return EmptyArray;
+}
+
+TArray<FName> URigVMEditorAsset::GetSupportedEventNames()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetSupportedEventNames();
+	}
+	static TArray<FName> EmptyArray = TArray<FName>();
+	return EmptyArray;
+}
+
+void URigVMEditorAsset::UpdateSupportedEventNames()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->UpdateSupportedEventNames();
+	}
+}
+
+URigVMHost* URigVMEditorAsset::CreateRigVMHostSuper(UObject* InOuter)
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->InstantiateObject(InOuter);
+	}
+	return nullptr;
+}
+
+void URigVMEditorAsset::AddUbergraphPage(URigVMEdGraph* RigVMEdGraph)
+{
+	RootEdGraphs.Add(RigVMEdGraph);
+}
+
+void URigVMEditorAsset::AddLastEditedDocument(URigVMEdGraph* RigVMEdGraph)
+{
+	LastEditedDocuments.AddUnique(FEditedDocumentInfo(RigVMEdGraph));
+}
+
+FCompilerResultsLog URigVMEditorAsset::CompileBlueprint()
+{
+	RecompileVM();
+	return CompileLog;
+}
+
+void URigVMEditorAsset::PostSerialize(FArchive& Ar)
+{
+	if (FRigVMClient* Client = GetRigVMClient())
+	{
+		Client->SetGetFunctionHostObjectPathDelegate(Client->GetFunctionLibrary());
+	}
+}
+
+UClass* URigVMEditorAsset::GetRigVMEdGraphClass() const
+{
+	return URigVMEdGraph::StaticClass();
+}
+
+UClass* URigVMEditorAsset::GetRigVMEdGraphNodeClass() const
+{
+	return URigVMEdGraphNode::StaticClass();
+}
+
+UClass* URigVMEditorAsset::GetRigVMEdGraphSchemaClass() const
+{
+	return URigVMEdGraphSchema::StaticClass();
+}
+
+UClass* URigVMEditorAsset::GetRigVMEditorSettingsClass() const
+{
+	return URigVMEditorSettings::StaticClass();
+}
+
+void URigVMEditorAsset::RecompileVM()
+{
+	IRigVMEditorAssetInterface::RecompileVM();
+}
+
+const TArray<FString>& URigVMEditorAsset::GetRequiredPlugins(bool bRefresh) const
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetRequiredPlugins();
+	}
+	static TArray<FString> EmptyArray = TArray<FString>();
+	return EmptyArray;
+}
+
+FRigVMPropertyBag* URigVMEditorAsset::GetVariablesPropertyBag()
+{
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+	{
+		return RuntimeAsset->GetVariablesPropertyBag();
+	}
+	return nullptr;
+}
+
+FRigVMBlueprintCompileScope::FRigVMBlueprintCompileScope(FRigVMEditorAssetInterfacePtr InBlueprint): Blueprint(InBlueprint)
 {
 	check(Blueprint);
 	Blueprint->IncrementVMRecompileBracket();

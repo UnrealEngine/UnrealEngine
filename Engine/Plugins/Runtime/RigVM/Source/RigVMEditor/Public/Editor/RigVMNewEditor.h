@@ -32,7 +32,7 @@ protected:
 	
 	UE_API virtual void InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, const TArray<UObject*>& ObjectsToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod) override;
 	virtual void CreateEditorToolbar() override {}
-	UE_API virtual void CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
+	UE_API virtual void CommonInitialization(const TArray<FRigVMEditorAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode) override;
 	UE_API void OnBlueprintChanged(UObject* InBlueprint);
 	UE_API void SaveEditedObjectState();
 	virtual TSharedPtr<FDocumentTracker> GetDocumentManager() const override { return DocumentManager; }
@@ -50,7 +50,7 @@ public:
 	virtual TSharedPtr<SRigVMDetailsInspector> GetRigVMInspector() const override { return Inspector.IsValid() ? Inspector.ToSharedRef().ToSharedPtr() : nullptr; }
 	virtual void SetInspector(TSharedPtr<SRigVMDetailsInspector> InWidget) { Inspector = InWidget; };
 	
-	TSharedRef<SWidget> GetCompilerResults() const { return CompilerResults.ToSharedRef(); }
+	TSharedRef<SWidget> GetCompilerResults() const;
 	TSharedRef<SRigVMFindReferences> GetFindResults() const { return FindResults.ToSharedRef(); }
 	UE_API virtual void JumpToHyperlink(const UObject* ObjectReference, bool bRequestRename) override;
 protected:
@@ -71,7 +71,7 @@ protected:
 	UE_API virtual void RenameNewlyAddedAction(FName InActionName) override;
 	UE_API virtual FGraphPanelSelectionSet GetSelectedNodes() const override;
 	UE_API virtual void SetUISelectionState(FName SelectionOwner) override;
-	UE_API virtual void AnalyticsTrackNodeEvent(IRigVMAssetInterface* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override;
+	UE_API virtual void AnalyticsTrackNodeEvent(IRigVMEditorAssetInterface* Blueprint, UEdGraphNode* GraphNode, bool bNodeDelete) const override;
 	UE_API virtual void PostUndo(bool bSuccess) override;
 	UE_API virtual void PostRedo(bool bSuccess) override;
 	UE_API virtual UEdGraphPin* GetCurrentlySelectedPin() const override;
@@ -89,9 +89,10 @@ protected:
 	virtual void RemoveToolbarExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveToolbarExtender(Extender); };
 	virtual void AddMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::AddMenuExtender(Extender); }
 	virtual void RemoveMenuExtender(TSharedPtr<FExtender> Extender) override { FWorkflowCentricApplication::RemoveMenuExtender(Extender); }
-	UE_API virtual void OnBlueprintChangedInnerImpl(IRigVMAssetInterface* InBlueprint, bool bIsJustBeingCompiled) override;
+	UE_API virtual void OnBlueprintChangedInnerImpl(IRigVMEditorAssetInterface* InBlueprint, bool bIsJustBeingCompiled) override;
 	UE_API virtual void RefreshEditorsImpl(ERefreshRigVMEditorReason::Type Reason) override;
 	UE_API virtual void SetupGraphEditorEventsImpl(UEdGraph* InGraph, SGraphEditor::FGraphEditorEvents& InEvents) override;
+	UE_API void OnClosedActionMenu(UEdGraph* InEdGraph) const;
 	UE_API virtual FActionMenuContent OnCreateGraphActionMenu(UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed) override;
 	UE_API virtual void AddReferencedObjectsImpl(FReferenceCollector& Collector) override;
 	UE_API virtual bool IsSectionVisible(RigVMNodeSectionID::Type InSectionID) const; 
@@ -103,8 +104,8 @@ protected:
 	UE_API virtual bool IsNodeTitleVisible(const UEdGraphNode* Node, bool bRequestRename) override;
 	UE_API virtual void EditClassDefaults_Clicked() override;
 	UE_API virtual void EditGlobalOptions_Clicked() override;
-	UE_API bool IsDetailsPanelEditingGlobalOptions() const;
-	UE_API bool IsDetailsPanelEditingClassDefaults() const;
+	UE_API virtual bool IsDetailsPanelEditingGlobalOptions() const override;
+	UE_API virtual bool IsDetailsPanelEditingClassDefaults() const override;
 	UE_API virtual void TryInvokingDetailsTab(bool bFlash = true) override;
 	virtual FName GetGraphExplorerWidgetID() override { return FRigVMEditorGraphExplorerTabSummoner::TabID(); }
 	UE_API virtual void RefreshInspector() override;
@@ -154,9 +155,9 @@ protected:
 	/** Dumps messages to the compiler log, with an option to force it to display/come to front */
 	UE_API void DumpMessagesToCompilerLog(const TArray<TSharedRef<class FTokenizedMessage>>& Messages, bool bForceMessageDisplay);
 public:
-	UE_DEPRECATED(5.7, "Please use void CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints)")
-	UE_API void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints){}
-	UE_API void CreateDefaultTabContents(const TArray<FRigVMAssetInterfacePtr> InBlueprints);
+	UE_DEPRECATED(5.7, "Please use void CreateDefaultTabContents(const TArray<FRigVMEditorAssetInterfacePtr> InBlueprints)")
+	void CreateDefaultTabContents(const TArray<UBlueprint*> InBlueprints){}
+	UE_API void CreateDefaultTabContents(const TArray<FRigVMEditorAssetInterfacePtr> InBlueprints);
 
 	UE_API TSharedRef<SWidget> GenerateCompileOptionsMenu();
 	UE_API void MakeSaveOnCompileSubMenu(FMenuBuilder& InMenu);
@@ -237,6 +238,10 @@ protected:
 
 	/** Whether the graph action menu should be sensitive to the pins dragged off of */
 	bool bIsActionMenuContextSensitive;
+
+	FName ElementInDetailsPanel = NAME_None;
+	UE_API void HandlePreVariablesChanged(FName InName);
+	UE_API void HandlePostVariablesChanged(FName InName);
 };
 
 

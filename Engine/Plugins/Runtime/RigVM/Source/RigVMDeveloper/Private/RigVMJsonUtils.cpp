@@ -3,8 +3,9 @@
 #include "RigVMJsonUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "RigVMDeveloperModule.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCore/RigVMStruct.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMSchema.h"
@@ -14,7 +15,7 @@
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMCommentNode.h"
-#include "RigVMModel/RigVMVariableDescription.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/UObjectIterator.h"
 
@@ -230,7 +231,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 			return;
 		}
 
-		const IRigVMAssetInterface* Asset = Cast<IRigVMAssetInterface>(AssetObject);
+		const IRigVMEditorAssetInterface* Asset = Cast<IRigVMEditorAssetInterface>(AssetObject);
 		if (!Asset)
 		{
 			UE_LOG(LogRigVMDeveloper, Error, TEXT("Object '%s' exists, but it's not a RigVMAsset (when running RigVM.JSON.PrintAsset)"), *AssetPathName);
@@ -962,7 +963,7 @@ bool RigVMJsonUtils::GenericStructAttributesToJson(FIntrospectionSettings& InSet
 	return true;
 }
 
-TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const IRigVMAssetInterface* InAsset)
+TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSettings, const IRigVMEditorAssetInterface* InAsset)
 {
 	check(InAsset);
 	
@@ -1120,7 +1121,7 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 	else if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
 	{
 		FString LibraryNodePath = FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath();
-		if (const IRigVMAssetInterface* Asset = FunctionReferenceNode->GetImplementingOuter<IRigVMAssetInterface>())
+		if (const IRigVMEditorAssetInterface* Asset = FunctionReferenceNode->GetImplementingOuter<IRigVMEditorAssetInterface>())
 		{
 			if (const FRigVMClient* Client = Asset->GetRigVMClient())
 			{

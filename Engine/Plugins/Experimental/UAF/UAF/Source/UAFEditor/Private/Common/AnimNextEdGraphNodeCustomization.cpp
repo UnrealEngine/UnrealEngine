@@ -14,6 +14,7 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "IWorkspaceEditor.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "Features/IModularFeatures.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Widgets/SRigVMNodeLayoutWidget.h"

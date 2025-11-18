@@ -15,13 +15,11 @@ class URigVMEdGraphNode;
 
 class URigVMEdGraphNodeSpawner : public TSharedFromThis<URigVMEdGraphNodeSpawner>
 {
-protected:
-	virtual ~URigVMEdGraphNodeSpawner() = default;
-	
 public:
+	virtual ~URigVMEdGraphNodeSpawner() {}
 
 	UE_DEPRECATED(5.7, "Plase use SetRelatedBlueprintClass(UClass* InClass)")
-	UE_API void SetRelatedBlueprintClass(TSubclassOf<URigVMBlueprint> InClass){}
+	void SetRelatedBlueprintClass(TSubclassOf<URigVMBlueprint> InClass){}
 	UE_API void SetRelatedBlueprintClass(UClass* InClass);
 
 	struct FPinInfo
@@ -47,9 +45,16 @@ public:
 	};
 
 	UE_API virtual bool IsTemplateNodeFilteredOut(TArray<UObject*>& InAssets, TArray<UEdGraph*> InGraphs, TArray<UEdGraphPin*> InPins) const;
-	UE_API virtual FString GetSpawnerSignature() const { return FString(); }
-	UE_API virtual URigVMEdGraphNode* Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const { return nullptr; }
+	virtual FString GetSpawnerSignature() const { return FString(); }
+	virtual URigVMEdGraphNode* Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const { return nullptr; }
 	static UE_API URigVMEdGraphNode* SpawnTemplateNode(URigVMEdGraph* InParentGraph, const TArray<FPinInfo>& InPins, const FName& InNodeName = NAME_None);
+
+	FText GetMenuName() const { return MenuName;}
+	FText GetMenuTooltip() const { return MenuTooltip;}
+	FText GetMenuCategory() const { return MenuCategory;}
+	FText GetMenuKeywords() const { return MenuKeywords;}
+	FSlateIcon GetMenuIcon() const { return MenuIcon;}
+	FLinearColor GetMenuColor() const { return MenuIconTint;}
 	
 protected:
 

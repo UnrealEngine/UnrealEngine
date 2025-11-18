@@ -17,6 +17,8 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #endif// WITH_EDITOR
 
+#include "RigVMRuntimeAsset.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMHost)
 
 #define LOCTEXT_NAMESPACE "RigVMHost"
@@ -265,8 +267,15 @@ void URigVMHost::Initialize(bool bRequestInit)
 		return;
 	}
 
-	InitializeFromCDO();
-	InstantiateVMFromCDO();
+	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = GeneratedBy)
+	{
+		RuntimeAsset->InitializeInstance(this);
+	}
+	else
+	{
+		InitializeFromCDO();
+		InstantiateVMFromCDO();
+	}
 
 	if (bRequestInit)
 	{
@@ -899,6 +908,11 @@ USceneComponent* URigVMHost::GetOwningSceneComponent()
 	return GetTypedOuter<USceneComponent>();
 }
 
+void URigVMHost::PostInitInstanceIfRequired()
+{
+	Variables.Refresh();
+}
+
 void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 {
 	if (HasAnyFlags(RF_NeedPostLoad))
@@ -1199,77 +1213,89 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;
 
-	for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
+	if (GeneratedBy)
 	{
-		FProperty* Property = *PropertyIt;
-		if(Property->IsNative())
+		FRigVMPropertyBag& MutableVariables = const_cast<URigVMHost*>(this)->Variables;
+		ExternalVariables = GeneratedBy->GetExternalVariables();
+		for (FRigVMExternalVariable& Variable : ExternalVariables)
 		{
-			continue;
+			Variable.Memory = MutableVariables.GetDataByName<uint8>(Variable.Name);
 		}
-
-		FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, (UObject*)this);
-		if(!ExternalVariable.IsValid())
-		{
-			UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
-			continue;
-		}
-
-		ExternalVariables.Add(ExternalVariable);
 	}
+	else
+	{
+		for (TFieldIterator<FProperty> PropertyIt(GetClass()); PropertyIt; ++PropertyIt)
+		{
+			FProperty* Property = *PropertyIt;
+			if(Property->IsNative())
+			{
+				continue;
+			}
+
+			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Property, (UObject*)this);
+			if(!ExternalVariable.IsValid())
+			{
+				UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
+				continue;
+			}
+
+			ExternalVariables.Add(ExternalVariable);
+		}
 
 #if WITH_EDITOR
 
-	if (bFallbackToBlueprint)
-	{
-		// if we have a difference in the blueprint variables compared to us - let's 
-		// use those instead. the assumption here is that the blueprint is dirty and
-		// hasn't been compiled yet.
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(GetClass()->ClassGeneratedBy))
+		if (bFallbackToBlueprint)
 		{
-			TArray<FRigVMExternalVariable> BlueprintVariables;
-			for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
+			// if we have a difference in the blueprint variables compared to us - let's 
+			// use those instead. the assumption here is that the blueprint is dirty and
+			// hasn't been compiled yet.
+			if (UBlueprint* Blueprint = Cast<UBlueprint>(GetClass()->ClassGeneratedBy))
 			{
-				FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, (UObject*)this);
-				if (ExternalVariable.TypeName.IsNone())
+				TArray<FRigVMExternalVariable> BlueprintVariables;
+				for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
 				{
-					continue;
+					FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, (UObject*)this);
+					if (ExternalVariable.TypeName.IsNone())
+					{
+						continue;
+					}
+
+					ExternalVariable.Memory = nullptr;
+					BlueprintVariables.Add(ExternalVariable);
 				}
 
-				ExternalVariable.Memory = nullptr;
-				BlueprintVariables.Add(ExternalVariable);
-			}
-
-			if (ExternalVariables.Num() != BlueprintVariables.Num())
-			{
-				return BlueprintVariables;
-			}
-
-			TMap<FName, int32> NameMap;
-			for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
-			{
-				NameMap.Add(ExternalVariables[Index].Name, Index);
-			}
-
-			for (FRigVMExternalVariable BlueprintVariable : BlueprintVariables)
-			{
-				const int32* Index = NameMap.Find(BlueprintVariable.Name);
-				if (Index == nullptr)
+				if (ExternalVariables.Num() != BlueprintVariables.Num())
 				{
 					return BlueprintVariables;
 				}
 
-				FRigVMExternalVariable ExternalVariable = ExternalVariables[*Index];
-				if (ExternalVariable.bIsArray != BlueprintVariable.bIsArray ||
-					ExternalVariable.bIsPublic != BlueprintVariable.bIsPublic ||
-					ExternalVariable.TypeName != BlueprintVariable.TypeName ||
-					ExternalVariable.TypeObject != BlueprintVariable.TypeObject)
+				TMap<FName, int32> NameMap;
+				for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
 				{
-					return BlueprintVariables;
+					NameMap.Add(ExternalVariables[Index].Name, Index);
+				}
+
+				for (FRigVMExternalVariable BlueprintVariable : BlueprintVariables)
+				{
+					const int32* Index = NameMap.Find(BlueprintVariable.Name);
+					if (Index == nullptr)
+					{
+						return BlueprintVariables;
+					}
+
+					FRigVMExternalVariable ExternalVariable = ExternalVariables[*Index];
+					if (ExternalVariable.bIsArray != BlueprintVariable.bIsArray ||
+						ExternalVariable.bIsPublic != BlueprintVariable.bIsPublic ||
+						ExternalVariable.TypeName != BlueprintVariable.TypeName ||
+						ExternalVariable.TypeObject != BlueprintVariable.TypeObject)
+					{
+						return BlueprintVariables;
+					}
 				}
 			}
 		}
-	}
 #endif
+	}
 
 	return ExternalVariables;
 }
@@ -1283,13 +1309,26 @@ void URigVMHost::InstantiateVMFromCDO()
 		FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
-		if (VM && CDO && CDO->VM)
+		URigVM* SourceVM = nullptr;
+		if (CDO && CDO->VM)
+		{
+			SourceVM = CDO->VM;
+		}
+		else if (GeneratedBy && GeneratedBy->GetVM())
+		{
+			SourceVM = GeneratedBy->GetVM();
+		}
+		else
+		{
+			ensure(false);
+		}
+		if (VM && SourceVM)
 		{
 			if(!VM->IsNativized())
 			{
-				ExtendedExecuteContext.WorkMemoryStorage = CDO->VM->GetDefaultWorkMemory();
-				ExtendedExecuteContext.DebugMemoryStorage = CDO->VM->GetDefaultDebugMemory();
-				ExtendedExecuteContext.VMHash = CDO->VM->GetVMHash();
+				ExtendedExecuteContext.WorkMemoryStorage = SourceVM->GetDefaultWorkMemory();
+				ExtendedExecuteContext.DebugMemoryStorage = SourceVM->GetDefaultDebugMemory();
+				ExtendedExecuteContext.VMHash = SourceVM->GetVMHash();
 			}
 		}
 		else if (VM)
@@ -1313,6 +1352,11 @@ void URigVMHost::CopyExternalVariableDefaultValuesFromCDO()
 		URigVMHost* CDO = GetClass()->GetDefaultObject<URigVMHost>();
 		TArray<FRigVMExternalVariable> CurrentVariables = GetExternalVariablesImpl(false);
 		TArray<FRigVMExternalVariable> CDOVariables = CDO->GetExternalVariablesImpl(false);
+		if (GeneratedBy)
+		{
+			ensure(false);
+		}
+
 		if (ensure(CurrentVariables.Num() == CDOVariables.Num()))
 		{
 			for (int32 i=0; i<CurrentVariables.Num(); ++i)

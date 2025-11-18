@@ -54,7 +54,7 @@ UControlRigBlueprint::UControlRigBlueprint(const FObjectInitializer& ObjectIniti
 
 	if(GetClass() == UControlRigBlueprint::StaticClass())
 	{
-		IControlRigAssetInterface::CommonInitialization(ObjectInitializer);
+		IControlRigEditorAssetInterface::CommonInitialization(ObjectInitializer);
 	}
 }
 
@@ -66,12 +66,12 @@ UControlRigBlueprint::UControlRigBlueprint()
 void UControlRigBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	URigVMBlueprint::GetPreloadDependencies(OutDeps);
-	IControlRigAssetInterface::GetPreloadDependencies(OutDeps);
+	IControlRigEditorAssetInterface::GetPreloadDependencies(OutDeps);
 }
 
 void UControlRigBlueprint::Serialize(FArchive& Ar)
 {
-	IControlRigAssetInterface::Serialize(Ar);
+	IControlRigEditorAssetInterface::Serialize(Ar);
 
 	if(Ar.IsLoading())
 	{
@@ -106,7 +106,7 @@ UClass* UControlRigBlueprint::RegenerateClass(UClass* ClassToRegenerate, UObject
 void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	URigVMBlueprint::PreSave(ObjectSaveContext);
-	IControlRigAssetInterface::PreSave(ObjectSaveContext);
+	IControlRigEditorAssetInterface::PreSave(ObjectSaveContext);
 
 	if (UControlRigBlueprintGeneratedClass* Generated = Cast<UControlRigBlueprintGeneratedClass>(GeneratedClass))
 	{
@@ -240,37 +240,37 @@ void UControlRigBlueprint::PostLoad()
 			GetArrayConnectionMap().Add(Pair.Key, FRigElementKeyCollection({Pair.Value}));
 		}
 	}
-	IControlRigAssetInterface::PostLoad();
+	IControlRigEditorAssetInterface::PostLoad();
 }
 
 void UControlRigBlueprint::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	URigVMBlueprint::PostTransacted(TransactionEvent);
-	IControlRigAssetInterface::PostTransacted(TransactionEvent);
+	IControlRigEditorAssetInterface::PostTransacted(TransactionEvent);
 }
 
 void UControlRigBlueprint::PostDuplicate(bool bDuplicateForPIE)
 {
 	URigVMBlueprint::PostDuplicate(bDuplicateForPIE);
-	return IControlRigAssetInterface::PostDuplicate(bDuplicateForPIE);
+	return IControlRigEditorAssetInterface::PostDuplicate(bDuplicateForPIE);
 }
 
 void UControlRigBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 {
 	URigVMBlueprint::PostRename(OldOuter, OldName);
-	IControlRigAssetInterface::PostRename(OldOuter, OldName);
+	IControlRigEditorAssetInterface::PostRename(OldOuter, OldName);
 }
 
 void UControlRigBlueprint::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	URigVMBlueprint::PostEditChangeProperty(PropertyChangedEvent);
-	IControlRigAssetInterface::PostEditChangeProperty(PropertyChangedEvent);
+	IControlRigEditorAssetInterface::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 void UControlRigBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	URigVMBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);
-	IControlRigAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
+	IControlRigEditorAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
 #if WITH_EDITORONLY_DATA
@@ -333,7 +333,7 @@ void UControlRigBlueprint::GetBackwardsCompatibilityPublicFunctions(TArray<FName
 
 void UControlRigBlueprint::PatchVariableNodesOnLoad()
 {
-	IControlRigAssetInterface::PatchVariableNodesOnLoad();
+	IControlRigEditorAssetInterface::PatchVariableNodesOnLoad();
 	URigVMBlueprint::PatchVariableNodesOnLoad();
 }
 #endif

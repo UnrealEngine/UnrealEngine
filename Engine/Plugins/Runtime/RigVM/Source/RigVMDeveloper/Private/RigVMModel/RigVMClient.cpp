@@ -2,7 +2,7 @@
 
 #include "RigVMModel/RigVMClient.h"
 
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Exporters/Exporter.h"
@@ -751,14 +751,14 @@ URigVMFunctionLibrary* FRigVMClient::GetOrCreateFunctionLibrary(bool bSetupUndoR
 	return GetOrCreateFunctionLibrary(DefaultSchemaClass, bSetupUndoRedo, ObjectInitializer, bCreateController);
 }
 
-static void SetGetFunctionHostObjectPathDelegate(FRigVMClient* RigVMClient, URigVMFunctionLibrary* FunctionLibrary)
+void FRigVMClient::SetGetFunctionHostObjectPathDelegate(URigVMFunctionLibrary* InFunctionLibrary)
 {
-	if (RigVMClient->GetOuter()->Implements<URigVMClientHost>())
+	if (GetOuter()->Implements<URigVMClientHost>())
 	{
-		if (IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(RigVMClient->GetOuter()))
+		if (IRigVMClientHost* ClientHost = Cast<IRigVMClientHost>(GetOuter()))
 		{
 			TWeakObjectPtr<UObject> WeakClientHost = Cast<UObject>(ClientHost);
-			FunctionLibrary->GetFunctionHostObjectPathDelegate.BindLambda([WeakClientHost]() -> const FSoftObjectPath
+			InFunctionLibrary->GetFunctionHostObjectPathDelegate.BindLambda([WeakClientHost]() -> const FSoftObjectPath
 				{
 					if (WeakClientHost.IsValid())
 					{
@@ -779,7 +779,7 @@ URigVMFunctionLibrary* FRigVMClient::GetOrCreateFunctionLibrary(TSubclassOf<URig
 	{
 		if (!FunctionLibrary->GetFunctionHostObjectPathDelegate.IsBound())
 		{
-			SetGetFunctionHostObjectPathDelegate(this, FunctionLibrary);
+			SetGetFunctionHostObjectPathDelegate(FunctionLibrary);
 		}
 		return FunctionLibrary;
 	}
@@ -809,7 +809,7 @@ URigVMFunctionLibrary* FRigVMClient::GetOrCreateFunctionLibrary(TSubclassOf<URig
 
 	if (!NewFunctionLibrary->GetFunctionHostObjectPathDelegate.IsBound())
 	{
-		SetGetFunctionHostObjectPathDelegate(this, NewFunctionLibrary);
+		SetGetFunctionHostObjectPathDelegate(NewFunctionLibrary);
 	}
 
 	AddModel(NewFunctionLibrary, bCreateController);

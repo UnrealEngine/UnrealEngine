@@ -6,7 +6,7 @@
 #include "RigVMFunctions/RigVMDispatch_CastEnum.h"
 #include "RigVMFunctions/RigVMDispatch_CastObject.h"
 #include "RigVMModel/RigVMController.h"
-#include "RigVMModel/RigVMVariableDescription.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 
 #define LOCTEXT_NAMESPACE "RigVMTypeUtils"
 
@@ -14,35 +14,6 @@
 
 #include "EdGraphSchema_K2.h"
 
-FRigVMExternalVariable RigVMTypeUtils::ExternalVariableFromRigVMVariableDescription(const FRigVMGraphVariableDescription& InVariableDescription)
-{	
-	FRigVMExternalVariable ExternalVariable;
-	ExternalVariable.Name = InVariableDescription.Name;
-
-	if (IsArrayType(InVariableDescription.CPPType))
-	{
-		ExternalVariable.bIsArray = true;
-		ExternalVariable.TypeName = *InVariableDescription.CPPType.Mid(7, InVariableDescription.CPPType.Len() - 8);
-		ExternalVariable.TypeObject = InVariableDescription.CPPTypeObject;
-	}
-	else
-	{
-		ExternalVariable.bIsArray = false;
-		ExternalVariable.TypeName = *InVariableDescription.CPPType;
-		ExternalVariable.TypeObject = InVariableDescription.CPPTypeObject;
-	}
-
-	if (UEnum* Enum = Cast<UEnum>(ExternalVariable.TypeObject))
-	{
-		ExternalVariable.TypeName = Enum->GetFName();
-	}	
-
-	ExternalVariable.bIsPublic = false;
-	ExternalVariable.bIsReadOnly = false;
-	ExternalVariable.Memory = nullptr;
-	return ExternalVariable;
-
-}
 
 FEdGraphPinType RigVMTypeUtils::PinTypeFromTypeIndex(const TRigVMTypeIndex& InTypeIndex)
 {
@@ -466,66 +437,6 @@ bool RigVMTypeUtils::CPPTypeFromPinType(const FEdGraphPinType& InPinType, FStrin
 	}
 
 	return false;
-}
-
-bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, FString& OutCPPType, UObject** OutCPPTypeObject)
-{
-	FString Prefix = "";
-	FString Suffix = "";
-	if (InExternalVariable.bIsArray)
-	{
-		Prefix = TEXT("TArray<");
-		Suffix = TEXT(">");
-	}
-
-	*OutCPPTypeObject = nullptr;
-	if (InExternalVariable.TypeName == BoolTypeName)
-	{
-		OutCPPType = Prefix + BoolType + Suffix;
-	}
-	else if (InExternalVariable.TypeName == Int32TypeName)
-	{
-		OutCPPType = Prefix + Int32Type + Suffix;
-	}
-	else if (InExternalVariable.TypeName == FloatTypeName)
-	{
-		OutCPPType = Prefix + FloatType + Suffix;
-	}
-	else if (InExternalVariable.TypeName == DoubleTypeName)
-	{
-		OutCPPType = Prefix + DoubleType + Suffix;
-	}
-	else if (InExternalVariable.TypeName == FNameTypeName)
-	{
-		OutCPPType = Prefix + FNameType + Suffix;
-	}
-	else if (InExternalVariable.TypeName == FStringTypeName)
-	{
-		OutCPPType = Prefix + FStringType + Suffix;
-	}
-	else if (UScriptStruct* Struct = Cast<UScriptStruct>(InExternalVariable.TypeObject))
-	{
-		OutCPPType = Prefix + *GetUniqueStructTypeName(Struct) + Suffix;
-		*OutCPPTypeObject = Struct;	
-	}
-	else if (UEnum* Enum = Cast<UEnum>(InExternalVariable.TypeObject))
-	{
-		OutCPPType = Prefix + Enum->GetFName().ToString() + Suffix;
-		*OutCPPTypeObject = Enum;
-	}
-	else if (UClass* Class = Cast<UClass>(InExternalVariable.TypeObject))
-	{
-		Prefix += TEXT("TObjectPtr<U");
-		Suffix += TEXT(">");
-		OutCPPType = Prefix + Class->GetFName().ToString() + Suffix;
-		*OutCPPTypeObject = Class;
-	}
-	else
-	{
-		return false;
-	}
-		
-	return true;
 }
 
 TRigVMTypeIndex RigVMTypeUtils::TypeIndexFromPinType(const FEdGraphPinType& InPinType)

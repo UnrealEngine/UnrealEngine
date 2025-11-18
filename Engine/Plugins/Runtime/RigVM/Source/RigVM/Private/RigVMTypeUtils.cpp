@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/UserDefinedEnum.h"
+#include "RigVMCore/RigVMExternalVariable.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"
 #include "Interfaces/IPluginManager.h"
@@ -672,4 +673,64 @@ TArray<FString> RigVMTypeUtils::GetPluginModulePrefixes(const IPlugin& InPlugin)
 	ModulePrefixes.AddUnique(FString::Printf(PluginFormat, *InPlugin.GetName()));
 
 	return ModulePrefixes;
+}
+
+bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, FString& OutCPPType, UObject** OutCPPTypeObject)
+{
+	FString Prefix = "";
+	FString Suffix = "";
+	if (InExternalVariable.bIsArray)
+	{
+		Prefix = TEXT("TArray<");
+		Suffix = TEXT(">");
+	}
+
+	*OutCPPTypeObject = nullptr;
+	if (InExternalVariable.TypeName == BoolTypeName)
+	{
+		OutCPPType = Prefix + BoolType + Suffix;
+	}
+	else if (InExternalVariable.TypeName == Int32TypeName)
+	{
+		OutCPPType = Prefix + Int32Type + Suffix;
+	}
+	else if (InExternalVariable.TypeName == FloatTypeName)
+	{
+		OutCPPType = Prefix + FloatType + Suffix;
+	}
+	else if (InExternalVariable.TypeName == DoubleTypeName)
+	{
+		OutCPPType = Prefix + DoubleType + Suffix;
+	}
+	else if (InExternalVariable.TypeName == FNameTypeName)
+	{
+		OutCPPType = Prefix + FNameType + Suffix;
+	}
+	else if (InExternalVariable.TypeName == FStringTypeName)
+	{
+		OutCPPType = Prefix + FStringType + Suffix;
+	}
+	else if (UScriptStruct* Struct = Cast<UScriptStruct>(InExternalVariable.TypeObject))
+	{
+		OutCPPType = Prefix + *GetUniqueStructTypeName(Struct) + Suffix;
+		*OutCPPTypeObject = Struct;	
+	}
+	else if (UEnum* Enum = Cast<UEnum>(InExternalVariable.TypeObject))
+	{
+		OutCPPType = Prefix + Enum->GetFName().ToString() + Suffix;
+		*OutCPPTypeObject = Enum;
+	}
+	else if (UClass* Class = Cast<UClass>(InExternalVariable.TypeObject))
+	{
+		Prefix += TEXT("TObjectPtr<U");
+		Suffix += TEXT(">");
+		OutCPPType = Prefix + Class->GetFName().ToString() + Suffix;
+		*OutCPPTypeObject = Class;
+	}
+	else
+	{
+		return false;
+	}
+		
+	return true;
 }

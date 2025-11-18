@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "RigVMCore/RigVMExternalVariable.h"
-#include "RigVMModel/RigVMNode.h"
-#include "EdGraphSchema_K2.h"
-#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMVariableDescription.generated.h"
+
+struct FRigVMExternalVariable;
+struct FPropertyBagPropertyDesc;
+struct FRigVMPropertyDescription;
 
 /**
  * The variable description is used to convey information
@@ -70,30 +70,17 @@ public:
 	bool bPrivate = true;
 
 	// Returns nullptr external variable matching this description
-	FRigVMExternalVariable ToExternalVariable() const
-	{
-		return RigVMTypeUtils::ExternalVariableFromRigVMVariableDescription(*this);
-	}
+	RIGVM_API FRigVMExternalVariable ToExternalVariable() const;
 
-	FEdGraphPinType ToPinType() const
-	{
-		return RigVMTypeUtils::PinTypeFromRigVMVariableDescription(*this);
-	}
-
-	bool ChangeType(const FEdGraphPinType& PinType)
-	{
-		UObject* Object = nullptr;
-		const bool bSuccess = RigVMTypeUtils::CPPTypeFromPinType(PinType, CPPType, &Object);
-		CPPTypeObject = Object;
-		if (CPPTypeObject)
-		{
-			CPPTypeObjectPath = *CPPTypeObject->GetPathName();
-		}
-		else
-		{
-			CPPTypeObjectPath = NAME_None;
-		}
-		return bSuccess;
-	}
+	RIGVM_API bool ChangeType(const FString& InCPPType, UObject* InCPPTypeObject);
 	
 };
+
+namespace RigVMVariableUtils
+{
+	RIGVM_API FRigVMExternalVariable ExternalVariableFromRigVMVariableDescription(const FRigVMGraphVariableDescription& InVariableDescription);
+
+	RIGVM_API FRigVMGraphVariableDescription VariableDescriptionFromPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc);
+
+	RIGVM_API FRigVMPropertyDescription PropertyDescriptionFromVariableDescription(const FRigVMGraphVariableDescription& InVariableDescription, const bool bAllowSpacesInName);
+}

@@ -2,13 +2,34 @@
 
 
 #pragma once
+#include "RigVMActionMenuItem.h"
 #include "Editor/RigVMActionMenuBuilder.h"
 #include "SGraphActionMenu.h"
+#include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
+#include "GraphEditor.h"
 
+#include "SRigVMActionMenu.generated.h"
 
 class SGraphActionMenu;
 class IRigVMEditor;
 
+/// Action to add a new RigVM node to the graph
+USTRUCT()
+struct FRigVMGraphSchemaAction_NewNode : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+	// Inherit the base class's constructors
+	using FEdGraphSchemaAction::FEdGraphSchemaAction;
+
+	TSharedPtr<URigVMEdGraphNodeSpawner> NodeSpawner;
+
+	static FName StaticGetTypeId() { static FName Type("FRigVMGraphSchemaAction_NewNode"); return Type; }
+	FName GetTypeId() const override { return StaticGetTypeId(); }
+
+	// FEdGraphSchemaAction overrides
+	virtual UEdGraphNode* PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+};
 
 /*******************************************************************************
 * SRigVMActionMenu
@@ -26,6 +47,7 @@ public:
 		SLATE_ARGUMENT( UEdGraph*, GraphObj )
 		SLATE_ARGUMENT( FDeprecateSlateVector2D, NewNodePosition )
 		SLATE_ARGUMENT( TArray<UEdGraphPin*>, DraggedFromPins )
+		SLATE_ARGUMENT( SGraphEditor::FActionMenuClosed, OnClosedCallback )
 	SLATE_END_ARGS()
 
 	void Construct( const FArguments& InArgs, TSharedPtr<IRigVMEditor> InEditor );
@@ -62,6 +84,7 @@ private:
 	TObjectPtr<UEdGraph> GraphObj = nullptr;
 	TArray<UEdGraphPin*> DraggedFromPins;
 	FDeprecateSlateVector2D NewNodePosition;
+	SGraphEditor::FActionMenuClosed OnClosedCallback;
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 	TWeakPtr<IRigVMEditor> EditorPtr;

@@ -15,6 +15,7 @@
 
 #define UE_API RIGVM_API
 
+struct FRigVMExternalVariable;
 struct FRigVMTemplateArgumentType;
 class IPlugin;
 
@@ -279,6 +280,8 @@ namespace RigVMTypeUtils
 
 	RIGVM_API FString GetPluginName(const UObject* InObject, TMap<FString,FString>& InOutPluginPrefixes);
 	RIGVM_API TArray<FString> GetPluginModulePrefixes(const IPlugin& InPlugin);
+
+	RIGVM_API bool CPPTypeFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, FString& OutCPPType, UObject** OutCPPTypeObject);
 }
 
 #undef UE_API

@@ -18,7 +18,7 @@ UControlRigGraph::UControlRigGraph()
 	bIsFunctionDefinition = false;
 }
 
-void UControlRigGraph::InitializeFromAsset(FRigVMAssetInterfacePtr InAsset)
+void UControlRigGraph::InitializeFromAsset(FRigVMEditorAssetInterfacePtr InAsset)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 

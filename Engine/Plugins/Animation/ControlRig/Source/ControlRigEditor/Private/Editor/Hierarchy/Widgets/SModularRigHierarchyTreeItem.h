@@ -9,7 +9,7 @@
 #include "UObject/ScriptInterface.h"
 #include "Widgets/Views/STableRow.h"
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 class SRigHierarchySearchableTreeView;
 
 class SModularRigHierarchyTreeItem : 
@@ -65,7 +65,7 @@ private:
 	FText GetModuleAssetName() const;
 
 	/** Returns the rig vm asset of the module displayed in this row, or nullptr if no module blueprint can be found */
-	const TScriptInterface<const IRigVMAssetInterface> GetModuleRigVMAsset() const;
+	const TScriptInterface<const IRigVMEditorAssetInterface> GetModuleRigVMAsset() const;
 
 	TWeakPtr<FModularRigHierarchyTreeElement> WeakRigTreeElement;
 	FModularRigHierarchyTreeDelegates Delegates;

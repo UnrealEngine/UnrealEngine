@@ -15,6 +15,7 @@
 #include "RigVMObjectVersion.h"
 #include "BlueprintCompilationManager.h"
 #include "IMessageLogListing.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -86,7 +87,7 @@ bool FRigVMOldPublicFunctionData::IsMutable() const
 void URigVMBlueprint::BeginDestroy()
 {
 	Super::BeginDestroy();
-	Clear();
+	IRigVMEditorAssetInterface::BeginDestroy();
 }
 
 void URigVMBlueprint::UpdateSupportedEventNames()
@@ -149,12 +150,12 @@ FCompilerResultsLog URigVMBlueprint::CompileBlueprint()
 }
 
 URigVMBlueprint::URigVMBlueprint()
-	: IRigVMAssetInterface()
+	: IRigVMEditorAssetInterface()
 {
 }
 
 URigVMBlueprint::URigVMBlueprint(const FObjectInitializer& ObjectInitializer)
-	: IRigVMAssetInterface(ObjectInitializer)
+	: IRigVMEditorAssetInterface(ObjectInitializer)
 {
 
 #if WITH_EDITORONLY_DATA
@@ -163,7 +164,7 @@ URigVMBlueprint::URigVMBlueprint(const FObjectInitializer& ObjectInitializer)
 
 	bRecompileOnLoad = 0;
 	SupportedEventNames.Reset();
-	VMCompileSettings.ASTSettings.ReportDelegate.BindUObject(this, &IRigVMAssetInterface::HandleReportFromCompiler);
+	VMCompileSettings.ASTSettings.ReportDelegate.BindUObject(this, &IRigVMEditorAssetInterface::HandleReportFromCompiler);
 
 	bUpdatingExternalVariables = false;
 	
@@ -349,7 +350,7 @@ void URigVMBlueprint::Compile()
 
 void URigVMBlueprint::PatchVariableNodesOnLoad()
 {
-	IRigVMAssetInterface::PatchVariableNodesOnLoad();
+	IRigVMEditorAssetInterface::PatchVariableNodesOnLoad();
 #if WITH_EDITOR
 	LastNewVariables = NewVariables;
 #endif
@@ -376,6 +377,15 @@ void URigVMBlueprint::ClearPinWatches()
 bool URigVMBlueprint::IsPinBeingWatched(const UEdGraphPin* InPin) const
 {
 	return FKismetDebugUtilities::IsPinBeingWatched(this, InPin);
+}
+
+bool URigVMBlueprint::NodeContainsWatchedPins(const UEdGraphNode* InNode) const
+{
+	UEdGraphPin* WatchedPin = FKismetDebugUtilities::FindPinWatchByPredicate(this, [InNode](const UEdGraphPin* InPin)
+		{
+			return InPin->GetOuter() == InNode;
+		});
+	return WatchedPin != nullptr;
 }
 
 void URigVMBlueprint::ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task)
@@ -464,19 +474,19 @@ void URigVMBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	UBlueprint::PostEditChangeChainProperty(PropertyChangedEvent);
-	IRigVMAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
+	IRigVMEditorAssetInterface::PostEditChangeChainProperty(PropertyChangedEvent);
 }
 
 void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 {
 	UBlueprint::PostRename(OldOuter, OldName);
-	IRigVMAssetInterface::PostRename(OldOuter, OldName);
+	IRigVMEditorAssetInterface::PostRename(OldOuter, OldName);
 }
 
 void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	UBlueprint::GetPreloadDependencies(OutDeps);
-	IRigVMAssetInterface::GetPreloadDependencies(OutDeps);
+	IRigVMEditorAssetInterface::GetPreloadDependencies(OutDeps);
 }
 
 void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
@@ -494,7 +504,7 @@ void URigVMBlueprint::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveContext)
 void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	UBlueprint::PreSave(ObjectSaveContext);
-	IRigVMAssetInterface::PreSave(ObjectSaveContext);
+	IRigVMEditorAssetInterface::PreSave(ObjectSaveContext);
 	if (URigVMBlueprintGeneratedClass* RigClass = GetRigVMBlueprintGeneratedClass())
 	{
 		if (const URigVMHost* CDO = Cast<URigVMHost>(RigClass->GetDefaultObject(true /* create if needed */)))
@@ -510,7 +520,7 @@ void URigVMBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void URigVMBlueprint::PostLoad()
 {
 	UBlueprint::PostLoad();
-	IRigVMAssetInterface::PostLoad();
+	IRigVMEditorAssetInterface::PostLoad();
 
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectModified.AddUObject(this, &URigVMBlueprint::OnPreVariableChange);
@@ -524,19 +534,19 @@ void URigVMBlueprint::PostLoad()
 void URigVMBlueprint::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
 {
 	UBlueprint::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
-	IRigVMAssetInterface::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
+	IRigVMEditorAssetInterface::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
 }
 #endif
 
 
 void URigVMBlueprint::OnBlueprintChanged(UBlueprint* InBlueprint)
 {
-	IRigVMAssetInterface::OnChanged().Broadcast(InBlueprint);
+	IRigVMEditorAssetInterface::OnChanged().Broadcast(InBlueprint);
 }
 
 void URigVMBlueprint::OnSetObjectBeingDebuggedReceived(UObject* InObject)
 {
-	IRigVMAssetInterface::OnSetObjectBeingDebugged().Broadcast(InObject);
+	IRigVMEditorAssetInterface::OnSetObjectBeingDebugged().Broadcast(InObject);
 }
 
 void URigVMBlueprint::PreCompile()
@@ -554,7 +564,7 @@ void URigVMBlueprint::PreCompile()
 	}
 }
 
-FProperty* URigVMBlueprint::FindGeneratedPropertyByName(const FName& InName) const
+FProperty* URigVMBlueprint::FindGeneratedPropertyByName(const FName& InName)
 {
 	return SkeletonGeneratedClass->FindPropertyByName(InName);
 }
@@ -1272,7 +1282,7 @@ void URigVMBlueprint::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRe
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetTypeActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetTypeActions(FRigVMEditorAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 
@@ -1281,7 +1291,7 @@ void URigVMBlueprint::GetInstanceActions(FBlueprintActionDatabaseRegistrar& Acti
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
 #if WITH_EDITOR
-	GetEditorModule()->GetInstanceActions(FRigVMAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
+	GetEditorModule()->GetInstanceActions(FRigVMEditorAssetInterfacePtr(const_cast<URigVMBlueprint*>(this)), ActionRegistrar);
 #endif
 }
 

@@ -5,8 +5,11 @@
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 #include "EdGraph/EdGraph.h"
 
-#define LOCTEXT_NAMESPACE "RigVMGraphEditorSummoner"
+#define UE_API RIGVMEDITOR_API
 
+#define LOCTEXT_NAMESPACE "RigVMGraphEditorTabSummoner"
+
+class FRigVMNewEditor;
 class UEdGraphSchema;
 struct FGraphDisplayInfo;
 class SGraphEditor;
@@ -16,14 +19,14 @@ struct FRigVMLocalKismetCallbacks
 	static FText GetGraphDisplayName(const UEdGraph* Graph);
 };
 
-struct FRigVMGraphEditorSummoner : public FDocumentTabFactoryForObjects<UEdGraph>
+struct FRigVMGraphEditorTabSummoner : public FDocumentTabFactoryForObjects<UEdGraph>
 {
-	static inline const FLazyName TabID = FLazyName(TEXT("RigVM Graph Editor"));
+	static const FName TabID() { static FName ID = TEXT("RigVM Graph Editor"); return ID; }
 	
 public:
 	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<SGraphEditor>, FOnCreateGraphEditorWidget, TSharedRef<FTabInfo>, UEdGraph*);
 
-	FRigVMGraphEditorSummoner(TSharedPtr<class FRigVMNewEditor> InEditorPtr, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback);
+	UE_API FRigVMGraphEditorTabSummoner(const TSharedRef<FRigVMNewEditor>& InRigVMEditor, FOnCreateGraphEditorWidget CreateGraphEditorWidgetCallback);
 
 	virtual void OnTabActivated(TSharedPtr<SDockTab> Tab) const override;
 	
@@ -45,3 +48,5 @@ public:
 };
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

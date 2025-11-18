@@ -74,7 +74,7 @@ void FRigVMMinimalEnvironment::SetFunctionNode(const FRigVMGraphFunctionIdentifi
 		{
 			if(const UClass* Class = AssetData.GetClass())
 			{
-				if(Class->ImplementsInterface(URigVMAssetInterface::StaticClass()))
+				if(Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
 				{
 					SetSchemata(Class);
 				}
@@ -111,7 +111,7 @@ void FRigVMMinimalEnvironment::SetSchemata(const UClass* InRigVMBlueprintClass)
 {
 	check(InRigVMBlueprintClass);
 
-	const FRigVMAssetInterfacePtr CDO = InRigVMBlueprintClass->GetDefaultObject();
+	const FRigVMEditorAssetInterfacePtr CDO = InRigVMBlueprintClass->GetDefaultObject();
 	check(CDO);
 
 	EdGraphClass = CDO->GetRigVMClientHost()->GetRigVMEdGraphClass();

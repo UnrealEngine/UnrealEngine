@@ -13,11 +13,11 @@ class URigVMEdGraphNode;
 class URigVMEdGraphInvokeEntryNodeSpawner : public URigVMEdGraphNodeSpawner
 {
 public:
-	virtual ~URigVMEdGraphInvokeEntryNodeSpawner() = default;
+	virtual ~URigVMEdGraphInvokeEntryNodeSpawner() {}
 
-	UE_DEPRECATED(5.7, "Plase use URigVMEdGraphInvokeEntryNodeSpawner(FRigVMAssetInterfacePtr InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)")
-	static UE_API URigVMEdGraphInvokeEntryNodeSpawner* CreateForEntry(URigVMBlueprint* InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip) { return nullptr; }
-	UE_API URigVMEdGraphInvokeEntryNodeSpawner(FRigVMAssetInterfacePtr InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
+	UE_DEPRECATED(5.7, "Plase use URigVMEdGraphInvokeEntryNodeSpawner(FRigVMEditorAssetInterfacePtr InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip)")
+	static URigVMEdGraphInvokeEntryNodeSpawner* CreateForEntry(URigVMBlueprint* InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip) { return nullptr; }
+	UE_API URigVMEdGraphInvokeEntryNodeSpawner(FRigVMEditorAssetInterfacePtr InBlueprint, const FName& InEntryName, const FText& InMenuDesc, const FText& InCategory, const FText& InTooltip);
 
 	// URigVMEdGraphNodeSpawner interface
 	UE_API virtual FString GetSpawnerSignature() const override;
@@ -28,7 +28,7 @@ public:
 private:
 
 	/** The pin type we will spawn */
-	TWeakInterfacePtr<IRigVMAssetInterface> Blueprint;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> Blueprint;
 	TWeakObjectPtr<URigVMGraph> GraphOwner;
 	FName EntryName;
 

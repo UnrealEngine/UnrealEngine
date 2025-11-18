@@ -14,6 +14,7 @@
 #include "Graph/ControlRigGraphSchema.h"
 #include "Settings/ControlRigSettings.h"
 #include "Styling/AppStyle.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "SRigHierarchyTreeView"
 

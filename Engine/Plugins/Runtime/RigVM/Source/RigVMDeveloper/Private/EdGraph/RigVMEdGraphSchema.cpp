@@ -21,14 +21,15 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionEntryNode.h"
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
-#include "RigVMModel/RigVMVariableDescription.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "Algo/Count.h"
 #include "RigVMFunctions/RigVMDispatch_Array.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "RigVMFunctions/RigVMDispatch_MakeStruct.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
+#include "RigVMDeveloperTypeUtils.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintEditor.h"
 #else
@@ -36,6 +37,7 @@
 #endif
 
 #include "RigVMBlueprintUtils.h"
+#include "EdGraph/NodeSpawners/RigVMEdGraphNodeSpawner.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMEdGraphSchema)
 
@@ -59,7 +61,7 @@ const FText FRigVMSearchTags::FiB_Glyph = LOCTEXT("Glyph", "Glyph");
 const FText FRigVMSearchTags::FiB_GlyphStyleSet = LOCTEXT("GlyphStyleSet", "GlyphStyleSet");
 const FText FRigVMSearchTags::FiB_GlyphColor = LOCTEXT("GlyphColor", "GlyphColor");
 
-FRigVMLocalVariableNameValidator::FRigVMLocalVariableNameValidator(const FRigVMAssetInterfacePtr InAsset, const URigVMGraph* Graph, FName InExistingName)
+FRigVMLocalVariableNameValidator::FRigVMLocalVariableNameValidator(const FRigVMEditorAssetInterfacePtr InAsset, const URigVMGraph* Graph, FName InExistingName)
 	: FStringSetNameValidator(InExistingName.ToString())
 {
 	if (const UBlueprint* Blueprint = Cast<UBlueprint>(InAsset.GetObject()))
@@ -79,7 +81,12 @@ FRigVMLocalVariableNameValidator::FRigVMLocalVariableNameValidator(const FRigVMA
 	}
 	else if (InAsset)
 	{
-		check(false);
+		FRigVMClient* Client = InAsset->GetRigVMClient();
+		TArray<URigVMGraph*> Graphs = Client->GetAllModels(true, true);
+		for (URigVMGraph* ItGraph : Graphs)
+		{
+			Names.Add(ItGraph->GetName());
+		}
 	}
 
 	if (Graph)
@@ -141,7 +148,7 @@ FRigVMNameValidator::FRigVMNameValidator(const UBlueprint* Blueprint, const UStr
 	}
 }
 
-FRigVMNameValidator::FRigVMNameValidator(const FRigVMAssetInterfacePtr Blueprint, const UStruct* ValidationScope, FName InExistingName)
+FRigVMNameValidator::FRigVMNameValidator(const FRigVMEditorAssetInterfacePtr Blueprint, const UStruct* ValidationScope, FName InExistingName)
 : FStringSetNameValidator(InExistingName.ToString())
 {
 	if (Blueprint)
@@ -202,7 +209,7 @@ FEdGraphPinType FRigVMEdGraphSchemaAction_LocalVar::GetPinType() const
 		{
 			if (Variable.Name == GetVariableName())
 			{
-				return Variable.ToPinType();
+				return RigVMTypeUtils::PinTypeFromRigVMVariableDescription(Variable);
 			}
 		}
 
@@ -210,7 +217,7 @@ FEdGraphPinType FRigVMEdGraphSchemaAction_LocalVar::GetPinType() const
 		{
 			if (Variable.Name == GetVariableName())
 			{
-				return Variable.ToPinType();
+				return RigVMTypeUtils::PinTypeFromRigVMVariableDescription(Variable);
 			}
 		}
 	}
@@ -316,7 +323,7 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 		return nullptr;
 	}
 
-	FRigVMAssetInterfacePtr Blueprint = RigGraph->GetAsset();
+	FRigVMEditorAssetInterfacePtr Blueprint = RigGraph->GetAsset();
 	URigVMGraph* Model = RigGraph->GetModel();
 	URigVMController* Controller = RigGraph->GetController();
 	if((Blueprint == nullptr) ||
@@ -337,14 +344,6 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 
 	if(bLocalVariable)
 	{
-#if WITH_EDITOR
-
-		if (GEditor)
-		{
-			GEditor->CancelTransaction(0);
-		}
-	
-#endif
 		const FRigVMGraphVariableDescription VariableDescription = Controller->AddLocalVariable(
 			*ModelPin->GetPinPath(),
 			ModelPin->GetCPPType(),
@@ -545,7 +544,7 @@ FRigVMEdGraphSchemaAction_Event::FRigVMEdGraphSchemaAction_Event(const FName& In
 
 FReply FRigVMEdGraphSchemaAction_Event::OnDoubleClick(UBlueprint* InBlueprint)
 {
-	if (FRigVMAssetInterfacePtr Blueprint = InBlueprint)
+	if (FRigVMEditorAssetInterfacePtr Blueprint = InBlueprint)
 	{
 		if(const URigVMNode* ModelNode = Blueprint->GetRigVMClient()->FindNode(NodePath))
 		{
@@ -623,7 +622,7 @@ FReply FRigVMFunctionDragDropAction::DroppedOnPanel(const TSharedRef< class SWid
 	// For functions
 	else if (URigVMEdGraph* TargetRigGraph = Cast<URigVMEdGraph>(&Graph))
 	{
-		if (FRigVMAssetInterfacePtr TargetRigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(TargetRigGraph))
+		if (FRigVMEditorAssetInterfacePtr TargetRigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(TargetRigGraph))
 		{
 			if (URigVMGraph* FunctionDefinitionGraph = SourceRigBlueprint->GetModel(SourceRigGraph))
 			{
@@ -633,7 +632,7 @@ FReply FRigVMFunctionDragDropAction::DroppedOnPanel(const TSharedRef< class SWid
 					{
 						if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(FunctionDefinitionNode->GetOuter()))
 						{
-							if(FRigVMAssetInterfacePtr FunctionRigBlueprint = IRigVMAssetInterface::GetInterfaceOuter(FunctionLibrary))
+							if(FRigVMEditorAssetInterfacePtr FunctionRigBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(FunctionLibrary))
 							{
 #if WITH_EDITOR
 								if(FunctionRigBlueprint != TargetRigBlueprint)
@@ -701,7 +700,7 @@ FRigVMFunctionDragDropAction::FRigVMFunctionDragDropAction()
 {
 }
 
-TSharedRef<FRigVMFunctionDragDropAction> FRigVMFunctionDragDropAction::New(TSharedPtr<FEdGraphSchemaAction> InAction, FRigVMAssetInterfacePtr InRigBlueprint, URigVMEdGraph* InRigGraph)
+TSharedRef<FRigVMFunctionDragDropAction> FRigVMFunctionDragDropAction::New(TSharedPtr<FEdGraphSchemaAction> InAction, FRigVMEditorAssetInterfacePtr InRigBlueprint, URigVMEdGraph* InRigGraph)
 {
 	TSharedRef<FRigVMFunctionDragDropAction> Action = MakeShareable(new FRigVMFunctionDragDropAction);
 	Action->SourceAction = InAction;
@@ -983,12 +982,22 @@ void URigVMEdGraphSchema::InsertAdditionalActions(TArray<UBlueprint*> InBlueprin
 	TArray<UEdGraphPin*> EdGraphPins, FGraphActionListBuilderBase& OutAllActions) const
 {
 	Super::InsertAdditionalActions(InBlueprints, EdGraphs, EdGraphPins, OutAllActions);
-
-	if(EdGraphPins.Num() > 0)
-	{
-		if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(EdGraphPins[0]->GetOwningNode()))
+	TArray<FRigVMEditorAssetInterfacePtr> Assets;
+	Algo::Transform(InBlueprints, Assets, [](UBlueprint* Blueprint)
 		{
-			if(const URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(EdGraphPins[0]->GetName()))
+			return TScriptInterface<IRigVMEditorAssetInterface>(Blueprint);
+		});
+	InsertAdditionalActions(Assets, EdGraphs, EdGraphPins, OutAllActions);
+}
+
+void URigVMEdGraphSchema::InsertAdditionalActions(TArray<FRigVMEditorAssetInterfacePtr> InAssets, TArray<UEdGraph*> InGraphs,
+	TArray<UEdGraphPin*> InPins, FGraphActionListBuilderBase& OutAllActions) const
+{
+	if(InPins.Num() > 0)
+	{
+		if(const URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InPins[0]->GetOwningNode()))
+		{
+			if(const URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(InPins[0]->GetName()))
 			{
 				const bool bIsRootGraph = ModelPin->GetGraph()->IsRootGraph();
 				if(!ModelPin->IsExecuteContext() && !ModelPin->IsWildCard())
@@ -996,13 +1005,13 @@ void URigVMEdGraphSchema::InsertAdditionalActions(TArray<UBlueprint*> InBlueprin
 					if(!ModelPin->GetNode()->IsA<URigVMVariableNode>())
 					{
 						OutAllActions.AddAction(TSharedPtr<FRigVMEdGraphSchemaAction_PromoteToVariable>(
-							new FRigVMEdGraphSchemaAction_PromoteToVariable(EdGraphPins[0], false)
+							new FRigVMEdGraphSchemaAction_PromoteToVariable(InPins[0], false)
 						));
 
 						if(!bIsRootGraph && !ModelPin->IsWildCard())
 						{
 							OutAllActions.AddAction(TSharedPtr<FRigVMEdGraphSchemaAction_PromoteToVariable>(
-								new FRigVMEdGraphSchemaAction_PromoteToVariable(EdGraphPins[0], true)
+								new FRigVMEdGraphSchemaAction_PromoteToVariable(InPins[0], true)
 							));
 						}
 					}
@@ -1013,7 +1022,7 @@ void URigVMEdGraphSchema::InsertAdditionalActions(TArray<UBlueprint*> InBlueprin
 					if (!ModelPin->GetGraph()->GetRootGraph()->IsA<URigVMFunctionLibrary>() || !ModelPin->IsWildCard())
 					{
 						OutAllActions.AddAction(TSharedPtr<FRigVMEdGraphSchemaAction_PromoteToExposedPin>(
-								   new FRigVMEdGraphSchemaAction_PromoteToExposedPin(EdGraphPins[0])
+								   new FRigVMEdGraphSchemaAction_PromoteToExposedPin(InPins[0])
 							   ));
 					}
 				}
@@ -1041,7 +1050,7 @@ TSharedPtr<INameValidatorInterface> URigVMEdGraphSchema::GetNameValidator(const 
 	return MakeShareable(new FRigVMNameValidator(BlueprintObj, ValidationScope, OriginalName));		
 }
 
-TSharedPtr<INameValidatorInterface> URigVMEdGraphSchema::GetNameValidator(const FRigVMAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const
+TSharedPtr<INameValidatorInterface> URigVMEdGraphSchema::GetNameValidator(const FRigVMEditorAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const
 {
 	return MakeShareable(new FRigVMNameValidator(Asset, ValidationScope, OriginalName));
 }
@@ -1307,7 +1316,7 @@ FReply URigVMEdGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction
 		FEdGraphSchemaAction_K2Graph* FuncAction = (FEdGraphSchemaAction_K2Graph*)InAction.Get();
 		if (URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(FuncAction->EdGraph))
 		{
-			if (FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
+			if (FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
 			{
 				TSharedRef<FRigVMFunctionDragDropAction> Action = FRigVMFunctionDragDropAction::New(InAction, RigBlueprint, RigGraph);
 				Action->SetAltDrag(MouseEvent.IsAltDown());
@@ -1321,7 +1330,7 @@ FReply URigVMEdGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction
 		FRigVMEdGraphSchemaAction_LocalVar* VarAction = (FRigVMEdGraphSchemaAction_LocalVar*)InAction.Get();
 		if (URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(VarAction->GetVariableScope()))
 		{
-			if (FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
+			if (FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
 			{
 				TSharedRef<FRigVMFunctionDragDropAction> Action = FRigVMFunctionDragDropAction::New(InAction, RigBlueprint, RigGraph);
 				Action->SetAltDrag(MouseEvent.IsAltDown());
@@ -1336,7 +1345,7 @@ FReply URigVMEdGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaAction
 FConnectionDrawingPolicy* URigVMEdGraphSchema::CreateConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, class FSlateWindowElementList& InDrawElements, class UEdGraph* InGraphObj) const
 {
 #if WITH_EDITOR
-	if (const FRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraphObj))
+	if (const FRigVMEditorAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraphObj))
 	{
 		return Blueprint->GetEditorModule()->CreateConnectionDrawingPolicy(InBackLayerID, InFrontLayerID, InZoomFactor, InClippingRect, InDrawElements, InGraphObj);
 	}	
@@ -1544,7 +1553,7 @@ bool URigVMEdGraphSchema::GetLocalVariables(const UEdGraph* InGraph, TArray<FBPV
 				VariableDescription.VarName = LocalVariable.Name;
 				VariableDescription.FriendlyName = LocalVariable.Name.ToString();
 				VariableDescription.DefaultValue = LocalVariable.DefaultValue;
-				VariableDescription.VarType = LocalVariable.ToPinType();
+				VariableDescription.VarType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(LocalVariable);
 				VariableDescription.PropertyFlags |= CPF_BlueprintVisible;
 				OutLocalVariables.Add(VariableDescription);
 			}
@@ -1625,7 +1634,7 @@ FReply URigVMEdGraphSchema::TrySetGraphCategory(const UEdGraph* InGraph, const F
 {
 	if (const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>((UEdGraph*)InGraph))
 	{
-		if (const FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
+		if (const FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
 		{
 			if (const URigVMGraph* Model = RigGraph->GetModel())
 			{
@@ -1649,7 +1658,7 @@ bool URigVMEdGraphSchema::TryDeleteGraph(UEdGraph* GraphToDelete) const
 {
 	if (const URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(GraphToDelete))
 	{
-		if (const FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
+		if (const FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(RigGraph))
 		{
 			if (const URigVMGraph* Model = RigBlueprint->GetModel(GraphToDelete))
 			{
@@ -1694,7 +1703,7 @@ bool URigVMEdGraphSchema::TryDeleteGraph(UEdGraph* GraphToDelete) const
 								{
 									if (Reference.IsValid())
 									{
-										const FRigVMAssetInterfacePtr OtherBlueprint = IRigVMAssetInterface::GetInterfaceOuter(Reference.Get());
+										const FRigVMEditorAssetInterfacePtr OtherBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(Reference.Get());
 										if (OtherBlueprint != RigBlueprint)
 										{
 											if(RigBlueprint->OnRequestBulkEditDialog().IsBound())
@@ -1811,7 +1820,7 @@ bool URigVMEdGraphSchema::TryToGetChildEvents(const UEdGraph* Graph, const int32
 
 UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, const FName& InSourcePinName, const FEdGraphPinType& InSourcePinType, EEdGraphPinDirection InSourcePinDirection) const
 {
-	if (FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForNode(InTargetNode))
+	if (FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForNode(InTargetNode))
 	{
 		if (URigVMEdGraphNode* RigNode = Cast<URigVMEdGraphNode>(InTargetNode))
 		{
@@ -2169,7 +2178,7 @@ bool URigVMEdGraphSchema::CanVariableBeDropped(UEdGraph* InGraph, FProperty* InV
 
 bool URigVMEdGraphSchema::RequestFunctionDropOnPanel(UEdGraph* InGraph, const FRigVMGraphFunctionIdentifier& InFunction, const FVector2D& InDropPosition, const FVector2D& InScreenPosition) const
 {
-	if (FRigVMAssetInterfacePtr TargetRigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph))
+	if (FRigVMEditorAssetInterfacePtr TargetRigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph))
 	{
 		if(URigVMController* TargetController = TargetRigBlueprint->GetController(InGraph))
 		{
@@ -2206,7 +2215,7 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPanel(UEdGraph* InGraph, FPropert
 #if WITH_EDITOR
 	if (CanVariableBeDropped(InGraph, InVariableToDrop))
 	{
-		FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph);
+		FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph);
 		if (RigBlueprint != nullptr)
 		{
 			RigBlueprint->OnVariableDropped().Broadcast(InGraph, InVariableToDrop, FDeprecateSlateVector2D(InDropPosition), FDeprecateSlateVector2D(InScreenPosition));
@@ -2573,7 +2582,7 @@ void URigVMEdGraphSchema::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, 
 
 TSubclassOf<URigVMEdGraphNode> URigVMEdGraphSchema::GetGraphNodeClass(const URigVMEdGraph* InGraph) const
 {
-	if (FRigVMAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph))
+	if (FRigVMEditorAssetInterfacePtr RigBlueprint = FRigVMBlueprintUtils::FindAssetForGraph(InGraph))
 	{
 		return RigBlueprint->GetRigVMClientHost()->GetRigVMEdGraphNodeClass();
 	}

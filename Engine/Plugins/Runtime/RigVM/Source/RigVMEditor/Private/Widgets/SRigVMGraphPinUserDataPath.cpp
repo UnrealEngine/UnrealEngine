@@ -14,6 +14,7 @@
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "EdGraphSchema_K2.h"
+#include "RigVMDeveloperTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMGraphPinUserDataPath"
 
@@ -270,7 +271,7 @@ void SRigVMUserDataPath::FillUserDataPathMenu(FMenuBuilder& InMenuBuilder, FStri
 
 void SRigVMUserDataPath::HandleSetUserDataPath(FString InUserDataPath)
 {
-	FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
+	FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface();
 	if(ModelPins.IsEmpty() || (Blueprint == nullptr))
 	{
 		return;
@@ -321,11 +322,11 @@ void SRigVMUserDataPath::HandleSetUserDataPath(FString InUserDataPath)
 	}
 }
 
-FRigVMAssetInterfacePtr SRigVMUserDataPath::GetRigVMAssetInterface() const
+FRigVMEditorAssetInterfacePtr SRigVMUserDataPath::GetRigVMAssetInterface() const
 {
 	if(!ModelPins.IsEmpty())
 	{
-		return IRigVMAssetInterface::GetInterfaceOuter(ModelPins[0]);
+		return IRigVMEditorAssetInterface::GetInterfaceOuter(ModelPins[0]);
 	}
 	return nullptr;
 }
@@ -368,7 +369,7 @@ const UNameSpacedUserData* SRigVMUserDataPath::GetUserDataObject() const
 		return nullptr;
 	}
 	
-	if(const FRigVMAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
+	if(const FRigVMEditorAssetInterfacePtr Blueprint = GetRigVMAssetInterface())
 	{
 		if(const UObject* DebuggedObject = Blueprint->GetObjectBeingDebugged())
 		{

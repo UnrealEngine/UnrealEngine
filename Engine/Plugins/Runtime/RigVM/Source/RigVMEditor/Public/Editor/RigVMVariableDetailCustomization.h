@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/Blueprint.h"
 #include "IDetailCustomization.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/WeakFieldPtr.h"
 #include "Layout/Visibility.h"
@@ -31,7 +31,7 @@ class FRigVMVariableDetailCustomization : public IDetailCustomization
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static UE_API TSharedRef<IDetailCustomization> MakeInstance(TSharedPtr<IRigVMEditor> InEditor);
-	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, FRigVMAssetInterfacePtr Blueprint);
+	UE_API FRigVMVariableDetailCustomization(TSharedPtr<IRigVMEditor> InEditor, FRigVMEditorAssetInterfacePtr Blueprint);
 
 #if WITH_RIGVMLEGACYEDITOR
 	static UE_API TSharedPtr<IDetailCustomization> MakeLegacyInstance(TSharedPtr<IBlueprintEditor> InBlueprintEditor);
@@ -39,10 +39,11 @@ public:
 #endif
 
 	// IDetailCustomization interface
-	UE_API virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
+	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 
 private:
 	UE_API void PopulateCategories();
+	UE_API void OnFinishedChangingVariable(const FPropertyChangedEvent& PropertyChangedEvent);
 
 private:
 	/** Accessors passed to parent */
@@ -92,7 +93,7 @@ private:
 	TWeakPtr<IRigVMEditor> EditorPtr;
 
 	/** The blueprint we are editing */
-	TWeakInterfacePtr<IRigVMAssetInterface> BlueprintPtr;
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> BlueprintPtr;
 
 	/** The widget used when in variable name editing mode */ 
 	TSharedPtr<SEditableTextBox> VarNameEditableTextBox;
@@ -104,7 +105,7 @@ private:
 	TWeakPtr<SListView<TSharedPtr<FText>>> CategoryListView;
 
 	/** Cached property for the variable we are affecting */
-	TWeakFieldPtr<FProperty> CachedVariableProperty;
+	TWeakFieldPtr<const FProperty> CachedVariableProperty;
 
 	/** Cached name for the variable we are affecting */
 	mutable FName CachedVariableName;

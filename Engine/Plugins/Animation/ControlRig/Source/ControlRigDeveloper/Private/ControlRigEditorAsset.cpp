@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
@@ -15,6 +15,7 @@
 #include "ControlRigObjectVersion.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
@@ -31,7 +32,7 @@
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigAsset)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditorAsset)
 
 #if WITH_EDITOR
 #include "IControlRigEditorModule.h"
@@ -44,15 +45,15 @@
 #include "Algo/Count.h"
 #endif//WITH_EDITOR
 
-#define LOCTEXT_NAMESPACE "ControlRigBlueprint"
+#define LOCTEXT_NAMESPACE "ControlRigEditorAsset"
 
-TArray<FControlRigAssetInterfacePtr> IControlRigAssetInterface::sCurrentlyOpenedRigBlueprints;
+TArray<FControlRigAssetInterfacePtr> IControlRigEditorAssetInterface::sCurrentlyOpenedRigBlueprints;
 
-FControlRigAssetInterfacePtr IControlRigAssetInterface::GetInterfaceOuter(const UObject* InObject)
+FControlRigAssetInterfacePtr IControlRigEditorAssetInterface::GetInterfaceOuter(const UObject* InObject)
 {
-	if (FRigVMAssetInterfacePtr RigVMAsset = IRigVMAssetInterface::GetInterfaceOuter(InObject))
+	if (FRigVMEditorAssetInterfacePtr RigVMAsset = IRigVMEditorAssetInterface::GetInterfaceOuter(InObject))
 	{
-		if (RigVMAsset.GetObject()->Implements<UControlRigAssetInterface>())
+		if (RigVMAsset.GetObject()->Implements<UControlRigEditorAssetInterface>())
 		{
 			return RigVMAsset.GetObject();
 		}
@@ -60,12 +61,12 @@ FControlRigAssetInterfacePtr IControlRigAssetInterface::GetInterfaceOuter(const 
 	return nullptr;
 }
 
-TArray<UClass*> IControlRigAssetInterface::FindAllImplementingClasses()
+TArray<UClass*> IControlRigEditorAssetInterface::FindAllImplementingClasses()
 {
 	TArray<UClass*> Result;
 	for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 	{
-		if (ClassIterator->ImplementsInterface(UControlRigAssetInterface::StaticClass()))
+		if (ClassIterator->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()))
 		{
 			Result.AddUnique(*ClassIterator);
 		}
@@ -73,12 +74,12 @@ TArray<UClass*> IControlRigAssetInterface::FindAllImplementingClasses()
 	return Result;
 }
 
-FRigVMClient* IControlRigAssetInterface::GetRigVMClient()
+FRigVMClient* IControlRigEditorAssetInterface::GetRigVMClient()
 {
 	return GetRigVMAssetInterface()->GetRigVMClient();
 }
 
-void IControlRigAssetInterface::CommonInitialization(const FObjectInitializer& ObjectInitializer)
+void IControlRigEditorAssetInterface::CommonInitialization(const FObjectInitializer& ObjectInitializer)
 {
 	FControlRigAssetInterfacePtr Asset = ObjectInitializer.GetObj();
 #if WITH_EDITORONLY_DATA
@@ -93,27 +94,27 @@ void IControlRigAssetInterface::CommonInitialization(const FObjectInitializer& O
 	Asset->SetHierarchy(ObjectInitializer.CreateDefaultSubobject<URigHierarchy>(Asset.GetObject(), TEXT("Hierarchy")));
 	URigHierarchyController* Controller = Asset->GetHierarchy()->GetController(true);
 	// give BP a chance to propagate hierarchy changes to available control rig instances
-	Controller->OnModified().AddRaw(Asset.GetInterface(), &IControlRigAssetInterface::HandleHierarchyModified);
+	Controller->OnModified().AddRaw(Asset.GetInterface(), &IControlRigEditorAssetInterface::HandleHierarchyModified);
 
-	Asset->GetRigVMAssetInterface()->IRigVMAssetInterface::CommonInitialization(ObjectInitializer);
+	Asset->GetRigVMAssetInterface()->IRigVMEditorAssetInterface::CommonInitialization(ObjectInitializer);
 	
 	Asset->GetModularRigModel().SetOuterClientHost(Asset.GetObject());
 	UModularRigController* ModularController = Asset->GetModularRigModel().GetController();
-	ModularController->OnModified().AddRaw(Asset.GetInterface(), &IControlRigAssetInterface::HandleRigModulesModified);
+	ModularController->OnModified().AddRaw(Asset.GetInterface(), &IControlRigEditorAssetInterface::HandleRigModulesModified);
 }
 
-IControlRigAssetInterface::IControlRigAssetInterface()
+IControlRigEditorAssetInterface::IControlRigEditorAssetInterface()
 {
 	ModulesRecompilationBracket = 0;
 }
 
-void IControlRigAssetInterface::OnRegeneratedClass(UClass* ClassToRegenerate, UObject* PreviousCDO)
+void IControlRigEditorAssetInterface::OnRegeneratedClass(UClass* ClassToRegenerate, UObject* PreviousCDO)
 {
 	GetHierarchy()->CleanupInvalidCaches();
 	PropagateHierarchyFromBPToInstances();
 }
 
-bool IControlRigAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
+bool IControlRigEditorAssetInterface::RequiresForceLoadMembers(UObject* InObject) const
 {
 	// old assets don't support preload filtering
 	if (GetObject()->GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RemoveParameters)
@@ -121,10 +122,10 @@ bool IControlRigAssetInterface::RequiresForceLoadMembers(UObject* InObject) cons
 		return RequiresForceLoadMembersSuper(InObject);
 	}
 	
-	return GetRigVMAssetInterface()->IRigVMAssetInterface::RequiresForceLoadMembers(InObject);
+	return GetRigVMAssetInterface()->IRigVMEditorAssetInterface::RequiresForceLoadMembers(InObject);
 }
 
-void IControlRigAssetInterface::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void IControlRigEditorAssetInterface::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	// if this is any of our external variables we need to request construction so that the rig rebuilds itself
 	TArray<FRigVMGraphVariableDescription> Variables = GetRigVMAssetInterface()->GetAssetVariables();
@@ -150,7 +151,7 @@ void IControlRigAssetInterface::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	}
 }
 
-void IControlRigAssetInterface::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+void IControlRigEditorAssetInterface::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	// Propagate shape libraries
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == TEXT("ShapeLibraries"))
@@ -173,12 +174,12 @@ void IControlRigAssetInterface::PostEditChangeChainProperty(FPropertyChangedChai
 	}
 }
 
-UClass* IControlRigAssetInterface::GetControlRigClass() const
+UClass* IControlRigEditorAssetInterface::GetControlRigClass() const
 {
 	return GetRigVMAssetInterface()->GetRigVMGeneratedClass();
 }
 
-bool IControlRigAssetInterface::IsModularRig() const
+bool IControlRigEditorAssetInterface::IsModularRig() const
 {
 	if(const UClass* Class = GetControlRigClass())
 	{
@@ -187,12 +188,12 @@ bool IControlRigAssetInterface::IsModularRig() const
 	return false;
 }
 
-UControlRig* IControlRigAssetInterface::CreateControlRig()
+UControlRig* IControlRigEditorAssetInterface::CreateControlRig()
 {
 	return Cast<UControlRig>( GetRigVMAssetInterface()->CreateRigVMHostImpl());
 }
 
-USkeletalMesh* IControlRigAssetInterface::GetPreviewMesh() const
+USkeletalMesh* IControlRigEditorAssetInterface::GetPreviewMesh() const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -208,14 +209,14 @@ USkeletalMesh* IControlRigAssetInterface::GetPreviewMesh() const
 #endif
 }
 
-bool IControlRigAssetInterface::IsControlRigModule() const
+bool IControlRigEditorAssetInterface::IsControlRigModule() const
 {
 	return GetRigModuleSettings().Identifier.IsValid();
 }
 
 #if WITH_EDITORONLY_DATA
 
-bool IControlRigAssetInterface::CanTurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage) const
+bool IControlRigEditorAssetInterface::CanTurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage) const
 {
 	if(IsControlRigModule())
 	{
@@ -282,7 +283,7 @@ bool IControlRigAssetInterface::CanTurnIntoControlRigModule(bool InAutoConvertHi
 	return true;
 }
 
-bool IControlRigAssetInterface::TurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage)
+bool IControlRigEditorAssetInterface::TurnIntoControlRigModule(bool InAutoConvertHierarchy, FString* OutErrorMessage)
 {
 	if(!CanTurnIntoControlRigModule(InAutoConvertHierarchy, OutErrorMessage))
 	{
@@ -363,12 +364,12 @@ bool IControlRigAssetInterface::TurnIntoControlRigModule(bool InAutoConvertHiera
 	return true;
 }
 
-bool IControlRigAssetInterface::CanTurnIntoStandaloneRig(FString* OutErrorMessage) const
+bool IControlRigEditorAssetInterface::CanTurnIntoStandaloneRig(FString* OutErrorMessage) const
 {
 	return IsControlRigModule();
 }
 
-bool IControlRigAssetInterface::TurnIntoStandaloneRig(FString* OutErrorMessage)
+bool IControlRigEditorAssetInterface::TurnIntoStandaloneRig(FString* OutErrorMessage)
 {
 	if(!CanTurnIntoStandaloneRig(OutErrorMessage))
 	{
@@ -395,7 +396,7 @@ bool IControlRigAssetInterface::TurnIntoStandaloneRig(FString* OutErrorMessage)
 	return true;
 }
 
-TArray<URigVMNode*> IControlRigAssetInterface::ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements)
+TArray<URigVMNode*> IControlRigEditorAssetInterface::ConvertHierarchyElementsToSpawnerNodes(URigHierarchy* InHierarchy, TArray<FRigElementKey> InKeys, bool bRemoveElements)
 {
 	TArray<URigVMNode*> SpawnerNodes;
 
@@ -857,7 +858,7 @@ TArray<URigVMNode*> IControlRigAssetInterface::ConvertHierarchyElementsToSpawner
 
 #endif // WITH_EDITORONLY_DATA
 
-UTexture2D* IControlRigAssetInterface::GetRigModuleIcon() const
+UTexture2D* IControlRigEditorAssetInterface::GetRigModuleIcon() const
 {
 	if(IsControlRigModule())
 	{
@@ -869,12 +870,12 @@ UTexture2D* IControlRigAssetInterface::GetRigModuleIcon() const
 	return nullptr;
 }
 
-UControlRig* IControlRigAssetInterface::GetDebuggedControlRig()
+UControlRig* IControlRigEditorAssetInterface::GetDebuggedControlRig()
 {
 	return Cast<UControlRig>(GetRigVMAssetInterface()->GetDebuggedRigVMHost());
 }
 
-void IControlRigAssetInterface::SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty/*=true*/)
+void IControlRigEditorAssetInterface::SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMarkAsDirty/*=true*/)
 {
 #if WITH_EDITORONLY_DATA
 	if(bMarkAsDirty)
@@ -892,9 +893,9 @@ void IControlRigAssetInterface::SetPreviewMesh(USkeletalMesh* PreviewMesh, bool 
 #endif
 }
 
-void IControlRigAssetInterface::Serialize(FArchive& Ar)
+void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 {
-	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("IControlRigAssetInterface(%s)"), *GetName()));
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("IControlRigEditorAssetInterface(%s)"), *GetName()));
 
 	if(IsValidChecked(GetObject()))
 	{
@@ -902,7 +903,7 @@ void IControlRigAssetInterface::Serialize(FArchive& Ar)
 		GetModularRigModel().SetOuterClientHost(GetObject());
 	}
 	
-	GetRigVMAssetInterface()->IRigVMAssetInterface::SerializeImpl(Ar);
+	GetRigVMAssetInterface()->IRigVMEditorAssetInterface::SerializeImpl(Ar);
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Super::Serialize"));
 
 	if(Ar.IsObjectReferenceCollector())
@@ -949,12 +950,12 @@ void IControlRigAssetInterface::Serialize(FArchive& Ar)
 	}
 }
 
-UClass* IControlRigAssetInterface::GetBlueprintClass() const
+UClass* IControlRigEditorAssetInterface::GetBlueprintClass() const
 {
 	return GetRigVMAssetInterface()->GetRigVMGeneratedClassPrototype();
 }
 
-void IControlRigAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
+void IControlRigEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	// make sure to save the VM with high performance settings
 	// so that during cooking we reach small footprints.
@@ -1014,7 +1015,7 @@ void IControlRigAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 }
 
-TArray<FModuleReferenceData> IControlRigAssetInterface::FindReferencesToModule() const
+TArray<FModuleReferenceData> IControlRigEditorAssetInterface::FindReferencesToModule() const
 {
 	TArray<FModuleReferenceData> Result;
 	if (!IsControlRigModule())
@@ -1033,7 +1034,7 @@ TArray<FModuleReferenceData> IControlRigAssetInterface::FindReferencesToModule()
 
 	// Collect a full list of assets with the control rig class
 	TArray<FAssetData> AssetDataList;
-	AssetRegistryModule.Get().GetAssetsByClass(UControlRigAssetInterface::StaticClass()->GetClassPathName(), AssetDataList, true);
+	AssetRegistryModule.Get().GetAssetsByClass(UControlRigEditorAssetInterface::StaticClass()->GetClassPathName(), AssetDataList, true);
 
 	static const FLazyName ModuleReferenceDataName(TEXT("ModuleReferenceData"));
 
@@ -1052,7 +1053,7 @@ TArray<FModuleReferenceData> IControlRigAssetInterface::FindReferencesToModule()
 		}
 		
 		// Check only modular rigs
-		if (IControlRigAssetInterface::GetRigType(AssetData) != EControlRigType::ModularRig)
+		if (IControlRigEditorAssetInterface::GetRigType(AssetData) != EControlRigType::ModularRig)
 		{
 			continue;
 		}
@@ -1078,7 +1079,7 @@ TArray<FModuleReferenceData> IControlRigAssetInterface::FindReferencesToModule()
 	return Result;
 }
 
-EControlRigType IControlRigAssetInterface::GetRigType(const FAssetData& InAsset)
+EControlRigType IControlRigEditorAssetInterface::GetRigType(const FAssetData& InAsset)
 {
 	EControlRigType Result = EControlRigType::MAX;
 	static const FLazyName ControlRigTypeName( TEXT("ControlRigType"));
@@ -1106,7 +1107,7 @@ EControlRigType IControlRigAssetInterface::GetRigType(const FAssetData& InAsset)
 	return RigType;
 }
 
-TArray<FSoftObjectPath> IControlRigAssetInterface::GetReferencesToRigModule(const FAssetData& InModuleAsset)
+TArray<FSoftObjectPath> IControlRigEditorAssetInterface::GetReferencesToRigModule(const FAssetData& InModuleAsset)
 {
 	TArray<FSoftObjectPath> Result;
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
@@ -1124,7 +1125,7 @@ TArray<FSoftObjectPath> IControlRigAssetInterface::GetReferencesToRigModule(cons
 		{
 			if (DependencyData.IsAssetLoaded())
 			{
-				if (IControlRigAssetInterface* Blueprint = Cast<IControlRigAssetInterface>(DependencyData.GetAsset()))
+				if (IControlRigEditorAssetInterface* Blueprint = Cast<IControlRigEditorAssetInterface>(DependencyData.GetAsset()))
 				{
 					if (Blueprint->IsModularRig())
 					{
@@ -1156,7 +1157,7 @@ TArray<FSoftObjectPath> IControlRigAssetInterface::GetReferencesToRigModule(cons
 			else
 			{
 				// Check only modular rigs
-				if (IControlRigAssetInterface::GetRigType(DependencyData) != EControlRigType::ModularRig)
+				if (IControlRigEditorAssetInterface::GetRigType(DependencyData) != EControlRigType::ModularRig)
 				{
 					continue;
 				}
@@ -1204,7 +1205,7 @@ TArray<FSoftObjectPath> IControlRigAssetInterface::GetReferencesToRigModule(cons
 	return Result;
 }
 
-TArray<FModuleReferenceData> IControlRigAssetInterface::GetModuleReferenceDataImpl() const
+TArray<FModuleReferenceData> IControlRigEditorAssetInterface::GetModuleReferenceDataImpl() const
 {
 	TArray<FModuleReferenceData> Result;
 	Result.Reserve(GetModularRigModel().Modules.Num());
@@ -1216,9 +1217,9 @@ TArray<FModuleReferenceData> IControlRigAssetInterface::GetModuleReferenceDataIm
 	return Result;
 }
 
-void IControlRigAssetInterface::UpdateExposedModuleConnectors() const
+void IControlRigEditorAssetInterface::UpdateExposedModuleConnectors() const
 {
-	IControlRigAssetInterface* MutableThis = ((IControlRigAssetInterface*)this);
+	IControlRigEditorAssetInterface* MutableThis = ((IControlRigEditorAssetInterface*)this);
 	MutableThis->GetRigModuleSettings().ExposedConnectors.Reset();
 	GetHierarchy()->ForEach<FRigConnectorElement>([MutableThis, this](const FRigConnectorElement* ConnectorElement) -> bool
 	{
@@ -1235,7 +1236,7 @@ void IControlRigAssetInterface::UpdateExposedModuleConnectors() const
 
 #if WITH_EDITOR
 
-TArray<FOverrideStatusSubject> IControlRigAssetInterface::GetOverrideSubjects() const
+TArray<FOverrideStatusSubject> IControlRigEditorAssetInterface::GetOverrideSubjects() const
 {
 	TArray<FOverrideStatusSubject> Subjects;
 
@@ -1260,7 +1261,7 @@ TArray<FOverrideStatusSubject> IControlRigAssetInterface::GetOverrideSubjects() 
 	return Subjects;
 }
 
-uint32 IControlRigAssetInterface::GetOverrideSubjectsHash() const
+uint32 IControlRigEditorAssetInterface::GetOverrideSubjectsHash() const
 {
 	uint32 Hash = 0;
 	
@@ -1274,7 +1275,7 @@ uint32 IControlRigAssetInterface::GetOverrideSubjectsHash() const
 	return Hash;
 }
 
-FName IControlRigAssetInterface::FindHostMemberVariableUniqueName(TSharedPtr<FRigVMNameValidator> InNameValidator, const FString& InBaseName)
+FName IControlRigEditorAssetInterface::FindHostMemberVariableUniqueName(TSharedPtr<FRigVMNameValidator> InNameValidator, const FString& InBaseName)
 {
 	FString BaseName = InBaseName;
 	if (InNameValidator->IsValid(BaseName, false) == EValidatorResult::ContainsInvalidCharacters)
@@ -1307,12 +1308,12 @@ FName IControlRigAssetInterface::FindHostMemberVariableUniqueName(TSharedPtr<FRi
 
 #endif
 
-bool IControlRigAssetInterface::ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
+bool IControlRigEditorAssetInterface::ResolveConnector(const FRigElementKey& DraggedKey, const FRigElementKey& TargetKey, bool bSetupUndoRedo)
 {
 	return ResolveConnectorToArray(DraggedKey, {TargetKey}, bSetupUndoRedo);
 }
 
-bool IControlRigAssetInterface::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
+bool IControlRigEditorAssetInterface::ResolveConnectorToArray(const FRigElementKey& DraggedKey, const TArray<FRigElementKey>& TargetKeys, bool bSetupUndoRedo)
 {
 	FScopedTransaction Transaction(LOCTEXT("ResolveConnector", "Resolve connector"));
 
@@ -1398,7 +1399,7 @@ bool IControlRigAssetInterface::ResolveConnectorToArray(const FRigElementKey& Dr
 	return true;
 }
 
-void IControlRigAssetInterface::UpdateConnectionMapFromModel()
+void IControlRigEditorAssetInterface::UpdateConnectionMapFromModel()
 {
 	if (IsModularRig())
 	{
@@ -1411,7 +1412,7 @@ void IControlRigAssetInterface::UpdateConnectionMapFromModel()
 	}
 }
 
-void IControlRigAssetInterface::PostLoad()
+void IControlRigEditorAssetInterface::PostLoad()
 {
 	GetModularRigModel().PatchModelsOnLoad();
 	
@@ -1470,7 +1471,7 @@ void IControlRigAssetInterface::PostLoad()
 
 #if WITH_EDITOR
 
-void IControlRigAssetInterface::HandlePackageDone()
+void IControlRigEditorAssetInterface::HandlePackageDone()
 {
 	if (ShapeLibrariesToLoadOnPackageLoaded.Num() > 0)
 	{
@@ -1509,9 +1510,9 @@ void IControlRigAssetInterface::HandlePackageDone()
 	}
 }
 
-void IControlRigAssetInterface::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
+void IControlRigEditorAssetInterface::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
 {
-	GetRigVMAssetInterface()->IRigVMAssetInterface::HandleConfigureRigVMController(InClient, InControllerToConfigure);
+	GetRigVMAssetInterface()->IRigVMEditorAssetInterface::HandleConfigureRigVMController(InClient, InControllerToConfigure);
 
 	TWeakObjectPtr<UObject> WeakThis(GetObject());
 	InControllerToConfigure->ConfigureWorkflowOptionsDelegate.BindLambda([WeakThis](URigVMUserWorkflowOptions* Options)
@@ -1523,9 +1524,9 @@ void IControlRigAssetInterface::HandleConfigureRigVMController(const FRigVMClien
 
 			if (UObject* StrongThis = WeakThis.Get())
 			{
-				if (StrongThis->Implements<URigVMAssetInterface>())
+				if (StrongThis->Implements<URigVMEditorAssetInterface>())
 				{
-					FRigVMAssetInterfacePtr Asset = StrongThis;
+					FRigVMEditorAssetInterfacePtr Asset = StrongThis;
 					if(UControlRig* ControlRig = Cast<UControlRig>(Asset->GetObjectBeingDebugged()))
 					{
 						ControlRigNodeWorkflowOptions->Hierarchy = ControlRig->GetHierarchy();
@@ -1539,7 +1540,7 @@ void IControlRigAssetInterface::HandleConfigureRigVMController(const FRigVMClien
 
 #endif
 
-void IControlRigAssetInterface::UpdateConnectionMapAfterRename(const FString& InOldModuleName)
+void IControlRigEditorAssetInterface::UpdateConnectionMapAfterRename(const FString& InOldModuleName)
 {
 	const FString OldModuleName = InOldModuleName + FRigHierarchyModulePath::ModuleNameSuffix;
 	const FString NewModuleName = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
@@ -1569,27 +1570,27 @@ void IControlRigAssetInterface::UpdateConnectionMapAfterRename(const FString& In
 	Swap(GetArrayConnectionMap(), FixedConnectionMap);
 }
 
-UClass* IControlRigAssetInterface::GetRigVMEdGraphNodeClass() const
+UClass* IControlRigEditorAssetInterface::GetRigVMEdGraphNodeClass() const
 {
 	return UControlRigGraphNode::StaticClass();
 }
 
-UClass* IControlRigAssetInterface::GetRigVMEdGraphSchemaClass() const
+UClass* IControlRigEditorAssetInterface::GetRigVMEdGraphSchemaClass() const
 {
 	return UControlRigGraphSchema::StaticClass();
 }
 
-UClass* IControlRigAssetInterface::GetRigVMEdGraphClass() const
+UClass* IControlRigEditorAssetInterface::GetRigVMEdGraphClass() const
 {
 	return UControlRigGraph::StaticClass();
 }
 
-UClass* IControlRigAssetInterface::GetRigVMEditorSettingsClass() const
+UClass* IControlRigEditorAssetInterface::GetRigVMEditorSettingsClass() const
 {
 	return UControlRigEditorSettings::StaticClass();
 }
 
-void IControlRigAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+void IControlRigEditorAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	for (FRigModuleReference& Module : GetModularRigModel().Modules)
 	{
@@ -1598,18 +1599,18 @@ void IControlRigAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps
 }
 
 #if WITH_EDITOR
-const FLazyName& IControlRigAssetInterface::GetPanelPinFactoryName() const
+const FLazyName& IControlRigEditorAssetInterface::GetPanelPinFactoryName() const
 {
 	return ControlRigPanelNodeFactoryName;
 }
 
-IRigVMEditorModule* IControlRigAssetInterface::GetEditorModule() const
+IRigVMEditorModule* IControlRigEditorAssetInterface::GetEditorModule() const
 {
 	return &IControlRigEditorModule::Get();
 }
 #endif
 
-TArray<FString> IControlRigAssetInterface::GeneratePythonCommands(const FString InNewBlueprintName)
+TArray<FString> IControlRigEditorAssetInterface::GeneratePythonCommands(const FString InNewBlueprintName)
 {
 	TArray<FString> InternalCommands;
 	InternalCommands.Add(TEXT("import unreal"));
@@ -1628,25 +1629,25 @@ TArray<FString> IControlRigAssetInterface::GeneratePythonCommands(const FString 
 		*PreviewMeshPath));
 #endif
 
-	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMAssetInterface::GeneratePythonCommands(InNewBlueprintName));
+	InternalCommands.Append(GetRigVMAssetInterface()->IRigVMEditorAssetInterface::GeneratePythonCommands(InNewBlueprintName));
 	return InternalCommands;
 }
 
-void IControlRigAssetInterface::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
+void IControlRigEditorAssetInterface::GetTypeActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	IControlRigEditorModule::Get().GetTypeActions(FRigVMAssetInterfacePtr(const_cast<UObject*>(GetObject())), ActionRegistrar);
+	IControlRigEditorModule::Get().GetTypeActions(FRigVMEditorAssetInterfacePtr(const_cast<UObject*>(GetObject())), ActionRegistrar);
 }
 
-void IControlRigAssetInterface::GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
+void IControlRigEditorAssetInterface::GetInstanceActions(FBlueprintActionDatabaseRegistrar& ActionRegistrar) const
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	IControlRigEditorModule::Get().GetInstanceActions(FRigVMAssetInterfacePtr(const_cast<UObject*>(GetObject())), ActionRegistrar);
+	IControlRigEditorModule::Get().GetInstanceActions(FRigVMEditorAssetInterfacePtr(const_cast<UObject*>(GetObject())), ActionRegistrar);
 }
 
-void IControlRigAssetInterface::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+void IControlRigEditorAssetInterface::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
@@ -1702,18 +1703,18 @@ void IControlRigAssetInterface::PostTransacted(const FTransactionObjectEvent& Tr
 	}
 }
 
-void IControlRigAssetInterface::PostDuplicate(bool bDuplicateForPIE)
+void IControlRigEditorAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 {
 	if (URigHierarchyController* Controller = GetHierarchy()->GetController(true))
 	{
 		Controller->OnModified().RemoveAll(this);
-		Controller->OnModified().AddRaw(this, &IControlRigAssetInterface::HandleHierarchyModified);
+		Controller->OnModified().AddRaw(this, &IControlRigEditorAssetInterface::HandleHierarchyModified);
 	}
 
 	if (UModularRigController* ModularController = GetModularRigModel().GetController())
 	{
 		ModularController->OnModified().RemoveAll(this);
-		ModularController->OnModified().AddRaw(this, &IControlRigAssetInterface::HandleRigModulesModified);
+		ModularController->OnModified().AddRaw(this, &IControlRigEditorAssetInterface::HandleRigModulesModified);
 	}
 
 	// update the rig module identifier after save-as or duplicate asset
@@ -1728,7 +1729,7 @@ void IControlRigAssetInterface::PostDuplicate(bool bDuplicateForPIE)
 	GetModularRigModel().Connections.UpdateFromConnectionList();
 }
 
-void IControlRigAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
+void IControlRigEditorAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
 {
 	// update the rig module identifier after renaming the asset
 	if(IsControlRigModule())
@@ -1739,14 +1740,14 @@ void IControlRigAssetInterface::PostRename(UObject* OldOuter, const FName OldNam
 	}
 }
 
-TArray<FControlRigAssetInterfacePtr> IControlRigAssetInterface::GetCurrentlyOpenRigAssets()
+TArray<FControlRigAssetInterfacePtr> IControlRigEditorAssetInterface::GetCurrentlyOpenRigAssets()
 {
 	return sCurrentlyOpenedRigBlueprints;
 }
 
 #if WITH_EDITOR
 
-const FControlRigShapeDefinition* IControlRigAssetInterface::GetControlShapeByName(const FName& InName) const
+const FControlRigShapeDefinition* IControlRigEditorAssetInterface::GetControlShapeByName(const FName& InName) const
 {
 	TMap<FString, FString> LibraryNameMap;
 	if(const UControlRig* ControlRig = Cast<UControlRig>(GetObjectBeingDebugged()))
@@ -1756,7 +1757,7 @@ const FControlRigShapeDefinition* IControlRigAssetInterface::GetControlShapeByNa
 	return UControlRigShapeLibrary::GetShapeByName(InName, GetShapeLibraries(), LibraryNameMap);
 }
 
-FName IControlRigAssetInterface::AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget)
+FName IControlRigEditorAssetInterface::AddTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget)
 {
 	TUniquePtr<FControlValueScope> ValueScope;
 	if (!UControlRigEditorSettings::Get()->bResetControlsOnPinValueInteraction) // if we need to retain the controls
@@ -1785,7 +1786,7 @@ FName IControlRigAssetInterface::AddTransientControl(const URigVMUnitNode* InNod
 	return ReturnName;
 }
 
-FName IControlRigAssetInterface::RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget)
+FName IControlRigEditorAssetInterface::RemoveTransientControl(const URigVMUnitNode* InNode, const FRigDirectManipulationTarget& InTarget)
 {
 	TUniquePtr<FControlValueScope> ValueScope;
 	if (!UControlRigEditorSettings::Get()->bResetControlsOnPinValueInteraction) // if we need to retain the controls
@@ -1811,7 +1812,7 @@ FName IControlRigAssetInterface::RemoveTransientControl(const URigVMUnitNode* In
 	return RemovedName;
 }
 
-FName IControlRigAssetInterface::AddTransientControl(const FRigElementKey& InElement)
+FName IControlRigEditorAssetInterface::AddTransientControl(const FRigElementKey& InElement)
 {
 	TUniquePtr<FControlValueScope> ValueScope;
 	if (!UControlRigEditorSettings::Get()->bResetControlsOnPinValueInteraction) // if we need to retain the controls
@@ -1865,7 +1866,7 @@ FName IControlRigAssetInterface::AddTransientControl(const FRigElementKey& InEle
 
 }
 
-FName IControlRigAssetInterface::RemoveTransientControl(const FRigElementKey& InElement)
+FName IControlRigEditorAssetInterface::RemoveTransientControl(const FRigElementKey& InElement)
 {
 	TUniquePtr<FControlValueScope> ValueScope;
 	if (!UControlRigEditorSettings::Get()->bResetControlsOnPinValueInteraction) // if we need to retain the controls
@@ -1891,7 +1892,7 @@ FName IControlRigAssetInterface::RemoveTransientControl(const FRigElementKey& In
 	return RemovedName;
 }
 
-void IControlRigAssetInterface::ClearTransientControls()
+void IControlRigEditorAssetInterface::ClearTransientControls()
 {
 	bool bHasAnyTransientControls = false;
 	
@@ -1938,7 +1939,7 @@ void IControlRigAssetInterface::ClearTransientControls()
 	}
 }
 
-UModularRigController* IControlRigAssetInterface::GetModularRigController() 
+UModularRigController* IControlRigEditorAssetInterface::GetModularRigController() 
 {
 	if (!GetControlRigClass()->IsChildOf(UModularRig::StaticClass()))
 	{
@@ -1948,7 +1949,7 @@ UModularRigController* IControlRigAssetInterface::GetModularRigController()
 	return GetModularRigModel().GetController();
 }
 
-void IControlRigAssetInterface::RecompileModularRig()
+void IControlRigEditorAssetInterface::RecompileModularRig()
 {
 	RefreshModuleConnectors();
 	OnModularRigPreCompiled().Broadcast(GetRigVMAssetInterface());
@@ -1974,13 +1975,13 @@ void IControlRigAssetInterface::RecompileModularRig()
 
 #endif
 
-void IControlRigAssetInterface::SetupDefaultObjectDuringCompilation(URigVMHost* InCDO)
+void IControlRigEditorAssetInterface::SetupDefaultObjectDuringCompilation(URigVMHost* InCDO)
 {
-	GetRigVMAssetInterface()->IRigVMAssetInterface::SetupDefaultObjectDuringCompilation(InCDO);
+	GetRigVMAssetInterface()->IRigVMEditorAssetInterface::SetupDefaultObjectDuringCompilation(InCDO);
 	CastChecked<UControlRig>(InCDO)->GetHierarchy()->CopyHierarchy(GetHierarchy());
 }
 
-void IControlRigAssetInterface::SetupPinRedirectorsForBackwardsCompatibility()
+void IControlRigEditorAssetInterface::SetupPinRedirectorsForBackwardsCompatibility()
 {
 	for(URigVMGraph* Model : *GetRigVMClient())
 	{
@@ -2000,13 +2001,13 @@ void IControlRigAssetInterface::SetupPinRedirectorsForBackwardsCompatibility()
 	}
 }
 
-void IControlRigAssetInterface::PathDomainSpecificContentOnLoad()
+void IControlRigEditorAssetInterface::PathDomainSpecificContentOnLoad()
 {
 	PatchRigElementKeyCacheOnLoad();
 	PatchPropagateToChildren();
 }
 
-void IControlRigAssetInterface::PatchRigElementKeyCacheOnLoad()
+void IControlRigEditorAssetInterface::PatchRigElementKeyCacheOnLoad()
 {
 	if (GetObject()->GetLinkerCustomVersion(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigElementKeyCache)
 	{
@@ -2047,7 +2048,7 @@ void IControlRigAssetInterface::PatchRigElementKeyCacheOnLoad()
 }
 
 // change the default value form False to True for transform nodes
-void IControlRigAssetInterface::PatchPropagateToChildren()
+void IControlRigEditorAssetInterface::PatchPropagateToChildren()
 {
 	// no need to update default value past this version
 	if (GetObject()->GetLinkerCustomVersion(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RenameGizmoToShape)
@@ -2126,7 +2127,7 @@ void IControlRigAssetInterface::PatchPropagateToChildren()
 	}
 }
 
-void IControlRigAssetInterface::CreateMemberVariablesOnLoad()
+void IControlRigEditorAssetInterface::CreateMemberVariablesOnLoad()
 {
 #if WITH_EDITOR
 
@@ -2184,7 +2185,7 @@ void IControlRigAssetInterface::CreateMemberVariablesOnLoad()
 				return;
 			}
 
-			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Description.ToExternalVariable());
+			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(Description);
 			if (!PinType.PinCategory.IsValid())
 			{
 				return;
@@ -2272,7 +2273,7 @@ void IControlRigAssetInterface::CreateMemberVariablesOnLoad()
 #endif
 }
 
-void IControlRigAssetInterface::PatchVariableNodesOnLoad()
+void IControlRigEditorAssetInterface::PatchVariableNodesOnLoad()
 {
 #if WITH_EDITOR
 
@@ -2347,7 +2348,7 @@ void IControlRigAssetInterface::PatchVariableNodesOnLoad()
 #endif
 }
 
-void IControlRigAssetInterface::UpdateElementKeyRedirector(UControlRig* InControlRig) const
+void IControlRigEditorAssetInterface::UpdateElementKeyRedirector(UControlRig* InControlRig) const
 {
 	InControlRig->HierarchySettings = GetHierarchySettings();
 	InControlRig->RigModuleSettings = GetRigModuleSettings();
@@ -2358,7 +2359,7 @@ void IControlRigAssetInterface::UpdateElementKeyRedirector(UControlRig* InContro
 	}
 }
 
-void IControlRigAssetInterface::PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const
+void IControlRigEditorAssetInterface::PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const
 {
 	check(InControlRig);
 	// current transforms in BP and CDO are meaningless, no need to copy them
@@ -2367,7 +2368,7 @@ void IControlRigAssetInterface::PropagatePoseFromInstanceToBP(UControlRig* InCon
 	GetHierarchy()->CopyPose(InControlRig->GetHierarchy(), false, true, false, true);
 }
 
-void IControlRigAssetInterface::PropagatePoseFromBPToInstances() const
+void IControlRigEditorAssetInterface::PropagatePoseFromBPToInstances() const
 {
 	if (UClass* MyControlRigClass = GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
@@ -2393,7 +2394,7 @@ void IControlRigAssetInterface::PropagatePoseFromBPToInstances() const
 	}
 }
 
-void IControlRigAssetInterface::PropagateHierarchyFromBPToInstances() const
+void IControlRigEditorAssetInterface::PropagateHierarchyFromBPToInstances() const
 {
 	if (UClass* MyControlRigClass = GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
@@ -2436,7 +2437,7 @@ void IControlRigAssetInterface::PropagateHierarchyFromBPToInstances() const
 	}
 }
 
-void IControlRigAssetInterface::PropagateDrawInstructionsFromBPToInstances() const
+void IControlRigEditorAssetInterface::PropagateDrawInstructionsFromBPToInstances() const
 {
 	if (UClass* MyControlRigClass = GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
@@ -2470,7 +2471,7 @@ void IControlRigAssetInterface::PropagateDrawInstructionsFromBPToInstances() con
 	}
 }
 
-void IControlRigAssetInterface::PropagatePropertyFromBPToInstances(FRigElementKey InRigElement, const FProperty* InProperty) const
+void IControlRigEditorAssetInterface::PropagatePropertyFromBPToInstances(FRigElementKey InRigElement, const FProperty* InProperty) const
 {
 	int32 ElementIndex = GetHierarchy()->GetIndex(InRigElement);
 	ensure(ElementIndex != INDEX_NONE);
@@ -2500,7 +2501,7 @@ void IControlRigAssetInterface::PropagatePropertyFromBPToInstances(FRigElementKe
 	}
 }
 
-void IControlRigAssetInterface::PropagatePropertyFromInstanceToBP(FRigElementKey InRigElement, const FProperty* InProperty, UControlRig* InInstance) const
+void IControlRigEditorAssetInterface::PropagatePropertyFromInstanceToBP(FRigElementKey InRigElement, const FProperty* InProperty, UControlRig* InInstance) const
 {
 	const int32 ElementIndex = GetHierarchy()->GetIndex(InRigElement);
 	ensure(ElementIndex != INDEX_NONE);
@@ -2513,7 +2514,7 @@ void IControlRigAssetInterface::PropagatePropertyFromInstanceToBP(FRigElementKey
 	FMemory::Memcpy(Dest, Source, PropertySize);
 }
 
-void IControlRigAssetInterface::PropagateModuleHierarchyFromBPToInstances() const
+void IControlRigEditorAssetInterface::PropagateModuleHierarchyFromBPToInstances() const
 {
 	if (const UClass* MyControlRigClass = GetRigVMAssetInterface()->GetRigVMGeneratedClass())
 	{
@@ -2547,7 +2548,7 @@ void IControlRigAssetInterface::PropagateModuleHierarchyFromBPToInstances() cons
 	}
 }
 
-void IControlRigAssetInterface::UpdateModularDependencyDelegates()
+void IControlRigEditorAssetInterface::UpdateModularDependencyDelegates()
 {
 	TArray<FControlRigAssetInterfacePtr> VisitList;
 	GetModularRigModel().ForEachModule([&VisitList, this](const FRigModuleReference* Element) -> bool
@@ -2564,7 +2565,7 @@ void IControlRigAssetInterface::UpdateModularDependencyDelegates()
 						{
 							OnModularDependencyVMCompiled(InModuleBlueprint, InVM, InExecuteContext);
 						});
-					ModuleBlueprint->OnModularRigCompiled().AddWeakLambda(GetObject(), [this](FRigVMAssetInterfacePtr InModuleBlueprint)
+					ModuleBlueprint->OnModularRigCompiled().AddWeakLambda(GetObject(), [this](FRigVMEditorAssetInterfacePtr InModuleBlueprint)
 						{
 							OnModularDependencyChanged(InModuleBlueprint);
 						});
@@ -2576,22 +2577,22 @@ void IControlRigAssetInterface::UpdateModularDependencyDelegates()
 	});
 }
 
-void IControlRigAssetInterface::OnModularDependencyVMCompiled(UObject* InModuleBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext)
+void IControlRigEditorAssetInterface::OnModularDependencyVMCompiled(UObject* InModuleBlueprint, URigVM* InVM, FRigVMExtendedExecuteContext& InExecuteContext)
 {
 	if(URigVMBlueprint* RigVMBlueprint = Cast<URigVMBlueprint>(InModuleBlueprint))
 	{
-		OnModularDependencyChanged(FRigVMAssetInterfacePtr(RigVMBlueprint));
+		OnModularDependencyChanged(FRigVMEditorAssetInterfacePtr(RigVMBlueprint));
 	}
 }
 
-void IControlRigAssetInterface::OnModularDependencyChanged(FRigVMAssetInterfacePtr InModuleBlueprint)
+void IControlRigEditorAssetInterface::OnModularDependencyChanged(FRigVMEditorAssetInterfacePtr InModuleBlueprint)
 {
 	RefreshModuleVariables();
 	RefreshModuleConnectors();
 	RecompileModularRig();
 }
 
-void IControlRigAssetInterface::RequestConstructionOnAllModules()
+void IControlRigEditorAssetInterface::RequestConstructionOnAllModules()
 {
 	// the rig will perform initialize itself - but we should request construction
 	check(IsModularRig());
@@ -2609,7 +2610,7 @@ void IControlRigAssetInterface::RequestConstructionOnAllModules()
 
 }
 
-void IControlRigAssetInterface::RefreshModuleVariables()
+void IControlRigEditorAssetInterface::RefreshModuleVariables()
 {
 	if(!IsModularRig())
 	{
@@ -2622,7 +2623,7 @@ void IControlRigAssetInterface::RefreshModuleVariables()
 	}
 }
 
-void IControlRigAssetInterface::RefreshModuleConnectors()
+void IControlRigEditorAssetInterface::RefreshModuleConnectors()
 {
 	if(!IsModularRig())
 	{
@@ -2642,7 +2643,7 @@ void IControlRigAssetInterface::RefreshModuleConnectors()
 	PropagateHierarchyFromBPToInstances();
 }
 
-void IControlRigAssetInterface::RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy)
+void IControlRigEditorAssetInterface::RefreshModuleConnectors(const FRigModuleReference* InModule, bool bPropagateHierarchy)
 {
 	if(!IsModularRig())
 	{
@@ -2740,7 +2741,7 @@ void IControlRigAssetInterface::RefreshModuleConnectors(const FRigModuleReferenc
 	}
 }
 
-void IControlRigAssetInterface::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
+void IControlRigEditorAssetInterface::HandleHierarchyModified(ERigHierarchyNotification InNotification, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 #if WITH_EDITOR
 
@@ -2864,7 +2865,7 @@ void IControlRigAssetInterface::HandleHierarchyModified(ERigHierarchyNotificatio
 #endif
 }
 
-void IControlRigAssetInterface::HandleHierarchyElementKeyChanged(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey)
+void IControlRigEditorAssetInterface::HandleHierarchyElementKeyChanged(const FRigElementKey& InOldKey, const FRigElementKey& InNewKey)
 {
 	if(InOldKey == InNewKey)
 	{
@@ -2954,7 +2955,7 @@ void IControlRigAssetInterface::HandleHierarchyElementKeyChanged(const FRigEleme
 	PropagateHierarchyFromBPToInstances();
 }
 
-void IControlRigAssetInterface::HandleHierarchyComponentKeyChanged(const FRigComponentKey& InOldKey, const FRigComponentKey& InNewKey)
+void IControlRigEditorAssetInterface::HandleHierarchyComponentKeyChanged(const FRigComponentKey& InOldKey, const FRigComponentKey& InNewKey)
 {
 	if(InOldKey == InNewKey)
 	{
@@ -3012,7 +3013,7 @@ void IControlRigAssetInterface::HandleHierarchyComponentKeyChanged(const FRigCom
 	PropagateHierarchyFromBPToInstances();
 }
 
-void IControlRigAssetInterface::HandleRigModulesModified(EModularRigNotification InNotification, const FRigModuleReference* InModule)
+void IControlRigEditorAssetInterface::HandleRigModulesModified(EModularRigNotification InNotification, const FRigModuleReference* InModule)
 {
 	bool bRecompile = true;
 	switch (InNotification)
@@ -3199,7 +3200,7 @@ void IControlRigAssetInterface::HandleRigModulesModified(EModularRigNotification
 	}
 }
 
-IControlRigAssetInterface::FControlValueScope::FControlValueScope(FControlRigAssetInterfacePtr InBlueprint)
+IControlRigEditorAssetInterface::FControlValueScope::FControlValueScope(FControlRigAssetInterfacePtr InBlueprint)
 : Blueprint(InBlueprint)
 {
 #if WITH_EDITOR
@@ -3216,7 +3217,7 @@ IControlRigAssetInterface::FControlValueScope::FControlValueScope(FControlRigAss
 #endif
 }
 
-IControlRigAssetInterface::FControlValueScope::~FControlValueScope()
+IControlRigEditorAssetInterface::FControlValueScope::~FControlValueScope()
 {
 #if WITH_EDITOR
 	check(Blueprint);

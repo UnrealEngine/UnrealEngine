@@ -12,6 +12,7 @@
 #include "DetailLayoutBuilder.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "RigVMDeveloperTypeUtils.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 
@@ -142,7 +143,8 @@ FLinearColor SRigVMGraphVariableBinding::GetBindingColor() const
 		{
 			if (VariableDescription.Name == BoundVariable)
 			{
-				return Schema->GetPinTypeColor(VariableDescription.ToPinType());
+				const FEdGraphPinType EdPinType = RigVMTypeUtils::PinTypeFromRigVMVariableDescription(VariableDescription);
+				return Schema->GetPinTypeColor(EdPinType);
 			}
 		}
 

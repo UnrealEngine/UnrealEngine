@@ -1501,17 +1501,6 @@ TSharedRef<IControlRigEditor> FControlRigEditorModule::CreateControlRigEditor(co
 {
 
 #if WITH_RIGVMLEGACYEDITOR
-	if (CVarRigVMUseDualEditor.GetValueOnAnyThread())
-	{
-		TSharedRef< FControlRigLegacyEditor > LegacyRigVMExampleEditor(new FControlRigLegacyEditor());
-		LegacyRigVMExampleEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
-
-		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());
-		NewControlRigEditor->InitRigVMEditor(Mode, InitToolkitHost, InBlueprint);
-
-		return NewControlRigEditor;
-	}
-	
 	if(CVarRigVMUseNewEditor.GetValueOnAnyThread())
 	{
 		TSharedRef< FControlRigEditor > NewControlRigEditor(new FControlRigEditor());

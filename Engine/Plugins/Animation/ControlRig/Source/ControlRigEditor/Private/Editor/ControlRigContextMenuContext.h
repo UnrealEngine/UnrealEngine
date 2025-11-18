@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 #include "ControlRigBlueprintLegacy.h"
 #include "EdGraph/EdGraph.h"
 #include "Rigs/RigHierarchyDefines.h"
@@ -125,7 +125,7 @@ public:
     UControlRigBlueprint* GetControlRigBlueprint() const { return Cast<UControlRigBlueprint>(GetControlRigAssetInterface().GetObject()); }
 
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)
-	TScriptInterface<IControlRigAssetInterface> GetControlRigAssetInterface() const;
+	TScriptInterface<IControlRigEditorAssetInterface> GetControlRigAssetInterface() const;
 	
 	/** Get the active control rig instance in the viewport */
 	UFUNCTION(BlueprintCallable, Category = ControlRigEditorExtensions)

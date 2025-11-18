@@ -13,7 +13,7 @@
 #include "Units/Execution/RigUnit_DynamicHierarchy.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "ControlRig.h"
-#include "ControlRigAsset.h"
+#include "ControlRigEditorAsset.h"
 #include "ControlRigShapeNameList.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigCompilerDetails"
@@ -126,7 +126,7 @@ UControlRig* FControlRigShapeSettingsDetails::GetControlRig(UControlRigWrapperOb
 	{
 		if (URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(InControlRigWrapperObject->GetSubject()))
 		{
-			FControlRigAssetInterfacePtr AssetInterface = IControlRigAssetInterface::GetInterfaceOuter(UnitNode);
+			FControlRigAssetInterfacePtr AssetInterface = IControlRigEditorAssetInterface::GetInterfaceOuter(UnitNode);
 			if (AssetInterface)
 			{
 				if (UControlRig* ControlRig = AssetInterface->GetDebuggedControlRig())

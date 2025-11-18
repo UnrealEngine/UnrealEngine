@@ -63,9 +63,9 @@ namespace UE::ControlRigEditor
 		}
 
 		/** Adds the control rig sub menu to the toolbar */
-		FToolMenuEntry CreateControlRigEntry(const IControlRigAssetInterface& Asset)
+		FToolMenuEntry CreateControlRigEntry(const IControlRigEditorAssetInterface& Asset)
 		{
-			const TWeakInterfacePtr<const IControlRigAssetInterface> WeakAsset = &Asset;
+			const TWeakInterfacePtr<const IControlRigEditorAssetInterface> WeakAsset = &Asset;
 
 			FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 				"ControlRig",
@@ -138,7 +138,7 @@ namespace UE::ControlRigEditor
 				{		
 					// Only for control rig assets
 					const UControlRigContextMenuContext* Context = Section.FindContext<UControlRigContextMenuContext>();
-					const TScriptInterface<IControlRigAssetInterface> ControlRigAsset = Context ? Context->GetControlRigAssetInterface() : nullptr;
+					const TScriptInterface<IControlRigEditorAssetInterface> ControlRigAsset = Context ? Context->GetControlRigAssetInterface() : nullptr;
 					if (Context &&
 						ControlRigAsset)
 					{

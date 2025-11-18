@@ -9,10 +9,6 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "ControlRig.h"
-#include "IPropertyUtilities.h"
-#include "IPythonScriptPlugin.h"
-#include "RigVMPythonUtils.h"
 #include "ControlRigVisualGraphUtils.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "RigVMCompiler/RigVMCodeGenerator.h"
@@ -47,9 +43,9 @@ void FRigVMCompileSettingsDetails::CustomizeHeader(TSharedRef<IPropertyHandle> I
 
 	for (UObject* Object : Objects)
 	{
-		if (Object->IsA<UControlRigBlueprint>())
+		if (Object->Implements<URigVMEditorAssetInterface>())
 		{
-			BlueprintBeingCustomized = Cast<UControlRigBlueprint>(Object);
+			BlueprintBeingCustomized = Object;
 		}
 	}
 }
@@ -190,12 +186,12 @@ FReply FRigVMCompileSettingsDetails::OnInspectMemory(ERigVMMemoryType InMemoryTy
 {
 	if (BlueprintBeingCustomized)
 	{
-		if(UControlRig* DebuggedRig = Cast<UControlRig>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
+		if(URigVMHost* DebuggedRig = Cast<URigVMHost>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
 		{
 			if(FRigVMMemoryStorageStruct* MemoryStorage = DebuggedRig->GetMemoryByType(InMemoryType))
 			{
 				TArray<FRigVMMemoryStorageStruct*> InStructs = { MemoryStorage };
-				BlueprintBeingCustomized->GetRigVMAssetInterface()->RequestInspectMemoryStorage(InStructs);
+				BlueprintBeingCustomized->RequestInspectMemoryStorage(InStructs);
 			}
 		}
 	}
@@ -206,9 +202,9 @@ FReply FRigVMCompileSettingsDetails::OnCopyASTClicked()
 {
 	if (BlueprintBeingCustomized)
 	{
-		if (BlueprintBeingCustomized->GetRigVMAssetInterface()->GetDefaultModel())
+		if (BlueprintBeingCustomized->GetDefaultModel())
 		{
-			FString DotContent = BlueprintBeingCustomized->GetRigVMAssetInterface()->GetDefaultModel()->GetRuntimeAST()->DumpDot();
+			FString DotContent = BlueprintBeingCustomized->GetDefaultModel()->GetRuntimeAST()->DumpDot();
 			FPlatformApplicationMisc::ClipboardCopy(*DotContent);
 		}
 	}
@@ -219,9 +215,9 @@ FReply FRigVMCompileSettingsDetails::OnCopyByteCodeClicked()
 {
 	if (BlueprintBeingCustomized)
 	{
-		if (BlueprintBeingCustomized->GetRigVMAssetInterface()->GetDefaultModel())
+		if (BlueprintBeingCustomized->GetDefaultModel())
 		{
-			if(UControlRig* ControlRig = Cast<UControlRig>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
+			if(URigVMHost* ControlRig = Cast<URigVMHost>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
 			{
 				FString ByteCodeContent = ControlRig->GetVM()->DumpByteCodeAsText(ControlRig->GetRigVMExtendedExecuteContext());
 				FPlatformApplicationMisc::ClipboardCopy(*ByteCodeContent);
@@ -255,27 +251,25 @@ FReply FRigVMCompileSettingsDetails::OnCopyGeneratedCodeClicked()
 	if (BlueprintBeingCustomized)
 	{
 		const FString ClassName = FString::Printf(TEXT("%sVM"), *BlueprintBeingCustomized.GetObject()->GetName());
-		if (BlueprintBeingCustomized->GetRigVMAssetInterface()->GetRigVMGeneratedClass())
-		{
-			if (UControlRig* CDO = Cast<UControlRig>(BlueprintBeingCustomized->GetRigVMAssetInterface()->GetRigVMGeneratedClass()->GetDefaultObject()))
-			{
-				if(CDO->GetVM())
-				{
-					CDO->GetVM()->ClearExternalVariables(CDO->GetRigVMExtendedExecuteContext());
-					TArray<FRigVMExternalVariable> ExternalVariables = CDO->GetExternalVariablesImpl(false);
-					for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-					{
-						CDO->GetVM()->AddExternalVariable(CDO->GetRigVMExtendedExecuteContext(), ExternalVariable);
-					}
-					
-					FRigVMExtendedExecuteContext& CDOContext = CDO->GetRigVMExtendedExecuteContext();
 
-					FRigVMCodeGenerator CodeGenerator(ClassName,
-						TEXT("TestModule"), BlueprintBeingCustomized->GetRigVMAssetInterface()->GetDefaultModel(), CDO->GetVM(), CDOContext,
-						CDO->GetPublicContextStruct(), BlueprintBeingCustomized->GetRigVMAssetInterface()->PinToOperandMap);
-					const FString Content = CodeGenerator.DumpHeader(CDOContext) + TEXT("\r\n\r\n") + CodeGenerator.DumpSource(CDOContext);
-					FPlatformApplicationMisc::ClipboardCopy(*Content);
+		if (URigVMHost* VMHost = Cast<URigVMHost>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
+		{
+			if (URigVM* VM = VMHost->GetVM())
+			{
+				VM->ClearExternalVariables(VMHost->GetRigVMExtendedExecuteContext());
+				TArray<FRigVMExternalVariable> ExternalVariables = VMHost->GetExternalVariablesImpl(false);
+				for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+				{
+					VM->AddExternalVariable(VMHost->GetRigVMExtendedExecuteContext(), ExternalVariable);
 				}
+			
+				FRigVMExtendedExecuteContext& CDOContext = VMHost->GetRigVMExtendedExecuteContext();
+
+				FRigVMCodeGenerator CodeGenerator(ClassName,
+					TEXT("TestModule"), BlueprintBeingCustomized->GetDefaultModel(), VM, CDOContext,
+					VMHost->GetPublicContextStruct(), BlueprintBeingCustomized->PinToOperandMap);
+				const FString Content = CodeGenerator.DumpHeader(CDOContext) + TEXT("\r\n\r\n") + CodeGenerator.DumpSource(CDOContext);
+				FPlatformApplicationMisc::ClipboardCopy(*Content);
 			}
 		}
 	}

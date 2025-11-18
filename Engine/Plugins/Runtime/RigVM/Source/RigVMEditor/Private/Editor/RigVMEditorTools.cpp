@@ -2,6 +2,7 @@
 
 #include "Editor/RigVMEditorTools.h"
 #include "Editor.h"
+#include "RigVMDeveloperModule.h"
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/RigVMGraph.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"

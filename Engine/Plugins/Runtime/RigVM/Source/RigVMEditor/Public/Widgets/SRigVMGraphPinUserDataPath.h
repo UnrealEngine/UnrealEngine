@@ -42,7 +42,7 @@ protected:
 	UE_API void FillUserDataPathMenu( FMenuBuilder& InMenuBuilder, FString InParentPath );
 	UE_API void HandleSetUserDataPath(FString InUserDataPath);
 
-	UE_API FRigVMAssetInterfacePtr GetRigVMAssetInterface() const;
+	UE_API FRigVMEditorAssetInterfacePtr GetRigVMAssetInterface() const;
 	UE_API FString GetUserDataNameSpace(URigVMPin* ModelPin) const;
 	UE_API FString GetUserDataNameSpace() const;
 	UE_API const UNameSpacedUserData* GetUserDataObject() const;

@@ -248,7 +248,7 @@ private:
 	void OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject);
 	void OnPostConstruction(UControlRig* InControlRig, const FName& InName);
 	void HandleSetObjectBeingDebugged(UObject* InObject);
-	void HandleRefreshEditorFromBlueprint(FRigVMAssetInterfacePtr InBlueprint);
+	void HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInterfacePtr InBlueprint);
 
 	// import curve part
 	void ImportCurve(const FAssetData& InAssetData);
@@ -265,7 +265,7 @@ private:
 	TSharedPtr<SRigCurveListType> RigCurveListView;
 
 	/** Control Rig Blueprint */
-	TWeakInterfacePtr<IControlRigAssetInterface> ControlRigBlueprint;
+	TWeakInterfacePtr<IControlRigEditorAssetInterface> ControlRigBlueprint;
 	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
 	TWeakObjectPtr<UControlRig> ControlRigBeingDebuggedPtr;
 

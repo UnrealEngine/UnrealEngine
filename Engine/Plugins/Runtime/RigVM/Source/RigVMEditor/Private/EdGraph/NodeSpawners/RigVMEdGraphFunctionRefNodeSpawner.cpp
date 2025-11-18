@@ -152,7 +152,7 @@ URigVMEdGraphFunctionRefNodeSpawner::URigVMEdGraphFunctionRefNodeSpawner(const F
 	MenuCategory = FText::FromString(Category);
 	MenuKeywords = FText::FromString(InPublicFunction.Keywords);
 
-	if(const FRigVMAssetInterfacePtr ReferencedBlueprint = InAssetData.FastGetAsset(false))
+	if(const FRigVMEditorAssetInterfacePtr ReferencedBlueprint = InAssetData.FastGetAsset(false))
 	{
 		if(const URigVMFunctionLibrary* FunctionLibrary = ReferencedBlueprint->GetLocalFunctionLibrary())
 		{
@@ -232,9 +232,9 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 		{
 			if (UObject* BlueprintObj = GetResolvedAssetPath().TryLoad())
 			{
-				if (BlueprintObj->Implements<URigVMAssetInterface>())
+				if (BlueprintObj->Implements<URigVMEditorAssetInterface>())
 				{
-					FRigVMAssetInterfacePtr Blueprint = BlueprintObj;
+					FRigVMEditorAssetInterfacePtr Blueprint = BlueprintObj;
 					ReferencedPublicFunctionHeader = Blueprint->GetLocalFunctionLibrary()->FindFunction(ReferencedPublicFunctionHeader.Name)->GetFunctionHeader();
 				}
 			}
@@ -251,7 +251,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 		}
 #endif
 
-		FRigVMAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
+		FRigVMEditorAssetInterfacePtr Blueprint = FRigVMBlueprintUtils::FindAssetForGraph(ParentGraph);
 		NewNode = SpawnNode(ParentGraph, Blueprint, ReferencedPublicFunctionHeader, Location);
 	}
 	else
@@ -269,7 +269,7 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::Invoke(URigVMEdGraph* Pa
 	return NewNode;
 }
 
-URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, FRigVMAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
+URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* ParentGraph, FRigVMEditorAssetInterfacePtr Blueprint, FRigVMGraphFunctionHeader& InFunction, FVector2D const Location)
 {
 	URigVMEdGraphNode* NewNode = nullptr;
 	URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(ParentGraph);
@@ -356,7 +356,7 @@ bool URigVMEdGraphFunctionRefNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObje
 		{
 			for (UObject* Blueprint : InAssets)
 			{
-				if (IRigVMAssetInterface* Asset = Cast<IRigVMAssetInterface>(Blueprint))
+				if (IRigVMEditorAssetInterface* Asset = Cast<IRigVMEditorAssetInterface>(Blueprint))
 				{
 					if (Asset->GetRigVMClientHost()->GetRigVMGraphFunctionHost() != ReferencedPublicFunctionHeader.GetFunctionHost())
 					{

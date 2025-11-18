@@ -4,7 +4,7 @@
 
 #include "Editor/RigVMEdGraphNodeRegistry.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "RigVMAsset.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMEditorRemoveUnusedMembersCategory.h"
 #include "RigVMEditorRemoveUnusedMembersDialog.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
@@ -32,7 +32,7 @@ namespace UE::RigVMEditor
 		/** Finds unused member names. Considers members with disconnected nodes as unused */
 		template <typename TRigVMNode> requires ConceptTypeSupportsRemoveUnusedMembers<TRigVMNode>
 		void FindUnusedMemberNames(
-			const TScriptInterface<IRigVMAssetInterface>& InAsset,
+			const TScriptInterface<IRigVMEditorAssetInterface>& InAsset,
 			const TSharedRef<FRigVMEdGraphNodeRegistry>& InEdGraphNodeRegistry,
 			TMap<FRigVMUnusedMemberCategory, TArray<FName>>& OutCategoryToUnusedMemberNamesMap);
 
@@ -46,7 +46,7 @@ namespace UE::RigVMEditor
 		/** Removes members */
 		template <typename TRigVMNode> requires ConceptTypeSupportsRemoveUnusedMembers<TRigVMNode>
 		void RemoveMembers(
-			const TScriptInterface<IRigVMAssetInterface>& Asset, 
+			const TScriptInterface<IRigVMEditorAssetInterface>& Asset, 
 			const TArray<FName>& MemberNamesToRemove);
 	}
 
@@ -59,7 +59,7 @@ namespace UE::RigVMEditor
 	 */
 	template <typename TRigVMNode> requires ConceptTypeSupportsRemoveUnusedMembers<TRigVMNode>
 	void RemoveUnusedMembersFromAsset(
-		const TScriptInterface<IRigVMAssetInterface>& Asset,
+		const TScriptInterface<IRigVMEditorAssetInterface>& Asset,
 		const FText& TransactionText = FText::GetEmpty(),
 		const FText& AllMembersReferencedMessage = FText::GetEmpty())
 	{

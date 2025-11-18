@@ -6,7 +6,7 @@
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
-class IRigVMAssetInterface;
+class IRigVMEditorAssetInterface;
 template <typename InInterfaceType> class TScriptInterface;
 
 namespace UE::RigVMEditor

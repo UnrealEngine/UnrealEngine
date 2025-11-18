@@ -119,25 +119,25 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 		TArray<TSharedPtr<IPinTypeSelectorFilter>> CustomPinTypeFilters = Delegates.GetCustomPinFilters();
 
 		STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::Construct(
-		   STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
-		   .ShowWires(false)
-		   .OnDragDetected(Delegates.OnDragDetected)
-		   .Content()
-		   [
-			   SNew(SHorizontalBox)
-			   +SHorizontalBox::Slot()
-				   .FillWidth(0.6f)
-				   .VAlign(VAlign_Center)
-				   .Padding(3.0f, 0.0f)
-				   [
-					   CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
-				   ]
+			STableRow<TSharedPtr<FRigVMEditorGraphExplorerTreeElement>>::FArguments()
+			.ShowWires(false)
+			.OnDragDetected(Delegates.OnDragDetected)
+			.Content()
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+					.FillWidth(0.6f)
+					.VAlign(VAlign_Center)
+					.Padding(3.0f, 0.0f)
+					[
+						CreateTextSlotWidget(InElement->Key, InTreeView->FilterText)
+					]
 
 				+SHorizontalBox::Slot()
-				   .FillWidth(0.4f)
-				   .HAlign(HAlign_Left)
-				   .VAlign(VAlign_Center)
-				   [
+					.FillWidth(0.4f)
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					[
 						SNew(SPinTypeSelector, FGetPinTypeTree::CreateUObject(GetDefault<UEdGraphSchema_K2>(), &UEdGraphSchema_K2::GetVariableTypeTree))
 						.Schema(GetDefault<URigVMEdGraphSchema>())
 						.TargetPinType_Lambda([this, InElement]() { return Delegates.GetVariablePinType(InElement->Key); })
@@ -145,47 +145,47 @@ void SRigVMEditorGraphExplorerItem::Construct(const FArguments& InArgs,
 						.TypeTreeFilter(ETypeTreeFilter::None)
 						.SelectorType(SPinTypeSelector::ESelectorType::Partial)
 						.CustomFilters(CustomPinTypeFilters)
-				   ]
+					]
 
 				+SHorizontalBox::Slot()
-				   .AutoWidth()
-				   .Padding(FMargin(6.0f, 0.0f, 3.0f, 0.0f))
-				   .HAlign(HAlign_Right)
-				   .VAlign(VAlign_Center)
-				   [
-					   SNew(SBorder)
-					   .Padding(0.0f)
-					   .Visibility(InElement->Key.Type == ERigVMExplorerElementType::Variable ? EVisibility::Visible : EVisibility::Collapsed)
-					   .BorderImage(FStyleDefaults::GetNoBrush())
-					   [
-						   SNew(SCheckBox)
-						   .ToolTipText_Lambda([this, InElement]()
-						   {
-						   	FText ToolTipText = FText::GetEmpty();
-						   	if (Delegates.IsVariablePublic(InElement->Key.Name))
+					.AutoWidth()
+					.Padding(FMargin(6.0f, 0.0f, 3.0f, 0.0f))
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SBorder)
+						.Padding(0.0f)
+						.Visibility(InElement->Key.Type == ERigVMExplorerElementType::Variable ? EVisibility::Visible : EVisibility::Collapsed)
+						.BorderImage(FStyleDefaults::GetNoBrush())
+						[
+							SNew(SCheckBox)
+							.ToolTipText_Lambda([this, InElement]()
 							{
-								ToolTipText = LOCTEXT("VariablePrivacy_is_public_Tooltip", "Variable is public and is editable on each instance of this Blueprint.");
-							}
-							else
-							{
-								ToolTipText = LOCTEXT("VariablePrivacy_not_public_Tooltip", "Variable is not public and will not be editable on an instance of this Blueprint.");
-							}
-							return ToolTipText;
-						   })
-						   .OnCheckStateChanged_Lambda([this, InElement](ECheckBoxState) { Delegates.ToggleVariablePublic(InElement->Key.Name); })
-						   .IsChecked_Lambda([this, InElement]() { return Delegates.IsVariablePublic(InElement->Key.Name) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-						   .Style(FAppStyle::Get(), "TransparentCheckBox")
-						   [
-							   SNew(SImage)
-							   .Image_Lambda([this, InElement]()
-							   {
-								   if (Delegates.IsVariablePublic(InElement->Key.Name))
-								   {
-									   return FAppStyle::GetBrush( "Kismet.VariableList.HideForInstance" );
-								   }
-							   		return FAppStyle::GetBrush( "Kismet.VariableList.ExposeForInstance" );
-							   })
-							   .ColorAndOpacity(FSlateColor::UseForeground())
+								FText ToolTipText = FText::GetEmpty();
+								if (Delegates.IsVariablePublic(InElement->Key.Name))
+								{
+									ToolTipText = LOCTEXT("VariablePrivacy_is_public_Tooltip", "Variable is public and is editable on each instance of this Blueprint.");
+								}
+								else
+								{
+									ToolTipText = LOCTEXT("VariablePrivacy_not_public_Tooltip", "Variable is not public and will not be editable on an instance of this Blueprint.");
+								}
+								return ToolTipText;
+							})
+							.OnCheckStateChanged_Lambda([this, InElement](ECheckBoxState) { Delegates.ToggleVariablePublic(InElement->Key.Name); })
+							.IsChecked_Lambda([this, InElement]() { return Delegates.IsVariablePublic(InElement->Key.Name) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+							.Style(FAppStyle::Get(), "TransparentCheckBox")
+							[
+								SNew(SImage)
+								.Image_Lambda([this, InElement]()
+								{
+									if (Delegates.IsVariablePublic(InElement->Key.Name))
+									{
+										return FAppStyle::GetBrush( "Kismet.VariableList.ExposeForInstance" );
+									}
+									return FAppStyle::GetBrush( "Kismet.VariableList.HideForInstance" );
+								})
+								.ColorAndOpacity(FSlateColor::UseForeground())
 						   ]
 					   ]
 				   ]
@@ -321,29 +321,26 @@ FText SRigVMEditorGraphExplorerItem::GetDisplayText() const
 FText SRigVMEditorGraphExplorerItem::GetItemTooltip() const
 {
 	FText Tooltip;
-	if (!WeakExplorerElement.IsValid())
+	if (TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Element = WeakExplorerElement.Pin())
 	{
-		return Tooltip;
-	}
-	TSharedPtr<FRigVMEditorGraphExplorerTreeElement> Element = WeakExplorerElement.Pin();
-
-	switch (Element->Key.Type)
-	{
+		switch (Element->Key.Type)
+		{
 		case ERigVMExplorerElementType::Graph:
-		{
-			return Delegates.GetGraphTooltip(Element->Key.Name);
-		}
+			{
+				return Delegates.GetGraphTooltip(Element->Key.Name);
+			}
 		case ERigVMExplorerElementType::Function:
-		{
-			return Delegates.GetFunctionTooltip(Element->Key.Name);
-		}
+			{
+				return Delegates.GetFunctionTooltip(Element->Key.Name);
+			}
 		case ERigVMExplorerElementType::Variable:
-		{
-			return Delegates.GetVariableTooltip(Element->Key.Name);
-		}
+			{
+				return Delegates.GetVariableTooltip(Element->Key.Name);
+			}
 		case ERigVMExplorerElementType::Event:
-		{
-			return Delegates.GetEventDisplayName(Element->Key.Name);
+			{
+				return Delegates.GetEventDisplayName(Element->Key.Name);
+			}
 		}
 	}
 	

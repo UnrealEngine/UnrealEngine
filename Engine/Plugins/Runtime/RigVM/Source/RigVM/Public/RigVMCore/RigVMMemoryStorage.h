@@ -10,6 +10,7 @@
 #include "Misc/AssertionMacros.h"
 #include "RigVMMemoryCommon.h"
 #include "RigVMDefines.h"
+#include "RigVMPropertyBag.h"
 #if UE_RIGVM_DEBUG_EXECUTION
 #include "RigVMModule.h"
 #endif
@@ -999,74 +1000,7 @@ private:
 	friend struct TRigVMLazyValueBase;
 	friend class URigVMMemoryStorage;
 	friend struct FRigVMMemoryStorageStruct;
-};
-
-//////////////////////////////////////////////////////////////////////////////
-/// Property Management
-//////////////////////////////////////////////////////////////////////////////
-
-/**
- * The property description is used to provide all required information
- * to create a property for the memory storage class.
- */
-struct FRigVMPropertyDescription
-{
-public:
-	
-	// The name of the property to create
-	FName Name;
-
-	// The property to base a new property off of
-	const FProperty* Property;
-
-	// The complete CPP type to base a new property off of (for ex: 'TArray<TArray<FVector>>')
-	FString CPPType;
-
-	// The tail CPP Type object, for example the UScriptStruct for a struct 
-	UObject* CPPTypeObject;
-
-	// A list of containers to use for this property, for example [Array, Array]
-	TArray<EPinContainerType> Containers;
-
-	// The default value to use for this property (for example: '(((X=1.000000, Y=2.000000, Z=3.000000)))')
-	FString DefaultValue;
-
-	// Default constructor
-	FRigVMPropertyDescription()
-		: Name(NAME_None)
-		, Property(nullptr)
-		, CPPType()
-		, CPPTypeObject(nullptr)
-		, Containers()
-		, DefaultValue()
-	{}
-
-	// Constructor from an existing property
-	RIGVM_API FRigVMPropertyDescription(const FProperty* InProperty, const FString& InDefaultValue, const FName& InName = NAME_None);
-
-	// Constructor from complete data
-	RIGVM_API FRigVMPropertyDescription(const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue);
-
-	// Returns a sanitized, valid name to use for a new property 
-	static RIGVM_API FName SanitizeName(const FName& InName);
-
-	// Sanitizes a name using a string ref, creating a valid name to use for a new property 
-	static RIGVM_API void SanitizeName(FString& InString);
-
-	// Sanitize the name of this description in line
-	RIGVM_API void SanitizeName();
-
-	// Returns true if this property description is valid
-	bool IsValid() const { return !Name.IsNone(); }
-
-	// Returns the CPP type of the tail property, for ex: '[2].Translation' it is 'FVector'
-	RIGVM_API FString GetTailCPPType() const;
-
-private:
-	
-	static const inline TCHAR* ArrayPrefix = TEXT("TArray<");
-	static const inline TCHAR* MapPrefix = TEXT("TMap<");
-	static const inline TCHAR* ContainerSuffix = TEXT(">");
+	friend struct FRigVMMemoryStorageStruct;
 };
 
 /**

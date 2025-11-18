@@ -38,10 +38,10 @@ void FRigVMLegacyEditor::CreateEditorToolbar()
 	}
 }
 
-void FRigVMLegacyEditor::CommonInitialization(const TArray<FRigVMAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
+void FRigVMLegacyEditor::CommonInitialization(const TArray<FRigVMEditorAssetInterfacePtr>& InitBlueprints, bool bShouldOpenInDefaultsMode)
 {
 	TArray<UBlueprint*> Blueprints;
-	Algo::Transform(InitBlueprints, Blueprints, [](FRigVMAssetInterfacePtr In)
+	Algo::Transform(InitBlueprints, Blueprints, [](FRigVMEditorAssetInterfacePtr In)
 	{
 		return Cast<UBlueprint>(In->GetObject());
 	});

@@ -1,0 +1,1018 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RigVMRuntimeAsset.h"
+#include "RigVMCore/RigVM.h"
+#include "RigVMHost.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMExternalDependency.h"
+#include "RigVMCompiler/RigVMCompiler.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "RigVMSettings.h"
+#include "Blueprint/BlueprintExtension.h"
+#include "UObject/AssetRegistryTagsContext.h"
+#if WITH_EDITOR
+#include "HAL/CriticalSection.h"
+#include "Kismet2/CompilerResultsLog.h"
+#endif
+
+#include "RigVMEditorAsset.generated.h"
+
+#define UE_API RIGVMDEVELOPER_API
+
+#if WITH_EDITOR
+class URigVMEdGraph;
+class UEdGraphPin;
+class IRigVMEditorModule;
+namespace UE::RigVM::Editor::Tools
+{
+	class FFilterByAssetTag;
+}
+#endif
+struct FEndLoadPackageContext;
+struct FRigVMMemoryStorageStruct;
+struct FGuardSkipDirtyBlueprintStatus;
+
+class URigVMEditorAssetInterface;
+class IRigVMEditorAssetInterface;
+typedef TScriptInterface<IRigVMEditorAssetInterface> FRigVMEditorAssetInterfacePtr;
+
+using IRigVMAssetInterface = IRigVMEditorAssetInterface;
+using URigVMAssetInterface = URigVMEditorAssetInterface;
+using FRigVMAssetInterfacePtr = FRigVMEditorAssetInterfacePtr;
+
+DECLARE_EVENT_ThreeParams(IRigVMEditorAssetInterface, FOnRigVMCompiledEvent, UObject*, URigVM*, FRigVMExtendedExecuteContext&);
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMRefreshEditorEvent, FRigVMEditorAssetInterfacePtr);
+DECLARE_EVENT_FourParams(IRigVMEditorAssetInterface, FOnRigVMVariableDroppedEvent, UObject*, FProperty*, const FVector2D&, const FVector2D&);
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMExternalVariablesChanged, const TArray<FRigVMExternalVariable>&);
+DECLARE_EVENT_TwoParams(IRigVMEditorAssetInterface, FOnRigVMNodeDoubleClicked, FRigVMEditorAssetInterfacePtr, URigVMNode*);
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMGraphImported, UEdGraph*);
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMPostEditChangeChainProperty, FPropertyChangedChainEvent&);
+DECLARE_EVENT_FourParams(IRigVMEditorAssetInterface, FOnRigVMLocalizeFunctionDialogRequested, FRigVMGraphFunctionIdentifier&, URigVMController*, IRigVMGraphFunctionHost*, bool);
+DECLARE_EVENT_ThreeParams(IRigVMEditorAssetInterface, FOnRigVMReportCompilerMessage, EMessageSeverity::Type, UObject*, const FString&);
+DECLARE_DELEGATE_RetVal_FourParams(FRigVMController_BulkEditResult, FRigVMOnBulkEditDialogRequestedDelegate, FRigVMEditorAssetInterfacePtr, URigVMController*, URigVMLibraryNode*, ERigVMControllerBulkEditType);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FRigVMOnBreakLinksDialogRequestedDelegate, TArray<URigVMLink*>);
+DECLARE_DELEGATE_RetVal_OneParam(TRigVMTypeIndex, FRigVMOnPinTypeSelectionRequestedDelegate, const TArray<TRigVMTypeIndex>&);
+DECLARE_EVENT(IRigVMEditorAssetInterface, FOnRigVMBreakpointAdded);
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMRequestInspectObject, const TArray<UObject*>& );
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMRequestInspectMemoryStorage, const TArray<FRigVMMemoryStorageStruct*>&);
+DECLARE_EVENT_OneParam( IRigVMEditorAssetInterface, FOnRigVMAssetChangedEvent, class UObject * );
+DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMSetObjectBeingDebugged, UObject* /*InDebugObj*/);
+
+USTRUCT()
+struct UE_API FRigVMPythonSettings
+{
+	GENERATED_BODY();
+
+	FRigVMPythonSettings()
+	{
+	}
+};
+
+UENUM(BlueprintType)
+enum class ERigVMTagDisplayMode : uint8
+{
+	None = 0,
+	All = 0x001,
+	DeprecationOnly = 0x002,
+	Last = DeprecationOnly UMETA(Hidden), 
+};
+
+USTRUCT(MinimalAPI)
+struct FRigVMEdGraphDisplaySettings
+{
+	GENERATED_BODY();
+
+	UE_API FRigVMEdGraphDisplaySettings();
+	UE_API ~FRigVMEdGraphDisplaySettings();
+
+	// When enabled shows the first node instruction index
+	// matching the execution stack window.
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	bool bShowNodeInstructionIndex;
+
+	// When enabled shows the node counts both in the graph view as
+	// we as in the execution stack window.
+	// The number on each node represents how often the node has been run.
+	// Keep in mind when looking at nodes in a function the count
+	// represents the sum of all counts for each node based on all
+	// references of the function currently running.
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	bool bShowNodeRunCounts;
+
+	// A lower limit for counts for nodes used for debugging.
+	// Any node lower than this count won't show the run count.
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	int32 NodeRunLowerBound;
+
+	// A upper limit for counts for nodes used for debugging.
+	// If a node reaches this count a warning will be issued for the
+	// node and displayed both in the execution stack as well as in the
+	// graph. Setting this to <= 1 disables the warning.
+	// Note: The count limit doesn't apply to functions / collapse nodes.
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	int32 NodeRunLimit;
+
+	// The duration in microseconds of the fastest instruction / node
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings", transient, meta = (EditCondition = "!bAutoDetermineRange"))
+	double MinMicroSeconds;
+
+	// The duration in microseconds of the slowest instruction / node
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings", transient, meta = (EditCondition = "!bAutoDetermineRange"))
+	double MaxMicroSeconds;
+
+	// The total duration of the last execution of the rig
+	UPROPERTY(VisibleAnywhere, Category = "Graph Display Settings", transient)
+	double TotalMicroSeconds;
+
+	// If you set this to more than 1 the results will be averaged across multiple frames
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings", meta = (UIMin=1, UIMax=256))
+	int32 AverageFrames;
+
+	TArray<double> MinMicroSecondsFrames;
+	TArray<double> MaxMicroSecondsFrames;
+	TArray<double> TotalMicroSecondsFrames;
+
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	bool bAutoDetermineRange;
+
+	UPROPERTY(transient)
+	double LastMinMicroSeconds;
+
+	UPROPERTY(transient)
+	double LastMaxMicroSeconds;
+
+	// The color of the fastest instruction / node
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	FLinearColor MinDurationColor;
+
+	// The color of the slowest instruction / node
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	FLinearColor MaxDurationColor;
+
+	// The color of the slowest instruction / node
+	UPROPERTY(EditAnywhere, Category = "Graph Display Settings")
+	ERigVMTagDisplayMode TagDisplayMode;
+
+	UE_API void SetTotalMicroSeconds(double InTotalMicroSeconds);
+	UE_API void SetLastMinMicroSeconds(double InMinMicroSeconds);
+	UE_API void SetLastMaxMicroSeconds(double InMaxMicroSeconds);
+	UE_API double AggregateAverage(TArray<double>& InFrames, double InPrevious, double InNext) const;
+};
+
+UINTERFACE(MinimalAPI, BlueprintType)
+class URigVMEditorAssetInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IRigVMEditorAssetInterface 
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+	
+public:
+	UE_API static FRigVMEditorAssetInterfacePtr GetInterfaceOuter(const UObject* InObject);
+
+	UE_API TScriptInterface<IRigVMRuntimeAssetInterface> GetRuntimeAssetInterface() const;
+	
+	virtual UObject* GetObject() = 0;
+	const UObject* GetObject() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetObject(); }
+	UE_API bool IsBlueprintAsset() const;
+	UE_API virtual void BeginDestroy();
+
+	UE_API TScriptInterface<IRigVMClientHost> GetRigVMClientHost();
+	const TScriptInterface<IRigVMClientHost> GetRigVMClientHost() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetRigVMClientHost(); }
+
+	FRigVMClient* GetRigVMClient() { return GetRigVMClientHost()->GetRigVMClient(); }
+	const FRigVMClient* GetRigVMClient() const { return GetRigVMClientHost()->GetRigVMClient(); }
+	UE_API void RequestClientHostRigVMInit();
+	
+	static inline const FLazyName RigVMPanelNodeFactoryName = FLazyName(TEXT("FRigVMEdGraphPanelNodeFactory"));
+	static inline const FLazyName RigVMPanelPinFactoryName = FLazyName(TEXT("FRigVMEdGraphPanelPinFactory"));
+
+	virtual void GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const = 0;
+	virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const = 0;
+	virtual bool IsRegeneratingOnLoad() const = 0;
+
+	UE_API virtual FOnRigVMPreVariablesChanged& OnPreVariablesChanged();
+	UE_API virtual FOnRigVMPostVariablesChanged& OnPostVariablesChanged();
+	virtual FProperty* FindGeneratedPropertyByName(const FName& InName) = 0;
+	virtual const FProperty* FindGeneratedPropertyByName(const FName& InName) const { return const_cast<IRigVMEditorAssetInterface*>(this)->FindGeneratedPropertyByName(InName); }
+	virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString()) = 0;
+	virtual FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) = 0;
+	virtual bool RemoveMemberVariable(const FName& InName) = 0;
+	virtual bool BulkRemoveMemberVariables(const TArray<FName>& InNames) = 0;
+	virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName) = 0;
+	virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) = 0;
+	virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) = 0;
+	virtual FText GetVariableTooltip(const FName& InName) const = 0;
+	virtual FString GetVariableCategory(const FName& InName) = 0;
+	virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) = 0;
+	virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) = 0;
+	virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) = 0; 
+	virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) = 0; 
+	virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) = 0; 
+	virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) = 0; 
+	virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) = 0; 
+	virtual FString OnCopyVariable(const FName& InName) const = 0;
+	virtual bool OnPasteVariable(const FString& InText) = 0;
+	
+	virtual UObject* GetObjectBeingDebugged() = 0;
+	virtual UObject* GetObjectBeingDebugged() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetObjectBeingDebugged(); }
+	virtual const FString& GetObjectBeingDebuggedPath() const = 0;
+	virtual TArray<UObject*> GetArchetypeInstances(bool bIncludeCDO, bool bIncludeDerivedClass) const = 0;
+	virtual UWorld* GetWorldBeingDebugged() const = 0;
+	virtual void SetWorldBeingDebugged(UWorld* NewWorld) = 0;
+	virtual ERigVMAssetStatus GetAssetStatus() const = 0;
+	virtual bool IsUpToDate() const = 0;
+	virtual UClass* GetRigVMGeneratedClass() = 0;
+	virtual const UClass* GetRigVMGeneratedClass() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetRigVMGeneratedClass(); }
+	virtual URigVM* GetVM(bool bCreateIfNeeded) const = 0;
+	
+	UE_API virtual bool ExportGraphToText(UEdGraph* InEdGraph, FString& OutText);
+	UE_API virtual bool TryImportGraphFromText(const FString& InClipboardText, UEdGraph** OutGraphPtr = nullptr);
+	UE_API virtual bool CanImportGraphFromText(const FString& InClipboardText);
+
+	UE_API virtual void RefreshAllNodes() ;
+
+	UE_API virtual void RecompileVM() ;
+	UE_API virtual void RecompileVMIfRequired() ;
+	UE_API virtual void RequestAutoVMRecompilation() ;
+	virtual void SetAutoVMRecompile(bool bAutoRecompile)  { bAutoRecompileVM = bAutoRecompile; }
+	virtual bool GetAutoVMRecompile() const  { return bAutoRecompileVM; }
+	UE_API virtual void IncrementVMRecompileBracket();
+	UE_API virtual void DecrementVMRecompileBracket();
+
+	UE_API virtual void SetObjectBeingDebugged(UObject* NewObject);
+	virtual FOnRigVMSetObjectBeingDebugged& OnSetObjectBeingDebugged()  { return SetObjectBeingDebuggedEvent; }
+
+	/** Returns the editor module to be used for this blueprint */
+	UE_API virtual IRigVMEditorModule* GetEditorModule() const;
+
+	/** Returns true if a given panel node factory is compatible this blueprint */
+	UE_API virtual const FLazyName& GetPanelNodeFactoryName() const;
+
+	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() = 0;
+	virtual const FRigVMRuntimeSettings& GetVMRuntimeSettings() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetVMRuntimeSettings();};
+	
+	
+	UE_API static void QueueCompilerMessageDelegate(const FOnRigVMReportCompilerMessage::FDelegate& InDelegate);
+	UE_API static void ClearQueuedCompilerMessageDelegates();
+
+	UE_API virtual FRigVMGraphModifiedEvent& OnModified();
+	UE_API FOnRigVMCompiledEvent& OnVMCompiled();
+
+	virtual FOnRigVMReportCompilerMessage& OnReportCompilerMessage()  { return ReportCompilerMessageEvent; }
+
+	/** Returns true if a given panel pin factory is compatible this blueprint */
+	UE_API virtual const FLazyName& GetPanelPinFactoryName() const;
+
+	virtual void AddPinWatch(UEdGraphPin* InPin) = 0;
+	virtual bool IsPinBeingWatched(const UEdGraphPin* InPin) const = 0;
+	virtual bool NodeContainsWatchedPins(const UEdGraphNode* InNode) const = 0;
+
+	TMap<FString, FRigVMOperand> PinToOperandMap;
+
+	/**
+	 * Sets the instruction index to exit early on 
+	 */
+	UE_API bool SetEarlyExitInstruction(URigVMNode* InNodeToExitEarlyAfter, int32 InInstruction = INDEX_NONE, bool bRequestHyperLink = false);
+
+	/**
+	 * Resets / removes the instruction index to exit early on 
+	 */
+	UE_API bool ResetEarlyExitInstruction(bool bResetCallstack = true);
+
+	/**
+	 * Toggles the preview here functionality based on the selection
+	 */
+	UE_API void TogglePreviewHere(const URigVMGraph* InGraph);
+
+	/**
+	 * Steps forward in a preview here session
+	 */
+	UE_API void PreviewHereStepForward();
+
+	/**
+	 * Returns true if we can step forward in a preview here session
+	 */
+	UE_API bool CanPreviewHereStepForward() const;
+
+	/**
+	 * Returns the instruction index of the currently selected node
+	 */
+	UE_API int32 GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const;
+
+	virtual FRigVMController_RequestJumpToHyperlinkDelegate& OnRequestJumpToHyperlink()  { return RequestJumpToHyperlink; };
+
+	/** Returns the settings defaults for this blueprint */
+	UE_API URigVMEditorSettings* GetRigVMEditorSettings() const;
+
+	UE_API virtual UEdGraph* GetEdGraph(const URigVMGraph* InModel) const;
+	UE_API virtual UEdGraph* GetEdGraph(const FString& InNodePath) const;
+	
+	UE_API void AddVariableSearchMetaDataInfo(const FName InVariableName, TArray<UBlueprintExtension::FSearchTagDataPair>& OutTaggedMetaData) const;
+
+	virtual FRigVMEdGraphDisplaySettings& GetRigGraphDisplaySettings() = 0;
+	virtual const FRigVMEdGraphDisplaySettings& GetRigGraphDisplaySettings() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetRigGraphDisplaySettings(); };
+	virtual FRigVMCompileSettings& GetVMCompileSettings() = 0;
+	virtual const FRigVMCompileSettings& GetVMCompileSettings() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetVMCompileSettings(); };
+	
+
+	UE_API virtual URigVMHost* GetDebuggedRigVMHost();
+
+	UE_API virtual URigVMGraph* GetFocusedModel() const;
+	UE_API virtual TArray<URigVMGraph*> GetAllModels() const;
+	UE_API virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const;
+	UE_API virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
+	UE_API virtual URigVMGraph* GetModel(const FString& InNodePath) const;
+	UE_API virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const;
+	UE_API virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr);
+	UE_API virtual URigVMController* GetController(const UEdGraph* InEdGraph) const;
+	UE_API virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph);
+	UE_API virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const;
+
+	virtual FOnRigVMLocalizeFunctionDialogRequested& OnRequestLocalizeFunctionDialog()  { return RequestLocalizeFunctionDialog; }
+	UE_API void BroadcastRequestLocalizeFunctionDialog(FRigVMGraphFunctionIdentifier InFunction, bool bForce = false);
+
+	UE_API const FCompilerResultsLog& GetCompileLog() const;
+	UE_API FCompilerResultsLog& GetCompileLog();
+	UE_API void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+
+	// Returns a list of dependencies of this blueprint.
+	// Dependencies are blueprints that contain functions used in this blueprint
+	UE_API TArray<IRigVMEditorAssetInterface*> GetDependencies(bool bRecursive = false) const;
+
+	// Returns a list of dependents as unresolved soft object pointers.
+	// A dependent is a blueprint which uses a function defined in this blueprint.
+	// This function is not recursive, since it avoids opening the asset.
+	// Use GetDependentBlueprints as an alternative.
+	UE_API TArray<FAssetData> GetDependentAssets() const;
+
+	// Returns a list of dependents as resolved blueprints.
+	// A dependent is a blueprint which uses a function defined in this blueprint.
+	// If bOnlyLoaded is false, this function loads the dependent assets and can introduce a large cost
+	// depending on the size / count of assets in the project.
+	UE_API TArray<IRigVMEditorAssetInterface*> GetDependentResolvedAssets(bool bRecursive = false, bool bOnlyLoaded = false) const;
+
+	UE_API void BroadcastRefreshEditor();
+	virtual FOnRigVMRefreshEditorEvent& OnRefreshEditor()  { return RefreshEditorEvent; }
+
+	UE_API FOnRigVMRequestInspectMemoryStorage& OnRequestInspectMemoryStorage();
+	UE_API void RequestInspectMemoryStorage(const TArray<FRigVMMemoryStorageStruct*>& InMemoryStorageStructs) const;
+
+	FOnRigVMPostEditChangeChainProperty& OnPostEditChangeChainProperty() { return PostEditChangeChainPropertyEvent; }
+	UE_API void BroadcastPostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent);
+	virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus = false) = 0;
+	virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr)) = 0;
+
+	UE_API virtual URigVMGraph* GetDefaultModel() const;
+	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() = 0;
+	virtual const TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetUberGraphs(); };
+
+	/** Enables or disables profiling for this asset */
+	UE_API void SetProfilingEnabled(const bool bEnabled);
+
+	/** Returns the names of the plugins required to be loaded for this asset to work */
+	virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const = 0;
+	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() = 0;
+	virtual FRigVMPropertyBag* GetVariablesPropertyBag() = 0;
+
+	virtual FRigVMVariant& GetAssetVariant() = 0;
+	virtual const FRigVMVariant& GetAssetVariant() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetAssetVariant(); }
+	virtual FRigVMVariantRef GetAssetVariantRef() const = 0;
+	
+protected:
+	IRigVMEditorAssetInterface() {}
+	UE_API IRigVMEditorAssetInterface(const FObjectInitializer& ObjectInitializer);
+
+	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() = 0;
+	
+	virtual void RemovePinWatch(UEdGraphPin* InPin) = 0;
+	virtual void ClearPinWatches() = 0;
+	virtual void ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task) = 0;
+	
+	virtual void SetAssetStatus(const ERigVMAssetStatus& InStatus) = 0;	
+	
+	virtual UClass* GetRigVMGeneratedClassPrototype() const = 0;
+	virtual UObject* GetDefaultsObject() = 0;
+	virtual void SetObjectBeingDebuggedSuper(UObject* NewObject) = 0;
+	virtual void SetUberGraphs(const TArray<TObjectPtr<UEdGraph>>& InGraphs) = 0;
+	virtual void PostTransactedSuper(const FTransactionObjectEvent& TransactionEvent) = 0;
+	virtual void ReplaceDeprecatedNodesSuper() = 0;
+	virtual void PreDuplicateSuper(FObjectDuplicationParameters& DupParams) = 0;
+	virtual void PostDuplicateSuper(bool bDuplicateForPIE) = 0;
+	virtual void GetAssetRegistryTagsSuper(FAssetRegistryTagsContext Context) const = 0;
+	virtual bool RequiresForceLoadMembersSuper(UObject* InObject) const = 0;
+	virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const = 0;
+	virtual FString GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const = 0;
+	virtual FRigVMExtendedExecuteContext* GetRigVMExtendedExecuteContext() = 0;
+	virtual void PreCompile() = 0;
+	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedStructGuidToPathName(bool bFromCDO) = 0;
+	virtual const TMap<FString, FSoftObjectPath>& GetUserDefinedStructGuidToPathName(bool bFromCDO) const {return const_cast<IRigVMEditorAssetInterface*>(this)->GetUserDefinedStructGuidToPathName(bFromCDO);}
+	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedEnumToPathName(bool bFromCDO) = 0;
+	virtual const TMap<FString, FSoftObjectPath>& GetUserDefinedEnumToPathName(bool bFromCDO) const {return const_cast<IRigVMEditorAssetInterface*>(this)->GetUserDefinedEnumToPathName(bFromCDO);}
+	virtual TSet<TObjectPtr<UObject>>& GetUserDefinedTypesInUse(bool bFromCDO) = 0;
+	virtual FCompilerResultsLog* GetCurrentMessageLog() const = 0;
+	virtual FRigVMDebugInfo& GetDebugInfo() = 0;
+	virtual TObjectPtr<URigVMEdGraph>& GetFunctionLibraryEdGraph() = 0;
+	virtual const TObjectPtr<URigVMEdGraph>& GetFunctionLibraryEdGraph() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetFunctionLibraryEdGraph(); }
+	virtual TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() = 0;
+	virtual const TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() const { return const_cast<IRigVMEditorAssetInterface*>(this)->GetFunctionGraphs();};
+	virtual bool& IsReferencedObjectPathsStored() = 0;
+	virtual void SetReferencedObjectPathsStored(bool bValue) { IsReferencedObjectPathsStored() = bValue; }
+	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() = 0;
+	virtual TArray<FName> GetSupportedEventNames() = 0;
+	virtual void UpdateSupportedEventNames() = 0;
+	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() = 0;
+	virtual void NotifyGraphRenamedSuper(class UEdGraph* Graph, FName OldName, FName NewName) = 0;
+	virtual URigVMHost* CreateRigVMHostSuper(UObject* InOuter) = 0;
+	virtual void AddUbergraphPage(URigVMEdGraph* RigVMEdGraph) = 0;
+	virtual void AddLastEditedDocument(URigVMEdGraph* RigVMEdGraph) = 0;
+	virtual void Compile() = 0;
+	virtual FCompilerResultsLog CompileBlueprint() = 0;
+	virtual void PostEditChangeBlueprintActors() = 0;
+	virtual bool SplitAssetVariant() = 0;
+	virtual bool JoinAssetVariant(const FGuid& InGuid) = 0;
+	virtual TArray<FRigVMVariantRef> GetMatchingVariants() const = 0;
+	virtual void SerializeSuper(FArchive& Ar) = 0;
+	virtual void PostSerialize(FArchive& Ar) = 0;
+
+
+	// Interface to URigVMExternalDependencyManager
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMClient* InClient) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionStore* InFunctionStore) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionData* InFunction) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMGraphFunctionHeader* InHeader) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const FRigVMFunctionCompilationData* InCompilationData) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMGraph* InGraph) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMNode* InNode) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const URigVMPin* InPin) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UStruct* InStruct) const;
+	UE_API void CollectExternalDependencies(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UEnum* InEnum) const;
+	UE_API void CollectExternalDependenciesForCPPTypeObject(TArray<FRigVMExternalDependency>& OutDependencies, const FName& InCategory, const UObject* InObject) const;
+	// end of Interface to URigVMExternalDependencyManager
+
+	UE_API void CommonInitialization(const FObjectInitializer& ObjectInitializer);
+	
+	UE_API void InitializeModelIfRequired(bool bRecompileVM = true);
+
+
+	UE_API void SerializeImpl(FArchive& Ar);
+
+
+	
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext);
+	UE_API virtual void PostLoad();
+	UE_API static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	virtual bool IsPostLoadThreadSafe() const { return false; }
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent);
+	UE_API virtual void ReplaceDeprecatedNodes();
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams);
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE);
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
+	
+	
+	UE_API virtual bool RequiresForceLoadMembers(UObject* InObject) const;
+
+	// UObject interface
+	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent);
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName);
+	/** Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. */
+	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+
+	//  --- IRigVMClientHost interface Start---
+	UE_API virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const;
+	UE_API virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const;
+	UE_API virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath);
+	UE_API virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath);
+	UE_API virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath);
+	UE_API virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure);
+
+
+	UE_API void GenerateUserDefinedDependenciesData(FRigVMExtendedExecuteContext& Context);
+
+	
+
+	// this is needed since even after load
+	// model data can change while the RigVM BP is not opened
+	// for example, if a user defined struct changed after BP load,
+	// any pin that references the struct needs to be regenerated
+	UE_API virtual void RefreshAllModels(ERigVMLoadType InLoadType = ERigVMLoadType::PostLoad);
+
+	// RigVMRegistry changes can be triggered when new user defined types(structs/enums) are added/removed
+	// in which case we have to refresh the model
+	UE_API virtual void OnRigVMRegistryChanged();
+
+	UE_API void RequestRigVMInit() const;
+	
+
+	UE_API virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo = true);
+
+	UE_API virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	UE_API virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
+	UE_API virtual FRigVMGetFocusedGraph& OnGetFocusedGraph();
+	UE_API virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const;
+
+
+	UE_API virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName);
+
+	virtual void SetupPinRedirectorsForBackwardsCompatibility() {};
+
+	
+
+	UE_API virtual bool IsFunctionPublic(const FName& InFunctionName) const;
+	UE_API virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true);
+
+	UE_API virtual void RenameGraph(const FString& InNodePath, const FName& InNewName);
+
+	//  --- IRigVMClientHost interface End ---
+
+	//  --- IRigVMExternalDependencyManager interface Start ---
+
+	UE_API virtual TArray<FRigVMExternalDependency> GetExternalDependenciesForCategory(const FName& InCategory) const;
+	
+	//  --- IRigVMExternalDependencyManager interface End ---
+
+
+	virtual FOnRigVMRequestInspectObject& OnRequestInspectObject() { return OnRequestInspectObjectEvent; }
+	void RequestInspectObject(const TArray<UObject*>& InObjects) { OnRequestInspectObjectEvent.Broadcast(InObjects); }
+
+	
+
+	UE_API URigVMGraph* GetTemplateModel(bool bIsFunctionLibrary = false);
+	UE_API URigVMController* GetTemplateController(bool bIsFunctionLibrary = false);
+
+
+	
+
+	
+
+	mutable TArray<UObject::FAssetRegistryTag> CachedAssetTags;
+	TArray<TPair<TWeakObjectPtr<URigVMNode>,int32>> LastPreviewHereNodes;
+	
+
+	bool bSuspendModelNotificationsForSelf;
+	bool bSuspendAllNotifications;
+
+	UE_API void RebuildGraphFromModel();
+
+	UE_API URigVMHost* CreateRigVMHostImpl();
+	
+
+	UE_API virtual TArray<UStruct*> GetAvailableRigVMStructs() const;
+
+	UE_API FRigVMVariantRef GetAssetVariantRefImpl() const;
+
+	/** Resets the asset's guid to a new one and splits it from the former variant set */
+	UE_API bool SplitAssetVariantImpl();
+
+	/** Merges the asset's guid with a provided one to join the variant set */
+	UE_API bool JoinAssetVariantImpl(const FGuid& InGuid);
+
+	UE_API TArray<FRigVMVariantRef> GetMatchingVariantsImpl() const;
+
+	
+
+	bool bAutoRecompileVM;
+
+	bool bVMRecompilationRequired;
+
+	bool bIsCompiling;
+
+	int32 VMRecompilationBracket;
+	
+	bool bSkipDirtyBlueprintStatus;
+
+	FRigVMGraphModifiedEvent ModifiedEvent;
+	UE_API void Notify(ERigVMGraphNotifType InNotifType, UObject* InSubject);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+
+	FOnRigVMAssetChangedEvent ChangedEvent;
+	virtual FOnRigVMAssetChangedEvent& OnChanged()  { return ChangedEvent; }
+
+	FOnRigVMSetObjectBeingDebugged SetObjectBeingDebuggedEvent;
+	
+	
+	UE_API void ReplaceFunctionIdentifiers(const FString& OldAssetPath, const FString& NewAssetPath);
+
+	FOnRigVMRefreshEditorEvent RefreshEditorEvent;
+	FOnRigVMVariableDroppedEvent VariableDroppedEvent;
+
+	UE_API void SuspendNotifications(bool bSuspendNotifs);
+	
+	virtual FOnRigVMVariableDroppedEvent& OnVariableDropped()  { return VariableDroppedEvent; }
+
+
+	FOnRigVMCompiledEvent VMCompiledEvent;
+
+	virtual void PathDomainSpecificContentOnLoad() {}
+	UE_API virtual void PatchBoundVariables();
+	UE_API virtual void PatchVariableNodesWithIncorrectType();
+	virtual void PatchParameterNodesOnLoad() {}
+	UE_API virtual void PatchLinksWithCast();
+	UE_API virtual void GetBackwardsCompatibilityPublicFunctions(TArray<FName> &BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders);
+
+	UE_API virtual void CreateMemberVariablesOnLoad();
+	UE_API virtual void PatchVariableNodesOnLoad();
+	TMap<FName, int32> AddedMemberVariableMap;
+
+	UE_API void PropagateRuntimeSettingsFromBPToInstances();
+	UE_API void InitializeArchetypeInstances();
+
+	UE_API void HandlePackageDone(const FEndLoadPackageContext& Context);
+
+	UE_API virtual void HandlePackageDone();
+
+	/** Our currently running rig vm instance */
+	virtual TObjectPtr<URigVMHost>& GetEditorHost() = 0;
+
+	// RigVMBP, once end-loaded, will inform other RigVM-Dependent systems that Host instances are ready.
+	UE_API void BroadcastRigVMPackageDone();
+
+	// Previously some memory classes were parented to the asset object
+	// however it is no longer supported since classes are now identified 
+	// with only package name + class name, see FTopLevelAssetPath
+	// this function removes those deprecated class.
+	// new classes should be created by RecompileVM and parented to the Package
+	// during PostLoad
+	UE_API void RemoveDeprecatedVMMemoryClass();
+
+	// During load, we do not want the GC to destroy the generator classes until all URigVMMemoryStorage objects
+	// are loaded, so we need to keep a pointer to the classes. These pointers will be removed on PreSave so that the
+	// GC can do its work.
+	TArray<TObjectPtr<URigVMMemoryStorageGeneratorClass>> OldMemoryStorageGeneratorClasses;
+
+	FOnRigVMExternalVariablesChanged& OnExternalVariablesChanged() { return ExternalVariablesChangedEvent; }
+
+	UE_API virtual void OnVariableAdded(const FName& InVarName);
+	UE_API virtual void OnVariableRemoved(const FName& InVarName);
+	UE_API virtual void OnVariableRenamed(const FName& InOldVarName, const FName& InNewVarName);
+	UE_API virtual void OnVariableTypeChanged(const FName& InVarName, FEdGraphPinType InOldPinType, FEdGraphPinType InNewPinType);
+
+	UE_API FName AddAssetVariableFromPinType(const FName& InName, const FEdGraphPinType& InType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = FString());
+	
+	virtual FOnRigVMNodeDoubleClicked& OnNodeDoubleClicked()  { return NodeDoubleClickedEvent; }
+	UE_API void BroadcastNodeDoubleClicked(URigVMNode* InNode);
+
+	virtual FOnRigVMGraphImported& OnGraphImported()  { return GraphImportedEvent; }
+	UE_API void BroadcastGraphImported(UEdGraph* InGraph);
+
+	
+
+	
+	virtual FRigVMOnBulkEditDialogRequestedDelegate& OnRequestBulkEditDialog()  { return RequestBulkEditDialog; }
+
+	virtual FRigVMOnBreakLinksDialogRequestedDelegate& OnRequestBreakLinksDialog()  { return RequestBreakLinksDialog; }
+
+	virtual FRigVMOnPinTypeSelectionRequestedDelegate& OnRequestPinTypeSelectionDialog()  { return RequestPinTypeSelectionDialog; }
+
+	
+
+	
+	UE_API void BroadCastReportCompilerMessage(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
+
+	
+	FOnRigVMExternalVariablesChanged ExternalVariablesChangedEvent;
+	UE_API void BroadcastExternalVariablesChangedEvent();
+
+	FOnRigVMNodeDoubleClicked NodeDoubleClickedEvent;
+	FOnRigVMGraphImported GraphImportedEvent;
+	FOnRigVMPostEditChangeChainProperty PostEditChangeChainPropertyEvent;
+	FOnRigVMLocalizeFunctionDialogRequested RequestLocalizeFunctionDialog;
+	FOnRigVMReportCompilerMessage ReportCompilerMessageEvent;
+	FRigVMOnBulkEditDialogRequestedDelegate RequestBulkEditDialog;
+	FRigVMOnBreakLinksDialogRequestedDelegate RequestBreakLinksDialog;
+	FRigVMOnPinTypeSelectionRequestedDelegate RequestPinTypeSelectionDialog;
+	FRigVMController_RequestJumpToHyperlinkDelegate RequestJumpToHyperlink;
+
+	UE_API UEdGraph* CreateEdGraph(URigVMGraph* InModel, bool bForce = false);
+	UE_API bool RemoveEdGraph(URigVMGraph* InModel);
+	UE_API void DestroyObject(UObject* InObject);
+	UE_API void CreateEdGraphForCollapseNodeIfNeeded(URigVMCollapseNode* InNode, bool bForce = false);
+	UE_API bool RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify = false);
+
+	FCompilerResultsLog CompileLog;
+	
+	UE_API TArray<IRigVMGraphFunctionHost*> GetReferencedFunctionHosts(bool bForceLoad) const;
+
+	FOnRigVMRequestInspectObject OnRequestInspectObjectEvent;
+	FOnRigVMRequestInspectMemoryStorage OnRequestInspectMemoryStorageEvent;
+
+	UE_API TArray<FRigVMReferenceNodeData> GetReferenceNodeData() const;
+	UE_API virtual void SetupDefaultObjectDuringCompilation(URigVMHost* InCDO);
+
+
+	static FSoftObjectPath PreDuplicateAssetPath;
+	static FSoftObjectPath PreDuplicateHostPath;
+	UE_API static TArray<FRigVMEditorAssetInterfacePtr> sCurrentlyOpenedRigVMBlueprints;
+
+	UE_API void MarkDirtyDuringLoad();
+
+	UE_API bool IsMarkedDirtyDuringLoad() const;
+
+	bool bDirtyDuringLoad;
+	bool bErrorsDuringCompilation;
+	bool bSuspendPythonMessagesForRigVMClient;
+	bool bMarkBlueprintAsStructurallyModifiedPending;
+
+	
+
+	static FCriticalSection QueuedCompilerMessageDelegatesMutex;
+	static TArray<FOnRigVMReportCompilerMessage::FDelegate> QueuedCompilerMessageDelegates;
+
+
+
+#endif
+public:
+
+protected:
+	
+
+	friend class IControlRigEditorAssetInterface;
+	friend class FRigVMBlueprintCompilerContext;
+	friend class FRigVMLegacyEditor;
+	friend class FRigVMNewEditor;
+	friend class FRigVMEditorBase;
+	friend class FRigVMEditorModule;
+	friend class URigVMEdGraphSchema;
+	friend struct FRigVMEdGraphSchemaAction_PromoteToVariable;
+	friend class URigVMBuildData;
+	friend class FRigVMVariantDetailCustomization;
+	friend class FRigVMTreeAssetVariantFilter;
+	friend class FRigVMTreePackageNode;
+	friend class SRigVMGraphNode;
+	friend struct FGuardSkipDirtyBlueprintStatus;
+	friend class SRigModuleAssetBrowser;
+	friend class UE::RigVM::Editor::Tools::FFilterByAssetTag;
+	friend class UEngineTestControlRig;
+	friend class SRigCurveContainer;
+	friend class SRigHierarchy;
+	friend class FControlRigBaseEditor;
+};
+
+UCLASS(MinimalAPI, BlueprintType)
+class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, public IRigVMClientHost
+{
+	GENERATED_UCLASS_BODY()
+
+	UPROPERTY()
+	FRigVMClient RigVMClient;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UEdGraph>> RootEdGraphs;
+
+	UPROPERTY()
+	FRigVMEdGraphDisplaySettings GraphDisplaySettings;
+
+	UPROPERTY()
+	FRigVMCompileSettings CompileSettings;
+
+	/** Asset searchable information function references in this rig */
+	UPROPERTY(AssetRegistrySearchable)
+	TArray<FRigVMReferenceNodeData> FunctionReferenceNodeData;
+
+	/** Set of documents that were being edited in this blueprint, so we can open them right away */
+	UPROPERTY()
+	TArray<struct FEditedDocumentInfo> LastEditedDocuments;
+
+	FRigVMDebugInfo DebugInfo;
+
+	/** If this asset is currently being compiled, the CurrentMessageLog will be the log currently being used to send logs to. */
+	TUniquePtr<FCompilerResultsLog> CurrentMessageLog;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<URigVMEdGraph> FunctionLibraryEdGraph;
+
+	/** Set of functions implemented for this class graphically */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UEdGraph>> FunctionGraphs;
+
+	TArray<UEdGraphPin*> WatchedPin;
+
+	UPROPERTY()
+	bool bReferencedObjectPathsStored;
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> ReferencedObjectPaths;
+
+	/** Current object being debugged for this blueprint */
+	TWeakObjectPtr< UObject > CurrentObjectBeingDebugged;
+
+	/** Raw path of object to be debugged, this might have been spawned inside a specific PIE level so is not stored as an object path type */
+	FString ObjectPathToDebug;
+
+	/** Current world being debugged for this blueprint */
+	TWeakObjectPtr< class UWorld > CurrentWorldBeingDebugged;
+
+	/** Our currently running rig vm instance */
+	// Declaring these transient properties here instead of the IRigVMEditorAssetInterface class in order to have them as UPROPERTY, to avoid having stale pointers when GC happens
+	UPROPERTY(transient)
+	TObjectPtr<URigVMHost> EditorHost = nullptr;
+#endif
+
+	UE_API URigVMEditorAsset();
+
+	UE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	UE_API virtual void PostLoad() override;
+	virtual bool IsPostLoadThreadSafe() const override { return IRigVMEditorAssetInterface::IsPostLoadThreadSafe(); }
+	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void BeginDestroy() override;
+
+#if WITH_EDITORONLY_DATA
+	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass) { IRigVMEditorAssetInterface::DeclareConstructClasses(OutConstructClasses, SpecificSubclass); }
+#endif
+
+	virtual UObject* GetObject() override { return this; }
+	UE_API virtual void GetAllEdGraphs(TArray<UEdGraph*>& Graphs) const override;
+	UE_API virtual TArray<FRigVMGraphVariableDescription> GetAssetVariables() const override;
+	virtual bool IsRegeneratingOnLoad() const override { return false; }
+	UE_API virtual FProperty* FindGeneratedPropertyByName(const FName& InName) override;
+	UE_API virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString()) override;
+	UE_API virtual FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) override;
+	UE_API virtual bool RemoveMemberVariable(const FName& InName) override;
+	UE_API virtual bool BulkRemoveMemberVariables(const TArray<FName>& InNames) override;
+	UE_API virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName) override;
+	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) override;
+	UE_API virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) override;
+	UE_API virtual FText GetVariableTooltip(const FName& InName) const override;
+	UE_API virtual FString GetVariableCategory(const FName& InName) override;
+	UE_API virtual FString GetVariableMetadataValue(const FName& InName, const FName& InKey) override;
+	UE_API virtual bool SetVariableCategory(const FName& InName, const FString& InCategory) override;
+	UE_API virtual bool SetVariableTooltip(const FName& InName, const FText& InTooltip) override;
+	UE_API virtual bool SetVariableExposeOnSpawn(const FName& InName, const bool bInExposeOnSpawn) override;
+	UE_API virtual bool SetVariableExposeToCinematics(const FName& InName, const bool bInExposeToCinematics) override;
+	UE_API virtual bool SetVariablePrivate(const FName& InName, const bool bInPrivate) override;
+	UE_API virtual bool SetVariablePublic(const FName& InName, const bool bIsPublic) override;
+	UE_API virtual FString OnCopyVariable(const FName& InName) const override;
+	UE_API virtual bool OnPasteVariable(const FString& InText) override;
+	virtual UObject* GetObjectBeingDebugged() override { return CurrentObjectBeingDebugged.Get(); }
+	virtual const FString& GetObjectBeingDebuggedPath() const override { return ObjectPathToDebug; }
+	UE_API virtual TArray<UObject*> GetArchetypeInstances(bool bIncludeCDO, bool bIncludeDerivedClass) const override;
+	virtual UWorld* GetWorldBeingDebugged() const override { return CurrentWorldBeingDebugged.Get(); }
+	virtual void SetWorldBeingDebugged(UWorld* NewWorld) override { CurrentWorldBeingDebugged = NewWorld; }
+	UE_API virtual ERigVMAssetStatus GetAssetStatus() const override;
+	UE_API virtual void SetAssetStatus(const ERigVMAssetStatus& InStatus) override;
+	UE_API virtual bool IsUpToDate() const override;
+	virtual UClass* GetRigVMGeneratedClass() override { return nullptr; }
+	UE_API virtual URigVM* GetVM(bool bCreateIfNeeded) const override;
+	UE_API virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override;
+	UE_API virtual void AddPinWatch(UEdGraphPin* InPin) override;
+	UE_API virtual void RemovePinWatch(UEdGraphPin* InPin) override;
+	UE_API virtual bool IsPinBeingWatched(const UEdGraphPin* InPin) const override;
+	UE_API virtual bool NodeContainsWatchedPins(const UEdGraphNode* InNode) const override;
+	UE_API virtual void ClearPinWatches() override;
+	UE_API virtual void ForeachPinWatch(TFunctionRef<void(UEdGraphPin*)> Task) override;
+	virtual FRigVMEdGraphDisplaySettings& GetRigGraphDisplaySettings() override { return GraphDisplaySettings; }
+	virtual FRigVMCompileSettings& GetVMCompileSettings() override { return CompileSettings; }
+	UE_API virtual void MarkAssetAsStructurallyModified(bool bSkipDirtyAssetStatus = false) override;
+	UE_API virtual void MarkAssetAsModified(FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(nullptr)) override;
+	virtual TArray<TObjectPtr<UEdGraph>>& GetUberGraphs() override { return RootEdGraphs; }
+	UE_API virtual FRigVMVariant& GetAssetVariant() override;
+	virtual FRigVMVariantRef GetAssetVariantRef() const override { return IRigVMEditorAssetInterface::GetAssetVariantRefImpl(); }
+	UE_API virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() override;
+	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return nullptr; }
+	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments; }
+	virtual UObject* GetDefaultsObject() override { return GetRuntimeAssetInterface().GetObject(); }
+	UE_API void DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister);
+	UE_API virtual void SetObjectBeingDebuggedSuper(UObject* NewObject) override;
+	virtual void SetUberGraphs(const TArray<TObjectPtr<UEdGraph>>& InGraphs) override { RootEdGraphs = InGraphs; }
+	virtual void PostTransactedSuper(const FTransactionObjectEvent& TransactionEvent) override { UObject::PostTransacted(TransactionEvent); }
+	virtual void ReplaceDeprecatedNodesSuper() override { ensure(false); }
+	virtual void PreDuplicateSuper(FObjectDuplicationParameters& DupParams) override { UObject::PreDuplicate(DupParams); }
+	UE_API virtual void PostDuplicateSuper(bool bDuplicateForPIE) override;
+	virtual void GetAssetRegistryTagsSuper(FAssetRegistryTagsContext Context) const override { UObject::GetAssetRegistryTags(Context); }
+	virtual bool RequiresForceLoadMembersSuper(UObject* InObject) const override { return true; }
+	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables(bool bFallbackToBlueprint) const override;
+	UE_API virtual FString GetVariableDefaultValue(const FName& InName, bool bFromDebuggedObject) const override;
+	UE_API virtual FRigVMExtendedExecuteContext* GetRigVMExtendedExecuteContext() override;
+	virtual void PreCompile() override {  }
+	UE_API virtual TMap<FString, FSoftObjectPath>& GetUserDefinedStructGuidToPathName(bool bFromCDO) override;
+	UE_API virtual TMap<FString, FSoftObjectPath>& GetUserDefinedEnumToPathName(bool bFromCDO) override;
+	UE_API virtual TSet<TObjectPtr<UObject>>& GetUserDefinedTypesInUse(bool bFromCDO) override;
+	virtual FCompilerResultsLog* GetCurrentMessageLog() const override { return CurrentMessageLog.Get(); }
+	virtual FRigVMDebugInfo& GetDebugInfo() override { return DebugInfo; }
+	virtual TObjectPtr<URigVMEdGraph>& GetFunctionLibraryEdGraph() override { return FunctionLibraryEdGraph; }
+	virtual TArray<TObjectPtr<UEdGraph>>& GetFunctionGraphs() override { return FunctionGraphs; }
+	virtual bool& IsReferencedObjectPathsStored() override { return bReferencedObjectPathsStored; }
+	virtual TArray<FSoftObjectPath>& GetReferencedObjectPaths() override { return ReferencedObjectPaths; }
+	UE_API virtual TArray<FName> GetSupportedEventNames() override;
+	UE_API virtual void UpdateSupportedEventNames() override;
+	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() override { return FunctionReferenceNodeData; }
+	virtual void NotifyGraphRenamedSuper(class UEdGraph* Graph, FName OldName, FName NewName) override {  }
+	UE_API virtual URigVMHost* CreateRigVMHostSuper(UObject* InOuter) override;
+	UE_API virtual void AddUbergraphPage(URigVMEdGraph* RigVMEdGraph) override;
+	UE_API virtual void AddLastEditedDocument(URigVMEdGraph* RigVMEdGraph) override;
+	virtual void Compile() override { ensure(false); }
+	UE_API virtual FCompilerResultsLog CompileBlueprint() override;
+	virtual void PostEditChangeBlueprintActors() override { ensure(false); }
+	virtual bool SplitAssetVariant() override { return IRigVMEditorAssetInterface::SplitAssetVariantImpl(); }
+	virtual bool JoinAssetVariant(const FGuid& InGuid) override { return IRigVMEditorAssetInterface::JoinAssetVariantImpl(InGuid); }
+	virtual TArray<FRigVMVariantRef> GetMatchingVariants() const override { return IRigVMEditorAssetInterface::GetMatchingVariantsImpl(); }
+	virtual void Serialize(FArchive& Ar) override { IRigVMEditorAssetInterface::SerializeImpl(Ar); }
+	virtual void SerializeSuper(FArchive& Ar) override { UObject::Serialize(Ar); }
+	UE_API virtual void PostSerialize(FArchive& Ar) override;
+	virtual TObjectPtr<URigVMHost>& GetEditorHost() override { return EditorHost; }
+	virtual FString GetAssetName() const override { return GetName(); }
+	virtual UClass* GetRigVMSchemaClass() const override  { return URigVMSchema::StaticClass(); }
+	virtual UScriptStruct* GetRigVMExecuteContextStruct() const override { return FRigVMExecuteContext::StaticStruct(); }
+	UE_API virtual UClass* GetRigVMEdGraphClass() const override;
+	UE_API virtual UClass* GetRigVMEdGraphNodeClass() const override;
+	UE_API virtual UClass* GetRigVMEdGraphSchemaClass() const override;
+	UE_API virtual UClass* GetRigVMEditorSettingsClass() const override;
+	virtual FRigVMClient* GetRigVMClient() override { return &RigVMClient; }
+	virtual const FRigVMClient* GetRigVMClient() const override { return &RigVMClient; }
+	virtual TScriptInterface<IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() override { return GetRuntimeAssetInterface().GetObject(); }
+	virtual TScriptInterface<const IRigVMGraphFunctionHost> GetRigVMGraphFunctionHost() const override { return GetRuntimeAssetInterface().GetObject(); }
+	virtual UObject* GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const override { return IRigVMEditorAssetInterface::GetEditorObjectForRigVMGraph(InVMGraph); }
+	virtual URigVMGraph* GetRigVMGraphForEditorObject(UObject* InObject) const override { return IRigVMEditorAssetInterface::GetRigVMGraphForEditorObject(InObject); }
+	virtual void HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath) override { return IRigVMEditorAssetInterface::HandleRigVMGraphAdded(InClient, InNodePath); }
+	virtual void HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath) override { return IRigVMEditorAssetInterface::HandleRigVMGraphRemoved(InClient, InNodePath); }
+	virtual void HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath) override { return IRigVMEditorAssetInterface::HandleRigVMGraphRenamed(InClient, InOldNodePath, InNewNodePath); }
+	virtual void HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure) override { return IRigVMEditorAssetInterface::HandleConfigureRigVMController(InClient, InControllerToConfigure); }
+	virtual void IncrementVMRecompileBracket() override { return IRigVMEditorAssetInterface::IncrementVMRecompileBracket(); }
+	virtual void DecrementVMRecompileBracket() override { return IRigVMEditorAssetInterface::DecrementVMRecompileBracket(); }
+	virtual void RefreshAllModels(ERigVMLoadType InLoadType = ERigVMLoadType::PostLoad) override { return IRigVMEditorAssetInterface::RefreshAllModels(InLoadType); }
+	virtual void OnRigVMRegistryChanged() override { return IRigVMEditorAssetInterface::OnRigVMRegistryChanged(); }
+	virtual URigVMGraph* GetModel(const FString& InNodePath) const override { return IRigVMEditorAssetInterface::GetModel(InNodePath); }
+	virtual FRigVMGetFocusedGraph& OnGetFocusedGraph() override { return IRigVMEditorAssetInterface::OnGetFocusedGraph(); }
+	virtual const FRigVMGetFocusedGraph& OnGetFocusedGraph() const override { return IRigVMEditorAssetInterface::OnGetFocusedGraph(); }
+	virtual void SetupPinRedirectorsForBackwardsCompatibility() override { return IRigVMEditorAssetInterface::SetupPinRedirectorsForBackwardsCompatibility(); }
+	virtual FRigVMGraphModifiedEvent& OnModified() override { return IRigVMEditorAssetInterface::OnModified(); }
+	virtual bool IsFunctionPublic(const FName& InFunctionName) const override { return IRigVMEditorAssetInterface::IsFunctionPublic(InFunctionName); }
+	virtual void MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic = true) override { return IRigVMEditorAssetInterface::MarkFunctionPublic(InFunctionName, bIsPublic); }
+	virtual void RenameGraph(const FString& InNodePath, const FName& InNewName) override { return IRigVMEditorAssetInterface::RenameGraph(InNodePath, InNewName); }
+	UE_API virtual void RecompileVM() override;
+	virtual void RecompileVMIfRequired() override { IRigVMEditorAssetInterface::RecompileVMIfRequired(); }
+	virtual void RequestAutoVMRecompilation() override { IRigVMEditorAssetInterface::RequestAutoVMRecompilation(); }
+	virtual void SetAutoVMRecompile(bool bAutoRecompile) override { IRigVMEditorAssetInterface::SetAutoVMRecompile(bAutoRecompile); }
+	virtual bool GetAutoVMRecompile() const override { return IRigVMEditorAssetInterface::GetAutoVMRecompile(); }
+	virtual void RequestRigVMInit() override { IRigVMEditorAssetInterface::RequestRigVMInit(); }
+	virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const override { return IRigVMEditorAssetInterface::GetModel(InEdGraph); }
+	virtual URigVMGraph* GetDefaultModel() const override { return IRigVMEditorAssetInterface::GetDefaultModel(); }
+	virtual TArray<URigVMGraph*> GetAllModels() const override { return IRigVMEditorAssetInterface::GetAllModels(); }
+	virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const override { return IRigVMEditorAssetInterface::GetLocalFunctionLibrary(); }
+	virtual URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo = true) override { return IRigVMEditorAssetInterface::GetOrCreateLocalFunctionLibrary(bSetupUndoRedo); }
+	virtual URigVMGraph* AddModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IRigVMEditorAssetInterface::AddModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
+	virtual bool RemoveModel(FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true) override { return IRigVMEditorAssetInterface::RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand); }
+	virtual URigVMGraph* GetFocusedModel() const override { return IRigVMEditorAssetInterface::GetFocusedModel(); }
+	virtual URigVMController* GetController(const URigVMGraph* InGraph = nullptr) const override { return IRigVMEditorAssetInterface::GetController(InGraph); }
+	virtual URigVMController* GetController(const UEdGraph* InGraph) const override { return IRigVMEditorAssetInterface::GetController(InGraph); }
+	virtual URigVMController* GetControllerByName(const FString InGraphName = TEXT("")) const override { return IRigVMEditorAssetInterface::GetControllerByName(InGraphName); }
+	virtual URigVMController* GetOrCreateController(URigVMGraph* InGraph = nullptr) override { return IRigVMEditorAssetInterface::GetOrCreateController(InGraph); }
+	virtual URigVMController* GetOrCreateController(const UEdGraph* InGraph) override { return IRigVMEditorAssetInterface::GetOrCreateController(InGraph); }
+	virtual TArray<FString> GeneratePythonCommands(const FString InNewBlueprintName) override { return IRigVMEditorAssetInterface::GeneratePythonCommands(InNewBlueprintName); }
+	UE_API virtual const TArray<FString>& GetRequiredPlugins(bool bRefresh = true) const override;
+	UE_API virtual FRigVMPropertyBag* GetVariablesPropertyBag() override;
+};
+
+class FRigVMBlueprintCompileScope
+{
+public:
+   
+	UE_API FRigVMBlueprintCompileScope(FRigVMEditorAssetInterfacePtr InBlueprint);
+
+	UE_API ~FRigVMBlueprintCompileScope();
+
+private:
+
+	FRigVMEditorAssetInterfacePtr Blueprint;
+};
+
+struct FGuardSkipDirtyBlueprintStatus : private FNoncopyable
+{
+	[[nodiscard]] FGuardSkipDirtyBlueprintStatus(FRigVMEditorAssetInterfacePtr InBlueprint, bool bNewValue)
+	{
+		if (InBlueprint)
+		{
+			WeakBlueprint = InBlueprint;
+			bOldValue = InBlueprint->bSkipDirtyBlueprintStatus;
+			InBlueprint->bSkipDirtyBlueprintStatus = bNewValue;
+		}
+	}
+	~FGuardSkipDirtyBlueprintStatus()
+	{
+		if (UObject* Asset = WeakBlueprint.GetWeakObjectPtr().Get())
+		{
+			if (FRigVMEditorAssetInterfacePtr Interface = Asset)
+			{
+				Interface->bSkipDirtyBlueprintStatus = bOldValue;
+			}
+		}
+	}
+
+private:
+	TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakBlueprint;
+	bool bOldValue = false;
+};
+
+#undef UE_API
