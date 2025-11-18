@@ -1262,6 +1262,16 @@ namespace uba
 
 			break;
 		}
+		case TraceType_StatusUpdate2:
+		{
+			u64 row = reader.Read7BitEncoded();
+			u64 column = reader.Read7BitEncoded();
+			u64 key = (row << 32) | column;
+			auto& status = out.statusMap[key];
+			u64 stringIndex = reader.Read7BitEncoded();
+			status.text = out.strings[stringIndex];
+			break;
+		}
 		case TraceType_ProcessBreadcrumbs:
 		{
 			u32 processId = reader.ReadU32();

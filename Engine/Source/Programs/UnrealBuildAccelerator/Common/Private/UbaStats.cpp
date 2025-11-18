@@ -5,6 +5,9 @@
 
 namespace uba
 {
+	KernelStats g_kernelStatsInternal;
+	KernelStats& g_kernelStats = g_kernelStatsInternal;
+
 	inline void Write(BinaryWriter& writer, u64 v) { writer.Write7BitEncoded(v); }
 	inline void Write(BinaryWriter& writer, u32 v) { writer.Write7BitEncoded(v); }
 

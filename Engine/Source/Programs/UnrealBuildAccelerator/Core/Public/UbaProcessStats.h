@@ -148,8 +148,10 @@ namespace uba
 			UBA_KERNEL_STAT(ExtendedTimer, copyFile, 43) \
 			UBA_KERNEL_STAT(ExtendedTimer, moveFile, 43) \
 			UBA_KERNEL_STAT(ExtendedTimer, deleteFile, 43) \
+			UBA_KERNEL_STAT(ExtendedTimer, virtualFree, 50) \
+			UBA_KERNEL_STAT(ExtendedTimer, virtualAlloc2, 50) \
 			UBA_KERNEL_STAT(TimeAndBytes, mapViewOfFile3, 50) \
-			UBA_KERNEL_STAT(TimeAndBytes, unmapViewOfFile2, 50) \
+			UBA_KERNEL_STAT(ExtendedTimer, unmapViewOfFile2, 50) \
 
 		#define UBA_KERNEL_STAT(type, var, ver) type var;
 		UBA_KERNEL_STATS

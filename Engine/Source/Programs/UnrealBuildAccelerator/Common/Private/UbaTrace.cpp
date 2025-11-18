@@ -599,6 +599,19 @@ namespace uba
 		writer.WriteString(statusLink);
 	}
 
+	u32 Trace::StringAdd(StringView string)
+	{
+		return AddString(string);
+	}
+
+	void Trace::StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId)
+	{
+		BEGIN_TRACE_ENTRY(StatusUpdate2);
+		writer.Write7BitEncoded(statusRow);
+		writer.Write7BitEncoded(statusColumn);
+		writer.Write7BitEncoded(stringId);
+	}
+
 	void Trace::DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes)
 	{
 		BEGIN_TRACE_ENTRY_NOTIME(DriveUpdate);

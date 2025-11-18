@@ -73,6 +73,8 @@ namespace uba
 		UBA_TRACE_TYPE(SchedulerUpdate) \
 		UBA_TRACE_TYPE(SchedulerKillProcess) \
 		UBA_TRACE_TYPE(SessionInfo) \
+		UBA_TRACE_TYPE(StringAdd) \
+		UBA_TRACE_TYPE(StatusUpdate2) \
 
 	enum TraceType : u8
 	{
@@ -138,6 +140,8 @@ namespace uba
 		void WorkEnd(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, StringView statusText, LogEntryType statusType, StringView statusLink = {});
+		u32  StringAdd(StringView string);
+		void StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId);
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
 		void SchedulerUpdate(bool spawnPaused);

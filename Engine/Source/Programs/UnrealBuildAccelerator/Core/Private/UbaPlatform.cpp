@@ -23,18 +23,18 @@
 
 namespace uba
 {
-	KernelStats g_kernelStatsInternal;
+	extern KernelStats& g_kernelStats;
 	thread_local KernelStats* t_kernelStats;
 
 	KernelStats& KernelStats::GetCurrent()
 	{
 		KernelStats* stats = t_kernelStats;
-		return stats ? *stats : g_kernelStatsInternal;
+		return stats ? *stats : g_kernelStats;
 	}
 
 	KernelStats& KernelStats::GetGlobal()
 	{
-		return g_kernelStatsInternal;
+		return g_kernelStats;
 	}
 
 	KernelStatsScope::KernelStatsScope(KernelStats& s) : stats(s)
