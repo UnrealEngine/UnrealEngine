@@ -3,6 +3,7 @@
 #include "Rundown/AvaRundown.h"
 
 #include "AvaMaterialCacheHelper.h"
+#include "AvaMaterialCacheSettings.h"
 #include "AvaMediaSettings.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
@@ -1220,7 +1221,7 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 			if (UObject* Object = Asset.ResolveObject())
 			{
 				UE::AvaPlayback::Utils::StreamRenderAsset(Object);
-				UE::AvaPlayback::Utils::CacheObjectMaterials(Object);
+				UE::AvaPlayback::Utils::CacheObjectMaterials(Object, UAvaMaterialCacheSettings::DefaultOfflineProfile);
 			}
 			else
 			{
@@ -1230,7 +1231,7 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 						if (InObject)
 						{
 							UE::AvaPlayback::Utils::StreamRenderAsset(InObject);
-							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject);
+							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject, UAvaMaterialCacheSettings::DefaultOfflineProfile);
 						}
 					}));
 			}

@@ -52,9 +52,10 @@ protected:
 	/**
 	 * Caches the shaders for the given level.
 	 * @param InLevel the level to cache shaders for
+	 * @param InShaderProfile the shader profile to use for caching
 	 * @return true if caching is taking place. false otherwise. 
 	 */
-	bool CacheMaterials(TNotNull<const ULevel*> InLevel) const;
+	bool CacheMaterials(TNotNull<const ULevel*> InLevel, FName InShaderProfile) const;
 
 	void HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags);
 

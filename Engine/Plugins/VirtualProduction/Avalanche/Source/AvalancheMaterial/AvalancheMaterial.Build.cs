@@ -14,6 +14,7 @@ public class AvalancheMaterial : ModuleRules
                 "AvalancheCore",
                 "Core",
                 "CoreUObject",
+                "DeveloperSettings",
                 "Engine",
             }
         );
@@ -21,6 +22,7 @@ public class AvalancheMaterial : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "RenderCore",
                 "RHI",
             }
         );

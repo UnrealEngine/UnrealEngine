@@ -4,11 +4,14 @@
 #include "AvaDataView.h"
 #include "AvaMaterialBridge.h"
 #include "AvaMaterialBridgeRegistry.h"
+#include "AvaMaterialCacheLog.h"
+#include "AvaMaterialCacheSettings.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "ShaderCompiler.h"
+#include "UnrealEngine.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogAvaMaterialCache, Log, All);
+DEFINE_LOG_CATEGORY(LogAvaMaterialCache);
 
 namespace UE::Ava
 {
@@ -23,15 +26,42 @@ FAutoConsoleCommand MaterialCacheDumpMaterials(TEXT("MotionDesign.MaterialCache.
 			FMaterialCacheHelper::Get().DumpMaterials();
 		}));
 
-void CacheMaterial(FMaterialUpdateContext& InContext, TNotNull<UMaterialInterface*> InMaterial)
-{
-	constexpr EMaterialShaderPrecompileMode PrecompileMode = EMaterialShaderPrecompileMode::Background;
+TAutoConsoleVariable<float> CVarMaterialCacheFrameTimeStarveThreshold(TEXT("MotionDesign.MaterialCache.FrameTimeStarveThreshold")
+	, 1.f / 10.f
+	, TEXT("The frame time threshold for starving tick. If the current duration of the frame surpasses this, FMaterialCacheHelper::Tick will be skipped and starve.")
+	);
 
-	// This is needed because CacheShaders blindly recreates uniform buffers
-	// which can only be done if the draw command is going to be re-cached.
-	InContext.AddMaterialInterface(InMaterial);
-	InMaterial->CacheShaders(PrecompileMode);
+TAutoConsoleVariable<int32> CVarMaterialCacheTickMaxStarveFrames(TEXT("MotionDesign.MaterialCache.TickMaxStarveFrames")
+	, 8
+	, TEXT("The maximum number of consecutive frames that FMaterialCacheHelper::Tick can starve for. After this, tick will be forced to execute.")
+	);
+
+TAutoConsoleVariable<float> CVarMaterialCacheTickTimeBudget(TEXT("MotionDesign.MaterialCache.TickTimeBudget")
+	, 0.002f
+	, TEXT("The time budget FMaterialCacheHelper::Tick has to process its pending elements.")
+	);
+
+#if WITH_EDITOR
+void ForEachMaterialResource(TNotNull<UMaterialInterface*> InMaterial, TFunctionRef<bool(FMaterialResource*)> InFunc)
+{
+	const EMaterialQualityLevel::Type ActiveQualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+	uint32 FeatureLevelsToCompile = UMaterial::GetFeatureLevelsToCompileForAllMaterials();
+
+	while (FeatureLevelsToCompile != 0)
+	{
+		const ERHIFeatureLevel::Type FeatureLevel = static_cast<ERHIFeatureLevel::Type>(FBitSet::GetAndClearNextBit(FeatureLevelsToCompile));
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
+
+		// Only cache shaders for the quality level that will actually be used to render
+		// In cooked build, there is no shader compilation but this is still needed to register the loaded shadermap
+		FMaterialResource* CurrentResource = InMaterial->GetMaterialResource(ShaderPlatform, ActiveQualityLevel);
+		if (ensure(CurrentResource) && !InFunc(CurrentResource))
+		{
+			break;
+		}
+	}
 }
+#endif
 
 } // UE::Ava::Private
 
@@ -41,24 +71,49 @@ FMaterialCacheHelper& FMaterialCacheHelper::Get()
 	return *MaterialCacheHelper;
 }
 
-bool FMaterialCacheHelper::RequestCacheMaterials(const UObject* InObject)
+bool FMaterialCacheHelper::RequestCacheMaterials(const UObject* InObject, FName InShaderProfile)
 {
 	if (!InObject)
 	{
 		return false;
 	}
 
-	const bool bMaterialsGathered = GatherMaterialData(InObject);
+	if (!GatherMaterialData(InObject, InShaderProfile))
+	{
+		return false;
+	}
+
 	RegisterTick();
-	return bMaterialsGathered;
+	return true;
 }
 
 void FMaterialCacheHelper::Tick()
 {
+	if (bResetRequested)
+	{
+		bResetRequested = false;
+		Reset();
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialCacheHelper::Tick);
 
-	constexpr float MaxTimeBudget = 0.001f;
-	RemainingTimeBudget = MaxTimeBudget;
+	// Duration of current frame
+	const float CurrentFrameTime = (FPlatformTime::Seconds() - BeginFrameTime);
+
+	// If the current frame time is already past the threshold, tick should be skipped unless it has been starving for a while already.
+	if (CurrentFrameTime >= Private::CVarMaterialCacheFrameTimeStarveThreshold.GetValueOnGameThread())
+	{
+		if (FramesStarved < Private::CVarMaterialCacheTickMaxStarveFrames.GetValueOnGameThread())
+		{
+			++FramesStarved;
+			return;
+		}
+		UE_LOG(LogAvaMaterialCache, Verbose, TEXT("FMaterialCacheHelper::Tick was starved for %d frames. Forcing tick..."), FramesStarved);
+	}
+
+	FramesStarved = 0;
+	RemainingTimeBudget = Private::CVarMaterialCacheTickTimeBudget.GetValueOnGameThread();
 
 	ProcessMaterials();
 
@@ -69,7 +124,7 @@ void FMaterialCacheHelper::Tick()
 	}
 	else
 	{
-		Reset();
+		bResetRequested = true;
 	}
 }
 
@@ -91,9 +146,9 @@ bool FMaterialCacheHelper::IsCaching(const UObject* InObject) const
 		return false;
 	}
 
-	for (TObjectKey<UMaterialInterface> Material : ObjectData->IncompleteMaterials)
+	for (const FMaterialKey& MaterialKey : ObjectData->IncompleteMaterialKeys)
 	{
-		if (Materials.Contains(Material))
+		if (Materials.Contains(MaterialKey))
 		{
 			return true;
 		}
@@ -110,7 +165,7 @@ void FMaterialCacheHelper::DumpMaterials()
 		};
 
 	UE_LOG(LogAvaMaterialCache, Log, TEXT("----- DUMP MATERIALS--------------------------------------------"));
-	for (const TPair<TObjectKey<UMaterialInterface>, FMaterialData>& Pair : Materials)
+	for (const TPair<FMaterialKey, FMaterialData>& Pair : Materials)
 	{
 		const FMaterialData& MaterialData = Pair.Value;
 
@@ -123,7 +178,7 @@ void FMaterialCacheHelper::DumpMaterials()
 
 void FMaterialCacheHelper::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	for (TPair<TObjectKey<UMaterialInterface>, FMaterialData>& Pair : Materials)
+	for (TPair<FMaterialKey, FMaterialData>& Pair : Materials)
 	{
 		InCollector.AddReferencedObject(Pair.Value.Material);
 	}
@@ -143,18 +198,32 @@ void FMaterialCacheHelper::Reset()
 
 void FMaterialCacheHelper::RegisterTick()
 {
-	if (!TickHandle.IsValid())
+	if (!BeginFrameHandle.IsValid())
 	{
-		TickHandle = FCoreDelegates::OnEndFrame.AddSP(this, &FMaterialCacheHelper::Tick);
+		BeginFrameHandle = FCoreDelegates::OnBeginFrame.AddSPLambda(this, [this]
+			{
+				BeginFrameTime = FPlatformTime::Seconds();
+			});
+	}
+
+	if (!EndFrameHandle.IsValid())
+	{
+		EndFrameHandle = FCoreDelegates::OnEndFrame.AddSP(this, &FMaterialCacheHelper::Tick);
 	}
 }
 
 void FMaterialCacheHelper::UnregisterTick()
 {
-	if (TickHandle.IsValid())
+	if (BeginFrameHandle.IsValid())
 	{
-		FCoreDelegates::OnEndFrame.Remove(TickHandle);
-		TickHandle.Reset();
+		FCoreDelegates::OnBeginFrame.Remove(BeginFrameHandle);
+		BeginFrameHandle.Reset();
+	}
+
+	if (EndFrameHandle.IsValid())
+	{
+		FCoreDelegates::OnEndFrame.Remove(EndFrameHandle);
+		EndFrameHandle.Reset();
 	}
 }
 
@@ -172,8 +241,9 @@ void FMaterialCacheHelper::ProcessMaterials()
 
 	TOptional<FMaterialUpdateContext> UpdateContext;
 
-	for (TMap<TObjectKey<UMaterialInterface>, FMaterialData>::TIterator Iter(Materials); Iter; ++Iter)
+	for (TMap<FMaterialKey, FMaterialData>::TIterator Iter(Materials); Iter; ++Iter)
 	{
+		const FMaterialKey& MaterialKey = Iter.Key();
 		FMaterialData& MaterialData = Iter.Value();
 
 		if (!MaterialData.Material)
@@ -189,12 +259,13 @@ void FMaterialCacheHelper::ProcessMaterials()
 			{
 				UpdateContext.Emplace(0);
 			}
-			Private::CacheMaterial(*UpdateContext, MaterialData.Material);
+			UpdateContext->AddMaterialInterface(MaterialData.Material);
+			CacheMaterial(MaterialData.Material, MaterialKey.ShaderProfile);
 			MaterialData.CacheStatus = EMaterialCacheStatus::Caching;
 			break;
 
 		case EMaterialCacheStatus::Caching:
-			if (MaterialData.Material->IsComplete())
+			if (IsMaterialComplete(MaterialData.Material, MaterialKey.ShaderProfile))
 			{
 				Iter.RemoveCurrent();
 			}
@@ -211,6 +282,62 @@ void FMaterialCacheHelper::ProcessMaterials()
 	RemainingTimeBudget = EndBudgetTime - FPlatformTime::Seconds();
 }
 
+const FResolvedShaderProfile* FMaterialCacheHelper::FindShaderProfile(FName InShaderProfile) const
+{
+	if (const UAvaMaterialCacheSettings* MaterialCacheSettings = GetDefault<UAvaMaterialCacheSettings>())
+	{
+		return MaterialCacheSettings->FindResolvedShaderProfile(InShaderProfile);
+	}
+	return nullptr;
+}
+
+void FMaterialCacheHelper::CacheMaterial(TNotNull<UMaterialInterface*> InMaterial, FName InShaderProfile)
+{
+#if WITH_EDITOR
+	// CacheGivenTypes is EditorOnly
+	if (const FResolvedShaderProfile* const ShaderProfile = FindShaderProfile(InShaderProfile))
+	{
+		InMaterial->CacheShaders(EMaterialShaderPrecompileMode::None);
+
+		Private::ForEachMaterialResource(InMaterial,
+			[ShaderProfile](FMaterialResource* InMaterialResource)->bool
+			{
+				
+				InMaterialResource->CacheGivenTypes(ShaderProfile->VertexFactoryTypes, ShaderProfile->PipelineTypes, ShaderProfile->ShaderTypes);
+				return true; // continue
+			});
+	}
+	else
+#endif
+	{
+		InMaterial->CacheShaders(EMaterialShaderPrecompileMode::Background);
+	}
+}
+
+bool FMaterialCacheHelper::IsMaterialComplete(TNotNull<UMaterialInterface*> InMaterial, FName InShaderProfile) const
+{
+#if WITH_EDITOR
+	if (const FResolvedShaderProfile* const ShaderProfile = FindShaderProfile(InShaderProfile))
+	{
+		bool bIsComplete = true;
+
+		Private::ForEachMaterialResource(InMaterial, 
+			[&bIsComplete](FMaterialResource* InMaterialResource)->bool
+			{
+				if (InMaterialResource->IsCachingShaders())
+				{
+					bIsComplete = false;
+					return false; // break
+				}
+				return true; // continue
+			});
+
+		return bIsComplete;
+	}
+#endif
+	return InMaterial->IsComplete();
+}
+
 void FMaterialCacheHelper::RemoveCompletedMaterials()
 {
 	if (RemainingTimeBudget <= 0.f)
@@ -222,11 +349,11 @@ void FMaterialCacheHelper::RemoveCompletedMaterials()
 
 	for (TPair<FObjectKey, FObjectData>& Object : Objects)
 	{
-		for (TSet<TObjectKey<UMaterialInterface>>::TIterator MaterialIter(Object.Value.IncompleteMaterials); MaterialIter; ++MaterialIter)
+		for (TSet<FMaterialKey>::TIterator MaterialKeyIter(Object.Value.IncompleteMaterialKeys); MaterialKeyIter; ++MaterialKeyIter)
 		{
-			if (!Materials.Contains(*MaterialIter))
+			if (!Materials.Contains(*MaterialKeyIter))
 			{
-				MaterialIter.RemoveCurrent();
+				MaterialKeyIter.RemoveCurrent();
 			}
 		}
 	}
@@ -251,7 +378,7 @@ void FMaterialCacheHelper::ProcessShadersCompiling()
 	RemainingTimeBudget -= (FPlatformTime::Seconds() - StartTime);
 }
 
-bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
+bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FName InShaderProfile)
 {
 	if (!InObject || Objects.Contains(InObject))
 	{
@@ -270,16 +397,20 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject)
 	FObjectData& ObjectData = Objects.Add(InObject);
 
 	auto AddIncompleteMaterial =
-		[&Materials = Materials, &ObjectData](TNotNull<UMaterialInterface*> InMaterial)
+		[&Materials = Materials, &ObjectData, InShaderProfile](TNotNull<UMaterialInterface*> InMaterial)
 		{
-			FMaterialData* MaterialData = Materials.Find(InMaterial);
+			FMaterialKey MaterialKey;
+			MaterialKey.Material = InMaterial;
+			MaterialKey.ShaderProfile = InShaderProfile;
+
+			FMaterialData* MaterialData = Materials.Find(MaterialKey);
 			if (!MaterialData)
 			{
-				MaterialData = &Materials.Add(InMaterial);
+				MaterialData = &Materials.Add(MaterialKey);
 				MaterialData->Material = InMaterial;
 				MaterialData->CacheStatus = EMaterialCacheStatus::Waiting;
 			}
-			ObjectData.IncompleteMaterials.Add(InMaterial);
+			ObjectData.IncompleteMaterialKeys.Add(MaterialKey);
 		};
 
 	// Gather all materials for object

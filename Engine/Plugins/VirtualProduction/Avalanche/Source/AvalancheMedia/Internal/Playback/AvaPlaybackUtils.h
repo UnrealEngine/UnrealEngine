@@ -76,8 +76,12 @@ namespace UE::AvaPlayback::Utils
 	 */
 	UStreamableRenderAsset* StreamRenderAsset(UObject* InObject);
 
-	/** Caches the materials of the given object using the material bridge api */
-	bool CacheObjectMaterials(UObject* InObject);
+	/** 
+	 * Caches the materials of the given object using the material bridge api
+	 * @param InObject the object to gather and cache materials for
+	 * @param InShaderProfile the shader profile to use for caching
+	 */
+	bool CacheObjectMaterials(UObject* InObject, FName InShaderProfile);
 
 	/**
 	 * Utility class to perform async load of assets. 

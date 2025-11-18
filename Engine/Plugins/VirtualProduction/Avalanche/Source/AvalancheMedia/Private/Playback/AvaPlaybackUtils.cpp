@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AvaAssetTags.h"
 #include "AvaMaterialCacheHelper.h"
+#include "AvaMaterialCacheSettings.h"
 #include "ContentStreaming.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Framework/AvaSoftAssetPtr.h"
@@ -260,9 +261,9 @@ namespace UE::AvaPlayback::Utils
 		return nullptr;
 	}
 
-	bool CacheObjectMaterials(UObject* InObject)
+	bool CacheObjectMaterials(UObject* InObject, FName InShaderProfile)
 	{
-		return UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject);
+		return UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject, InShaderProfile);
 	}
 
 	void FAsyncAssetLoader::ProcessLoadedObject(UObject* InObject)
@@ -277,7 +278,7 @@ namespace UE::AvaPlayback::Utils
 
 		if (Private::CVarRuntimePrecacheRCReferencedAssetsMaterials.GetValueOnGameThread())
 		{
-			if (CacheObjectMaterials(InObject))
+			if (CacheObjectMaterials(InObject, UAvaMaterialCacheSettings::DefaultRealtimeProfile))
 			{
 				PendingMaterialCompletionObjects.Add(InObject);
 			}

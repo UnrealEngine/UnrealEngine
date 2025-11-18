@@ -2,6 +2,7 @@
 
 #include "Playable/Playables/AvaPlayableLevelStreaming.h"
 #include "AvaMaterialCacheHelper.h"
+#include "AvaMaterialCacheSettings.h"
 #include "AvaRemoteControlRebind.h"
 #include "AvaRemoteControlUtils.h"
 #include "AvaScene.h"
@@ -421,7 +422,7 @@ bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
 	}
 
 	// Check whether the compilation has finished
-	const bool bIsCachingShaders = CacheMaterials(Level);
+	const bool bIsCachingShaders = CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultRealtimeProfile);
 	return !bIsCachingShaders;
 }
 
@@ -523,27 +524,14 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 	return true;
 }
 
-bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel) const
+bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel, FName InShaderProfile) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaPlayableLevelStreaming::CacheMaterials)
 
 	UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
 
-	for (AActor* Actor : InLevel->Actors)
-	{
-		MaterialCacheHelper.RequestCacheMaterials(Actor);
-	}
-
-	bool bIsCaching = false;
-	for (AActor* Actor : InLevel->Actors)
-	{
-		if (MaterialCacheHelper.IsCaching(Actor))
-		{
-			bIsCaching = true;
-			break;
-		}
-	}
-	return bIsCaching;
+	MaterialCacheHelper.RequestCacheMaterials(InLevel, InShaderProfile);
+	return MaterialCacheHelper.IsCaching(InLevel);
 }
 
 void UAvaPlayableLevelStreaming::HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags)
@@ -660,7 +648,8 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 			// If there was more than one material that required caching,
 			// kick off a ticker that incrementally caches materials,
 			// until there's no materials to cache and all shaders have completed compilation
-			if (CacheMaterials(Level))
+			// NOTE: This uses the default offline shader profile. The real time profile is used in UAvaPlayableLevelStreaming::IsReadyToPlay
+			if (CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultOfflineProfile))
 			{
 				bCachingShadersOnLoad = true;
 
@@ -670,7 +659,7 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 						const ULevel* const Level = LevelStreaming ? LevelStreaming->GetLoadedLevel() : nullptr;
 						if (Level)
 						{
-							bCachingShadersOnLoad = CacheMaterials(Level);
+							bCachingShadersOnLoad = CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultOfflineProfile);
 						}
 						else
 						{
