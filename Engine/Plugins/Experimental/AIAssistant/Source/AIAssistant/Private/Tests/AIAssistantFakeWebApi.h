@@ -117,6 +117,9 @@ namespace UE::AIAssistant
 			const TCHAR* InstanceName, const TCHAR* FunctionName, const TCHAR* Arguments,
 			const TCHAR* HandlerId) override;
 
+		FString RegisterCallback(
+			TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback) override;
+
 		// If possible, get the value of a result as JSON.  If the value cannot be converted to
 		// JSON return an empty string.
 		template<typename ValueType>
@@ -135,6 +138,7 @@ namespace UE::AIAssistant
 		}
 
 	public:
+		TArray<FString> RegisteredCallbackHandlerIds;
 		TArray<FExecutedAsyncFunction> ExecutedAsyncFunctions;
 
 	public:

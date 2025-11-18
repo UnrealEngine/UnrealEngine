@@ -103,32 +103,49 @@ try {
 			*FString::Printf(TEXT("\"%s\""), *LocaleString));
 	}
 
-	FString FWebApi::RegisterOnConversationUpdate(
+	TFuture<TValueOrError<FWebApi::FConversationUpdateHandle, FString>>
+		FWebApi::RegisterOnConversationUpdate(
 		TFunction<bool(FConversationId)> OnConversationUpdate)
 	{
 		using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
 		FString HandlerId = RegisterCallback(
 			[OnConversationUpdate = MoveTemp(OnConversationUpdate)](FResult Result) {
-			FConversationId Id;
-			if (Result.bJsonIsError || !Id.FromJson(Result.Json))
-			{
-				UE_LOG(LogAIAssistant, Error, TEXT("Javascript Error running callback: %s"), *Result.Json);
-				return true;
-			}
-			return OnConversationUpdate(Id);
-		});
+				FConversationId Id;
+				if (Result.bJsonIsError || !Id.FromJson(Result.Json))
+				{
+					UE_LOG(
+						LogAIAssistant, Error, TEXT("Javascript Error running callback: %s"),
+						*Result.Json);
+					return true;
+				}
+				return OnConversationUpdate(Id);
+			});
 
-		(void)ExecuteFunction(
+		TFuture<FResult> Future = ExecuteFunction(
 			*WebApiObjectName, TEXT("registerOnConversationUpdate"),
 			*FormatFunctionCallback(HandlerId));
-		return HandlerId;
+
+		return Future.Next(
+			[HandlerId](const FResult& Result) -> TValueOrError<FConversationUpdateHandle, FString>
+			{
+				if (Result.bJsonIsError)
+				{
+					return MakeError(Result.Json);
+				}
+				return MakeValue(FConversationUpdateHandle
+					{
+						HandlerId,
+						Result.Json
+					});
+			});
 	}
 
-	void FWebApi::UnregisterOnConversationUpdate(const FString& HandlerId)
+	void FWebApi::UnregisterOnConversationUpdate(const FConversationUpdateHandle& Handle)
 	{
+		auto& [HandlerId, CallbackHandle] = Handle;
 		(void)ExecuteFunction(
 			*WebApiObjectName, TEXT("unregisterOnConversationUpdate"),
-			*FString::Printf(TEXT("\"%s\""), *HandlerId));
+			*FString::Printf(TEXT("%s"), *CallbackHandle));
 		WebJavaScriptResultDelegate->UnregisterResultHandler(HandlerId);
 	}
 

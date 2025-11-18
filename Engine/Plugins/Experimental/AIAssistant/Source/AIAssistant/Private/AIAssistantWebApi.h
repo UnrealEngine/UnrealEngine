@@ -246,14 +246,17 @@ namespace UE::AIAssistant
 		// Update the global locale state.
 		void UpdateGlobalLocale(const FString& LocaleString);
 
+		// Opaque handle to data needed to unregister conversation update callback.
+		using FConversationUpdateHandle = TTuple<FString, FString>;
+
 		// Register for conversation updates. Return true to unregister, or explicitly call
 		// UnregisterOnConversationUpdate.
-		FString RegisterOnConversationUpdate(
+		TFuture<TValueOrError<FConversationUpdateHandle, FString>> RegisterOnConversationUpdate(
 			TFunction<bool(FConversationId)> OnConversationUpdate);
 
-		// Unregister conversation update callback using the HandlerId returned from
+		// Unregister conversation update callback using the CallbackRegistration returned from
 		// RegisterOnConversationUpdate.
-		void UnregisterOnConversationUpdate(const FString& HandlerId);
+		void UnregisterOnConversationUpdate(const FConversationUpdateHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.
@@ -273,8 +276,9 @@ namespace UE::AIAssistant
 			const TCHAR* Arguments = TEXT(""));
 		
 		// Register a callback with Javascript, allowing the given TFunction to be called multiple
-		// times from Javascript. To unregister, 
-		FString RegisterCallback(
+		// times from Javascript. This is virtual so that the returned handler ID can be captured
+		// in tests.
+		virtual FString RegisterCallback(
 			TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback);
 
 		// Execute a javascript function handling the result with the specified handler.
