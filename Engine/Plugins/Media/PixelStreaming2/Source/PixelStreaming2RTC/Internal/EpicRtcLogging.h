@@ -61,8 +61,12 @@ namespace UE::PixelStreaming2
 	class FEpicRtcLogFilter : public ILogManipulator
 	{
 	public:
+		// Default constructor. Populates the contents of RegexPatterns with values from CVarEpicRtcLogFilter
 		UE_API FEpicRtcLogFilter();
-		UE_API ~FEpicRtcLogFilter();
+		// Alternate constructor that takes in a pre-populated array. Used for internal testing
+		UE_API FEpicRtcLogFilter(const TArray<FRegexPattern>& RegexPatterns);
+
+		UE_API virtual ~FEpicRtcLogFilter();
 
 		UE_API virtual bool IsFiltered(ELogVerbosity::Type LogVerbosity, const FString& LogString) override;
 
