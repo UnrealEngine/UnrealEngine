@@ -4215,6 +4215,7 @@ void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 			{
 				SharedThis->DirectManipulationTextList.Reset();
 				SharedThis->GetDirectManipulationTargetTextList();
+
 				SharedDirectManipulationCombo->RefreshOptions();
 			}
 		});
