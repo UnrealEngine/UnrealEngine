@@ -849,27 +849,30 @@ EIterateResult CLogicalScope::IterateRecurseLogicalScopes(TFunction<EVisitResult
     return IterateRecurseLogicalScopes(Functor);
 }
 
-SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin /*Origin*/, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
 {
     SmallDefinitionArray Result;
 
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
 
-    if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
+    if (Origin != EMemberOrigin::Inherited)
     {
-        for (CDefinition* Definition : *DefinitionArray)
+        if (const SmallDefinitionArray* DefinitionArray = _DefinitionNameMap.Find(Name))
         {
-            if (Qualifier.IsUnspecified() ||
-                Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
+            for (CDefinition* Definition : *DefinitionArray)
             {
-                if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
+                if (Qualifier.IsUnspecified() ||
+                    Qualifier == Definition->GetBaseOverriddenDefinition().GetPrototypeDefinition()->GetImplicitQualifier())
                 {
-                    continue;
-                }
+                    if (ContextPackage && !IsDefinitionAvailableAtVersion(*Definition, ContextPackage->_UploadedAtFNVersion, _Program))
+                    {
+                        continue;
+                    }
 
-                if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
-                {
-                    Result.Add(Definition);
+                    if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+                    {
+                        Result.Add(Definition);
+                    }
                 }
             }
         }
@@ -883,11 +886,14 @@ void CLogicalScope::ForAllDefinitions(
     const TFunction<void(const CDefinition&)>& Functor,
     VisitStampType VisitStamp) const
 {
-    for (CDefinition* Definition : _Definitions)
+    if (Origin != EMemberOrigin::Inherited)
     {
-        if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+        for (CDefinition* Definition : _Definitions)
         {
-            Functor(*Definition);
+            if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+            {
+                Functor(*Definition);
+            }
         }
     }
 }

@@ -297,22 +297,13 @@ void CClass::ForAllDefinitions(
         CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
         if (Origin != EMemberOrigin::Original)
         {
-            TArrayG<const CClass*, TInlineElementAllocator<10>> ClassesToVisitForSuperInterfaces;
-            ClassesToVisitForSuperInterfaces.Add(this);
-            for (const CClass* OriginClass = _Superclass;
-                OriginClass && OriginClass->TryMarkVisited(VisitStamp);
-                OriginClass = OriginClass->_Superclass)
+            if (_Superclass)
             {
-                OriginClass->ForAllDefinitions(EMemberOrigin::Original, Functor, VisitStamp);
-                ClassesToVisitForSuperInterfaces.Add(OriginClass);
+                _Superclass->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
             }
-
-            for (const CClass* OriginClass : ClassesToVisitForSuperInterfaces)
+            for (CInterface* SuperInterface : _SuperInterfaces)
             {
-                for (CInterface* SuperInterface : OriginClass->_SuperInterfaces)
-                {
-                    SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
-                }
+                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
             }
         }
     }

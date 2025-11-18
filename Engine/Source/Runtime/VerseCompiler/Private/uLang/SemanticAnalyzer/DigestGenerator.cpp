@@ -419,11 +419,12 @@ private:
         LastChild->SetNumNewLinesAfter(NumNewLinesAfter < 0 ? 0 : NumNewLinesAfter);
     }
 
-    bool GenerateVariance(
+    bool GenerateVarianceVersion(
         const CNominalType& NominalType,
         const TArray<const CTypeVariable*>& TypeVariables,
         const CLogicalScope& MemberScope,
-        Verse::Vst::Node& Parent) const
+        Verse::Vst::Node& Parent,
+        EMemberOrigin MemberOrigin) const
     {
         using namespace Verse;
 
@@ -434,7 +435,7 @@ private:
 
         STypeVariablePolarities TypeVariablePolarities;
         TArray<SNormalTypePolarity> VisitedTypes;
-        MemberScope.ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, [&](const CDefinition& MemberDefinition)
+        MemberScope.ForAllDefinitions(MemberOrigin, [&](const CDefinition& MemberDefinition)
         {
             const CTypeBase* MemberDefinitionType;
             if (MemberDefinition.GetKind() == CDefinition::EKind::Data)
@@ -456,6 +457,12 @@ private:
                 VisitedTypes);
         });
 
+        // Don't generate the variance proxy if it would add no constraints.
+        if (!TypeVariablePolarities.Num())
+        {
+            return true;
+        }
+
         CTupleType::ElementArray NegativeTypes;
         CTupleType::ElementArray PositiveTypes;
         for (auto [TypeVariable, Polarity] : TypeVariablePolarities)
@@ -470,7 +477,7 @@ private:
             }
         }
         CTupleType& PositiveTupleType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
-        TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope), NullWhence());
+        TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin), NullWhence());
         CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
         Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
         GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
@@ -484,16 +491,50 @@ private:
             Move(TypeSpec),
             GenerateExternalMacro());
         Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+
+        // Add an @available{UploadedAtFNVersion:=4000} attribute if the variance proxy includes inherited fields for backward compatibility.
+        if (MemberOrigin != EMemberOrigin::Original)
+        {
+            TSRef<Vst::Identifier> AvailableIdentifier = GenerateUseOfDefinition(*_Program._availableClass->Definition());
+            TSRef<Vst::Definition> MinUploadedAtFNVersionDefinition = TSRef<Vst::Definition>::New(
+                NullWhence(),
+                TSRef<Vst::Identifier>::New(_Program._IntrinsicSymbols._MinUploadedAtFNVersion.AsStringView(), NullWhence()),
+                TSRef<Vst::IntLiteral>::New(uLang::CUTF8String("%ld", VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
+            TSRef<Vst::Clause> AvailableMacroClause = TSRef<Vst::Clause>::New(MinUploadedAtFNVersionDefinition.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
+            TSRef<Vst::Macro> AvailableMacro = TSRef<Vst::Macro>::New(NullWhence(), AvailableIdentifier, Vst::ClauseArray{AvailableMacroClause});
+            AvailableMacro->SetNewLineAfter(true);
+            // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
+            TSRef<Vst::Clause> WrapperClause = TSRef<Vst::Clause>::New(AvailableMacro.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::IsAppendAttributeHolder);
+            Definition->AppendAux(WrapperClause);
+        }
+
         Parent.AppendChild(Move(Definition));
         return true;
     }
 
-    CUTF8String GetVarianceName(const CNominalType& NominalType, const CLogicalScope& LogicalScope) const
+    bool GenerateVariance(
+        const CNominalType& NominalType,
+        const TArray<const CTypeVariable*>& TypeVariables,
+        const CLogicalScope& MemberScope,
+        Verse::Vst::Node& Parent) const
+    {
+        return GenerateVarianceVersion(NominalType, TypeVariables, MemberScope, Parent, EMemberOrigin::Inherited)
+            && GenerateVarianceVersion(NominalType, TypeVariables, MemberScope, Parent, EMemberOrigin::Original);
+    }
+
+    CUTF8String GetVarianceName(const CNominalType& NominalType, const CLogicalScope& LogicalScope, EMemberOrigin MemberOrigin) const
     {
         const TSPtr<CSymbolTable>& Symbols = _Program.GetSymbols();
         // Data qualification is currently not accounted for, so instead add the name of the enclosing scope as a prefix.
         CUTF8String VarianceBaseName = LogicalScope.GetScopePath('_', EPathMode::PackageRelativeWithRoot) + "_Variance";
         CUTF8String VarianceName = VarianceBaseName;
+        switch (MemberOrigin)
+        {
+        case EMemberOrigin::Inherited: VarianceName += "_Inherited"; break;
+        case EMemberOrigin::Original: break;
+        case EMemberOrigin::InheritedOrOriginal:
+        default: ULANG_UNREACHABLE();
+        };
         for (uint32_t I = 0;; ++I)
         {
             CSymbol VarianceSymbol = Symbols->AddChecked(VarianceName);

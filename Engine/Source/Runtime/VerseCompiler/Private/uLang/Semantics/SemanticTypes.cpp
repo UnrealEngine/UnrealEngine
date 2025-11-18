@@ -11,6 +11,7 @@
 #include "uLang/Common/Containers/ValueRange.h"
 #include "uLang/Common/Misc/MathUtils.h"
 #include "uLang/Common/Templates/References.h"
+#include "uLang/Semantics/AvailableAttributeUtils.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/SemanticEnumeration.h"
 #include "uLang/Semantics/SemanticProgram.h"
@@ -1781,8 +1782,18 @@ namespace {
     bool MatchDefinition(
         const CDefinition& Definition1, TArg1&& Arg1,
         const CDefinition& Definition2, TArg2&& Arg2,
+        uint32_t UploadedAtFnVersion,
         Function F)
     {
+        // Don't match the definition if it isn't available for this UploadedAtFnVersion.
+        const CSemanticProgram& Program = Definition1._EnclosingScope.GetProgram();
+        const bool bDefinitionIsAvailableAtVersion = IsDefinitionAvailableAtVersion(Definition1, UploadedAtFnVersion, Program);
+        ULANG_ASSERT(bDefinitionIsAvailableAtVersion == IsDefinitionAvailableAtVersion(Definition2, UploadedAtFnVersion, Program));
+        if (!bDefinitionIsAvailableAtVersion)
+        {
+            return true;
+        }
+
         const CDefinition::EKind DefinitionKind = Definition1.GetKind();
         ULANG_ASSERTF(DefinitionKind == Definition2.GetKind(), "Expected instantiated fields to have the same kind.");
         // The definition types may be `nullptr` if there was an earlier error.
@@ -1844,7 +1855,7 @@ namespace {
         {
             const CDefinition& Definition1 = *Class1.GetDefinitions()[DefinitionIndex];
             const CDefinition& Definition2 = *Class2.GetDefinitions()[DefinitionIndex];
-            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, F))
+            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, UploadedAtFnVersion, F))
             {
                 return false;
             }
@@ -1970,7 +1981,7 @@ namespace {
         {
             const CDefinition& Definition1 = *Interface1.GetDefinitions()[DefinitionIndex];
             const CDefinition& Definition2 = *Interface2.GetDefinitions()[DefinitionIndex];
-            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, F))
+            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, UploadedAtFnVersion, F))
             {
                 return false;
             }
