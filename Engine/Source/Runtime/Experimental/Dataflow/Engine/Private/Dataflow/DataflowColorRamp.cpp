@@ -125,6 +125,16 @@ FLinearColor FDataflowColorCurveOwner::GetCurveColor(FRichCurveEditInfo CurveInf
 
 ////////////////////////////////////////////////////////////////////////////////
 
+void FDataflowLinearColorRamp::SetFrom(const FDataflowLinearColorRamp& Other)
+{
+	RichCurves[0] = Other.RichCurves[0];
+	RichCurves[1] = Other.RichCurves[1];
+	RichCurves[2] = Other.RichCurves[2];
+	RichCurves[3] = Other.RichCurves[3];
+	OnCurveChanged(GetCurves());
+}
+
+
 bool FDataflowLinearColorRamp::IsEmpty() const
 {
 	return (RichCurves[0].IsEmpty()

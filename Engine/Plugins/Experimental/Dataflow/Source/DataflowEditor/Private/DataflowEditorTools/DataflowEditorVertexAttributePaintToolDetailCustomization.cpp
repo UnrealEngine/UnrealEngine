@@ -217,7 +217,7 @@ namespace UE::Dataflow::Editor
 						{
 							if (ToolProperties->DisplayProperties.ColorRampPresets.IsValidIndex(PresetIndex))
 							{
-								ToolProperties->DisplayProperties.ColorRamp = ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex];
+								ToolProperties->DisplayProperties.ColorRamp.SetFrom(ToolProperties->DisplayProperties.ColorRampPresets[PresetIndex]);
 								ToolProperties->SaveConfig();
 
 								FPropertyChangedEvent PropertyChangedEvent(FDataflowEditorVertexAttributePaintToolDisplayProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorRamp)));

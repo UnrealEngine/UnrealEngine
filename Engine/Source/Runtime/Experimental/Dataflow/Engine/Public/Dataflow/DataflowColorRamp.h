@@ -60,6 +60,7 @@ public:
 	UE_API void SetColorAtTime(float Time, const FLinearColor& Color, bool bOnlyRBG);
 	UE_API bool IsEmpty() const;
 	UE_API void Reset();
+	UE_API void SetFrom(const FDataflowLinearColorRamp& Other);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnColorCurveChanged, TArray<FRichCurve*> /* ChangedCurves */);
 	FOnColorCurveChanged OnColorCurveChangedDelegate;
