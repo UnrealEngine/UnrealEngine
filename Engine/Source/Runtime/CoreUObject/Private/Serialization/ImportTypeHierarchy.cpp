@@ -6,7 +6,7 @@
 namespace UE::Serialization::Private
 {
 
-static int32 GImportTypeHierarchyEnabled = 0;
+static int32 GImportTypeHierarchyEnabled = 1;
 static FAutoConsoleVariableRef CVarImportTypeHierarchyEnabled(
 	TEXT("s.ImportTypeHierarchyEnabled"),
 	GImportTypeHierarchyEnabled,
