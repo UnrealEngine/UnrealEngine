@@ -162,6 +162,7 @@
 
 		<!-- Only standalone file required for Engine locs -->
 		Engine/Content/Localization/Engine/Engine.manifest
+		Engine/Content/Localization/Editor/Editor.manifest
 </Property>
 	
 	<!-- Files which can exist under any engine or engine-platform directory -->
