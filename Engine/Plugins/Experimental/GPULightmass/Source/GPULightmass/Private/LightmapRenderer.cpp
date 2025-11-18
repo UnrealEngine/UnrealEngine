@@ -1212,6 +1212,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 				GraphBuilder.RHICmdList,
 				nullptr,
 				nullptr,
+				nullptr,
 				InstanceBuffer.UAV,
 				GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBuffer.UAV : nullptr,
 				SceneInitializer.MaxNumInstances,
