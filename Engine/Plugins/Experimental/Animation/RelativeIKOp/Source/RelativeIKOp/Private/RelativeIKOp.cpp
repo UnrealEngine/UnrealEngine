@@ -585,24 +585,25 @@ void FIKRetargetRelativeIKOp::UpdatePinData(const FIKRetargetProcessor& Processo
 	const TArray<FTransform>& TargetRetargeRefPose = TargetSkeleton.RetargetPoses.GetGlobalRetargetPose();
 	
 	CachePinBoneData.Reset(Settings.PinPropBones.Num());
-	for (FName PropBone : Settings.PinPropBones)
+	for (const FPinBoneSettings& PinBoneInfo : Settings.PinPropBones)
 	{
-		FName TargetBoneName = ApplyBodyMap(PropBone);
+		FName SourceBoneName = PinBoneInfo.SourceBoneName;
+		FName TargetBoneName = ApplyBodyMap(SourceBoneName);
 		if (TargetBoneName == NAME_None)
 		{
 			continue;
 		}
 		
-		UpdateSourceBoneMap(PropBone);
+		UpdateSourceBoneMap(SourceBoneName);
 		UpdateTargetBoneMap(TargetBoneName);
 		
-		if (!CacheSourceSkelIndices.Contains(PropBone) || !CacheTargetSkelIndices.Contains(TargetBoneName))
+		if (!CacheSourceSkelIndices.Contains(SourceBoneName) || !CacheTargetSkelIndices.Contains(TargetBoneName))
 		{
 			continue;
 		}
 		
 		// get relevant transforms from the retarget poses
-		int32 PropBoneIdx = CacheSourceSkelIndices[PropBone];
+		int32 PropBoneIdx = CacheSourceSkelIndices[SourceBoneName];
 		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
 		
 		FTransform PropBoneParentRefPoseGlobal = GetParentTransform(SourceSkeleton, PropBoneIdx, SourceRetargetRefPose);
@@ -612,7 +613,10 @@ void FIKRetargetRelativeIKOp::UpdatePinData(const FIKRetargetProcessor& Processo
 		FTransform TargetBoneRefPoseGlobal = TargetRetargeRefPose[TargetBoneIdx];
 		
 		FRelativeIKPinBoneData PinData;
-		PinData.SourceBone = PropBone;
+		PinData.TranslationMode = PinBoneInfo.TranslationMode;
+		PinData.RotationMode = PinBoneInfo.RotationMode;
+		
+		PinData.SourceBone = SourceBoneName;
 		PinData.TargetBone = TargetBoneName;
 		
 		PinData.SourceTargetOffsetTfm = PropBoneRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
@@ -678,7 +682,7 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 	};
 	
 	// generate translational offset
-	switch (Settings.TranslationMode)
+	switch (PinData.TranslationMode)
 	{
 	case EPinBoneTranslationMode::CopyGlobalPosition:
 		{
@@ -724,13 +728,12 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 			
 			const double SourceRefBoneLength = PinData.SourceLocalRefTfm.GetTranslation().Size();
 			const double TargetRefBoneLength = PinData.TargetLocalRefTfm.GetTranslation().Size();
-			const double BoneLengthScaleFactor = TargetRefBoneLength / SourceRefBoneLength;
+			const double BoneLengthScaleFactor = (!FMath::IsNearlyZero(SourceRefBoneLength)) ? TargetRefBoneLength / SourceRefBoneLength : 0.0;
 			
 			const FVector BoneToCopyFromRelativeOffset = SourceTranslationDir * (SourceBoneLength * BoneLengthScaleFactor);
 		
 			const FTransform& ParentOfBoneToCopyToCurrent = GetParentTransform(TargetSkeleton, TargetBoneIdx, OutTargetGlobalPose);
 			TargetTransform.SetTranslation(ParentOfBoneToCopyToCurrent.GetTranslation() + BoneToCopyFromRelativeOffset);
-			
 			break;
 		}
 		
@@ -740,7 +743,7 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 	}
 
 	// generate rotational offset
-	switch (Settings.RotationMode)
+	switch (PinData.RotationMode)
 	{
 	case EPinBoneRotationMode::CopyGlobalRotation:
 		{
@@ -751,7 +754,6 @@ FTransform FIKRetargetRelativeIKOp::ComputePinBoneTransform(
 		{
 			// apply "copy from" rotation plus delta
 			TargetTransform.SetRotation(PinData.RefRotDelta * SourceTransform.GetRotation());
-			
 			break;
 		}
 		

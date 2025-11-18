@@ -101,15 +101,21 @@ struct FDebugRelativeIKDrawInfo
 	TArray<FName> TargetDomainBones;
 };
 
-struct FRelativeIKPinBoneData
+USTRUCT(BlueprintType)
+struct FPinBoneSettings
 {
-	FName SourceBone;
-	FName TargetBone;
+	GENERATED_BODY()
 	
-	FTransform SourceTargetOffsetTfm;
-	FTransform SourceLocalRefTfm;
-	FTransform TargetLocalRefTfm;
-	FQuat RefRotDelta;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	FName SourceBoneName;
+	
+	// The method used to calculate the translation of the bone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+	
+	// The method used to calculate the rotation of the bone.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
@@ -121,10 +127,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 
-	// Source mesh physics asset for relative body pair tests 
-	// UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
-	// TObjectPtr<UPhysicsAsset> SourcePhysicsAssetOverride;
-
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
 	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
@@ -133,19 +135,9 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
 	
-	//TODO: Is there a better way to replicate the pinning functionality
-	
 	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning", meta=(ReinitializeOnEdit))
-	TArray<FName> PinPropBones;
-	
-	// The method used to calculate the translation of the bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning")
-	EPinBoneTranslationMode TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
-
-	// The method used to calculate the rotation of the bone.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning")
-	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
+	TArray<FPinBoneSettings> PinPropBones;
 	
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
@@ -295,6 +287,20 @@ private:
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
 
 	void DropPropDomainBodyEffects();
+	
+	struct FRelativeIKPinBoneData
+	{
+		EPinBoneTranslationMode TranslationMode;
+		EPinBoneRotationMode RotationMode;
+		// TODO: Switch to using bone indices where possible
+		FName SourceBone;
+		FName TargetBone;
+	
+		FTransform SourceTargetOffsetTfm;
+		FTransform SourceLocalRefTfm;
+		FTransform TargetLocalRefTfm;
+		FQuat RefRotDelta;
+	};
 	
 	void UpdatePinData(const FIKRetargetProcessor& Processor);
 	void CachePinBoneTransforms(
