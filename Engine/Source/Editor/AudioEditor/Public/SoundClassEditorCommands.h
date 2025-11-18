@@ -34,6 +34,9 @@ public:
 	/** Shows the reference viewer for the selected assets */
 	TSharedPtr<FUICommandInfo> ViewReferences;
 
+	/** Show the Find in Sound Class Graph window. */
+	TSharedPtr<FUICommandInfo> FindInSoundClassGraph;
+
 	/** Initialize commands */
 	virtual void RegisterCommands() override;
 };
