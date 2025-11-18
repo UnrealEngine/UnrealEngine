@@ -105,6 +105,7 @@ void FPCGGraphTask::LoadCookedData()
 {
 	if (ElementSource == EPCGElementSource::FromNode)
 	{
+		FGCScopeGuard Guard;
 		check(NodePtr.Get());
 		Node = NodePtr.Get();
 	}
