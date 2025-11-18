@@ -4,6 +4,7 @@
 #include "MegaLightsInternal.h"
 #include "RendererPrivate.h"
 #include "Quantization.h"
+#include "../PostProcess/TemporalAA.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsTemporal(
 	TEXT("r.MegaLights.Temporal"),
@@ -374,6 +375,27 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			ComputeShader,
 			PassParameters,
 			GroupCount);
+	}
+
+	{
+		using UE::Renderer::Private::IMegaFilters;
+
+		IMegaFilters::FInputs MegaFiltersInputs;
+		{
+			using UE::Renderer::Private::EMegaFiltersPassType;
+			MegaFiltersInputs.MegaFiltersPassType = EMegaFiltersPassType::MegaLights;
+			MegaFiltersInputs.OutputViewRects.Add(View.ViewRect);
+			MegaFiltersInputs.Variables.Emplace(TInPlaceType<float>(), View.PreExposure);
+
+			MegaFiltersInputs.Textures.Add(OutputColorTarget);
+			MegaFiltersInputs.Textures.Add(DiffuseLighting);
+			MegaFiltersInputs.Textures.Add(SpecularLighting);
+			MegaFiltersInputs.Textures.Add(LightingMoments);
+			MegaFiltersInputs.Textures.Add(ShadingConfidence);
+		}
+
+		// Output is written to OutputColorTarget directly, so no postprocessing for output.
+		AddMegaFiltersPass(GraphBuilder, View, TEXT("MegaLights"), MegaFiltersInputs);
 	}
 
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
