@@ -19,8 +19,8 @@ struct FHybridScatterInputs
 
 	// Texture used for performing neighborhood comparison.
 	Texture2D NeighborhoodComparisonBuffer;
-	float2 NeighborhoodComparisonBufferInvSize;
-	float2 NeighborhoodComparisonMaxBufferUV;
+	float2 NeighborhoodComparisonBufferInvExtent;
+	float4 NeighborhoodComparisonViewRectUV;
 	
 
 	// ------- run time pixel independent category.
@@ -68,17 +68,8 @@ float ComputeNeighborBasedScatterFactor(in const FHybridScatterInputs Parameters
 				continue;
 			}
 
-			float2 SampleUV = Parameters.BufferUV + Offset * Parameters.NeighborhoodComparisonBufferInvSize;
-
-			// Parameters.BufferUV is assumed to be already clamped.
-			if (Offset.x > 0)
-			{
-				SampleUV.x = min(SampleUV.x, Parameters.NeighborhoodComparisonMaxBufferUV.x);
-			}
-			if (Offset.y > 0)
-			{
-				SampleUV.y = min(SampleUV.y, Parameters.NeighborhoodComparisonMaxBufferUV.y);
-			}
+			float2 SampleUV = Parameters.BufferUV + Offset * Parameters.NeighborhoodComparisonBufferInvExtent;
+			SampleUV = clamp(SampleUV, Parameters.NeighborhoodComparisonViewRectUV.xy, Parameters.NeighborhoodComparisonViewRectUV.zw);
 
 			float4 SampleColor = Parameters.NeighborhoodComparisonBuffer.SampleLevel(GlobalPointClampedSampler, SampleUV, 0);
 			float SampleCoc = SampleColor.a;

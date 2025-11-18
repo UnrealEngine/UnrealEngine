@@ -24,9 +24,9 @@
 
 //------------------------------------------------------- PARAMETERS.
 
-uint4 ViewportRect;
-float2 ThreadIdToBufferUV;
-float2 MaxBufferUV;
+float2 Stride;
+float4 GatherInputExtentAndInvExtent;
+float4 GatherInputViewRectUV;
 
 Texture2D GatherInput_SceneColor;
 Texture2D GatherInput_SeparateCoc;
@@ -132,11 +132,11 @@ void CocFlattenMainCS(
 
 	#if DIM_DO_COC_GATHER4
 	{
-		float2 BufferUV = (DispatchThreadId + 0.5) * ThreadIdToBufferUV;
-
-		if (true)
+		float2 BufferUV;
 		{
-			BufferUV = min(BufferUV, MaxBufferUV);
+			float2 PixelPosition = (DispatchThreadId * Stride) + 0.5;
+			BufferUV = GatherInputViewRectUV.xy + (PixelPosition * GatherInputExtentAndInvExtent.zw);
+			BufferUV = clamp(BufferUV, GatherInputViewRectUV.xy, GatherInputViewRectUV.zw);
 		}
 		
 		#if CONFIG_DOF_ALPHA
@@ -158,13 +158,19 @@ void CocFlattenMainCS(
 	}
 	#else // !DIM_DO_COC_GATHER4
 	{
-		uint2 PixelPos = min(DispatchThreadId, ViewportRect.zw - 1);
+		uint2 BufferPixelPosition;
+		{
+			float2 PixelPosition = DispatchThreadId + 0.5;
+			float2 BufferUV = GatherInputViewRectUV.xy + (PixelPosition * GatherInputExtentAndInvExtent.zw);
+			BufferUV = clamp(BufferUV, GatherInputViewRectUV.xy, GatherInputViewRectUV.zw);
+			BufferPixelPosition = BufferUV * GatherInputExtentAndInvExtent.xy;
+		}
 
 		#if CONFIG_DOF_ALPHA
 			// The coc radius is within separate buffer's red channel.
-			float CocRadius = GatherInput_SeparateCoc[PixelPos].r;
+			float CocRadius = GatherInput_SeparateCoc[BufferPixelPosition].r;
 		#else
-			float CocRadius = GatherInput_SceneColor[PixelPos].a;
+			float CocRadius = GatherInput_SceneColor[BufferPixelPosition].a;
 		#endif
 
 		InitCocTileSampleFromCocRadius(CocRadius, TileSample);

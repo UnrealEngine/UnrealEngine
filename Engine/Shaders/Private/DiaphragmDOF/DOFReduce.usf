@@ -61,11 +61,10 @@
 
 //------------------------------------------------------- PARAMETERS
 
-uint4 ViewportRect;
+uint2 PassViewSize;
 float4 ScatteringViewportSize;
 float ScatteringScaling;
 uint MaxScatteringGroupCount;
-float2 MaxInputBufferUV;
 float MinScatteringCocRadius;
 float PreProcessingToProcessingCocRadiusFactor;
 float BokehGatherDistinctionLimit;
@@ -77,11 +76,13 @@ float BarrelRadius;
 float BarrelLength;
 uint4 MatteBoxPlanes[MAX_MATTE_BOX_FLAGS];
 
-float4 GatherInputSize;
+float4 GatherInputExtentAndInvExtent;
+float4 GatherInputViewRectUV;
 Texture2D GatherInput_SceneColor;
 Texture2D GatherInput_SeparateCoc;
 
-float4 QuarterResGatherInputSize;
+float4 QuarterResGatherInputExtentAndInvExtent;
+float4 QuarterResGatherInputViewRectUV;
 Texture2D QuarterResGatherInput_SceneColor;
 
 
@@ -361,11 +362,11 @@ void ReduceCS(
 
 	uint2 DispatchThreadId = THREADGROUP_TILE_SIZE * GroupId + GroupThreadId;
 	
-	float2 BufferUV = (DispatchThreadId + 0.5) * GatherInputSize.zw;
-
-	if (true)
+	float2 BufferUV;
 	{
-		BufferUV = min(BufferUV, MaxInputBufferUV);
+		float2 PixelPosition = DispatchThreadId + 0.5;
+		BufferUV = GatherInputViewRectUV.xy + (PixelPosition * GatherInputExtentAndInvExtent.zw);
+		BufferUV = clamp(BufferUV, GatherInputViewRectUV.xy, GatherInputViewRectUV.zw);
 	}
 
 	// Fetch scene color.
@@ -404,16 +405,26 @@ void ReduceCS(
 		// is getting close to viewport edge.
 		float ScatterFactor;
 		{
+			float2 QuarterResBufferUV;
+			{
+				float2 FullResViewRectPixelSize = (GatherInputViewRectUV.zw - GatherInputViewRectUV.xy) * GatherInputExtentAndInvExtent.xy;
+				float2 QuarterResViewRectPixelSize = (QuarterResGatherInputViewRectUV.zw - QuarterResGatherInputViewRectUV.xy) * QuarterResGatherInputExtentAndInvExtent.xy;
+				float2 Rescale = QuarterResViewRectPixelSize / FullResViewRectPixelSize;
+
+				float2 PixelPosition = (BufferUV - GatherInputViewRectUV.xy) * GatherInputExtentAndInvExtent.xy * Rescale;
+				QuarterResBufferUV = QuarterResGatherInputViewRectUV.xy + (PixelPosition * QuarterResGatherInputExtentAndInvExtent.zw);
+			}
+
 			FHybridScatterInputs Parameters;
 			Parameters.NeighborhoodComparisonBuffer = QuarterResGatherInput_SceneColor;
-			Parameters.NeighborhoodComparisonBufferInvSize = QuarterResGatherInputSize.zw;
-			Parameters.NeighborhoodComparisonMaxBufferUV = MaxInputBufferUV;
+			Parameters.NeighborhoodComparisonBufferInvExtent = QuarterResGatherInputExtentAndInvExtent.zw;
+			Parameters.NeighborhoodComparisonViewRectUV = QuarterResGatherInputViewRectUV;
 
 			Parameters.FrameExposureScale = FrameExposureScale;
 
 			Parameters.Color = GatheredColor;
 			Parameters.CocRadius = ScatterCocRadius;
-			Parameters.BufferUV = BufferUV;
+			Parameters.BufferUV = QuarterResBufferUV;
 
 			ScatterFactor = ComputeLuminanceOnlyBasedScatterFactor(Parameters);
 
@@ -439,7 +450,7 @@ void ReduceCS(
 
 				float ClosestBorderDistance = float(min(
 					min(SvPosition.x, SvPosition.y),
-					min(ViewportRect.z - SvPosition.x, ViewportRect.w - SvPosition.y)));
+					min(PassViewSize.x - SvPosition.x, PassViewSize.y - SvPosition.y)));
 	
 				ScatterFactor *= saturate(ClosestBorderDistance - abs(ScatterCocRadius));
 			}

@@ -10,10 +10,10 @@
 //------------------------------------------------------- PARAMETERS
 
 uint4 ViewportRect;
-float2 MaxBufferUV;
 float OutputCocRadiusMultiplier;
 
-float4 GatherInputSize;
+float4 GatherInputExtentAndInvExtent;
+float4 GatherInputViewRectUV;
 Texture2D GatherInput_SceneColor;
 Texture2D GatherInput_SeparateCoc;
 
@@ -36,7 +36,8 @@ void DownsampleCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	// Compute scene buffer uv, but carefully to handle view size % 2 == 1,
 	// because this pass is running at half resolution.
-	float2 BufferUV = (2.0 * (DispatchThreadId + 0.5)) * GatherInputSize.zw;
+	float2 PixelPosition = 2.0 * DispatchThreadId;
+	float2 BufferUV = GatherInputViewRectUV.xy + ((PixelPosition + 0.5) * GatherInputExtentAndInvExtent.zw);
 	
 	// Sample scene color.
 	float4 SceneColors[4];
@@ -44,9 +45,9 @@ void DownsampleCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	for (uint i = 0; i < 4; i++)
 	{
-		float2 SampleUV = BufferUV + GatherInputSize.zw * (0.5 * float2(kOffsetsCross3x3[i]));
+		float2 SampleUV = BufferUV + GatherInputExtentAndInvExtent.zw * (0.5 * float2(kOffsetsCross3x3[i]));
 
-		SampleUV = min(SampleUV, MaxBufferUV);
+		SampleUV = clamp(SampleUV, GatherInputViewRectUV.xy, GatherInputViewRectUV.zw);
 
 		float4 RawSample0 = GatherInput_SceneColor.SampleLevel(GlobalPointClampedSampler, SampleUV, 0);
 

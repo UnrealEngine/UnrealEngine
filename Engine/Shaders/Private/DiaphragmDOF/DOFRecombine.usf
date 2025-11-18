@@ -108,9 +108,6 @@
 #define CONFIG_CLAMP_FULLRES_GATHER 1
 
 // Clamp buffer UVs
-#define CONFIG_CLAMP_SCENE_BUFFER_UV 1
-
-// Clamp buffer UVs
 #define CONFIG_CLAMP_DOF_BUFFER_UV 1
 
 // Fetch CoC radius from full res scene color's alpha channel.
@@ -142,6 +139,9 @@ uint SeparateTranslucencyUpscaling;
 float EncodedCocRadiusToRecombineCocRadius;
 float MaxRecombineAbsCocRadius;
 float SOFHistoryRejectionBoost;
+
+float4 SceneColorExtentAndInvExtent;
+float4 SceneColorViewRectUV;
 
 Texture2D BokehLUT;
 
@@ -566,7 +566,7 @@ void FetchAndAccumulateSamplePair(
 	float SampleDistance = FullResPixelDistanceToCocDistance(length(PixelOffset));
 
 	// Scene buffer offset.
-	float2 SceneBufferUVOffset = PixelOffset * View.BufferSizeAndInvSize.zw * float2(CocInvSqueeze, 1.0);
+	float2 SceneBufferUVOffset = PixelOffset * SceneColorExtentAndInvExtent.zw * float2(CocInvSqueeze, 1.0);
 	
 	// Two sample to gather at same time.
 	FGatherSample Sample[2];
@@ -589,11 +589,7 @@ void FetchAndAccumulateSamplePair(
 		#endif
 
 		float2 BufferUV = InputParameters.SceneBufferUV + SampleSign * SceneBufferUVOffset;
-
-		if (true) // TODO.
-		{
-			BufferUV = clamp(BufferUV, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
-		}
+		BufferUV = clamp(BufferUV, SceneColorViewRectUV.xy, SceneColorViewRectUV.zw);
 		
 		// Fetch full res color and CocRadius.
 		#if CONFIG_FETCH_FULLRES_COC_FROM_ALPHA
@@ -703,12 +699,9 @@ void RecombineMainCS(
 		InputParameters.DOFBufferSize = ConvolutionInputSize;
 
 		InputParameters.ViewportUV = (DispatchThreadId + 0.5) * ViewportSize.zw;
-		InputParameters.SceneBufferUV = ViewportUVToBufferUV(InputParameters.ViewportUV);
-		
-		if (CONFIG_CLAMP_SCENE_BUFFER_UV)
-		{
-			InputParameters.SceneBufferUV = clamp(InputParameters.SceneBufferUV, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
-		}
+
+		InputParameters.SceneBufferUV = SceneColorViewRectUV.xy + InputParameters.ViewportUV * (SceneColorViewRectUV.zw - SceneColorViewRectUV.xy);
+		InputParameters.SceneBufferUV = clamp(InputParameters.SceneBufferUV, SceneColorViewRectUV.xy, SceneColorViewRectUV.zw);
 
 		// - 0.5 * TemporalJitterPixels because DOF buffer is non temporally jittering, thanks to half res TAA pass.
 		InputParameters.DOFBufferUV = ApplyScreenTransform(float2(DispatchThreadId), DispatchThreadIdToDOFBufferUV);
@@ -786,13 +779,9 @@ void RecombineMainCS(
 			{
 				const float2 SamplePixelOffset = float2(kOffsetsCross3x3[j]) * CocDistanceToFullResPixelDistance(MaxRecombineAbsCocRadius);
 
-				float2 SampleUVOffset = View.BufferSizeAndInvSize.zw * SamplePixelOffset;
+				float2 SampleUVOffset = SceneColorExtentAndInvExtent.zw * SamplePixelOffset;
 				float2 SampleUV = InputParameters.SceneBufferUV + SampleUVOffset;
-			
-				if (CONFIG_CLAMP_SCENE_BUFFER_UV)
-				{
-					SampleUV = clamp(SampleUV, View.BufferBilinearUVMinMax.xy, View.BufferBilinearUVMinMax.zw);
-				}
+				SampleUV = clamp(SampleUV, SceneColorViewRectUV.xy, SceneColorViewRectUV.zw);
 
 				#if CONFIG_FETCH_FULLRES_COC_FROM_ALPHA
 					float SampleCocRadius = SceneColorInput.SampleLevel(GlobalPointClampedSampler, SampleUV, 0).a * EncodedCocRadiusToRecombineCocRadius;
@@ -1182,11 +1171,7 @@ void RecombineMainCS(
 	}
 	#endif
 	
-	#if 1 // Lower VGPR footprint.
-		uint2 OutputPixelPosition = InputParameters.SceneBufferUV * View.BufferSizeAndInvSize.xy;
-	#else
-		uint2 OutputPixelPosition = ViewportRect.xy + DispatchThreadId;
-	#endif
+	uint2 OutputPixelPosition = ViewportRect.xy + DispatchThreadId;
 
 	#if CONFIG_DOF_ALPHA
 		SceneColorOutput[OutputPixelPosition] = OutputFinalSceneColor;

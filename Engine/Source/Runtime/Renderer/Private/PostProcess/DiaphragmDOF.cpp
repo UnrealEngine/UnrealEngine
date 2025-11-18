@@ -818,10 +818,10 @@ class FDiaphragmDOFCocFlattenCS : public FDiaphragmDOFShader
 	using FPermutationDomain = TShaderPermutationDomain<FDiaphragmDOFShader::FAlphaChannelDim, FDoCocGather4>;
 	
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntRect, ViewportRect)
-		SHADER_PARAMETER(FVector2f, ThreadIdToBufferUV)
-		SHADER_PARAMETER(FVector2f, MaxBufferUV)
-		
+		SHADER_PARAMETER(FVector2f, Stride)
+		SHADER_PARAMETER(FVector4f, GatherInputExtentAndInvExtent)
+		SHADER_PARAMETER(FVector4f, GatherInputViewRectUV)
+
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
 		SHADER_PARAMETER_STRUCT(FDOFGatherInputTextures, GatherInput)
 		SHADER_PARAMETER_STRUCT(FDOFTileClassificationUAVs, TileOutput)
@@ -872,10 +872,10 @@ class FDiaphragmDOFDownsampleCS : public FDiaphragmDOFShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntRect, ViewportRect)
-		SHADER_PARAMETER(FVector2f, MaxBufferUV)
 		SHADER_PARAMETER(float, OutputCocRadiusMultiplier)
 
-		SHADER_PARAMETER(FVector4f, GatherInputSize)
+		SHADER_PARAMETER(FVector4f, GatherInputExtentAndInvExtent)
+		SHADER_PARAMETER(FVector4f, GatherInputViewRectUV)
 		SHADER_PARAMETER_STRUCT(FDOFGatherInputTextures, GatherInput)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
@@ -960,8 +960,7 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntRect, ViewportRect)
-		SHADER_PARAMETER(FVector2f, MaxInputBufferUV)
+		SHADER_PARAMETER(FIntPoint, PassViewSize)
 		SHADER_PARAMETER(FVector4f, ScatteringViewportSize)
 		SHADER_PARAMETER(float, ScatteringScaling)
 		SHADER_PARAMETER(int32, MaxScatteringGroupCount)
@@ -983,10 +982,12 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
 
-		SHADER_PARAMETER(FVector4f, GatherInputSize)
+		SHADER_PARAMETER(FVector4f, GatherInputExtentAndInvExtent)
+		SHADER_PARAMETER(FVector4f, GatherInputViewRectUV)
 		SHADER_PARAMETER_STRUCT(FDOFGatherInputSRVs, GatherInput)
 		
-		SHADER_PARAMETER(FVector4f, QuarterResGatherInputSize)
+		SHADER_PARAMETER(FVector4f, QuarterResGatherInputExtentAndInvExtent)
+		SHADER_PARAMETER(FVector4f, QuarterResGatherInputViewRectUV)
 		SHADER_PARAMETER_STRUCT(FDOFGatherInputTextures, QuarterResGatherInput)
 
 		SHADER_PARAMETER_STRUCT_ARRAY(FDOFGatherInputUAVs, OutputMips, [kMaxMipLevelCount])
@@ -1430,6 +1431,9 @@ class FDiaphragmDOFRecombineCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER(float, EncodedCocRadiusToRecombineCocRadius)
 		SHADER_PARAMETER(float, MaxRecombineAbsCocRadius)
 		SHADER_PARAMETER(float, SOFHistoryRejectionBoost)
+
+		SHADER_PARAMETER(FVector4f, SceneColorExtentAndInvExtent)
+		SHADER_PARAMETER(FVector4f, SceneColorViewRectUV)
 		
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BokehLUT)
 
@@ -1745,7 +1749,9 @@ bool DiaphragmDOF::AddPasses(
 	CommonParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 
 	FDOFGatherInputTextures FullResGatherInputTextures;
+	FIntRect FullResGatherInputViewRect = View.ViewRect;
 	FDOFGatherInputTextures HalfResGatherInputTextures;
+	FIntRect HalfResGatherInputViewRect = View.ViewRect / 2;
 
 	// Setup at lower resolution from full resolution scene color and scene depth.
 	{
@@ -1829,6 +1835,7 @@ bool DiaphragmDOF::AddPasses(
 		{
 			check(PrefilteringResolutionDivisor == 1);
 			HalfResGatherInputTextures = FullResGatherInputTextures;
+			HalfResGatherInputViewRect = FullResGatherInputViewRect;
 		}
 	}
 	
@@ -1850,6 +1857,9 @@ bool DiaphragmDOF::AddPasses(
 		
 		HalfResGatherInputTextures.SceneColor = TAAOutputs.SceneColor;
 		HalfResGatherInputTextures.SeparateCoc = TAAOutputs.SceneMetadata;
+		HalfResGatherInputViewRect = TAAParameters.OutputViewRect;
+		HalfResGatherInputViewRect.Min = FIntPoint::DivideAndRoundUp(HalfResGatherInputViewRect.Min, TAAParameters.ResolutionDivisor);
+		HalfResGatherInputViewRect.Max = FIntPoint::DivideAndRoundUp(HalfResGatherInputViewRect.Max, TAAParameters.ResolutionDivisor);
 
 		HalfResGatherInputDescs.SceneColor = TAAOutputs.SceneColor->Desc;
 		if (TAAOutputs.SceneMetadata)
@@ -1876,23 +1886,31 @@ bool DiaphragmDOF::AddPasses(
 		// Adds a coc flatten pass.
 		FDOFTileClassificationTextures FlattenedTileClassificationTextures;
 		{
-			FIntPoint SrcSize = HalfResGatherInputTextures.SceneColor->Desc.Extent;
-
 			static const TCHAR* OutputDebugNames[2] = {
 				TEXT("DOF.FlattenFgdCoc"),
 				TEXT("DOF.FlattenBgdCoc"),
 			};
 			FlattenedTileClassificationTextures = CreateTextures(GraphBuilder, TileClassificationDescs, OutputDebugNames);
 
+			const FIntPoint HalfResExtent = HalfResGatherInputDescs.SceneColor.Extent;
+			const FVector4f HalfResExtentAndInvExtent
+			{
+				float(HalfResExtent.X), float(HalfResExtent.Y), 1.0f / HalfResExtent.X, 1.0f / HalfResExtent.Y
+			};
+			const FVector4f HalfResViewRectUV
+			{
+				FVector2f(HalfResGatherInputViewRect.Min) / HalfResExtent, 
+				(FVector2f(HalfResGatherInputViewRect.Max) - 0.5f) / HalfResExtent
+			};
+
 			FDiaphragmDOFCocFlattenCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFCocFlattenCS::FParameters>();
 			PassParameters->CommonParameters = CommonParameters;
-			PassParameters->ViewportRect = FIntRect(0, 0, GatheringViewSize.X, GatheringViewSize.Y);
-			PassParameters->ThreadIdToBufferUV = FVector2f(
-				PreprocessViewSize.X / float(GatheringViewSize.X * SrcSize.X),
-				PreprocessViewSize.Y / float(GatheringViewSize.Y * SrcSize.Y));
-			PassParameters->MaxBufferUV = FVector2f(
-				(PreprocessViewSize.X - 1.0f) / float(SrcSize.X),
-				(PreprocessViewSize.Y - 1.0f) / float(SrcSize.Y));
+
+			PassParameters->Stride = FVector2f(
+				PreprocessViewSize.X / float(GatheringViewSize.X),
+				PreprocessViewSize.Y / float(GatheringViewSize.Y));
+			PassParameters->GatherInputExtentAndInvExtent = HalfResExtentAndInvExtent;
+			PassParameters->GatherInputViewRectUV = HalfResViewRectUV;
 			PassParameters->GatherInput = HalfResGatherInputTextures;
 			PassParameters->TileOutput = CreateUAVs(GraphBuilder, FlattenedTileClassificationTextures);
 			
@@ -2086,6 +2104,17 @@ bool DiaphragmDOF::AddPasses(
 	{
 		FIntPoint SrcSize = HalfResGatherInputDescs.SceneColor.Extent;
 		
+		const FIntPoint HalfResExtent = HalfResGatherInputDescs.SceneColor.Extent;
+		const FVector4f HalfResExtentAndInvExtent
+		{
+			float(HalfResExtent.X), float(HalfResExtent.Y), 1.0f / HalfResExtent.X, 1.0f / HalfResExtent.Y
+		};
+		const FVector4f HalfResViewRectUV
+		{
+			FVector2f(HalfResGatherInputViewRect.Min) / HalfResExtent, 
+			(FVector2f(HalfResGatherInputViewRect.Max) - 0.5f) / HalfResExtent
+		};
+		
 		// Compute the number of mip level required by the gathering pass.
 		const int32 MipLevelsRequested = FMath::CeilToInt(FMath::Log2(MaxBluringRadius * 0.5 / HalfResRingCount)) + (bUseLowAccumulatorQuality ? 1 : 0);
 		const int32 MipLevelCount = FMath::Clamp(MipLevelsRequested, 1, CVarGatherMaxMipMapCount.GetValueOnRenderThread());
@@ -2123,14 +2152,27 @@ bool DiaphragmDOF::AddPasses(
 
 		// Downsample the gather color setup to have faster neighborhood comparisons.
 		FDOFGatherInputTextures QuarterResGatherInputTextures;
+		FDOFGatherInputDescs QuarterResGatherInputDescs;
+		{
+			QuarterResGatherInputDescs = HalfResGatherInputDescs;
+			QuarterResGatherInputDescs.SceneColor.Extent /= 2;
+			QuarterResGatherInputDescs.SeparateCoc.Extent /= 2;
+		}
+		const FIntPoint QuarterResExtent = QuarterResGatherInputDescs.SceneColor.Extent;
+		const FVector4f QuarterResExtentAndInvExtent
+		{
+			float(QuarterResExtent.X), float(QuarterResExtent.Y), 1.0f / QuarterResExtent.X, 1.0f / QuarterResExtent.Y
+		};
+		const FIntRect QuarterResGatherInputViewRect{ FIntPoint::ZeroValue, HalfResGatherInputViewRect.Size() / 2 }; // rebase to (0,0) and halve size
+		const FVector4f QuarterResViewRectUV
+		{
+			FVector2f(QuarterResGatherInputViewRect.Min) / QuarterResExtent, 
+			(FVector2f(QuarterResGatherInputViewRect.Max) - 0.5f) / QuarterResExtent
+		};
 		if (bForegroundHybridScattering || bBackgroundHybridScattering)
 		{
 			// Allocate quarter res textures.
 			{
-				FDOFGatherInputDescs QuarterResGatherInputDescs = HalfResGatherInputDescs;
-				QuarterResGatherInputDescs.SceneColor.Extent /= 2;
-				QuarterResGatherInputDescs.SeparateCoc.Extent /= 2;
-
 				// Lower the bit depth to speed up texture fetches in reduce pass, that is ok since this is used only for comparison purposes.
 				if (bRGBBufferSeparateCocBuffer && !bProcessSceneAlpha)
 					QuarterResGatherInputDescs.SceneColor.Format = PF_FloatR11G11B10;
@@ -2146,12 +2188,9 @@ bool DiaphragmDOF::AddPasses(
 			FDiaphragmDOFDownsampleCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFDownsampleCS::FParameters>();
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->ViewportRect = FIntRect(0, 0, PassViewSize.X, PassViewSize.Y);
-			PassParameters->MaxBufferUV = FVector2f(
-				(PreprocessViewSize.X - 0.5f) / float(SrcSize.X),
-				(PreprocessViewSize.Y - 0.5f) / float(SrcSize.Y));
 			PassParameters->OutputCocRadiusMultiplier = GatheringCocRadiusBasis / EncodedCocRadiusBasis;
-
-			PassParameters->GatherInputSize = FVector4f(SrcSize.X, SrcSize.Y, 1.0f / SrcSize.X, 1.0f / SrcSize.Y);
+			PassParameters->GatherInputExtentAndInvExtent = HalfResExtentAndInvExtent;
+			PassParameters->GatherInputViewRectUV = HalfResViewRectUV;
 			PassParameters->GatherInput = HalfResGatherInputTextures;
 
 			PassParameters->OutDownsampledGatherInput = CreateUAVs(GraphBuilder, QuarterResGatherInputTextures);
@@ -2200,10 +2239,7 @@ bool DiaphragmDOF::AddPasses(
 			PermutationVector.Set<FDDOFRGBColorBufferDim>(bRGBBufferSeparateCocBuffer);
 
 			FDiaphragmDOFReduceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFReduceCS::FParameters>();
-			PassParameters->ViewportRect = FIntRect(0, 0, PassViewSize.X, PassViewSize.Y);
-			PassParameters->MaxInputBufferUV = FVector2f(
-				(PreprocessViewSize.X - 0.5f) / SrcSize.X,
-				(PreprocessViewSize.Y - 0.5f) / SrcSize.Y);
+			PassParameters->PassViewSize = PassViewSize;
 			PassParameters->ScatteringViewportSize = FVector4f(GatheringViewSize.X, GatheringViewSize.Y, 1.0f / GatheringViewSize.X, 1.0f / GatheringViewSize.Y);
 			PassParameters->ScatteringScaling = float(GatheringViewSize.X) / float(PreprocessViewSize.X);
 			PassParameters->MaxScatteringGroupCount = MaxScatteringGroupCount;
@@ -2223,10 +2259,12 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 			PassParameters->CommonParameters = CommonParameters;
 
-			PassParameters->GatherInputSize = FVector4f(SrcSize.X, SrcSize.Y, 1.0f / SrcSize.X, 1.0f / SrcSize.Y);
+			PassParameters->GatherInputExtentAndInvExtent = HalfResExtentAndInvExtent;
+			PassParameters->GatherInputViewRectUV = HalfResViewRectUV;
 			PassParameters->GatherInput = CreateSRVs(GraphBuilder, HalfResGatherInputTextures);
 			
-			PassParameters->QuarterResGatherInputSize = FVector4f(SrcSize.X / 2, SrcSize.Y / 2, 2.0f / SrcSize.X, 2.0f / SrcSize.Y);
+			PassParameters->QuarterResGatherInputExtentAndInvExtent = QuarterResExtentAndInvExtent;
+			PassParameters->QuarterResGatherInputViewRectUV = QuarterResViewRectUV;
 			PassParameters->QuarterResGatherInput = QuarterResGatherInputTextures;
 
 			for (int32 MipLevel = 0; MipLevel < ProcessingMipLevelCount; MipLevel++)
@@ -2277,16 +2315,22 @@ bool DiaphragmDOF::AddPasses(
 			PermutationVector.Set<FDiaphragmDOFReduceCS::FDisableOutputMip0>(true);
 
 			FDiaphragmDOFReduceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFReduceCS::FParameters>();
-			PassParameters->ViewportRect = FIntRect(0, 0, PassViewSize.X, PassViewSize.Y);
-			PassParameters->MaxInputBufferUV = FVector2f(
-				(PreprocessViewSize.X - 0.5f) / GatherInputExtent.X,
-				(PreprocessViewSize.Y - 0.5f) / GatherInputExtent.Y);
+			PassParameters->PassViewSize = PassViewSize;
 
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
 			PassParameters->CommonParameters = CommonParameters;
 
+			const FVector4f ViewRectUV
+			{ 
+				0.0f, 
+				0.0f,
+				(PreprocessViewSize.X - 0.5f) / GatherInputExtent.X,
+				(PreprocessViewSize.Y - 0.5f) / GatherInputExtent.Y
+			};
+
 			float InputMipLevelPow2 = 1 << InputMipLevel;
-			PassParameters->GatherInputSize = FVector4f(GatherInputExtent.X / InputMipLevelPow2, GatherInputExtent.Y / InputMipLevelPow2, InputMipLevelPow2 / GatherInputExtent.X, InputMipLevelPow2 / GatherInputExtent.Y);
+			PassParameters->GatherInputExtentAndInvExtent = FVector4f(GatherInputExtent.X / InputMipLevelPow2, GatherInputExtent.Y / InputMipLevelPow2, InputMipLevelPow2 / GatherInputExtent.X, InputMipLevelPow2 / GatherInputExtent.Y);
+			PassParameters->GatherInputViewRectUV = ViewRectUV;
 			PassParameters->GatherInput = CreateSRVs(GraphBuilder, ReducedGatherInputTextures, InputMipLevel);
 
 			for (int32 MipLevel = 0; MipLevel < ProcessingMipLevelCount; MipLevel++)
@@ -3011,6 +3055,17 @@ bool DiaphragmDOF::AddPasses(
 		FRDGTextureRef SeparateTranslucencyDepth = TranslucencyPassResources.GetDepthForRead(GraphBuilder);
 		FRDGTextureRef SeparateTranslucencyModulateColor = TranslucencyPassResources.GetColorModulateForRead(GraphBuilder);
 
+		const FIntPoint FullResExtent = FullResGatherInputDescs.SceneColor.Extent;
+		const FVector4f FullResExtentAndInvExtent
+		{
+			float(FullResExtent.X), float(FullResExtent.Y), 1.0f / FullResExtent.X, 1.0f / FullResExtent.Y
+		};
+		const FVector4f FullResViewRectUV
+		{
+			FVector2f(FullResGatherInputViewRect.Min) / FullResExtent, 
+			(FVector2f(FullResGatherInputViewRect.Max) - 0.5f) / FullResExtent
+		};
+
 		FDiaphragmDOFRecombineCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDiaphragmDOFRecombineCS::FParameters>();
 		PassParameters->CommonParameters = CommonParameters;
 		SetCocModelParameters(GraphBuilder, &PassParameters->CocModel, CocModel, /* CocRadiusBasis = */ float(GatheringViewSize.X));
@@ -3038,6 +3093,9 @@ bool DiaphragmDOF::AddPasses(
 		PassParameters->SeparateTranslucencyBilinearUVMinMax.Z = (SeparateTranslucencyViewport.Rect.Max.X - 0.5f) / float(SeparateTranslucencyViewport.Extent.X);
 		PassParameters->SeparateTranslucencyBilinearUVMinMax.W = (SeparateTranslucencyViewport.Rect.Max.Y - 0.5f) / float(SeparateTranslucencyViewport.Extent.Y);
 		PassParameters->SeparateTranslucencyUpscaling = bScaleSeparateTranslucency ? 1 : 0;
+
+		PassParameters->SceneColorExtentAndInvExtent = FullResExtentAndInvExtent;
+		PassParameters->SceneColorViewRectUV = FullResViewRectUV;
 
 		PassParameters->SceneColorInput = FullResGatherInputTextures.SceneColor;
 		PassParameters->SceneDepthTexture = SceneTextures.SceneDepthTexture;
