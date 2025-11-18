@@ -5088,6 +5088,17 @@ public:
 	COREUOBJECT_API void AddNewInstance(class UObject* ObjectInstance, class UObject* InArchetype = nullptr);
 
 	/**
+	 * Adds an object instance to the map of source objects to their instances of the outer chain already instanciated as part of prepopulation.
+	 * We use this to pre-create the instantiation graph when subobject are re-instantiated
+	 * If there is already a mapping for this object, it will be replaced
+	 * and the value corresponding to ObjectInstance's archetype will now point to ObjectInstance.
+	 *
+	 * @param	ObjectInstance  the object that should be added as the corresopnding instance for ObjectSource
+	 * @param	InArchetype     Archetype of ObjectInstance
+	 */
+	COREUOBJECT_API void PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype);
+
+	/**
 	 * Retrieves a list of objects that have the specified Outer
 	 *
 	 * @param	SearchOuter		the object to retrieve object instances for

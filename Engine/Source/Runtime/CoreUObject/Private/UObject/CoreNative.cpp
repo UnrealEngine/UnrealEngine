@@ -390,7 +390,8 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 		// Dynamic instancing means that we'll analyze the current value to determine how instancing should proceed. At
 		// construction time for example, the current value will have been initialized to the value from the default data
 		// object, so in that case we'll compare that value against the owner's archetype to see if it should be instanced.
-		if (Owner != DestinationRoot)
+		// As an optimization, we only need to do this even if the Owner is the same as destination root during reinstantiation.
+		if (Owner != DestinationRoot || GIsReinstancing)
 		{
 			// In this case, we're initializing an owner as a subgraph within the context of its outer destination root. If
 			// the owner archetype does not exist within the outer object's source hierarchy, we need to adjust the source
@@ -488,8 +489,7 @@ void FObjectInstancingGraph::AddNewObject(UObject* ObjectInstance, UObject* InAr
 
 void FObjectInstancingGraph::AddNewInstance(UObject* ObjectInstance, UObject* InArchetype /*= nullptr*/)
 {
-	check(SourceRoot);
-	check(DestinationRoot);
+	checkf(HasDestinationRoot(), TEXT("Expecting the destination root to be set before calling this method"));
 
 	if (ObjectInstance != nullptr)
 	{
@@ -499,6 +499,14 @@ void FObjectInstancingGraph::AddNewInstance(UObject* ObjectInstance, UObject* In
 		SourceToDestinationMap.Add(SourceObject, ObjectInstance);
 		DestinationToSourceMap.Add(ObjectInstance, SourceObject);
 	}
+}
+
+void FObjectInstancingGraph::PrepopulateWithInstance(TNotNull<UObject*> ObjectInstance, TNotNull<UObject*> InArchetype)
+{
+	checkf(!HasDestinationRoot(), TEXT("Expecting destination root to NOT be set before calling method"));
+
+	SourceToDestinationMap.Add(InArchetype, ObjectInstance);
+	DestinationToSourceMap.Add(ObjectInstance, InArchetype);
 }
 
 void FObjectInstancingGraph::RetrieveObjectInstances( UObject* SearchOuter, TArray<UObject*>& out_Objects )
