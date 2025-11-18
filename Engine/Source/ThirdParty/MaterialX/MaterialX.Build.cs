@@ -12,7 +12,7 @@ public class MaterialX : ModuleRules
 
 		bool bDebug = (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT);
 
-		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "MaterialX-1.39.3");
+		string DeploymentDirectory = Path.Combine(ModuleDirectory, "Deploy", "MaterialX-1.39.4");
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
