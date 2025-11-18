@@ -912,13 +912,20 @@ public:
             return With(AllowedEffects.With(EEffect::decides).With(EEffect::no_rollback, false).With(EEffect::suspends, false));
         }
 
-        SExprCtx WithOuterIsDefaultInitializer() const
+        SExprCtx WithOuterIsDefaultInitializer(uint32_t UploadedAtFNVersion) const
         {
             // Really, this should be <converges> (or <converges><dictates>?). However, we also use
             // <reads> for things like floating point math, and do not have a way to separate that
             // from things like reading a var.
             SExprCtx Temp = *this;
-            Temp.AllowedEffects.AllowedEffects &= (EEffect::reads | EEffect::dictates);
+            if (VerseFN::UploadedAtFNVersion::FixAllowReadsInComputesDefaultExpressions(UploadedAtFNVersion))
+            {
+                Temp.AllowedEffects.AllowedEffects &= (EEffect::reads | EEffect::dictates);
+            }
+            else
+            {
+                Temp.AllowedEffects.AllowedEffects = EffectSets::Reads;
+            }
             return Temp;
         }
 
@@ -18356,7 +18363,7 @@ private:
                     {
                         if (VerseFN::UploadedAtFNVersion::EnforceConvergesInDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
                         {
-                            RightCtx = RightCtx.WithOuterIsDefaultInitializer();
+                            RightCtx = RightCtx.WithOuterIsDefaultInitializer(_Context._Package->_UploadedAtFNVersion);
                         }
                         if (VerseFN::UploadedAtFNVersion::ScopeDefinitionsToDefaultInitializers(_Context._Package->_UploadedAtFNVersion))
                         {
