@@ -136,19 +136,26 @@ namespace EpicGames.MsBuild
 						return;
 					}
 
-					if (!OperatingSystem.IsWindows())
-					{
-						// check the TargetFramework of the project: we can't build Windows-only projects on 
-						// non-Windows platforms.
-						if (project.GetProperty("TargetFramework").EvaluatedValue.Contains("windows", StringComparison.Ordinal))
-						{
-							logger.LogInformation("Skipping windows-only project {ProjectPath}", projectPath);
-							return;
-						}
-					}
-
+					// check the TargetFramework for unsupported versions. see https://learn.microsoft.com/en-us/dotnet/standard/frameworks
 					string targetFramework = project.GetProperty("TargetFramework").EvaluatedValue;
-					bool skipFramework = false;
+					bool skipFramework = targetFramework.Contains("netstandard", StringComparison.Ordinal)
+						| targetFramework.Contains("netcoreapp", StringComparison.Ordinal)
+						| targetFramework.Contains("uap", StringComparison.Ordinal)
+						| targetFramework.Contains("netnano", StringComparison.Ordinal)
+						| !targetFramework.Contains('.', StringComparison.Ordinal) // only .NET Core versions are supported and will always contain a period
+#if NET8_0_OR_GREATER
+						| targetFramework.Contains("net5.0", StringComparison.Ordinal)
+						| targetFramework.Contains("net6.0", StringComparison.Ordinal)
+						| targetFramework.Contains("net7.0", StringComparison.Ordinal)
+#endif
+#if NET9_0_OR_GREATER
+						| targetFramework.Contains("net8.0", StringComparison.Ordinal);
+#endif
+#if NET10_0_OR_GREATER
+						| targetFramework.Contains("net9.0", StringComparison.Ordinal);
+#endif
+					;
+
 					// check the TargetFramework of the project: we can't build Windows-only projects on non-Windows platforms etc.
 					if (targetFramework.Contains('-', StringComparison.Ordinal))
 					{
@@ -157,8 +164,6 @@ namespace EpicGames.MsBuild
 							|| (OperatingSystem.IsLinux());
 						platformSpecificProjects.Add(foundProject);
 					}
-
-					skipFramework |= targetFramework.Contains("net6.0", StringComparison.Ordinal);
 
 					if (skipFramework)
 					{

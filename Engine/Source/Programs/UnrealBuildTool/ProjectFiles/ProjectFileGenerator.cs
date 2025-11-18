@@ -23,7 +23,6 @@ namespace UnrealBuildTool
 			PluginFiles = InPluginFiles;
 			ReferencingProjects = new List<FileReference>();
 			ModuleToSourceFiles = new Dictionary<FileReference, List<FileReference>>();
-
 		}
 
 		public List<FileReference> PluginFiles;
@@ -748,6 +747,13 @@ namespace UnrealBuildTool
 				FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "UnrealBuildTool", "UnrealBuildTool.csproj")
 			};
 
+			string TargetFramework =
+#if NET10_0_OR_GREATER
+				"net10.0";
+#elif NET8_0_OR_GREATER
+				"net8.0";
+#endif
+
 			RulesAssembly? CurrentParent = RulesAssembly.Parent;
 			while (CurrentParent != null)
 			{
@@ -775,10 +781,10 @@ namespace UnrealBuildTool
 					"\" />");
 
 				Writer.WriteLine("  <PropertyGroup>");
-				Writer.WriteLine("    <TargetFramework>net8.0</TargetFramework>");
+				Writer.WriteLine($"    <TargetFramework>{TargetFramework}</TargetFramework>");
 				Writer.WriteLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>"); // Shorten intermediate filepath slightly
-				Writer.WriteLine("    <Configurations>Debug;Release;Development</Configurations>"); // VCSharpProject requires at least Debug & Development configurations
-				Writer.WriteLine("    <DefineConstants>$(DefineConstants);" + String.Join(';', RulesAssembly.PreprocessorDefines!) + "</DefineConstants>");
+				Writer.WriteLine("    <Configurations>Debug;Release;Development;Analyze</Configurations>"); // VCSharpProject requires at least Debug & Development configurations
+				Writer.WriteLine($"    <DefineConstants>$(DefineConstants);{String.Join(';', RulesAssembly.PreprocessorDefines!)}</DefineConstants>");
 				Writer.WriteLine("  </PropertyGroup>");
 
 				Writer.WriteLine("  <ItemGroup>");
