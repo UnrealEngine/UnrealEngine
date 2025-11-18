@@ -70,6 +70,13 @@ namespace UE::Mutable::Private
 		TArray<FInstanceSurface, TInlineAllocator<1>> Surfaces;
 	};
 
+	
+	struct FOverrideMaterial
+	{
+		FName SlotName;
+		FMaterialId MaterialId;
+	};
+	
 
 	struct FInstanceComponent
 	{
@@ -77,7 +84,7 @@ namespace UE::Mutable::Private
 
 		FMaterialId OverlayMaterialId;
 
-		TMap<FName, FMaterialId> OverrideMaterialIds;
+		TArray<FOverrideMaterial> OverrideMaterials;
 
 		FSkeletalMeshId SkeletalMeshId;
 
@@ -265,6 +272,12 @@ namespace UE::Mutable::Private
 		//! Get the index of the overlay material.
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex) const;
+
+		UE_API int32 GetOverrideMaterialCount(int32 ComponentIndex) const;
+
+		UE_API FName GetOverrideMaterialSlotSlotName(int32 ComponentIndex, int32 MaterialIndex) const;
+
+		UE_API FMaterialId GetOverrideMaterialId(int32 ComponentIndex, int32 MaterialIndex) const;
 		
 		UE_API FMaterialId GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 

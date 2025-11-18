@@ -335,7 +335,6 @@ struct FInstanceUpdateData
 		UE::Mutable::Private::EImageFormat Format = UE::Mutable::Private::EImageFormat::None;
 
 		TSharedPtr<const UE::Mutable::Private::FImage> Image;
-		TWeakObjectPtr<UTexture2D> Cached;
 
 		TArray<int32> ConstantImagesNeededToGenerate;
 
@@ -374,7 +373,7 @@ struct FInstanceUpdateData
 		/** Range in the Scalar array */
 		uint16 FirstScalar = 0;
 		uint16 ScalarCount = 0;
-
+		
 		bool bGetParameters = true; // TODO MATERIAL_PIN Remove once the Material Pin is completed. Only used to avid GetImages/Vector/Scalar twice (Material and Surface).
 		
 		UE::Mutable::Private::FMaterialId MaterialId;
@@ -410,6 +409,13 @@ struct FInstanceUpdateData
 		uint32 BoneMapCount = 0;
 	};
 
+	struct FOverrideMaterial
+	{
+		FName SlotName;
+		
+		uint32 MaterialIndex = INDEX_NONE;
+	};
+	
 	struct FComponent
 	{
 		FCustomizableObjectComponentIndex Id = FCustomizableObjectComponentIndex(0);
@@ -418,8 +424,11 @@ struct FInstanceUpdateData
 		uint16 FirstLOD = 0;
 		uint16 LODCount = 0;
 
-		int32 OverlayMaterialIndex = INDEX_NONE;
-
+		uint16 FirstOverrideMaterial = 0;
+		uint16 OverrideMaterialCount = 0;
+		
+		uint32 OverlayMaterialIndex = INDEX_NONE;
+		
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
 		
 		TSharedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
@@ -427,6 +436,7 @@ struct FInstanceUpdateData
 
 	TArray<TSharedRef<FComponent>> Components;
 	TArray<TSharedRef<FLOD>> LODs;
+	TArray<FOverrideMaterial> OverrideMaterials;
 	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
@@ -480,6 +490,7 @@ struct FInstanceUpdateData
 		LODs.Empty();
 		Components.Empty();
 		Surfaces.Empty();
+		OverrideMaterials.Empty();
 		Materials.Empty();
 		Images.Empty();
 		Scalars.Empty();

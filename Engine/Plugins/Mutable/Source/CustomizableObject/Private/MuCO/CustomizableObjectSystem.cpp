@@ -2540,6 +2540,22 @@ namespace impl
 				Material->MaterialId = MaterialId;
 			}
 			
+			const int32 OverrideMaterialCount = Instance->GetOverrideMaterialCount(InstanceComponentIndex);
+			Component->FirstOverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.Num();
+			for (int32 MaterialIndex = 0; MaterialIndex < OverrideMaterialCount; ++MaterialIndex)
+			{
+				if (UE::Mutable::Private::FMaterialId MaterialId = Instance->GetOverrideMaterialId(InstanceComponentIndex, MaterialIndex))
+				{
+					FInstanceUpdateData::FOverrideMaterial& OverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.AddDefaulted_GetRef();
+					++Component->OverrideMaterialCount;
+					OverrideMaterial.SlotName = Instance->GetOverrideMaterialSlotSlotName(InstanceComponentIndex, MaterialIndex);
+					
+					OverrideMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+					TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+					Material->MaterialId = MaterialId;
+				}	
+			}
+			
 			Component->LODCount = OperationData->NumLODsAvailable[ComponentName];
 			if (!Component->LODCount)
 			{

@@ -5314,37 +5314,6 @@ FCustomizableObjectInstanceDescriptor& UCustomizableInstancePrivate::GetDescript
 }
 
 
-const TArray<TObjectPtr<UMaterialInterface>>* UCustomizableObjectInstance::GetOverrideMaterials(int32 ComponentIndex) const
-{
-	UCustomizableObject* Object = GetCustomizableObject();
-	if (!Object)
-	{
-		return nullptr;
-	}
-
-	const UModelResources* ModelResources = Object->GetPrivate()->GetModelResources();
-	if (!ModelResources)
-	{
-		return nullptr;
-	}
-
-	if (!ModelResources->ComponentNamesPerObjectComponent.IsValidIndex(ComponentIndex))
-	{
-		return nullptr;	
-	}
-	
-	const FName ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentIndex];
-
-	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
-	if (!ComponentData)
-	{
-		return nullptr;
-	}
-
-	return &ComponentData->OverrideMaterials;
-}
-
-
 TArray<UMaterialInterface*> UCustomizableObjectInstance::GetSkeletalMeshComponentOverrideMaterials(const FName& ComponentName) const
 {
 	FCustomizableInstanceComponentData* ComponentData = PrivateData->GetComponentData(ComponentName);
@@ -5601,11 +5570,7 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 {
 	const TSharedRef<const FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images[ImageInex];
 	
-#if WITH_EDITOR // TODO MATERIAL_PIN Remove WITH_EDITOR
 	const FTextureCache::FId TextureCacheKey(Image->ImageID, Context->MipsToSkip, Context->bBake);
-#else
-	const FTextureCache::FId TextureCacheKey(Image->ImageID, Context->MipsToSkip);
-#endif
 	
 	TStrongObjectPtr<UTexture>* CachedTexture = Context->TextureUpdateCache.Find(TextureCacheKey);
 	if (CachedTexture)
@@ -5800,8 +5765,6 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 
 	if (MaterialIndex == INDEX_NONE)
 	{
-		Out.Material = UMaterial::GetDefaultMaterial(MD_Surface); // TODO MATERIAL_PIN. It should be possible to return nullptr (Overlay and Override can be nullptr). The caller then shoud be responsible of setting a Default or not.
-		
 		return Out;
 	}
 
@@ -6054,6 +6017,26 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				
 				NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = Out.bNotifyPrimitiveUpdated;
 			}
+			
+			for (int32 MaterialIndex = 0; MaterialIndex < Component->OverrideMaterialCount; ++MaterialIndex)
+			{
+				const FInstanceUpdateData::FOverrideMaterial& OverrideMaterial = Context->InstanceUpdateData.OverrideMaterials[Component->FirstOverrideMaterial + MaterialIndex];
+				
+				const int32 SlotIndex = SkeletalMesh->GetMaterials().IndexOfByPredicate([&](const FSkeletalMaterial& Material)
+				{
+					return Material.MaterialSlotName == OverrideMaterial.SlotName;
+				});
+				
+				if (SlotIndex != INDEX_NONE)
+				{
+					FBuildMaterialOut Out = BuildMaterial(Context, OverrideMaterial.MaterialIndex, !bUVChanged);
+					
+					ComponentData->OverrideMaterials.SetNum(SlotIndex + 1);
+					ComponentData->OverrideMaterials[SlotIndex] = Out.Material;
+					
+					NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = Out.bNotifyPrimitiveUpdated;
+				}
+			}
 		}
 
 		if (!bUseOverrideMaterialsOnly)
@@ -6177,6 +6160,12 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				if (ComponentData)
 				{
 					FBuildMaterialOut Out = BuildMaterial(Context, Surface->MaterialIndex, !bUVChanged);
+					
+					if (!Out.Material)
+					{
+						Out.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+					}
+					
 					MaterialSlot.MaterialInterface = Out.Material;
 					ComponentData->OverrideMaterials.Add(Out.Material);
 					NotifyUpdateOnInstanceComponent[InstanceComponentIndex] = Out.bNotifyPrimitiveUpdated;

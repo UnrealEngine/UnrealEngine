@@ -132,159 +132,90 @@ namespace UE::Mutable::Private
 	
     int32 FInstance::GetImageCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images.Num();
 	}
 
 	
     int32 FInstance::GetVectorCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors.Num();
 	}
 
 	
     int32 FInstance::GetScalarCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars.Num();
 	}
 
     
     int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.Num();
 	}
 	
     
 	FMeshId FInstance::GetMeshId(int32 ComponentIndex, int32 LODIndex) const
     {
-        check(Components.IsValidIndex(ComponentIndex));
-        check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].MeshId;
     }
 
 	
 	FImageId FInstance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images.IsValidIndex(ImageIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].Id;
 	}
 
 	
     FName FInstance::GetImageName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images.IsValidIndex(ImageIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].Name;
 	}
 
 	
 	int32 FInstance::GetImageLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images.IsValidIndex(ImageIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].LayerIndex;
 	}
 
 	
 	FVector4f FInstance::GetVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors.IsValidIndex(VectorIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].Value;
 	}
 	
 	
 	FName FInstance::GetVectorName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors.IsValidIndex(VectorIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].Name;
 	}
 
 
 	int32 FInstance::GetVectorLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors.IsValidIndex(VectorIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].LayerIndex;
 	}
 	
 	
     float FInstance::GetScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars.IsValidIndex(ScalarIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].Value;
 	}
 
 	
 	FName FInstance::GetScalarName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars.IsValidIndex(ScalarIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].Name;
 	}
 
 
 	int32 FInstance::GetScalarLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars.IsValidIndex(ScalarIndex));
-
         return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].LayerIndex;
 	}
 
 	
     FString FInstance::GetString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const
     {
-        check(Components.IsValidIndex(ComponentIndex));
-        check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.IsValidIndex(StringIndex));
-
 		bool bValid = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.IsValidIndex(StringIndex);
 		if (bValid)
         {
@@ -297,10 +228,6 @@ namespace UE::Mutable::Private
     
 	FName FInstance::GetStringName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex) const
     {
-        check(Components.IsValidIndex(ComponentIndex));
-        check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-        check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		bool bValid = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.IsValidIndex(StringIndex);
 		if (bValid)
 		{
@@ -313,24 +240,36 @@ namespace UE::Mutable::Private
 	
 	FSkeletalMeshId FInstance::GetSkeletalMeshId(int32 ComponentIndex) const
 	{
-    	check(Components.IsValidIndex(ComponentIndex));
     	return Components[ComponentIndex].SkeletalMeshId;
 	}
 
 	
 	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
 		return Components[ComponentIndex].OverlayMaterialId;
 	}
 
+
+	int32 FInstance::GetOverrideMaterialCount(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].OverrideMaterials.Num();
+	}
+
+
+	FName FInstance::GetOverrideMaterialSlotSlotName(int32 ComponentIndex, int32 MaterialIndex) const
+	{
+    	return Components[ComponentIndex].OverrideMaterials[MaterialIndex].SlotName;
+	}
 	
+	
+	FMaterialId FInstance::GetOverrideMaterialId(int32 ComponentIndex, int32 MaterialIndex) const
+	{
+    	return Components[ComponentIndex].OverrideMaterials[MaterialIndex].MaterialId;
+	}
+
+
 	FMaterialId FInstance::GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
-		check(Components.IsValidIndex(ComponentIndex));
-		check(Components[ComponentIndex].LODs.IsValidIndex(LODIndex));
-		check(Components[ComponentIndex].LODs[LODIndex].Surfaces.IsValidIndex(SurfaceIndex));
-
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].MaterialId;
 	}
 
@@ -558,7 +497,7 @@ namespace UE::Mutable::Private
     		AddComponent();
     	}
 
-    	Components[ComponentIndex].OverrideMaterialIds.Add(SlotName, MaterialId);
+    	Components[ComponentIndex].OverrideMaterials.Add({ SlotName, MaterialId });
 	}
 
 

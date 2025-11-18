@@ -3674,11 +3674,7 @@ FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InPa
 
 uint32 GetTypeHash(const FTextureCache::FId& Key)
 {
-#if WITH_EDITOR
 	return HashCombine(GetTypeHash(Key.Resource), Key.SkippedMips, Key.bIsBake);
-#else
-	return HashCombine(GetTypeHash(Key.Resource), Key.SkippedMips);
-#endif
 }
 
 

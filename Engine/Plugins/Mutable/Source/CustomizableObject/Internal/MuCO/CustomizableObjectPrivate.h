@@ -286,9 +286,7 @@ public:
 
 		int32 SkippedMips = 0;
 
-#if WITH_EDITORONLY_DATA
 		bool bIsBake = false;
-#endif
 		
 		bool operator==(const FId&) const = default;
 
