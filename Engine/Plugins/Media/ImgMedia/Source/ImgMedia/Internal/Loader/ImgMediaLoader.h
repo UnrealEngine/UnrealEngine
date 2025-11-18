@@ -547,10 +547,9 @@ protected:
 	 * 
 	 * @param Number Will be set to the number found if one is found.
 	 * @param String String to search.
-	 * @param Extension If the filename has an extension, it will be ignored (in case there is a number in the extension).
 	 * @return True if it found a number.
 	 */
-	bool GetNumberAtEndOfString(int32& Number, const FString& String, const FString& Extension) const;
+	bool GetNumberAtEndOfString(int32& Number, const FString& String) const;
 
 	/**
 	 * Convert FrameIndex to a frame that fits with our skipping logic.

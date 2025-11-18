@@ -57,10 +57,6 @@
 	"Plugins":
 	[
 		{
-			"Name": "TmvMedia",
-			"Enabled": true
-		},
-		{
 			"Name": "MediaPlayerEditor",
 			"TargetAllowList": [ "Editor" ],
 			"Enabled": true
