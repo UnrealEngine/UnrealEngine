@@ -36,6 +36,7 @@ public:
 	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
 	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
 
+	UE_DEPRECATED(5.8, "Use the version that takes FGPUSceneResourceParametersRHI* instead.")
 	RENDERER_API void BuildRayTracingInstanceBuffer(
 		FRHICommandList& RHICmdList,
 		const FGPUScene* GPUScene,
