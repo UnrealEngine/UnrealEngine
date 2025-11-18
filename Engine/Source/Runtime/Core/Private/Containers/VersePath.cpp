@@ -110,16 +110,10 @@ namespace UE::VersePath::Private
 	}
 
 	template <typename EndType>
-	bool IsDomainLabelEnd(const TCHAR* Ptr, EndType End, bool bStopOnSlash, bool bStopOnAtSign)
-	{
-		return Ptr == End || (bStopOnSlash && *Ptr == TEXT('/')) || (bStopOnAtSign && *Ptr == TEXT('@'));
-	};
-
-	template <typename EndType>
-	TSet<TCHAR> GetDomainLabelInvalidChars(const TCHAR* Ptr, EndType End, bool bStopOnSlash, bool bStopOnAtSign)
+	TSet<TCHAR> GetDomainLabelInvalidChars(const TCHAR* Ptr, EndType End)
 	{
 		TSet<TCHAR> InvalidChars;
-		while (!IsDomainLabelEnd(Ptr, End, bStopOnSlash, bStopOnAtSign))
+		while (Ptr != End)
 		{
 			TCHAR Ch = *Ptr;
 			if (!IsValidDomainLabelChar(Ch))
@@ -132,17 +126,17 @@ namespace UE::VersePath::Private
 	}
 
 	template <typename EndType>
-	FText MakeDomainLabelInvalidCharsMessage(const TCHAR* Ptr, EndType End, bool bStopOnSlash, bool bStopOnAtSign)
+	FText MakeDomainLabelInvalidCharsMessage(const TCHAR* Ptr, EndType End)
 	{
-		const TSet<TCHAR> InvalidChars = GetDomainLabelInvalidChars(Ptr, End, bStopOnSlash, bStopOnAtSign);
+		const TSet<TCHAR> InvalidChars = GetDomainLabelInvalidChars(Ptr, End);
 		return MakeInvalidCharsMessage(InvalidChars, LOCTEXT("DomainLabel", "Domain label"));
 	}
 
 	template <typename EndType>
-	bool ParseDomainLabel(const TCHAR*& Ptr, EndType End, bool bStopOnSlash, bool bStopOnAtSign, FText* OutErrorMessage = nullptr)
+	bool ParseDomainLabel(const TCHAR*& Ptr, EndType End, FText* OutErrorMessage = nullptr)
 	{
 		const TCHAR* LocalPtr = Ptr;
-		if (IsDomainLabelEnd(LocalPtr, End, bStopOnSlash, bStopOnAtSign))
+		if (LocalPtr == End)
 		{
 			if (OutErrorMessage)
 			{
@@ -166,7 +160,7 @@ namespace UE::VersePath::Private
 				}
 				else
 				{
-					*OutErrorMessage = MakeDomainLabelInvalidCharsMessage(LocalPtr, End, bStopOnSlash, bStopOnAtSign);
+					*OutErrorMessage = MakeDomainLabelInvalidCharsMessage(LocalPtr, End);
 				}
 			}
 			return false;
@@ -175,7 +169,7 @@ namespace UE::VersePath::Private
 		++LocalPtr;
 		for (;;)
 		{
-			if (IsDomainLabelEnd(LocalPtr, End, bStopOnSlash, bStopOnAtSign))
+			if (LocalPtr == End)
 			{
 				break;
 			}
@@ -189,7 +183,7 @@ namespace UE::VersePath::Private
 			{
 				if (OutErrorMessage)
 				{
-					*OutErrorMessage = MakeDomainLabelInvalidCharsMessage(LocalPtr, End, bStopOnSlash, bStopOnAtSign);
+					*OutErrorMessage = MakeDomainLabelInvalidCharsMessage(LocalPtr, End);
 				}
 				return false;
 			}
@@ -200,10 +194,10 @@ namespace UE::VersePath::Private
 	}
 
 	template <typename EndType>
-	TSet<TCHAR> GetIdentInvalidChars(const TCHAR* Ptr, EndType End, bool bStopOnSlash)
+	TSet<TCHAR> GetIdentInvalidChars(const TCHAR* Ptr, EndType End)
 	{
 		TSet<TCHAR> InvalidChars;
-		while (Ptr != End && (!bStopOnSlash || *Ptr != TEXT('/')))
+		while (Ptr != End)
 		{
 			TCHAR Ch = *Ptr;
 			if (!IsAlphaNum(Ch))
@@ -216,21 +210,21 @@ namespace UE::VersePath::Private
 	}
 
 	template <typename EndType>
-	FText MakeIdentInvalidCharsMessage(const TCHAR* Ptr, EndType End, bool bStopOnSlash, const FText& IdentTerm)
+	FText MakeIdentInvalidCharsMessage(const TCHAR* Ptr, EndType End, const FText& IdentTerm)
 	{
-		const TSet<TCHAR> InvalidChars = GetIdentInvalidChars(Ptr, End, bStopOnSlash);
+		const TSet<TCHAR> InvalidChars = GetIdentInvalidChars(Ptr, End);
 		return MakeInvalidCharsMessage(InvalidChars, IdentTerm);
 	}
 
 	template <typename EndType>
-	bool ParseIdent(const TCHAR*& Ptr, EndType End, bool bStopOnSlash, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr)
+	bool ParseIdent(const TCHAR*& Ptr, EndType End, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr)
 	{
 		const FText& IdentTermToUse = IdentTermReplacement ? *IdentTermReplacement : IdentDefaultTerm;
 
 		auto EndReached =
-			[End, bStopOnSlash](const TCHAR* Ptr)
+			[End](const TCHAR* Ptr)
 			{
-				return Ptr == End || (bStopOnSlash && *Ptr == TEXT('/'));
+				return Ptr == End;
 			};
 
 		const TCHAR* LocalPtr = Ptr;
@@ -253,7 +247,7 @@ namespace UE::VersePath::Private
 				}
 				else
 				{
-					*OutErrorMessage = MakeIdentInvalidCharsMessage(LocalPtr, End, bStopOnSlash, IdentTermToUse);
+					*OutErrorMessage = MakeIdentInvalidCharsMessage(LocalPtr, End, IdentTermToUse);
 				}
 			}
 			return false;
@@ -275,7 +269,7 @@ namespace UE::VersePath::Private
 			{
 				if (OutErrorMessage)
 				{
-					*OutErrorMessage = MakeIdentInvalidCharsMessage(LocalPtr, End, bStopOnSlash, IdentTermToUse);
+					*OutErrorMessage = MakeIdentInvalidCharsMessage(LocalPtr, End, IdentTermToUse);
 				}
 				return false;
 			}
@@ -291,11 +285,18 @@ namespace UE::VersePath::Private
 	}
 
 	template <typename EndType>
-	bool ParseDomain(const TCHAR*& Ptr, EndType End, bool bStopOnSlash, FText* OutErrorMessage = nullptr)
+	bool ParseDomain(const TCHAR*& Ptr, EndType End, FText* OutErrorMessage = nullptr)
 	{
 		const TCHAR* DomainStart = Ptr;
 
-		if (!ParseDomainLabel(Ptr, End, bStopOnSlash, /*bStopOnAtSign=*/true, OutErrorMessage))
+		// Determine end of the first label (up to '@' or End)
+		const TCHAR* FirstLabelEnd = Ptr;
+		while (FirstLabelEnd != End && *FirstLabelEnd != TEXT('@'))
+		{
+			++FirstLabelEnd;
+		}
+
+		if (!ParseDomainLabel(Ptr, FirstLabelEnd, OutErrorMessage))
 		{
 			if (OutErrorMessage)
 			{
@@ -312,14 +313,15 @@ namespace UE::VersePath::Private
 			return false;
 		}
 
+		// If there is an '@', consume it and parse the rest as a full label to End
 		if (ParseChar('@', Ptr, End))
 		{
-			if (!ParseDomainLabel(Ptr, End, bStopOnSlash, /*bStopOnAtSign=*/false, OutErrorMessage))
+			if (!ParseDomainLabel(Ptr, End, OutErrorMessage))
 			{
 				if (OutErrorMessage)
 				{
 					const FStringView Domain = GetPathSection(DomainStart, End);
-					if (ensureAlways(!Domain.IsEmpty()))
+					if (ensure(!Domain.IsEmpty()))
 					{
 						MakeInvalidDomainErrorMessage(Domain, *OutErrorMessage);
 					}
@@ -337,14 +339,14 @@ namespace UE::VersePath::Private
 		for (;;)
 		{
 			const TCHAR* IdentStart = Ptr;
-			if (!ParseIdent(Ptr, End, /*bStopOnSlash=*/true, OutErrorMessage))
+			const FStringView PathSection = GetPathSection(IdentStart, End);
+			if (!ParseIdent(Ptr, IdentStart + PathSection.Len(), OutErrorMessage))
 			{
 				if (OutErrorMessage)
 				{
-					const FStringView Ident = GetPathSection(IdentStart, End);
-					if (!Ident.IsEmpty())
+					if (!PathSection.IsEmpty())
 					{
-						*OutErrorMessage = FText::Format(LOCTEXT("InvalidIdentifierInSubPath", "Invalid subpath \"{0}\" : {1}"), FText::FromStringView(Ident), *OutErrorMessage);
+						*OutErrorMessage = FText::Format(LOCTEXT("InvalidIdentifierInSubPath", "Invalid subpath \"{0}\" : {1}"), FText::FromStringView(PathSection), *OutErrorMessage);
 					}
 					else if (IdentStart == End)
 					{
@@ -377,7 +379,8 @@ namespace UE::VersePath::Private
 			return false;
 		}
 
-		if (!ParseDomain(Ptr, End, /*bStopOnSlash=*/true, OutErrorMessage))
+		const FStringView Domain = GetPathSection(Ptr, End);
+		if (!ParseDomain(Ptr, Ptr + Domain.Len(), OutErrorMessage))
 		{
 			return false;
 		}
@@ -404,7 +407,7 @@ namespace UE::VersePath::Private
 	template <typename EndType>
 	bool IsValidDomain(const TCHAR* Ptr, EndType End, FText* OutErrorMessage = nullptr)
 	{
-		const bool bResult = UE::VersePath::Private::ParseDomain(Ptr, End, /*bStopOnSlash=*/false, OutErrorMessage);
+		const bool bResult = UE::VersePath::Private::ParseDomain(Ptr, End, OutErrorMessage);
 		// Make sure the entire string was parsed.
 		return bResult && Ptr == End;
 	}
@@ -420,7 +423,7 @@ namespace UE::VersePath::Private
 	template <typename EndType>
 	bool IsValidIdent(const TCHAR* Ptr, EndType End, FText* OutErrorMessage = nullptr, const FText* IdentTermReplacement = nullptr)
 	{
-		const bool bResult = UE::VersePath::Private::ParseIdent(Ptr, End, /*bStopOnSlash=*/false, OutErrorMessage, IdentTermReplacement);
+		const bool bResult = UE::VersePath::Private::ParseIdent(Ptr, End, OutErrorMessage, IdentTermReplacement);
 		// Make sure the entire string was parsed.
 		return bResult && Ptr == End;
 	}
