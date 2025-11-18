@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using UnrealBuildTool.Rules;
 
 public class AudioCQTests : ModuleRules
 {
@@ -11,10 +12,13 @@ public class AudioCQTests : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+					"AudioLinkEngine",
 					"AudioMixer",
 					"Core",
+					"CoreUObject",
 					"CQTest",
 					"Engine",
+					"SignalProcessing",
 				 }
 			);
 	}

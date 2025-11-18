@@ -32,35 +32,29 @@ const FString& FBufferedSubmixListener::GetListenerName() const
 	return Name;
 }
 
-void FBufferedSubmixListener::RegisterWithAudioDevice(FAudioDevice* InDevice)
-{
-	check(InDevice);
-
-	DeviceId = InDevice->DeviceID;
-	InDevice->RegisterSubmixBufferListener(AsShared(), InDevice->GetMainSubmixObject());
-}
-
-void FBufferedSubmixListener::UnregsiterWithAudioDevice(FAudioDevice* InDevice)
-{
-	check(InDevice);
-
-	if (ensure(DeviceId != BufferedSubmixListenerPrivate::InvalidAudioDeviceId))
-	{
-		DeviceId = BufferedSubmixListenerPrivate::InvalidAudioDeviceId;
-		InDevice->UnregisterSubmixBufferListener(AsShared(), InDevice->GetMainSubmixObject());
-	}
-}
-
-bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice)
+bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice, USoundSubmix* InSubmix)
 {
 	if (ensure(InAudioDevice))
 	{
 		if (TrySetStartedFlag())
 		{
-			RegisterWithAudioDevice(InAudioDevice);
+			if (ensure(IsValid(InSubmix)))
+			{
+				InAudioDevice->RegisterSubmixBufferListener(AsShared(), *InSubmix);
+		
+				DeviceId = InAudioDevice->DeviceID;
+				Submix = InSubmix ? TObjectPtr<USoundSubmix>(InSubmix) : TObjectPtr<USoundSubmix>(&InAudioDevice->GetMainSubmixObject());
+				
+				return true;
+			}
 		}
 	}
 	return false;
+}
+
+bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice)
+{
+	return Start(InAudioDevice, &InAudioDevice->GetMainSubmixObject());
 }
 
 void FBufferedSubmixListener::Stop(FAudioDevice* InAudioDevice)
@@ -71,13 +65,19 @@ void FBufferedSubmixListener::Stop(FAudioDevice* InAudioDevice)
 		{
 			if (TryUnsetStartedFlag())
 			{
-				UnregsiterWithAudioDevice(InAudioDevice);
+				if (ensure(IsValid(Submix)))
+				{
+					InAudioDevice->UnregisterSubmixBufferListener(AsShared(), *Submix);
+				}
+
+				DeviceId = BufferedSubmixListenerPrivate::InvalidAudioDeviceId;
+				Submix = nullptr;
 			}
 		}
 	}
 }
 
-void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double)
+void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double /*AudioClock*/)
 {
 	if (IsStartedNonAtomic())
 	{
@@ -95,6 +95,6 @@ void FBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix
 		if (bZeroInputBuffer)
 		{
 			FMemory::Memzero(AudioData, sizeof(float) * InNumSamples);
-		}	
+		}
 	}
 }

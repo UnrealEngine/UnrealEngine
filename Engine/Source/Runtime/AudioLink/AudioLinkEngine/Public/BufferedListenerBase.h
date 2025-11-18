@@ -13,7 +13,7 @@
 // Uses 32bit wrap around logic explained here: 
 // https://www.snellman.net/blog/archive/2016-12-13-ring-buffers/
 class FLockingCircularSampleBuffer
-{	
+{
 public:
 	FLockingCircularSampleBuffer(int32 InInitialCapacity)
 	{
@@ -27,16 +27,16 @@ public:
 	// This doesn't preserve contents.
 	void SetCapacity(int32 InCapacity)
 	{
-		check(InCapacity > 0);
+		check(InCapacity > 1);
 
-		if(!FMath::IsPowerOfTwo(InCapacity))
+		if (!FMath::IsPowerOfTwo(InCapacity))
 		{
 			InCapacity = FMath::RoundUpToPowerOfTwo(InCapacity);
 		}
 
 		FScopeLock Lock(&CS);
 		Buffer.SetNumZeroed(InCapacity, EAllowShrinking::Yes);
-		Mask = InCapacity-1;
+		Mask = InCapacity - 1;
 		Read = 0; // Empty.
 		Write = 0;
 
@@ -50,9 +50,9 @@ public:
 	int32 Num() const
 	{
 		FScopeLock Lock(&CS);
-		return Write-Read;
+		return Write - Read;
 	}
-	
+
 	// Get number of samples that can be pushed onto the buffer before it is full.
 	int32 Remainder() const
 	{
@@ -62,20 +62,19 @@ public:
 
 	int32 Push(const float* InBuffer, int32 InSize)
 	{
-		FScopeLock Lock(&CS);
-
 		int32 CanPush = FMath::Min(Remainder(), InSize);
-		for (int32 i = 0; i < CanPush ; ++i)
+		FScopeLock Lock(&CS);
+		for (int32 i = 0; i < CanPush; ++i)
 		{
 			Enqueue(InBuffer[i]);
 		}
-		return CanPush;		
+		return CanPush;
 	}
 	int32 Pop(float* OutBuffer, int32 InNumSamples)
 	{
+		int32 CanPop = FMath::Min(Num(), InNumSamples);
 		FScopeLock Lock(&CS);
-		int32 CanPop = FMath::Min(Num(),InNumSamples);
-		for(int32 i=0; i < CanPop; ++i)
+		for (int32 i = 0; i < CanPop; ++i)
 		{
 			OutBuffer[i] = Dequeue();
 		}
@@ -84,9 +83,9 @@ public:
 
 	int32 PushZeros(int32 InNumSamplesOfSilence)
 	{
+		int32 CanPush = FMath::Min(Remainder(), InNumSamplesOfSilence);
 		FScopeLock Lock(&CS);
-		int32 CanPush = FMath::Min(GetCapacity(), InNumSamplesOfSilence);
-		for(int32 i = 0; i < CanPush; ++i)
+		for (int32 i = 0; i < CanPush; ++i)
 		{
 			Enqueue(0.f);
 		}
@@ -134,19 +133,22 @@ protected:
 
 	//* Set the format of the buffer */
 	AUDIOLINKENGINE_API void SetFormat(const FBufferFormat& InFormat);
-	
+
 	//* Ask if the started flag has been set. Note this is non-atomic, as it could change during the call */	
 	AUDIOLINKENGINE_API bool IsStartedNonAtomic() const;
-		
+
 	//* Attempt to set our state to started. Not this can fail if we're already started. */	
-	AUDIOLINKENGINE_API bool TrySetStartedFlag(); 
-	
+	AUDIOLINKENGINE_API bool TrySetStartedFlag();
+
 	//* Attempt to set started to false. This can fail if we're already stopped. */	
 	AUDIOLINKENGINE_API bool TryUnsetStartedFlag();
 
 	AUDIOLINKENGINE_API bool TrySetStoppingFlag();
 
-private:	
+	//* Return the number of samples able to be popped off the queue */
+	AUDIOLINKENGINE_API int32 GetNumBufferedSamples();
+
+private:
 	AUDIOLINKENGINE_API void PushSilence(int32 InNumSamplesOfSilence);
 
 	/** Buffer to hold the data for the single source we're listening to, interleaved. */
@@ -162,8 +164,9 @@ private:
 	FOnFormatKnown OnFormatKnown;
 
 	/** Atomic flag we've been started */
-	std::atomic<bool> bStarted;
+	std::atomic<bool> bStarted{ false };
 
 	/** Atomic flag we've been told to stop */
-	std::atomic<bool> bStopping;
+	std::atomic<bool> bStopping{ false };
 };
+

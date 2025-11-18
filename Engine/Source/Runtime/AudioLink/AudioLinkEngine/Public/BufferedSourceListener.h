@@ -17,7 +17,6 @@ public:
 
 	/**
 	 * @param  InDevice Audio Device to register this listener with.
-	 * @param  InOnFirstBufferCallback Delegate to fire when the format of the buffer is known.
 	 *
 	 * @return  success true, false otherwise.
 	 */
@@ -25,7 +24,7 @@ public:
 
 	/** Stop the buffer by unregistering the buffer listener */
 	AUDIOLINKENGINE_API void Stop(FAudioDevice* InDevice) override;
-	
+
 private:
 	//~ Begin ISourceBufferListener
 	AUDIOLINKENGINE_API void OnNewBuffer(const ISourceBufferListener::FOnNewBufferParams& InParams) override;
@@ -36,6 +35,6 @@ private:
 	AUDIOLINKENGINE_API void SetBufferStreamEndDelegate(FOnBufferStreamEnd InBufferStreamEndDelegate) override;
 	//~ End IBufferedAudioOutput
 
-	std::atomic<int32> CurrentSourceId	= INDEX_NONE;		// r/w AudioMixer thread.	
+	std::atomic<int32> CurrentSourceId = INDEX_NONE;		// r/w AudioMixer thread.	
 	FOnBufferStreamEnd OnBufferStreamEndDelegate;
 };

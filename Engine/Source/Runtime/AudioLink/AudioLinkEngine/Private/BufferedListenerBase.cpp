@@ -15,7 +15,7 @@ bool FBufferedListenerBase::PopBuffer(float* InBuffer, int32 InBufferSizeInSampl
 	FScopeLock Lock(&CircularBuffer.GetCriticialSection());
 	OutSamplesWritten = CircularBuffer.Pop(InBuffer, InBufferSizeInSamples);
 	int32 NumSamplesRemaining = CircularBuffer.Num();
-	
+
 	// Return true if any data remaining, which signals the consumer to shutdown if false.
 	// However if we're still running, we could be starving, so only signal stopped if we've exhausted.
 	return (bStopping && NumSamplesRemaining > 0) || bStarted;
@@ -66,7 +66,10 @@ void FBufferedListenerBase::OnBufferReceived(const FBufferFormat& InFormat, TArr
 		else
 		{
 			// Sanity check they haven't changed on the source since it started.
-			ensure(InFormat == *KnownFormat);
+			// Note, in this case it is okay to be off a couple samples if we are doing sample rate conversion	
+			ensure(InFormat.NumChannels == KnownFormat->NumChannels &&
+				FMath::Abs(InFormat.NumSamplesPerBlock - KnownFormat->NumSamplesPerBlock) <= InFormat.NumChannels &&
+				InFormat.NumSamplesPerSec == KnownFormat->NumSamplesPerSec);
 		}
 	}
 
@@ -81,13 +84,13 @@ void FBufferedListenerBase::OnBufferReceived(const FBufferFormat& InFormat, TArr
 	{
 		// Lock outside for the sake of atomic logging
 		FScopeLock Lock(&CircularBuffer.GetCriticialSection());
-		
+
 		// Push the data into the circular buffer.
 		SamplesPushed = CircularBuffer.Push(InBuffer.GetData(), InBuffer.Num());
 
-		UE_LOG(LogAudioLink, VeryVerbose, 
+		UE_LOG(LogAudioLink, VeryVerbose,
 			TEXT("FBufferedListenerBase::OnBufferReceived()(post-push), SamplesPushed=%d, InBuffer.Num()=%d, LocklessCircularBuffer.Num()=%d, LocklessCircularBuffer.Remainder()=%d, LocklessCircularBuffer.Capacity()=%d, This=0x%p"),
-				SamplesPushed, InBuffer.Num(), CircularBuffer.Num(), CircularBuffer.Remainder(), CircularBuffer.GetCapacity(), this );
+			SamplesPushed, InBuffer.Num(), CircularBuffer.Num(), CircularBuffer.Remainder(), CircularBuffer.GetCapacity(), this);
 	}
 
 	// Warn of not enough space in circular buffer, unless we're overwriting silence.
@@ -96,7 +99,7 @@ void FBufferedListenerBase::OnBufferReceived(const FBufferFormat& InFormat, TArr
 		// Prevent log spam by limiting to 1:100 logs.
 		static const int32 NumLogMessagesToSkip = 100;
 		static int32 LogPacifier = 0;
-		UE_CLOG(LogPacifier++ % NumLogMessagesToSkip == 0, LogAudioLink, 
+		UE_CLOG(LogPacifier++ % NumLogMessagesToSkip == 0, LogAudioLink,
 			Verbose, TEXT("FBufferedListenerBase: Overflow by '%d' Samples in Buffer Listener"), InBuffer.Num() - SamplesPushed);
 	}
 }
@@ -149,11 +152,18 @@ void FBufferedListenerBase::PushSilence(int32 InNumSamplesOfSilence)
 void FBufferedListenerBase::Reserve(int32 InNumSamplesToReserve, int32 InNumSamplesOfSilence)
 {
 	// This Zeros the buffer also so should only be done at the start.
-	CircularBuffer.SetCapacity(InNumSamplesToReserve);	
-	
+	CircularBuffer.SetCapacity(InNumSamplesToReserve);
+
 	// Optionally add silence into the buffer, this will cause latency.
 	if (InNumSamplesOfSilence > 0)
 	{
 		PushSilence(InNumSamplesOfSilence);
 	}
+}
+
+int32 FBufferedListenerBase::GetNumBufferedSamples()
+{
+	// Lock for safety
+	FScopeLock Lock(&CircularBuffer.GetCriticialSection());
+	return CircularBuffer.Num();
 }
