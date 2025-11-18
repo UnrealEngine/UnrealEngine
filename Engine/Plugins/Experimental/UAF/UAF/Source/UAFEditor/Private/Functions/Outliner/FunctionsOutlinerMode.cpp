@@ -423,6 +423,12 @@ void FFunctionsOutlinerMode::RegisterToolMenus()
 		FToolMenuSection& FunctionsSection = Menu->AddDynamicSection("Functions", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 		{
 			PopulateNewFunctionToolMenuEntries(InMenu, false);
+
+			if (const UCommonOutlinerItemMenuContext* OutlinerContext = InMenu->FindContext<UCommonOutlinerItemMenuContext>())
+			{
+				FToolMenuSection& Section = InMenu->AddSection("Navigation", LOCTEXT("FunctionNavigationLabel", "Navigation"), FToolMenuInsert(FCommonOutlinerMode::ContextToolEntrySectionName, EToolMenuInsertType::Before));
+				Section.AddMenuEntryWithCommandList(FOutlinerCommands::Get().OpenInNewTab, OutlinerContext->WeakCommandList.Pin());
+			}
 		}));
 	}
 	
@@ -487,77 +493,23 @@ void FFunctionsOutlinerMode::PopulateNewFunctionToolMenuEntries(UToolMenu* InMen
 
 void FFunctionsOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutCommandList)
 {
+	CommandList->MapAction(
+		FOutlinerCommands::Get().OpenInNewTab,
+		FExecuteAction::CreateRaw(this, &FFunctionsOutlinerMode::OpenSelectedFunctionsInNewTab),
+		FCanExecuteAction::CreateRaw(this, &FFunctionsOutlinerMode::CanOpenSelectedFunctionsInNewTab),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateRaw(this, &FFunctionsOutlinerMode::CanOpenSelectedFunctionsInNewTab));
+
 	FCommonOutlinerMode::BindCommands(OutCommandList);
 }
 
 void FFunctionsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 {
-	if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
-	{		
-		const Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
-		FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
-		if (FFunctionsOutlinerEntryItem* FunctionItem = Item->CastTo<FFunctionsOutlinerEntryItem>())
-		{
-			if (FunctionItem->WeakLibraryNode.IsValid())
-			{			
-				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
-				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
-				
-				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);				
-				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);				
-				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
-				{
-					const FWorkspaceOutlinerItemExport FunctionsGroupExport("FunctionsGroup", AssetExport);						
-					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, FunctionsGroupExport)});	
-					return;
-				}
-								
-				if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
-				{					
-					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
-					{
-						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-						{							
-							WorkspaceEditor->OpenObjects({ContainedEdGraph});
-							return;
-						}
-					}
-				}
-			}
-		}
-		else if (FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())
-		{
-			if (CollapsedGraphItem->WeakOwningNode.IsValid() && CollapsedGraphItem->WeakCollapseNode.IsValid())
-			{
-				const URigVMLibraryNode* FunctionNode = CollapsedGraphItem->WeakOwningNode.Get();
-				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
-
-				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
-				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
-				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
-				{
-					const FWorkspaceOutlinerItemExport FunctionsExport = UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport);
-					const FWorkspaceOutlinerItemExport CollapsedGraphExport = UncookedOnly::FUtils::MakeCollapsedGraphExport(CollapsedGraphItem->WeakCollapseNode.Get(), FunctionsExport);
-					WorkspaceEditor->OpenExports({CollapsedGraphExport});
-					return;
-				}
-
-				if (URigVMGraph* ContainedGraph = CollapsedGraphItem->WeakCollapseNode->GetContainedGraph())
-				{
-					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
-					{
-						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
-						{
-							WorkspaceEditor->OpenObjects({ContainedEdGraph});
-							return;
-						}
-					}
-				}
-			}
-		}
+	if (OpenFunctionItem(Item))
+	{
+		return;
 	}
-	
+
 	FCommonOutlinerMode::OnItemDoubleClick(Item);
 }
 
@@ -587,6 +539,105 @@ bool FFunctionsOutlinerMode::UpdateOperationDecorator(const FDragDropEvent& Even
 	
 	return false;
 }
+
+bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr Item, FDocumentTracker::EOpenDocumentCause OpenDocumentCause) const
+{
+	if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
+	{
+		const Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();
+		FWorkspaceOutlinerItemExport DocumentExport = Document.Export;
+		if (FFunctionsOutlinerEntryItem* FunctionItem = Item->CastTo<FFunctionsOutlinerEntryItem>())
+		{
+			if (FunctionItem->WeakLibraryNode.IsValid())
+			{
+				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
+				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
+				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
+
+				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
+				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
+				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+				{
+					const FWorkspaceOutlinerItemExport FunctionsGroupExport("FunctionsGroup", AssetExport);
+					WorkspaceEditor->OpenExports({UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, FunctionsGroupExport)}, OpenDocumentCause);
+					return true;
+				}
+
+				if (URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph())
+				{
+					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+					{
+						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
+						{
+							WorkspaceEditor->OpenObjects({ContainedEdGraph}, OpenDocumentCause);
+							return true;
+						}
+					}
+				}
+			}
+		}
+		else if (FFunctionsOutlinerCollapsedGraphItem* CollapsedGraphItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())
+		{
+			if (CollapsedGraphItem->WeakOwningNode.IsValid() && CollapsedGraphItem->WeakCollapseNode.IsValid())
+			{
+				const URigVMLibraryNode* FunctionNode = CollapsedGraphItem->WeakOwningNode.Get();
+				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
+
+				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
+				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
+				if (AssetExport.GetFirstAssetPath().IsValid() && RelativeAssetExport != AssetExport)
+				{
+					const FWorkspaceOutlinerItemExport FunctionsExport = UncookedOnly::FUtils::MakeFunctionExport(FunctionNode, AssetExport);
+					const FWorkspaceOutlinerItemExport CollapsedGraphExport = UncookedOnly::FUtils::MakeCollapsedGraphExport(CollapsedGraphItem->WeakCollapseNode.Get(), FunctionsExport);
+					WorkspaceEditor->OpenExports({CollapsedGraphExport}, OpenDocumentCause);
+					return true;
+				}
+
+				if (URigVMGraph* ContainedGraph = CollapsedGraphItem->WeakCollapseNode->GetContainedGraph())
+				{
+					if (IRigVMClientHost* Host = FunctionNode->GetImplementingOuter<IRigVMClientHost>())
+					{
+						if (URigVMEdGraph* ContainedEdGraph = Cast<URigVMEdGraph>(Host->GetEditorObjectForRigVMGraph(ContainedGraph)))
+						{
+							WorkspaceEditor->OpenObjects({ContainedEdGraph}, OpenDocumentCause);
+							return true;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+void FFunctionsOutlinerMode::OpenSelectedFunctionsInNewTab() const
+{
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
+	for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+	{
+		OpenFunctionItem(Item, FDocumentTracker::ForceOpenNewDocument);
+	}
+}
+
+bool FFunctionsOutlinerMode::CanOpenSelectedFunctionsInNewTab() const
+{
+	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
+	for (const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
+	{
+		if (const FFunctionsOutlinerEntryItem* FunctionEntry = Item->CastTo<FFunctionsOutlinerEntryItem>())
+		{
+			return true;
+		}
+		else if (const FFunctionsOutlinerCollapsedGraphItem* CategoryItem = Item->CastTo<FFunctionsOutlinerCollapsedGraphItem>())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 }
 
 #undef LOCTEXT_NAMESPACE // "FFunctionsOutlinerMode"

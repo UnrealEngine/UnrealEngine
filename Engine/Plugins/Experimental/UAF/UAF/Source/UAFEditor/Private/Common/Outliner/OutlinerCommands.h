@@ -25,6 +25,7 @@ public:
 	TSharedPtr<FUICommandInfo> FindReferencesInAsset;
 	TSharedPtr<FUICommandInfo> MakeEntryPublic;
 	TSharedPtr<FUICommandInfo> MakeEntryPrivate;
+	TSharedPtr<FUICommandInfo> OpenInNewTab;
 };
 }
 

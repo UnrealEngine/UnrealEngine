@@ -43,5 +43,11 @@ protected:
 	// End ISceneOutlinerMode overrides
 	
 	static void PopulateNewFunctionToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);	
+
+private: 
+	bool OpenFunctionItem(const FSceneOutlinerTreeItemPtr Item, FDocumentTracker::EOpenDocumentCause OpenDocumentCause = FDocumentTracker::NavigatingCurrentDocument) const;
+	void OpenSelectedFunctionsInNewTab() const;
+	bool CanOpenSelectedFunctionsInNewTab() const;
+
 };
 }
