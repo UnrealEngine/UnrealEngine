@@ -143,10 +143,23 @@ public:
 
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FImgMediaModule::OnPostEngineInit);
 		FCoreDelegates::OnEnginePreExit.AddRaw(this, &FImgMediaModule::OnEnginePreExit);
+
+		ConsoleCmds.Add(IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("ImgMedia.EmptyGlobalCache"),
+			TEXT("Empty the ImgMedia Module's global cache."),
+			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FImgMediaModule::EmptyGlobalCacheCommand),
+			ECVF_Default
+			));
 	}
 
 	virtual void ShutdownModule() override
 	{
+		for (IConsoleObject* ConsoleCmd : ConsoleCmds)
+		{
+			IConsoleManager::Get().UnregisterConsoleObject(ConsoleCmd);
+		}
+		ConsoleCmds.Empty();
+		
 		// Unregister media source spawners.
 		for (const FString& Ext : FileExtensions)
 		{
@@ -197,6 +210,19 @@ private:
 		GlobalCache->Initialize();
 	}
 
+	void EmptyGlobalCacheCommand(const TArray<FString>& InArgs)
+	{
+		if (GlobalCache)
+		{
+			GlobalCache->EmptyCache();
+			UE_LOG(LogImgMedia, Log, TEXT("GlobalCache Emptied."));
+		}
+		else
+		{
+			UE_LOG(LogImgMedia, Warning, TEXT("Unable to empty GlobalCache. It is either deleted or not created yet."));
+		}
+	}
+
 	/**
 	 * Creates a media source for MediaPath.
 	 *
@@ -226,7 +252,10 @@ private:
 		TEXT("jpeg"),
 		TEXT("png"),
 		TEXT("dds"),
+		TEXT("apv1"),	// todo: Tmp Fixme - Tmv file extensions need to be derived from TmvDecoderFactories.
 	};
+
+	TArray<IConsoleObject*> ConsoleCmds;
 };
 
 

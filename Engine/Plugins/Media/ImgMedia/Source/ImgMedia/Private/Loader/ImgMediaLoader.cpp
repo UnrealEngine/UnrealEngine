@@ -22,6 +22,7 @@
 #include "ImgMediaLoaderUtils.h"
 #include "Readers/IImgMediaReader.h"
 #include "Readers/DdsImgMediaReader.h"
+#include "Readers/TmvImgMediaReader.h"
 #include "ImgMediaLoaderWork.h"
 #include "BaseMediaSourceColorSettings.h"
 #include "Scheduler/ImgMediaScheduler.h"
@@ -56,7 +57,7 @@ namespace ImgMediaLoader
 		if (InOutSequenceDim != InNewDim)
 		{
 			// This means that image sequence has inconsistent dimension and user needs to be made aware.
-			UE_LOG(LogImgMedia, Warning, TEXT("Image sequence has inconsistent dimensions. The original sequence dimension (%d%d) is changed to the new dimension (%d%d)."),
+			UE_LOG(LogImgMedia, Warning, TEXT("Image sequence has inconsistent dimensions. The original sequence dimension (%dx%d) is changed to the new dimension (%dx%d)."),
 				InOutSequenceDim.X, InOutSequenceDim.Y, InNewDim.X, InNewDim.Y);
 
 			InOutSequenceDim = InNewDim;
@@ -863,6 +864,10 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	{
 		Reader = MakeShared<FDdsImgMediaReader>(AsShared());
 	}
+	else if (FTmvImgMediaReader::IsFileExtensionSupported(FirstExtension))
+	{
+		Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0][0]);
+	}
 	else
 	{
 		Reader = MakeShareable(new FGenericImgMediaReader(ImageWrapperModule, AsShared()));
@@ -1046,7 +1051,8 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Found %i image files in %s"), this, FoundFiles.Num(), *SequencePath);
 
 	// Same list of extensions as FGenericImgMediaReader::LoadFrameImage() with the addition of exr
-	const TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+	TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
+	SupportedImageFileExtensions.Append(FTmvImgMediaReader::GetSupportedFileExtensions());
 
 	TArray<FString> UnnumberedFiles;
 	TSortedMap<int32, FString> SortedFoundFiles;
@@ -1062,7 +1068,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 			continue;
 		}
 
-		if (GetNumberAtEndOfString(FrameNumber, File))
+		if (GetNumberAtEndOfString(FrameNumber, File, FileExtension))
 		{
 			SortedFoundFiles.Add(FrameNumber, File);
 		}
@@ -1573,12 +1579,12 @@ FTimespan FImgMediaLoader::ModuloTime(FTimespan Time)
 }
 
 
-bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& String) const
+bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& String, const FString& Extension) const
 {
 	bool bFoundNumber = false;
 
-	// Find the first digit starting from the right.
-	int32 Index = String.Len() - 1;
+	// Find the first digit starting from the right, excluding the extension (in case it has a number).
+	int32 Index = String.Len() - 1 - Extension.Len();
 	for (; Index >= 0; --Index)
 	{
 		bool bIsDigit = FChar::IsDigit(String[Index]);
