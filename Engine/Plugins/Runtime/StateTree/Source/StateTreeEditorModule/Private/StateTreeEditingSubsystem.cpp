@@ -54,20 +54,22 @@ bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InSt
 
 void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree)
 {
-	constexpr bool bPubliclyModified = true;
-	InStateTree->MarkAsModified(bPubliclyModified);
 	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
 	{
+		//@todo fix mark as modified to only trigger a runtime compilation
+		constexpr bool bPubliclyModified = true;
+		InStateTree->MarkAsModified(bPubliclyModified);
 		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
 	}
 }
 
 void UStateTreeEditingSubsystem::MarkAsModified(TNotNull<UStateTree*> InStateTree)
 {
-	constexpr bool bPubliclyModified = false;
-	InStateTree->MarkAsModified(bPubliclyModified);
 	if (UE::StateTree::Editor::bEnableQueuedCompilationWhenAssetDirty)
 	{
+		//@todo fix mark as modified to only trigger a runtime compilation
+		constexpr bool bPubliclyModified = false;
+		InStateTree->MarkAsModified(bPubliclyModified);
 		UE::StateTree::Compiler::FCompilerManager::QueueForCompilation(InStateTree);
 	}
 }
