@@ -185,13 +185,8 @@ UMaterialInterface::UMaterialInterface(const FObjectInitializer& ObjectInitializ
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		MaterialDomainString(MD_Surface); // find the enum for this now before we start saving
-#if USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME
-		if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
-#endif
-		{
-			InitDefaultMaterials();
-			AssertDefaultMaterialsExist();
-		}
+
+		InitDefaultMaterials();
 
 		if (SamplerTypeEnum == nullptr)
 		{

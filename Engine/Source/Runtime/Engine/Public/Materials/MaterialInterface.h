@@ -1371,7 +1371,7 @@ private:
 	/**
 	 * Post loads all default materials.
 	 */
-	static void PostLoadDefaultMaterials();
+	void PostLoadDefaultMaterials();
 
 	/**
 	* Cached type information for the sampler type enumeration. 
