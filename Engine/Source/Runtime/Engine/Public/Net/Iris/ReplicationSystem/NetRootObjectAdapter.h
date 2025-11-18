@@ -99,11 +99,13 @@ public:
 		return bIsInitialized;
 	}
 
+	/** Server only: tells if the object was added to the replication system or not */
 	bool IsReplicating() const
 	{
 		return bIsReplicating;
 	}
 
+	/** Server only: tells if the object is already attached to a level or not */
 	bool HasAttachedLevel() const
 	{
 		return WeakLevel.IsValid();
