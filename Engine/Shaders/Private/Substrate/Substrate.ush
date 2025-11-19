@@ -3440,7 +3440,6 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 				LocalHaziness.Roughness = SanitizeRoughness(LocalHaziness.Roughness);
 				SLAB_HAZINESS(this) = PackHaziness(LocalHaziness);
 			}
-			SLAB_ROUGHNESS(this) = SanitizeRoughness(SLAB_ROUGHNESS(this)); // 
 			SLAB_ANISOTROPY(this) = SanitizeAnisotropy(SLAB_ANISOTROPY(this));
 			// SLAB_HAZINESS is sanitize when packed, see PackHaziness.
 		#if SUBSTRATE_INLINE_SHADING && SUBSTRATE_OPAQUE_MATERIAL
@@ -3515,6 +3514,17 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 		#endif
 			UNLIT_TRANSMITTANCE(this) = saturate(UNLIT_TRANSMITTANCE(this));
 			UNLIT_NORMAL(this) = normalize(UNLIT_NORMAL(this));
+			break;
+		}
+		case SUBSTRATE_BSDF_TYPE_TOON:
+		{
+			// We do not clamp emissive luminance upper bound. This is done later in the base pass within pre-exposed luminance space.
+			BSDF_SETEMISSIVE(this, max(BSDF_GETEMISSIVE(this), 0.0));
+
+			TOON_DIFFUSEALBEDO(this) = SanitizeDiffuseAlbedo(TOON_DIFFUSEALBEDO(this));
+			TOON_SPECULARCOLOR(this) = SanitizeF0(TOON_SPECULARCOLOR(this));
+			TOON_ROUGHNESS(this) = SanitizeRoughness(TOON_ROUGHNESS(this));
+			TOON_ANISOTROPY(this) = SanitizeAnisotropy(TOON_ANISOTROPY(this));
 			break;
 		}
 	}
