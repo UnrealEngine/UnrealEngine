@@ -9,6 +9,7 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Modules/ModuleManager.h"
+#include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystemScalabilityViewModel)
@@ -34,7 +35,7 @@ bool UNiagaraSystemScalabilityViewModel::IsValid() const
 
 bool UNiagaraSystemScalabilityViewModel::IsActive() const
 {
-	return GetSystemViewModel().Pin()->GetWorkflowMode() == FNiagaraSystemToolkit::ScalabilityModeName;
+	return GetSystemViewModel().Pin()->GetWorkflowMode() == FNiagaraSystemToolkitModeBase::ScalabilityModeName;
 }
 
 void UNiagaraSystemScalabilityViewModel::UpdatePreviewDeviceProfile(UDeviceProfile* DeviceProfile)

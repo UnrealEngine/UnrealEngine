@@ -6,6 +6,7 @@
 #include "NiagaraEditorModule.h"
 #include "NiagaraSettings.h"
 #include "Toolkits/NiagaraSystemToolkit.h"
+#include "NiagaraSystem.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackRendererItem.h"
 #include "Widgets/Scalability/SNiagaraSystemResolvedScalabilitySettings.h"
@@ -21,7 +22,7 @@ const FName FNiagaraSystemToolkitMode_Scalability::ScalabilityViewModeTabID(TEXT
 const FName FNiagaraSystemToolkitMode_Scalability::ResolvedScalabilityTabID(TEXT("NiagaraSystemEditor_ScalabilityMode_ResolvedScalability"));
 const FName FNiagaraSystemToolkitMode_Scalability::EffectTypeTabID(TEXT("NiagaraSystemEditor_ScalabilityMode_EffectType"));
 
-FNiagaraSystemToolkitMode_Scalability::FNiagaraSystemToolkitMode_Scalability(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkit::ScalabilityModeName, InSystemToolkit)
+FNiagaraSystemToolkitMode_Scalability::FNiagaraSystemToolkitMode_Scalability(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkitModeBase::ScalabilityModeName, InSystemToolkit)
 {
 	TabLayout = ChooseTabLayout();
 
@@ -262,10 +263,10 @@ void FNiagaraSystemToolkitMode_Scalability::ExtendToolbar()
 		{
 			ToolbarBuilder.BeginSection("Scalability");
 			{
-				FUIAction ScalabilityToggleAction(FExecuteAction::CreateRaw(Toolkit, &FNiagaraSystemToolkit::SetCurrentMode, FNiagaraSystemToolkit::DefaultModeName));
+				FUIAction ScalabilityToggleAction(FExecuteAction::CreateRaw(Toolkit, &FNiagaraSystemToolkit::SetCurrentMode, FNiagaraSystemToolkitModeBase::DefaultModeName));
 				ScalabilityToggleAction.GetActionCheckState = FGetActionCheckState::CreateLambda([Toolkit]()
 				{
-					return Toolkit->GetCurrentMode() == FNiagaraSystemToolkit::ScalabilityModeName ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return Toolkit->GetCurrentMode() == FNiagaraSystemToolkitModeBase::ScalabilityModeName ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				});
 						
 				ToolbarBuilder.AddToolBarButton(

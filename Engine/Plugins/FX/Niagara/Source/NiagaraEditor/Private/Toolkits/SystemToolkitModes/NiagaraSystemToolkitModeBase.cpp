@@ -43,6 +43,7 @@
 #include "Widgets/SNiagaraSystemUserParameters.h"
 #include "Customizations/NiagaraComponentDetails.h"
 #include "Styling/StyleColors.h"
+#include "ViewModels/NiagaraBakerViewModel.h"
 #include "ViewModels/NiagaraScratchPadViewModel.h"
 #include "ViewModels/NiagaraSystemEditorDocumentsViewModel.h"
 #include "ViewModels/HierarchyEditor/NiagaraSummaryViewViewModel.h"
@@ -50,6 +51,9 @@
 #include "Widgets/SNiagaraHierarchyAssignment.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemToolkitModeBase"
+
+const FName FNiagaraSystemToolkitModeBase::DefaultModeName(TEXT("NiagaraSystemToolkitMode_Default"));
+const FName FNiagaraSystemToolkitModeBase::ScalabilityModeName(TEXT("NiagaraSystemToolkitMode_Scalability"));
 
 const FName FNiagaraSystemToolkitModeBase::ViewportTabID(TEXT("NiagaraSystemEditor_Viewport"));
 const FName FNiagaraSystemToolkitModeBase::CurveEditorTabID(TEXT("NiagaraSystemEditor_CurveEditor"));

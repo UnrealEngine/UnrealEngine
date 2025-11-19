@@ -283,8 +283,4 @@ private:
 	static IConsoleVariable* GpuStatEnabledVar;
 	
 	friend class FNiagaraSystemToolkitModeBase;
-
-public:
-	static const FName DefaultModeName;
-	static const FName ScalabilityModeName;
 };

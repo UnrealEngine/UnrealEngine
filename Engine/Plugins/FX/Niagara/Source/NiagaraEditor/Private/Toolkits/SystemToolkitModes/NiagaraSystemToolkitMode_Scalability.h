@@ -5,6 +5,7 @@
 #include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 #include "Customizations/NiagaraPlatformSetCustomization.h"
 
+class UNiagaraSystem;
 class FNiagaraSystemToolkit;
 
 class FNiagaraSystemToolkitMode_Scalability : public FNiagaraSystemToolkitModeBase

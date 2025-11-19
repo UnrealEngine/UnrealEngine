@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "ViewModels/NiagaraBakerViewModel.h"
 #include "WorkflowOrientedApp/ApplicationMode.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "GraphEditAction.h"
@@ -85,6 +84,9 @@ protected:
 	TWeakPtr<class FNiagaraScratchPadScriptViewModel> LastActiveScratchPadViewModel;
 
 public:
+	NIAGARAEDITOR_API static const FName DefaultModeName;
+	NIAGARAEDITOR_API static const FName ScalabilityModeName;
+	
 	static const FName ViewportTabID;
 	static const FName CurveEditorTabID;
 	static const FName SequencerTabID;

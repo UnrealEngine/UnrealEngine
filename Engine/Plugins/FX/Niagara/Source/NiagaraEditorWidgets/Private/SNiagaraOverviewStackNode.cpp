@@ -49,6 +49,7 @@
 #include "AssetThumbnail.h"
 #include "SNiagaraEmitterRendererThumbnails.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Toolkits/SystemToolkitModes/NiagaraSystemToolkitModeBase.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraOverviewStackNode"
 
@@ -246,7 +247,7 @@ ECheckBoxState SNiagaraOverviewStackNode::IsScalabilityModeActive() const
 	
 	if(NiagaraSystemViewModel.IsValid())
 	{
-		return NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FName("Scalability")) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		return NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FNiagaraSystemToolkitModeBase::ScalabilityModeName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 
 	return ECheckBoxState::Unchecked;
@@ -263,13 +264,13 @@ void SNiagaraOverviewStackNode::OnScalabilityModeStateChanged(ECheckBoxState Che
 
 	if(NiagaraSystemViewModel.IsValid())
 	{
-		if(NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FName("Scalability")))
+		if(NiagaraSystemViewModel->GetWorkflowMode().IsEqual(FNiagaraSystemToolkitModeBase::ScalabilityModeName))
 		{
-			NiagaraSystemViewModel->SetWorkflowMode(FName("Default"));
+			NiagaraSystemViewModel->SetWorkflowMode(FNiagaraSystemToolkitModeBase::DefaultModeName);
 		}
 		else
 		{
-			NiagaraSystemViewModel->SetWorkflowMode(FName("Scalability"));
+			NiagaraSystemViewModel->SetWorkflowMode(FNiagaraSystemToolkitModeBase::ScalabilityModeName);
 		}
 	}
 }
