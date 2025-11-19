@@ -9,7 +9,7 @@
 #include "RelativePropsAnimModifier.generated.h"
 
 class UPhysicsAsset;
-class URelativeBodyAnimNotifyBase;
+class URelativePropsBakeAnimNotify;
 class USkeletalMesh;
 struct FAnimPose;
 struct FReferenceSkeleton;
@@ -41,7 +41,7 @@ public:
 
 	/**  Relative Props Notify subclass to create */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "PropsNotifyClass"))
-	TSubclassOf<URelativeBodyAnimNotifyBase> PropsNotifyClass = nullptr;
+	TSubclassOf<URelativePropsBakeAnimNotify> PropsNotifyClass = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "PropsFloorInfoBaking"))
 	bool bPropsFloorInfoBaking = false;
