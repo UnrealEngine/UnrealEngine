@@ -130,7 +130,7 @@ namespace UnrealGameSync
 						try
 						{
 							projectConfig.Parse(lines.ToArray(), projectIdentifier);
-							logger.LogInformation("Read config file from {DepotFile}", fileRecord.DepotFile);
+							logger.LogDebug("Read config file from {DepotFile}", fileRecord.DepotFile);
 						}
 						catch (Exception ex)
 						{
