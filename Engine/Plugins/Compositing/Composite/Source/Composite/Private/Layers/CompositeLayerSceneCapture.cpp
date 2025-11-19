@@ -108,7 +108,7 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
-		UpdateSceneCaptureComponents(*SceneCaptureComponent);
+		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
 	}
 }
 
@@ -169,7 +169,7 @@ void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InAct
 		// First, we empty show-only actors since our previous logic used them
 		SceneCaptureComponent->ShowOnlyActors.Empty();
 
-		UpdateSceneCaptureComponents(*SceneCaptureComponent);
+		UpdateSceneCaptureComponents(*SceneCaptureComponent, Actors);
 	}
 }
 
@@ -248,24 +248,5 @@ void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState() const
 	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
 
 	UpdatePrimitiveVisibilityState(CDO->bVisibleInSceneCaptureOnly);
-}
-
-void UCompositeLayerSceneCapture::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
-{
-	SceneCaptureComponent.ShowOnlyComponents.Reset(Actors.Num());
-
-	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
-	{
-		if (const AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					SceneCaptureComponent.ShowOnlyComponents.Add(PrimitiveComponent);
-				}
-			}
-		}
-	}
 }
 

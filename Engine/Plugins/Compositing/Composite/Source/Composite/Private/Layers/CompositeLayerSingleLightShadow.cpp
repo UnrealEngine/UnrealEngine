@@ -214,9 +214,14 @@ void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
 	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
 	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
 	*/
+	if (CachedShadowMapCapture.IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedShadowMapCapture, ShadowCastingActors);
+	}
+
 	if (CachedSceneDepthCapture.IsValid())
 	{
-		UpdateSceneCaptureComponents(*CachedSceneDepthCapture);
+		UpdateSceneCaptureComponents(*CachedSceneDepthCapture, ShadowCastingActors);
 	}
 }
 
@@ -278,12 +283,8 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 		PassInputs[0].Set<FPassExternalResourceDesc>({ SceneDepthId });
 		PassInputs[1].Set<FPassExternalResourceDesc>({ ShadowMapId });
 
-		static const TConsoleVariableData<float>* CVarDepthBias = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.Shadow.CSMDepthBias"));
-		float ShadowDepthBias = CVarDepthBias ? CVarDepthBias->GetValueOnGameThread() : 10.0f;
-		ShadowDepthBias *= ShadowBias;
-
 		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
-		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, ShadowDepthBias, 0.0f, 0.0f);
+		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, 0.0f, 0.0f, 0.0f);
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 	}
 	ShadowProxy->LightWorldDirection = FVector3f(Light->GetTransform().TransformVector(FVector(1, 0, 0)));
@@ -312,9 +313,19 @@ void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObject
 		return;
 	}
 
+	if (!CachedShadowMapCapture.IsValid())
+	{
+		CachedShadowMapCapture = FindOrCreateShadowMapCapture(*CompositeActor);
+	}
+
 	if (!CachedSceneDepthCapture.IsValid())
 	{
 		CachedSceneDepthCapture = FindOrCreateSceneDepthCapture(*CompositeActor);
+	}
+
+	if (CachedShadowMapCapture.IsValid())
+	{
+		UpdateSceneCaptureComponents(*CachedShadowMapCapture, ShadowCastingActors);
 	}
 	
 	if (CachedSceneDepthCapture.IsValid())
@@ -322,7 +333,7 @@ void UCompositeLayerSingleLightShadow::SetShadowCastingActors(TArray<TSoftObject
 		// First, we empty hidden actors since our previous logic used them
 		CachedSceneDepthCapture->HiddenActors.Empty();
 
-		UpdateSceneCaptureComponents(*CachedSceneDepthCapture);
+		UpdateSceneCaptureComponents(*CachedSceneDepthCapture, ShadowCastingActors);
 	}
 }
 
@@ -347,7 +358,7 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreat
 
 	if (ensure(IsValid(ShadowMapCapture)))
 	{
-		ShadowMapCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+		ShadowMapCapture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 		ShadowMapCapture->CaptureSource = SCS_SceneDepth;
 		ShadowMapCapture->bRenderInMainRenderer = true;
 		ShadowMapCapture->bMainViewFamily = false;
@@ -359,26 +370,6 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSingleLightShadow::FindOrCreat
 	}
 
 	return ShadowMapCapture;
-}
-
-void UCompositeLayerSingleLightShadow::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
-{
-	// Collect & set hidden primitive components
-	SceneCaptureComponent.HiddenComponents.Reset(ShadowCastingActors.Num());
-
-	for (const TSoftObjectPtr<AActor>& SoftActor : ShadowCastingActors)
-	{
-		if (const AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					SceneCaptureComponent.HiddenComponents.Add(PrimitiveComponent);
-				}
-			}
-		}
-	}
 }
 
 void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const

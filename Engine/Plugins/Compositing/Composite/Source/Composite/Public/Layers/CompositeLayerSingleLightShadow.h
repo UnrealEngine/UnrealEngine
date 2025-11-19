@@ -80,20 +80,20 @@ public:
 	float OrthographicWidth = DEFAULT_ORTHOWIDTH;
 
 	/**
-	* Resolution of the shadow map texture. Lower resolutions will cause more blurry shadows, but require a higher shadow bias.
+	* Resolution of the shadow map texture. Lower resolutions will cause more blurry shadows.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "128", UIMin = "128"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "128", UIMin = "128", UIMax="4096"))
 	int32 ShadowMapResolution = 2048;
 
 	/** Basic shadow strength multiplier, from 0 to 1. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float ShadowStrength = 0.5f;
 
-	/**
-	* Shadow bias to avoid shadow acne. Increase until unwanted shadowing disappears (automatically scaled by r.Shadow.CSMDepthBias console variable).
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	float ShadowBias = 0.5f;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Shadow Bias is now deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Shadow Bias is now deprecated."))
+	float ShadowBias_DEPRECATED = 0.5f;
+#endif
 
 private:
 	/** Find or create scene depth capture component, correctly configured. */
@@ -102,17 +102,11 @@ private:
 	/** Find or create shadow map capture component, correctly configured. */
 	UCompositeSceneCapture2DComponent* FindOrCreateShadowMapCapture(ACompositeActor& InOuter) const;
 
-	/** Update scene capture hidden components. */
-	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
-
 	/** Convenience function to calculate shadow matrices. */
 	void GetShadowMatrices(UCompositeSceneCapture2DComponent& ShadowMapCapture, FMatrix44f& OutShadowMatrix, FVector4f& OutShadowInvDeviceZToWorldZ) const;
 
 private:
-	/**
-	* Optional: List of shadow casting actors to be removed from the main camera view's scene depth.
-	* This helps create a cleaner shadow matte preventing aliased dark edges around CG objects.
-	*/
+	/** List of shadow casting actors (required). */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetShadowCastingActors, BlueprintSetter = SetShadowCastingActors, Category = "", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> ShadowCastingActors;
 

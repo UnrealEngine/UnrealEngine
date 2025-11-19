@@ -4,6 +4,8 @@
 
 #include "CompositeActor.h"
 #include "CompositeRenderTargetPool.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -82,6 +84,37 @@ bool UCompositeLayerBase::IsEnabled() const
 void UCompositeLayerBase::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
+}
+
+void UCompositeLayerBase::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors)
+{
+	auto UpdateComponentsFn = [InActors](TArray<TWeakObjectPtr<UPrimitiveComponent>>& InComponents) -> void
+		{
+			InComponents.Reset(InActors.Num());
+
+			for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
+			{
+				if (const AActor* Actor = SoftActor.Get())
+				{
+					for (UActorComponent* Component : Actor->GetComponents())
+					{
+						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+						{
+							InComponents.Add(PrimitiveComponent);
+						}
+					}
+				}
+			}
+		};
+	
+	if (SceneCaptureComponent.PrimitiveRenderMode == ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList)
+	{
+		UpdateComponentsFn(SceneCaptureComponent.ShowOnlyComponents);
+	}
+	else
+	{
+		UpdateComponentsFn(SceneCaptureComponent.HiddenComponents);
+	}
 }
 
 void UCompositeLayerBase::RegisterEndOfFrameUpdate(bool bInEnabled)

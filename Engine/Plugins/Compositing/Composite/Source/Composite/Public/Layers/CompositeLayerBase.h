@@ -100,6 +100,9 @@ public:
 	UE_API virtual void SetEnabled(bool bInEnabled);
 
 protected:
+	/** Convenience function to update scene capture primitive components, depending on the scene capture primitive render mode. */
+	UE_API static void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors);
+
 	/** Activate the end-of-frame update callback. */
 	UE_API void RegisterEndOfFrameUpdate(bool bInEnabled);
 

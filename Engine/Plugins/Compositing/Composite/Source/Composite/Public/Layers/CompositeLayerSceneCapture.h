@@ -85,9 +85,6 @@ private:
 	/** Restore scene capture visibility on registered mesh actors primitives. */
 	void RestorePrimitiveVisibilityState()  const;
 
-	/** Update scene capture show only components. */
-	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
-
 	/**
 	 * List of actors to be rendered from the scene capture.
 	 * 

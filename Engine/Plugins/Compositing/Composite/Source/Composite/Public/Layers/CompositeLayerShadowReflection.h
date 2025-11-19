@@ -85,9 +85,6 @@ private:
 	/** Restore scene capture visibility on registered mesh actors primitives. */
 	void RestorePrimitiveVisibilityState() const;
 
-	/** Update scene capture hidden components. */
-	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
-
 	/** Find or create scene captures with CG and without CG. */
 	TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const;
 
