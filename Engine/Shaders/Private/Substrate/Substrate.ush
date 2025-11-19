@@ -713,10 +713,12 @@ struct FSubstrateBSDF
 
 ///////////////////////////////////////////////////////////////////////////////
 // Toon BSDF members
+// TOON_PROFILEID is in [0, 255]
 #define TOON_DIFFUSEALBEDO(X)			X.VGPRs[0].xyz
 #define TOON_ROUGHNESS(X)				X.VGPRs[0].w
 #define TOON_SPECULARCOLOR(X)			X.VGPRs[1].xyz
 #define TOON_ANISOTROPY(X)				X.VGPRs[1].w
+#define TOON_PROFILEID(X)				X.VGPRs[2].x
 
 ///////////////////////////////////////////////////////////////////////////////
 // Forward declarations
@@ -1968,6 +1970,7 @@ FSubstrateData GetSubstrateSingleLayerWaterBSDF(
 }
 
 FSubstrateData GetSubstrateToonBSDF(
+	float ToonProfileId, // in [0, 255]
 	float3 DiffuseColor, float3 SpecularColor, float Roughness, float Anisotropy, 
 	float3 Emissive,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
@@ -1993,6 +1996,7 @@ FSubstrateData GetSubstrateToonBSDF(
 	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_TOON);
 	BSDF_SETSHAREDLOCALBASISID		(SubstrateData.InlinedBSDF, SharedLocalBasisIndex);
 	BSDF_SETEMISSIVE				(SubstrateData.InlinedBSDF, Emissive);
+	TOON_PROFILEID					(SubstrateData.InlinedBSDF) = ToonProfileId;
 	TOON_DIFFUSEALBEDO				(SubstrateData.InlinedBSDF) = DiffuseColor;
 	TOON_SPECULARCOLOR				(SubstrateData.InlinedBSDF) = SpecularColor;
 	TOON_ROUGHNESS					(SubstrateData.InlinedBSDF) = Roughness;
@@ -4105,6 +4109,34 @@ float3 UnpackR7G7B6Linear(uint rgb)
 	return Out;
 }
 
+uint PackToonCustomData(in float3 SpecCol, in float Aniso, in float ProfileId, in float Dither)
+{
+	// We execute a dither that can go in positive/negative direction to avoid surfaces to looks overall brighter.
+	const float CenteredDither = Dither - 0.5f;
+	const float Dither8bits = CenteredDither * 1.0f / 255.0f;
+	const float Dither7bits = CenteredDither * 1.0f / 127.0f;
+	const float Dither6bits = CenteredDither * 1.0f / 63.0f;
+	const float Dither5bits = CenteredDither * 1.0f / 31.0f;
+
+	SpecCol = DitherIfNonBlack(SubstrateLinearToSrgb(saturate(SpecCol)), float3(Dither5bits, Dither6bits, Dither5bits));
+	Aniso = DitherIfNonBlack(saturate(Aniso), Dither8bits);
+
+	uint Packed =	(uint(SpecCol.r *  31.0f) & 0x1F) <<  0;	// Spec color R 5 bits
+	Packed |=		(uint(SpecCol.g *  63.0f) & 0x3F) <<  5;	// Spec color G 6 bits
+	Packed |=		(uint(SpecCol.b *  31.0f) & 0x1F) << 11;	// Spec Color B 5 bits
+	Packed |=		(uint(Aniso     * 255.0f) & 0xFF) << 16;	// Aniso        8 bits
+	Packed |=		(uint(ProfileId         ) & 0xFF) << 24;	// ProfileId    8 bits
+
+	return Packed;
+}
+
+void UnpackToonCustomData(in uint PackedToonCustomData, inout float3 SpecCol, inout float Aniso, inout float ProfileId)
+{
+	SpecCol		= SubstrateSrgbToLinear(float3(BitFieldExtractU32(PackedToonCustomData, 5, 0), BitFieldExtractU32(PackedToonCustomData, 6, 5), BitFieldExtractU32(PackedToonCustomData, 5, 11)) * float3(1.0f / 31.0f, 1.0f / 63.0f, 1.0f / 31.0f));
+	Aniso		= float(UnpackB8(PackedToonCustomData));
+	ProfileId	= float(BitFieldExtractU32(PackedToonCustomData, 8, 24)); // Stays in [0, 255]
+}
+
 uint PackR7(float Value, float Dither)
 {
 	return uint(Dither7bits(Value, Dither) * 127.0f);
@@ -4803,12 +4835,11 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 			if (SubstrateHeader.GetComplexPathMode() == COMPLEXPATH_MODE_TOON)
 			{
 				float4 DiffuseRoughness		= UnpackColorGamma2ToLinearAlphaLinear(DataX);
-				float4 SpecularAnisotropy	= UnpackColorGamma2ToLinearAlphaLinear(DataY);
-	
 				TOON_DIFFUSEALBEDO(OutBSDF)	= DiffuseRoughness.xyz;
 				TOON_ROUGHNESS(OutBSDF)		= DiffuseRoughness.w;
-				TOON_SPECULARCOLOR(OutBSDF)	= SpecularAnisotropy.xyz;
-				TOON_ANISOTROPY(OutBSDF)	= SpecularAnisotropy.w;
+
+				UnpackToonCustomData(DataY, TOON_SPECULARCOLOR(OutBSDF), TOON_ANISOTROPY(OutBSDF), TOON_PROFILEID(OutBSDF));
+
 				return OutBSDF;
 			}
 			else

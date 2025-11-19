@@ -39,6 +39,7 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
+#include "Engine/ToonProfile.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ObjectCacheEventSink.h"
@@ -346,6 +347,20 @@ bool FMaterialInstanceResource::GetParameterValue(EMaterialParameterType Type, c
 			{
 				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
 				OutValue = SpecularProfile::GetSpecularProfileId(SPOverrideRT ? SPOverrideRT : GetSpecularProfileRT(It));
+				bResult = true;
+				break;
+			}
+		}
+	}
+	else if (Type == EMaterialParameterType::Scalar && NumToonProfileRT() > 0)
+	{
+		const UToonProfile* SPOverrideRT = GetToonProfileOverrideRT();
+		for (uint32 It=0,Count=NumToonProfileRT();It<Count;++It)
+		{
+			if (ParameterInfo.Name == ToonProfile::GetToonProfileParameterName(GetToonProfileRT(It)))
+			{
+				check(ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter);
+				OutValue = ToonProfile::GetToonProfileId(SPOverrideRT ? SPOverrideRT : GetToonProfileRT(It));
 				bResult = true;
 				break;
 			}
@@ -5319,7 +5334,7 @@ USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfileOverride_Internal() c
 
 uint32 UMaterialInstance::NumSpecularProfile_Internal() const
 {
-	// Return the subsurface profile count form the root material.
+	// Return the specular profile count form the root material.
 	checkSlow(IsInGameThread());
 	return Parent ? Parent->NumSpecularProfile_Internal() : 0;
 }
@@ -5343,6 +5358,36 @@ USpecularProfile* UMaterialInstance::GetSpecularProfileOverride_Internal() const
 	else if (Parent)
 	{
 		Out = Parent->GetSpecularProfileOverride_Internal();
+	}
+	return Out;
+}
+
+uint32 UMaterialInstance::NumToonProfile_Internal() const
+{
+	// Return the toon profile count form the root material.
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->NumToonProfile_Internal() : 0;
+}
+
+UToonProfile* UMaterialInstance::GetToonProfile_Internal(uint32 Index) const
+{
+	// Return the Toon profile from the root material.
+	checkSlow(IsInGameThread());
+
+	return Parent ? Parent->GetToonProfile_Internal(Index) : 0;
+}
+
+UToonProfile* UMaterialInstance::GetToonProfileOverride_Internal() const
+{
+	// Recursively look for override among the ancestors
+	UToonProfile* Out = nullptr;
+	if (bOverrideToonProfile && ToonProfileOverride)
+	{
+		Out = ToonProfileOverride;
+	}
+	else if (Parent)
+	{
+		Out = Parent->GetToonProfileOverride_Internal();
 	}
 	return Out;
 }
@@ -5571,6 +5616,10 @@ bool UMaterialInstance::IsRedundant() const
 		return false;
 	}
 	if (Substrate::IsSubstrateEnabled() && NumSpecularProfile_Internal() > 0 && GetSpecularProfile_Internal(0) != Parent->GetSpecularProfile_Internal(0))
+	{
+		return false;
+	}
+	if (Substrate::IsSubstrateEnabled() && NumToonProfile_Internal() > 0 && GetToonProfile_Internal(0) != Parent->GetToonProfile_Internal(0))
 	{
 		return false;
 	}

@@ -639,6 +639,7 @@ namespace Substrate
 	RENDERCORE_API uint32 GlintLUTIndex();
 	RENDERCORE_API float GlintLevelBias();
 	RENDERCORE_API float GlintLevelMin();
+	RENDERCORE_API bool IsToonProfileEnabled();
 	RENDERCORE_API bool IsSpecularProfileEnabled();
 	RENDERCORE_API bool IsSpecularProfileEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsDBufferPassEnabled(EShaderPlatform InPlatform);

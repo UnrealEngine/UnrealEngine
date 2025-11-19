@@ -2321,6 +2321,11 @@ namespace Substrate
 		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0;
 	}
 
+	bool IsToonProfileEnabled()
+	{
+		return IsSubstrateEnabled();
+	}
+
 	uint32 GetSheenQuality()
 	{
 		return CVarSubstrateSheenQuality.GetValueOnAnyThread();

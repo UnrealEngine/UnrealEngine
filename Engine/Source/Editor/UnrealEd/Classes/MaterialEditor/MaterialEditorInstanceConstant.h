@@ -336,6 +336,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
 	uint32 bOverrideSpecularProfile : 1;
 
+	/** Toon profile */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
+	TObjectPtr<class UToonProfile> ToonProfile;
+
+	/** Defines if ToonProfile from this instance is used or it uses the parent one. */
+	UPROPERTY(EditAnywhere, Category = MaterialEditorInstanceConstant)
+	uint32 bOverrideToonProfile : 1;
+
 	UPROPERTY()
 	uint32 bOverrideBaseProperties_DEPRECATED : 1;
 

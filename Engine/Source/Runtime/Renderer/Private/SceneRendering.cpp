@@ -97,6 +97,7 @@
 #include "VolumetricFog.h"
 #include "PrimitiveSceneShaderData.h"
 #include "Engine/SpecularProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Engine/VolumeTexture.h"
 #include "GPUDebugCrashUtils.h"
 #include "MeshDrawCommandStats.h"
@@ -1837,6 +1838,15 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SpecularProfileTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
 		ViewUniformShaderParameters.SpecularProfileTexture = Texture;
 		ViewUniformShaderParameters.SpecularProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+	}
+
+	// Toon Profiles
+	{
+		FRHITexture* Texture = ToonProfile::GetToonProfileTextureAtlasWithFallback();
+		FIntVector TextureSize = Texture->GetSizeXYZ();
+		ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
+		ViewUniformShaderParameters.ToonProfileTexture = Texture;
+		ViewUniformShaderParameters.ToonProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
 
 	{

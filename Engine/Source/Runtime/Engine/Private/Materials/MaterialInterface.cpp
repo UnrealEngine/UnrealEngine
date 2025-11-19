@@ -26,6 +26,7 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/NeuralProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
@@ -1637,6 +1638,16 @@ USpecularProfile* UMaterialInterface::GetSpecularProfileOverride_Internal() cons
 	return nullptr;
 }
 
+UToonProfile* UMaterialInterface::GetToonProfile_Internal(uint32 Index) const
+{
+	return nullptr;
+}
+
+UToonProfile* UMaterialInterface::GetToonProfileOverride_Internal() const
+{
+	return nullptr;
+}
+
 UNeuralProfile* UMaterialInterface::GetNeuralProfile_Internal() const
 {
 	return nullptr;
@@ -1648,6 +1659,11 @@ uint32 UMaterialInterface::NumSubsurfaceProfileRoot_Internal() const
 }
 
 uint32 UMaterialInterface::NumSpecularProfile_Internal() const
+{
+	return 0u;
+}
+
+uint32 UMaterialInterface::NumToonProfile_Internal() const
 {
 	return 0u;
 }
@@ -1893,6 +1909,54 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 				// Set the subsurface profile override using the default SubsurfaceProfile pointer.
 				InProxy->SetSubsurfaceProfileRT(SubsurfaceProfileOverride);
 			});
+		}
+
+		// Toon profiles
+		{
+			struct FEntry
+			{
+				UToonProfile* Profile = nullptr;
+				FToonProfileStruct Settings;
+				const FTextureReference* Texture = nullptr;
+				FGuid Guid;
+			};
+			TArray<FEntry> Entries;
+			for (int32 It = 0, Count = NumToonProfile_Internal(); It < Count; ++It)
+			{
+				FEntry& Entry = Entries.AddDefaulted_GetRef();
+				Entry.Profile = GetToonProfile_Internal(It);
+				if (Entry.Profile)
+				{
+					Entry.Settings = Entry.Profile->Settings;
+					Entry.Guid = Entry.Profile->Guid;
+				}
+			}
+
+			UToonProfile* ToonProfileOverride = GetToonProfileOverride_Internal();
+			if (Entries.Num() > 0 || ToonProfileOverride)
+			{
+				ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxyToon)(
+					[InProxy, Entries, ToonProfileOverride](FRHICommandListImmediate& RHICmdList)
+					{
+						for (const FEntry& Entry : Entries)
+						{
+							if (Entry.Profile)
+							{
+								const uint32 AllocationId = ToonProfile::AddOrUpdateProfile(Entry.Profile, Entry.Guid, Entry.Settings);
+								check(AllocationId >= 0 && AllocationId < MAX_TOON_PROFILE_COUNT);
+							}
+							InProxy->AddToonProfileRT(Entry.Profile);
+						}
+
+						if (ToonProfileOverride)
+						{
+							ToonProfile::AddOrUpdateProfile(ToonProfileOverride, ToonProfileOverride->Guid, ToonProfileOverride->Settings);
+						}
+
+						// Set the Toon profile override using the default ToonProfile pointer.
+						InProxy->SetToonProfileOverrideRT(ToonProfileOverride);
+					});
+			}
 		}
 	}
 }

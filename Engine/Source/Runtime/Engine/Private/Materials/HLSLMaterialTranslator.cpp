@@ -14136,6 +14136,8 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					{
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
+						// We cannot add more uint here to stay compatible with legacy gbuffer when Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform).
+						// Possible work around: disable some toon shading feature that cannot be stored in the GBuffer, or increase Custom GBufferD size to 64 bits.
 						break;
 					}
 					case SUBSTRATE_BSDF_TYPE_UNLIT:
@@ -14923,13 +14925,20 @@ int32 FHLSLMaterialTranslator::SubstrateSingleLayerWaterBSDF(
 }
 
 int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
+	int32 ToonProfileId,
 	int32 DiffuseColor, int32 SpecularColor, int32 Roughness, int32 Anisotropy,
 	int32 EmissiveColor, int32 Normal,
 	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
+	if (ToonProfileId <= INDEX_NONE)
+	{
+		Errorf(TEXT("Substrate error: invalid Toon profile specified (asset: %s [%s]: ).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
+		MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
 		*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
+		*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
 		*SubstrateGetCastParameterCode(DiffuseColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(SpecularColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),

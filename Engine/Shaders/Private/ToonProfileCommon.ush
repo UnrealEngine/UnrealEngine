@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+
+float3 EvaluateToonProfile(in float ToonProfileId, float NoL)
+{
+	const float3 ToonProfileCoord = float3(
+		NoL * 0.5f + 0.5f,									// The toon ramp is applied over NoL in [-1, 1]
+		0.5f * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the first row of texel
+		ToonProfileId										// Slice index
+	);
+	return View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyz;
+}

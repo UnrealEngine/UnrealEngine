@@ -6836,6 +6836,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 			{TEXT("TextureRenderTargetCube")},
 			{TEXT("TimeCodeSynchronizer")},
 			{TEXT("TouchInterface")},
+			{TEXT("ToonProfile")},
 			{TEXT("TriggerBase")},
 			{TEXT("TriggerBox")},
 			{TEXT("TriggerCapsule")},

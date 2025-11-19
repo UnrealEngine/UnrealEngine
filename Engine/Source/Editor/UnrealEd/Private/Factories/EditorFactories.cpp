@@ -112,6 +112,7 @@
 #include "Factories/SubsurfaceProfileFactory.h"
 #include "Factories/SpecularProfileFactory.h"
 #include "Factories/NeuralProfileFactory.h"
+#include "Factories/ToonProfileFactory.h"
 #include "Factories/Texture2dFactoryNew.h"
 #include "Engine/Texture.h"
 #include "Factories/TextureFactory.h"
@@ -148,6 +149,7 @@
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
 #include "Engine/NeuralProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
 #include "GameFramework/WorldSettings.h"
@@ -7743,6 +7745,26 @@ UNeuralProfileFactory::UNeuralProfileFactory(const FObjectInitializer& ObjectIni
 UObject* UNeuralProfileFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	UNeuralProfile* Object = NewObject<UNeuralProfile>(InParent, InName, Flags);
+	Object->Guid = FGuid::NewGuid();
+	return Object;
+}
+
+
+/*-----------------------------------------------------------------------------
+	UToonProfileFactory implementation.
+-----------------------------------------------------------------------------*/
+UToonProfileFactory::UToonProfileFactory(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	SupportedClass = UToonProfile::StaticClass();
+	bCreateNew = true;
+	bEditorImport = false;
+	bEditAfterNew = true;
+}
+
+UObject* UToonProfileFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	UToonProfile* Object = NewObject<UToonProfile>(InParent, InName, Flags);	
 	Object->Guid = FGuid::NewGuid();
 	return Object;
 }

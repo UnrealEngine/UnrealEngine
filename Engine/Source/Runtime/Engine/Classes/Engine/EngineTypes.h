@@ -25,6 +25,7 @@ class UPrimitiveComponent;
 class USceneComponent;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UToonProfile;
 
 /**
  * Default number of components to expect in TInlineAllocators used with AActor component arrays.
@@ -861,6 +862,11 @@ public:
 	int32 CountSpecularProfiles() const { return SpecularProfiles.Num(); }
 	USpecularProfile* GetSpecularProfile(int32 Index) const { return SpecularProfiles.IsValidIndex(Index) ? SpecularProfiles[Index] : nullptr; }
 
+	// Toon profiles
+	void AddToonProfile(UToonProfile* InProfile) { if (InProfile) ToonProfiles.Add(InProfile); }
+	int32 CountToonProfiles() const { return ToonProfiles.Num(); }
+	UToonProfile* GetToonProfile(int32 Index) const { return ToonProfiles.IsValidIndex(Index) ? ToonProfiles[Index] : nullptr; }
+
 	// Shading model from expression
 	void SetShadingModelFromExpression(bool bIn) { bHasShadingModelFromExpression = bIn ? 1u : 0u; }
 	bool HasShadingModelFromExpression() const { return bHasShadingModelFromExpression > 0u; }
@@ -909,6 +915,8 @@ private:
 	TArray<TObjectPtr<USubsurfaceProfile>> SubsurfaceProfiles;
 
 	TArray<TObjectPtr<USpecularProfile>> SpecularProfiles;
+
+	TArray<TObjectPtr<UToonProfile>> ToonProfiles;
 	
 	/* Material expression GUIDs for all the traversed Substrate nodes */
 	bool bGatherMaterialExpressionGuids = false;

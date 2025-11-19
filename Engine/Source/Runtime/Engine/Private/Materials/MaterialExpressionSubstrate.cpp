@@ -11,6 +11,7 @@
 #include "Materials/MaterialExpressionMakeMaterialAttributes.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
+#include "Engine/ToonProfile.h"
 #include "MaterialExpressionIO.h"
 
 #if WITH_EDITOR
@@ -2460,9 +2461,21 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 		return Compiler->Errorf(TEXT("Substrate Toon BSDF node cannot be the root of a parameter blending sub tree."));
 	}
 
+	int32 ToonProfileIdCodeChunk = INDEX_NONE;
+	if (ToonProfile != nullptr)
+	{
+		const FName ToonProfileParameterName = ToonProfile::CreateToonProfileParameterName(ToonProfile);
+		ToonProfileIdCodeChunk = Compiler->ForceCast(Compiler->ScalarParameter(ToonProfileParameterName, 1.0f), MCT_Float1);
+	}
+	if (ToonProfileIdCodeChunk == INDEX_NONE)
+	{
+		ToonProfileIdCodeChunk = Compiler->Constant(0.0f);
+	}
+
 	int32 OutputCodeChunk = Compiler->SubstrateToonBSDF(
+		ToonProfileIdCodeChunk,
 		CompileWithDefaultFloat3(Compiler, DiffuseColor, 0.0f, 0.0f, 0.0f),
-		CompileWithDefaultFloat1(Compiler, SpecularColor, 0.0f),
+		CompileWithDefaultFloat3(Compiler, SpecularColor, 0.0f, 0.0f, 0.0f),
 		CompileWithDefaultFloat1(Compiler, Roughness, 0.5f),
 		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
@@ -2514,6 +2527,11 @@ void UMaterialExpressionSubstrateToonBSDF::GatherSubstrateMaterialInfo(FSubstrat
 {
 	SubstrateMaterialInfo.AddShadingModel(SSM_Toon);
 	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+
+	if (ToonProfile != nullptr)
+	{
+		SubstrateMaterialInfo.AddToonProfile(ToonProfile);
+	}
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)

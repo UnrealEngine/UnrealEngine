@@ -1904,7 +1904,8 @@ void FPixelShaderInOut_MainPS(
 			V,
 			SurfaceWorldNormal,
 			MaterialParameters.WorldPosition_CamRelative,
-			0.0f // Curvature
+			0.0f, // Curvature
+			Dither
 			);
 		
 		// Propagate some more data

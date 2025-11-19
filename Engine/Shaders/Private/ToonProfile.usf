@@ -1,0 +1,35 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Common.ush" 
+#include "ToonProfileCommon.ush"
+
+
+#ifdef ToonProfileUpdateAtlasTileCS
+
+int2 ToonProfileTextureResolution;
+uint ToonProfileIndex;
+
+RWTexture2DArray<float4> ToonProfileTexture;
+
+Buffer<float4> DiffuseRampBufferSRV;
+
+[numthreads(8, 8, 1)]
+void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PixelPos = DispatchThreadId.xy;
+	if (all(PixelPos < uint2(ToonProfileTextureResolution)))
+	{
+		const float2 TexCoord = float2(PixelPos + 0.5f) / float2(ToonProfileTextureResolution);
+
+		if (PixelPos.y == 0)
+		{
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DiffuseRampBufferSRV[PixelPos.x];
+		}
+		else
+		{
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(1, 0, 1, 0);
+		}
+	}
+}
+
+#endif

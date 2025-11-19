@@ -26,6 +26,7 @@ class URuntimeVirtualTexture;
 class USparseVolumeTexture;
 class USubsurfaceProfile;
 class USpecularProfile;
+class UToonProfile;
 class UNeuralProfile;
 class UTexture;
 class UTextureCollection;
@@ -238,6 +239,14 @@ public:
 	void SetSpecularProfileOverrideRT(const USpecularProfile* Ptr) { SpecularProfileOverrideRT = Ptr; }
 	const USpecularProfile* GetSpecularProfileOverrideRT() const { return SpecularProfileOverrideRT; }
 
+	// Toon profiles
+	void AddToonProfileRT(const UToonProfile* Ptr) { ToonProfilesRT.Add(Ptr); }
+	const UToonProfile* GetToonProfileRT(uint32 Index) const { check(Index<uint32(ToonProfilesRT.Num())); return ToonProfilesRT[Index]; }
+	const uint32 NumToonProfileRT() const { return ToonProfilesRT.Num(); }
+	// Toon profiles override
+	void SetToonProfileOverrideRT(const UToonProfile* Ptr) { ToonProfileOverrideRT = Ptr; }
+	const UToonProfile* GetToonProfileOverrideRT() const { return ToonProfileOverrideRT; }
+
 	// Neural profiles
 	void SetNeuralProfileRT(const UNeuralProfile* Ptr) { NeuralProfileRT = Ptr; }
 	const UNeuralProfile* GetNeuralProfileRT() const { return NeuralProfileRT; }
@@ -268,6 +277,8 @@ private:
 	const USpecularProfile* SpecularProfileOverrideRT = nullptr;
 	const UNeuralProfile* NeuralProfileRT;
 	FString MaterialName;
+	TArray<const UToonProfile*> ToonProfilesRT;
+	const UToonProfile* ToonProfileOverrideRT = nullptr;
 
 	/** Incremented each time UniformExpressionCache is modified */
 	mutable int32 UniformExpressionCacheSerialNumber = 0;

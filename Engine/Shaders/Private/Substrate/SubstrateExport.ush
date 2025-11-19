@@ -70,7 +70,7 @@ float3 SubstrateGetBSDFPrecomputedLighting(
 	float DiffuseEnvLightingNoL = 1.0f;
 	float3 LuminanceWeightFinal = LuminanceWeight(DiffuseEnvLightingNoL, CurrentBSDF);
 
-	// Evaluate material environment ligthing parameters
+	// Evaluate material environment lighting parameters
 	const bool bEnableSpecular = false;
 	FSubstrateEnvLightResult SubstrateEnvLight = SubstrateEvaluateForEnvLight(EnvBSDFContext, bEnableSpecular, Settings);
 
@@ -878,8 +878,8 @@ void PackSubstrateOut(
 						case SUBSTRATE_BSDF_TYPE_TOON:
 						{
 							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_DIFFUSEALBEDO(BSDF), TOON_ROUGHNESS(BSDF))));
-							SUBSTRATE_STORE_UINT1(PackColorLinearToGamma2AlphaLinear(float4(TOON_SPECULARCOLOR(BSDF), TOON_ANISOTROPY(BSDF))));
-							// 8 bytes
+							SUBSTRATE_STORE_UINT1(PackToonCustomData(TOON_SPECULARCOLOR(BSDF), TOON_ANISOTROPY(BSDF), TOON_PROFILEID(BSDF), Dither));
+							// 12 bytes
 						}
 						break;
 						//case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: 
@@ -1030,7 +1030,8 @@ FExportResult SubstrateMaterialExportOut(
 	in float3 V,
 	in float3 SurfaceWorldNormal,
 	in float3 WorldPosition_CamRelative,
-	in float MobileShadingPathCurvature)
+	in float MobileShadingPathCurvature,
+	in float Dither = 0.5f)
 {
 	FExportResult Out = (FExportResult)0;
 	Out.IndirectIrradianceScale = 1.0;
@@ -1247,9 +1248,11 @@ FExportResult SubstrateMaterialExportOut(
 
 				// DiffuseColor in BaseColor
 				// Roughness in Roughness
-				Out.Metallic = 0.0;
-				Out.Specular = 1.0;
-				Out.CustomData = float4(TOON_SPECULARCOLOR(CurrentBSDF), TOON_ANISOTROPY(CurrentBSDF));
+				Out.Metallic = 0.0; // Cannot reuse metallic as it maybe written by decal
+				Out.Specular = 1.0;	// Cannot reuse specular as it can be used to apply decal on specular color
+
+				uint PackedToonCustomData = PackToonCustomData(TOON_SPECULARCOLOR(CurrentBSDF), TOON_ANISOTROPY(CurrentBSDF), TOON_PROFILEID(CurrentBSDF), Dither);
+				Out.CustomData = UnpackRGBA8(PackedToonCustomData);
 			}
 			else
 #endif

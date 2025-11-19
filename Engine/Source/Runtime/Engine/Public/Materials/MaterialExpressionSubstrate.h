@@ -861,8 +861,8 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	FExpressionInput EmissiveColor;
 
 	/** Toon profile used to control the appearance of this BSDF. */
-//	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
-//	TObjectPtr<class UToonProfile> ToonProfile;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
+	TObjectPtr<class UToonProfile> ToonProfile;
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR

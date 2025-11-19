@@ -34,6 +34,7 @@
 #include "../ShadingModels.ush"
 #include "../ShadingModelsSampling.ush"
 #include "../AreaLightCommon.ush"
+#include "../ToonProfileCommon.ush"
 
 #include "../HairStrands/HairStrandsCommon.ush"
 #include "../HairStrands/HairStrandsDeepTransmittanceCommon.ush"
@@ -1309,10 +1310,12 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
 			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
 
-			Sample.DiffuseColor				= DiffuseColor;
+			const float ToonProfileId		= TOON_PROFILEID(BSDFContext.BSDF);
+
+			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfile(ToonProfileId, BSDFContext.Context.NoL); // AreaLight.NoL to handle capsule shape?
 
 			// TOON_TODO Hardcoded Toon Lambert diffuse before we implement the profile.
-			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor) * floor(saturate(AreaLight.NoL) * 10)*0.1;
+			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
 			Sample.IntegratedDiffuseValue	= ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
 
 			Sample.DiffusePDF				= BSDFContext.SatNoL / PI;

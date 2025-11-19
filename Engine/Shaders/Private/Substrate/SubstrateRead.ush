@@ -115,10 +115,14 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
 		{
-			float3 SpecularColor= GBuffer.CustomData.rgb;
-			float Anisotropy	= GBuffer.CustomData.a;
+			// special read from custom data
+			float3 SpecularColor= 0.0f;
+			float Anisotropy    = 0.0f;
+			float ToonProfileId	= 0.0f;
+			UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), SpecularColor, Anisotropy, ToonProfileId);
 
 			BSDF = GetSubstrateToonBSDF(
+				ToonProfileId,
 				GBuffer.BaseColor, SpecularColor, GBuffer.Roughness, Anisotropy,
 				Emissive,
 				SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;

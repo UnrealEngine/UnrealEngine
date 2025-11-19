@@ -988,6 +988,9 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 		SourceInstance->bOverrideSpecularProfile = bOverrideSpecularProfile;
 		SourceInstance->SpecularProfileOverride = SpecularProfile;
 
+		SourceInstance->bOverrideToonProfile = bOverrideToonProfile;
+		SourceInstance->ToonProfileOverride = ToonProfile;
+
 		// Update object references and parameter names.
 		SourceInstance->UpdateParameterNames();
 		VisibleExpressions.Empty();
@@ -1188,6 +1191,12 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 		if (SourceInstance->NumSpecularProfile_Internal() > 0)
 		{
 			SpecularProfile = SourceInstance->GetSpecularProfileOverride_Internal();
+		}
+
+		bOverrideToonProfile = SourceInstance->bOverrideToonProfile;
+		if (SourceInstance->NumToonProfile_Internal() > 0)
+		{
+			ToonProfile = SourceInstance->GetToonProfileOverride_Internal();
 		}
 	}
 

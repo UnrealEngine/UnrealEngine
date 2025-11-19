@@ -1,0 +1,511 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Engine/ToonProfile.h"
+#include "Engine/Texture2D.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "Math/Float16.h"
+#include "Rendering/BurleyNormalizedSSS.h"
+#include "EngineModule.h"
+#include "RenderTargetPool.h"
+#include "PixelShaderUtils.h"
+#include "RenderingThread.h"
+#include "Rendering/Texture2DResource.h"
+#include "RenderGraphResources.h"
+#include "RenderGraphBuilder.h"
+#include "SubstrateDefinitions.h"
+#include "ShaderCompilerCore.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ToonProfile)
+
+DEFINE_LOG_CATEGORY_STATIC(LogToonProfile, Log, All);
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+static TAutoConsoleVariable<int32> CVarToonProfileResolution(
+	TEXT("r.Substrate.ToonProfile.Resolution"),
+	64,
+	TEXT("The resolution of the toon profile texture.\n"),
+	ECVF_RenderThreadSafe
+);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+static TAutoConsoleVariable<int32> CVarToonProfileForceUpdate(
+	TEXT("r.Substrate.ToonProfile.ForceUpdate"),
+	0,
+	TEXT("0: Only update the toon profile as needed.\n")
+	TEXT("1: Force to update the toon profile every frame for debugging.\n"),
+	ECVF_Cheat | ECVF_RenderThreadSafe);
+#endif
+
+static bool ForceUpdateToonProfile()
+{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	return (CVarToonProfileForceUpdate.GetValueOnAnyThread() == 1);
+#else
+	return false;
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FToonProfileUpdateAtlasTileCS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FToonProfileUpdateAtlasTileCS);
+	SHADER_USE_PARAMETER_STRUCT(FToonProfileUpdateAtlasTileCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FIntPoint, ToonProfileTextureResolution)
+		SHADER_PARAMETER(uint32, ToonProfileIndex)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ToonProfileTexture)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static int32 GetThreadGroupSize()
+	{
+		return 8;
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return Substrate::IsToonProfileEnabled();
+	}
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREAD_GROUP_COUNT"), GetThreadGroupSize());
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FToonProfileUpdateAtlasTileCS, "/Engine/Private/ToonProfile.usf", "ToonProfileUpdateAtlasTileCS", SF_Compute);
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// FToonProfileTextureManager
+
+struct FToonProfileIdQuery
+{
+	bool bFound = false;		// default to not found
+	uint32 AllocationId = 0;	// default entry
+};
+
+// render thread
+class FToonProfileTextureManager : public FRenderResource
+{
+public:
+	// constructor
+	FToonProfileTextureManager();
+
+	// destructor
+	~FToonProfileTextureManager();
+
+
+	// convenience, can be optimized 
+	// @param Profile must not be 0, game thread pointer, do not dereference, only for comparison
+	int32 AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct InSettings);
+
+	// O(n) n is a small number
+	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
+	// @return AllocationId INDEX_NONE: no allocation, should be deallocated with DeallocateToonProfile()
+	int32 AddProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct Settings);
+
+	// O(n) to find the element, n is the SSProfile count and usually quite small
+	void RemoveProfile(const UToonProfile* InProfile);
+
+	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
+	void UpdateProfile(const UToonProfile* InProfile, const FToonProfileStruct InSettings);
+
+	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
+	void UpdateProfile(FToonProfileIdQuery ToonProfileIdQuery, const FToonProfileStruct Settings);
+
+	// return the parameter name for a given profile
+	FName GetParameterName(const UToonProfile* InProfile) const;
+
+	// @return can be nullptr if there is no ToonProfile
+	IPooledRenderTarget* GetAtlasTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+	IPooledRenderTarget* GetAtlasTexture();
+
+	//~ Begin FRenderResource Interface.
+	/**
+		* Release textures when device is lost/destroyed.
+		*/
+	virtual void ReleaseRHI() override;
+
+	// @param InProfile must not be 0, game thread pointer, do not dereference, only for comparison
+	// @return INDEX_NONE if not found
+	FToonProfileIdQuery FindAllocationId(const UToonProfile* InProfile) const;
+
+private:
+
+	struct FProfileEntry
+	{
+		FToonProfileStruct Settings;
+		const UToonProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
+		FName ParameterName;
+	};
+	TArray<FProfileEntry> ToonProfileEntries;
+};
+
+// Global resources - lives on the render thread
+TGlobalResource<FToonProfileTextureManager> GToonProfileTextureManager;
+
+// ToonProfile atlas storing several texture profiles or 0 if there is no user
+static TRefCountPtr<IPooledRenderTarget> GToonProfileTextureAtlas;
+
+FToonProfileTextureManager::FToonProfileTextureManager()
+{
+	check(IsInGameThread());
+
+	// add element 0, it is used as default profile
+	FProfileEntry& Entry = ToonProfileEntries.AddDefaulted_GetRef();
+	Entry.Settings = FToonProfileStruct();
+	Entry.Profile = nullptr;
+}
+
+FToonProfileTextureManager::~FToonProfileTextureManager()
+{
+}
+
+int32 FToonProfileTextureManager::AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& Guid, const FToonProfileStruct InSettings)
+{
+	check(InProfile);
+
+	FToonProfileIdQuery ToonProfileIdQuery = FindAllocationId(InProfile);
+		
+	if (ToonProfileIdQuery.bFound)
+	{
+		UpdateProfile(ToonProfileIdQuery, InSettings);
+		return ToonProfileIdQuery.AllocationId;
+	}
+
+	return AddProfile(InProfile, Guid, InSettings);
+}
+
+int32 FToonProfileTextureManager::AddProfile(const UToonProfile* InProfile, const FGuid& Guid, const FToonProfileStruct InSettings)
+{
+	check(InProfile);
+	check(!FindAllocationId(InProfile).bFound);
+
+	FToonProfileIdQuery ToonProfileIdQuery;
+	{
+		for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
+		{
+			if (ToonProfileEntries[i].Profile == nullptr)
+			{
+				ToonProfileIdQuery.bFound = true;
+				ToonProfileIdQuery.AllocationId = i;
+
+				FProfileEntry& Entry= ToonProfileEntries[ToonProfileIdQuery.AllocationId];
+				Entry.Profile 		= InProfile;
+				Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+				break;
+			}
+		}
+
+		if (!ToonProfileIdQuery.bFound)
+		{
+			ToonProfileIdQuery.bFound = true;
+			ToonProfileIdQuery.AllocationId = ToonProfileEntries.Num();
+
+			FProfileEntry& Entry= ToonProfileEntries.AddDefaulted_GetRef();
+			Entry.Profile 		= InProfile;
+			Entry.ParameterName = FName(TEXT("__ToonProfile") + Guid.ToString());
+		}
+	}
+
+	UpdateProfile(ToonProfileIdQuery, InSettings);
+
+	return ToonProfileIdQuery.AllocationId;
+}
+
+void FToonProfileTextureManager::RemoveProfile(const UToonProfile* InProfile)
+{
+	FToonProfileIdQuery ToonProfileIdQuery = FindAllocationId(InProfile);
+
+	if (ToonProfileIdQuery.bFound)
+	{
+		// >0 as 0 is used as default profile which should never be removed
+		check(ToonProfileIdQuery.AllocationId > 0);
+		check(ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile == InProfile);
+
+		// make it available for reuse
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Profile = nullptr;
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings.Invalidate();
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName = FName();
+	}
+}
+
+void FToonProfileTextureManager::UpdateProfile(const UToonProfile* InProfile, const FToonProfileStruct InSettings) 
+{ 
+	UpdateProfile(FindAllocationId(InProfile), InSettings); 
+}
+
+void FToonProfileTextureManager::UpdateProfile(FToonProfileIdQuery ToonProfileIdQuery, const FToonProfileStruct Settings)
+{
+	check(IsInRenderingThread());
+
+	if (ToonProfileIdQuery.bFound)
+	{
+		check(ToonProfileIdQuery.AllocationId < uint32(ToonProfileEntries.Num()));
+		ToonProfileEntries[ToonProfileIdQuery.AllocationId].Settings = Settings;
+		GToonProfileTextureAtlas.SafeRelease();
+	}
+}
+
+FName FToonProfileTextureManager::GetParameterName(const UToonProfile* InProfile) const
+{
+	FToonProfileIdQuery ToonProfileIdQuery = FindAllocationId(InProfile);
+	if (ToonProfileIdQuery.bFound)
+	{
+		// make it available for reuse
+		return ToonProfileEntries[ToonProfileIdQuery.AllocationId].ParameterName;
+	}
+	return FName();
+}
+
+IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture()
+{
+	return GToonProfileTextureAtlas;
+}
+
+IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
+{
+	if (!Substrate::IsToonProfileEnabled())
+	{
+		return nullptr;
+	}
+
+	const uint32 ToonProfileCount = ToonProfileEntries.Num();
+	check(ToonProfileCount);
+
+	// Since reference texture can be streamed/loaded progressively, we track if textures have been updated to update the LUT
+	bool bForceUpdate = ForceUpdateToonProfile();
+
+	if (bForceUpdate)
+	{
+		GToonProfileTextureAtlas.SafeRelease();
+		GToonProfileTextureAtlas = nullptr;
+	}
+
+	if (GToonProfileTextureAtlas == nullptr)
+	{
+		FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
+
+		const uint32 ToonProfileResolution = CVarToonProfileResolution.GetValueOnRenderThread();
+
+		RDG_EVENT_SCOPE(GraphBuilder, "ToonProfile");
+
+		// 1. Create atlas texture
+		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, 8);
+		const EPixelFormat Format = PF_FloatRGBA;
+		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
+		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		const auto GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
+		FRDGTextureRef ToonProfileTexture = GraphBuilder.RegisterExternalTexture(GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
+		
+		// 2. Optionally clear profiles texture
+		if (bForceUpdate)
+		{
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ToonProfileTexture), 0.f);
+		}
+
+		// 3. Fill in profiles
+		FRDGTextureUAVRef ToonProfileUAVSkipBarrier = GraphBuilder.CreateUAV(ToonProfileTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
+		{
+			const FToonProfileStruct Data = ToonProfileEntries[LayerIt].Settings;
+
+			FToonProfileUpdateAtlasTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FToonProfileUpdateAtlasTileCS::FParameters>();
+			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
+			PassParameters->ToonProfileTextureResolution = ToonProfileTexture->Desc.Extent;
+			PassParameters->ToonProfileIndex = LayerIt;
+
+			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
+			{
+					const uint32 ComponentsPerElement = 4;
+				const uint32 BytesPerComponent = sizeof(FFloat16);
+				const uint32 BytesPerElement = ComponentsPerElement * BytesPerComponent;
+
+				TArray<FFloat16> ColorCurveData;
+				ColorCurveData.SetNum(ToonProfileResolution * ComponentsPerElement);
+				for (uint32 It = 0; It < ToonProfileResolution; ++It)
+				{
+					FLinearColor CurveColorSample = ColorCurve.GetLinearColorValue(float(It + 0.5f) / ToonProfileResolution);
+					ColorCurveData[It * 4 + 0] = CurveColorSample.R;
+					ColorCurveData[It * 4 + 1] = CurveColorSample.G;
+					ColorCurveData[It * 4 + 2] = CurveColorSample.B;
+					ColorCurveData[It * 4 + 3] = CurveColorSample.A;
+				}
+
+				FRDGBufferRef ColorCurveBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(BytesPerElement, ToonProfileResolution), TEXT("ColorCurveBuffer"), ERDGBufferFlags::MultiFrame);
+				GraphBuilder.QueueBufferUpload(ColorCurveBuffer, ColorCurveData.GetData(), BytesPerComponent * ColorCurveData.Num(), ERDGInitialDataFlags::None);
+
+				return ColorCurveBuffer;
+			};
+
+			FRDGBufferRef DiffuseRampBuffer = CreateBufferFRomCurve(Data.DiffuseRamp);
+			PassParameters->DiffuseRampBufferSRV = GraphBuilder.CreateSRV(DiffuseRampBuffer, Format);
+
+			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
+			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
+			FComputeShaderUtils::AddPass(GraphBuilder, 
+				RDG_EVENT_NAME("ToonProfile::UpdateAtlasTileCS"), 
+				Shader, 
+				PassParameters, 
+				FIntVector(
+					FMath::DivideAndRoundUp(PassParameters->ToonProfileTextureResolution.X, FToonProfileUpdateAtlasTileCS::GetThreadGroupSize()), 
+					FMath::DivideAndRoundUp(PassParameters->ToonProfileTextureResolution.Y, FToonProfileUpdateAtlasTileCS::GetThreadGroupSize()), 
+					1)
+			);
+		}
+
+		// Transit texture to SRV for letting the non-RDG resource to be bound later by the various passes
+		FRDGExternalAccessQueue ExternalAccessQueue;
+		ExternalAccessQueue.Add(ToonProfileTexture);
+		ExternalAccessQueue.Submit(GraphBuilder);
+	}
+	return GToonProfileTextureAtlas;
+}
+
+void FToonProfileTextureManager::ReleaseRHI()
+{
+	GToonProfileTextureAtlas.SafeRelease();
+}
+
+FToonProfileIdQuery FToonProfileTextureManager::FindAllocationId(const UToonProfile* InProfile) const
+{
+	FToonProfileIdQuery ToonProfileIdQuery;
+
+	// we start at 1 because [0] is the default profile and always [0].Profile = 0 so we don't need to iterate that one
+	for (int32 i = 1; i < ToonProfileEntries.Num(); ++i)
+	{
+		if (ToonProfileEntries[i].Profile == InProfile)
+		{
+			ToonProfileIdQuery.bFound = true;
+			ToonProfileIdQuery.AllocationId = i;
+			return ToonProfileIdQuery;
+		}
+	}
+	return ToonProfileIdQuery;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// FToonProfileStruct
+
+FToonProfileStruct::FToonProfileStruct()
+{
+	auto AddPointToCurve = [](FRuntimeCurveLinearColor& LinearColorCurve, float Time, float Value)
+	{
+		LinearColorCurve.ColorCurves[0].AddKey(Time, Value);
+		LinearColorCurve.ColorCurves[1].AddKey(Time, Value);
+		LinearColorCurve.ColorCurves[2].AddKey(Time, Value);
+	};
+
+	AddPointToCurve(DiffuseRamp, 0.00, 0.00);
+	AddPointToCurve(DiffuseRamp, 0.25, 0.00);
+	AddPointToCurve(DiffuseRamp, 0.26, 0.25);
+	AddPointToCurve(DiffuseRamp, 0.50, 0.25);
+	AddPointToCurve(DiffuseRamp, 0.51, 0.50);
+	AddPointToCurve(DiffuseRamp, 0.75, 0.50);
+	AddPointToCurve(DiffuseRamp, 0.76, 0.75);
+	AddPointToCurve(DiffuseRamp, 0.99, 0.75);
+	AddPointToCurve(DiffuseRamp, 1.00, 1.00);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// UToonProfile
+
+UToonProfile::UToonProfile(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+void UToonProfile::BeginDestroy()
+{
+	UToonProfile* Ref = this;
+	ENQUEUE_RENDER_COMMAND(RemoveToonProfile)(
+	[Ref](FRHICommandList& RHICmdList)
+	{
+		GToonProfileTextureManager.RemoveProfile(Ref);
+	});
+
+	Super::BeginDestroy();
+}
+
+void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	const FToonProfileStruct LocalSettings = this->Settings;
+	UToonProfile* LocalProfile = this;
+	GetRendererModule().InvalidatePathTracedOutput();
+
+	ENQUEUE_RENDER_COMMAND(UpdateToonProfile)(
+	[LocalSettings, LocalProfile](FRHICommandListImmediate& RHICmdList)
+	{
+		// any changes to the setting require an update of the texture
+		GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
+	});
+}
+
+void UToonProfile::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+
+	// When a Toon Profile asset is duplicated/copied pasted (e.g. from the asset browser), we want the guid to be regenerated.
+	Guid = FGuid::NewGuid();
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Public API
+
+namespace ToonProfile
+{
+	FName GetToonProfileParameterName(const UToonProfile* In)
+	{
+		return GToonProfileTextureManager.GetParameterName(In);
+	}
+
+	float GetToonProfileId(const UToonProfile* In)
+	{
+		// No profile specified means we use the default one (constant one)
+		int32 AllocationId = 0;
+		if (In)
+		{
+			// can be optimized (cached)
+			AllocationId = GToonProfileTextureManager.FindAllocationId(In).AllocationId;
+		}
+		return AllocationId;
+	}
+	
+	int32 AddOrUpdateProfile(const UToonProfile* InProfile, const FGuid& InGuid, const FToonProfileStruct InSettings)
+	{
+		return GToonProfileTextureManager.AddOrUpdateProfile(InProfile, InGuid, InSettings);
+	}
+
+	FRHITexture* GetToonProfileTextureAtlas()
+	{
+		return GToonProfileTextureAtlas ? GToonProfileTextureAtlas->GetRHI() : nullptr;
+	}
+
+	FRHITexture* GetToonProfileTextureAtlasWithFallback()
+	{
+		return GToonProfileTextureAtlas ? GToonProfileTextureAtlas->GetRHI() : static_cast<FRHITexture*>(GWhiteTexture->TextureRHI);
+	}
+
+	void UpdateToonProfileTextureAtlas(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
+	{
+		GToonProfileTextureManager.GetAtlasTexture(GraphBuilder, ShaderPlatform);
+	}
+
+	
+	static FName CreateToonProfileParameterName(const FGuid& InGuid)
+	{
+		return FName(TEXT("__ToonProfile") + InGuid.ToString());
+	}
+
+	FName CreateToonProfileParameterName(UToonProfile* InProfile)
+	{
+		return InProfile ? CreateToonProfileParameterName(InProfile->Guid) : FName();
+	}
+} // namespace ToonProfile

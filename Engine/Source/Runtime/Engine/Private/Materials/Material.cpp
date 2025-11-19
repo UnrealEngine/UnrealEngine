@@ -53,6 +53,7 @@
 #include "Materials/MaterialUniformExpressions.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "Engine/SpecularProfile.h"
+#include "Engine/ToonProfile.h"
 #include "Engine/TextureCollection.h"
 #include "EditorSupportDelegates.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -503,6 +504,19 @@ public:
 						const USpecularProfile* SpecularProfile = GetSpecularProfileRT(It);
 						const USpecularProfile* SpecularProfileOverride = GetSpecularProfileOverrideRT();
 						OutValue = SpecularProfile::GetSpecularProfileId(SpecularProfileOverride ? SpecularProfileOverride : SpecularProfile);
+						return true;
+					}
+				}
+			}
+			else if (Type == EMaterialParameterType::Scalar && NumToonProfileRT() > 0)
+			{
+				for (uint32 It=0,Count=NumToonProfileRT();It<Count;++It)
+				{
+					if (ParameterInfo.Name == ToonProfile::GetToonProfileParameterName(GetToonProfileRT(It)))
+					{
+						const UToonProfile* ToonProfile = GetToonProfileRT(It);
+						const UToonProfile* ToonProfileOverride = GetToonProfileOverrideRT();
+						OutValue = ToonProfile::GetToonProfileId(ToonProfileOverride ? ToonProfileOverride : ToonProfile);
 						return true;
 					}
 				}
@@ -5931,6 +5945,13 @@ void UMaterial::RebuildShadingModelField()
 		{
 			SpecularProfiles[It] = SubstrateMaterialInfo.GetSpecularProfile(It);
 		}
+
+		// Set Toon profile if any
+		ToonProfiles.SetNum(SubstrateMaterialInfo.CountToonProfiles());
+		for (int32 It = 0, Count = SubstrateMaterialInfo.CountToonProfiles(); It<Count; ++It)
+		{
+			ToonProfiles[It] = SubstrateMaterialInfo.GetToonProfile(It);
+		}
 	}
 	// If using shading model from material expression, go through the expressions and look for the ShadingModel expression to figure out what shading models need to be supported in this material.
 	// This might not be the same as what is actually compiled in to the shader, since there might be feature switches, static switches etc. that skip certain shading models.
@@ -7561,6 +7582,18 @@ USpecularProfile* UMaterial::GetSpecularProfile_Internal(uint32 Index) const
 	checkSlow(IsInGameThread());
 	check(Index<uint32(SpecularProfiles.Num()));
 	return SpecularProfiles[Index];
+}
+
+uint32 UMaterial::NumToonProfile_Internal() const
+{
+	return ToonProfiles.Num();
+}
+
+UToonProfile* UMaterial::GetToonProfile_Internal(uint32 Index) const
+{
+	checkSlow(IsInGameThread());
+	check(Index<uint32(ToonProfiles.Num()));
+	return ToonProfiles[Index];
 }
 
 UNeuralProfile* UMaterial::GetNeuralProfile_Internal() const

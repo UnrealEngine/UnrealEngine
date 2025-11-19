@@ -47,6 +47,7 @@ class UPhysicalMaterialMask;
 class USubsurfaceProfile;
 class USpecularProfile;
 class UNeuralProfile;
+class UToonProfile;
 class UTexture;
 class UMaterialInstance;
 struct FDebugShaderTypeInfo;
@@ -361,6 +362,10 @@ public:
 	/** Specular Profile. For internal usage, not editable/visible */
 	UPROPERTY()
 	TArray<TObjectPtr<class USpecularProfile>> SpecularProfiles;
+
+	/** Toon Profile. For internal usage, not editable/visible */
+	UPROPERTY()
+	TArray<TObjectPtr<class UToonProfile>> ToonProfiles;
 
 	/** Neural network profile. For internal usage, not editable/visible */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PostProcessMaterial, meta = (DisplayName = "Neural Profile"))
@@ -1091,6 +1096,9 @@ public:
 	ENGINE_API virtual uint32 NumSpecularProfile_Internal() const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfile_Internal(uint32 Index) const;
 	ENGINE_API virtual USpecularProfile* GetSpecularProfileOverride_Internal() const;
+	ENGINE_API virtual uint32 NumToonProfile_Internal() const;
+	ENGINE_API virtual UToonProfile* GetToonProfile_Internal(uint32 Index) const;
+	ENGINE_API virtual UToonProfile* GetToonProfileOverride_Internal() const;
 	ENGINE_API virtual UNeuralProfile* GetNeuralProfile_Internal() const;
 	ENGINE_API virtual bool CastsRayTracedShadows() const;
 	ENGINE_API virtual bool IsTessellationEnabled() const;

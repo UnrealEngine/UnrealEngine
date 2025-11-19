@@ -840,7 +840,7 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSRescaledMFPR, Closure.SSSRescaledMFPG, Closure.SSSRescaledMFPB);// Aliased variable for Eye BSDF
 						NewLine();
 
-						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSSPRofileID"), Orange);
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSSProfileID"), Orange);
 						PrintI(DrawPosX + DataOffset, DrawPosY, Closure.SSSPRofileID);
 						NewLine();
 					}
@@ -868,6 +868,10 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					}
 					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_TOON)
 					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("ToonProfileID"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Closure.SSSPRofileID);
+						NewLine();
+
 						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Diffuse Color"), Orange);
 						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
 						NewLine();
