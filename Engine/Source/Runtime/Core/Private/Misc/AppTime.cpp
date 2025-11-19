@@ -46,6 +46,19 @@ CORE_API const FAppTime& FAppTime::Get()
 	}
 }
 
+CORE_API const FAppTime& FAppTime::Get_UnsafeNoCheck()
+{
+	// Prefer the TLS value if we have one.
+	if (TLSInstance.IsValid())
+	{
+		return *TLSInstance;
+	}
+
+	// Unsynchronized read from the game thread's copy of FAppTime.
+	// This is a data race if read from any thread except the game thread.
+	return GameThreadInstance;
+}
+
 void FAppTime::Set(const FAppTime& NewValue)
 {
 	checkf(IsInGameThread(), TEXT("Only the game thread may set the current FAppTime value, to ensure parallel tasks receive the correct value via task context inheritance."));

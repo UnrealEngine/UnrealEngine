@@ -360,8 +360,13 @@ void FLiveLinkClient::RebroadcastSubjects(const TSet<FLiveLinkSubjectKey>& Updat
 void FLiveLinkClient::CacheValues()
 {
 #if WITH_EDITOR
-	CachedEngineTime = FApp::GetCurrentTime();
-	CachedEngineFrameTime = FApp::GetCurrentFrameTime();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FAppTime& Time = FAppTime::Get_UnsafeNoCheck();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	CachedEngineTime      = Time.CurrentTime;
+	CachedEngineFrameTime = Time.CurrentFrameTime;
 #endif
 }
 

@@ -76,10 +76,26 @@ public:
 		return FFrameRate();
 	}
 
+	//
+	// Returns the FAppTime value for the current thread's time context. May be called by the game thread, or decendent TaskGraph tasks of the game thread.
+	// Calling this function from any other context will result in an ensure failure. This is because the game thread is the authority on the FAppTime value,
+	// and this value is pipelined through the TaskGraph so that decendent tasks receive the correct time value for the frame they belong to.
+	// Reading the FAppTime value outside of these contexts is a data race with the game thread.
+	//
 	static CORE_API const FAppTime& Get();
 
+	//
+	// Sets the new FAppTime value.
 	// May only be called from the game thread
+	//
 	static CORE_API void Set(const FAppTime& NewValue);
+
+	UE_DEPRECATED(5.8,
+		"Do not call FAppTime::Get_UnsafeNoCheck() in new engine code. This function is provided "
+		"as a temporary measure to avoid triggering the time context ensure in FAppTime::Get() "
+		"for engine systems that read the FAppTime value in a non-threadsafe manner, until those "
+		"systems can be refactored.")
+	static CORE_API const FAppTime& Get_UnsafeNoCheck();
 
 private:
 	static FAppTime GameThreadInstance;

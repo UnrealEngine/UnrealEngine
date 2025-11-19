@@ -61,10 +61,9 @@ FFramePerformanceProviderMessage GetLatestPerformanceData()
 	const float GameThreadWaitTime = FPlatformTime::ToMilliseconds(GGameThreadWaitTime);
 	const float RenderThreadTime = FPlatformTime::ToMilliseconds(GRenderThreadTime);
 	const float RenderThreadWaitTime = FPlatformTime::ToMilliseconds(GRenderThreadWaitTime);
-
-	// @todo delta time refactor - The FApp::GetIdleTime function requires proper pipelining of the delta time values from the game thread. Disabling this value for now.
-	// The above stats are also not threadsafe.
-	const float IdleTimeMilli = 0; // (FApp::GetIdleTime() * 1000.0);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const float IdleTimeMilli = (FAppTime::Get_UnsafeNoCheck().IdleTime * 1000.0);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if STATS
 	FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
