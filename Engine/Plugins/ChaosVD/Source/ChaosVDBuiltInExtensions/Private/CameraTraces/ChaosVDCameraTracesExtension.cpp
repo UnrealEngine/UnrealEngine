@@ -17,7 +17,7 @@
 #include "Widgets/SWidget.h"
 #include "ChaosVDPlaybackController.h"
 #include "ChaosVDScene.h"
-#include "Components/ChaosVdCameraDataComponent.h"
+#include "Components/ChaosVDCameraDataComponent.h"
 #include "ChaosVDEngine.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
