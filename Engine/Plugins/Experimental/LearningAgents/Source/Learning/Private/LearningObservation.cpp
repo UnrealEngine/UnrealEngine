@@ -9,6 +9,24 @@ namespace UE::Learning::Observation
 {
 	namespace Private
 	{
+		template<typename T>
+		static inline void ArraySerializeRaw(FArchive& Ar, TArray<T>& Array)
+		{
+			if (Ar.IsSaving())
+			{
+				int32 Num = Array.Num();
+				Ar << Num;
+				Ar.Serialize(Array.GetData(), Array.Num() * sizeof(T));
+			}
+			else if (Ar.IsLoading())
+			{
+				int32 Num = 0;
+				Ar << Num;
+				Array.SetNumUninitialized(Num);
+				Ar.Serialize(Array.GetData(), Array.Num() * sizeof(T));
+			}
+		}
+
 		static inline bool ContainsDuplicates(const TArrayView<const FName> ElementNames)
 		{
 			TSet<FName, DefaultKeyFuncs<FName>, TInlineSetAllocator<32>> ElementNameSet;
@@ -606,6 +624,8 @@ namespace UE::Learning::Observation
 		ArrayData.Empty();
 		SetData.Empty();
 		EncodingData.Empty();
+		Conv1dData.Empty();
+		Conv2dData.Empty();
 
 		SubElementNames.Empty();
 		SubElementObjects.Empty();
@@ -638,11 +658,65 @@ namespace UE::Learning::Observation
 		ArrayData.Reset();
 		SetData.Reset();
 		EncodingData.Reset();
+		Conv1dData.Reset();
+		Conv2dData.Reset();
 
 		SubElementNames.Reset();
 		SubElementObjects.Reset();
 
 		Generation++;
+	}
+
+	bool FSchema::Serialize(FArchive& Ar)
+	{
+		static constexpr int32 Magic = 0x7db41964;
+		static constexpr int32 Version = 0;
+
+		if (Ar.IsLoading())
+		{
+			int64 Offset = Ar.Tell();
+			int32 LoadMagic = 0;
+			int32 LoadVersion = 0;
+			Ar << LoadMagic;
+			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
+			Ar << LoadVersion;
+			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+		}
+		else
+		{
+			int32 SaveMagic = Magic;
+			int32 SaveVersion = Version;
+			Ar << SaveMagic;
+			Ar << SaveVersion;
+		}
+
+		Ar << Generation;
+
+		Ar << Types;
+		Ar << Tags;
+		Ar << ObservationVectorSizes;
+		Ar << EncodedVectorSizes;
+		Ar << ObservationDistributionVectorSizes;
+		Ar << TypeDataIndices;
+
+		Private::ArraySerializeRaw(Ar, ContinuousData);
+		Private::ArraySerializeRaw(Ar, DiscreteExclusiveData);
+		Private::ArraySerializeRaw(Ar, DiscreteInclusiveData);
+		Private::ArraySerializeRaw(Ar, NamedDiscreteExclusiveData);
+		Private::ArraySerializeRaw(Ar, NamedDiscreteInclusiveData);
+		Private::ArraySerializeRaw(Ar, AndData);
+		Private::ArraySerializeRaw(Ar, OrExclusiveData);
+		Private::ArraySerializeRaw(Ar, OrInclusiveData);
+		Private::ArraySerializeRaw(Ar, ArrayData);
+		Private::ArraySerializeRaw(Ar, SetData);
+		Private::ArraySerializeRaw(Ar, EncodingData);
+		Private::ArraySerializeRaw(Ar, Conv1dData);
+		Private::ArraySerializeRaw(Ar, Conv2dData);
+
+		Ar << SubElementNames;
+		Ar << SubElementObjects;
+
+		return true;
 	}
 
 	FObjectElement FObject::CreateNull(const FName Tag)
@@ -1102,8 +1176,8 @@ namespace UE::Learning::Observation
 		ContinuousDataOffsets.Empty();
 		ContinuousDataNums.Empty();
 
-		DiscreteDataOffsets.Reset();
-		DiscreteDataNums.Reset();
+		DiscreteDataOffsets.Empty();
+		DiscreteDataNums.Empty();
 
 		SubElementDataOffsets.Empty();
 		SubElementDataNums.Empty();
@@ -1141,6 +1215,51 @@ namespace UE::Learning::Observation
 		SubElementObjects.Reset();
 
 		Generation++;
+	}
+
+	bool FObject::Serialize(FArchive& Ar)
+	{
+		static constexpr int32 Magic = 0xf71282d9;
+		static constexpr int32 Version = 0;
+
+		if (Ar.IsLoading())
+		{
+			int64 Offset = Ar.Tell();
+			int32 LoadMagic = 0;
+			int32 LoadVersion = 0;
+			Ar << LoadMagic;
+			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
+			Ar << LoadVersion;
+			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+		}
+		else
+		{
+			int32 SaveMagic = Magic;
+			int32 SaveVersion = Version;
+			Ar << SaveMagic;
+			Ar << SaveVersion;
+		}
+
+		Ar << Generation;
+
+		Ar << Types;
+		Ar << Tags;
+
+		Ar << ContinuousDataOffsets;
+		Ar << ContinuousDataNums;
+
+		Ar << DiscreteDataOffsets;
+		Ar << DiscreteDataNums;
+
+		Ar << SubElementDataOffsets;
+		Ar << SubElementDataNums;
+
+		Ar << ContinuousValues;
+		Ar << DiscreteValues;
+		Ar << SubElementNames;
+		Ar << SubElementObjects;
+
+		return true;
 	}
 
 	namespace Private
@@ -3236,4 +3355,37 @@ namespace UE::Learning::Observation
 		}
 	}
 
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Learning::Observation::FSchemaElement& SchemaElement)
+{
+	Ar << SchemaElement.Generation;
+	Ar << SchemaElement.Index;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Learning::Observation::FObjectElement& ObjectElement)
+{
+	Ar << ObjectElement.Generation;
+	Ar << ObjectElement.Index;
+	return Ar;
+}
+bool operator==(const UE::Learning::Observation::FSchemaElement& Lhs, const UE::Learning::Observation::FSchemaElement& Rhs)
+{
+	return Lhs.Generation == Rhs.Generation && Lhs.Index == Rhs.Index;
+}
+
+bool operator==(const UE::Learning::Observation::FObjectElement& Lhs, const UE::Learning::Observation::FObjectElement& Rhs)
+{
+	return Lhs.Generation == Rhs.Generation && Lhs.Index == Rhs.Index;
+}
+
+uint32 GetTypeHash(const UE::Learning::Observation::FSchemaElement& SchemaElement)
+{
+	return GetTypeHash(TPair<int32, int32>{ SchemaElement.Generation, SchemaElement.Index });
+}
+
+uint32 GetTypeHash(const UE::Learning::Observation::FObjectElement& ObjectElement)
+{
+	return GetTypeHash(TPair<int32, int32>{ ObjectElement.Generation, ObjectElement.Index });
 }

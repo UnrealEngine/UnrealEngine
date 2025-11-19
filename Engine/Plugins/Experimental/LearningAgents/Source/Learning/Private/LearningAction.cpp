@@ -10,6 +10,24 @@ namespace UE::Learning::Action
 {
 	namespace Private
 	{
+		template<typename T>
+		static inline void ArraySerializeRaw(FArchive& Ar, TArray<T>& Array)
+		{
+			if (Ar.IsSaving())
+			{
+				int32 Num = Array.Num();
+				Ar << Num;
+				Ar.Serialize(Array.GetData(), Array.Num() * sizeof(T));
+			}
+			else if (Ar.IsLoading())
+			{
+				int32 Num = 0;
+				Ar << Num;
+				Array.SetNumUninitialized(Num);
+				Ar.Serialize(Array.GetData(), Array.Num() * sizeof(T));
+			}
+		}
+
 		static inline bool ContainsDuplicates(const TArrayView<const FName> ElementNames)
 		{
 			TSet<FName, DefaultKeyFuncs<FName>, TInlineSetAllocator<32>> ElementNameSet;
@@ -573,6 +591,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Empty();
 		ActionVectorSizes.Empty();
 		ActionDistributionVectorSizes.Empty();
+		ActionModifierVectorSizes.Empty();
 		TypeDataIndices.Empty();
 
 		ContinuousData.Empty();
@@ -605,6 +624,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Reset();
 		ActionVectorSizes.Reset();
 		ActionDistributionVectorSizes.Reset();
+		ActionModifierVectorSizes.Reset();
 		TypeDataIndices.Reset();
 
 		ContinuousData.Reset();
@@ -623,6 +643,58 @@ namespace UE::Learning::Action
 		PriorProbabilities.Reset();
 
 		Generation++;
+	}
+
+	bool FSchema::Serialize(FArchive& Ar)
+	{
+		static constexpr int32 Magic = 0x25344a5c;
+		static constexpr int32 Version = 0;
+
+		if (Ar.IsLoading())
+		{
+			int64 Offset = Ar.Tell();
+			int32 LoadMagic = 0;
+			int32 LoadVersion = 0;
+			Ar << LoadMagic;
+			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
+			Ar << LoadVersion;
+			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+		}
+		else
+		{
+			int32 SaveMagic = Magic;
+			int32 SaveVersion = Version;
+			Ar << SaveMagic;
+			Ar << SaveVersion;
+		}
+
+		Ar << Generation;
+
+		Ar << Types;
+		Ar << Tags;
+		Ar << EncodedVectorSizes;
+		Ar << ActionVectorSizes;
+		Ar << ActionDistributionVectorSizes;
+		Ar << ActionModifierVectorSizes;
+		Ar << TypeDataIndices;
+
+		Private::ArraySerializeRaw(Ar, ContinuousData);
+		Private::ArraySerializeRaw(Ar, DiscreteExclusiveData);
+		Private::ArraySerializeRaw(Ar, DiscreteInclusiveData);
+		Private::ArraySerializeRaw(Ar, NamedDiscreteExclusiveData);
+		Private::ArraySerializeRaw(Ar, NamedDiscreteInclusiveData);
+		Private::ArraySerializeRaw(Ar, AndData);
+		Private::ArraySerializeRaw(Ar, OrExclusiveData);
+		Private::ArraySerializeRaw(Ar, OrInclusiveData);
+		Private::ArraySerializeRaw(Ar, ArrayData);
+		Private::ArraySerializeRaw(Ar, EncodingData);
+
+		Ar << SubElementNames;
+		Ar << SubElementObjects;
+
+		Ar << PriorProbabilities;
+
+		return true;
 	}
 
 	FObjectElement FObject::CreateNull(const FName Tag)
@@ -1019,6 +1091,50 @@ namespace UE::Learning::Action
 		Generation++;
 	}
 
+	bool FObject::Serialize(FArchive& Ar)
+	{
+		static constexpr int32 Magic = 0x535a63fb;
+		static constexpr int32 Version = 0;
+
+		if (Ar.IsLoading())
+		{
+			int64 Offset = Ar.Tell();
+			int32 LoadMagic = 0;
+			int32 LoadVersion = 0;
+			Ar << LoadMagic;
+			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
+			Ar << LoadVersion;
+			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+		}
+		else
+		{
+			int32 SaveMagic = Magic;
+			int32 SaveVersion = Version;
+			Ar << SaveMagic;
+			Ar << SaveVersion;
+		}
+
+		Ar << Generation;
+
+		Ar << Types;
+		Ar << Tags;
+
+		Ar << ContinuousDataOffsets;
+		Ar << ContinuousDataNums;
+
+		Ar << DiscreteDataOffsets;
+		Ar << DiscreteDataNums;
+
+		Ar << ElementDataOffsets;
+		Ar << ElementDataNums;
+
+		Ar << ContinuousValues;
+		Ar << DiscreteValues;
+		Ar << SubElementObjects;
+		Ar << SubElementNames;
+
+		return true;
+	}
 
 	FModifierElement FModifier::CreateNull(const FName Tag)
 	{
@@ -1467,6 +1583,51 @@ namespace UE::Learning::Action
 		Generation++;
 	}
 
+	bool FModifier::Serialize(FArchive& Ar)
+	{
+		static constexpr int32 Magic = 0x5342479b;
+		static constexpr int32 Version = 0;
+
+		if (Ar.IsLoading())
+		{
+			int64 Offset = Ar.Tell();
+			int32 LoadMagic = 0;
+			int32 LoadVersion = 0;
+			Ar << LoadMagic;
+			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
+			Ar << LoadVersion;
+			if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+		}
+		else
+		{
+			int32 SaveMagic = Magic;
+			int32 SaveVersion = Version;
+			Ar << SaveMagic;
+			Ar << SaveVersion;
+		}
+
+		Ar << Generation;
+
+		Ar << Types;
+		Ar << Tags;
+		Ar << ContinuousDataOffsets;
+		Ar << ContinuousDataNums;
+		Ar << DiscreteDataOffsets;
+		Ar << DiscreteDataNums;
+		Ar << ElementDataOffsets;
+		Ar << ElementDataNums;
+		Ar << MaskedDataOffsets;
+		Ar << MaskedDataNums;
+
+		Ar << ContinuousMaskeds;
+		Ar << ContinuousMaskedValues;
+		Ar << DiscreteValues;
+		Ar << SubElementModifiers;
+		Ar << SubElementNames;
+		Ar << MaskedElementNames;
+
+		return true;
+	}
 
 	namespace Private
 	{
@@ -3620,4 +3781,55 @@ namespace UE::Learning::Action
 		}
 	}
 
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FSchemaElement& SchemaElement)
+{
+	Ar << SchemaElement.Generation;
+	Ar << SchemaElement.Index;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FObjectElement& ObjectElement)
+{
+	Ar << ObjectElement.Generation;
+	Ar << ObjectElement.Index;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FModifierElement& ModifierElement)
+{
+	Ar << ModifierElement.Generation;
+	Ar << ModifierElement.Index;
+	return Ar;
+}
+
+bool operator==(const UE::Learning::Action::FSchemaElement& Lhs, const UE::Learning::Action::FSchemaElement& Rhs)
+{
+	return Lhs.Generation == Rhs.Generation && Lhs.Index == Rhs.Index;
+}
+
+bool operator==(const UE::Learning::Action::FObjectElement& Lhs, const UE::Learning::Action::FObjectElement& Rhs)
+{
+	return Lhs.Generation == Rhs.Generation && Lhs.Index == Rhs.Index;
+}
+
+bool operator==(const UE::Learning::Action::FModifierElement& Lhs, const UE::Learning::Action::FModifierElement& Rhs)
+{
+	return Lhs.Generation == Rhs.Generation && Lhs.Index == Rhs.Index;
+}
+
+uint32 GetTypeHash(const UE::Learning::Action::FSchemaElement& SchemaElement)
+{
+	return GetTypeHash(TPair<int32, int32>{ SchemaElement.Generation, SchemaElement.Index });
+}
+
+uint32 GetTypeHash(const UE::Learning::Action::FObjectElement& ObjectElement)
+{
+	return GetTypeHash(TPair<int32, int32>{ ObjectElement.Generation, ObjectElement.Index });
+}
+
+uint32 GetTypeHash(const UE::Learning::Action::FModifierElement& ModifierElement)
+{
+	return GetTypeHash(TPair<int32, int32>{ ModifierElement.Generation, ModifierElement.Index });
 }

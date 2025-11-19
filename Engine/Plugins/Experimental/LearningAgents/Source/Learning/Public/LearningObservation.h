@@ -335,6 +335,9 @@ namespace UE::Learning::Observation
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
 		UE_API void Reset();
 
+		// Serializes an observation schema. Returns false if serialization fails.
+		UE_API bool Serialize(FArchive& Ar);
+
 	private:
 
 		struct FContinuousData
@@ -623,6 +626,9 @@ namespace UE::Learning::Observation
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
 		UE_API void Reset();
 
+		// Serializes an observation object. Returns false if serialization fails.
+		UE_API bool Serialize(FArchive& Ar);
+
 	private:
 
 		uint32 Generation = 0;
@@ -820,5 +826,12 @@ namespace UE::Learning::Observation
 		const FSchemaElement SchemaElement);
 
 }
+
+UE_API FArchive& operator<<(FArchive& Ar, UE::Learning::Observation::FSchemaElement& SchemaElement);
+UE_API FArchive& operator<<(FArchive& Ar, UE::Learning::Observation::FObjectElement& ObjectElement);
+UE_API bool operator==(const UE::Learning::Observation::FSchemaElement& Lhs, const UE::Learning::Observation::FSchemaElement& Rhs);
+UE_API bool operator==(const UE::Learning::Observation::FObjectElement& Lhs, const UE::Learning::Observation::FObjectElement& Rhs);
+UE_API uint32 GetTypeHash(const UE::Learning::Observation::FSchemaElement& SchemaElement);
+UE_API uint32 GetTypeHash(const UE::Learning::Observation::FObjectElement& ObjectElement);
 
 #undef UE_API

@@ -256,6 +256,9 @@ namespace UE::Learning::Action
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
 		UE_API void Reset();
 
+		// Serializes an action schema. Returns false if serialization fails.
+		UE_API bool Serialize(FArchive& Ar);
+
 	private:
 
 		struct FContinuousData
@@ -488,6 +491,9 @@ namespace UE::Learning::Action
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
 		UE_API void Reset();
 
+		// Serializes an action object. Returns false if serialization fails.
+		UE_API bool Serialize(FArchive& Ar);
+
 	private:
 
 		uint32 Generation = 0;
@@ -650,6 +656,9 @@ namespace UE::Learning::Action
 
 		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
 		UE_API void Reset();
+
+		// Serializes an action modifier object. Returns false if serialization fails.
+		UE_API bool Serialize(FArchive& Ar);
 
 	private:
 
@@ -844,5 +853,15 @@ namespace UE::Learning::Action
 		const FSchemaElement SchemaElement,
 		const TLearningArrayView<1, const float> ActionModifierVector);
 }
+
+UE_API FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FSchemaElement& SchemaElement);
+UE_API FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FObjectElement& ObjectElement);
+UE_API FArchive& operator<<(FArchive& Ar, UE::Learning::Action::FModifierElement& ModifierElement);
+UE_API bool operator==(const UE::Learning::Action::FSchemaElement& Lhs, const UE::Learning::Action::FSchemaElement& Rhs);
+UE_API bool operator==(const UE::Learning::Action::FObjectElement& Lhs, const UE::Learning::Action::FObjectElement& Rhs);
+UE_API bool operator==(const UE::Learning::Action::FModifierElement& Lhs, const UE::Learning::Action::FModifierElement& Rhs);
+UE_API uint32 GetTypeHash(const UE::Learning::Action::FSchemaElement& SchemaElement);
+UE_API uint32 GetTypeHash(const UE::Learning::Action::FObjectElement& ObjectElement);
+UE_API uint32 GetTypeHash(const UE::Learning::Action::FModifierElement& ModifierElement);
 
 #undef UE_API
