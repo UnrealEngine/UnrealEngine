@@ -45,6 +45,10 @@ DEFINE_LOG_CATEGORY(LogHotfixManager);
 /** The prefix used when there no custom config so we don't try to match empty strings */
 #define HOTFIX_NO_CUSTOM_CONFIG TEXT("##NOCONFIG##")
 
+// do we support loading local HF files?
+#define UE_TITLE_FILE_DEV_LOCAL_FILES_ENABLED !UE_BUILD_SHIPPING
+
+
 FName NAME_HotfixManager(TEXT("HotfixManager"));
 
 static TAutoConsoleVariable<int32> CVarUseNewDynamicLayersForHotfix(
@@ -286,6 +290,30 @@ void UOnlineHotfixManager::PostInitProperties()
 
 	// Build the default prefix too
 	DefaultPrefix = DebugPrefix + TEXT("Default");
+
+#if UE_TITLE_FILE_DEV_LOCAL_FILES_ENABLED
+	// if we are going to load from local hotfix files, use the OnlineTitleFileNull class, which only loads from local files
+	FString TitleFileLocalPath, HotfixLocalPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("TitleFileLocalPath="), TitleFileLocalPath) || FParse::Value(FCommandLine::Get(), TEXT("HotfixLocalPath="), HotfixLocalPath))
+	{
+		// if HotfixLocalPath is specified, check that it either matches an existing TitleFileLocalPath, or if it doesn't exist, then alias it to 
+		// TitleFileLocalPath so that the OnlineTitleFileNull code can use the proper option
+		if (!HotfixLocalPath.IsEmpty())
+		{
+			if (TitleFileLocalPath.IsEmpty())
+			{
+			    FString LocalCommandLine = FString::Printf(TEXT(" TitleFileLocalPath=\"%s\""), *HotfixLocalPath);
+			    FCommandLine::Append(*LocalCommandLine);
+			}
+            else
+            {
+			    ensure(HotfixLocalPath == TitleFileLocalPath);
+			}
+		}	
+    
+		OSSName = "Null";
+	}
+#endif
 
 	Super::PostInitProperties();
 }

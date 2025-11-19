@@ -27,6 +27,7 @@ typedef TSharedPtr<class FOnlineAchievementsNull, ESPMode::ThreadSafe> FOnlineAc
 typedef TSharedPtr<class FOnlineStoreV2Null, ESPMode::ThreadSafe> FOnlineStoreV2NullPtr;
 typedef TSharedPtr<class FOnlinePurchaseNull, ESPMode::ThreadSafe> FOnlinePurchaseNullPtr;
 typedef TSharedPtr<class FMessageSanitizerNull, ESPMode::ThreadSafe> FMessageSanitizerNullPtr;
+typedef TSharedPtr<class FOnlineTitleFileNull, ESPMode::ThreadSafe> FOnlineTitleFileNullPtr;
 #if WITH_ENGINE
 typedef TSharedPtr<class FOnlineVoiceImpl, ESPMode::ThreadSafe> FOnlineVoiceImplPtr;
 #endif //WITH_ENGINE
@@ -97,6 +98,7 @@ PACKAGE_SCOPE:
 		AchievementsInterface(nullptr),
 		StoreV2Interface(nullptr),
 		MessageSanitizerInterface(nullptr),
+		TitleFileInterface(nullptr),
 		OnlineAsyncTaskThreadRunnable(nullptr),
 		OnlineAsyncTaskThread(nullptr)
 	{}
@@ -161,6 +163,9 @@ private:
 
 	/** Interface for message sanitizing */
 	FMessageSanitizerNullPtr MessageSanitizerInterface;
+
+	/** Interface for title file storage */
+	FOnlineTitleFileNullPtr TitleFileInterface;
 
 	/** Online async task runnable */
 	class FOnlineAsyncTaskManagerNull* OnlineAsyncTaskThreadRunnable;
