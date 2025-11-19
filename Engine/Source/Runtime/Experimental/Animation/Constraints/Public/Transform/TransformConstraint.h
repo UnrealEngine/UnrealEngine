@@ -118,7 +118,7 @@ public:
 	/**
 	* Sets up dependencies with the first primary prerequisite available if the parent does not tick.   
 	*/
-	CONSTRAINTS_API void EnsurePrimaryDependency(const UWorld* InWorld) const;
+	CONSTRAINTS_API void EnsurePrimaryDependency(const UWorld* InWorld);
 	
 protected:
 

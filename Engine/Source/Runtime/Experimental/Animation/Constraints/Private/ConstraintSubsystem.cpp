@@ -175,7 +175,6 @@ void UConstraintSubsystem::RemoveConstraint(UWorld* InWorld, UTickableConstraint
 	// disable constraint
 	InConstraint->Modify();
 	InConstraint->TeardownConstraint(InWorld);
-	InConstraint->SetActive(false);
 
 	if (FConstraintsInWorld* Constraints = ConstraintsInWorldFind(InWorld))
 	{
@@ -357,7 +356,6 @@ void FConstraintsInWorld::RemoveConstraints(UWorld* InWorld)
 		if (Constraint.IsValid())
 		{
 			Constraint->TeardownConstraint(InWorld);
-			Constraint->SetActive(false);
 		}
 	}
 	Constraints.SetNum(0);

@@ -141,13 +141,6 @@ UTickableConstraint* UTickableTransformConstraint::Duplicate(UObject* NewOuter) 
 		UTransformableHandle* HandleCopy = ParentTRSHandle->Duplicate(Dup);
 		Dup->ParentTRSHandle = HandleCopy;
 	}
-	for (TPair<TWeakObjectPtr<ULevel>, FConstraintTickFunction>& Pair : ConstraintTicks)
-	{
-		if (Pair.Key.IsValid())
-		{
-			UWorld* World = Pair.Key->GetTypedOuter<UWorld>();
-		}
-	}
 	return Dup;
 }
 
@@ -306,23 +299,23 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		}
 	}
 
-	if (!ensure(InWorld))
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
 	{
 		return;
 	}
-	
+
 	FTickFunction* ParentTickFunction = GetParentHandleTickFunction();
 	FTickFunction* ChildTickFunction = GetChildHandleTickFunction();
-	
+
 	if (UE::Private::ShouldForceParentDependency() && ParentTickFunction && (ChildTickFunction != ParentTickFunction))
 	{
 		// manage dependencies
 		// force ConstraintTickFunction to tick after InParent does.
 		// Note that this might not register anything if the parent can't tick (static meshes for instance)
-		FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 		ConstraintTick.AddPrerequisite(ParentTRSHandle->GetPrerequisiteObject(), *ParentTickFunction);
 	}
-	
+
 	// TODO also check for cycle dependencies here
 	if (ChildTickFunction)
 	{
@@ -332,15 +325,15 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 			// force InChild to tick after ConstraintTickFunction does.
 			// Note that this might not register anything if the child can't tick (static meshes for instance)
 			// Also don't do if it's a skeletal mesh will cause cycle. (to be updated)
-			FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+			FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 			ChildTickFunction->AddPrerequisite(this, ConstraintTick);
 		}
 	}
 }
 
-void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld) const
+void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld)
 {
-	if (!ensure(InWorld))
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
 	{
 		return;
 	}
@@ -349,7 +342,7 @@ void UTickableTransformConstraint::EnsurePrimaryDependency(const UWorld* InWorld
 	const FTickFunction* ChildTickFunction = GetChildHandleTickFunction();
 	if (ParentTickFunction && (ChildTickFunction != ParentTickFunction))
 	{
-		FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(InWorld->GetCurrentLevel());
+		FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 		const TArray<FTickPrerequisite>& ParentPrerequisites = ConstraintTick.GetPrerequisites();
 		if (ParentPrerequisites.IsEmpty())
 		{
@@ -630,8 +623,9 @@ void UTickableTransformConstraint::InitConstraint(UWorld *InWorld)
 	{
 		return;
 	}
+
 	
-	FConstraintTickFunction& ConstraintTick = ConstraintTicks.FindOrAdd(Level);
+	FConstraintTickFunction& ConstraintTick = GetTickFunction(InWorld);
 
 	if (ConstraintTick.ConstraintFunctions.IsEmpty())
 	{
@@ -659,8 +653,13 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 	}
 
 	const ULevel* Level = InWorld ? InWorld->GetCurrentLevel() : nullptr;
-	if (FConstraintTickFunction* ConstraintTick = Level ? ConstraintTicks.Find(Level) : nullptr)
+
+
+	TUniquePtr<FConstraintTickFunction>* Found = Level ? ConstraintTicks.Find(Level) : nullptr;
+	if (Found && Found->IsValid())
 	{
+		TUniquePtr<FConstraintTickFunction>& ConstraintTick = *Found;
+		
 		ConstraintTick->UnRegisterTickFunction();
 		ConstraintTick->SetTickFunctionEnable(false);
 
@@ -675,6 +674,11 @@ void UTickableTransformConstraint::TeardownConstraint(UWorld* InWorld)
 		}
 
 		ConstraintTicks.Remove(Level);
+		
+		if (ConstraintTicks.IsEmpty())
+		{
+			Active = false;
+		}
 	}
 
 	// unregister delegates. should handles delegates be unregistered as well?
