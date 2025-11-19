@@ -25,7 +25,10 @@ const UClass* FIKRetargetRootMotionOpSettings::GetControllerType() const
 void FIKRetargetRootMotionOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"SourceRootBone", "TargetRootBone", "TargetPelvisBone"};
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, SourceRoot),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, TargetRoot),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetRootMotionOpSettings, TargetPelvis)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetRootMotionOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,

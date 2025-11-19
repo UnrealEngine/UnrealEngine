@@ -59,7 +59,7 @@ const UClass* FIKRetargetPinBoneOpSettings::GetControllerType() const
 void FIKRetargetPinBoneOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"BonesToPin"};
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetPinBoneOpSettings, BonesToPin)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetPinBoneOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,

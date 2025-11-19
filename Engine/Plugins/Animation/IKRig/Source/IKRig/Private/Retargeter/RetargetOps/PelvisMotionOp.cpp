@@ -25,7 +25,9 @@ const UClass* FIKRetargetPelvisMotionOpSettings::GetControllerType() const
 void FIKRetargetPelvisMotionOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"SourcePelvisBone", "TargetPelvisBone"};
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetPelvisMotionOpSettings, SourcePelvisBone),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetPelvisMotionOpSettings, TargetPelvisBone)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetPelvisMotionOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,

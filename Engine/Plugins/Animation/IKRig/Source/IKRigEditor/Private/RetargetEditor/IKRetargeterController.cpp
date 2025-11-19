@@ -527,6 +527,17 @@ void UIKRetargeterController::OnOpPropertyChanged(const FName& InOpName, const F
 	RetargeterNeedsInitialized.Broadcast();
 }
 
+uint8* UIKRetargeterController::GetChainSettingsMemory(const FName& InOpName, const FName InChainName) const
+{
+	FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		return nullptr;
+	}
+
+	return Op->GetChainSettingsMemory(InChainName);
+}
+
 FInstancedStruct* UIKRetargeterController::GetRetargetOpStructAtIndex(int32 Index) const
 {
 	check(Asset);

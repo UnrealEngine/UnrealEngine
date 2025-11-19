@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimNodeBase.h"
+#include "Retargeter/IKRetargetOpUtils.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SpeedPlantingOp)
@@ -20,25 +21,16 @@ const UClass* FIKRetargetSpeedPlantingOpSettings::GetControllerType() const
 void FIKRetargetSpeedPlantingOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except "ChainsToSpeedPlant"
-	static TArray<FName> PropertiesToIgnore = {"ChainsToSpeedPlant"};
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetSpeedPlantingOpSettings, ChainsToSpeedPlant)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetSpeedPlantingOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
-	
-	// copy settings only for chains that the op has initialized
+
+	// copy chains
 	const FIKRetargetSpeedPlantingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetSpeedPlantingOpSettings*>(InSettingsToCopyFrom);
-	for (const FRetargetSpeedPlantingSettings& NewChainSettings : NewSettings->ChainsToSpeedPlant)
-	{
-		for (FRetargetSpeedPlantingSettings& ChainSettings : ChainsToSpeedPlant)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToSpeedPlant, ChainsToSpeedPlant);
 }
 
 bool FIKRetargetSpeedPlantingOp::Initialize(
@@ -289,6 +281,21 @@ FText FIKRetargetSpeedPlantingOp::GetWarningMessage() const
 	}
 
 	return FIKRetargetOpBase::GetWarningMessage();
+}
+
+void FIKRetargetSpeedPlantingOp::ResetChainSettingsToDefault(const FName& InChainName)
+{
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToSpeedPlant, InChainName);
+}
+
+bool FIKRetargetSpeedPlantingOp::AreChainSettingsAtDefault(const FName& InChainName)
+{
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToSpeedPlant, InChainName);
+}
+
+uint8* FIKRetargetSpeedPlantingOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToSpeedPlant, InChainName);
 }
 #endif
 

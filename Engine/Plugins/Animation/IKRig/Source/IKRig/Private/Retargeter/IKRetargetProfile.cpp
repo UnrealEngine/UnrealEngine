@@ -47,9 +47,12 @@ bool FRetargetOpProfile::CopySettingsToOp(FInstancedStruct& InOutOpStruct, ECopy
 	switch (InApplyContext)
 	{
 		case ECopyOpSettingsContext::Runtime:
-			// apply the profile settings to an op in the stack using the Op::SetSettings() virtual
+			// apply the profile settings to an op in the stack through the CopySettingsAtRuntime interface
 			// this gives each op a chance to digest the new settings in a way that won't require reinitialization
-			Op->SetSettings(&OpSettingsFromProfile);
+			if (FIKRetargetOpSettingsBase* OpSettings = Op->GetSettings())
+			{
+				OpSettings->CopySettingsAtRuntime(&OpSettingsFromProfile);
+			}
 			break;
 		
 		case ECopyOpSettingsContext::PreInitialize:

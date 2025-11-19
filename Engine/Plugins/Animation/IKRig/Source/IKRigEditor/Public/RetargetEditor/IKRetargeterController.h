@@ -240,6 +240,9 @@ public:
 	// A callback whenever the property of an op is modified
 	UE_API void OnOpPropertyChanged(const FName& InOpName, const FPropertyChangedEvent& InPropertyChangedEvent) const;
 
+	// Return pointer to the memory associated with the given chain on the given op.
+	UE_API uint8* GetChainSettingsMemory(const FName& InOpName, const FName InChainName) const;
+
 	//
 	// GENERAL C++ ONLY API
 	//

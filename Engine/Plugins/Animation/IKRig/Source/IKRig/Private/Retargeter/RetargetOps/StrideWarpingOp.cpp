@@ -12,6 +12,8 @@
 #include "Engine/EngineTypes.h"
 #endif
 
+#include "Retargeter/IKRetargetOpUtils.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StrideWarpingOp)
 
 #define LOCTEXT_NAMESPACE "StrideWarpingOp"
@@ -29,13 +31,17 @@ const UClass* FIKRetargetStrideWarpingOpSettings::GetControllerType() const
 
 void FIKRetargetStrideWarpingOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copies everything except "ChainsToStrideWarp"
-	static TArray<FName> PropertiesToIgnore = {"ChainsToStrideWarp"};
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetStrideWarpingOpSettings, ChainSettings)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetStrideWarpingOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
+
+	// copy chains
+	const FIKRetargetStrideWarpingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetStrideWarpingOpSettings*>(InSettingsToCopyFrom);
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainSettings, ChainSettings);
 }
 
 FVector FIKRetargetStrideWarpingOpSettings::GetAxisVector(const EBasicAxis& Axis)
@@ -433,34 +439,17 @@ void FIKRetargetStrideWarpingOp::DebugDraw(
 
 void FIKRetargetStrideWarpingOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
-	{
-		if (ChainToStrideWarp.TargetChainName != InChainName)
-		{
-			continue;
-		}
-
-		// reset
-		const FName ChainName = ChainToStrideWarp.TargetChainName;
-		ChainToStrideWarp = FRetargetStrideWarpChainSettings(ChainName);
-		return;
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainSettings, InChainName);
 }
 
 bool FIKRetargetStrideWarpingOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetStrideWarpChainSettings& ChainToStrideWarp : Settings.ChainSettings)
-	{
-		if (ChainToStrideWarp.TargetChainName != InChainName)
-		{
-			continue;
-		}
-		
-		FRetargetStrideWarpChainSettings DefaultSettings = FRetargetStrideWarpChainSettings(ChainToStrideWarp.TargetChainName);
-		return ChainToStrideWarp == DefaultSettings;
-	}
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainSettings, InChainName);
+}
 
-	return true;
+uint8* FIKRetargetStrideWarpingOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainSettings, InChainName);
 }
 #endif
 

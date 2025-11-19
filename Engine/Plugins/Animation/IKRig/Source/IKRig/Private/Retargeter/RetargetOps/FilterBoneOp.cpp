@@ -75,7 +75,7 @@ const UClass* FIKRetargetFilterBoneOpSettings::GetControllerType() const
 void FIKRetargetFilterBoneOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except the bones we are operating on (those require reinit)
-	const TArray<FName> PropertiesToIgnore = {"BonesToFilter"};
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetFilterBoneOpSettings, BonesToFilter)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetFilterBoneOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,

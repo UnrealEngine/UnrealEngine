@@ -47,8 +47,6 @@ struct FIKRetargetAdditivePoseOp : public FIKRetargetOpBase
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
-
-	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
 	
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	

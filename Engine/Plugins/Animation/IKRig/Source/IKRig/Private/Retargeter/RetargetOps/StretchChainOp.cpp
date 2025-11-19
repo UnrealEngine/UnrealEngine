@@ -3,6 +3,7 @@
 #include "Retargeter/RetargetOps/StretchChainOp.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Retargeter/IKRetargetOpUtils.h"
 #include "Retargeter/IKRetargetProcessor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StretchChainOp)
@@ -92,18 +93,9 @@ const UClass* FIKRetargetStretchChainOpSettings::GetControllerType() const
 
 void FIKRetargetStretchChainOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copy settings only for chains that the op has initialized
+	// copy chains
 	const FIKRetargetStretchChainOpSettings* NewSettings = reinterpret_cast<const FIKRetargetStretchChainOpSettings*>(InSettingsToCopyFrom);
-	for (const FRetargetStretchChainSettings& NewChainSettings : NewSettings->ChainsToStretch)
-	{
-		for (FRetargetStretchChainSettings& ChainSettings : ChainsToStretch)
-		{
-			if (ChainSettings.TargetChainName == NewChainSettings.TargetChainName)
-			{
-				ChainSettings = NewChainSettings;
-			}
-		}
-	}
+	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToStretch, ChainsToStretch);
 }
 
 bool FIKRetargetStretchChainOp::Initialize(
@@ -272,27 +264,17 @@ FText FIKRetargetStretchChainOp::GetWarningMessage() const
 
 void FIKRetargetStretchChainOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FRetargetStretchChainSettings& ChainToStretch : Settings.ChainsToStretch)
-	{
-		if (ChainToStretch.TargetChainName == InChainName)
-		{
-			ChainToStretch = FRetargetStretchChainSettings(InChainName);
-			return;
-		}
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToStretch, InChainName);
 }
 
 bool FIKRetargetStretchChainOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FRetargetStretchChainSettings& ChainToStretch : Settings.ChainsToStretch)
-	{
-		if (ChainToStretch.TargetChainName == InChainName)
-		{
-			return ChainToStretch == FRetargetStretchChainSettings(InChainName);
-		}
-	}
-	
-	return true;
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToStretch, InChainName);
+}
+
+uint8* FIKRetargetStretchChainOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToStretch, InChainName);
 }
 #endif
 

@@ -345,6 +345,7 @@ struct FIKRetargetFloorConstraintOp : public FIKRetargetOpBase
 #if WITH_EDITOR
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 	
 	virtual void DebugDraw(
 		FPrimitiveDrawInterface* InPDI,

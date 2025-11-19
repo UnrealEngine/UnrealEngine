@@ -48,11 +48,6 @@ FIKRetargetOpSettingsBase* FIKRetargetAdditivePoseOp::GetSettings()
 	return &Settings;
 }
 
-void FIKRetargetAdditivePoseOp::SetSettings(const FIKRetargetOpSettingsBase* InSettings)
-{
-	Settings.CopySettingsAtRuntime(InSettings);
-}
-
 const UScriptStruct* FIKRetargetAdditivePoseOp::GetSettingsType() const
 {
 	return FIKRetargetAdditivePoseOpSettings::StaticStruct();

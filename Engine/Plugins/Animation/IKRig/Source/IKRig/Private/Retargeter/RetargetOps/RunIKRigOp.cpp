@@ -18,7 +18,7 @@ const UClass* FIKRetargetRunIKRigOpSettings::GetControllerType() const
 void FIKRetargetRunIKRigOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
 	// copies everything except "IKRigAsset"
-	const TArray<FName> PropertiesToIgnore = {"IKRigAsset"};
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetRunIKRigOpSettings, IKRigAsset)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetRunIKRigOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,

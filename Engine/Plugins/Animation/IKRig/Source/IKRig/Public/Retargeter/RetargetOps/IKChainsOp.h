@@ -134,6 +134,8 @@ struct FRetargetIKChainSettings
 	double Extension = 1.0f;
 
 	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
+	UE_API FName GetName() const { return TargetChainName; };
+	UE_API void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** Custom serialization to handle loading old assets */
 	bool Serialize(FArchive& Ar);
@@ -218,8 +220,6 @@ struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
-	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings) override;
-	
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 
 	UE_API virtual const UScriptStruct* GetType() const override;
@@ -255,6 +255,7 @@ public:
 
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
 
 private:

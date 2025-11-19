@@ -62,6 +62,8 @@ struct FRetargetStretchChainSettings
 	double ScaleChainLength = 1.0f;
 	
 	bool operator==(const FRetargetStretchChainSettings& Other) const;
+	UE_API FName GetName() const { return TargetChainName; };
+	UE_API void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stretch Chain Settings"))
@@ -119,9 +121,9 @@ struct FIKRetargetStretchChainOp : public FIKRetargetOpBase
 
 #if WITH_EDITOR
 	UE_API virtual FText GetWarningMessage() const override;
-
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
+	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
 
 	UPROPERTY()

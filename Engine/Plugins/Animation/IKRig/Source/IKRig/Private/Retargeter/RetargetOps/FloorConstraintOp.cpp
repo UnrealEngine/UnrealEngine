@@ -31,8 +31,8 @@ const UClass* FIKRetargetFloorConstraintOpSettings::GetControllerType() const
 
 void FIKRetargetFloorConstraintOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copies everything except the ChainsToAffect array (those are copied below, only for already existing chains)
-	const TArray<FName> PropertiesToIgnore = {"ChainsToAffect"};
+	// copy everything except the chains
+	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetFloorConstraintOpSettings, ChainsToAffect)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetFloorConstraintOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
@@ -743,28 +743,17 @@ void FIKRetargetFloorConstraintOp::OnParentReinitPropertyEdited(
 
 void FIKRetargetFloorConstraintOp::ResetChainSettingsToDefault(const FName& InChainName)
 {
-	for (FFloorConstraintChainSettings& Chain : Settings.ChainsToAffect)
-	{
-		if (Chain.TargetChainName == InChainName)
-		{
-			Chain = FFloorConstraintChainSettings(InChainName);
-			return;
-		}
-	}
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.ChainsToAffect, InChainName);
 }
 
 bool FIKRetargetFloorConstraintOp::AreChainSettingsAtDefault(const FName& InChainName)
 {
-	for (FFloorConstraintChainSettings& ChainToRetarget : Settings.ChainsToAffect)
-	{
-		if (ChainToRetarget.TargetChainName == InChainName)
-		{
-			FFloorConstraintChainSettings DefaultSettings = FFloorConstraintChainSettings();
-			return ChainToRetarget == DefaultSettings;
-		}
-	}
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.ChainsToAffect, InChainName);
+}
 
-	return true;
+uint8* FIKRetargetFloorConstraintOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.ChainsToAffect, InChainName);
 }
 
 void FIKRetargetFloorConstraintOp::DebugDraw(

@@ -11,6 +11,7 @@
 #include "Retargeter/RetargetOps/StretchChainOp.h"
 #include "RigEditor/IKRigStructViewer.h"
 #include "Templates/SharedPointer.h"
+#include "RetargetEditor/IKRetargeterController.h"
 #include "IKRetargetOpDetails.generated.h"
 
 enum class EFKChainRotationMode : uint8;
@@ -53,6 +54,41 @@ public:
 
 protected:
 
+	using FChainSettingsGetter = TFunction<UObject*(const FName)>;
+	
+	template<typename TSettings, typename TWrapper>
+	FChainSettingsGetter TMakeChainSettingsGetter(
+	const FName InOpName,
+	const FName SettingsMemberPropertyName,
+	const TArray<FName>& HiddenProps = {})
+	{
+		static_assert(TIsDerivedFrom<TWrapper, UIKRigStructWrapperBase>::IsDerived,"TWrapper must derive from UIKRigStructWrapperBase");
+
+		UIKRetargeterController* Controller = AssetController;
+		
+		return [Controller, InOpName, SettingsMemberPropertyName, HiddenProps](const FName InTargetChainName) -> UObject*
+			{
+				FIKRigStructToView StructToView;
+				StructToView.Owner = Controller->GetAsset();
+				StructToView.Type = TSettings::StaticStruct();
+				StructToView.UniqueName = InOpName;
+				StructToView.MemoryProvider = [Controller, InOpName, InTargetChainName]() -> uint8*
+					{
+						return Controller->GetChainSettingsMemory(InOpName, InTargetChainName);
+					};
+
+				TWrapper* Wrapper = NewObject<TWrapper>(GetTransientPackage(), NAME_None, RF_Standalone);
+				Wrapper->InitializeWithRetargeter(StructToView, SettingsMemberPropertyName, Controller);
+
+				for (const FName Prop : HiddenProps)
+				{
+					Wrapper->SetPropertyHidden(Prop, true);
+				}
+
+				return Wrapper;
+			};
+	}
+
 	// the op that owns the settings being customized / edited
 	FName OpName;
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
@@ -81,7 +117,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class URetargetFKChainSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -130,7 +166,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class URetargetIKChainSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -159,7 +195,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class URetargetStrideWarpSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -188,7 +224,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class URetargetSpeedPlantSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -217,7 +253,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class UPoleVectorSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -255,7 +291,7 @@ private:
 	TArray<TSharedPtr<FName>> PoseNameOptions;
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class URetargetPoseOpSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -284,7 +320,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class UStretchChainSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()
@@ -313,7 +349,7 @@ public:
 	// End IPropertyTypeCustomization
 };
 
-UCLASS(BlueprintType)
+UCLASS()
 class UFloorConstraintSettingsWrapper : public UIKRigStructWrapperBase
 {
 	GENERATED_BODY()

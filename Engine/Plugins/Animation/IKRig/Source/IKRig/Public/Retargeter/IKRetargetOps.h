@@ -51,7 +51,7 @@ public:
 #endif
 };
 
-/** This is the base class for defining editable settings for your custom retargeting operation.
+/** This is the base class for defining editable settings for a custom retargeting operation.
  * All user-configurable properties for an "op" should be stored within a single instance of a subclass of this type.
  * These settings will automatically be:
  * 1. Displayed in the details panel when the op is selected
@@ -252,12 +252,9 @@ public:
 	/** const access to the settings */
 	const FIKRetargetOpSettingsBase* GetSettingsConst() const { return const_cast<FIKRetargetOpBase*>(this)->GetSettings(); }
 	
-	/** (optional) override to react when settings are applied at runtime
-	 * NOTE:
-	 * This is called while the Op is running AFTER Initialize() so it up to the Op author
-	 * to copy only those settings which are safe to be updated while the op is running.
-	 * The default implementation uses CopySettingsAtRuntime() which must be implemented on the settings type.
-	 * @param InSettings - pointer to the settings to copy, can be safely cast to the type returned by GetSettingsType() */ 
+	// Old API (deprecated):
+	UE_DEPRECATED(5.7, "SetSettings(const FIKRetargetOpSettingsBase*) is deprecated. "
+					"Use GetSettings()->CopySettingsAtRuntime(const FIKRetargetOpSettingsBase*) instead")
 	UE_API virtual void SetSettings(const FIKRetargetOpSettingsBase* InSettings);
 	
 	/** (required) override and return the type used to house the settings for this operation */
@@ -367,6 +364,10 @@ public:
 
 	/** (optional) override to support "Reset to Default" UI for chains */
 	virtual bool AreChainSettingsAtDefault(const FName& InChainName) { return true; };
+
+	/** (required for any op that stores settings per-chain) return the memory for the settings struct associated with a particular chain
+	 * NOTE: implementing this can automate some boilerplate UI setup, allows systems to display chain settings and get/set them. */
+	virtual uint8* GetChainSettingsMemory(const FName InChainName) { checkNoEntry(); return NULL; };
 
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpBase* EditorInstance;
