@@ -7,6 +7,16 @@
 #include "GameInputLogging.h"
 #include "GameInputDeveloperSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "Processors/IGameInputDeviceProcessor.h"
+#include "Processors/GameInputDeviceProcessor_Touch.h"
+#include "Processors/GameInputDeviceProcessor_Sensor.h"
+#include "Processors/GameInputDeviceProcessor_Raw.h"
+#include "Processors/GameInputDeviceProcessor_RacingWheel.h"
+#include "Processors/GameInputDeviceProcessor_KeyboardMouse.h"
+#include "Processors/GameInputDeviceProcessor_Gamepad.h"
+#include "Processors/GameInputDeviceProcessor_FlightStick.h"
+#include "Processors/GameInputDeviceProcessor_Controller.h"
+#include "Processors/GameInputDeviceProcessor_ArcadeStick.h"
 
 #if GAME_INPUT_SUPPORT
 
