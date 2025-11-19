@@ -33,6 +33,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	CHOOSER_API void RemoveDisabledData();
 	CHOOSER_API void CookData();
+	CHOOSER_API void DeleteNestedChooser(UChooserTable* NestedChooser);
 #endif
 
 	bool IsRowDisabled(int32 RowIndex) const

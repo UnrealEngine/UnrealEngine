@@ -14,6 +14,8 @@
 #include "UObject/UObjectIterator.h"
 #endif
 
+#include "OutputObjectColumn.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Chooser)
 
 DEFINE_LOG_CATEGORY(LogChooser)
@@ -289,6 +291,95 @@ void UChooserTable::CookData()
 	// copy stripped results struct into CookedResults array
 	CookedResults = ResultsStructs;
 }
+
+
+// Replace any references to a nested chooser, from either the Result column, or an OutputObject column
+static void ReplaceReferencesInTable(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* Table)
+{
+	Table->Modify();
+	
+	for(FInstancedStruct& ResultData : Table->ResultsStructs)
+	{
+		if (FNestedChooser* NestedChooserResult = ResultData.GetMutablePtr<FNestedChooser>())
+		{
+			if (NestedChooserResult->Chooser == ChooserToReplace)
+			{
+				NestedChooserResult->Chooser = ReplaceWith;
+			}
+		}
+
+		if (FNestedChooser* NestedChooserFallback = Table->FallbackResult.GetMutablePtr<FNestedChooser>())
+		{
+			if (NestedChooserFallback->Chooser == ChooserToReplace)
+			{
+				NestedChooserFallback->Chooser = ReplaceWith;
+			}
+		}
+	}
+	
+	for (FInstancedStruct& ColumnData : Table->ColumnsStructs)
+	{
+		if (FOutputObjectColumn* OutputObjectColumn = ColumnData.GetMutablePtr<FOutputObjectColumn>())
+		{
+			for(FChooserOutputObjectRowData& RowData : OutputObjectColumn->RowValues)
+			{
+				if (FNestedChooser* NestedChooserResult = RowData.Value.GetMutablePtr<FNestedChooser>())
+				{
+					if (NestedChooserResult->Chooser == ChooserToReplace)
+					{
+						NestedChooserResult->Chooser = ReplaceWith;
+					}
+				}	
+			}
+			
+			if (FNestedChooser* NestedChooserFallback = OutputObjectColumn->FallbackValue.Value.GetMutablePtr<FNestedChooser>())
+			{
+				if (NestedChooserFallback->Chooser == ChooserToReplace)
+				{
+					NestedChooserFallback->Chooser = ReplaceWith;
+				}
+			}
+			
+			if (FNestedChooser* NestedChooserDefault = OutputObjectColumn->DefaultRowValue.Value.GetMutablePtr<FNestedChooser>())
+			{
+				if (NestedChooserDefault->Chooser == ChooserToReplace)
+				{
+					NestedChooserDefault->Chooser = ReplaceWith;
+				}
+			}	
+		}
+	}
+}
+
+static void ReplaceReferences(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* RootTable)
+{
+	ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, RootTable);
+
+	for(UObject* NestedObject : RootTable->NestedObjects)
+	{
+		if(UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			ReplaceReferencesInTable(ChooserToReplace, ReplaceWith, NestedChooser);
+
+			// reparent any child tables to the root
+			if (NestedChooser->GetOuter() == ChooserToReplace)
+			{
+				NestedChooser->Rename(nullptr, RootTable);
+			}
+		}
+	}
+}
+
+void UChooserTable::DeleteNestedChooser(UChooserTable* ChooserToDelete)
+{
+	static FName DeletedChooserName = "DeletedNestedChooser";
+	DeletedChooserName.SetNumber(DeletedChooserName.GetNumber() + 1);
+	ChooserToDelete->Rename(*DeletedChooserName.ToString());
+	Modify(true);
+	RemoveNestedChooser(ChooserToDelete);
+	ReplaceReferences(ChooserToDelete, nullptr, this);
+}
+
 #endif
 
 #if WITH_EDITOR

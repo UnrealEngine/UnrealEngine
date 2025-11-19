@@ -18,10 +18,10 @@
 #include "EditorModeManager.h"
 #include "IChooserEditorModule.h"
 #include "UAFChooserEditorMode.h"
-#include "WorkspaceItemMenuContext.h"
+
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
-#include "Styling/StyleColors.h"
-#include "UAFAnimChooserOutlinerData.h"
+
+#include "ChooserOutlinerItemDetails.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
 
@@ -181,75 +181,6 @@ void FModule::StartupModule()
     	
 	WorkspaceEditorModule.RegisterObjectDocumentType(UChooserTable::StaticClass()->GetClassPathName(), ChooserDocumentArgs);
 	WorkspaceEditorModule.RegisterObjectDocumentType(UUAFAnimChooserTable::StaticClass()->GetClassPathName(), ChooserDocumentArgs);
-	
-	class FChooserOutlinerItemDetails : public Workspace::IWorkspaceOutlinerItemDetails
-	{
-	public:
-		virtual ~FChooserOutlinerItemDetails() override = default;
-		
-		virtual FString GetDisplayString(const FWorkspaceOutlinerItemExport& Export) const
-		{			
-			if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
-			{
-				return Data->bIsNestedChooser ? Data->ChooserPath.GetSubPathString() : Data->ChooserPath.GetAssetName(); 
-			}
-			return "";
-		}
-		
-		virtual FSlateColor GetItemColor(const FWorkspaceOutlinerItemExport& Export) const override
-		{
-			if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
-			{
-				if (Data->bIsNestedChooser)
-				{
-					return EStyleColor::AccentPink;
-				}
-				return EStyleColor::AccentBlue;
-			}
-			
-			return FSlateColor::UseForeground();
-		}
-		
-		virtual const FSlateBrush* GetItemIcon(const FWorkspaceOutlinerItemExport& Export) const override
-		{
-			if (const FUAFChooserOutlinerItemData* Data = Export.GetData().GetPtr<FUAFChooserOutlinerItemData>())
-			{
-				if (Data->bIsNestedChooser)
-				{
-					return UE::ChooserEditor::FChooserEditorStyle::Get().GetBrush("ChooserEditor.NestedChooserIcon");
-				}
-				return UE::ChooserEditor::FChooserEditorStyle::Get().GetBrush("ChooserEditor.ChooserTableIconSmall");
-			}
-			
-			return nullptr;
-		}
-	
-		virtual bool HandleDoubleClick(const FToolMenuContext& ToolMenuContext) const override
-		{
-			const UWorkspaceItemMenuContext* WorkspaceItemContext = ToolMenuContext.FindContext<UWorkspaceItemMenuContext>();
-			const UAssetEditorToolkitMenuContext* AssetEditorContext = ToolMenuContext.FindContext<UAssetEditorToolkitMenuContext>(); 
-			if (WorkspaceItemContext && AssetEditorContext)
-			{				
-				if(const TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = StaticCastSharedPtr<UE::Workspace::IWorkspaceEditor>(AssetEditorContext->Toolkit.Pin()))
-				{
-					const uint32 NumSelectedExports = WorkspaceItemContext->SelectedExports.Num();				
-					if (NumSelectedExports == 1)
-					{
-						const FWorkspaceOutlinerItemExport& SelectedExport = WorkspaceItemContext->SelectedExports[0].GetResolvedExport();
-						
-						if (const FUAFChooserOutlinerItemData* Data = SelectedExport.GetData().GetPtr<FUAFChooserOutlinerItemData>())
-						{
-							WorkspaceEditor->OpenExports({SelectedExport});
-							return true;
-						}
-					}					
-				}			
-			}
-	
-			return false;
-		}
-		
-	};
 	
 	TSharedPtr<FChooserOutlinerItemDetails> ChooserItemDetails = MakeShareable<FChooserOutlinerItemDetails>(new FChooserOutlinerItemDetails());
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FUAFChooserOutlinerItemData::StaticStruct()->GetFName()), StaticCastSharedPtr<UE::Workspace::IWorkspaceOutlinerItemDetails>(ChooserItemDetails));	

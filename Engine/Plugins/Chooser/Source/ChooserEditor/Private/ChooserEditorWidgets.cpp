@@ -14,6 +14,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "SClassViewer.h"
 #include "ScopedTransaction.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -250,6 +252,12 @@ TSharedRef<SWidget> CreateNestedChooserWidget(bool bReadOnly, UObject* Transacti
 														NestedChooser->Chooser->RootChooser = RootChooser;
 														RootChooser->Modify();
 														RootChooser->AddNestedObject(NestedChooser->Chooser);
+
+														if (IAssetRegistry* AssetRegistry = IAssetRegistry::Get())
+														{
+															// this causes the UAF workspace outliner to refresh
+															AssetRegistry->AssetUpdateTags(RootChooser, EAssetRegistryTagsCaller::Fast);
+														}
 													}
 												}
 											});
