@@ -1519,6 +1519,10 @@ protected:
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStateCollection)
 	FNetworkPhysicsDataCollection ReplicatedStateCollection;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 
 private:
 	/** Send network data from marshaled data */
@@ -1569,6 +1573,9 @@ private:
 
 	/** Returns if this frame is valid to store at the next index in the delta source state array, frame value needs to match with the modulo of the array size */
 	const bool IsValidNextDeltaSourceState(const int32 Frame) const { return GetDeltaSourceIndexForFrame(Frame) == GetNextDeltaSourceStateIndex(); }
+
+	/** Initializes necessary data for NetworkPhysicsComponent_Internal and callbacks */
+	void InitializePhysicsReplication();
 
 public:
 	/** Get the delta source stored at index or with frame, @param bValueIsIndex switches between grabbing frame vs index

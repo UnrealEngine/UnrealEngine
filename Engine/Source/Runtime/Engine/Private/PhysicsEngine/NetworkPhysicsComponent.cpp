@@ -14,6 +14,10 @@
 
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPhysicsComponent)
 
 namespace PhysicsReplicationCVars
@@ -538,6 +542,11 @@ void UNetworkPhysicsComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
 
+	InitializePhysicsReplication();
+}
+
+void UNetworkPhysicsComponent::InitializePhysicsReplication()
+{
 	// Cache CVar values
 	bEnableUnreliableFlow = PhysicsReplicationCVars::ResimulationCVars::bEnableUnreliableFlow;
 	bEnableReliableFlow = PhysicsReplicationCVars::ResimulationCVars::bEnableReliableFlow;
@@ -615,6 +624,28 @@ void UNetworkPhysicsComponent::InitializeComponent()
 		}
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UNetworkPhysicsComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		// Need to uninitialize the component during migration, because the component is not GC'ed until next frame
+		// Then the call back on AsyncPhysicsNetworkComponent would cause a crash
+		UninitializeComponent();
+	}
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
+	{
+		// Need to reinitialize the component (excluding initialization of the base)
+		// The reason is ActorComponents do not get reinitialized after migrated to another server since all data on ActorComponent
+		// is serialized and migrated over. 
+		InitializePhysicsReplication();
+	}
+}
+#endif
 
 void UNetworkPhysicsComponent::UninitializeComponent()
 {
