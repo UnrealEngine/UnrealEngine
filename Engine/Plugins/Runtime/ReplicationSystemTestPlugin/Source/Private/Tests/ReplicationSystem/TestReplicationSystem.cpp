@@ -2124,7 +2124,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestClientCanSkip
 		ServerObjectA->bForceFailToInstantiateOnRemote = true;
 
 		// Suppress ensure that will occur due to failing to instantiate the object
-		UReplicatedTestObjectBridge::FSupressCreateInstanceFailedEnsureScope SuppressEnsureScope(*Client->GetReplicationBridge());
+		UReplicatedTestObjectBridge::FSuppressCreateInstanceFailedEnsureScope SuppressEnsureScope(*Client->GetReplicationBridge());
 
 		// Disable error logging as we know we will fail.
 		auto IrisLogVerbosity = UE_GET_LOG_VERBOSITY(LogIris);
