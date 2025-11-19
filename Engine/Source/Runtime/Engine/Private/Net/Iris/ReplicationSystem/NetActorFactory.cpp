@@ -505,7 +505,7 @@ void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
 		{
 			NetDriver->ClientSetActorTornOff(Actor);
 		}
-		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote) && NetDriver->ShouldClientDestroyActor(Actor))
 		{
 			// Note that subobjects have already been detached by the ReplicationBridge
 			Actor->PreDestroyFromReplication();

@@ -637,14 +637,14 @@ public:
 	float GetMaxTickRate() const { return Super::GetMaxTickRate(); }
 
 	// Scope to suppress ensure when testing instantiation failure on clients
-	class FSupressCreateInstanceFailedEnsureScope
+	class FSuppressCreateInstanceFailedEnsureScope
 	{
 	public:
-		explicit FSupressCreateInstanceFailedEnsureScope(UReplicatedTestObjectBridge& BridgeIn) : Bridge(BridgeIn), bSuppressCreateInstanceFailedEnsure(Bridge.bSuppressCreateInstanceFailedEnsure)
+		explicit FSuppressCreateInstanceFailedEnsureScope(UReplicatedTestObjectBridge& BridgeIn) : Bridge(BridgeIn), bSuppressCreateInstanceFailedEnsure(Bridge.bSuppressCreateInstanceFailedEnsure)
 		{
 			Bridge.bSuppressCreateInstanceFailedEnsure = true;
 		}
-		~FSupressCreateInstanceFailedEnsureScope()
+		~FSuppressCreateInstanceFailedEnsureScope()
 		{
 			// Restore
 			Bridge.bSuppressCreateInstanceFailedEnsure = bSuppressCreateInstanceFailedEnsure;			
@@ -657,9 +657,7 @@ public:
 
 protected:
 
-	friend FSupressCreateInstanceFailedEnsureScope;
-
-	virtual bool IsAllowedToDestroyInstance(const UObject* Instance) const override;
+	friend FSuppressCreateInstanceFailedEnsureScope;
 
 	TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> WorldLocationUpdateFunc;
 	bool bForceFailCreateRemoteInstance = false;

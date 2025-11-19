@@ -818,16 +818,6 @@ bool UEngineReplicationBridge::ObjectLevelHasFinishedLoading(UObject* Object) co
 	return true;
 }
 
-bool UEngineReplicationBridge::IsAllowedToDestroyInstance(const UObject* Instance) const
-{
-	if (AActor* Actor = const_cast<AActor*>(Cast<AActor>(Instance)))
-	{
-		return !NetDriver || NetDriver->ShouldClientDestroyActor(Actor);
-	}
-
-	return true;
-}
-
 UEngineReplicationBridge* UEngineReplicationBridge::Create(UNetDriver* NetDriver)
 {
 	UEngineReplicationBridge* Bridge = NewObject<UEngineReplicationBridge>(GetTransientPackage(), UEngineReplicationBridge::StaticClass());

@@ -139,11 +139,6 @@ bool UReplicationBridge::CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle)
 	return CacheNetRefHandleCreationInfo(Handle);
 }
 
-bool UReplicationBridge::IsAllowedToDestroyInstance(const UObject* Instance) const
-{
-	return true;
-}
-
 UReplicationBridge::~UReplicationBridge()
 {
 }

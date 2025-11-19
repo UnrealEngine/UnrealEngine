@@ -238,9 +238,6 @@ protected:
 	/** Destroys the group associated with the level. */
 	IRISCORE_API void DestroyLevelGroup(const UObject* Level);
 
-	/** Called when destruction info is received to determine whether the instance may be destroyed. */
-	IRISCORE_API virtual bool IsAllowedToDestroyInstance(const UObject* Instance) const;
-
 	/** Called when a remote connection detected a protocol mismatch when trying to instantiate the NetRefHandle replicated object. */
 	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) {}
 
