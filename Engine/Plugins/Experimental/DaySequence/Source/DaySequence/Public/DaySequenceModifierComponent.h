@@ -390,8 +390,11 @@ private:
 
 	/** Used by UpdateInternalBlendWeight to compute time delta between InternalBlendWeight updates. */
 	float TimedBlendingLastUpdated;
+	/** Used by UpdateInternalBlendWeight to compute the weight delta for timed blends */
 	float TimedBlendingStartWeight;
 	float TimedBlendingTargetWeight;
+	/** Used by UpdateInternalBlendWeight to compute time delta between TimedBlendingTargetWeight updates for global/volume timed blends. */
+	float TimedBlendingTargetWeightLastUpdated;
 	
 	/**
 	 * Creates and adds or marks for preserve all subsections that the modifier is responsible for.
