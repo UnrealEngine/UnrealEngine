@@ -194,6 +194,10 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				SplineComponent = NewObject<USplineComponent>(SplineActor);
 				SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
 				SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+				for (const FName& Tag : Settings->TagsToAddOnComponents)
+				{
+					SplineComponent->ComponentTags.AddUnique(Tag);
+				}
 
 				SplineComponent->RegisterComponent();
 				SplineActor->AddInstanceComponent(SplineComponent);

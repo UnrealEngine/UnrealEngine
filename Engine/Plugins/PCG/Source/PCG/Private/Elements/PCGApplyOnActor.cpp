@@ -194,6 +194,17 @@ bool FPCGApplyOnObjectElement::ExecuteInternal(FPCGContext* Context) const
 			PCGObjectPropertyOverrideHelpers::ApplyOverrides(Params);
 		}
 
+		if (!TargetObjectsAndIndices.IsEmpty())
+		{
+			if (UActorComponent* ActorComponent = Cast<UActorComponent>(TargetObjectsAndIndices[0].Key))
+			{
+				for (const FName& Tag : Settings->TagsToAddOnActors)
+				{
+					ActorComponent->ComponentTags.AddUnique(Tag);
+				}
+			}
+		}
+
 		for (const TPair<UObject*, int32>& TargetObjectAndIndex : TargetObjectsAndIndices)
 		{
 			UObject* TargetObject = TargetObjectAndIndex.Key;

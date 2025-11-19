@@ -108,6 +108,10 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 		USplineComponent* SplineComponent = NewObject<USplineComponent>(TargetActor, *SplineComponentToSpawn);
 		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
 		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+		for (const FName& Tag : Settings->TagsToAddOnComponents)
+		{
+			SplineComponent->ComponentTags.AddUnique(Tag);
+		}
 
 		// Also propagate the tags on the tagged data to the component.
 		Algo::Transform(InputData.Tags, SplineComponent->ComponentTags, [](const FString& Tag) { return FName(Tag); });

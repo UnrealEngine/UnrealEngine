@@ -53,6 +53,11 @@ namespace PCGCreateTargetActor
 		true,
 		TEXT("Controls whether PCG Create Target Actor node can reuse actors when re-executing (requires Create Target Actor node resave so they have a Stable Reuse Guid)"));
 
+	static TAutoConsoleVariable<bool> CVarEnableWarningOnDeprecatedCSVActorTags(
+		TEXT("pcg.Graph.EnableWarningOnDeprecatedCSVActorTags"),
+		true,
+		TEXT("Output warnings when using dreprecated CSV actor tags inputs."));
+
 	FPCGCrc GetAdditionalDependenciesCrc(const UPCGActorHelpers::FSpawnDefaultActorParams& InParams, AActor* TargetActor)
 	{
 		FArchiveCrc32 Ar;
@@ -484,8 +489,23 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
 
-		const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->CommaSeparatedActorTags);
-		GeneratedActor->Tags.Append(AdditionalTags);
+		if (!Settings->CommaSeparatedActorTags.IsEmpty())
+		{
+			if (PCGCreateTargetActor::CVarEnableWarningOnDeprecatedCSVActorTags.GetValueOnAnyThread())
+			{
+				PCGE_LOG(Warning, GraphAndLog, LOCTEXT("Deprecated Property", "\"CommaSeparatedActorTags\" is now deprecated, please use \"TagsToAddOnActor\"."));
+			}
+			const TArray<FString> AdditionalTags = PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->CommaSeparatedActorTags);
+			for (const FString& Tag : AdditionalTags)
+			{
+				GeneratedActor->Tags.AddUnique(FName(Tag));
+			}
+		}
+
+		for (const FName& Tag : Settings->TagsToAddOnActor)
+		{
+			GeneratedActor->Tags.AddUnique(Tag);
+		}
 
 #if WITH_EDITOR
 		if (!Settings->ActorLabel.IsEmpty())

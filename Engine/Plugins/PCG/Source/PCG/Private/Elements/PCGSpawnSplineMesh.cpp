@@ -306,17 +306,24 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 			IterState.SMCBuilderParams.SettingsCrc = Settings->GetSettingsCrc();
 			ensure(IterState.SMCBuilderParams.SettingsCrc.IsValid());
 
-			USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, SourceComponent, IterState.SMCBuilderParams, Context);
-
-			// Apply the overrides on the spawned component
-			if (IterState.ComponentOverrides.IsValid())
+			if (USplineMeshComponent* SplineMeshComponent = UPCGActorHelpers::GetOrCreateSplineMeshComponent(ExecState.TargetActor, SourceComponent, IterState.SMCBuilderParams, Context))
 			{
-				IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
-				IterState.ComponentOverrides.Apply(IterState.ElementIndex);
-			}
+				// Apply the overrides on the spawned component
+				if (IterState.ComponentOverrides.IsValid())
+				{
+					IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
+					IterState.ComponentOverrides.Apply(IterState.ElementIndex);
+				}
 
-			// TODO: Write out the geometry to a dynamic mesh type.
-			//SplineMeshComponent->BodySetup->TriMeshGeometries
+				// Apply tags on the Spline Mesh Component
+				for (const FName& Tag : Settings->TagsToAddOnComponents)
+				{
+					SplineMeshComponent->ComponentTags.AddUnique(Tag);
+				}
+
+				// TODO: Write out the geometry to a dynamic mesh type.
+				//SplineMeshComponent->BodySetup->TriMeshGeometries
+			}
 
 			IterState.ElementIndex++;
 
