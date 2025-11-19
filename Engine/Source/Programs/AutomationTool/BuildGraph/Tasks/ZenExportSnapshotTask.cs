@@ -13,11 +13,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using EpicGames.Core;
-using EpicGames.Horde;
 using EpicGames.ProjectStore;
 using EpicGames.Serialization;
-using UnrealBuildTool;
 using Microsoft.Extensions.Logging;
+using UnrealBuildTool;
 
 namespace AutomationTool.Tasks
 {
