@@ -6,8 +6,22 @@ namespace Verse
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-TAutoConsoleVariable<bool> CVarTraceExecution(TEXT("verse.TraceExecution"), false, TEXT("When true, print a trace of Verse instructions executed to the log."), ECVF_Default);
-TAutoConsoleVariable<bool> CVarSingleStepTraceExecution(TEXT("verse.SingleStepTraceExecution"), false, TEXT("When true, require input from stdin before continuing to the next bytecode."), ECVF_Default);
+// This is used as a FuncList of functions to trace (empty == trace all)
+TArray<FString> TraceFuncList;
+const TArray<FString>& GetTraceFuncList()
+{
+	return TraceFuncList;
+}
+
+TAutoConsoleVariable<bool> CVarTrace(TEXT("verse.Trace"), false, TEXT("When true, print a trace of Verse instructions executed to the log."), ECVF_Default);
+TAutoConsoleVariable<FString> CVarTraceFuncList(TEXT("verse.Trace.FuncList"), TEXT(""), TEXT("A string of a comma separated list of function names to trace."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable) {
+		const FString FuncList = Variable->GetString().TrimQuotes();
+		FuncList.ParseIntoArray(TraceFuncList, TEXT(","));
+	}),
+	ECVF_Default);
+TAutoConsoleVariable<bool> CVarTraceSkipModuleTopLevel(TEXT("verse.Trace.SkipModuleTopLevel"), false, TEXT("When true, skip tracing top-level module compilation."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarTraceSingleStep(TEXT("verse.Trace.SingleStep"), false, TEXT("When true, require input from stdin before continuing to the next bytecode."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecode(TEXT("verse.DumpBytecode"), false, TEXT("When true, dump bytecode of all functions."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG(TEXT("verse.DumpBytecodeAsCFG"), false, TEXT("When true, bytecode dumps as a CFG with liveness info.\n"), ECVF_Default);
 TAutoConsoleVariable<int32> CVarHeapMinimumTrigger(TEXT("verse.HeapMinimumTrigger"), 100 * 1024 * 1024, TEXT("Minimum trigger used by FHeap"), ECVF_Default);

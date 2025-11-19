@@ -342,6 +342,21 @@ static constexpr bool DoStats = false;
 static double NumReuses;
 static double TotalNumFailureContexts;
 
+bool ShouldTrace()
+{
+	return CVarTrace.GetValueOnAnyThread() && GetTraceFuncList().IsEmpty();
+}
+
+bool ShouldTrace(VProcedure& Procedure)
+{
+	const TArray<FString>& FuncList = GetTraceFuncList();
+	if (FuncList.IsEmpty() || FuncList.Contains(Procedure.Name->AsString()))
+	{
+		return true;
+	}
+	return false;
+}
+
 class AUTORTFM_DISABLE FInterpreter
 {
 	FRunningContext Context;
@@ -653,12 +668,17 @@ class AUTORTFM_DISABLE FInterpreter
 
 	void BeginTrace()
 	{
-		if (CVarSingleStepTraceExecution.GetValueOnAnyThread())
+		SavedStateForTracing = State;
+		if (!ShouldTrace(*State.Frame->Procedure))
+		{
+			return;
+		}
+
+		if (CVarTraceSingleStep.GetValueOnAnyThread())
 		{
 			getchar();
 		}
 
-		SavedStateForTracing = State;
 		if (State.PC == &StopInterpreterSentry)
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("StoppingExecution, encountered StopInterpreterSentry"));
@@ -692,7 +712,12 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename CaptureType>
 	void BeginTrace(CaptureType& Captures, VBytecodeSuspension& Suspension)
 	{
-		if (CVarSingleStepTraceExecution.GetValueOnAnyThread())
+		if (!ShouldTrace(*State.Frame->Procedure))
+		{
+			return;
+		}
+
+		if (CVarTraceSingleStep.GetValueOnAnyThread())
 		{
 			getchar();
 		}
@@ -704,6 +729,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 	void EndTrace(bool bSuspended, bool bFailed)
 	{
+		if (!ShouldTrace(*State.Frame->Procedure))
+		{
+			return;
+		}
+
 		FExecutionState CurrentState = State;
 		State = SavedStateForTracing;
 
@@ -746,6 +776,11 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename CaptureType>
 	void EndTraceWithCaptures(CaptureType& Captures, bool bSuspended, bool bFailed)
 	{
+		if (!ShouldTrace(*State.Frame->Procedure))
+		{
+			return;
+		}
+
 		ExecutionTrace += TEXT("|");
 		ExecutionTrace += TraceOutputs(Captures);
 		if (bSuspended)
@@ -5722,7 +5757,7 @@ public:
 	{
 		V_DIE_UNLESS(AutoRTFM::ForTheRuntime::GetContextStatus() == AutoRTFM::EContextStatus::OnTrack);
 
-		if (CVarTraceExecution.GetValueOnAnyThread())
+		if (CVarTrace.GetValueOnAnyThread())
 		{
 			if (OutermostEndPC)
 			{
@@ -5789,7 +5824,7 @@ public:
 		}
 		NativeFrame->EffectToken = Interpreter.EffectToken.Get(Context);
 
-		if (CVarTraceExecution.GetValueOnAnyThread())
+		if (ShouldTrace())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
@@ -5897,7 +5932,7 @@ public:
 				[&] { Result = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments).Kind; });
 		}
 
-		if (CVarTraceExecution.GetValueOnAnyThread())
+		if (ShouldTrace())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
@@ -5921,7 +5956,7 @@ public:
 			return FOpResult::Return;
 		}
 
-		if (CVarTraceExecution.GetValueOnAnyThread())
+		if (ShouldTrace())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT(""));
 			UE_LOG(LogVerseVM, Display, TEXT("Resuming:"));
@@ -5966,7 +6001,7 @@ public:
 
 		V_DIE_UNLESS(Task.Phase == VTask::EPhase::CancelStarted && !Task.LastChild);
 
-		if (CVarTraceExecution.GetValueOnAnyThread())
+		if (ShouldTrace())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT(""));
 			UE_LOG(LogVerseVM, Display, TEXT("Unwinding:"));

@@ -11,8 +11,12 @@
 namespace Verse
 {
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTraceExecution;
-extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarSingleStepTraceExecution;
+const TArray<FString>& GetTraceFuncList();
+
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTrace;
+extern COREUOBJECT_API TAutoConsoleVariable<FString> CVarTraceFuncList;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTraceSkipModuleTopLevel;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTraceSingleStep;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarDumpBytecode;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG;
 extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarHeapMinimumTrigger;
