@@ -162,7 +162,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				TraceResult.HitT = Payload.HitT;
 			}
 			#if ENABLE_FAR_FIELD_TRACING
-			else if(Ray.TMax < MaxTraceDistance)
+			else if(Ray.TMax < MaxTraceDistance && !bTransmissionRay)
 			{
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);
@@ -190,7 +190,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 
 		#if ENABLE_FAR_FIELD_TRACING
 		{
-			if (!TraceResult.bHit && Ray.TMax < MaxTraceDistance)
+			if (!TraceResult.bHit && Ray.TMax < MaxTraceDistance && !bTransmissionRay)
 			{
 				FRayDesc FarFieldRay = Ray;
 				FarFieldRay.TMin = max(Ray.TMax, FarFieldBias);

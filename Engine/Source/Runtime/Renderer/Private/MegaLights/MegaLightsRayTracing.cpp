@@ -1749,7 +1749,7 @@ void MegaLights::RayTraceLightSamples(
 				{
 					FHardwareRayTraceLightSamplesCS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
-						RDG_EVENT_NAME("HardwareRayTraceLightSamples Inline"),
+						RDG_EVENT_NAME("HardwareRayTraceLightSamples Inline FarField:%d HairVoxel:%d", bUseFarField ? 1 : 0, bHairVoxelTraces ? 1 : 0),
 						View,
 						PermutationVector,
 						PassParameters,
@@ -1761,7 +1761,7 @@ void MegaLights::RayTraceLightSamples(
 				{
 					FHardwareRayTraceLightSamplesRGS::AddMegaLightRayTracingDispatchIndirect(
 						GraphBuilder,
-						RDG_EVENT_NAME("HardwareRayTraceLightSamples RayGen"),
+						RDG_EVENT_NAME("HardwareRayTraceLightSamples RayGen FarField:%d HairVoxel:%d", bUseFarField ? 1 : 0, bHairVoxelTraces ? 1 : 0),
 						View,
 						PermutationVector,
 						PassParameters,
