@@ -14,6 +14,7 @@
 #include "EngineLogs.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "GameFramework/Pawn.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "Templates/GuardValueAccessors.h"
 #include "ProfilingDebugging/CountersTrace.h"
@@ -318,6 +319,8 @@ void FStaticMeshCompilingManager::PostCompilation(TArrayView<UStaticMesh* const>
 void FStaticMeshCompilingManager::PostCompilation(UStaticMesh* StaticMesh)
 {
 	using namespace StaticMeshCompilingManagerImpl;
+	
+	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(StaticMesh));
 	
 	// If AsyncTask is null here, the task got canceled so we don't need to do anything
 	if (StaticMesh->AsyncTask && !IsEngineExitRequested())

@@ -4113,6 +4113,7 @@ UE_TRACE_EVENT_END()
 
 void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStaticMesh* Owner, const FStaticMeshLODSettings& LODSettings)
 {
+	UE_LOG_CONTEXT("StaticMesh", FSoftObjectPath(Owner));
 	if (Owner->GetOutermost()->bIsCookedForEditor)
 	{
 		// Don't cache for cooked packages
