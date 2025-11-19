@@ -86,7 +86,7 @@
 		</Node>
 		
 		<Node Name="Publish OidcToken" Requires="#OutputFiles">
-			<Submit Description="Updating OidcToken from CL $(Change)" Files="#OutputFiles" RevertUnchanged="true" />
+			<Submit Description="Updating OidcToken from CL $(Change)\n\n#okforgithub public" Files="#OutputFiles" RevertUnchanged="true" />
 		</Node>
 	</Agent>
 </BuildGraph>
