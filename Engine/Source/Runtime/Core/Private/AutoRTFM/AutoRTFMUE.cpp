@@ -285,7 +285,7 @@ void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_
 	}
 
 	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
-	UE::Logging::Private::FStaticBasicLogRecord Record(
+	UE::Logging::Private::TStaticBasicLogRecord<TCHAR> Record(
 		/* Format */ TEXT("%s"),
 		/* File */ File,
 		/* Line */ Line,

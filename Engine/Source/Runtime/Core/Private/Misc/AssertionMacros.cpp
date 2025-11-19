@@ -240,6 +240,14 @@ public:
 		Index = FMath::Clamp(Index, Index + Len, Capacity - 1);
 	}
 
+	void AppendV(const UTF8CHAR* Format, va_list Args)
+	{
+		if (const int32 Len = TCString<UTF8CHAR>::GetVarArgs(Utf8Scratch, UE_ARRAY_COUNT(Utf8Scratch), Format, Args); Len > 0)
+		{
+			Append(Utf8Scratch);
+		}
+	}
+
 	void Appendf(const TCHAR* Format, ...)
 	{
 		va_list Args;
@@ -252,11 +260,17 @@ private:
 	int32 Index = 0;
 
 	static constexpr int32 Capacity = UE_ARRAY_COUNT(GErrorHist);
+
+	// Scratch space for formatting as UTF-8.
+	// This is static to avoid stack overflows.
+	// This is safe to be static because its use is guarded by FailDebugMutex.
+	inline static UTF8CHAR Utf8Scratch[Capacity] = {};
 };
 
 /**
  * Prints error to the debug output and copies the error into the global error message.
  */
+template <UE::CCharType FormatCharType>
 FORCENOINLINE void StaticFailDebugV(
 	const TCHAR* Error,
 	const ANSICHAR* Expression,
@@ -265,7 +279,7 @@ FORCENOINLINE void StaticFailDebugV(
 	bool bIsEnsure,
 	void* ProgramCounter,
 	const TCHAR* Message,
-	const TCHAR* DescriptionFormat,
+	const FormatCharType* DescriptionFormat,
 	va_list DescriptionArgs)
 {
 	PrintScriptCallstack();
@@ -316,10 +330,15 @@ FORCENOINLINE void StaticFailDebugV(
 FORCENOINLINE void VARARGS StaticFailDebug(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* Message)
 {
 	va_list DescriptionArgs{};
-	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ nullptr, DescriptionArgs);
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, Message, /*DescriptionFormat*/ (const TCHAR*)nullptr, DescriptionArgs);
 }
 
 FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs)
+{
+	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
+}
+
+FORCENOINLINE void VARARGS StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* DescriptionFormat, va_list DescriptionArgs)
 {
 	StaticFailDebugV(Error, /*Expression*/ "", File, Line, /*bIsEnsure*/ false, ProgramCounter, /*Message*/ nullptr, DescriptionFormat, DescriptionArgs);
 }
@@ -490,7 +509,7 @@ FORCENOINLINE void FDebug::EnsureFailed(const ANSICHAR* Expr, const ANSICHAR* Fi
 	FPlatformAtomics::InterlockedIncrement(&ActiveEnsureCount);
 
 	va_list DescriptionArgs{};
-	StaticFailDebugV(TEXT("Ensure condition failed: "), Expr, File, Line, /*bIsEnsure*/ true, ProgramCounter, Msg, nullptr, DescriptionArgs);
+	StaticFailDebugV(TEXT("Ensure condition failed: "), Expr, File, Line, /*bIsEnsure*/ true, ProgramCounter, Msg, (const TCHAR*)nullptr, DescriptionArgs);
 
 	// Is there a debugger attached?  If not we'll submit an error report.
 	if (FPlatformMisc::IsDebuggerPresent() && !GAlwaysReportCrash)
@@ -817,6 +836,28 @@ FORCENOINLINE bool FDebug::OptionallyLogFormattedEnsureMessageReturningFalseImpl
 #endif
 
 void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const TCHAR* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ nullptr, Format, Args);
+	va_end(Args);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
+}
+
+void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const ANSICHAR* Format, ...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	StaticFailDebugV(TEXT("LowLevelFatalError"), /*Expression*/ "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), /*Message*/ nullptr, (const UTF8CHAR*)Format, Args);
+	va_end(Args);
+
+	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
+}
+
+void UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::ProcessLowLevelFatalError(const ANSICHAR* File, int32 Line, const UTF8CHAR* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
