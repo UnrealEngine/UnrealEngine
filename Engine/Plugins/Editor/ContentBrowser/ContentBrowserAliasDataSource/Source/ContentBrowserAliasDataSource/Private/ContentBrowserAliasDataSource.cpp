@@ -195,7 +195,6 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 
 	if (EnumHasAnyFlags(InFilter.ItemTypeFilter, EContentBrowserItemTypeFilter::IncludeFiles) && !AssetDataFilter->bFilterExcludesAllAssets && !AssetDataFilter->InclusiveFilter.IsEmpty())
 	{
-		bool bIsAlreadyInSet = false;
 		if (AssetDataFilter->InclusiveFilter.PackagePaths.Num() > 0)
 		{
 			// Find all aliases for each requested package path and check if it passes both
@@ -210,14 +209,9 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 						const FAliasData& AliasData = AllAliases[Alias];
 						if (DoesAliasPassFilter(AliasData, *AssetDataFilter))
 						{
-							AlreadyAddedOriginalAssets.Add(AliasData.AssetData.GetSoftObjectPath(), &bIsAlreadyInSet);
-							if (!bIsAlreadyInSet)
+							if (!InCallback(CreateAssetFileItem(Alias)))
 							{
-								if (!InCallback(CreateAssetFileItem(Alias)))
-								{
-									AlreadyAddedOriginalAssets.Reset();
-									return;
-								}
+								return;
 							}
 						}
 					}
@@ -231,19 +225,13 @@ void UContentBrowserAliasDataSource::EnumerateItemsMatchingFilter(const FContent
 			{
 				if (DoesAliasPassFilter(Pair.Value, *AssetDataFilter))
 				{
-					AlreadyAddedOriginalAssets.Add(Pair.Value.AssetData.GetSoftObjectPath(), &bIsAlreadyInSet);
-					if (!bIsAlreadyInSet)
+					if (!InCallback(CreateAssetFileItem(Pair.Key)))
 					{
-						if (!InCallback(CreateAssetFileItem(Pair.Key)))
-						{
-							AlreadyAddedOriginalAssets.Reset();
-							return;
-						}
+						return;
 					}
 				}
 			}
 		}
-		AlreadyAddedOriginalAssets.Reset();
 	}
 }
 
@@ -421,6 +409,22 @@ TArray<FContentBrowserItemPath> UContentBrowserAliasDataSource::GetAliasesForPat
 	}
 
 	return OutAliases;
+}
+
+bool UContentBrowserAliasDataSource::GetItemAliasedPath(const FContentBrowserItemData& InItemData, FSoftObjectPath& OutObjectPath) const
+{
+	if (InItemData.GetOwnerDataSource() == this && InItemData.IsFile())
+	{
+		if (const TSharedPtr<const FContentBrowserAliasItemDataPayload> AliasPayload = StaticCastSharedPtr<const FContentBrowserAliasItemDataPayload>(InItemData.GetPayload()))
+		{
+			if (AliasPayload->Alias.Key.IsValid())
+			{
+				OutObjectPath = AliasPayload->Alias.Key;
+				return true;
+			}
+		}
+	}
+	return Super::GetItemAliasedPath(InItemData, OutObjectPath);
 }
 
 bool UContentBrowserAliasDataSource::HasAliasesForPath(const FSoftObjectPath& ObjectPath) const
@@ -644,7 +648,6 @@ void UContentBrowserAliasDataSource::RebuildAliases()
 	AliasesForObjectPath.Reset();
 	AliasesInPackagePath.Reset();
 	AliasFolderDisplayNames.Reset();
-	AlreadyAddedOriginalAssets.Reset();
 	FilterCache.Reset();
 	RootPathVirtualTree.Reset();
 

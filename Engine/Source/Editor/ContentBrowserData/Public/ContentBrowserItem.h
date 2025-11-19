@@ -498,6 +498,14 @@ public:
 	UE_API bool Legacy_TryGetAssetData(FAssetData& OutAssetData) const;
 
 	/**
+	 * Attempt to retrieve the source asset path of an alias.
+	 * 
+	 * @param OutObjectPath The soft object path to fill with the result
+	 * @return True if @code this @endcode is an alias and a path was found, false otherwise
+	 */
+	UE_API bool GetItemAliasedPath(FSoftObjectPath& OutObjectPath) const;
+
+	/**
 	 * Creates a ContentBrowserItemPath, potentially looking up internal paths.
 	 * @return The Item Path.
 	 */

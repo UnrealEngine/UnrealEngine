@@ -1391,6 +1391,9 @@ private:
 	/** The actual widget for the custom view */
 	TSharedPtr<SWidget> CustomView;
 	
+	/** Existing item paths to avoid duplicates */
+	TSet<FSoftObjectPath> AlreadyAddedOriginalAssets;
+	
 	/*
 	 * Telemetry-related fields
 	 */ 

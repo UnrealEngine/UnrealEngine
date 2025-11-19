@@ -2668,7 +2668,25 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 	FAssetViewFrontendFilterHelper FrontendFilterHelper(this);
 	const bool bFlushAllPendingItems = TickStartTime < 0;
 	int32 OldCount = FilteredAssetItems.Num();
-	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilteredAssetItems);
+	TArray<TSharedPtr<FAssetViewItem>> FilterResults;
+
+	Items->UpdateItemFiltering(FrontendFilterHelper, bFlushAllPendingItems ? MAX_dbl : TickStartTime + MaxSecondsPerFrame, FilterResults);
+
+	// exclude duplicates
+	for (TSharedPtr<FAssetViewItem>& Result : FilterResults)
+	{
+		bool bAlreadyAdded = false;
+		const FContentBrowserItem& Item = Result->GetItem();
+		
+		if (FSoftObjectPath ItemPath; Item.IsValid() && Item.GetItemAliasedPath(ItemPath))
+		{
+			AlreadyAddedOriginalAssets.Add(ItemPath, &bAlreadyAdded);
+		}
+		if (!bAlreadyAdded)
+		{
+			FilteredAssetItems.Add(MoveTemp(Result));
+		}
+	}
 
 	if (CurrentViewType == EAssetViewType::Column)
 	{
@@ -3758,6 +3776,7 @@ void SAssetView::RefreshFilteredItems()
 	OnInterruptFiltering();
 	
 	FilteredAssetItems.Reset();
+	AlreadyAddedOriginalAssets.Reset();
 	FilteredAssetItemTypeCounts.Reset();
 	RelevantThumbnails.Reset();
 
