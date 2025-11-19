@@ -351,19 +351,19 @@ void UPartyMember::NotifyMemberDataReceived(const FOnlinePartyData& MemberData)
 
 void UPartyMember::NotifyMemberPromoted()
 {
-	UE_LOG(LogParty, Verbose, TEXT("Member [%s] promoted to party leader."), *ToDebugString());
+	UE_LOG(LogParty, Log, TEXT("Member [%s] promoted to party leader."), *ToDebugString());
 	OnMemberPromotedInternal();
 }
 
 void UPartyMember::NotifyMemberDemoted()
 {
-	UE_LOG(LogParty, Verbose, TEXT("Member [%s] is no longer party leader."), *ToDebugString());
+	UE_LOG(LogParty, Log, TEXT("Member [%s] is no longer party leader."), *ToDebugString());
 	OnMemberDemotedInternal();
 }
 
 void UPartyMember::NotifyRemovedFromParty(EMemberExitedReason ExitReason)
 {
-	UE_LOG(LogParty, Verbose, TEXT("Member [%s] is no longer in the party. Reason = [%s]"), *ToDebugString(), ToString(ExitReason));
+	UE_LOG(LogParty, Log, TEXT("Member [%s] is no longer in the party. Reason = [%s]"), *ToDebugString(), ToString(ExitReason));
 	OnRemovedFromPartyInternal(ExitReason);
 }
 

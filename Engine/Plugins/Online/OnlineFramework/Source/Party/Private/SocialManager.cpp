@@ -601,7 +601,7 @@ bool USocialManager::CanAcceptInvitationsFromAwayUsers() const
 
 void USocialManager::JoinParty(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FOnJoinPartyAttemptComplete& OnJoinPartyComplete, const FName& JoinMethod)
 {
-	UE_LOG(LogParty, Verbose, TEXT("Attempting to join user [%s]'s party of type [%d] by [%s]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue(), *JoinMethod.ToString());
+	UE_LOG(LogParty, Log, TEXT("Attempting to join user [%s]'s party of type [%d] by [%s]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue(), *JoinMethod.ToString());
 
 	FJoinPartyAttempt NewAttempt(&UserToJoin, PartyTypeId, JoinMethod, OnJoinPartyComplete);
 	NewAttempt.AnalyticsContext = UserToJoin.GetAnalyticsContext();
@@ -679,7 +679,7 @@ TSubclassOf<USocialParty> USocialManager::GetPartyClassForType(const FOnlinePart
 
 void USocialManager::OnJoinPartyAttemptCompleteInternal(const FJoinPartyAttempt& JoinAttemptInfo, const FJoinPartyResult& Result)
 {
-	UE_LOG(LogParty, Verbose, TEXT("JoinPartyAttempt [%s] completed with result [%s] and reason [%s]"), *JoinAttemptInfo.ToDebugString(), ToString(Result.GetResult()), ToString(Result.GetDenialReason().GetReason()));
+	UE_LOG(LogParty, Log, TEXT("JoinPartyAttempt [%s] completed with result [%s] and reason [%s]"), *JoinAttemptInfo.ToDebugString(), ToString(Result.GetResult()), ToString(Result.GetDenialReason().GetReason()));
 }
 
 void USocialManager::OnToolkitCreatedInternal(USocialToolkit& NewToolkit)
@@ -1041,7 +1041,7 @@ void USocialManager::HandleToolkitReset(int32 LocalUserNum)
 
 void USocialManager::RestorePartyStateFromPartySystem(const FOnRestorePartyStateFromPartySystemComplete& OnRestoreComplete)
 {
-	UE_LOG(LogParty, Verbose, TEXT("RestorePartyStateFromPartySystem"));
+	UE_LOG(LogParty, Log, TEXT("RestorePartyStateFromPartySystem"));
 	FUniqueNetIdRepl LocalUserId = GetFirstLocalUserId(ESocialSubsystem::Primary);
 
 	// If the player has any parties, do not try to restore
@@ -1136,7 +1136,6 @@ void USocialManager::HandleCreatePartyComplete(const FUniqueNetId& LocalUserId, 
 
 			if (UPartyMember* LocalPartyMember = NewParty->GetPartyMember(LocalUserId.AsShared()))
 			{
-				UE_LOG(LogParty, Verbose, TEXT("Player [%s] created party."), *LocalUserId.ToDebugString());
 				LocalPartyMember->GetMutableRepData().SetJoinMethod(PartyJoinMethod::Creation.ToString());
 			}
 		}
@@ -1210,7 +1209,7 @@ void USocialManager::HandlePersistentPartyStateChanged(EPartyState NewState, EPa
 {
 	ABORT_DURING_SHUTDOWN();
 
-	UE_LOG(LogParty, Verbose, TEXT("Persistent party state changed to %s"), ToString(NewState));
+	UE_LOG(LogParty, Log, TEXT("Persistent party state changed to %s"), ToString(NewState));
 
 	if (NewState == EPartyState::Disconnected)
 	{
@@ -1236,7 +1235,7 @@ void USocialManager::HandleLeavePartyForJoinComplete(ELeavePartyCompletionResult
 
 	if (LeftParty)
 	{
-		UE_LOG(LogParty, Verbose, TEXT("Attempt to leave party [%s] for pending join completed with result [%s]"), *LeftParty->ToDebugString(), ToString(LeaveResult));
+		UE_LOG(LogParty, Log, TEXT("Attempt to leave party [%s] for pending join completed with result [%s]"), *LeftParty->ToDebugString(), ToString(LeaveResult));
 	}
 }
 
@@ -1306,7 +1305,7 @@ void USocialManager::HandlePartyLeft(EMemberExitedReason Reason, USocialParty* L
 			{
 				// An attempt to join a party of this type has been initiated, but something/someone decided to leave the party before the attempt was ready to do so
 				// It's not worth accounting for the potential limbo that this could put us into, so just abort the join attempt and let the explicit leave action win
-				UE_LOG(LogParty, Verbose, TEXT("Finished leaving party [%s] before the current join attempt established join info. Cancelling join attempt."), *LeftParty->ToDebugString());
+				UE_LOG(LogParty, Log, TEXT("Finished leaving party [%s] before the current join attempt established join info. Cancelling join attempt."), *LeftParty->ToDebugString());
 				FinishJoinPartyAttempt(*JoinAttempt, FJoinPartyResult(EPartyJoinDenialReason::JoinAttemptAborted));
 			}
 		}
