@@ -245,6 +245,9 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category=PlayInEditor, meta=(EditCondition=bSimulateDeviceMappingPolicy))
 	EInputDeviceMappingPolicy SimulatedDeviceMappingPolicy = EInputDeviceMappingPolicy::UseManagedPlatformLogin;
 
+	UPROPERTY(config, EditAnywhere, Category = PlayInEditor, meta = (ConfigRestartRequired = true))
+	FString PreferredInputAPIOverride;
+
 public:
 
 	bool IsSimulateDeviceMappingPolicy() const { return bSimulateDeviceMappingPolicy; }
