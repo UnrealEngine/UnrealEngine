@@ -77,6 +77,8 @@ namespace ProjectLauncher
 
 
 
+	extern void ShutdownLaunchExtensions();
+
 	FModel::~FModel()
 	{
 		for (TPair<FString, FProjectSettings>& Pair : CachedProjectSettings)
@@ -94,6 +96,8 @@ namespace ProjectLauncher
 		DeviceProxyManager->OnProxyRemoved().RemoveAll(this);
 
 		SaveConfig();
+
+		ShutdownLaunchExtensions();
 	}
 
 
