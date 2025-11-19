@@ -119,8 +119,8 @@ void CurlDisallowMultithreadedLockUnlock(void* In)
 	}
 }
 
-FCriticalSection GSetTimeTreeLock;
-TMap<void*, void*> GCurlMultiUsedByCurlEasy;
+static FCriticalSection GSetTimeTreeLock;
+static TMap<void*, void*> GCurlMultiUsedByCurlEasy;
 void CurlSetTimeTree(void* Easy, void* Multi, bool bAdded)
 {
 	FScopeLock SetTimeTreeScopeLock(&GSetTimeTreeLock);
