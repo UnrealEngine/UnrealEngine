@@ -60,4 +60,6 @@ private:
 	TSharedPtr<STextBlock> ResourceSizeText;
 	TSharedPtr<STextBlock> StartTimecodeText;
 	TSharedPtr<STextBlock> SeekPerformance;
+	TSharedPtr<STextBlock> VideoDecoderProvider;
+	TSharedPtr<STextBlock> AudioDecoderProvider;
 };

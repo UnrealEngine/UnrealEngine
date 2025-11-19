@@ -85,15 +85,6 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 						[
 							SNew(SVerticalBox)
 
-							// Format.
-							+ SVerticalBox::Slot()
-								.AutoHeight()
-								.VAlign(VAlign_Center)
-								.Padding(4.0f)
-								[
-									SAssignNew(FormatText, STextBlock)
-								]
-
 							// LOD bias.
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -120,6 +111,16 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								[
 									SAssignNew(NumTilesText, STextBlock)
 								]
+
+							// Format.
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(FormatText, STextBlock)
+								]
+
 							// Start Timecode.
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -128,6 +129,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								[
 									SAssignNew(StartTimecodeText, STextBlock)
 								]
+
 							// Seek Performance
 							+ SVerticalBox::Slot()
 								.AutoHeight()
@@ -135,6 +137,24 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(SeekPerformance, STextBlock)
+								]
+
+							// Video decoder provider
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(VideoDecoderProvider, STextBlock)
+								]
+
+							// Audio decoder provider
+							+ SVerticalBox::Slot()
+								.AutoHeight()
+								.VAlign(VAlign_Center)
+								.Padding(4.0f)
+								[
+									SAssignNew(AudioDecoderProvider, STextBlock)
 								]
 						]
 				]
@@ -167,6 +187,8 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 	int32 SurfaceHeight = 0;
 	FString StartTimecode;
 	int32 KeyframeInterval = -1;
+	FString VideoDecoderImpl;
+	FString AudioDecoderImpl;
 
 	// Get player info.
 	if (MediaPlayer != nullptr)
@@ -179,6 +201,8 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 		NumTotalTiles = NumTiles.X * NumTiles.Y;
 		MediaPlayer->GetMediaInfo<FString>(StartTimecode, UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
 		MediaPlayer->GetMediaInfo<int32>(KeyframeInterval, UMediaPlayer::MediaInfoNameKeyframeInterval.Resolve());
+		MediaPlayer->GetMediaInfo<FString>(VideoDecoderImpl, UMediaPlayer::MediaInfoNameVideoDecoderProvider.Resolve());
+		MediaPlayer->GetMediaInfo<FString>(AudioDecoderImpl, UMediaPlayer::MediaInfoNameAudioDecoderProvider.Resolve());
 	}
 
 	// Get texture info,
@@ -235,6 +259,25 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 	else
 	{
 		SeekPerformance->SetVisibility(EVisibility::Collapsed);
+	}
+
+	if (!VideoDecoderImpl.IsEmpty())
+	{
+		VideoDecoderProvider->SetText(FText::Format(LOCTEXT("VideoDecoderProvider", "Video decoder: {0}"), FText::FromString(VideoDecoderImpl)));
+		VideoDecoderProvider->SetVisibility(EVisibility::Visible);
+	}
+	else
+	{
+		VideoDecoderProvider->SetVisibility(EVisibility::Collapsed);
+	}
+	if (!AudioDecoderImpl.IsEmpty())
+	{
+		AudioDecoderProvider->SetText(FText::Format(LOCTEXT("AudioDecoderProvider", "Audio decoder: {0}"), FText::FromString(AudioDecoderImpl)));
+		AudioDecoderProvider->SetVisibility(EVisibility::Visible);
+	}
+	else
+	{
+		AudioDecoderProvider->SetVisibility(EVisibility::Collapsed);
 	}
 }
 

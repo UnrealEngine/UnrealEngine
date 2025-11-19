@@ -1330,6 +1330,10 @@ public:
 	static MEDIAASSETS_API FLazyName MediaInfoNameStartTimecodeFrameRate;
 	/** Keyframe interval. Int32. */
 	static MEDIAASSETS_API FLazyName MediaInfoNameKeyframeInterval;
+	/** Video decoder provider. String. */
+	static MEDIAASSETS_API FLazyName MediaInfoNameVideoDecoderProvider;
+	/** Audio decoder provider. String. */
+	static MEDIAASSETS_API FLazyName MediaInfoNameAudioDecoderProvider;
 
 	/**
 	 * Duration of samples to cache ahead of the play head.
