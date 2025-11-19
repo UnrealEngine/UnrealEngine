@@ -408,7 +408,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			if ( FNDIArrayInstanceData_RenderThread<TArrayType>* InstanceData_RT = PerInstanceData_RenderThread.Find(InstanceID) )
 			{
-				FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+				FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 				InstanceData_RT->UpdateData(RHICmdList, GameToRenderInstanceData->ArrayData);
 			}
 		}

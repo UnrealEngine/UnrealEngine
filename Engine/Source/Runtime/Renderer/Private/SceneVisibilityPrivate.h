@@ -1002,9 +1002,8 @@ public:
 	// Visitor variant that will process the requests immediately or replay recorded commands.
 	struct FProcessVisitor
 	{
-		FProcessVisitor(FGPUOcclusionPacket& InPacket, FRHICommandList& InRHICmdList, FGlobalDynamicVertexBuffer& InDynamicVertexBuffer)
+		FProcessVisitor(FGPUOcclusionPacket& InPacket, FGlobalDynamicVertexBuffer& InDynamicVertexBuffer)
 			: Packet(InPacket)
-			, RHICmdList(InRHICmdList)
 			, DynamicVertexBuffer(InDynamicVertexBuffer)
 			, PrimitiveOcclusionHistorySet(Packet.ViewState.Occlusion.PrimitiveOcclusionHistorySet)
 		{}
@@ -1067,7 +1066,6 @@ public:
 		void SubmitThrottledOcclusionQueries();
 
 		FGPUOcclusionPacket& Packet;
-		FRHICommandList& RHICmdList;
 		FGlobalDynamicVertexBuffer& DynamicVertexBuffer;
 		TArray<FThrottledOcclusionQuery, SceneRenderingAllocator> ThrottledOcclusionQueries;
 		TSet<FPrimitiveOcclusionHistory, FPrimitiveOcclusionHistoryKeyFuncs>& PrimitiveOcclusionHistorySet;
@@ -1202,7 +1200,7 @@ public:
 	FGPUOcclusionSerial(FVisibilityViewPacket& InViewPacket)
 		: FGPUOcclusion(InViewPacket)
 		, Packet(InViewPacket, State)
-		, ProcessVisitor(Packet, FRHICommandListExecutor::GetImmediateCommandList(), DynamicVertexBuffer)
+		, ProcessVisitor(Packet, DynamicVertexBuffer)
 	{}
 
 	void AddPrimitives(FPrimitiveRange PrimitiveRange) override;

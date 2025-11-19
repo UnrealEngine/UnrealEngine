@@ -813,7 +813,7 @@ void FElectraTextureSample::CleanupImageResources()
 		}
 		else if (IsInRenderingThread())
 		{
-			FRHICommandListExecutor::GetImmediateCommandList().EnqueueLambda([Resources, ReleaseFN](FRHICommandListImmediate&)
+			FRHICommandListImmediate::Get().EnqueueLambda([Resources, ReleaseFN](FRHICommandListImmediate&)
 			{
 				CleanupImageResourcesJNI(Resources, ReleaseFN);
 			});

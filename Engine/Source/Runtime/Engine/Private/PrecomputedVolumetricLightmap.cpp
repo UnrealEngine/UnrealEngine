@@ -258,7 +258,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::InitRHI(FRHICommandListBase&
 			BrickData.DirectionalLightShadowing.CreateTexture(RHICmdList, BrickDataDimensions);
 		}
 
-		GVolumetricLightmapBrickAtlas.Insert(INT_MAX, this);
+		GVolumetricLightmapBrickAtlas.Insert(RHICmdList.GetAsImmediate(), INT_MAX, this);
 
 		// It is now safe to release the brick data used for upload. They will stay in GPU memory until UMapBuildDataRegistry::BeginDestroy().
 		BrickData.ReleaseRHI();
@@ -313,7 +313,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::ReleaseRHI()
 {
 	if (GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
-		GVolumetricLightmapBrickAtlas.Remove(this);
+		GVolumetricLightmapBrickAtlas.Remove(FRHICommandListImmediate::Get(), this);
 
 		{
 			IndirectionTexture.Texture.SafeRelease();
@@ -417,14 +417,12 @@ inline FIntVector ComputeBrickLayoutPosition(int32 BrickLayoutAllocation, FIntVe
 	return BrickPosition;
 }
 
-ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FPrecomputedVolumetricLightmapData* SceneData)
+ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FRHICommandListImmediate& RHICmdList, FPrecomputedVolumetricLightmapData* SceneData)
 {
 	if (SceneDataAdded.Find(SceneData) != INDEX_NONE)
 	{
 		return;
 	}
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	if (IndirectionTextureDimensions.GetMax() > 0)
 	{
@@ -584,7 +582,7 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::AddToSceneData(FPrecomputedV
 	}
 }
 
-ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FPrecomputedVolumetricLightmapData* SceneData, int32 PersistentLevelBrickDataBaseOffset)
+ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FRHICommandListImmediate& RHICmdList, FPrecomputedVolumetricLightmapData* SceneData, int32 PersistentLevelBrickDataBaseOffset)
 {
 	if (SceneDataAdded.Find(SceneData) == INDEX_NONE)
 	{
@@ -592,8 +590,6 @@ ENGINE_API void FPrecomputedVolumetricLightmapData::RemoveFromSceneData(FPrecomp
 	}
 
 	SceneDataAdded.Remove(SceneData);
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	if (IndirectionTextureDimensions.GetMax() > 0)
 	{
@@ -969,11 +965,9 @@ void CopyDataIntoAtlas(FRHICommandList& RHICmdList, ERHIFeatureLevel::Type Featu
 	RHICmdList.Transition(Infos);
 }
 
-void FVolumetricLightmapBrickAtlas::Insert(int32 Index, FPrecomputedVolumetricLightmapData* Data)
+void FVolumetricLightmapBrickAtlas::Insert(FRHICommandListImmediate& RHICmdList, int32 Index, FPrecomputedVolumetricLightmapData* Data)
 {
 	check(!Allocations.FindByPredicate([Data](const Allocation& Other) { return Other.Data == Data; }));
-
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 	bool bReadAfterCreate = false;
 
@@ -1118,7 +1112,7 @@ void FVolumetricLightmapBrickAtlas::Insert(int32 Index, FPrecomputedVolumetricLi
 	TextureSet = NewTextureSet; // <-- Old texture references are released here
 }
 
-void FVolumetricLightmapBrickAtlas::Remove(FPrecomputedVolumetricLightmapData* Data)
+void FVolumetricLightmapBrickAtlas::Remove(FRHICommandListImmediate& RHICmdList, FPrecomputedVolumetricLightmapData* Data)
 {
 	Allocation* AllocationEntry = Allocations.FindByPredicate([Data](const Allocation& Other) { return Other.Data == Data; });
 	if (!AllocationEntry)
@@ -1156,8 +1150,6 @@ void FVolumetricLightmapBrickAtlas::Remove(FPrecomputedVolumetricLightmapData* D
 
 			NewTextureSet.Initialize(BrickDataDimensions, TextureSet);
 		}
-
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 
 		{
 			int32 BrickStartAllocation = 0;
@@ -1199,7 +1191,7 @@ void FVolumetricLightmapBrickAtlas::ReleaseRHI()
 	TArray<Allocation> AllocationList = Allocations;
 	for (Allocation& Alloc : AllocationList)
 	{
-		Remove(Alloc.Data);
+		Remove(FRHICommandListImmediate::Get(), Alloc.Data);
 	}
 
 	TextureSet.Release();

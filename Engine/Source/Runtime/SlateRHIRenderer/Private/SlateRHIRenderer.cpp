@@ -176,7 +176,7 @@ struct FSlateViewportInfo : public FRenderResource
 	void ReleaseRHI() override
 	{
 		// Full GPU sync here to simplify memory lifetime of the underlying resource.
-		FRHICommandListExecutor::GetImmediateCommandList().BlockUntilGPUIdle();
+		FRHICommandListImmediate::Get().BlockUntilGPUIdle();
 		ViewportRHI.SafeRelease();
 	}
 };

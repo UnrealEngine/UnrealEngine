@@ -3092,7 +3092,7 @@ void FScene::RemovePrecomputedLightVolume(const FPrecomputedLightVolume* Volume)
 		});
 }
 
-void FVolumetricLightmapSceneData::AddLevelVolume(const FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel)
+void FVolumetricLightmapSceneData::AddLevelVolume(FRHICommandListImmediate& RHICmdList, const FPrecomputedVolumetricLightmap* InVolume, EShadingPath ShadingPath, bool bIsPersistentLevel)
 {
 	LevelVolumetricLightmaps.Add(InVolume);
 
@@ -3101,17 +3101,17 @@ void FVolumetricLightmapSceneData::AddLevelVolume(const FPrecomputedVolumetricLi
 		PersistentLevelVolumetricLightmap = InVolume;
 	}
 
-	InVolume->Data->AddToSceneData(&GlobalVolumetricLightmapData);
+	InVolume->Data->AddToSceneData(RHICmdList, &GlobalVolumetricLightmapData);
 	
 	// Invalidate CPU lightmap lookup cache
 	CPUInterpolationCache.Empty();
 }
 
-void FVolumetricLightmapSceneData::RemoveLevelVolume(const FPrecomputedVolumetricLightmap* InVolume)
+void FVolumetricLightmapSceneData::RemoveLevelVolume(FRHICommandListImmediate& RHICmdList, const FPrecomputedVolumetricLightmap* InVolume)
 {
 	LevelVolumetricLightmaps.Remove(InVolume);
 
-	InVolume->Data->RemoveFromSceneData(&GlobalVolumetricLightmapData, PersistentLevelVolumetricLightmap ? PersistentLevelVolumetricLightmap->Data->BrickDataBaseOffsetInAtlas : 0);
+	InVolume->Data->RemoveFromSceneData(RHICmdList, &GlobalVolumetricLightmapData, PersistentLevelVolumetricLightmap ? PersistentLevelVolumetricLightmap->Data->BrickDataBaseOffsetInAtlas : 0);
 
 	if (PersistentLevelVolumetricLightmap == InVolume)
 	{
@@ -3172,9 +3172,9 @@ void FScene::AddPrecomputedVolumetricLightmap(const FPrecomputedVolumetricLightm
 	FScene* Scene = this;
 
 	ENQUEUE_RENDER_COMMAND(AddVolumeCommand)
-		([Scene, Volume, bIsPersistentLevel] (FRHICommandListBase&)
+		([Scene, Volume, bIsPersistentLevel] (FRHICommandListImmediate& RHICmdList)
 	{
-		Scene->VolumetricLightmapSceneData.AddLevelVolume(Volume, Scene->GetShadingPath(), bIsPersistentLevel);
+		Scene->VolumetricLightmapSceneData.AddLevelVolume(RHICmdList, Volume, Scene->GetShadingPath(), bIsPersistentLevel);
 	});
 }
 
@@ -3183,9 +3183,9 @@ void FScene::RemovePrecomputedVolumetricLightmap(const FPrecomputedVolumetricLig
 	FScene* Scene = this; 
 
 	ENQUEUE_RENDER_COMMAND(RemoveVolumeCommand)
-		([Scene, Volume] (FRHICommandListBase&)
+		([Scene, Volume] (FRHICommandListImmediate& RHICmdList)
 	{
-		Scene->VolumetricLightmapSceneData.RemoveLevelVolume(Volume);
+		Scene->VolumetricLightmapSceneData.RemoveLevelVolume(RHICmdList, Volume);
 	});
 }
 

@@ -1276,7 +1276,7 @@ static void CopyTextures(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 	const uint32 TextureCount = GetHairTextureLayoutTextureCount(InLayout);
 	for (uint32 TextureIt=0; TextureIt<TextureCount;++TextureIt)
 	{
-		// Split texture array into seperate texture
+		// Split texture array into separate texture
 		FRDGTextureRef Texture = AddTextureCopyPass(GraphBuilder, ShaderMap, TextureIt, In.Texture);
 
 		// Enqueue copy to readback texture
@@ -1287,8 +1287,6 @@ static void CopyTextures(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap,
 static void CopyReadbackToTexture(TUniquePtr<FRHIGPUTextureReadback>& In, UTexture2D* Out)
 {
 #if WITH_EDITORONLY_DATA
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	uint32 BytePerPixels = 0;
 	uint32 Width = Out->Source.GetSizeX();
 	uint32 Height = Out->Source.GetSizeY();

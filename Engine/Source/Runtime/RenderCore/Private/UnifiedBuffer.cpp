@@ -1580,7 +1580,7 @@ void FScatterUploadBuffer::InitPreSized(uint32 NumElements, uint32 InNumBytesPer
 }
 
 template<typename ResourceType>
-void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer, bool bFlush)
+void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const ResourceType& DstBuffer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FScatterUploadBuffer::ResourceUploadTo);
 
@@ -1677,11 +1677,6 @@ void FScatterUploadBuffer::ResourceUploadTo(FRHICommandList& RHICmdList, const R
 	// We need to unbind shader SRVs in this case, because scatter upload buffers are sometimes used more than once in a
 	// frame, and this can cause rendering bugs on D3D12, where the driver fails to update the bound SRV with new data.
 	UnsetShaderSRVs(RHICmdList, ComputeShader, ComputeShader.GetComputeShader());
-
-	if (bFlush)
-	{
-		FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-	}
 }
 
 template RENDERCORE_API void MemsetResource<FRWBufferStructured>(FRHICommandList& RHICmdList, const FRWBufferStructured& DstBuffer, const FMemsetResourceParams& Params);

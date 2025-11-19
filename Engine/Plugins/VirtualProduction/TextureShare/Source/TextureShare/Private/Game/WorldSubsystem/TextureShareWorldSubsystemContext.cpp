@@ -319,7 +319,7 @@ void FTextureShareWorldSubsystemContext::OnTextureShareBackBufferReadyToPresent_
 	using namespace UE::TextureShareWorldSubsystemContext;
 	UE_TS_LOG(LogTextureShareWorldSubsystem, Log, TEXT("%s:OnTextureShareBackBufferReadyToPresent_RenderThread()"), *ObjectProxy.GetName_RenderThread());
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 	if (ObjectProxy.IsFrameSyncActive_RenderThread())
 	{

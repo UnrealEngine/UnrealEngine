@@ -337,48 +337,18 @@ public:
 		RHI->RHIUnmapStagingSurface_RenderThread(RHICmdList, Texture, GPUIndex);
 	}
 
-	/**
-	* Creates a bound shader state instance which encapsulates a decl, vertex shader and pixel shader
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	* @param VertexDeclaration - existing vertex decl
-	* @param VertexShader - existing vertex shader
-	* @param GeometryShader - existing geometry shader
-	* @param PixelShader - existing pixel shader
-	*/
-	// FlushType: Thread safe, but varies depending on the RHI
 	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIVertexDeclaration* VertexDeclaration, FRHIVertexShader* VertexShader, FRHIPixelShader* PixelShader, FRHIGeometryShader* GeometryShader) override final
 	{
 		return RHI->RHICreateBoundShaderState(VertexDeclaration, VertexShader, PixelShader, GeometryShader);
 	}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS && PLATFORM_USE_FALLBACK_PSO
-	/**
-	* Creates a bound shader state instance which encapsulates an amplification shader, a mesh shader, and pixel shader
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	* @param AmplificationShader - existing amplification shader
-	* @param MeshShader - existing mesh shader
-	* @param PixelShader - existing pixel shader
-	*/
-	// FlushType: Thread safe, but varies depending on the RHI
 	virtual FBoundShaderStateRHIRef RHICreateBoundShaderState(FRHIAmplificationShader* AmplificationShader, FRHIMeshShader* MeshShader, FRHIPixelShader* PixelShader) override final
 	{
 		return RHI->RHICreateBoundShaderState(AmplificationShader, MeshShader, PixelShader);
 	}
 #endif
 
-	/**
-	* Creates a graphics pipeline state object (PSO) that represents a complete gpu pipeline for rendering.
-	* This function should be considered expensive to call at runtime and may cause hitches as pipelines are compiled.
-	* @param Initializer - Descriptor object defining all the information needed to create the PSO, as well as behavior hints to the RHI.
-	* @return FGraphicsPipelineStateRHIRef that can be bound for rendering; nullptr if the compilation fails.
-	* CAUTION: On certain RHI implementations (eg, ones that do not support runtime compilation) a compilation failure is a Fatal error and this function will not return.
-	* CAUTION: Even though this is marked as threadsafe, it is only valid to call from the render thread or the RHI thread. It need not be threadsafe unless the RHI support parallel translation.
-	* CAUTION: Platforms that support RHIThread but don't actually have a threadsafe implementation must flush internally with FScopedRHIThreadStaller StallRHIThread(FRHICommandListExecutor::GetImmediateCommandList()); when the call is from the render thread
-	*/
-	// FlushType: Thread safe
-	// TODO: [PSO API] Make pure virtual
 	virtual FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer) override final
 	{
 		ValidatePipeline(Initializer);

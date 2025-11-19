@@ -606,7 +606,7 @@ namespace UE::RivermaxMedia
 			return false;
 		}
 
-		FRDGBuilder GraphBuilder((FRHICommandListExecutor::GetImmediateCommandList()));
+		FRDGBuilder GraphBuilder(RHICmdList);
 		if (ConverterSetup.PreConvertFunc)
 		{
 			ConverterSetup.PreConvertFunc(GraphBuilder);

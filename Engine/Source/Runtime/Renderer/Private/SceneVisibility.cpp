@@ -3420,7 +3420,7 @@ void FGPUOcclusionParallel::Finalize()
 
 	for (FGPUOcclusionParallelPacket* Packet : Packets)
 	{
-		FGPUOcclusionPacket::FProcessVisitor ProcessVisitor(*Packet, *RHICmdList, DynamicVertexBuffer);
+		FGPUOcclusionPacket::FProcessVisitor ProcessVisitor(*Packet, DynamicVertexBuffer);
 		ProcessVisitor.Replay(Packet->RecordVisitor);
 	}
 

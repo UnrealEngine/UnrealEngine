@@ -286,7 +286,7 @@ void FRDGTransientResourceAllocator::ReleaseRHI()
 {
 	if (Allocator)
 	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 		ReleasePendingDeallocations();
 		PendingDeallocationList.Empty();
@@ -395,7 +395,7 @@ void FRDGTransientResourceAllocator::ReleasePendingDeallocations()
 		{
 			const FRHITransition* Transition = RHICreateTransition(FRHITransitionCreateInfo(ERHIPipeline::Graphics, ERHIPipeline::Graphics, ERHITransitionCreateFlags::None, Transitions, Aliases));
 
-			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 			RHICmdList.BeginTransition(Transition);
 			RHICmdList.EndTransition(Transition);
 			RHICmdList.SetTrackedAccess(EpilogueResourceAccesses);
