@@ -63,10 +63,3 @@ const ISongMapEvaluator* FWallClockMusicClockDriver::GetCurrentSongMapEvaluator(
 	}
 	return &DefaultMaps;
 }
-
-#if !UE_BUILD_SHIPPING
-FString FWallClockMusicClockDriver::GetDisplayName() const
-{
-	return FString::Printf(TEXT("Wall: %.3f bpm"), GetBeatsPerMinute());
-}
-#endif

@@ -755,26 +755,6 @@ const ISongMapEvaluator& UMusicClockComponent::GetSongMaps() const
 	return SongMaps ? *SongMaps : DefaultMaps;
 }
 
-#if !UE_BUILD_SHIPPING
-FString UMusicClockComponent::GetDisplayName() const
-{
-	if (!DisplayName.IsEmpty())
-	{
-		return DisplayName;
-	}
-	if (ClockDriver)
-	{
-		return ClockDriver->GetDisplayName();
-	}
-	return FString::Printf(TEXT("Driverless: %s %s"), *GetNameSafe(this), *GetNameSafe(GetOwner()));
-}
-
-void UMusicClockComponent::SetDisplayName(FString Name)
-{
-	DisplayName = Name;
-}
-#endif
-
 const FMidiSongPos& UMusicClockComponent::GetSongPos(ECalibratedMusicTimebase Timebase) const
 {
 	return GetCurrentSongPosInternal(Timebase);

@@ -332,22 +332,6 @@ bool FMetasoundMusicClockDriver::SeekedThisFrame(ECalibratedMusicTimebase Timeba
 	}
 }
 
-#if !UE_BUILD_SHIPPING
-FString FMetasoundMusicClockDriver::GetDisplayName() const
-{
-#if WITH_EDITORONLY_DATA
-	// that method is only good WITH_EDITORONLY_DATA
-	if (UAudioComponent* Component = AudioComponentToWatch.Get())
-	{
-		if (UMetaSoundSource* Source = Cast<UMetaSoundSource>(Component->GetSound()))
-		{
-			return FString::Printf(TEXT("Metasound: %s"), *Source->GetDisplayName().ToString());
-		}
-	}
-#endif
-	return TEXT("Metasound");
-}
-#endif
 
 bool FMetasoundMusicClockDriver::ConnectToAudioComponentsMetasound(
 	UAudioComponent* InAudioComponent,

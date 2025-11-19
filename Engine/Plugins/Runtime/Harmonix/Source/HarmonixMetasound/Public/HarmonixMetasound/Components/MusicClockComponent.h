@@ -365,14 +365,6 @@ public:
 
 	UE_API const ISongMapEvaluator& GetSongMaps() const;
 
-#if !UE_BUILD_SHIPPING
-	// A short string description of the clock, for debugging, like song name or animation name or whatever is driving it.
-	UE_API FString GetDisplayName() const;
-
-	// Sets the DisplayName. Will be used by GetDisplayName if set, otherwise falls back to drivers. 
-	UE_API void SetDisplayName(FString Name);
-#endif
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicClock")
 	ECalibratedMusicTimebase TimebaseForBarAndBeatEvents = ECalibratedMusicTimebase::VideoRenderTime;
 
@@ -531,10 +523,6 @@ private:
 	int32 LastBroadcastBar = -1;
 	int32 LastBroadcastBeat = -1;
 	FSongSection LastBroadcastSongSection;
-#if !UE_BUILD_SHIPPING
-	// Holds a name for display, ideally shows the original source for the clock.
-	FString DisplayName;
-#endif
 	
 	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	

@@ -53,12 +53,7 @@ public:
 
 	// This returns our BeatsPerMinute which is our true beats, not quarter notes.
 	UE_API float GetBeatsPerMinute() const;
-
-#if !UE_BUILD_SHIPPING
-	// Short user readable description good for logging. Should include name of song or sound source or whatnot. 
-	virtual FString GetDisplayName() const = 0;
-#endif
-
+	
 	FSongMaps DefaultMaps;
 	
 	// Note that tempo is MidiTempo, quarter notes per minute.
