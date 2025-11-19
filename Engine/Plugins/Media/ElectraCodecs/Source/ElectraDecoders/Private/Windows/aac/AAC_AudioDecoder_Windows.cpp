@@ -8,7 +8,7 @@
 
 #include "DX/AudioDecoderAAC_DX.h"
 
-class FAACAudioDecoderFactoryWindows : public IElectraCodecFactory
+class FAACAudioDecoderFactoryWindows : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FAACAudioDecoderFactoryWindows()
@@ -71,6 +71,16 @@ public:
 		return IElectraAudioDecoderAAC_DX::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Media Foundation")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString(TEXT("Windows"))); }
+	FString GetVendor() const override
+	{ return FString(TEXT("Microsoft")); }
 };
 
 

@@ -8,6 +8,73 @@ namespace ElectraDecodersUtil
 {
 	namespace VPxVideo
 	{
+		FString FVPCodecConfigurationRecord::GetFormatInfo(uint32 InProfile, uint32 InLevel)
+		{
+			return FString::Printf(TEXT("Profile %u, level %d.%d"), InProfile, InLevel / 10, InLevel % 10);
+		}
+
+		FString FVPCodecConfigurationRecord::GetFormatInfo()
+		{
+			return FString::Printf(TEXT("VP%d %s"), VPx, *GetFormatInfo(Profile, Level));
+		}
+
+
+		bool FVPCodecConfigurationRecord::Parse(int32 InVP8Or9, const TConstArrayView<uint8>& InDCR)
+		{
+			check(InVP8Or9 == 8 || InVP8Or9 == 9);
+			VPx = InVP8Or9;
+			CSD.Empty();
+			RawData.Empty();
+			if (InDCR.Num() < 8)
+			{
+				return false;
+			}
+			RawData = InDCR;
+			Electra::FElectraByteReader ByteReader(InDCR.GetData(), InDCR.Num());
+
+			ByteReader.ReadByte(Profile);
+			if (Profile > 3)
+			{
+				return false;
+			}
+			ByteReader.ReadByte(Level);
+			if (Level != 0 && Level != 10 && Level != 11 && Level != 20 && Level != 21 && Level != 30 && Level != 31 &&
+				Level != 40 && Level != 41 && Level != 50 && Level != 51 && Level != 52 && Level != 60 && Level != 61 && Level != 62)
+			{
+				return false;
+			}
+			uint8 b;
+			ByteReader.ReadByte(b);
+			BitDepth = b >> 4;
+			if (BitDepth != 8 && BitDepth != 10 && BitDepth != 12)
+			{
+				return false;
+			}
+			ColorInfo.chromaSubsampling = (b >> 1) & 7U;
+			if (ColorInfo.chromaSubsampling > 3)
+			{
+				return false;
+			}
+			ColorInfo.videoFullRangeFlag = b & 1U;
+			ByteReader.ReadByte(ColorInfo.colourPrimaries);
+			ByteReader.ReadByte(ColorInfo.transferCharacteristics);
+			ByteReader.ReadByte(ColorInfo.matrixCoefficients);
+
+			uint16 csdSize;
+			ByteReader.ReadByte(csdSize);
+			// CSD?
+			if (csdSize && ByteReader.BytesRemaining() >= csdSize)
+			{
+				CSD.Reserve(csdSize);
+				CSD.SetNumUninitialized(csdSize);
+				ByteReader.ReadBytes(CSD.GetData(), csdSize);
+			}
+			return true;
+		}
+
+
+
+
 
 		bool GetVP9SuperframeSizes(TArray<uint32>& OutSizes, const void* Data, int64 Size)
 		{

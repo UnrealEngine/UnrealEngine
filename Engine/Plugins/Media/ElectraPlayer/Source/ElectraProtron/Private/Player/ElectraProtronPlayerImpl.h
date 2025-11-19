@@ -341,6 +341,14 @@ private:
 		TArray<TWeakPtr<FTrackInfo, ESPMode::ThreadSafe>> IsReferencedByTracks;
 		ElectraProtronUtils::FCodecInfo CodecInfo;
 		FString HumanReadableCodecFormat;
+		struct FDecoderProviderInfo
+		{
+			FString Name;
+			FString Version;
+			FString Implementation;
+			FString Vendor;
+		};
+		FDecoderProviderInfo DecoderProviderInfo;
 		TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
 		TSharedPtr<Electra::UtilitiesMP4::FMP4Track, ESPMode::ThreadSafe> MP4Track;
 		TWeakPtr<FTrackInfo, ESPMode::ThreadSafe> ReferencedTimecodeTrack;

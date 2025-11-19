@@ -11,7 +11,7 @@
 #include "libav_Decoder_VP8.h"
 #include "libav_Decoder_VP9.h"
 
-class FVPxVideoDecoderFactoryLinux : public IElectraCodecFactory
+class FVPxVideoDecoderFactoryLinux : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FVPxVideoDecoderFactoryLinux()
@@ -84,6 +84,16 @@ public:
 		return IElectraVideoDecoderVPx_Linux::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libav")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 };
 
 

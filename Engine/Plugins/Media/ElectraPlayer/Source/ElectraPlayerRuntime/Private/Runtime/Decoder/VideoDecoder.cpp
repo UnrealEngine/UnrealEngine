@@ -12,6 +12,7 @@
 #include "Decoder/VideoDecoder.h"
 #include "OutputHandler.h"
 #include "Player/PlayerSessionServices.h"
+#include "Player/AdaptivePlayerMetadataKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/StringHelpers.h"
 #include "SynchronizedClock.h"
@@ -1489,6 +1490,10 @@ void FVideoDecoderImpl::WorkerThread()
 		if (DecoderFactory.IsValid())
 		{
 			DecoderFactory->GetConfigurationOptions(DecoderConfigOptions);
+			if (SessionServices)
+			{
+				SessionServices->GetMediaInfoDictionary().Set(MediaInfoVideoDecoderProvider, FVariantValue(DecoderFactory->GetProviderInformation().GetName()));
+			}
 		}
 	}
 

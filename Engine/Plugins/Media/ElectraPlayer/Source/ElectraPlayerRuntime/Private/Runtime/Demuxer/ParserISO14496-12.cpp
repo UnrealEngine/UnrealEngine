@@ -8023,6 +8023,7 @@ namespace Electra
 							}
 						}
 					}
+					CodecInformation.UpdateFromExtraBoxes();
 
 					if (PlayerSession)
 					{
@@ -8083,6 +8084,7 @@ namespace Electra
 							}
 						}
 					}
+					CodecInformation.UpdateFromExtraBoxes();
 
 					if (PlayerSession)
 					{

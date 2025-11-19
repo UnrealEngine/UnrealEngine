@@ -2,6 +2,7 @@
 
 #include "ElectraDecodersUtils.h"
 #include "Utilities/UtilitiesMP4.h"
+#include "Utils/Google/ElectraUtilsVPxVideo.h"
 
 
 namespace ElectraDecodersUtil
@@ -210,11 +211,16 @@ bool ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			{
 				return false;
 			}
-
-			OutInfo.Profile = InvpcCBox[4];
-			OutInfo.Level = InvpcCBox[5];
-			OutInfo.NumBitsLuma = InvpcCBox[6] >> 4;
-			return true;
+			ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord dcr;
+			if (dcr.Parse(8, MakeConstArrayView<const uint8>(InvpcCBox.GetData() + 4, InvpcCBox.Num() - 4)))
+			{
+				OutInfo.Profile = dcr.GetProfile();
+				OutInfo.Level = dcr.GetLevel();
+				OutInfo.NumBitsLuma = dcr.GetBitDepth();
+				OutInfo.Extras.Emplace<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>(dcr.GetColorInfo());
+				return true;
+			}
+			return false;
 		}
 		if (oti.Len() > 4)
 		{
@@ -241,6 +247,7 @@ bool ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 				OutInfo.Profile = Components[0];
 				OutInfo.Level = Components[1];
 				OutInfo.NumBitsLuma = Components[2];
+				OutInfo.Extras.Emplace<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>(VPxVideo::FVPCodecConfigurationRecord::FColorInfo());
 				return true;
 			}
 		}
@@ -252,6 +259,18 @@ bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 {
 	if (InCodecFormat.StartsWith("vp09") || InCodecFormat.StartsWith("vp9"))
 	{
+		auto BuildRFC6381 = [&]() -> FString
+		{
+			VPxVideo::FVPCodecConfigurationRecord::FColorInfo& Col = OutInfo.Extras.Get<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
+			FString rfc(FString::Printf(TEXT("vp09.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"), OutInfo.Profile, OutInfo.Level, OutInfo.NumBitsLuma,
+				Col.chromaSubsampling, Col.colourPrimaries, Col.transferCharacteristics, Col.matrixCoefficients, Col.videoFullRangeFlag));
+			if (rfc.EndsWith(TEXT(".01.01.01.01.00")))
+			{
+				rfc.LeftChopInline(15);
+			}
+			return rfc;
+		};
+
 		FString oti = InCodecFormat;
 		OutInfo.Codec = TEXT("vp9");
 		OutInfo.Codec4CC = Make4CC('v','p','0','9');
@@ -262,16 +281,17 @@ bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			{
 				return false;
 			}
-
-			OutInfo.Extras[0] = OutInfo.Profile = InvpcCBox[4];
-			OutInfo.Extras[1] = OutInfo.Level = InvpcCBox[5];
-			OutInfo.Extras[2] = OutInfo.NumBitsLuma = InvpcCBox[6] >> 4;
-			OutInfo.Extras[3] = (InvpcCBox[6] >> 1) & 7;
-			OutInfo.Extras[4] = InvpcCBox[7];
-			OutInfo.Extras[5] = InvpcCBox[8];
-			OutInfo.Extras[6] = InvpcCBox[9];
-			OutInfo.Extras[7] = InvpcCBox[6] & 1;
-			return true;
+			ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord dcr;
+			if (dcr.Parse(9, MakeConstArrayView<const uint8>(InvpcCBox.GetData() + 4, InvpcCBox.Num() - 4)))
+			{
+				OutInfo.Profile = dcr.GetProfile();
+				OutInfo.Level = dcr.GetLevel();
+				OutInfo.NumBitsLuma = dcr.GetBitDepth();
+				OutInfo.Extras.Emplace<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>(dcr.GetColorInfo());
+				OutInfo.RFC6381 = BuildRFC6381();
+				return true;
+			}
+			return false;
 		}
 		if (oti.Len() > 4)
 		{
@@ -295,14 +315,20 @@ bool ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 						break;
 					}
 				}
-				OutInfo.Extras[0] = OutInfo.Profile = Components[0];
-				OutInfo.Extras[1] = OutInfo.Level = Components[1];
-				OutInfo.Extras[2] = OutInfo.NumBitsLuma = Components[2];
-				OutInfo.Extras[3] = Components[3];
-				OutInfo.Extras[4] = Components[4];
-				OutInfo.Extras[5] = Components[5];
-				OutInfo.Extras[6] = Components[6];
-				OutInfo.Extras[7] = Components[7];
+				OutInfo.Profile = Components[0];
+				OutInfo.Level = Components[1];
+				OutInfo.NumBitsLuma = Components[2];
+				OutInfo.Extras.Emplace<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>(VPxVideo::FVPCodecConfigurationRecord::FColorInfo());
+				if (NumComponents > 3)
+				{
+					VPxVideo::FVPCodecConfigurationRecord::FColorInfo& ci = OutInfo.Extras.Get<VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
+					ci.chromaSubsampling = (uint8) Components[3];
+					ci.colourPrimaries = (uint8) Components[4];
+					ci.transferCharacteristics  = (uint8) Components[5];
+					ci.matrixCoefficients = (uint8) Components[6];
+					ci.videoFullRangeFlag = (uint8) Components[7];
+				}
+				OutInfo.RFC6381 = BuildRFC6381();
 				return true;
 			}
 		}
@@ -314,6 +340,18 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 {
 	if (InCodecFormat.StartsWith("av01"))
 	{
+		auto BuildRFC6381 = [&]() -> FString
+		{
+			AV1Video::FAV1CodecConfigurationRecord::FColorInfo& Col = OutInfo.Extras.Get<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>();
+			FString rfc(FString::Printf(TEXT("av01.%d.%02d%c.%02d.%d.%d%d%d.%02d.%02d.%02d.%d"), OutInfo.Profile, OutInfo.Level, OutInfo.Tier?TCHAR('H'):TCHAR('M'), OutInfo.NumBitsLuma,
+				Col.monochrome, Col.chromaSubsamplingX, Col.chromaSubsamplingY, Col.chromaSamplingPosition,	Col.colorPrimaries, Col.transferCharacteristics, Col.matrixCoefficients, Col.videoFullRangeFlag));
+			if (rfc.EndsWith(TEXT(".0.110.01.01.01.0")))
+			{
+				rfc.LeftChopInline(17);
+			}
+			return rfc;
+		};
+
 		FString oti = InCodecFormat;
 		OutInfo.Codec = TEXT("av1");
 		OutInfo.Codec4CC = Make4CC('a','v','0','1');
@@ -324,32 +362,17 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			{
 				return false;
 			}
-			auto high_bitdepth = [&]() -> bool { return (Inav1CBox[2] & 0x40) == 0x40; };
-			auto twelve_bit = [&]() -> bool { return (Inav1CBox[2] & 0x20) == 0x20; };
 
-			OutInfo.Extras[0] = OutInfo.Profile = Inav1CBox[1] >> 5;	// profile
-			OutInfo.Extras[1] = OutInfo.Level = Inav1CBox[1] & 31;		// level
-			OutInfo.Extras[2] = OutInfo.Tier = Inav1CBox[2] >> 7;		// tier
-			uint8 NumBitsLuma = 8;
-			if (OutInfo.Profile == 2 && high_bitdepth())
+			ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord dcr;
+			if (!dcr.Parse(MakeConstArrayView<const uint8>(Inav1CBox.GetData(), Inav1CBox.Num())))
 			{
-				NumBitsLuma = twelve_bit() ? 12 : 10;
+				return false;
 			}
-			else if (OutInfo.Profile <= 2)
-			{
-				NumBitsLuma = high_bitdepth() ? 10 : 8;
-			}
-			OutInfo.Extras[3] = OutInfo.NumBitsLuma = NumBitsLuma;		// bitDepth
-			OutInfo.Extras[4] = (Inav1CBox[2] >> 4) & 1;				// monochrome
-			OutInfo.Extras[5] = (Inav1CBox[2] >> 3) & 1;				// chromaSubsamplingX
-			OutInfo.Extras[6] = (Inav1CBox[2] >> 2) & 1;				// chromaSubsamplingY
-			OutInfo.Extras[7] = (Inav1CBox[2]) & 3;						// chromaSamplePosition
-			// Use defaults for values that have to come in from a 'colr' box.
-			OutInfo.Extras[8] = 1;										// colorPrimaries
-			OutInfo.Extras[9] = 1;										// transferCharacteristics
-			OutInfo.Extras[10] = 1;										// matrixCoefficients
-			OutInfo.Extras[11] = 0;										// videoFullRangeFlag
-
+			OutInfo.Profile = dcr.GetProfile();
+			OutInfo.Level = dcr.GetLevel();
+			OutInfo.Tier = dcr.GetTier();
+			OutInfo.NumBitsLuma = dcr.GetBitDepth();
+			OutInfo.Extras.Emplace<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>(dcr.GetColorInfo());
 			// Is a 'colr' box provided? And does it contain the mandated 'nclx' box?
 			Electra::UtilitiesMP4::FMP4AtomReader boxReader(IncolrBox);
 			uint32 Type;
@@ -359,12 +382,14 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 				uint8 video_full_range_flag = 0;
 				if (boxReader.Read(colour_primaries) && boxReader.Read(transfer_characteristics) && boxReader.Read(matrix_coeffs) && boxReader.Read(video_full_range_flag))
 				{
-					OutInfo.Extras[8] = colour_primaries;
-					OutInfo.Extras[9] = transfer_characteristics;
-					OutInfo.Extras[10] = matrix_coeffs;
-					OutInfo.Extras[11] = video_full_range_flag;
+					AV1Video::FAV1CodecConfigurationRecord::FColorInfo& ci = OutInfo.Extras.Get<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>();
+					ci.colorPrimaries = colour_primaries;
+					ci.transferCharacteristics = transfer_characteristics;
+					ci.matrixCoefficients = matrix_coeffs;
+					ci.videoFullRangeFlag = video_full_range_flag;
 				}
 			}
+			OutInfo.RFC6381 = BuildRFC6381();
 			return true;
 		}
 		if (oti.Len() > 4)
@@ -374,15 +399,8 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			// Profile, level, tier and bitdepth are required.
 			if (Parts.Num() >= 4)
 			{
-				// Set defaults
-				OutInfo.Extras[4] = 0;			// monochrome
-				OutInfo.Extras[5] = 1;			// chromaSubsamplingX
-				OutInfo.Extras[6] = 1;			// chromaSubsamplingY
-				OutInfo.Extras[7] = 0;			// chromaSamplingPosition
-				OutInfo.Extras[8] = 1;			// colorPrimaries
-				OutInfo.Extras[9] = 1;			// transferCharacteristics
-				OutInfo.Extras[10] = 1;			// matrixCoefficients
-				OutInfo.Extras[11] = 0;			// videoFullRangeFlag
+				OutInfo.Extras.Emplace<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>(AV1Video::FAV1CodecConfigurationRecord::FColorInfo());
+				AV1Video::FAV1CodecConfigurationRecord::FColorInfo& ci = OutInfo.Extras.Get<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>();
 				for(int32 i=1; i<Parts.Num(); ++i)
 				{
 					switch(i)
@@ -390,8 +408,11 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 						case 1:
 						{
 							// Profile. Has to be a single digit.
+							if (Parts[i].Len() > 1)
+							{
+								return false;
+							}
 							LexFromString(OutInfo.Profile, *Parts[i]);
-							OutInfo.Extras[0] = OutInfo.Profile;
 							break;
 						}
 						case 2:
@@ -401,17 +422,19 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 							{
 								return false;
 							}
-							OutInfo.Extras[2] = OutInfo.Tier = Parts[i][2]==TCHAR('H') || Parts[i][2]==TCHAR('h') ? 1 : 0;
+							OutInfo.Tier = Parts[i][2]==TCHAR('H') || Parts[i][2]==TCHAR('h') ? 1 : 0;
 							Parts[i].LeftChopInline(1);
 							LexFromString(OutInfo.Level, *Parts[i]);
-							OutInfo.Extras[1] = OutInfo.Level;
 							break;
 						}
 						case 3:
 						{
 							// Bitdepth, 2 digits
+							if (Parts[i].Len() != 2)
+							{
+								return false;
+							}
 							LexFromString(OutInfo.NumBitsLuma, *Parts[i]);
-							OutInfo.Extras[3] = OutInfo.NumBitsLuma;
 							break;
 						}
 						/*
@@ -422,7 +445,11 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 						case 4:
 						{
 							// Monochrome, 1 digit
-							LexFromString(OutInfo.Extras[4], *Parts[i]);
+							if (Parts[i].Len() != 1)
+							{
+								return true;
+							}
+							LexFromString(ci.monochrome, *Parts[i]);
 							break;
 						}
 						case 5:
@@ -432,33 +459,49 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 							{
 								return true;
 							}
-							if (FChar::IsDigit(Parts[i][0])) OutInfo.Extras[5] = Parts[i][0]-TCHAR('0'); else return true;
-							if (FChar::IsDigit(Parts[i][1])) OutInfo.Extras[6] = Parts[i][1]-TCHAR('0'); else return true;
-							if (FChar::IsDigit(Parts[i][2])) OutInfo.Extras[7] = Parts[i][2]-TCHAR('0'); else return true;
+							if (FChar::IsDigit(Parts[i][0])) ci.chromaSubsamplingX = Parts[i][0]-TCHAR('0'); else return true;
+							if (FChar::IsDigit(Parts[i][1])) ci.chromaSubsamplingY = Parts[i][1]-TCHAR('0'); else return true;
+							if (FChar::IsDigit(Parts[i][2])) ci.chromaSamplingPosition = Parts[i][2]-TCHAR('0'); else return true;
 							break;
 						}
 						case 6:
 						{
 							// colorPrimaries.
-							LexFromString(OutInfo.Extras[8], *Parts[i]);
+							if (Parts[i].Len() != 2)
+							{
+								return false;
+							}
+							LexFromString(ci.colorPrimaries, *Parts[i]);
 							break;
 						}
 						case 7:
 						{
 							// transferCharacteristics.
-							LexFromString(OutInfo.Extras[9], *Parts[i]);
+							if (Parts[i].Len() != 2)
+							{
+								return false;
+							}
+							LexFromString(ci.transferCharacteristics, *Parts[i]);
 							break;
 						}
 						case 8:
 						{
 							// matrixCoefficients.
-							LexFromString(OutInfo.Extras[10], *Parts[i]);
+							if (Parts[i].Len() != 2)
+							{
+								return false;
+							}
+							LexFromString(ci.matrixCoefficients, *Parts[i]);
 							break;
 						}
 						case 9:
 						{
 							// videoFullRangeFlag.
-							LexFromString(OutInfo.Extras[11], *Parts[i]);
+							if (Parts[i].Len() != 1)
+							{
+								return false;
+							}
+							LexFromString(ci.videoFullRangeFlag, *Parts[i]);
 							break;
 						}
 						default:
@@ -467,6 +510,7 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 						}
 					}
 				}
+				OutInfo.RFC6381 = BuildRFC6381();
 				return true;
 			}
 		}

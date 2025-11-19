@@ -10,7 +10,7 @@
 #include "libav_Decoder_Common.h"
 #include "libav_Decoder_H264.h"
 
-class FH264VideoDecoderFactoryLinux : public IElectraCodecFactory
+class FH264VideoDecoderFactoryLinux : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FH264VideoDecoderFactoryLinux()
@@ -96,6 +96,16 @@ public:
 		return IElectraVideoDecoderH264_Linux::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libav")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 };
 
 

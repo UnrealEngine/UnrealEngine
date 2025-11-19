@@ -281,11 +281,6 @@ public:
 	{ }
 
 private:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	static void HapDecodeCallback(HapDecodeWorkFunction InFunction, void* InParameter, unsigned int InCount, void* InInfo)
 	{
 		for(unsigned int i=0; i<InCount; ++i)
@@ -329,14 +324,9 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FHAPVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FHAPVideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FHAPVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FHAPVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	virtual ~FHAPVideoDecoderElectraFactory()
 	{ }
 
@@ -353,32 +343,32 @@ public:
 		}
 		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
 		{
-			case Make4CC('H','a','p','1'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','1'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap"))));
 				break;
 			}
-			case Make4CC('H','a','p','5'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','5'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap Alpha"))));
 				break;
 			}
-			case Make4CC('H','a','p','Y'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','Y'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap Q"))));
 				break;
 			}
-			case Make4CC('H','a','p','M'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','M'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap Q Alpha"))));
 				break;
 			}
-			case Make4CC('H','a','p','7'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','7'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap R"))));
 				break;
 			}
-			case Make4CC('H','a','p','H'):
+			case ElectraDecodersUtil::Make4CC('H','a','p','H'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Hap HDR"))));
 				break;
@@ -401,6 +391,17 @@ public:
 	{
 		return MakeShared<FVideoDecoderHAPElectra, ESPMode::ThreadSafe>(InOptions);
 	}
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("HAPlib")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 
 	static TSharedPtr<FHAPVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;
@@ -448,8 +449,8 @@ FVideoDecoderHAPElectra::FVideoDecoderHAPElectra(const TMap<FString, FVariant>& 
 
 	switch(Codec4CC)
 	{
-		case Make4CC('H','a','p','1'):
-		case Make4CC('H','a','p','A'):
+		case ElectraDecodersUtil::Make4CC('H','a','p','1'):
+		case ElectraDecodersUtil::Make4CC('H','a','p','A'):
 		{
 			InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Color].AllocSize = DecodedWidth * DecodedHeight / 2;
 			InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Alpha].AllocSize = DecodedWidth * DecodedHeight / 2;
@@ -457,8 +458,8 @@ FVideoDecoderHAPElectra::FVideoDecoderHAPElectra(const TMap<FString, FVariant>& 
 			InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Alpha].AllocBlockSize = 8;
 			break;
 		}
-		case Make4CC('H','a','p','Y'):
-		case Make4CC('H','a','p','5'):
+		case ElectraDecodersUtil::Make4CC('H','a','p','Y'):
+		case ElectraDecodersUtil::Make4CC('H','a','p','5'):
 		{
 			InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Color].AllocSize = DecodedWidth * DecodedHeight;
 			InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Alpha].AllocSize = DecodedWidth * DecodedHeight;

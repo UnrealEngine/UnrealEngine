@@ -306,11 +306,17 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FAV1VideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FAV1VideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FAV1VideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FAV1VideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FAV1VideoDecoderElectraFactory()
 	{ }
+
+	FAV1VideoDecoderElectraFactory()
+	{
+		LibVersion = ANSI_TO_TCHAR(dav1d_version()); 
+	}
+
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
 		OutCodecFactories.Add(AsShared());
@@ -343,6 +349,18 @@ public:
 		return MakeShared<FVideoDecoderAV1Electra, ESPMode::ThreadSafe>(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libdav1d")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibVersion;
 	static TSharedPtr<FAV1VideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
 };
 TSharedPtr<FAV1VideoDecoderElectraFactory, ESPMode::ThreadSafe> FAV1VideoDecoderElectraFactory::Self;

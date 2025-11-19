@@ -12,6 +12,7 @@
 #include "Decoder/AudioDecoder.h"
 #include "OutputHandler.h"
 #include "Player/PlayerSessionServices.h"
+#include "Player/AdaptivePlayerMetadataKeynames.h"
 #include "Utilities/Utilities.h"
 #include "Utilities/StringHelpers.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
@@ -489,6 +490,11 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 	{
 		return PostError(-2, TEXT("No decoder factory found to create an audio decoder"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
+	if (SessionServices)
+	{
+		SessionServices->GetMediaInfoDictionary().Set(MediaInfoAudioDecoderProvider, FVariantValue(Factory->GetProviderInformation().GetName()));
+	}
+
 	DecoderInstance = Factory->CreateDecoderForFormat(Format, AddtlCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{

@@ -466,8 +466,6 @@ public:
 };
 
 
-#define MAKE_4CC(a,b,c,d) (((uint32)a << 24) | ((uint32)b << 16) | ((uint32)c << 8) | ((uint32)d))
-
 class FVideoDecoderNVDECElectra : public FNVDECMethods, public IElectraDecoder
 {
 public:
@@ -505,22 +503,22 @@ public:
 		GetFeatures(DecoderFeatures);
 		switch(Codec4CC)
 		{
-			case MAKE_4CC('a','v','c','1'):
-			case MAKE_4CC('a','v','c','3'):
+			case ElectraDecodersUtil::Make4CC('a','v','c','1'):
+			case ElectraDecodersUtil::Make4CC('a','v','c','3'):
 			{
 				return FElectraDecoderBitstreamProcessorH264::Create(DecoderFeatures, InitialCreationOptions);
 			}
-			case MAKE_4CC('h','v','c','1'):
-			case MAKE_4CC('h','e','v','1'):
+			case ElectraDecodersUtil::Make4CC('h','v','c','1'):
+			case ElectraDecodersUtil::Make4CC('h','e','v','1'):
 			{
 				return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
 			}
-			case MAKE_4CC('v','p','0','8'):
-			case MAKE_4CC('v','p','0','9'):
+			case ElectraDecodersUtil::Make4CC('v','p','0','8'):
+			case ElectraDecodersUtil::Make4CC('v','p','0','9'):
 			{
 				return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCreationOptions);
 			}
-			case MAKE_4CC('a','v','0','1'):
+			case ElectraDecodersUtil::Make4CC('a','v','0','1'):
 			{
 				return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCreationOptions);
 			}
@@ -629,7 +627,7 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FNVDECElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FNVDECElectraFactory, ESPMode::ThreadSafe>
+class FNVDECElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FNVDECElectraFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FNVDECElectraFactory()
@@ -723,8 +721,10 @@ public:
 		}
 		else if (ElectraDecodersUtil::ParseCodecVP9(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
 		{
+			check(ci.Extras.IsType<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>());
+			const ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
 			// Only 4:2:0 chroma subsampling
-			if (ci.Extras[3] != 0 && ci.Extras[3] != 1)
+			if (Col.chromaSubsampling != 0 && Col.chromaSubsampling != 1)
 			{
 				return 0;
 			}
@@ -767,22 +767,24 @@ public:
 		}
 		SupportedFormatsLock.Unlock();
 
-		if (Result == CUDA_SUCCESS && decCaps.bIsSupported)
+		if (Result == CUDA_SUCCESS)
 		{
-			if (Width && (Width < decCaps.nMinWidth || Width > decCaps.nMaxWidth))
+			if (decCaps.bIsSupported)
 			{
-				return 0;
+				if ((Width && (Width < decCaps.nMinWidth || Width > decCaps.nMaxWidth)) ||
+					(Height && (Height < decCaps.nMinHeight || Height > decCaps.nMaxHeight)) ||
+					((Width >> 4) * (Height >> 4) > decCaps.nMaxMBCount))
+				{
+					UE_LOG(LogNVDECElectraDecoder, VeryVerbose, TEXT("NVDEC does not support decoding of \"%s\" at %u*%u on your GPU"), *ci.RFC6381, Width, Height);
+					return 0;
+				}
+				// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
+				return 100;
 			}
-			if (Height && (Height < decCaps.nMinHeight || Height > decCaps.nMaxHeight))
+			else
 			{
-				return 0;
+				UE_LOG(LogNVDECElectraDecoder, VeryVerbose, TEXT("NVDEC does not support decoding of \"%s\" on your GPU"), *ci.RFC6381);
 			}
-			if ((Width >> 4) * (Height >> 4) > decCaps.nMaxMBCount)
-			{
-				return 0;
-			}
-			// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
-			return 100;
 		}
 		return 0;
 	}
@@ -801,6 +803,18 @@ public:
 		UE_LOG(LogNVDECElectraDecoder, Verbose, TEXT("Created an NVDEC decoder."));
 		return MakeShared<FVideoDecoderNVDECElectra, ESPMode::ThreadSafe>(CudaContext, InCodecFormat, InOptions);
 	}
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("NVDEC")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString(TEXT("Nvidia"))); }
+
 
 	void SetCUDAContext(CUcontext InContext)
 	{
@@ -827,7 +841,7 @@ void FElectraMediaNVDECDecoder::Startup()
 	// Check minimum driver version.
 	if (!IsRHIDeviceNVIDIA())
 	{
-		UE_LOG(LogNVDECElectraDecoder, Warning, TEXT("RHI device is not from NVIDIA, cannot use NVDEC acceleration."));
+		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("RHI device is not from NVIDIA, cannot use NVDEC acceleration."));
 		return;
 	}
 	const TCHAR* const MinimumDriverVersion = TEXT("531.61");
@@ -835,13 +849,13 @@ void FElectraMediaNVDECDecoder::Startup()
 
 	if (FDriverVersion(GRHIAdapterUserDriverVersion) < FDriverVersion(FString(MinimumDriverVersion)))
 	{
-		UE_LOG(LogNVDECElectraDecoder, Warning, TEXT("Driver version %s is older than minimum required %s. Cannot use NVDEC acceleration, please update your drivers."), *GRHIAdapterUserDriverVersion, MinimumDriverVersion);
+		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("Driver version %s is older than minimum required %s. Cannot use NVDEC acceleration, please update your drivers."), *GRHIAdapterUserDriverVersion, MinimumDriverVersion);
 		return;
 	}
 	void* DllHandle = FPlatformProcess::GetDllHandle(DllName);
 	if (!DllHandle)
 	{
-		UE_LOG(LogNVDECElectraDecoder, Warning, TEXT("Failed to get NVDEC DLL handle from %s. Cannot use NVDEC acceleration"), DllName);
+		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("Failed to get NVDEC DLL handle from %s. Cannot use NVDEC acceleration"), DllName);
 		return;
 	}
 	if (!INVDECMethods::Initialize(DllHandle))
@@ -870,7 +884,7 @@ void FElectraMediaNVDECDecoder::Startup()
 	}
 	else
 	{
-		UE_LOG(LogNVDECElectraDecoder, Warning, TEXT("CUDA is not available, cannot use NVDEC acceleration"));
+		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("CUDA is not available, cannot use NVDEC acceleration"));
 	}
 #endif
 }
@@ -1165,29 +1179,29 @@ bool FVideoDecoderNVDECElectra::InternalDecoderCreate(const FInputAccessUnit& In
 	CUVIDPARSERPARAMS pp {};
 	switch(Codec4CC)
 	{
-		case MAKE_4CC('a','v','c','1'):
-		case MAKE_4CC('a','v','c','3'):
+		case ElectraDecodersUtil::Make4CC('a','v','c','1'):
+		case ElectraDecodersUtil::Make4CC('a','v','c','3'):
 		{
 			pp.CodecType = cudaVideoCodec_H264;
 			break;
 		}
-		case MAKE_4CC('h','v','c','1'):
-		case MAKE_4CC('h','e','v','1'):
+		case ElectraDecodersUtil::Make4CC('h','v','c','1'):
+		case ElectraDecodersUtil::Make4CC('h','e','v','1'):
 		{
 			pp.CodecType = cudaVideoCodec_HEVC;
 			break;
 		}
-		case MAKE_4CC('v','p','0','8'):
+		case ElectraDecodersUtil::Make4CC('v','p','0','8'):
 		{
 			pp.CodecType = cudaVideoCodec_VP8;
 			break;
 		}
-		case MAKE_4CC('v','p','0','9'):
+		case ElectraDecodersUtil::Make4CC('v','p','0','9'):
 		{
 			pp.CodecType = cudaVideoCodec_VP9;
 			break;
 		}
-		case MAKE_4CC('a','v','0','1'):
+		case ElectraDecodersUtil::Make4CC('a','v','0','1'):
 		{
 			pp.CodecType = cudaVideoCodec_AV1;
 			pp.bAnnexb = 0;
@@ -1505,7 +1519,7 @@ FVideoDecoderNVDECElectra::EConvertResult FVideoDecoderNVDECElectra::ConvertDeco
 	{
 		// It is possible that with VP9 we get more than one output corresponding to the same
 		// input access unit (and thus PTS) if the AU contains a superframe.
-		if (Codec4CC == MAKE_4CC('v','p','0','9'))
+		if (Codec4CC == ElectraDecodersUtil::Make4CC('v','p','0','9'))
 		{
 			// We cannot return more than one frame to the upper level and thus need to ignore this frame.
 			return EConvertResult::Success;

@@ -386,7 +386,7 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FProResVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FProResVideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FProResVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FProResVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
 	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
@@ -468,6 +468,17 @@ public:
 	{
 		return MakeShared<FVideoDecoderProResElectra, ESPMode::ThreadSafe>(InOptions);
 	}
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("ProResLib")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString(TEXT("Apple"))); }
 
 	static TSharedPtr<FProResVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;

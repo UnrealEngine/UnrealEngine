@@ -929,6 +929,55 @@ namespace Electra
 
 /****************************************************************************************************************************************************/
 
+		struct FMP4BoxVPCC::FParsed
+		{
+			TConstArrayView<uint8> VPCodecConfigurationRecord;
+			uint32 Flags = 0;
+			uint8 Version = 0;
+		};
+		void FMP4BoxVPCC::ParseIfRequired()
+		{
+			if (Parsed.IsValid())
+			{
+				return;
+			}
+			Parsed = MakePimpl<FParsed>();
+			FMP4AtomReader ar(BoxInfo.Data);
+			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+			Parsed->VPCodecConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
+		}
+
+		TConstArrayView<uint8> FMP4BoxVPCC::GetVPCodecConfigurationRecord()
+		{
+			ParseIfRequired();
+			return Parsed->VPCodecConfigurationRecord;
+		}
+
+/****************************************************************************************************************************************************/
+
+		struct FMP4BoxAV1C::FParsed
+		{
+			TConstArrayView<uint8> AV1CodecConfigurationRecord;
+		};
+		void FMP4BoxAV1C::ParseIfRequired()
+		{
+			if (Parsed.IsValid())
+			{
+				return;
+			}
+			Parsed = MakePimpl<FParsed>();
+			FMP4AtomReader ar(BoxInfo.Data);
+			Parsed->AV1CodecConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
+		}
+
+		TConstArrayView<uint8> FMP4BoxAV1C::GetAV1CodecConfigurationRecord()
+		{
+			ParseIfRequired();
+			return Parsed->AV1CodecConfigurationRecord;
+		}
+
+/****************************************************************************************************************************************************/
+
 		struct FMP4BoxDVCC::FParsed
 		{
 			TConstArrayView<uint8> DOVIDecoderConfigurationRecord;
@@ -1040,29 +1089,6 @@ namespace Electra
 		{
 			ParseIfRequired();
 			return Parsed->OpusSpecificBox;
-		}
-
-/****************************************************************************************************************************************************/
-
-		struct FMP4BoxVPCC::FParsed
-		{
-			TConstArrayView<uint8> VPCodecConfigurationBox;
-		};
-		void FMP4BoxVPCC::ParseIfRequired()
-		{
-			if (Parsed.IsValid())
-			{
-				return;
-			}
-			Parsed = MakePimpl<FParsed>();
-			FMP4AtomReader ar(BoxInfo.Data);
-			Parsed->VPCodecConfigurationBox = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
-		}
-
-		TConstArrayView<uint8> FMP4BoxVPCC::GetVPCodecConfigurationBox()
-		{
-			ParseIfRequired();
-			return Parsed->VPCodecConfigurationBox;
 		}
 
 /****************************************************************************************************************************************************/
@@ -2559,6 +2585,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('d','f','L','a'), &FMP4BoxDFLA::Create);
 			FactoryMap.Add(MakeBoxAtom('d','O','p','s'), &FMP4BoxDOPS::Create);
 			FactoryMap.Add(MakeBoxAtom('v','p','c','C'), &FMP4BoxVPCC::Create);
+			FactoryMap.Add(MakeBoxAtom('a','v','1','C'), &FMP4BoxAV1C::Create);
 		}
 		TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> FMP4BoxFactory::Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 		{

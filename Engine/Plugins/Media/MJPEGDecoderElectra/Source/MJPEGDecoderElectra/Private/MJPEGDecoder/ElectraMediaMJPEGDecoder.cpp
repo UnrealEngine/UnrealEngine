@@ -250,11 +250,6 @@ public:
 	{ }
 
 private:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	bool PostError(int32 ApiReturnValue, FString Message, int32 Code);
 
 
@@ -277,14 +272,9 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FMJPEGVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FMJPEGVideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FMJPEGVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FMJPEGVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	virtual ~FMJPEGVideoDecoderElectraFactory()
 	{ }
 
@@ -301,7 +291,7 @@ public:
 		}
 		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
 		{
-			case Make4CC('j','p','e','g'):
+			case ElectraDecodersUtil::Make4CC('j','p','e','g'):
 			{
 				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("MotionJPEG"))));
 				break;
@@ -324,6 +314,17 @@ public:
 	{
 		return MakeShared<FVideoDecoderMJPEGElectra, ESPMode::ThreadSafe>(InOptions);
 	}
+
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("ImageWrapper")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 
 	static TSharedPtr<FMJPEGVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;

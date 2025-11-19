@@ -6,19 +6,12 @@
 #include "Utilities/Utilities.h"
 #include "ElectraDecodersUtils.h"
 
+
 namespace Electra
 {
 
 	namespace
 	{
-		static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-		{
-			return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-		}
-		static constexpr uint32 Make4CC(const uint32 FourCC)
-		{
-			return Make4CC((FourCC >> 24) & 255, (FourCC >> 16) & 255, (FourCC >> 8) & 255, FourCC & 255);
-		}
 		FString Printable4CC(const uint32 In4CC)
 		{
 			FString Out;
@@ -50,20 +43,32 @@ namespace Electra
 		switch(GetCodec())
 		{
 			case ECodec::H264:
+			{
 				return FString(TEXT("video/mp4"));
+			}
 			case ECodec::H265:
+			{
 				return FString(TEXT("video/mp4"));
+			}
 			case ECodec::AAC:
+			{
 				return FString(TEXT("audio/mp4"));
+			}
 			case ECodec::EAC3:
+			{
 				return FString(TEXT("audio/mp4"));
+			}
 			case ECodec::WebVTT:
 			case ECodec::TTML:
 			case ECodec::TX3G:
 			case ECodec::OtherSubtitle:
+			{
 				return FString(TEXT("application/mp4"));
+			}
 			default:
+			{
 				return FString(TEXT("application/octet-stream"));
+			}
 		}
 	}
 
@@ -90,7 +95,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::H264;
-			Codec4CC = Make4CC('a','v','c','1');
+			Codec4CC = ElectraDecodersUtil::Make4CC('a','v','c','1');
 			if (CodecOTI.Len() > 3)
 			{
 				// avc 1 or 3 only.
@@ -98,7 +103,7 @@ namespace Electra
 				{
 					return false;
 				}
-				Codec4CC = CodecOTI[3] == TCHAR('1') ? Make4CC('a','v','c','1') : Make4CC('a','v','c','3');
+				Codec4CC = CodecOTI[3] == TCHAR('1') ? ElectraDecodersUtil::Make4CC('a','v','c','1') : ElectraDecodersUtil::Make4CC('a','v','c','3');
 
 				// Profile and level follow?
 				if (CodecOTI.Len() > 5 && CodecOTI[4] == TCHAR('.'))
@@ -148,7 +153,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::H265;
-			Codec4CC = CodecOTI.StartsWith(TEXT("hvc")) ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
+			Codec4CC = CodecOTI.StartsWith(TEXT("hvc")) ? ElectraDecodersUtil::Make4CC('h','v','c','1') : ElectraDecodersUtil::Make4CC('h','e','v','1');
 			int32 DotPos;
 			if (oti.FindChar(TCHAR('.'), DotPos))
 			{
@@ -223,7 +228,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::Video4CC;
-			Codec4CC = CodecOTI[3] == TCHAR('1') ? Make4CC('d','v','h','1') : Make4CC('d','v','h','e');
+			Codec4CC = CodecOTI[3] == TCHAR('1') ? ElectraDecodersUtil::Make4CC('d','v','h','1') : ElectraDecodersUtil::Make4CC('d','v','h','e');
 			return true;
 		}
 		else if (CodecOTI.StartsWith(TEXT("mp4a")))
@@ -231,7 +236,7 @@ namespace Electra
 			StreamType = EStreamType::Audio;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::AAC;
-			Codec4CC = Make4CC('m','p','4','a');
+			Codec4CC = ElectraDecodersUtil::Make4CC('m','p','4','a');
 			// Object and profile follow?
 			if (CodecOTI.Len() > 6 && CodecOTI[4] == TCHAR('.'))
 			{
@@ -253,7 +258,7 @@ namespace Electra
 					if (ProfileValue == 34)
 					{
 						Codec = ECodec::Audio4CC;
-						Codec4CC = Make4CC('m','p','g','a');
+						Codec4CC = ElectraDecodersUtil::Make4CC('m','p','g','a');
 						MimeType = TEXT("audio/mpeg");
 						SetProfile(1);
 						SetProfileLevel(3);
@@ -262,7 +267,7 @@ namespace Electra
 				else if (OT.Equals(TEXT("6b"), ESearchCase::IgnoreCase))
 				{
 					Codec = ECodec::Audio4CC;
-					Codec4CC = Make4CC('m','p','g','a');
+					Codec4CC = ElectraDecodersUtil::Make4CC('m','p','g','a');
 					MimeType = TEXT("audio/mpeg");
 					SetProfile(1);
 					SetProfileLevel(3);
@@ -295,7 +300,7 @@ namespace Electra
 			StreamType = EStreamType::Audio;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::Audio4CC;
-			Codec4CC = Make4CC('O','p','u','s');
+			Codec4CC = ElectraDecodersUtil::Make4CC('O','p','u','s');
 			return true;
 		}
 		else if (CodecOTI.StartsWith(TEXT("vp08")))
@@ -306,7 +311,7 @@ namespace Electra
 				StreamType = EStreamType::Video;
 				CodecSpecifier = CodecOTI;
 				Codec = ECodec::Video4CC;
-				Codec4CC = Make4CC('v','p','0','8');
+				Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','8');
 				SetProfile(ci.Profile);
 				SetProfileLevel(ci.Level);
 				SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp08.%02d.%02d.%02d"), ci.Profile, ci.Level, ci.NumBitsLuma));
@@ -319,7 +324,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::Video4CC;
-			Codec4CC = Make4CC('v','p','0','8');
+			Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','8');
 			SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp08.%02d.%02d.%02d"), 0, 0, 8));
 			return true;
 		}
@@ -328,13 +333,16 @@ namespace Electra
 			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
 			if (ElectraDecodersUtil::ParseCodecVP9(ci, CodecOTI, Extras.GetValue(StreamCodecInformationOptions::VPccBox).SafeGetArray()))
 			{
+				check(ci.Extras.IsType<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>());
+				const ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
 				StreamType = EStreamType::Video;
 				CodecSpecifier = CodecOTI;
 				Codec = ECodec::Video4CC;
-				Codec4CC = Make4CC('v','p','0','9');
+				Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','9');
 				SetProfile(ci.Profile);
 				SetProfileLevel(ci.Level);
-				SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp09.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"), ci.Profile, ci.Level, ci.NumBitsLuma, ci.Extras[3], ci.Extras[4], ci.Extras[5], ci.Extras[6], ci.Extras[7]));
+				check(!ci.RFC6381.IsEmpty());
+				SetCodecSpecifierRFC6381(ci.RFC6381);
 				return true;
 			}
 			return false;
@@ -344,7 +352,7 @@ namespace Electra
 			StreamType = EStreamType::Video;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::Video4CC;
-			Codec4CC = Make4CC('v','p','0','9');
+			Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','9');
 			SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp09.%02d.%02d.%02d"), 0, 0, 8));
 			return true;
 		}
@@ -353,19 +361,17 @@ namespace Electra
 			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
 			if (ElectraDecodersUtil::ParseCodecAV1(ci, CodecOTI, Extras.GetValue(StreamCodecInformationOptions::AV1cBox).SafeGetArray(), Extras.GetValue(StreamCodecInformationOptions::ColrBox).SafeGetArray()))
 			{
+				check(ci.Extras.IsType<ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo>());
+				const ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo>();
 				StreamType = EStreamType::Video;
 				CodecSpecifier = CodecOTI;
 				Codec = ECodec::Video4CC;
-				Codec4CC = Make4CC('a','v','0','1');
+				Codec4CC = ElectraDecodersUtil::Make4CC('a','v','0','1');
 				SetProfile(ci.Profile);
+				SetProfileTier(ci.Tier);
 				SetProfileLevel(ci.Level);
-				FString rfc(FString::Printf(TEXT("av01.%d.%02d%c.%02d.%d.%d%d%d.%02d.%02d.%02d.%d"), ci.Profile, ci.Level, ci.Tier?TCHAR('H'):TCHAR('M'), ci.NumBitsLuma, ci.Extras[4], ci.Extras[5], ci.Extras[6], ci.Extras[7], ci.Extras[8], ci.Extras[9], ci.Extras[10], ci.Extras[11]));
-				// Defaults after the bitdepth are to be omitted.
-				if (rfc.EndsWith(TEXT(".0.110.01.01.01.0")))
-				{
-					rfc.LeftChopInline(17);
-				}
-				SetCodecSpecifierRFC6381(rfc);
+				check(!ci.RFC6381.IsEmpty());
+				SetCodecSpecifierRFC6381(ci.RFC6381);
 				return true;
 			}
 			return false;
@@ -375,7 +381,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::WebVTT;
-			Codec4CC = Make4CC('w','v','t','t');
+			Codec4CC = ElectraDecodersUtil::Make4CC('w','v','t','t');
 			return true;
 		}
 		// This is indicating one of the many TTML variants (eg. IMSC1, SMPTE-TT, EBU-TT) and profiles (eg. stpp.ttml.im1t)
@@ -385,7 +391,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::TTML;
-			Codec4CC = Make4CC('s','t','p','p');
+			Codec4CC = ElectraDecodersUtil::Make4CC('s','t','p','p');
 			return true;
 		}
 		else if (CodecOTI.Equals(TEXT("tx3g")))
@@ -393,7 +399,7 @@ namespace Electra
 			StreamType = EStreamType::Subtitle;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::TX3G;
-			Codec4CC = Make4CC('t','x','3','g');
+			Codec4CC = ElectraDecodersUtil::Make4CC('t','x','3','g');
 			return true;
 		}
 		else
@@ -405,31 +411,79 @@ namespace Electra
 		}
 	}
 
+	void FStreamCodecInformation::UpdateFromExtraBoxes()
+	{
+		switch(GetCodec4CC())
+		{
+			case ElectraDecodersUtil::Make4CC('v','p','0','8'):
+			case ElectraDecodersUtil::Make4CC('v','p','0','9'):
+			{
+				if (Extras.HaveKey(StreamCodecInformationOptions::VPccBox))
+				{
+					ParseFromRFC6381(CodecSpecifier);
+				}
+				break;
+			}
+			case ElectraDecodersUtil::Make4CC('a','v','0','1'):
+			{
+				if (Extras.HaveKey(StreamCodecInformationOptions::AV1cBox))
+				{
+					ParseFromRFC6381(CodecSpecifier);
+				}
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+
 	FString FStreamCodecInformation::GetCodecName() const
 	{
 		switch(Codec)
 		{
 			case FStreamCodecInformation::ECodec::H264:
+			{
 				return FString(TEXT("avc"));
+			}
 			case FStreamCodecInformation::ECodec::H265:
+			{
 				return FString(TEXT("hevc"));
+			}
 			case FStreamCodecInformation::ECodec::AAC:
+			{
 				return FString(TEXT("aac"));
+			}
 			case FStreamCodecInformation::ECodec::EAC3:
+			{
 				return FString(TEXT("eac3"));
+			}
 			case FStreamCodecInformation::ECodec::WebVTT:
+			{
 				return FString(TEXT("wvtt"));
+			}
 			case FStreamCodecInformation::ECodec::TTML:
+			{
 				return FString(TEXT("stpp"));
+			}
 			case FStreamCodecInformation::ECodec::TX3G:
+			{
 				return FString(TEXT("tx3g"));
+			}
 			case FStreamCodecInformation::ECodec::OtherSubtitle:
+			{
 				return FString(TEXT("subt"));
+			}
 			case FStreamCodecInformation::ECodec::Video4CC:
 			case FStreamCodecInformation::ECodec::Audio4CC:
+			{
 				return Printable4CC(Codec4CC);
+			}
 			default:
+			{
 				return FString(TEXT("unknown"));
+			}
 		}
 	}
 
@@ -451,96 +505,107 @@ namespace Electra
 		{
 			case ECodec::H264:
 			{
-				HumanReadableCodecName = TEXT("AVC (H.264)");
-				if (ProfileLevel.Profile == 66)
-				{
-					HumanReadableCodecName.Append(TEXT(", Baseline"));
-				}
-				else if (ProfileLevel.Profile == 77)
-				{
-					HumanReadableCodecName.Append(TEXT(", Main"));
-				}
-				else if (ProfileLevel.Profile == 100)
-				{
-					HumanReadableCodecName.Append(TEXT(", High"));
-				}
-				else
-				{
-					HumanReadableCodecName.Append(TEXT(", Unknown profile"));
-				}
-				HumanReadableCodecName.Append(FString::Printf(TEXT(", level %d.%d"), ProfileLevel.Level/10, ProfileLevel.Level%10));
+				HumanReadableCodecName = TEXT("AVC, ");
+				HumanReadableCodecName.Append(ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet::GetFormatInfo(ProfileLevel.Profile, ProfileLevel.Level, ProfileLevel.Constraints));
 				return true;
 			}
 			case ECodec::H265:
 			{
-				HumanReadableCodecName = TEXT("HEVC (H.265)");
-				if (ProfileLevel.Profile == 1)
-				{
-					HumanReadableCodecName.Append(TEXT(", Main"));
-				}
-				else if (ProfileLevel.Profile == 2)
-				{
-					HumanReadableCodecName.Append(TEXT(", Main10"));
-				}
-				else
-				{
-					HumanReadableCodecName.Append(TEXT(", Unknown profile"));
-				}
-				HumanReadableCodecName.Append(FString::Printf(TEXT(", level %d.%d"), ProfileLevel.Level/30, ProfileLevel.Level%30));
+				HumanReadableCodecName = TEXT("HEVC, ");
+				HumanReadableCodecName.Append(ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet::GetFormatInfo(ProfileLevel.Profile, ProfileLevel.Level, ProfileLevel.Constraints));
 				return true;
 			}
 			case ECodec::Video4CC:
 			{
 				switch(GetCodec4CC())
 				{
-					case Make4CC('v','p','0','8'):
+					case ElectraDecodersUtil::Make4CC('v','p','0','8'):
+					{
 						HumanReadableCodecName = TEXT("VP8");
 						return true;
-					case Make4CC('v','p','0','9'):
-						HumanReadableCodecName = TEXT("VP9");
+					}
+					case ElectraDecodersUtil::Make4CC('v','p','0','9'):
+					{
+						if (ProfileLevel.Level)
+						{
+							HumanReadableCodecName = TEXT("VP9, ");
+							HumanReadableCodecName.Append(ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::GetFormatInfo(ProfileLevel.Profile, ProfileLevel.Level));
+						}
+						else
+						{
+							HumanReadableCodecName = TEXT("VP9");
+						}
 						return true;
-					case Make4CC('a','v','0','1'):
-						HumanReadableCodecName = TEXT("AV1");
+					}
+					case ElectraDecodersUtil::Make4CC('a','v','0','1'):
+					{
+						HumanReadableCodecName = TEXT("AV1, ");
+						HumanReadableCodecName.Append(ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::GetFormatInfo(ProfileLevel.Profile, ProfileLevel.Level));
 						return true;
+					}
 
-					case Make4CC('a','p','c','h'):
+					case ElectraDecodersUtil::Make4CC('a','p','c','h'):
+					{
 						HumanReadableCodecName = TEXT("Apple ProRes 422 High Quality");
 						return true;
-					case Make4CC('a','p','c','n'):
+					}
+					case ElectraDecodersUtil::Make4CC('a','p','c','n'):
+					{
 						HumanReadableCodecName = TEXT("Apple ProRes 422 Standard Definition");
 						return true;
-					case Make4CC('a','p','c','s'):
+					}
+					case ElectraDecodersUtil::Make4CC('a','p','c','s'):
+					{
 						HumanReadableCodecName = TEXT("Apple ProRes 422 LT");
 						return true;
-					case Make4CC('a','p','c','o'):
+					}
+					case ElectraDecodersUtil::Make4CC('a','p','c','o'):
+					{
 						HumanReadableCodecName = TEXT("Apple ProRes 422 Proxy");
 						return true;
-					case Make4CC('a','p','4','h'):
+					}
+					case ElectraDecodersUtil::Make4CC('a','p','4','h'):
+					{
 						HumanReadableCodecName = TEXT("Apple ProRes 4444");
 						return true;
+					}
 
-					case Make4CC('H','a','p','1'):
+					case ElectraDecodersUtil::Make4CC('H','a','p','1'):
+					{
 						HumanReadableCodecName = TEXT("Hap");
 						return true;
-					case Make4CC('H','a','p','5'):
+					}
+					case ElectraDecodersUtil::Make4CC('H','a','p','5'):
+					{
 						HumanReadableCodecName = TEXT("Hap Alpha");
 						return true;
-					case Make4CC('H','a','p','Y'):
+					}
+					case ElectraDecodersUtil::Make4CC('H','a','p','Y'):
+					{
 						HumanReadableCodecName = TEXT("Hap Q");
 						return true;
-					case Make4CC('H','a','p','M'):
+					}
+					case ElectraDecodersUtil::Make4CC('H','a','p','M'):
+					{
 						HumanReadableCodecName = TEXT("Hap Q Alpha");
 						return true;
-					case Make4CC('H','a','p','7'):
+					}
+					case ElectraDecodersUtil::Make4CC('H','a','p','7'):
+					{
 						HumanReadableCodecName = TEXT("Hap R");
 						return true;
-					case Make4CC('H','a','p','H'):
+					}
+					case ElectraDecodersUtil::Make4CC('H','a','p','H'):
+					{
 						HumanReadableCodecName = TEXT("Hap HDR");
 						return true;
+					}
 
-					case Make4CC('A','V','d','h'):
+					case ElectraDecodersUtil::Make4CC('A','V','d','h'):
+					{
 						HumanReadableCodecName = TEXT("Avid DNxHD");
 						return true;
+					}
 				}
 				HumanReadableCodecName = Printable4CC(GetCodec4CC());
 				return true;
@@ -559,17 +624,17 @@ namespace Electra
 			{
 				switch(GetCodec4CC())
 				{
-					case Make4CC('O','p','u','s'):
+					case ElectraDecodersUtil::Make4CC('O','p','u','s'):
 					{
 						HumanReadableCodecName = TEXT("Opus");
 						return true;
 					}
-					case Make4CC('f','L','a','C'):
+					case ElectraDecodersUtil::Make4CC('f','L','a','C'):
 					{
 						HumanReadableCodecName = TEXT("Free Lossless Audio Codec (FLAC)");
 						return true;
 					}
-					case Make4CC('m','p','g','a'):
+					case ElectraDecodersUtil::Make4CC('m','p','g','a'):
 					{
 						if (GetProfileLevel())
 						{

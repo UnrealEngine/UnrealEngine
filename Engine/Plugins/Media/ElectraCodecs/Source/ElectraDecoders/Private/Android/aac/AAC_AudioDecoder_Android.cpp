@@ -6,7 +6,7 @@
 
 #include "AudioDecoderAAC_Android.h"
 
-class FAACAudioDecoderFactoryAndroid : public IElectraCodecFactory
+class FAACAudioDecoderFactoryAndroid : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FAACAudioDecoderFactoryAndroid()
@@ -69,6 +69,16 @@ public:
 		return IElectraAudioDecoderAAC_Android::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Android")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 };
 
 

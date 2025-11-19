@@ -12,7 +12,7 @@
 #include "libav_Decoder_AAC.h"
 
 
-class FAACAudioDecoderFactoryLinux : public IElectraCodecFactory
+class FAACAudioDecoderFactoryLinux : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FAACAudioDecoderFactoryLinux()
@@ -85,6 +85,16 @@ public:
 		return IElectraAudioDecoderAAC_Linux::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libav")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 };
 
 

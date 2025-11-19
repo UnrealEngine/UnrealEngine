@@ -11,6 +11,73 @@ namespace ElectraDecodersUtil
 	namespace AV1Video
 	{
 
+		/**
+		 * AV1 Codec ISO Media File Format Binding
+		 *
+		 * see: https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-syntax
+		 */
+		class FAV1CodecConfigurationRecord
+		{
+		public:
+			struct FColorInfo
+			{
+				uint8 monochrome = 0;
+				uint8 chromaSubsamplingX = 1;
+				uint8 chromaSubsamplingY = 1;
+				uint8 chromaSamplingPosition = 0;
+				uint8 colorPrimaries = 1;
+				uint8 transferCharacteristics = 1;
+				uint8 matrixCoefficients = 1;
+				uint8 videoFullRangeFlag = 0;
+			};
+
+			ELECTRADECODERS_API bool Parse(const TConstArrayView<uint8>& InDCR);
+
+			inline const TArray<uint8>& GetRawData() const
+			{ return RawData; }
+			inline const TArray<uint8>& GetCodecSpecificData() const
+			{ return CSD; }
+
+			inline uint8 GetProfile() const
+			{ return Profile; }
+			inline uint8 GetLevel() const
+			{ return Level; }
+			inline uint8 GetTier() const
+			{ return Tier; }
+			inline uint8 GetBitDepth() const
+			{ return BitDepth; }
+
+			inline const FColorInfo& GetColorInfo() const
+			{ return ColorInfo; }
+
+			inline FString GetCodecSpecifierRFC6381() const
+			{
+				FString rfc(FString::Printf(TEXT("av01.%d.%02d%c.%02d.%d.%d%d%d.%02d.%02d.%02d.%d"), Profile, Level, Tier?TCHAR('H'):TCHAR('M'), BitDepth,
+					ColorInfo.monochrome, ColorInfo.chromaSubsamplingX, ColorInfo.chromaSubsamplingY, ColorInfo.chromaSamplingPosition,	ColorInfo.colorPrimaries, ColorInfo.transferCharacteristics, ColorInfo.matrixCoefficients, ColorInfo.videoFullRangeFlag));
+				if (rfc.EndsWith(TEXT(".0.110.01.01.01.0")))
+				{
+					rfc.LeftChopInline(17);
+				}
+				return rfc;
+			}
+
+			ELECTRADECODERS_API FString GetFormatInfo();
+
+			ELECTRADECODERS_API static FString GetFormatInfo(uint32 InProfile, uint32 InLevel);
+		private:
+			TArray<uint8> RawData;
+			TArray<uint8> CSD;
+			FColorInfo ColorInfo;
+			uint8 Profile = 0;
+			uint8 Level = 0;
+			uint8 Tier = 0;
+			uint8 BitDepth = 0;
+			uint8 initial_presentation_delay_present = 0;
+			uint8 initial_presentation_delay_minus_one = 0;
+		};
+
+
+
 		class FBitstreamReaderAV1 : public Electra::FBitstreamReader
 		{
 		public:

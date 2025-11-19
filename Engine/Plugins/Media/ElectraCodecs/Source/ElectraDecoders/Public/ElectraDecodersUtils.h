@@ -2,21 +2,19 @@
 
 #pragma once
 
-#include <CoreMinimal.h>
-#include <Containers/Map.h>
-#include <Misc/Variant.h>
+#include "CoreTypes.h"
+#include "Containers/Map.h"
+#include "Misc/Variant.h"
+#include "Misc/TVariant.h"
+#include "ElectraDecodersTypes.h"
+#include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
+
 
 namespace ElectraDecodersUtil
 {
-	struct FFractionalValue
-	{
-		FFractionalValue(int64 InNumerator=0, uint32 InDenominator=0)
-			: Num(InNumerator), Denom(InDenominator)
-		{ }
-		int64 Num = 0;
-		uint32 Denom = 0;
-	};
-
 	// Advance a pointer by a number of bytes.
 	template <typename T, typename C>
 	inline T AdvancePointer(T pPointer, C numBytes)
@@ -55,6 +53,7 @@ namespace ElectraDecodersUtil
 
 	struct FMimeTypeCodecInfo
 	{
+		FString RFC6381;
 		FString Codec;
 		uint32 Codec4CC = 0;
 	};
@@ -68,7 +67,7 @@ namespace ElectraDecodersUtil
 		uint64 Constraints = 0;
 		int32 Tier = 0;
 		int32 NumBitsLuma = 0;
-		int32 Extras[12] {0};
+		TVariant<VPxVideo::FVPCodecConfigurationRecord::FColorInfo, AV1Video::FAV1CodecConfigurationRecord::FColorInfo> Extras;
 	};
 
 

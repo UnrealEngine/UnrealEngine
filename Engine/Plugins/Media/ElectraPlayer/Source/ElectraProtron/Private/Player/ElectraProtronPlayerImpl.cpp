@@ -7,6 +7,8 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
+#include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "TrackFormatInfo.h"
 #include "Core/MediaThreads.h"
@@ -14,9 +16,11 @@
 
 namespace ElectraProtronOptionNames
 {
-	const FName StartTimecodeValue(TEXT("StartTimecodeValue"));				// maybe use:  UMediaPlayer::MediaInfoNameSourceNumTiles.Resolve()
+	const FName StartTimecodeValue(TEXT("StartTimecodeValue"));
 	const FName StartTimecodeFrameRate(TEXT("StartTimecodeFrameRate"));
 	const FName KeyframeInterval(TEXT("KeyframeInterval"));
+	const FName VideoDecoderProvider(TEXT("VideoDecoderProvider"));
+	const FName AudioDecoderProvider(TEXT("AudioDecoderProvider"));
 }
 
 
@@ -396,7 +400,10 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 						Tracks[i]->HumanReadableCodecFormat = CodecInfo.RFC6381;
 					}
 				}
-
+				Tracks[i]->DecoderProviderInfo.Name = Factory->GetProviderInformation().GetName();
+				Tracks[i]->DecoderProviderInfo.Version = Factory->GetProviderInformation().GetVersion();
+				Tracks[i]->DecoderProviderInfo.Implementation = Factory->GetProviderInformation().GetImplementation();
+				Tracks[i]->DecoderProviderInfo.Vendor = Factory->GetProviderInformation().GetVendor();
 				// Take note of the supported track with the longest duration.
 				LongestSupportedTrackDuration = LongestSupportedTrackDuration < Tkhd->GetDuration() ? Tkhd->GetDuration() : LongestSupportedTrackDuration;
 				// Likewise for the shortest.
@@ -809,6 +816,70 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 				}
 				break;
 			}
+			case Electra::UtilitiesMP4::MakeBoxAtom('v','p','0','8'):
+			case Electra::UtilitiesMP4::MakeBoxAtom('v','p','0','9'):
+			{
+				int32 VPx = Visuals[0]->GetType() == Electra::UtilitiesMP4::MakeBoxAtom('v','p','0','8') ? 8 : 9;
+				if (Visuals[0]->GetFrameCount() == 1)
+				{
+					auto Vpcc = Visuals[0]->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxVPCC>(Electra::UtilitiesMP4::MakeBoxAtom('v','p','c','C'), 0);
+					if (Vpcc.IsValid())
+					{
+						ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord dcr;
+						if (dcr.Parse(VPx, Vpcc->GetVPCodecConfigurationRecord()))
+						{
+							ElectraProtronUtils::FCodecInfo::FVideo Video;
+
+							SetResoAndFPSFromBox(Video, Visuals[0]);
+
+							OutCodecInfo.Properties.Emplace<ElectraProtronUtils::FCodecInfo::FVideo>(MoveTemp(Video));
+							OutCodecInfo.RFC6381 = dcr.GetCodecSpecifierRFC6381();
+							OutCodecInfo.FourCC = Visuals[0]->GetType();
+							OutCodecInfo.DCR = Vpcc->GetVPCodecConfigurationRecord();
+							OutCodecInfo.CSD = dcr.GetCodecSpecificData();
+							OutCodecInfo.HumanReadableFormatInfo = dcr.GetFormatInfo();
+							OutCodecInfo.Type = ElectraProtronUtils::FCodecInfo::EType::Video;
+							AddChildren(Visuals[0]);
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u has a frame count other than 1 in the VisualSampleEntry, ignoring this track."), InTrackID);
+				}
+				break;
+			}
+			case Electra::UtilitiesMP4::MakeBoxAtom('a','v','0','1'):
+			{
+				if (Visuals[0]->GetFrameCount() == 1)
+				{
+					auto Av1c = Visuals[0]->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxAV1C>(Electra::UtilitiesMP4::MakeBoxAtom('a','v','1','C'), 0);
+					if (Av1c.IsValid())
+					{
+						ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord dcr;
+						if (dcr.Parse(Av1c->GetAV1CodecConfigurationRecord()))
+						{
+							ElectraProtronUtils::FCodecInfo::FVideo Video;
+
+							SetResoAndFPSFromBox(Video, Visuals[0]);
+
+							OutCodecInfo.Properties.Emplace<ElectraProtronUtils::FCodecInfo::FVideo>(MoveTemp(Video));
+							OutCodecInfo.RFC6381 = dcr.GetCodecSpecifierRFC6381();
+							OutCodecInfo.FourCC = Visuals[0]->GetType();
+							OutCodecInfo.DCR = Av1c->GetAV1CodecConfigurationRecord();
+							OutCodecInfo.CSD = dcr.GetCodecSpecificData();
+							OutCodecInfo.HumanReadableFormatInfo = dcr.GetFormatInfo();
+							OutCodecInfo.Type = ElectraProtronUtils::FCodecInfo::EType::Video;
+							AddChildren(Visuals[0]);
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u has a frame count other than 1 in the VisualSampleEntry, ignoring this track."), InTrackID);
+				}
+				break;
+			}
 			default:
 			{
 				ElectraProtronUtils::FCodecInfo::FVideo Video;
@@ -945,7 +1016,8 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 
 FVariant FElectraProtronPlayer::FImpl::GetMediaInfo(FName InInfoName)
 {
-	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate || InInfoName == ElectraProtronOptionNames::KeyframeInterval)
+	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate || 
+		InInfoName == ElectraProtronOptionNames::KeyframeInterval || InInfoName == ElectraProtronOptionNames::VideoDecoderProvider)
 	{
 		auto ci = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video);
 		int32 SelectedVideoTrackIndex = TrackSelection.SelectedTrackIndex[ci];
@@ -964,6 +1036,23 @@ FVariant FElectraProtronPlayer::FImpl::GetMediaInfo(FName InInfoName)
 			else if (InInfoName == ElectraProtronOptionNames::KeyframeInterval)
 			{
 				return FVariant(ti.bIsKeyframeOnlyFormat ? (int32)1 : (int32)0);
+			}
+			else if (InInfoName == ElectraProtronOptionNames::VideoDecoderProvider && ti.DecoderProviderInfo.Name.Len())
+			{
+				return FVariant(ti.DecoderProviderInfo.Name);
+			}
+		}
+	}
+	else if (InInfoName == ElectraProtronOptionNames::AudioDecoderProvider)
+	{
+		auto ci = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio);
+		int32 SelectedAudioTrackIndex = TrackSelection.SelectedTrackIndex[ci];
+		if (SelectedAudioTrackIndex >= 0 && SelectedAudioTrackIndex < UsableTrackArrayIndicesByType[ci].Num())
+		{
+			const FTrackInfo& ti(*Tracks[UsableTrackArrayIndicesByType[ci][SelectedAudioTrackIndex]]);
+			if (InInfoName == ElectraProtronOptionNames::AudioDecoderProvider && ti.DecoderProviderInfo.Name.Len())
+			{
+				return FVariant(ti.DecoderProviderInfo.Name);
 			}
 		}
 	}

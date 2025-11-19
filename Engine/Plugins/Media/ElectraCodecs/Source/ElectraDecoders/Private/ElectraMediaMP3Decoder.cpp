@@ -194,11 +194,18 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FElectraCommonAudioMP3DecoderFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioMP3DecoderFactory, ESPMode::ThreadSafe>
+class FElectraCommonAudioMP3DecoderFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioMP3DecoderFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FElectraCommonAudioMP3DecoderFactory()
 	{ }
+
+	FElectraCommonAudioMP3DecoderFactory()
+	{
+#if WITH_DR_LIBS_MP3 && defined(DR_LIBS_VERSION_NUMBER)
+		LibVersion = ANSI_TO_TCHAR(DR_LIBS_VERSION_NUMBER);
+#endif
+	}
 
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
@@ -225,6 +232,18 @@ public:
 		return MakeShared<FElectraMP3Decoder, ESPMode::ThreadSafe>(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("dr_libs")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibVersion;
 	static TSharedPtr<FElectraCommonAudioMP3DecoderFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;
 };
@@ -289,7 +308,7 @@ bool FElectraMP3Decoder::ParseMpegAudioHeader(FMpegAudioConfig& OutConfig, const
 		{
 			OutConfig.SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
 			OutConfig.NumberOfChannels = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
-			OutConfig.Bitrate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
+			OutConfig.Bitrate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetBitrate(HeaderValue);
 			OutConfig.SamplesPerFrame = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
 			return true;
 		}

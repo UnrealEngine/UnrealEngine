@@ -8,7 +8,7 @@
 
 #include "aac/AudioDecoderAAC_Apple.h"
 
-class FAACAudioDecoderFactoryApple : public IElectraCodecFactory
+class FAACAudioDecoderFactoryApple : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FAACAudioDecoderFactoryApple()
@@ -76,6 +76,16 @@ public:
 		return IElectraAudioDecoderAAC_Apple::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Audio Toolbox")); }
+	FString GetVersion() const override
+	{ return FString(); }
+	FString GetImplementation() const override
+	{ return FString(); }
+	FString GetVendor() const override
+	{ return(FString(TEXT("Apple"))); }
 };
 
 

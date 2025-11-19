@@ -52,6 +52,40 @@ public:
 	 * Called to create a decoder for the given format.
 	 */
 	virtual TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) = 0;
+
+
+	class IProviderInformation
+	{
+	public:
+		virtual ~IProviderInformation() = default;
+		/**
+		 * Returns the name of the implementation, like `VideoToolbox` or similar.
+		 * Could be an empty string if information is not provided.
+		 */
+		virtual FString GetName() const = 0;
+
+		/**
+		 * Returns a version number of the implementation.
+		 * Could be an empty string if information is not provided.
+		 */
+		virtual FString GetVersion() const = 0;
+
+		/**
+		 * Returns implementation, which could be platform specific, or a version specific value.
+		 * Could be an empty string if information is not provided.
+		 */
+		virtual FString GetImplementation() const = 0;
+
+		/**
+		 * Returns the name of the vendor, if the codec is provided by the OS manufacturer.
+		 * Could be an empty string if information is not provided.
+		 */
+		virtual FString GetVendor() const = 0;
+	};
+	/**
+	 * Returns an interface to query decoder provider information.
+	 */
+	virtual const IProviderInformation& GetProviderInformation() const = 0;
 };
 
 /*

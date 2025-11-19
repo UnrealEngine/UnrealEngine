@@ -127,6 +127,8 @@ namespace Electra
 
 		FString GetCodecName() const;
 
+		void UpdateFromExtraBoxes();
+
 		bool IsVideoCodec() const
 		{
 			switch(GetCodec())

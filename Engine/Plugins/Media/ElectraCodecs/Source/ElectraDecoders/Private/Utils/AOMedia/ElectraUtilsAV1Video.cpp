@@ -8,6 +8,90 @@ namespace ElectraDecodersUtil
 {
 	namespace AV1Video
 	{
+
+		FString FAV1CodecConfigurationRecord::GetFormatInfo(uint32 InProfile, uint32 InLevel)
+		{
+			FString fi;
+			if (InProfile == 0)
+			{
+				fi = TEXT("Main");
+			}
+			else if (InProfile == 1)
+			{
+				fi = TEXT("High");
+			}
+			else if (InProfile == 2)
+			{
+				fi = TEXT("Professional");
+			}
+			else
+			{
+				fi = TEXT("<Unknown>");
+			}
+			fi.Append(TEXT(" Profile"));
+			if (InLevel <= 23)
+			{
+				fi.Append(FString::Printf(TEXT(", level %d.%d"), 2 + (InLevel >> 2), InLevel & 3));
+			}
+			else
+			{
+				fi.Append(TEXT(" at unknown level"));
+			}
+			return fi;
+		}
+
+		FString FAV1CodecConfigurationRecord::GetFormatInfo()
+		{
+			return FString::Printf(TEXT("AV1 %s"), *GetFormatInfo(Profile, Level));
+		}
+
+
+		bool FAV1CodecConfigurationRecord::Parse(const TConstArrayView<uint8>& InDCR)
+		{
+			CSD.Empty();
+			RawData.Empty();
+			if (InDCR.Num() < 4)
+			{
+				return false;
+			}
+			RawData = InDCR;
+			const uint8* Inav1CBox = InDCR.GetData();
+
+			Profile = Inav1CBox[1] >> 5;
+			Level = Inav1CBox[1] & 31;
+			Tier = Inav1CBox[2] >> 7;
+			const uint8 high_bitdepth = !!(Inav1CBox[2] & 0x40);
+			const uint8 twelve_bit = !!(Inav1CBox[2] & 0x20);
+			BitDepth = 8;
+			if (Profile == 2 && high_bitdepth)
+			{
+				BitDepth = twelve_bit ? 12 : 10;
+			}
+			else if (Profile <= 2)
+			{
+				BitDepth = high_bitdepth ? 10 : 8;
+			}
+			ColorInfo.monochrome = (Inav1CBox[2] >> 4) & 1;
+			ColorInfo.chromaSubsamplingX = (Inav1CBox[2] >> 3) & 1;
+			ColorInfo.chromaSubsamplingY = (Inav1CBox[2] >> 2) & 1;
+			ColorInfo.chromaSamplingPosition = Inav1CBox[2] & 3;
+
+			initial_presentation_delay_present = !!(Inav1CBox[3] & 0x10);
+			if (initial_presentation_delay_present)
+			{
+				initial_presentation_delay_minus_one = Inav1CBox[3] & 0x0f;
+			}
+
+			if (InDCR.Num() > 4)
+			{
+				CSD = InDCR;
+				CSD.RemoveAt(0, 4);
+			}
+			return true;
+		}
+
+
+
 		bool FMetadata_hdr_cll::ParseFrom(FBitstreamReaderAV1& InReader)
 		{
 			if (InReader.GetRemainingBits() < 32)

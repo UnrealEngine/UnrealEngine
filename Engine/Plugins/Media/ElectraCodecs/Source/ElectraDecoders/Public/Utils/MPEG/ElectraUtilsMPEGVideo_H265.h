@@ -2,10 +2,13 @@
 
 #pragma once
 
-#include <CoreMinimal.h>
-#include <Containers/Array.h>
+#include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Templates/UniquePtr.h"
+#include "Misc/Timespan.h"
 #include "Utilities/ElectraBitstream.h"
-#include "ElectraDecodersUtils.h"
+#include "ElectraDecodersTypes.h"
 
 #define UE_API ELECTRADECODERS_API
 

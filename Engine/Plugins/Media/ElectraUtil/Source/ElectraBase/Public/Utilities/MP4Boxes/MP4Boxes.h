@@ -1630,6 +1630,50 @@ namespace Electra
 
 
 		/**
+		 * `vpcC` box
+		 * VP Codec ISO Media File Format Binding
+		 * See: https://www.webmproject.org/vp9/mp4/#syntax_1
+		 */
+		class FMP4BoxVPCC : public FMP4BoxBase
+		{
+		public:
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+			{ return MakeShareable<FMP4BoxVPCC>(new FMP4BoxVPCC(InParent, InBoxInfo)); }
+			virtual ~FMP4BoxVPCC() = default;
+			ELECTRABASE_API TConstArrayView<uint8> GetVPCodecConfigurationRecord();
+		protected:
+			FMP4BoxVPCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+				: FMP4BoxBase(InParent, InBoxInfo)
+			{ }
+			void ParseIfRequired();
+			struct FParsed;
+			TPimplPtr<FParsed> Parsed;
+		};
+
+
+		/**
+		 * `av1C` box
+		 * AV1 Codec ISO Media File Format Binding
+		 * See: https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-syntax
+		 */
+		class FMP4BoxAV1C : public FMP4BoxBase
+		{
+		public:
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+			{ return MakeShareable<FMP4BoxAV1C>(new FMP4BoxAV1C(InParent, InBoxInfo)); }
+			virtual ~FMP4BoxAV1C() = default;
+			ELECTRABASE_API TConstArrayView<uint8> GetAV1CodecConfigurationRecord();
+		protected:
+			FMP4BoxAV1C(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+				: FMP4BoxBase(InParent, InBoxInfo)
+			{ }
+			void ParseIfRequired();
+			struct FParsed;
+			TPimplPtr<FParsed> Parsed;
+		};
+
+
+		/**
 		 * `iods` box
 		 * ISO/IEC 14496-14:2020 - 6.2 Object Descriptor Box
 		 */
@@ -1768,27 +1812,6 @@ namespace Electra
 			ELECTRABASE_API TConstArrayView<uint8> GetOpusSpecificBox();
 		protected:
 			FMP4BoxDOPS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
-				: FMP4BoxBase(InParent, InBoxInfo)
-			{ }
-			void ParseIfRequired();
-			struct FParsed;
-			TPimplPtr<FParsed> Parsed;
-		};
-
-
-		/**
-		 * `vpcC` box
-		 * WebM VP8/VP9 (https://www.webmproject.org/vp9/mp4/) specific box - VPCodecConfigurationBox
-		 */
-		class FMP4BoxVPCC : public FMP4BoxBase
-		{
-		public:
-			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
-			{ return MakeShareable<FMP4BoxVPCC>(new FMP4BoxVPCC(InParent, InBoxInfo)); }
-			virtual ~FMP4BoxVPCC() = default;
-			ELECTRABASE_API TConstArrayView<uint8> GetVPCodecConfigurationBox();
-		protected:
-			FMP4BoxVPCC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();

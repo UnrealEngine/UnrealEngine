@@ -6,7 +6,7 @@
 #include "ElectraDecodersUtils.h"
 
 
-class FVPxVideoDecoderFactoryAndroid : public IElectraCodecFactory
+class FVPxVideoDecoderFactoryAndroid : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FVPxVideoDecoderFactoryAndroid()
@@ -46,6 +46,16 @@ public:
 		return IElectraVideoDecoderVPx_Android::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Android")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
 };
 
 

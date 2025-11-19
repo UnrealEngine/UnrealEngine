@@ -42,7 +42,7 @@ DEFINE_GUID(MF_SA_D3D11_AWARE, 0x206b4fc8, 0xfcf9, 0x4c51, 0xaf, 0xe3, 0x97, 0x6
 }
 
 
-class FH264VideoDecoderFactoryWindows : public IElectraCodecFactory
+class FH264VideoDecoderFactoryWindows : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FH264VideoDecoderFactoryWindows()
@@ -122,6 +122,16 @@ public:
 		return IElectraVideoDecoderH264_DX::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Media Foundation")); }
+	FString GetVersion() const override
+	{ return(FString()); }
+	FString GetImplementation() const override
+	{ return(FString(TEXT("Windows"))); }
+	FString GetVendor() const override
+	{ return FString(TEXT("Microsoft")); }
 };
 
 

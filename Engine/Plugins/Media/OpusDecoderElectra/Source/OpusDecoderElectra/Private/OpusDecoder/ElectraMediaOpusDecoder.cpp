@@ -225,11 +225,16 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FElectraCommonAudioOpusDecoderFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe>
+class FElectraCommonAudioOpusDecoderFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FElectraCommonAudioOpusDecoderFactory()
 	{ }
+
+	FElectraCommonAudioOpusDecoderFactory()
+	{
+		LibVersion = ANSI_TO_TCHAR(opus_get_version_string());
+	}
 
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
@@ -257,6 +262,19 @@ public:
 		return MakeShared<FElectraOpusDecoder, ESPMode::ThreadSafe>(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libOpus")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return LibName; }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibName;
+	FString LibVersion;
 	static TSharedPtr<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;
 };
@@ -277,8 +295,6 @@ void FElectraMediaOpusDecoder::Startup()
 	FElectraCommonAudioOpusDecoderFactory::Self = MakeShared<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe>();
 	// Register as modular feature.
 	IModularFeatures::Get().RegisterModularFeature(IElectraCodecFactoryModule::GetModularFeatureName(), FElectraCommonAudioOpusDecoderFactory::Self.Get());
-
-	//const char* OpusVer = opus_get_version_string();
 }
 
 void FElectraMediaOpusDecoder::Shutdown()

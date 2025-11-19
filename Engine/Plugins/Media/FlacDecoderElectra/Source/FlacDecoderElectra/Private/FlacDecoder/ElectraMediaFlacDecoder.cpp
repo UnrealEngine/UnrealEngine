@@ -165,11 +165,6 @@ private:
 		}
 	};
 
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	bool Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError);
 
 	bool PostError(int32 ApiReturnValue, FString Message, int32 Code);
@@ -216,11 +211,17 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FElectraCommonAudioFlacDecoderFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>
+class FElectraCommonAudioFlacDecoderFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FElectraCommonAudioFlacDecoderFactory()
 	{ }
+
+	FElectraCommonAudioFlacDecoderFactory()
+	{
+		LibName = ANSI_TO_TCHAR(FLAC__VENDOR_STRING);
+		LibVersion = ANSI_TO_TCHAR(FLAC__VERSION_STRING);
+	}
 
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
@@ -248,6 +249,19 @@ public:
 		return MakeShared<FElectraFlacDecoder, ESPMode::ThreadSafe>(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libFLAC")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return LibName; }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibName;
+	FString LibVersion;
 	static TSharedPtr<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe> Self;
 	static TArray<FString> Permitted4CCs;
 };
@@ -268,8 +282,6 @@ void FElectraMediaFlacDecoder::Startup()
 	FElectraCommonAudioFlacDecoderFactory::Self = MakeShared<FElectraCommonAudioFlacDecoderFactory, ESPMode::ThreadSafe>();
 	// Register as modular feature.
 	IModularFeatures::Get().RegisterModularFeature(IElectraCodecFactoryModule::GetModularFeatureName(), FElectraCommonAudioFlacDecoderFactory::Self.Get());
-
-	//const char* OpusVer = opus_get_version_string();
 }
 
 void FElectraMediaFlacDecoder::Shutdown()

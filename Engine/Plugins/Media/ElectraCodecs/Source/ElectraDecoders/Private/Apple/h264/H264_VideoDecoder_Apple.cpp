@@ -8,7 +8,7 @@
 #include "ElectraDecodersUtils.h"
 
 
-class FH264VideoDecoderFactoryApple : public IElectraCodecFactory
+class FH264VideoDecoderFactoryApple : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation
 {
 public:
 	virtual ~FH264VideoDecoderFactoryApple()
@@ -88,6 +88,16 @@ public:
 		return IElectraVideoDecoderH264_Apple::Create(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("Video Toolbox")); }
+	FString GetVersion() const override
+	{ return FString(); }
+	FString GetImplementation() const override
+	{ return FString(); }
+	FString GetVendor() const override
+	{ return(FString(TEXT("Apple"))); }
 };
 
 

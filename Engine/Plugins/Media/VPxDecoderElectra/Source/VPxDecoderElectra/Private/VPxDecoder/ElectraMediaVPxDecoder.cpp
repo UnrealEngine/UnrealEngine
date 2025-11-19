@@ -326,11 +326,16 @@ private:
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-class FVPxVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FVPxVideoDecoderElectraFactory, ESPMode::ThreadSafe>
+class FVPxVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecFactory::IProviderInformation, public IElectraCodecModularFeature, public TSharedFromThis<FVPxVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
 	virtual ~FVPxVideoDecoderElectraFactory()
 	{ }
+
+	FVPxVideoDecoderElectraFactory()
+	{
+		LibVersion = ANSI_TO_TCHAR(vpx_codec_version_str());
+	}
 
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
 	{
@@ -376,6 +381,18 @@ public:
 		return MakeShared<FVideoDecoderVPxElectra, ESPMode::ThreadSafe>(InOptions);
 	}
 
+	const IProviderInformation& GetProviderInformation() const override
+	{ return *this; }
+	FString GetName() const override
+	{ return FString(TEXT("libvpx")); }
+	FString GetVersion() const override
+	{ return LibVersion; }
+	FString GetImplementation() const override
+	{ return(FString()); }
+	FString GetVendor() const override
+	{ return(FString()); }
+
+	FString LibVersion;
 	static TSharedPtr<FVPxVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
 };
 TSharedPtr<FVPxVideoDecoderElectraFactory, ESPMode::ThreadSafe> FVPxVideoDecoderElectraFactory::Self;
