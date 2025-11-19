@@ -939,6 +939,10 @@ FWindowsFile::CreateAsyncReader(uint32 MaxPipelineDepth)
 bool
 CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* ReflinkedBytesPtr)
 {
+#if true
+	// Disabled due to reports of slowness on NTFS. UE-354599
+	return false;
+#else // false
 	// ReFS has a number of preconditions for block cloning. See
 	// https://learn.microsoft.com/en-us/windows-server/storage/refs/block-cloning#functionality-restrictions-and-remarks
 
@@ -1084,6 +1088,7 @@ CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyComm
 	}
 
 	return true;
+#endif // false
 }
 
 FFileAttributes
