@@ -26,11 +26,13 @@ namespace ProjectLauncher
 
 	void ShutdownLaunchExtensions()
 	{
-		check(!GExtensionsDestroyed);
-		GExtensions.Reset();
-		GExtensionInstances.Reset();
+		if (!GExtensionsDestroyed)
+		{
+			GExtensions.Reset();
+			GExtensionInstances.Reset();
 
-		GExtensionsDestroyed = true;
+			GExtensionsDestroyed = true;
+		}
 	}
 
 
