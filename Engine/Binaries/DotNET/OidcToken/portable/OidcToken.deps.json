@@ -516,19 +516,19 @@
           }
         }
       },
-      "System.Text.Json/8.0.5": {},
+      "System.Text.Json/8.0.6": {},
       "EpicGames.OIDC/1.0.0": {
         "dependencies": {
           "IdentityModel.OidcClient": "6.0.0",
           "Microsoft.Extensions.Configuration.Binder": "8.0.2",
           "Microsoft.Extensions.Configuration.Json": "8.0.1",
           "Microsoft.Extensions.Options": "8.0.2",
-          "System.Text.Json": "8.0.5"
+          "System.Text.Json": "8.0.6"
         },
         "runtime": {
           "EpicGames.OIDC.dll": {
-            "assemblyVersion": "5.7.0.0",
-            "fileVersion": "5.7.0.0"
+            "assemblyVersion": "1.0.0",
+            "fileVersion": "5.8.0.0"
           }
         }
       }
@@ -806,12 +806,12 @@
       "path": "system.diagnostics.eventlog/8.0.1",
       "hashPath": "system.diagnostics.eventlog.8.0.1.nupkg.sha512"
     },
-    "System.Text.Json/8.0.5": {
+    "System.Text.Json/8.0.6": {
       "type": "package",
       "serviceable": true,
-      "sha512": "sha512-0f1B50Ss7rqxXiaBJyzUu9bWFOO2/zSlifZ/UNMdiIpDYe4cY4LQQicP4nirK1OS31I43rn062UIJ1Q9bpmHpg==",
-      "path": "system.text.json/8.0.5",
-      "hashPath": "system.text.json.8.0.5.nupkg.sha512"
+      "sha512": "sha512-BvSpVBsVN9b+Y+wONbvJOHd1HjXQf33+XiC28ZMOwRsYb42mz3Q8YHnpTSwpwJLqYCMqM+0UUVC3V+pi25XfkQ==",
+      "path": "system.text.json/8.0.6",
+      "hashPath": "system.text.json.8.0.6.nupkg.sha512"
     },
     "EpicGames.OIDC/1.0.0": {
       "type": "project",
