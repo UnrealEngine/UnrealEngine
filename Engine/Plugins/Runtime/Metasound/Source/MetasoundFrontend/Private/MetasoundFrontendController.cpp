@@ -59,10 +59,10 @@ namespace Metasound
 			return Invalid;
 		}
 			
-		FDocumentHandle IDocumentController::CreateDocumentHandle(FDocumentAccessPtr InDocument)
+		FDocumentHandle IDocumentController::CreateDocumentHandle(FDocumentAccessPtr InDocument, bool bReloadBuilder)
 		{
 			// Create using standard document controller.
-			return FDocumentController::CreateDocumentHandle(InDocument);
+			return FDocumentController::CreateDocumentHandle(InDocument, bReloadBuilder);
 		}
 
 		FDocumentHandle IDocumentController::CreateDocumentHandle(FMetasoundFrontendDocument& InDocument)

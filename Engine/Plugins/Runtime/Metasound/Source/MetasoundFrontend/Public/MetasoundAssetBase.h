@@ -143,14 +143,14 @@ public:
 
 	UE_API bool IsRegistered() const;
 
-	// Imports data from a JSON string directly
+	UE_DEPRECATED(5.8, "Feature no longer supported")
 	UE_API bool ImportFromJSON(const FString& InJSON);
 
-	// Imports the asset from a JSON file at provided path
+	UE_DEPRECATED(5.8, "Feature no longer supported")
 	UE_API bool ImportFromJSONAsset(const FString& InAbsolutePath);
 
 	// Soft Deprecated in favor of DocumentBuilder API. Returns handle for the root metasound graph of this asset.
-	UE_API Metasound::Frontend::FDocumentHandle GetDocumentHandle();
+	UE_API Metasound::Frontend::FDocumentHandle GetDocumentHandle(bool bReloadBuilder = true);
 	UE_API Metasound::Frontend::FConstDocumentHandle GetDocumentHandle() const;
 
 	// Soft Deprecated in favor of DocumentBuilder API. Returns handle for the root metasound graph of this asset.
@@ -221,7 +221,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		" is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	virtual Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() = 0;
+	virtual Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr(bool bReloadBuilder = true) = 0;
 
 	// Returns an access pointer to the document.
 	virtual Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const = 0;

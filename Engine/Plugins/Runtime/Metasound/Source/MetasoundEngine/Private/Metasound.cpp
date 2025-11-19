@@ -94,15 +94,18 @@ UMetaSoundPatch::UMetaSoundPatch(const FObjectInitializer& ObjectInitializer)
 	RootMetaSoundDocument.RootGraph.ID = FGuid(0x4d657461, 0x536f756e, 0x64506174, 0x63680000);
 }
 
-Metasound::Frontend::FDocumentAccessPtr UMetaSoundPatch::GetDocumentAccessPtr()
+Metasound::Frontend::FDocumentAccessPtr UMetaSoundPatch::GetDocumentAccessPtr(bool bReloadBuilder)
 {
 	using namespace Metasound::Frontend;
 
 	// Mutation of a document via the soft deprecated access ptr/controller system is not tracked by
 	// the builder registry, so the document cache is invalidated here.
-	if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+	if (bReloadBuilder)
 	{
-		BuilderRegistry->ReloadBuilder(RootMetaSoundDocument.RootGraph.Metadata.GetClassName());
+		if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
+		{
+			BuilderRegistry->ReloadBuilder(RootMetaSoundDocument.RootGraph.Metadata.GetClassName());
+		}
 	}
 
 	// Return document using FAccessPoint to inform the TAccessPtr when the 

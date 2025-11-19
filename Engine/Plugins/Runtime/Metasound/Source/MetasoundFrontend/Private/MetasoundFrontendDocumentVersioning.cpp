@@ -861,11 +861,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
-				// Safeguards against prior fix-up corrupting any cached data
-				if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
-				{
-					BuilderRegistry->ReloadBuilder(Document.RootGraph.Metadata.GetClassName());
-				}
+				// Safeguards against prior fix-up corrupting any cached data.
+				// Safe to do without providing delegates as versioning is done
+				// with unregistered builder and prior to delegate registration.
+				OutBuilder.Reload();
 			}
 		};
 
@@ -926,11 +925,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Algo::Sort(Document.Dependencies, CompareForSort);
 				Document.Dependencies.SetNum(Algo::Unique(Document.Dependencies, CompareForUnique));
 
-				// Safeguards against prior fix-up corrupting any cached data
-				if (IDocumentBuilderRegistry* BuilderRegistry = IDocumentBuilderRegistry::Get())
-				{
-					BuilderRegistry->ReloadBuilder(Document.RootGraph.Metadata.GetClassName());
-				}
+				// Safeguards against prior fix-up corrupting any cached data.
+				// Safe to do without providing delegates as versioning is done
+				// with unregistered builder and prior to delegate registration.
+				OutBuilder.Reload();
 			}
 		};
 
@@ -1045,8 +1043,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FUniqueId AssetId = InMetaSound.GetUniqueID();
 		if (!ActiveVersionTaskData.Contains(AssetId))
 		{
-			InMetaSound.SetInternalFlags(EInternalObjectFlags::Async);
-			TStrongObjectPtr<UObject> AssetPtr(&InMetaSound);
+			TWeakObjectPtr<UObject> AssetPtr(&InMetaSound);
 
 			check(DocInterface.GetObject());
 			const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
@@ -1064,19 +1061,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					FScopeLock VersionLock(&ActiveVersionCritSection);
 					FTaskData& TaskData = ActiveVersionTaskData.FindChecked(AssetId);
-					FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
-					FMetaSoundFrontendDocumentBuilder DocBuilder(TaskData.AssetPtr.Get());
 
-					const bool bVersionedDoc = VersionDocument(DocBuilder);
-					const bool bVersionedInterfaces = VersionInterfacesInternal(DocBuilder);
-
-					if (bVersionedDoc || bVersionedInterfaces)
 					{
-						DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
+						FGCScopeGuard ScopeGuard;
+						FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
+						if (UObject* MetaSoundObject = TaskData.AssetPtr.Get())
+						{
+							FMetaSoundFrontendDocumentBuilder DocBuilder(MetaSoundObject);
+							const bool bVersionedDoc = VersionDocument(DocBuilder);
+							const bool bVersionedInterfaces = VersionInterfacesInternal(DocBuilder);
+
+							if (bVersionedDoc || bVersionedInterfaces)
+							{
+								DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
+							}
+						}
 					}
 
-					TaskData.AssetPtr->ClearInternalFlags(EInternalObjectFlags::Async);
-					TaskData.AssetPtr.Reset();
 					ActiveVersionTaskData.Remove(AssetId);
 				})
 			});
@@ -1153,7 +1154,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// compat prior to all controller versioning, so just do it here.
 				FMigratePagePropertiesTransform().Transform(DocBuilder);
 
-				FDocumentHandle DocHandle = DocBuilder.GetMetasoundAsset().GetDocumentHandle();
+				// Builder is not registered during versioning, so don't attempt to reload builder
+				// (which can cause delegates to be fired in invalid scenarios like reloading assets
+				// from disk in editor).
+				FDocumentHandle DocHandle = DocBuilder.GetMetasoundAsset().GetDocumentHandle(false);
 
 				bWasUpdated |= FVersionDocument_1_1(Name, Path).Transform(DocHandle);
 				bWasUpdated |= FVersionDocument_1_2(Name, Path).Transform(DocHandle);

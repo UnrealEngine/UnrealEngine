@@ -328,7 +328,7 @@ protected:
 	UE_DEPRECATED(5.6, "AccessPtrs are actively being deprecated. Writable access outside of the builder API "
 		"is particularly problematic as in so accessing, the builder's caches are reset which can cause major "
 		"editor performance regressions.")
-	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr() override;
+	UE_API Metasound::Frontend::FDocumentAccessPtr GetDocumentAccessPtr(bool bReloadBuilder = true) override;
 	UE_API Metasound::Frontend::FConstDocumentAccessPtr GetDocumentConstAccessPtr() const override;
 
 	/** Gets all the default parameters for this Asset.  */

@@ -22,15 +22,18 @@ namespace Metasound
 			 */
 			FDocumentController(FDocumentAccessPtr InDocumentPtr);
 
-			static FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument)
+			static FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument, bool bReloadBuilder = true)
 			{
 				// Unit test builds may not load the builder registry (i.e. via the engine module).  Creating and
 				// manipulating documents via controllers/handles must be supported for backward compat in this context,
 				// so registry is not required to exist.
-				if (IDocumentBuilderRegistry* Registry = IDocumentBuilderRegistry::Get())
+				if (bReloadBuilder)
 				{
-					const FMetasoundFrontendClassName& ClassName = InDocument.Get()->RootGraph.Metadata.GetClassName();
-					Registry->ReloadBuilder(ClassName);
+					if (IDocumentBuilderRegistry* Registry = IDocumentBuilderRegistry::Get())
+					{
+						const FMetasoundFrontendClassName& ClassName = InDocument.Get()->RootGraph.Metadata.GetClassName();
+						Registry->ReloadBuilder(ClassName);
+					}
 				}
 				return MakeShared<FDocumentController>(InDocument);
 			}

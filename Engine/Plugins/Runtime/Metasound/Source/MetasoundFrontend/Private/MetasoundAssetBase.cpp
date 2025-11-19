@@ -656,10 +656,10 @@ bool FMetasoundAssetBase::MarkMetasoundDocumentDirty() const
 	return false;
 }
 
-Metasound::Frontend::FDocumentHandle FMetasoundAssetBase::GetDocumentHandle()
+Metasound::Frontend::FDocumentHandle FMetasoundAssetBase::GetDocumentHandle(bool bReloadBuilder)
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return Metasound::Frontend::IDocumentController::CreateDocumentHandle(GetDocumentAccessPtr());
+	return Metasound::Frontend::IDocumentController::CreateDocumentHandle(GetDocumentAccessPtr(bReloadBuilder), bReloadBuilder);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -680,49 +680,11 @@ Metasound::Frontend::FConstGraphHandle FMetasoundAssetBase::GetRootGraphHandle()
 
 bool FMetasoundAssetBase::ImportFromJSON(const FString& InJSON)
 {
-	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::ImportFromJSON);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FMetasoundFrontendDocument* Document = GetDocumentAccessPtr().Get();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (ensure(nullptr != Document))
-	{
-		bool bSuccess = Metasound::Frontend::ImportJSONToMetasound(InJSON, *Document);
-
-		if (bSuccess)
-		{
-			UObject* OwningAsset = GetOwningAsset();
-			check(OwningAsset);
-			ensure(OwningAsset->MarkPackageDirty());
-		}
-
-		return bSuccess;
-	}
 	return false;
 }
 
 bool FMetasoundAssetBase::ImportFromJSONAsset(const FString& InAbsolutePath)
 {
-	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(MetaSoundAssetBase::ImportFromJSONAsset);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Metasound::Frontend::FDocumentAccessPtr DocumentPtr = GetDocumentAccessPtr();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (FMetasoundFrontendDocument* Document = DocumentPtr.Get())
-	{
-		bool bSuccess = Metasound::Frontend::ImportJSONAssetToMetasound(InAbsolutePath, *Document);
-
-		if (bSuccess)
-		{
-			UObject* OwningAsset = GetOwningAsset();
-			check(OwningAsset);
-			ensure(OwningAsset->MarkPackageDirty());
-		}
-
-		return bSuccess;
-	}
 	return false;
 }
 

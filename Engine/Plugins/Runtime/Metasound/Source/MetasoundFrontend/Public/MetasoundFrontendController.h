@@ -991,7 +991,7 @@ namespace Metasound
 			static UE_API FDocumentHandle GetInvalidHandle();
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
-			static UE_API FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument);
+			static UE_API FDocumentHandle CreateDocumentHandle(FDocumentAccessPtr InDocument, bool bReloadBuilder = true);
 			static UE_API FDocumentHandle CreateDocumentHandle(FMetasoundFrontendDocument& InDocument);
 
 			/** Create a document from FMetasoundFrontendDocument description pointer. */
