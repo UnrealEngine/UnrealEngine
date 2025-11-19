@@ -74,26 +74,22 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 {
 	for (;;)
 	{
-		const int32 RemainingSize = (int32)(End - CurPos);
-
-		va_list ArgPack;
-		va_copy(ArgPack, Args);
-		const int32 RequiredSize = TCString<C>::FormatV(CurPos, RemainingSize, Fmt, ArgPack);
-		va_end(ArgPack);
-
-		if (!ensure(RequiredSize >= 0))
+		if (const int32 RemainingSize = (int32)(End - CurPos))
 		{
-			return *this;
+			va_list ArgPack;
+			va_copy(ArgPack, Args);
+			const int32 Result = TCString<C>::GetVarArgs(CurPos, RemainingSize, Fmt, ArgPack);
+			va_end(ArgPack);
+
+			if (Result >= 0 && Result < RemainingSize)
+			{
+				CurPos += Result;
+				return *this;
+			}
 		}
 
-		if (RequiredSize < RemainingSize)
-		{
-			CurPos += RequiredSize;
-			return *this;
-		}
-
-		// Total size will be rounded up to the next power of two.
-		Extend(RequiredSize - RemainingSize + 1);
+		// Total size will be rounded up to the next power of two. Start with at least 64.
+		Extend(64);
 	}
 }
 
