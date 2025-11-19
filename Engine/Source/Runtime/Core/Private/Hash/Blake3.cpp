@@ -5,10 +5,10 @@
 #include "AutoRTFM.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "Containers/ContainersFwd.h"
 #include "Containers/UnrealString.h"
 #include "Memory/CompositeBuffer.h"
 #include "Memory/SharedBuffer.h"
+#include "Serialization/Archive.h"
 #include "blake3.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,6 +97,12 @@ FBlake3Hash FBlake3::HashBuffer(const FCompositeBuffer& Buffer)
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FArchive& operator<<(FArchive& Ar, FBlake3Hash& Value)
+{
+	Ar.Serialize(Value.GetBytes(), sizeof(decltype(Value.GetBytes())));
+	return Ar;
+}
 
 FString LexToString(const FBlake3Hash& Hash)
 {
