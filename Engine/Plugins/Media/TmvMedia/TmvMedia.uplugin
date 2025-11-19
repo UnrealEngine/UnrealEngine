@@ -1,0 +1,36 @@
+{
+	"FileVersion" : 3,
+	"Version" : 1,
+	"VersionName" : "1.0",
+	"FriendlyName" : "Tiled Mipmap Media Player",
+	"Description" : "Implements a media player for tiled-mipmap image sequences.",
+	"Category" : "Media Players",
+	"CreatedBy" : "Epic Games, Inc.",
+	"CreatedByURL" : "https://epicgames.com",
+	"DocsURL" : "",
+	"MarketplaceURL" : "",
+	"SupportURL" : "",
+	"EnabledByDefault" : false,
+	"CanContainContent" : false,
+	"IsBetaVersion" : true,
+	"Installed" : false,
+	"Modules" :
+	[
+		{
+			"Name" : "TmvMedia",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit"
+		},
+		{
+			"Name" : "TmvMediaShaders",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostConfigInit"
+		},
+		{
+			"Name" : "ApvMedia",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit",
+			"PlatformAllowList" : [ "Win64" ]
+		}
+	]
+}

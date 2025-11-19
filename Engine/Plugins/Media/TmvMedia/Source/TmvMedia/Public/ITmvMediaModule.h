@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Map.h"
+#include "Misc/Variant.h"
+#include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointer.h"
+
+#define UE_API TMVMEDIA_API
+
+class ITmvMediaDecoderFactory;
+
+/**
+ * Interface for the Tiled-Mipmap Video (TMV) module.
+ */
+class ITmvMediaModule : public IModuleInterface
+{
+public:
+	/**
+	 * Returns a pointer to the module instance if loaded, null otherwise.
+	 */
+	static UE_API ITmvMediaModule* Get();
+
+	/**
+	 * Returns existing instance of the module, loads it if it was not already loaded.
+	 */
+	static UE_API ITmvMediaModule& GetOrLoad();
+	
+	/**
+	 * Register a decoder factory in the module.
+	 */
+	virtual void RegisterDecoderFactory(TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> InDecoderFactory) = 0;
+
+	/**
+	 * Unregister a decoder factory from the module.
+	 */
+	virtual void UnregisterDecoderFactory(TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> InDecoderFactory) = 0;
+
+	/**
+	 * Get a list of all currently registered factories. 
+	 */
+	virtual void GetDecoderFactories(TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>>& OutDecoderFactories) = 0;
+
+	/**
+	 * Returns the best decoder factory for the given format.
+	 * @param InCodecFormat FOURCC of the codec, ex: "aPv1" 
+	 * @param InOptions Additional options may be provided to specify the format more closely, which may help selecting the best suited implementation.
+	 * @return Highest priority decoder factory if found, null otherwise.
+	 */
+	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) = 0;
+};
+
+#undef UE_API

@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"Slate",
 					"SlateCore",
+					"TmvMedia"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(
