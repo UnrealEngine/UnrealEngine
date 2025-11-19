@@ -180,6 +180,7 @@ protected:
 	uint8 bCanHighlightSelectedSections : 1;
 	uint8 bRenderStatic:1;
 #if RHI_RAYTRACING
+	uint8 bHasRayTracingRepresentation : 1;
 	uint8 bRayTraceStatic : 1;
 #endif
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

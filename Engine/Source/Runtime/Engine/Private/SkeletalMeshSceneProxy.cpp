@@ -141,6 +141,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	NumLODs = RenderData->LODRenderData.Num();
 
 #if RHI_RAYTRACING
+	bHasRayTracingRepresentation = RenderData->bSupportRayTracing;
 	bRayTraceStatic = bRenderStatic || bInstancedSkinnedMesh;
 #endif
 
@@ -975,7 +976,7 @@ void FSkeletalMeshSceneProxy::DestroyRenderThreadResources()
 #if RHI_RAYTRACING
 bool FSkeletalMeshSceneProxy::HasRayTracingRepresentation() const
 {
-	return RenderData->bSupportRayTracing
+	return bHasRayTracingRepresentation
 		&& (bRayTraceStatic || (CVarRayTracingSupportSkeletalMeshes.GetValueOnAnyThread() != 0 && CVarRayTracingSkeletalMeshes.GetValueOnAnyThread() != 0));
 }
 
@@ -987,7 +988,7 @@ RayTracing::FGeometryGroupHandle FSkeletalMeshSceneProxy::GetRayTracingGeometryG
 
 TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometries() const
 {
-	if (IsRayTracingEnabled() && bRayTraceStatic && RenderData->bSupportRayTracing)
+	if (IsRayTracingEnabled() && bHasRayTracingRepresentation && bRayTraceStatic)
 	{
 		TArray<FRayTracingGeometry*> RayTracingGeometries;
 		RayTracingGeometries.AddDefaulted(RenderData->LODRenderData.Num());
