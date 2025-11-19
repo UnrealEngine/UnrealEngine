@@ -679,6 +679,28 @@ void FBlutilityMenuExtensions::CreateAssetBlutilityActionsMenu(FToolMenuSection&
 	);	
 }
 
+void FBlutilityMenuExtensions::CreateObjectBlutilityActionsMenu(
+	FMenuBuilder& MenuBuilder,
+	const FMenuParams& MenuParams,
+	const FObjectActionParams& ObjectActionParams)
+{
+	if (MenuParams.bAsSubMenu)
+	{
+		CreateBlutilityActionsMenu<UObject*>(MenuBuilder,
+			ObjectActionParams.Utils,
+			MenuParams.Label,
+			MenuParams.ToolTip,
+			ObjectActionParams.IsValidPropertyFunc,
+			ObjectActionParams.Objects,
+			MenuParams.IconName
+		);
+	}
+	else
+	{
+		CreateBlulityActionsSection<UObject*>(MenuBuilder, ObjectActionParams);
+	}
+}
+
 void FBlutilityMenuExtensions::OpenEditorForUtility(const FFunctionAndUtil& FunctionAndUtil)
 {
 	// Edit the script if we have shift held down
@@ -699,7 +721,7 @@ void FBlutilityMenuExtensions::OpenEditorForUtility(const FFunctionAndUtil& Func
 	}
 }
 
-void FBlutilityMenuExtensions::ExtractFunctions(TMap<TSharedRef<FAssetActionUtilityPrototype>, TSet<int32>>& Utils, TMap<FString, TArray<FFunctionAndUtil>>& OutCategoryFunctions)
+void FBlutilityMenuExtensions::ExtractFunctions(const TMap<TSharedRef<FAssetActionUtilityPrototype>, TSet<int32>>& Utils, TMap<FString, TArray<FFunctionAndUtil>>& OutCategoryFunctions)
 {
 	// Find the exposed functions available in each class, making sure to not list shared functions from a parent class more than once
 	for (TPair<TSharedRef<FAssetActionUtilityPrototype>, TSet<int32>> UtilitySelectionPair : Utils)
@@ -943,6 +965,227 @@ void FBlutilityMenuExtensions::CreateBlutilityActionsMenu(FMenuBuilder& MenuBuil
 			false,
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), IconName)
 		);
+	}
+}
+
+template<typename SelectionType>
+void FBlutilityMenuExtensions::CreateBlulityActionsSection(FMenuBuilder& InMenuBuilder, const FObjectActionParams& InObjectActionParams)
+{
+	TMap<FString, TArray<FFunctionAndUtil>> CategoryFunctions;
+	ExtractFunctions(InObjectActionParams.Utils, CategoryFunctions);
+	
+	auto AddFunctionEntries = [Selection = InObjectActionParams.Objects, IsValidPropertyType = InObjectActionParams.IsValidPropertyFunc](
+		const TArray<FFunctionAndUtil>& FunctionUtils)
+	{
+		BlutilityUtil::FTextFilterExpressionContext TextFilterContext;
+		
+		FTextFilterExpressionEvaluator TextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::Complex);
+		TArray<FMenuEntryParams> GeneratedMenuEntryParams;
+		for (const FFunctionAndUtil& FunctionAndUtil : FunctionUtils)
+		{
+			bool PassesFilterCondition = true;
+			bool bShowInMenu = true;
+			FString FilterFailureMessage;
+			
+			if constexpr ( std::is_same_v<FAssetData, SelectionType> )
+			{
+				TArray<FAssetActionSupportCondition> Conditions = FunctionAndUtil.Util->GetAssetActionSupportConditions();
+
+				for (const FAssetActionSupportCondition& Condition : Conditions)
+				{
+					TextFilterExpressionEvaluator.SetFilterText(FText::FromString(Condition.Filter));
+				
+					for (const int32& SelectionIndex : FunctionAndUtil.SelectionIndices)
+					{
+						const auto SelectedAsset = Cast<SelectionType>(Selection[SelectionIndex]);
+						TextFilterContext.SetAsset(&SelectedAsset);
+						if (!TextFilterExpressionEvaluator.TestTextFilter(TextFilterContext))
+						{
+							PassesFilterCondition = false;
+							FilterFailureMessage = Condition.FailureReason;
+							break;
+						}
+					}
+
+					if (!PassesFilterCondition)
+					{
+						bShowInMenu = Condition.bShowInMenuIfFilterFails;
+						break;
+					}
+				}
+			}
+
+			if (!PassesFilterCondition && !bShowInMenu)
+			{
+				continue;
+			}
+			
+			FText TooltipText;
+
+			if (FunctionAndUtil.Util->GetUtilityBlueprintAsset().AssetClassPath == UBlueprintGeneratedClass::StaticClass()->GetClassPathName())
+			{
+				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltip", "{0}\n\n(Click to execute)"), FunctionAndUtil.FunctionData.TooltipText);
+			}
+			else if (FilterFailureMessage.IsEmpty())
+			{
+				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltipFormat", "{0}\n\n(Shift-click to edit script)"), FunctionAndUtil.FunctionData.TooltipText);	
+			}
+			else
+			{
+				TooltipText = FText::Format(LOCTEXT("AssetUtilTooltipWithErrorFormat", "{0}\n\n({1})\n\n(Shift-click to edit script)"), FunctionAndUtil.FunctionData.TooltipText, FText::FromString(FilterFailureMessage));
+			}
+
+			FMenuEntryParams MenuEntryParams;
+			MenuEntryParams.LabelOverride = FunctionAndUtil.FunctionData.NameText;
+			MenuEntryParams.ToolTipOverride = TooltipText;
+			MenuEntryParams.IconOverride = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Event_16x");
+			MenuEntryParams.DirectActions = FUIAction(FExecuteAction::CreateLambda([FunctionAndUtil, Selection, IsValidPropertyType]
+				{
+					if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
+					{
+						OpenEditorForUtility(FunctionAndUtil);
+					}
+					else
+					{
+						// We dont run this on the CDO, as bad things could occur!
+						UObject* UtilityObject = Cast<UObject>(FunctionAndUtil.Util->LoadUtilityAsset());
+						UFunction* Function = FunctionAndUtil.GetFunction();
+						if (UtilityObject && Function)
+						{
+							UObject* TempObject = NewObject<UObject>(GetTransientPackage(), UtilityObject->GetClass());
+							TempObject->AddToRoot(); // Some Blutility actions might run GC so the TempObject needs to be rooted to avoid getting destroyed
+
+							if (Function->NumParms > 0)
+							{
+								// Create a parameter struct and fill in defaults
+								TSharedRef<FStructOnScope> FuncParams = MakeShared<FStructOnScope>(Function);
+
+								FProperty* FirstParamProperty = nullptr;
+
+								int32 ParameterIndex = 0;
+								for (TFieldIterator<FProperty> It(Function); It&& It->HasAnyPropertyFlags(CPF_Parm); ++It)
+								{
+									FString Defaults;
+									if (UEdGraphSchema_K2::FindFunctionParameterDefaultValue(Function, *It, Defaults))
+									{
+										It->ImportText_Direct(*Defaults, It->ContainerPtrToValuePtr<uint8>(FuncParams->GetStructMemory()), nullptr, PPF_None);
+									}
+
+									// Check to see if the first parameter matches the selection object type, in that case we can directly forward the selection to it
+									if (ParameterIndex == 0 && IsValidPropertyType(*It))
+									{
+										FirstParamProperty = *It;
+									}
+
+									++ParameterIndex;
+							   }
+
+								bool bApply = true;
+
+								if (!FirstParamProperty || ParameterIndex > 1)
+								{
+									// pop up a dialog to input params to the function
+									TSharedRef<SWindow> Window = SNew(SWindow)
+										.Title(Function->GetDisplayNameText())
+										.ClientSize(FVector2D(400, 200))
+										.SupportsMinimize(false)
+										.SupportsMaximize(false);
+
+									TSharedPtr<SFunctionParamDialog> Dialog;
+									Window->SetContent(
+										SAssignNew(Dialog, SFunctionParamDialog, Window, FuncParams, FirstParamProperty ? FirstParamProperty->GetFName() : NAME_None)
+										.OkButtonText(LOCTEXT("OKButton", "OK"))
+										.OkButtonTooltipText(Function->GetToolTipText()));
+
+									GEditor->EditorAddModalWindow(Window);
+									bApply = Dialog->bOKPressed;
+								}
+
+								if (bApply)
+								{
+									FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "BlutilityAction", "Blutility Action"));
+									FEditorScriptExecutionGuard ScriptGuard;
+									const bool bForwardUserSelection = FirstParamProperty != nullptr;
+									if (bForwardUserSelection)
+									{
+										// For each user-select asset forward the selection object into the function first's parameter (if it matches)
+										const FString Path = FirstParamProperty->GetPathName(Function);
+
+										// Ensure we only process selection objects that are valid for this function/utility
+										for (const int32& SelectionIndex : FunctionAndUtil.SelectionIndices)
+										{
+											const auto SelectedAsset = Selection[SelectionIndex];
+											FirstParamProperty->CopySingleValue(
+												FirstParamProperty->ContainerPtrToValuePtr<uint8>(FuncParams->GetStructMemory()), &SelectedAsset);
+											TempObject->ProcessEvent(Function, FuncParams->GetStructMemory());
+										}
+									}
+									else
+									{
+										// User is expected to manage the asset selection on its own
+										TempObject->ProcessEvent(Function, FuncParams->GetStructMemory());
+									}
+								}
+							}
+							else
+							{
+								FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "BlutilityAction", "Blutility Action"));
+								FEditorScriptExecutionGuard ScriptGuard;
+								TempObject->ProcessEvent(Function, nullptr);
+							}
+							
+							TempObject->RemoveFromRoot();
+						}
+					}
+				}),
+				FCanExecuteAction::CreateLambda([PassesFilterCondition]()
+				{
+					return PassesFilterCondition;
+				})
+			);
+
+			GeneratedMenuEntryParams.Emplace(MenuEntryParams);
+		}
+
+		return GeneratedMenuEntryParams;
+	};
+
+	// Add a menu item for each function
+	if (CategoryFunctions.Num() > 0)
+	{
+		TArray<FString> CategoryNames;
+		CategoryFunctions.GenerateKeyArray(CategoryNames);
+		CategoryNames.Remove(FString());
+		CategoryNames.Sort();
+			
+		for (const FString& CategoryName : CategoryNames)
+		{
+			const TArray<FMenuEntryParams> GeneratedMenuEntries = AddFunctionEntries(CategoryFunctions.FindChecked(CategoryName));
+			if (!GeneratedMenuEntries.IsEmpty())
+			{
+				InMenuBuilder.BeginSection(*CategoryName, FText::FromString(CategoryName));
+				{
+					for (const FMenuEntryParams& MenuParams : GeneratedMenuEntries)
+					{
+						InMenuBuilder.AddMenuEntry(MenuParams);
+					}
+				}
+				InMenuBuilder.EndSection();
+			}
+		}
+
+		// Non-categorized functions
+		if (const TArray<FFunctionAndUtil>* DefaultCategoryFunctionsPtr = CategoryFunctions.Find(FString()))
+		{
+			const TArray<FMenuEntryParams> GeneratedMenuEntries = AddFunctionEntries(*DefaultCategoryFunctionsPtr);
+			if (!GeneratedMenuEntries.IsEmpty())
+			{
+				for (const FMenuEntryParams& MenuParams : GeneratedMenuEntries)
+				{
+					InMenuBuilder.AddMenuEntry(MenuParams);
+				}
+			}
+		}
 	}
 }
 

@@ -51,6 +51,8 @@ namespace AssetActionUtilityTags
 	extern const int32 TagVersion;
 }
 
+#define UE_API BLUTILITY_API
+
 class FAssetActionUtilityPrototype
 {
 public:
@@ -61,11 +63,11 @@ public:
 
 	UObject* LoadUtilityAsset() const;
 
-	bool IsLatestVersion() const;
+	UE_API bool IsLatestVersion() const;
 	bool AreSupportedClassesForBlueprints() const;
-	TArray<TSoftClassPtr<UObject>> GetSupportedClasses() const;
+	UE_API TArray<TSoftClassPtr<UObject>> GetSupportedClasses() const;
 	TArray<FAssetActionSupportCondition> GetAssetActionSupportConditions() const;
-	TArray<FBlutilityFunctionData> GetCallableFunctions() const;
+	UE_API TArray<FBlutilityFunctionData> GetCallableFunctions() const;
 
 	const FAssetData& GetUtilityBlueprintAsset() const { return UtilityBlueprintAsset; }
 
@@ -94,3 +96,5 @@ FORCEINLINE uint32 GetTypeHash(const FAssetActionUtilityPrototype& ExtensionAsse
 {
 	return HashCombine(GetTypeHash(ExtensionAsset.GetUtilityBlueprintAsset().PackageName), GetTypeHash(ExtensionAsset.GetUtilityBlueprintAsset().AssetName));
 }
+
+#undef UE_API
