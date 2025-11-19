@@ -1261,6 +1261,11 @@ protected:
 	// draw 2D debug line to UI canvas
 	void DrawLine2D(UCanvas* Canvas, const FVector2D& StartPos, const FVector2D& EndPos, FColor Color, float Thickness = 1.f);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// migrates physics related state (such as vehicle ouput)
+	ENGINE_API virtual void MigratePhysicsState(FArchive& Ar);
+#endif
+
 	float GetForwardAcceleration()
 	{
 		return VehicleState.ForwardsAcceleration;

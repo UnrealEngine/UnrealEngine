@@ -667,7 +667,32 @@ void UChaosVehicleMovementComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Custom serialization goes here...
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		MigratePhysicsState(Ar);
+	}
+#endif
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UChaosVehicleMovementComponent::MigratePhysicsState(FArchive& Ar)
+{
+	const FUObjectMigrationContext* MigrationContext = Ar.GetMigrationContext();
+	check(MigrationContext);
+
+	if (Ar.IsLoading())
+	{
+		PVehicleOutput = MakeUnique<FPhysicsVehicleOutput>();
+	}
+
+	if (PVehicleOutput.IsValid())
+	{
+		FPhysicsVehicleOutput::StaticStruct()->SerializeItem(Ar, PVehicleOutput.Get(), nullptr);
+	}
+}
+
+#endif 
 
 #if WITH_EDITOR
 void UChaosVehicleMovementComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

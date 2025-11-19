@@ -221,8 +221,11 @@ struct TStructOpsTypeTraits<FNetworkVehicleStates> : public TStructOpsTypeTraits
 };
 
 /** Local physics wheels outputs not replicated across the network */
+USTRUCT()
 struct CHAOSVEHICLES_API FWheelsOutput
 {
+	GENERATED_BODY()
+
 	FWheelsOutput()
 		: InContact(false)
 		, SteeringAngle(0.f)
@@ -250,41 +253,85 @@ struct CHAOSVEHICLES_API FWheelsOutput
 	}
 
 	// wheels
+	UPROPERTY()
 	bool InContact;
+
+	UPROPERTY()
 	float SteeringAngle;
+
+	UPROPERTY()
 	float AngularPosition;
+
+	UPROPERTY()
 	float AngularVelocity;
+
+	UPROPERTY()
 	float WheelRadius;
 
+	UPROPERTY()
 	float LateralAdhesiveLimit;
+
+	UPROPERTY()
 	float LongitudinalAdhesiveLimit;
 
+	UPROPERTY()
 	float SlipAngle;
+
+	UPROPERTY()
 	bool bIsSlipping;
+
+	UPROPERTY()
 	float SlipMagnitude;
+
+	UPROPERTY()
 	bool bIsSkidding;
+
+	UPROPERTY()
 	float SkidMagnitude;
+
+	UPROPERTY()
 	FVector SkidNormal;
 
 	// suspension related
+	UPROPERTY()
 	float SuspensionOffset;
+
+	UPROPERTY()
 	float SpringForce;
+
+	UPROPERTY()
 	float NormalizedSuspensionLength;
 
+	UPROPERTY()
 	float DriveTorque;
+
+	UPROPERTY()
 	float BrakeTorque;
+
+	UPROPERTY()
 	bool bABSActivated;
+
+	UPROPERTY()
 	bool bBlockingHit;
+
+	UPROPERTY()
 	FVector ImpactPoint;
+
+	UPROPERTY()
 	FVector HitLocation;
+
+	UPROPERTY()
 	TWeakObjectPtr<UPhysicalMaterial> PhysMaterial;
 };
 
 /**
  * Per Vehicle Output State from Physics Thread to Game Thread                            
  */
+USTRUCT()
 struct CHAOSVEHICLES_API FPhysicsVehicleOutput
 {
+	GENERATED_BODY()
+
 	FPhysicsVehicleOutput()
 		: CurrentGear(0)
 		, TargetGear(0)
@@ -295,12 +342,25 @@ struct CHAOSVEHICLES_API FPhysicsVehicleOutput
 	{
 	}
 
+	UPROPERTY()
 	TArray<FWheelsOutput> Wheels;
+
+	UPROPERTY()
 	int32 CurrentGear;
+
+	UPROPERTY()
 	int32 TargetGear;
+
+	UPROPERTY()
 	float EngineRPM;
+
+	UPROPERTY()
 	float EngineTorque;
+
+	UPROPERTY()
 	float TransmissionRPM;
+
+	UPROPERTY()
 	float TransmissionTorque;
 };
 
