@@ -2,7 +2,6 @@
 #pragma once
 #include "HarmonixMetasound/Components/MusicClockDriverBase.h"
 #include "HarmonixMidi/MidiFile.h"
-#include "UObject/StrongObjectPtr.h"
 
 class FWallClockMusicClockDriver : public FMusicClockDriverBase
 {
@@ -24,6 +23,10 @@ public:
 	
 	virtual bool LoopedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }
 	virtual bool SeekedThisFrame(ECalibratedMusicTimebase Timebase) const override { return false; }
+
+#if !UE_BUILD_SHIPPING
+	virtual FString GetDisplayName() const override;
+#endif
 
 private:
 	TWeakObjectPtr<UMidiFile> TempoMapMidi;
