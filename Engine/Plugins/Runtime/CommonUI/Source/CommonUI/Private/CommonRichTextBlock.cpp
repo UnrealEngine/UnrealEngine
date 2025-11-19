@@ -125,9 +125,23 @@ public:
 			}
 		}
 
-		if (CommonUIUtils::ShouldDisplayMobileUISizes() && UE::CommonUI::CommonRichTextBlock::bApplyMobileScaleOnTextRuns)
+		if (CommonUIUtils::ShouldScaleText() && UE::CommonUI::CommonRichTextBlock::bApplyMobileScaleOnTextRuns)
 		{
-			TextStyle.SetFontSize(TextStyle.Font.Size * Owner->GetMobileTextBlockScale());
+			float Scale = 1.0f;
+			if (CommonUIUtils::ShouldDisplayMobileUISizes())
+			{
+				Scale = Owner->GetMobileTextBlockScale();
+			}
+			else if (CommonUIUtils::UITextGlobalScaling > 0.0f)
+			{
+				Scale = CommonUIUtils::UITextGlobalScaling;
+			}
+			else
+			{
+				checkNoEntry();
+			}
+
+			TextStyle.SetFontSize(TextStyle.Font.Size * Scale);
 		}
 
 		TSharedPtr<ISlateRun> SlateRun;
@@ -399,7 +413,7 @@ void UCommonRichTextBlock::SetText(const FText& InText)
 	Super::SetText(InText);
 	if (MyRichTextBlock.IsValid())
 	{
-		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		if (CommonUIUtils::ShouldScaleText())
 		{
 			ApplyTextBlockScale();
 		}
@@ -526,7 +540,7 @@ void UCommonRichTextBlock::SynchronizeProperties()
 
 	if (MyRichTextBlock.IsValid())
 	{
-		if (CommonUIUtils::ShouldDisplayMobileUISizes() && DefaultTextStyleOverrideClass.GetDefaultObject() == nullptr)
+		if (CommonUIUtils::ShouldScaleText() && DefaultTextStyleOverrideClass.GetDefaultObject() == nullptr)
 		{
 			ApplyTextBlockScale();
 		}
@@ -559,7 +573,7 @@ void UCommonRichTextBlock::ApplyUpdatedDefaultTextStyle()
 {
 	Super::ApplyUpdatedDefaultTextStyle();
 
-	if (CommonUIUtils::ShouldDisplayMobileUISizes())
+	if (CommonUIUtils::ShouldScaleText())
 	{
 		ApplyTextBlockScale();
 	}
@@ -588,7 +602,20 @@ void UCommonRichTextBlock::ApplyTextBlockScale() const
 {
 	if (MyRichTextBlock.IsValid())
 	{
-		MyRichTextBlock->SetTextBlockScale(MobileTextBlockScale);
+		float Scale = 1.0f;
+		if (CommonUIUtils::ShouldDisplayMobileUISizes())
+		{
+			Scale = GetMobileTextBlockScale();
+		}
+		else if (CommonUIUtils::UITextGlobalScaling > 0.0f)
+		{
+			Scale = CommonUIUtils::UITextGlobalScaling;
+		}
+		else
+		{
+			checkNoEntry();
+		}
+		MyRichTextBlock->SetTextBlockScale(Scale);
 	}
 }
 

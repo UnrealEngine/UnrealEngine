@@ -14,12 +14,23 @@ namespace CommonUIUtils
 		TEXT("Enables Mobile UI Text Scaling"),
 		ECVF_Default);
 
+	float UITextGlobalScaling = -1.0f;
+	FAutoConsoleVariableRef CVarUITextGlobalScaling(
+		TEXT("CommonUI.TextGlobalScaling"),
+		UITextGlobalScaling,
+		TEXT("Scaling to apply to all common ui texts (unless mobile UI text scaling is on). Ignored if 0 or lesser"));
+
 	bool ShouldDisplayMobileUISizes()
 	{
 #if PLATFORM_ANDROID || PLATFORM_IOS
 		return true;
 #endif
 		return EnableMobileUITextScaling->GetInt() == 1;
+	}
+
+	bool ShouldScaleText()
+	{
+		return ShouldDisplayMobileUISizes() || UITextGlobalScaling > 0.0f;
 	}
 
 	FString PrintAllOwningUserWidgets(const UWidget* Widget)

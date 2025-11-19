@@ -11,6 +11,8 @@ class IWidgetCompilerLog;
 
 namespace CommonUIUtils
 {
+	extern float UITextGlobalScaling;
+
 	enum class ECollisionPolicy
 	{
 		/*Widgets in a switcher may occupy different slots of the switcher*/
@@ -22,6 +24,8 @@ namespace CommonUIUtils
 	};
 
 	bool COMMONUI_API ShouldDisplayMobileUISizes();
+
+	bool COMMONUI_API ShouldScaleText();
 
 	/** 
 	 * Traverses the UserWidgets that the given widget resides in until we find one matching the given type (or we run out of parents)
