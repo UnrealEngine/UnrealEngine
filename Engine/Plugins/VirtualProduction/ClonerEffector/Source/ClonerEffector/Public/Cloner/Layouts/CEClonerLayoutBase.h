@@ -178,6 +178,14 @@ private:
 	UPROPERTY(DuplicateTransient, TextExportTransient)
 	TObjectPtr<UNiagaraSystem> NiagaraSystem;
 
+	/** Template niagara system asset used for this layout */
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UNiagaraSystem> TemplateNiagaraSystem;
+
+	/** Base niagara system asset used for this layout */
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UNiagaraSystem> BaseNiagaraSystem;
+
 	/** Mesh renderer in this niagara system */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UNiagaraMeshRendererProperties> MeshRenderer;

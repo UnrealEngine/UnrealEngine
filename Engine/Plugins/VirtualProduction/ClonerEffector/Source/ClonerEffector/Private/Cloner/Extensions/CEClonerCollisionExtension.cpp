@@ -4,6 +4,7 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
 #include "NiagaraMeshRendererProperties.h"
@@ -182,7 +183,7 @@ void UCEClonerCollisionExtension::OnExtensionParametersChanged(UCEClonerComponen
 	}
 
 #if WITH_EDITOR
-	if (InitVisualizerComponent())
+	if (ShouldInitVisualizerComponent(InComponent) && InitVisualizerComponent())
 	{
 		CollisionVisualizerComponent->SetVisibility(bParticleCollisionEnabled && bPreviewCollisionGrid);
 		// Divide by 100 because cube size is 100x100x100
@@ -209,6 +210,13 @@ void UCEClonerCollisionExtension::OnExtensionDeactivated()
 }
 
 #if WITH_EDITOR
+
+bool UCEClonerCollisionExtension::ShouldInitVisualizerComponent(TNotNull<const UCEClonerComponent*> InComponent) const
+{
+	const UWorld* World = InComponent->GetWorld();
+	return World && (World->WorldType == EWorldType::Editor || World->WorldType == EWorldType::EditorPreview);
+}
+
 bool UCEClonerCollisionExtension::InitVisualizerComponent()
 {
 	if (CollisionVisualizerComponent)

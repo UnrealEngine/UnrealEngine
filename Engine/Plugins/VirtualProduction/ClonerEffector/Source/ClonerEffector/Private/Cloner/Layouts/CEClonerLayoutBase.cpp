@@ -26,10 +26,16 @@ bool UCEClonerLayoutBase::IsLayoutValid() const
 	}
 
 	// Get the template niagara asset
-	const UNiagaraSystem* TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
+	if (!TemplateNiagaraSystem)
+	{
+		TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
+	}
 
 	// Get the base niagara asset
-	const UNiagaraSystem* BaseNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, LayoutBaseAssetPath);
+	if (!BaseNiagaraSystem)
+	{
+		BaseNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, LayoutBaseAssetPath);
+	}
 
 	if (!TemplateNiagaraSystem || !BaseNiagaraSystem)
 	{
@@ -494,7 +500,12 @@ FString UCEClonerLayoutBase::GetLayoutHash() const
 {
 	FString LayoutHash;
 	
-	if (const UNiagaraSystem* TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath))
+	if (!TemplateNiagaraSystem)
+	{
+		TemplateNiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *LayoutAssetPath);
+	}
+
+	if (TemplateNiagaraSystem)
 	{
 		if (UPackage* Package = TemplateNiagaraSystem->GetPackage())
 		{ 
