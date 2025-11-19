@@ -293,7 +293,7 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const = 0;
 
-    virtual bool IsProductCompatConstraint() const = 0;
+    virtual bool IsEntitlementCompatConstraint() const = 0;
 
     void SetOverriddenDefinition(const CDefinition& OverriddenDefinition)
     {

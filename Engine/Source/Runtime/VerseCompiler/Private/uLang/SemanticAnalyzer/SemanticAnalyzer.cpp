@@ -2209,30 +2209,30 @@ public:
         }
     }
 
-    void AnalyzeProductCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
+    void AnalyzeEntitlementCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
-        if (SemanticTypeUtils::IsProductType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
+        if (SemanticTypeUtils::IsEntitlementType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
         {
-            if (!SemanticTypeUtils::IsProductType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
+            if (!SemanticTypeUtils::IsEntitlementType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
             {
-                CUTF8String MissingProduct = Class.GetScopePath('/', CScope::EPathMode::PackageRelative);
-                _Diagnostics->AppendMissingProduct(MissingProduct);
+                CUTF8String MissingEntitlement = Class.GetScopePath('/', CScope::EPathMode::PackageRelative);
+                _Diagnostics->AppendMissingEntitlement(MissingEntitlement);
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    EDiagnostic::WarnSemantic_MissingProductDefinition,
+                    EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                     CUTF8String(
-                        "The published definition %s is a concrete product subclass, but this definition is not a product subclass. The product %s has been effectively removed.",
+                        "The published definition %s is a concrete entitlement subclass, but this definition is not an entitlement subclass. The entitlement %s has been effectively removed.",
                         GetQualifiedNameString(CompatConstraintClass).AsCString(),
-                        MissingProduct.AsCString()));
+                        MissingEntitlement.AsCString()));
             }
             else if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
             {
-                _Diagnostics->AppendMissingProduct(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
+                _Diagnostics->AppendMissingEntitlement(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    EDiagnostic::WarnSemantic_MissingProductDefinition,
+                    EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                     CUTF8String(
-                        "The published definition %s is a concrete product subclass, but this definition is not concrete. Removing `concrete` from a product subclass effectively removes the product.",
+                        "The published definition %s is a concrete entitlement subclass, but this definition is not concrete. Removing `concrete` from an entitlement subclass effectively removes the entitlement.",
                         GetQualifiedNameString(CompatConstraintClass).AsCString()));
             }
         }
@@ -2245,9 +2245,9 @@ public:
 
         if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint &&
             !CompatConstraintClass.IsPersistenceCompatConstraint() &&
-            CompatConstraintClass.IsProductCompatConstraint())
+            CompatConstraintClass.IsEntitlementCompatConstraint())
         {
-            AnalyzeProductCompatConstraints(Class, CompatConstraintClass);
+            AnalyzeEntitlementCompatConstraints(Class, CompatConstraintClass);
         }
 
         AnalyzeCompatConstraintScope(CompatConstraintClass);
@@ -2763,7 +2763,7 @@ public:
             {
                 TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Definition->_EnclosingScope.GetPackage());
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
-                    CompatConstraintDefinition->IsProductCompatConstraint())
+                    CompatConstraintDefinition->IsEntitlementCompatConstraint())
                 {
                     SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(*CompatConstraintDefinition);
                     AnalyzeDefinitionCompatConstraints(
@@ -3315,7 +3315,7 @@ public:
                     {
                         AppendMissingDefinitionGlitch();
                     }
-                    else if (CompatConstraintDefinition->IsProductCompatConstraint())
+                    else if (CompatConstraintDefinition->IsEntitlementCompatConstraint())
                     {
                         if (const CLogicalScope* Scope = CompatConstraintDefinition->DefinitionAsLogicalScopeNullable())
                         {
@@ -3330,14 +3330,14 @@ public:
                                 {
                                     return EVisitResult::Continue;
                                 }
-                                if (ClassDefinition->IsProductCompatConstraint())
+                                if (ClassDefinition->IsEntitlementCompatConstraint())
                                 {
-                                    _Diagnostics->AppendMissingProduct(ClassDefinition->GetScopePath('/', CScope::EPathMode::PackageRelative));
+                                    _Diagnostics->AppendMissingEntitlement(ClassDefinition->GetScopePath('/', CScope::EPathMode::PackageRelative));
                                     AppendGlitch(
                                         GetErrorAstNodeForScope(ConstrainedDefinitionScope),
-                                        EDiagnostic::WarnSemantic_MissingProductDefinition,
+                                        EDiagnostic::WarnSemantic_MissingEntitlementDefinition,
                                         CUTF8String(
-                                            "Missing product definition in source package that corresponds to published definition %s.",
+                                            "Missing entitlement definition in source package that corresponds to published definition %s.",
                                             GetQualifiedNameString(*ClassDefinition).AsCString()));
                                 }
                                 return EVisitResult::SkipChildren;
@@ -3357,7 +3357,7 @@ public:
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &ConstrainedDefinitionScope, CompatConstraintDefinition, FormattedDefinitionList]
             {
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
-                    CompatConstraintDefinition->IsProductCompatConstraint() ||
+                    CompatConstraintDefinition->IsEntitlementCompatConstraint() ||
                     GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
                 {
                     // Produce an error if it's ambiguous which overload this definition constrains.
@@ -5422,25 +5422,25 @@ private:
 
                 bool bClassIsConcrete = Class->IsExplicitlyConcrete();
 
-                if (bClassIsConcrete && SemanticTypeUtils::IsProductType(Class, _Context._Package->_UploadedAtFNVersion))
+                if (bClassIsConcrete && SemanticTypeUtils::IsEntitlementType(Class, _Context._Package->_UploadedAtFNVersion))
                 {
-                    Class->_Definition->MarkProductCompatConstraint();
+                    Class->_Definition->MarkEntitlementCompatConstraint();
                     CAstPackage* Package = Class->GetPackage();
                     ULANG_ASSERT(Package);
                     if (Package->_Role == EPackageRole::Source)
                     {
-                        ++Package->_NumConcreteProductSubclasses;
+                        ++Package->_NumConcreteEntitlementSubclasses;
                     }
                     EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DefinitionAst, Package] {
-                        if (Package->_NumConcreteProductSubclasses > _BuildParams._MaxNumConcreteProductSubclasses)
+                        if (Package->_NumConcreteEntitlementSubclasses > _BuildParams._MaxNumConcreteEntitlementSubclasses)
                         {
                             AppendGlitch(
                                 *DefinitionAst,
                                 EDiagnostic::ErrSemantic_Unimplemented,
                                 CUTF8String(
-                                    "Only %d `concrete` `product` subclasses are allowed (used %d).",
-                                    _BuildParams._MaxNumConcreteProductSubclasses,
-                                    Package->_NumConcreteProductSubclasses));
+                                    "Only %d `concrete` `entitlement` subclasses are allowed (used %d).",
+                                    _BuildParams._MaxNumConcreteEntitlementSubclasses,
+                                    Package->_NumConcreteEntitlementSubclasses));
                         }
                     });
                 }

@@ -71,18 +71,18 @@ void CModule::MarkPersistenceCompatConstraint() const
     }
 }
 
-void CModule::MarkProductCompatConstraint() const
+void CModule::MarkEntitlementCompatConstraint() const
 {
-    if (IsProductCompatConstraint())
+    if (IsEntitlementCompatConstraint())
     {
         return;
     }
-    _bProductCompatConstraint = true;
+    _bEntitlementCompatConstraint = true;
     if (_Parent)
     {
         if (const CModule* ParentModule = _Parent->GetModule())
         {
-            ParentModule->MarkProductCompatConstraint();
+            ParentModule->MarkEntitlementCompatConstraint();
         }
     }
 }
@@ -334,9 +334,9 @@ const CClassDefinition* CSemanticProgram::GetLeaderboardClassDefinition() const
     return _leaderboardClassDefinition.Get();
 }
 
-const CClassDefinition* CSemanticProgram::GetProductClassDefinition() const
+const CClassDefinition* CSemanticProgram::GetEntitlementClassDefinition() const
 {
-    return _productClassDefinition.Get();
+    return _entitlementClassDefinition.Get();
 }
 
 CSnippet& CSemanticProgram::GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope)

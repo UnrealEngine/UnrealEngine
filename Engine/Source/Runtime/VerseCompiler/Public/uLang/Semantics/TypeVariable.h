@@ -83,7 +83,7 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
-    virtual bool IsProductCompatConstraint() const override { return false; }
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
     virtual bool IsPersistable() const override { return false; }
 

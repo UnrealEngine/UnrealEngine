@@ -13,12 +13,12 @@ namespace uLang
 enum class EBuildEvent
 {
     PersistentWeakMapDefinition,
-    ProductSubclassDefinition,
+    EntitlementSubclassDefinition,
     FunctionDefinition,
     ClassDefinition,
     TopLevelDefinition,
     UseOfExperimentalDefinition,
-    MissingProduct
+    MissingEntitlement
 };
 
 struct SBuildEventInfo
@@ -47,7 +47,7 @@ struct SBuildEventInfo
 
     ~SBuildEventInfo()
     {
-        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::MissingProduct>)
+        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::MissingEntitlement>)
         {
             String.~CUTF8String();
         }
@@ -69,12 +69,12 @@ struct SBuildEventInfo
 struct SBuildStatistics
 {
     uint32_t NumPersistentWeakMaps = 0;
-    uint32_t NumProductSubclasses = 0;
+    uint32_t NumEntitlementSubclasses = 0;
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
     uint32_t NumTopLevelDefinitions = 0;
     TArray<CUTF8String> UsesOfExperimentalDefinitions;
-    TArray<CUTF8String> MissingProducts;
+    TArray<CUTF8String> MissingEntitlements;
 };
 
 // Accumulated issues for full set of compilation passes
@@ -151,8 +151,8 @@ public:
         }
         _Statistics.NumPersistentWeakMaps += Other._Statistics.NumPersistentWeakMaps;
 
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ProductSubclassDefinition, Other._Statistics.NumProductSubclasses});
-        _Statistics.NumProductSubclasses += Other._Statistics.NumProductSubclasses;
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::EntitlementSubclassDefinition, Other._Statistics.NumEntitlementSubclasses});
+        _Statistics.NumEntitlementSubclasses += Other._Statistics.NumEntitlementSubclasses;
 
         _Statistics.NumClasses += Other._Statistics.NumClasses;
 
@@ -166,11 +166,11 @@ public:
         }
         _Statistics.UsesOfExperimentalDefinitions.Append(Other._Statistics.UsesOfExperimentalDefinitions);
 
-        for (const CUTF8String& MissingProduct : Other._Statistics.MissingProducts)
+        for (const CUTF8String& MissingEntitlement : Other._Statistics.MissingEntitlements)
         {
-            _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingProduct, MissingProduct});
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, MissingEntitlement});
         }
-        _Statistics.MissingProducts.Append(Other._Statistics.MissingProducts);
+        _Statistics.MissingEntitlements.Append(Other._Statistics.MissingEntitlements);
     }
 
     ULANG_FORCEINLINE void AppendPersistentWeakMap()
@@ -179,10 +179,10 @@ public:
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::PersistentWeakMapDefinition, 1});
     }
 
-    ULANG_FORCEINLINE void AppendProductSubclasses(uint32_t Count)
+    ULANG_FORCEINLINE void AppendEntitlementSubclasses(uint32_t Count)
     {
-        _Statistics.NumProductSubclasses += Count;
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::ProductSubclassDefinition, Count});
+        _Statistics.NumEntitlementSubclasses += Count;
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::EntitlementSubclassDefinition, Count});
     }
 
     ULANG_FORCEINLINE void AppendFunctionDefinition(const uint32_t Count)
@@ -209,10 +209,10 @@ public:
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
     }
 
-    void AppendMissingProduct(CUTF8String MissingProduct)
+    void AppendMissingEntitlement(CUTF8String MissingEntitlement)
     {
-        _Statistics.MissingProducts.Emplace(MissingProduct);
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingProduct, Move(MissingProduct)});
+        _Statistics.MissingEntitlements.Emplace(MissingEntitlement);
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingEntitlement, Move(MissingEntitlement)});
     }
 
     using COnGlitchEvent = TEvent<const TSRef<SGlitch>&>;

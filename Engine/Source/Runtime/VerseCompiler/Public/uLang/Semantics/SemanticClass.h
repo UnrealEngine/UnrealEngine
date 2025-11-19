@@ -255,13 +255,13 @@ public:
 
     UE_API void MarkPersistenceCompatConstraint() const;
 
-    bool IsProductCompatConstraint() const override { return _bProductCompatConstraint; }
+    bool IsEntitlementCompatConstraint() const override { return _bEntitlementCompatConstraint; }
 
-    UE_API void MarkProductCompatConstraint() const;
+    UE_API void MarkEntitlementCompatConstraint() const;
 
 private:
     mutable bool _bPersistenceCompatConstraint{false};
-    mutable bool _bProductCompatConstraint{false};
+    mutable bool _bEntitlementCompatConstraint{false};
 };
 
 class CInstantiatedClass : public CInstantiatedType

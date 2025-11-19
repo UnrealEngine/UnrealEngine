@@ -108,7 +108,7 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
-    virtual bool IsProductCompatConstraint() const override { return false; }
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
     CUTF8String GetPath(const uLang::UTF8Char SeparatorChar, const uLang::EPathMode Mode) const
     {

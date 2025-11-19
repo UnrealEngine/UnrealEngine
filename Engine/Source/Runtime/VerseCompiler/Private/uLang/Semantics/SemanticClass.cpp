@@ -531,16 +531,16 @@ void CClassDefinition::MarkPersistenceCompatConstraint() const
     }
 }
 
-void CClassDefinition::MarkProductCompatConstraint() const
+void CClassDefinition::MarkEntitlementCompatConstraint() const
 {
-    if (IsProductCompatConstraint())
+    if (IsEntitlementCompatConstraint())
     {
         return;
     }
-    _bProductCompatConstraint = true;
+    _bEntitlementCompatConstraint = true;
     if (const CModule* EnclosingModule = _EnclosingScope.GetModule())
     {
-        EnclosingModule->MarkProductCompatConstraint();
+        EnclosingModule->MarkEntitlementCompatConstraint();
     }
 }
 

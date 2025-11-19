@@ -1546,8 +1546,8 @@ namespace SemanticTypeUtils
     // Returns whether the type is a leaderboard type
     bool IsLeaderboardType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
-    // Returns whether the type is a product type
-    bool IsProductType(const CTypeBase*, uint32_t UploadedAtFnVersion);
+    // Returns whether the type is an entitlement type
+    bool IsEntitlementType(const CTypeBase*, uint32_t UploadedAtFnVersion);
 
     // Returns whether a type can be used with @editable.
     // An enum is used instead of a bool to make it possible to produce a more informative error message.

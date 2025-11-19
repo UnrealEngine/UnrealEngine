@@ -135,16 +135,16 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
 
-    UE_API void MarkProductCompatConstraint() const;
+    UE_API void MarkEntitlementCompatConstraint() const;
 
-    virtual bool IsProductCompatConstraint() const override { return _bProductCompatConstraint; }
+    virtual bool IsEntitlementCompatConstraint() const override { return _bEntitlementCompatConstraint; }
 
 private:
     // The partial modules that make up this module (in 99% of cases there will be just one)
     PartArray _Parts;
 
     mutable bool _bPersistenceCompatConstraint{false};
-    mutable bool _bProductCompatConstraint{false};
+    mutable bool _bEntitlementCompatConstraint{false};
 };
 
 /**
@@ -338,8 +338,8 @@ public:
     // Leaderboard class
     UE_API const CClassDefinition* GetLeaderboardClassDefinition() const;
 
-    // Product class
-    UE_API const CClassDefinition* GetProductClassDefinition() const;
+    // Entitlement class
+    UE_API const CClassDefinition* GetEntitlementClassDefinition() const;
 
     // Attribute classes
     CClass* _attributeClass{nullptr};
@@ -447,7 +447,7 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _leaderboardClassDefinition{ *this, "/Verse.org/Leaderboards/player_leaderboard" };
 
-    TCachedIntrinsicDefinition<CClassDefinition> _productClassDefinition{ *this, "/Fortnite.com/Marketplace/product" };
+    TCachedIntrinsicDefinition<CClassDefinition> _entitlementClassDefinition{ *this, "/Fortnite.com/Marketplace/entitlement" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 

@@ -3396,8 +3396,8 @@ public:
     // Track the number of persistent values found per-package.
     int32_t _NumPersistentVars = 0;
 
-    // Track the number of concrete product subclasses found per-package.
-    int32_t _NumConcreteProductSubclasses = 0;
+    // Track the number of concrete entitlement subclasses found per-package.
+    int32_t _NumConcreteEntitlementSubclasses = 0;
 
     bool _bAllowNative; // If the native attribute is allowed
     bool _bTreatModulesAsImplicit; // If true, module macros in this package's source and digest will be treated as implicit

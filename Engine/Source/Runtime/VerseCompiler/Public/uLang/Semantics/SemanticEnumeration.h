@@ -48,7 +48,7 @@ public:
 
     UE_API virtual bool IsPersistenceCompatConstraint() const override;
 
-    virtual bool IsProductCompatConstraint() const override { return false; }
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 };
 
 
@@ -97,7 +97,7 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
 
-    virtual bool IsProductCompatConstraint() const override { return false; }
+    virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
     bool IsOpen() const { return GetOpenness() == EEnumOpenness::Open; }
     bool IsClosed() const { return GetOpenness() == EEnumOpenness::Closed; }
