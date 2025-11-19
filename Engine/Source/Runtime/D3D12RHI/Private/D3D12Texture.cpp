@@ -796,12 +796,13 @@ FD3D12DynamicRHI::FCreateTextureInternalResult FD3D12DynamicRHI::CreateTextureIn
 
 	FD3D12TextureStats::D3D12TextureAllocated(*D3D12TextureOut);
 
-	// Discard for all RTV/DSV to be simple and safe.
+	// Discard for all non-simultaneous-access RTV/DSV to be simple and safe.
 	// THe debug layer reports these require Discard/Clear/Copy as the first operation:
 	// - Placed resources
 	// - Reserved resources
 	// - Committed resources with D3D12_HEAP_FLAG_CREATE_NOT_ZEROED flag
 	const bool bNeedsDiscard = (DesiredD3D12Access != ED3D12Access::Discard) &&
+		!EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS) &&
 		EnumHasAnyFlags(ResourceDesc.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
 
 	FCreateTextureInternalResult Result{};
