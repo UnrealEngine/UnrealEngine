@@ -394,6 +394,18 @@ export const getTestSessionStatusColor = (test: TestSessionResult | TestSessionD
     return color;
 }
 
+const isTestSessionResult = (item: TestSessionResult | PhaseSessionResult): item is TestSessionResult => {
+    return !!(item as TestSessionResult).nameRef;
+}
+
+export const getSessionColor = (item: TestSessionResult | PhaseSessionResult) => {
+    if(isTestSessionResult(item)) {
+        return getTestSessionStatusColor(item);
+    } else {
+        return getPhaseSessionStatusColor(item);
+    }
+}
+
 export const PhaseHistoryGraphWidget: React.FC<{test: TestNameRef, phaseKey: string, meta: MetadataRef, streamId: string, sessionId?: string, handler: TestDataHandler, onClick: PhaseSessionCallback, withoutHeader?: boolean}> = ({ test, phaseKey, meta, streamId, sessionId, handler, onClick, withoutHeader }) => {
     const [container, setContainer] = useState<HTMLDivElement | null>(null);
     const [state, setState] = useState<{ graph?: PhaseHistoryGraph }>({});
@@ -1003,3 +1015,20 @@ export const UserPickerModal: React.FC<{ defaultUser?: GetUserResponse, onSelect
             </Stack>
         </Modal>;
 };
+
+export const SessionListSelector = (items: TestSessionResult[] | PhaseSessionResult[], index: number, text?: string): JSX.Element => {
+    const selectedColor = dashboard.darktheme ? "white" : "black";
+    const backColor = dashboard.darktheme ? "#2D2B29" : "#EDEBE9";
+    const textColor = dashboard.darktheme ? "#979797ff" : "#707070ff";
+
+    return <Stack>
+                <Stack style={{height: 3, backgroundColor: backColor}} grow horizontal tokens={{childrenGap: items.length < 20? 1: 0}}>
+                    { items.map( (item, i) => {
+                            const itemColor = index === i? selectedColor : getSessionColor(item);
+                            return <Stack key={`s-${i}`} grow verticalFill style={{backgroundColor: itemColor}}></Stack>
+                        } )
+                    }
+                </Stack>
+                {!!text && <Text style={{color: textColor}} variant="xSmall">&ensp;{text}</Text>}
+            </Stack>
+}

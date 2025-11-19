@@ -6,7 +6,8 @@ import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
 import { TestOutcome } from "./api";
-import { getPhaseSessionStatusColor, getStatusColors } from "./testAutomationCommon";
+import { getPhaseSessionStatusColor, getStatusColors, SessionListSelector } from "./testAutomationCommon";
+import { renderToString } from "react-dom/server";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
@@ -141,16 +142,22 @@ export class PhaseHistoryGraph {
             .attr("x2", ([, I]: any) => width - this.margin.right);
 
         g.selectAll("circle")
-            .data(([, I]: any) => I)
+            .data(([, I]: any) => _d3.group(I, i => X[i]))
             .enter()
             .append("g")
-            .attr("id", i => `circle${sessions[i as any].id}`)
-            .attr("transform", i => `translate(${xScale(X[i as any])},0)`)
+            .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
+            .attr("transform", ([, items]: any) => `translate(${xScale(X[items[0] as any])},0)`)
             .append("g")
             .attr("class", "circleScale")
-            .attr("id", i => `circleScale${sessions[i as any].id}`)
+            .attr("id", ([, items]: any) => `circleScale${sessions[items[0]].id}`)
             .style("cursor", "pointer")
-            .each((d, i, nodes) => SessionCircle(nodes[i], sessions[d as any], 5, !!this.phaseSessionId && sessions[d as any].id === this.phaseSessionId));
+            .each(([, items]: any, i, nodes) => SessionCircle(nodes[i], items.map(i => sessions[i]), this.phaseSessionId, 5, !!this.phaseSessionId && items.some(i => sessions[i].id === this.phaseSessionId)));
+
+        const reDrawCircles = (items: PhaseSessionResult[], index: number) => {
+            const circle = svg.select(`#circleScale${items[0].id}`);
+            circle.selectAll("*").remove();
+            SessionCircle(circle.node() as any, items, items[index].id, 5, !!this.phaseSessionId && items.some(i => i.id === this.phaseSessionId));
+        }
 
         const tooltip = this.tooltip = d3.select(container)
             .append("div")
@@ -165,7 +172,7 @@ export class PhaseHistoryGraph {
             .style("position", "absolute")
             .style("pointer-events", "none");
 
-        const closestData = (x: number, y: number): PhaseSessionResult | undefined => {
+        const closestData = (x: number, y: number): PhaseSessionResult[] | undefined => {
 
             if (x < this.margin.left - 16) {
                 return undefined;
@@ -181,19 +188,33 @@ export class PhaseHistoryGraph {
                 const lengthSqr = absy * absy + absx * absx;
 
                 if (lengthSqr < best.value) {
-                    return { index: i, value: lengthSqr };
-                }
-                else {
+                    return { indexes: [i], value: lengthSqr };
+                } else {
+                     if (lengthSqr === best.value) best.indexes.push(i);
                     return best;
                 }
-            }, { index: 0, value: Number.MAX_SAFE_INTEGER });
+            }, { indexes: [] as number[], value: Number.MAX_SAFE_INTEGER });
 
-            if (closest) {
-                return sessions[closest.index];
+            if (closest.indexes.length) {
+                return closest.indexes.map(i => sessions[i]);
             }
 
             return undefined;
 
+        }
+
+        const getInfoSession = (items: PhaseSessionResult[], index: number) => {
+            const closest = items[index];
+            const date = getShortNiceTime(closest.start, true, true);
+            let desc = "";
+            if (items.length > 1) {
+                desc += renderToString(SessionListSelector(items, index, '(mouse wheel to select)'));
+            }
+            desc += `#${items.length > 1? index + 1 : ''} ${closest.outcome} <br/>`;
+            desc += `on Commit ${closest.commitId} <br/>`;
+            desc += `${date} <br/>`;
+
+            return desc;
         }
 
         const handleMouseMove = (event: any) => {
@@ -201,37 +222,45 @@ export class PhaseHistoryGraph {
             const mouseX = _d3.pointer(event)[0];
             const mouseY = _d3.pointer(event)[1];
 
-            const closest = closestData(mouseX, mouseY);
-            if (!closest) {
+            const closestItems = closestData(mouseX, mouseY);
+            if (!closestItems) {
                 handleMouseLeave(undefined);
                 return;
             }
 
-            if (this.tooltipSessionId !== closest.id) {
-                this.tooltipSessionId = closest.id;
-                const metaIndex = 0;
+            const closest = closestItems[0];
+            if (this.tooltipItem?.sessionId !== closest.id) {
+                handleMouseLeave(undefined);
 
-                svg.selectAll(".circleScale").attr("transform", `scale(1)`);
+                const metaIndex = 0;
+                let index = closestItems.length > 1? closestItems.findIndex(item => item.id === this.phaseSessionId) : 0;
+                if (index < 0) index = 0;
+                this.tooltipItem = { items: closestItems, index: index, sessionId: closest.id, delta: 0 };
+
                 svg.select(`#circleScale${closest.id}`).attr("transform", `scale(2)`);
                 svg.select(`#circle${closest.id}`).raise();
-                const date = getShortNiceTime(closest.start, true, true);
-                let desc = "";
-                desc += `${closest.outcome} <br/>`;
-                desc += `on Commit ${closest.commitId} <br/>`;
-                desc += `${date} <br/>`;
 
                 const timeStamp = handler.commitIdDates.get(closest.commitId)!.getTime() / 1000;
                 const tx = xScale(timeStamp);
-                const ty = yScale(metaIndex as any)!
+                const ty = yScale(metaIndex)!;
+                const desc = getInfoSession(closestItems, index);
 
-                this.updateTooltip(true, tx, ty, desc);
+                this.updateTooltip(tx, ty, desc);
             }
+
         }
 
         const handleMouseLeave = (event: any) => {
-            svg.selectAll(".circleScale").attr("transform", `scale(1)`);
-            tooltip.style("display", "none");
-            this.tooltipSessionId = undefined;
+
+            if (this.tooltipItem) {
+                svg.selectAll(".circleScale").attr("transform", `scale(1)`);
+                tooltip.style("display", "none");
+                let index = this.tooltipItem.items.length > 1? this.tooltipItem.items.findIndex(item => item.id === this.phaseSessionId) : 0;
+                if (index < 0) index = 0;
+                reDrawCircles(this.tooltipItem.items, index);
+                this.tooltipItem = undefined;
+            }
+
         }
 
         const handleMouseClick = (event: any) => {
@@ -239,33 +268,60 @@ export class PhaseHistoryGraph {
             const mouseX = _d3.pointer(event)[0];
             const mouseY = _d3.pointer(event)[1];
 
-            const closest = closestData(mouseX, mouseY);
-            if (closest && this.onClickCallback) {
-                this.onClickCallback(closest);
+            if(this.tooltipItem) {
+                const closestItems = closestData(mouseX, mouseY);
+                if (closestItems && this.onClickCallback) {
+                    this.onClickCallback(closestItems[this.tooltipItem.index]);
+                }
             }
+
         }
 
-        svg.on("mousemove", (event) => handleMouseMove(event))
-        svg.on("mouseleave", (event) => handleMouseLeave(event))
-        svg.on("click", (event) => handleMouseClick(event))
+        const handleMouseWheel = (event: any) => {
+
+            if (this.tooltipItem && this.tooltipItem.items.length > 1) {
+                this.tooltipItem.delta += event.wheelDelta;
+                if (Math.abs(this.tooltipItem.delta) >= 240) {
+                    this.tooltipItem.index += this.tooltipItem.delta > 0? 1 : -1;
+                    this.tooltipItem.delta = 0;
+
+                    if (this.tooltipItem.index < 0) {
+                        this.tooltipItem.index += this.tooltipItem.items.length;
+                    } else if (this.tooltipItem.index >= this.tooltipItem.items.length) {
+                        this.tooltipItem.index -= this.tooltipItem.items.length;
+                    }
+
+                    reDrawCircles(this.tooltipItem.items, this.tooltipItem.index);
+                    const desc = getInfoSession(this.tooltipItem.items, this.tooltipItem.index);
+                    this.updateTooltip(undefined, undefined, desc);
+                }
+            }
+            
+        }
+
+        svg.on("mousemove", (event) => handleMouseMove(event));
+        svg.on("mouseleave", (event) => handleMouseLeave(event));
+        svg.on("click", (event) => handleMouseClick(event));
+        svg.on("wheel", (event) => handleMouseWheel(event));
 
     }
 
-    updateTooltip(show: boolean, x?: number, y?: number, html?: string) {
+    updateTooltip(x?: number, y?: number, html?: string) {
         if (!this.tooltip) {
             return;
         }
 
-        x = x ?? 0;
-        y = y ?? 0;
+        if (x !== undefined && y != undefined) {
+            this.tooltip
+                .style("top", `${y}px`)
+                .style("left", `${x}px`);
+        }
 
         this.tooltip
             .style("display", "block")
             .html(html ?? "")
             .style("position", `absolute`)
             .style("width", `max-content`)
-            .style("top", `${y}px`)
-            .style("left", `${x}px`)
             .style("transform", "translate(10%, 52%)")
             .style("font-family", "Horde Open Sans Semibold")
             .style("font-size", "10px")
@@ -297,10 +353,11 @@ export class PhaseHistoryGraph {
     sessions: PhaseSessionResult[] = [];
 
     tooltip?: DivSelectionType;
-    tooltipSessionId?: string;
+    tooltipItem?: {index: number, items: PhaseSessionResult[], sessionId: string, delta: number};
 }
 
-const SessionCircle = (container: SVGGElement, session: PhaseSessionResult, radius: number, selected?: boolean) => {
+const SessionCircle = (container: SVGGElement, sessions: PhaseSessionResult[], sessionId: string | undefined, radius: number, selected?: boolean) => {
+    const session = sessions.length === 1 || !sessionId? sessions[0] : sessions.find(s => s.id === sessionId) ?? sessions[0];
     const color = getPhaseSessionStatusColor(session);
     const g = d3.select(container);
     g.append("circle")
@@ -313,6 +370,18 @@ const SessionCircle = (container: SVGGElement, session: PhaseSessionResult, radi
             .attr("fill", "transparent")
             .attr("stroke-width", 2)
             .attr("r", radius + 3);
+    }
+
+    if (sessions.length > 1) {
+        g.append("text")
+            .attr("text-anchor", "start")
+            .style("alignment-baseline", "left")
+            .style("font-family", "Horde Open Sans Regular")
+            .style("font-size", 10)
+            .attr("y", -4)
+            .attr("x", 8)
+            .attr("fill", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
+            .text(`${sessions.length}`);
     }
 
     return g;
