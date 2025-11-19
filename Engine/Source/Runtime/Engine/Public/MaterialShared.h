@@ -1850,7 +1850,7 @@ private:
 	uint32 CompilingId = 0;
 #endif // WITH_EDITOR
 
-	mutable int32 NumRefs;
+	mutable std::atomic<int32> NumRefs;
 
 	/** Used to catch errors where the shader map is deleted directly. */
 	bool bDeletedThroughDeferredCleanup;

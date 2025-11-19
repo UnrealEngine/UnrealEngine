@@ -3737,8 +3737,6 @@ void FMaterialShaderMap::RegisterForODSC(EShaderPlatform InShaderPlatform)
 
 void FMaterialShaderMap::AddRef()
 {
-	//#todo-mw: re-enable to try to find potential corruption of the global shader map ID array
-	//check(IsInGameThread());
 	FScopeLock ScopeLock(&GIdToMaterialShaderMapCS);
 	check(!bDeletedThroughDeferredCleanup);
 	++NumRefs;
@@ -3746,13 +3744,10 @@ void FMaterialShaderMap::AddRef()
 
 void FMaterialShaderMap::Release()
 {
-	//#todo-mw: re-enable to try to find potential corruption of the global shader map ID array
-	//check(IsInGameThread());
-
 	{
 		FScopeLock ScopeLock(&GIdToMaterialShaderMapCS);
 
-		check(NumRefs > 0);
+		check(NumRefs.load() > 0);
 		if (--NumRefs == 0)
 		{
 			if (bRegistered)
