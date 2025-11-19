@@ -68,56 +68,59 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 			return EvalResult;
 		}
 
-		if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode)))
+		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-			const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
+			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
+			{
+				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
+				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
 
-			const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + SimInputs->Gravity * DeltaSeconds;
-			FVector ProjectedGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-			const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
-			if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
-			{
-				// This might not be correct if different physics objects have different gravity but is saves having to go
-				// to the component to get the gravity on the physics volume.
-				ProjectedGroundVelocity += SimInputs->PhysicsObjectGravity * SimInputs->UpDir * DeltaSeconds;
-			}
-			const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
-			const FVector ProjectedRelativeVelocity = ProjectedVelocity - ProjectedGroundVelocity;
-			const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(ProjectedVelocity - ProjectedGroundVelocity);
-			const float ProjectedRelativeVerticalVelocity = SimInputs->UpDir.Dot(ProjectedVelocity - ProjectedGroundVelocity);
-			const float VerticalVelocityLimit = 2.0f / DeltaSeconds;
-			bool bIsLiftingOffSurface = false;
-			if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
-			{
-				bIsLiftingOffSurface = true;
-			}
+				const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + SimInputs->Gravity * DeltaSeconds;
+				FVector ProjectedGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
+				const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
+				if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
+				{
+					// This might not be correct if different physics objects have different gravity but is saves having to go
+					// to the component to get the gravity on the physics volume.
+					ProjectedGroundVelocity += SimInputs->PhysicsObjectGravity * SimInputs->UpDir * DeltaSeconds;
+				}
+				const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
+				const FVector ProjectedRelativeVelocity = ProjectedVelocity - ProjectedGroundVelocity;
+				const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(ProjectedVelocity - ProjectedGroundVelocity);
+				const float ProjectedRelativeVerticalVelocity = SimInputs->UpDir.Dot(ProjectedVelocity - ProjectedGroundVelocity);
+				const float VerticalVelocityLimit = 2.0f / DeltaSeconds;
+				bool bIsLiftingOffSurface = false;
+				if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
+				{
+					bIsLiftingOffSurface = true;
+				}
 
-			const bool bIsWithinReach = FloorResult.FloorDist - Mode->GetTargetHeight() <= SharedSettings->MaxStepHeight;
-			bool bIsSupported = bIsWithinReach && !bIsLiftingOffSurface;
-			float TimeSinceSupported = MaxUnsupportedTimeBeforeFalling;
-			Blackboard->TryGet(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
+				const bool bIsWithinReach = FloorResult.FloorDist - Mode->GetTargetHeight() <= SharedSettings->MaxStepHeight;
+				bool bIsSupported = bIsWithinReach && !bIsLiftingOffSurface;
+				float TimeSinceSupported = MaxUnsupportedTimeBeforeFalling;
+				Blackboard->TryGet(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
 
-			if (bIsSupported)
-			{
-				Blackboard->Set(CommonBlackboard::TimeSinceSupported, 0.0f);
-			}
-			else if (!bIsLiftingOffSurface)
-			{
-				// Falling
-				TimeSinceSupported += DeltaSeconds;
-				Blackboard->Set(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
-				bIsSupported = TimeSinceSupported < MaxUnsupportedTimeBeforeFalling;
-			}
-			else
-			{
-				// Moving up relative to ground
-				Blackboard->Set(CommonBlackboard::TimeSinceSupported, MaxUnsupportedTimeBeforeFalling);
-			}
+				if (bIsSupported)
+				{
+					Blackboard->Set(CommonBlackboard::TimeSinceSupported, 0.0f);
+				}
+				else if (!bIsLiftingOffSurface)
+				{
+					// Falling
+					TimeSinceSupported += DeltaSeconds;
+					Blackboard->Set(CommonBlackboard::TimeSinceSupported, TimeSinceSupported);
+					bIsSupported = TimeSinceSupported < MaxUnsupportedTimeBeforeFalling;
+				}
+				else
+				{
+					// Moving up relative to ground
+					Blackboard->Set(CommonBlackboard::TimeSinceSupported, MaxUnsupportedTimeBeforeFalling);
+				}
 
-			if (!bIsSupported)
-			{
-				EvalResult.NextMode = TransitionToFallingMode;
+				if (!bIsSupported)
+				{
+					EvalResult.NextMode = TransitionToFallingMode;
+				}
 			}
 		}
 	}

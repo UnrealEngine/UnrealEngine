@@ -39,14 +39,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mover)
 	CHAOSMOVER_API FMoverDataCollection& GetLocalSimInput_Mutable();
 
-	UFUNCTION(BlueprintPure, Category = Mover)
-	CHAOSMOVER_API const UBaseMovementMode* GetCurrentMovementMode() const;
-
-	UFUNCTION(BlueprintPure, Category = Mover)
-	CHAOSMOVER_API const UBaseMovementMode* FindMovementModeByName(const FName& Name) const;
-
-	UFUNCTION(BlueprintPure, Category = Mover)
-	CHAOSMOVER_API UBaseMovementMode* FindMovementModeByName_Mutable(const FName& Name);
+	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> GetCurrentMovementMode() const;
+	CHAOSMOVER_API TWeakObjectPtr<const UBaseMovementMode> FindMovementModeByName(const FName& Name) const;
+	CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementModeByName_Mutable(const FName& Name);
+	CHAOSMOVER_API bool HasMovementMode(const FName& Name) const;
 
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, meta = (CustomStructureParam = "EffectAsRawData", AllowAbstract = "false", DisplayName = "Queue Instant Movement Effect"))
 	void K2_QueueInstantMovementEffect(UPARAM(DisplayName = "Instant Movement Effect") const int32& EffectAsRawData);

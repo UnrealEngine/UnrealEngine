@@ -41,40 +41,43 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 			return EvalResult;
 		}
 
-		if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode)))
+		if (TStrongObjectPtr<const UBaseMovementMode> BaseMode = Simulation->FindMovementModeByName(Params.StartState.SyncState.MovementMode).Pin())
 		{
-			const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-			const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-			const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
-			const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
-			const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
-
-			// Check for ground landing
-			if (!TransitionToGroundMode.IsNone())
+			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
 			{
-				FFloorCheckResult FloorResult;
-				if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor())
-				{
-					const float TargetHeight = Mode->GetTargetHeight();
-					const float FloorDistanceWithFloorNormal = FloorResult.HitResult.ImpactNormal.Dot(StartingSyncState->GetLocation_WorldSpace() - FloorResult.HitResult.ImpactPoint);
-					const FVector LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-					const float RelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(LinearVelocity - LocalGroundVelocity);
-					const float ProjectedFloorDistance = FloorDistanceWithFloorNormal + RelativeVerticalVelocity * DeltaSeconds;
-					const bool bIsFloorWithinReach = ProjectedFloorDistance < TargetHeight + FloorDistanceTolerance + UE_KINDA_SMALL_NUMBER;
-					const bool bIsMovingUpRelativeToFloor = (RelativeVerticalVelocity > UE_KINDA_SMALL_NUMBER) || bJumping;
+				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
+				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
+				const float VerticalVelocity = SimInputs->UpDir.Dot(LinearVelocity);
+				const bool bJumping = CharacterInputs && CharacterInputs->bIsJumpJustPressed;
+				const bool bIsMovingUp = bJumping || (VerticalVelocity > 0.0f);
 
-					if (bIsFloorWithinReach && !bIsMovingUpRelativeToFloor)
+				// Check for ground landing
+				if (!TransitionToGroundMode.IsNone())
+				{
+					FFloorCheckResult FloorResult;
+					if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && FloorResult.IsWalkableFloor())
 					{
-						if (Simulation->FindMovementModeByName(TransitionToGroundMode))
+						const float TargetHeight = Mode->GetTargetHeight();
+						const float FloorDistanceWithFloorNormal = FloorResult.HitResult.ImpactNormal.Dot(StartingSyncState->GetLocation_WorldSpace() - FloorResult.HitResult.ImpactPoint);
+						const FVector LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
+						const float RelativeVerticalVelocity = FloorResult.HitResult.ImpactNormal.Dot(LinearVelocity - LocalGroundVelocity);
+						const float ProjectedFloorDistance = FloorDistanceWithFloorNormal + RelativeVerticalVelocity * DeltaSeconds;
+						const bool bIsFloorWithinReach = ProjectedFloorDistance < TargetHeight + FloorDistanceTolerance + UE_KINDA_SMALL_NUMBER;
+						const bool bIsMovingUpRelativeToFloor = (RelativeVerticalVelocity > UE_KINDA_SMALL_NUMBER) || bJumping;
+
+						if (bIsFloorWithinReach && !bIsMovingUpRelativeToFloor)
 						{
-							EvalResult.NextMode = TransitionToGroundMode;
-						}
-						else
-						{
-							UE_LOG(LogChaosMover, Warning, TEXT("Invalid ground mode name %s in ChaosCharacterLandingCheck. Cannot make transition"), *TransitionToGroundMode.ToString());
-						}
+							if (Simulation->HasMovementMode(TransitionToGroundMode))
+							{
+								EvalResult.NextMode = TransitionToGroundMode;
+							}
+							else
+							{
+								UE_LOG(LogChaosMover, Warning, TEXT("Invalid ground mode name %s in ChaosCharacterLandingCheck. Cannot make transition"), *TransitionToGroundMode.ToString());
+							}
 						
-						return EvalResult;
+							return EvalResult;
+						}
 					}
 				}
 			}

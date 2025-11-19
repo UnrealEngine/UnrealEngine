@@ -129,7 +129,7 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 	const FChaosMoverCrouchInputs* CrouchInputs = TickParams.StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverCrouchInputs>();
 	if (CrouchInputs)
 	{
-		if (const UBaseMovementMode* Mode = Simulation->FindMovementModeByName(TickParams.StartState.SyncState.MovementMode))
+		if (Simulation->HasMovementMode(TickParams.StartState.SyncState.MovementMode))
 		{
 			bool bIsCrouching = Simulation->HasGameplayTag(Mover_IsCrouching, true);
 			if (bIsCrouching && !CrouchModifierHandle.IsValid())

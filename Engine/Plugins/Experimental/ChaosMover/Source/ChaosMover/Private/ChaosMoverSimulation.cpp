@@ -66,19 +66,24 @@ FMoverDataCollection& UChaosMoverSimulation::GetDebugSimData()
 	return DebugSimData;
 }
 
-const UBaseMovementMode* UChaosMoverSimulation::GetCurrentMovementMode() const
+TWeakObjectPtr<const UBaseMovementMode> UChaosMoverSimulation::GetCurrentMovementMode() const
 {
-	return StateMachine.GetCurrentMode().Get();
+	return StateMachine.GetCurrentMode();
 }
 
-const UBaseMovementMode* UChaosMoverSimulation::FindMovementModeByName(const FName& Name) const
+TWeakObjectPtr<const UBaseMovementMode> UChaosMoverSimulation::FindMovementModeByName(const FName& Name) const
 {
-	return StateMachine.FindMovementMode(Name).Get();
+	return StateMachine.FindMovementMode(Name);
 }
 
-UBaseMovementMode* UChaosMoverSimulation::FindMovementModeByName_Mutable(const FName& Name)
+TWeakObjectPtr<UBaseMovementMode> UChaosMoverSimulation::FindMovementModeByName_Mutable(const FName& Name)
 {
-	return StateMachine.FindMovementMode_Mutable(Name).Get();
+	return StateMachine.FindMovementMode_Mutable(Name);
+}
+
+bool UChaosMoverSimulation::HasMovementMode(const FName& Name) const
+{
+	return StateMachine.FindMovementMode(Name) != nullptr;
 }
 
 void UChaosMoverSimulation::ApplyNetInputData(const FMoverInputCmdContext& InNetInputCmd)
@@ -1231,7 +1236,7 @@ void UChaosMoverSimulation::CancelModifierFromHandle(FMovementModifierHandle Mod
 bool UChaosMoverSimulation::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
 	// Check active Movement Mode
-	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode))
+	if (TStrongObjectPtr<const UBaseMovementMode> ActiveMovementMode = FindMovementModeByName(CurrentSyncState.MovementMode).Pin())
 	{
 		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
 		{
