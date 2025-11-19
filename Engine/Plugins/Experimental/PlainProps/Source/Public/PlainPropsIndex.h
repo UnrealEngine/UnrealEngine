@@ -97,10 +97,10 @@ class FLiteralIndexerBase : public FIdIndexerBase
 {
 public:
 	// Override to split scope into parts, default implementation assumes a single flat scope
-	virtual FScopeId					IndexScopeLiteral(FAnsiStringView Scope)			{ return FScopeId(FFlatScopeId{IndexLiteral(Scope)}); }
+	virtual FScopeId					IndexScopeLiteral(FAnsiStringView Scope)			{ return Scope.Len() ? FScopeId(FFlatScopeId{IndexLiteral(Scope)}) : NoId; }
 	FConcreteTypenameId					IndexTypenameLiteral(FAnsiStringView Type)			{ return {IndexLiteral(Type)}; }
 	FMemberId							IndexMemberLiteral(FAnsiStringView Member)			{ return {IndexLiteral(Member)}; }
-	FNameId								IndexEnumFlagLiteral(FAnsiStringView Flag)			{ return IndexLiteral(Flag); }
+	FNameId								IndexEnumeratorLiteral(FAnsiStringView Flag)		{ return IndexLiteral(Flag); }
 };
 
 template<class NameType>

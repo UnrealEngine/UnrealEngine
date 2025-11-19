@@ -62,13 +62,13 @@ public:
 		return Out;
 	}
 
-	template<typename T>
-	inline T* AllocateArray(uint64 Num)
+	template<typename T, typename... Ts>
+	inline T* AllocateArray(uint64 Num, Ts... ConstructorParams)
 	{
 		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
 		for (uint64 Idx = 0; Idx < Num; ++Idx)
 		{
-			new (Out + Idx) T;
+			new (Out + Idx) T(ConstructorParams...);
 		}
 		return Out;
 	}
@@ -114,6 +114,13 @@ inline bool operator==(FMemberSchema A, FMemberSchema B)
 
 	return A.Type == B.Type && A.InnerSchema == B.InnerSchema && Algo::Compare(A.GetInnerRangeTypes(), B.GetInnerRangeTypes());
 }
+//////////////////////////////////////////////////////////////////////////
+
+template<Arithmetic T>
+inline T Normalize(T Value)					{ return Value; }
+inline float Normalize(float Value)			{ return Value; } // todo
+inline double Normalize(double Value)		{ return Value; } // todo
+
 //////////////////////////////////////////////////////////////////////////
 
 inline uint64 ValueCast(bool Value)			{ return static_cast<uint64>(Value); }

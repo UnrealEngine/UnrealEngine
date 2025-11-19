@@ -80,13 +80,21 @@ static void ValidateDeclaration(const FEnumDeclaration& Enum)
 	TSet<uint64, DefaultKeyFuncs<uint64>,TInlineSetAllocator<64>> Constants;
 	for (FEnumerator E : Enum.GetEnumerators())
 	{
-		//checkf(FMath::FloorLog2_64(E.Constant) < 8 * SizeOf(Enum.Width), TEXT("Enumerator constant larger than declared width"));
-
 		bool bDeclared;
 		Names.FindOrAdd(E.Name.Idx, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator name declared twice"));
 		Constants.FindOrAdd(E.Constant, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator constant declared twice"));
+	}
+
+	if (Enum.Width)
+	{
+		uint64 OverflowMasks[4] = { ~uint64(0) << 8, ~uint64(0) << 16, ~uint64(0) << 32, 0 };
+		uint64 OverflowMask = OverflowMasks[(uint8)Enum.Width.Get()];
+		for (FEnumerator E : Enum.GetEnumerators())
+		{
+			checkf(!(E.Constant & OverflowMask), TEXT("Enumerator constant is larger than declared width"));
+		}
 	}
 }
 

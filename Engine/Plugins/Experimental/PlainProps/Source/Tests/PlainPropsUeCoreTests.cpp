@@ -374,7 +374,7 @@ public:
 			// Mount saved schemas as is
 			Batch = MountReadSchemas(SavedSchemas);	
 
-			TArray<FStructId> ExpectedRuntimeIds = IndexRuntimeIds(*SavedSchemas, GNames);
+			TArray<FStructId> ExpectedRuntimeIds = IndexStructRuntimeIds(*SavedSchemas, GNames);
 			check(EqualItems(ExpectedRuntimeIds, InRuntimeIds));
 		}
 		

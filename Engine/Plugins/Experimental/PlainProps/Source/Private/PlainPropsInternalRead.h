@@ -92,6 +92,7 @@ struct TSchemaRange
 	T&								First() const					{ return *reinterpret_cast<T*>(Base + Offsets[0]); }
 	T&								Last() const					{ return *reinterpret_cast<T*>(Base + Offsets.Last()); }
 	T&								operator[](uint32 Idx) const	{ return *reinterpret_cast<T*>(Base + Offsets[Idx]); }
+	int32							Num() const						{ return Offsets.Num(); }
 
 	uintptr_t						Base;
 	TConstArrayView<uint32>			Offsets;

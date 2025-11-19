@@ -644,7 +644,9 @@ struct FBindDeclarations final : IDeclarations
 //////////////////////////////////////////////////////////////////////////
 
 // Save -> load struct ids for ESchemaFormat::InMemoryNames, alternative to side-channel with ExtractRuntimeIds()
-[[nodiscard]] PLAINPROPS_API TArray<FStructId> IndexRuntimeIds(const FSchemaBatch& Schemas,  FIdIndexerBase& Indexer);
+[[nodiscard]] PLAINPROPS_API TArray<FStructId>			IndexStructRuntimeIds(const FSchemaBatch& Schemas,  FIdIndexerBase& Indexer);
+[[nodiscard]] PLAINPROPS_API TArray<FInnerId>			IndexAllRuntimeIds(const FSchemaBatch& Schemas,  FIdIndexerBase& Indexer);
+[[nodiscard]] PLAINPROPS_API TConstArrayView<FStructId>	GetStructRuntimeIds(TConstArrayView<FInnerId> AllIds, uint32 NumStructSchemas);
 
 // Save -> load ids for ESchemaFormat::StableNames
 struct FIdBinding

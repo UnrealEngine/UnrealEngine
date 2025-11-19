@@ -279,13 +279,12 @@ struct FType
 
 //////////////////////////////////////////////////////////////////////////
 
-inline uint32 ToIdx(FInnerId Id) { return Id.Idx; }
-inline uint32 ToIdx(FNameId Id) { return Id.Idx; }
+template<class IdType>
+uint32 ToIdx(IdType Id)
+{
+	return Id.Idx;
+}
 inline uint32 ToIdx(FMemberId Name) { return Name.Id.Idx; }
-inline uint32 ToIdx(FEnumId Id) { return Id.Idx; }
-inline uint32 ToIdx(FStructId Id) { return Id.Idx; }
-inline uint32 ToIdx(FSchemaId Id) { return Id.Idx; }
-inline uint32 ToIdx(FNestedScopeId Id) { return Id.Idx; }
 inline uint32 ToIdx(FParametricTypeId Id) { return Id.AsInt(); }
 inline uint32 ToIdx(FConcreteTypenameId Name) { return Name.Id.Idx; }
 
@@ -358,15 +357,18 @@ using FOptionalConcreteTypenameId = TOptionalId<FConcreteTypenameId>;
 template<class IdType>
 inline constexpr TOptionalId<IdType> ToOptional(IdType Id) { return Id; }
 
-inline FOptionalInnerId			ToOptionalInner(FOptionalEnumId In)		{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalInnerId			ToOptionalInner(FOptionalStructId In)	{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalEnumId			ToOptionalEnum(FOptionalInnerId In)		{ return static_cast<const FOptionalEnumId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalStructId		ToOptionalStruct(FOptionalDeclId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalStructId		ToOptionalStruct(FOptionalBindId In)	{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalDeclId			ToOptionalDeclId(FOptionalInnerId In)	{ return static_cast<const FOptionalDeclId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalEnumSchemaId	ToOptionalEnum(FOptionalSchemaId In)	{ return static_cast<const FOptionalEnumSchemaId&>(static_cast<const FOptionalId&>(In)); }
-inline FOptionalStructSchemaId	ToOptionalStruct(FOptionalSchemaId In)	{ return static_cast<const FOptionalStructSchemaId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalInnerId			ToOptionalInner(FOptionalEnumId In)				{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalInnerId			ToOptionalInner(FOptionalStructId In)			{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalInnerId			ToOptionalInner(FOptionalDeclId In)				{ return static_cast<const FOptionalInnerId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalEnumId			ToOptionalEnum(FOptionalInnerId In)				{ return static_cast<const FOptionalEnumId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalInnerId In)			{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalDeclId In)			{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructId		ToOptionalStruct(FOptionalBindId In)			{ return static_cast<const FOptionalStructId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalDeclId			ToOptionalDeclId(FOptionalInnerId In)			{ return static_cast<const FOptionalDeclId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalSchemaId		ToOptionalSchema(FOptionalStructSchemaId In)	{ return static_cast<const FOptionalSchemaId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalSchemaId		ToOptionalSchema(FOptionalEnumSchemaId In)		{ return static_cast<const FOptionalSchemaId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalEnumSchemaId	ToOptionalEnum(FOptionalSchemaId In)			{ return static_cast<const FOptionalEnumSchemaId&>(static_cast<const FOptionalId&>(In)); }
+inline FOptionalStructSchemaId	ToOptionalStruct(FOptionalSchemaId In)			{ return static_cast<const FOptionalStructSchemaId&>(static_cast<const FOptionalId&>(In)); }
 
 //////////////////////////////////////////////////////////////////////////
 

@@ -31,6 +31,8 @@ struct FEnumerator
 {
 	FNameId							Name;
 	uint64							Constant;
+
+	friend bool operator==(FEnumerator, FEnumerator) = default;
 };
 
 enum class EEnumMode : uint8 { Flat, Flag };

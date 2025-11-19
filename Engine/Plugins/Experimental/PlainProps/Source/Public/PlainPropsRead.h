@@ -132,6 +132,15 @@ public:
 		check(End - It == ExpectedSize);
 #endif
 	}
+
+	uint64 CheckableSize() const
+	{
+#if DO_CHECK
+		return static_cast<uint64>(End - It);
+#else
+		return nullptr;
+#endif
+	}
 };
 
 // Helper that consumes 8 bits from the byte value stream
@@ -374,9 +383,9 @@ private:
 class FBoolRangeView
 {
 public:
-	FBoolRangeView(const uint8* InData, uint64 InNum)
-	: Data(InData)
-	, NumBits(InNum)
+	FBoolRangeView(const void* Bits, uint64 Num)
+	: Data(static_cast<const uint8*>(Bits))
+	, NumBits(Num)
 	{}
 
 	inline uint64				Num() const								{ return NumBits;}

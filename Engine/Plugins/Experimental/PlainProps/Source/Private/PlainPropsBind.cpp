@@ -674,7 +674,29 @@ FDeclId FBindDeclarations::Lower(FBindId Id) const
 
 //////////////////////////////////////////////////////////////////////////
 
-TArray<FStructId> IndexRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
+TArray<FInnerId> IndexAllRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
+{
+	const uint8* Base = reinterpret_cast<const uint8*>(&Schemas);
+	const uint32* Offsets = Schemas.SchemaOffsets;
+
+	TArray<FInnerId> Out;
+	Out.SetNumUninitialized(Schemas.NumSchemas);
+	for (uint32 Idx = 0; Idx < Schemas.NumStructSchemas; ++Idx)
+	{
+		const FStructSchema& Schema = *reinterpret_cast<const FStructSchema*>(Base + Offsets[Idx]);
+		Out[Idx] = FInnerId(Indexer.IndexDeclId(Schema.Type));
+	}
+
+	for (uint32 Idx = Schemas.NumStructSchemas; Idx < Schemas.NumSchemas; ++Idx)
+	{
+		const FEnumSchema& Schema = *reinterpret_cast<const FEnumSchema*>(Base + Offsets[Idx]);
+		Out[Idx] = FInnerId(Indexer.IndexEnum(Schema.Type));
+	}
+
+	return Out;
+}
+
+TArray<FStructId> IndexStructRuntimeIds(const FSchemaBatch& Schemas, FIdIndexerBase& Indexer)
 {
 	const uint8* Base = reinterpret_cast<const uint8*>(&Schemas);
 	const uint32* Offsets = Schemas.SchemaOffsets;

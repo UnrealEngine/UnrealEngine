@@ -71,6 +71,13 @@ FBuiltRange* FBuiltRange::Create(FScratchAllocator& Scratch, uint64 NumItems, SI
 	return Out;
 }
 
+FBuiltRange* FBuiltRange::Create(FScratchAllocator& Scratch, uint64 NumItems, SIZE_T ItemSize, const void* Items)
+{
+	FBuiltRange* Out = Create(Scratch, NumItems, ItemSize);
+	FMemory::Memcpy(Out->Data, Items, NumItems * ItemSize);
+	return Out;
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ESizeType SizeType, FMemberSchema InnerRangeSchema)
@@ -88,14 +95,7 @@ FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ESizeType SizeTy
 
 FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InData, SIZE_T LeafSize)
 {
-	if (Num == 0)
-	{
-		return nullptr;
-	}
-
-	FBuiltRange* Out = FBuiltRange::Create(Scratch, Num, LeafSize);
-	FMemory::Memcpy(Out->Data, InData, Num * LeafSize);
-	return Out;
+	return FBuiltRange::CreateIf(Scratch, Num, LeafSize, InData);
 }
 
 //	template<typename FloatType>
@@ -283,8 +283,7 @@ FTypedRange FNestedRangeBuilder::BuildAndReset(FScratchAllocator& Scratch, ESize
 	FBuiltRange* Out = nullptr;
 	if (int64 Num = Ranges.Num())
 	{
-		Out = FBuiltRange::Create(Scratch, Num, sizeof(FBuiltRange*));
-		FMemory::Memcpy(Out->Data, Ranges.GetData(), Ranges.NumBytes());
+		Out = FBuiltRange::Create(Scratch, Num, sizeof(FBuiltRange*), Ranges.GetData());
 		Ranges.Reset();
 	}
 
