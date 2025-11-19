@@ -87,7 +87,11 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 	}
 	else if (const FSubsystemCollectionBase::FSubsystemArray* SystemPtrs = FindAndPopulateSubsystemArray(SubsystemClass))
 	{
-		return SystemPtrs->Subsystems[0];
+		// There should be an invariant that this array is not empty, but re-entrancy currently causes that in some scenarios
+		if (SystemPtrs->Subsystems.Num() > 0)
+		{
+			return SystemPtrs->Subsystems[0];
+		}
 	}
 
 	if (Initialization != nullptr)
