@@ -6875,25 +6875,19 @@ bool FEngineLoop::AppInit( )
 #endif
 
 	// Checks.
-	check(sizeof(uint8) == 1);
-	check(sizeof(int8) == 1);
-	check(sizeof(uint16) == 2);
-	check(sizeof(uint32) == 4);
-	check(sizeof(uint64) == 8);
-	check(sizeof(ANSICHAR) == 1);
-
-#if PLATFORM_TCHAR_IS_4_BYTES
-	check(sizeof(TCHAR) == 4);
-#else
-	check(sizeof(TCHAR) == 2);
-#endif
-
-	check(sizeof(int16) == 2);
-	check(sizeof(int32) == 4);
-	check(sizeof(int64) == 8);
-	check(sizeof(bool) == 1);
-	check(sizeof(float) == 4);
-	check(sizeof(double) == 8);
+	static_assert(sizeof(uint8) == 1);
+	static_assert(sizeof(int8) == 1);
+	static_assert(sizeof(uint16) == 2);
+	static_assert(sizeof(uint32) == 4);
+	static_assert(sizeof(uint64) == 8);
+	static_assert(sizeof(ANSICHAR) == 1);
+	static_assert(sizeof(TCHAR) == 2);
+	static_assert(sizeof(int16) == 2);
+	static_assert(sizeof(int32) == 4);
+	static_assert(sizeof(int64) == 8);
+	static_assert(sizeof(bool) == 1);
+	static_assert(sizeof(float) == 4);
+	static_assert(sizeof(double) == 8);
 
 	// Init list of common colors.
 	GColorList.CreateColorMap();

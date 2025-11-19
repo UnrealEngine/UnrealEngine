@@ -46,11 +46,6 @@ void FTextRange::CalculateLineRangesFromString(const FString& Input, TArray<FTex
 	}
 }
 
-void StringConv::InlineCombineSurrogates(FString& Str)
-{
-	InlineCombineSurrogates_Array(Str.GetCharArray());
-}
-
 namespace UE::Core::Private
 {
 	UE_DISABLE_OPTIMIZATION_SHIP

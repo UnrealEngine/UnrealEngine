@@ -273,7 +273,7 @@
 	#define PLATFORM_COMPILER_HAS_GENERATED_COMPARISON_OPERATORS (__cplusplus >= 202002L)
 #endif
 // Feature test macro for constexpr __builtin_FILE() and __builtin_LINE()
-#define PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE 1 UE_DEPRECATED_MACRO(5.7, "PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE has been deprecated and should be replaced with 1.")
+#define PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE UE_DEPRECATED_MACRO(5.7, "PLATFORM_COMPILER_SUPPORTS_CONSTEXPR_BUILTIN_FILE_AND_LINE has been deprecated and should be replaced with 1.") 1
 #ifndef PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST
 	#error PLATFORM_COMPILER_SUPPORTS_BUILTIN_BITCAST should have been defined by now
 #endif
@@ -287,9 +287,7 @@
 		#define PLATFORM_COMPILER_SUPPORTS_CONSTRAINED_DESTRUCTORS 0
 	#endif
 #endif
-#ifndef PLATFORM_TCHAR_IS_4_BYTES
-	#define PLATFORM_TCHAR_IS_4_BYTES			0
-#endif
+#define PLATFORM_TCHAR_IS_4_BYTES UE_DEPRECATED_MACRO(5.8, "PLATFORM_TCHAR_IS_4_BYTES has been deprecated and should be replaced with 0.") 0
 #ifndef PLATFORM_WCHAR_IS_4_BYTES
 	#define PLATFORM_WCHAR_IS_4_BYTES			0
 #endif
@@ -1167,9 +1165,7 @@ namespace TypeTests
 	template <typename T>
 	inline constexpr bool TAreTypesEqual_V<T, T> = true;
 
-#if PLATFORM_TCHAR_IS_4_BYTES
-	static_assert(sizeof(TCHAR) == 4, "TCHAR size must be 4 bytes.");
-#elif PLATFORM_TCHAR_IS_UTF8CHAR
+#if PLATFORM_TCHAR_IS_UTF8CHAR
 	static_assert(sizeof(TCHAR) == 1, "TCHAR size must be 1 byte.");
 #else
 	static_assert(sizeof(TCHAR) == 2, "TCHAR size must be 2 bytes.");

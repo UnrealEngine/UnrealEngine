@@ -151,12 +151,9 @@ namespace StringConv
 
 	/** Inline combine any UTF-16 surrogate pairs in the given null-terminated TCHAR array */
 	template<typename AllocatorType>
+	UE_DEPRECATED(5.8, "Remove calls to this function because it does nothing.")
 	inline void InlineCombineSurrogates_Array(TArray<TCHAR, AllocatorType>& StrBuffer)
 	{
-#if PLATFORM_TCHAR_IS_4_BYTES
-		const int32 NewStrLen = InlineCombineSurrogates_Buffer(StrBuffer.GetData(), StrBuffer.Num() - 1);
-		StrBuffer.SetNum(NewStrLen + 1, EAllowShrinking::No);
-#endif	// PLATFORM_TCHAR_IS_4_BYTES
 	}
 
 	struct FUnused;
@@ -1029,21 +1026,7 @@ using FUTF8ToTCHAR /*UE_DEPRECATED(5.xx, "FUTF8ToTCHAR(PtrToUTF8) is deprecated,
 // UTF32CHAR.                                                     //
 ////////////////////////////////////////////////////////////////////
 
-// special handling for platforms still using a 32-bit TCHAR
-#if PLATFORM_TCHAR_IS_4_BYTES
-
-typedef TStringConversion<TUTF32ToUTF16_Convert<TCHAR, UTF16CHAR>> FTCHARToUTF16;
-typedef TStringConversion<TUTF16ToUTF32_Convert<UTF16CHAR, TCHAR>> FUTF16ToTCHAR;
-#define TCHAR_TO_UTF16(str) (UTF16CHAR*)FTCHARToUTF16((const TCHAR*)str).Get()
-#define UTF16_TO_TCHAR(str) (TCHAR*)FUTF16ToTCHAR((const UTF16CHAR*)str).Get()
-
-static_assert(sizeof(TCHAR) == sizeof(UTF32CHAR), "TCHAR and UTF32CHAR are expected to be the same size for inline conversion! PLATFORM_TCHAR_IS_4_BYTES is not configured correctly for this platform.");
-typedef TStringPointer<TCHAR, UTF32CHAR> FTCHARToUTF32;
-typedef TStringPointer<UTF32CHAR, TCHAR> FUTF32ToTCHAR;
-#define TCHAR_TO_UTF32(str) (UTF32CHAR*)(str)
-#define UTF32_TO_TCHAR(str) (TCHAR*)(str)
-
-#elif PLATFORM_TCHAR_IS_UTF8CHAR
+#if PLATFORM_TCHAR_IS_UTF8CHAR
 
 typedef TStringConversion<TStringConvert<TCHAR, UTF16CHAR>> FTCHARToUTF16;
 typedef TStringConversion<TStringConvert<UTF16CHAR, TCHAR>> FUTF16ToTCHAR;
@@ -1057,7 +1040,7 @@ typedef TStringConversion<TStringConvert<UTF32CHAR, TCHAR>> FUTF32ToTCHAR;
 
 #else
 
-static_assert(sizeof(TCHAR) == sizeof(UTF16CHAR), "TCHAR and UTF16CHAR are expected to be the same size for inline conversion! PLATFORM_TCHAR_IS_4_BYTES is not configured correctly for this platform.");
+static_assert(sizeof(TCHAR) == sizeof(UTF16CHAR), "TCHAR and UTF16CHAR are expected to be the same size for inline conversion!");
 typedef TStringPointer<TCHAR, UTF16CHAR> FTCHARToUTF16;
 typedef TStringPointer<UTF16CHAR, TCHAR> FUTF16ToTCHAR;
 #define TCHAR_TO_UTF16(str) (UTF16CHAR*)(str)

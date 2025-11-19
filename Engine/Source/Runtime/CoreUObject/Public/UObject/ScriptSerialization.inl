@@ -421,9 +421,6 @@
 				else
 				{
 					LongPath = FString((UCS2CHAR*)&Script[iCode]);
-
-					// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-					StringConv::InlineCombineSurrogates(LongPath);
 					XFERUNICODESTRING();
 				}
 				FSoftObjectPath Path(LongPath);

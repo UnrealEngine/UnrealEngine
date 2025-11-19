@@ -2132,29 +2132,27 @@ UTF32CHAR FTextChar::GetCodepoint(const TCHAR* Buffer, int32* OutNumTCHARInCodep
 		return 0;
 	}
 
-    UTF32CHAR Codepoint = 0;
+	UTF32CHAR Codepoint = 0;
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 	const TCHAR NextChar = *(Buffer + 1);
-    if (NextChar && StringConv::IsHighSurrogate(*Buffer) && StringConv::IsLowSurrogate(NextChar))
-    {
-        Codepoint = StringConv::EncodeSurrogate(*Buffer, NextChar);
-        if (OutNumTCHARInCodepoint)
-        {
-            *OutNumTCHARInCodepoint = 2;
-        }
-    }
-    else
-#endif  // !PLATFORM_TCHAR_IS_4_BYTES
-    {
-        Codepoint = *Buffer;
-        if (OutNumTCHARInCodepoint)
-        {
-            *OutNumTCHARInCodepoint = 1;
-        }
-    }
+	if (NextChar && StringConv::IsHighSurrogate(*Buffer) && StringConv::IsLowSurrogate(NextChar))
+	{
+		Codepoint = StringConv::EncodeSurrogate(*Buffer, NextChar);
+		if (OutNumTCHARInCodepoint)
+		{
+			*OutNumTCHARInCodepoint = 2;
+		}
+	}
+	else
+	{
+		Codepoint = *Buffer;
+		if (OutNumTCHARInCodepoint)
+		{
+			*OutNumTCHARInCodepoint = 1;
+		}
+	}
 
-    return Codepoint;
+	return Codepoint;
 }
 
 bool FTextChar::ConvertCodepointToString(const UTF32CHAR Codepoint, FString& OutString)
@@ -2177,7 +2175,6 @@ bool FTextChar::AppendCodepointToString(const UTF32CHAR Codepoint, FString& OutS
 		return false;
 	}
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 	if (StringConv::IsEncodedSurrogate(Codepoint))
 	{
 		uint16 HighSurrogate = 0;
@@ -2193,7 +2190,6 @@ bool FTextChar::AppendCodepointToString(const UTF32CHAR Codepoint, FString& OutS
 		return false;
 	}
 	else
-#endif	// !PLATFORM_TCHAR_IS_4_BYTES
 	{
 		OutString.AppendChar((TCHAR)Codepoint);
 	}

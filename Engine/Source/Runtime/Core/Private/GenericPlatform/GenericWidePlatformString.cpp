@@ -100,7 +100,7 @@ WIDECHAR* FGenericWidePlatformString::Strncat(WIDECHAR* Dest, const WIDECHAR* Sr
 
 int32 FGenericWidePlatformString::Strtoi( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
 {
-#if PLATFORM_TCHAR_IS_4_BYTES || PLATFORM_TCHAR_IS_UTF8CHAR
+#if PLATFORM_TCHAR_IS_UTF8CHAR
 	unimplemented();
 #else
 	static_assert(sizeof(TCHAR) == 2, "TCHAR is expected to be 16-bit");
@@ -129,7 +129,7 @@ int32 FGenericWidePlatformString::Strtoi( const WIDECHAR* Start, WIDECHAR** End,
 
 int64 FGenericWidePlatformString::Strtoi64( const WIDECHAR* Start, WIDECHAR** End, int32 Base )
 {
-#if PLATFORM_TCHAR_IS_4_BYTES || PLATFORM_TCHAR_IS_UTF8CHAR
+#if PLATFORM_TCHAR_IS_UTF8CHAR
 	unimplemented();
 #else
 	static_assert(sizeof(TCHAR) == 2, "TCHAR is expected to be 16-bit");

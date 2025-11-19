@@ -444,12 +444,6 @@ bool FPointerUpgrader::LoadFileToString(FString& OutResult, EByteOrderMarkerType
 	{
 		// Else ensure null terminator is present
 		ResultArray.Last() = 0;
-
-		if (bIsUnicode)
-		{
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringConv::InlineCombineSurrogates(OutResult);
-		}
 	}
 
 	return true;

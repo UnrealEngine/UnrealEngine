@@ -31,12 +31,10 @@ bool RenderCodepointAsWhitespace(const TCHAR InCodepoint)
 		|| InCodepoint == TEXT('\u202F');	// Narrow No-Break Space
 }
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 bool RenderCodepointAsWhitespace(const UTF32CHAR InCodepoint)
 {
 	return RenderCodepointAsWhitespace((TCHAR)InCodepoint);
 }
-#endif
 
 struct FKerningOnlyTextSequenceEntry
 {
@@ -256,7 +254,6 @@ void FSlateTextShaper::PerformTextShaping(const TCHAR* InText, const int32 InTex
 						return true;
 					}
 
-#if !PLATFORM_TCHAR_IS_4_BYTES
 					{
 						const int32 NextTextIndex = RunningTextIndex + 1;
 						if (NextTextIndex < TextEndIndex && StringConv::IsHighSurrogate(Char) && StringConv::IsLowSurrogate(InText[NextTextIndex]))
@@ -264,7 +261,6 @@ void FSlateTextShaper::PerformTextShaping(const TCHAR* InText, const int32 InTex
 							return true;
 						}
 					}
-#endif	// !PLATFORM_TCHAR_IS_4_BYTES
 				}
 			}
 
@@ -572,7 +568,6 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 			
 			// Combine any surrogate pairs into a complete codepoint
 			UTF32CHAR CurrentCodepoint = InText[RunningTextIndex];
-#if !PLATFORM_TCHAR_IS_4_BYTES
 			if (ClusterSize > 1)
 			{
 				const int32 NextTextIndex = RunningTextIndex + 1;
@@ -585,7 +580,6 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 					bBypassLetterSpacing = true;
 				}
 			}
-#endif	// !PLATFORM_TCHAR_IS_4_BYTES
 
 			const bool bShouldRenderAsWhitespace = RenderCodepointAsWhitespace(CurrentCodepoint);
 

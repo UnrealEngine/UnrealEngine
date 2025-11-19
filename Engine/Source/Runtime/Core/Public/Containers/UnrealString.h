@@ -227,7 +227,10 @@ struct TTypeFromString
 namespace StringConv
 {
 	/** Inline combine any UTF-16 surrogate pairs in the given string */
-	CORE_API void InlineCombineSurrogates(FString& Str);
+	UE_DEPRECATED(5.8, "Remove calls to this function because it does nothing.")
+	inline void InlineCombineSurrogates(FString& Str)
+	{
+	}
 }
 
 struct FTextRange

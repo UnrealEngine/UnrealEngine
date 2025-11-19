@@ -6,7 +6,7 @@
 #include "UObject/NameTypes.h"
 #include "Templates/Function.h"
 
-#define ALLOW_NAME_BATCH_SAVING PLATFORM_LITTLE_ENDIAN && !PLATFORM_TCHAR_IS_4_BYTES
+#define ALLOW_NAME_BATCH_SAVING PLATFORM_LITTLE_ENDIAN
 
 //////////////////////////////////////////////////////////////////////////
 

@@ -510,9 +510,6 @@ void SoftObjectPathLoadSubPathWorkaround(FArchive& Ar, FUtf8String& OutStr)
 	{
 		FString Temp = (UCS2CHAR*)SavedBytes.GetData();
 
-		// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-		StringConv::InlineCombineSurrogates(Temp);
-
 		// Since Microsoft's vsnwprintf implementation raises an invalid parameter warning
 		// with a character of 0xffff, scan for it and terminate the string there.
 		// 0xffff isn't an actual Unicode character anyway.

@@ -742,9 +742,6 @@ bool LoadKeyString(FArchive& Ar, FInlineStringBuffer& OutStrBuffer)
 			Ar.Serialize(Passthru.Get(), SaveNum * sizeof(UCS2CHAR));
 			Passthru.Get()[SaveNum - 1] = 0; // Ensure the string has a null terminator
 			Passthru.Apply();
-
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringConv::InlineCombineSurrogates_Array(OutStrBuffer);
 		}
 		else
 		{

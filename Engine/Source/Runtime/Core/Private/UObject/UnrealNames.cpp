@@ -4413,11 +4413,6 @@ FArchive& operator<<(FArchive& Ar, FNameEntrySerialized& E)
 			auto Sink = StringMemoryPassthru<UCS2CHAR>(WideName, StringLen, StringLen);
 			Ar.Serialize(Sink.Get(), StringLen * sizeof(UCS2CHAR));
 			Sink.Apply();
-
-#if PLATFORM_TCHAR_IS_4_BYTES
-			// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-			StringLen = StringConv::InlineCombineSurrogates_Buffer(WideName, StringLen);
-#endif	// PLATFORM_TCHAR_IS_4_BYTES
 		}
 		else
 		{
@@ -4876,11 +4871,6 @@ static FDisplayNameEntryId BatchLoadNameWithoutHash(const UTF16CHAR* Str, uint32
 	{
 		Temp[Idx] = INTEL_ORDER16(Str[Idx]);
 	}
-	
-#if PLATFORM_TCHAR_IS_4_BYTES
-	// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-	Len = StringConv::InlineCombineSurrogates_Buffer(Temp, Len);
-#endif
 
 	FNameStringView Name(Temp, Len);
 	FNameHash Hash = HashName<ENameCase::IgnoreCase>(Name);

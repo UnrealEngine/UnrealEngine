@@ -113,11 +113,7 @@ struct FGenericPlatformString : public FGenericPlatformStricmp
 
 	static const ANSICHAR* GetEncodingName()
 	{
-#if PLATFORM_TCHAR_IS_4_BYTES
-		return "UTF-32LE";
-#else
 		return "UTF-16LE";
-#endif
 	}
 
 	/**

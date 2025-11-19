@@ -3454,9 +3454,6 @@ DEFINE_FUNCTION(UObject::execUnicodeStringConst)
 	FString& ResultStr = *(FString*)RESULT_PARAM;
 	ResultStr = FString((UCS2CHAR*)Stack.Code);
 
-	// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-	StringConv::InlineCombineSurrogates(ResultStr);
-
 	while( *(uint16*)Stack.Code )
 	{
 		Stack.Code+=sizeof(uint16);

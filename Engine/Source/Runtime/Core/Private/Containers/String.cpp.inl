@@ -356,15 +356,7 @@ NSString* UE_STRING_CLASS::GetNSString() const
 /** Convert string to bridgeable CFString */
 CFStringRef UE_STRING_CLASS::GetCFString() const
 {
-    CFStringRef OutString;
-    
-#if PLATFORM_TCHAR_IS_4_BYTES
-    OutString = CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF32LE, false);
-#else
-    OutString = CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF16LE, false);
-#endif
-    
-    return OutString;
+	return CFStringCreateWithBytes(kCFAllocatorDefault, (UInt8*)Data.GetData(), Len() * sizeof(ElementType), kCFStringEncodingUTF16LE, false);
 }
 #endif
 
@@ -1848,9 +1840,6 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 					// Ensure the string has a null terminator
 					Passthru.Get()[SaveNum - 1] = '\0';
 					Passthru.Apply();
-
-					// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-					StringConv::InlineCombineSurrogates(Str);
 
 					// Since Microsoft's vsnwprintf implementation raises an invalid parameter warning
 					// with a character of 0xffff, scan for it and terminate the string there.

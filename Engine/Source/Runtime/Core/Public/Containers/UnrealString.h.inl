@@ -190,12 +190,7 @@ public:
 		{
 			// Convert the NSString data into the native TCHAR format for UE4
 			// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
-#if PLATFORM_TCHAR_IS_4_BYTES
-			const CFStringEncoding Encoding = kCFStringEncodingUTF32LE;
-#else
 			const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
-#endif
-
 			CFRange Range = CFRangeMake(0, StringLength);
 			CFIndex BytesNeeded;
 			if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)

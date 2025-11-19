@@ -731,9 +731,6 @@ private:
 
 		StringValue = StoredStringType(StringBuffer);
 
-		// Inline combine any surrogate pairs in the data when loading into a UTF-32 string
-		InlineCombineSurrogates(StringValue);
-
 		return true;
 	}
 
@@ -944,15 +941,12 @@ protected:
 	}
 
 	template <typename Type>
+	UE_DEPRECATED(5.8, "Remove calls to this function because it does nothing.")
 	void InlineCombineSurrogates(Type& String)
 	{
-		if constexpr (std::is_same_v<Type, FString>)
-		{
-			StringConv::InlineCombineSurrogates(String);
-		}
 	}
-protected:
 
+protected:
 	TArray<EJson> ParseState;
 	EJsonToken CurrentToken;
 
