@@ -526,6 +526,11 @@ RENDERCORE_API bool UseShaderPipelines(EShaderPlatform ShaderPlatform);
 RENDERCORE_API bool UseRemoveUnsedInterpolators(EShaderPlatform ShaderPlatform);
 
 /**
+ *   Checks if inline skinning shaders are enabled for the platform (via r.SkinCache.CompileShaders)
+ */
+RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform);
+
+/**
  *   Checks if skin cache shaders are enabled for the platform (via r.SkinCache.CompileShaders)
  */
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform);

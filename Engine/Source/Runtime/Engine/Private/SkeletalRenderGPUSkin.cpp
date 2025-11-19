@@ -182,7 +182,7 @@ inline ESkeletalMeshGPUSkinTechnique GetGPUSkinTechnique(USkinnedMeshComponent* 
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::MeshDeformer;
 		}
-		else if (GEnableGPUSkinCache && MeshComponent->IsSkinCacheAllowed(LODIndex))
+		else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || (GEnableGPUSkinCache && MeshComponent->IsSkinCacheAllowed(LODIndex)))
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
@@ -210,7 +210,7 @@ inline ESkeletalMeshGPUSkinTechnique GetGPUSkinTechnique(const FSkinnedMeshScene
 	{
 		GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::MeshDeformer;
 	}
-	else if (GEnableGPUSkinCache && InMeshDesc.IsSkinCacheAllowed(LODIndex))
+	else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || (GEnableGPUSkinCache && InMeshDesc.IsSkinCacheAllowed(LODIndex)))
 	{
 		GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
@@ -1954,19 +1954,16 @@ const FVertexFactory* FSkeletalMeshObjectGPUSkin::GetSkinVertexFactory(const FSc
 	}
 #endif
 
-	// Skin cache can fall back to the base vertex factory if it gets too full.
-	if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache && FGPUSkinCache::IsEntryValid(SkinCacheEntry, ChunkIdx))
+	// Return the passthrough vertes factory for Skin Cache.
+	if (DynamicData->GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 	{
+		check(FGPUSkinCache::IsEntryValid(SkinCacheEntry, ChunkIdx));
+		
 		return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
 	}
 
-	// If we have not compiled GPU Skin vertex factory variants
-	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.SkipCompilingGPUSkinVF"));
-	if (FeatureLevel != ERHIFeatureLevel::ES3_1 && CVar && CVar->GetBool() == true)
-	{
-		UE_LOG(LogSkeletalMesh, Display, TEXT("We are attempting to render with a GPU Skin Vertex Factory, but r.SkinCache.SkipCompilingGPUSkinVF=1 so we don't have shaders.  Skeletal meshes will draw in ref pose.  Either disable r.SkinCache.SkipCompilingGPUSkinVF or increase the r.SkinCache.SceneMemoryLimitInMB size."));
-		return LOD.GPUSkinVertexFactories.PassthroughVertexFactory.Get();
-	}
+	// Shouldn't get here if inline shaders were disabled.
+	check(AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)))
 
 	// No passthrough usage so return the base skin vertex factory.
 	return GetBaseSkinVertexFactory(LODIndex, ChunkIdx);

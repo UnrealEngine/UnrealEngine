@@ -85,8 +85,7 @@ URendererSettings::URendererSettings(const FObjectInitializer& ObjectInitializer
 	bSupportPointLightWholeSceneShadows = true;
 	MorphTargetMaxBlendWeight = 5.f;
 	bSupportSkyAtmosphere = true;
-	bSupportSkinCacheShaders = false;
-	bSkipCompilingGPUSkinVF = false;
+	SkinningShaderSupport = ESkinningShaderSupportMode::InlineShadersOnly;
 	GPUSimulationTextureSizeX = 1024;
 	GPUSimulationTextureSizeY = 1024;
 	bEnableRayTracing = 0;
@@ -268,17 +267,17 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			GPUSimulationTextureSizeY = FMath::RoundUpToPowerOfTwo( FMath::Clamp(GPUSimulationTextureSizeY, MinGPUSimTextureSize, MaxGPUSimTextureSize) );
 		}
 
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing) 
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableRayTracing)
 			&& bEnableRayTracing 
-			&& !bSupportSkinCacheShaders)
+			&& SkinningShaderSupport==ESkinningShaderSupportMode::InlineShadersOnly)
 		{
 			FString FullPath = FPaths::ConvertRelativePathToFull(GetDefaultConfigFilename());
 			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
 
 			if (FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("Skin Cache Disabled", "Ray Tracing requires enabling skin cache. Do you want to automatically enable skin cache now?")) == EAppReturnType::Yes)
 			{
-				bSupportSkinCacheShaders = 1;
-				UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders));
+				SkinningShaderSupport = ESkinningShaderSupportMode::InlineAndSkinCacheShaders;
+				UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport));
 			}
 			else
 			{
@@ -287,15 +286,15 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 			}
 		}
 
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders)
-			&& !bSupportSkinCacheShaders
-			&& bSkipCompilingGPUSkinVF)
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport)
+			&& bEnableRayTracing
+			&& SkinningShaderSupport == ESkinningShaderSupportMode::InlineShadersOnly)
 		{
-			FString FullPath = FPaths::ConvertRelativePathToFull(GetDefaultConfigFilename());
-			FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FullPath, false);
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("Ray Tracing Requires Skin Cache", "Ray Tracing is enabled and requires the use of skin cache shaders. The Skin Cache Shader Support has been reenabled."));
 
-			bSkipCompilingGPUSkinVF = 0;
-			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, bSkipCompilingGPUSkinVF));
+			SkinningShaderSupport = ESkinningShaderSupportMode::InlineAndSkinCacheShaders;
+			
+			UpdateDependentPropertyInConfigFile(this, GET_MEMBER_NAME_CHECKED(URendererSettings, SkinningShaderSupport));
 		}
 
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, DynamicGlobalIllumination) 
@@ -445,18 +444,6 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 	if (!Super::CanEditChange(InProperty))
 	{
 		return false;
-	}
-
-	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSupportSkinCacheShaders)))
-	{
-		//only allow DISABLE of skincache shaders if raytracing is also disabled as skincache is a dependency of raytracing.
-		return !bSupportSkinCacheShaders || !bEnableRayTracing;
-	}
-
-	// the bSkipCompilingGPUSkinVF setting can only be edited if the skin cache is on.
-	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bSkipCompilingGPUSkinVF)))
-	{
-		return bSupportSkinCacheShaders;
 	}
 
 	// the following settings can only be edited if ray tracing is enabled

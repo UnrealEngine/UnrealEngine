@@ -312,6 +312,17 @@ enum class ESlateMaterialShaderMode : uint8
 	Dynamic = 2 	UMETA(DisplayName = "Dynamic"),
 };
 
+UENUM()
+enum class ESkinningShaderSupportMode : uint8
+{
+	// Only compile vertex factories for inline skinning. 
+	InlineShadersOnly = 0,
+	// Compile shaders for both inline and skin cache skinning.
+	InlineAndSkinCacheShaders = 1,
+	// Only compile shaders for skin cache skinning.
+	SkinCacheShadersOnly = 2,
+};
+
 /**
  * Rendering settings.
  */
@@ -1350,15 +1361,6 @@ class URendererSettings : public UDeveloperSettings
 	uint32 bUseHairStrandsAutoLODMode  : 1;
 
 	/**
-	"Skin cache allows a compute shader to skin once each vertex, save those results into a new buffer and reuse those calculations when later running the depth, base and velocity passes. This also allows opting into the 'recompute tangents' for skinned mesh instance feature. Disabling will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor."
-	*/
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.CompileShaders", DisplayName = "Support Compute Skin Cache",
-		ToolTip = "Cannot be disabled while Ray Tracing is enabled as it is then required.",
-		ConfigRestartRequired = true))
-	uint32 bSupportSkinCacheShaders : 1;
-
-	/**
 	"Support hardware variable rate shading.
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
@@ -1366,25 +1368,6 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Allows selectively shading certain portions of the image at lower rates, using one pixel shader invocation to shade multiple pixels. Rates are selected per-material, or in screenspace by enabling a shading rate image generator (such as Contrast Adaptive Shading or Stereo Foveation). Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bSupportHardwareVariableRateShading : 1;
-
-	/**
-	"When enabled this will skip compiling GPU skin vertex factory shader variants with the assumption that all skinning work will be done via the skin cache."
-	*/
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.SkipCompilingGPUSkinVF", DisplayName = "Reduce GPU Skin Vertex Factory shader permutations",
-		ToolTip = "Cannot be enabled while the skin cache is turned off.",
-		ConfigRestartRequired = true))
-	uint32 bSkipCompilingGPUSkinVF : 1;
-
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.DefaultBehavior", DisplayName = "Default Skin Cache Behavior",
-		ToolTip = "Default behavior if all skeletal meshes are included/excluded from the skin cache. If Support Ray Tracing is enabled on a mesh, the skin cache will be used for Ray Tracing updates on that mesh regardless of this setting."))
-	ESkinCacheDefaultBehavior DefaultSkinCacheBehavior;
-
-	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
-		ConsoleVariable = "r.SkinCache.SceneMemoryLimitInMB", DisplayName = "Maximum memory for Compute Skin Cache per world (MB)",
-		ToolTip = "Maximum amount of memory (in MB) per world/scene allowed for the Compute Skin Cache to generate output vertex data and recompute tangents."))
-	float SkinCacheSceneMemoryLimitInMB;
 
 	UPROPERTY(config, EditAnywhere, Category = MobileShaderPermutationReduction, meta = (
 		ConsoleVariable = "r.Mobile.EnableStaticAndCSMShadowReceivers", DisplayName = "Support Combined Static and CSM Shadowing",
@@ -1513,7 +1496,23 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true,
 		ClampMin = "12", UIMin = "12"))
 		FPerPlatformInt MaxSkinBones;
-	
+
+	/**
+	 * Skin cache allows a compute shader to skin once each vertex, save those results into a new buffer and reuse those calculations when later running the depth, base and velocity passes. 
+	 * This also allows opting into the 'recompute tangents' for skinned mesh instance feature. 
+	 * Selecting only one shader path will reduce the number of shader permutations required per material. Changing this setting requires restarting the editor.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
+		ConsoleVariable = "r.SkinCache.CompileShaders", DisplayName = "Skin Cache Shader Support",
+		ToolTip = "Select the skinning shader types to build. Selecting only one shader type will reduce the number of shader permutations required per material. Skin cache shaders are required if Ray Tracing is enabled.",
+		ConfigRestartRequired = true))
+	ESkinningShaderSupportMode SkinningShaderSupport;
+
+	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
+		ConsoleVariable = "r.SkinCache.DefaultBehavior", DisplayName = "Skin Cache Default Behavior",
+		ToolTip = "Default behavior for whether skeletal meshes use the skin cache. If Support Ray Tracing is enabled on a mesh, the skin cache will be used for Ray Tracing updates on that mesh regardless of this setting."))
+	ESkinCacheDefaultBehavior DefaultSkinCacheBehavior;
+
 	UE_DEPRECATED(5.6, "MobilePlanarReflectionMode is deprecated. The screen space reflections on mobile is supported and the pixel projected reflection is removed.")
 	UPROPERTY()
 	uint8 MobilePlanarReflectionMode;

@@ -16,12 +16,10 @@
 // * Saves vertex shader computations when we render an object multiple times (EarlyZ, velocity, shadow, BasePass, CustomDepth, Shadow masking)
 // * Fixes velocity rendering (needed for MotionBlur and TemporalAA) for WorldPosOffset animation and morph target animation
 // * RecomputeTangents results in improved tangent space for WorldPosOffset animation and morph target animation
-// * fixed amount of memory per Scene (r.SkinCache.SceneMemoryLimitInMB)
 // * Velocity Rendering for MotionBlur and TemporalAA (test Velocity in BasePass)
 // * r.SkinCache.Mode and r.SkinCache.RecomputeTangents can be toggled at runtime
 
 // TODO:
-// * Test: Tessellation
 // * Quality/Optimization: increase TANGENT_RANGE for better quality or accumulate two components in one 32bit value
 // * Bug: UpdateMorphVertexBuffer needs to handle SkinCacheObjects that have been rejected by the SkinCache (e.g. because it was running out of memory)
 // * Refactor: Unify the 3 compute shaders to use the same C++ setup code for the variables
@@ -64,8 +62,6 @@ struct FSkelMeshRenderSection;
 struct FVertexBufferAndSRV;
 struct FRayTracingGeometrySegment;
 struct FGlobalShaderPermutationParameters;
-
-extern bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
 
 UE_DEPRECATED(5.6, "Use GPUSkinCacheStoreDuplicatedVertices instead to check if duplicate vertices need to be stored.")
 extern ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices();

@@ -75,8 +75,6 @@ class FSkinCacheExecHelper : public FSelfRegisteringExec
 };
 static FSkinCacheExecHelper GSkelMeshExecHelper;
 
-static int32 GEnableGPUSkinCacheShaders = 0;
-
 static TAutoConsoleVariable<bool> CVarAllowGPUSkinCache(
 	TEXT("r.SkinCache.Allow"),
 	true,
@@ -84,23 +82,15 @@ static TAutoConsoleVariable<bool> CVarAllowGPUSkinCache(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static int32 GEnableGPUSkinCacheShaders = 0;
 static FAutoConsoleVariableRef CVarEnableGPUSkinCacheShaders(
 	TEXT("r.SkinCache.CompileShaders"),
 	GEnableGPUSkinCacheShaders,
-	TEXT("Whether or not to compile the GPU compute skinning cache shaders.\n")
-	TEXT("This will compile the shaders for skinning on a compute job and not skin on the vertex shader.\n")
-	TEXT("GPUSkinVertexFactory.usf needs to be touched to cause a recompile if this changes.\n")
-	TEXT("0 is off(default), 1 is on"),
+	TEXT("Select which skinning paths to compile shaders for.\n")
+	TEXT("Inline shaders apply skinning in the vertex shader.\n")
+	TEXT("Skin cache shaders are used for skinning in compute jobs.\n")
+	TEXT("0 (default) compiles inline only, 1 compiles both paths, 2 compiles only skin cache shaders."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<bool> CVarSkipCompilingGPUSkinVF(
-	TEXT("r.SkinCache.SkipCompilingGPUSkinVF"),
-	false,
-	TEXT("Reduce GPU Skin Vertex Factory shader permutations. Cannot be disabled while the skin cache is turned off.\n")
-	TEXT(" False ( 0): Compile all GPU Skin Vertex factory variants.\n")
-	TEXT(" True  ( 1): Don't compile all GPU Skin Vertex factory variants."),
-    ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
 int32 GEnableGPUSkinCache = 1;
@@ -109,7 +99,8 @@ static TAutoConsoleVariable<int32> CVarEnableGPUSkinCache(
 	1,
 	TEXT("Whether or not to use the GPU compute skinning cache.\n")
 	TEXT("This will perform skinning on a compute job and not skin on the vertex shader.\n")
-	TEXT("Requires r.SkinCache.CompileShaders=1 and r.SkinCache.Allow=1\n")
+	TEXT("Enabling requires r.SkinCache.CompileShaders!=0 and r.SkinCache.Allow=1\n")
+	TEXT("Disabling requires r.SkinCache.CompileShaders!=2\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: on(default)\n"),
 	ECVF_RenderThreadSafe
@@ -120,7 +111,8 @@ static TAutoConsoleVariable<int32> CVarDefaultGPUSkinCacheBehavior(
 	(int32)ESkinCacheDefaultBehavior::Inclusive,
 	TEXT("Default behavior if all skeletal meshes are included/excluded from the skin cache. If Support Ray Tracing is enabled on a mesh, will force inclusive behavior on that mesh.\n")
 	TEXT(" Exclusive ( 0): All skeletal meshes are excluded from the skin cache. Each must opt in individually.\n")
-	TEXT(" Inclusive ( 1): All skeletal meshes are included into the skin cache. Each must opt out individually. (default)")
+	TEXT(" Inclusive ( 1): All skeletal meshes are included into the skin cache. Each must opt out individually. (default)"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)	{ FGlobalComponentRecreateRenderStateContext Context; })
 	);
 
 int32 GSkinCacheRecomputeTangents = 2;
@@ -128,7 +120,7 @@ TAutoConsoleVariable<int32> CVarGPUSkinCacheRecomputeTangents(
 	TEXT("r.SkinCache.RecomputeTangents"),
 	2,
 	TEXT("This option enables recomputing the vertex tangents on the GPU.\n")
-	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders=1, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
+	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders!=0, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: on, forces all skinned object to Recompute Tangents\n")
 	TEXT(" 2: on, only recompute tangents on skinned objects who ticked the Recompute Tangents checkbox(default)\n"),
@@ -148,14 +140,6 @@ static TAutoConsoleVariable<float> CVarGPUSkinCacheDebug(
 	TEXT("r.SkinCache.Debug"),
 	1.0f,
 	TEXT("A scaling constant passed to the SkinCache shader, useful for debugging"),
-	ECVF_RenderThreadSafe
-);
-
-static float GSkinCacheSceneMemoryLimitInMB = 128.0f;
-static TAutoConsoleVariable<float> CVarGPUSkinCacheSceneMemoryLimitInMB(
-	TEXT("r.SkinCache.SceneMemoryLimitInMB"),
-	128.0f,
-	TEXT("Maximum memory allowed to be allocated per World/Scene in Megs"),
 	ECVF_RenderThreadSafe
 );
 
@@ -226,52 +210,6 @@ static FAutoConsoleVariableRef CVarGPUSkinCacheNumDispatchesToCapture(
 static int32 GGPUSkinCacheFlushCounter = 0;
 
 const float MBSize = 1048576.f; // 1024 x 1024 bytes
-
-static inline bool IsGPUSkinCacheEnable(EShaderPlatform Platform)
-{
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.SkinCache.Mode"));
-	return (PerPlatformCVar.Get(Platform) != 0);
-}
-
-static inline bool IsGPUSkinCacheInclusive(EShaderPlatform Platform)
-{
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.SkinCache.DefaultBehavior"));
-	return (PerPlatformCVar.Get(Platform) != 0);
-}
-
-bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel)
-{
-	// If the skin cache is not available on this platform we need to compile GPU Skin VF shaders.
-	if (IsGPUSkinCacheAvailable(Platform) == false)
-	{
-		return true;
-	}
-
-	// If the skin cache is not available on this platform we need to compile GPU Skin VF Shaders.
-	if (IsGPUSkinCacheEnable(Platform) == false)
-	{
-		return true;
-	}
-
-	// If the skin cache has been globally disabled for all skeletal meshes we need to compile GPU Skin VF Shaders.
-	if (IsGPUSkinCacheInclusive(Platform) == false)
-	{
-		return true;
-	}
-
-	// Some mobile GPUs (MALI) has a 64K elements limitation on texel buffers
-	// This results in meshes with more than 64k vertices having their skin cache entries disabled at runtime.
-	// We don't have a reliable way of checking this at cook time, so for mobile we must always cache skin cache
-	// shaders so we have something to fall back to.
-	if (FeatureLevel == ERHIFeatureLevel::ES3_1)
-	{
-		return true;
-	}
-
-	// If the skin cache is enabled and we've been asked to skip GPU Skin VF shaders.
-	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.SkinCache.SkipCompilingGPUSkinVF"));
-	return (PerPlatformCVar.Get(Platform) == false);
-}
 
 ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior()
 {
@@ -2524,37 +2462,29 @@ void FGPUSkinCache::CVarSinkFunction()
 {
 	int32 NewGPUSkinCacheValue = CVarEnableGPUSkinCache.GetValueOnAnyThread() != 0;
 	int32 NewRecomputeTangentsValue = CVarGPUSkinCacheRecomputeTangents.GetValueOnAnyThread();
-	const float NewSceneMaxSizeInMb = CVarGPUSkinCacheSceneMemoryLimitInMB.GetValueOnAnyThread();
 	const int32 NewNumTangentIntermediateBuffers = CVarGPUSkinNumTangentIntermediateBuffers.GetValueOnAnyThread();
-	const bool NewSkipCompilingGPUSkinVF = CVarSkipCompilingGPUSkinVF.GetValueOnAnyThread();
 
-	if (GEnableGPUSkinCacheShaders)
+	if (GEnableGPUSkinCacheShaders == 0)
+	{
+		NewGPUSkinCacheValue = 0;
+		NewRecomputeTangentsValue = 0;
+	}
+	else
 	{
 		if (GIsRHIInitialized && IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
 		{
 			// Skin cache is *required* for ray tracing.
 			NewGPUSkinCacheValue = 1;
 		}
-	}
-	else
-	{
-		NewGPUSkinCacheValue = 0;
-		NewRecomputeTangentsValue = 0;
-	}
 
-	// We don't have GPU Skin VF shaders at all so we can't fallback to using GPU Skinning.
-	if (NewSkipCompilingGPUSkinVF)
-	{
-		// If we had the skin cache enabled and we are turning it off.
-		if (GEnableGPUSkinCache && (NewGPUSkinCacheValue == 0))
+		if (GEnableGPUSkinCacheShaders == 2)
 		{
+			// Inline skinning isn't supported.
 			NewGPUSkinCacheValue = 1;
-			UE_LOG(LogSkinCache, Warning, TEXT("Attemping to turn off the GPU Skin Cache, but we don't have GPU Skin VF shaders to fallback to (r.SkinCache.SkipCompilingGPUSkinVF=1).  Leaving skin cache turned on."));
 		}
 	}
 
-	if (NewGPUSkinCacheValue != GEnableGPUSkinCache || NewRecomputeTangentsValue != GSkinCacheRecomputeTangents
-		|| NewSceneMaxSizeInMb != GSkinCacheSceneMemoryLimitInMB || NewNumTangentIntermediateBuffers != GNumTangentIntermediateBuffers)
+	if (NewGPUSkinCacheValue != GEnableGPUSkinCache || NewRecomputeTangentsValue != GSkinCacheRecomputeTangents || NewNumTangentIntermediateBuffers != GNumTangentIntermediateBuffers)
 	{		
 		if (NewRecomputeTangentsValue == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 		{
@@ -2562,12 +2492,11 @@ void FGPUSkinCache::CVarSinkFunction()
 		}
 
 		ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh,
-			[NewRecomputeTangentsValue, NewGPUSkinCacheValue, NewSceneMaxSizeInMb, NewNumTangentIntermediateBuffers](FRHICommandList& RHICmdList)
+			[NewRecomputeTangentsValue, NewGPUSkinCacheValue, NewNumTangentIntermediateBuffers](FRHICommandList& RHICmdList)
 		{
 			GNumTangentIntermediateBuffers = FMath::Max(NewNumTangentIntermediateBuffers, 1);
 			GEnableGPUSkinCache = NewGPUSkinCacheValue;
 			GSkinCacheRecomputeTangents = NewRecomputeTangentsValue;
-			GSkinCacheSceneMemoryLimitInMB = NewSceneMaxSizeInMb;
 			++GGPUSkinCacheFlushCounter;
 		});
 

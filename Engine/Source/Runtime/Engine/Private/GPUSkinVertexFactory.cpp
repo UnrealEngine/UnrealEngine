@@ -811,7 +811,7 @@ bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FV
 	// Compile the shader for UBI if UBI is enabled and we're not forcing the use of a deformer for all UBI meshes
 	const bool bUnlimitedBoneInfluences = BoneInfluenceType == UnlimitedBoneInfluence && bUseUBI && !bUseDeformerForUBI;
 
-	return ShouldWeCompileGPUSkinVFShaders(Parameters.Platform, Parameters.MaterialParameters.FeatureLevel) &&
+	return AreInlineSkinningShadersEnabled(Parameters.Platform) &&
 		  (((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh || Parameters.MaterialParameters.bIsUsedWithMorphTargets) && (BoneInfluenceType != UnlimitedBoneInfluence || bUnlimitedBoneInfluences)) 
 			  || Parameters.MaterialParameters.bIsSpecialEngineMaterial);
 }

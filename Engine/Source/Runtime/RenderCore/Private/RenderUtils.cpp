@@ -1047,7 +1047,7 @@ RENDERCORE_API void RenderUtilsInit()
 			{
 				GRayTracingMode = ERayTracingMode::Disabled;
 
-				UE_LOG(LogRendererCore, Fatal, TEXT("Ray tracing requires skin cache to be enabled. Set r.SkinCache.CompileShaders=1."));
+				UE_LOG(LogRendererCore, Fatal, TEXT("Ray tracing requires skin cache to be enabled. Set r.SkinCache.CompileShaders>=1."));
 			}
 
 			const bool bRayTracingShadersAllowedOnCurrentPlatform = GRayTracingShadersPlatformMask[(int)GMaxRHIShaderPlatform];
@@ -1562,9 +1562,24 @@ RENDERCORE_API bool IsUsingDBuffers(const FStaticShaderPlatform Platform)
 	return GDBufferPlatformMask[(int)Platform] || (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 }
 
+RENDERCORE_API bool AreInlineSkinningShadersEnabled(EShaderPlatform Platform)
+{
+	// Some mobile GPUs (MALI) has a 64K elements limitation on texel buffers
+	// This results in meshes with more than 64k vertices having skin cache disabled at runtime.
+	// So for mobile we must always support inline skinning shaders so that we have something to fall back to.
+	if (IsMobilePlatform(Platform))
+	{
+		return true;
+	}
+
+	static FShaderPlatformCachedIniValue<bool> PerPlatformAllowCVar(TEXT("r.SkinCache.Allow"));
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCompileCVar(TEXT("r.SkinCache.CompileShaders"));
+	return PerPlatformAllowCVar.Get(Platform) == 0 || PerPlatformCompileCVar.Get(Platform) != 2;
+}
+
 RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform)
 {
-	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.SkinCache.CompileShaders"));
+	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.SkinCache.CompileShaders"));
 	return (PerPlatformCVar.Get(Platform) != 0);
 }
 
