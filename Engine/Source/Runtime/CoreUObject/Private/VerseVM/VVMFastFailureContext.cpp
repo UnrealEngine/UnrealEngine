@@ -19,7 +19,8 @@ template <typename TVisitor>
 void VFastFailureContext::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Parent, TEXT("Parent"));
-	Visitor.Visit(CapturedFrame, TEXT("CapturedFrame"));
+	Visitor.Visit(Frame, TEXT("Frame"));
+	Visitor.Visit(BatchedRefs, TEXT("BatchedRefs"));
 }
 
 } // namespace Verse

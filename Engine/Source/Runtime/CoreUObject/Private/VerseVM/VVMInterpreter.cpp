@@ -1333,6 +1333,8 @@ class AUTORTFM_DISABLE FInterpreter
 			else
 			{
 				FastContext = &VFastFailureContext::New(Context);
+				FastContext->AwaitPC = AwaitPC;
+				FastContext->BatchedRefs.Set(Context, BatchedRefs);
 			}
 			FastContext->Suspensions++;
 			checkSlow(!FastContext->FailurePC || FastContext->FailurePC == OnFailure);
@@ -1386,30 +1388,30 @@ class AUTORTFM_DISABLE FInterpreter
 		return FOpResult{FOpResult::Return};
 	}
 
-	V_FORCEINLINE FOpResult LenientlyExecuteFastFailContext(VFastFailureContext& FastFailContext)
+	V_FORCEINLINE FOpResult LenientlyExecuteFastFailContext(VFastFailureContext& FastFailureContext)
 	{
-		FOp* NextPC = FastFailContext.bFailed ? FastFailContext.FailurePC : FastFailContext.ThenPC;
+		FOp* NextPC = FastFailureContext.bFailed ? FastFailureContext.FailurePC : FastFailureContext.ThenPC;
 		FOpResult::EKind Result;
 		{
 			FInterpreter Interpreter(
 				Context,
-				FExecutionState(NextPC, FastFailContext.CapturedFrame.Get()),
+				FExecutionState(NextPC, FastFailureContext.Frame.Get()),
 				EffectToken.Get(Context),
 				_FailureContext,
 				Task,
-				/*AwaitPC*/ nullptr,
-				/*BatchedRefs*/ nullptr,
-				FastFailContext.DonePC);
+				FastFailureContext.AwaitPC,
+				FastFailureContext.BatchedRefs.Get(),
+				FastFailureContext.DonePC);
 			Result = Interpreter.Execute();
 		}
 
 		// Now that we have executed, unblock our parent, if any.
 		// And, if we were the last thing blocking the parent, recursively run it as well.
-		if (FastFailContext.Parent)
+		if (FastFailureContext.Parent)
 		{
-			if (--FastFailContext.Parent->Suspensions == 0 && FastFailContext.Parent->DonePC)
+			if (--FastFailureContext.Parent->Suspensions == 0 && FastFailureContext.Parent->DonePC)
 			{
-				[[clang::musttail]] return LenientlyExecuteFastFailContext(*FastFailContext.Parent);
+				[[clang::musttail]] return LenientlyExecuteFastFailContext(*FastFailureContext.Parent);
 			}
 		}
 
@@ -4905,14 +4907,14 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 		if (!LeniencyIndicator.IsPlaceholder())
 		{
-			VFastFailureContext& FastFailContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
-			FastFailContext.ThenPC = NextPC;
+			VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
+			FastFailureContext.ThenPC = NextPC;
 			NextPC = Op.OnDone.GetLabeledPC();
-			FastFailContext.DonePC = NextPC;
-			FastFailContext.CapturedFrame.Set(Context, State.Frame->CloneWithoutCallerInfo(Context));
+			FastFailureContext.DonePC = NextPC;
+			FastFailureContext.Frame.Set(Context, State.Frame->CloneWithoutCallerInfo(Context));
 
 			VFastFailureContext& Parent = UpdateIndicatorForSuspend(Op.OuterLeniencyIndicator, nullptr);
-			FastFailContext.Parent.Set(Context, &Parent);
+			FastFailureContext.Parent.Set(Context, &Parent);
 		}
 	}
 	END_OP_CASE(EndFastFailureContext)
