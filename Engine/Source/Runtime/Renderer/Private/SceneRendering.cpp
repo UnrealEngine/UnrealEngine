@@ -5412,7 +5412,7 @@ void FRendererModule::RenderPostResolvedSceneColorExtension(FRDGBuilder& GraphBu
 class FScenePrimitiveRenderingContext : public IScenePrimitiveRenderingContext
 {
 public:
-	FScenePrimitiveRenderingContext(FRDGBuilder& InGraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr) :
+	FScenePrimitiveRenderingContext(FRDGBuilder& InGraphBuilder, FScene& Scene, FSceneViewFamily* InViewFamily = nullptr, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags = EBeginScenePrimitiveRenderingFlags::All) :
 		GraphBuilder(InGraphBuilder),
 		GPUScene(Scene.GPUScene),
 		GPUSceneDynamicContext(GPUScene),
@@ -5425,7 +5425,11 @@ public:
 			ViewFamily->SetSceneRenderer(&Renderer);
 		}
 
-		Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
+		if (EnumHasAllFlags(BeginScenePrimitiveRenderingFlags, EBeginScenePrimitiveRenderingFlags::UpdateScenePrimitives))
+		{
+			Scene.UpdateAllPrimitiveSceneInfos(GraphBuilder);
+		}
+		
 		GPUScene.BeginRender(GraphBuilder, GPUSceneDynamicContext);
 
 		GPUScene.FillSceneUniformBuffer(GraphBuilder, Renderer.GetSceneUniforms());
@@ -5457,24 +5461,24 @@ public:
 };
 
 
-IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneViewFamily* ViewFamily)
+IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneViewFamily* ViewFamily, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags)
 {
 	check(ViewFamily);
 	check(ViewFamily->Scene);
 	FScene* Scene = ViewFamily->Scene->GetRenderScene();
 	check(Scene);
 
-	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, ViewFamily);
+	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, ViewFamily, BeginScenePrimitiveRenderingFlags);
 
 	return ScenePrimitiveRenderingContext;
 }
 
-IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneInterface& InScene)
+IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(FRDGBuilder &GraphBuilder, FSceneInterface& InScene, EBeginScenePrimitiveRenderingFlags BeginScenePrimitiveRenderingFlags)
 {
 	FScene* Scene = InScene.GetRenderScene();
 	check(Scene);
 
-	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene);
+	FScenePrimitiveRenderingContext* ScenePrimitiveRenderingContext = new FScenePrimitiveRenderingContext(GraphBuilder, *Scene, nullptr, BeginScenePrimitiveRenderingFlags);
 
 	return ScenePrimitiveRenderingContext;
 }
