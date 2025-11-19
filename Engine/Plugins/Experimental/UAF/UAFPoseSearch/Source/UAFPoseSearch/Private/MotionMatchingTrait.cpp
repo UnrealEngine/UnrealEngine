@@ -146,14 +146,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif // WITH_EDITOR
 
-
-
+		const float DeltaTime = TraitState.GetDeltaTime();
 		const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = SharedData->GetAvailabilities(Binding);
 		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
-		const bool bIsInteraction = UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->BlendArguments.BlendTime);
+		UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory,
+			SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->BlendArguments.BlendTime, DeltaTime);
 
 		// performing the regular single character motion matching search in case there's no MM interaction
-		if (!bIsInteraction)
+		if (!MotionMatchingState.SearchResult.bIsInteraction)
 		{
 			// We adjust the MotionMatchingInteractionState time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
@@ -207,7 +207,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				const float DeltaTime = TraitState.GetDeltaTime();
 				FFloatInterval PoseSearchPlayRate = SharedData->GetPlayRate(Binding);
 #if ENABLE_ANIM_DEBUG
 				bool bPoseSearchPlayRateEnabled = GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::Enabled || GVarAnimNextMotionMatchingPlayRateEnabled == UE::Private::EPlayRateState::PoseSearchOnly;
@@ -395,12 +394,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		PublishResults(Binding);
 
-		if (bIsInteraction)
+		if (MotionMatchingState.SearchResult.bIsInteraction && SharedData->GetbEnableWarp(Binding))
 		{
 			if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(MotionMatchingState.SearchResult.SelectedAnim))
 			{
 				const int32 CurrentResultRoleIndex = GetRoleIndex(MultiAnimAsset, MotionMatchingState.SearchResult.Role);
-				if (CurrentResultRoleIndex != INDEX_NONE)
+				if (CurrentResultRoleIndex != INDEX_NONE &&
+					MotionMatchingState.SearchResult.ActorRootTransforms.Num() == MotionMatchingState.SearchResult.AnimContexts.Num() &&
+					MotionMatchingState.SearchResult.ActorRootBoneTransforms.Num() == MotionMatchingState.SearchResult.AnimContexts.Num())
 				{
 					const int32 NumRoles = MultiAnimAsset->GetNumRoles();
 					TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedTransforms;

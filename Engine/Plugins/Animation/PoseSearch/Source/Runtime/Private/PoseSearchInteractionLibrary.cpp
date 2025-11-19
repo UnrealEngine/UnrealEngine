@@ -37,11 +37,10 @@ void UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintR
 	}
 }
 
-bool UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintResult& InOutResult, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities, bool bKeepInteractionAlive, float BlendTime)
+void UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintResult& InOutResult, const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, const UObject* AnimContext, FName PoseHistoryName, const UE::PoseSearch::IPoseHistory* PoseHistory, bool bValidateResultAgainstAvailabilities, bool bKeepInteractionAlive, float BlendTime, float DeltaTime)
 {
 	using namespace UE::PoseSearch;
 	
-	bool bIsInteraction = false;
 	if (!Availabilities.IsEmpty())
 	{
 		CheckInteractionThreadSafety(AnimContext);
@@ -52,50 +51,45 @@ bool UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintR
 
 		if (SearchResult.SelectedAnim)
 		{
-			bIsInteraction = true;
 			InOutResult = SearchResult;
+			return;
 		}
 	}
 
 	// performing the regular single character motion matching search in case there's no MM interaction
-	if (!bIsInteraction)
+	if (!InOutResult.bIsInteraction)
 	{
-		if (!InOutResult.bIsInteraction)
-		{
-			// do nothing
-		}
-		else if (bKeepInteractionAlive)
-		{
-			// checking if the kept alive interaction has reached the end of animation
-			if (!InOutResult.SelectedDatabase || INDEX_NONE == InOutResult.SelectedDatabase->GetPoseIndex(InOutResult.SelectedAnim.Get(), InOutResult.SelectedTime, InOutResult.bIsMirrored, InOutResult.BlendParameters))
-			{
-				InOutResult = FPoseSearchBlueprintResult();
-			}
-			else
-			{
-				// letting the interaction animation run until its length minus blend time
-				// (to avoid having to blend from a frozen animation that reached its end for the entire duration of the blend)
-				const UAnimationAsset* AnimationAssetForRole = InOutResult.GetAnimationAssetForRole();
-				if (!AnimationAssetForRole || InOutResult.SelectedTime >= (AnimationAssetForRole->GetPlayLength() - BlendTime))
-				{
-					InOutResult = FPoseSearchBlueprintResult();
-				}
-				else
-				{
-					// we're keeping alive only the animation part of the search result
-					InOutResult.ActorRootTransforms.Reset();
-					InOutResult.ActorRootBoneTransforms.Reset();
-					InOutResult.AnimContexts.Reset();
-				}
-			}
-		}
-		else
-		{
-			InOutResult = FPoseSearchBlueprintResult();
-		}
+		// do nothing
+		return;
+	}
+	
+	if (!bKeepInteractionAlive)
+	{
+		InOutResult = FPoseSearchBlueprintResult();
+		return;
 	}
 
-	return bIsInteraction;
+	// checking if the kept alive interaction has reached the end of animation
+	if (!InOutResult.SelectedDatabase || INDEX_NONE == InOutResult.SelectedDatabase->GetPoseIndex(InOutResult.SelectedAnim.Get(), InOutResult.SelectedTime, InOutResult.bIsMirrored, InOutResult.BlendParameters))
+	{
+		InOutResult = FPoseSearchBlueprintResult();
+		return;
+	}
+
+	// letting the interaction animation run until its length minus blend time
+	// (to avoid having to blend from a frozen animation that reached its end for the entire duration of the blend)
+	const UAnimationAsset* AnimationAssetForRole = InOutResult.GetAnimationAssetForRole();
+	if (!AnimationAssetForRole || InOutResult.SelectedTime >= (AnimationAssetForRole->GetPlayLength() - BlendTime))
+	{
+		InOutResult = FPoseSearchBlueprintResult();
+		return;
+	}
+
+	// we're keeping alive only the animation part of the search result
+	InOutResult.ActorRootTransforms.Reset();
+	InOutResult.ActorRootBoneTransforms.Reset();
+	InOutResult.AnimContexts.Reset();
+	InOutResult.SelectedTime += DeltaTime;
 }
 
 void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, float TimeOffset, bool bWarpUsingRootBone, TArray<FTransform>& OutFullAlignedTransforms)
