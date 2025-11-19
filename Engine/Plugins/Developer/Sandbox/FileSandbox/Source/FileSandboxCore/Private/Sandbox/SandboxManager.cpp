@@ -2,14 +2,18 @@
 
 #include "SandboxManager.h"
 
-#include "LogFileSandbox.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "LogFileSandbox.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
+#include "Types/Manager/LoadSandboxError.h"
 #include "Types/Manager/NewSandboxArgs.h"
+#include "Types/Manager/NewSandboxError.h"
+#include "Types/Manager/SandboxCreationResult.h"
 #include "Utils/FileSandboxUtils.h"
 
 namespace UE::FileSandboxCore
@@ -78,20 +82,20 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 	return { MakeValue(Instance) };
 }
 
-FDeleteSandboxResult FSandboxManager::DeleteSandbox(const FString& InSandboxDirectory)
+FDeleteSandboxResult FSandboxManager::DeleteSandbox(const FDeleteSandboxByDirectoryArgs& InArgs)
 {
-	if (!IsRootSandboxDirectory(InSandboxDirectory))
+	if (!IsRootSandboxDirectory(InArgs.Directory))
 	{
 		return EDeleteSandboxErrorCode::InvalidDirectory;
 	}
 	
-	if (ActiveSandbox && FPaths::IsSamePath(ActiveSandbox->GetRootDirectory(), InSandboxDirectory))
+	if (ActiveSandbox && FPaths::IsSamePath(ActiveSandbox->GetRootDirectory(), InArgs.Directory))
 	{
 		LeaveSandbox();
 	}
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	return PlatformFile.DeleteDirectoryRecursively(*InSandboxDirectory)
+	return PlatformFile.DeleteDirectoryRecursively(*InArgs.Directory)
 		? EDeleteSandboxErrorCode::Success
 		: EDeleteSandboxErrorCode::IOError;
 }

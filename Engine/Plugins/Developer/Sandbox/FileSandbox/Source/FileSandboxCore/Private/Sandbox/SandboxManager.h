@@ -19,7 +19,7 @@ public:
 	//~ Begin ISandboxManager Interface
 	virtual FNewSandboxResult CreateNewSandbox(const FNewSandboxArgs& InArgs) override;
 	virtual FLoadSandboxResult LoadSandbox(const FLoadSandboxByDirectoryArgs& InLoadArgs) override;
-	virtual FDeleteSandboxResult DeleteSandbox(const FString& InSandboxDirectory) override;
+	virtual FDeleteSandboxResult DeleteSandbox(const FDeleteSandboxByDirectoryArgs& InArgs) override;
 	virtual void LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) override;
 	virtual ISandboxInstance* GetActiveSandboxInstance() const override { return ActiveSandbox.Get(); }
 	virtual FSandboxInstanceEvent& OnPostSandboxStartup() override { return OnPostSandboxStartupDelegate; }

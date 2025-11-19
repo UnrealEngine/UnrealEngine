@@ -4,6 +4,8 @@
 
 #include "HAL/Platform.h"
 
+class FString;
+
 namespace UE::FileSandboxCore
 {
 enum class ELoadSandboxLoadErrorReason : uint8
@@ -17,7 +19,13 @@ enum class ELoadSandboxLoadErrorReason : uint8
 	IOError,
 
 	/** Dummy error code for initializing to a deterministic value. */
-	Unspecified
+	Unspecified,
+	
+	/** 
+	 * ADD NEW MEMBERS ABOVE. 
+	 * Not a real reason. 
+	 */
+	Count
 };
 
 /** Explains why a new sandbox could not be loaded. */ 
@@ -25,4 +33,7 @@ struct FLoadSandboxError
 {
 	ELoadSandboxLoadErrorReason Reason = ELoadSandboxLoadErrorReason::Unspecified;
 };
+	
+/** @return Error reason converted to a string. */
+FILESANDBOXCORE_API FString LexToString(ELoadSandboxLoadErrorReason InReason);
 }

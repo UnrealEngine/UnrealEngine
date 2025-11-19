@@ -14,12 +14,14 @@ struct FLoadSandboxByNameArgs
 	FString Name;
 
 	/** The directory in which to search for the sandbox. */
-	FString BaseDirectory = GetBaseSandboxDirectory();
+	FString BaseDirectory;
 	
 	/** Base arguments for instantiating the sandbox environment. */
-	FSandboxInitArgs BaseArgs;
+	FSandboxInitArgs InitArgs;
 
-	explicit FLoadSandboxByNameArgs(FString InName) : Name(MoveTemp(InName))
+	explicit FLoadSandboxByNameArgs(FString InName, FString InBaseDirectory = GetBaseSandboxDirectory()) 
+		: Name(MoveTemp(InName))
+		, BaseDirectory(MoveTemp(InBaseDirectory))
 	{
 		check(!Name.IsEmpty());
 	}

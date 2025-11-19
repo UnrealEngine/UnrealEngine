@@ -3,20 +3,15 @@
 #pragma once
 
 #include "Delegates/Delegate.h"
+#include "Types/ArgsFwds.h"
 #include "Types/Manager/LeaveSandboxArgs.h"
 #include "Types/Manager/SandboxCreationResult.h"
 
+#define UE_API FILESANDBOXCORE_API
+
 namespace UE::FileSandboxCore
 {
-class FSandboxHandle;
 class ISandboxInstance;
-struct FDeleteSandboxResult;
-struct FLoadSandboxByDirectoryArgs;
-struct FLoadSandboxByNameArgs;
-struct FLoadSandboxError;
-struct FNewSandboxArgs;
-struct FNewSandboxError;
-struct FSandboxCreationResult;
 	
 DECLARE_MULTICAST_DELEGATE_OneParam(FSandboxInstanceEvent, ISandboxInstance&);
 using FSandboxShutdownEvent = FSimpleMulticastDelegate;
@@ -81,17 +76,17 @@ public:
 	 * @note Do not keep any raw reference to ISandboxInstance as it turns stale when the sandbox is shutdown.
 	 * @see FWeakSandboxPtr, GetGlobalSandboxInstance.
 	 */
-	FLoadSandboxResult LoadNamedSandbox(const FLoadSandboxByNameArgs& InName);
+	UE_API FLoadSandboxResult LoadNamedSandbox(const FLoadSandboxByNameArgs& InArgs);
 	
 	/** Advanced version of LoadNamedSandbox for when you know the specific root directory of a sandbox. */
 	virtual FLoadSandboxResult LoadSandbox(const FLoadSandboxByDirectoryArgs& InLoadArgs) = 0;
 	
 	
 	/** Deletes the sandbox with the given name, if found. It is valid to delete a sandbox if it is currently valid. */
-	FDeleteSandboxResult DeleteNamedSandbox(const FString& InSandboxName);
+	UE_API FDeleteSandboxResult DeleteNamedSandbox(const FDeleteSandboxByNameArgs& InArgs);
 	
 	/** Advanced version of DeleteNamedSandbox for when you know the specific root directory of a sandbox. */
-	virtual FDeleteSandboxResult DeleteSandbox(const FString& InSandboxDirectory) = 0;
+	virtual FDeleteSandboxResult DeleteSandbox(const FDeleteSandboxByDirectoryArgs& InArgs) = 0;
 	
 	
 	/** Leaves the current sandbox. */
@@ -123,3 +118,5 @@ public:
 	virtual ~ISandboxManager() = default;
 };
 }
+
+#undef UE_API

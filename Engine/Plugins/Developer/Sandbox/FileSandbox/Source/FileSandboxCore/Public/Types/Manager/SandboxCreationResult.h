@@ -25,7 +25,4 @@ struct TSandboxCreationResult : TValueOrError<TNotNull<ISandboxInstance*>, TErro
 
 	operator ISandboxInstance*() const { return this->HasValue() ? this->GetValue() : nullptr; }
 };
-
-using FNewSandboxResult = TSandboxCreationResult<FNewSandboxError>;
-using FLoadSandboxResult = TSandboxCreationResult<FLoadSandboxError>;
 }
