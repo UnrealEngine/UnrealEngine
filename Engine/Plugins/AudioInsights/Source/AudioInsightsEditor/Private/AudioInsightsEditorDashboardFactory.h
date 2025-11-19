@@ -39,6 +39,9 @@ namespace UE::Audio::Insights
 		void OnDeviceDestroyed(::Audio::FDeviceId InDeviceId);
 
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType InTraceType, const FString& InTraceDestination);
+
+		void OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels);
+
 		void CreateTraceBookmark();
 
 		void RefreshDeviceSelector();
@@ -61,6 +64,8 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FLayout> LoadLayoutFromConfig();
 		void SaveLayoutToConfig();
 
+		bool ShouldOnlyTraceAudioChannels() const;
+
 		FDelegateHandle OnWorldRegisteredToAudioDeviceHandle;
 		FDelegateHandle OnWorldUnregisteredFromAudioDeviceHandle;
 
@@ -69,7 +74,8 @@ namespace UE::Audio::Insights
 
 		FDelegateHandle OnTraceStartedHandle;
 
-		bool bOnlyTraceAudioChannels = false;
+		FDelegateHandle OnOnlyTraceAudioChannelsPropertyChangedHandle;
+
 		bool bIsLayoutReseting = false;
 
 		TSharedPtr<FTabManager> DashboardTabManager;

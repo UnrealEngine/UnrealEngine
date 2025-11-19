@@ -175,9 +175,15 @@ namespace UE::Audio::Insights
 		// If we haven't started a trace, start the analysis with the currently running trace
 		if (!TraceModule.IsAudioInsightsTrace())
 		{
-			TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels, ETraceMode::Recording);
+			TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), ETraceMode::Recording);
 			BookmarkIndex = 0;
 		}
+	}
+
+	void FEditorDashboardFactory::OnOnlyTraceAudioChannelsPropertyChanged(const bool bInOnlyTraceAudioChannels)
+	{
+		IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+		TraceModule.OnOnlyTraceAudioChannelsStateChanged(bInOnlyTraceAudioChannels);
 	}
 
 	void FEditorDashboardFactory::CreateTraceBookmark()
@@ -291,6 +297,17 @@ namespace UE::Audio::Insights
 			FTraceAuxiliary::OnTraceStarted.Remove(OnTraceStartedHandle);
 			OnTraceStartedHandle.Reset();
 		}
+
+		if (OnOnlyTraceAudioChannelsPropertyChangedHandle.IsValid())
+		{
+			TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
+
+			if (AudioInsightsEditorSettings)
+			{
+				AudioInsightsEditorSettings->OnOnlyTraceAudioChannelsPropertyChanged.Remove(OnOnlyTraceAudioChannelsPropertyChangedHandle);
+				OnOnlyTraceAudioChannelsPropertyChangedHandle.Reset();
+			}
+		}
 	}
 
 	void FEditorDashboardFactory::BindCommands()
@@ -350,7 +367,7 @@ namespace UE::Audio::Insights
 		if (!bIsLayoutReseting)
 		{
 			IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-			TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels, ETraceMode::Monitoring);
+			TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), ETraceMode::Monitoring);
 		}
 
 		const TSharedRef<FTabManager::FLayout> TabLayout = LoadLayoutFromConfig();
@@ -717,13 +734,20 @@ namespace UE::Audio::Insights
 				[
 					SNew(SCheckBox)
 					.ToolTipText(OnlyTraceAudioChannelsTooltipText)
-					.IsChecked_Lambda([this]() { return bOnlyTraceAudioChannels ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.IsChecked_Lambda([this]()
+					{
+						return ShouldOnlyTraceAudioChannels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
 					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) 
 					{ 
-						bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
+						TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
+						if (AudioInsightsEditorSettings)
+						{
+							AudioInsightsEditorSettings->bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
 
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-						TraceModule.OnOnlyTraceAudioChannelsStateChanged(bOnlyTraceAudioChannels);
+							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+							TraceModule.OnOnlyTraceAudioChannelsStateChanged(AudioInsightsEditorSettings->bOnlyTraceAudioChannels);
+						}
 					})
 				]
 				// Separator
@@ -851,13 +875,13 @@ namespace UE::Audio::Insights
 
 							if (TraceMode == ETraceMode::Monitoring)
 							{
-								StartTraceAnalysisDeferred(bOnlyTraceAudioChannels, ETraceMode::Recording);
+								StartTraceAnalysisDeferred(ShouldOnlyTraceAudioChannels(), ETraceMode::Recording);
 							}
 						}
 					}
 					else
 					{
-						TraceModule.StartTraceAnalysis(bOnlyTraceAudioChannels, InTraceButtonMode);
+						TraceModule.StartTraceAnalysis(ShouldOnlyTraceAudioChannels(), InTraceButtonMode);
 
 						if (InTraceButtonMode == ETraceMode::Recording)
 						{
@@ -961,6 +985,16 @@ namespace UE::Audio::Insights
 		if (!OnTraceStartedHandle.IsValid())
 		{
 			OnTraceStartedHandle = FTraceAuxiliary::OnTraceStarted.AddSP(this, &FEditorDashboardFactory::OnTraceStarted);
+		}
+
+		if (!OnOnlyTraceAudioChannelsPropertyChangedHandle.IsValid())
+		{
+			TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
+
+			if (AudioInsightsEditorSettings)
+			{
+				OnOnlyTraceAudioChannelsPropertyChangedHandle = AudioInsightsEditorSettings->OnOnlyTraceAudioChannelsPropertyChanged.AddSP(this, &FEditorDashboardFactory::OnOnlyTraceAudioChannelsPropertyChanged);
+			}
 		}
 	}
 
@@ -1167,6 +1201,12 @@ namespace UE::Audio::Insights
 		{
 			FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, DashboardTabManager->PersistLayout());
 		}
+	}
+
+	bool FEditorDashboardFactory::ShouldOnlyTraceAudioChannels() const
+	{
+		const TObjectPtr<const UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetDefault<UAudioInsightsEditorSettings>();
+		return AudioInsightsEditorSettings && AudioInsightsEditorSettings->bOnlyTraceAudioChannels;
 	}
 } // namespace UE::Audio::Insights
 

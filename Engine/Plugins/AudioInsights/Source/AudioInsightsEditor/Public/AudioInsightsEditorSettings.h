@@ -34,6 +34,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="World Filter")
 	bool bWorldFilterDefaultsToFirstClient = false;
 
+	/** Disable all non - command line trace channels apart from Audio, Audio Mixer and Bookmark when starting a live monitoring / live trace.This will reduce the file size of snapshots / trace sessions while using Audio Insights. */
+	UPROPERTY(Config, EditAnywhere, Category = "Trace Channels")
+	bool bOnlyTraceAudioChannels = true;
+
 	/** Settings for analyzer rack spectrogram widget */
 	UPROPERTY(EditAnywhere, config, Category = Spectrogram, meta = (ShowOnlyInnerProperties))
 	FSpectrogramRackUnitSettings SpectrogramSettings;
@@ -53,6 +57,9 @@ public:
 	/** Settings for the Sound Dashboard */
 	UPROPERTY(EditAnywhere, config, Category = SoundDashboard, meta = (ShowOnlyInnerProperties))
 	FSoundDashboardSettings SoundDashboardSettings;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOnlyTraceAudioChannelsPropertyChanged, const bool);
+	FOnOnlyTraceAudioChannelsPropertyChanged OnOnlyTraceAudioChannelsPropertyChanged;
 
 private:
 	struct EditedEvent

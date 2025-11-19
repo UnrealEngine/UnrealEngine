@@ -98,6 +98,11 @@ void UAudioInsightsEditorSettings::PostEditChangeChainProperty(FPropertyChangedC
 		return;
 	}
 
+	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, bOnlyTraceAudioChannels))
+	{
+		OnOnlyTraceAudioChannelsPropertyChanged.Broadcast(bOnlyTraceAudioChannels);
+	}
+
 	if (ActiveMemberNode->GetValue()->GetFName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsEditorSettings, EventLogSettings))
 	{
 		if (VerifyEventLogInput(*ActiveMemberNode, PropertyChangedEvent))
