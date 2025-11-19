@@ -21,6 +21,9 @@ struct FBspBuilderType
 	/** The class of the builder brush */
 	TWeakObjectPtr<UClass> BuilderClass;
 
+	/** The class name of the builder brush */
+	FName BuilderClassName;
+
 	/** The name to be displayed for this builder */
 	FText Text;
 
@@ -47,7 +50,7 @@ public:
 
 	/** IBspModeModule interface */
 	virtual void RegisterBspBuilderType( class UClass* InBuilderClass, const FText& InBuilderName, const FText& InBuilderTooltip, const FSlateBrush* InBuilderIcon ) override;
-	virtual void UnregisterBspBuilderType( class UClass* InBuilderClass ) override;
+	virtual void UnregisterBspBuilderType( class FName InBuilderClassName ) override;
 
 	const TArray< TSharedPtr<FBspBuilderType> >& GetBspBuilderTypes();
 	TSharedPtr<FBspBuilderType> FindBspBuilderType(UClass* InBuilderClass) const;
@@ -56,4 +59,6 @@ private:
 
 	TArray< TSharedPtr<FBspBuilderType> > BspBuilderTypes;
 	FName CategoryName;
+	
+	TArray<FName> BspBuilderTypesToUnregisterOnShutdown;
 };
