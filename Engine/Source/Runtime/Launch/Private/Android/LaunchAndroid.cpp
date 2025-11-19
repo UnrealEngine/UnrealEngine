@@ -523,6 +523,20 @@ static void ApplyAndroidCompatConfigRules()
 	}
 }
 
+static bool ShouldUseLoggingThread()
+{
+	bool bAllowLoggingThread = false;
+	GConfig->GetBool(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("bAllowLoggingThread"), bAllowLoggingThread, GEngineIni);
+
+	const FString* ConfigRulesOverride = FPlatformMisc::GetConfigRulesVariable(TEXT("AllowLoggingThread"));
+	if (ConfigRulesOverride)
+	{
+		bAllowLoggingThread = ConfigRulesOverride->Equals("true", ESearchCase::IgnoreCase);
+	}
+
+	return bAllowLoggingThread;
+}
+
 //Main function called from the android entry point
 int32 AndroidMain(struct android_app* state);
 
@@ -709,7 +723,11 @@ int32 AndroidMain(struct android_app* state)
 
 	UE_LOG(LogAndroid, Display, TEXT("Passed PreInit()"));
 
-	GLog->SetCurrentThreadAsPrimaryThread();
+	if (!ShouldUseLoggingThread())
+	{
+		GLog->SetCurrentThreadAsPrimaryThread();
+	}
+
 	int32 ErrorLevel = PreInitResult;
 
 	FAppEventManager::GetInstance()->SetEmptyQueueHandlerEvent(FPlatformProcess::GetSynchEventFromPool(false));

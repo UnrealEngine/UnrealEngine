@@ -481,6 +481,19 @@ static void ApplyIOSCompatConfigRules()
 	}
 }
 
+static bool ShouldUseLoggingThread()
+{
+	bool bAllowLoggingThread = false;
+	GConfig->GetBool(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("bAllowLoggingThread"), bAllowLoggingThread, GEngineIni);
+
+	const FString* ConfigRulesOverride = FPlatformMisc::GetConfigRulesVariable(TEXT("AllowLoggingThread"));
+	if (ConfigRulesOverride)
+	{
+		bAllowLoggingThread = ConfigRulesOverride->Equals("true", ESearchCase::IgnoreCase);
+	}
+
+	return bAllowLoggingThread;
+}
 
 void FAppEntry::Init()
 {
@@ -502,8 +515,11 @@ void FAppEntry::Init()
     bool bLowPower = [[NSProcessInfo processInfo] isLowPowerModeEnabled];
 	NSLog(@"Low power mode: %s", bLowPower ? "ENABLED" : "DISABLED");
 
-	GLog->SetCurrentThreadAsPrimaryThread();
-	
+	if (!ShouldUseLoggingThread())
+	{
+		GLog->SetCurrentThreadAsPrimaryThread();
+	}
+
 	// Send the launch local notification to the local notification service now that the engine module system has been initialized
 	if(gAppLaunchedWithLocalNotification)
 	{
