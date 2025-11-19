@@ -33,4 +33,8 @@ export class RoboArgs {
 	static get useMongo() {
 		return this._args.mongoDB_URI.length > 0
 	}
+
+	static get persistSettingsToFile() {
+		return !this.useMongo || this._args.alwaysPersistToFile
+	}
 }

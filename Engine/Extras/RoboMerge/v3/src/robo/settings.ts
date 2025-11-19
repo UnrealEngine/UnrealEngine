@@ -138,7 +138,7 @@ export class Settings {
 
 		const settings = new Settings(botname, parentLogger, p4)
 
-		if (RoboArgs.useMongo()) {
+		if (RoboArgs.useMongo) {
 			// first try to get the bot data from the DB
 			const botRecords = await BotModel.find({botname: botname})
 			settings.settingsLogger.info(`Loaded ${botRecords.length} node records`)
@@ -216,7 +216,7 @@ export class Settings {
 		const previousObjVersion = new semver.SemVer(objVersion)
 
 		// Transition slack messages out of the settings object and into the database
-		if (loadedFromFile && RoboArgs.useMongo()) {
+		if (loadedFromFile && RoboArgs.useMongo) {
 			settings.settingsLogger.info("Migrated settings from json to MongoDB")
 			await migrateMessagesToDB(settings)
 		}
@@ -246,7 +246,7 @@ export class Settings {
 
 	_saveObject(opts?: SaveObjectOpts) {
 		if (this.enableSave) {
-			if (RoboArgs.useMongo()) {
+			if (RoboArgs.useMongo) {
 				if (opts?.name) {
 					const saveToDB = () => {
 						this.savingState.set(opts.name!, 'Saving')
@@ -290,7 +290,7 @@ export class Settings {
 					})
 				}
 			}
-			else {
+			if (RoboArgs.persistSettingsToFile) {
 				const persistentFile = this.getFilename('PERSISTENCE')
 				const tempFile = this.getFilename('TEMP')
 
@@ -348,7 +348,7 @@ export class Settings {
 			const additionalInfo: MergeConflictAdditionalInformation = edge.pause?.blockage?.additionalInfo
 			if (isA_MergeConflictAdditionalInformation(additionalInfo)) {
 				if (additionalInfo?.describeResult) {
-					if (!trim || additionalInfo.describeResult.entries.length > RoboArgs.getMaxStompFileCount()) {
+					if (!trim || additionalInfo.describeResult.entries.length > RoboArgs.maxStompFileCount) {
 						additionalInfo.disableStompReason = "Changelist too large"
 						additionalInfo.describeResult = undefined
 					}

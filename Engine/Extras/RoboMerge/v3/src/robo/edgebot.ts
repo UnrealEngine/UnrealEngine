@@ -264,7 +264,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		for (const err of errors) {
 			const match = err.match(EXCLUSIVE_CHECKOUT_REGEX)
 			if (match) {
-				if (paths.length < RoboArgs.getExclusiveLockOpenedsToRun()) {
+				if (paths.length < RoboArgs.exclusiveLockOpenedsToRun) {
 					paths.push({depotPath: match[1] + match[2], name: match[2]})
 				} else {
 					results.push({depotPath: match[1] + match[2], name: match[2], user: "", client: ""})
@@ -819,7 +819,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					client: pending.change.targetWorkspace
 				}
 			}
-			if (failure.additionalInfo.describeResult.entries.length > RoboArgs.getMaxStompFileCount()) {
+			if (failure.additionalInfo.describeResult.entries.length > RoboArgs.maxStompFileCount) {
 				failure.additionalInfo.describeResult = undefined
 				failure.additionalInfo.disableStompReason = "Changelist too large"
 			}

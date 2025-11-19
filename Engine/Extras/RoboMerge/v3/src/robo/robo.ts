@@ -229,6 +229,12 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		env: 'ROBO_MONGODB_URI',
 		dflt: ''
 	},
+	alwaysPersistToFile: {
+		match: /^(-alwaysPersistToFile)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_ALWAYS_PERSIST_TO_FILE',
+		dflt: false
+	},
 	persistenceDir: {
 		match: /^-persistenceDir=(.+)$/,
 		env: 'ROBO_PERSISTENCE_DIR',
@@ -277,7 +283,7 @@ settingsInit(args)
 /**
  * Connect to MongoDB.
  */
-if (RoboArgs.useMongo()) {
+if (RoboArgs.useMongo) {
 	var mongoose = require('mongoose')
 	mongoose.connect(args.mongoDB_URI)
 	mongoose.connection.on('connected', () => {
