@@ -1077,6 +1077,8 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimNextRigVMAssetEditorData::RecompileVM);
+
 	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
 	FCompilationScope CompileScope(Asset);
 
