@@ -24,6 +24,7 @@
 #include "MetasoundLog.h"
 #include "MetasoundTrace.h"
 #include "Misc/App.h"
+#include "UObject/UObjectHash.h"
 
 #define METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::GetVersioningLoggingEnabled()) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
 
@@ -119,7 +120,7 @@ namespace Metasound::Frontend
 #else
 				const FString AssetName = *Metadata.GetClassName().ToString();
 #endif // !WITH_EDITOR
-				UE_LOG(LogMetaSound, Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
+				METASOUND_VERSIONING_LOG(Display, TEXT("Asset '%s' interface '%s' updated: '%s' --> '%s'"),
 					*AssetName,
 					*InterfaceVersion.Name.ToString(),
 					*InterfaceVersion.Number.ToString(),
@@ -1075,6 +1076,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
 							}
+
+							ForEachObjectWithOuter(MetaSoundObject, [](UObject* Object)
+							{
+								if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
+								{
+									METASOUND_VERSIONING_LOG(Display, TEXT("Clearing object '%s' async flag (object likely generated while MetaSound versioning)"), *Object->GetName());
+									Object->ClearInternalFlags(EInternalObjectFlags::Async);
+								}
+							});
 						}
 					}
 
