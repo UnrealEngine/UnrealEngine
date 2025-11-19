@@ -567,6 +567,11 @@ void UObjectReplicationBridge::PreRegisterObjectWithReferenceHandle(const UObjec
 	ObjectReferenceCache->AddPreRegisteredReference(Handle, Instance, ReplicationSystem);
 }
 
+bool UObjectReplicationBridge::IsReplicatingTransactionally() const
+{
+	return GetReplicationSystem()->IsReplicatingTransactionally();
+}
+
 UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle)
 {
 	using namespace UE::Net;

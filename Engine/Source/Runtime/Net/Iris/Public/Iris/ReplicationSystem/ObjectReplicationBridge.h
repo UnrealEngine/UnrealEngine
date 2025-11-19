@@ -566,6 +566,9 @@ private:
 	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
 	void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
 
+	/** Gets the bReplicateTransactionally flag from the ReplicationSystem */
+	bool IsReplicatingTransactionally() const;
+
 private:
 
 	friend UE::Net::Private::FObjectPoller;
@@ -775,6 +778,11 @@ public:
 	static void SubObjectCreatedFromReplication(UObjectReplicationBridge* Bridge, UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
 	{
 		return Bridge->SubObjectCreatedFromReplication(RootObjectIndex, SubObjectCreated);
+	}
+
+	static bool IsReplicatingTransactionally(const UObjectReplicationBridge* Bridge)
+	{
+		return Bridge->IsReplicatingTransactionally();
 	}
 };
 
