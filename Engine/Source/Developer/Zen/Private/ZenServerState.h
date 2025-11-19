@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "Containers/StringFwd.h"
-#include "Serialization/CompactBinary.h"
 #include "Containers/AnsiString.h"
+#include "Containers/StringFwd.h"
+#include "Containers/UnrealString.h"
+#include "Serialization/CompactBinary.h"
 
 class ZenServerState
 {
