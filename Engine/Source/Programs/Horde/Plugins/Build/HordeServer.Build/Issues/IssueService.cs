@@ -1539,7 +1539,8 @@ namespace HordeServer.Issues
 			
 			int rank = -1;
 
-			IReadOnlyList<string> commitFiles = await commit.GetFilesAsync(MaxFilesForSuspects, CancellationToken.None);
+			using CancellationTokenSource cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+			IReadOnlyList<string> commitFiles = await commit.GetFilesAsync(MaxFilesForSuspects, cts.Token);
 			foreach (string commitFile in commitFiles)
 			{
 				if (filter.Matches(commitFile))
