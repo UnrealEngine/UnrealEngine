@@ -918,7 +918,7 @@ namespace UE::WindowsApplication::RawInputThread
 		}
 	};
 
-	static bool bUseWorkerThreadForRawInput = true;
+	static bool bUseWorkerThreadForRawInput = false;
 	FAutoConsoleVariableRef	CVarUseWorkerThreadForRawInput(
 		TEXT("WindowsApplication.UseWorkerThreadForRawInput"),
 		bUseWorkerThreadForRawInput,
