@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #if USE_ANDROID_LAUNCH
+#include "Containers/StringView.h"
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
 #include "LaunchEngineLoop.h"
@@ -373,7 +374,7 @@ void EngineExit(void)
 
 static void InitCommandLine()
 {
-	static const uint32 CMD_LINE_MAX = 16384u;
+	static constexpr int32 CMD_LINE_MAX = 16384;
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("LaunchAndroid::InitCommandLine called!"));
 
 	// initialize the command line to an empty string
@@ -392,26 +393,22 @@ static void InitCommandLine()
 #endif
 	{
 		AAssetManager* AssetMgr = AndroidThunkCpp_GetAssetManager();
-		AAsset* asset = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(TEXT("UECommandLine.txt")), AASSET_MODE_BUFFER);
+		AAsset* asset = AAssetManager_open(AssetMgr, "UECommandLine.txt", AASSET_MODE_BUFFER);
 		if (nullptr != asset)
 		{
 			const void* FileContents = AAsset_getBuffer(asset);
-			int32 FileLength = AAsset_getLength(asset);
+			int32 CommandLineLength = int32(FMath::Min(AAsset_getLength(asset), off_t(CMD_LINE_MAX - 1)));
 
-			char CommandLine[CMD_LINE_MAX];
-			FileLength = (FileLength < CMD_LINE_MAX - 1) ? FileLength : CMD_LINE_MAX - 1;
-			memcpy(CommandLine, FileContents, FileLength);
-			CommandLine[FileLength] = '\0';
+			UTF8CHAR CommandLine[CMD_LINE_MAX];
+			memcpy(CommandLine, FileContents, CommandLineLength);
 
 			AAsset_close(asset);
 
 			// chop off trailing spaces
-			while (*CommandLine && isspace(CommandLine[strlen(CommandLine) - 1]))
-			{
-				CommandLine[strlen(CommandLine) - 1] = 0;
-			}
+			CommandLineLength = FUtf8StringView{CommandLine, CommandLineLength}.TrimEnd().Len();
+			CommandLine[CommandLineLength] = '\0';
 
-			FCommandLine::Append(UTF8_TO_TCHAR(CommandLine));
+			FCommandLine::Append(StringCast<TCHAR>(CommandLine, CommandLineLength + 1).Get());
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("APK Commandline: %s"), FCommandLine::Get());
 		}
 
@@ -439,21 +436,21 @@ static void InitCommandLine()
 		{
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Using override commandline file: %s"), *CommandLineFilePath);
 
-			char CommandLine[CMD_LINE_MAX];
-			fgets(CommandLine, UE_ARRAY_COUNT(CommandLine) - 1, CommandLineFile);
-
-			fclose(CommandLineFile);
-
-			// chop off trailing spaces
-			while (*CommandLine && isspace(CommandLine[strlen(CommandLine) - 1]))
-			{
-				CommandLine[strlen(CommandLine) - 1] = 0;
-			}
-
 			// initialize the command line to an empty string
 			FCommandLine::Set(TEXT(""));
 
-			FCommandLine::Append(UTF8_TO_TCHAR(CommandLine));
+			UTF8CHAR CommandLine[CMD_LINE_MAX];
+			if (fgets((char*)CommandLine, CMD_LINE_MAX, CommandLineFile))
+			{
+				// chop off trailing spaces
+				int32 CommandLineLength = FUtf8StringView{CommandLine}.TrimEnd().Len();
+				CommandLine[CommandLineLength] = '\0';
+
+				FCommandLine::Append(StringCast<TCHAR>(CommandLine, CommandLineLength + 1).Get());
+			}
+
+			fclose(CommandLineFile);
+
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Override Commandline: %s"), FCommandLine::Get());
 		}
 	}

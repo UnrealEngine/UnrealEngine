@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/StringView.h"
 #include "Misc/CommandLine.h"
 
 #define IOS_MAX_PATH 1024
@@ -61,17 +62,14 @@ class FIOSCommandLineHelper
 			if(CommandLineFile)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Checking for command line in %s... FOUND!") LINE_TERMINATOR, *CommandLineFilePath);
-				char CommandLine[CMD_LINE_MAX] = {0};
-				char* DataExists = fgets(CommandLine, UE_ARRAY_COUNT(CommandLine) - 1, CommandLineFile);
-				if (DataExists)
+				UTF8CHAR CommandLine[CMD_LINE_MAX];
+				if (fgets((char*)CommandLine, CMD_LINE_MAX, CommandLineFile))
 				{
 					// chop off trailing spaces
-					while (*CommandLine && isspace(CommandLine[strlen(CommandLine) - 1]))
-					{
-						CommandLine[strlen(CommandLine) - 1] = 0;
-					}
+					int32 CommandLineLength = FUtf8StringView{CommandLine}.TrimEnd().Len();
+					CommandLine[CommandLineLength] = '\0';
 
-					FCommandLine::Append(UTF8_TO_TCHAR(CommandLine));
+					FCommandLine::Append(StringCast<TCHAR>(CommandLine, CommandLineLength + 1).Get());
 				}
 				fclose(CommandLineFile);
 				bHasFile = true;
