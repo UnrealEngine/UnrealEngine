@@ -27,6 +27,9 @@ public:
 
 	/** Raises the owner's PostEditchange event for the actor list property */
 	void NotifyPostEditChangeList(EPropertyChangeType::Type InChangeType);
+
+	/** Finds the localized tooltip or native tooltip as a fallback. */
+	FText GetToolTipText(bool bShortTooltip = false) const;
 	
 public:
 	/** Reference to the UObject that owns the actor list being edited by this widget */

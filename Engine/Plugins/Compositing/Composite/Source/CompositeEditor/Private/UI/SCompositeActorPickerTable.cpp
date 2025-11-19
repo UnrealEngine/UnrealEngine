@@ -374,6 +374,11 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 	}
 }
 
+FText FCompositeActorPickerListRef::GetToolTipText(bool bShortTooltip) const
+{
+	return ActorListProperty ? ActorListProperty->GetToolTipText(bShortTooltip) : FText::GetEmpty();
+}
+
 void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
 {
 	ActorListRef = InActorListRef;
