@@ -78,10 +78,6 @@ class UConversationDatabase : public UPrimaryDataAsset
 public:
 	UE_API UConversationDatabase(const FObjectInitializer& ObjectInitializer);
 
-	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-
 #if WITH_EDITOR
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;

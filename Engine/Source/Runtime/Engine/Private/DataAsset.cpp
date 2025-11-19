@@ -3,16 +3,28 @@
 #include "Engine/DataAsset.h"
 
 #include "Misc/PackageName.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 #include "Engine/AssetManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataAsset)
 
-UDataAsset::UDataAsset(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+const FName UDataAsset::NativeClassTag(TEXT("NativeClass"));
+
+void UDataAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	NativeClass = GetClass();
+	// Walk up until we find a native class (ie 'while they are BP classes')
+	UClass* NativeParentClass = GetClass();
+	while (!NativeParentClass->HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
+	{
+		NativeParentClass = NativeParentClass->GetSuperClass();
+	}
+	check(NativeParentClass);
+
+	Context.AddTag(FAssetRegistryTag(NativeClassTag, FObjectPropertyBase::GetExportPath(NativeParentClass), FAssetRegistryTag::TT_Alphabetical));
+
+	Super::GetAssetRegistryTags(Context);
 }
 
 #if WITH_EDITORONLY_DATA

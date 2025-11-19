@@ -19,16 +19,16 @@
 UCLASS(abstract, MinimalAPI, Meta = (LoadBehavior = "LazyOnDemand"))
 class UDataAsset : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 public:
 	// UObject interface
+	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #if WITH_EDITORONLY_DATA
 	ENGINE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 #endif
 
-private:
-	UPROPERTY(AssetRegistrySearchable)
-	TSubclassOf<UDataAsset> NativeClass;
+	/** Asset registry tag NativeClass with full path in export form Class'/Script/ModuleName.ClassName' of the first found parent native class */
+	static ENGINE_API const FName NativeClassTag;
 };
 
 /**

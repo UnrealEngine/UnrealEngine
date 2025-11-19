@@ -52,15 +52,6 @@ public:
 	virtual TArray<FPrimaryAssetTypeInfo>& GetPrimaryAssetTypesToScan() { return PrimaryAssetTypesToScan; }
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	static UE_API void GetDependencyDirectoriesFromAssetData(const FAssetData& AssetData, TArray<FString>& OutDependencyDirectories);
-
-	//~Begin deprecation
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
-	UE_DEPRECATED(5.4, "GetContentBundleGuidsAssetRegistryTag is deprecated")
-	static FName GetContentBundleGuidsAssetRegistryTag() { return NAME_None; }
-	UE_DEPRECATED(5.4, "GetContentBundleGuidsFromAsset is deprecated, use GetDependencyDirectoriesFromAssetData")
-	static void GetContentBundleGuidsFromAsset(const FAssetData& Asset, TArray<FGuid>& OutContentBundleGuids) {}
-	//~End deprecation
 #endif //if WITH_EDITOR
 
 	/** Method to process the base ini file for the plugin during loading */
