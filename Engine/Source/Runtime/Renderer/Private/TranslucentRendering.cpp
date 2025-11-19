@@ -339,7 +339,7 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 				break;
 			}
 		}
-		bNeedsResolve = bNeedsResolve || View.bHasSingleLayerWaterMaterial;
+		bNeedsResolve = bNeedsResolve || (IsMobilePlatform(View.GetShaderPlatform()) && View.bHasSingleLayerWaterMaterial);
 
 		if (bNeedsResolve)
 		{
