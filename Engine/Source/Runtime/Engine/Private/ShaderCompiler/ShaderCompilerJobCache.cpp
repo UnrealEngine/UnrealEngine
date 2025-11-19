@@ -411,7 +411,7 @@ public:
 	/** Path to where the cached debug info is stored. */
 	FString CachedDebugInfoPath;
 
-	/** Similar to FRefCountBase AddRef, but not atomic */
+	/** Similar to FRefCountedObject AddRef, but not atomic */
 	int32 AddRef()
 	{
 		++NumReferences;
@@ -424,7 +424,7 @@ public:
 		return NumReferences;
 	}
 
-	/** Similar to FRefCountBase Release, but not atomic */
+	/** Similar to FRefCountedObject Release, but not atomic */
 	int32 Release()
 	{
 		checkf(NumReferences >= 0, TEXT("Attempting to release shader job cache output that was already released"));

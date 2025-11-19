@@ -8,7 +8,7 @@
 
 class FVulkanTransientHeap final
 	: public FRHITransientHeap
-	, public FRefCountBase
+	, public FRefCountedObject
 {
 public:
 	FVulkanTransientHeap(const FInitializer& Initializer, FVulkanDevice& InDevice);

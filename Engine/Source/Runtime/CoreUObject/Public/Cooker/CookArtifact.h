@@ -65,7 +65,7 @@ namespace UE::Cook
  * Provides hooks to save global settings that invalidate the artifact when changed.
  * Provides hooks to clean the artifact when invalidated.
  */
-class ICookArtifact : public FRefCountBase
+class ICookArtifact : public FRefCountedObject
 {
 public:
 	virtual ~ICookArtifact() = default;

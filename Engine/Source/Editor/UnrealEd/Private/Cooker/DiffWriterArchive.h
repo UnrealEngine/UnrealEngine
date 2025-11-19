@@ -370,7 +370,7 @@ public:
  * on disk. In the second pass, the diff map is read during each call to Serialize to decide whether we need to collect
  * the stack trace for that call.
  */
-class FAccumulator : public FRefCountBase
+class FAccumulator : public FRefCountedObject
 {
 public:
 	FAccumulator(FAccumulatorGlobals& InGlobals, UObject* InAsset, FName InPackageName, int32 InMaxDiffsToLog,

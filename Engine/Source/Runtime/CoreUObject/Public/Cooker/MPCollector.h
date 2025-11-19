@@ -215,7 +215,7 @@ private:
  * Interface used during cooking to send data collected from save/load on a remote CookWorker
  * to the Director for aggregation into files saves at the end of the cook. 
  */
-class IMPCollector : public FRefCountBase
+class IMPCollector : public FRefCountedObject
 {
 public:
 	virtual ~IMPCollector() = default;
