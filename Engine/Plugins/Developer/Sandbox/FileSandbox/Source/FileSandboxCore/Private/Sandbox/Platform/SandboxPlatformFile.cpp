@@ -339,7 +339,10 @@ bool FSandboxPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 			bSuccess = LowerLevel->CopyFile(*ResolvedToPath.GetNonSandboxPath(), *ResolvedFromPath.GetNonSandboxPath());
 		}
 
-		if (bSuccess)
+		// ResolvedFromPath may be a file that was added in the sandbox, so the non-sandbox counterpart may not exist.
+		// We can get into this path when From = new .uasset, and To = a .temp file (some engine ops create temp, backup files of assets).
+		const bool bNeedsMarkForRemove = LowerLevel->FileExists(*ResolvedFromPath.GetNonSandboxPath());
+		if (bSuccess && bNeedsMarkForRemove)
 		{
 			MarkPathDeleted(ResolvedFromPath);
 			NotifyFileDeleted(ResolvedFromPath);
@@ -678,6 +681,7 @@ FString FSandboxPlatformFile::ConvertToAbsolutePathForExternalAppForWrite(const 
 
 
 bool FSandboxPlatformFile::CopyFileWithSCC(
+	ISourceControlProvider& InSourceControlProvider, 
 	const TCHAR* InToFilename,
 	const TCHAR* InFromFilename,
 	const FPersistArgs& InParam,
@@ -687,12 +691,11 @@ bool FSandboxPlatformFile::CopyFileWithSCC(
 	// If this file maps to a package then we need to flush its linker so that we can overwrite the file on disk
 	FlushPackageFile(InToFilename);
 
-	ISourceControlProvider* SourceControlProvider = &ISourceControlModule::Get().GetProvider();
 	// Get the source control state of the destination file
 	FSourceControlStatePtr ToFileSCCState;
-	if (SourceControlProvider && SourceControlProvider->IsEnabled())
+	if (InSourceControlProvider.IsEnabled())
 	{
-		ToFileSCCState = SourceControlProvider->GetState(InToFilename, EStateCacheUsage::ForceUpdate);
+		ToFileSCCState = InSourceControlProvider.GetState(InToFilename, EStateCacheUsage::ForceUpdate);
 	}
 
 	// We don't need to do anything with source control if the file is already checked-out or added
@@ -701,14 +704,12 @@ bool FSandboxPlatformFile::CopyFileWithSCC(
 	// If the file can be checked-out, do so now
 	if (bRequiresSCCAction && ToFileSCCState->IsSourceControlled())
 	{
-		// the static analysis tool is not able to see that `SourceControlProvider` won't be null if `bRequiresSCCAction` is true
-		CA_ASSUME(SourceControlProvider != nullptr);
-		if (ToFileSCCState->CanCheckout() && SourceControlProvider->UsesCheckout())
+		if (ToFileSCCState->CanCheckout() && InSourceControlProvider.UsesCheckout())
 		{
 			TArray<FString> FilesToBeCheckedOut;
 			FilesToBeCheckedOut.Add(InToFilename);
 
-			if (SourceControlProvider->Execute(ISourceControlOperation::Create<FCheckOut>(), FilesToBeCheckedOut) != ECommandResult::Succeeded)
+			if (InSourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FilesToBeCheckedOut) != ECommandResult::Succeeded)
 			{
 				FText Failure = FText::Format(
 					NSLOCTEXT("Concert", "CheckoutFileFailure", "Failed to check-out file '{0}' from revision control when persiting sandbox state!"),
@@ -759,7 +760,7 @@ bool FSandboxPlatformFile::CopyFileWithSCC(
 		TArray<FString> FilesToBeAdded;
 		FilesToBeAdded.Add(InToFilename);
 
-		if (SourceControlProvider->Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToBeAdded) != ECommandResult::Succeeded)
+		if (InSourceControlProvider.Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToBeAdded) != ECommandResult::Succeeded)
 		{
 			FText Failure = FText::Format(
 				NSLOCTEXT("Concert", "AddFileFailure", "Failed to add file '{0}' to revision control when persiting sandbox state!"),
@@ -772,20 +773,14 @@ bool FSandboxPlatformFile::CopyFileWithSCC(
 	return true;
 }
 
-/** Delete file using source control */
-bool FSandboxPlatformFile::DeleteFileWithSCC(const TCHAR* InFilename, FPersistResult& OutResult)
+bool FSandboxPlatformFile::DeleteFileWithSCC(ISourceControlProvider& InSourceControlProvider, const TCHAR* InFilename, FPersistResult& OutResult)
 {
 	// If this file maps to a package then we need to flush its linker so that we can remove the file from disk
 	FlushPackageFile(InFilename);
 
-	ISourceControlProvider* SourceControlProvider = &ISourceControlModule::Get().GetProvider();
 	// Get the source control state of the file
-	FSourceControlStatePtr FileSCCState;
-	if (SourceControlProvider && SourceControlProvider->IsEnabled())
-	{
-		FileSCCState = SourceControlProvider->GetState(InFilename, EStateCacheUsage::ForceUpdate);
-	}
-
+	const FSourceControlStatePtr FileSCCState = InSourceControlProvider.IsEnabled() 
+		? InSourceControlProvider.GetState(InFilename, EStateCacheUsage::ForceUpdate) : nullptr;
 	// Try and let source control remove the file first
 	if (FileSCCState && FileSCCState->IsSourceControlled())
 	{
@@ -793,24 +788,22 @@ bool FSandboxPlatformFile::DeleteFileWithSCC(const TCHAR* InFilename, FPersistRe
 
 		if (bAdded || FileSCCState->IsCheckedOut())
 		{
-			if (SourceControlProvider->Execute(ISourceControlOperation::Create<FRevert>(), InFilename) != ECommandResult::Succeeded)
+			if (InSourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), InFilename) != ECommandResult::Succeeded)
 			{
 				FText Failure = FText::Format(NSLOCTEXT("Concert", "RevertFileFailure", "Failed to revert file '{0}' to revision control when persisting sandbox state!"), FText::FromString(InFilename));
 				UE_LOG(LogFileSandbox, Warning, TEXT("%s"), *Failure.ToString());
 				OutResult.FailureReasons.Add(MoveTemp(Failure));
 				return false;
 			}
-
-			if (!bAdded)
-			{
-				if (SourceControlProvider->Execute(ISourceControlOperation::Create<FDelete>(), InFilename) != ECommandResult::Succeeded)
-				{
-					FText Failure = FText::Format(NSLOCTEXT("Concert", "DeleteSCCFileFailure", "Failed to delete file '{0}' from revision control when persiting sandbox state!"), FText::FromString(InFilename));
-					UE_LOG(LogFileSandbox, Warning, TEXT("%s"), *Failure.ToString());
-					OutResult.FailureReasons.Add(MoveTemp(Failure));
-					return false;
-				}
-			}
+		}
+		
+		// If the file was marked for add, then revert is guaranteed to remove the file; it is invalid to call delete on that file again.
+		if (!bAdded && InSourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), InFilename) != ECommandResult::Succeeded)
+		{
+			FText Failure = FText::Format(NSLOCTEXT("Concert", "DeleteSCCFileFailure", "Failed to delete file '{0}' from revision control when persiting sandbox state!"), FText::FromString(InFilename));
+			UE_LOG(LogFileSandbox, Warning, TEXT("%s"), *Failure.ToString());
+			OutResult.FailureReasons.Add(MoveTemp(Failure));
+			return false;
 		}
 	}
 
@@ -825,7 +818,7 @@ bool FSandboxPlatformFile::DeleteFileWithSCC(const TCHAR* InFilename, FPersistRe
 	return true;
 }
 
-FPersistResult FSandboxPlatformFile::PersistSandbox(
+FPersistResult FSandboxPlatformFile::PersistSandbox(ISourceControlProvider& InSourceControlProvider,
 	FPersistArgs InParams, TFunctionRef<void(const FSandboxedPlatformFilePath&, EPersistedFileType)> InOnPersistFile
 	)
 {
@@ -838,8 +831,8 @@ FPersistResult FSandboxPlatformFile::PersistSandbox(
 		const FSandboxedPlatformFilePath FilePath = ToSandboxPath(File, true);
 		const EPersistedFileType Type = IsPathDeleted(FilePath) ? EPersistedFileType::Deleted : EPersistedFileType::Moved; 
 		const bool bSuccess = Type == EPersistedFileType::Deleted
-			? DeleteFileWithSCC(*FilePath.GetNonSandboxPath(), OutResult)
-			: CopyFileWithSCC(*FilePath.GetNonSandboxPath(), *FilePath.GetSandboxPath(), InParams, OutResult);
+			? DeleteFileWithSCC(InSourceControlProvider, *FilePath.GetNonSandboxPath(), OutResult)
+			: CopyFileWithSCC(InSourceControlProvider, *FilePath.GetNonSandboxPath(), *FilePath.GetSandboxPath(), InParams, OutResult);
 
 		// if the file operation was successful, mark the file as persisted
 		if (bSuccess)
@@ -1163,7 +1156,7 @@ void FSandboxPlatformFile::MarkPathDeleted(const FSandboxedPlatformFilePath& InP
 	const FNonSandboxPath& NonSandboxPath = InPath.GetNonSandboxPath();
 	const bool bIsNonSandbox = LowerLevel->FileExists(*NonSandboxPath) || LowerLevel->DirectoryExists(*NonSandboxPath);
 	// If the file or directory does not exist, it cannot be marked as deleted. This ensure is a sanity check that our logic is correct.
-	if (!ensure(bIsNonSandbox))
+	if (!ensureAlways(bIsNonSandbox))
 	{
 		return;
 	}

@@ -6,11 +6,8 @@
 #include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
 #include "Platform/SandboxPlatformFile.h"
+#include "SourceControl/SandboxedSourceControl.h"
 #include "Templates/UnrealTemplate.h"
-
-namespace UE::FileSandboxCore
-{
-}
 
 namespace UE::FileSandboxCore
 {
@@ -63,6 +60,9 @@ private:
 
 	/** Hooks into the engine's I/O system to redirect saving & loading of files. */
 	TUniquePtr<FSandboxPlatformFile> PlatformFile;
+	
+	/** Sandboxes source control operations and reroutes them to use instead. */
+	FSandboxedSourceControl SourceControlSandbox;
 
 	/** Marks the file as deleted in the manifest. */
 	void OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, bool bIsDeleted);

@@ -58,6 +58,7 @@ FSandboxInstance::FSandboxInstance(
 	, ManifestContent(MoveTemp(InManifestData))
 	, MetaData(MoveTemp(InMetaData))
 	, PlatformFile(MakeUnique<FSandboxPlatformFile>(RootDirectory))
+	, SourceControlSandbox(*this)
 {
 	PlatformFile->Initialize(&InitArgs.GetPlatformFile(), TEXT(""));
 	ReplayChanges(ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles());
@@ -91,7 +92,8 @@ FSandboxInstance::~FSandboxInstance()
 FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 {
 	bool bManifestNeedsSave = false;
-	const FPersistResult Result = PlatformFile->PersistSandbox(InArgs,
+	const FPersistResult Result = PlatformFile->PersistSandbox(
+		SourceControlSandbox.GetProxiedSourceControl(), InArgs,
 		[this, &bManifestNeedsSave](const FSandboxedPlatformFilePath& InPath, FSandboxPlatformFile::EPersistedFileType InPersistType)
 		{
 			switch (InPersistType)
@@ -139,8 +141,13 @@ bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilenam
 
 void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, bool bIsDeleted)
 {
-	const bool bNeedsSave = (bIsDeleted && ManifestContent.DeletedFiles.Add(InFile.GetNonSandboxPath()))
-		|| (!bIsDeleted && ManifestContent.DeletedFiles.Remove(InFile.GetNonSandboxPath()));
+	const FNonSandboxPath NonSandboxPath = InFile.GetNonSandboxPath();
+	
+	bool bNeedsSave = false;
+	bNeedsSave |= bIsDeleted && ManifestContent.ModifiedFiles.Remove(NonSandboxPath);
+	bNeedsSave |= bIsDeleted && ManifestContent.DeletedFiles.Add(NonSandboxPath);
+	bNeedsSave |= !bIsDeleted && ManifestContent.DeletedFiles.Remove(NonSandboxPath);
+	
 	if (bNeedsSave)
 	{
 		SaveManifest();

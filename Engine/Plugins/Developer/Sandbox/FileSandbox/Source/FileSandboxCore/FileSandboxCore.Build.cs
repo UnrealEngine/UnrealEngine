@@ -24,6 +24,14 @@ namespace UnrealBuildTool.Rules
 					"SourceControl", 
 				});
 
+			if (Target.bUsesSlate)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[]
+				{
+					"SlateCore" // Needed for source control proxy returning SNullWidget::NullWidget
+				});
+			}
+
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(

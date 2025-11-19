@@ -9,6 +9,8 @@
 #include "IDirectoryWatcher.h"
 #include "SandboxedPlatformFilePath.h"
 
+class ISourceControlProvider;
+
 namespace UE::FileSandboxCore
 {
 struct FPersistResult;
@@ -64,11 +66,12 @@ public:
 	/**
 	 *	Persist the file list from the sandbox state onto the real files Will mark files for which the operation was
 	 *	successful as persisted.
+	 *	@param InSourceControlProvider The source control provider to register the changes with
 	 *	@param InParams	Parameters controlling the persist options specified by the user.
 	 *	@param InOnPersistFile Invoked for each file successfully persisted.
 	 *	@return Returns a persist result object that contains result status.
 	 */
-	FPersistResult PersistSandbox(FPersistArgs InParams, TFunctionRef<void(const FSandboxedPlatformFilePath&, EPersistedFileType)> InOnPersistFile);
+	FPersistResult PersistSandbox(ISourceControlProvider& InSourceControlProvider, FPersistArgs InParams, TFunctionRef<void(const FSandboxedPlatformFilePath&, EPersistedFileType)> InOnPersistFile);
 
 	/** 
 	 *	Discard the sandbox state
@@ -153,9 +156,9 @@ private:
 #endif
 
 	/** Copy file using source control (if enabled) */
-	bool CopyFileWithSCC(const TCHAR* InToFilename, const TCHAR* InFromFilename, const FPersistArgs& InParam, FPersistResult& OutResult);
+	bool CopyFileWithSCC(ISourceControlProvider& InSourceControlProvider, const TCHAR* InToFilename, const TCHAR* InFromFilename, const FPersistArgs& InParam, FPersistResult& OutResult);
 	/** Delete file using source control (if enabled) */
-	bool DeleteFileWithSCC(const TCHAR* InFilename, FPersistResult& OutResult);
+	bool DeleteFileWithSCC(ISourceControlProvider& InSourceControlProvider, const TCHAR* InFilename, FPersistResult& OutResult);
 
 	FString GetSandboxRootPath() const;
 		
