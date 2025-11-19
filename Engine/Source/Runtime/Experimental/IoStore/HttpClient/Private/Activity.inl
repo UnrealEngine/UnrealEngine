@@ -368,7 +368,7 @@ UPTRINT FActivity::GetSinkParam() const
 ////////////////////////////////////////////////////////////////////////////////
 FIoBuffer& FActivity::GetContent() const
 {
-	check(State == EState::RecvContent || State == EState::RecvStream);
+	check(State == EState::RecvContent || State == EState::RecvStream || State == EState::RecvDone);
 	return *Dest;
 }
 

@@ -436,6 +436,7 @@ static void ChunkedTest(const ANSICHAR* TestHost)
 			FResponse& Response = Status.GetResponse();
 			check(Response.GetStatus() == EStatusCodeClass::Successful);
 			check(Response.GetStatusCode() == 200);
+			check(Response.GetContentStatus() == EContentStatus::UnknownSize);
 
 			State.ExpectedHash = uint32(CrudeToInt(Response.GetHeader("X-TestServer-Hash")));
 			State.ExpectedSize = uint32(CrudeToInt(Response.GetHeader("X-TestServer-Size")));
@@ -448,6 +449,11 @@ static void ChunkedTest(const ANSICHAR* TestHost)
 		}
 
 		check(Status.GetId() == FTicketStatus::EId::Content);
+
+		check(Status.GetContent().GetSize() == Dest.GetSize());
+
+		bool IsTheEnd = (Status.GetContent().GetSize() == 0);
+		check(Status.IsComplete() == IsTheEnd);
 
 		FMemoryView View = Dest.GetView(); 
 		State.Size += uint32(View.GetSize());
@@ -571,10 +577,13 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 
 		if (Status.GetId() == FTicketStatus::EId::Response)
 		{
+			check(Status.IsComplete() == false);
+
 			FResponse& Response = Status.GetResponse();
 			check(Response.GetStatus() == EStatusCodeClass::Successful);
 			check(Response.GetStatusCode() == 200);
 			check(Response.GetContentLength() == Status.GetContentLength());
+			check(Response.GetContentStatus() == EContentStatus::KnownSize);
 
 			FAnsiStringView HashView = Response.GetHeader("X-TestServer-Hash");
 			Content[Index].Hash = CrudeToInt(HashView);
@@ -584,6 +593,8 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 			Response.SetDestination(&(Content[Index].Dest));
 			return nullptr;
 		}
+
+		check(Status.IsComplete());
 
 		uint32 ReceivedHash = 0x493;
 		FMemoryView ContentView = Content[Index].Dest.GetView();
@@ -688,6 +699,17 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 
 	// head barage
 	{
+		auto HeadSink = [] (const FTicketStatus& Status)
+		{
+			if (Status.GetId() != FTicketStatus::EId::Response)
+			{
+				return;
+			}
+
+			check(Status.GetResponse().GetContentStatus() == EContentStatus::NoContent);
+			check(Status.IsComplete());
+		};
+
 		FConnectionPool::FParams Params;
 		Params.SetHostFromUrl(BuildUrl());
 		Params.VerifyCert = VerifyCert;
@@ -698,7 +720,7 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 			TAnsiStringBuilder<16> Path;
 			Path << "/data?head";
 			FRequest Request = Loop.Request("HEAD", Path, Pool);
-			Loop.Send(MoveTemp(Request), NullSink);
+			Loop.Send(MoveTemp(Request), HeadSink);
 		}
 		WaitForLoopIdle();
 	}
@@ -731,6 +753,7 @@ static void HttpTest(const ANSICHAR* TestHost, FCertRootsRef VerifyCert)
 		FConnectionPool::FParams Params;
 		Params.SetHostFromUrl(BuildUrl());
 		Params.VerifyCert = VerifyCert;
+		Params.MaxInflight = 2;
 		FConnectionPool Pool(Params);
 
 		FEventLoop Loop2;

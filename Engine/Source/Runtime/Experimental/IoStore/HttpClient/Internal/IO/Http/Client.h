@@ -53,6 +53,14 @@ enum class EStatusCodeClass
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class EContentStatus
+{
+	NoContent,		// response has no content; head, 100-class, 204, 304, etc.
+	KnownSize,		// "content-length" present
+	UnknownSize,	// no "content-length" field, streamed transfer (e.g. h1's chunked)
+};
+
+////////////////////////////////////////////////////////////////////////////////
 using	FCertRootsRef	= UPTRINT;
 using	FTicket			= uint64;
 struct	FActivityNode;
@@ -154,6 +162,7 @@ public:
 	UE_API EStatusCodeClass	GetStatus() const;
 	UE_API uint32			GetStatusCode() const;
 	UE_API FAnsiStringView 	GetStatusMessage() const;
+	UE_API EContentStatus	GetContentStatus() const;
 	UE_API int64			GetContentLength() const;
 	UE_API EMimeType		GetContentType() const;
 	UE_API void				GetContentType(FAnsiStringView& Out) const;
@@ -206,6 +215,7 @@ public:
 	UE_API UPTRINT				GetParam() const;
 	UE_API FTicket				GetTicket() const;
 	UE_API uint32				GetIndex() const;
+	UE_API bool					IsComplete() const;
 	UE_API FResponse&			GetResponse() const;		// if GetId() == EId::Response
 	UE_API const FIoBuffer&		GetContent() const;			// if GetId() == EId::Content
 	UE_API uint32				GetContentLength() const;	//  |

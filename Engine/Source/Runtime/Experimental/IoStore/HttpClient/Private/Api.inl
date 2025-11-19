@@ -100,6 +100,17 @@ FAnsiStringView FResponse::GetStatusMessage() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+EContentStatus FResponse::GetContentStatus() const
+{
+	switch (GetContentLength())
+	{
+	case -1:	return EContentStatus::UnknownSize;
+	case 0:		return EContentStatus::NoContent;
+	default:	return EContentStatus::KnownSize;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int64 FResponse::GetContentLength() const
 {
 	const auto* Activity = (const FActivity*)this;
@@ -203,6 +214,31 @@ uint32 FTicketStatus::GetIndex() const
 {
 	const auto* Activity = (FActivityNode*)this;
 	return Activity->Slot;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTicketStatus::IsComplete() const
+{
+	EId Id = GetId();
+	if (Id == EId::Response)
+	{
+		// If the response has no body there will be no further status updates
+		return GetResponse().GetContentStatus() == EContentStatus::NoContent;
+	}
+
+	if (Id == EId::Content)
+	{
+		const auto* Activity = (FActivity*)this;
+
+		// When the size of content is unknown then the end is signalled with
+		// an empty destination buffer. Otherwise a status update is only
+		// called when all the destination has been received.
+		int64 ContentLength = Activity->GetTransaction()->GetContentLength();
+		ContentLength = FMath::Max(ContentLength, 0ll);
+		return GetContent().GetSize() == ContentLength;
+	}
+
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
