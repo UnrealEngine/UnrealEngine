@@ -16,6 +16,8 @@ struct FChaosVDParticleDataWrapper;
 class UChaosVDParticleDataComponent;
 class UChaosVDSceneQueryDataComponent;
 class UChaosVDSolverCollisionDataComponent;
+class UChaosVDCameraDataComponent;
+struct FChaosVDCameraDataWrapper;
 struct FChaosVDGameFrameData;
 
 enum class EChaosVDParticleType : uint8;

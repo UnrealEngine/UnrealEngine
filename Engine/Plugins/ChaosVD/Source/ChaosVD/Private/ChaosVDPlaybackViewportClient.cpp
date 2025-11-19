@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ChaosVDPlaybackViewportClient.h"
+#include "ChaosVD/Public/ChaosVDPlaybackViewportClient.h"
 
 #include "CanvasTypes.h"
 #include "Actors/ChaosVDSolverInfoActor.h"

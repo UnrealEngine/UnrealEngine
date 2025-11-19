@@ -210,6 +210,12 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 	TabManager->TryInvokeTab(FChaosVDTabID::SolversTrack);
 	TabManager->TryInvokeTab(FChaosVDTabID::DetailsPanel);
 
+	FChaosVDExtensionsManager::Get().EnumerateExtensions([this](const TSharedRef<FChaosVDExtension>& Extension)
+	{
+		Extension->PostMainTabInitialization(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
+		return true;
+	});
+
 	SetUpDisableCPUThrottlingDelegate();
 
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())

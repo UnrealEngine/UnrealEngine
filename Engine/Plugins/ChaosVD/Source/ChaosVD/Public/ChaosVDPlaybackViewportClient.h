@@ -32,14 +32,14 @@ public:
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 
-	void ToggleObjectTrackingIfSelected();
+	CHAOSVD_API void ToggleObjectTrackingIfSelected();
 
 	bool IsAutoTrackingSelectedObject() const
 	{
 		return bAutoTrackSelectedObject;
 	}
 
-	void SetAutoTrackingViewDistance(float NewDistance);
+	CHAOSVD_API void SetAutoTrackingViewDistance(float NewDistance);
 
 	float GetAutoTrackingViewDistance() const
 	{

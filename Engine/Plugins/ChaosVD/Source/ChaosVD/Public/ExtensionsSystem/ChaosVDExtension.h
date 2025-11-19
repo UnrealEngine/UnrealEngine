@@ -48,6 +48,9 @@ public:
 	/** Registers all available Tab Spawner instances in this extension, if any */
 	virtual void RegisterCustomTabSpawners(const TSharedRef<SChaosVDMainTab>& InParentTabWidget) {}
 
+	/** Initialization by Extension after MainTab is constructed */
+	virtual void PostMainTabInitialization(const TSharedRef<SChaosVDMainTab>& InParentTabWidget) {}
+
 	/** Injects any customization implementations for CVD's details panels*/
 	virtual void SetCustomPropertyLayouts(IDetailsView* DetailsView, TSharedRef<SChaosVDMainTab> InCVDToolKit) {}
 
@@ -56,6 +59,9 @@ public:
 
 	/** Handles playback state changes on a CVD Instance */
 	virtual void HandleControllerTrackFrameUpdated(TWeakPtr<FChaosVDPlaybackController> InController, TWeakPtr<const FChaosVDTrackInfo> UpdatedTrackInfo, FGuid InstigatorGuid) {}
+
+	/** Handles initial first frame playback after a recording is loading */
+	virtual void HandleRecordingFirstFrameLoaded(TWeakPtr<FChaosVDPlaybackController> InController) {}
 
 protected:
 	FName ExtensionName;

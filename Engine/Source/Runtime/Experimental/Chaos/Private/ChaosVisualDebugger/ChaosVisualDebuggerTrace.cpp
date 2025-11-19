@@ -26,9 +26,12 @@
 #include "DataWrappers/ChaosVDJointDataWrappers.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
+#include "DataWrappers/ChaosVDCameraDataWrapper.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ObjectMacros.h"
+#include "Engine/Engine.h"
 
 static_assert(CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED, "Chaos Visual Debugger support requires Trace or Trace minimal support. Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport or allows CVD support without trace by defining CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE to 1");
 
@@ -315,6 +318,30 @@ void FChaosVisualDebuggerTrace::TraceParticlesSoA(const Chaos::FPBDRigidsSOAs& P
 
 	// If we are recording a delta frame, we need to also record the child particles of any cluster (if we have clustering data available)
 	TraceParticleClusterChildData(ParticlesSoA.GetDirtyParticlesView(), ClusteringData, *CVDContextData);
+}
+
+void FChaosVisualDebuggerTrace::TraceCamera(AActor* Object, UWorld* World, FName CameraName, const FVector& Position, const FQuat& Rotation, float FOV)
+{
+	using namespace Chaos::VisualDebugger::Utils;
+	if (!Object || !IsTracing() || !CVDDC_CameraPaths->IsChannelEnabled())
+	{
+		return;
+	}
+
+	FChaosVDCameraDataWrapper DataWrapper;
+
+	DataWrapper.Camera.CameraName = CameraName;
+	DataWrapper.Camera.ActorName = Object->GetFName();
+	DataWrapper.Camera.ActorAssetPath = FSoftObjectPath(Object->GetClass()).GetAssetPath();
+	DataWrapper.Camera.MapAssetPath = FTopLevelAssetPath(World);
+	DataWrapper.Position = Position;
+	DataWrapper.Rotation = Rotation;
+	DataWrapper.FOV = FOV;
+
+	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
+	Chaos::VisualDebugger::WriteDataToBuffer(TLSDataBuffer.BufferRef, DataWrapper);
+
+	TraceBinaryData(TLSDataBuffer.BufferRef, FChaosVDCameraDataWrapper::WrapperTypeName);
 }
 
 void FChaosVisualDebuggerTrace::SetupForFullCaptureIfNeeded(int32 SolverID, bool& bOutFullCaptureRequested)

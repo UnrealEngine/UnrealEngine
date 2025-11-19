@@ -220,6 +220,8 @@ CVD_DECLARE_OPTIONAL_DATA_CHANNEL(AccelerationStructures);
 // If this channel is enabled, we will record all child particles of any active dirty cluster particle
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(ClusterParticlesChildData);
 
+CVD_DECLARE_OPTIONAL_DATA_CHANNEL(CameraPaths);
+
 #else  //WITH_CHAOS_VISUAL_DEBUGGER
 
 /** Declares an Optional CVD Data channel to be available globally. The data channel can be accessed by using CVDDC_TheNameOfTheChannelUsedWithThisMacro */

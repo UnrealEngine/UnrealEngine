@@ -899,6 +899,11 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 				// If this a live session and automatic playback is enabled, start playing
 				if (IsPlayingLiveSession() && bStartLiveSessionPlaybackAutomatically)
 				{
+					constexpr int32 GameFrameToLoad = 0;
+					constexpr int32 SolverStageToLoad = 0;
+					//Ensure Data Container Actors are created in time before the first frame callback.
+					GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
+
 					HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID::Play, GameTrackInfo.ToSharedRef(), PlaybackSelfInstigatorID);
 					bPlayedFirstFrame = true;
 				}
@@ -909,6 +914,17 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 					constexpr int32 SolverStageToLoad = 0;
 					GoToTrackFrameAndSync(PlaybackSelfInstigatorID, EChaosVDTrackType::Game, GameTrackID, GameFrameToLoad, SolverStageToLoad);
 					bPlayedFirstFrame = true;
+				}
+
+				if (bPlayedFirstFrame)
+				{
+					const TWeakPtr<FChaosVDPlaybackController> InControllerWeakPtr = DoesSharedInstanceExist() ? AsWeak() : nullptr;
+
+					FChaosVDExtensionsManager::Get().EnumerateExtensions([InControllerWeakPtr](const TSharedRef<FChaosVDExtension>& Extension)
+					{
+						Extension->HandleRecordingFirstFrameLoaded(InControllerWeakPtr);
+						return true;
+					});
 				}
 			}
 		}

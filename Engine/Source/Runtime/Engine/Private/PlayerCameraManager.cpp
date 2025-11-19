@@ -23,6 +23,7 @@
 #include "TimerManager.h"
 #include "Camera/CameraLensEffectInterface.h"
 #include "GameDelegates.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayerCameraManager)
 
@@ -831,6 +832,14 @@ void APlayerCameraManager::UpdateCamera(float DeltaTime)
 			bShouldSendClientSideCameraUpdate = false;
 		}
 	}
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	if (FChaosVisualDebuggerTrace::IsTracing())
+	{
+		const FMinimalViewInfo& NewInfo = GetCameraCacheView();
+		CVD_TRACE_CAMERA(this, GetWorld(), GetFName(), NewInfo.Location, FQuat(NewInfo.Rotation), NewInfo.FOV);
+	}
+#endif
 }
 
 bool APlayerCameraManager::AllowPhotographyMode() const

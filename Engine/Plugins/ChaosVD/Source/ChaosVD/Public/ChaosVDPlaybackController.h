@@ -22,6 +22,7 @@ class FString;
 
 enum class EChaosVDPlaybackButtonsID : uint8;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDInitialFirstFramePlayed, TWeakPtr<FChaosVDPlaybackController>)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDPlaybackControllerUpdated, TWeakPtr<FChaosVDPlaybackController>)
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FChaosVDPlaybackControllerFrameUpdated, TWeakPtr<FChaosVDPlaybackController>, TWeakPtr<const FChaosVDTrackInfo>, FGuid);
 
@@ -289,6 +290,11 @@ public:
 	{
 		return ControllerFrameUpdatedDelegate;
 	}
+
+	FChaosVDInitialFirstFramePlayed& OnFirstFramePlayed()
+	{
+		return ControllerFirstFramePlayedDelegate;
+	}
 	
 	CHAOSVD_API virtual bool Tick(float DeltaTime) override;
 
@@ -510,6 +516,9 @@ protected:
 
 	/** Delegate called when the data in a track changes */
 	FChaosVDPlaybackControllerFrameUpdated ControllerFrameUpdatedDelegate;
+
+	/** Delegate called when the first frame is played on recording load */
+	FChaosVDInitialFirstFramePlayed ControllerFirstFramePlayedDelegate;
 
 	/** Set to true when the recording data controlled by this Playback Controller is updated, the update delegate will be called on the GT */
 	std::atomic<bool> bHasPendingGTUpdateBroadcast;

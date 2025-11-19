@@ -54,6 +54,11 @@
 		FChaosVisualDebuggerTrace::TraceParticlesSoA(ParticleSoA, ##__VA_ARGS__);
 	#endif
 
+	#ifndef CVD_TRACE_CAMERA
+		#define CVD_TRACE_CAMERA(Object, World, CameraName, Position, Rotation, FOV) \
+		FChaosVisualDebuggerTrace::TraceCamera(Object, World, CameraName, Position, Rotation, FOV);
+	#endif
+
 	#ifndef CVD_TRACE_SOLVER_START_FRAME
 		#define CVD_TRACE_SOLVER_START_FRAME(SolverType, SolverRef) \
 			FChaosVDContext StartContextData; \
@@ -232,6 +237,10 @@
 
 	#ifndef CVD_TRACE_PARTICLES
 		#define CVD_TRACE_PARTICLES(ParticleHandles)
+	#endif
+
+	#ifndef CVD_TRACE_CAMERA
+		#define CVD_TRACE_CAMERA(Object, World, CameraName, Position, Rotation, FOV)
 	#endif
 
 	#ifndef CVD_TRACE_SOLVER_START_FRAME

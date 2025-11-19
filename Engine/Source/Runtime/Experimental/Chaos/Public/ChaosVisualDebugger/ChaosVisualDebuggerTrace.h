@@ -160,6 +160,8 @@ struct FCollisionObjectQueryParams;
 struct FCollisionResponseParams;
 struct FCollisionQueryParams;
 enum ECollisionChannel : int;
+class AActor;
+class UWorld;
 
 namespace Chaos
 {
@@ -325,6 +327,10 @@ public:
 	 * @param ParticlesSoA Particles SoA to evaluate and trace
 	 */
 	static CHAOS_API void TraceParticlesSoA(const Chaos::FPBDRigidsSOAs& ParticlesSoA, Chaos::FRigidClustering* ClusteringData = nullptr);
+
+
+	/** Traces data from cameras */
+	static CHAOS_API void TraceCamera(AActor* Object, UWorld* World, FName CameraName, const FVector& Position, const FQuat& Rotation, float FOV);
 
 	/** Traces the provided particle view in parallel */
 	template<typename ParticleType>
