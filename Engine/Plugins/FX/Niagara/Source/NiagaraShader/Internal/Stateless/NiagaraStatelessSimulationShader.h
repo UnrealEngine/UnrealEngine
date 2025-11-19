@@ -27,6 +27,7 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(float,					Common_SimulationTime)
 		SHADER_PARAMETER(float,					Common_SimulationDeltaTime)
 		SHADER_PARAMETER(float,					Common_SimulationInvDeltaTime)
+		SHADER_PARAMETER(FVector3f,				Common_LocalToWorldScale)
 		SHADER_PARAMETER_ARRAY(FQuat4f,			Common_ToSimulationRotations, [3])
 
 		SHADER_PARAMETER(uint32,				Common_OutputBufferStride)

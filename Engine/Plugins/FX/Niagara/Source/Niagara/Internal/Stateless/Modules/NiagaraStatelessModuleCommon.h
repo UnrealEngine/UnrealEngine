@@ -35,8 +35,14 @@ struct FNiagaraStatelessSystemScaleBuildData
 	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 300))
 	uint32 bScaleInitialSpriteSize : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Veclocity", meta = (DisplayPriority = 100))
+	UPROPERTY(EditAnywhere, Category = "Parameters|Velocity", meta = (DisplayPriority = 100))
 	uint32 bScaleInitialVelocity : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Decal", meta = (DisplayPriority = 800))
+	uint32 bScaleInitialDecalSize : 1 = false;
+
+	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 900))
+	uint32 bScaleInitialLightRadius : 1 = false;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Bitfields
@@ -52,9 +58,12 @@ struct FNiagaraStatelessSystemScaleBuildData
 	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 502))
 	//uint32 bInverseDragScaling : 1 = false;
 
+	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 902, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
+	uint32 bScaleInitialLightRadiusBySingleAxis : 1 = false;
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Velocity
-	UPROPERTY(EditAnywhere, Category = "Parameters|Veclocity", meta = (DisplayPriority = 101, EditCondition = "bScaleInitialVelocity", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Parameters|Velocity", meta = (DisplayPriority = 101, EditCondition = "bScaleInitialVelocity", EditConditionHides))
 	FVector3f ScaleInitialVelocityScaleAmount = FVector3f::OneVector;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,6 +106,18 @@ struct FNiagaraStatelessSystemScaleBuildData
 	float ScaleInitialRibbonWidthScaleAmount = 1.0f;
 	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 703, EditCondition = "bScaleInitialRibbonWidth && bScaleInitialRibbonWidthBySingleAxis", EditConditionHides))
 	ENiagaraOrientationAxis ScaleInitialRibbonWidthScalingAxis = ENiagaraOrientationAxis::XAxis;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Decals
+	UPROPERTY(EditAnywhere, Category = "Parameters|Decal", meta = (DisplayPriority = 801, EditCondition = "bScaleInitialDecalSize", EditConditionHides))
+	FVector3f ScaleInitialDecalSizeScaleAmount = FVector3f::OneVector;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Lights
+	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 901, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
+	float ScaleInitialLightRadiusScaleAmount = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 903, EditCondition = "bScaleInitialLightRadius && bScaleInitialLightRadiusBySingleAxis", EditConditionHides))
+	ENiagaraOrientationAxis ScaleInitialLightRadiusScalingAxis = ENiagaraOrientationAxis::XAxis;
 };
 
 namespace NiagaraStateless

@@ -2,6 +2,7 @@
 
 #include "Stateless/Modules/NiagaraStatelessModule_DecalAttributes.h"
 
+#include "Stateless/Modules/NiagaraStatelessModuleCommon.h"
 #include "Stateless/NiagaraStatelessCommon.h"
 #include "Stateless/NiagaraStatelessEmitterDataBuildContext.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
@@ -59,6 +60,18 @@ namespace NSMDecalAttributesPrivate
 		using namespace NiagaraStateless;
 
 		const FModuleBuiltData* ModuleBuiltData = ParticleSimulationContext.ReadBuiltData<FModuleBuiltData>();
+
+		FVector3f SizeScale = FVector3f::OneVector;
+		if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)] != INDEX_NONE)
+		{
+			const FNiagaraStatelessSystemScaleBuildData* SystemScaleBuildData = ParticleSimulationContext.ReadSharedBuiltData<FNiagaraStatelessSystemScaleBuildData>();
+			if (SystemScaleBuildData && SystemScaleBuildData->bScaleInitialDecalSize)
+			{
+				const FVector3f LocalToWorldScale = ParticleSimulationContext.GetLocalToWorldScale();
+				SizeScale = FMath::Lerp(FVector3f::OneVector, LocalToWorldScale, SystemScaleBuildData->ScaleInitialDecalSizeScaleAmount);
+			}
+		}
+
 		const float* NormalizedAgeData = ParticleSimulationContext.GetParticleNormalizedAge();
 
 		const FQuat4f OrientationRotation = ParticleSimulationContext.GetToSimulationRotation(ModuleBuiltData->OrientationCoordinateSpace);
@@ -75,7 +88,7 @@ namespace NSMDecalAttributesPrivate
 			if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)] != INDEX_NONE)
 			{
 				const FVector3f Value = ParticleSimulationContext.SampleDistributionValue<FVector3f>(ModuleBuiltData->AttributeDistributionParameters[int(EModuleAttribute::Size)], i, 0, NormalizedAgeData[i]);
-				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)], i, Value);
+				ParticleSimulationContext.WriteParticleVariable(ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Size)], i, Value * SizeScale);
 			}
 			if (ModuleBuiltData->AttributeOffset[int(EModuleAttribute::Fade)] != INDEX_NONE)
 			{

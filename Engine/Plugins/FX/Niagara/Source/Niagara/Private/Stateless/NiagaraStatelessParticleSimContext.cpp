@@ -40,6 +40,8 @@ namespace NiagaraStateless
 	FParticleSimulationContext::FParticleSimulationContext(const FNiagaraStatelessEmitterData* InEmitterData, const void* InShaderParametersData, TConstArrayView<uint8> InDynamicBufferData)
 		: EmitterData(InEmitterData)
 		, BuiltData(EmitterData->BuiltData)
+		, SharedBuiltData(EmitterData->SharedBuiltData)
+		, SharedBuiltDataOffsets(EmitterData->SharedBuiltDataOffsets)
 		, ShaderParametersData(static_cast<const uint8*>(InShaderParametersData))
 		, StaticFloatData(MakeConstArrayView(reinterpret_cast<const float*>(EmitterData->StaticDataBufferCpu.GetData()), EmitterData->StaticDataBufferCpu.Num() / sizeof(float)))
 		, DynamicBufferData(InDynamicBufferData)
@@ -279,6 +281,13 @@ namespace NiagaraStateless
 				}
 			}
 		}
+	}
+
+	const FVector3f FParticleSimulationContext::GetLocalToWorldScale() const
+	{
+		using namespace NiagaraStateless;
+		const FCommonShaderParameters* CommonShaderParameters = reinterpret_cast<const FCommonShaderParameters*>(ShaderParametersData);
+		return CommonShaderParameters->Common_LocalToWorldScale;
 	}
 
 	const FQuat4f& FParticleSimulationContext::GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const

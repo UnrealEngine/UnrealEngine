@@ -19,7 +19,9 @@ void UNiagaraStatelessModule_ApplyOwnerScaleToAttributes::BuildEmitterData(const
 		SystemScaleData.bScaleInitialVelocity ||
 		SystemScaleData.bScaleInitialRibbonWidth ||
 		//SystemScaleData.bScaleInitialMeshSize ||
-		SystemScaleData.bScaleInitialSpriteSize;
+		SystemScaleData.bScaleInitialSpriteSize ||
+		SystemScaleData.bScaleInitialDecalSize ||
+		SystemScaleData.bScaleInitialLightRadius;
 
 	if (bAnyEnabled == false)
 	{

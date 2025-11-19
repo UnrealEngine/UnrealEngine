@@ -51,6 +51,7 @@ public:
 	float GetDeltaTime() const { return DeltaTime; }
 	float GetInvDeltaTime() const { return InvDeltaTime; }
 
+	const FVector3f GetLocalToWorldScale() const;
 	const FQuat4f& GetToSimulationRotation(ENiagaraCoordinateSpace SourceSpace) const;
 
 	// When modifying particle alive you need to notify the simulation that it needs to compact killed instances or not
@@ -284,6 +285,20 @@ public:
 		return reinterpret_cast<const T*>(ShaderParametersData + Offset);
 	}
 
+	template<typename T>
+	const T* ReadSharedBuiltData() const
+	{
+		const FName DataName = T::GetName();
+		for (const TPair<FName, uint32>& Pair : SharedBuiltDataOffsets)
+		{
+			if (Pair.Key == DataName)
+			{
+				return reinterpret_cast<const T*>(SharedBuiltData.GetData() + Pair.Value);
+			}
+		}
+		return nullptr;
+	}
+
 	static FQuat4f RotatorToQuat(FVector3f Rotator)
 	{
 		Rotator.X = FMath::Fractional(Rotator.X) * UE_PI;
@@ -323,6 +338,8 @@ private:
 
 	const TConstArrayView<uint8>			BuiltData;
 	mutable int32							BuiltDataOffset = 0;
+	TConstArrayView<uint8>					SharedBuiltData;
+	TConstArrayView<TPair<FName, uint32>>	SharedBuiltDataOffsets;
 	const uint8*							ShaderParametersData = nullptr;
 	mutable int32							ShaderParameterOffset = 0;
 	const TConstArrayView<float>			StaticFloatData;
