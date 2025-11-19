@@ -2,7 +2,7 @@
 
 #include "ChaosVDCameraDataComponentVisualizer.h"
 
-#include "CameraTraces/Components/ChaosVdCameraDataComponent.h"
+#include "CameraTraces/Components/ChaosVDCameraDataComponent.h"
 #include "CameraTraces/Settings/ChaosVDCameraDataSettings.h"
 #include "Actors/ChaosVDDataContainerBaseActor.h"
 #include "ChaosVDScene.h"
