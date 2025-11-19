@@ -41,6 +41,7 @@ enum ECaptureExtractInfoError : int32
 	TimecodeRateNotFound = 4,
 	UnhandledMedia = 5,
 	UnableToOpenMedia = 6,
+	FfprobeNotFound = 7,
 };
 }
 

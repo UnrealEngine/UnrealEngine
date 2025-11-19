@@ -29,10 +29,14 @@ FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString
 	FCaptureExtractVideoInfo VideoInfoExtractor;
 
 	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath);
+
 	if (Result.HasError())
 	{
+		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Timecode not found for video file: %s"), *InFilePath);
 		return MakeError(Result.StealError());
 	}
+
+	UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from video file: %s"), *VideoInfoExtractor.GetTimecode().ToString(), *InFilePath);
 
 	return MakeValue(MoveTemp(VideoInfoExtractor));
 }
@@ -68,33 +72,34 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 		return MakeError(ECaptureExtractInfoError::InternalError);
 	}
 
-	FCaptureExtractVideoInfo::FExtractResult Result = ExtractInfoUsingElectraPlayer(InFilePath);;
+	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
 
-	if (Result.HasError())
+	if (Settings->bEnableThirdPartyEncoder)
 	{
-		const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
-
-		if (Settings->bEnableThirdPartyEncoder)
+		FString EncoderPath = Settings->ThirdPartyEncoder.FilePath;
+		if (EncoderPath.EndsWith(TEXT("ffmpeg.exe")))
 		{
-			FString EncoderPath = Settings->ThirdPartyEncoder.FilePath;
-			if (EncoderPath.EndsWith(TEXT("ffmpeg.exe")))
+			EncoderPath.ReplaceInline(TEXT("ffmpeg.exe"), TEXT("ffprobe.exe"));
+
+			if (FPaths::FileExists(EncoderPath))
 			{
-				EncoderPath.ReplaceInline(TEXT("ffmpeg.exe"), TEXT("ffprobe.exe"));
-				Result = ExtractInfoUsingFFProbe(InFilePath, EncoderPath);
+				FExtractResult Result = ExtractInfoUsingFFProbe(InFilePath, EncoderPath);
+				return Result;
+			}
+			else
+			{
+				UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Could not extract timecode for '%s' using ffprobe. ffprobe could not be found at path %s. ffprobe is expected to be found in the same directory as ffmpeg"), *InFilePath, *EncoderPath);
+				return MakeError(ECaptureExtractInfoError::FfprobeNotFound);
 			}
 		}
 	}
-
-	if (Result.HasValue())
-	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from video file: %s"), *TimecodeInfo.Timecode.ToString(), *FilePath);
-	}
 	else
 	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Timecode not found for video file: %s"), *FilePath);
+		FExtractResult Result = ExtractInfoUsingElectraPlayer(InFilePath);
+		return Result;
 	}
 
-	return Result;
+	return MakeError(ECaptureExtractInfoError::InternalError);
 }
 
 FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingElectraPlayer(const FString& InFilePath)

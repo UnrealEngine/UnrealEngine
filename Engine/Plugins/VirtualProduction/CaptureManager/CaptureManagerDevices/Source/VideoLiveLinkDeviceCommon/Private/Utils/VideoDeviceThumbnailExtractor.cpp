@@ -231,6 +231,12 @@ TOptional<FIntPoint> FVideoDeviceThumbnailExtractor::ObtainImageDimensionsFromTh
 	FString CommandLine = FString::Format(TEXT("-v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1 \"{0}\""), { InCurrentFile });
 	FString EncoderPath = Private::GetFFprobePath(InEncoderPath);
 
+	if (!FPaths::FileExists(EncoderPath))
+	{
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Could not extract image dimenstions for '%s' using ffprobe. ffprobe could not be found at path %s. ffprobe is expected to be found in the same directory as ffmpeg"), *InCurrentFile, *InEncoderPath);
+		return {};
+	}
+
 	TArray<uint8> WidthAndHeight = RunProcess(EncoderPath, CommandLine);
 
 	if (WidthAndHeight.IsEmpty())
