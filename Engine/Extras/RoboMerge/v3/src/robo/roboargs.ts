@@ -10,19 +10,27 @@ export class RoboArgs {
 		this._args = args
 	}
 
-	static getExclusiveLockOpenedsToRun() {
+	static get exclusiveLockOpenedsToRun() {
 		return this._args.exclusiveLockOpenedsToRun
 	}
 
-	static getMaxStompFileCount() {
+	static get externalUrl() {
+		return this._args.externalUrl
+	}
+
+	static get isRunningFunctionalTests() {
+		return this._args.runningFunctionalTests
+	}
+
+	static get maxStompFileCount() {
 		return this._args.maxStompFileCount
 	}
 
-	static useMongo() {
-		return this._args.mongoDB_URI.length > 0
+	static get slackAlertChannel() {
+		return this._args.slackAlertChannel
 	}
 
-	static get args() {
-		return this._args
+	static get useMongo() {
+		return this._args.mongoDB_URI.length > 0
 	}
 }

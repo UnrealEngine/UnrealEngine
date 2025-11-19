@@ -87,7 +87,7 @@ export class PersistedSlackMessage implements PersistedMessagePayload {
 export abstract class PersistedSlackMessages {
 
 	static get(botSettings: Settings, logger: ContextualLogger): PersistedSlackMessages {
-		if (RoboArgs.useMongo()) {
+		if (RoboArgs.useMongo) {
 			return new DBPersistedSlackMessages(botSettings.botname)
 		}
 		return new FilePersistedSlackMessages(botSettings, logger)

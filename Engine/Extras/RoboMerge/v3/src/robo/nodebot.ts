@@ -1025,8 +1025,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// Verify that we have the client/user information for all locked files
 		let lockedFiles: ExclusiveFileDetails[] = blockageInfo.additionalInfo.exclusiveFiles
-		if (lockedFiles.length > RoboArgs.getExclusiveLockOpenedsToRun()) {
-			lockedFiles = [...lockedFiles.slice(0,RoboArgs.getExclusiveLockOpenedsToRun()), ...(await this.p4.getOpenedDetails(lockedFiles.slice(RoboArgs.getExclusiveLockOpenedsToRun())))]
+		if (lockedFiles.length > RoboArgs.exclusiveLockOpenedsToRun) {
+			lockedFiles = [...lockedFiles.slice(0,RoboArgs.exclusiveLockOpenedsToRun), ...(await this.p4.getOpenedDetails(lockedFiles.slice(RoboArgs.exclusiveLockOpenedsToRun)))]
 		}
 
 		const unknownClients = lockedFiles.filter((file) => file.client.length == 0)

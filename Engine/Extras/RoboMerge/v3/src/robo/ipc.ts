@@ -374,7 +374,7 @@ export class IPC {
 	}
 
 	private logError(msg: string) {
-		if (RoboArgs.args.runningFunctionalTests) {
+		if (RoboArgs.isRunningFunctionalTests()) {
 			this.ipcLogger.info(msg)
 		} else {
 			this.ipcLogger.error(msg)

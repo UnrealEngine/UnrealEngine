@@ -56,7 +56,7 @@ export function isUserAKnownBot(user: string) {
 
 export async function postToRobomergeAlerts(message: string, replies?: (string|SlackFile|SlackMessage)[]) {
 	if (!args.devMode) {
-		return postMessageToChannel(`${message}\n\n${RoboArgs.args.externalUrl}`, args.slackAlertChannel, SlackMessageStyles.DANGER, replies)
+		return postMessageToChannel(`${message}\n\n${RoboArgs.externalUrl}`, args.slackAlertChannel, SlackMessageStyles.DANGER, replies)
 	}
 }
 

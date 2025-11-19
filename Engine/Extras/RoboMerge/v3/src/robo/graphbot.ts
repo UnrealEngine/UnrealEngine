@@ -71,7 +71,7 @@ export class GraphBot implements BotEventHandler {
 			const parseError = result.validationErrors.length === 0 ? 'Failed to parse' : result.validationErrors.join('\n')
 			const file: SlackFile = {
 				content: parseError,
-				channels: RoboArgs.args.slackAlertChannel,
+				channels: RoboArgs.slackAlertChannel,
 				filename: "branchspecerrors.txt"
 			}
 			await postToRobomergeAlerts(`@here Failed to create bot ${botname.toUpperCase()}.\nHalting service startup.`, [file])

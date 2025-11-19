@@ -177,7 +177,7 @@ export class AutoBranchUpdater implements Bot {
 			const validationErrorText = result.validationErrors.join('\n')
 			const file: SlackFile = {
 				content: validationErrorText,
-				channels: RoboArgs.args.slackAlertChannel,
+				channels: RoboArgs.slackAlertChannel,
 				filename: "branchspecerrors.txt"
 			}
 			postToRobomergeAlerts(errText, [file])
