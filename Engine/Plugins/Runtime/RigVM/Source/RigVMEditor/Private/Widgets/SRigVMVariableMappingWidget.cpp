@@ -201,15 +201,7 @@ void SRigVMVariableMappingTreeRow::OnVarOptionComboOpening()
 	if (OnGetVariableMapping.IsBound())
 	{
 		FName MappedVar = OnGetVariableMapping.Execute(Item->GetPathName());
-		if (MappedVar!= NAME_None)
-		{
-			TSharedPtr<FString> ComboStringPtr = GetVarOptionString(MappedVar);
-			if (ComboStringPtr.IsValid())
-			{
-				VarOptionComboBox->SetSelectedItem(ComboStringPtr);
-			}
-		}
-		else
+		if (MappedVar.IsNone())
 		{
 			VarOptionComboBox->ClearSelection();
 		}
@@ -241,23 +233,6 @@ FText SRigVMVariableMappingTreeRow::GetVarOptionComboBoxContent() const
 FText SRigVMVariableMappingTreeRow::GetVarOptionComboBoxToolTip() const
 {
 	return LOCTEXT("VarOptionComboToolTip", "Map input/output variable to available options.");
-}
-
-TSharedPtr<FString> SRigVMVariableMappingTreeRow::GetVarOptionString(FName VarOptionName) const
-{
-	return TSharedPtr<FString>();
-	FString VarOptionString = VarOptionName.ToString();
-
-	// go through profile and see if it has mine
-	for (int32 Index = 1; Index < VariableOptionList.Num(); ++Index)
-	{
-		if (VarOptionString == *VariableOptionList[Index])
-		{
-			return VariableOptionList[Index];
-		}
-	}
-
-	return TSharedPtr<FString>();
 }
 
 TSharedRef<SWidget> SRigVMVariableMappingTreeRow::MakeVarOptionComboWidget(TSharedPtr<FString> InItem)
