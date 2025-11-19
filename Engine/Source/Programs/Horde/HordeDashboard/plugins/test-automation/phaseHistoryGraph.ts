@@ -48,14 +48,6 @@ export class PhaseHistoryGraph {
         const sessions = this.sessions;
         const width = 1000
 
-        const scolors = getStatusColors();
-        const colors = new Map<TestOutcome, string>([
-            [TestOutcome.Success, scolors.get(StatusColor.Success)!],
-            [TestOutcome.Failure, scolors.get(StatusColor.Failure)!],
-            [TestOutcome.Unspecified, scolors.get(StatusColor.Unspecified)!],
-            [TestOutcome.Skipped, scolors.get(StatusColor.Skipped)!]
-        ]);
-
         const X = _d3.map(sessions, (r) => handler.commitIdDates.get(r.commitId)!.getTime() / 1000);
         const Y = _d3.map(sessions, (r) => 0);
 
@@ -138,8 +130,8 @@ export class PhaseHistoryGraph {
             .attr("stroke-width", 1)
             .attr("stroke-linecap", 4)
             .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25)
-            .attr("x1", ([, I]: any) => this.margin.left)
-            .attr("x2", ([, I]: any) => width - this.margin.right);
+            .attr("x1", this.margin.left)
+            .attr("x2", width - this.margin.right);
 
         g.selectAll("circle")
             .data(([, I]: any) => _d3.group(I, i => X[i]))
