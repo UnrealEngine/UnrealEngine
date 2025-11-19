@@ -1340,8 +1340,11 @@ namespace HordeServer.Issues
 			}
 			if (options.ResolvedById != null)
 			{
+				if (options.OwnerId != null && options.RootCauseOwnerId == null && issueDocument.RootCauseOwnerId == null)
+				{
+					options = options with { RootCauseOwnerId = options.OwnerId };
+				}
 				options = options with { OwnerId = options.OwnerId ?? options.ResolvedById, Acknowledged = options.Acknowledged ?? true };
-				options = options with { RootCauseOwnerId = options.RootCauseOwnerId ?? options.OwnerId ?? options.ResolvedById };
 			}
 			if (options.OwnerId != null)
 			{

@@ -3100,7 +3100,7 @@ namespace HordeServer.Notifications.Sinks
 				return null;
 			}
 
-			UserId? ownerId = issue.RootCauseOwnerId ?? issue.OwnerId ?? issue.ResolvedById;
+			UserId? ownerId = issue.RootCauseOwnerId ?? issue.OwnerId;
 			if (ownerId == null || ownerId == UserId.Empty)
 			{
 				_logger.LogInformation(CanceledMessage, notificationName, issueId, "No Root Cause Owner");
