@@ -168,13 +168,19 @@ namespace UE::Audio::Insights
 
 	ECacheAndProcess FTraceProviderBase::GetMessageCacheAndProcessingStatus() const
 	{
-		const FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+		if (const FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr())
+		{
+			return AudioInsightsModulePtr->GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+		}
+		
+		return ECacheAndProcess::None;
 	}
 
 	void FTraceProviderBase::ResetMessageProcessType()
 	{
-		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
+		if (FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr())
+		{
+			AudioInsightsModulePtr->GetTimingViewExtender().ResetMessageProcessType();
+		}
 	}
 } // namespace UE::Audio::Insights

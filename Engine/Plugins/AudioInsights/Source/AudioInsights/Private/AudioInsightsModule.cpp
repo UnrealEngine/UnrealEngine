@@ -148,6 +148,8 @@ namespace UE::Audio::Insights
 
 	FAudioInsightsModule& FAudioInsightsModule::GetChecked()
 	{
+		ensureMsgf(IsInGameThread(), TEXT("Do not call this from outside of the Game Thread, if the module is not loaded this will fail - use FAudioInsightsModule::GetModulePtr() instead."));
+
 		return static_cast<FAudioInsightsModule&>(FModuleManager::LoadModuleChecked<IAudioInsightsModule>("AudioInsights"));
 	}
 
