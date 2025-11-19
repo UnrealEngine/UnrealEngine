@@ -120,6 +120,7 @@ DEFINE_LOG_CATEGORY_STATIC(FGeometryCollectionSceneProxyLogging, Log, All);
 FGeometryCollectionDynamicDataPool GDynamicDataPool;
 
 static void UpdateLooseParameter(
+	FRHICommandListBase& RHICmdList,
 	FGeometryCollectionVertexFactory& VertexFactory,
 	FRHIShaderResourceView* BoneTransformSRV,
 	FRHIShaderResourceView* BonePrevTransformSRV,
@@ -131,9 +132,7 @@ static void UpdateLooseParameter(
 	LooseParameters.VertexFetch_BonePrevTransformBuffer = BonePrevTransformSRV;
 	LooseParameters.VertexFetch_BoneMapBuffer = BoneMapSRV;
 
-	EUniformBufferUsage UniformBufferUsage = VertexFactory.EnableLooseParameter ? UniformBuffer_SingleFrame : UniformBuffer_MultiFrame;
-
-	VertexFactory.LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBufferUsage);
+	RHICmdList.UpdateUniformBuffer(VertexFactory.LooseParameterUniformBuffer, &LooseParameters);
 }
 
 FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCollectionComponent* Component, bool bInIsNanite)
@@ -346,7 +345,7 @@ void FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(FRHICommandL
 
 				TransformBuffer.UpdateDynamicData(RHICmdList, DynamicData->Transforms, LockMode);
 
-				UpdateLooseParameter(VertexFactory, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
+				UpdateLooseParameter(RHICmdList, VertexFactory, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
 			}
 		}
 		else
@@ -875,7 +874,7 @@ void FGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHICommandListB
 		{
 			VertexFactoryDebugColor.SetBoneTransformSRV(TransformBuffer.VertexBufferSRV);
 			VertexFactoryDebugColor.SetBonePrevTransformSRV(PrevTransformBuffer.VertexBufferSRV);
-			UpdateLooseParameter(VertexFactoryDebugColor, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
+			UpdateLooseParameter(RHICmdList, VertexFactoryDebugColor, TransformBuffer.VertexBufferSRV, PrevTransformBuffer.VertexBufferSRV, MeshResource.BoneMapVertexBuffer.GetSRV());
 		}
 #endif
 	}

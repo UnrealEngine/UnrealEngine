@@ -150,7 +150,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 	// then initialize PositionStream and PositionDeclaration.
 	if (Data.PositionComponent.VertexBuffer != Data.TangentBasisComponents[0].VertexBuffer)
 	{
-		auto AddDeclaration = [this, bCanUseGPUScene](EVertexInputStreamType InputStreamType, bool bAddNormal)
+		auto AddDeclaration = [this](EVertexInputStreamType InputStreamType, bool bAddNormal)
 		{
 			FVertexDeclarationElementList StreamElements;
 			StreamElements.Add(AccessStreamComponent(Data.PositionComponent, 0, InputStreamType));
@@ -271,9 +271,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 		UniformParameters.VertexFetch_Parameters = { ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, 0 };
 
-		EUniformBufferUsage UniformBufferUsage = EnableLooseParameter ? UniformBuffer_SingleFrame : UniformBuffer_MultiFrame;
-
-		UniformBuffer = TUniformBufferRef<FGeometryCollectionVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBufferUsage);
+		UniformBuffer = TUniformBufferRef<FGeometryCollectionVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
 		
 		FGCBoneLooseParameters LooseParameters;
 
@@ -281,7 +279,7 @@ void FGeometryCollectionVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 		LooseParameters.VertexFetch_BonePrevTransformBuffer = GetBonePrevTransformSRV();
 		LooseParameters.VertexFetch_BoneMapBuffer = GetBoneMapSRV();
 
-		LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBufferUsage);
+		LooseParameterUniformBuffer = FGCBoneLooseParametersRef::CreateUniformBufferImmediate(LooseParameters, UniformBuffer_MultiFrame);
 	}
 
 	check(IsValidRef(GetDeclaration()));
