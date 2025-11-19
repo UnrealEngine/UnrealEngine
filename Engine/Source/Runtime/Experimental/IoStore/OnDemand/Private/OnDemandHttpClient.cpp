@@ -613,6 +613,7 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 	Request.StatusCode = 0;
 	Request.RetryCount++;
 	Request.Host = Connection.CurrentHost;
+	Request.Body = FIoBuffer();
 	Retries.Emplace(MoveTemp(Request));
 }
 
