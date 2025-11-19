@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/OnDemandError.h"
+#include "IO/IoStore.h"
 
 UE_DEFINE_ERROR_MODULE(IoStoreOnDemand);
 UE_DEFINE_ERROR(HttpError, IoStoreOnDemand);
@@ -18,3 +19,45 @@ UE_DEFINE_ERROR(CasSnapshotError, IoStoreOnDemand);
 namespace UE::UnifiedError::IoStore
 {
 } // namespace UE::UnifiedError::IoStore
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+
+void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
+{
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FIoChunkId"));
+	FUtf8StringBuilderBase Filename;
+	FUtf8StringView ContainerName;
+	if (!FIoDispatcher::Get().GetFilename(ChunkId, Filename, ContainerName).IsEmpty())
+	{
+		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({Filename}:{ContainerName}:{ChunkId})"));
+		Writer.AddString(ANSITEXTVIEW("Filename"), Filename);
+		Writer.AddString(ANSITEXTVIEW("ContainerName"), ContainerName);
+	}
+	else
+	{
+		Writer.AddString(ANSITEXTVIEW("$format"), TEXT("{ChunkId}"));
+	}
+	Writer.AddString(ANSITEXTVIEW("ChunkId"), LexToString(ChunkId));
+	Writer.EndObject();
+}
+
+void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext& Ctx)
+{
+	Writer.BeginObject();
+	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(DiscoveredCount: {DiscoveredCount}, MissingCount: {MissingCount}, MissingChunkIds: [{ChunkIds}])"));
+	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
+	Writer.AddInteger(ANSITEXTVIEW("DiscoveredCount"), Ctx.DiscoveredChunksCount);
+
+	Writer.BeginArray(ANSITEXTVIEW("ChunkIds"));
+	for (const auto& ChunkId : Ctx.ChunkIds)
+	{
+		SerializeForLog(Writer, ChunkId);
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+}

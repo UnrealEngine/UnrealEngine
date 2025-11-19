@@ -50,6 +50,13 @@ namespace UE::IoStore
 				IoStoreSimulateHttpError,
 				TEXT("Simulate http error code in iostore.")
 			);
+
+		float IoStoreChunkMissingErrorChance = 0.0f;
+		static FAutoConsoleVariableRef CVar_IoStoreChunkMissingErrorChange(
+			TEXT("iostore.ChunksMissingRandomErrorChance"),
+			IoStoreChunkMissingErrorChance,
+			TEXT("Simulate chunk missing error based on chance 0 - 100.")
+			);
 #endif // !UE_BUILD_SHIPPING
 
 		static bool bContentInstallerFlushOnIdle = false;
@@ -113,6 +120,15 @@ void ResolvePackageDependencies(
 		const FPackageStoreEntry& PackageStoreEntry,
 		const TSharedPtr<IPackageStoreBackend>& Backend) -> bool
 	{
+#if !UE_BUILD_SHIPPING
+		if (UE::IoStore::CVars::IoStoreChunkMissingErrorChance > 0.0f)
+		{
+			if (FMath::RandRange(0.0f, 100.0f) < UE::IoStore::CVars::IoStoreChunkMissingErrorChance)
+			{
+				EntryStatus = EPackageStoreEntryStatus::Missing;
+			}
+		}
+#endif
 		if (EntryStatus != EPackageStoreEntryStatus::Missing)
 		{
 			OutResolved.Add(PackageId);

@@ -3648,6 +3648,15 @@ namespace AutomationScripts
 				}
 			}
 
+			FileReference UMetaFile = InUtocFile.ChangeExtension(".umeta");
+			if (FileReference.Exists(UMetaFile))
+			{
+				if (!InternalUtils.SafeCopyFile(UMetaFile.FullName, OutputLocation.ChangeExtension(".umeta").FullName))
+				{
+					Logger.LogWarning("Failed to copy umeta {Src} to {Dst}", UMetaFile.FullName, OutputLocation.ChangeExtension(".umeta").FullName);
+				}
+			}
+
 			return bCopiedExistingPak;
 		}
 
@@ -4125,6 +4134,13 @@ namespace AutomationScripts
 				CommonAdditionalArgs += " -fallbackOrderForNonUassetFiles";
 			}
 
+			bool bGenerateContainerMetadata = false; // do we want container metadata to be generated (can be used to reverse lookup package names)
+			PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bGenerateContainerMetadata", out bGenerateContainerMetadata);
+			if (bGenerateContainerMetadata) 
+			{
+				CommonAdditionalArgs += " -ContainerMeta";
+			}
+
 			if (bHasPlatformEngineConfig)
 			{
 				// if the runtime will want to reduce memory usage, we have to disable the pak index freezing
@@ -4584,6 +4600,13 @@ namespace AutomationScripts
 
 				AdditionalArgs += $" -platform={ConfigHierarchy.GetIniPlatformName(SC.StageTargetPlatform.IniPlatformType)}";
 
+				bool bGenerateIoContainerMetadata = false; // do we want container metadata to be generated (can be used to reverse lookup package names)
+				PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bGenerateContainerMetadata", out bGenerateIoContainerMetadata );
+				if (bGenerateIoContainerMetadata )
+				{
+					AdditionalArgs += " -ContainerMeta";
+				}
+
 				AdditionalArgs += " " + Params.AdditionalIoStoreOptions;
 
 				RunIoStore(Params, SC, IoStoreCommandsFileName, FinalOrderFiles, AdditionalArgs);
@@ -4843,6 +4866,7 @@ namespace AutomationScripts
 								IncludedExtensions.Add(".ucas");
 								IncludedExtensions.Add(".utoc");
 								IncludedExtensions.Add(".uondemandtoc");
+								IncludedExtensions.Add(".umeta");
 							}
 							IEnumerable<string> PakFileSet = Directory.EnumerateFiles(ExistingPatchSearchPath, PakName + "-" + SC.FinalCookPlatform + "*.*");
 							foreach (string PakFilePath in PakFileSet)

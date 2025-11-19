@@ -197,32 +197,11 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 }
 
 
-inline void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId)
-{
-	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), ANSITEXTVIEW("FIoChunkId"));
-	Writer.AddString(ANSITEXTVIEW("$text"), LexToString(ChunkId));
-	Writer.EndObject();
-}
+UE_API void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId);
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FChunkMissingErrorContext);
-inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext& Ctx)
-{
-	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(DiscoveredCount: {DiscoveredCount}, MissingCount: {MissingCount}, MissingChunkIds: [{ChunkIds}])"));
-	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
-	Writer.AddInteger(ANSITEXTVIEW("DiscoveredCount"), Ctx.DiscoveredChunksCount);
-
-	Writer.BeginArray(ANSITEXTVIEW("ChunkIds"));
-	for (const auto& ChunkId : Ctx.ChunkIds)
-	{
-		SerializeForLog(Writer, ChunkId);
-	}
-	Writer.EndArray();
-	Writer.EndObject();
-}
+UE_API void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext& Ctx);
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FChunkHashMismatchErrorContext);
