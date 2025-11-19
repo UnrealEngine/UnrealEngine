@@ -30,7 +30,8 @@
 			"Name" : "ApvMedia",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostEngineInit",
-			"PlatformAllowList" : [ "Win64" ]
+			"PlatformAllowList" : [ "Win64" ],
+			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
 		}
 	]
 }
