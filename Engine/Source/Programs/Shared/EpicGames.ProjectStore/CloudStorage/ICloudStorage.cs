@@ -200,6 +200,11 @@ namespace EpicGames.ProjectStore
 		public bool BoostWorkers { get; set; }
 
 		/// <summary>
+		/// Set to increase memory used by workers when BoostWorkers is enabled to reduce disk pressure by buffering more in memory
+		/// </summary>
+		public bool BoostWorkerMemory { get; set; }
+
+		/// <summary>
 		/// Optional path to an utrace file, if specified Zen will output its utrace file here
 		/// </summary>
 		public FileReference? TraceFile { get; set; }
