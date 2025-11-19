@@ -311,10 +311,7 @@ void FChangelistService::UpdateCachedChangelistState()
 		PrintFilesAndShelvedFiles();
 	}
 
-	if(ChangeType != ETaskArea::None)
-	{
-		CLRefreshCallback.ExecuteIfBound(ChangeType);
-	}
+	CLRefreshCallback.ExecuteIfBound(ChangeType);
 }
 
 bool FChangelistService::AreCLDescriptionsIdentical() const
@@ -819,14 +816,16 @@ const TMap<FString, FString>& FChangelistService::GetOpenFilesInChangelists()
 
 void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete)
 {
-	check(OnComplete);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CheckShelfIsUpToDate);
 
 	TArray<FString> FilePathsOutOfDate;
 
 	if (GetOpenedFilesDepotPaths() != GetShelvedFilesDepotPaths())
 	{
-		OnComplete(false, MoveTemp(FilePathsOutOfDate));
+		if(OnComplete)
+		{
+			OnComplete(false, MoveTemp(FilePathsOutOfDate));
+		}
 		return;
 	}
 	
@@ -853,7 +852,11 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 			if (FilePathsOutOfDate.Num() == 0)
 			{
 				bIsShelfReady = true;
-				OnComplete(bIsShelfReady, MoveTemp(FilePathsOutOfDate));
+
+				if (OnComplete)
+				{
+					OnComplete(bIsShelfReady, MoveTemp(FilePathsOutOfDate));
+				}
 				return;
 			}
 		}
@@ -907,7 +910,10 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 					ServiceProvider->GetService<ICacheDataService>()->SetLastShelfKnownUpToDate(CLID, FDateTime::UtcNow());
 				}
 
-				OnComplete(bIsShelfReady, FilesWithChanges);
+				if (OnComplete)
+				{
+					OnComplete(bIsShelfReady, FilesWithChanges);
+				}
 				bDiffTaskRunning = false;
 			}));
 	}
@@ -941,7 +947,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 					DialogResult = FDialogFactory::ShowDialog(
 						TextTitle, 
 						TextDescription,
-						TArray<FString>{ TEXT("Re-shelve files"), TEXT("Cancel")},
+						TArray<FString>{ TEXT("Re-shelve files"), TEXT("I will reshelve in P4V")},
 						FSubmitToolUtils::BuildUserPrefCheckboxUI(FSubmitToolUserPrefs::Get()->bAutoStompShelf, FText::FromString(TEXT("Always stomp a shelf when it doesn't match local state, don't ask again"))));
 				}
 

@@ -902,6 +902,35 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 	}
 }
 
+void FModelInterface::OnChangelistRefresh(ETaskArea InChangeType)
+{
+	// If we're waiting for a shelf, check again here to detect same file number but different content when files were refreshed in P4V
+	if (!ChangelistService->IsShelfReady())
+	{
+		ChangelistService->CheckShelfIsUpToDate(nullptr);
+	}
+
+	if (InChangeType != ETaskArea::None)
+	{
+		if ((InChangeType & ETaskArea::Changelist) == ETaskArea::Changelist)
+		{
+			TagService->ParseCLDescription();
+		}
+
+		if ((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
+		{
+			FileRefreshedCallback.Broadcast();
+		}
+
+		if ((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
+		{
+			RefreshStateBasedOnFiles();
+		}
+
+		ValidationService->InvalidateForChanges(InChangeType);
+	}
+}
+
 
 void FModelInterface::RevertUnchangedAndSubmit()
 {

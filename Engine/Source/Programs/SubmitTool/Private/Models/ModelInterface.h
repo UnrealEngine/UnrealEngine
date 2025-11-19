@@ -179,6 +179,7 @@ public:
 
 	void RequestPreflight(bool bForceStart = false);
 	bool IsPreflightRequestInProgress() const										{ return PreflightService->IsRequestInProgress(); }
+	bool IsShelfReady() const														{ return ChangelistService->IsShelfReady(); }
 	bool IsPreflightQueued() const													{ return bPreflightQueued; }
 	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOG(LogSubmitTool, Log, TEXT("Requesting preflight information...")); }
 	const TUniquePtr<FPreflightList>& GetPreflightData()							{ return PreflightService->GetPreflightData(); }
@@ -246,26 +247,7 @@ public:
 
 private:	
 	const FSubmitToolParameters& Parameters;
-	void OnChangelistRefresh(ETaskArea InChangeType)
-	{
-		if((InChangeType & ETaskArea::Changelist) == ETaskArea::Changelist)
-		{
-			TagService->ParseCLDescription();
-		}
-
-		if((InChangeType & ETaskArea::LocalFiles) == ETaskArea::LocalFiles)
-		{
-			FileRefreshedCallback.Broadcast();		
-		}
-
-		if((InChangeType & (ETaskArea::LocalFiles | ETaskArea::ShelvedFiles)) != ETaskArea::None)
-		{
-			RefreshStateBasedOnFiles();
-		}
-
-
-		ValidationService->InvalidateForChanges(InChangeType);
-	}
+	void OnChangelistRefresh(ETaskArea InChangeType);
 	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();
 	void OnChangelistReady(bool bIsValid);

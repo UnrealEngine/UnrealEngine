@@ -561,7 +561,14 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								if (ModelInterface->IsPreflightRequestInProgress())
 								{
-									return FText::FromString(TEXT("Requesting..."));
+									if(ModelInterface->IsShelfReady())
+									{ 
+										return FText::FromString(TEXT("Requesting..."));
+									}
+									else
+									{ 
+										return FText::FromString(TEXT("Waiting for Perforce"));
+									}
 								}
 								else if (ModelInterface->IsPreflightQueued())
 								{
