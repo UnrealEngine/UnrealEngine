@@ -516,7 +516,8 @@
 #define UB_CB_MEMBER_NAME(           UBName,         MemberName) UBName##_##MemberName
 #define UB_CB_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 #define UB_CB_DEFINITION_END(        UBName                    ) }
-#define UB_CB_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END(UBName)
+#define UB_CB_FINALIZE(              UBName                    )
+#define UB_CB_FINALIZE_REG(          UBName, Register, Space   )
 #define UB_CB_MEMBER_ACCESS(         UBName,         MemberName) UBName##_##MemberName
 #define UB_CB_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) Prefix##UBName##_##MemberName
 
@@ -532,8 +533,9 @@
 	#define UB_CBO_DEFINITION_START_REG(  UBName, Register, Space   ) UB_CBO_DEFINITION_START(UBName)
 	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) MemberName
 	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) Prefix##MemberName
-	#define UB_CBO_DEFINITION_END(        UBName                    ) }; ConstantBuffer<UB_CBO_TYPE(UBName)> UBName;
-	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) }; ConstantBuffer<UB_CBO_TYPE(UBName)> UBName : register(b##Register, space##Space);
+	#define UB_CBO_DEFINITION_END(        UBName                    ) };
+	#define UB_CBO_FINALIZE(              UBName                    ) ConstantBuffer<UB_CBO_TYPE(UBName)> UBName;
+	#define UB_CBO_FINALIZE_REG(          UBName, Register, Space   ) ConstantBuffer<UB_CBO_TYPE(UBName)> UBName : register(b##Register, space##Space);
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UBName##.##MemberName
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UBName##.##Prefix##MemberName
 
@@ -548,7 +550,8 @@
 	#define UB_CBO_MEMBER_NAME(           UBName,         MemberName) UB_CB_MEMBER_NAME(UBName,MemberName)
 	#define UB_CBO_PREFIXED_MEMBER_NAME(  UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_NAME(UBName,Prefix,MemberName)
 	#define UB_CBO_DEFINITION_END(        UBName                    ) UB_CB_DEFINITION_END(UBName)
-	#define UB_CBO_DEFINITION_END_REG(    UBName, Register, Space   ) UB_CB_DEFINITION_END_REG(UBName,Register,Space)
+	#define UB_CBO_FINALIZE(              UBName                    ) UB_CB_FINALIZE(UBName)
+	#define UB_CBO_FINALIZE_REG(          UBName, Register, Space   ) UB_CB_FINALIZE_REG(UBName,Register,Space)
 	#define UB_CBO_MEMBER_ACCESS(         UBName,         MemberName) UB_CB_MEMBER_ACCESS(UBName,MemberName)
 	#define UB_CBO_PREFIXED_MEMBER_ACCESS(UBName, Prefix, MemberName) UB_CB_PREFIXED_MEMBER_ACCESS(UBName,Prefix,MemberName)
 

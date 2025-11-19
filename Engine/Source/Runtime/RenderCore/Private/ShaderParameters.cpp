@@ -133,11 +133,20 @@ struct FUniformBufferDecl
 	/** Members to place in the constant buffer. */
 	FStringBuilderBase ConstantBufferMembers;
 
+	/** Declarations of resource types. Used for all bindless scenarios. */
+	FStringBuilderBase ResourceDecls;
+
 	/** Members to place in the resource table. */
 	FStringBuilderBase ResourceMembers;
 
 	/** Remappings to apply in the UniformBuffer { } block */
 	FStringBuilderBase Remappings;
+
+	/** Getter functions for bindless member resource access. */
+	FStringBuilderBase BindlessResourceGetters;
+
+	/** Remappings to apply in the UniformBuffer { } block for when bindless UB access is enabled. */
+	FStringBuilderBase BindlessRemappings;
 };
 
 inline EShaderParameterType GetShaderParameterTypeFromMemberResourceType(EUniformBufferBaseType InMemberType)
@@ -208,6 +217,7 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 	uint32& HLSLBaseOffset)
 {
 	const TArray<FShaderParametersMetadata::FMember>& StructMembers = UniformBufferStruct.GetMembers();
+	const bool bBindlessAccessible = EnumHasAnyFlags(UniformBufferStruct.GetUsageFlags(), FShaderParametersMetadata::EUsageFlags::BindlessAccessible);
 
 	auto GenerateGlobalMemberName = [&GlobalPrefix](FTempParameterStringBuilder& Builder, const FShaderParametersMetadata::FMember& Member)
 	{
@@ -243,6 +253,42 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 			check(HLSLBaseOffset == AbsoluteMemberOffset);
 		}
 		HLSLBaseOffset = AbsoluteMemberOffset + HLSLMemberSize;
+	};
+
+	auto AddStructResource = [&Decl, bBindlessAccessible, &UniformBufferName, &GenerateStructMemberName, &GenerateGlobalMemberName](const FShaderParametersMetadata::FMember& Member, const TCHAR* ShaderType, FStringView GlobalName, EShaderParameterType ParameterType)
+	{
+		if (bBindlessAccessible)
+		{
+			// Converting UniformBuffer.Member into a function call without string reallocations:
+			//   The replacement code goes in *after* preprocessing, so we have to generate an actual function() call. At a minimum we have to cut 2 characters from "UniformBuffer.Member".
+			//   Removing the '.' gives us one character, the second one can be trimmed off of either the uniform buffer name or member name. We have to do this without causing collisions with other uniform buffers or members. 
+			//   If we want to keep things readable and not cut off _# array expansions, we should cut off the last letter of the uniform buffer name.
+
+			const FString TrimmedUBName(FStringView(UniformBufferName).LeftChop(1));
+
+			FTempParameterStringBuilder FullStructMemberName;
+			GenerateStructMemberName(FullStructMemberName, Member);
+
+			FTempParameterStringBuilder GlobalMemberName;
+			GenerateGlobalMemberName(GlobalMemberName, Member);
+
+			const TCHAR* LoadSuffix = GetShaderParameterTypeSuffix(ParameterType);
+
+			// Global getter functions with the shortened name.
+			Decl.BindlessResourceGetters.Appendf(
+				TEXT("UB_RES_SAFE_TYPE(%s,%s) %s%s() { return UB_CBO_LOAD_%s(%s,%s,%s); }\n"),
+				*UniformBufferName, *GlobalMemberName,
+				*TrimmedUBName, *GlobalMemberName,
+				LoadSuffix, *UniformBufferName, *UniformBufferName, *GlobalMemberName
+			);
+
+			// "UniformBuffer.Member" -> "UniformBuffeMember()"
+			Decl.BindlessRemappings.Appendf(
+				TEXT("%s.%s = %s%s();\n"),
+				*UniformBufferName, *FullStructMemberName,
+				*TrimmedUBName, *GlobalMemberName
+			);
+		}
 	};
 
 	auto AddRemapping = [&](const FShaderParametersMetadata::FMember& Member, const FTempParameterStringBuilder& GlobalName, EShaderParameterType ParameterType)
@@ -391,9 +437,11 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 			const EShaderParameterType ShaderParameterType = GetShaderParameterTypeFromMemberResourceType(Member.GetBaseType());
 			const TCHAR* MemberSuffix = GetShaderParameterTypeSuffix(ShaderParameterType);
 
+			Decl.ResourceDecls.Appendf(TEXT("UB_RES_DECL_%s(%s, %s, %s);\n"), MemberSuffix, Member.GetShaderType(), *UniformBufferName, *GlobalParameterName);
 			Decl.ResourceMembers.Appendf(TEXT("UB_RESOURCE_MEMBER_%s(%s, %s, %s);\n"), MemberSuffix, Member.GetShaderType(), *UniformBufferName, *GlobalParameterName);
 
 			AddRemapping(Member, GlobalParameterName, ShaderParameterType);
+			AddStructResource(Member, Member.GetShaderType(), GlobalParameterName, ShaderParameterType);
 		}
 	}
 }
@@ -408,6 +456,7 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 		uint32 HLSLBaseOffset = 0;
 		CreateHLSLUniformBufferStructMembersDeclaration(UniformBufferStruct, UniformBufferName, TEXT(""), TEXT(""), 0, Decl, HLSLBaseOffset);
 
+		const bool bBindlessAccessible = EnumHasAnyFlags(UniformBufferStruct.GetUsageFlags(), FShaderParametersMetadata::EUsageFlags::BindlessAccessible);
 		const bool bUseRegister = (UniformBufferSBLayout && UniformBufferSBLayout->RegisterSpace > 0);
 
 		// UB_CB_DEFINITION_START and UB_CB_DEFINITION_END both have variants that take the register + space specifiers, so use those when appropriate
@@ -415,25 +464,82 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 			? FString::Printf(TEXT("_REG(%s,%d,%d)"), UniformBufferName, UniformBufferSBLayout->CBVResourceIndex, UniformBufferSBLayout->RegisterSpace)
 			: FString::Printf(TEXT("(%s)"), UniformBufferName);
 
-		FString Result = FString::Printf(
-			TEXT("#pragma once\n")
+		FStringBuilderBase Builder;
+		Builder.Append(TEXT("#pragma once\n"));
+
+		// Type declarations are common between all UB generated code.
+		Builder.Append(Decl.ResourceDecls);
+
+		if (bBindlessAccessible)
+		{
+			Builder.Append(TEXT("#if !(UE_BINDLESS_ENABLED && SUPPORTS_BINDLESS_UNIFORM_BUFFER)\n"));
+		}
+
+		Builder.Appendf(
 			TEXT("UB_CB_DEFINITION_START%s\n")
 			TEXT("%s")
-			TEXT("UB_CB_DEFINITION_END%s\n")
-			TEXT("%s")
+			TEXT("UB_CB_DEFINITION_END(%s)\n")
+			TEXT("UB_CB_FINALIZE%s\n"),
+			*StartEndSuffix,
+			*Decl.ConstantBufferMembers,
+			UniformBufferName,
+			*StartEndSuffix
+		);
+
+		Builder.Append(Decl.ResourceMembers);
+		Builder.Appendf(
 			TEXT("UniformBuffer %s\n")
 			TEXT("{\n")
 			TEXT("%s")
 			TEXT("};\n"),
-			*StartEndSuffix,
-			*Decl.ConstantBufferMembers,
-			*StartEndSuffix,
-			*Decl.ResourceMembers,
 			UniformBufferName,
 			*Decl.Remappings
 		);
 
-		if (Decl.ResourceMembers.Len() == 0)
+		if (bBindlessAccessible)
+		{
+			Builder.Append(TEXT("#else\n"));
+
+			// Force all ConstantBuffer members to CBO syntax.
+			const FString CBOMembers = FString(*Decl.ConstantBufferMembers).Replace(TEXT("UB_CB_"), TEXT("UB_CBO_"), ESearchCase::CaseSensitive);
+
+			Builder.Appendf(
+				TEXT("UB_CBO_DEFINITION_START(%s)\n")
+				TEXT("%s")
+				TEXT("UB_CBO_DEFINITION_END(%s)\n"),
+				UniformBufferName,
+				*CBOMembers,
+				UniformBufferName
+			);
+
+			Builder.Appendf(
+				TEXT("UB_BINDLESS_DECL(UB_CBO_TYPE(%s), %s);\n"),
+				UniformBufferName,
+				UniformBufferName
+			);
+
+			Builder.Appendf(TEXT("static UB_CBO_TYPE(%s) %s;\n"),
+				UniformBufferName, UniformBufferName
+			);
+
+			Builder.Append(Decl.BindlessResourceGetters);
+
+			Builder.Appendf(
+				TEXT("UniformBuffer %s\n")
+				TEXT("{\n")
+				TEXT("%s")
+				TEXT("};\n"),
+				UniformBufferName,
+				*Decl.BindlessRemappings
+			);
+			Builder.Append(TEXT("#endif\n"));
+		}
+
+		Builder.Append(TEXT("\n"));
+
+		FString Result = *Builder;
+
+		if (Decl.ResourceMembers.Len() == 0 && !bBindlessAccessible)
 		{
 			return Result.Replace(TEXT("UB_CB_"), TEXT("UB_CBO_"), ESearchCase::CaseSensitive);
 		}

@@ -589,6 +589,11 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 	{
 		EnumAddFlags(LayoutInitializer.Flags, ERHIUniformBufferFlags::NeedsReflectedMembers);
 	}
+
+	if (EnumHasAnyFlags(UsageFlags, EUsageFlags::BindlessAccessible))
+	{
+		EnumAddFlags(LayoutInitializer.Flags, ERHIUniformBufferFlags::BindlessAccessible);
+	}
 	
 	if (StaticSlotName)
 	{
