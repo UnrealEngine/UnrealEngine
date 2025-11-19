@@ -41,6 +41,9 @@ public:
 	UPROPERTY(Transient)
 	TMap<FGuid, EExtendableNodeLOD> LastUserSetParentStateLOD;
 
+	UPROPERTY(Transient)
+	bool bShouldStoreParentExpansion = true;
+
 public:
 
 	float LeftSpacerSplitterValue = 0.025f;

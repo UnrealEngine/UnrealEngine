@@ -292,20 +292,32 @@ TSharedRef<SWidget> SParentStateExtensionNode::Construct_GenerateNodeBody(const 
 
 FReply SParentStateExtensionNode::HandleOnChangeLOD_Clicked()
 {
-	if (CurrentLOD == EExtendableNodeLOD::Collapsed)
+	if (ViewState.IsValid())
 	{
-		CurrentLOD = EExtendableNodeLOD::Minimal;
-	}
-	else if (CurrentLOD == EExtendableNodeLOD::Minimal)
-	{
-		CurrentLOD = EExtendableNodeLOD::Full;
-	}
-	else if (ensure(CurrentLOD == EExtendableNodeLOD::Full))
-	{
-		CurrentLOD = EExtendableNodeLOD::Collapsed;
-	}
+		// @TODO: Remove splitter references here once those become a feature toggle on cardinal extensions
+		UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+		UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
 
-	RegenerateWidgetForLOD(CurrentLOD);
+		if (CurrentLOD == EExtendableNodeLOD::Collapsed)
+		{
+			CurrentLOD = EExtendableNodeLOD::Minimal;
+		}
+		else if (CurrentLOD == EExtendableNodeLOD::Minimal)
+		{
+			CurrentLOD = EExtendableNodeLOD::Full;
+		}
+		else if (ensure(CurrentLOD == EExtendableNodeLOD::Full))
+		{
+			CurrentLOD = EExtendableNodeLOD::Collapsed;
+		}
+
+		if (StateCentricEditorData->bShouldStoreParentExpansion)
+		{
+			StateCentricEditorData->LastUserSetParentStateLOD.FindOrAdd(ViewState->ID) = CurrentLOD;
+		}
+
+		RegenerateWidgetForLOD(CurrentLOD);
+	}
 
 	return FReply::Handled();
 }

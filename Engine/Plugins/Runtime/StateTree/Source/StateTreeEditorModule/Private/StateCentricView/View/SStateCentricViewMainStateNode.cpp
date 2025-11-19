@@ -33,6 +33,16 @@ SStateCentricViewMainStateNode::~SStateCentricViewMainStateNode()
 	if (ViewModel)
 	{
 		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+
+		if (UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData()))
+		{
+			if (UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetExtension<UStateCentricViewEditorDataExtension>())
+			{
+				StateCentricEditorData->PerStateTreeUserSettings.OnNumParentsShownChanged.RemoveAll(this);
+				StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.RemoveAll(this);
+			}
+		}
+
 	}
 }
 
@@ -43,10 +53,21 @@ FName SStateCentricViewMainStateNode::GetNodeName() const
 
 void SStateCentricViewMainStateNode::Construct_InitializeNodePersistentPreLOD()
 {
+	UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+	UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
 	// Remove any prior bindings in case of issues with lifetime
-	ViewModel->GetOnSelectionChanged().RemoveAll(this);
+	{
+		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+
+		StateCentricEditorData->PerStateTreeUserSettings.OnNumParentsShownChanged.RemoveAll(this);
+		StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.RemoveAll(this);
+	}
 
 	ViewModel->GetOnSelectionChanged().AddSP(this, &SStateCentricViewMainStateNode::HandleOnSelectionChanged);
+
+	StateCentricEditorData->PerStateTreeUserSettings.OnNumParentsShownChanged.AddSP(this, &SStateCentricViewMainStateNode::HandleOnNumParentsShownChanged);
+	StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.AddSP(this, &SStateCentricViewMainStateNode::HandleOnParentHireachyLOD_Changed);
 }
 
 void SStateCentricViewMainStateNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD)
@@ -113,6 +134,7 @@ void SStateCentricViewMainStateNode::Construct_GenerateBuiltInExtensions(const E
 		// Parent state extensions at top
 		{
 			uint32 NumParentStateShown = 0;
+			uint32 NumParentsToShow = FStateCentricViewUtils::GetNumParentsToShow(ViewModel.ToSharedRef());
 
 			FScopedMainNodeLayoutInfo ScopedMainLayoutInfo = SetScopedMainNodeLayoutInfo()
 				.SetHAlign(HAlign_Fill)
@@ -122,10 +144,15 @@ void SStateCentricViewMainStateNode::Construct_GenerateBuiltInExtensions(const E
 
 			for (UStateTreeState* ParentState : ParentStates)
 			{
-				// @TODO: Read project settings and cull after N shown parents
+				if (NumParentsToShow == NumParentStateShown)
+				{
+					break;
+				}
+
+				TOptional<EExtendableNodeLOD> DesiredParentLOD = FStateCentricViewUtils::GetDesiredParentLOD(ViewModel.ToSharedRef(), ParentState);
 
 				TSharedRef<SWidget> ParentStateTopExtension = SNew(SParentStateExtensionNode, ViewModel.ToSharedRef(), ParentState)
-					.Config({ .InitialLOD = EExtendableNodeLOD::Minimal });
+					.Config({ .InitialLOD = DesiredParentLOD.Get(EExtendableNodeLOD::Minimal) });
 
 				AddExtension(ParentStateTopExtension)
 					.SetLocation(EExtensionLocation::Top)
@@ -251,8 +278,21 @@ TSharedRef<SWidget> SStateCentricViewMainStateNode::Construct_GenerateNodeBody(c
 
 void SStateCentricViewMainStateNode::HandleOnSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates)
 {
-	ViewState = ViewModel->GetLastSelectedState();
+	UStateTreeState* LastSelectedState = ViewModel->GetLastSelectedState();
+	if (ViewState != LastSelectedState)
+	{
+		ViewState = LastSelectedState;
+		RegenerateWidgetForLOD(CurrentLOD);
+	}
+}
 
+void SStateCentricViewMainStateNode::HandleOnParentHireachyLOD_Changed(TOptional<EExtendableNodeLOD> InLOD)
+{
+	RegenerateWidgetForLOD(CurrentLOD);
+}
+
+void SStateCentricViewMainStateNode::HandleOnNumParentsShownChanged(TOptional<uint32> InNumParentShown)
+{
 	RegenerateWidgetForLOD(CurrentLOD);
 }
 

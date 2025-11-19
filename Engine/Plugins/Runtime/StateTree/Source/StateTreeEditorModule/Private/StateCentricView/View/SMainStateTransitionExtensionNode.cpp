@@ -238,9 +238,8 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeBod
 	if (ViewState.IsValid())
 	{
 		TSubclassOf<UStateTreeSchema> SchemaClass = nullptr;
-		
-		// If compilation never passed. Then our outer statetree can be missing a schema.
-		if (const UStateTreeSchema* Schema = ViewModel->GetStateTree()->GetSchema())
+
+		if (const UStateTreeSchema* Schema = ViewModel->GetStateTreeSchema())
 		{
 			SchemaClass = Schema->GetClass();
 		}
@@ -300,6 +299,14 @@ FReply SMainStateTransitionExtensionNode::HandleOnCollapseClicked()
 
 FReply SMainStateTransitionExtensionNode::HandleOnAddTransitionClicked()
 {
+	if (ViewState.IsValid())
+	{
+		FStateTreeTransition DefaultTransition = {};
+		ViewState->AddTransition(DefaultTransition.Trigger, EStateTreeTransitionType::None);
+
+		// @TODO: Temp local LOD regen instead of listening to delegate
+		RegenerateWidgetForLOD(CurrentLOD);
+	}
 	return FReply::Handled();
 }
 

@@ -3,6 +3,7 @@
 #include "StateCentricView/View/StateCentricViewUtils.h"
 
 #include "StateCentricView/StateCentricViewSettings.h"
+#include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
 #include "StateCentricView/View/SStateTreeExtendableNode.h"
 #include "StateCentricView/View/STransitionNode.h"
 #include "StateTreeEditorStyle.h"
@@ -248,6 +249,36 @@ void FStateCentricViewUtils::AddChildStateFootnoteExtensions(const EExtendableNo
 			.SetPadding(FMargin(0.0, 0.0, 0.0, 4.0))
 			.SetAutoSize();
 	}
+}
+
+TOptional<EExtendableNodeLOD> FStateCentricViewUtils::GetDesiredParentLOD(TSharedRef<FStateTreeViewModel> ViewModel, TNotNull<UStateTreeState*> ParentState)
+{
+	UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+	UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
+	TOptional<EExtendableNodeLOD> PerUserSettingsParentLOD = UStateCentricViewPerUserSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).GetParentHireachyLOD();
+	TOptional<EExtendableNodeLOD> PerStateTreeParentLOD = StateCentricEditorData->PerStateTreeUserSettings.GetParentHireachyLOD();
+
+	if (EExtendableNodeLOD* LastUserSetParentLOD = StateCentricEditorData->LastUserSetParentStateLOD.Find(ParentState->ID))
+	{
+		return *LastUserSetParentLOD;
+	}
+
+	return PerStateTreeParentLOD ? PerStateTreeParentLOD : PerUserSettingsParentLOD;
+}
+
+uint32 FStateCentricViewUtils::GetNumParentsToShow(TSharedRef<FStateTreeViewModel> ViewModel)
+{
+	UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData());
+	UStateCentricViewEditorDataExtension* StateCentricEditorData = EditorData->GetOrCreateExtension<UStateCentricViewEditorDataExtension>();
+
+	uint32 GlobalNumParentsToShow = UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).MaxNumParentsToShow;
+	TOptional<uint32> UserNumParentsToShow = UStateCentricViewPerUserSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).GetNumParentsShown();
+
+	uint32 SettingsNumParentsToShow = UserNumParentsToShow.Get(GlobalNumParentsToShow);
+	TOptional<uint32> PerStateTreeNumParentsToShow = StateCentricEditorData->PerStateTreeUserSettings.GetNumParentsShown();
+
+	return PerStateTreeNumParentsToShow.Get(SettingsNumParentsToShow);
 }
 
 TSharedPtr<FDeferredCleanupSlateBrush> FStateCentricViewUtils::MakeStateHalfTopOutline(TSharedRef<FStateTreeViewModel> ViewModel, TNotNull<const UStateTreeState*> State)

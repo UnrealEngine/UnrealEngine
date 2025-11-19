@@ -188,6 +188,14 @@ TSharedRef<SWidget> SParentStateTransitionExtensionNode::Construct_GenerateNodeB
 
 FReply SParentStateTransitionExtensionNode::HandleOnAddTransitionClicked()
 {
+	if (ViewState.IsValid())
+	{
+		FStateTreeTransition DefaultTransition = {};
+		ViewState->AddTransition(DefaultTransition.Trigger, EStateTreeTransitionType::None);
+
+		// @TODO: Temp local LOD regen instead of listening to delegate
+		RegenerateWidgetForLOD(CurrentLOD);
+	}
 	return FReply::Handled();
 }
 

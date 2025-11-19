@@ -12,6 +12,7 @@
 #define UE_API STATETREEEDITORMODULE_API
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateCentricViewLOD_Changed, TOptional<EExtendableNodeLOD> /*InLOD*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateCentricViewIntValue_Changed, TOptional<uint32> /*InValue*/);
 
 /**
  * Experimental. Settings per user. This exists locally per user per schema. But also per state tree.
@@ -30,7 +31,7 @@ public:
 private:
 
 	/** Amount of info to show for every parent state in the hierachy. */
-	UPROPERTY(EditAnywhere, Category="Layout", Config, meta = (ValidEnumValues = "Minimal, Medium, Full"))
+	UPROPERTY(EditAnywhere, Category="Layout", Config, meta = (ValidEnumValues = "Collapsed, Minimal, Full"))
 	TOptional<EExtendableNodeLOD> ParentHireachyLOD = {};
 
 	/** Amount of info to show for incoming transitions to this state. */
@@ -47,6 +48,11 @@ private:
 
 public:
 
+	UE_API TOptional<EExtendableNodeLOD> GetParentHireachyLOD() const
+	{
+		return ParentHireachyLOD;
+	}
+
 	UE_API TOptional<EExtendableNodeLOD> GetInTransitionLOD() const
 	{
 		return InTransitionViewLOD;
@@ -57,25 +63,66 @@ public:
 		return OutTransitionLOD;
 	}
 
+	UE_API TOptional<uint32> GetNumParentsShown() const
+	{
+		return NumParentsShown;
+	}
+
+	UE_API void SetParentHireachyLOD(TOptional<EExtendableNodeLOD> InLOD)
+	{
+		ensure(!InLOD
+			|| InLOD.GetValue() == EExtendableNodeLOD::Collapsed
+			|| InLOD.GetValue() == EExtendableNodeLOD::Minimal
+			|| InLOD.GetValue() == EExtendableNodeLOD::Full);
+
+		ParentHireachyLOD = InLOD;
+		OnParentHireachyLOD_Changed.Broadcast(ParentHireachyLOD);
+	}
+
 	UE_API void SetInTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
 	{
+		ensure(!InLOD
+			|| InLOD.GetValue() == EExtendableNodeLOD::Hidden
+			|| InLOD.GetValue() == EExtendableNodeLOD::Minimal
+			|| InLOD.GetValue() == EExtendableNodeLOD::Full);
+
 		InTransitionViewLOD = InLOD;
 		OnInTransitionViewLOD_Changed.Broadcast(InTransitionViewLOD);
 	}
 
 	UE_API void SetOutTransitionLOD(TOptional<EExtendableNodeLOD> InLOD)
 	{
+		ensure(!InLOD
+			|| InLOD.GetValue() == EExtendableNodeLOD::Hidden
+			|| InLOD.GetValue() == EExtendableNodeLOD::Minimal
+			|| InLOD.GetValue() == EExtendableNodeLOD::Full);
+
 		OutTransitionLOD = InLOD;
 		OnOutTransitionViewLOD_Changed.Broadcast(OutTransitionLOD);
 	}
 
+	UE_API void SetNumParentsShown(TOptional<uint32> InNumParentShown)
+	{
+		if (NumParentsShown != InNumParentShown)
+		{
+			NumParentsShown = InNumParentShown;
+			OnNumParentsShownChanged.Broadcast(NumParentsShown);
+		}
+	}
+
 public:
+
+	/** Callback whenever default parent hierarchy LOD changed. */
+	FOnStateCentricViewLOD_Changed OnParentHireachyLOD_Changed;
 
 	/** Callback whenever the LOD for 'In' transition view has changed. */
 	FOnStateCentricViewLOD_Changed OnInTransitionViewLOD_Changed;
 
 	/** Callback whenever the LOD for 'Out' transition view has changed. */
 	FOnStateCentricViewLOD_Changed OnOutTransitionViewLOD_Changed;
+
+	/** Callback whenever num parents shown has changed. */
+	FOnStateCentricViewIntValue_Changed OnNumParentsShownChanged;
 };
 
 
@@ -100,6 +147,18 @@ public:
 	UE_API static UStateCentricViewPerUserSettings& GetMutable()
 	{
 		return *GetMutableDefault<UStateCentricViewPerUserSettings>();
+	}
+
+	UE_API static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const FStateTreeViewModel* ViewModel);
+
+	UE_API static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
+	{
+		if (const FStateCentricViewPerUserSetting* SchemaSettings = UStateCentricViewPerUserSettings::Get().PerSchemaSettings.Find(InSchema))
+		{
+			return *SchemaSettings;
+		}
+
+		return UStateCentricViewPerUserSettings::Get().PerSchemaSettings[UStateTreeSchema::StaticClass()];
 	}
 
 public:

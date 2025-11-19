@@ -25,6 +25,7 @@
 // @TODO: Dependency onto state centric to enable view toggling. 
 // Long term plan is to have this in a separate tab.
 #include "StateCentricView/StateCentricViewSettings.h"
+#include "StateCentricView/View/SStateCentricToolbar.h"
 #include "StateCentricView/View/SStateCentricViewMainStateNode.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
@@ -197,16 +198,27 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 			+SSplitter::Slot()
 			.Value(0.85f)
 			[
-				SNew(SScrollBox)
-				.Orientation(Orient_Vertical)
-				+ SScrollBox::Slot()
-				.FillSize(1.0f)
+				SNew(SSplitter)
+				.Orientation(EOrientation::Orient_Vertical)
+				+ SSplitter::Slot()
+				.SizeRule(SSplitter::ESizeRule::SizeToContent)
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
-					.Padding(FMargin(2.0, 4.0))
+					SNew(UE::StateTree::Editor::StateCentricView::SStateCentricToolbar, InStateTreeViewModel)
+				]
+				+ SSplitter::Slot()
+				.Value(1.0f)
+				[
+					SNew(SScrollBox)
+					.Orientation(Orient_Vertical)
+					+ SScrollBox::Slot()
+					.FillSize(1.0f)
 					[
-						SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, InStateTreeViewModel, StateCentricViewState)
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+						.Padding(FMargin(2.0, 4.0))
+						[
+							SNew(UE::StateTree::Editor::StateCentricView::SStateCentricViewMainStateNode, InStateTreeViewModel, StateCentricViewState)
+						]
 					]
 				]
 			]

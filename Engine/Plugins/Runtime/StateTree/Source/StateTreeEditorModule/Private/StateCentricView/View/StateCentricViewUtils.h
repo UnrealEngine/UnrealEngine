@@ -44,6 +44,12 @@ struct FStateCentricViewUtils
 		, TNotNull<SStateTreeExtendableNode*> InSourceNode
 		, TArray<TSharedPtr<FDeferredCleanupSlateBrush>>& OutSlateBrushResouces);
 
+	/** Gets desired parent LOD based on various settings */
+	static TOptional<EExtendableNodeLOD> GetDesiredParentLOD(TSharedRef<FStateTreeViewModel> ViewModel, TNotNull<UStateTreeState*> ParentState);
+
+	/** Gets number of parents to show */
+	static uint32 GetNumParentsToShow(TSharedRef<FStateTreeViewModel> ViewModel);
+
 	/** Helpers to get brushes based on if state is parent / leaf w/ appropriate colors */
 	[[nodiscard]] static TSharedPtr<FDeferredCleanupSlateBrush> MakeStateHalfTopOutline(TSharedRef<FStateTreeViewModel> ViewModel, TNotNull<const UStateTreeState*> State);
 	[[nodiscard]] static TSharedPtr<FDeferredCleanupSlateBrush> MakeStateHalfTopOutlineMuted(TSharedRef<FStateTreeViewModel> ViewModel, TNotNull<const UStateTreeState*> State);

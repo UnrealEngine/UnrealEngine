@@ -43,6 +43,12 @@ protected:
 	/** Callback whenever selected state changes. */
 	void HandleOnSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates);
 
+	/** Callback whenever parent state exapnsion changes */
+	void HandleOnParentHireachyLOD_Changed(TOptional<EExtendableNodeLOD> InLOD);
+
+	/** Callback whenever num parents shown changes */
+	void HandleOnNumParentsShownChanged(TOptional<uint32> InNumParentShown);
+
 private:
 
 	TArray<TSharedPtr<FDeferredCleanupSlateBrush>> ChildStateBrushes;

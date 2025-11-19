@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateCentricView/StateCentricViewPerUserSettings.h"
+#include "StateTreeEditorData.h"
+#include "StateTreeViewModel.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateCentricViewPerUserSettings)
 
@@ -13,6 +15,23 @@ UStateCentricViewPerUserSettings::UStateCentricViewPerUserSettings()
 	// @TODO: Feedback here was 2 in passing, but that seems super low.
 	DefaultPerUserSettings.NumParentsShown = 4; 
 	PerSchemaSettings.Emplace(UStateTreeSchema::StaticClass(), DefaultPerUserSettings);
+}
+
+const FStateCentricViewPerUserSetting& UStateCentricViewPerUserSettings::GetSchemaSettingsDefaultFallback(const FStateTreeViewModel* ViewModel)
+{
+	if (ViewModel)
+	{
+		if (const UStateTree* StateTree = ViewModel->GetStateTree())
+		{
+			if (const UStateTreeSchema* Schema = StateTree->GetSchema())
+			{
+				const TSubclassOf<UStateTreeSchema> SchemaClass = Schema->GetClass();
+				return UStateCentricViewPerUserSettings::GetSchemaSettingsDefaultFallback(SchemaClass);
+			}
+		}
+	}
+
+	return UStateCentricViewPerUserSettings::Get().PerSchemaSettings[UStateTreeSchema::StaticClass()];
 }
 
 #if WITH_EDITOR

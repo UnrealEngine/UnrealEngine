@@ -437,6 +437,16 @@ const UStateTreeEditorData* FStateTreeViewModel::GetStateTreeEditorData() const
 	return TreeDataWeak.Get();
 }
 
+const UStateTreeSchema* FStateTreeViewModel::GetStateTreeSchema() const
+{
+	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		return TreeData->Schema;
+	}
+
+	return nullptr;
+}
+
 const UStateTreeState* FStateTreeViewModel::GetStateByID(const FGuid StateID) const
 {
 	if (const UStateTreeEditorData* TreeData = TreeDataWeak.Get())

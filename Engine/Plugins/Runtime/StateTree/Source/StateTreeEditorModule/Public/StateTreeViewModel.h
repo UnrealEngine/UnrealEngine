@@ -19,6 +19,7 @@ struct FStateTreeTransition;
 class FMenuBuilder;
 class UStateTree;
 class UStateTreeEditorData;
+class UStateTreeSchema;
 class UStateTreeState;
 
 enum class ECheckBoxState : uint8;
@@ -101,6 +102,7 @@ public:
 	UE_API const UStateTree* GetStateTree() const;
 
 	UE_API const UStateTreeEditorData* GetStateTreeEditorData() const;
+	UE_API const UStateTreeSchema* GetStateTreeSchema() const;
 
 	UE_API const UStateTreeState* GetStateByID(const FGuid StateID) const;
 	UE_API UStateTreeState* GetMutableStateByID(const FGuid StateID) const;
