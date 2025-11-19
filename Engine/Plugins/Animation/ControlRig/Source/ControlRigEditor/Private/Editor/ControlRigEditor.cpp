@@ -4189,36 +4189,19 @@ const TArray<FRigDirectManipulationTarget> FControlRigBaseEditor::GetDirectManip
 
 const TArray<TSharedPtr<FString>>& FControlRigBaseEditor::GetDirectManipulationTargetTextList() const
 {
-	if(DirectManipulationTextList.IsEmpty())
-	{
-		const TArray<FRigDirectManipulationTarget> Targets = GetDirectManipulationTargets();
-		for(const FRigDirectManipulationTarget& Target : Targets)
-		{
-			DirectManipulationTextList.Emplace(new FString(Target.Name));
-		}
-	}
 	return DirectManipulationTextList;
 }
 
 void FControlRigBaseEditor::RefreshDirectManipulationTextList()
 {
-	const TWeakPtr<FControlRigBaseEditor> WeakThis = SharedRef();
-	const TWeakPtr<SComboBox<TSharedPtr<FString>>> WeakDirectManipulationCombo = DirectManipulationCombo;
-	ExecuteOnGameThread(UE_SOURCE_LOCATION,
-		[WeakThis, WeakDirectManipulationCombo]()
-		{
-			const TSharedPtr<FControlRigBaseEditor> SharedThis = WeakThis.IsValid() ? WeakThis.Pin() : nullptr;
-			const TSharedPtr<SComboBox<TSharedPtr<FString>>> SharedDirectManipulationCombo = WeakDirectManipulationCombo.IsValid() ? WeakDirectManipulationCombo.Pin() : nullptr;
-
-			if (SharedThis.IsValid() &&
-				SharedDirectManipulationCombo.IsValid())
-			{
-				SharedThis->DirectManipulationTextList.Reset();
-				SharedThis->GetDirectManipulationTargetTextList();
-
-				SharedDirectManipulationCombo->RefreshOptions();
-			}
-		});
+	DirectManipulationTextList.Reset();
+	for(const FRigDirectManipulationTarget& Target : GetDirectManipulationTargets())
+	{
+		DirectManipulationTextList.Emplace(new FString(Target.Name));
+	}
+	
+	DirectManipulationCombo->ClearSelection();
+	DirectManipulationCombo->RefreshOptions();
 }
 
 EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
