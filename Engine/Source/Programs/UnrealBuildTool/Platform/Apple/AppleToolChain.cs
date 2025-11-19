@@ -40,10 +40,10 @@ namespace UnrealBuildTool
 
 			protected override Version QueryClangVersion()
 			{
-				// get the clang version from the clang -v
-				Version AppleVersion = base.QueryClangVersion();
+				// base Apple clang version against known toolchain version included with Xcode.
+				Version AppleVersion = new Version(ApplePlatformSDK.InstalledXcodeVersion.Value ?? "0.0");
 
-					// now look up this version in mappings
+				// now look up this version in mappings
 				for (int MappingIndex = AppleVersionToLLVMVersion.Length - 1; MappingIndex >= 0; MappingIndex--)
 				{
 					if (AppleVersion >= AppleVersionToLLVMVersion[MappingIndex].Item1)
