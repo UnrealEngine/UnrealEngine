@@ -729,6 +729,7 @@ private:
 	/** Helper functions for the quality level node display toggling */
 	void SetQualityPreview(EMaterialQualityLevel::Type NewQuality);
 	bool IsQualityPreviewChecked(EMaterialQualityLevel::Type TestQuality);
+	EMaterialQualityLevel::Type GetQualityPreviewLevel() const;
 
 	/** Helper functions for the feature level node display toggling */
 	void SetFeaturePreview(ERHIFeatureLevel::Type NewFeatureLevel);
@@ -1152,4 +1153,7 @@ private:
 	/** Delegate handles for FWorldDelegates registrations. */
 	FDelegateHandle OnWorldCleanupDelegateHandle;
 	FDelegateHandle OnPostWorldCleanupDelegateHandle;
+
+	/** The text for the number of shaders in the material. */
+	TSharedPtr<STextBlock> NumShadersText;
 };

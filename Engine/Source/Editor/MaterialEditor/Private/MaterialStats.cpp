@@ -106,7 +106,7 @@ void FShaderPlatformSettings::OnShaderViewComboSelectionChanged(TSharedPtr<FMate
 	}
 }
 
-FText FShaderPlatformSettings::GetShaderCode(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+FText FShaderPlatformSettings::GetShaderCodeText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
 	if (PlatformData[QualityType].Instances.IsEmpty())
 	{
@@ -150,6 +150,42 @@ FText FShaderPlatformSettings::GetShaderCode(const EMaterialQualityLevel::Type Q
 	}
 
 	return Instance.ShaderCode;
+}
+
+FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+{
+	if (PlatformData[QualityType].Instances.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	check(InstanceIndex >= 0 && InstanceIndex < PlatformData[QualityType].Instances.Num());
+
+	int TotalShadersForMaterial = 0;
+
+	if (FMaterialResource* Resource = PlatformData[QualityType].Instances[InstanceIndex].MaterialResourcesStats)
+	{
+		FPlatformTypeLayoutParameters LayoutParams;
+		LayoutParams.InitializeForPlatform(nullptr);
+
+		TArray<FDebugShaderTypeInfo> OutShaderInfo;
+		Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
+
+		for (const FDebugShaderTypeInfo& ShaderInfo : OutShaderInfo)
+		{
+			TotalShadersForMaterial += ShaderInfo.ShaderTypes.Num();
+
+			for (const FDebugShaderPipelineInfo& PipelineInfo : ShaderInfo.Pipelines)
+			{
+				TotalShadersForMaterial += PipelineInfo.ShaderTypes.Num();
+			}
+		}
+	}
+
+	return FText::Format(
+		NSLOCTEXT("MaterialEditor", "NumShadersText", "Shaders: {0}"),
+		TotalShadersForMaterial
+	);
 }
 
 /** returns all shaders' stats concatenated together*/
@@ -782,15 +818,26 @@ TSharedPtr<FShaderPlatformSettings> FMaterialStats::GetPlatformSettings(const FN
 	return GetPlatformSettings(PlatformID);
 }
 
-FText FMaterialStats::GetShaderCode(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+FText FMaterialStats::GetShaderCodeText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
 {
 	auto* Entry = ShaderPlatformStatsDB.Find(PlatformID);
 	if (Entry == nullptr)
 	{
-		return FText::FromString(TEXT("Shader code compiling or not available!"));
+		return NSLOCTEXT("MaterialStats", "ShaderStatsNotAvailableMsg", "Shader code compiling or not available!");
 	}
 
-	return (*Entry)->GetShaderCode(QualityType, InstanceIndex);
+	return (*Entry)->GetShaderCodeText(QualityType, InstanceIndex);
+}
+
+FText FMaterialStats::GetShaderCountText(const EShaderPlatform PlatformID, const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex)
+{
+	auto* Entry = ShaderPlatformStatsDB.Find(PlatformID);
+	if (Entry == nullptr)
+	{
+		return NSLOCTEXT("MaterialStats", "ShaderCountNotAvailableMsg", "Shader count not available!");
+	}
+
+	return (*Entry)->GetShaderCountText(QualityType, InstanceIndex);
 }
 
 FString FMaterialStats::GetShadersStats() const
@@ -1273,7 +1320,7 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 							auto StatsPtr = MaterialStats.Pin();
 							if (StatsPtr.IsValid())
 							{
-								return StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
+								return StatsPtr->GetShaderCodeText(PlatformID, QualityLevel, InstanceIndex);
 							}
 							return FText::FromString(TEXT("Error reading shader code!"));
 						},
@@ -1281,7 +1328,7 @@ void FMaterialStats::BuildViewShaderCodeMenus()
 							auto StatsPtr = MaterialStats.Pin();
 							if (StatsPtr.IsValid())
 							{
-								FText ShaderCode = StatsPtr->GetShaderCode(PlatformID, QualityLevel, InstanceIndex);
+								FText ShaderCode = StatsPtr->GetShaderCodeText(PlatformID, QualityLevel, InstanceIndex);
 								FPlatformApplicationMisc::ClipboardCopy(*ShaderCode.ToString());
 								return FReply::Handled();
 							}

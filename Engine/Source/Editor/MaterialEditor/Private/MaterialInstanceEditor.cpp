@@ -65,6 +65,7 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Notifications/SNotificationBackground.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SMaterialEditorSubstrateWidget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -78,7 +79,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMaterialInstanceEditor, Log, All);
 static TAutoConsoleVariable<bool> CVarEnableTextureValidationInMaterialInstanceEditor(
 	TEXT("r.MaterialEditor.EnableTextureValidation"),
 	true,
-	TEXT("Enables expensive texture validation in the material instance editor.  On by default.  Disable this to improve performance when changing texture paramters on large materials."),
+	TEXT("Enables expensive texture validation in the material instance editor.  On by default.  Disable this to improve performance when changing texture parameters on large materials."),
 	ECVF_Default
 );
 
@@ -1045,6 +1046,23 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_Preview( const FSpawnTabA
 			[
 				PreviewUIViewport.ToSharedRef()
 			]
+			+ SOverlay::Slot()
+			.Padding(8)
+			.VAlign(VAlign_Bottom)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SNotificationBackground)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.Padding(6.f)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SAssignNew(NumShadersPillText, STextBlock)
+					]
+				]
+			]
 		];
 
 	PreviewVC->OnAddedToTab( SpawnedTab );
@@ -1674,6 +1692,19 @@ void FMaterialInstanceEditor::Tick(float DeltaTime)
 {
 	MaterialStatsManager->SetMaterial(MaterialEditorInstance->SourceInstance);
 	MaterialStatsManager->Update();
+
+	if (NumShadersPillText.IsValid())
+	{
+		// Update the Num Shaders text in the viewport.
+		if (MaterialEditorInstance->SourceInstance->bHasStaticPermutationResource)
+		{
+			NumShadersPillText->SetText(MaterialStatsManager->GetShaderCountText(GMaxRHIShaderPlatform, GetCachedScalabilityCVars().MaterialQualityLevel, 0));
+		}
+		else
+		{
+			NumShadersPillText->SetText(NSLOCTEXT("MaterialInstanceEditor", "NumShadersText", "Shaders: 0"));
+		}
+	}
 }
 
 TStatId FMaterialInstanceEditor::GetStatId() const

@@ -282,7 +282,6 @@ private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 
-	/** */
 	UMaterialFunctionInstance*	MaterialFunctionOriginal;
 	UMaterialFunctionInstance*	MaterialFunctionInstance;
 	UMaterial*					FunctionMaterialProxy; 
@@ -290,4 +289,7 @@ private:
 
 	/** Object used as material statistics manager */
 	TSharedPtr<class FMaterialStats> MaterialStatsManager;
+
+	/** The text for the number of shaders in the material. */
+	TSharedPtr<STextBlock> NumShadersPillText;
 };

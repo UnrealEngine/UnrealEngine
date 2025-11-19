@@ -16,6 +16,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Notifications/SNotificationBackground.h"
 #include "Styling/AppStyle.h"
 #include "EdGraph/EdGraph.h"
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
@@ -1567,6 +1568,11 @@ void FMaterialEditor::SetQualityPreview(EMaterialQualityLevel::Type NewQuality)
 bool FMaterialEditor::IsQualityPreviewChecked(EMaterialQualityLevel::Type TestQuality)
 {
 	return NodeQualityLevel == TestQuality;
+}
+
+EMaterialQualityLevel::Type FMaterialEditor::GetQualityPreviewLevel() const
+{
+	return NodeQualityLevel == EMaterialQualityLevel::Num ? GetCachedScalabilityCVars().MaterialQualityLevel : NodeQualityLevel;
 }
 
 void FMaterialEditor::SetFeaturePreview(ERHIFeatureLevel::Type NewFeatureLevel)
@@ -3132,6 +3138,12 @@ void FMaterialEditor::UpdateMaterialPlatformStats()
 	// extract material stats
 	MaterialStatsManager->SetMaterial(MaterialForStats, bStatsFromPreviewMaterial ? DerivedMaterialInstances : OriginalDerivedMaterialInstances);
 	MaterialStatsManager->Update();
+
+	// Update the num shaders UI
+	if (NumShadersText.IsValid())
+	{
+		NumShadersText->SetText(MaterialStatsManager->GetShaderCountText(GMaxRHIShaderPlatform, GetQualityPreviewLevel(), 0));
+	}
 
 	// check if any derived instances fail, if so show the window
 	if (MaterialStatsManager->AnyNewCompilationErrors(1))
@@ -5455,7 +5467,26 @@ TSharedRef<SDockTab> FMaterialEditor::SpawnTab_Preview(const FSpawnTabArgs& Args
 			[
 				PreviewUIViewport.ToSharedRef()
 			]
+			+ SOverlay::Slot()
+			.Padding(8)
+			.VAlign(VAlign_Bottom)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SNotificationBackground)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.Padding(6.f)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SAssignNew(NumShadersText, STextBlock)
+					]
+				]
+			]
 		];
+
+	NumShadersText->SetVisibility(MaterialFunction ? EVisibility::Collapsed : EVisibility::Visible);
 
 	PreviewViewport->OnAddedToTab( SpawnedTab );
 
