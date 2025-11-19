@@ -809,6 +809,11 @@ bool FControlRigEditorModule::AssetsPublicFunctionsAllowed(const FAssetData& InA
 	return IControlRigEditorModule::AssetsPublicFunctionsAllowed(InAssetData);
 }
 
+UClass* FControlRigEditorModule::GetRigVMLegacyBlueprintClass() const
+{
+	return UControlRigBlueprint::StaticClass();
+}
+
 void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost* RigVMClientHost, URigVMNode* InNode, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
     // Add direct manipulation context menu entries

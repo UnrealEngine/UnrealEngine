@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMBlueprintLegacy.h"
 #include "RigVMEditorAsset.h"
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
@@ -153,7 +154,7 @@ public:
 protected:
 
 	UE_API bool IsRigVMEditorModuleBase() const;
-	virtual UClass* GetRigVMLegacyBlueprintClass() const { return URigVMEditorAssetInterface::StaticClass(); }
+	virtual UClass* GetRigVMLegacyBlueprintClass() const { return URigVMBlueprint::StaticClass(); }
 	virtual UClass* GetRigVMAssetClass() const { return URigVMEditorAssetInterface::StaticClass(); }
 	virtual UClass* GetRigVMEdGraphSchemaClass() const { return URigVMEdGraphSchema::StaticClass(); }
 	virtual UScriptStruct* GetRigVMExecuteContextStruct() const { return FRigVMExecuteContext::StaticStruct(); }
