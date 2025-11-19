@@ -371,7 +371,7 @@ void VolumeGenerateLightSamplesCS(
 				LightSample.Weight = CandidateLightSample.Weight;
 
 				FVolumeLightSampleRay VolumeLightSampleRay = InitVolumeLightSampleRay();
-				VolumeLightSampleRay.bCompleted = false;
+				VolumeLightSampleRay.bCompleted = true;
 
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
