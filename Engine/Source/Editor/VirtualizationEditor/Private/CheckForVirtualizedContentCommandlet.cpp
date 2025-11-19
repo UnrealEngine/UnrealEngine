@@ -30,7 +30,8 @@ int32 UCheckForVirtualizedContentCommandlet::Main(const FString& Params)
 
 	TArray<FString> DirectoriesToCheck;
 
-	int32 UnknownSwitch = 0;
+	bool bInputProvided = false;
+
 	for (const FString& Switch : Switches)
 	{
 		FString InputPath;
@@ -38,22 +39,25 @@ int32 UCheckForVirtualizedContentCommandlet::Main(const FString& Params)
 		if (Switch == TEXT("CheckEngine"))
 		{
 			bNoVAContentInEngine = true;
+			bInputProvided = true;
 		}
 		else if (Switch == TEXT("CheckProject"))
 		{
 			bNoVAContentInProject = true;
+			bInputProvided = true;
 		}
 		else if (FParse::Value(*Switch, TEXT("CheckDir="), InputPath))
 		{
 			InputPath.ParseIntoArray(DirectoriesToCheck, TEXT("+"), true);
+			bInputProvided = true;
 		}
-		else
+		else if (Switch == TEXT("OutputPaths"))
 		{
-			UnknownSwitch++;
+			bOutputPackageNames = false;
 		}
 	}
 
-	if (UnknownSwitch == Switches.Num())
+	if (bInputProvided == false)
 	{
 		UE_LOG(LogVirtualization, Error, TEXT("No input was provided for the commandlet. Use '-CheckEngine', '-CheckProject' or '-CheckDir=...'"));
 		return 2;
@@ -129,13 +133,20 @@ TArray<FString> UCheckForVirtualizedContentCommandlet::FindVirtualizedPackages(c
 			if (NumVirtualizedPayloads > 0)
 			{
 				FString PackageName;
-				if (FPackageName::TryConvertFilenameToLongPackageName(Path, PackageName))
+				if (bOutputPackageNames && FPackageName::TryConvertFilenameToLongPackageName(Path, PackageName))
 				{
 					VirtualizedPackages.Emplace(MoveTemp(PackageName));
 				}
 				else
 				{
-					VirtualizedPackages.Add(Path);
+					if (FPaths::IsRelative(Path))
+					{
+						VirtualizedPackages.Add(FPaths::ConvertRelativePathToFull(Path));
+					}
+					else
+					{
+						VirtualizedPackages.Add(Path);
+					}
 				}
 
 			}

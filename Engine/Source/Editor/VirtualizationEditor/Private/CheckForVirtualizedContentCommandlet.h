@@ -18,6 +18,8 @@
  * more than one path)
  *     Checks packages in the given directory and all subdirectories
  * any or all of which can be passed to the commandlet.
+ * -OutputPaths
+ *     Report virtualized packages by path rather than package name.
  *
  * If virtualized payloads are found then the package path (or file path if CheckDir
  * indicates a directory that is not currently mounted by the project) is logged
@@ -47,5 +49,7 @@ private:
 
 	bool TryValidateContent(const TCHAR* DebugName, const TArray<FString>& Packages);
 	bool TryValidateDirectory(const FString& Directory);
+
+	bool bOutputPackageNames = true;
 
 };
