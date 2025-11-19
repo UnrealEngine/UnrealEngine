@@ -664,9 +664,11 @@ private:
 		// the wrong sound then we need a state change. If the audio playback time is significantly out of sync 
 		// with the desired time then we need a state change.
 		const EAudioComponentPlayState AudioComponentPlayState = AudioComponent.GetPlayState();
-		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying();
+		const bool bAudioComponentIsPaused = (AudioComponentPlayState == EAudioComponentPlayState::Paused);
+		const bool bSoundsNeedPlaying = !AudioComponent.IsPlaying() || bAudioComponentIsPaused;
 		const bool bSoundNeedsStateChange =  AudioComponent.Sound != Sound;
 		bool bSoundNeedsTimeSync = false;
+
 
 		// Sync only if:
 		// - We are playing, and
