@@ -76,10 +76,25 @@ protected:
 	ENGINE_API USubsystem* GetSubsystemInternal(UClass* SubsystemClass) const;
 
 	// Fetch a list of subsystems that derive from the given class, populating the cache if necessary
+	UE_DEPRECATED("5.8", "FindAndPopulateSubsystemArrayInternal has been deprecated. Use GetSubsystemArrayCopy instead.")
 	ENGINE_API FSubsystemArray& FindAndPopulateSubsystemArrayInternal(UClass* SubsystemClass) const;
 
 	/** Get a list of Subsystems by type */
-	ENGINE_API TArray<USubsystem*> GetSubsystemArrayCopy(UClass* SubsystemClass) const;
+	TArray<USubsystem*> GetSubsystemArrayCopy(UClass* SubsystemClass) const
+	{
+		return GetSubsystemArrayCopy<USubsystem>(SubsystemClass);
+	}
+
+	/** Get a list of Subsystems by type */
+	template<typename SubsystemType>
+	TArray<SubsystemType*> GetSubsystemArrayCopy(UClass* SubsystemClass) const
+	{
+		if (const FSubsystemArray* Referenced = FindAndPopulateSubsystemArray(SubsystemClass))
+		{
+			return TArray<SubsystemType*>(reinterpret_cast<SubsystemType* const*>(Referenced->Subsystems.GetData()), Referenced->Subsystems.Num());
+		}
+		return {};
+	}
 
 	/** 
 	 *  Run the given operation on each registered subsystem.
@@ -120,6 +135,7 @@ private:
 
 	TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> SubsystemMap;
 
+	// Keys for this map should be a base class or interface implemented by a class in SubsystemMap
 	mutable TMap<UClass*, TUniquePtr<FSubsystemArray>> SubsystemArrayMap;
 
 	UClass* BaseType;
@@ -138,6 +154,12 @@ private:
 
 	/** For a class which has already been validated as something we should create, initialize the subsystem and add it to the collection */
 	USubsystem* AddAndInitializeValidatedSubsystem(UClass* SubsystemClass);
+
+	/**
+	 * Private to keep space for making this threadsafe in future as it returns a reference
+	 * If this returns a non-null pointer, there will be at least one element in the array
+	 */
+	ENGINE_API const FSubsystemArray* FindAndPopulateSubsystemArray(UClass* SubsystemClass) const;
 
 	/** Add Instances of the specified Subsystem classes to all existing SubsystemCollections of the correct type */
 	static ENGINE_API void AddAllInstances(TConstArrayView<UClass*> SubsystemClasses);
@@ -166,9 +188,7 @@ public:
 	{
 		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
 		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		return TArray<TSubsystemClass*>(reinterpret_cast<TSubsystemClass**>(Array.Subsystems.GetData()), Array.Subsystems.Num());
+		return FSubsystemCollectionBase::GetSubsystemArrayCopy<TSubsystemClass>(SubsystemBaseClass);
 	}
 
 	/** Perform an operation on all subsystems of a given type in the collection */
@@ -221,9 +241,7 @@ public:
 	{
 		// Force a compile time check that TSubsystemClass derives from TBaseType, the internal code only enforces it's a USubsystem
 		TSubclassOf<TBaseType> SubsystemBaseClass = SubsystemClass;
-
-		FSubsystemArray& Array = FindAndPopulateSubsystemArrayInternal(SubsystemBaseClass);
-		return TArray<TSubsystemClass*>(reinterpret_cast<TSubsystemClass**>(Array.Subsystems.GetData()), Array.Subsystems.Num());
+		return FSubsystemCollectionBase::GetSubsystemArrayCopy<TSubsystemClass>(SubsystemBaseClass);
 	}
 
 	/** Perform an operation on all subsystems in the collection */
@@ -252,4 +270,3 @@ public:
 	{
 	}
 };
-

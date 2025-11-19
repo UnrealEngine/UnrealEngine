@@ -11,6 +11,7 @@
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/PackageName.h"
+#include "Clang/ClangPlatformCompilerPreSetup.h"
 
 DEFINE_LOG_CATEGORY(LogSubsystemCollection);
 
@@ -84,13 +85,9 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 	{
 		return SystemPtr;
 	}
-	else
+	else if (const FSubsystemCollectionBase::FSubsystemArray* SystemPtrs = FindAndPopulateSubsystemArray(SubsystemClass))
 	{
-		const FSubsystemCollectionBase::FSubsystemArray& SystemPtrs = FindAndPopulateSubsystemArrayInternal(SubsystemClass);
-		if (SystemPtrs.Subsystems.Num() > 0)
-		{
-			return SystemPtrs.Subsystems[0];
-		}
+		return SystemPtrs->Subsystems[0];
 	}
 
 	if (Initialization != nullptr)
@@ -113,12 +110,6 @@ USubsystem* FSubsystemCollectionBase::GetSubsystemInternal(UClass* SubsystemClas
 	return nullptr;
 }
 
-TArray<USubsystem*> FSubsystemCollectionBase::GetSubsystemArrayCopy(UClass* SubsystemClass) const
-{
-	FSubsystemArray& List = FindAndPopulateSubsystemArrayInternal(SubsystemClass);
-	return List.Subsystems;
-}
-
 void FSubsystemCollectionBase::ForEachSubsystem(TFunctionRef<void(USubsystem*)> Operation) const
 {
 	TGuardValue<bool> Guard{bIterating, true};
@@ -130,24 +121,44 @@ void FSubsystemCollectionBase::ForEachSubsystem(TFunctionRef<void(USubsystem*)> 
 
 FSubsystemCollectionBase::FSubsystemArray& FSubsystemCollectionBase::FindAndPopulateSubsystemArrayInternal(UClass* SubsystemClass) const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (const FSubsystemCollectionBase::FSubsystemArray* Array = FindAndPopulateSubsystemArray(SubsystemClass))
+	{
+		return *const_cast<FSubsystemArray*>(Array);
+	}
+	static FSubsystemArray Empty;
+	return Empty;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+const FSubsystemCollectionBase::FSubsystemArray* FSubsystemCollectionBase::FindAndPopulateSubsystemArray(UClass* SubsystemClass) const
+{
+	// NOTE: There is no thread safety here for multiple threads trying to access a subsystem by a base class/interface.
+	// Ideally there should be.
 	const bool bIsInterface = SubsystemClass->IsChildOf<UInterface>();
 	if (!SubsystemArrayMap.Contains(SubsystemClass))
 	{
-		TUniquePtr<FSubsystemArray>& NewList = SubsystemArrayMap.Emplace(SubsystemClass, MakeUnique<FSubsystemArray>());
+		FSubsystemArray NewList;
 		for (auto Iter = SubsystemMap.CreateConstIterator(); Iter; ++Iter)
 		{
 			UClass* KeyClass = Iter.Key();
 			if ((!bIsInterface && KeyClass->IsChildOf(SubsystemClass)) || 
 				(bIsInterface && KeyClass->ImplementsInterface(SubsystemClass)))
 			{
-				NewList->Subsystems.Add(Iter.Value());
+				NewList.Subsystems.Add(Iter.Value());
 			}
 		}
-		return *NewList;
+		if (NewList.Subsystems.Num())
+		{
+			return SubsystemArrayMap.Add(SubsystemClass, MakeUnique<FSubsystemArray>(MoveTemp(NewList))).Get();
+		}
+		// If nothing was found, we don't want to store this key in the map as we remove lists when they become empty.
+		// We also don't pass the keys in SubsystemArrayMap to GC.
+		return nullptr;
 	}
 
 	const TUniquePtr<FSubsystemArray>& List = SubsystemArrayMap.FindChecked(SubsystemClass);
-	return *List;
+	return List.Get();
 }
 
 void FSubsystemCollectionBase::ForEachSubsystemOfClass(UClass* SubsystemClass, TFunctionRef<void(USubsystem*)> Operation) const
@@ -157,12 +168,13 @@ void FSubsystemCollectionBase::ForEachSubsystemOfClass(UClass* SubsystemClass, T
 		SubsystemClass = USubsystem::StaticClass();
 	}
 
-	const FSubsystemArray& List = FindAndPopulateSubsystemArrayInternal(SubsystemClass);
-
-	TGuardValue<bool> IterationGuard{List.bIsIterating, true};
-	for (int32 i=0; i < List.Subsystems.Num(); ++i)
+	if (const FSubsystemArray* List = FindAndPopulateSubsystemArray(SubsystemClass))
 	{
-		Operation(List.Subsystems[i]);
+		TGuardValue<bool> IterationGuard{List->bIsIterating, true};
+		for (int32 i=0; i < List->Subsystems.Num(); ++i)
+		{
+			Operation(List->Subsystems[i]);
+		}
 	}
 }
 
