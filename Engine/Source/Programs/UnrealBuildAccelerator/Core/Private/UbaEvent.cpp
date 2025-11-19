@@ -178,6 +178,30 @@ namespace uba
 		#endif
 	}
 
+	void Event::ClearCache()
+	{
+		for (u32 i = 0; i != 2; ++i)
+		{
+			auto it = g_firstEvent[i];
+			g_firstEvent[i] = nullptr;;
+			while (it)
+			{
+				auto next = it->m_next;
+				if (g_useUseSemaphore)
+				{
+					((LocalEventSemaphoreImpl*)it)->Destroy();
+					delete (LocalEventSemaphoreImpl*)it;
+				}
+				else
+				{
+					((LocalEventDefaultImpl*)it)->Destroy();
+					delete (LocalEventDefaultImpl*)it;
+				}
+				it = next;
+			}
+		}
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	SharedEvent::SharedEvent()

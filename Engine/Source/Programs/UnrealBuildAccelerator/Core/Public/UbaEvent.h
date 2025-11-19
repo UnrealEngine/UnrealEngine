@@ -35,7 +35,7 @@ namespace uba
 		bool IsSet(u32 timeOutMs = ~0u);
 		void* GetHandle();
 		static bool IsNative();
-
+		static void ClearCache();
 	private:
 		void* m_impl = nullptr;
 		Event(const Event&) = delete;
