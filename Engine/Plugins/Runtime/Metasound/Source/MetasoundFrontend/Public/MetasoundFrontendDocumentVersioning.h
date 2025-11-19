@@ -75,8 +75,6 @@ namespace Metasound::Frontend
 
 		using FUniqueId = uint32;
 
-		static TUniquePtr<FVersioningManager> Instance;
-
 		mutable FCriticalSection ActiveVersionCritSection;
 
 		struct FTaskData
