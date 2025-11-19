@@ -242,7 +242,9 @@ private:
 	}
 };
 
-class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FRefCountBase : public FRefCountedObject {};
+// TODO (SOL-7350): deprecate and remove this entirely. This is a class because there are
+// some uses of this as a friend class declaration.
+class FRefCountBase : public FRefCountedObject {};
 
 class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FThreadSafeRefCountedObject : public FRefCountedObject {};
 

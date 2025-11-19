@@ -116,7 +116,7 @@ struct IDeterminismModifiedPackageContext
  * DeterminismHelper objects are registered via FObjectPreSaveContext.RegisterDeterminismHelper
  * in the PreSave of a UObject.
  */
-class IDeterminismHelper : public FRefCountedObject
+class IDeterminismHelper : public FRefCountBase
 {
 public:
 	/**

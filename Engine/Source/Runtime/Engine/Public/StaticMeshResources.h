@@ -422,7 +422,7 @@ struct TIsContiguousContainer<FStaticMeshSectionArray> : TIsContiguousContainer<
  * This structure is ref counted to allow the LOD streamer to evaluate the number of readers to it (readers that could access the CPU data).
  * Because the stream out clears the CPU readable data, CPU code that samples it must ensure to only reference LODs above CurrentFirstLODIdx.
  */
-struct FStaticMeshLODResources : public FRefCountedObject
+struct FStaticMeshLODResources : public FRefCountBase
 {
 public:
 

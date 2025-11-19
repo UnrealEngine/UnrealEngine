@@ -748,7 +748,7 @@ struct FPakEntryPair
 /**
  * Pak file.
  */
-class FPakFile : FNoncopyable, public FRefCountedObject, public IPakFile
+class FPakFile : FNoncopyable, public FRefCountBase, public IPakFile
 {
 public:
 	/** Index data that provides a map from the hash of a Filename to an FPakEntryLocation */
@@ -976,7 +976,7 @@ public:
 private:
 	/** Private destructor, use AddRef/Release instead */
 	PAKFILE_API virtual ~FPakFile();
-	friend class FRefCountedObject;
+	friend class FRefCountBase;
 
 public:
 

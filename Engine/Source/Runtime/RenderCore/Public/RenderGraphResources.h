@@ -533,7 +533,7 @@ inline FRDGTextureDesc Translate(const FPooledRenderTargetDesc& InDesc);
 inline FPooledRenderTargetDesc Translate(const FRHITextureDesc& InDesc);
 
 class FRDGPooledTexture final
-	: public FRefCountedObject
+	: public FRefCountBase
 {
 public:
 	FRDGPooledTexture(FRHITexture* InTexture)
@@ -1192,7 +1192,7 @@ struct FRDGBufferUAVDesc final
 inline FRHIBufferCreateInfo Translate(const FRDGBufferDesc& InDesc);
 
 class FRDGPooledBuffer final
-	: public FRefCountedObject
+	: public FRefCountBase
 {
 public:
 	FRDGPooledBuffer(FRHICommandListBase& RHICmdList, TRefCountPtr<FRHIBuffer> InBuffer, const FRDGBufferDesc& InDesc, uint32 InNumAllocatedElements, const TCHAR* InName)

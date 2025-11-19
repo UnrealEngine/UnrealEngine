@@ -212,7 +212,7 @@ enum EHairInterpolationType
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Public group data 
 
-struct FHairStrandsInstance : public FRefCountedObject
+struct FHairStrandsInstance : public FRefCountBase
 {
 	virtual ~FHairStrandsInstance() = default;
 	int32 RegisteredIndex = -1;

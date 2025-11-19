@@ -17,7 +17,7 @@ namespace UE::UnifiedError::IoStore
 		ErrorCode.ReplaceCharInline(UTF8TEXT(' '), UTF8TEXT('_'));
 	}
 
-	class FIoStoreErrorDetails : public UE::UnifiedError::FManditoryErrorDetails, public FRefCountedObject
+	class FIoStoreErrorDetails : public UE::UnifiedError::FManditoryErrorDetails, public FRefCountBase
 	{
 	private:
 		FString ErrorMessage;
@@ -30,9 +30,9 @@ namespace UE::UnifiedError::IoStore
 			ErrorMessage = InErrorMessage;
 		}
 
-		virtual FReturnedRefCountValue AddRef() const final override { return FRefCountedObject::AddRef(); }
-		virtual uint32 Release() const final override { return FRefCountedObject::Release(); }
-		virtual uint32 GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
+		virtual FReturnedRefCountValue AddRef() const final { return FRefCountBase::AddRef(); }
+		virtual uint32 Release() const final { return FRefCountBase::Release(); }
+		virtual uint32 GetRefCount() const final { return FRefCountBase::GetRefCount(); }
 
 		const FUtf8String& GetErrorName(const FError& Error) const
 		{

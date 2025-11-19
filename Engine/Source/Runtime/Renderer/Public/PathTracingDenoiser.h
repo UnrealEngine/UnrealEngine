@@ -44,7 +44,7 @@ class IPathTracingSpatialTemporalDenoiser
 public:
 
 	/** Ref counted history to be saved in the history. */
-	class IHistory : public FRefCountedObject
+	class IHistory : public FRefCountBase //IRefCountedObject
 	{
 	public:
 		virtual ~IHistory() = default;

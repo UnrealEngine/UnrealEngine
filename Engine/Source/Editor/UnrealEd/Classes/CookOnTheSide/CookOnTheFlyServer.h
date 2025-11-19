@@ -274,7 +274,7 @@ private:
 	 * Wrapper around a function for cooker tasks that need to be ticked on a schedule.
 	 * Includes data to support calling it on a schedule or triggering it manually.
 	 */
-	struct FPollable : public FRefCountedObject
+	struct FPollable : public FRefCountBase
 	{
 	public:
 		enum EManualTrigger {};
