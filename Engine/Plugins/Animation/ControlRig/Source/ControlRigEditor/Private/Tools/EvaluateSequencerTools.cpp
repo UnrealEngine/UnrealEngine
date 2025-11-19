@@ -309,6 +309,9 @@ namespace AIE
 							bUpdateAnimation = false;
 						}
 
+						FTransform& ParentTransform = CR.Value.ParentTransforms->Transforms[Index];
+						ParentTransform = Provider.GetComponentTransform(bUpdateAnimation);
+
 						CachedActors.Add(Actor);
 					}
 				}
@@ -898,6 +901,16 @@ namespace AIE
 	{
 		if (IsValid() && ControlRig->FindControl(InControlName))
 		{
+			const FTransform ComponentTransform = GetComponentTransform(bUpdateAnimation);		
+			return ControlRig->GetControlGlobalTransform(InControlName) * ComponentTransform;
+		}
+		return FTransform::Identity;
+	}
+
+	FTransform FControlRigWorldTransformProvider::GetComponentTransform(const bool bUpdateAnimation) const
+	{
+		if (IsValid())
+		{
 			if (bUpdateAnimation)
 			{
 				AActor* Parent = Actor.Get();
@@ -919,7 +932,7 @@ namespace AIE
 				}
 			}
 			
-			return ControlRig->GetControlGlobalTransform(InControlName) * Component->GetComponentToWorld();
+			return Component->GetComponentToWorld();
 		}
 		return FTransform::Identity;
 	}

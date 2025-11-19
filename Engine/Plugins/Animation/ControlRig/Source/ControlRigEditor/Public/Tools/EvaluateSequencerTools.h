@@ -355,6 +355,7 @@ struct FControlRigWorldTransformProvider
 
 	bool IsValid() const;
 	FTransform GetTransform(const FName& InControlName, const bool bUpdateAnimation = false) const;
+	FTransform GetComponentTransform(const bool bUpdateAnimation = false) const;
 						
 	TWeakObjectPtr<AActor> Actor = nullptr;	
 	TWeakObjectPtr<USceneComponent> Component = nullptr;
