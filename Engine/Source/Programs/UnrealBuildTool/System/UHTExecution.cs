@@ -597,22 +597,6 @@ namespace UnrealBuildTool
 					];
 					UObjectModuleHeaders.Add(new UHTModuleHeaderInfo(ModuleDirectoryItem, ReflectedHeaderFiles, Module.Rules.bUsePrecompiled));
 				}
-				else
-				{
-					// Remove any stale generated code directory
-					if (Module.GeneratedCodeDirectoryUHT != null && !Module.Rules.bUsePrecompiled)
-					{
-						if (DirectoryReference.Exists(Module.GeneratedCodeDirectoryUHT))
-						{
-							Directory.Delete(Module.GeneratedCodeDirectoryUHT.FullName, true);
-							// Also delete parent directory if now empty
-							if (!Directory.EnumerateFileSystemEntries(Module.GeneratedCodeDirectory!.FullName).Any())
-							{
-								Directory.Delete(Module.GeneratedCodeDirectory!.FullName, true);
-							}
-						}
-					}
-				}
 			}
 
 			// Set Module.bHasUObjects for any IncludePathModules not already processed.
