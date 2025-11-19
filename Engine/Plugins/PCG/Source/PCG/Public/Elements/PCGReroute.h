@@ -58,8 +58,11 @@ class UPCGNamedRerouteBaseSettings : public UPCGRerouteSettings
 	GENERATED_BODY()
 
 public:
+	UPCGNamedRerouteBaseSettings();
+
 #if WITH_EDITOR
 	virtual bool CanUserEditTitle() const override { return true; }
+	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
 
 };

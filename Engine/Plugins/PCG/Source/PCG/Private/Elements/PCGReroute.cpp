@@ -203,6 +203,31 @@ bool UPCGRerouteSettings::ConvertNode(const FPCGPreconfiguredInfo& ConversionInf
 	return false;
 }
 
+UPCGNamedRerouteBaseSettings::UPCGNamedRerouteBaseSettings()
+{
+#if WITH_EDITORONLY_DATA
+	// While reroutes don't support debugging, it makes sense for named reroutes to support it.
+	bDisplayDebuggingProperties = true;
+	DebugSettings.bDisplayProperties = true;
+#endif
+}
+
+#if WITH_EDITOR
+EPCGChangeType UPCGNamedRerouteBaseSettings::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+	
+	// Reroute nodes are culled at the compilation, making them not debuggable.
+	// If we want to debug we need to force the element to exist, and this means recompiling the graph.
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGSettingsInterface, bDebug))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+
+	return ChangeType;
+}
+#endif // WITH_EDITOR
+
 TArray<FPCGPinProperties> UPCGNamedRerouteDeclarationSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -279,14 +304,33 @@ bool FPCGRerouteElement::ExecuteInternal(FPCGContext* Context) const
 {
 	check(Context);
 
-	// Reroute elements are culled during graph compilation unless they have no inbound edge.
-	// In such as case, this is a good place to log an error for user to deal with.
-	PCGE_LOG(Error, GraphAndLog, NSLOCTEXT("PCGRerouteSettings", "DetachedReroute", "Reroute is not linked to anything. Reconnect to recreate to fix the error."));
+	const UPCGSettings* Settings = Context->GetInputSettings<UPCGSettings>();
+	check(Settings);
 	
-	Context->OutputData = Context->InputData;
-	for (FPCGTaggedData& Output : Context->OutputData.TaggedData)
+	// Reroute elements are culled during graph compilation unless they have no inbound edge or in debug.
+	// If they have no inbound edge, this is a good place to log an error for user to deal with.
+#if WITH_EDITOR
+	if (!Settings->bDebug)
+#endif
 	{
-		Output.Pin = PCGPinConstants::DefaultOutputLabel;
+		PCGE_LOG(Error, GraphAndLog, NSLOCTEXT("PCGRerouteSettings", "DetachedReroute", "Reroute is not linked to anything. Reconnect to recreate to fix the error."));
+	}
+
+	// Need to forward the output to the output pin, but also to the invisible pin in case of named reroute declaration node.
+	TArray<FName, TInlineAllocator<2>> PinsToForwardTo = {PCGPinConstants::DefaultOutputLabel};
+	if (Settings->IsA<UPCGNamedRerouteDeclarationSettings>())
+	{
+		PinsToForwardTo.Add(PCGNamedRerouteConstants::InvisiblePinLabel);
+	}
+
+	Context->OutputData.TaggedData.Reserve(Context->OutputData.TaggedData.Num() + PinsToForwardTo.Num() * Context->InputData.TaggedData.Num());
+
+	for (const FName PinToForwardTo : PinsToForwardTo)
+	{
+		for (const FPCGTaggedData& Input : Context->InputData.TaggedData)
+		{
+			Context->OutputData.TaggedData.Emplace_GetRef(Input).Pin = PinToForwardTo;
+		}
 	}
 
 	return true;

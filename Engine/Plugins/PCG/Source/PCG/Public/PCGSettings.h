@@ -179,7 +179,14 @@ public:
 	/** Dedicated method to change enable state because some nodes have more complex behavior on enable/disable (such as subgraphs) */
 	UE_API void SetEnabled(bool bInEnabled);
 
+	/**
+	 * Dedicated method to change debug state because some nodes have more complex behavior on enable/disable (such as reroutes).
+	 * Returns true if the flag actually changed.
+	 */
+	UE_API bool SetDebugged(bool bInDebugged);
+
 	/** Whether this element can be disabled. */
+	UFUNCTION()
 	virtual bool CanBeDisabled() const { return true; }
 
 	/** Whether this element supports Debug and Inspect features. */
@@ -192,7 +199,7 @@ public:
 	bool bIsInspecting = false;
 #endif
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = "bDisplayDebuggingProperties && CanBeDisabled()", EditConditionHides, HideEditConditionToggle))
 	bool bEnabled = true;
 
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = Debug, meta = (EditCondition = bDisplayDebuggingProperties, EditConditionHides, HideEditConditionToggle))

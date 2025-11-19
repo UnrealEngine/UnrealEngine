@@ -215,6 +215,27 @@ void UPCGSettingsInterface::SetEnabled(bool bInEnabled)
 	}
 }
 
+bool UPCGSettingsInterface::SetDebugged(bool bInDebugged)
+{
+	if (bDebug == bInDebugged)
+	{
+		return false;
+	}
+
+	Modify(/*bAlwaysMarkDirty=*/false);
+	bDebug = bInDebugged;
+
+#if WITH_EDITOR
+	if (UPCGSettings* Settings = GetSettings())
+	{
+		const EPCGChangeType ChangeType = Settings->GetChangeTypeForProperty(GET_MEMBER_NAME_CHECKED(UPCGSettingsInterface, bDebug));
+		OnSettingsChangedDelegate.Broadcast(Settings, ChangeType);
+	}
+#endif
+
+	return true;
+}
+
 uint32 UPCGSettings::GetTypeNameHash() const
 {
 	return GetTypeHash(GetClass()->GetFName());

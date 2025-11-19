@@ -2292,13 +2292,7 @@ void FPCGEditor::OnToggleDebug()
 				continue;
 			}
 
-			if (PCGSettingsInterface->bDebug != bNewCheckState)
-			{
-				PCGSettingsInterface->Modify(/*bAlwaysMarkDirty=*/false);
-				PCGSettingsInterface->bDebug = bNewCheckState;
-				PCGNode->OnNodeChangedDelegate.Broadcast(PCGNode, EPCGChangeType::Settings);
-				bChanged = true;
-			}
+			bChanged |= PCGSettingsInterface->SetDebugged(bNewCheckState);
 		}
 
 		if (!bChanged)
@@ -2382,13 +2376,7 @@ void FPCGEditor::OnDebugOnlySelected()
 			// Selected set to target state, non-selected should not be debugged.
 			const bool bShouldBeDebug = SelectedNodes.Contains(PCGEditorGraphNode) ? bTargetDebugState : false;
 
-			if (PCGSettingsInterface->bDebug != bShouldBeDebug)
-			{
-				PCGSettingsInterface->Modify(/*bAlwaysMarkDirty=*/false);
-				PCGSettingsInterface->bDebug = bShouldBeDebug;
-				PCGNode->OnNodeChangedDelegate.Broadcast(PCGNode, EPCGChangeType::Settings);
-				bChanged = true;
-			}
+			bChanged |= PCGSettingsInterface->SetDebugged(bShouldBeDebug);
 		}
 
 		if (!bChanged)
@@ -2415,13 +2403,7 @@ void FPCGEditor::OnDisableDebugOnAllNodes()
 				continue;
 			}
 
-			if (PCGSettingsInterface->bDebug)
-			{
-				PCGSettingsInterface->Modify(/*bAlwaysMarkDirty=*/false);
-				PCGSettingsInterface->bDebug = false;
-				PCGNode->OnNodeChangedDelegate.Broadcast(PCGNode, EPCGChangeType::Settings);
-				bChanged = true;
-			}
+			bChanged |= PCGSettingsInterface->SetDebugged(false);
 		}
 
 		if (!bChanged)
