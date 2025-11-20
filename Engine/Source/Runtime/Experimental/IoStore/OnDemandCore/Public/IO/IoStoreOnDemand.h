@@ -634,7 +634,8 @@ public:
 	 * @param	Args				The install arguments.
 	 * @param	OnCompleted			Completion callback.
 	 * @param	OnProgress			Optional progress callback.
-	 * @param	CancellationToken	Optional cancellation token.
+	 * 
+	 * @return A handle representing the install request. @see FOnDemandInstallRequest
 	 */
 	virtual FOnDemandInstallRequest Install(
 			FOnDemandInstallArgs&& Args,
