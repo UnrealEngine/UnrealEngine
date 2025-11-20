@@ -1720,6 +1720,14 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	}
 
 	FrameSynthesisLastTrackingToWorld = FTransform::Identity;
+
+	const UOpenXRHMDSettings* Settings = GetDefault<UOpenXRHMDSettings>();
+	bRuntimeFoveationSupported = bFoveationExtensionSupported && (Settings != nullptr ? Settings->bIsFBFoveationEnabled : false);
+	if (bRuntimeFoveationSupported && !FBFoveationImageGenerator.IsValid())
+	{
+		FBFoveationImageGenerator = MakeUnique<FFBFoveationImageGenerator>(bRuntimeFoveationSupported, Instance, this, bIsMobileMultiViewEnabled);
+		GVRSImageManager.RegisterExternalImageGenerator(FBFoveationImageGenerator.Get());
+	}
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -2707,14 +2715,6 @@ bool FOpenXRHMD::StopSession()
 void FOpenXRHMD::OnBeginPlay(FWorldContext& InWorldContext)
 {
 	bOpenXRForceStereoLayersEmulationCVarCachedValue = CVarOpenXRForceStereoLayerEmulation.GetValueOnGameThread();
-
-	const UOpenXRHMDSettings* Settings = GetDefault<UOpenXRHMDSettings>();
-	bRuntimeFoveationSupported = bFoveationExtensionSupported && (Settings != nullptr ? Settings->bIsFBFoveationEnabled : false);
-	if (bRuntimeFoveationSupported && !FBFoveationImageGenerator.IsValid())
-	{
-		FBFoveationImageGenerator = MakeUnique<FFBFoveationImageGenerator>(bRuntimeFoveationSupported, Instance, this, bIsMobileMultiViewEnabled);
-		GVRSImageManager.RegisterExternalImageGenerator(FBFoveationImageGenerator.Get());
-	}
 }
 
 IStereoRenderTargetManager* FOpenXRHMD::GetRenderTargetManager()
