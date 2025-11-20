@@ -11,6 +11,26 @@
 #include "Modules/ModuleManager.h"
 
 
+
+static bool ExtractInfoFromFileName(const FString& InFileName, FString& OutPrefix, FString& OutDigits, FString& OutExtension)
+{
+	FRegexPattern Pattern(TEXT("^(.*?)(\\d+)\\.(\\w+)$"));
+	FRegexMatcher Matcher(Pattern, InFileName);
+
+	if (Matcher.FindNext())
+	{
+		OutPrefix = Matcher.GetCaptureGroup(1);
+		OutDigits = Matcher.GetCaptureGroup(2);
+		OutExtension = Matcher.GetCaptureGroup(3);
+
+		return true;
+	}
+
+	return false;
+}
+
+
+
 bool FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(const UImgMediaSource* InImgSequence, FString& OutFullSequencePath, TArray<FString>& OutImageFiles)
 {
 	if (InImgSequence == nullptr)
@@ -40,6 +60,22 @@ bool FImageSequenceUtils::GetImageSequenceFilesFromPath(const FString& InFullSeq
 		}
 
 		return true;
+	});
+
+	// Temporary means of sorting filename for 5.7.2. Centralize this functionality in 5.8 with its use elsewhere in Mono and Stereo device.
+	OutImageFiles.Sort([](const FString& InLeft, const FString& InRight)
+	{
+		FString Dummy;
+		FString LeftDigits, RightDigits;
+		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+
+		if (bSuccess)
+		{
+			return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
+		}
+
+		return InLeft < InRight;
 	});
 
 	return !OutImageFiles.IsEmpty() && bIterateResult;
