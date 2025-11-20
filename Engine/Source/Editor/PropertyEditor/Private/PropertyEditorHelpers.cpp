@@ -3,6 +3,7 @@
 #include "PropertyEditorHelpers.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SDeferredToolTip.h"
 #include "IDocumentation.h"
 
 #include "PropertyHandleImpl.h"
@@ -39,6 +40,19 @@ void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPrope
 {
 	PropertyEditor = InPropertyEditor;
 
+	TWeakPtr<FPropertyEditor> WeakPropertyEditor = PropertyEditor;
+	auto CreateDocumentationToolTipDeferred = [WeakPropertyEditor]()
+	{
+		if (TSharedPtr<FPropertyEditor> PropertyEditorPinned = WeakPropertyEditor.Pin())
+		{
+			return IDocumentation::Get()->CreateToolTip(PropertyEditorPinned->GetToolTipText(), NULL, PropertyEditorPinned->GetDocumentationLink(), PropertyEditorPinned->GetDocumentationExcerptName());
+		};
+
+		return SNew(SToolTip)
+			.Text(LOCTEXT("EditorDestroyedToolTip", "Invalid ToolTip, source editor closed."));
+	};
+	TSharedRef<SDeferredToolTip> DeferredDocumentationToolTip = MakeShared<SDeferredToolTip>(FOnGetDeferredToolTip::CreateLambda(CreateDocumentationToolTipDeferred));
+
 	TSharedPtr<SHorizontalBox> HorizontalBox;
 	ChildSlot
 	[
@@ -54,7 +68,7 @@ void SPropertyNameWidget::Construct( const FArguments& InArgs, TSharedPtr<FPrope
 			[
 				SNew( SPropertyEditorTitle, PropertyEditor.ToSharedRef() )
 				.OnDoubleClicked( InArgs._OnDoubleClicked )
-                .ToolTip( IDocumentation::Get()->CreateToolTip( PropertyEditor->GetToolTipText(), NULL, PropertyEditor->GetDocumentationLink(), PropertyEditor->GetDocumentationExcerptName() ) )
+                .ToolTip(DeferredDocumentationToolTip)
 			]
 		]
 	

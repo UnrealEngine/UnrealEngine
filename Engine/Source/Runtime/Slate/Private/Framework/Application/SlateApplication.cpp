@@ -22,6 +22,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/SDeferredToolTip.h"
 #include "Widgets/SViewport.h"
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Input/Events.h"
@@ -4815,15 +4816,13 @@ TSharedRef<SWidget> FSlateApplication::MakeWindowTitleBar(const FWindowTitleBarA
 
 TSharedRef<IToolTip> FSlateApplication::MakeToolTip(const TAttribute<FText>& ToolTipText)
 {
-	return SNew(SToolTip)
-		.Text(ToolTipText);
+	return MakeShared<SDeferredToolTipText>(ToolTipText);
 }
 
 
 TSharedRef<IToolTip> FSlateApplication::MakeToolTip( const FText& ToolTipText )
 {
-	return SNew(SToolTip)
-		.Text(ToolTipText);
+	return MakeShared<SDeferredToolTipText>(ToolTipText);
 }
 
 /* FGenericApplicationMessageHandler interface
