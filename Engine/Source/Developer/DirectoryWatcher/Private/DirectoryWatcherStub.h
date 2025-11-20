@@ -9,8 +9,8 @@
 class FDirectoryWatcherStub : public IDirectoryWatcher
 {
 public:
-	FDirectoryWatcherStub();
-	virtual ~FDirectoryWatcherStub();
+	FDirectoryWatcherStub() = default;
+	virtual ~FDirectoryWatcherStub() = default;
 
 	virtual bool RegisterDirectoryChangedCallback_Handle (const FString& Directory, const FDirectoryChanged& InDelegate, FDelegateHandle& OutHandle, uint32 Flags) override { return false; }
 	virtual bool UnregisterDirectoryChangedCallback_Handle(const FString& Directory, FDelegateHandle InHandle) override { return false; }
