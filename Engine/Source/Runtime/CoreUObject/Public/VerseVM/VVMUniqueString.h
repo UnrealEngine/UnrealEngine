@@ -66,7 +66,7 @@ private:
 
 	// The pool doesn't own the string data, the context does. So these strings are stored as weakrefs.
 	// When the GC conducts a census, this string pool is also cleared of the strings that are unmarked.
-	TSet<TWeakBarrier<VUniqueString>, FUniqueStringSetKeyFuncs<TWeakBarrier<VUniqueString>>> UniqueStrings;
+	TWeakBarrierSet<VUniqueString, FUniqueStringSetKeyFuncs<TWeakBarrier<VUniqueString>>> UniqueStrings;
 	static UE::FMutex Mutex;
 
 	friend struct VUniqueString;
@@ -246,7 +246,7 @@ private:
 	/// This gives the pool the ability to conduct census on its own to clear references to the sets.
 	COREUOBJECT_API virtual void ConductCensus() override;
 
-	TSet<TWeakBarrier<VUniqueStringSet>, FHashableUniqueStringSetKeyFuncs> Sets;
+	TWeakBarrierSet<VUniqueStringSet, FHashableUniqueStringSetKeyFuncs> Sets;
 
 	static UE::FMutex Mutex;
 

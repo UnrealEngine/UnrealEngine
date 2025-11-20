@@ -20,7 +20,7 @@ void VTaskGroup::ConductCensusImpl()
 {
 	FCellUniqueLock Lock(Mutex);
 
-	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	for (auto Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
 	{
 		// If the cell that the VTask is allocated in is not marked (i.e. non-live) during GC marking,
 		// the weak reference will be removed; thus, we can remove the task from our group.
@@ -37,7 +37,7 @@ int64 VTaskGroup::GetNumActive() const
 	FCellUniqueLock Lock(Mutex);
 
 	int64 Num = 0;
-	for (TSet<TWeakBarrier<VTask>>::TConstIterator Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
+	for (auto Iter = ActiveTasks.CreateConstIterator(); Iter; ++Iter)
 	{
 		if (VTask* RootTask = Iter->Get())
 		{

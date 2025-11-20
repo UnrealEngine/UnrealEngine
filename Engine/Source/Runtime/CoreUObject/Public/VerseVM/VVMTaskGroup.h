@@ -58,7 +58,7 @@ private:
 
 	AUTORTFM_DISABLE void ConductCensusImpl();
 
-	TSet<TWeakBarrier<VTask>> ActiveTasks;
+	TWeakBarrierSet<VTask> ActiveTasks;
 };
 
 } // namespace Verse
