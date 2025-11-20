@@ -2,12 +2,20 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/ObjectMacros.h"
-#include "UObject/Object.h"
 #include "Engine/EngineTypes.h"
 #include "Settings/EditorViewportSettings.h"
+#include "UObject/ObjectMacros.h"
+#include "UObject/Object.h"
 #include "EditorPerProjectUserSettings.generated.h"
+
+UENUM()
+enum class EGlobalTabSwitchingBehavior : uint8
+{
+	/** Legacy behavior where last accessed asset defines order of switching */
+	LastAccessedAsset,
+	/** Same behavior as browser where window tab order defines order of switching */
+	BrowserStyle
+};
 
 UCLASS(minimalapi, autoexpandcategories=(ViewportControls, ViewportLookAndFeel, LevelEditing, SourceControl, Content, Startup), hidecategories=(Object, Options, Grid, RotationGrid), config=EditorPerProjectUserSettings)
 class UEditorPerProjectUserSettings : public UObject
@@ -99,6 +107,14 @@ class UEditorPerProjectUserSettings : public UObject
 	/** If enabled, you'll be asked to confirm if you really want to close the editor. */
 	UPROPERTY(EditAnywhere, Config, Category = Behavior)
 	uint32 bConfirmEditorClose: 1;
+
+	/** Defines global tab switching behavior for the editor */
+	UPROPERTY(EditAnywhere, Config, Category = Behavior)
+	EGlobalTabSwitchingBehavior TabSwitchingBehavior = EGlobalTabSwitchingBehavior::BrowserStyle;
+
+	/** Whether to show or hide tab switching dialog when tab command is executed */
+	UPROPERTY(EditAnywhere, Config, Category = Behavior)
+	bool bShowTabSwitchingDialog = true;
 
 	/** Select to make Distributions use the curves, not the baked lookup tables. */
 	UPROPERTY(config)

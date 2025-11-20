@@ -3323,6 +3323,54 @@ void FGlobalTabmanager::SetShouldUseMiddleEllipsisForDockTabLabel(const bool bIn
 	bShouldUseMiddleEllipsisForDockTabLabel = bInShouldUseMiddleEllipsis;
 }
 
+TArray<TSharedPtr<SWindow>> FGlobalTabmanager::GetDockableWindows() const
+{
+	TArray<TSharedPtr<SWindow>> Windows;
+	Windows.Reserve(DockAreas.Num());
+	for (const TWeakPtr<SDockingArea>& DockingAreaWeak : DockAreas)
+	{
+		if (const TSharedPtr<SDockingArea> DockArea = DockingAreaWeak.Pin())
+		{
+			if (TSharedPtr<SWindow> Window = DockArea->GetParentWindow())
+			{
+				Windows.Add(Window);
+			}
+		}
+	}
+	return Windows;
+}
+
+FGlobalTabmanager::FWindowMajorTabsInfo FGlobalTabmanager::GetDockableWindowMajorTabsInfo(const TSharedRef<SWindow>& InWindow) const
+{
+	FWindowMajorTabsInfo TabsInfo;
+	TabsInfo.Window = InWindow;
+	if (const TSharedPtr<SDockingArea> DockingArea = GetDockingAreaForWindow(InWindow))
+	{
+		TArray<TSharedRef<SDockingTabStack>> TabStacks;
+		GetAllStacks(DockingArea.ToSharedRef(), TabStacks);
+
+		for (const TSharedRef<SDockingTabStack>& TabStack : TabStacks)
+		{
+			TSlotlessChildren<SDockTab> Tabs = TabStack->GetTabs();
+			for (int32 Index = 0; Index < Tabs.Num(); Index++)
+			{
+				TSharedRef<SDockTab> Tab = StaticCastSharedRef<SDockTab>(Tabs.GetChildAt(Index));
+				TabsInfo.DockTabs.Add(Tab);
+
+				if (Tab->IsForeground())
+				{
+					TabsInfo.ActiveTab = Tab;
+				}
+			}
+		}
+	}
+	else
+	{
+		UE_LOG(LogSlate, Warning, TEXT("Could not find docking area for window %s"), *InWindow->GetTitle().ToString())
+	}
+	return TabsInfo;
+}
+
 FDelegateHandle FGlobalTabmanager::OnActiveTabChanged_Subscribe( const FOnActiveTabChanged::FDelegate& InDelegate )
 {
 	return OnActiveTabChanged.Add( InDelegate );

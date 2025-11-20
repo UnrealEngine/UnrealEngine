@@ -1591,6 +1591,31 @@ public:
 	/** Used to override dockable area restoration behavior */
 	FOnOverrideDockableAreaRestore OnOverrideDockableAreaRestore_Handler;
 
+	/**
+	 * Get all dockable windows managed by this tab manager
+	 * @return Array of all windows that contain dock areas
+	 */
+	SLATE_API TArray<TSharedPtr<SWindow>> GetDockableWindows() const;
+
+	struct FWindowMajorTabsInfo
+	{
+		/** The window these info belongs to */
+		TSharedPtr<SWindow> Window;
+
+		/** Ordered tabs docked in the window */
+		TArray<TSharedPtr<SDockTab>> DockTabs;
+
+		/** Active/foreground tab in the window */
+		TSharedPtr<SDockTab> ActiveTab;
+	};
+
+	/**
+	 * Get all major (top-level) tabs info for a specific window
+	 * @param InWindow The window to query info from
+	 * @return Window tabs info struct
+	 */
+	SLATE_API FWindowMajorTabsInfo GetDockableWindowMajorTabsInfo(const TSharedRef<SWindow>& InWindow) const;
+
 protected:
 	SLATE_API virtual void OnTabForegrounded( const TSharedPtr<SDockTab>& NewForegroundTab, const TSharedPtr<SDockTab>& BackgroundedTab ) override;
 	SLATE_API virtual void OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab, const TSharedPtr<SWindow>& NewOwnerWindow ) override;

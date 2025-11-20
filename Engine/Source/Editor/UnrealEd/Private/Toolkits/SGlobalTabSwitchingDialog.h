@@ -2,14 +2,16 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Input/Reply.h"
+#include "AssetThumbnail.h"
 #include "Framework/Commands/InputChord.h"
+#include "InputCoreTypes.h"
+#include "Input/Events.h"
+#include "Input/Reply.h"
+#include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
-#include "AssetThumbnail.h"
-#include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STableViewBase.h"
 
 class FTabSwitchingListItemBase;
 template <typename ItemType> class SListView;
@@ -23,17 +25,17 @@ public:
 	SLATE_BEGIN_ARGS(SGlobalTabSwitchingDialog){}
 	SLATE_END_ARGS()
 
-public:
 	void Construct(const FArguments& InArgs, FVector2D InSize, FInputChord InTriggerChord);
 
-	~SGlobalTabSwitchingDialog();
+	virtual ~SGlobalTabSwitchingDialog() override;
 
-	// SWidget interface
+	//~ Begin SWidget
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
-	// End of SWidget interface
+	virtual FReply OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
+	//~ End SWidget
 
 	// Is an instance already open?
 	static bool IsAlreadyOpen()
@@ -45,19 +47,17 @@ private:
 	typedef TSharedPtr<class FTabSwitchingListItemBase> FTabListItemPtr;
 	typedef SListView<FTabListItemPtr> STabListWidget;
 
-private:
 	TSharedRef<ITableRow> OnGenerateTabSwitchListItemWidget(FTabListItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	void CycleSelection(bool bForwards);
 	void OnMainTabListSelectionChanged(FTabListItemPtr InItem, ESelectInfo::Type SelectInfo);
 	void OnMainTabListItemClicked(FTabListItemPtr InItem);
-	void DismissDialog();
+	void DismissDialog(bool bInActivateTab);
 	FReply OnBrowseToSelectedAsset();
 
 	FTabListItemPtr GetMainTabListSelectedItem() const;
 
-private:
-	// The chord that triggered the dialog (so we can handle the correct Tab/`/etc... key repeat, and dismiss on the correct control/command modifier release
+	/** The chord that triggered the dialog (so we can handle the correct Tab/`/etc... key repeat, and dismiss on the correct control/command modifier release */
 	FInputChord TriggerChord;
 
 	// The array of 'document' items
@@ -71,6 +71,9 @@ private:
 
 	// The container widget for the indication of the path to the asset that will be activated when the dialog closes
 	TSharedPtr<SBox> NewTabItemToActivatePathBox;
+
+	/** Used to delay same key repeat */
+	double LastProcessedTime = 0.f;
 
 	static bool bIsAlreadyOpen;
 };

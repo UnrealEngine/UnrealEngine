@@ -1,31 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Toolkits/SGlobalTabSwitchingDialog.h"
-#include "Modules/ModuleManager.h"
+
+#include "Editor.h"
+#include "EngineGlobals.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Text/STextBlock.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SScrollBorder.h"
-#include "Widgets/Views/SListView.h"
-#include "Framework/Docking/TabManager.h"
-#include "Styling/AppStyle.h"
-#include "Widgets/Docking/SDockTab.h"
-
-#include "EngineGlobals.h"
-#include "Editor.h"
-
 #include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
+#include "Styling/AppStyle.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacApplication.h"
 #endif
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "ThumbnailRendering/ThumbnailManager.h"
 
 #define LOCTEXT_NAMESPACE "SGlobalTabSwitchingDialog"
 
@@ -96,7 +95,7 @@ public:
 		FText AssetText = FText::Format(LOCTEXT("AssetEntryLabel", "{AssetName}{DirtyState}"), Args);
 
 		// Create a thumbnail to represent the asset type
-		const int32 ThumbnailSize = 48;
+		constexpr int32 ThumbnailSize = 32;
 
 		FAssetData AssetData(MyAsset);
 		Thumbnail = MakeShareable(new FAssetThumbnail(MyAsset, ThumbnailSize, ThumbnailSize, AssetThumbnailPool));
@@ -107,7 +106,7 @@ public:
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(4.0f, 4.0f)
+			.Padding(5.f)
 			[
 				SNew(SBox)
 				.WidthOverride(static_cast<float>(ThumbnailSize))
@@ -119,7 +118,7 @@ public:
 			+SHorizontalBox::Slot()
 			.FillWidth(1.0f)
 			.VAlign(VAlign_Center)
-			.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+			.Padding(5.f)
 			[
 				SNew(STextBlock)
 				.TextStyle(FAppStyle::Get(), "ControlTabMenu.AssetNameStyle")
@@ -146,7 +145,14 @@ public:
 
 	virtual void ActivateTab() override
 	{
-		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(MyAsset, /*bFocusIfOpen=*/ true);
+		if (const TSharedPtr<FTabManager> AssetEditorTabManager = GetAssociatedTabManager())
+		{
+			if (const TSharedPtr<SDockTab> DockTab = AssetEditorTabManager->GetOwnerTab())
+			{
+				// Don't use DrawAttention since it steals focus
+				DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			}
+		}
 	}
 
 	virtual TSharedPtr<FTabManager> GetAssociatedTabManager() override
@@ -193,8 +199,14 @@ public:
 
 	virtual void ActivateTab() override
 	{
-		const TSharedPtr<FTabManager> LevelEditorTabManager = GetAssociatedTabManager();
-		FGlobalTabmanager::Get()->DrawAttention(LevelEditorTabManager->GetOwnerTab().ToSharedRef());
+		if (const TSharedPtr<FTabManager> LevelEditorTabManager = GetAssociatedTabManager())
+		{
+			if (const TSharedPtr<SDockTab> DockTab = LevelEditorTabManager->GetOwnerTab())
+			{
+				// Don't use DrawAttention since it steals focus
+				DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			}
+		}
 	}
 
 	virtual TSharedPtr<FTabManager> GetAssociatedTabManager() override
@@ -209,6 +221,81 @@ protected:
 		const TSharedPtr<SDockTab> LevelEditorTabPtr = FModuleManager::Get().GetModuleChecked<FLevelEditorModule>("LevelEditor").GetLevelEditorTab();
 		LastAccessTime = LevelEditorTabPtr->GetLastActivationTime();
 	}
+};
+
+class FTabSwitchingListItem_DockTab : public FTabSwitchingListItemBase
+{
+public:
+	FTabSwitchingListItem_DockTab(const TSharedPtr<SDockTab>& InTab)
+		: DockTab(InTab)
+	{
+	}
+
+	virtual TSharedRef<SWidget> CreateWidget(TSharedPtr<class FAssetThumbnailPool> AssetThumbnailPool) override
+	{
+		if (!DockTab.IsValid())
+		{
+			return SNullWidget::NullWidget;
+		}
+
+		constexpr int32 ThumbnailSize = 32;
+
+		return SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(5.f)
+			[
+				SNew(SBox)
+				.WidthOverride(static_cast<float>(ThumbnailSize))
+				.HeightOverride(static_cast<float>(ThumbnailSize))
+				[
+					SNew(SImage)
+					.Image(DockTab->GetTabIcon())
+				]
+			]
+			+SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
+			.Padding(5.f)
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "ControlTabMenu.AssetNameStyle")
+				.Text(DockTab->GetTabLabel())
+			];
+	}
+
+	virtual void ShowInContentBrowser() override
+	{
+		// Do nothing here
+	}
+
+	virtual FText GetTypeString() const override
+	{
+		return DockTab.IsValid() ? DockTab->GetTabLabel() : FText::GetEmpty();
+	}
+
+	virtual FText GetPathString() const override
+	{
+		return FText::GetEmpty();
+	}
+
+	virtual void ActivateTab() override
+	{
+		if (DockTab.IsValid())
+		{
+			// Don't use DrawAttention since it steals focus
+			DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+		}
+	}
+
+	virtual TSharedPtr<FTabManager> GetAssociatedTabManager() override
+	{
+		return DockTab.IsValid() ? DockTab->GetTabManagerPtr() : nullptr;
+	}
+
+protected:
+	TSharedPtr<SDockTab> DockTab;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -245,7 +332,8 @@ FReply SGlobalTabSwitchingDialog::OnBrowseToSelectedAsset()
 	{
 		SelectedItem->ShowInContentBrowser();
 
-		FSlateApplication::Get().DismissAllMenus();
+		constexpr bool ActivateTab = false;
+		DismissDialog(ActivateTab);
 	}
 	return FReply::Handled();
 }
@@ -260,8 +348,9 @@ void SGlobalTabSwitchingDialog::OnMainTabListSelectionChanged(FTabListItemPtr In
 
 	if (SelectedItems.Num() > 0)
 	{
-		FTabListItemPtr SelectedItem = SelectedItems[0];
+		const FTabListItemPtr SelectedItem = SelectedItems[0];
 
+		const FText ItemPathString = SelectedItem->GetPathString();
 		NewTopContents = SelectedItem->CreateWidget(UThumbnailManager::Get().GetSharedThumbnailPool());
 
 		NewBottomContents =
@@ -273,6 +362,7 @@ void SGlobalTabSwitchingDialog::OnMainTabListSelectionChanged(FTabListItemPtr In
 				.ButtonStyle(FAppStyle::Get(), "HoverOnlyHyperlinkButton")
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Center)
+				.Visibility(ItemPathString.IsEmpty() ? EVisibility::Hidden : EVisibility::Visible)
 				.OnClicked(this, &SGlobalTabSwitchingDialog::OnBrowseToSelectedAsset)
 				.ToolTipText(LOCTEXT("BrowseButtonToolTipText", "Browse to Asset in Content Browser"))
 				[
@@ -287,11 +377,10 @@ void SGlobalTabSwitchingDialog::OnMainTabListSelectionChanged(FTabListItemPtr In
 					+SHorizontalBox::Slot()
 					.AutoWidth()
 					.VAlign(VAlign_Center)
-					.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
 					[
 						SNew(STextBlock)
 						.TextStyle(FAppStyle::Get(), "ControlTabMenu.AssetPathStyle")
-						.Text(SelectedItem->GetPathString())
+						.Text(ItemPathString)
 					]
 				]
 			]
@@ -316,7 +405,7 @@ void SGlobalTabSwitchingDialog::OnMainTabListSelectionChanged(FTabListItemPtr In
 
 void SGlobalTabSwitchingDialog::OnMainTabListItemClicked(FTabListItemPtr InItem)
 {
-	DismissDialog();
+	DismissDialog(InItem.IsValid());
 }
 
 void SGlobalTabSwitchingDialog::CycleSelection(bool bForwards)
@@ -341,17 +430,23 @@ void SGlobalTabSwitchingDialog::CycleSelection(bool bForwards)
 				FTabListItemPtr NewSelectedItem = MainTabsListDataSource[NewSelectionIndex];
 				MainTabsListWidget->SetSelection(NewSelectedItem);
 				MainTabsListWidget->RequestScrollIntoView(NewSelectedItem);
+
+				// Activate tab without giving focus, this will allow input events to still flow through this dialog widget
+				NewSelectedItem->ActivateTab();
 			}
 		}
 	}
 }
 
-void SGlobalTabSwitchingDialog::DismissDialog()
+void SGlobalTabSwitchingDialog::DismissDialog(bool bInActivateTab)
 {
-	FTabListItemPtr SelectedItem = GetMainTabListSelectedItem();
-	if (SelectedItem.IsValid())
+	if (bInActivateTab)
 	{
-		SelectedItem->ActivateTab();
+		const FTabListItemPtr SelectedItem = GetMainTabListSelectedItem();
+		if (SelectedItem.IsValid())
+		{
+			SelectedItem->ActivateTab();
+		}
 	}
 
 	FSlateApplication::Get().DismissAllMenus();
@@ -369,36 +464,72 @@ void SGlobalTabSwitchingDialog::Construct(const FArguments& InArgs, FVector2D In
 
 	TriggerChord = InTriggerChord;
 
-	// Populate the list with open asset editors
-	TArray<UObject*> OpenAssetList = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets();
-	for (UObject* OpenAsset : OpenAssetList)
+	const UEditorPerProjectUserSettings* EditorUserSettings = GetDefault<UEditorPerProjectUserSettings>();
+
+	ensureMsgf(EditorUserSettings != nullptr, TEXT("Editor Per Project User Settings cannot be retrieved"));
+
+	if (!EditorUserSettings || EditorUserSettings->TabSwitchingBehavior == EGlobalTabSwitchingBehavior::LastAccessedAsset)
 	{
-		if (OpenAsset->GetOuter() != GetTransientPackage())
+		// Populate the list with open asset editors
+		TArray<UObject*> OpenAssetList = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets();
+		for (UObject* OpenAsset : OpenAssetList)
 		{
-			MainTabsListDataSource.Add(MakeShareable(new FTabSwitchingListItem_Asset(OpenAsset)));
+			if (OpenAsset->GetOuter() != GetTransientPackage())
+			{
+				MainTabsListDataSource.Add(MakeShareable(new FTabSwitchingListItem_Asset(OpenAsset)));
+			}
+		}
+
+		MainTabsListDataSource.Add(FTabSwitchingListItem_World::MakeWorldItem());
+
+		// Sort the list by access time
+		MainTabsListDataSource.Sort([](const FTabListItemPtr& A, const FTabListItemPtr& B) { return (A->LastAccessTime > B->LastAccessTime); });
+	}
+	else
+	{
+		const TSharedPtr<SWindow> Window = FSlateApplication::Get().GetActiveTopLevelWindow();
+
+		if (ensureMsgf(Window.IsValid(), TEXT("Active top level window cannot be invalid")))
+		{
+			const TSharedRef<FGlobalTabmanager> TabManager = FGlobalTabmanager::Get();
+			const FGlobalTabmanager::FWindowMajorTabsInfo TabsInfo = TabManager->GetDockableWindowMajorTabsInfo(Window.ToSharedRef());
+
+			if (TabsInfo.ActiveTab.IsValid() && !TabsInfo.DockTabs.IsEmpty())
+			{
+				// In this mode, active tab is the first to be added
+				const int32 IndexActiveTab = TabsInfo.DockTabs.Find(TabsInfo.ActiveTab);
+
+				// Add all right side tabs
+				for (int32 Index = IndexActiveTab; Index < TabsInfo.DockTabs.Num(); Index++)
+				{
+					MainTabsListDataSource.Add(MakeShared<FTabSwitchingListItem_DockTab>(TabsInfo.DockTabs[Index]));
+				}
+
+				// Add all left side tabs
+				for (int32 Index = 0; Index < IndexActiveTab; Index++)
+				{
+					MainTabsListDataSource.Add(MakeShared<FTabSwitchingListItem_DockTab>(TabsInfo.DockTabs[Index]));
+				}
+			}
 		}
 	}
-
-	MainTabsListDataSource.Add(FTabSwitchingListItem_World::MakeWorldItem());
-
-	// Sort the list by access time
-	MainTabsListDataSource.Sort([](const FTabListItemPtr& A, const FTabListItemPtr& B) { return (A->LastAccessTime > B->LastAccessTime); });
 
 	// Create the widgets
 	NewTabItemToActivateDisplayBox =
 		SNew(SBox)
-		.Padding(FMargin(0.0f, 0.0f, 10.0f, 0.0f))
-		.HeightOverride(70.0f)
+		.Padding(5.f)
+		.HeightOverride(40.0f)
 		.VAlign(VAlign_Top);
 
 	NewTabItemToActivatePathBox =
 		SNew(SBox)
-		.Padding(FMargin(0.0f, 10.0f, 10.0f, 10.0f))
+		.Padding(5.f)
 		.HeightOverride(40.0f)
 		.VAlign(VAlign_Center);
 
 	MainTabsListWidget = SNew(STabListWidget)
 		.ListItemsSource(&MainTabsListDataSource)
+		.ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible)
 		.OnGenerateRow(this, &SGlobalTabSwitchingDialog::OnGenerateTabSwitchListItemWidget)
 		.OnSelectionChanged(this, &SGlobalTabSwitchingDialog::OnMainTabListSelectionChanged)
 		.OnMouseButtonClick(this, &SGlobalTabSwitchingDialog::OnMainTabListItemClicked)
@@ -407,6 +538,7 @@ void SGlobalTabSwitchingDialog::Construct(const FArguments& InArgs, FVector2D In
 	TSharedRef<SWidget> DocumentTabList = SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		.AutoHeight()
+		.Padding(5.f)
 		[
 			SNew(STextBlock)
 			.TextStyle(FAppStyle::Get(), "ControlTabMenu.HeadingStyle")
@@ -414,37 +546,48 @@ void SGlobalTabSwitchingDialog::Construct(const FArguments& InArgs, FVector2D In
 		]
 		+SVerticalBox::Slot()
 		.FillHeight(1.0f)
+		.Padding(5.f)
 		[
-			SNew(SScrollBorder, MainTabsListWidget.ToSharedRef())
-			[
-				MainTabsListWidget.ToSharedRef()
-			]
+			MainTabsListWidget.ToSharedRef()
 		];
+
+	// Show or collapse children, this will still allow input events to flow through this dialog widget
+	const EVisibility ChildVisibility = (!EditorUserSettings || EditorUserSettings->bShowTabSwitchingDialog)
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
 
 	ChildSlot
 	[
 		SNew(SBorder)
+		.Padding(5.f)
+		.Visibility(ChildVisibility)
 		.BorderImage(FAppStyle::Get().GetBrush("ControlTabMenu.Background"))
 		.ForegroundColor(FCoreStyle::Get().GetSlateColor("DefaultForeground"))
 		[
 			SNew(SBox)
 			.WidthOverride(static_cast<float>(InSize.X))
 			.HeightOverride(static_cast<float>(InSize.Y))
-			.Padding(FMargin(12.0f, 12.0f, 12.0f, 0.0f))
+			.Padding(5.f)
 			[
 				SNew(SVerticalBox)
 				+SVerticalBox::Slot()
+				.Padding(5.f)
 				.AutoHeight()
 				[
-					NewTabItemToActivateDisplayBox.ToSharedRef()
+					SNew(SBox)
+					.HeightOverride(50.f)
+					[
+						NewTabItemToActivateDisplayBox.ToSharedRef()
+					]
 				]
 				+SVerticalBox::Slot()
-				.Padding(12.f, 24.f)
+				.Padding(5.f)
 				.FillHeight(1.0f)
 				[
-						DocumentTabList
+					DocumentTabList
 				]
 				+SVerticalBox::Slot()
+				.Padding(5.f)
 				.AutoHeight()
 				[
 					NewTabItemToActivatePathBox.ToSharedRef()
@@ -469,19 +612,62 @@ FReply SGlobalTabSwitchingDialog::OnKeyUp(const FGeometry& MyGeometry, const FKe
 	
 	if (bCloseViaControl || bCloseViaCommand || bCloseViaAlt)
 	{
-		DismissDialog();
+		constexpr bool bActivateTab = true;
+		DismissDialog(bActivateTab);
 		return FReply::Handled();
 	}
 
+	// Reset processing delay in case user quickly re-presses keys
+	if (TriggerChord.Key == InKeyEvent.GetKey())
+	{
+		LastProcessedTime = 0.0;
+	}
+
 	return FReply::Unhandled();
+}
+
+FReply SGlobalTabSwitchingDialog::OnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (MainTabsListWidget)
+	{
+		// This dialog only appears when CTRL+Tab is pressed and CTRL is held
+		// But listview only consumes mouse wheel event if CTRL is not pressed...
+		// So fake it until you make it
+		FPointerEvent ModifiedEvent(
+			InMouseEvent.GetUserIndex(),
+			InMouseEvent.GetPointerIndex(),
+			InMouseEvent.GetScreenSpacePosition(),
+			InMouseEvent.GetLastScreenSpacePosition(),
+			InMouseEvent.GetPressedButtons(),
+			FKey(),
+			InMouseEvent.GetWheelDelta(),
+			FModifierKeysState()
+		);
+
+		FReply Reply = MainTabsListWidget->OnMouseWheel(InGeometry, ModifiedEvent);
+
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+
+	return SCompoundWidget::OnMouseWheel(InGeometry, InMouseEvent);
 }
 
 FReply SGlobalTabSwitchingDialog::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (TriggerChord.Key == InKeyEvent.GetKey())
 	{
-		const bool bCycleForward = !InKeyEvent.IsShiftDown();
-		CycleSelection(bCycleForward);
+		// Don't switch tab too quickly when holding keys down
+		constexpr double ProcessingDelay = 0.3;
+		const double CurrentTime = FPlatformTime::Seconds();
+		if (CurrentTime - LastProcessedTime > ProcessingDelay)
+		{
+			const bool bCycleForward = !InKeyEvent.IsShiftDown();
+			CycleSelection(bCycleForward);
+			LastProcessedTime = CurrentTime;
+		}
 	}
 
 	return FReply::Unhandled();
@@ -491,7 +677,8 @@ FReply SGlobalTabSwitchingDialog::OnPreviewKeyDown(const FGeometry& MyGeometry, 
 {
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
-		FSlateApplication::Get().DismissAllMenus();
+		constexpr bool bActivateTab = false;
+		DismissDialog(bActivateTab);
 		return FReply::Handled();
 	}
 
