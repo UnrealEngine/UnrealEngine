@@ -112,6 +112,7 @@ public:
 
     TITAN_API int NumJoints() const;
     TITAN_API void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
+    TITAN_API void GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
    
     TITAN_API void SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const;
 
@@ -154,10 +155,12 @@ public:
         bool enforceAnatomicalPose {false};
         int iterations = 20;
     };
-
+	
+    using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int)>;
+	
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations = {}) const;
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations = {}, IterationFunc iterationFunc = {}) const;
 
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,

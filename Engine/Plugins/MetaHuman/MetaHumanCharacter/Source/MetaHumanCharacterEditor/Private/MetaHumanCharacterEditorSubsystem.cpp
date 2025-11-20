@@ -9,6 +9,7 @@
 #include "MetaHumanCharacterEditorActorInterface.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacterEditorMeshImportTaskRunner.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanCharacterBodyTextureUtils.h"
@@ -80,6 +81,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
 #include "MetaHumanCoreTechMeshUtils.h"
+#include "Subsystem/MetaHumanCharacterMeshImportContext.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -87,6 +89,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction");
+static const TCHAR* MeshImportTransactionContext = TEXT("MeshImportTransaction");
 static constexpr bool bOutfitResizingRequiresNormals = false;
 
 namespace UE::MetaHuman
@@ -315,6 +318,34 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 {
 }
 
+FApplyStateCommandChange::FApplyStateCommandChange(
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
+		TNotNull<UMetaHumanCharacter*> InCharacter)
+	: OldBodyState{ InOldBodyState }
+	, NewBodyState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter)}
+{}
+
+void FApplyStateCommandChange::ApplyChange(UObject* InObject,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState)
+{
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState);
+}
+
+bool FApplyStateCommandChange::HasExpired(UObject* InObject) const
+{
+	bool bEditorExpired = true;
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+	
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(Character, false /*bFocusIfOpen=*/);
+		bEditorExpired = AssetEditor == nullptr;
+	}
+	
+	return bEditorExpired;
+}
+
 FRemoveRigCommandChange::FRemoveRigCommandChange(
 	const TArray<uint8>& InOldDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
@@ -331,7 +362,6 @@ FRemoveRigCommandChange::FRemoveRigCommandChange(
 	, NewBodyState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter)}
 	, bFixedBodyType(InCharacter->bFixedBodyType)
 {}
-
 
 void FRemoveRigCommandChange::ApplyChange(UObject* InObject,
 	const TArray<uint8>& InDNABuffer,
@@ -1757,6 +1787,11 @@ EMetaHumanCharacterRigState UMetaHumanCharacterEditorSubsystem::GetRiggingState(
 	}
 	
 	if (IsAutoRiggingFace(InCharacter))
+	{
+		return EMetaHumanCharacterRigState::RigPending;
+	}
+	
+	if (IsAsyncConformPending(InCharacter))
 	{
 		return EMetaHumanCharacterRigState::RigPending;
 	}
@@ -5316,6 +5351,155 @@ TMap<FString, float> UMetaHumanCharacterEditorSubsystem::GetFaceAndBodyMeasureme
 	return BodyMeasurements;
 }
 
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPercentage,
+	const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals,
+	const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals,
+	const TArray<FVector3f>& InJointPositions, 
+	const TArray<FRotator3f>& InJointRotations,
+	TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		OnMeshImportCancelNotifications(InCharacter);
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;	
+	TSharedPtr<IDNAReader> DNAReader = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh);
+	if (!DNAReader)
+	{
+		OnMeshImportCancelNotifications(InCharacter);
+		return;
+	}
+	
+	TArray<FTransform> JointComponentTransforms = FMetaHumanCharacterSkelMeshUtils::GetUECoordinateComponentTransforms(CharacterData->BodyMesh, 
+	 	DNAReader, 
+	 	InJointPositions,
+	 	InJointRotations,
+	 	&CharacterData->BodyDnaToSkelMeshMap.Get(),
+	 	EMetaHumanCharacterOrientation::Y_UP);
+	
+	// We only update vertex position render data while iterating so we don't update the body ref pose until complete
+	// Set debug bone transforms for visualization during iterating 
+	CharacterData->OverrideDebugBodyBoneTransforms = JointComponentTransforms;
+	
+	FMetaHumanCharacterSkelMeshUtils::UpdateTargetRefPoseFromSharedJoints(CharacterData->BodyMesh, JointComponentTransforms, CharacterData->FaceMesh);
+	
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		CharacterData->BodyMesh,
+		InBodyVerticesAndNormals,
+		*CharacterData->BodyState,
+		*CharacterData->BodyDnaToSkelMeshMap,
+		ELodUpdateOption::LOD0Only, 
+		EVertexPositionsAndNormals::Both);
+
+	const bool bRebuildTangents = true;
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(CharacterData->BodyMesh, bRebuildTangents);
+
+	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
+		CharacterData->FaceMesh,
+		InFaceVerticesAndNormals,
+		*CharacterData->FaceState,
+		*CharacterData->FaceDnaToSkelMeshMap,
+		ELodUpdateOption::LOD0Only,
+		EVertexPositionsAndNormals::Both);
+
+	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(CharacterData->FaceMesh, bRebuildTangents);
+
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter))
+	{
+		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
+																100.0f * InPercentage);
+	}
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter);
+	if (!MeshImportContext)
+	{
+		return;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		MeshImportContext->MeshImportFinished();
+
+		if (!MeshImportContext->HasActiveRequest())
+		{
+			CharacterMeshImportContexts.Remove(InCharacter);
+		}
+					
+		InCharacter->NotifyRiggingStateChanged();
+	};
+	
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		OnMeshImportCancelNotifications(InCharacter);
+		return;
+	}
+	
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = *CharacterDataPtr;
+	CharacterData->OverrideDebugBodyBoneTransforms.Empty();
+
+	if (bSuccess)
+	{
+		FScopedTransaction Transaction(MeshImportTransactionContext, LOCTEXT("CharacterMeshImportSuccessTransaction", "Mesh Import"), InCharacter);
+		InCharacter->Modify();
+
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CharacterDataMap[InCharacter]->BodyState;
+	
+		CommitBodyState(InCharacter, InState, EBodyMeshUpdateMode::Full);
+
+		TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
+			OriginalBodyState,
+			InCharacter);
+
+		if (GUndo != nullptr)
+		{
+			GUndo->StoreUndo(InCharacter, MoveTemp(CommandChange));
+		}
+	}
+	else
+	{
+		ApplyBodyState(InCharacter, CharacterData->BodyState, EBodyMeshUpdateMode::Minimal);
+	}
+	
+	if (bSuccess)
+	{
+		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
+																100.0f);
+
+		if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			MeshImportNotificationItem->SetCompletionState(SNotificationItem::CS_Success);
+			MeshImportNotificationItem->ExpireAndFadeout();
+		}
+	}
+	else
+	{
+		OnMeshImportCancelNotifications(InCharacter);
+	}
+	
+	CharacterData->OnAsyncMeshConformCompletedDelegate.Broadcast(bSuccess);
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter))
+	{
+		FSlateNotificationManager::Get().CancelProgressNotification(MeshImportContext->MeshImportProgressHandle);
+
+		if (TSharedPtr<SNotificationItem> MeshImportNotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			MeshImportNotificationItem->SetCompletionState(SNotificationItem::CS_Fail);
+			MeshImportNotificationItem->ExpireAndFadeout();
+		}
+	}	
+}
+
 void UMetaHumanCharacterEditorSubsystem::ForEachCharacterActor(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, TFunction<void(TScriptInterface<IMetaHumanCharacterEditorActorInterface>)> InFunc)
 {
 	for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : InCharacterData->CharacterActorList)
@@ -6467,6 +6651,62 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 		return true;
 	}
 	return false;
+}
+
+/* Conforms the body mesh to target parameters */
+bool UMetaHumanCharacterEditorSubsystem::ConformBodyAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInTargetIsInAPose, bool bInEstimateJointsFromMesh)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming body: Invalid MetaHuman character");
+		return false;
+	}
+	
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportIteration().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate, InMetaHumanCharacter);
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+
+	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshImportProgress", "Mesh-Importing"), 100);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Import Mesh"), SNotificationItem::ECompletionState::CS_Pending);
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+	
+	MeshImportContext.MeshImportTaskRunner->Start(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InVertices,
+		InJointRotations,
+		bInTargetIsInAPose, 
+		bInEstimateJointsFromMesh);
+	
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+
+	return true;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const
+{
+	check(IsInGameThread());
+	
+	if (const FMetaHumanCharacterEditorMeshImportContext* ImportContext = CharacterMeshImportContexts.Find(InMetaHumanCharacter))
+	{
+		return ImportContext->MeshImportTaskRunner.IsValid();
+	}
+	
+	return false;
+}
+
+FOnAsyncMeshConformCompleted& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnAsyncMeshConformCompletedDelegate;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)

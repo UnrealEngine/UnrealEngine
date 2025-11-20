@@ -68,6 +68,10 @@ public:
 	TSharedPtr<FUICommandInfo> PresetProperties;
 	TSharedPtr<FUICommandInfo> ApplyPreset;
 
+	// Import tools
+	TSharedPtr<FUICommandInfo> LoadMeshImportTools;
+	TSharedPtr<FUICommandInfo> BeginMeshImportTool;
+
 	// Body tools
 	TSharedPtr<FUICommandInfo> LoadBodyTools;
 	TSharedPtr<FUICommandInfo> BeginBodyConformTools;

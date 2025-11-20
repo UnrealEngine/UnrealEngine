@@ -5,6 +5,7 @@
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorModeToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
@@ -109,17 +110,20 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	if (MetaHumanCharacterSubsystem)
 	{
-		UpdateWarningText();
-
 		EMetaHumanCharacterRigState State = MetaHumanCharacterSubsystem->GetRiggingState(Character);	
 		if (State != EMetaHumanCharacterRigState::Unrigged)
 		{
 			// deactivate any tools which allow editting of the mesh in rigged state
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
-				const TArray<FString> ToolsToDeactivate = { "BeginConformTools",  "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyBlendTool", 
+				TArray<FString> ToolsToDeactivate = { "BeginConformTools",  "BeginBodyConformTools", "BeginPresetsTool", "BeginBodyBlendTool", 
 					"BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "BeginBodyModelTool" };
 
+				// Only deactivate if we are autorigging, not if we are doing async conform
+				if (!MetaHumanCharacterSubsystem->IsAsyncConformPending(Character))
+				{
+					ToolsToDeactivate.Add("BeginMeshImportTool");
+				}
 
 				if (ToolsToDeactivate.Contains(GetInteractiveToolsContext()->GetActiveToolName()))
 				{
@@ -128,6 +132,8 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 
 			}
 		}
+		
+		UpdateWarningText();
 	}
 
 }
@@ -160,12 +166,13 @@ void UMetaHumanCharacterEditorMode::UpdateWarningText()
 
 		EMetaHumanCharacterRigState RiggingState = MetaHumanCharacterSubsystem->GetRiggingState(Character);
 		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
+		bool bIsAsyncConformPending = MetaHumanCharacterSubsystem->IsAsyncConformPending(Character);
 
 		if (RiggingState == EMetaHumanCharacterRigState::Rigged)
 		{
 			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
 		}
-		else if (RiggingState == EMetaHumanCharacterRigState::RigPending)
+		else if (RiggingState == EMetaHumanCharacterRigState::RigPending && !bIsAsyncConformPending)
 		{
 			MetaHumanCharacterEditorModeToolkit->PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
 		}
@@ -266,6 +273,13 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	// Presets Tools
 	UMetaHumanCharacterEditorPresetsToolBuilder* PresetsToolBuilder = NewObject<UMetaHumanCharacterEditorPresetsToolBuilder>(this);
 	RegisterToolHelper(ToolCommands.BeginPresetsTool, PresetsToolBuilder);
+
+	// Mesh import tool (experimental)
+	if (const IConsoleVariable* LoadMeshToolsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Character.LoadMesh2MHTool")); LoadMeshToolsCVar && LoadMeshToolsCVar->GetBool())
+	{
+		UMetaHumanCharacterEditorMeshImportToolBuilder* MeshImportToolBuilder = NewObject<UMetaHumanCharacterEditorMeshImportToolBuilder>(this);
+		RegisterToolHelper(ToolCommands.BeginMeshImportTool, MeshImportToolBuilder);
+	}
 
 	// Body Tools
 	UMetaHumanCharacterEditorBodyConformToolBuilder* BodyConformToolBuilder = NewObject<UMetaHumanCharacterEditorBodyConformToolBuilder>(this);

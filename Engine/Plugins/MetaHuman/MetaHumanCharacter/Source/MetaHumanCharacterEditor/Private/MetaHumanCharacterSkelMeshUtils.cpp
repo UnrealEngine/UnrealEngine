@@ -1097,6 +1097,158 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(
 		bInUpdateMergedMeshNormals);
 }
 
+TArray<FTransform> FMetaHumanCharacterSkelMeshUtils::GetUECoordinateComponentTransforms(USkeletalMesh* InSkelMesh, 
+	   const TSharedPtr<IDNAReader>& InArchetypeDNAReader, 
+	   const TArray<FVector3f>& InJointPositions, 
+	   const TArray<FRotator3f>& InJointRotations,
+	   FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
+	   EMetaHumanCharacterOrientation InCharacterOrientation)
+{
+	if (InJointPositions.Num() != InJointRotations.Num() || 
+		InJointPositions.Num() != InArchetypeDNAReader->GetJointCount())
+	{
+		return {};
+	}
+	
+	TArray<FTransform> ComponentTransforms;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetRefSkeleton().GetRawRefBonePose(), ComponentTransforms);
+	
+	const TArray<FMeshBoneInfo>& RawBoneInfo = InSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+	for (uint16 JointIndex = 0; JointIndex < InJointPositions.Num(); JointIndex++)
+	{
+		int32 BoneIndex = InDNAToSkelMeshMap->GetUEBoneIndex(JointIndex);
+		if (BoneIndex < 0 || BoneIndex >= ComponentTransforms.Num())
+		{
+			continue;
+		}
+
+		FTransform DNATransform = FTransform::Identity;
+
+		// Convert to UE coordinates in component space here
+		FVector Translation(InJointPositions[JointIndex].X, -InJointPositions[JointIndex].Y, InJointPositions[JointIndex].Z);
+		FRotator Rotation(-InJointRotations[JointIndex].Yaw, -InJointRotations[JointIndex].Roll, InJointRotations[JointIndex].Pitch);
+			
+		if (InArchetypeDNAReader->GetJointParentIndex(JointIndex) == JointIndex) // This is the highest joint of the dna - not necessarily the UE root bone  
+		{
+			if (InCharacterOrientation == EMetaHumanCharacterOrientation::Y_UP)
+			{
+				FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
+				FQuat ComponentRotation = YUpToZUpRotation * FQuat(Rotation);
+
+				DNATransform.SetTranslation(FVector(Translation.X, Translation.Z, -Translation.Y));
+				DNATransform.SetRotation(ComponentRotation);
+			}
+			else if (InCharacterOrientation == EMetaHumanCharacterOrientation::Z_UP)
+			{
+				DNATransform.SetTranslation(Translation);
+				DNATransform.SetRotation(Rotation.Quaternion());
+			}
+			else
+			{
+				check(false);
+			}
+				
+			ComponentTransforms[BoneIndex] = DNATransform;
+		}
+		else
+		{
+			DNATransform.SetTranslation(Translation);
+			DNATransform.SetRotation(Rotation.Quaternion());
+
+			if (ensure(RawBoneInfo[BoneIndex].ParentIndex != INDEX_NONE))
+			{
+				ComponentTransforms[BoneIndex] = DNATransform * ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex];
+			}
+		}
+
+		ComponentTransforms[BoneIndex].NormalizeRotation();
+	}
+	return ComponentTransforms;
+}
+
+void FMetaHumanCharacterSkelMeshUtils::UpdateRefPoseFromComponentTransforms(USkeletalMesh* InSkelMesh, const TArray<FTransform>& ComponentTransforms)
+{
+	{
+		FReferenceSkeletonModifier RefSkelModifier(InSkelMesh->GetRefSkeleton(), InSkelMesh->GetSkeleton());
+		const TArray<FMeshBoneInfo>& RawBoneInfo = InSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+		if (ComponentTransforms.Num() != RawBoneInfo.Num())
+		{
+			return;
+		}
+		
+		for (uint16 BoneIndex = 0; BoneIndex < RawBoneInfo.Num(); BoneIndex++)
+		{
+			FTransform LocalTransform;
+
+			if (BoneIndex == 0)
+			{
+				LocalTransform = ComponentTransforms[BoneIndex];
+			}
+			else
+			{
+				LocalTransform = ComponentTransforms[BoneIndex].GetRelativeTransform(ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex]);
+			}
+
+			LocalTransform.NormalizeRotation();
+
+			RefSkelModifier.UpdateRefPoseTransform(BoneIndex, LocalTransform);
+		}
+	}
+
+	InSkelMesh->GetRefBasesInvMatrix().Reset();
+	InSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+}
+
+void FMetaHumanCharacterSkelMeshUtils::UpdateTargetRefPoseFromSharedJoints(TNotNull<USkeletalMesh*> InSourceSkelMesh, const TArray<FTransform>& SourceComponentTransforms, TNotNull<USkeletalMesh*> InTargetSkelMesh)
+{
+	TArray<FTransform> SourceRawBonePose;
+	{
+		const TArray<FMeshBoneInfo>& RawBoneInfo = InSourceSkelMesh->GetRefSkeleton().GetRawRefBoneInfo();
+		if (SourceComponentTransforms.Num() != RawBoneInfo.Num())
+		{
+			return;
+		}
+
+		SourceRawBonePose.SetNumUninitialized(RawBoneInfo.Num());
+		for (uint16 BoneIndex = 0; BoneIndex < RawBoneInfo.Num(); BoneIndex++)
+		{
+			FTransform LocalTransform;
+
+			if (BoneIndex == 0)
+			{
+				LocalTransform = SourceComponentTransforms[BoneIndex];
+			}
+			else
+			{
+				LocalTransform = SourceComponentTransforms[BoneIndex].GetRelativeTransform(SourceComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex]);
+			}
+
+			LocalTransform.NormalizeRotation();
+			SourceRawBonePose[BoneIndex] = LocalTransform;
+		}
+	}
+	
+	// Scoping of RefSkelModifier
+	{
+		FReferenceSkeletonModifier RefSkelModifier(InTargetSkelMesh->GetRefSkeleton(), InTargetSkelMesh->GetSkeleton());
+
+		// Set bone transforms from source pose by matching bone name
+		TArray<FMeshBoneInfo> SourceBoneInfo = InSourceSkelMesh->GetRefSkeleton().GetRefBoneInfo();
+		for (int32 SourceBoneIndex = 0; SourceBoneIndex < SourceBoneInfo.Num(); SourceBoneIndex++)
+		{
+			int32 TargetBoneIndex = InTargetSkelMesh->GetRefSkeleton().FindBoneIndex(SourceBoneInfo[SourceBoneIndex].Name);			
+			if (TargetBoneIndex == INDEX_NONE)
+			{
+				continue;
+			}
+		
+			RefSkelModifier.UpdateRefPoseTransform(TargetBoneIndex, SourceRawBonePose[SourceBoneIndex]);
+		}
+	}
+	InTargetSkelMesh->GetRefBasesInvMatrix().Reset();
+	InTargetSkelMesh->CalculateInvRefMatrices(); // Needs to be called after RefSkelModifier is destroyed
+}
+
 void FMetaHumanCharacterSkelMeshUtils::UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh, TNotNull<USkeletalMesh*> InTargetSkelMesh)
 {
 	// Scoping of RefSkelModifier

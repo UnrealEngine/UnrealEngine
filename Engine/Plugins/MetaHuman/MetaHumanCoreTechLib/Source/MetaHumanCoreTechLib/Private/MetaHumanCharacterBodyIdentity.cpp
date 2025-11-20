@@ -46,6 +46,8 @@ struct FMetaHumanCharacterBodyIdentity::FState::FImpl
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
 	TArray<int32> RegionIndices;
 	EMetaHumanBodyType MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
+	
+	FMeshConformIteration MeshConformIterationDelegate;
 };
 
 FMetaHumanCharacterBodyIdentity::FMetaHumanCharacterBodyIdentity()
@@ -482,6 +484,26 @@ void FMetaHumanCharacterBodyIdentity::FState::GetNeutralJointTransform(int32 Joi
 	OutJointRotation = FRotator3f(Rotation.x(), Rotation.y(), Rotation.z());
 }
 
+void FMetaHumanCharacterBodyIdentity::FState::GetNeutralJointTransforms(const TArray<FMatrix44f>& InBindPoseMatrices, TArray<FVector3f>& OutJointTranslations, TArray<FRotator3f>& OutJointRotations) const
+{
+	OutJointTranslations.SetNumUninitialized(InBindPoseMatrices.Num());
+	OutJointRotations.SetNumUninitialized(InBindPoseMatrices.Num());
+	
+	std::vector<Eigen::Transform<float, 3, Eigen::Affine>> BindPoseTransforms;	
+	BindPoseTransforms.resize(InBindPoseMatrices.Num());
+	FMemory::Memcpy((float*)BindPoseTransforms.data(), InBindPoseMatrices.GetData(), InBindPoseMatrices.Num() * 16 * sizeof(float));
+	
+	for (int JointIndex = 0; JointIndex < InBindPoseMatrices.Num(); ++JointIndex)
+	{
+		Eigen::Vector3f Translation;
+		Eigen::Vector3f Rotation;
+		Impl->MHCBodyAPI->GetNeutralJointTransform(BindPoseTransforms, JointIndex, Translation, Rotation);
+		
+		OutJointTranslations[JointIndex] = FVector3f(Translation.x(), Translation.y(), Translation.z());
+		OutJointRotations[JointIndex] = FRotator3f(Rotation.x(), Rotation.y(), Rotation.z());
+	}
+}
+
 void FMetaHumanCharacterBodyIdentity::FState::CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>>& OutCombinedModelVertexInfluenceWeights) const
 {
 	check(Impl->MHCBodyState);
@@ -697,7 +719,27 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	options.isAPose = bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(true);
-	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}))
+
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
+	{
+		FMetaHumanRigEvaluatedState IterationState;
+
+		IterationState.Vertices.AddUninitialized(InVerticesArray.size() / 3);
+		float* VerticesDataPtr = (float*)(IterationState.Vertices.GetData());
+		FMemory::Memcpy(VerticesDataPtr, InVerticesArray.data(), InVerticesArray.size() * sizeof(float));
+
+		IterationState.VertexNormals.AddUninitialized(InNormalsArray.size() / 3);
+		float* NormalsDataPtr = (float*)(IterationState.VertexNormals.GetData());
+		FMemory::Memcpy(NormalsDataPtr, InNormalsArray.data(), InNormalsArray.size() * sizeof(float));
+
+		TArray<FMatrix44f> BindPoseMatrices;
+		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
+		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
+
+		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount);
+	};
+	
+	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}, IterationUpdate))
 	{
 		return false;
 	}
@@ -708,7 +750,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	Impl->MHCBodyState = NewBodyState;
 	return true;
 }
-	
+
+FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIteration() const
+{
+	return Impl->MeshConformIterationDelegate;
+}
+
 TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::GetJointTranslations() const
 {
 	auto extractTranslations = [](const av::ConstArrayView<float>& view) -> Eigen::Matrix<float, 3, Eigen::Dynamic> {

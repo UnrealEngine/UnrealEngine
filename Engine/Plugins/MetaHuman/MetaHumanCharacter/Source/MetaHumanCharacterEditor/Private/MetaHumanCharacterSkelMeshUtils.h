@@ -122,7 +122,23 @@ struct FMetaHumanCharacterSkelMeshUtils
 		TObjectPtr<USkeletalMesh> InMergedHeadAndBody = nullptr,
 		const UE::MetaHuman::FMergedMeshMapping* InMergedMeshMapping = nullptr,
 		bool bInUpdateMergedMeshNormals = false);
+	
+	/** Converts component joint positions and rotations in DNA space and converts them to UE coordinates */
+	static TArray<FTransform> GetUECoordinateComponentTransforms(USkeletalMesh* InSkelMesh, 
+		const TSharedPtr<IDNAReader>& InArchetypeDNAReader, 
+		const TArray<FVector3f>& InJointPositions, 
+		const TArray<FRotator3f>& InJointRotations,
+		FDNAToSkelMeshMap* InDNAToSkelMeshMap, 
+		EMetaHumanCharacterOrientation InCharacterOrientation);
+	
+	/** Updates skel mesh ref pose from component transforms. Transforms array must match number of transforms in skel mesh ref pose. */
+	static void UpdateRefPoseFromComponentTransforms(USkeletalMesh* InSkelMesh, 
+		const TArray<FTransform>& ComponentTransforms);
+	
+	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source transforms */
+	static void UpdateTargetRefPoseFromSharedJoints(TNotNull<USkeletalMesh*> InSourceSkelMesh, const TArray<FTransform>& SourceComponentTransforms, TNotNull<USkeletalMesh*> InTargetSkelMesh);
 
+	/** Checks for shared joints between source and target meshes and updates target ref pose shared joints from the source ref pose */
 	static void UpdateBindPoseFromSource(TNotNull<USkeletalMesh*> InSourceSkelMesh,	TNotNull<USkeletalMesh*> InTargetSkelMesh);
 
 	static void PopulateSkelMeshData(TNotNull<USkeletalMesh*> InSkelMesh, TSharedPtr<IDNAReader> InDNAReader, bool bIsFaceMesh);

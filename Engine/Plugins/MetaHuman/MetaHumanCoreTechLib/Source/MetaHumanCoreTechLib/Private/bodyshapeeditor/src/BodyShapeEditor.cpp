@@ -1242,6 +1242,9 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     }
     State.SetApplyFloorOffset(false);
 
+	Mesh<float> IterationMesh;
+	IterationMesh.SetTriangles(m->meshTriangles[0]);
+	
     pose.MakeIndividualIndicesConstant(constantIndices);
     auto state = m->StatePoolJacobian.Aquire();
     std::function<Cost<float>(Context<float>*)> costFunctionAll = [&](Context<float>* context)
@@ -1263,7 +1266,11 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         cost.Add(LimitConstraintFunction<float>::Evaluate(
                          guiControls, *poseLogic, 0.01f), 1.0f, "Limit");
         // addJointCost(cost, state);
-        iterationFunc(state->Vertices().Matrix(), iteration, cost.Value().squaredNorm(), state->GetWorldMatrices());
+
+    	IterationMesh.SetVertices(state->Vertices().Matrix());
+    	IterationMesh.CalculateVertexNormals(true, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/true, m->threadPool.get());
+    	
+    	iterationFunc(IterationMesh.Vertices(), IterationMesh.VertexNormals(), iteration, cost.Value().squaredNorm(), state->GetWorldMatrices());
         iteration++;
 
         return cost;
@@ -1323,7 +1330,9 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         {
             LOG_ERROR("could not solve optimization problem");
         }
-        iterationFunc(defModelVertex.DeformedVertices(), 0, 0, std::vector<Eigen::Affine3f>{});
+    	IterationMesh.SetVertices(defModelVertex.DeformedVertices());
+    	IterationMesh.CalculateVertexNormals(true, VertexNormalComputationType::AreaWeighted, /*stableNormalize=*/true, m->threadPool.get());
+    	iterationFunc(IterationMesh.Vertices(), IterationMesh.VertexNormals(), iteration, 0, state->GetWorldMatrices());
         State.m->VertexDeltas = defModelVertex.DeformedVertices() - vertices;
     }
     
@@ -2774,31 +2783,38 @@ void BodyShapeEditor::GetNeutralJointTransform(const State& State,
     Eigen::Vector3f& OutJointTranslation,
     Eigen::Vector3f& OutJointRotation) const
 {
-    constexpr float rad2deg = float(180.0 / CARBON_PI);
+	GetNeutralJointTransform(State.GetJointBindMatrices(), JointIndex, OutJointTranslation, OutJointRotation);
+}
 
-    if (JointIndex >= m->rigGeometry->NumJoints())
-    {
-        CARBON_CRITICAL("JointIndex out of range");
-    }
+void BodyShapeEditor::GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
+{
+	if (JointIndex >= m->rigGeometry->NumJoints())
+	{
+		CARBON_CRITICAL("JointIndex out of range");
+	}
 
-    const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
+	if (BindPoseMatrices.size() < m->rigGeometry->NumJoints())
+	{
+		CARBON_CRITICAL("Invalid number of BindPoseMatrices");
+	}
+	
+	const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
 
-    const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = State.GetJointBindMatrices();
+	Eigen::Transform<float, 3, Eigen::Affine> localTransform;
+	const int parentJointIndex = jointHierarchy[JointIndex];
+	if (parentJointIndex >= 0)
+	{
+		auto parentTransform = BindPoseMatrices[parentJointIndex];
+		localTransform = parentTransform.inverse() * BindPoseMatrices[JointIndex];
+	}
+	else
+	{
+		localTransform = BindPoseMatrices[JointIndex];
+	}
 
-    Eigen::Transform<float, 3, Eigen::Affine> localTransform;
-    const int parentJointIndex = jointHierarchy[JointIndex];
-    if (parentJointIndex >= 0)
-    {
-        auto parentTransform = jointMatrices[parentJointIndex];
-        localTransform = parentTransform.inverse() * jointMatrices[JointIndex];
-    }
-    else
-    {
-        localTransform = jointMatrices[JointIndex];
-    }
-
-    OutJointTranslation = localTransform.translation();
-    OutJointRotation = rad2deg * RotationMatrixToEulerXYZ<float>(localTransform.linear());
+	OutJointTranslation = localTransform.translation();
+	constexpr float rad2deg = float(180.0 / CARBON_PI);
+	OutJointRotation =  rad2deg * RotationMatrixToEulerXYZ<float>(localTransform.linear());
 }
 
 Eigen::Matrix<float, 3, -1> ScatterCol(const Eigen::Matrix<float, 3, -1>& input, const std::vector<int>& ids, int numCols)

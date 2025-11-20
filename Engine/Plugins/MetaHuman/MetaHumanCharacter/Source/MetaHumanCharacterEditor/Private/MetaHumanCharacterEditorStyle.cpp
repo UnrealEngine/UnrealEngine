@@ -90,6 +90,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadMeshImportTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Conform", Icon16)); // todo - need icon
+
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Face", Icon16));

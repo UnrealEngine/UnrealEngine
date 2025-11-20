@@ -11,6 +11,8 @@
 
 struct FMetaHumanRigEvaluatedState;
 
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FMeshConformIteration, const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount);
+
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8
 {
@@ -157,6 +159,7 @@ public:
 
 	UE_API int32 GetNumberOfJoints() const;
 	UE_API void GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const;
+	UE_API void GetNeutralJointTransforms(const TArray<FMatrix44f>& InBindPoseMatrices, TArray<FVector3f>& OutJointTranslations, TArray<FRotator3f>& OutJointRotations) const;
 
 	/* Copy the combined body model skinning weights as an array of triplets which can be used to reconstruct a sparse matrix of skinning weights*/
 	UE_API void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;
@@ -188,6 +191,9 @@ public:
 
 	/* Conforms the model to target parameters */
 	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
+	
+	/* Get delegate for updates from each iteration in conform process */
+	UE_API FMeshConformIteration& OnMeshConformIteration() const;
 	
 	/* Set custom joint positions */
 	UE_API bool SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);

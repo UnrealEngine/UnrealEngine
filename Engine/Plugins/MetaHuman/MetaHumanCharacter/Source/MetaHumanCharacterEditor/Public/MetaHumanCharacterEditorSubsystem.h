@@ -19,6 +19,7 @@
 #include "MetaHumanGeometryRemovalTypes.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
+#include "Subsystem/MetaHumanCharacterMeshImportContext.h"
 #include "Subsystem/MetaHumanCharacterService.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "Misc/Change.h"
@@ -50,6 +51,41 @@ enum class EImportErrorCode : uint8
 	GeneralError,
 	CombinedBodyCannotBeImportedAsWholeRig,
 	Success
+};
+
+class FApplyStateCommandChange : public FCommandChange
+{
+public:
+	FApplyStateCommandChange(
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
+		TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	//~Begin FCommandChange interface
+	virtual FString ToString() const override
+	{
+		return FString(TEXT("Apply State"));
+	}
+
+	virtual void Apply(UObject* InObject) override
+	{
+		ApplyChange(InObject, NewBodyState);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		ApplyChange(InObject, OldBodyState);
+	}
+	//~End FCommandChange interface
+
+	virtual bool HasExpired(UObject* InObject) const override;
+
+protected:
+
+	void ApplyChange(UObject* InObject,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
 };
 
 class FRemoveRigCommandChange : public FCommandChange
@@ -194,6 +230,7 @@ namespace UE::MetaHuman
 DECLARE_DELEGATE(FOnNotifyLightingEnvironmentChanged)
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncMeshConformCompleted, bool bSuccess);
 
 /**
  * Helper struct used to hold a data needed for each character being edited
@@ -291,6 +328,10 @@ struct FMetaHumanCharacterEditorData
 
 	// Reference to the character body identity creator
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState;
+	
+	/* Override transforms for drawing debug bones */ 
+	UPROPERTY()
+	TArray<FTransform> OverrideDebugBodyBoneTransforms;
 
 	/** 
 	 * Merged head and body mesh used for fast outfit resizing while editing the face or body.
@@ -308,6 +349,9 @@ struct FMetaHumanCharacterEditorData
 
 	// Delegate called when the Face State changes
 	FSimpleMulticastDelegate OnBodyStateChangedDelegate;
+	
+	// Delegate called when async mesh conform finishes
+	FOnAsyncMeshConformCompleted OnAsyncMeshConformCompletedDelegate;
 
 	// Delegate used for Environment Lighting studio update.
 	FOnNotifyLightingEnvironmentChanged NotifyLightingEnvironmentChangedDelegate;
@@ -1540,8 +1584,21 @@ public:
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
+	/* Conforms the body mesh to target parameters */
+	bool ConformBodyAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInTargetIsInAPose, bool bInEstimateJointsFromMesh);
+	
+	/* Returns if Async Conform process is pending */
+	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
+	
+	/** 
+	 * Returns a reference to a delegate that fires whenever the conform async is completed.
+	 * 
+	 * May only be called if the Character is registered using TryAddObjectToEdit.
+	 */ 
+	FOnAsyncMeshConformCompleted& OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter);
+
 	/**
-	 * @brief Blueprint exposed version of the ConformBody function
+	 * @brief Blueprint exposed version of the ConformBody functions
 	 *
 	 * @param OutMetaHumanCharacter The output MetaHumanCharacter after body conformation
 	 * @param InVertices The body vertices, obtained by calling GetMeshForBodyConforming
@@ -1710,6 +1767,20 @@ private:
 	* Gets measurements from face and body, either from dna or from character state
 	*/
 	TMap<FString, float> GetFaceAndBodyMeasurements(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, bool bGetMeasuresFromDNA) const;
+	
+	/* Called on async conform iteration to update character render data in scene */ 
+	void OnMeshImportIterationUpdate(float InPercentage, 
+		const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, 
+		const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, 
+		const TArray<FVector3f>& InJointPositions, 
+		const TArray<FRotator3f>& InJointRotations,
+		TNotNull<UMetaHumanCharacter*> InCharacter);
+
+	/* Called on async conform completion to commit state */ 
+	void OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, TNotNull<UMetaHumanCharacter*> InCharacter);
+	
+	/* Called on async conform failure cases to set notifications */
+	void OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);
 
 private:
 
@@ -1723,6 +1794,9 @@ private:
 	// Map all the live cloud requests for a given MetaHuman Character
 	TMap<TObjectKey<UMetaHumanCharacter>, FMetaHumanCharacterEditorCloudRequests> CharacterCloudRequests;
 
+	// Map async mesh import contexts for each MetaHuman Character 
+	TMap<TObjectKey<UMetaHumanCharacter>, FMetaHumanCharacterEditorMeshImportContext> CharacterMeshImportContexts;
+	
 	// Map with loaded Character Identity Models
 	TSortedMap<EMetaHumanCharacterTemplateType, FMetaHumanCharacterIdentityModels> CharacterIdentities;
 

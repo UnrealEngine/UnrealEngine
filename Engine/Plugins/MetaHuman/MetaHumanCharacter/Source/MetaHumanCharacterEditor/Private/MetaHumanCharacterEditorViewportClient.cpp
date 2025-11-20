@@ -690,8 +690,21 @@ void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshCompon
 		);
 	}
 	else
-	{
-		const TArray<FTransform>& BodySpaceTransforms = MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
+	{	
+		TArray<FTransform> OverrideDebugBodyTransforms;
+		
+		const UMetaHumanCharacter* Character = WeakCharacter.Get();
+		if (Character)
+		{
+			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(Character))
+			{
+				OverrideDebugBodyTransforms = MetaHumanCharacterEditorData->Get().OverrideDebugBodyBoneTransforms;
+			}
+		}
+				
+		const TArray<FTransform>& BodySpaceTransforms = (OverrideDebugBodyTransforms.Num() ==  MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms().Num()) ? 
+			OverrideDebugBodyTransforms : 
+			MetaHumanSkeletalMeshComponent->GetComponentSpaceTransforms();
 
 		const TArray<FBoneIndexType>& DrawBodyBoneIndices = MetaHumanSkeletalMeshComponent->RequiredBones;
 		for (int32 Index = 0; Index < DrawBodyBoneIndices.Num(); ++Index)

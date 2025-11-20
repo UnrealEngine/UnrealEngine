@@ -97,10 +97,11 @@ public:
         float epsilon1 = 1e-3;
         float epsilon2 = 1e-3;
     };
-    // void (Eigen::Matrix<float,3,-1>& vertices, int iteration, float cost, std::vector<Eigen::Transform<float, 3, Eigen::Affine>> worldMatrices) 
-    using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;
+
+    using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;
     Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {}, 
     IterationFunc func = [](const Eigen::Matrix<float, 3, -1>&,
+						const Eigen::Matrix<float, 3, -1>&,
                         int,
                         float,
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
@@ -120,7 +121,7 @@ public:
 
     int NumJoints() const;
     void GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
-
+    void GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const;
 
     void SetCustomGeometryToState(State& state, std::shared_ptr<const BodyGeometry<float>> Geometry, bool Fit);
 

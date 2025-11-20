@@ -25,6 +25,7 @@
 #include "Tools/MetaHumanCharacterEditorFaceEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "Tools/MetaHumanCharacterEditorMakeupTool.h"
+#include "Tools/MetaHumanCharacterEditorMeshImportTool.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
@@ -40,6 +41,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorHeadModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorMeshImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
@@ -57,6 +59,17 @@
 #include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+
+namespace UE::MetaHuman
+{
+	static TAutoConsoleVariable<bool> CVarMHCharacterLoadMesh2MHTool
+	{
+		TEXT("mh.Character.LoadMesh2MHTool"),
+		false,
+		TEXT("Set to true to load the experimental mesh to MH tool"),
+		ECVF_Default
+	};
+}
 
 FMetaHumanCharacterEditorModeToolkit::FMetaHumanCharacterEditorModeToolkit()
 {
@@ -313,6 +326,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPresetsToolView, PresetsTool);
 	}
+	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorMeshImportToolView, MeshImportTool);
+	}
 	else if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, FaceBlendTool);
@@ -460,6 +477,15 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
+	if (UE::MetaHuman::CVarMHCharacterLoadMesh2MHTool.GetValueOnAnyThread())
+	{
+		const TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
+		{
+			Commands.BeginMeshImportTool
+		};
+		ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands));
+	}
+	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
 		Commands.BeginBodyBlendTool,

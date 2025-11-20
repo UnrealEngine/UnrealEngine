@@ -88,6 +88,9 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 	UI_COMMAND(PresetProperties, "Presets Properties", "Edit Preset Properties", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(ApplyPreset, "Apply Preset", "Apply the Preset", EUserInterfaceActionType::ToggleButton, FInputChord{});
 
+	UI_COMMAND(LoadMeshImportTools, "Import", "Mesh Import tools to import mesh to the character", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginMeshImportTool, "Import Mesh", "Mesh Import Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
 	UI_COMMAND(LoadBodyTools, "Body", "Body Geometry Editing, Tools to import, match, or parametrically edit the shape of the Character’s body", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginBodyConformTools, "Conform", "Conform, Match the body’s geometry and skeleton to in-project assets, or import external MetaHuman DNA files", EUserInterfaceActionType::ToggleButton, FInputChord{});
 	UI_COMMAND(BeginBodyConformImportBodyDNATool, "Import DNA", "Import a MetaHuman DNA File to alter the body geometry and, optionally, the joint positions of the skeleton", EUserInterfaceActionType::ToggleButton, FInputChord{});

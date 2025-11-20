@@ -440,6 +440,11 @@ void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const State& State, std::
     m->ptr.GetNeutralJointTransform(*State.m->ptr, JointIndex, OutJointTranslation, OutJointRotation);
 }
 
+void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& BindPoseMatrices, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
+{
+	m->ptr.GetNeutralJointTransform(BindPoseMatrices, JointIndex, OutJointTranslation, OutJointRotation);
+}
+
 void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
 {
     m->ptr.SetNeutralJointsTranslations(*State.m->ptr, InJoints);
@@ -634,7 +639,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
 {
     try
     {
@@ -644,8 +649,16 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseOptions.iterations = options.iterations;
         bseOptions.solveForPose = !options.isAPose;
-        
-        m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations);
+
+    	auto iterationCallback = [iterationFunc](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
+    	{
+		    if (iterationFunc)
+		    {
+		    	av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
+		    	iterationFunc(vertices, normals, bindPose, iterationCount);
+		    }
+    	};
+        m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations, {}, iterationCallback);
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
         {
