@@ -41,7 +41,8 @@ enum class EPVDebugValueVisualizationMode
 {
 	Text,
 	Direction,
-	Point
+	Point,
+	Sphere
 };
 
 USTRUCT()
@@ -54,6 +55,9 @@ struct FPVVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	bool bShowAnchorPoints = true;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Point || bShowAnchorPoints"))
+	bool bDrawPointAsMesh = true;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	FName AttributeToFilter;
@@ -73,14 +77,14 @@ struct FPVVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	FColor Color = FColor::Black;
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings)
-	float DirectionStrength = 8.f;
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "bShowAnchorPoints"))
+	float AnchorPointsScale = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Text"))
 	float TextScale = 2.5f;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
-	float PointScale = 0.005f;
+	float GizmoScale = 1.f;
 	
 	FName GetGroupToFilter() const
 	{

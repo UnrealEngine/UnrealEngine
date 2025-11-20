@@ -29,10 +29,19 @@ struct FPVLineInfo
 	EPointDrawSettings PointDrawSettings = EPointDrawSettings::None;
 };
 
+struct FPVPointInfo
+{
+	FVector PointLocation;
+	float PointSize;
+	FLinearColor Color;
+	ESceneDepthPriorityGroup DepthPriorityGroup = SDPG_World;
+};
+
 class FPVLineSceneProxy final : public FPrimitiveSceneProxy
 {
 private:
 	TArray<FPVLineInfo> Lines;
+	TArray<FPVPointInfo> Points;
 	float PointSize;
 
 public:
@@ -67,6 +76,15 @@ public:
 				const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World,
 				const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
 
+	void AddSphere(const FVector& InPos, float Radius, const FLinearColor& InColor = FLinearColor::White,
+		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+
+	void AddPoint(const FVector& PointLocation, float PointSize, const FLinearColor& InColor = FLinearColor::White,
+		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+
+	void AddPoints(const TArray<TPair<FVector, float>>& InPoints, const FLinearColor& InColor = FLinearColor::White,
+		const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World);
+
 	void Flush();
 	
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
@@ -75,7 +93,8 @@ public:
 protected:
 	FBox BBox;
 	TArray<FPVLineInfo> Lines;
-	
+	TArray<FPVPointInfo> Points;
+
 private:
 	const float PointSize = 5.0f;
 };
