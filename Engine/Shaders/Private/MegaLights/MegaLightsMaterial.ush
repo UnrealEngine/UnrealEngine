@@ -308,7 +308,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==0
 
-	const bool bIsComplex = abs(GBuffer.Anisotropy) > 0 || GBuffer.ShadingModelID == SHADINGMODELID_EYE || GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
+	const bool bIsComplex = abs(GBuffer.Anisotropy) > 0 || GBuffer.ShadingModelID == SHADINGMODELID_EYE || GBuffer.ShadingModelID == SHADINGMODELID_HAIR || GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
 	Out.bIsSimple = Out.bIsSimple && abs(GBuffer.Anisotropy) == 0;
 	Out.bIsSingle = !Out.bIsSimple && !bIsComplex;
 

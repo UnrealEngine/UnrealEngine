@@ -640,7 +640,7 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 	Out.bIsSimple = GBufferData.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
 #if SUBSTRATE_ENABLED 
 	Out.bIsSimple = Out.bIsSimple && abs(GBufferData.Anisotropy) == 0;
-	Out.bIsComplex = abs(GBufferData.Anisotropy) > 0 || GBufferData.ShadingModelID == SHADINGMODELID_EYE || GBufferData.ShadingModelID == SHADINGMODELID_HAIR;
+	Out.bIsComplex = abs(GBufferData.Anisotropy) > 0 || GBufferData.ShadingModelID == SHADINGMODELID_EYE || GBufferData.ShadingModelID == SHADINGMODELID_HAIR || GBufferData.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
 	Out.bIsSingle = !Out.bIsSimple && !Out.bIsComplex;
 #else
 	Out.bIsComplex = !Out.bIsSimple;
@@ -797,7 +797,7 @@ bool HasDefaultShading(FLumenMaterialData In)
 
 bool HasComplexShading(FLumenMaterialData In)
 {
-	return In.bIsHair || In.ShadingID == SHADINGMODELID_HAIR;
+	return In.bIsHair || In.ShadingID == SHADINGMODELID_HAIR || In.ShadingID == SHADINGMODELID_SUBSTRATE_TOON;
 }
 
 bool ShouldComputeIndirectLighting(FLumenMaterialData In)
