@@ -140,7 +140,7 @@ struct FUdpMessageProcessorLoggerTyped
 	~FUdpMessageProcessorLoggerTyped()
 	{
 		UE::UdpMessaging::Private::Unregister(this);
-		FTSTicker::GetCoreTicker().RemoveTicker(TickHandler);
+		FTSTicker::RemoveTicker(TickHandler);
 		GameTick(0);
 
 		Flush();

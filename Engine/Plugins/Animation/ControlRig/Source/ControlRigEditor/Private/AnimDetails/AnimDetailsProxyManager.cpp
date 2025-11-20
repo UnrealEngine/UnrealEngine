@@ -276,7 +276,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		return;
 	}
 
-	FTSTicker::GetCoreTicker().RemoveTicker(RequestUpdateProxiesTickerHandle);
+	FTSTicker::RemoveTicker(RequestUpdateProxiesTickerHandle);
 	RequestUpdateProxiesTickerHandle.Reset();
 
 	const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));

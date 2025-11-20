@@ -195,10 +195,10 @@ void UCEClonerComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 
 	FWorldDelegates::LevelAddedToWorld.RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ClonerTickerHandle);
+	FTSTicker::RemoveTicker(ClonerTickerHandle);
 	ClonerTickerHandle.Reset();
 
-	FTSTicker::GetCoreTicker().RemoveTicker(ConversionTickerHandle);
+	FTSTicker::RemoveTicker(ConversionTickerHandle);
 	ConversionTickerHandle.Reset();
 }
 
@@ -253,7 +253,7 @@ void UCEClonerComponent::UpdateDirtyMeshesAsync()
 
 	if (ConversionTickerHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ConversionTickerHandle);
+		FTSTicker::RemoveTicker(ConversionTickerHandle);
 	}
 
 	UE_LOG(LogCECloner, Verbose, TEXT("%s : Updating %i dirty actor meshes..."), *GetOwner()->GetActorNameOrLabel(), ClonerTree.DirtyItemAttachments.Num());

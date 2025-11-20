@@ -80,7 +80,7 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 
 	TransformUpdated.RemoveAll(this);
 
-	FTSTicker::GetCoreTicker().RemoveTicker(TextUpdateHandle);
+	FTSTicker::RemoveTicker(TextUpdateHandle);
 	TextUpdateHandle.Reset();
 }
 

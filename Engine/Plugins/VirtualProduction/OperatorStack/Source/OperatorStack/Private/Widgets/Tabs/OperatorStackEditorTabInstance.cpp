@@ -261,7 +261,7 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 	// Cancel previous request
 	if (SelectionDelegateHandle.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(SelectionDelegateHandle);
+		FTSTicker::RemoveTicker(SelectionDelegateHandle);
 		SelectionDelegateHandle.Reset();
 	}
 
