@@ -429,6 +429,10 @@ namespace UnrealBuildTool
 		/// <param name="Target">The target being build</param>
 		public override void ModifyModuleRulesForActivePlatform(string ModuleName, ModuleRules Rules, ReadOnlyTargetRules Target)
 		{
+			if (Target.StaticAnalyzer == StaticAnalyzer.Default)
+			{
+				Rules.StaticAnalyzerDisabledCheckers.UnionWith(["nullability.NullPassedToNonnull"]);
+			}
 		}
 
 		public static bool IsAsisEnabled(ReadOnlyTargetRules Target)
