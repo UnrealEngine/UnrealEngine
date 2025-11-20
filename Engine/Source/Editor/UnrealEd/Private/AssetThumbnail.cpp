@@ -2890,12 +2890,12 @@ void FAssetThumbnailPool::RefreshThumbnailsFor( const FSoftObjectPath& ObjectPat
 
 void FAssetThumbnailPool::RefreshThumbnailFor( const FThumbId ThumbId )
 {
-	check(ThumbnailToTextureMap.Contains(ThumbId));
-
-	TSharedRef<FThumbnailInfo> ThumbnailInfo = ThumbnailToTextureMap[ThumbId];
-	ThumbnailsToRenderStack.AddUnique( ThumbnailInfo );
-
-	UE_LOG(LogThumbnails, Verbose, TEXT("Refresh thumbnail requested for %s"), *ThumbnailInfo->AssetData.GetFullName());
+	const TSharedRef<FThumbnailInfo>* ThumbnailInfoPtr = ThumbnailToTextureMap.Find( ThumbId );
+	if ( ThumbnailInfoPtr )
+	{
+		ThumbnailsToRenderStack.AddUnique( *ThumbnailInfoPtr );
+		UE_LOG(LogThumbnails, Verbose, TEXT("Refresh thumbnail requested for %s"), *(*ThumbnailInfoPtr)->AssetData.GetFullName());
+	}
 }
 
 void FAssetThumbnailPool::OnAssetLoaded( UObject* Asset )
