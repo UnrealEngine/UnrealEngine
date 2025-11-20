@@ -587,6 +587,31 @@ public:
 	}
 
 	/**
+	 * Format to a destination buffer. Similar to vsnprintf.
+	 *
+	 * Writes the formatted output to Dest, up to a maximum of DestSize-1 characters, excluding the null terminator.
+	 * Content of Dest is undefined when the return value is outside of the range [0, DestSize).
+	 * A return value is calculated even when DestSize is 0, in which case Dest may be null.
+	 * A null terminator is always written unless DestSize is 0.
+	 * Success is indicated by ReturnValue >= 0 && ReturnValue < DestSize.
+	 *
+	 * %hs is always treated as UTF-8.
+	 * %ls is always treated as UTF-16.
+	 * %s is treated as UTF-8 for narrow format strings and UTF-16 for wide format strings.
+	 *
+	 * @param Dest   Pointer to the destination buffer to write to.
+	 * @param DestSize   Maximum number of characters to write to Dest, including the null terminator.
+	 * @param Format   Format string with which to format the output.
+	 * @param Args   Arguments containing the data referenced by the format string.
+	 * @return Number of characters, excluding the null terminator, that would be
+	 *         written to Dest if DestSize was ignored, or -1 on error.
+	 */
+	UE_REWRITE static int32 FormatV(CharType* Dest, SIZE_T DestSize, const CharType* Format, va_list Args)
+	{
+		return FPlatformString::FormatV(Dest, DestSize, Format, Args);
+	}
+
+	/**
 	 * Helper function to write formatted output using an argument list
 	 *
 	 * @param Dest - destination string buffer
