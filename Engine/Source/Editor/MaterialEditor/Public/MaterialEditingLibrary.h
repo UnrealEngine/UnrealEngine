@@ -106,10 +106,18 @@ public:
 
 	///////////// MATERIAL EDITING
 
+	/** returns the Expressions contained in this Material Function. Does not include nested Expressions. */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetMaterialFunctionExpressions(const UMaterialFunction* MaterialFunction);
+
+	/** returns the Expressions contained in this Material. Does not include nested Expressions. */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UMaterialExpression*> GetMaterialExpressions(const UMaterial* Material);
 
 	/** Returns number of material expressions in the supplied material */
 	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
 	static UE_API int32 GetNumMaterialExpressions(const UMaterial* Material);
+
 
 	/** Delete all material expressions in the supplied material */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")

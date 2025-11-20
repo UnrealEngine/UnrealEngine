@@ -403,6 +403,26 @@ void UMaterialEditingLibrary::RebuildMaterialInstanceEditors(UMaterialFunction* 
 	}
 }
 
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialFunctionExpressions(const UMaterialFunction* MaterialFunction)
+{
+	if (MaterialFunction)
+	{
+		return TArray<UMaterialExpression*>(MaterialFunction->GetExpressions());
+	}
+
+	return {};
+}
+
+TArray<UMaterialExpression*> UMaterialEditingLibrary::GetMaterialExpressions(const UMaterial* Material)
+{
+	if (Material)
+	{
+		return TArray<UMaterialExpression*>(Material->GetExpressions());
+	}
+
+	return {};
+}
+
 int32 UMaterialEditingLibrary::GetNumMaterialExpressions(const UMaterial* Material)
 {
 	int32 Result = 0;
