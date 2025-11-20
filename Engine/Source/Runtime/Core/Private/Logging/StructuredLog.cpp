@@ -1599,27 +1599,15 @@ static FLogTemplate* GetStaticBasicLogTemplate()
 	return Template.Get();
 }
 
-// Serializing the log to compact binary happens in its own function because that allows stack
-// space for the writer to be returned before calling into the output devices.
-template <UE::CCharType FormatCharType>
-FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordParam<FormatCharType> Log, va_list Args)
+static void AddContextsToBasicLog(TCbWriter<512>& Writer, FAnsiStringView Ignore1, FAnsiStringView Ignore2 = {})
 {
-	TStringBuilderWithBuffer<FormatCharType, 512> Message;
-	Message.AppendV(Log.Format, Args);
-
-	TCbWriter<512> Writer;
-	Writer.BeginObject();
-
-	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
-	Writer.AddString(MessageName, Message);
-
 	if (LogContextHead)
 	{
 		// Traverse contexts forward and copy any that Message did not override.
 		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
 		{
 			const FAnsiStringView Name = Node->Name;
-			if (!Node->bDisabledByNewerContext && !Name.Equals(MessageName))
+			if (!Node->bDisabledByNewerContext && !Name.Equals(Ignore1) && !Name.Equals(Ignore2))
 			{
 				Writer.AddField(Name, FCbFieldView(Node->Value.GetData()));
 			}
@@ -1636,6 +1624,23 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordPar
 		}
 		Writer.EndArray();
 	}
+}
+
+// Serializing the log to compact binary happens in its own function because that allows stack
+// space for the writer to be returned before calling into the output devices.
+template <UE::CCharType FormatCharType>
+FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordParam<FormatCharType> Log, va_list Args)
+{
+	TStringBuilderWithBuffer<FormatCharType, 512> Message;
+	Message.AppendV(Log.Format, Args);
+
+	TCbWriter<512> Writer;
+	Writer.BeginObject();
+
+	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
+	Writer.AddString(MessageName, Message);
+
+	AddContextsToBasicLog(Writer, MessageName);
 
 	Writer.EndObject();
 	return Writer.Save().AsObject();
@@ -1787,6 +1792,51 @@ FORCENOINLINE void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<Fo
 template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
+#if !NO_LOGGING
+static constexpr const TCHAR* const GDebugMessageLogFormat = TEXT("{Prefix}{Message}");
+
+static FLogTemplate* GetDebugMessageLogTemplate()
+{
+	static FInlineLogTemplate Template(GDebugMessageLogFormat);
+	return Template.Get();
+}
+
+// Serializing the log to compact binary happens in its own function because that allows stack
+// space for the writer to be returned before calling into the output devices.
+FORCENOINLINE static FCbObject SerializeDebugLogMessage(const TCHAR* Prefix, const TCHAR* Message)
+{
+	TCbWriter<512> Writer;
+	Writer.BeginObject();
+
+	const FAnsiStringView PrefixName = ANSITEXTVIEW("Prefix");
+	Writer.AddString(PrefixName, Prefix);
+	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
+	Writer.AddString(MessageName, Message);
+
+	AddContextsToBasicLog(Writer, MessageName, PrefixName);
+
+	Writer.EndObject();
+	return Writer.Save().AsObject();
+}
+
+UE_AUTORTFM_ALWAYS_OPEN
+void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix)
+{
+	FCbObject Fields = SerializeDebugLogMessage(Prefix, Message);
+
+	FLogRecord Record;
+	Record.SetFormat(GDebugMessageLogFormat);
+	Record.SetTemplate(GetDebugMessageLogTemplate());
+	Record.SetFields(MoveTemp(Fields));
+	Record.SetFile(File);
+	Record.SetLine(Line);
+	Record.SetCategory(InLogName);
+	Record.SetVerbosity(Verbosity);
+	Record.SetTime(FLogTime::Now());
+
+	DispatchLogRecord(Record);
+}
+#endif // !NO_LOGGING
 } // UE::Logging::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
