@@ -21,6 +21,8 @@ Notes:
 #include "NetAddressResolution.h"
 #include "PacketHandler.h"
 
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IpConnection)
 
 
@@ -86,6 +88,10 @@ namespace UE::Net::Private
 		GNetRecreateSocketTimeoutThreshold,
 		TEXT("The amount of time, in seconds, without receiving a packet or alternatively without a send ack, before triggering socket recreation. ")
 		TEXT("(0.0 = off)"));
+
+	// Relates to the warning message which fires when trying to run HandlerComponents in parallel that do not support parallel execution
+	// This latch makes sure we only first the warning once across all threads
+	static std::atomic<bool> bHasLoggedHandlerParallelSupportWarning = false;
 }
 
 
@@ -176,7 +182,7 @@ void UIpConnection::Tick(float DeltaSeconds)
 {
 	using namespace UE::Net::Private;
 
-	if (CVarNetIpConnectionUseSendTasks.GetValueOnGameThread() != 0)
+	if (CVarNetIpConnectionUseSendTasks.GetValueOnAnyThread() != 0)
 	{
 		ISocketSubsystem* const SocketSubsystem = Driver->GetSocketSubsystem();
 		TArray<FSocketSendResult> ResultsCopy;
@@ -469,6 +475,23 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 	// Process any packet modifiers, such as compression and encryption.
 	if (Handler.IsValid() && !Handler->GetRawSend())
 	{
+#if WITH_SERVER_CODE
+		//Flag a warning if we are trying to run non-parallel Handlers in a ParallelPhase
+		UE_AUTORTFM_OPEN 
+		{
+			const UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem();
+			if(ReplicationSystem && ReplicationSystem->IsInParallelPhase())
+			{
+				bool bExpected = false;
+				if(!Handler->CanRunHandlerComponentsOnParallelOutgoingConnections() && bHasLoggedHandlerParallelSupportWarning.compare_exchange_strong(bExpected, true, std::memory_order_relaxed))
+				{
+					UE_LOG(LogNet, Warning, TEXT("UIpConnection is trying to run non-parallel-compatible HandlerComponents in parallel. These HandlerComponents will be updated in a sequential order instead of simultaneously:"));
+					Handler->LogHandlerComponentList();
+				}
+			}
+		};
+#endif // WITH_SERVER_CODE
+
 		const ProcessedPacket ProcessedData = Handler->Outgoing(DataToSend, CountBits, Traits);
 
 		if (!ProcessedData.bError)
