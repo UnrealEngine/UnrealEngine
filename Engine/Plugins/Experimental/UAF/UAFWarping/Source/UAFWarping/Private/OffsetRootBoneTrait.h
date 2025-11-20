@@ -103,6 +103,14 @@ struct FOffsetRootBoneTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = Settings)
 	FVector AnimatedGroundNormal = { 0, 0, 1 };
 
+	// Distance threshold used to detect teleports
+	UPROPERTY(EditAnywhere, Category = Settings)
+	float TeleportDistanceThreshold = 300.0f;
+
+	// If to reset the root bone offset on teleport
+	UPROPERTY(EditAnywhere, Category = Settings)
+	bool bResetOnTeleport = false;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(Alpha) \

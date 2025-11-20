@@ -107,7 +107,7 @@ struct FAnimNode_OffsetRootBone : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (EditCondition = bClampToRotationVelocity, FoldProperty, PinHiddenByDefault))
 	float RotationSpeedRatio = 0.5f;
 
-	// When OnGround is true, root motion velicities will be projected onto the ground surface
+	// When OnGround is true, root motion velocities will be projected onto the ground surface
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty, PinHiddenByDefault))
 	bool bOnGround = true;
 	
@@ -125,6 +125,9 @@ struct FAnimNode_OffsetRootBone : public FAnimNode_Base
 	UPROPERTY(EditAnywhere, Category = Evaluation, meta = (FoldProperty, PinHiddenByDefault))
 	FRotator RotationDelta = FRotator::ZeroRotator;
 
+	// If to reset the root bone offset on teleport
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (FoldProperty, PinHiddenByDefault))
+	bool bResetOnTeleport = false;
 
 	UPROPERTY(EditAnywhere, Category = CollisionTesting, meta = (FoldProperty, PinHiddenByDefault))
 	EOffsetRootBone_CollisionTestingMode CollisionTestingMode = EOffsetRootBone_CollisionTestingMode::Disabled;
@@ -164,6 +167,7 @@ public:
 	UE_API EOffsetRootBone_CollisionTestingMode GetCollisionTestingMode() const;
 	UE_API float GetCollisionTestShapeRadius() const;
 	UE_API const FVector& GetCollisionTestShapeOffset() const;
+	UE_API bool GetResetOnTeleport() const;
 
 	// get the current simulated root transform
 	void GetOffsetRootTransform(FTransform& OutTransform)

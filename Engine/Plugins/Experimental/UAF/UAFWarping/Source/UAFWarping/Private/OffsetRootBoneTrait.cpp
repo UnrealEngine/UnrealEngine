@@ -184,9 +184,32 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	}
 
 	// Note we set last to current on first update
-	const FTransform LastComponentTransform = InstanceData->bIsFirstUpdate ? ComponentTransform : InstanceData->LastMeshComponentTransformWorld;
+	FTransform LastComponentTransform = InstanceData->bIsFirstUpdate ? ComponentTransform : InstanceData->LastMeshComponentTransformWorld;
 	InstanceData->bIsFirstUpdate = false;
 	
+
+	// If the difference between the previous and current component transform is above the teleport threshold
+	// then we adjust the simulated position to account for the teleport. Then we set the last transform to be 
+	// the same as the previous so that the node does not attempt to counter-animate out the component transform 
+	// this frame
+	if (FVector::Distance(LastComponentTransform.GetLocation(), ComponentTransform.GetLocation()) > SharedData->TeleportDistanceThreshold)
+	{
+		if (SharedData->bResetOnTeleport)
+		{
+			InstanceData->SimulatedTranslation = ComponentTransform.GetTranslation();
+			InstanceData->SimulatedRotation = ComponentTransform.GetRotation();
+		}
+		else
+		{
+			const FTransform OffsetTransform = FTransform(InstanceData->SimulatedRotation, InstanceData->SimulatedTranslation).GetRelativeTransformReverse(LastComponentTransform);
+			const FTransform TeleportedTransform = OffsetTransform * ComponentTransform;
+			InstanceData->SimulatedTranslation = TeleportedTransform.GetLocation();
+			InstanceData->SimulatedRotation = TeleportedTransform.GetRotation();
+		}
+
+		LastComponentTransform = ComponentTransform;
+	}
+
 	// Cycle last transform
 	InstanceData->LastMeshComponentTransformWorld = InstanceData->MeshComponentTransformWorld;
 
