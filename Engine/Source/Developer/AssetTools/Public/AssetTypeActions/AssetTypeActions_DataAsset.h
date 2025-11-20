@@ -10,7 +10,7 @@
 #define UE_API ASSETTOOLS_API
 
 class
-// UE_DEPRECATED(5.2, "The AssetDefinition system is replacing AssetTypeActions and UAssetDefinition_DataAsset replaced this.  Please see the Conversion Guide in AssetDefinition.h")
+UE_DEPRECATED(5.8, "The AssetDefinition system is replacing AssetTypeActions and UAssetDefinition_DataAsset replaced this.  Please see the Conversion Guide in AssetDefinition.h")
 FAssetTypeActions_DataAsset : public FAssetTypeActions_Base
 {
 public:
@@ -20,11 +20,7 @@ public:
 	virtual UClass* GetSupportedClass() const override { return UDataAsset::StaticClass(); }
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Misc; }
 	UE_API virtual FText GetDisplayNameFromAssetData(const FAssetData& AssetData) const override;
-	UE_API virtual void GetActions(const TArray<UObject*>& InObjects, struct FToolMenuSection& Section) override;
 	UE_API virtual void PerformAssetDiff(UObject* OldAsset, UObject* NewAsset, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision) const override;
-
-private:
-	UE_API void ExecuteChangeDataAssetClass(TArray<TWeakObjectPtr<UDataAsset>> InDataAssets);
 };
 
 #undef UE_API

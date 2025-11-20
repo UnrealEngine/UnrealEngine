@@ -157,19 +157,14 @@ namespace MenuExtension_DataAsset
 
 FText UAssetDefinition_DataAsset::GetAssetDisplayName(const FAssetData& AssetData) const
 {
-	static const FName NAME_RowStructure(TEXT("RowStructure"));
-	
 	if (AssetData.IsValid())
 	{
-		const FAssetDataTagMapSharedView::FFindTagResult RowStructureTag = AssetData.TagsAndValues.FindTag(NAME_RowStructure);
-		if (RowStructureTag.IsSet())
+		const FAssetDataTagMapSharedView::FFindTagResult NativeClassTag = AssetData.TagsAndValues.FindTag(UDataAsset::NativeClassTag);
+		if (NativeClassTag.IsSet())
 		{
-			// Handle full path names and deprecated short class names
-			const FTopLevelAssetPath ClassPath = FAssetData::TryConvertShortClassNameToPathName(*RowStructureTag.GetValue(), ELogVerbosity::Log);
-
-			if (const UScriptStruct* FoundStruct = UClass::TryFindTypeSlow<UScriptStruct>(ClassPath.ToString(), EFindFirstObjectOptions::ExactClass))
+			if (UClass* FoundClass = FindObjectSafe<UClass>(nullptr, *NativeClassTag.GetValue()))
 			{
-				return FText::Format(LOCTEXT("DataTableWithRowType", "Data Table ({0})"), FoundStruct->GetDisplayNameText());
+				return FText::Format(LOCTEXT("DataAssetWithType", "Data Asset ({0})"), FoundClass->GetDisplayNameText());
 			}
 		}
 	}
