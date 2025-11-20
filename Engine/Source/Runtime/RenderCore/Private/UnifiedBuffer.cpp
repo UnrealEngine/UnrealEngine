@@ -511,6 +511,8 @@ FRDGBuffer* ResizeBufferIfNeeded(FRDGBuilder& GraphBuilder, TRefCountPtr<FRDGPoo
 	}
 	else
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "ResizeIfNeeded::MemcpyResource %d->%d", BufferSizeOld, BufferSizeNew);
+
 		InternalBufferNew = GraphBuilder.CreateBuffer(BufferDesc, Name);
 		ExternalBuffer = GraphBuilder.ConvertToExternalBuffer(InternalBufferNew);
 
@@ -1054,14 +1056,14 @@ FRDGScatterUploadBuilder* FRDGScatterUploadBuilder::Create(FRDGBuilder& GraphBui
 
 UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 {
-	if (Passes.IsEmpty())
+	if (Passes.IsEmpty() && CommandListFunctions.IsEmpty())
 	{
 		return {};
 	}
 
-	const bool bUseAsyncTask = MaxBytes > 32 * 1024;
+	const bool bUseAsyncTask = MaxBytes > 32 * 1024 || !CommandListFunctions.IsEmpty();
 
-	UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask([this] (FRHICommandList& RHICmdList)
+	UE::Tasks::FTask Task = GraphBuilder.AddCommandListSetupTask([Passes = Passes, CommandListFunctions = MoveTemp(CommandListFunctions)] (FRHICommandList& RHICmdList)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
 		for (auto& Pass : Passes)
@@ -1071,6 +1073,11 @@ UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 			Pass.Uploader->Unlock(RHICmdList);
 		}
 
+		for (auto& CommandListFunction : CommandListFunctions)
+		{
+			CommandListFunction(RHICmdList);
+		}
+
 	}, bUseAsyncTask);
 
 	for (auto& Pass : Passes)
@@ -1078,6 +1085,8 @@ UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 		Pass.UploadBuffer.End(GraphBuilder, Pass.Uploader);
 	}
 
+	Passes.Reset();
+	CommandListFunctions.Reset();
 	return Task;
 }
 

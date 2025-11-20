@@ -398,6 +398,7 @@ class FRDGScatterUploadBuilder
 {
 public:
 	using FPassFunction = TFunction<void(FRDGScatterUploader&)>;
+	using FCommandListFunction = TFunction<void(FRHICommandList&)>;
 
 	static UE::Tasks::FTask Process(
 		FRDGBuilder& GraphBuilder,
@@ -457,6 +458,11 @@ public:
 		MaxBytes += NumElements * NumBytesPerElement;
 	}
 
+	void AddFunction(FCommandListFunction&& InFunction)
+	{
+		CommandListFunctions.Emplace(MoveTemp(InFunction));
+	}
+
 	RENDERCORE_API UE::Tasks::FTask Execute(FRDGBuilder& GraphBuilder);
 
 private:
@@ -476,6 +482,7 @@ private:
 	};
 
 	TArray<FPass, SceneRenderingAllocator> Passes;
+	TArray<FCommandListFunction, SceneRenderingAllocator> CommandListFunctions;
 	uint32 MaxBytes = 0;
 
 	RDG_FRIEND_ALLOCATOR_FRIEND(FRDGScatterUploadBuilder);
