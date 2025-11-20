@@ -32,7 +32,7 @@ using StdOutCharType = WIDECHAR;
 
 static void WriteLineToStdOut(FUtf8StringBuilderBase& Line)
 {
-	printf("%s", (const char*)*Line);
+	fwrite(Line.GetData(), 1, Line.Len(), stdout);
 	fflush(stdout);
 }
 
