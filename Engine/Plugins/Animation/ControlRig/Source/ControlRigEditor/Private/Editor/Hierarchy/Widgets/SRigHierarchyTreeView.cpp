@@ -399,43 +399,52 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 				}
 			}
 
-			FRigElementKey ParentKey = Hierarchy->GetFirstParent(InElement->GetKey());
-			if (InElement->GetType() == ERigElementType::Connector)
-			{
-				ParentKey = Delegates.GetResolvedKey(InElement->GetKey()).GetElement();
-				if (ParentKey == InElement->GetKey())
+			auto FindParentKey = [&](const FRigBaseElement* InElement)
 				{
-					ParentKey.Reset();
-				}
-			}
-
-			TArray<FRigElementWeight> ParentWeights = Hierarchy->GetParentWeightArray(InElement->GetKey());
-			if (ParentWeights.Num() > 0)
-			{
-				TArray<FRigElementKey> ParentKeys = Hierarchy->GetParents(InElement->GetKey());
-				check(ParentKeys.Num() == ParentWeights.Num());
-				for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
-				{
-					if (ParentWeights[ParentIndex].IsAlmostZero())
+					FRigElementKey ParentKey = Hierarchy->GetFirstParent(InElement->GetKey());
+					if (InElement->GetType() == ERigElementType::Connector)
 					{
-						continue;
+						ParentKey = Delegates.GetResolvedKey(InElement->GetKey()).GetElement();
+						if (ParentKey == InElement->GetKey())
+						{
+							ParentKey.Reset();
+						}
 					}
-					ParentKey = ParentKeys[ParentIndex];
-					break;
-				}
-			}
 
+					if (FRigBaseElement* Parent = Hierarchy->GetActiveParent(InElement))
+					{
+						ParentKey = Parent->GetKey();
+					}
+					
+					return ParentKey;
+				};
+			FRigElementKey ParentKey = FindParentKey(InElement);
 			if (ParentKey.IsValid())
 			{
-				if (const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
+				bool bReparented = false;
+				do
 				{
-					AddElement(ParentElement);
-
-					if (ElementMap.Contains(ParentKey))
+					if (const FRigBaseElement* ParentElement = Hierarchy->Find(ParentKey))
 					{
-						ReparentElement(InElement->GetKey(), ParentKey);
+						AddElement(ParentElement);
+
+						if (ElementMap.Contains(ParentKey))
+						{
+							ReparentElement(InElement->GetKey(), ParentKey);
+							bReparented = true;
+						}
+					
+						if (!bReparented)
+						{
+							ParentKey = FindParentKey(ParentElement); 
+						}
+					}
+					else
+					{
+						ParentKey.Reset();
 					}
 				}
+				while (!bReparented && ParentKey.IsValid());
 			}
 		}
 	}
@@ -624,18 +633,18 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 
 								if (const FRigSocketElement* Socket = Cast<FRigSocketElement>(Element))
 								{
-									Sockets.Add(Socket);
+									Sockets.AddUnique(Socket);
 								}
 								else if (const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(Element))
 								{
-									Connectors.Add(Connector);
+									Connectors.AddUnique(Connector);
 								}
 								else
 								{
-									EverythingElse.Add(Element);
+									EverythingElse.AddUnique(Element);
 								}
 								bContinue = true;
-							});
+							}, true, true);
 
 						// sort the sockets by depth
 						Algo::SortBy(Sockets, [ElementDepth](const FRigSocketElement* Socket) -> int32
@@ -726,18 +735,18 @@ void SRigHierarchyTreeView::RefreshTreeView(bool bRebuildContent)
 				
 				if(const FRigSocketElement* Socket = Cast<FRigSocketElement>(Element))
 				{
-					Sockets.Add(Socket);
+					Sockets.AddUnique(Socket);
 				}
 				else if(const FRigConnectorElement* Connector = Cast<FRigConnectorElement>(Element))
 				{
-					Connectors.Add(Connector);
+					Connectors.AddUnique(Connector);
 				}
 				else
 				{
-					EverythingElse.Add(Element);
+					EverythingElse.AddUnique(Element);
 				}
 				bContinue = true;
-			});
+			}, true, true);
 
 			// sort the sockets by depth
 			Algo::SortBy(Sockets, [ElementDepth](const FRigSocketElement* Socket) -> int32

@@ -964,9 +964,10 @@ public:
 	/**
 	 * Filtered accessor to retrieve all elements of a given type
 	 * @param bTraverse Returns the elements in order of a depth first traversal
+	 * @param bIgnoreInactiveRelations Ignores zero-weight parent-child relationships
 	 */
 	template<typename T>
-	TArray<T*> GetElementsOfType(bool bTraverse = false) const
+	TArray<T*> GetElementsOfType(bool bTraverse = false, bool bIgnoreInactiveRelations = false) const
 	{
 		TArray<T*> Results;
 
@@ -991,7 +992,7 @@ public:
 					   ElementVisited[InElement->GetIndex()] = true;
 				   }
 				}
-			});
+			}, true, bIgnoreInactiveRelations);
 		}
 		else
 		{
@@ -3514,6 +3515,13 @@ public:
 	 * @return Returns the first parent with a non-zero weight
 	 */
 	CONTROLRIG_API FRigBaseElement* GetActiveParent(const FRigBaseElement* InElement) const;
+	
+	/**
+	 * Get the current active parents for the passed in key. 
+	 * @param InElement The element to retrieve the parents for
+	 * @return Returns all parents with a non-zero weight
+	 */
+	CONTROLRIG_API FRigBaseElementParentArray GetActiveParents(const FRigBaseElement* InElement) const;
 
 	/**
 	 * Returns the display label to use for the space given a parent key
@@ -3822,15 +3830,17 @@ public:
 	 * @param InElement The element to start the traversal at
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
 	 * @param PerElementFunction The function to call for each visited element
+	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships 
 	 */
-	CONTROLRIG_API void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction) const;
+	CONTROLRIG_API void Traverse(FRigBaseElement* InElement, bool bTowardsChildren, TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bIgnoreInactiveRelations = false) const;
 
 	/**
 	 * Helper function to traverse the hierarchy from the root
 	 * @param PerElementFunction The function to call for each visited element
 	 * @param bTowardsChildren If set to true the traverser walks downwards (towards the children), otherwise upwards (towards the parents)
+	 * @param bIgnoreInactiveRelations If set to true the traverser ignores zero-weight parent-child relationships 
 	 */
-	CONTROLRIG_API void Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren = true) const;
+	CONTROLRIG_API void Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren = true, bool bIgnoreInactiveRelations = false) const;
 
 	/**
 	 * Returns the first currently resolved target for given connector key

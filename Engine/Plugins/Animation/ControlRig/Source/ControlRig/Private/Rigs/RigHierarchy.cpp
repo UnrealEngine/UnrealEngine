@@ -3530,25 +3530,62 @@ int32 URigHierarchy::GetActiveParent(int32 InIndex) const
 
 FRigBaseElement* URigHierarchy::GetActiveParent(const FRigBaseElement* InElement) const
 {
-	const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement);
-	if (ParentWeights.Num() > 0)
+	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
 	{
-		const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
-		check(ParentKeys.Num() == ParentWeights.Num());
-		for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
+		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement);
+		if (ParentWeights.Num() > 0)
 		{
-			if (ParentWeights[ParentIndex].IsAlmostZero())
+			const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
+			check(ParentKeys.Num() == ParentWeights.Num());
+			for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
 			{
-				continue;
-			}
-			if (Elements.IsValidIndex(ParentKeys[ParentIndex]->GetIndex()))
-			{
-				return Elements[ParentKeys[ParentIndex]->GetIndex()];
+				if (ParentWeights[ParentIndex].IsAlmostZero())
+				{
+					continue;
+				}
+				if (Elements.IsValidIndex(ParentKeys[ParentIndex]->GetIndex()))
+				{
+					return Elements[ParentKeys[ParentIndex]->GetIndex()];
+				}
 			}
 		}
+		return nullptr;
 	}
 
-	return nullptr;
+	return GetFirstParent(InElement);
+}
+
+FRigBaseElementParentArray URigHierarchy::GetActiveParents(const FRigBaseElement* InElement) const
+{
+	if(const FRigMultiParentElement* MultiParentElement = Cast<FRigMultiParentElement>(InElement))
+	{
+		TArray<FRigBaseElement*> Parents;
+		const TArray<FRigElementWeight> ParentWeights = GetParentWeightArray(InElement);
+		if (ParentWeights.Num() > 0)
+		{
+			const FRigBaseElementParentArray ParentKeys = GetParents(InElement);
+			check(ParentKeys.Num() == ParentWeights.Num());
+			for (int32 ParentIndex = 0; ParentIndex < ParentKeys.Num(); ParentIndex++)
+			{
+				if (ParentWeights[ParentIndex].IsAlmostZero())
+				{
+					continue;
+				}
+				if (Elements.IsValidIndex(ParentKeys[ParentIndex]->GetIndex()))
+				{
+					Parents.Add(Elements[ParentKeys[ParentIndex]->GetIndex()]);
+				}
+			}
+		}
+		return FRigBaseElementParentArray(Parents);
+	}
+
+	if (FRigBaseElement* Parent = GetFirstParent(InElement))
+	{
+		return {Parent};
+	}
+	
+	return {};
 }
 
 FName URigHierarchy::GetDisplayLabelForParent(const FRigElementKey& InChildKey, const FRigElementKey& InParentKey) const
@@ -4321,7 +4358,7 @@ TArray<FRigElementKey> URigHierarchy::GetKeysByPredicate(
 }
 
 void URigHierarchy::Traverse(FRigBaseElement* InElement, bool bTowardsChildren,
-                             TFunction<void(FRigBaseElement*, bool&)> PerElementFunction) const
+                             TFunction<void(FRigBaseElement*, bool&)> PerElementFunction, bool bIgnoreInactiveRelations) const
 {
 	bool bContinue = true;
 	PerElementFunction(InElement, bContinue);
@@ -4330,23 +4367,42 @@ void URigHierarchy::Traverse(FRigBaseElement* InElement, bool bTowardsChildren,
 	{
 		if(bTowardsChildren)
 		{
-			for (FRigBaseElement* Child : GetChildren(InElement))
+			TArray<FRigBaseElement*> Children;
+			if (bIgnoreInactiveRelations)
 			{
-				Traverse(Child, true, PerElementFunction);
+				Children = GetActiveChildren(InElement);
+			}
+			else
+			{
+				Children = GetChildren(InElement);
+			}
+			
+			for (FRigBaseElement* Child : Children)
+			{
+				Traverse(Child, true, PerElementFunction, bIgnoreInactiveRelations);
 			}
 		}
 		else
 		{
 			FRigBaseElementParentArray Parents = GetParents(InElement);
+			if (bIgnoreInactiveRelations)
+			{
+				Parents = GetActiveParents(InElement);
+				
+			}
+			else
+			{
+				Parents = GetParents(InElement);
+			}
 			for (FRigBaseElement* Parent : Parents)
 			{
-				Traverse(Parent, false, PerElementFunction);
+				Traverse(Parent, false, PerElementFunction, bIgnoreInactiveRelations);
 			}
 		}
 	}
 }
 
-void URigHierarchy::Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren) const
+void URigHierarchy::Traverse(TFunction<void(FRigBaseElement*, bool& /* continue */)> PerElementFunction, bool bTowardsChildren, bool bIgnoreInactiveRelations) const
 {
 	if(bTowardsChildren)
 	{
@@ -4355,7 +4411,7 @@ void URigHierarchy::Traverse(TFunction<void(FRigBaseElement*, bool& /* continue 
 			FRigBaseElement* Element = Elements[ElementIndex];
 			if(GetNumberOfParents(Element) == 0)
 			{
-				Traverse(Element, bTowardsChildren, PerElementFunction);
+				Traverse(Element, bTowardsChildren, PerElementFunction, bIgnoreInactiveRelations);
 			}
         }
 	}
@@ -4366,7 +4422,7 @@ void URigHierarchy::Traverse(TFunction<void(FRigBaseElement*, bool& /* continue 
 			FRigBaseElement* Element = Elements[ElementIndex];
 			if(GetChildren(Element).Num() == 0)
 			{
-				Traverse(Element, bTowardsChildren, PerElementFunction);
+				Traverse(Element, bTowardsChildren, PerElementFunction, bIgnoreInactiveRelations);
 			}
 		}
 	}
