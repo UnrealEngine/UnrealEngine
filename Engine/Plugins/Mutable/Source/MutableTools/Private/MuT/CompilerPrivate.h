@@ -25,28 +25,6 @@ namespace UE::Mutable::Private
 
 	extern const FOpToolsDesc& GetOpToolsDesc(EOpType type);
 
-	/** Statistics about the proxy file usage. */
-	struct FProxyFileContext
-	{
-		FProxyFileContext();
-
-		/** Minimum data size in bytes to dump it to the disk. */
-		uint64 MinProxyFileSize = 64 * 1024;
-
-		/** When creating temporary files, number of retries in case the OS-level call fails. */
-		uint64 MaxFileCreateAttempts = 256;
-
-		/** Statistics */
-		std::atomic<uint64> FilesWritten = 0;
-		std::atomic<uint64> FilesRead = 0;
-		std::atomic<uint64> BytesWritten = 0;
-		std::atomic<uint64> BytesRead = 0;
-
-		/** Internal data. */
-		std::atomic<uint64> CurrentFileIndex = 0;
-	};
-
-		
     //!
     class CompilerOptions::Private
     {
@@ -54,7 +32,6 @@ namespace UE::Mutable::Private
 
         //! Detailed optimization options
         FModelOptimizationOptions OptimisationOptions;
-		FProxyFileContext DiskCacheContext;
 
 		uint64 EmbeddedDataBytesLimit = 1024;
 		uint64 PackagedDataBytesLimit = 1024*1024*64;

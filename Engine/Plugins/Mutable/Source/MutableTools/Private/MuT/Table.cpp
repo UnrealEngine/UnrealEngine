@@ -139,7 +139,7 @@ namespace UE::Mutable::Private
 	}
 
 
-    void FTable::SetCell(int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext)
+    void FTable::SetCell(int32 Column, uint32 RowId, const TSharedPtr<FImage>& Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -147,7 +147,7 @@ namespace UE::Mutable::Private
 		check( Column < m_pD->Rows[Row].Values.Num() );
 		check( m_pD->Columns[Column].Type == ETableColumnType::Image );
 
-		m_pD->Rows[ Row ].Values[Column].ProxyImage = Value;
+		m_pD->Rows[ Row ].Values[Column].Image = Value;
 		m_pD->Rows[ Row ].Values[Column].ErrorContext = ErrorContext;
 	}
 

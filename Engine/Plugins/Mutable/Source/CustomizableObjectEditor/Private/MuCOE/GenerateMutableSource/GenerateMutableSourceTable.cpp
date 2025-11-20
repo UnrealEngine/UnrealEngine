@@ -332,8 +332,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 			}
 
 			const bool bIsPassthroughTexture = TableNode->GetColumnImageMode(ColumnPropertyName) == ETableTextureType::PASSTHROUGH_TEXTURE;
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::TResourceProxyMemory<UE::Mutable::Private::FImage>> Proxy = new UE::Mutable::Private::TResourceProxyMemory<UE::Mutable::Private::FImage>(GenerateImageConstant(Texture, GenerationContext, bIsPassthroughTexture));
-			MutableTable->SetCell(CurrentColumn, RowId, Proxy.get());
+			MutableTable->SetCell(CurrentColumn, RowId, GenerateImageConstant(Texture, GenerationContext, bIsPassthroughTexture));
 		}
 
 		else if (SoftObjectProperty->PropertyClass->IsChildOf(UMaterialInterface::StaticClass()))
@@ -464,8 +463,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 				}
 
 				bool bIsPassthroughTexture = false;
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::TResourceProxyMemory<UE::Mutable::Private::FImage>> Proxy = new UE::Mutable::Private::TResourceProxyMemory<UE::Mutable::Private::FImage>(GenerateImageConstant(ParameterTexture, GenerationContext, bIsPassthroughTexture));
-				MutableTable->SetCell(ColumnIndex, RowId, Proxy.get());
+				MutableTable->SetCell(ColumnIndex, RowId, GenerateImageConstant(ParameterTexture, GenerationContext, bIsPassthroughTexture));
 
 				return true;
 			}

@@ -216,15 +216,6 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	FProxyFileContext::FProxyFileContext()
-	{
-		uint32 Seed = FPlatformTime::Cycles();
-		FRandomStream RandomStream = FRandomStream((int32)Seed);
-		CurrentFileIndex = RandomStream.GetUnsignedInt();
-	}
-
-
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------
@@ -273,13 +264,6 @@ namespace UE::Mutable::Private
     {
         m_pD->OptimisationOptions.bConstReduction = bConstReductionEnabled;
     }
-
-
-	//---------------------------------------------------------------------------------------------
-	void CompilerOptions::SetUseDiskCache(bool bEnabled)
-	{
-		m_pD->OptimisationOptions.DiskCacheContext = bEnabled ? &m_pD->DiskCacheContext : nullptr;
-	}
 
 
     //---------------------------------------------------------------------------------------------
@@ -350,14 +334,6 @@ namespace UE::Mutable::Private
 		m_pD->OptimisationOptions.bDisableMeshGeneration = bDisabled;
     }
 
-	void CompilerOptions::LogStats() const
-	{
-		UE_LOG(LogMutableCore, Log, TEXT("   Cache Files Written : %" PRIu64), m_pD->DiskCacheContext.FilesWritten.load());
-		UE_LOG(LogMutableCore, Log, TEXT("   Cache Files Read    : %" PRIu64), m_pD->DiskCacheContext.FilesRead.load());
-		UE_LOG(LogMutableCore, Log, TEXT("   Cache MB Written    : %" PRIu64), m_pD->DiskCacheContext.BytesWritten.load() >> 20);
-		UE_LOG(LogMutableCore, Log, TEXT("   Cache MB Read       : %" PRIu64), m_pD->DiskCacheContext.BytesRead.load()>>20);
-	}
-	
 	
 	//---------------------------------------------------------------------------------------------
     //---------------------------------------------------------------------------------------------

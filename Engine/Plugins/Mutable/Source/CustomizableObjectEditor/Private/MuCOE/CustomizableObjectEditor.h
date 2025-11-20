@@ -217,8 +217,6 @@ private:
 	TSharedPtr<SNumericDropDown<float>> EmbeddedDataLimitCombo;
 	TSharedPtr<SNumericDropDown<float>> PackagedDataLimitCombo;
 
-	void CompileOptions_UseDiskCompilation_Toggled();
-	bool CompileOptions_UseDiskCompilation_IsChecked();
 	void OnChangeCompileOptimizationLevel(TSharedPtr<FString> NewSelection, ESelectInfo::Type);
 	void OnChangeCompileTextureCompressionType(TSharedPtr<FString> NewSelection, ESelectInfo::Type);
 

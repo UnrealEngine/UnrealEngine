@@ -223,11 +223,7 @@ namespace UE::Mutable::Private
 		const NodeImageConstant& node = *InNode;
 		
         // TODO: check duplicates
-        TSharedPtr<const FImage> pImage;
-		if (node.Proxy)
-		{
-			pImage = node.Proxy->Get();
-		}
+        TSharedPtr<const FImage> pImage = InNode->Image;
 
         if (!pImage)
         {
@@ -260,7 +256,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpConstantResource> op = new ASTOpConstantResource();
 			op->Type = EOpType::IM_CONSTANT;
-			op->SetValue(pImage, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			op->SetValue(pImage);
 			op->SourceDataDescriptor = InNode->SourceDataDescriptor;
 			Result.op = op;
 		}
@@ -1422,7 +1418,7 @@ namespace UE::Mutable::Private
 				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
 				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.Get(), Node->Layout);
 
-                cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
+                cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
 				FormatOp->Flags = OP::MeshFormatArgs::Vertex
@@ -1454,7 +1450,7 @@ namespace UE::Mutable::Private
 				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
                 CreateMeshOptimisedForProjection(FormatMeshResult.Get(), Node->Layout);
 
-                cop->SetValue(FormatMeshResult, CompilerOptions->OptimisationOptions.DiskCacheContext);
+                cop->SetValue(FormatMeshResult);
 
                 Ptr<ASTOpMeshFormat> FormatOp = new ASTOpMeshFormat();
 				FormatOp->Flags = OP::MeshFormatArgs::Vertex
@@ -1474,7 +1470,7 @@ namespace UE::Mutable::Private
             TSharedPtr<const FMesh> TempMesh = MakeShared<FMesh>();
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
             cop->Type = EOpType::ME_CONSTANT;
-            cop->SetValue(TempMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+            cop->SetValue(TempMesh);
 			ProjectOp->Mesh = cop;
             ErrorLog->Add( "Projector mesh not set.", ELMT_ERROR, Node->GetMessageContext() );
         }
@@ -1848,12 +1844,7 @@ namespace UE::Mutable::Private
 			[this, InNode, Options](const NodeImageTable& node, int32 colIndex, int32 row, FErrorLog* LocalErrorLog)
 			{
 				const FTableValue& CellData = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<const FImage> pImage = nullptr;
-
-				if (Ptr<TResourceProxy<FImage>> pProxyImage = CellData.ProxyImage)
-				{
-					pImage = pProxyImage->Get();
-				}
+				TSharedPtr<FImage> pImage = CellData.Image;
 
 				Ptr<ASTOp> ImageOp;
 
@@ -1870,7 +1861,7 @@ namespace UE::Mutable::Private
 				else
 				{
 					Ptr<NodeImageConstant> ImageConst = new NodeImageConstant();
-					ImageConst->SetValue(pImage);
+					ImageConst->Image = pImage;
 
 					// TODO: We probably want to get the data tags from the table row.
 					ImageConst->SourceDataDescriptor = InNode->SourceDataDescriptor;
@@ -2063,7 +2054,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
 
 		Ptr<NodeImageConstant> pNode = new NodeImageConstant();
-		pNode->SetValue(GeneratedImage);
+		pNode->Image = GeneratedImage;
 
 		FImageGenerationResult Result;
 		GenerateImage(Options, Result, pNode);

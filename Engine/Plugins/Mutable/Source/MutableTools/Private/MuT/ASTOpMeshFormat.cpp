@@ -358,7 +358,7 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 
 		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
 		NewFormatConstant->Type = EOpType::ME_CONSTANT;
-		NewFormatConstant->SetValue(pTargetMorphFormat, nullptr);
+		NewFormatConstant->SetValue(pTargetMorphFormat);
 		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
 
 		if (NewOp->Target)
@@ -393,7 +393,7 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
         
 		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
 		NewFormatConstant->Type = EOpType::ME_CONSTANT;
-		NewFormatConstant->SetValue(TargetFormat, nullptr);
+		NewFormatConstant->SetValue(TargetFormat);
 		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
 	
         NewFormat->Flags = NewFormat->Flags | OP::MeshFormatArgs::OptimizeBuffers;

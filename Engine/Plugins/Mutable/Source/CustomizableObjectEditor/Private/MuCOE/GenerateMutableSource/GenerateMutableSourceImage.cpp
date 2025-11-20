@@ -139,10 +139,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			}
 			else
 			{
-				TSharedPtr<UE::Mutable::Private::FImage> ImageConstant = GenerateImageConstant(BaseTexture, GenerationContext, false);
-
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstantImageNode = new UE::Mutable::Private::NodeImageConstant;
-				ConstantImageNode->SetValue( ImageConstant );
+				ConstantImageNode->Image = GenerateImageConstant(BaseTexture, GenerationContext, false);
 				
 				const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
 				const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(BaseTexture->LODGroup);
@@ -229,8 +227,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 		if (UTexture2D* Texture = TypedNodeMesh->FindTextureForPin(Pin))
 		{
-			TSharedPtr<UE::Mutable::Private::FImage> ImageConstant = GenerateImageConstant(Texture, GenerationContext, false);
-			ImageNode->SetValue(ImageConstant);
+			ImageNode->Image = GenerateImageConstant(Texture, GenerationContext, false);
 
 			const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture, nullptr, ReferenceTextureSize);
 			Result = ResizeTextureByNumMips(ImageNode, MipsToSkip);
@@ -907,9 +904,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		if (BaseTexture)
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
-			Result = ImageNode;
+			ImageNode->Image = GenerateImageConstant(BaseTexture, GenerationContext, true);
 
-			ImageNode->SetValue(GenerateImageConstant(BaseTexture, GenerationContext, true));
+			Result = ImageNode;
 		}
 		else
 		{

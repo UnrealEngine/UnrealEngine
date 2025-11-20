@@ -60,7 +60,7 @@ namespace UE::Mutable::Private
         UE_API void SetCell( int32 Column, uint32 RowId, int32 IntValue, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, float Value, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, const FVector4f& Value, const void* ErrorContext = nullptr);
-		UE_API void SetCell( int32 Column, uint32 RowId, TResourceProxy<FImage>* Value, const void* ErrorContext = nullptr);
+		UE_API void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FImage>& Value, const void* ErrorContext = nullptr);
 		UE_API void SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext = nullptr);
         UE_API void SetCell( int32 Column, uint32 RowId, const FString& Value, const void* ErrorContext = nullptr);
 

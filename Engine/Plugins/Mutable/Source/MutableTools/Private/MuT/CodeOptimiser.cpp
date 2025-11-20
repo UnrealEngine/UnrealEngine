@@ -135,7 +135,6 @@ namespace UE::Mutable::Private
 
 		// input
 		Ptr<ASTOp> Source;
-		FProxyFileContext* DiskCacheContext = nullptr;
 		int32 ImageCompressionQuality = 0;
 		int32 OptimizationPass = 0;
 		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
@@ -153,7 +152,6 @@ namespace UE::Mutable::Private
 		{
 			OptimizationPass = InOptimizationPass;
 			Source = InSource;
-			DiskCacheContext = InOptions->OptimisationOptions.DiskCacheContext;
 			ImageCompressionQuality = InOptions->ImageCompressionQuality;
 			ReferencedMeshResourceProvider = InOptions->OptimisationOptions.ReferencedMeshResourceProvider;
 			ReferencedImageResourceProvider = InOptions->OptimisationOptions.ReferencedImageResourceProvider;
@@ -211,7 +209,7 @@ namespace UE::Mutable::Private
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::ME_CONSTANT;
-					ConstantOp->SetValue(MeshBuild, DiskCacheContext);
+					ConstantOp->SetValue(MeshBuild);
 					Result = ConstantOp;
 				  }
 				break;
@@ -228,7 +226,7 @@ namespace UE::Mutable::Private
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::IM_CONSTANT;
-					ConstantOp->SetValue( pImage, DiskCacheContext );
+					ConstantOp->SetValue(pImage);
 					Result = ConstantOp;
 				}
 				break;
@@ -244,7 +242,7 @@ namespace UE::Mutable::Private
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> constantOp = new ASTOpConstantResource();
 					constantOp->Type = EOpType::LA_CONSTANT;
-					constantOp->SetValue( pLayout, DiskCacheContext);
+					constantOp->SetValue( pLayout);
 					Result = constantOp;
 				}
 				break;
@@ -554,7 +552,7 @@ namespace UE::Mutable::Private
 											MUTABLE_CPUPROFILER_SCOPE(GetSourceDataDescriptor);
 											ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();
 										}
-										ConstantOp->SetValue(*ResolveImage, InOptions->OptimisationOptions.DiskCacheContext);
+										ConstantOp->SetValue(*ResolveImage);
 									}
 									{
 										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_Replace);
@@ -603,7 +601,7 @@ namespace UE::Mutable::Private
 											MUTABLE_CPUPROFILER_SCOPE(GetSourceDataDescriptor);
 											ConstantOp->SourceDataDescriptor = SubgraphRoot->GetSourceDataDescriptor();
 										}
-										ConstantOp->SetValue(*ResolveMesh, InOptions->OptimisationOptions.DiskCacheContext);
+										ConstantOp->SetValue(*ResolveMesh);
 									}
 									{
 										MUTABLE_CPUPROFILER_SCOPE(MutableResolveComplete_Replace);
@@ -944,7 +942,7 @@ namespace UE::Mutable::Private
 							NewMesh->CheckIntegrity();
 							UE::Mutable::Private::Ptr<ASTOpConstantResource> newOp = new ASTOpConstantResource();
 							newOp->Type = EOpType::ME_CONSTANT;
-							newOp->SetValue(NewMesh, options.DiskCacheContext);
+							newOp->SetValue(NewMesh);
 							newOp->SourceDataDescriptor = at->GetSourceDataDescriptor();
 
 							ASTOp::Replace(at, newOp);
@@ -1062,7 +1060,7 @@ namespace UE::Mutable::Private
 					ASTOpConstantResource* typed = static_cast<ASTOpConstantResource*>(n.get());
 					auto pMesh = StaticCastSharedPtr<const FMesh>(typed->GetValue());
 					pMesh->ResetStaticFormatFlags();
-					typed->SetValue( pMesh, Options->GetPrivate()->OptimisationOptions.DiskCacheContext);
+					typed->SetValue(pMesh);
 				}
 			});
 

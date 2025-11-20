@@ -416,8 +416,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 									if (Texture2D)
 									{
 										UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstImageNode = new UE::Mutable::Private::NodeImageConstant();
-										TSharedPtr<UE::Mutable::Private::FImage> ImageConstant = GenerateImageConstant(Texture2D, GenerationContext, false);
-										ConstImageNode->SetValue(ImageConstant);
+										ConstImageNode->Image = GenerateImageConstant(Texture2D, GenerationContext, false);
 
 										const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture2D, nullptr, Props.TextureSize);
 										UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> Result =  ResizeTextureByNumMips(ConstImageNode, MipsToSkip);
@@ -514,8 +513,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 									// GenerationContext.ArrayTextureUnrealToMutableTask.Add(FTextureUnrealToMutableTask(CompositeNormalImage, ReferenceCompositeNormalTexture, Node, true));
 									// TODO: The normal composite part is not propagated, so it will be unsupported. Create a task that performs the required transforms at mutable image level, and add the right operations here
 									// instead of propagating the flag and doing them on unreal-convert.
-									TSharedPtr<UE::Mutable::Private::FImage> ImageConstant = GenerateImageConstant(ReferenceCompositeNormalTexture, GenerationContext, false);
-									CompositeNormalImage->SetValue(ImageConstant);
+									CompositeNormalImage->Image = GenerateImageConstant(ReferenceCompositeNormalTexture, GenerationContext, false);
 
 									UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageMipmap> NormalCompositeMipmapImage = new UE::Mutable::Private::NodeImageMipmap();
 									const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *ReferenceCompositeNormalTexture, ReferenceTexture);

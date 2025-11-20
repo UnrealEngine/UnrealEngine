@@ -19,9 +19,6 @@ struct FCompilationOptions_DEPRECATED
 	int32 OptimizationLevel = 2; // UE_MUTABLE_MAX_OPTIMIZATION;
 
 	UPROPERTY()
-	bool bUseDiskCompilation = false;
-
-	UPROPERTY()
 	uint64 PackagedDataBytesLimit = 256 * 1024 * 1024;
 
 	UPROPERTY()

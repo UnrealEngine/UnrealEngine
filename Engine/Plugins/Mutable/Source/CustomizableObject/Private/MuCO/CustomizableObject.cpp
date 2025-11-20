@@ -392,7 +392,6 @@ void UCustomizableObjectPrivate::BackwardsCompatibleFixup(int32 CustomizableObje
 	{
 		OptimizationLevel = GetPublic()->CompileOptions_DEPRECATED.OptimizationLevel;
 		TextureCompression = GetPublic()->CompileOptions_DEPRECATED.TextureCompression;
-		bUseDiskCompilation = GetPublic()->CompileOptions_DEPRECATED.bUseDiskCompilation;
 		EmbeddedDataBytesLimit = GetPublic()->CompileOptions_DEPRECATED.EmbeddedDataBytesLimit;
 		PackagedDataBytesLimit = GetPublic()->CompileOptions_DEPRECATED.PackagedDataBytesLimit;
 	}
@@ -2436,7 +2435,6 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 	FCompilationOptions Options;
 	Options.TextureCompression = TextureCompression;
 	Options.OptimizationLevel = OptimizationLevel;
-	Options.bUseDiskCompilation = bUseDiskCompilation;
 
 	Options.TargetPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 

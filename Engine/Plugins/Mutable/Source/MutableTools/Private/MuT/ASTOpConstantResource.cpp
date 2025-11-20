@@ -12,224 +12,13 @@
 #include "MuR/Skeleton.h"
 
 #include "Containers/Array.h"
-#include "HAL/PlatformMath.h"
-#include "HAL/PlatformFileManager.h"
 #include "Hash/CityHash.h"
 #include "Misc/AssertionMacros.h"
-#include "GenericPlatform/GenericPlatformFile.h"
-#include "Compression/OodleDataCompression.h"
 
 #include <inttypes.h> // Required for 64-bit printf macros
 
 namespace UE::Mutable::Private
 {
-
-	/** Proxy class for a temporary resource while compiling. 
-	* The resource may be stored in different ways:
-	* - as is, in memory with its own pointer.
-	* - in a compressed buffer
-	* - saved to a disk file compressed or uncompressed.
-	*/
-	template<class R>
-	class MUTABLETOOLS_API ResourceProxyTempFile : public TResourceProxy<R>
-	{
-	private:
-
-		/** Actual resource to store. If the pointer is valid, it wasn't worth dumping to disk or compressing. */
-		TSharedPtr<const R> Resource;
-
-		/** Temp filename used if it was necessary. */
-		FString FileName;
-
-		/** Size of the resource in memory. */
-		uint32 UncompressedSize = 0;
-
-		/** Size of the saved file. It may be the size of the resource in memory, or its compressed size. */
-		uint32 FileSize = 0;
-
-		/** Valid if the resource was compressed and stored in memory instead of dumped to disk. */
-		TArray<uint8> CompressedBuffer;
-
-		/** Shared context with cache settings and stats. */
-		FProxyFileContext& Options;
-
-		/** Prevent concurrent access to a signal resource. */
-		FCriticalSection Mutex;
-
-	public:
-
-		ResourceProxyTempFile(TSharedPtr<const R> InResource, FProxyFileContext& InOptions)
-			: Options(InOptions)
-		{
-			if (!InResource)
-			{
-				return;
-			}
-
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-
-			FOutputMemoryStream Stream(128*1024);
-			FOutputArchive Arch(&Stream);
-			R::Serialise(InResource.Get(), Arch);
-
-			UncompressedSize = Stream.GetBufferSize();
-
-			if (Stream.GetBufferSize() <= Options.MinProxyFileSize)
-			{
-				// Not worth compressing or caching to disk
-				Resource = InResource;
-			}
-			else
-			{
-				// Compress
-				int64 CompressedSize = 0;
-				constexpr bool bEnableCompression = true;
-				if (bEnableCompression)
-				{
-					int64 CompressedBufferSize = FOodleDataCompression::CompressedBufferSizeNeeded(Stream.GetBufferSize());
-					CompressedBufferSize = FMath::Max(CompressedBufferSize, int64(Stream.GetBufferSize() / 2));
-					CompressedBuffer.SetNumUninitialized(CompressedBufferSize);
-
-					CompressedSize = FOodleDataCompression::CompressParallel(
-						CompressedBuffer.GetData(), CompressedBufferSize,
-						Stream.GetBuffer(), Stream.GetBufferSize(),
-						FOodleDataCompression::ECompressor::Kraken,
-						FOodleDataCompression::ECompressionLevel::SuperFast,
-						true // CompressIndependentChunks
-					);
-				}
-
-				bool bCompressed = CompressedSize != 0;
-
-				if (bCompressed && uint64(CompressedSize) <= Options.MinProxyFileSize)
-				{
-					// Keep the compressed data, and don't store to file
-					CompressedBuffer.SetNum(CompressedSize,EAllowShrinking::Yes);
-				}
-				else
-				{
-					// Save
-					FString Prefix = FPlatformProcess::UserTempDir();
-
-					uint32 PID = FPlatformProcess::GetCurrentProcessId();
-					Prefix += FString::Printf(TEXT("mut.temp.%u"), PID);
-
-					FString FinalTempPath;
-					IFileHandle* ResourceFile = nullptr;
-					uint64 AttemptCount = 0;
-					while (!ResourceFile && AttemptCount < Options.MaxFileCreateAttempts)
-					{
-						uint64 ThisThreadFileIndex = Options.CurrentFileIndex.load();
-						while (!Options.CurrentFileIndex.compare_exchange_strong(ThisThreadFileIndex, ThisThreadFileIndex + 1));
-
-						FinalTempPath = Prefix + FString::Printf(TEXT(".%.16" PRIx64), ThisThreadFileIndex);
-						ResourceFile = PlatformFile.OpenWrite(*FinalTempPath);
-						++AttemptCount;
-					}
-
-					if (!ResourceFile)
-					{
-						UE_LOG(LogMutableCore, Error, TEXT("Failed to create temporary file. Disk full?"));
-						check(false);
-					}
-
-					if (bCompressed)
-					{
-						FileSize = CompressedSize;
-						ResourceFile->Write(CompressedBuffer.GetData(), FileSize);
-					}
-					else
-					{
-						FileSize = UncompressedSize;
-						ResourceFile->Write(Stream.GetBuffer(), FileSize);
-					}
-
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-
-					delete ResourceFile;
-
-					FileName = FinalTempPath;
-					Options.FilesWritten++;
-					Options.BytesWritten += FileSize;
-				}
-			}
-		}
-
-		~ResourceProxyTempFile()
-		{
-			FScopeLock Lock(&Mutex);
-
-			if (!FileName.IsEmpty())
-			{
-				// Delete temp file
-				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FileName);
-				FileName.Empty();
-			}
-		}
-
-		TSharedPtr<const R> Get() override
-		{
-			FScopeLock Lock(&Mutex);
-
-			TSharedPtr<const R> Result;
-			if (Resource)
-			{
-				// Cached as is
-				Result = Resource;
-			}
-			else if (!CompressedBuffer.Num() && !FileName.IsEmpty())
-			{
-				IFileHandle* ResourceFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*FileName);
-				check(ResourceFile);
-
-				CompressedBuffer.SetNumUninitialized(FileSize);
-				ResourceFile->Read(CompressedBuffer.GetData(), FileSize);
-				delete ResourceFile;
-
-				bool bCompressed = FileSize != UncompressedSize;
-
-				if (!bCompressed)
-				{
-					FInputMemoryStream stream(CompressedBuffer.GetData(), FileSize);
-					FInputArchive arch(&stream);
-					Result = R::StaticUnserialise(arch);
-
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-				}
-
-				Options.FilesRead++;
-				Options.BytesRead += FileSize;
-			}
-
-			if (CompressedBuffer.Num())
-			{
-				// Cached compressed
-				TArray<uint8> UncompressedBuf;
-				UncompressedBuf.SetNumUninitialized(UncompressedSize);
-
-				bool bSuccess = FOodleDataCompression::DecompressParallel(
-					UncompressedBuf.GetData(), UncompressedSize,
-					CompressedBuffer.GetData(), CompressedBuffer.Num());
-				check(bSuccess);
-
-				if (bSuccess)
-				{
-					FInputMemoryStream stream(UncompressedBuf.GetData(), UncompressedSize);
-					FInputArchive arch(&stream);
-					Result = R::StaticUnserialise(arch);
-				}
-
-				if (!FileName.IsEmpty())
-				{
-					CompressedBuffer.SetNum(0, EAllowShrinking::Yes);
-				}
-			}
-
-			return Result;
-		}
-
-	};
-
 
 	//-------------------------------------------------------------------------------------------------
 	void ASTOpConstantResource::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
@@ -249,9 +38,9 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpConstantResource* Other = static_cast<const ASTOpConstantResource*>(&OtherUntyped);
 			return Type == Other->Type && ValueHash == Other->ValueHash &&
-				LoadedValue == Other->LoadedValue && Proxy == Other->Proxy
-				&& SourceDataDescriptor == Other->SourceDataDescriptor
-				&& ImageOperations == Other->ImageOperations;
+				Value == Other->Value &&
+				SourceDataDescriptor == Other->SourceDataDescriptor	&&
+				ImageOperations == Other->ImageOperations;
 		}
 		return false;
 	}
@@ -262,8 +51,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpConstantResource> n = new ASTOpConstantResource();
 		n->Type = Type;
-		n->Proxy = Proxy;
-		n->LoadedValue = LoadedValue;
+		n->Value = Value;
 		n->ValueHash = ValueHash;
 		n->SourceDataDescriptor = SourceDataDescriptor;
 
@@ -621,7 +409,7 @@ namespace UE::Mutable::Private
 					OP::MeshConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(GetValue())->Clone();
+					TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(Value)->Clone();
 					check(MeshValue);
 
 					Args.Skeleton = -1;
@@ -650,7 +438,7 @@ namespace UE::Mutable::Private
 					OP::ResourceConstantArgs Args;
 					FMemory::Memzero(Args);
 					
-					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(GetValue());
+					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(Value);
 					check(pTyped);
 
 					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
@@ -683,7 +471,7 @@ namespace UE::Mutable::Private
 					OP::ResourceConstantArgs Args;
 					FMemory::Memzero(Args);
 					
-					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(GetValue());
+					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(Value);
 					check(pTyped);
 					Args.value = Program.AddConstant(pTyped);
 
@@ -700,7 +488,7 @@ namespace UE::Mutable::Private
 					OP::MaterialConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(GetValue())->Clone();
+					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(Value)->Clone();
 					check(MaterialValue);
 
 					// Store linked child images into the material constant
@@ -729,8 +517,7 @@ namespace UE::Mutable::Private
 			}
 			
 			// Clear stored value to reduce memory usage.
-			LoadedValue = nullptr;
-			Proxy = nullptr;
+			Value = nullptr;
 		}
 	}
 
@@ -743,10 +530,13 @@ namespace UE::Mutable::Private
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache to avoid disk loading
-			TSharedPtr<const FImage> ConstImage = StaticCastSharedPtr<const FImage>(GetValue());
-			Result.m_format = ConstImage->GetFormat();
-			Result.m_lods = ConstImage->GetLODCount();
-			Result.m_size = ConstImage->GetSize();
+			TSharedPtr<const FImage> ConstImage = StaticCastSharedPtr<const FImage>(Value);
+			if (ensure(ConstImage))
+			{
+				Result.m_format = ConstImage->GetFormat();
+				Result.m_lods = ConstImage->GetLODCount();
+				Result.m_size = ConstImage->GetSize();
+			}
 		}
 		else if (Type == EOpType::MI_CONSTANT)
 		{
@@ -770,7 +560,7 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> pLayout = StaticCastSharedPtr<const FLayout>(GetValue());
+			TSharedPtr<const FLayout> pLayout = StaticCastSharedPtr<const FLayout>(Value);
 			check(pLayout);
 
 			if (pLayout)
@@ -822,7 +612,7 @@ namespace UE::Mutable::Private
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache
-			TSharedPtr<const FImage> pMask = StaticCastSharedPtr<const FImage>(GetValue());
+			TSharedPtr<const FImage> pMask = StaticCastSharedPtr<const FImage>(Value);
 			pMask->GetNonBlackRect(maskUsage);
 			return true;
 		}
@@ -840,7 +630,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> pImage = StaticCastSharedPtr<const FImage>(GetValue());
+			TSharedPtr<const FImage> pImage = StaticCastSharedPtr<const FImage>(Value);
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
@@ -895,34 +685,12 @@ namespace UE::Mutable::Private
 	//-------------------------------------------------------------------------------------------------
 	TSharedPtr<const FResource> ASTOpConstantResource::GetValue() const
 	{
-		if (LoadedValue)
-		{
-			return LoadedValue;
-		}
-		else
-		{
-			switch (Type)
-			{
-
-			case EOpType::IM_CONSTANT:
-			{
-				Ptr<TResourceProxy<FImage>> typedProxy = static_cast<TResourceProxy<FImage>*>(Proxy.get());
-				TSharedPtr<const FImage> Resource = typedProxy->Get();
-				return Resource;
-			}
-
-			default:
-				check(false);
-				break;
-			}
-		}
-
-		return nullptr;
+		return Value;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConstantResource::SetValue(const TSharedPtr<const FResource>& Value, FProxyFileContext* DiskCacheContext)
+	void ASTOpConstantResource::SetValue(const TSharedPtr<const FResource>& InValue)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_SetValue);
 
@@ -930,7 +698,7 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> Resource = StaticCastSharedPtr<const FImage>(Value);
+			TSharedPtr<const FImage> Resource = StaticCastSharedPtr<const FImage>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -940,21 +708,14 @@ namespace UE::Mutable::Private
 			}
 
 			ValueHash = stream.GetHash();
-
-			if (DiskCacheContext)
-			{
-				Proxy = new ResourceProxyTempFile<FImage>(Resource, *DiskCacheContext);
-			}
-			else
-			{
-				LoadedValue = Resource;
-			}
+			
+			Value = Resource;
 			break;
 		}
 
 		case EOpType::ME_CONSTANT:
 		{
-			TSharedPtr<const FMesh> Resource = StaticCastSharedPtr<const FMesh>(Value);
+			TSharedPtr<const FMesh> Resource = StaticCastSharedPtr<const FMesh>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -965,13 +726,13 @@ namespace UE::Mutable::Private
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = Resource;
+			Value = Resource;
 			break;
 		}
 
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> Resource = StaticCastSharedPtr<const FLayout>(Value);
+			TSharedPtr<const FLayout> Resource = StaticCastSharedPtr<const FLayout>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -982,13 +743,13 @@ namespace UE::Mutable::Private
 
 			ValueHash = stream.GetHash();
 
-			LoadedValue = Resource;
+			Value = Resource;
 			break;
 		}
 		
 		case EOpType::MI_CONSTANT:
 		{
-			TSharedPtr<const FMaterial> Resource = StaticCastSharedPtr<const FMaterial>(Value);
+			TSharedPtr<const FMaterial> Resource = StaticCastSharedPtr<const FMaterial>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -998,13 +759,13 @@ namespace UE::Mutable::Private
 			}
 
 			ValueHash = stream.GetHash();
-			LoadedValue = Resource;
+			Value = Resource;
 
 			break;
 		}
 
 		default:
-			LoadedValue = Value;
+			Value = InValue;
 			break;
 		}
 	}
@@ -1016,7 +777,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ImageSizeExpression> Res = new ImageSizeExpression;
 			Res->type = ImageSizeExpression::ISET_CONSTANT;
-			TSharedPtr<const FImage> Const = StaticCastSharedPtr<const FImage>(GetValue());
+			TSharedPtr<const FImage> Const = StaticCastSharedPtr<const FImage>(Value);
 			Res->size = Const->GetSize();
 			return Res;
 		}
@@ -1045,7 +806,7 @@ namespace UE::Mutable::Private
 		ASTOp::EClosedMeshTest Result = EClosedMeshTest::Unknown;
 		if (Type == EOpType::ME_CONSTANT)
 		{
-			TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<const FMesh>(GetValue());
+			TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<const FMesh>(Value);
 			if (Mesh)
 			{
 				if (Mesh->IsClosed())

@@ -469,7 +469,7 @@ namespace UE::Mutable::Private
 			Ptr<ASTOp> RectConstantOp;
 			{
 				Ptr<NodeImageConstant> pNode = new NodeImageConstant();
-				pNode->SetValue(PatchMask);
+				pNode->Image = PatchMask;
 
 				FImageGenerationOptions ConstantOptions(-1,-1);
 				FImageGenerationResult ConstantResult;
@@ -1081,9 +1081,7 @@ namespace UE::Mutable::Private
 							Ptr<ASTOpConstantResource> ConstantLayoutOp = new ASTOpConstantResource();
 							ConstantLayoutOp->Type = EOpType::LA_CONSTANT;
 
-							ConstantLayoutOp->SetValue(
-								SurfaceReferenceLayouts[LayoutIndex].Layout,
-								CompilerOptions->OptimisationOptions.DiskCacheContext);
+							ConstantLayoutOp->SetValue(SurfaceReferenceLayouts[LayoutIndex].Layout);
 							SurfaceLayoutOps[LayoutIndex] = ConstantLayoutOp;
 						}
 					}
@@ -1131,9 +1129,7 @@ namespace UE::Mutable::Private
 							Ptr<ASTOpConstantResource> LayoutFragmentConstantOp = new ASTOpConstantResource();
 							LayoutFragmentConstantOp->Type = EOpType::LA_CONSTANT;
 
-							LayoutFragmentConstantOp->SetValue(
-								ExtraLayoutsData.GeneratedLayouts[LayoutIndex].Layout,
-								CompilerOptions->OptimisationOptions.DiskCacheContext);
+							LayoutFragmentConstantOp->SetValue(ExtraLayoutsData.GeneratedLayouts[LayoutIndex].Layout);
 
 							Ptr<ASTOpLayoutMerge> LayoutMergeOp = new ASTOpLayoutMerge();
 							// Base may be null if the base does not have  a mesh with a layout at LayoutIndex.
@@ -2506,7 +2502,7 @@ namespace UE::Mutable::Private
 								// Morph generation through mesh diff
 								Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
 								TargetMeshOp->Type = EOpType::ME_CONSTANT;
-								TargetMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+								TargetMeshOp->SetValue(TargetMesh->Clone());
 								TargetMeshOp->SourceDataDescriptor = static_cast<const NodeMeshConstant*>(OriginalMeshCopy.get())->SourceDataDescriptor;
 				
 								Ptr<ASTOpMeshDifference> DiffOp;
@@ -2699,7 +2695,7 @@ namespace UE::Mutable::Private
 
 							Ptr<ASTOpConstantResource> UVMeshOp = new ASTOpConstantResource;
 							UVMeshOp->Type = EOpType::ME_CONSTANT;
-							UVMeshOp->SetValue(TargetMesh->Clone(), CompilerOptions->OptimisationOptions.DiskCacheContext);
+							UVMeshOp->SetValue(TargetMesh->Clone());
 							UVMeshOp->SourceDataDescriptor = static_cast<const NodeMeshConstant*>(OriginalMeshCopy.get())->SourceDataDescriptor;
 
 							Ptr<ASTOpMeshMaskClipUVMask> MeshMaskAt = new ASTOpMeshMaskClipUVMask();
@@ -2721,7 +2717,7 @@ namespace UE::Mutable::Private
 							{
 								Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource();
 								LayoutOp->Type = EOpType::LA_CONSTANT;
-								LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+								LayoutOp->SetValue(Layout);
 								MeshMaskAt->MaskLayout = LayoutOp;
 							}
 

@@ -203,12 +203,6 @@ namespace UE::Mutable::Private
 	}
 
 
-    Ptr<TResourceProxy<FImage>> FInputArchive::NewImageProxy()
-    {
-        return nullptr;
-    }
-
-
 	FOutputArchive::FOutputArchive( FOutputStream* InStream )
 	{
 		Stream = InStream;

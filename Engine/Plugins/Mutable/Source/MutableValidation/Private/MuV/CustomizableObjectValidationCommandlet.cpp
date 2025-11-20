@@ -65,8 +65,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	{
 		return 1;
 	}
-	// Parse if we want to use disk compilation or not
-	const bool bUseDiskCompilation = GetDiskCompilationArg(Params);
+
 	const uint32 InstancesToGenerate = GetTargetAmountOfInstances(Params);
 	
 	// Perform a blocking search to ensure all assets used by mutable are reachable using the AssetRegistry
@@ -85,7 +84,7 @@ int32 UCustomizableObjectValidationCommandlet::Main(const FString& Params)
 	LogGlobalSettings();
 
 	// Body of the test ------------------------------------------------------------------------------------------------------------------------------
-	TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate, bUseDiskCompilation);
+	TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate);
 	// -----------------------------------------------------------------------------------------------------------------------------------------------
 	
 	UE_LOG(LogMutable, Display, TEXT("Mutable commandlet finished."));

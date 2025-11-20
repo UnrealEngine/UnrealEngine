@@ -13,7 +13,6 @@
 namespace UE::Mutable::Private
 {
 	struct FProgram;
-	struct FProxyFileContext;
 
 	/** A constant mesh, image, volume or layout. */
 	class ASTOpConstantResource final : public ASTOp
@@ -21,8 +20,7 @@ namespace UE::Mutable::Private
 	private:
 
 		//!
-		TSharedPtr<const FResource> LoadedValue;
-		Ptr<RefCounted> Proxy;
+		TSharedPtr<const FResource> Value;
 
 		//! Value hash
 		uint64 ValueHash;
@@ -55,10 +53,8 @@ namespace UE::Mutable::Private
 		//! Get a pointer to the stored value.
 		TSharedPtr<const FResource> GetValue() const;
 
-		/** Set the value to store in this op.
-		* If the DiskCacheContext is not null, the disk cache will be used.
-		*/
-		void SetValue(const TSharedPtr<const FResource>& Value, FProxyFileContext* DiskCacheContext);
+		/** Set the value to store in this op.	*/
+		void SetValue(const TSharedPtr<const FResource>& Value);
 
 
 		// ASTOp interface

@@ -25,7 +25,7 @@ namespace UE::Mutable::Private
 		int32 Int;
 		float Scalar;
 		FVector4f Color;
-		Ptr<TResourceProxy<FImage>> ProxyImage;
+		TSharedPtr<FImage> Image;
 		TSharedPtr<FMesh> Mesh;
 		FString String;
 

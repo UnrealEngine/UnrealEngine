@@ -727,7 +727,7 @@ namespace UE::Mutable::Private
 
 			Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource;
 			LayoutOp->Type = EOpType::LA_CONSTANT;
-			LayoutOp->SetValue(Layout, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			LayoutOp->SetValue(Layout);
 
 			Ptr<ASTOpMeshPrepareLayout> PrepareOp = new ASTOpMeshPrepareLayout;
 			PrepareOp->Mesh = LastMeshOp;
@@ -763,7 +763,7 @@ namespace UE::Mutable::Private
 
 			// This data is required
 			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
-			ConstantOp->SetValue(EmptyMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+			ConstantOp->SetValue(EmptyMesh);
 			EmptyMesh->MeshIDPrefix = UniqueMeshIds.EnsureUnique(ConstantOp->GetValueHash());
 
 			// Log an error message
@@ -877,7 +877,7 @@ namespace UE::Mutable::Private
 					TSharedPtr<FMesh> ClonedMesh = Mesh->Clone();
 					ClonedMesh->EnsureSurfaceData();
 
-					ConstantOp->SetValue(ClonedMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+					ConstantOp->SetValue(ClonedMesh);
 
 					// Add the unique vertex ID prefix in all cases, since it is free memory-wise
 					MeshIDPrefix = uint32(ConstantOp->GetValueHash());
@@ -984,7 +984,7 @@ namespace UE::Mutable::Private
 
 				Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
 				cop->Type = EOpType::ME_CONSTANT;
-				cop->SetValue(FormatMesh, CompilerOptions->OptimisationOptions.DiskCacheContext);
+				cop->SetValue(FormatMesh);
 				if (baseResult.BaseMeshOp)
 				{
 					cop->SourceDataDescriptor = baseResult.BaseMeshOp->GetSourceDataDescriptor();

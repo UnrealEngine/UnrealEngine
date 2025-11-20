@@ -44,41 +44,7 @@ namespace UE::Mutable::Private
     void DLLEXPORT operator>>(UE::Mutable::Private::FInputArchive& Arch, Type& T);
 	
 	
-    /** This repesents a handle to Mutable resource. */
-    template<class R>
-    class TResourceProxy : public RefCounted
-    {
-    public:
-
-        virtual TSharedPtr<const R> Get() = 0;
-
-    };
-
-
-	/** Proxy implementation that always has the resource loaded in memory. */
-	template<class R>
-	class TResourceProxyMemory : public TResourceProxy<R>
-	{
-	private:
-
-		TSharedPtr<const R> Resource;
-
-	public:
-
-		TResourceProxyMemory(const TSharedPtr<const R>& InResource)
-		{
-			Resource = InResource;
-		}
-
-		// TResourceProxy interface
-		TSharedPtr<const R> Get() override
-		{
-			return Resource;
-		}
-	};
-
-
-	/** */
+    /** */
 	class FModelReader
     {
     public:
@@ -204,9 +170,6 @@ namespace UE::Mutable::Private
 
 		/** Ensure virtual destruction. */
 		virtual ~FInputArchive() = default;
-
-        //
-        UE_API virtual Ptr<TResourceProxy<FImage>> NewImageProxy();
 
 		/** Not owned. */
 		FInputStream* Stream = nullptr;

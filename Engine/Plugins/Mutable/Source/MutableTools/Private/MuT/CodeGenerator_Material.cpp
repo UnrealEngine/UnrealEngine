@@ -132,7 +132,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Store the constant material
-		ConstantMaterial->SetValue(MaterialResource, CompilerOptions->OptimisationOptions.DiskCacheContext);
+		ConstantMaterial->SetValue(MaterialResource);
 
 		Result.op = ConstantMaterial;
 	}
@@ -265,7 +265,7 @@ namespace UE::Mutable::Private
 					ConstantMaterial->Type = EOpType::MI_CONSTANT;
 
 					// Store the constant material
-					ConstantMaterial->SetValue(MaterialResource, CompilerOptions->OptimisationOptions.DiskCacheContext);
+					ConstantMaterial->SetValue(MaterialResource);
 
 					Op = ConstantMaterial;
 				}
@@ -379,7 +379,7 @@ namespace UE::Mutable::Private
 		GenerateMaterial->PassthroughObject = {};
 
 		// Store the constant material
-		ConstantMaterial->SetValue(GenerateMaterial, CompilerOptions->OptimisationOptions.DiskCacheContext);
+		ConstantMaterial->SetValue(GenerateMaterial);
 
 		return ConstantMaterial;
 	}

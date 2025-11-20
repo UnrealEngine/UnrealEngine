@@ -62,7 +62,6 @@ namespace UE::Mutable::Private
 	class ASTOpImageSwizzle;
 	class ASTOpImageMipmap;
 	class ASTOpMeshExtractLayoutBlocks;
-	struct FProxyFileContext;
 
 	template<typename T>
 	inline uint32 GetTypeHash(const Ptr<const T>& p)
@@ -205,9 +204,6 @@ namespace UE::Mutable::Private
 
         //! Maximum number of iterations when optimising models. If 0 as many as necessary will be performed.
         int32 MaxOptimisationLoopCount = 8;
-
-        /** If valied, store resource data in disk instead of memory. */
-		FProxyFileContext* DiskCacheContext = nullptr;
 
 		/** Compile optimizing for the generation of smaller mipmaps of every image. */
 		bool bEnableProgressiveImages = false;

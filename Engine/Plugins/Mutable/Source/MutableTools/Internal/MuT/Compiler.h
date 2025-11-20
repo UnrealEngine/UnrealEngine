@@ -61,10 +61,6 @@ namespace UE::Mutable::Private
         //!
         UE_API void SetIgnoreStates( bool bIgnore );
 
-        //! If enabled, the disk will be used as temporary memory. This will make the compilation
-        //! process very slow, but will be able to compile very large models.
-        UE_API void SetUseDiskCache( bool bEnabled );
-
 		//! Set the quality for the image compression algorithms. The level value is used internally
 		//! with FSystem::SetImagecompressionQuality
 		UE_API void SetImageCompressionQuality(int32 Quality);
@@ -104,9 +100,6 @@ namespace UE::Mutable::Private
 
         //! 
         static UE_API const char* GetTextureLayoutStrategyName( TextureLayoutStrategy s );
-
-		/** Output some stats about the complete compilation to the log. */
-		UE_API void LogStats() const;
 
         //-----------------------------------------------------------------------------------------
         // Interface pattern

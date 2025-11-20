@@ -34,8 +34,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 	{
 		return 1;
 	}
-	// Parse if we want to use disk compilation or not
-	const bool bUseDiskCompilation = GetDiskCompilationArg(Params);
+
 	// Get the amount of instances to generate if parameter was provided (it will get multiplied by the amount of states later so this is a minimun value)
 	const uint32 InstancesToGenerate = GetTargetAmountOfInstances(Params);
 
@@ -135,7 +134,7 @@ int32 UCustomizableObjectBulkValidationCommandlet::Main(const FString& Params)
 		}
 		
 		// Body of the test ----------------------------------------------------------------------------------------------------------------------
-		TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate, bUseDiskCompilation);
+		TestCustomizableObject(*TargetCustomizableObject, *TargetCompilationPlatform, InstancesToGenerate);
 		// ---------------------------------------------------------------------------------------------------------------------------------------
 		
 		// Try to collect the garbage

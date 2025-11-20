@@ -37,13 +37,6 @@
 
 #define UE_MUTABLE_CORE_REGION	TEXT("Mutable Core")
 
-
-TAutoConsoleVariable<bool> CVarMutableCompilerDiskCache(
-	TEXT("mutable.ForceCompilerDiskCache"),
-	false,
-	TEXT("Force the use of disk cache to reduce memory usage when compiling CustomizableObjects both in editor and cook commandlets."),
-	ECVF_Default);
-
 TAutoConsoleVariable<bool> CVarMutableCompilerFastCompression(
 	TEXT("mutable.ForceFastTextureCompression"),
 	false,
@@ -102,14 +95,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	// Translate CO compile options into UE::Mutable::Private::CompilerOptions
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::CompilerOptions> CompilerOptions = new UE::Mutable::Private::CompilerOptions();
-
-	bool bUseDiskCache = Options.bUseDiskCompilation;
-	if (CVarMutableCompilerDiskCache->GetBool())
-	{
-		bUseDiskCache = true;
-	}
-
-	CompilerOptions->SetUseDiskCache(bUseDiskCache);
 
 	if (Options.OptimizationLevel > UE_MUTABLE_MAX_OPTIMIZATION)
 	{
@@ -400,8 +385,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	bThreadCompleted = true;
 
 	UE_LOG(LogMutable, Verbose, TEXT("PROFILE: [ %16.8f ] FCustomizableObjectCompileRunnable::Run end."), FPlatformTime::Seconds());
-
-	CompilerOptions->LogStats();
 
 	TRACE_END_REGION(UE_MUTABLE_CORE_REGION);
 

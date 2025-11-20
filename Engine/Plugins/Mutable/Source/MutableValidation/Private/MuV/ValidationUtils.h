@@ -9,13 +9,6 @@ class UCustomizableObject;
 
 // ARGUMENT PARSING ----------------------------------------------------------------------------------------------------------------------------------
 
-/**
- * Get the type of compilation the caller wants to run. 
- * @param Params The parameters fed to this commandlet.
- * @return True if the use of the disk cache is wanted for the compilation, false otherwise.
- */
-bool GetDiskCompilationArg(const FString& Params);
-
 
 /**
  * Get the amount of instances we want to generate.
@@ -88,9 +81,8 @@ TArray<FAssetData> FindAllAssetsAtPath(FName SearchPath, const UClass* TargetObj
  * @param InTargetCustomizableObject The Customizable Object to be compiled and used as the base for the generated instances.
  * @param TargetCompilationPlatform The target platform used to compile the Customizable Object against.
  * @param InstancesToGenerate The amount of instances to generate per state.
- * @param bUseDiskCompilation Determines if a disk cache will be used for the compilation of the Customizable Object.
  * @return True if all went well and false if the testing operation did throw errors.
  */
 bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, const ITargetPlatform& TargetCompilationPlatform,
-	const uint32 InstancesToGenerate,const bool bUseDiskCompilation);
+	const uint32 InstancesToGenerate);
 	

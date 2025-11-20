@@ -126,17 +126,6 @@ TArray<FAssetData> FindAllAssetsAtPath(FName SearchPath, const UClass* TargetObj
 }
 
 
-bool GetDiskCompilationArg(const FString& Params)
-{
-	bool bUseDiskCompilation = false;
-	if (! FParse::Bool(*Params,TEXT("UseDiskCompilation="),bUseDiskCompilation))
-	{
-		UE_LOG(LogMutable, Display, TEXT("Disk compilation setting for the compilation of the CO not specified. Using default value : %hhd"), bUseDiskCompilation) ;
-	}
-	return bUseDiskCompilation;
-}
-
-
 uint32 GetTargetAmountOfInstances(const FString& Params)
 {
 	// Get the amount of instances to generate if parameter was provided (it will get multiplied by the amount of states later so this is a minimun value)
@@ -186,7 +175,7 @@ ITargetPlatform* GetCompilationPlatform(const FString& Params)
 
 
 bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, const ITargetPlatform& TargetCompilationPlatform,
-	const uint32 InstancesToGenerate, const bool bUseDiskCompilation)
+	const uint32 InstancesToGenerate)
 {
 	const FScopedLogSection ObjectSection (EMutableLogSection::Object, FName( InTargetCustomizableObject.GetPathName()));
 	
@@ -202,8 +191,6 @@ bool TestCustomizableObject(UCustomizableObject& InTargetCustomizableObject, con
 		
 		// Set the target compilation platform based on what the caller wants
 		CompilationOptions.TargetPlatform = &TargetCompilationPlatform;
-		// Disk cache usage for compilation operation
-		CompilationOptions.bUseDiskCompilation = bUseDiskCompilation;
 		
 		TSharedRef<FCustomizableObjectCompilationUtility> CompilationUtility = MakeShared<FCustomizableObjectCompilationUtility>();
 		bWasCoCompilationSuccessful = CompilationUtility->CompileCustomizableObject(InTargetCustomizableObject, true, &CompilationOptions);

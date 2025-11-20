@@ -548,7 +548,7 @@ namespace UE::Mutable::Private
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
                     {
-						Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
+						Typed->SetValue(pNew);
                     }
                 }
                 else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE] )
@@ -560,7 +560,7 @@ namespace UE::Mutable::Private
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
                     {
-                        Typed->SetValue(pNew, OptimizeOptions.DiskCacheContext);
+                        Typed->SetValue(pNew);
                     }
                 }
             }
@@ -577,7 +577,7 @@ namespace UE::Mutable::Private
 			ASTOpConstantResource* Op = Entry.Key.get();
 			TSharedPtr<FMesh> Mesh = static_cast<const FMesh*>(Op->GetValue().Get())->Clone();
 			MeshRemoveUnusedBufferSemantics(Mesh.Get(), Entry.Value);
-			Op->SetValue(Mesh, OptimizeOptions.DiskCacheContext);
+			Op->SetValue(Mesh);
 		}
 
 		// See if we can remove entire "prepare layout" operations

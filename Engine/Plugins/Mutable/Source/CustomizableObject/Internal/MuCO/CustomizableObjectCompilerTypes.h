@@ -25,13 +25,6 @@ struct FCompilationOptions
 	// From 0 to UE_MUTABLE_MAX_OPTIMIZATION
 	int32 OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
 
-	/** Use the disk to store intermediate compilation data.This slows down the object compilation
-	 * but it may be necessary for huge objects.
-	 *
-	 * This option does not modify the DDC Key.
-	 * */
-	bool bUseDiskCompilation = false;
-
 	/** High limit of the size in bytes of the packaged data when cooking this object.
 	 * This limit is before any pak or filesystem compression. This limit will be broken if a single piece of data is bigger because data is not fragmented for packaging purposes.
 	 *
