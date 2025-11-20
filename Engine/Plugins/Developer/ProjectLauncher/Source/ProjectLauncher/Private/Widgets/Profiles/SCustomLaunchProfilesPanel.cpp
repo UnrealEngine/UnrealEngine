@@ -160,16 +160,6 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 				.ShowAnyProjectOption(false)
 			]
 
-			// Default Build Target selector label
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(16,0,2,0)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("DefaultBuildTargetSelectLabel", "Target"))
-				.Visibility(ProjectLauncher::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
-			]
 
 			// Default Build Target selector
 			+SHorizontalBox::Slot()
@@ -179,9 +169,8 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfilesPanel()
 			[
 				SNew(SCustomLaunchBuildTargetCombo, Model.ToSharedRef())
 				.OnSelectionChanged(this, &SCustomLaunchProfilesPanel::SetDefaultBuildTarget)
-				.SelectedBuildTarget(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
+				.SelectedBuildTargets(this, &SCustomLaunchProfilesPanel::GetDefaultBuildTarget)
 				.SelectedProject(this, &SCustomLaunchProfilesPanel::GetDefaultProjectPath)
-				.Visibility(ProjectLauncher::bUseFriendlyBuildTargetSelection ? EVisibility::Collapsed : EVisibility::Visible)
 			]
 
 			// Spacing
@@ -781,8 +770,8 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetSelectedProfileImage() const
 	}
 	else
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(Model->GetSelectedProfile());
-		return FProjectLauncherStyle::GetProfileBrushForPlatform(PlatformInfo, EPlatformIconSize::Large);
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfos(Model->GetSelectedProfile());
+		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 }
 
@@ -885,8 +874,10 @@ FString SCustomLaunchProfilesPanel::GetDefaultProjectPath() const
 	return Model->GetProfileManager()->GetProjectPath();
 }
 
-void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(FString BuildTarget)
+void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(TArray<FString> BuildTargets)
 {
+	FString BuildTarget = (BuildTargets.Num() > 0) ? BuildTargets[0] : FString(); 
+
 	Model->GetProfileManager()->SetBuildTarget(BuildTarget);
 
 	if (Model->GetSelectedProfile().IsValid())
@@ -895,9 +886,9 @@ void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(FString BuildTarget)
 	}
 }
 
-FString SCustomLaunchProfilesPanel::GetDefaultBuildTarget() const
+TArray<FString> SCustomLaunchProfilesPanel::GetDefaultBuildTarget() const
 {
-	return Model->GetProfileManager()->GetBuildTarget();
+	return TArray<FString>{Model->GetProfileManager()->GetBuildTarget()};
 }
 
 

@@ -114,7 +114,9 @@ FText SProjectLauncherBuildTargetSelector::HandleBuildTargetComboButtonText() co
 		ILauncherProfilePtr Profile = GetProfile();
 		if (Profile.IsValid() && Profile->HasBuildTargetSpecified())
 		{
-			BuildTarget = Profile->GetBuildTarget();
+			const TArray<FString> BuildTargets = Profile->GetBuildTargets();
+
+			BuildTarget = BuildTargets.Num() > 0 ? BuildTargets[0] : FString();
 		}
 	}
 	else
@@ -170,7 +172,11 @@ void SProjectLauncherBuildTargetSelector::SetBuildTarget(const FString& BuildTar
 		ILauncherProfilePtr Profile = GetProfile();
 		if (Profile.IsValid())
 		{
-			Profile->SetBuildTarget(BuildTarget);
+			Profile->ClearBuildTargets();
+			if (!BuildTarget.IsEmpty())
+			{
+				Profile->AddBuildTarget(BuildTarget);
+			}
 			Profile->SetBuildTargetSpecified(true);
 		}
 	}

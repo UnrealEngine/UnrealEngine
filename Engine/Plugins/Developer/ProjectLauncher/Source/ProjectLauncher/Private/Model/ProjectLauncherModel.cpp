@@ -27,10 +27,7 @@
 
 namespace ProjectLauncher
 {
-	// this option filters the platforms & targets based on each other. 
-	// it makes it easier to choose the desired build target but the logic under the hood is more complex
-	bool bUseFriendlyBuildTargetSelection = true;
-
+	const FText ProjectLauncherText = LOCTEXT("ProjectLauncherTitle", "Project Launcher");
 
 	FModel::FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager)
 		: DeviceProxyManager(InDeviceProxyManager)
@@ -131,7 +128,7 @@ namespace ProjectLauncher
 
 	bool FModel::IsAdvancedProfile(const ILauncherProfileRef& Profile) const
 	{
-		return Profile->GetCookedPlatforms().Num() > 1 ||
+		return 
 				Profile->IsCreatingDLC() ||
 				Profile->IsCreatingReleaseVersion() ||
 				Profile->IsGeneratingPatch() ||				
@@ -202,6 +199,25 @@ namespace ProjectLauncher
 		return nullptr;
 	}
 
+	TArray<const PlatformInfo::FTargetPlatformInfo*> FModel::GetPlatformInfos(const ILauncherProfilePtr& Profile)
+	{
+		TArray<const PlatformInfo::FTargetPlatformInfo*> Result;
+		if (Profile.IsValid())
+		{
+			for (const FString& Platform : Profile->GetCookedPlatforms())
+			{
+				const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(Platform));
+				if (PlatformInfo != nullptr)
+				{
+					Result.Add(PlatformInfo);
+				}
+			}
+		}
+
+		return MoveTemp(Result);
+	}
+
+
 	const PlatformInfo::FTargetPlatformInfo* FModel::GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo)
 	{
 		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(PlatformName);
@@ -217,20 +233,26 @@ namespace ProjectLauncher
 		}
 
 		// try to find a matching flavor for the given platform & build target
-		if (PlatformInfo->VanillaInfo->PlatformType == BuildTargetInfo.Type && PlatformInfo->VanillaInfo->PlatformFlavor == PlatformInfo->PlatformFlavor)
+		if (PlatformInfo->VanillaInfo != nullptr)
 		{
-			return PlatformInfo->VanillaInfo;
-		}
-		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfoFlavor : PlatformInfo->VanillaInfo->Flavors)
-		{
-			if (PlatformInfoFlavor->PlatformType == BuildTargetInfo.Type && PlatformInfoFlavor->PlatformFlavor == PlatformInfo->PlatformFlavor)
+			if (PlatformInfo->VanillaInfo->PlatformType == BuildTargetInfo.Type && PlatformInfo->VanillaInfo->PlatformFlavor == PlatformInfo->PlatformFlavor)
 			{
-				return PlatformInfoFlavor;
+				return PlatformInfo->VanillaInfo;
+			}
+			for (const PlatformInfo::FTargetPlatformInfo* PlatformInfoFlavor : PlatformInfo->VanillaInfo->Flavors)
+			{
+				if (PlatformInfoFlavor->PlatformType == BuildTargetInfo.Type && PlatformInfoFlavor->PlatformFlavor == PlatformInfo->PlatformFlavor)
+				{
+					return PlatformInfoFlavor;
+				}
 			}
 		}
 
 		return nullptr;
 	}
+
+
+
 
 	bool FModel::IsHostPlatform(const ILauncherProfilePtr& Profile)
 	{
@@ -250,6 +272,22 @@ namespace ProjectLauncher
 		if (PlatformInfo != nullptr && PlatformInfo->IniPlatformName == FPlatformProperties::IniPlatformName())
 		{
 			return true;
+		}
+
+		return false;
+	}
+
+	bool FModel::IsUsingRemotePlatform(const ILauncherProfilePtr& Profile)
+	{
+		if (Profile.IsValid())
+		{
+			for (const FString& Platform : Profile->GetCookedPlatforms())
+			{
+				if (!IsHostPlatform(FName(Platform)))
+				{
+					return true;
+				}
+			}
 		}
 
 		return false;
@@ -283,15 +321,36 @@ namespace ProjectLauncher
 
 	FTargetInfo FModel::GetBuildTargetInfo( const ILauncherProfileRef& Profile )
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FString& BuildTargetName = Profile->GetBuildTarget();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FString& ProjectPath = Profile->GetProjectPath();
 		return GetBuildTargetInfo(BuildTargetName, ProjectPath);
 	}
 
+	TArray<FTargetInfo> FModel::GetBuildTargetInfos(const ILauncherProfileRef& Profile)
+	{
+		const FString& ProjectPath = Profile->GetProjectPath();
+		const TArray<FString> BuildTargets = Profile->GetBuildTargets();
+
+		TArray<FTargetInfo> Result;
+		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
+		{
+			Result.Add( GetBuildTargetInfo(FString(), ProjectPath) );
+		}
+		else for (const FString& BuildTarget : BuildTargets)
+		{
+			Result.Add( GetBuildTargetInfo(BuildTarget, ProjectPath) );
+		}
+
+		return MoveTemp(Result);
+	}
+
+
 	FString FModel::GetVanillaPlatformName( const FString& PlatformName )
 	{
 		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*PlatformName);
-		if (PlatformInfo != nullptr)
+		if (PlatformInfo != nullptr && PlatformInfo->VanillaInfo != nullptr)
 		{
 			return PlatformInfo->VanillaInfo->Name.ToString();
 		}
@@ -527,27 +586,34 @@ namespace ProjectLauncher
 		if (DeviceProxy.IsValid())
 		{
 			Profile->ClearCookedPlatforms();
-		
-			FTargetInfo BuildTargetInfo = GetBuildTargetInfo(Profile);
-			FString PlatformName = DeviceProxy->GetTargetPlatformName(NAME_None);
-			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfo(*PlatformName, BuildTargetInfo);
 
-			if (PlatformInfo != nullptr)
+			TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile);
+			for (const FTargetInfo& BuildTargetInfo : BuildTargetInfos)
 			{
-				Profile->AddCookedPlatform(PlatformInfo->Name.ToString());
-			}
-			else
-			{
-				Profile->AddCookedPlatform(DeviceProxy->GetTargetPlatformName(NAME_None));
-			}
+				FString PlatformName = DeviceProxy->GetTargetPlatformName(NAME_None);
+				const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfo(*PlatformName, BuildTargetInfo);
 
-			// @todo: is default deploy platform necessary now?
+				if (PlatformInfo != nullptr)
+				{
+					Profile->AddCookedPlatform(PlatformInfo->Name.ToString());
+				}
+				else
+				{
+					Profile->AddCookedPlatform(DeviceProxy->GetTargetPlatformName(NAME_None));
+				}
+			}
 		}
 	}
 
 	void FModel::UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile)
 	{
-		FTargetInfo BuildTargetInfo = GetBuildTargetInfo(Profile);
+		TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile);
+
+		if (BuildTargetInfos.Num() != 1)
+		{
+			return;
+		}
+		const FTargetInfo& BuildTargetInfo = BuildTargetInfos[0];
 
 		TArray<FString> Platforms = Profile->GetCookedPlatforms();
 		Profile->ClearCookedPlatforms();
@@ -825,11 +891,11 @@ namespace ProjectLauncher
 
 
 
-	extern void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel );
+	extern void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel, EBuildTargetType InBuildTargetType );
 
-	void FModel::OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, FString& InOutCommandLine )
+	void FModel::OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, EBuildTargetType InBuildTargetType, FString& InOutCommandLine )
 	{
-		ApplyExtensionVariables(InProfile, InOutCommandLine, AsShared() );
+		ApplyExtensionVariables(InProfile, InOutCommandLine, AsShared(), InBuildTargetType );
 	}
 
 

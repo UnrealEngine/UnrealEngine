@@ -66,6 +66,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_AUTOMATEDTESTS = 41,
 	LAUNCHERSERVICES_FASTITERATE = 42,
 	LAUNCHERSERVICES_REMOVEDINCREMENTALCOOKMODE = 43,
+	LAUNCHERSERVICES_ADDMULTIPLEBUILDTARGETS = 44,
 	//ADD NEW STUFF HERE
 
 
@@ -425,7 +426,9 @@ public:
 	{
 		if (BuildTargetSpecified)
 		{
-			return BuildTargetName;
+			UE_CLOG(BuildTargets.Num() > 0, LogTemp, Warning, TEXT("GetBuildTargets is only returning the first build target - legacy project launcher?"));
+
+			return (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
 		}
 		else
 		{
@@ -879,6 +882,14 @@ public:
 		return AdditionalCommandLineParameters;
 	}
 
+	virtual FString GetAdditionalTargetCommandLineParameters( EBuildTargetType BuildTargetType ) const override
+	{
+		check( BuildTargetType != EBuildTargetType::Unknown);
+
+		const FString* CommandLinePtr = AdditionalTargetCommandLineParameters.Find(BuildTargetType);
+		return CommandLinePtr ? *CommandLinePtr : FString();
+	}
+
 	virtual bool IsCookingIncrementally( ) const override
 	{
 		if ( CookMode != ELauncherProfileCookModes::DoNotCook )
@@ -1180,6 +1191,7 @@ public:
 			Archive << OriginalReleaseVersionName;
 		}
 
+		FString BuildTargetName;
 		if (Version >= LAUNCHERSERVICES_ADDBUILDTARGETNAME)
 		{
 			Archive << BuildTargetSpecified;
@@ -1242,6 +1254,17 @@ public:
 
 			Archive << AutomatedTestBuildPath;
 			Archive << bWantAutomatedTestBuild;
+		}
+
+		if (Version >= LAUNCHERSERVICES_ADDMULTIPLEBUILDTARGETS)
+		{
+			Archive << BuildTargets;
+			if (Archive.IsLoading() && BuildTargets.Num() == 0 && !BuildTargetName.IsEmpty())
+			{
+				BuildTargets.Add(BuildTargetName);
+			}
+
+			Archive << AdditionalTargetCommandLineParameters;
 		}
 
 		DefaultLaunchRole->Serialize(Archive);
@@ -1348,6 +1371,17 @@ public:
 			Writer.WriteArrayEnd();
 		}
 
+		// write the build targets
+		if (BuildTargets.Num() > 0)
+		{
+			Writer.WriteArrayStart("BuildTargets");
+			for (auto Value : BuildTargets)
+			{
+				Writer.WriteValue(Value);
+			}
+			Writer.WriteArrayEnd();
+		}
+
 		Writer.WriteValue("DeployStreamingServer", DeployStreamingServer);
 		Writer.WriteValue("DeployWithUnrealPak", DeployWithUnrealPak);
 		Writer.WriteValue("DeployedDeviceGroupId", DeployedDeviceGroupId.ToString());
@@ -1388,7 +1422,6 @@ public:
 		Writer.WriteValue("UseIoStore", bUseIoStore);
 		Writer.WriteValue("MakeBinaryConfig", bMakeBinaryConfig);
 		Writer.WriteValue("BuildTargetSpecified", BuildTargetSpecified);
-		Writer.WriteValue("BuildTargetName", BuildTargetName);
 		Writer.WriteValue("UseZenStore", bUseZenStore);
 		Writer.WriteValue("ImportingZenSnapshot", bImportingZenSnapshot);
 		Writer.WriteValue("UseZenPakStreaming", bUseZenPakStreaming);
@@ -1399,6 +1432,16 @@ public:
 		Writer.WriteValue("CustomStringProperties", CustomStringProperties);
 		Writer.WriteValue("CustomBoolProperties", CustomBoolProperties);
 		Writer.WriteValue("FastIterate", bFastIterate);
+
+		if (AdditionalTargetCommandLineParameters.Num() > 0)
+		{
+			Writer.WriteObjectStart("AdditionalTargetCommandLineParameters");
+			for (const TTuple<EBuildTargetType,FString>& Itr : AdditionalTargetCommandLineParameters)
+			{
+				Writer.WriteValue(LexToString(Itr.Key), Itr.Value);
+			}
+			Writer.WriteObjectEnd();
+		}
 
 		// serialize the default launch role
 		DefaultLaunchRole->Save(Writer, TEXT("DefaultRole"));
@@ -2119,10 +2162,18 @@ public:
 			bMakeBinaryConfig = Object.GetBoolField(TEXT("MakeBinaryConfig"));
 		}
 
+		FString BuildTargetName;
 		if (Version >= LAUNCHERSERVICES_ADDBUILDTARGETNAME)
 		{
 			BuildTargetSpecified = Object.GetBoolField(TEXT("BuildTargetSpecified"));
-			BuildTargetName = Object.GetStringField(TEXT("BuildTargetName"));
+			if (Version < LAUNCHERSERVICES_ADDMULTIPLEBUILDTARGETS)
+			{
+				BuildTargetName = Object.GetStringField(TEXT("BuildTargetName"));
+				if (!BuildTargetName.IsEmpty())
+				{
+					BuildTargets.Add(BuildTargetName);
+				}
+			}
 		}
 
 		if (Version >= LAUNCHERSERVICES_ADDZENOPTIONS)
@@ -2195,6 +2246,40 @@ public:
 		{
 			bFastIterate = Object.GetBoolField(TEXT("FastIterate"));
 		}
+
+		if (Version >= LAUNCHERSERVICES_ADDMULTIPLEBUILDTARGETS)
+		{
+			BuildTargets.Reset();
+			const TArray<TSharedPtr<FJsonValue>>* JsonValues = NULL;
+			if (Object.TryGetArrayField(TEXT("BuildTargets"), JsonValues))
+			{
+				for (auto Value : *JsonValues)
+				{
+					BuildTargets.Add(Value->AsString());
+				}
+			}
+
+			if (BuildTargets.Num() == 0 && !BuildTargetName.IsEmpty())
+			{
+				BuildTargets.Add(BuildTargetName);
+			}
+
+
+			AdditionalTargetCommandLineParameters.Reset();
+			const TSharedPtr<FJsonObject>* AdditionalTargetCommandLineParametersObject;
+			if (Object.TryGetObjectField(TEXT("AdditionalTargetCommandLineParameters"), AdditionalTargetCommandLineParametersObject))
+			{
+				for (const auto& KeyPairs : (*AdditionalTargetCommandLineParametersObject)->Values)
+				{
+					EBuildTargetType BuildTarget;
+					if (LexTryParseString(BuildTarget, *KeyPairs.Key))
+					{
+						AdditionalTargetCommandLineParameters.Add(BuildTarget, KeyPairs.Value->AsString());
+					}
+				}
+			}
+		}
+
 
 		// load the default launch role
 		TSharedPtr<FJsonObject> Role = Object.GetObjectField(TEXT("DefaultRole"));
@@ -2289,6 +2374,7 @@ public:
 		CookedCultures.Add(I18N.GetCurrentCulture()->GetName());
 		CookedMaps.Reset();
 		CookedPlatforms.Reset();
+		BuildTargets.Reset();
 		bSkipCookingEditorContent = false;
         ForceClose = true;
         Timeout = 60;
@@ -2393,6 +2479,28 @@ public:
 		}
 	}
 
+	virtual void SetAdditionalTargetCommandLineParameters(const FString& Params, EBuildTargetType BuildTargetType ) override
+	{
+		check( BuildTargetType != EBuildTargetType::Unknown);
+
+		FString CurrentParams = GetAdditionalTargetCommandLineParameters(BuildTargetType);
+		if (CurrentParams != Params)
+		{
+			if (Params.IsEmpty())
+			{
+				AdditionalTargetCommandLineParameters.Remove(BuildTargetType);
+			}
+			else
+			{
+				AdditionalTargetCommandLineParameters.Add(BuildTargetType, Params);
+			}
+
+			Validate();
+		}
+	}
+
+
+
 	virtual void SetBuildConfiguration( EBuildConfiguration Configuration ) override
 	{
 		if (BuildConfiguration != Configuration)
@@ -2423,9 +2531,16 @@ public:
 
 	virtual void SetBuildTarget( const FString& TargetName ) override
 	{
-		if (BuildTargetName != TargetName)
+		FString BuildTargetName = (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
+		if (BuildTargetName != TargetName || BuildTargets.Num() > 1)
 		{
-			BuildTargetName = TargetName;
+			UE_CLOG(BuildTargets.Num() > 0, LogTemp, Warning, TEXT("SetBuildTarget removed multiple targets - legacy project launcher?"));
+
+			BuildTargets.Reset();
+			if (!TargetName.IsEmpty())
+			{
+				BuildTargets.Add(TargetName);
+			}
 
 			Validate();
 		}
@@ -3081,6 +3196,37 @@ public:
 		return bWantAutomatedTestBuild;
 	}
 
+	virtual TArray<FString> GetBuildTargets() const
+	{
+		if (BuildTargetSpecified)
+		{
+			return BuildTargets;
+		}
+		else
+		{
+			return TArray<FString>{LauncherProfileManager->GetBuildTarget()};
+		}
+	}
+
+	virtual void AddBuildTarget( const FString& InBuildTarget )
+	{
+		BuildTargets.AddUnique(InBuildTarget);
+		Validate();
+	}
+
+	virtual void RemoveBuildTarget( const FString& InBuildTarget )
+	{
+		BuildTargets.Remove(InBuildTarget);
+		Validate();
+	}
+
+	virtual void ClearBuildTargets()
+	{
+		BuildTargets.Reset();
+		Validate();
+	}
+
+
 	//~ End ILauncherProfile Interface
 
 protected:
@@ -3354,7 +3500,21 @@ protected:
 		bool bBuildTargetIsRequired = false;
 		bool bBuildTargetIsSelected = false;
 
-		FString BuildTarget = GetBuildTarget();
+		TArray<FString> CurrentBuildTargets;
+		if (BuildTargetSpecified)
+		{
+			CurrentBuildTargets = BuildTargets;
+			if (CurrentBuildTargets.IsEmpty())
+			{
+				CurrentBuildTargets.Add(FString());
+			}
+		}
+		else
+		{
+			CurrentBuildTargets.Add(LauncherProfileManager->GetBuildTarget());
+		}
+
+
 		TSet<EBuildTargetType> CookTargetTypes = GetCookTargetTypes();
 		if (CookTargetTypes.Num() == 0)
 		{
@@ -3368,31 +3528,38 @@ protected:
 		{
 			if (CookTargetTypes.Contains(Target.Type))
 			{
-				if (BuildTarget.IsEmpty())
+				for (const FString& BuildTarget : CurrentBuildTargets)
 				{
-					// most target types can have a default build target specified in engine ini so no need to enforce this (UAT will give informative error if the ini isn't set up)
-					bool bSupportsDefaultBuildTarget = (Target.Type != EBuildTargetType::Program); 
+					if (BuildTarget.IsEmpty())
+					{
+						// most target types can have a default build target specified in engine ini so no need to enforce this (UAT will give informative error if the ini isn't set up)
+						bool bSupportsDefaultBuildTarget = (Target.Type != EBuildTargetType::Program); 
 
-					if (!bSupportsDefaultBuildTarget && BuildTargetNames.Contains(Target.Name))
-					{
-						bBuildTargetIsRequired = true;
-						break;
+						if (!bSupportsDefaultBuildTarget && BuildTargetNames.Contains(Target.Name))
+						{
+							bBuildTargetIsRequired = true;
+							break;
+						}
 					}
-				}
-				else
-				{
-					if (Target.Name == BuildTarget)
+					else
 					{
-						bBuildTargetIsSelected = true;
-						break;
+						if (Target.Name == BuildTarget)
+						{
+							bBuildTargetIsSelected = true;
+							break;
+						}
 					}
 				}
 			}
 		}
 
-		if (!BuildTarget.IsEmpty() && !bBuildTargetIsSelected)
+		for (const FString& BuildTarget : CurrentBuildTargets)
 		{
-			ValidationErrors.Add(ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch);
+			if (!BuildTarget.IsEmpty() && !bBuildTargetIsSelected)
+			{
+				ValidationErrors.Add(ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch);
+				break;
+			}
 		}
 
 		if (bBuildTargetIsRequired)
@@ -3476,7 +3643,7 @@ protected:
 	{
 		RefreshValidBuildTargets();
 
-		BuildTargetName.Empty();
+		BuildTargets.Reset();
 		BuildTargetSpecified = ProjectSpecified; // if this is for 'Any Project' then it should use the fallback build target
 	}
 
@@ -3493,8 +3660,8 @@ private:
 	// Holds a flag indicating whether the build target is specified by this profile.
 	bool BuildTargetSpecified;
 
-	// Holds the name of the target (matching a .cs file) to build. Needed when multiple targets of a type exist
-	FString BuildTargetName;
+	// Holds the names of the build targets (matching a .cs file) to build. Needed when multiple targets of a type exist
+	TArray<FString> BuildTargets;
 
 	// Holds the build mode.
 	// Holds the build configuration name of the cooker.
@@ -3692,6 +3859,9 @@ private:
 
 	// Additional command line parameters to set for the application when it launches
 	FString AdditionalCommandLineParameters;
+
+	// Additional command line parameters to set for a given build target type when it launches
+	TMap<EBuildTargetType,FString> AdditionalTargetCommandLineParameters;
 
 	// Use I/O store.
 	bool bUseIoStore;

@@ -111,7 +111,7 @@ void FLauncherProfile::QueryZenSnapshotsForProject()
 					}
 				}
 
-				PlatformConfigToBuildMap.Add(Pair.Key, ClosestBuild);
+				PlatformConfigToBuildMap.Add(Pair.Key.ToLower(), ClosestBuild);
 			}
 		}
 	);
@@ -123,13 +123,13 @@ int32 FLauncherProfile::GetZenSnapshot()
 	if (PerProjectBuilds.Contains(ProjectName))
 	{
 		TArray<FString> Platforms = GetCookedPlatforms();
-		if (Platforms.Num() > 0)
+		for (const FString& Platform : Platforms)
 		{
-			FString Platform = Platforms[0].ToLower();
+			FString LowerPlatform = Platform.ToLower();
 			FPlatformToBuildsMap& Builds = PerProjectBuilds[ProjectName];
-			if (Builds.Contains(Platform))
+			if (Builds.Contains(LowerPlatform))
 			{
-				return Builds[Platform];
+				return Builds[LowerPlatform];
 			}
 		}
 	}

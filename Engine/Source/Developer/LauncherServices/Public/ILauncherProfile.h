@@ -650,6 +650,7 @@ public:
 	 * @Return Target name to build/run (it would match a .Target.cs file)
 	 * @see SetBuildTarget
 	 */
+	UE_DEPRECATED(5.8, "Use GetBuildTargets instead")
 	virtual FString GetBuildTarget() const = 0;
 
 	/**
@@ -838,6 +839,15 @@ public:
 	 * @see SetAdditionalCommandLineParameters
 	 */
 	virtual FString GetAdditionalCommandLineParameters() const = 0;
+
+	/**
+	 * Gets the additional command line parameters that will be used for the given target type when the app launches.
+	 *
+ 	 * @param	BuildTargetType	The type of build target to query
+	 * @return The additional command line parameters
+	 * @see SetAdditionalTargetCommandLineParameters
+	 */
+	virtual FString GetAdditionalTargetCommandLineParameters( EBuildTargetType BuildTargetType ) const = 0;
 
     /**
      * Gets the timeout time for the cook on the fly server.
@@ -1182,6 +1192,7 @@ public:
 	 * @param TargetName The target name to set (it would match a .Target.cs file)
 	 * @see GetBuildTarget
 	 */
+	UE_DEPRECATED(5.8, "Use AddBuildTarget instead")
 	virtual void SetBuildTarget( const FString& TargetName ) = 0;
 
 	/**
@@ -1443,6 +1454,16 @@ public:
 	virtual void SetAdditionalCommandLineParameters(const FString& Params) = 0;
 
 	/**
+	 * Sets the additional command line parameters that will be used for the given target type when the app launches.
+	 *
+	 * @param	Params	The additional command line parameters to use
+	 * @param	BuildTargetType	The type of build target to modify
+	 * @see GetAdditionalTargetCommandLineParameters
+	 */
+	virtual void SetAdditionalTargetCommandLineParameters(const FString& Params, EBuildTargetType BuildTargetType ) = 0;
+
+
+	/**
 	 * Sets whether to use a streaming file server.
 	 *
 	 * @param Streaming Whether a streaming server should be used.
@@ -1674,6 +1695,35 @@ public:
 	 * Returns whether we are using the specified automated test build or not.
 	 */
 	virtual bool IsUsingAutomatedTestBuild() const = 0;
+
+
+
+
+	/**
+	 * Gets the names of the build targets
+	 * @see AddBuildTarget, RemoveBuildTarget, ClearBuildTargets
+	 */
+	virtual TArray<FString> GetBuildTargets() const = 0;
+
+	/**
+	 * Add a build target to the list
+	 * @see GetBuildTargets, RemoveBuildTarget, ClearBuildTargets
+	 */
+	virtual void AddBuildTarget( const FString& InBuildTarget ) = 0;
+
+	/**
+	 * Remove a build target from the list
+	 * @see GetBuildTargets, AddBuildTarget, ClearBuildTargets
+	 */
+	virtual void RemoveBuildTarget( const FString& InBuildTarget ) = 0;
+
+	/**
+	 * Clears the list of build targets
+	 * @see GetBuildTargets, AddBuildTarget, RemoveBuildTarget
+	 */
+	virtual void ClearBuildTargets() = 0;
+
+
 
 public:
 	/**

@@ -54,7 +54,7 @@ namespace ProjectLauncher
 	}
 
 
-	void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel )
+	void ApplyExtensionVariables( const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel, EBuildTargetType InBuildTargetType )
 	{
 		// take a snapshot of the extension instances for this profile
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
@@ -89,7 +89,14 @@ namespace ProjectLauncher
 				}
 
 				// allow for advanced command line customization
-				ExtensionInstance->CustomizeLaunchCommandLine( InOutCommandLine );
+				if (InBuildTargetType == EBuildTargetType::Unknown)
+				{
+					ExtensionInstance->CustomizeLaunchCommandLine( InOutCommandLine );
+				}
+				else
+				{
+					ExtensionInstance->CustomizeTargetLaunchCommandLine( InOutCommandLine, InBuildTargetType );
+				}
 			}
 		}
 	}
@@ -471,13 +478,35 @@ namespace ProjectLauncher
 
 	FName FLaunchExtensionInstance::GetLaunchPlatformName() const
 	{
-		const PlatformInfo::FTargetPlatformInfo* Info = GetModel()->GetPlatformInfo(GetProfile());
-		if (Info != nullptr)
+		TArray<const PlatformInfo::FTargetPlatformInfo*> Infos = GetModel()->GetPlatformInfos(GetProfile());
+		if (Infos.Num() == 0)
 		{
-			return Info->IniPlatformName;
+			return NAME_None;
+		}
+		if (Infos.Num() == 1)
+		{
+			return Infos[0]->IniPlatformName;
 		}
 
-		return NAME_None;
+		auto FindType = [Infos]( EBuildTargetType Type )
+		{
+			for (const PlatformInfo::FTargetPlatformInfo* Info : Infos)
+			{
+				if (Info->PlatformType == Type)
+				{
+					return Info;
+				}
+			}
+
+			return (const PlatformInfo::FTargetPlatformInfo*)nullptr;
+		};
+
+		const PlatformInfo::FTargetPlatformInfo* Result = FindType(EBuildTargetType::Game);
+		Result = Result ? Result : FindType(EBuildTargetType::Client);
+		Result = Result ? Result : FindType(EBuildTargetType::Server);
+		Result = Result ? Result : FindType(EBuildTargetType::Editor);
+
+		return Result ? Result->IniPlatformName : NAME_None;
 	}
 
 	FString FLaunchExtensionInstance::GetConfigString( EConfig Config, const TCHAR* Name, const TCHAR* DefaultValue ) const

@@ -73,8 +73,8 @@ private:
 	void SetDefaultProjectPath(FString ProjectPath);
 	FString GetDefaultProjectPath() const;
 
-	void SetDefaultBuildTarget(FString BuildTarget);
-	FString GetDefaultBuildTarget() const;
+	void SetDefaultBuildTarget(TArray<FString> BuildTarget);
+	TArray<FString> GetDefaultBuildTarget() const;
 
 	ProjectLauncher::FOnProfileClicked OnProfileLaunchClicked;
 	TSharedPtr<ProjectLauncher::FModel> Model;

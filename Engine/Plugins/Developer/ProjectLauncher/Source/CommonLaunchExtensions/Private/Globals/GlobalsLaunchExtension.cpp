@@ -60,7 +60,7 @@ bool FGlobalsLaunchExtensionInstance::GetExtensionVariableValue( const FString& 
 	}
 	else if (InVariable == TargetNameVariable)
 	{
-		OutValue = GetProfile()->GetBuildTarget();
+		OutValue = FString::Join( GetProfile()->GetBuildTargets(), TEXT("+") );
 		return true;
 	}
 	else if (InVariable == PlatformNameVariable)
@@ -71,6 +71,7 @@ bool FGlobalsLaunchExtensionInstance::GetExtensionVariableValue( const FString& 
 	else if (InVariable == ConfigurationVariable)
 	{
 		OutValue = LexToString( GetProfile()->GetBuildConfiguration() );
+		return true;
 	}
 
 	return false;

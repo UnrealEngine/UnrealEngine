@@ -190,3 +190,16 @@ const FSlateBrush* FProjectLauncherStyle::GetProfileBrushForPlatform(const Platf
 		return GetBrush("Profile.NoPlatform.Large");
 	}
 }
+
+const FSlateBrush* FProjectLauncherStyle::GetProfileBrushForPlatforms(TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos, EPlatformIconSize IconSize)
+{
+	if (PlatformInfos.Num() == 0)
+	{
+		return GetProfileBrushForPlatform(nullptr, IconSize);
+	}
+	else
+	{
+		// @todo: should we have a dedicated icon for multi-platform?
+		return GetProfileBrushForPlatform(PlatformInfos[0], IconSize);
+	}
+}

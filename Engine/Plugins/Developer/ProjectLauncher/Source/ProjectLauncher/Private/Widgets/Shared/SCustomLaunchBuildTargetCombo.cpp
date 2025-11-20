@@ -17,15 +17,16 @@ void SCustomLaunchBuildTargetCombo::Construct(const FArguments& InArgs, TSharedR
 {
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedProject = InArgs._SelectedProject;
-	SelectedBuildTarget = InArgs._SelectedBuildTarget;
-	SupportedTargetTypes = InArgs._SupportedTargetTypes;
+	SelectedBuildTargets = InArgs._SelectedBuildTargets;
+	SetAdvancedPlatformsOption = InArgs._SetAdvancedPlatformsOption;
+	GetAdvancedPlatformsOption = InArgs._GetAdvancedPlatformsOption;
 	Model = InModel;
 
 	FSlateFontInfo Font = InArgs._Font.IsSet() ? InArgs._Font.Get() : InArgs._TextStyle->Font;
 
 	ChildSlot
 	[
-		SNew(SComboButton)
+		SAssignNew(ComboButton, SComboButton)
 		.ButtonContent()
 		[
 			SNew(STextBlock)
@@ -42,8 +43,11 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidget()
 {
-	FMenuBuilder MenuBuilder(true, nullptr);
+	bool bAutoClose = !GetAdvancedPlatformsOption.IsSet() || !GetAdvancedPlatformsOption.Get(); // only keep the window open if we are in advanced mode (i.e. to allow multiselect)
+	FMenuBuilder MenuBuilder(bAutoClose, nullptr);
 	{
+		EUserInterfaceActionType UIType = GetAdvancedPlatformsOption.Get() ? EUserInterfaceActionType::Check : EUserInterfaceActionType::RadioButton;
+
 		FString DefaultBuildTarget = GetDefaultBuildTargetName();
 		FText DefaultBuildTargetName = DefaultBuildTarget.IsEmpty() ? LOCTEXT("DefaultBuildTargetName", "Project Default") : FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
 		MenuBuilder.AddMenuEntry(
@@ -53,10 +57,10 @@ TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidge
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, FString()),
 				FCanExecuteAction(),
-				FGetActionCheckState::CreateLambda( [this]() { return SelectedBuildTarget.Get().IsEmpty() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				FGetActionCheckState::CreateLambda( [this]() { return SelectedBuildTargets.Get().IsEmpty() || SelectedBuildTargets.Get().Contains(FString()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			), 
 			NAME_None, 
-			EUserInterfaceActionType::Check);
+			UIType);
 
 
 		if (SelectedProject.IsSet())
@@ -66,38 +70,43 @@ TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidge
 			const TArray<FTargetInfo>& BuildTargets = FDesktopPlatformModule::Get()->GetTargetsForProject(SelectedProject.Get());
 			for (const FTargetInfo& BuildTarget : BuildTargets)
 			{
-				if (BuildTarget.Type == EBuildTargetType::Program)
+				if (BuildTarget.Type == EBuildTargetType::Program || BuildTarget.Type == EBuildTargetType::Editor)
 				{
 					continue;
 				}
 
-				if (!SupportedTargetTypes.IsSet() || SupportedTargetTypes.Get().IsEmpty() || SupportedTargetTypes.Get().Contains(BuildTarget.Type))
-				{
-					
-					MenuBuilder.AddMenuEntry(
-						FText::FromString(BuildTarget.Name), 
-						FText::FromString(BuildTarget.Path), 
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
-							FCanExecuteAction(),
-							FGetActionCheckState::CreateLambda( [this, BuildTargetName = BuildTarget.Name]() { return (SelectedBuildTarget.Get() == BuildTargetName) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
-						),
-						NAME_None,
-						EUserInterfaceActionType::Check);
-				}
-				else
-				{
-					MenuBuilder.AddMenuEntry(
-						FText::FromString(BuildTarget.Name), 
-						LOCTEXT("NotCompatible", "The selected platform does not support this build target type"), 
-						FSlateIcon(), 
-						FUIAction(
-							FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
-							FCanExecuteAction::CreateLambda([]() { return false; })
-						));
-				}
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(BuildTarget.Name), 
+					FText::FromString(BuildTarget.Path), 
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SCustomLaunchBuildTargetCombo::SetBuildTargetName, BuildTarget.Name),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateSP(this, &SCustomLaunchBuildTargetCombo::GetBuildTargetCheckState, BuildTarget.Name)
+					),
+					NAME_None,
+					UIType);
 			}
+		}
+
+		if (SetAdvancedPlatformsOption.IsBound())
+		{
+			MenuBuilder.AddMenuSeparator();
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("AdvancedPlatformLabel", "Advanced build target selection..."),
+				LOCTEXT("AdvancedPlatformTip", "Select multiple platforms & build targets"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([this]()
+					{
+						ComboButton->SetIsOpen(false); // always close the popup menu when changing build target mode
+						SetAdvancedPlatformsOption.ExecuteIfBound(!GetAdvancedPlatformsOption.Get()); 
+					} ),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateLambda([this]() { return GetAdvancedPlatformsOption.Get() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check);
 		}
 	}
 
@@ -108,27 +117,55 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 FText SCustomLaunchBuildTargetCombo::GetBuildTargetName() const
 {
-	FString BuildTargetName = SelectedBuildTarget.Get();
+	TArray<FString> BuildTargetNames = SelectedBuildTargets.Get();
 
-	if (BuildTargetName.IsEmpty())
+	if (BuildTargetNames.Num() > 1)
 	{
-		FString DefaultBuildTarget = GetDefaultBuildTargetName();
-		if (DefaultBuildTarget.IsEmpty())
-		{
-			return LOCTEXT("DefaultBuildTargetName", "Project Default");
-		}
-		else
-		{
-			return FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
-		}
+		return FText::Format( LOCTEXT("MultipleTargets", "Multiple Build Targets ({0})"), FText::FromString(FString::Join(BuildTargetNames, TEXT(", "))));
 	}
+	else
+	{
+		FString BuildTargetName = (BuildTargetNames.Num() > 0) ? BuildTargetNames[0] : FString();
 
-	return FText::FromString(BuildTargetName);
+		if (BuildTargetName.IsEmpty())
+		{
+			FString DefaultBuildTarget = GetDefaultBuildTargetName();
+			if (DefaultBuildTarget.IsEmpty())
+			{
+				return LOCTEXT("DefaultBuildTargetName", "Project Default");
+			}
+			else
+			{
+				return FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
+			}
+		}
+
+		return FText::FromString(BuildTargetName);
+	}
 }
 
 void SCustomLaunchBuildTargetCombo::SetBuildTargetName(FString BuildTargetName)
 {
-	OnSelectionChanged.ExecuteIfBound(BuildTargetName);
+	TArray<FString> BuildTargets;
+	if (!BuildTargetName.IsEmpty())
+	{
+		if (GetAdvancedPlatformsOption.Get())
+		{
+			BuildTargets = SelectedBuildTargets.Get();
+		}
+
+		BuildTargets.Remove(FString());
+		if (BuildTargets.Contains(BuildTargetName))
+		{
+			BuildTargets.Remove(BuildTargetName);
+		}
+		else
+		{
+			BuildTargets.Add(BuildTargetName);
+		}
+	}
+
+	OnSelectionChanged.ExecuteIfBound(BuildTargets);
 }
 
 FString SCustomLaunchBuildTargetCombo::GetDefaultBuildTargetName() const
@@ -139,6 +176,23 @@ FString SCustomLaunchBuildTargetCombo::GetDefaultBuildTargetName() const
 	}
 
 	return FString();
+}
+
+ECheckBoxState SCustomLaunchBuildTargetCombo::GetBuildTargetCheckState( FString BuildTargetName ) const
+{
+	bool bResult = false;
+	const TArray<FString>& BuildTargets = SelectedBuildTargets.Get();
+
+	if (BuildTargetName.IsEmpty())
+	{
+		bResult = (BuildTargets.Num() == 0);
+	}
+	else
+	{
+		bResult = BuildTargets.Contains(BuildTargetName);
+	}
+
+	return bResult ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 

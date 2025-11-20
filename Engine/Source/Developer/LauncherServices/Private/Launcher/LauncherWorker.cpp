@@ -417,6 +417,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	FString OptionalParams = TEXT("");
 	TSet<FString> OptionalTargetPlatforms;
 	TSet<FString> OptionalCookFlavors;
+	TSet<EBuildTargetType> BuildTargets;
 	
 	bool bUATClosesAfterLaunch = false;
 	for (int32 PlatformIndex = 0; PlatformIndex < InPlatforms.Num(); ++PlatformIndex)
@@ -459,6 +460,8 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 				OptionalParams += OptionalUATCommandLine;
 			}
 			bUATClosesAfterLaunch |= PlatformInfo->DataDrivenPlatformInfo->bUATClosesAfterLaunch;
+
+			BuildTargets.Add(PlatformInfo->PlatformType);
 		}
 	}
 
@@ -502,9 +505,9 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 		UATCommand += (TEXT(" -cookflavor=") + Join(OptionalCookFlavors, TEXT("+")));
 	}
 
-	if (InProfile->GetBuildTarget().Len() > 0)
+	if (InProfile->GetBuildTargets().Num() > 0 && !InProfile->GetBuildTargets().Contains(FString()))
 	{
-		UATCommand += TEXT(" -target=") + InProfile->GetBuildTarget();
+		UATCommand += TEXT(" -target=") + FString::Join(InProfile->GetBuildTargets(), TEXT("+"));
 	}
 
 	if (InProfile->IsDeviceASimulator())
@@ -603,7 +606,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	FString SessionCommands;
 	if (!bForTurnkeyCustomBuild)
 	{
-		FString SessionName = InProfile->GetName().Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_"));
+		FString SessionName = InProfile->GetName().Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("&"), TEXT("_"));
 		FString SessionOwner = FString(FPlatformProcess::UserName(false)).Replace(TEXT("\'"), TEXT("_")).Replace(TEXT("\'"), TEXT("_"));;
 		SessionCommands = FString::Printf(TEXT("-SessionId=%s -SessionOwner='%s' -SessionName='%s' "),
 		*SessionId.ToString(),
@@ -613,7 +616,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 
 	// allow external items to adjust the command line
 	FString ProfileAdditionalCommandLineParameters = InProfile->GetAdditionalCommandLineParameters();
-	LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, ProfileAdditionalCommandLineParameters);
+	LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, EBuildTargetType::Unknown, ProfileAdditionalCommandLineParameters);
 
 	FString AdditionalCommandLine;
 	TStringBuilder<64> InheritableGameOptions;
@@ -633,6 +636,34 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 	{
 		AdditionalCommandLine = FString::Printf(TEXT(" -addcmdline=\"%s\""), *AddCmdLine);
 	}
+
+	for (EBuildTargetType BuildTarget : BuildTargets)
+	{
+		FString BuildTargetCmdLine = InProfile->GetAdditionalTargetCommandLineParameters(BuildTarget);
+		LauncherProfileManager->OnPostProcessLaunchCommandLine().Broadcast(InProfile, BuildTarget, BuildTargetCmdLine);
+		if (BuildTargetCmdLine.TrimStartAndEnd().IsEmpty())
+		{
+			continue;		
+		}
+		BuildTargetCmdLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		switch (BuildTarget)
+		{
+			case EBuildTargetType::Server:
+			{
+				AdditionalCommandLine += FString::Printf(TEXT(" -servercmdline=\"%s\""), *BuildTargetCmdLine);
+			}
+			break;
+
+			case EBuildTargetType::Client:
+			case EBuildTargetType::Game:
+			{
+				AdditionalCommandLine += FString::Printf(TEXT(" -clientcmdline=\"%s\""), *BuildTargetCmdLine);
+			}
+			break;
+		}
+	}
+
 
 
 	// map list

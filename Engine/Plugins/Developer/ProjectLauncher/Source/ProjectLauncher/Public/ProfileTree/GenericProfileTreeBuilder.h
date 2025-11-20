@@ -4,10 +4,14 @@
 
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "Model/ProjectLauncherModel.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
 
 #define UE_API PROJECTLAUNCHER_API
 
 class SSearchableComboBox;
+class SCustomLaunchPlatformCombo;
+class SCustomLaunchBuildTargetCombo;
 class SCustomLaunchDeviceListView;
 namespace ESelectInfo { enum Type : int; }
 
@@ -96,9 +100,8 @@ namespace ProjectLauncher
 		UE_API void SetProjectName(FString ProjectPath);
 		UE_API bool HasProject() const;
 
-		UE_API FString GetBuildTarget() const;
-		UE_API void SetBuildTarget(FString BuildTarget);
-		UE_API TArray<EBuildTargetType> GetSupportedBuildTargetTypes() const;
+		UE_API TArray<FString> GetBuildTargets() const;
+		UE_API void SetBuildTargets( TArray<FString> BuildTargets);
 
 		UE_API void SetBuildConfiguration(EBuildConfiguration BuildConfiguration);
 		UE_API EBuildConfiguration GetBuildConfiguration() const;
@@ -106,8 +109,8 @@ namespace ProjectLauncher
 		UE_API void SetContentScheme(EContentScheme ContentScheme);
 		UE_API bool IsContentSchemeAvailable(EContentScheme, FText& OutReason) const;
 
-		UE_API FString GetCommandLine() const;
-		UE_API void SetCommandLine( const FString& NewCommandLine );
+		UE_API FString GetCommandLine(EBuildTargetType BuildTarget) const;
+		UE_API void SetCommandLine( const FString& NewCommandLine, EBuildTargetType BuildTarget );
 
 		UE_API void SetSelectedPlatforms( TArray<FString> SelectedPlatforms );
 		UE_API TArray<FString> GetSelectedPlatforms() const;
@@ -131,8 +134,8 @@ namespace ProjectLauncher
 		UE_API void SetForceBuild( bool bForceBuild );
 		UE_API bool GetForceBuild( ILauncherProfilePtr InProfile = nullptr ) const;
 
-		UE_API void SetArchitecture( FString Architecture );
-		UE_API FString GetArchitecture() const;
+		UE_API void SetArchitecture( FString Architecture, EBuildTargetType TargetType );
+		UE_API FString GetArchitecture(EBuildTargetType TargetType) const;
 		UE_API FText GetArchitectureDisplayName( FString Architecture );
 
 		UE_API void SetDeployToDevice( bool bDeployToDevice );
@@ -145,6 +148,9 @@ namespace ProjectLauncher
 		UE_API TSharedPtr<FString> GetInitialMap() const;
 
 
+		UE_API void SetHasAdvancedPlatformTargets( bool bEnable );
+		UE_API bool HasAdvancedPlatformTargets() const;
+
 
 	protected:
 
@@ -153,8 +159,11 @@ namespace ProjectLauncher
 		UE_API void RefreshContentScheme();
 		UE_API void CacheStartupMapList() const;
 		UE_API void CacheArchitectures();
+		UE_API void CacheBuildTargets();
+		UE_API void ValidateArchitectures();
 		UE_API TSharedRef<SWidget> OnGenerateComboWidget( TSharedPtr<FString> InComboString );
 		FText GetZenSnapshotText() const;
+
 
 		FLaunchProfileTreeDataRef TreeData;
 		const ILauncherProfileRef Profile;
@@ -164,13 +173,16 @@ namespace ProjectLauncher
 		const TSharedRef<FModel> Model;
 
 		EContentScheme ContentScheme;
+		bool bHasAdvancedPlatformTargets;
 		bool bShouldCook;
 		mutable bool bStartupMapCacheDirty = true;
 		mutable TArray<TSharedPtr<FString>> CachedStartupMaps;
+		TSharedPtr<SCustomLaunchPlatformCombo> PlatformCombo;
+		TSharedPtr<SCustomLaunchBuildTargetCombo> BuildTargetCombo;
 		TSharedPtr<SSearchableComboBox> InitalMapCombo;
 		TSharedPtr<SCustomLaunchDeviceListView> DeployDeviceListView;
-		TArray<FString> CachedArchitectures;
-		EBuildTargetType CachedBuildTargetType = EBuildTargetType::Game;
+		TMap<EBuildTargetType, TArray<FString>> CachedBuildTargetArchitectures;
+		TSet<EBuildTargetType> CachedBuildTargetTypes;
 	};
 }
 

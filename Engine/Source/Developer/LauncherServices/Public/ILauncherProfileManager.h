@@ -53,9 +53,9 @@ DECLARE_MULTICAST_DELEGATE(FOnLauncherProfileManagerProjectChanged);
 /**
  * Declares a delegate to be invoked to post-process a command line before launching
  *
- * The first parameter is the profile that is being launched, the second parameter is the command line to modify.
+ * The first parameter is the profile that is being launched, the second parameter is the build target type (or 'unknown' for global arguments), and the third parameter is the command line to modify.
  */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, FString& );
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessCommandLine, const ILauncherProfileRef&, EBuildTargetType, FString& );
 
 /**
  * Declares a delegate to be invoked to post-process a command line before launching and automated test

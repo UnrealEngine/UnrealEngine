@@ -77,6 +77,11 @@ namespace ProjectLauncher
 		 * Advanced hook to allow any advanced modification of the command line when our profile is launched
 		 */
 		virtual void CustomizeLaunchCommandLine( FString& InOutCommandLine ) {};
+		
+		/**
+		 * Advanced hook to allow any advanced modification of the command line when our profile is launched for the given build target type
+		 */
+		virtual void CustomizeTargetLaunchCommandLine( FString& InOutCommandLine, EBuildTargetType InBuildTargetType ) {};
 
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when an automated test is launched
@@ -237,7 +242,7 @@ namespace ProjectLauncher
 		inline TSharedRef<FModel> GetModel() const { return Model; }
 
 		/**
-		 * Get the name of the platform to launch on
+		 * Get the name of the platform to launch on. this is the highest priority platform/target in the list of platforms
 		 */
 		UE_API FName GetLaunchPlatformName() const;
 

@@ -11,6 +11,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Dialog/SMessageDialog.h"
 #include "SResizeBox.h"
 #include "SSearchableComboBox.h"
 #include "PlatformInfo.h"
@@ -19,7 +20,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "GameProjectHelper.h"
 #include "InstalledPlatformInfo.h"
-
+#include "HAL/PlatformMisc.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomProfileTreeBuilder"
@@ -98,8 +99,8 @@ namespace ProjectLauncher
 		const TArray<FString>& DeviceIDs = Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
 
 		bShouldCook = GetCook();
+		bHasAdvancedPlatformTargets = (Profile->GetCookedPlatforms().Num() > 1 || Profile->GetBuildTargets().Num() > 1);
 		ContentScheme = Model->DetermineProfileContentScheme(Profile);
-		CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
 
 		// ensure the default deploy platform matches the cook platform because Legacy Project Launcher can create a mismatch
 		if (Profile->GetDefaultDeployPlatform() != NAME_None && !GetSelectedPlatforms().Contains(Profile->GetDefaultDeployPlatform().ToString()) )
@@ -109,6 +110,7 @@ namespace ProjectLauncher
 		}
 	
 		CacheArchitectures();
+		CacheBuildTargets();
 	}
 
 
@@ -164,13 +166,13 @@ namespace ProjectLauncher
 			// the code is implemented with this syntax to avoid aid readability without using slate's TAttribute style functionality which seemed like an overkill for our simpler needs.
 			HeadingNode.AddWidget( LOCTEXT("TargetLabel", "Target"), 
 				{
-					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || Profile->GetBuildTarget().IsEmpty(); },
-					.SetToDefault = [this]()	{ SetBuildTarget(FString()); },
+					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || (Profile->GetBuildTargets().Num() == 0); },
+					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
 					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer} ),
 				},
-				SNew(SCustomLaunchBuildTargetCombo, Model)
-				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTarget)
-				.SelectedBuildTarget(this, &FGenericProfileTreeBuilder::GetBuildTarget)
+				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
+				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTargets)
+				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::GetBuildTargets)
 				.SelectedProject(this, &FGenericProfileTreeBuilder::GetProjectPath)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			);
@@ -179,16 +181,17 @@ namespace ProjectLauncher
 		{
 			HeadingNode.AddWidget( LOCTEXT("TargetLabel", "Target"), 
 				{
-					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || Profile->GetBuildTarget().IsEmpty(); },
-					.SetToDefault = [this]()	{ SetBuildTarget(FString()); },
+					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || (Profile->GetBuildTargets().Num() == 0); },
+					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
 					.IsEnabled = [this]()		{ return Profile->HasProjectSpecified(); },
-					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer} ),
+					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer}, {TEXT("Validation_GameAndClientTargetsDisallowed")}),
 				},
-				SNew(SCustomLaunchBuildTargetCombo, Model)
-				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTarget)
-				.SelectedBuildTarget(this, &FGenericProfileTreeBuilder::GetBuildTarget)
-				.SupportedTargetTypes(this, &FGenericProfileTreeBuilder::GetSupportedBuildTargetTypes)
+				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
+				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTargets)
+				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::GetBuildTargets)
 				.SelectedProject(this, &FGenericProfileTreeBuilder::GetProjectPath)
+				//.SetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::SetHasAdvancedPlatformTargets) // @todo: prevent this from being toggled until the final design on client/server build configuration. only exising multi-target/multi-platform profiles will have multiselectable platforms/target controls
+				.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::HasAdvancedPlatformTargets)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			);
 		}
@@ -200,13 +203,15 @@ namespace ProjectLauncher
 			{
 				.Validation = FValidation({ELauncherProfileValidationErrors::NoPlatformSelected, ELauncherProfileValidationErrors::NoPlatformSDKInstalled})
 			},
-			SNew(SCustomLaunchPlatformCombo)
+			SAssignNew(PlatformCombo, SCustomLaunchPlatformCombo)
 			.SelectedPlatforms(this, &FGenericProfileTreeBuilder::GetSelectedPlatforms)
 			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetSelectedPlatforms)
-			.BasicPlatformsOnly(bUseFriendlyBuildTargetSelection)
+			.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::HasAdvancedPlatformTargets)
+			.SupportedBuildTargets_Lambda( [this]() { return CachedBuildTargetTypes; } )
 			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 		);
 	}
+
 
 	void FGenericProfileTreeBuilder::AddConfigurationProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
@@ -400,18 +405,37 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::AddArchitectureProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		HeadingNode.AddWidget( LOCTEXT("ArchitectureLabel", "Architecture"),
-			{
-				.IsDefault = [this]()		{ return GetArchitecture().IsEmpty(); },
-				.SetToDefault = [this]()	{ SetArchitecture(FString()); },
-				.IsVisible = [this]()       { return CachedArchitectures.Num() > 0; }
-			},
-			SNew(SCustomLaunchStringCombo)
-			.OnSelectionChanged( this, &FGenericProfileTreeBuilder::SetArchitecture )
-			.SelectedItem( this, &FGenericProfileTreeBuilder::GetArchitecture)
-			.GetDisplayName( this, &FGenericProfileTreeBuilder::GetArchitectureDisplayName )
-			.Items_Lambda( [this]() { return CachedArchitectures;} )
-		);
+		static const struct
+		{
+			EBuildTargetType TargetType;
+			FText Label;
+		}
+		PerTargetTypeArchitectures[] =
+		{
+			{ EBuildTargetType::Game,   LOCTEXT("GameArchitectureLabel",   "Game Architecture")   },
+			{ EBuildTargetType::Client, LOCTEXT("ClientArchitectureLabel", "Client Architecture") },
+			{ EBuildTargetType::Server, LOCTEXT("ServerArchitectureLabel", "Server Architecture") },
+			{ EBuildTargetType::Editor, LOCTEXT("EditorArchitectureLabel", "Edtor Architecture") },
+		};
+
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(PerTargetTypeArchitectures); Index++)
+		{
+			EBuildTargetType TargetType = PerTargetTypeArchitectures[Index].TargetType;
+
+			HeadingNode.AddWidget( PerTargetTypeArchitectures[Index].Label,
+				{
+					.IsDefault = [this, TargetType]()		{ return GetArchitecture(TargetType).IsEmpty(); },
+					.SetToDefault = [this, TargetType]()	{ SetArchitecture(FString(), TargetType); },
+					.IsVisible = [this, TargetType]()       { return CachedBuildTargetTypes.Contains(TargetType) && CachedBuildTargetArchitectures[TargetType].Num() > 0; }
+				},
+				SNew(SCustomLaunchStringCombo)
+				.OnSelectionChanged( this, &FGenericProfileTreeBuilder::SetArchitecture, TargetType )
+				.SelectedItem( this, &FGenericProfileTreeBuilder::GetArchitecture, TargetType)
+				.GetDisplayName( this, &FGenericProfileTreeBuilder::GetArchitectureDisplayName )
+				.Items_Lambda( [this, TargetType]() { return CachedBuildTargetArchitectures[TargetType];} )
+			);
+
+		}
 	}
 
 
@@ -539,13 +563,45 @@ namespace ProjectLauncher
 	{
 		HeadingNode.AddCommandLineString( LOCTEXT("CommandLineLabel", "Additional Command Line"), 
 			{
-				.GetValue = [this]()				{ return GetCommandLine(); },
-				.SetValue = [this](FString Value)	{ SetCommandLine(Value); },
+				.GetValue = [this]()				{ return GetCommandLine(EBuildTargetType::Unknown); },
+				.SetValue = [this](FString Value)	{ SetCommandLine(Value, EBuildTargetType::Unknown); },
 				.GetDefaultValue = EmptyString,
 				.IsEnabled = ForRun,
 				.Validation = FValidation({ELauncherProfileValidationErrors::MalformedLaunchCommandLine}),
 			}
 		);
+
+
+
+
+		static const struct
+		{
+			EBuildTargetType TargetType;
+			FText Label;
+		}
+		PerTargetTypeCmdLine[] =
+		{
+			{ EBuildTargetType::Game,    LOCTEXT("CommandLineLabelGame",   "Game Command Line")   },
+			{ EBuildTargetType::Client,  LOCTEXT("CommandLineLabelClient", "Client Command Line") },
+			{ EBuildTargetType::Server,  LOCTEXT("CommandLineLabelServer", "Server Command Line") },
+			{ EBuildTargetType::Editor,  LOCTEXT("CommandLineLabelEditor", "Editor Command Line") },
+		};
+
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(PerTargetTypeCmdLine); Index++)
+		{
+			EBuildTargetType TargetType = PerTargetTypeCmdLine[Index].TargetType;
+
+			HeadingNode.AddString(  PerTargetTypeCmdLine[Index].Label, // cannot use .AddCommandLineString at the moment because extensions can cache state so all + menus only affect common command line for now
+				{
+					.GetValue = [this, TargetType]()				{ return GetCommandLine(TargetType); },
+					.SetValue = [this, TargetType](FString Value)	{ SetCommandLine(Value, TargetType); },
+					.GetDefaultValue = EmptyString,
+					.IsVisible = [this, TargetType]()				{ return HasAdvancedPlatformTargets() && CachedBuildTargetTypes.Contains(TargetType); },
+					.IsEnabled = ForRun,
+				}
+			);
+
+		}
 	}
 
 
@@ -579,10 +635,15 @@ namespace ProjectLauncher
 				Profile->AddCustomError(TEXT("Validation_ZenNeedsIoStore"), LOCTEXT("Error_ZenNeedsIoStore", "Zen Workflows require IoStore to be enabled in your project's Packaging Settings. It cannot be overridden in a profile"));
 			}
 			
-			if (!Model->GetProjectSettings(Profile).bAllowRemoteNetworkService && !Model->IsHostPlatform(Profile))
+			if (!Model->GetProjectSettings(Profile).bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(Profile))
 			{
 				Profile->AddCustomError(TEXT("Validation_ZenNeedsRemotePermission"), LOCTEXT("Error_ZenNeedsRemotePermission", "Zen Workflows for remote devices need [Zen.AutoLaunch]:AllowRemoteNetworkService=true. It cannot be overridden in a profile"));
 			}
+		}
+
+		if (CachedBuildTargetTypes.Contains(EBuildTargetType::Game) && CachedBuildTargetTypes.Contains(EBuildTargetType::Client))
+		{
+			Profile->AddCustomError(TEXT("Validation_GameAndClientTargetsDisallowed"), LOCTEXT("Error_NoGameAndClient", "Cannot specify Game and Client targets to be built together"));
 		}
 	}
 
@@ -626,20 +687,55 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::CacheArchitectures()
 	{
-		CachedArchitectures.Reset();
+		CachedBuildTargetArchitectures.Reset();
+		CachedBuildTargetArchitectures.Add(EBuildTargetType::Game);
+		CachedBuildTargetArchitectures.Add(EBuildTargetType::Client);
+		CachedBuildTargetArchitectures.Add(EBuildTargetType::Server);
+		CachedBuildTargetArchitectures.Add(EBuildTargetType::Editor);
 
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(Profile);
-		if (PlatformInfo != nullptr)
+		// gather all architecures for each target type
+		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : Model->GetPlatformInfos(Profile))
 		{
 			const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformInfo->IniPlatformName);
 			if (TargetPlatform)
 			{
-				TargetPlatform->GetPossibleArchitectures(CachedArchitectures);
-				if (CachedArchitectures.Num() > 0)
+				TArray<FString> PossibleArchitectures;
+				TargetPlatform->GetPossibleArchitectures(PossibleArchitectures);
+
+				for (const FString& PossibleArchitecture : PossibleArchitectures)
 				{
-					CachedArchitectures.Insert(FString(), 0); // empty string for "project default" option
+					CachedBuildTargetArchitectures[PlatformInfo->PlatformType].AddUnique(PossibleArchitecture);
 				}
 			}
+		}
+
+		// insert an empty string at the top of the list for "project default" if there are any architectures
+		auto InsertProjectDefault = []( TArray<FString>& Architectures )
+		{
+			if (Architectures.Num() > 0)
+			{
+				Architectures.Insert(FString(), 0);
+			}
+		};
+		InsertProjectDefault( CachedBuildTargetArchitectures[EBuildTargetType::Game] );
+		InsertProjectDefault( CachedBuildTargetArchitectures[EBuildTargetType::Client] );
+		InsertProjectDefault( CachedBuildTargetArchitectures[EBuildTargetType::Server] );
+		InsertProjectDefault( CachedBuildTargetArchitectures[EBuildTargetType::Editor] );
+	}
+
+	void FGenericProfileTreeBuilder::CacheBuildTargets()
+	{
+		CachedBuildTargetTypes.Reset();
+
+		TArray<FTargetInfo> TargetInfos = Model->GetBuildTargetInfos(Profile);
+		for (const FTargetInfo& TargetInfo : TargetInfos)
+		{
+			CachedBuildTargetTypes.Add(TargetInfo.Type);
+		}
+
+		if (bHasAdvancedPlatformTargets && PlatformCombo.IsValid())
+		{
+			PlatformCombo->RefreshPlatformsList();
 		}
 	}
 
@@ -657,22 +753,24 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::SetSelectedPlatforms( TArray<FString> SelectedPlatforms )
 	{
-		Profile->ClearCookedPlatforms();
-
-		if (bUseFriendlyBuildTargetSelection)
+		if (bHasAdvancedPlatformTargets)
 		{
-			FTargetInfo BuildTargetInfo = Model->GetBuildTargetInfo(GetBuildTarget(), GetProjectPath());
-
+			Profile->ClearCookedPlatforms();
 			for (const FString& Platform : SelectedPlatforms)
 			{
-				Profile->AddCookedPlatform( FModel::GetBuildTargetPlatformName(Platform, BuildTargetInfo));
+				Profile->AddCookedPlatform(Platform);
 			}
 		}
 		else
 		{
+			Profile->ClearCookedPlatforms();
+
+			FString BuildTarget = (GetBuildTargets().Num() > 0) ? GetBuildTargets()[0] : FString();
+			FTargetInfo BuildTargetInfo = Model->GetBuildTargetInfo(BuildTarget, GetProjectPath());
+
 			for (const FString& Platform : SelectedPlatforms)
 			{
-				Profile->AddCookedPlatform(Platform);
+				Profile->AddCookedPlatform( FModel::GetBuildTargetPlatformName(Platform, BuildTargetInfo));
 			}
 		}
 
@@ -682,9 +780,14 @@ namespace ProjectLauncher
 			Profile->SetDefaultDeployPlatform(FName(*DeployPlatform));
 		}
 
+		ValidateArchitectures();
+
 		OnPropertyChanged();
 
-		DeployDeviceListView->OnSelectedPlatformChanged();
+		if (DeployDeviceListView)
+		{
+			DeployDeviceListView->OnSelectedPlatformChanged();
+		}
 
 		CacheArchitectures();
 	}
@@ -693,16 +796,16 @@ namespace ProjectLauncher
 	{
 		TArray<FString> Platforms;
 
-		if (bUseFriendlyBuildTargetSelection)
+		if (bHasAdvancedPlatformTargets)
+		{
+			Platforms = Profile->GetCookedPlatforms();
+		}
+		else
 		{
 			for (const FString& Platform : Profile->GetCookedPlatforms())
 			{
 				Platforms.Add(FModel::GetPlatformNameWithFlavor(Platform));
 			}
-		}
-		else
-		{
-			Platforms = Profile->GetCookedPlatforms();
 		}
 
 		return MoveTemp(Platforms);
@@ -719,7 +822,7 @@ namespace ProjectLauncher
 		Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 		Profile->SetProjectPath(ProjectPath);
 
-		if (bUseFriendlyBuildTargetSelection && ProfileType != EProfileType::Basic )
+		if (ProfileType != EProfileType::Basic )
 		{
 			Model->UpdateCookedPlatformsFromBuildTarget(Profile);
 		}
@@ -735,70 +838,62 @@ namespace ProjectLauncher
 	}
 
 
-	FString FGenericProfileTreeBuilder::GetBuildTarget() const
+	TArray<FString> FGenericProfileTreeBuilder::GetBuildTargets() const
 	{
 		if (ProfileType == EProfileType::Basic)
 		{
+			check(!bHasAdvancedPlatformTargets);
 			if (Profile->HasBuildTargetSpecified())
 			{
-				return Profile->GetBuildTarget();
+				return Profile->GetBuildTargets();
 			}
 			else
 			{
-				return Model->GetProfileManager()->GetBuildTarget();
+				return TArray<FString>{Model->GetProfileManager()->GetBuildTarget()};
 			}
 		}
 		else
 		{
-			return Profile->GetBuildTarget();
+			return Profile->GetBuildTargets();
 		}
 	}
-
-	void FGenericProfileTreeBuilder::SetBuildTarget(FString BuildTarget)
+		
+	void FGenericProfileTreeBuilder::SetBuildTargets( TArray<FString> BuildTargets)
 	{
-		Profile->SetBuildTargetSpecified(!BuildTarget.IsEmpty());
-		Profile->SetBuildTarget(BuildTarget);
-	
-		if (ProfileType == EProfileType::Basic )
+		Profile->ClearBuildTargets();
+		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
 		{
-			Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile);
+			Profile->SetBuildTargetSpecified(false);
 		}
-		else if (bUseFriendlyBuildTargetSelection)
+		else
 		{
-			Model->UpdateCookedPlatformsFromBuildTarget(Profile);
-		}
+			Profile->SetBuildTargetSpecified(true);
 
-		CachedBuildTargetType = Model->GetBuildTargetInfo(Profile).Type;
-		OnPropertyChanged();
-	}
-
-	TArray<EBuildTargetType> FGenericProfileTreeBuilder::GetSupportedBuildTargetTypes() const
-	{
-		TArray<EBuildTargetType> Result;
-
-		if (Profile->GetCookedPlatforms().Num() > 0)
-		{
-			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(Profile->GetCookedPlatforms()[0]));
-			if (PlatformInfo)
+			for (const FString& BuildTarget : BuildTargets)
 			{
-				if (bUseFriendlyBuildTargetSelection)
-				{
-					Result.Add(PlatformInfo->VanillaInfo->PlatformType);
+				Profile->AddBuildTarget(BuildTarget);
+			}
+		}
+		CacheBuildTargets();
 
-					for (const PlatformInfo::FTargetPlatformInfo* PlatformFlavorInfo : PlatformInfo->VanillaInfo->Flavors)
-					{
-						Result.AddUnique(PlatformFlavorInfo->PlatformType);
-					}
-				}
-				else
-				{
-					Result.Add(PlatformInfo->PlatformType);
-				}
+
+		if (!bHasAdvancedPlatformTargets)
+		{
+			if (ProfileType == EProfileType::Basic )
+			{
+				Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile);
+			}
+			else
+			{
+				Model->UpdateCookedPlatformsFromBuildTarget(Profile);
 			}
 		}
 
-		return MoveTemp(Result);
+		ValidateArchitectures();
+
+		OnPropertyChanged();
 	}
+
 
 	void FGenericProfileTreeBuilder::SetBuildConfiguration(EBuildConfiguration BuildConfiguration)
 	{
@@ -858,7 +953,7 @@ namespace ProjectLauncher
 	
 		// cannot launch via Zen if we're targeting a remote device and Zen isn't accepting external connections
 		if ((InContentScheme == EContentScheme::ZenStreaming || InContentScheme == EContentScheme::ZenPakStreaming) 
-			&& !ProjectSettings.bAllowRemoteNetworkService && !Model->IsHostPlatform(Profile))
+			&& !ProjectSettings.bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(Profile))
 		{
 			OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
 			return false;
@@ -869,20 +964,34 @@ namespace ProjectLauncher
 
 
 
-	FString FGenericProfileTreeBuilder::GetCommandLine() const
+	FString FGenericProfileTreeBuilder::GetCommandLine(EBuildTargetType BuildTarget) const
 	{
-		// get unified command line from these two fields. the first is presented in "Build" for old Project Launcher, and the latter is presented in "Launch" for old Project Launcher)
-		// when we save back to the profile, this will be stored just in the "Build" one for clarity (because multiple roles are not supported in old or new project launcher)
-		FString CommandLine = Profile->GetAdditionalCommandLineParameters().TrimStartAndEnd() + TEXT(" ") + Profile->GetDefaultLaunchRole()->GetUATCommandLine().TrimStartAndEnd();
-		CommandLine.TrimStartAndEndInline();
+		if (BuildTarget == EBuildTargetType::Unknown)
+		{
+			// get unified command line from these two fields. the first is presented in "Build" for old Project Launcher, and the latter is presented in "Launch" for old Project Launcher)
+			// when we save back to the profile, this will be stored just in the "Build" one for clarity (because multiple roles are not supported in old or new project launcher)
+			FString CommandLine = Profile->GetAdditionalCommandLineParameters().TrimStartAndEnd() + TEXT(" ") + Profile->GetDefaultLaunchRole()->GetUATCommandLine().TrimStartAndEnd();
+			CommandLine.TrimStartAndEndInline();
 
-		return CommandLine;
+			return CommandLine;
+		}
+		else
+		{
+			return Profile->GetAdditionalTargetCommandLineParameters(BuildTarget).TrimStartAndEnd();
+		}
 	}
 
-	void FGenericProfileTreeBuilder::SetCommandLine( const FString& NewCommandLine )
+	void FGenericProfileTreeBuilder::SetCommandLine( const FString& NewCommandLine, EBuildTargetType BuildTarget )
 	{
-		Profile->SetAdditionalCommandLineParameters(NewCommandLine);
-		Profile->GetDefaultLaunchRole()->SetCommandLine(TEXT(""));
+		if (BuildTarget == EBuildTargetType::Unknown)
+		{
+			Profile->SetAdditionalCommandLineParameters(NewCommandLine);
+			Profile->GetDefaultLaunchRole()->SetCommandLine(TEXT(""));
+		}
+		else
+		{
+			Profile->SetAdditionalTargetCommandLineParameters(NewCommandLine, BuildTarget);
+		}
 		OnPropertyChanged();
 	}
 
@@ -1001,7 +1110,7 @@ namespace ProjectLauncher
 			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceID);
 		}
 
-		if (ProfileType == EProfileType::Basic) // @fixme: should this be done for custom profiles too?
+		if (ProfileType == EProfileType::Basic)
 		{
 			Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile);
 		}
@@ -1065,7 +1174,10 @@ namespace ProjectLauncher
 
 		OnPropertyChanged();
 
-		DeployDeviceListView->RefreshDeviceList();
+		if (DeployDeviceListView)
+		{
+			DeployDeviceListView->RefreshDeviceList();
+		}
 	}
 
 
@@ -1123,42 +1235,44 @@ namespace ProjectLauncher
 		return (InProfile->GetBuildMode() == ELauncherProfileBuildModes::Build);
 	}
 
-	void FGenericProfileTreeBuilder::SetArchitecture( FString Architecture )
+	void FGenericProfileTreeBuilder::SetArchitecture( FString Architecture, EBuildTargetType BuildTargetType )
 	{
-		// clear existing architectures
-		TArray<FString> Empty;
-		Profile->SetServerArchitectures(Empty);
-		Profile->SetEditorArchitectures(Empty);
-		Profile->SetClientArchitectures(Empty);
-
-		// set new single architecture
+		// Project Launcher only supports launching for one architecture at a time at the moment
+		TArray<FString> Architectures;
 		if (!Architecture.IsEmpty())
 		{
-			TArray<FString> Single;
-			Single.Add(Architecture);
+			Architectures.Add(Architecture);
+		}
 
-			switch (CachedBuildTargetType)
-			{
-				case EBuildTargetType::Server: Profile->SetServerArchitectures(Single); break;
-				case EBuildTargetType::Editor: Profile->SetEditorArchitectures(Single); break;
-				default:                       Profile->SetClientArchitectures(Single); break;
-			}
+		// update the architecture
+		if (BuildTargetType == EBuildTargetType::Game || BuildTargetType == EBuildTargetType::Client)
+		{
+			Profile->SetClientArchitectures(Architectures);
+		}
+		else if (BuildTargetType == EBuildTargetType::Server)
+		{
+			Profile->SetServerArchitectures(Architectures);
+		}
+		else if (BuildTargetType == EBuildTargetType::Editor)
+		{
+			Profile->SetEditorArchitectures(Architectures);
 		}
 
 		OnPropertyChanged();
 	}
 
-	FString FGenericProfileTreeBuilder::GetArchitecture() const
+	FString FGenericProfileTreeBuilder::GetArchitecture(EBuildTargetType BuildTargetType) const
 	{
+		// read current architectures
 		TArray<FString> Architectures;
-
-		switch (CachedBuildTargetType)
+		switch (BuildTargetType)
 		{
 			case EBuildTargetType::Server: Architectures = Profile->GetServerArchitectures(); break;
 			case EBuildTargetType::Editor: Architectures = Profile->GetEditorArchitectures(); break;
 			default:                       Architectures = Profile->GetClientArchitectures(); break;
 		}
 
+		// Project Launcher only supports launching for one architecture at a time at the moment
 		return (Architectures.Num() > 0) ? Architectures[0] : FString();
 	}
 
@@ -1168,7 +1282,7 @@ namespace ProjectLauncher
 		{
 			return LOCTEXT("DefaultArchName", "Project Default");
 		}
-		else if (Architecture == FPlatformMisc::GetHostArchitecture() && Model->IsHostPlatform(Profile))
+		else if (Architecture == FPlatformMisc::GetHostArchitecture())
 		{
 			return FText::Format(LOCTEXT("HostArchLabel", "{0} (this platform)"), FText::FromString(Architecture) );
 		}
@@ -1178,6 +1292,25 @@ namespace ProjectLauncher
 		}
 	}
 
+	void FGenericProfileTreeBuilder::ValidateArchitectures()
+	{
+		CacheArchitectures();
+
+		// if the current build targets don't support architectures, remove the
+
+		if (CachedBuildTargetArchitectures[EBuildTargetType::Game].Num() == 0 && CachedBuildTargetArchitectures[EBuildTargetType::Client].Num() == 0)
+		{
+			Profile->SetClientArchitectures(TArray<FString>());
+		}
+		if (CachedBuildTargetArchitectures[EBuildTargetType::Server].Num() == 0)
+		{
+			Profile->SetServerArchitectures(TArray<FString>());
+		}
+		if (CachedBuildTargetArchitectures[EBuildTargetType::Editor].Num() == 0)
+		{
+			Profile->SetEditorArchitectures(TArray<FString>());
+		}
+	}
 
 
 	void FGenericProfileTreeBuilder::SetDeployToDevice( bool bDeployToDevice )
@@ -1247,6 +1380,62 @@ namespace ProjectLauncher
 			return MakeShared<FString>();
 		}
 	}
+
+
+	void FGenericProfileTreeBuilder::SetHasAdvancedPlatformTargets( bool bEnable )
+	{
+		if (bHasAdvancedPlatformTargets && !bEnable)
+		{
+			if (Profile->GetCookedPlatforms().Num() > 1 || Profile->GetBuildTargets().Num() > 1)
+			{
+				FText MessageText = LOCTEXT("ClearAdvancedPlatformTargets", "You have multiple platform/targets selected - are you sure you want to go back to single platform/target??");
+				TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
+					.Title(ProjectLauncherText)
+					.Message(MessageText)
+					.Buttons({SMessageDialog::FButton(LOCTEXT("YES","Yes")), SMessageDialog::FButton(LOCTEXT("NO","No"))})
+				;
+				if (Dialog->ShowModal() != 0)
+				{
+					return;
+				}
+			}
+
+			bHasAdvancedPlatformTargets = bEnable;
+
+			if (Profile->GetBuildTargets().Num() > 1)
+			{
+				FString BuildTarget = Profile->GetBuildTargets()[0];
+				Profile->ClearBuildTargets();
+				Profile->AddBuildTarget(BuildTarget);
+
+			}
+			Model->UpdateCookedPlatformsFromBuildTarget(Profile);
+
+			if (Profile->GetCookedPlatforms().Num() > 0)
+			{
+				TArray<FString> Platforms{Profile->GetCookedPlatforms()[0]};
+				SetSelectedPlatforms(Platforms);
+			}
+
+			CacheBuildTargets();
+		}
+		else
+		{
+			bHasAdvancedPlatformTargets = bEnable;
+			OnPropertyChanged();
+		}
+
+		if (PlatformCombo)
+		{
+			PlatformCombo->RefreshPlatformsList();
+		}
+	}
+
+	bool FGenericProfileTreeBuilder::HasAdvancedPlatformTargets() const
+	{
+		return bHasAdvancedPlatformTargets;
+	}
+
 
 }
 

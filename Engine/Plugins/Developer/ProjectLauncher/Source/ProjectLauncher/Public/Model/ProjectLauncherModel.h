@@ -25,6 +25,8 @@ struct FTargetInfo;
 
 namespace ProjectLauncher
 {
+	extern const FText ProjectLauncherText;
+
 	/* Defines how content is stored and deployed for a profile */
 	enum class EContentScheme : uint8
 	{
@@ -111,8 +113,6 @@ namespace ProjectLauncher
 	/* Delegate fired when the selected platform changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSelectedPlatformChanged)
 
-
-	extern bool bUseFriendlyBuildTargetSelection;
 
 	/*
 	 * This class contains a selection of helper functions and the current profile state
@@ -215,16 +215,22 @@ namespace ProjectLauncher
 		}
 
 		/* Get platform info for a profile or platform name */
+		UE_DEPRECATED(5.8, "Use GetPlatformInfos")
 		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
 		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
+		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfos(const ILauncherProfilePtr& Profile);
 
 		/* Returns true if profile or platform name refers to host platform */
+		UE_DEPRECATED(5.8, "No longer in use. IsUsingRemotePlatform may be of use")
 		static UE_API bool IsHostPlatform(const ILauncherProfilePtr& Profile);
 		static UE_API bool IsHostPlatform(FName PlatformName);
+		static UE_API bool IsUsingRemotePlatform(const ILauncherProfilePtr& Profile);
 
 		/* Get build target info for a project path or profile */
 		UE_API FTargetInfo GetBuildTargetInfo(FString BuildTargetName, const FString& ProjectPath);
+		UE_DEPRECATED(5.8, "Use GetBuildTargetInfos")
 		UE_API FTargetInfo GetBuildTargetInfo(const ILauncherProfileRef& Profile);
+		UE_API TArray<FTargetInfo> GetBuildTargetInfos(const ILauncherProfileRef& Profile);
 
 		/* Get a device proxy for a profile */
 		static UE_API TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
@@ -276,7 +282,7 @@ namespace ProjectLauncher
 		UE_API void ReadProjectSettingsFromConfig(FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult);
 
 		/* Modify launch command lines to inject extension variables */
-		UE_API void OnModifyLaunchCommandLine(const ILauncherProfileRef& InProfile, FString& InOutCommandLine);
+		UE_API void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, EBuildTargetType InBuildTargetType, FString& InOutCommandLine );
 		UE_API void OnModifyAutomatedTestCommandLine(const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine);
 
 		/* Get map paths for a project, caching results */

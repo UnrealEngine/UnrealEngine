@@ -391,7 +391,7 @@ void SCustomLaunchLaunchPanel::HandleOutputReceived(const FString& InMessage)
 	{
 		Verbosity = ELogVerbosity::Fatal;
 	}
-	else if ( InMessage.Contains(TEXT("Error:"), ESearchCase::IgnoreCase) )
+	else if ( InMessage.Contains(TEXT("Error:"), ESearchCase::IgnoreCase) || InMessage.StartsWith(TEXT("Result: Failed "), ESearchCase::IgnoreCase ) )
 	{
 		Verbosity = ELogVerbosity::Error;
 	}
@@ -434,8 +434,9 @@ const FSlateBrush* SCustomLaunchLaunchPanel::GetProfileImage() const
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
 	if (LauncherProfile != nullptr)
 	{
-		const PlatformInfo::FTargetPlatformInfo* PlatformInfo = Model->GetPlatformInfo(LauncherProfile);
-		return FProjectLauncherStyle::GetProfileBrushForPlatform(PlatformInfo, EPlatformIconSize::Large);
+		// @todo: should there be a dedicated icon for multi-platform?
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfos(LauncherProfile);
+		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 
 	return FStyleDefaults::GetNoBrush();
@@ -502,14 +503,14 @@ FText SCustomLaunchLaunchPanel::GetProfileTargetName() const
 	ILauncherProfilePtr LauncherProfile = GetLauncherProfile();
 	if (LauncherProfile != nullptr)
 	{
-		FString BuildTarget = LauncherProfile->GetBuildTarget();
-		if (BuildTarget.IsEmpty())
+		TArray<FString> BuildTargets = LauncherProfile->GetBuildTargets();
+		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
 		{
 			return LOCTEXT("DefaultTargetName", "Target Default");
 		}
 		else
 		{
-			return FText::FromString(BuildTarget);
+			return FText::FromString(FString::Join(BuildTargets, TEXT(", ")));
 		}
 	}
 

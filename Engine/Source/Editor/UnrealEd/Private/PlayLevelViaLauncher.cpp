@@ -292,7 +292,8 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		const FTargetInfo* TargetInfo = GetDefault<UPlatformsMenuSettings>()->GetLaunchOnTargetInfo();
 		if (TargetInfo != nullptr)
 		{
-			LauncherProfile->SetBuildTarget(TargetInfo->Name);
+			LauncherProfile->ClearBuildTargets();
+			LauncherProfile->AddBuildTarget(TargetInfo->Name);
 			LauncherProfile->SetBuildTargetSpecified(true);
 		}
 	}

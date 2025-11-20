@@ -26,6 +26,7 @@ public:
 
 	static const FSlateBrush* GetBrushForTask(ILauncherTaskPtr Task);
 	static const FSlateBrush* GetProfileBrushForPlatform(const PlatformInfo::FTargetPlatformInfo* PlatformInfo, EPlatformIconSize IconSize);
+	static const FSlateBrush* GetProfileBrushForPlatforms(TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos, EPlatformIconSize IconSize);
 
 private:
 	static TSharedPtr<FSlateStyleSet> StyleSet;	
