@@ -854,6 +854,7 @@ namespace UE::Mutable::Private
         {
         public:
             TMap<const ASTOp*, FImageDesc> m_results;
+			bool bIsFormatFromImageParameter = false;
         };
 
         //!

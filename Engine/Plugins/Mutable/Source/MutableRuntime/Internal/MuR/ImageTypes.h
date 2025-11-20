@@ -78,8 +78,8 @@ namespace UE::Mutable::Private
 		{
 		}
 
-		FImageDesc(const FImageSize& InSize, EImageFormat InFormat, uint8 InLods)
-			: m_size(InSize), m_format(InFormat), m_lods(InLods) 
+		FImageDesc(const FImageSize& InSize, EImageFormat InFormat, EImageFormat InFormatIfAlpha, uint8 InLods)
+			: m_size(InSize), m_format(InFormat), FormatIfAlpha(InFormatIfAlpha), m_lods(InLods)
 		{
 		}
 
@@ -88,6 +88,9 @@ namespace UE::Mutable::Private
 
 		/** */
 		EImageFormat m_format = EImageFormat::None;
+
+		/** */
+		EImageFormat FormatIfAlpha = EImageFormat::None;
 
 		/** Levels of detail (mipmaps) */
 		uint8 m_lods = 0;
@@ -98,6 +101,7 @@ namespace UE::Mutable::Private
 			return
 				m_size == Other.m_size && 
 				m_format == Other.m_format && 
+				FormatIfAlpha == Other.FormatIfAlpha &&
 				m_lods == Other.m_lods;
 		}
 	};

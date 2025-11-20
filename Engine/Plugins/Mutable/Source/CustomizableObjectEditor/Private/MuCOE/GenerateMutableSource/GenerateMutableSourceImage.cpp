@@ -66,6 +66,11 @@
 #include "MuT/NodeImageParameterConvert.h"
 #include "MuT/NodeScalarConstant.h"
 
+#include "Interfaces/ITextureFormat.h"
+#include "Interfaces/ITextureFormatModule.h"
+#include "Interfaces/ITextureFormatManagerModule.h"
+#include "MuT/UnrealPixelFormatOverride.h"
+
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ResizeTextureByNumMips(const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>& ImageConstant, int32 MipsToSkip)
@@ -175,23 +180,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameterConvert> ImagePassthroughConvertNode = new UE::Mutable::Private::NodeImageParameterConvert();
 			ImagePassthroughConvertNode->ImageParameter = ImageParameterNode;
-			
-			// Force the same format that the default texture if any.
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = new UE::Mutable::Private::NodeImageFormat();
-			// \TODO: Take it from default?
-			//if (TypedNodeParam->DefaultValue)
-			//{
-			//	FormatNode->SetFormat(UE::Mutable::Private::EImageFormat::RGBA_UByte);
-			//}
-			//else
-			{
-				// Force an "easy format" on the texture.
-				FormatNode->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-			}
-			FormatNode->Source = ImagePassthroughConvertNode;
 
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
-			ResizeNode->Base = FormatNode;
+			ResizeNode->Base = ImagePassthroughConvertNode;
 			ResizeNode->bRelative = false;
 
 			FUintVector2 TextureSize(TypedNodeParam->TextureSizeX, TypedNodeParam->TextureSizeY);
@@ -221,7 +212,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			ResizeNode->SizeX = TextureSize.X;
 			ResizeNode->SizeY = TextureSize.Y;
 
-			Result = ResizeNode;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> ImageFormat = GenerateMutableImageFormat(ResizeNode, TypedNodeParam->ReferenceValue, GenerationContext, TypedNodeParam);
+			
+			// Set expected image formats in game
+			ImagePassthroughConvertNode->ImageDescriptor.m_format = ImageFormat->Format;
+			ImagePassthroughConvertNode->ImageDescriptor.FormatIfAlpha = ImageFormat->FormatIfAlpha;
+
+			Result = ImageFormat;
 		}
 	}
 
@@ -1330,6 +1327,141 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 	GenerationContext.GeneratedNodes.Add(ParameterNode);
 	
 	return Result;
+}
+
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutableImageFormat(
+	const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>& InSource,
+	const UTexture2D* ReferenceTexture,
+	const FMutableGraphGenerationContext& GenerationContext,
+	const UCustomizableObjectNode* Node)
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> ImageFormat = new UE::Mutable::Private::NodeImageFormat();
+	ImageFormat->Source = InSource.get();
+	ImageFormat->SetMessageContext(Node);
+
+	// Use an "easy format" as the default value.
+	ImageFormat->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
+
+	if (ReferenceTexture)
+	{
+		TArray<TArray<FTextureBuildSettings>> BuildSettingsPerFormatPerLayer;
+		if (GenerationContext.CompilationContext->Options.TargetPlatform)
+		{
+			ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.CompilationContext->Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
+
+			bool bIsServerOnly = GenerationContext.CompilationContext->Options.TargetPlatform->IsServerOnly();
+			// Suppress the message for server only platforms. Images are discarded is ServerOnly. 
+			if (!bIsServerOnly && BuildSettingsPerFormatPerLayer.IsEmpty())
+			{
+				const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, RGBA_UByte will be used instead."),
+					*GenerationContext.GetObjectName(),
+					*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
+					*ReferenceTexture->GetName());
+				const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
+				GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
+				UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+			}
+			else if (BuildSettingsPerFormatPerLayer.Num() > 1)
+			{
+				const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the image format of texture [%s] has multiple target formats. Only one will be used.."),
+					*GenerationContext.GetObjectName(),
+					*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
+					*ReferenceTexture->GetName());
+				const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
+				GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
+				UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+			}
+		}
+
+		if (BuildSettingsPerFormatPerLayer.IsValidIndex(0) && BuildSettingsPerFormatPerLayer[0].IsValidIndex(0))
+		{
+			const TArray<FTextureBuildSettings>& BuildSettingsPerLayer = BuildSettingsPerFormatPerLayer[0];
+
+			if (GenerationContext.CompilationContext->Options.TextureCompression != ECustomizableObjectTextureCompression::None)
+			{
+				static ITextureFormatManagerModule* TextureFormatManager = nullptr;
+				if (!TextureFormatManager)
+				{
+					TextureFormatManager = &FModuleManager::LoadModuleChecked<ITextureFormatManagerModule>("TextureFormat");
+					check(TextureFormatManager);
+				}
+
+				EPixelFormat UnrealTargetPlatformFormat = EPixelFormat::PF_Unknown;
+				EPixelFormat UnrealTargetPlatformFormatAlpha = EPixelFormat::PF_Unknown;
+
+				if (ensure(TextureFormatManager))
+				{
+					const ITextureFormat* TextureFormat = TextureFormatManager->FindTextureFormat(BuildSettingsPerLayer[0].TextureFormatName);
+					if (ensure(TextureFormat))
+					{
+						UnrealTargetPlatformFormat = TextureFormat->GetEncodedPixelFormat(BuildSettingsPerLayer[0], false);
+						UnrealTargetPlatformFormatAlpha = TextureFormat->GetEncodedPixelFormat(BuildSettingsPerLayer[0], true);
+					}
+				}
+
+				// \TODO: The QualityFix filter is used while the internal mutable runtime compression doesn't provide enough quality for some large block formats.
+				UE::Mutable::Private::EImageFormat MutableFormat = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormat, false));
+				UE::Mutable::Private::EImageFormat MutableFormatIfAlpha = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormatAlpha, true));
+
+				// Temp hack to enable RG->LA 
+				if (GenerationContext.CompilationContext->Options.TargetPlatform)
+				{
+					bool bUseLA = GenerationContext.CompilationContext->Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
+					if (bUseLA)
+					{
+						// We'll have to trust the reference texture because the actual internal settings are opaque.
+						// See GetQualityFormat in TextureFormatASTC.cpp to understand how it works, but it depends on some inaccessible texture name constants like this:
+						//bool bIsNormalMapFormat = TextureFormatName == GTextureFormatNameASTC_NormalAG ||
+						//		TextureFormatName == GTextureFormatNameASTC_NormalRG ||
+						//		TextureFormatName == GTextureFormatNameASTC_NormalLA ||
+						//		TextureFormatName == GTextureFormatNameASTC_NormalRG_Precise;
+						bool bIsNormalMapFormat = ReferenceTexture->IsNormalMap();
+
+						if (bIsNormalMapFormat)
+						{
+							// Insert a channel swizzle
+							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> Swizzle = new UE::Mutable::Private::NodeImageSwizzle;
+							Swizzle->SetFormat(UE::Mutable::Private::EImageFormat::RGBA_UByte);
+							Swizzle->Sources[0] = InSource;
+							Swizzle->Sources[1] = InSource;
+							Swizzle->Sources[2] = InSource;
+							Swizzle->Sources[3] = InSource;
+							Swizzle->SourceChannels[0] = 0;
+							Swizzle->SourceChannels[1] = 0;
+							Swizzle->SourceChannels[2] = 0;
+							Swizzle->SourceChannels[3] = 1;
+
+							ImageFormat->Source = Swizzle;
+						}
+					}
+				}
+
+				// Unsupported format: look for something generic
+				if (MutableFormat == UE::Mutable::Private::EImageFormat::None)
+				{
+					const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormat);
+					const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
+					GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
+					UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+					MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
+				}
+				if (MutableFormatIfAlpha == UE::Mutable::Private::EImageFormat::None)
+				{
+					const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormatAlpha);
+					const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
+					GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
+					UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
+					MutableFormatIfAlpha = UE::Mutable::Private::EImageFormat::RGBA_UByte;
+				}
+
+				ImageFormat->Format = MutableFormat;
+				ImageFormat->FormatIfAlpha = MutableFormatIfAlpha;
+			}
+		}
+	}
+
+	return ImageFormat;
 }
 
 

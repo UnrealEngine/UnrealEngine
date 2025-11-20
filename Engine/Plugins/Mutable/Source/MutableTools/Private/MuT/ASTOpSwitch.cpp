@@ -299,12 +299,14 @@ namespace UE::Mutable::Private
 		bool bSameFormat = true;
 		bool bSameLods = true;
 		bool bFirst = true;
+		bool bIsFormatFromImageParameter = false;
 
 		if (Default)
 		{
 			FImageDesc ChildDesc = Default->GetImageDesc(bReturnBestOption, Context);
 			Candidate = ChildDesc;
 			bFirst = false;
+			bIsFormatFromImageParameter = Context->bIsFormatFromImageParameter;
 		}
 
 		for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
@@ -312,6 +314,8 @@ namespace UE::Mutable::Private
 			if (Cases[CaseIndex].Branch)
 			{
 				FImageDesc ChildDesc = Cases[CaseIndex].Branch->GetImageDesc(bReturnBestOption, Context);
+				bIsFormatFromImageParameter = bIsFormatFromImageParameter || Context->bIsFormatFromImageParameter;
+
 				if (bFirst)
 				{
 					Candidate = ChildDesc;
@@ -321,11 +325,13 @@ namespace UE::Mutable::Private
 				{
 					bSameSize = bSameSize && (Candidate.m_size == ChildDesc.m_size);
 					bSameFormat = bSameFormat && (Candidate.m_format == ChildDesc.m_format);
+					bSameFormat = bSameFormat && (Candidate.FormatIfAlpha == ChildDesc.FormatIfAlpha);
 					bSameLods = bSameLods && (Candidate.m_lods == ChildDesc.m_lods);
 
 					if (bReturnBestOption)
 					{
 						Candidate.m_format = GetMostGenericFormat(Candidate.m_format, ChildDesc.m_format);
+						Candidate.FormatIfAlpha = GetMostGenericFormat(Candidate.FormatIfAlpha, ChildDesc.FormatIfAlpha);
 
 						// Return the biggest size
 						Candidate.m_size[0] = FMath::Max(Candidate.m_size[0], ChildDesc.m_size[0]);
@@ -342,6 +348,7 @@ namespace UE::Mutable::Private
 		if (!bSameFormat && !bReturnBestOption)
 		{
 			Result.m_format = EImageFormat::None;
+			Result.FormatIfAlpha = EImageFormat::None;
 		}
 
 		if (!bSameSize && !bReturnBestOption)
@@ -354,11 +361,11 @@ namespace UE::Mutable::Private
 			Result.m_lods = 0;
 		}
 
+		// Format overriden by current op.
+		Context->bIsFormatFromImageParameter = bIsFormatFromImageParameter;
+
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}

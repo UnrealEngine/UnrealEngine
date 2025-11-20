@@ -312,16 +312,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFromMaterialParameter> TextureNode = new UE::Mutable::Private::NodeImageFromMaterialParameter();
 					TextureNode->ImageParameterName = GenerationContext.CurrentMaterialBreakParameter.ParameterName;
 
-					// Force the same format that the default texture if any.
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = new UE::Mutable::Private::NodeImageFormat();
-
-					// Force an "easy format" on the texture.
-					FormatNode->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-					FormatNode->Source = TextureNode;
-
 					// Resize image node.
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
-					ResizeNode->Base = FormatNode;
+					ResizeNode->Base = TextureNode;
 					ResizeNode->bRelative = false;
 
 					UE::Mutable::Private::FImageSize TextureSize(1);
@@ -341,7 +334,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					ResizeNode->SizeX = TextureSize.X;
 					ResizeNode->SizeY = TextureSize.Y;
 
-					MaterialNode->ImageParameterNodes.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString(), ResizeNode);
+					// Force the same format that the default texture if any.
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = GenerateMutableImageFormat(ResizeNode, ReferenceTexture, GenerationContext, Node);
+
+					MaterialNode->ImageParameterNodes.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString(), FormatNode);
 
 					break;
 				}

@@ -32,7 +32,8 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpImageParameterConvert* Other = static_cast<const ASTOpImageParameterConvert*>(&OtherUntyped);
 			return Type == Other->Type &&
-				ImageParameter == Other->ImageParameter;
+				ImageParameter == Other->ImageParameter &&
+				ImageDescriptor == Other->ImageDescriptor;
 		}
 		
 		return false;
@@ -44,6 +45,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpImageParameterConvert> New = new ASTOpImageParameterConvert();
 		New->Type = Type;
 		New->ImageParameter =  ASTChild(New, MapChild(ImageParameter.child()));
+		New->ImageDescriptor = ImageDescriptor;
 
 		return New;
 	}
@@ -84,8 +86,13 @@ namespace UE::Mutable::Private
 	}
 
 	
-	FImageDesc ASTOpImageParameterConvert::GetImageDesc(bool, FGetImageDescContext*) const
+	FImageDesc ASTOpImageParameterConvert::GetImageDesc(bool, FGetImageDescContext* Context) const
 	{
-		return ImageParameter->GetImageDesc();
+		if (Context)
+		{
+			Context->bIsFormatFromImageParameter = true;
+		}
+
+		return ImageDescriptor;
 	}
 }

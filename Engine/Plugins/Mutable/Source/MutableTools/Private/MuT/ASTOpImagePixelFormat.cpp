@@ -107,11 +107,14 @@ namespace UE::Mutable::Private
 	{
 		UE::Mutable::Private::Ptr<ASTOp> NewOp;
 
-		// Skip this operation if the source op format is already the one we want.
+		// Skip this operation if the source op format if fixed and is already the one we want.
 		if (Source)
 		{
-			FImageDesc SourceDesc = Source->GetImageDesc();
-			if (SourceDesc.m_format==Format)
+			FGetImageDescContext Context;
+			FImageDesc SourceDesc = Source->GetImageDesc(false, &Context);
+
+			const bool bIsFixedFormat = SourceDesc.m_format == SourceDesc.FormatIfAlpha || SourceDesc.FormatIfAlpha == EImageFormat::None;
+			if (!Context.bIsFormatFromImageParameter && bIsFixedFormat && SourceDesc.m_format == Format)
 			{
 				NewOp = Source.child();
 			}
@@ -271,8 +274,7 @@ namespace UE::Mutable::Private
 			res = Source.child()->GetImageDesc(returnBestOption, context);
 		}
 
-		if (FormatIfAlpha != EImageFormat::None
-			&&
+		if (FormatIfAlpha != EImageFormat::None &&
 			GetImageFormatData(res.m_format).Channels > 3)
 		{
 			res.m_format = FormatIfAlpha;
@@ -280,15 +282,24 @@ namespace UE::Mutable::Private
 		else
 		{
 			res.m_format = Format;
+			check(res.m_format != EImageFormat::None);
 		}
-		check(res.m_format != EImageFormat::None);
 
+		if (FormatIfAlpha != EImageFormat::None &&
+			res.FormatIfAlpha != EImageFormat::None)
+		{
+			res.FormatIfAlpha = FormatIfAlpha;
+		}
+		else
+		{
+			res.FormatIfAlpha = EImageFormat::None;
+		}
+
+		// Format overriden by current op.
+		context->bIsFormatFromImageParameter = false;
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		context->m_results.Add(this, res);
 
 		return res;
 	}

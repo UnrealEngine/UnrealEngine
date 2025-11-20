@@ -170,20 +170,20 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	FImageDesc ASTOpImageRasterMesh::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const 
+	FImageDesc ASTOpImageRasterMesh::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
 	{
-		FImageDesc res;
+		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -193,19 +193,16 @@ namespace UE::Mutable::Private
 		// Actual work
 		if (image)
 		{
-			res = image->GetImageDesc( returnBestOption, context);
-			res.m_size[0] = SizeX;
-			res.m_size[1] = SizeY;
+			Result = image->GetImageDesc( returnBestOption, Context);
+			Result.m_size[0] = SizeX;
+			Result.m_size[1] = SizeY;
 		}
 
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		Context->m_results.Add(this, Result);
 
-		return res;
+		return Result;
 	}
 
 

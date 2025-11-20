@@ -587,9 +587,6 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> GenerateImageFormat(Ptr<ASTOp>, EImageFormat);
 
 		/** */
-		Ptr<ASTOp> GenerateImageUncompressed(Ptr<ASTOp>);
-
-		/** */
 		Ptr<ASTOp> GenerateImageSize(Ptr<ASTOp>, UE::Math::TIntVector2<int32>);
 
 		/** Evaluate if the image to generate is big enough to be split in separate operations and tiled afterwards. */

@@ -426,12 +426,14 @@ namespace UE::Mutable::Private
 					&&
 					TypedBlend->SourceChannels[0]==3)
 				{
-					Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
-					nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
-					nop->blend = TypedBlend->Sources[0].child();
-					auto Desc = nop->blend->GetImageDesc(true);
-					check(Desc.m_format==EImageFormat::RGBA_UByte);
-					at = nop;					
+					const FImageDesc SourceImageDesc = TypedBlend->Sources[0]->GetImageDesc(true);
+					if (ensure(SourceImageDesc.m_format == EImageFormat::RGBA_UByte))
+					{
+						Ptr<ASTOpImageLayer> nop = UE::Mutable::Private::Clone<ASTOpImageLayer>(this);
+						nop->Flags = Flags | OP::ImageLayerArgs::FLAGS::F_BLENDED_RGB_FROM_ALPHA;
+						nop->blend = TypedBlend->Sources[0].child();
+						at = nop;
+					}
 				}
 			}
 		}

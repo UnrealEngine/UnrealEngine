@@ -277,7 +277,7 @@ FMutableGraphGenerationContext::FMutableGraphGenerationContext(const TSharedPtr<
 }
 
 
-FString FMutableGraphGenerationContext::GetObjectName()
+FString FMutableGraphGenerationContext::GetObjectName() const
 {
 	return CompilationContext->GetObjectName();
 }

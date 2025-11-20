@@ -20,6 +20,8 @@ namespace UE::Mutable::Private
 		EOpType Type = EOpType::IM_PARAMETER_CONVERT;
 
 		ASTChild ImageParameter;
+
+		FImageDesc ImageDescriptor;
 		
 		int32 LinkedParameterIndex = -1;
 

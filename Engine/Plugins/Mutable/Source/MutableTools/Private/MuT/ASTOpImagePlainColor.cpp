@@ -130,10 +130,7 @@ namespace UE::Mutable::Private
 		check(Result.m_format != EImageFormat::None);
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}

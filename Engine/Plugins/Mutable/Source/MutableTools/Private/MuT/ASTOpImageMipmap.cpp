@@ -186,20 +186,20 @@ namespace UE::Mutable::Private
 
 
 	//!
-	FImageDesc ASTOpImageMipmap::GetImageDesc(bool returnBestOption, FGetImageDescContext* context) const
+	FImageDesc ASTOpImageMipmap::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
 	{
-		FImageDesc res;
+		FImageDesc Result;
 
 		// Local context in case it is necessary
-		FGetImageDescContext localContext;
-		if (!context)
+		FGetImageDescContext LocalContext;
+		if (!Context)
 		{
-			context = &localContext;
+			Context = &LocalContext;
 		}
 		else
 		{
 			// Cached result?
-			FImageDesc* PtrValue = context->m_results.Find(this);
+			FImageDesc* PtrValue = Context->m_results.Find(this);
 			if (PtrValue)
 			{
 				return *PtrValue;
@@ -208,7 +208,7 @@ namespace UE::Mutable::Private
 
 		if (Source.child())
 		{
-			res = Source.child()->GetImageDesc(returnBestOption, context);
+			Result = Source.child()->GetImageDesc(returnBestOption, Context);
 		}
 
 		int mipLevels = Levels;
@@ -216,21 +216,17 @@ namespace UE::Mutable::Private
 		if (mipLevels == 0)
 		{
 			mipLevels = FMath::Max(
-				(int)ceilf(logf((float)res.m_size[0]) / logf(2.0f)),
-				(int)ceilf(logf((float)res.m_size[1]) / logf(2.0f))
+				(int)ceilf(logf((float)Result.m_size[0]) / logf(2.0f)),
+				(int)ceilf(logf((float)Result.m_size[1]) / logf(2.0f))
 			);
 		}
 
-		res.m_lods = FMath::Max(res.m_lods, (uint8)mipLevels);
-
+		Result.m_lods = FMath::Max(Result.m_lods, (uint8)mipLevels);
 
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		Context->m_results.Add(this, Result);
 
-		return res;
+		return Result;
 	}
 
 

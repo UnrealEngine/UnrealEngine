@@ -1049,11 +1049,11 @@ namespace UE::Mutable::Private
 			check(res.m_format != EImageFormat::None);
 		}
 
+		// Format overriden by current op.
+		context->bIsFormatFromImageParameter = false;
+
 		// Cache the result
-		if (context)
-		{
-			context->m_results.Add(this, res);
-		}
+		context->m_results.Add(this, res);
 
 		return res;
 	}

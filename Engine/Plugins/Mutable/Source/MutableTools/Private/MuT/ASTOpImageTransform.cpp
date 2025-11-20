@@ -165,6 +165,7 @@ namespace UE::Mutable::Private
 			Result = Base->GetImageDesc(bReturnBestOption, Context);
 			
 			Result.m_format = GetUncompressedFormat(Result.m_format); 
+			Result.FormatIfAlpha = GetUncompressedFormat(Result.FormatIfAlpha); 
 			Result.m_lods = 1;
 			
 			if (!(SizeX == 0 && SizeY == 0))
@@ -173,12 +174,11 @@ namespace UE::Mutable::Private
 			}
 		}
 
+		// Format overriden by current op.
+		Context->bIsFormatFromImageParameter = false;
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}

@@ -7,9 +7,6 @@
 #include "Engine/TextureLODSettings.h"
 #include "GPUSkinPublicDefs.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "Interfaces/ITextureFormat.h"
-#include "Interfaces/ITextureFormatModule.h"
-#include "Interfaces/ITextureFormatManagerModule.h"
 #include "Modules/ModuleManager.h"
 #include "TextureCompressorModule.h"
 #include "Materials/MaterialInstance.h"
@@ -57,7 +54,6 @@
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSurfaceVariation.h"
-#include "MuT/UnrealPixelFormatOverride.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -547,120 +543,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 								LastImage = CompositedImage;
 							}
 
-							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> FormatSource = LastImage;
-							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatImage = new UE::Mutable::Private::NodeImageFormat();
-							FormatImage->Source = LastImage.get();
-							FormatImage->Format = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-							FormatImage->SetMessageContext(Node);
-							LastImage = FormatImage;
-
-							TArray<TArray<FTextureBuildSettings>> BuildSettingsPerFormatPerLayer;
-							if (GenerationContext.CompilationContext->Options.TargetPlatform)
-							{
-								ReferenceTexture->GetTargetPlatformBuildSettings(GenerationContext.CompilationContext->Options.TargetPlatform, BuildSettingsPerFormatPerLayer);
-
-								bool bIsServerOnly = GenerationContext.CompilationContext->Options.TargetPlatform->IsServerOnly();
-								// Suppress the message for server only platforms. Images are discarded is ServerOnly. 
-								if (!bIsServerOnly && BuildSettingsPerFormatPerLayer.IsEmpty())
-								{
-									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the unsupported image format of texture [%s] is used, RGBA_UByte will be used instead."),
-										*GenerationContext.GetObjectName(),
-										*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
-										*ReferenceTexture->GetName());
-									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
-									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-									UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-								}
-								else if (BuildSettingsPerFormatPerLayer.Num() > 1)
-								{
-									const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] for platform [%s] the image format of texture [%s] has multiple target formats. Only one will be used.."),
-										*GenerationContext.GetObjectName(),
-										*GenerationContext.CompilationContext->Options.TargetPlatform->PlatformName(),
-										*ReferenceTexture->GetName());
-									const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
-									GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-									UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-								}
-							}
-
-							if (!BuildSettingsPerFormatPerLayer.IsEmpty())
-							{
-								const TArray<FTextureBuildSettings>& BuildSettingsPerLayer = BuildSettingsPerFormatPerLayer[0];
-
-								if (GenerationContext.CompilationContext->Options.TextureCompression!=ECustomizableObjectTextureCompression::None)
-								{
-									static ITextureFormatManagerModule* TextureFormatManager = nullptr;
-									if (!TextureFormatManager)
-									{
-										TextureFormatManager = &FModuleManager::LoadModuleChecked<ITextureFormatManagerModule>("TextureFormat");
-										check(TextureFormatManager);
-									}
-									const ITextureFormat* TextureFormat = TextureFormatManager->FindTextureFormat(BuildSettingsPerLayer[0].TextureFormatName);
-									check(TextureFormat);
-									EPixelFormat UnrealTargetPlatformFormat = TextureFormat->GetEncodedPixelFormat(BuildSettingsPerLayer[0], false);
-									EPixelFormat UnrealTargetPlatformFormatAlpha = TextureFormat->GetEncodedPixelFormat(BuildSettingsPerLayer[0], true);
-
-									// \TODO: The QualityFix filter is used while the internal mutable runtime compression doesn't provide enough quality for some large block formats.
-									UE::Mutable::Private::EImageFormat MutableFormat = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormat,false));
-									UE::Mutable::Private::EImageFormat MutableFormatIfAlpha = QualityAndPerformanceFix(UnrealToMutablePixelFormat(UnrealTargetPlatformFormatAlpha,true));
-
-									// Temp hack to enable RG->LA 
-									if (GenerationContext.CompilationContext->Options.TargetPlatform)
-									{
-										bool bUseLA = GenerationContext.CompilationContext->Options.TargetPlatform->SupportsFeature(ETargetPlatformFeatures::NormalmapLAEncodingMode);
-										if (bUseLA)
-										{
-											// We'll have to trust the reference texture because the actual internal settings are opaque.
-											// See GetQualityFormat in TextureFormatASTC.cpp to understand how it works, but it depends on some inaccessible texture name constants like this:
-											//bool bIsNormalMapFormat = TextureFormatName == GTextureFormatNameASTC_NormalAG ||
-											//		TextureFormatName == GTextureFormatNameASTC_NormalRG ||
-											//		TextureFormatName == GTextureFormatNameASTC_NormalLA ||
-											//		TextureFormatName == GTextureFormatNameASTC_NormalRG_Precise;
-											bool bIsNormalMapFormat = ReferenceTexture->IsNormalMap();
-
-											if (bIsNormalMapFormat)
-											{
-												// Insert a channel swizzle
-												UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwizzle> Swizzle = new UE::Mutable::Private::NodeImageSwizzle;
-												Swizzle->SetFormat( UE::Mutable::Private::EImageFormat::RGBA_UByte );
-												Swizzle->Sources[0] = FormatSource;
-												Swizzle->Sources[1] = FormatSource;
-												Swizzle->Sources[2] = FormatSource;
-												Swizzle->Sources[3] = FormatSource;
-												Swizzle->SourceChannels[0] = 0;
-												Swizzle->SourceChannels[1] = 0;
-												Swizzle->SourceChannels[2] = 0;
-												Swizzle->SourceChannels[3] = 1;
-
-												FormatImage->Source = Swizzle;
-											}
-										}
-									}
-
-									// Unsupported format: look for something generic
-									if (MutableFormat == UE::Mutable::Private::EImageFormat::None)
-									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormat );
-										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
-										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-										MutableFormat = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-									}
-									if (MutableFormatIfAlpha == UE::Mutable::Private::EImageFormat::None)
-									{
-										const FString ReplacedImageFormatMsg = FString::Printf(TEXT("In object [%s] the unsupported image format %d is used, RGBA_UByte will be used instead."), *GenerationContext.GetObjectName(), UnrealTargetPlatformFormatAlpha);
-										const FText ReplacedImageFormatText = FText::FromString(ReplacedImageFormatMsg);
-										GenerationContext.Log(ReplacedImageFormatText, Node, EMessageSeverity::Info);
-										UE_LOG(LogMutable, Log, TEXT("%s"), *ReplacedImageFormatMsg);
-										MutableFormatIfAlpha = UE::Mutable::Private::EImageFormat::RGBA_UByte;
-									}
-
-									FormatImage->Format = MutableFormat;
-									FormatImage->FormatIfAlpha = MutableFormatIfAlpha;
-								}
-							}
-
-							ImageNode = LastImage;
+							// Apply Image format on top of the image tree to propagate the format down
+							ImageNode = GenerateMutableImageFormat(LastImage, ReferenceTexture, GenerationContext, Node);
 						}
 
 						SurfNode->Images[ImageIndex].Image = ImageNode;

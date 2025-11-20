@@ -130,10 +130,7 @@ namespace UE::Mutable::Private
 		Result.m_size[1] = Size[1];
 
 		// Cache the result
-		if (Context)
-		{
-			Context->m_results.Add(this, Result);
-		}
+		Context->m_results.Add(this, Result);
 
 		return Result;
 	}

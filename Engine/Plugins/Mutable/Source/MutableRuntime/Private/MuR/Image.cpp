@@ -27,7 +27,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(NewImage)
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		const FImageDesc ImageDesc {FImageSize(uint16(SizeX), uint16(SizeY)), Format, static_cast<uint8>(Lods)};
+		const FImageDesc ImageDesc {FImageSize(uint16(SizeX), uint16(SizeY)), Format, EImageFormat::None, static_cast<uint8>(Lods)};
 		DataStorage.Init(ImageDesc, InitType);
 	}
 

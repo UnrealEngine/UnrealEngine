@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuR/Ptr.h"
+#include "MuR/ImageTypes.h"
 #include "MuT/Node.h"
 #include "MuT/NodeImageParameter.h"
 
@@ -15,6 +16,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 		Ptr<NodeImageParameter> ImageParameter;
+		FImageDesc ImageDescriptor;
 		
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

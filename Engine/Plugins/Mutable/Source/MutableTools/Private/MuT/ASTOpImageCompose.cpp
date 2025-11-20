@@ -117,20 +117,20 @@ void ASTOpImageCompose::Link( FProgram& program, FLinkerOptions*)
 }
 
 
-FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDescContext* context ) const
+FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDescContext* Context) const
 {
-    FImageDesc res;
+    FImageDesc Result;
 
     // Local context in case it is necessary
-    FGetImageDescContext localContext;
-    if (!context)
+    FGetImageDescContext LocalContext;
+    if (!Context)
     {
-      context = &localContext;
+		Context = &LocalContext;
     }
     else
     {
         // Cached result?
-		FImageDesc* PtrValue = context->m_results.Find(this);
+		FImageDesc* PtrValue = Context->m_results.Find(this);
 		if (PtrValue)
 		{
 			return *PtrValue;
@@ -140,22 +140,23 @@ FImageDesc ASTOpImageCompose::GetImageDesc( bool returnBestOption, FGetImageDesc
     // Actual work
     if (Base)
     {
-        res = Base->GetImageDesc( returnBestOption, context );
+		Result = Base->GetImageDesc( returnBestOption, Context);
     }
 
 	if (BlockImage)
 	{
-		FImageDesc BlockDesc = BlockImage->GetImageDesc(returnBestOption, context);
-		res.m_format = GetMostGenericFormat(res.m_format,BlockDesc.m_format);
+		FImageDesc BlockDesc = BlockImage->GetImageDesc(returnBestOption, Context);
+		Result.m_format = GetMostGenericFormat(Result.m_format,BlockDesc.m_format);
+		Result.FormatIfAlpha = GetMostGenericFormat(Result.FormatIfAlpha,BlockDesc.FormatIfAlpha);
 	}
+
+	// Format overriden by current op.
+	Context->bIsFormatFromImageParameter = false;
 
     // Cache th result
-    if (context)
-    {
-		context->m_results.Add(this, res);
-	}
+	Context->m_results.Add(this, Result);
 
-    return res;
+    return Result;
 }
 
 
@@ -269,7 +270,7 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpImageCompose::OptimiseSemantic(const FMode
 			{
 				UE::Mutable::Private::Ptr<ASTOpImagePixelFormat> Reformat = new ASTOpImagePixelFormat;
 				Reformat->Format = BaseDesc.m_format;
-				Reformat->FormatIfAlpha = EImageFormat::None;
+				Reformat->FormatIfAlpha = BaseDesc.FormatIfAlpha;
 				Reformat->Source = at;
 				at = Reformat;
 			}

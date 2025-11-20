@@ -253,7 +253,7 @@ namespace UE::Mutable::Private
 			// channel if not used.
 			// TODO: review this, probably the reference descriptor generation needs to check for alpha channels 
 			// as well.
-			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::None, pImage->GetLODCount());
+			ReferenceOp->ImageDesc = FImageDesc(pImage->GetSize(), EImageFormat::None, EImageFormat::None, pImage->GetLODCount());
 			Result.op = ReferenceOp;
 		}
 		else
@@ -855,14 +855,27 @@ namespace UE::Mutable::Private
 				GenerateImage(Options, BaseResult, Node->Sources[SourceIndex]);
                 Ptr<ASTOp> Source = BaseResult.op;
 
-				Source = GenerateImageUncompressed(Source);
-
 				if (!Source)
 				{
 					// TODO: Warn?
 					Source = GenerateMissingImageCode(TEXT("Swizzle channel"), EImageFormat::L_UByte, Node->GetMessageContext(), Options);
 				}
 
+				const FImageDesc SourceImageDesc = Source->GetImageDesc();
+
+				const bool bUseFormatWithAlpha = Node->SourceChannels[SourceIndex] == 3 && SourceImageDesc.FormatIfAlpha != EImageFormat::None;
+				const EImageFormat SourceFormat = bUseFormatWithAlpha  ? SourceImageDesc.FormatIfAlpha : SourceImageDesc.m_format;
+				const EImageFormat TargetFormat = GetUncompressedFormat(SourceFormat);
+
+				if (TargetFormat != SourceFormat)
+				{
+					// Generate uncompressed format
+					Ptr<ASTOpImagePixelFormat> FormatOp = new ASTOpImagePixelFormat();
+					FormatOp->Source = Source;
+					FormatOp->Format = TargetFormat;
+					Source = FormatOp;
+				}
+				
                 Ptr<ASTOp> SizedSource;
 				if (FirstValid && FirstValidDesc.m_size[0])
 				{
@@ -1946,6 +1959,7 @@ namespace UE::Mutable::Private
 		GenerateImage(InOptions, PassthroughImageResult, InNode->ImageParameter);
 
 		ReferenceConvert->ImageParameter = PassthroughImageResult.op;
+		ReferenceConvert->ImageDescriptor = InNode->ImageDescriptor;
 		
 		Result.op = ReferenceConvert;
 		Result.Parameter = PassthroughImageResult.Parameter;
@@ -2085,29 +2099,6 @@ namespace UE::Mutable::Private
             op->Source = Op;
             op->Format = InFormat;
 			Result = op;
-        }
-
-        return Result;
-    }
-
-
-    Ptr<ASTOp> CodeGenerator::GenerateImageUncompressed( Ptr<ASTOp> at )
-    {
-        Ptr<ASTOp> Result = at;
-
-        if (at)
-        {
-            EImageFormat sourceFormat = at->GetImageDesc().m_format;
-            EImageFormat targetFormat = GetUncompressedFormat( sourceFormat );
-
-            if ( targetFormat != sourceFormat )
-            {
-                // Generate the format change code
-                Ptr<ASTOpImagePixelFormat> op = new ASTOpImagePixelFormat();
-                op->Source = at;
-                op->Format = targetFormat;
-                Result = op;
-            }
         }
 
         return Result;

@@ -30,7 +30,7 @@ public:
 	
 private:
 	static inline const UE::Mutable::Private::FImageDesc DUMMY_IMAGE_DESC = 
-			UE::Mutable::Private::FImageDesc {UE::Mutable::Private::FImageSize(32, 32), UE::Mutable::Private::EImageFormat::RGBA_UByte, 1};
+			UE::Mutable::Private::FImageDesc {UE::Mutable::Private::FImageSize(32, 32), UE::Mutable::Private::EImageFormat::RGBA_UByte, UE::Mutable::Private::EImageFormat::RGBA_UByte, 1};
 
 	/** This will be called if an image Id has been requested by Mutable core but it has not been provided by any provider. */
 	static TSharedPtr<UE::Mutable::Private::FImage> CreateDummy();

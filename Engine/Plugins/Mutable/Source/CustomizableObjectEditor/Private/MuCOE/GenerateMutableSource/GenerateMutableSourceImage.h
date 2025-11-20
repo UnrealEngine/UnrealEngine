@@ -16,6 +16,7 @@ namespace UE::Mutable::Private
 {
 	class NodeImage;
 	class NodeImageParameter;
+	class NodeImageFormat;
 }
 
 
@@ -25,3 +26,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ResizeTextureByNumMip
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSourceImage(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, int32 ReferenceTextureSize);
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMutableSourceImageParameter(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> GenerateMutableImageFormat(
+	const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage>& InSource,
+	const UTexture2D* ReferenceTexture,
+	const FMutableGraphGenerationContext& GenerationContext,
+	const UCustomizableObjectNode* Node);

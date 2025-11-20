@@ -1761,6 +1761,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	AddOverrideMaterials,
 
+	TexutreParametersFormatFromReferenceTexture,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -2051,7 +2053,7 @@ public:
 
 #endif
 	
-	static constexpr int32 DerivedDataVersion = 0x059cf92d;
+	static constexpr int32 DerivedDataVersion = 0x5254e536;
 };
 
 #if WITH_EDITOR
