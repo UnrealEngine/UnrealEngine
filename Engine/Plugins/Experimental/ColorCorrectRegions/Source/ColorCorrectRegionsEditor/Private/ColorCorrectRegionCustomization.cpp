@@ -68,14 +68,6 @@ void FColorCorrectWindowDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 		}
 	}
 
-	// Add all Color Grading struct properties directly to the custom category
-	TSharedRef<IPropertyHandle> ColorGradingPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(AColorCorrectionRegion, ColorGradingSettings));
-	if (ColorGradingPropertyHandle.Get().IsValidHandle())
-	{
-		ColorGradingPropertyHandle->MarkHiddenByCustomization();
-		MoveColorGradingPropertiesToCategory(ColorGradingPropertyHandle, ColorGradingCategory);
-	}
-
 	// Sort categories
 	DetailBuilder.SortCategories([&](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap)
 	{
@@ -121,64 +113,6 @@ void FColorCorrectWindowDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 			Pair.Value->SetSortOrder(SortOrder);
 		}
 	});
-}
-
-void FColorCorrectWindowDetails::MoveColorGradingPropertiesToCategory(TSharedRef<IPropertyHandle> StructHandle, IDetailCategoryBuilder& RootCategory)
-{
-	// Map from color grading subproperties to the groups we want to assign them to
-	const TMap<FName, FName> ColorGradingGroupAssignments = {
-		{ GET_MEMBER_NAME_CHECKED(FColorGradingSettings, ShadowsMax), GET_MEMBER_NAME_CHECKED(FColorGradingSettings, Shadows) },
-		{ GET_MEMBER_NAME_CHECKED(FColorGradingSettings, HighlightsMin), GET_MEMBER_NAME_CHECKED(FColorGradingSettings, Highlights) },
-		{ GET_MEMBER_NAME_CHECKED(FColorGradingSettings, HighlightsMax), GET_MEMBER_NAME_CHECKED(FColorGradingSettings, Highlights) },
-	};
-
-	TMap<FName, IDetailGroup*> Groups;
-
-	uint32 NumColorGradingChildren = 0;
-	StructHandle->GetNumChildren(NumColorGradingChildren);
-	for (uint32 ColorGradingChildIndex = 0; ColorGradingChildIndex < NumColorGradingChildren; ++ColorGradingChildIndex)
-	{
-		TSharedPtr<IPropertyHandle> SubpropertyHandle = StructHandle->GetChildHandle(ColorGradingChildIndex);
-		FProperty* Subproperty = SubpropertyHandle->GetProperty();
-		const FName SubpropertyName = Subproperty->GetFName();
-
-		uint32 NumGroupChildren = 0;
-		SubpropertyHandle->GetNumChildren(NumGroupChildren);
-		if (NumGroupChildren > 0)
-		{
-			// Recreate the property as a group within the Color Grading category
-			IDetailGroup& NewGroup = RootCategory.AddGroup(SubpropertyName, Subproperty->GetDisplayNameText());
-			NewGroup.EnableReset(true);
-
-			Groups.Emplace(SubpropertyName, &NewGroup);
-
-			for (uint32 GroupChildIndex = 0; GroupChildIndex < NumGroupChildren; ++GroupChildIndex)
-			{
-				TSharedPtr<IPropertyHandle> GroupChildHandle = SubpropertyHandle->GetChildHandle(GroupChildIndex);
-				NewGroup.AddPropertyRow(GroupChildHandle.ToSharedRef());
-			}
-		}
-		else
-		{
-			// Try to assign the property to one of the color grading groups
-			bool bHasAssignedGroup = false;
-
-			if (const FName* AssignedGroupName = ColorGradingGroupAssignments.Find(SubpropertyName))
-			{
-				if (IDetailGroup** AssignedGroup = Groups.Find(*AssignedGroupName))
-				{
-					(*AssignedGroup)->AddPropertyRow(SubpropertyHandle.ToSharedRef());
-					bHasAssignedGroup = true;
-				}
-			}
-
-			// No group found, so just add it to the root color grading category
-			if (!bHasAssignedGroup)
-			{
-				RootCategory.AddProperty(SubpropertyHandle);
-			}
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE
