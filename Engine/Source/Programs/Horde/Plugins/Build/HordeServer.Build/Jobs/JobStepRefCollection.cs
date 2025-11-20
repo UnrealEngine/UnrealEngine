@@ -215,21 +215,27 @@ namespace HordeServer.Jobs
 		/// <inheritdoc/>
 		public async Task<List<IJobStepRef>> FindAsync(JobId jobId, JobStepBatchId batchId)
 		{
+			/* UE-354742 - Reviewing JobStepRef Emission
 			string prefix = $"^{jobId}:{batchId}:";
 			FilterDefinition<JobStepRef> filter = Builders<JobStepRef>.Filter.Regex(x => x.Id, new BsonRegularExpression(prefix));
 
 			List<JobStepRef> results = await _jobStepRefs.Find(filter).ToListAsync();
-			return results.Cast<IJobStepRef>().ToList();
+			*/
+			await ValueTask.CompletedTask;
+			return [];
 		}
 
 		/// <inheritdoc/>
 		public async Task<List<IJobStepRef>> FindAsync(JobId jobId)
 		{
+			/* UE-354742 - Reviewing JobStepRef Emission
 			string prefix = $"^{jobId}:";
 			FilterDefinition<JobStepRef> filter = Builders<JobStepRef>.Filter.Regex(x => x.Id, new BsonRegularExpression(prefix));
 
 			List<JobStepRef> results = await _jobStepRefs.Find(filter).ToListAsync();
-			return results.Cast<IJobStepRef>().ToList();
+			*/
+			await ValueTask.CompletedTask;
+			return [];
 		}
 
 		/// <inheritdoc/>
