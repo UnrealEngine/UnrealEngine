@@ -268,7 +268,9 @@ ENUM_CLASS_FLAGS(EIoHttpResponseFlags);
 class FIoHttpResponse
 {
 public:
-							FIoHttpResponse() = default;
+							FIoHttpResponse() = delete;
+							~FIoHttpResponse() = default;
+
 	inline					FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
 	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
 							FIoHttpResponse(EIoErrorCode InErrorCode, uint32 InStatusCode)
