@@ -2090,6 +2090,11 @@ namespace HordeServer.Jobs
 
 		private async Task UpdateRefStateAsync(IJob job, IGraph graph, IJobStepRefCollection jobStepRefCollection)
 		{
+			if(job == null)
+			{
+				return;
+			}
+
 			ICollection<JobStepRefId> jobStepRefSet;
 			ICollection<string> jobBatchSet = new HashSet<string>(job.Batches.Count);
 
