@@ -249,8 +249,3 @@ FBoundShaderStateRHIRef FMetalDynamicRHI::RHICreateBoundShaderState(
 	NOT_SUPPORTED("RHICreateBoundShaderState");
 	return nullptr;
 }
-
-FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary_RenderThread(class FRHICommandListImmediate& RHICmdList, EShaderPlatform Platform, FString FilePath, FString Name)
-{
-	return RHICreateShaderLibrary(Platform, FilePath, Name);
-}
