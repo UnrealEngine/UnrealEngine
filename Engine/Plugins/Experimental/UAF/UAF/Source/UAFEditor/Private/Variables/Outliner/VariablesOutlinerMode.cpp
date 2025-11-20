@@ -1856,14 +1856,6 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 		UAnimNextRigVMAsset* Asset = AssetItems[0]->SoftAsset.LoadSynchronous();
 		UniqueOuterEditorDatas.AddUnique(UncookedOnly::FUtils::GetEditorData(Asset));
 	}
-	
-	Selection.ForEachItem<FVariablesOutlinerEntryItem>([&EntriesToMove](const FVariablesOutlinerEntryItem& VariableItem)
-	{
-		if (UAnimNextVariableEntry* VariableEntry = VariableItem.WeakEntry.Get())
-		{
-			EntriesToMove.Add(VariableEntry);
-		}
-	});
 
 	// Prompt user for asset path
 	FString SaveObjectPath;
