@@ -26,7 +26,7 @@ static bool IsEncoderFFmpeg(const FString& InEncoderPath)
 	return EncoderFileName == TEXT("ffmpeg");
 }
 
-static FString GetFFprobePath(const FString& InEncoderPath)
+static FString GetFFprobePath(const FString& InEncoderPath) // Centralize this in 5.8 for use with CaptureExtractTimecode.cpp
 {
 	check(IsEncoderFFmpeg(InEncoderPath));
 

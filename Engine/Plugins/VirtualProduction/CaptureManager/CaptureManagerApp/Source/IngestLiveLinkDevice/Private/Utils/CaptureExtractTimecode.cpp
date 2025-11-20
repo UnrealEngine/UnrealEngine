@@ -77,9 +77,13 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 	if (Settings->bEnableThirdPartyEncoder)
 	{
 		FString EncoderPath = Settings->ThirdPartyEncoder.FilePath;
-		if (EncoderPath.EndsWith(TEXT("ffmpeg.exe")))
+		FString BinarySuffix;
+#if PLATFORM_WINDOWS
+		BinarySuffix = TEXT(".exe"); // Temporary means of resolving ffprobe binary for 5.7.2. Refactor in 5.8 to use common code with VideoDeviceThumbnailExtractor.cpp
+#endif
+		if (EncoderPath.EndsWith(TEXT("ffmpeg") + BinarySuffix))
 		{
-			EncoderPath.ReplaceInline(TEXT("ffmpeg.exe"), TEXT("ffprobe.exe"));
+			EncoderPath.ReplaceInline(*(TEXT("ffmpeg") + BinarySuffix), *(TEXT("ffprobe") + BinarySuffix));
 
 			if (FPaths::FileExists(EncoderPath))
 			{
