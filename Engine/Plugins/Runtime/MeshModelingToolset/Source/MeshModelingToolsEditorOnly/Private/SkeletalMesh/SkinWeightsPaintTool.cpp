@@ -636,7 +636,7 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 			TmpSourceCopy = PartialSubMesh.GetSubmesh();
 			// By default, submesh only have matching attributes enabled, so we need to explicitly copy the ones we need
 			FDynamicMeshAttributeSet* SourceAttributes = TmpSourceCopy.Attributes();
-			SourceAttributes->CopyBoneAttributes(*EditedMesh.Attributes());
+			SourceAttributes->CopyBoneAttributes(*SourceMeshOrig.Attributes());
 		}
 		else
 		{
