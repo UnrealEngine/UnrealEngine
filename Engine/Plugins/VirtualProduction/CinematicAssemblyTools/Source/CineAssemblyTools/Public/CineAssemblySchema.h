@@ -135,6 +135,10 @@ public:
 	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Data-Only"))
 	bool bIsDataOnly = false;
 
+	/** Hidden schemas will not appear in the UI when creating new Cine Assemblies. */
+	UPROPERTY(AssetRegistrySearchable, BlueprintReadWrite, EditAnywhere, Category = "Default", AdvancedDisplay, meta = (DisplayName = "Hidden"))
+	bool bIsHidden = false;
+
 	static CINEASSEMBLYTOOLS_API const FName SchemaGuidPropertyName;
 
 private:

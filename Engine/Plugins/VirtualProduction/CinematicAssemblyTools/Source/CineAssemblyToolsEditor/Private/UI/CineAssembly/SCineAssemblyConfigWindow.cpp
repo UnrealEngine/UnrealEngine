@@ -150,6 +150,17 @@ TSharedRef<SWidget> SCineAssemblyConfigWindow::MakeSchemaPanel()
 			OutAssets.Add(NoSchemaAssetData);
 		});
 
+	Config.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([NoSchemaAssetData](const FAssetData& AssetData) -> bool
+		{
+			const FName IsHiddenPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, bIsHidden);
+
+			bool bIsSchemaHidden = false;
+			AssetData.GetTagValue(IsHiddenPropertyName, bIsSchemaHidden);
+
+			// Filter out any schemas that should be hidden
+			return (AssetData == NoSchemaAssetData) ? false : bIsSchemaHidden;
+		});
+
 	Config.InitialAssetSelection = NoSchemaAssetData;
 
 	// The fake NoSchema asset should not display the normal asset tooltip, just a plain text-based tooltip describing what it is
