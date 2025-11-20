@@ -950,11 +950,6 @@ void StatelessConnectHandlerComponent::SetHandshakeFailureCallback(FHandshakeFai
 	HandshakeFailureCallback = MoveTemp(InHandshakeFailureFunc);
 }
 
-bool StatelessConnectHandlerComponent::SupportsParallelConnectionOutgoing() const
-{
-	return true;
-}
-
 void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 {
 	using namespace UE::Net;

@@ -30,8 +30,6 @@ public:
 
 	virtual int32 GetReservedPacketBits() const override;
 
-	virtual bool SupportsParallelConnectionOutgoing() const override;
-
 protected:
 	enum class ESteamAuthHandlerState : uint8
 	{

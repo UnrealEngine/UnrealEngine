@@ -16,9 +16,7 @@
 #include "PacketHandlerProfileConfig.h"
 
 #include "SocketSubsystem.h"
-#include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
-#include "Misc/TransactionallySafeRWLock.h"
 
 // @todo #JohnB: There is quite a lot of inefficient copying of packet data going on.
 //					Redo the whole packet parsing/modification pipeline.
@@ -40,10 +38,9 @@ FAutoConsoleVariableRef CVarNetPacketHandlerCRCDump(
 	GPacketHandlerCRCDump,
 	TEXT("Enables or disables dumping of packet CRC's for every HandlerComponent, Incoming and Outgoing, for debugging."));
 
-static FTransactionallySafeRWLock PacketHandlerTimeguardLock;
 static int32 GPacketHandlerTimeguardLimit = 20;
 static float GPacketHandlerTimeguardThresholdMS = 0.0f;
-static UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(bool, GPacketHandlerDiscardTimeguardMeasurement);
+bool GPacketHandlerDiscardTimeguardMeasurement = false;
 
 static FAutoConsoleVariableRef CVarNetPacketHandlerTimeguardThresholdMS(
 	TEXT("net.PacketHandlerTimeguardThresholdMS"),
@@ -57,54 +54,21 @@ static FAutoConsoleVariableRef CVarNetPacketHandlerTimeguardLimit(
 	ECVF_Default
 );
 
-namespace UE
-{
-	namespace Net
-	{
-		// GPacketHandlerDiscardTimeguardMeasurement is unique per-thread, but accessible from other
-		// compilation units, so it's exposed here.
-		void SetDiscardTimeguardMeasurement(const bool bShouldDiscard)
-		{
-			GPacketHandlerDiscardTimeguardMeasurement = bShouldDiscard;
-		}
-
-		bool GetDiscardTimeguardMeasurement()
-		{
-			return GPacketHandlerDiscardTimeguardMeasurement;
-		}
-
-		// GPacketHandlerTimeguardLimit can be accessed across threads to limit the total number of time guard warnings
-		// In cases where multiple threads go above the threshold simultaneously, it's possible to go above GPacketHandlerTimeguardLimit
-		// but after that frame no more warnings will be sent.
-		int32 GetTimeguardLimit()
-		{
-			UE::TReadScopeLock Lock(PacketHandlerTimeguardLock);
-			return GPacketHandlerTimeguardLimit;
-		}
-
-		void DecrementTimeguardLimit()
-		{
-			UE::TWriteScopeLock Lock(PacketHandlerTimeguardLock);
-			GPacketHandlerTimeguardLimit--;
-		}
-	}
-}
-
 // Lightweight time guard. Note: Threshold of 0 disables the timeguard
 #define NET_LIGHTWEIGHT_TIME_GUARD_BEGIN( Name, ThresholdMS ) \
 	double UE_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
-	uint64 UE_JOIN(__TimeGuard_StartCycles_, Name) = ( ThresholdMS > 0.0f && UE::Net::GetTimeguardLimit() > 0 ) ? FPlatformTime::Cycles64() : 0; \
-	UE::Net::SetDiscardTimeguardMeasurement(false);
+	uint64 UE_JOIN(__TimeGuard_StartCycles_, Name) = ( ThresholdMS > 0.0f && GPacketHandlerTimeguardLimit > 0 ) ? FPlatformTime::Cycles64() : 0; \
+	GPacketHandlerDiscardTimeguardMeasurement = false;
 
 #define NET_LIGHTWEIGHT_TIME_GUARD_END( Name, NameStringCode ) \
-	if ( UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0f && UE::Net::GetTimeguardLimit() > 0 && !UE::Net::GetDiscardTimeguardMeasurement() ) \
+	if ( UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0f && GPacketHandlerTimeguardLimit > 0 && !GPacketHandlerDiscardTimeguardMeasurement ) \
 	{\
 		double UE_JOIN(__TimeGuard_MSElapsed_,Name) = FPlatformTime::ToMilliseconds64( FPlatformTime::Cycles64() - UE_JOIN(__TimeGuard_StartCycles_,Name) ); \
 		if ( UE_JOIN(__TimeGuard_MSElapsed_,Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name) ) \
 		{ \
 			FString ReportName = NameStringCode; \
 			UE_LOG(PacketHandlerLog, Warning, TEXT("PacketHandler: %s - %s took %.2fms!"), TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
-			UE::Net::DecrementTimeguardLimit(); \
+			GPacketHandlerTimeguardLimit--; \
 		} \
 	}
 #else // UE_BUILD_SHIPPING
@@ -931,34 +895,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	return ReturnVal;
-}
-
-bool PacketHandler::CanRunHandlerComponentsOnParallelOutgoingConnections()
-{
-	bool bCanRunInParallel = true;
-	for (int32 i = 0; i < HandlerComponents.Num(); ++i)
-	{
-		if (HandlerComponents[i])
-		{
-			HandlerComponent& CurComponent = *HandlerComponents[i];
-			bCanRunInParallel &= CurComponent.SupportsParallelConnectionOutgoing();
-		}
-	}
-
-	return bCanRunInParallel;
-}
-
-void PacketHandler::LogHandlerComponentList()
-{
-	for (int32 i = 0; i < HandlerComponents.Num(); ++i)
-	{
-		if (HandlerComponents[i])
-		{
-			HandlerComponent& CurComponent = *HandlerComponents[i];
-
-			UE_LOG(PacketHandlerLog, Log, TEXT("Handler: %s SupportsParallel: %s"), *CurComponent.GetName().ToString(), CurComponent.SupportsParallelConnectionOutgoing() ? TEXT("TRUE") : TEXT("FALSE"));
-		}
-	}
 }
 
 void PacketHandler::ReplaceIncomingPacket(FBitReader& ReplacementPacket)

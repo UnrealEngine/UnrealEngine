@@ -447,11 +447,6 @@ void FSteamAuthHandlerComponent::SetComponentReady()
 	}
 }
 
-bool FSteamAuthHandlerComponent::SupportsParallelConnectionOutgoing() const
-{
-	return true;
-}
-
 /* Module handler */
 USteamAuthComponentModuleInterface::USteamAuthComponentModuleInterface(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

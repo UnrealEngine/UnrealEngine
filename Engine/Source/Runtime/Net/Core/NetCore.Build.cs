@@ -19,12 +19,5 @@ public class NetCore : ModuleRules
 		);
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
-
-		//Iris Parallel support requires Oodle to be threadsafe on the server
-		//So enable multithreading if not Client/Program and not disabled on the build command line 
-		if (!Target.bExcludeParallelIrisSupport && !(Target.Type == TargetType.Client || Target.Type == TargetType.Program))
-		{
-			PublicDefinitions.Add("NET_ANALYTICS_MULTITHREADING=1");
-		}
 	}
 }

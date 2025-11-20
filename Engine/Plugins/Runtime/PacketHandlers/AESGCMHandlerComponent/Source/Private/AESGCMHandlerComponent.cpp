@@ -398,8 +398,3 @@ void FAESGCMHandlerComponent::CountBytes(FArchive& Ar) const
 	}
 	*/
 }
-
-bool FAESGCMHandlerComponent::SupportsParallelConnectionOutgoing() const
-{
-	return true;
-}

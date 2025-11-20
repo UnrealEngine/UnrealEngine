@@ -167,14 +167,6 @@ public:
 	 */
 	ENGINE_API void SetHandshakeFailureCallback(FHandshakeFailureFunc&& InHandshakeFailureFunc);
 
-	/**
-	 * Whether or not this HandlerComponent supports running its Outgoing logic on multiple separate connections simultaneously.
-	 * Any accesses on a per-connection basis are safe, but writing to Global/NetDriver properties are not
-	 *
-	 * @return	Whether or not the above is supported
-	 */
-	virtual bool SupportsParallelConnectionOutgoing() const override;
-
 private:
 	/**
 	 * Constructs and sends the initial handshake packet, from the client to the server

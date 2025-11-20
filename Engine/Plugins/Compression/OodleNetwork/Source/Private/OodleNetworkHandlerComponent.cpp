@@ -1056,7 +1056,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 #if !UE_BUILD_SHIPPING
 							QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_InCaptureTime);
 							CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_InCaptureTime);
-							UE::Net::SetDiscardTimeguardMeasurement(true);
+							GPacketHandlerDiscardTimeguardMeasurement = true;
 #endif
 
 							InPacketLog->SerializePacket((void*)Packet.GetData(), DecompressedLength);
@@ -1126,7 +1126,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 #if !UE_BUILD_SHIPPING
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_InCaptureTime);
 					CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_InCaptureTime);
-					UE::Net::SetDiscardTimeguardMeasurement(true);
+					GPacketHandlerDiscardTimeguardMeasurement = true;
 #endif
 
 					InPacketLog->SerializePacket((void*)Packet.GetData(), SizeOfPacket);
@@ -1153,7 +1153,7 @@ void OodleNetworkHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits
 #if !UE_BUILD_SHIPPING
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_Oodle_OutCaptureTime);
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Oodle_OutCaptureTime);
-				UE::Net::SetDiscardTimeguardMeasurement(true);
+				GPacketHandlerDiscardTimeguardMeasurement = true;
 #endif
 
 				OutPacketLog->SerializePacket((void*)Packet.GetData(), SizeOfPacket);
@@ -1475,16 +1475,6 @@ void OodleNetworkHandlerComponent::NotifyAnalyticsProvider()
 	}
 
 	bOodleNetworkAnalytics = NetAnalyticsData.IsValid();
-}
-
-bool OodleNetworkHandlerComponent::SupportsParallelConnectionOutgoing() const
-{
-	//Use of NetAnalytics means that we need Multithreading support for this component to support parallel connections
-#if NET_ANALYTICS_MULTITHREADING
-	return true;
-#else
-	return false;
-#endif //NET_ANALYTICS_MULTITHREADING
 }
 
 #if !UE_BUILD_SHIPPING
