@@ -55,3 +55,18 @@ protected:
 
 	FMassEntityQuery EntityQuery;
 };
+
+UCLASS()
+class UMassUAFDestructor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+public:
+	UMassUAFDestructor();
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	FMassEntityQuery EntityQuery;
+};

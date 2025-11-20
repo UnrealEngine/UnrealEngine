@@ -139,3 +139,35 @@ void UMassAnimPoseDebugProcessor::Execute(FMassEntityManager& EntityManager, FMa
 		}
 	});*/
 }
+
+UMassUAFDestructor::UMassUAFDestructor()
+	: EntityQuery(*this)
+{
+	ObservedType = FMassUAFFragment::StaticStruct();
+	ObservedOperations = EMassObservedOperationFlags::Remove;
+	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
+	bRequiresGameThreadExecution = false;
+}
+
+void UMassUAFDestructor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FMassUAFFragment>(EMassFragmentAccess::ReadWrite);
+}
+
+void UMassUAFDestructor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	using namespace UE::UAF;
+	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+		{
+			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+
+			const int32 NumEntities = Context.GetNumEntities();
+			TArrayView<FMassUAFFragment> UAFFragmentList = Context.GetMutableFragmentView<FMassUAFFragment>();
+
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+			{
+				FMassUAFFragment& UAFFragment = UAFFragmentList[EntityIt];
+				UAFFragment.SystemReference.Reset();
+			}
+		});
+}

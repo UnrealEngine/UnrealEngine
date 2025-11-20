@@ -27,6 +27,7 @@ class UMassUAFProcessor;
 class UMassUAFInitializer;
 class UMeshEntityComponentImpl_Skinned;
 class UEntitySkeletonModifierStackImpl;
+class UMassUAFDestructor;
 
 namespace UE::UAF
 {
@@ -72,6 +73,7 @@ private:
 	friend FMassUAFFragment;
 	friend UMassUAFProcessor;
 	friend UMassUAFInitializer;
+	friend UMassUAFDestructor;
 
 	// Construct an owning handle to a system instance.
 	// Constructs a FAnimNextModuleInstance for use by worker threads.
