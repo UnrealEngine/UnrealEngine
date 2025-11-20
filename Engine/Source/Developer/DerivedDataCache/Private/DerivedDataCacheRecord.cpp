@@ -226,7 +226,8 @@ FOptionalCacheRecord FCacheRecord::Load(const FCbPackage& Attachments, const FCb
 		const FIoHash RawHash = ValueObject[ANSITEXTVIEW("RawHash")].AsHash();
 		if (const FCbAttachment* Attachment = Attachments.FindAttachment(RawHash))
 		{
-			if (const FCompressedBuffer& Compressed = Attachment->AsCompressedBinary())
+			const FCompressedBuffer& Compressed = Attachment->AsCompressedBinary();
+			if (Compressed.GetRawHash() == RawHash)
 			{
 				return FValueWithId(Id, Compressed);
 			}
