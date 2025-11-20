@@ -18,9 +18,11 @@
 #include "DatasmithUtils.h"
 #include "DatasmithVariantElements.h"
 #include "IDatasmithSceneElements.h"
+#ifdef NO_MONOLITHIC_BUILD
 #include "DatasmithParametricSurfaceData.h"
 
 #include "CADOptions.h"
+#endif
 #include "ExternalSourceModule.h"
 #include "SourceUri.h"
 #include "InterchangeCameraNode.h"
@@ -202,12 +204,14 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 	TSharedPtr<IDatasmithScene> DatasmithScene;
 	{
+#ifdef NO_MONOLITHIC_BUILD
 		TGuardValue<bool> EnableCADCache(CADLibrary::FImportParameters::bGEnableCADCache, true);
-
+#endif
 		if (GetSettings())
 		{
+#ifdef NO_MONOLITHIC_BUILD
 			CADLibrary::FImportParameters::bGEnableCADCache = true;
-
+#endif
 			const TSharedPtr<IDatasmithTranslator>& DatasmithTranslator = LoadedExternalSource->GetAssetTranslator();
 			if (DatasmithTranslator)
 			{
@@ -1063,6 +1067,7 @@ bool UInterchangeDatasmithTranslator::GetMeshDescription(const TSharedPtr<IDatas
 
 	if (DatasmithMeshPayload.LodMeshes.Num() > 0)
 	{
+#ifdef NO_MONOLITHIC_BUILD
 		for (UDatasmithAdditionalData* AdditionalData : DatasmithMeshPayload.AdditionalData)
 		{
 			if (UDatasmithParametricSurfaceData* ParametricSurfaceData = Cast<UDatasmithParametricSurfaceData>(AdditionalData))
@@ -1074,6 +1079,7 @@ bool UInterchangeDatasmithTranslator::GetMeshDescription(const TSharedPtr<IDatas
 				break;
 			}
 		}
+#endif
 
 		if (!FStaticMeshOperations::ValidateAndFixData(DatasmithMeshPayload.LodMeshes[0], MeshElement->GetName()))
 		{

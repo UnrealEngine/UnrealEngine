@@ -2,7 +2,7 @@
 	"FileVersion": 1,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "Datasmith Interchange",
+	"FriendlyName": "Interchange Datasmith",
 	"Description": "Interchange Importer for Datasmith.",
 	"Category": "Importers",
 	"CreatedBy": "Epic Games, Inc.",
@@ -38,7 +38,7 @@
 		},
 		{
 			"Name": "DatasmithCADImporter",
-			"Enabled": true,
+			"Enabled": false,
 			"SupportedTargetPlatforms": [
 				"Win64"
 			]

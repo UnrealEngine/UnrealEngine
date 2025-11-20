@@ -14,7 +14,9 @@
 
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#ifdef NO_MONOLITHIC_BUILD
 #include "DatasmithParametricSurfaceData.h"
+#endif
 
 void UInterchangeDatasmithStaticMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContainer* NodeContainer, const TArray<UInterchangeSourceData*>& InSourceDatas, const FString& ContentBasePath)
 {
@@ -133,6 +135,7 @@ void UInterchangeDatasmithStaticMeshPipeline::ApplyAdditionalData(const UInterch
 		return;
 	}
 
+#ifdef NO_MONOLITHIC_BUILD
 	if (const TObjectPtr<UDatasmithAdditionalData>* AdditionalDataPtr = StaticMeshDataNode->AdditionalDataMap.Find(MeshNodeUid))
 	{
 		if (UDatasmithParametricSurfaceData* AdditionalData = Cast<UDatasmithParametricSurfaceData>(AdditionalDataPtr->Get()))
@@ -168,5 +171,6 @@ void UInterchangeDatasmithStaticMeshPipeline::ApplyAdditionalData(const UInterch
 			}
 		}
 	}
+#endif
 #endif
 }
