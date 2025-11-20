@@ -89,6 +89,8 @@ namespace UE::ChaosMover::Utils
 
 	void FloorSweep_Internal(const FFloorSweepParams& Params, FFloorCheckResult& OutFloorResult, FWaterCheckResult& OutWaterResult)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverUtils_FloorSweep);
+
 		Chaos::EnsureIsInPhysicsThreadContext();
 
 		TArray<FHitResult> Hits;
@@ -162,6 +164,8 @@ namespace UE::ChaosMover::Utils
 
 	bool CapsuleOverlapTest_Internal(const FCapsuleOverlapTestParams& Params)
 	{
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverUtils_CapsuleOverlapTest);
+
 		Chaos::EnsureIsInPhysicsThreadContext();
 
 		TArray<FHitResult> Hits;
