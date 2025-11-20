@@ -4103,6 +4103,8 @@ FGraphEventRef FDynamicMeshElementContext::LaunchRenderThreadTask(FDynamicPrimit
 {
 	return FFunctionGraphTask::CreateAndDispatchWhenReady([this, PrimitiveIndexList = MoveTemp(PrimitiveIndexList)]
 	{
+		SCOPED_NAMED_EVENT(GatherDynamicMeshElements, FColor::Magenta);
+
 		for (FDynamicPrimitiveIndex PrimitiveIndex : PrimitiveIndexList.Primitives)
 		{
 			GatherDynamicMeshElementsForPrimitive(Primitives[PrimitiveIndex.Index], PrimitiveIndex.ViewMask);
@@ -4122,6 +4124,9 @@ UE::Tasks::FTask FDynamicMeshElementContext::LaunchAsyncTask(FDynamicPrimitiveIn
 	return Pipe.Launch(UE_SOURCE_LOCATION, [this, PrimitiveIndexQueue]
 	{
 		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+
+		SCOPED_NAMED_EVENT(GatherDynamicMeshElements, FColor::Magenta);
+
 		FDynamicPrimitiveIndex PrimitiveIndex;
 
 		while (PrimitiveIndexQueue->Pop(PrimitiveIndex))
@@ -4463,7 +4468,7 @@ void FVisibilityTaskData::LaunchVisibilityTasks(const UE::Tasks::FTask& BeginIni
 		if (ViewPackets.Num() == 1)
 		{
 			// When using a single view, dynamic mesh elements are pushed into a pipe that is executed on the render thread which allows for some overlap with compute relevance work.
-			DynamicMeshElements.CommandPipe = Allocator.Create<TCommandPipe<FDynamicPrimitiveIndexList>>(TEXT("GatherDynamicMeshElements"));
+			DynamicMeshElements.CommandPipe = Allocator.Create<TCommandPipe<FDynamicPrimitiveIndexList>>(TEXT("GatherDynamicMeshElementsPipe"));
 
 			DynamicMeshElements.CommandPipe->SetCommandFunction([this](FDynamicPrimitiveIndexList&& DynamicPrimitiveIndexList)
 			{

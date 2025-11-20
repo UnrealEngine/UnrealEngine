@@ -21,6 +21,7 @@
 class UGeometryCollection;
 class UGeometryCollectionComponent;
 struct FGeometryCollectionSection;
+struct FGeometryCollectionMeshElement;
 
 namespace Nanite
 {
@@ -172,6 +173,25 @@ protected:
 		}
 	}
 
+	TConstArrayView<FGeometryCollectionMeshElement> GetSectionArray(bool bUsesSubSections, bool bRemoveInternalFaces) const;
+
+	/** Sets up a FMeshBatch for a specific LOD and section. */
+	void GetMeshElement(
+		int32 LODIndex,
+		int32 SectionIndex,
+		const FGeometryCollectionMeshElement& Section,
+		const FVertexFactory* InVertexFactory,
+		FMaterialRenderProxy* MaterialProxy,
+		uint8 InDepthPriorityGroup,
+		FRHIUniformBuffer* UniformBuffer,
+		bool bWireframe,
+		bool bReverseCulling,
+		FMeshBatch& OutMeshBatch) const;
+
+	using FMaterialArrayType = TArray<FMaterialRenderProxy*, TInlineAllocator<32>>;
+
+	void GetSectionMaterialProxies(TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, FMaterialArrayType& OutMaterialProxies) const;
+
 #if RHI_RAYTRACING
 	void UpdatingRayTracingGeometry_RenderingThread(FRHICommandListBase& RHICmdList, TConstArrayView<FGeometryCollectionMeshElement> InSectionArray, bool bRayTracingGeometryPerSection);
 
@@ -289,6 +309,7 @@ public:
 		return (bEnableBoneSelection || bUsesSubSections) ? &HitProxyIdBuffer : nullptr;
  	}
 #endif
+	virtual void DrawStaticElements(FStaticPrimitiveDrawInterface* PDI) override;
 
 #if RHI_RAYTRACING
 	bool IsRayTracingRelevant() const override { return FGeometryCollectionSceneProxyBase::IsRayTracingRelevant(); }
