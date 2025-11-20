@@ -42,7 +42,7 @@ namespace UE::AvaPlayback::Utils::Private
 
 	static TAutoConsoleVariable<bool> CVarRuntimePrecacheRCReferencedAssetsMaterials(
 		TEXT("MotionDesignPlayback.RuntimePrecacheRemoteControlObjectMaterials"),
-		true,
+		false, // False by default to avoid the extra cost of having to try cache materials at runtime/playtime.
 		TEXT("Manually caches and waits for materials used by Remote Control referenced objects to be complete while preparing to start play.")
 	);
 }
@@ -266,7 +266,7 @@ namespace UE::AvaPlayback::Utils
 		return UE::Ava::FMaterialCacheHelper::Get().RequestCacheMaterials(InObject, InShaderProfile);
 	}
 
-	void FAsyncAssetLoader::ProcessLoadedObject(UObject* InObject)
+	void FAsyncAssetLoader::ProcessLoadedObject(UObject* InObject, FName InShaderProfile)
 	{
 		if (Private::CVarRuntimePrestreamRCReferencedAssets.GetValueOnGameThread())
 		{
@@ -278,7 +278,7 @@ namespace UE::AvaPlayback::Utils
 
 		if (Private::CVarRuntimePrecacheRCReferencedAssetsMaterials.GetValueOnGameThread())
 		{
-			if (CacheObjectMaterials(InObject, UAvaMaterialCacheSettings::DefaultRealtimeProfile))
+			if (CacheObjectMaterials(InObject, InShaderProfile))
 			{
 				PendingMaterialCompletionObjects.Add(InObject);
 			}
@@ -287,6 +287,8 @@ namespace UE::AvaPlayback::Utils
 
 	void FAsyncAssetLoader::BeginLoadingAssets(const TArray<FSoftObjectPath>& InAssetsToLoad)
 	{
+		const FName ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetRealtimeProfile();
+
 		for (const FSoftObjectPath& AssetToLoad : InAssetsToLoad)
 		{
 			if (PendingAssets.Contains(AssetToLoad))
@@ -299,20 +301,20 @@ namespace UE::AvaPlayback::Utils
 			if (ResolvedObject)
 			{
 				// Already loaded... but streamable objects could still require streaming in, or it could have materials to cache.
-				ProcessLoadedObject(ResolvedObject);
+				ProcessLoadedObject(ResolvedObject, ShaderProfile);
 				continue;
 			}
 
 			PendingAssets.Add(AssetToLoad);
 
-			AssetToLoad.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateSPLambda(this, [this](const FSoftObjectPath& InObjectPath, UObject* InLoadedObject)
+			AssetToLoad.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateSPLambda(this, [this, ShaderProfile](const FSoftObjectPath& InObjectPath, UObject* InLoadedObject)
 			{
 				PendingAssets.Remove(InObjectPath);
 				if (PendingAssets.IsEmpty())
 				{
 					OnLoadingCompleted.Broadcast();
 				}
-				ProcessLoadedObject(InLoadedObject);
+				ProcessLoadedObject(InLoadedObject, ShaderProfile);
 			}));
 		}
 	}

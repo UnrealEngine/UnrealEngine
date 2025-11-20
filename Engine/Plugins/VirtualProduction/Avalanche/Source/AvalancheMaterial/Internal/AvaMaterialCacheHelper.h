@@ -23,14 +23,6 @@ namespace UE::Ava
 /** Helper to cache materials over multiple frames */
 class FMaterialCacheHelper : public TSharedFromThis<FMaterialCacheHelper>, public FGCObject
 {
-	enum class EMaterialCacheStatus : uint8
-	{
-		/** Material is waiting to call CacheShaders */
-		Waiting,
-		/** Material called CacheShaders */
-		Caching,
-	};
-
 	struct FMaterialKey
 	{
 		/** Object key to the Material being cached */
@@ -50,16 +42,20 @@ class FMaterialCacheHelper : public TSharedFromThis<FMaterialCacheHelper>, publi
 
 	struct FObjectData
 	{
+		/** Shader profile to use for caching the material shaders */
+		FName ShaderProfile;
 		/** All the keys to the materials belonging to an object that are still incomplete */
 		TSet<FMaterialKey> IncompleteMaterialKeys;
+		/** List of subobjects that were pending completion and could not gather materials */
+		TSet<TObjectPtr<const UObject>> PendingSubobjects;
+		/** Time elapsed before checking pending subobjects */
+		float PendingSubobjectElapsedTime = 0.f;
 	};
 
 	struct FMaterialData
 	{
 		/** Material that is pending completion */
 		TObjectPtr<UMaterialInterface> Material;
-		/** Gives the status of cache */
-		EMaterialCacheStatus CacheStatus = EMaterialCacheStatus::Waiting;
 	};
 
 public:
@@ -91,6 +87,9 @@ public:
 	//~ End FGCObject
 
 private:
+	/** Returns true if the material is still being cached */
+	bool IsCachingMaterial(const FMaterialKey& InMaterialKey) const;
+
 	/** Resets the object and material map */
 	void Reset();
 
@@ -100,20 +99,14 @@ private:
 	/** Unregisters the tick function from being called every frame */
 	void UnregisterTick();
 
-	/**
-	 * Caches as many queued materials as the time budget allows, and updates the status of each material to 'caching'
-	 * It also removes any material that is fully complete.
-	 */
-	void ProcessMaterials();
+	/** Processes subobjects that did not have its materials gathered */
+	void ProcessPendingObjects();
 
-	/** Finds the shader profile matching the given name */
-	const FResolvedShaderProfile* FindShaderProfile(FName InShaderProfile) const;
+	/** Caches as many queued materials as the time budget allows */
+	void ProcessMaterialsPendingCache();
 
-	/** Caches the given material's shaders with the given shader profile. If not found, it will use the UMaterial::CacheShaders for compilation */
-	void CacheMaterial(TNotNull<UMaterialInterface*> InMaterial, FName InShaderProfile);
-
-	/** Determines whether the given material is complete */
-	bool IsMaterialComplete(TNotNull<UMaterialInterface*> InMaterial, FName InShaderProfile) const;
+	/** Checks the status on materials that are being cached, and removes from the map once they're complete */
+	void ProcessMaterialsCaching();
 
 	/** Removes the complete materials from the objects' IncompleteMaterials set */
 	void RemoveCompletedMaterials();
@@ -122,16 +115,22 @@ private:
 	void ProcessShadersCompiling();
 
 	/**
-	 * Gathers the material data for an object, or skips it if the object's materials have been gathered before.
+	 * Gathers the material data for an object
 	 * returns true if a material bridge was found for the object and visited its materials
 	 */
-	bool GatherMaterialData(const UObject* InObject, FName InShaderProfile);
+	bool GatherMaterialData(const UObject* InObject, FObjectData& InObjectData, FName InShaderProfile);
 
 	/** Objects that have already been gathered, mapped to the incomplete materials that were gathered for the object */
 	TMap<FObjectKey, FObjectData> Objects;
 
-	/** All the materials that have already been gathered and are pending completion. Once materials are complete, they're removed from this map */
-	TMap<FMaterialKey, FMaterialData> Materials;
+	/** All the materials that have been gathered and are pending to start caching their shaders. Once materials start caching, they're removed from this map and added to MaterialsCaching */
+	TMap<FMaterialKey, FMaterialData> MaterialsPendingCache;
+
+	/** All the materials that are caching. Once materials are complete, they're removed from this map */
+	TMap<FMaterialKey, FMaterialData> MaterialsCaching;
+
+	/** The delta time at the start of the tick */
+	float PreTickFrameDuration = 0.0;
 
 	/** Time when BeginFrame was called */
 	double BeginFrameTime = 0.0;

@@ -31,7 +31,7 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 {
 	static TAutoConsoleVariable<bool> CVarRuntimePrecacheShaders(
 		TEXT("MotionDesignPlayable.RuntimePrecacheShaders"),
-		true,
+		false, // False by default to avoid the extra cost of having to try cache materials at runtime/playtime.
 		TEXT("Caches any remaining shaders from materials pending completion found in the playable while preparing to start play.")
 	);
 
@@ -392,10 +392,10 @@ void UAvaPlayableLevelStreaming::UpdatePlayableStatus(ELevelStreamingState InNew
 
 bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaPlayableLevelStreaming::IsReadyToPlay)
-
-	using namespace UE::AvaMedia::LevelStreamingPlayable;
-
+	if (bCachingShaders)
+	{
+		return false;
+	}
 	for (const UAvaPlayableLevelStreaming* SubPlayable : SubPlayables)
 	{
 		if (SubPlayable && !SubPlayable->IsReadyToPlay())
@@ -403,27 +403,7 @@ bool UAvaPlayableLevelStreaming::IsReadyToPlay() const
 			return false;
 		}
 	}
-
-	if (!Private::CVarRuntimePrecacheShaders.GetValueOnGameThread())
-	{
-		// Not allowed to cache. Ready to play
-		return true;
-	}
-
-	if (!LevelStreaming)
-	{
-		return false;
-	}
-
-	const ULevel* const Level = LevelStreaming->GetLoadedLevel();
-	if (!Level)
-	{
-		return false;
-	}
-
-	// Check whether the compilation has finished
-	const bool bIsCachingShaders = CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultRealtimeProfile);
-	return !bIsCachingShaders;
+	return true;
 }
 
 IAvaSceneInterface* UAvaPlayableLevelStreaming::GetSceneInterface() const
@@ -522,16 +502,6 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 	LevelStreaming->SetShouldBeLoaded(true);
 	LevelStreaming->SetShouldBeVisible(bInInitiallyVisible);
 	return true;
-}
-
-bool UAvaPlayableLevelStreaming::CacheMaterials(TNotNull<const ULevel*> InLevel, FName InShaderProfile) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAvaPlayableLevelStreaming::CacheMaterials)
-
-	UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
-
-	MaterialCacheHelper.RequestCacheMaterials(InLevel, InShaderProfile);
-	return MaterialCacheHelper.IsCaching(InLevel);
 }
 
 void UAvaPlayableLevelStreaming::HandleTransitionEvent(UAvaPlayable* InPlayable, UAvaPlayableTransition* InTransition, EAvaPlayableTransitionEventFlags InTransitionFlags)
@@ -643,31 +613,48 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 		// Resolve the ava scene for the other operations.
 		ResolveScene(Level);
 
-		if (bCacheShadersOnLoad)
-		{
-			// If there was more than one material that required caching,
-			// kick off a ticker that incrementally caches materials,
-			// until there's no materials to cache and all shaders have completed compilation
-			// NOTE: This uses the default offline shader profile. The real time profile is used in UAvaPlayableLevelStreaming::IsReadyToPlay
-			if (CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultOfflineProfile))
-			{
-				bCachingShadersOnLoad = true;
+		FName ShaderProfile;
+		bool bShouldCacheShaders = false;
 
+		// Caching happens in two scenarios:
+		// - When the user has requested shaders to be cached on load and the level has just been loaded (not visible yet).
+		// - When the RuntimePrecacheShaders cvar is set to true and the level just became visible, prior to any transition logic starting, etc.
+		// Both scenarios can happen for one playable, and it's expected since these two states can be at completely different times.
+		// However, the shader profile will be different in these two scenarios
+		if (InNewState == ELevelStreamingState::LoadedNotVisible && bCacheShadersOnLoad)
+		{
+			ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetOfflineProfile();
+			bShouldCacheShaders = true;
+		}
+		else if (InNewState == ELevelStreamingState::LoadedVisible && UE::AvaMedia::LevelStreamingPlayable::Private::CVarRuntimePrecacheShaders.GetValueOnGameThread())
+		{
+			ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetRealtimeProfile();
+			bShouldCacheShaders = true;
+		}
+
+		// Cache materials for the level incrementally, only if not already caching shaders
+		if (bShouldCacheShaders && !bCachingShaders)
+		{
+			UE::Ava::FMaterialCacheHelper& MaterialCacheHelper = UE::Ava::FMaterialCacheHelper::Get();
+			MaterialCacheHelper.RequestCacheMaterials(Level, ShaderProfile);
+			bCachingShaders = MaterialCacheHelper.IsCaching(Level);
+
+			if (bCachingShaders)
+			{
 				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,
 					[this](float)
 					{
 						const ULevel* const Level = LevelStreaming ? LevelStreaming->GetLoadedLevel() : nullptr;
 						if (Level)
 						{
-							bCachingShadersOnLoad = CacheMaterials(Level, UAvaMaterialCacheSettings::DefaultOfflineProfile);
+							bCachingShaders = UE::Ava::FMaterialCacheHelper::Get().IsCaching(Level);
 						}
 						else
 						{
-							bCachingShadersOnLoad = false;
+							bCachingShaders = false;
 						}
-
 						// Continue ticking until caching shaders stops
-						return bCachingShadersOnLoad;
+						return bCachingShaders;
 					}));
 			}
 		}

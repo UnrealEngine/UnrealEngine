@@ -103,27 +103,41 @@ void UAvaMaterialCacheSettings::PostReloadConfig(FProperty* InPropertyThatWasLoa
 	ResolveShaderProfiles();
 }
 
+#if WITH_EDITOR
+void UAvaMaterialCacheSettings::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAvaMaterialCacheSettings, ShaderProfiles))
+	{
+		ResolveShaderProfiles();
+	}
+}
+#endif
+
 void UAvaMaterialCacheSettings::RegisterDefaultShaderProfile()
 {
 	const TArray<FAvaShaderCombination> DefaultShaderCombinations = UE::Ava::Private::MakeDefaultShaderCombinations();
 
 	ShaderProfiles.Add(
-		{ 
+		{
 			.ProfileName = UAvaMaterialCacheSettings::DefaultRealtimeProfile,
-			.bEnabled = true,
+			.ProfileType = EAvaShaderProfileType::Specific,
 			.ShaderCombinations = DefaultShaderCombinations,
 		});
 
 	ShaderProfiles.Add(
-		{ 
+		{
 			.ProfileName = UAvaMaterialCacheSettings::DefaultOfflineProfile,
-			.bEnabled = true,
+			.ProfileType = EAvaShaderProfileType::Specific,
 			.ShaderCombinations = DefaultShaderCombinations,
 		});
 }
 
 void UAvaMaterialCacheSettings::ResolveShaderProfiles()
 {
+	UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Resolving Shader Profiles"));
+
 	ResolvedShaderProfiles.Empty(ShaderProfiles.Num());
 
 	TMap<FName, FHashedName> HashedNames;
@@ -135,12 +149,6 @@ void UAvaMaterialCacheSettings::ResolveShaderProfiles()
 
 void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& InShaderProfile, TMap<FName, FHashedName>& InOutHashedNames)
 {
-	if (!InShaderProfile.bEnabled)
-	{
-		UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Shader Profile '%s' not resolved as it's not enabled."), *InShaderProfile.ProfileName.ToString());
-		return;
-	}
-
 	if (ResolvedShaderProfiles.Contains(InShaderProfile.ProfileName))
 	{
 		UE_LOG(LogAvaMaterialCache, Warning, TEXT("Shader Profile '%s' already exists. New entry will be ignored."), *InShaderProfile.ProfileName.ToString());
@@ -148,6 +156,7 @@ void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& In
 	}
 
 	UE::Ava::FResolvedShaderProfile& ResolvedShaderProfile = ResolvedShaderProfiles.Add(InShaderProfile.ProfileName);
+	ResolvedShaderProfile.ProfileType = InShaderProfile.ProfileType;
 
 	// Keep track of FHashedName instances to avoid recomputation
 	auto GetHashedName = [&InOutHashedNames](FName InName)

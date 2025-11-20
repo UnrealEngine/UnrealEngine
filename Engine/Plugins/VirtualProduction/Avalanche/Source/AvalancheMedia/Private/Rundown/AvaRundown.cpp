@@ -1216,22 +1216,24 @@ TArray<UAvaRundown::FLoadedInstanceInfo> UAvaRundown::LoadPage(int32 InPageId,  
 		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.ControllerValues, RemoteControlAssets);
 		FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(RemoteControlValues.EntityValues, RemoteControlAssets);
 
+		const FName ShaderProfile = GetDefault<UAvaMaterialCacheSettings>()->GetOfflineProfile();
+
 		for (const FSoftObjectPath& Asset : RemoteControlAssets)
 		{
 			if (UObject* Object = Asset.ResolveObject())
 			{
 				UE::AvaPlayback::Utils::StreamRenderAsset(Object);
-				UE::AvaPlayback::Utils::CacheObjectMaterials(Object, UAvaMaterialCacheSettings::DefaultOfflineProfile);
+				UE::AvaPlayback::Utils::CacheObjectMaterials(Object, ShaderProfile);
 			}
 			else
 			{
 				Asset.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda(
-					[](const FSoftObjectPath&, UObject* InObject)
+					[ShaderProfile](const FSoftObjectPath&, UObject* InObject)
 					{
 						if (InObject)
 						{
 							UE::AvaPlayback::Utils::StreamRenderAsset(InObject);
-							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject, UAvaMaterialCacheSettings::DefaultOfflineProfile);
+							UE::AvaPlayback::Utils::CacheObjectMaterials(InObject, ShaderProfile);
 						}
 					}));
 			}

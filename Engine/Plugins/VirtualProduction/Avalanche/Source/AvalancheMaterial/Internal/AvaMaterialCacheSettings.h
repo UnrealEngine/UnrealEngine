@@ -11,14 +11,32 @@ class FShaderPipelineType;
 class FShaderType;
 class FVertexFactoryType;
 
+UENUM()
+enum class EAvaShaderProfileType : uint8
+{
+	/** CacheShaders will be used and will gather all the shaders it might need */
+	Default,
+	/**
+	 * Only the specified shaders will be cached. Should yield better performance 
+	 * NOTE: Specified shaders only will apply in editor builds. This will default to generic on non-editor builds
+	 */
+	Specific,
+	/** No shaders will be cached */
+	SkipCaching,
+};
+
 namespace UE::Ava
 {
-	struct FResolvedShaderProfile
-	{
-		TArray<const FVertexFactoryType*> VertexFactoryTypes;
-		TArray<const FShaderPipelineType*> PipelineTypes;
-		TArray<const FShaderType*> ShaderTypes;
-	};
+
+/** Shader Profile that has all the type pointers cached */
+struct FResolvedShaderProfile
+{
+	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Default;
+	TArray<const FVertexFactoryType*> VertexFactoryTypes;
+	TArray<const FShaderPipelineType*> PipelineTypes;
+	TArray<const FShaderType*> ShaderTypes;
+};
+
 } // UE::Ava
 
 USTRUCT()
@@ -54,9 +72,10 @@ struct FAvaShaderProfile
 	FName ProfileName;
 
 	UPROPERTY(EditAnywhere, Category="Material Cache")
-	bool bEnabled = true;
+	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Default;
 
-	UPROPERTY(EditAnywhere, Category="Material Cache", meta=(EditCondition="bEnabled"))
+	/** Specific Shader Combinations to use */
+	UPROPERTY(EditAnywhere, Category="Material Cache", meta=(EditCondition="ProfileType==EAvaShaderProfileType::Specific"))
 	TArray<FAvaShaderCombination> ShaderCombinations;
 };
 
@@ -71,6 +90,16 @@ public:
 
 	UAvaMaterialCacheSettings();
 
+	FName GetRealtimeProfile() const
+	{
+		return RealtimeProfile;
+	}
+
+	FName GetOfflineProfile() const
+	{
+		return OfflineProfile;
+	}
+
 	/** Finds the resolved shader profile for a given profile name */
 	const UE::Ava::FResolvedShaderProfile* FindResolvedShaderProfile(FName InProfileName) const;
 
@@ -78,6 +107,9 @@ protected:
 	//~ Begin UObject
 	virtual void PostInitProperties() override;
 	virtual void PostReloadConfig(FProperty* InPropertyThatWasLoaded) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+#endif
 	//~ End UObject
 
 private:

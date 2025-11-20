@@ -89,7 +89,7 @@ namespace UE::AvaPlayback::Utils
 	class FAsyncAssetLoader : public FGCObject, public TSharedFromThis<FAsyncAssetLoader>
 	{
 	public:
-		void ProcessLoadedObject(UObject* InObject);
+		void ProcessLoadedObject(UObject* InObject, FName InShaderProfile);
 
 		/**
 		 * @brief Issue the async load command. Returns immediately.
