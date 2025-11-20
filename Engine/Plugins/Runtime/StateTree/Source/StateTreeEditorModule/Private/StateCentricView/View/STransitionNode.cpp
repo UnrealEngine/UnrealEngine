@@ -2,6 +2,7 @@
 
 #include "StateCentricView/View/STransitionNode.h"
 
+#include "Customizations/StateTreeBindingExtension.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
 #include "StateTreeEditorStyle.h"
 
@@ -356,6 +357,8 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 			});
 
 			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+			StateDetailsView->SetExtensionHandler(MakeShared<FStateTreeBindingExtension>());
+			StateDetailsView->SetChildrenCustomizationHandler(MakeShared<FStateTreeBindingsChildrenCustomization>());
 			StateDetailsView->SetObject(StateOwningTransition);
 
 			return StateDetailsView;

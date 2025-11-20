@@ -2,6 +2,7 @@
 
 #include "StateCentricView/View/SParentStateExtensionNode.h"
 
+#include "Customizations/StateTreeBindingExtension.h"
 #include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
 #include "StateCentricView/View/SParentStateTransitionExtensionNode.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
@@ -272,6 +273,8 @@ TSharedRef<SWidget> SParentStateExtensionNode::Construct_GenerateNodeBody(const 
 			DetailsViewArgs.bAllowSearch = false;
 
 			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+			StateDetailsView->SetExtensionHandler(MakeShared<FStateTreeBindingExtension>());
+			StateDetailsView->SetChildrenCustomizationHandler(MakeShared<FStateTreeBindingsChildrenCustomization>());
 			StateDetailsView->SetObject(ViewState.Get());
 
 			return StateDetailsView;
