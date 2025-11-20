@@ -66,6 +66,13 @@ public:
 	}
 
 	UE_AUTORTFM_ALWAYS_OPEN
+	void SerializeRecord(const UE::FLogRecord& Record) override
+	{
+		// Skip FFeedbackContext and allow the base impl to turn the record into a string so we can store it
+		FOutputDevice::SerializeRecord(Record);
+	}
+
+	UE_AUTORTFM_ALWAYS_OPEN
 	const std::vector<std::string>& GetWarnings() const
 	{
 		return Warnings;
