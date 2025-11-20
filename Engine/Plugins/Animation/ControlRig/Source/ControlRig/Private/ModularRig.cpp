@@ -493,7 +493,7 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		// copy the elements over while applying a lock
 		if (EventQueueToRun.IsEmpty() || EventQueueToRun.Last() == InEventName)
 		{
-			FWriteScopeLock WriteLock(LastExecutionQueueLock);
+			UE::TWriteScopeLock WriteLock(LastExecutionQueueLock);
 			LastExecutionQueue.Elements = LastExecutedElements;
 			LastExecutedElements.Reset();
 		}
@@ -755,7 +755,7 @@ void UModularRig::ResetExecutionQueue()
 
 FRigModuleExecutionQueue UModularRig::GetLastExecutionQueue() const
 {
-	FReadScopeLock ReadLock(LastExecutionQueueLock);
+	UE::TReadScopeLock ReadLock(LastExecutionQueueLock);
 	// this performs a copy
 	return LastExecutionQueue;
 }

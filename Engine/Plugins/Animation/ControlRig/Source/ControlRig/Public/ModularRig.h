@@ -3,7 +3,7 @@
 #pragma once
 #include "ControlRig.h"
 #include "ModularRigModel.h"
-#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "ModularRig.generated.h"
 
 #define UE_API CONTROLRIG_API
@@ -360,9 +360,11 @@ private:
 
 	TMap<FName, UControlRig*> PreviousModuleRigs;
 
+#if WITH_EDITOR
 	TArray<FRigModuleExecutionElement> LastExecutedElements;
 	FRigModuleExecutionQueue LastExecutionQueue;
-	mutable FRWLock LastExecutionQueueLock;
+	mutable FTransactionallySafeRWLock LastExecutionQueueLock;
+#endif
 
 	friend struct FRigModuleInstance;
 	friend class IControlRigEditorAssetInterface;
