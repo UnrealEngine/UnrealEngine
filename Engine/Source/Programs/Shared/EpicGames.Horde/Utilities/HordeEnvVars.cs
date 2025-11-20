@@ -48,7 +48,19 @@ public static class HordeEnvVars
 	public static string? CleanupScriptPath => Environment.GetEnvironmentVariable(HordeEnvKeys.CleanupScriptPath);
 	public static string? GraphUpdatePath => Environment.GetEnvironmentVariable(HordeEnvKeys.GraphUpdatePath);
 	public static string? HordeToken => Environment.GetEnvironmentVariable(HordeEnvKeys.HordeToken);
-	public static string? HordeUrl => Environment.GetEnvironmentVariable(HordeEnvKeys.HordeUrl);
+	public static Uri? HordeUrl
+	{
+		get
+		{
+			string? value = Environment.GetEnvironmentVariable(HordeEnvKeys.HordeUrl);
+			if (String.IsNullOrWhiteSpace(value))
+			{
+				return null;
+			}
+			
+			return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;
+		}
+	}
 	public static string? JobId => Environment.GetEnvironmentVariable(HordeEnvKeys.JobId);
 	public static string? LeaseCleanupScriptPath => Environment.GetEnvironmentVariable(HordeEnvKeys.LeaseCleanupScriptPath);
 	public static string? SharedDirPath => Environment.GetEnvironmentVariable(HordeEnvKeys.SharedDirPath);
