@@ -48,6 +48,7 @@ public:
 		, CompiledInQualifiedName(InEnumParams.QualifiedName)
 		, VerseEnumFlags(EVerseEnumFlags::UHTNative)
 		, QualifiedName(ConstEval)
+		, NativeTypeDesc(InEnumParams.NativeTypeDesc)
 	{
 	}
 #endif

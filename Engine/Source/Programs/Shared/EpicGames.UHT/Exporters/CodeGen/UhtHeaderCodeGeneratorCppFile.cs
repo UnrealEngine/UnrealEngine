@@ -67,6 +67,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				if (headerInfo.NeedsVerseCodeGen)
 				{
+					includesToAdd.Add("VerseVM/VVMVerseNativeTypeDesc.h");
 					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
 					includesToAdd.Add("VerseInteropUtils.h");
 				}
@@ -287,6 +288,20 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							builder.Append(GetExternalDecl(obj, UhtSingletonType.Unregistered).AsSpan().TrimStart());
 						}
+					}
+				}
+
+				if (headerInfo.NeedsVerseCodeGen)
+				{
+					// Verse registration
+					if (Module.Module.HasVerse)
+					{
+						builder.AppendLine($$"""
+							namespace {{VniModuleStatics(Module)}}
+							{
+								extern const FVniPackageDesc {{VniPackageDesc(Module)}};
+							}
+							""");
 					}
 				}
 
@@ -712,6 +727,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic const UECodeGen_Private::").AppendEnumParamsType(enumObj).Append(" EnumParams;\r\n");
 				}
 
+				if (enumObj.IsVerseField)
+				{
+					AppendVniTypeDesc(builder, enumObj);
+				}
+
 				builder.Append($"}}; // struct {staticsName} \r\n");
 			}
 
@@ -736,6 +756,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseEnumParams{\r\n")
 							.Append("\t\t.QualifiedName = UTF8TEXT(\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\"),\r\n")
+							.Append($"\t\t.NativeTypeDesc = &{staticsName}::NativeTypeDesc,\r\n")
 							.Append("\t},\r\n");
 					}
 					builder.Append("};\r\n");
@@ -770,7 +791,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (enumObj.IsVerseField)
 					{
 						builder.Append("\t},\r\n");
-						builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\"\r\n");
+						builder.Append("\t\"").AppendVerseScopeAndName(enumObj, UhtVerseNameMode.Qualified).Append("\",\r\n");
+						builder.Append($"\t&{staticsName}::NativeTypeDesc,\r\n");
 					}
 					builder.Append("};\r\n");
 				}
@@ -950,6 +972,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 					builder.Append("\tstatic const UECodeGen_Private::").AppendStructParamsType(scriptStruct).Append(" StructParams;\r\n");
 				}
+
+				if (scriptStruct.IsVerseField)
+				{
+					AppendVniTypeDesc(builder, scriptStruct);
+				}
 				builder.Append($"}}; // struct {staticsName}\r\n");
 			}
 
@@ -1060,12 +1087,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("\t\t.QualifiedName = ");
 						if (verseDefaultName!.Equals(verseQualifiedName, StringComparison.Ordinal))
 						{
-							builder.Append($"UTF8TEXT(\"{verseQualifiedName}\")\r\n");
+							builder.Append($"UTF8TEXT(\"{verseQualifiedName}\"),\r\n");
 						}
 						else
 						{
-							builder.Append($"IF_WITH_VERSE_VM(UTF8TEXT(\"{verseDefaultName}\"), UTF8TEXT(\"{verseQualifiedName}\"))\r\n");
+							builder.Append($"IF_WITH_VERSE_VM(UTF8TEXT(\"{verseDefaultName}\"), UTF8TEXT(\"{verseQualifiedName}\")),\r\n");
 						}
+						builder.Append($"\t\t.NativeTypeDesc = &{staticsName}::NativeTypeDesc,\r\n");
 						builder.Append("},\r\n");
 					}
 					builder.Append("};\r\n");
@@ -1102,16 +1130,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 						if (verseDefaultName!.Equals(verseQualifiedName, StringComparison.Ordinal))
 						{
-							builder.Append($"\t\"{verseQualifiedName}\"\r\n");
+							builder.Append($"\t\"{verseQualifiedName}\",\r\n");
 						}
 						else
 						{
 							builder.Append("\t#if WITH_VERSE_VM\r\n");
-							builder.Append($"\t\"{verseDefaultName}\"\r\n");
+							builder.Append($"\t\"{verseDefaultName}\",\r\n");
 							builder.Append("\t#else\r\n");
-							builder.Append($"\t\"{verseQualifiedName}\"\r\n");
+							builder.Append($"\t\"{verseQualifiedName}\",\r\n");
 							builder.Append("\t#endif\r\n");
 						}
+						builder.Append($"\t&{staticsName}::NativeTypeDesc,\r\n");
 					}
 					builder.Append("};\r\n");
 				}
@@ -2811,6 +2840,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic const UECodeGen_Private::").AppendClassParamsType(classObj).Append(" ClassParams;\r\n");
 				}
 
+				if (classObj.IsVerseField)
+				{
+					AppendVniTypeDesc(builder, classObj);
+				}
+
 				builder.Append($"}}; // struct {staticsName}\r\n");
 			}
 
@@ -2938,7 +2972,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("\tUE::CodeGen::ConstInit::FVerseClassParams{\r\n")
 							.Append("\t\t.PackageRelativeVersePath = UTF8TEXT(\"").AppendVerseScopeAndName(classObj, UhtVerseNameMode.PackageRelative).Append("\"),\r\n")
-							.Append("\t\t.MangledPackageVersePath = UTF8TEXT(\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"),\r\n");
+							.Append("\t\t.MangledPackageVersePath = UTF8TEXT(\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\"),\r\n")
+							.Append($"\t\t&.NativeTypeDesc = {staticsName}::NativeTypeDesc,\r\n");
 						if (hasVerseCallableFunctions)
 						{
 							builder.Append("\t\tIF_WITH_VERSE_VM(.VerseCallableThunks = ").AppendArrayView(staticsName, "VerseFuncs", 0, ",)\r\n");
@@ -2990,6 +3025,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder.Append("\t\"\",\r\n");
 						}
 						builder.Append("\t\"").Append(VerseNameMangling.MangleCasedName(classObj.Module.Module.VersePath).Result).Append("\",\r\n");
+						builder.Append($"\t&{staticsName}::NativeTypeDesc,\r\n");
 						builder.Append($"\t0x{(uint)verseClassFlags:X8}u,\r\n");
 					}
 					builder.Append("};\r\n");
@@ -3231,6 +3267,22 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			builder.Append("\tP_NATIVE_END;\r\n");
 			return builder;
+		}
+
+		private void AppendVniTypeDesc(StringBuilder builder, UhtField fieldObj)
+		{
+			UHTManifest.Module module = fieldObj.Package.Module.Module;
+			builder.AppendLine($$"""
+					static constexpr FVniTypeDesc NativeTypeDesc
+					{
+						.UEPackageName = TEXT("{{fieldObj.Package.EngineName}}"),
+						.UEName = TEXT("{{fieldObj.EngineName}}"),
+						.VersePackageDesc = &{{VniModuleStatics(Module)}}::{{VniPackageDesc(Module)}},
+						.VersePackageName = TEXT("{{module.VersePackageName}}"),
+						.VerseModulePath = TEXT("{{module.VersePath}}"),
+						.VerseScopeName = TEXT("{{fieldObj.VerseName}}"),
+					};
+				""");
 		}
 
 		private static void FindNoExportStructsRecursive(List<UhtScriptStruct> outScriptStructs, UhtStruct structObj)

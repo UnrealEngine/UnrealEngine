@@ -791,10 +791,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// Verse declarations
 			if (enumObj.IsVerseField)
 			{
-				if (!enumObj.FieldExportFlags.HasAnyFlags(UhtFieldExportFlags.NoVerseAlias))
-				{
-					builder.Append("namespace verse { using ").Append(enumObj.EngineName).Append(" = ::").Append(enumObj.SourceName).Append("; }\r\n");
-				}
 				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
 			}
 			return builder;

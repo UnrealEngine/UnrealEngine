@@ -75,6 +75,7 @@ struct FObjectPtr;
 struct FPrimaryAssetId;
 struct FStaticConstructObjectParameters;
 struct FUObjectSerializeContext;
+struct FVniTypeDesc;
 struct FWorldContext;
 template <typename T>
 struct TObjectPtr;
@@ -4112,6 +4113,7 @@ namespace UECodeGen_Private
 	struct FVerseEnumParams : FEnumParams
 	{
 		const char*					QaulifiedName;
+		const FVniTypeDesc*			NativeTypeDesc;
 	};
 
 	struct FStructParams
@@ -4135,6 +4137,7 @@ namespace UECodeGen_Private
 	struct FVerseStructParams : FStructParams
 	{
 		const char*							QaulifiedName;
+		const FVniTypeDesc*					NativeTypeDesc;
 	};
 
 	struct FPackageParams
@@ -4183,6 +4186,7 @@ namespace UECodeGen_Private
 	{
 		const char*									PackageRelativeVersePath;
 		const char*									MangledPackageVersePath;
+		const FVniTypeDesc*							NativeTypeDesc;
 		uint32										VerseClassFlags;
 	};
 
@@ -4479,6 +4483,7 @@ namespace UE::CodeGen::ConstInit
 	{
 		const UTF8CHAR*	PackageRelativeVersePath;
 		const UTF8CHAR*	MangledPackageVersePath;
+		const FVniTypeDesc* NativeTypeDesc;
 #if WITH_VERSE_VM
 		TConstArrayView<FVerseCallableThunk> VerseCallableThunks;
 #endif
@@ -4491,6 +4496,7 @@ namespace UE::CodeGen::ConstInit
 		uint32 GuidC;
 		uint32 GuidD;
 		const UTF8CHAR* QualifiedName;
+		const FVniTypeDesc* NativeTypeDesc;
 	};
 
 	struct FEnumParams
@@ -4509,6 +4515,7 @@ namespace UE::CodeGen::ConstInit
 	struct FVerseEnumParams
 	{
 		const UTF8CHAR* QualifiedName;
+		const FVniTypeDesc* NativeTypeDesc;
 	};
 
 	struct FFunctionParams

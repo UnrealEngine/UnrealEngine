@@ -59,6 +59,7 @@ public:
 		, Guid(InVerseParams.GuidA, InVerseParams.GuidB, InVerseParams.GuidC, InVerseParams.GuidD)
 		, IntPropertyConstraints(ConstEval)
 		, DoublePropertyConstraints(ConstEval)
+		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
 #endif

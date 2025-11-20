@@ -88,6 +88,15 @@ struct FInitOrValidateUField
 		Destination = Value;
 	}
 
+	template <typename DestinationType, typename ValueType>
+	void CheckValueMismatch(const DestinationType& Destination, const ValueType& Value, const TCHAR* What, const TCHAR* SubWhat = nullptr) const
+	{
+		if (Destination != Value)
+		{
+			LogValueMismatch(Destination, Value, What, SubWhat);
+		}
+	}
+
 protected:
 	template <typename ValueType>
 	static FString FormatValue(ValueType Value)
@@ -128,15 +137,6 @@ protected:
 	static FString FormatValue(TObjectPtr<ObjectType> Value)
 	{
 		return FormatValue(Value.Get());
-	}
-
-	template <typename DestinationType, typename ValueType>
-	void CheckValueMismatch(const DestinationType& Destination, const ValueType& Value, const TCHAR* What, const TCHAR* SubWhat = nullptr) const
-	{
-		if (Destination != Value)
-		{
-			LogValueMismatch(Destination, Value, What, SubWhat);
-		}
 	}
 
 	template <typename DestinationType, typename ValueType>

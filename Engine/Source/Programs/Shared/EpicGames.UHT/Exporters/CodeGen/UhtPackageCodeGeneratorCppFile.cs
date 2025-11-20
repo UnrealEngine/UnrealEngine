@@ -310,8 +310,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse registration
 				if (Module.Module.HasVerse)
 				{
-					string staticsName = $"Z_VerseRegistration_{Module.Module.Name}_Statics";
-					builder.Append($"namespace {staticsName}\r\n");
+					builder.Append($"namespace {VniModuleStatics(Module)}\r\n");
 					builder.Append("{\r\n");
 					if (Module.Module.VerseDependencies.Count > 0)
 					{
@@ -360,21 +359,21 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return $"{{ TEXT(\"{mountPointName}\"), TEXT(\"{cppModuleName}\") }}";
 		}
 
-		private static (int Start, int End) GetTypeRange<T>(IReadOnlyList<UhtObject> objects, int Start) 
+		private static (int Start, int End) GetTypeRange<T>(IReadOnlyList<UhtObject> objects, int start) 
 			where T: UhtObject
 		{
-			if (objects.Count > Start && objects[Start] is T)
+			if (objects.Count > start && objects[start] is T)
 			{
-				for (int i = Start + 1; i < objects.Count; ++i)
+				for (int i = start + 1; i < objects.Count; ++i)
 				{
 					if (objects[i] is not T)
 					{
-						return (Start, i);
+						return (start, i);
 					}
 				}
-				return (Start, objects.Count);
+				return (start, objects.Count);
 			}
-			return (Start, Start);
+			return (start, start);
 		}
 
 		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new SimpleExpression("Z_LinkableObjects_", module.ShortName);

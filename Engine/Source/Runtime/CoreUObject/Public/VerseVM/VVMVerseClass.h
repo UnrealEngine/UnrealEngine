@@ -184,6 +184,7 @@ public:
 #if WITH_VERSE_VM
 		, VerseCallableThunks(InVerseParams.VerseCallableThunks)
 #endif
+		, NativeTypeDesc(InVerseParams.NativeTypeDesc)
 	{
 	}
 #endif

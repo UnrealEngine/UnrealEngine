@@ -55,6 +55,7 @@ void ConstructUVerseEnum(UEnum*& OutEnum, const UECodeGen_Private::FVerseEnumPar
 	UECodeGen_Private::ConstructUEnumHelper<UVerseEnum>(OutEnum, Params, [](UVerseEnum* VerseEnum, const UECodeGen_Private::FVerseEnumParams& Params) {
 		EnumAddFlags(VerseEnum->VerseEnumFlags, EVerseEnumFlags::UHTNative);
 		VerseEnum->QualifiedName = Params.QaulifiedName;
+		VerseEnum->SetNativeTypeDesc(Params.NativeTypeDesc);
 	});
 }
 
@@ -64,6 +65,7 @@ void ConstructUVerseStruct(UScriptStruct*& OutStruct, const UECodeGen_Private::F
 		VerseStruct->VerseClassFlags |= VCLASS_UHTNative;
 		VerseStruct->Guid = FGuid(FCrc::Strihash_DEPRECATED(*VerseStruct->GetName()), GetTypeHash(VerseStruct->GetPackage()->GetName()), 0, 0);
 		VerseStruct->QualifiedName = Params.QaulifiedName;
+		VerseStruct->SetNativeTypeDesc(Params.NativeTypeDesc);
 	});
 }
 
@@ -105,6 +107,7 @@ void ConstructUVerseClass(UClass*& OutClass, const UECodeGen_Private::FVerseClas
 		VerseClass->PackageRelativeVersePath = UTF8_TO_TCHAR(Params.PackageRelativeVersePath);
 		VerseClass->MangledPackageVersePath = FName(UTF8_TO_TCHAR(Params.MangledPackageVersePath));
 		VerseClass->SolClassFlags |= Params.VerseClassFlags;
+		VerseClass->SetNativeTypeDesc(Params.NativeTypeDesc);
 	});
 }
 
