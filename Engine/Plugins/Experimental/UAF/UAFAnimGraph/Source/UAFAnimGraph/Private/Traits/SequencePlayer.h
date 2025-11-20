@@ -40,9 +40,6 @@ namespace UE::UAF
 
 			// The last advance type when FAnimationRuntime::AdvanceTime was called
 			ETypeAdvanceAnim LastAdvanceType = ETAA_Default;
-
-			// Whether we have cached our AnimSequence yet
-			bool bCachedAnimSequence = false;
 		};
 
 		// IEvaluate impl
@@ -68,7 +65,5 @@ namespace UE::UAF
 
 		// INotifySource impl
 		virtual void GetNotifies(FExecutionContext& Context, const TTraitBinding<INotifySource>& Binding, float StartPosition, float Duration, bool bLooping, TArray<FAnimNotifyEventReference>& OutNotifies) const override;
-
-		const UAnimSequence* EvaluateAnimSequence(const FTraitBinding& InBinding) const;
 	};
 }
