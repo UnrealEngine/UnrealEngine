@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Passes/CompositePassColorGrade.h"
+#include "Passes/CompositePassColorGrading.h"
 
 #include "SceneManagement.h"
 #include "ScreenPass.h"
@@ -116,14 +116,14 @@ public:
 	FColorGradingSettings ColorGradingSettings;
 };
 
-UCompositePassColorGrade::UCompositePassColorGrade(const FObjectInitializer& ObjectInitializer)
+UCompositePassColorGrading::UCompositePassColorGrading(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 }
 
-UCompositePassColorGrade::~UCompositePassColorGrade() = default;
+UCompositePassColorGrading::~UCompositePassColorGrading() = default;
 
-bool UCompositePassColorGrade::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassColorGrading::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	FColorGradeCompositePassProxy* Proxy = InFrameAllocator.Create<FColorGradeCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->TemperatureSettings = TemperatureSettings;

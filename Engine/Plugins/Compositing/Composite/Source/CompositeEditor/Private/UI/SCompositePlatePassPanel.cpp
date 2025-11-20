@@ -7,6 +7,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyPath.h"
 #include "SCompositePassTree.h"
+#include "Customizations/CompositePassBaseCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Modules/ModuleManager.h"
 
@@ -24,8 +25,10 @@ void SCompositePlatePassPanel::Construct(const FArguments& InArgs, UCompositeLay
 	
 	DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
 
-	DetailsView->CountRows();
-	
+	DetailsView->RegisterInstancedCustomPropertyLayout(
+		UCompositePassBase::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassBaseCustomization::MakeInstance));
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)

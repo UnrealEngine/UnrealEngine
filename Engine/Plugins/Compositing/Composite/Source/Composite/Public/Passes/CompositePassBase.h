@@ -64,6 +64,8 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "", meta = (DisplayName="Name", DisplayPriority = "0"))
 	FString DisplayName;
 #endif
+
+	friend class FCompositePassBaseCustomization;
 };
 
 #undef UE_API

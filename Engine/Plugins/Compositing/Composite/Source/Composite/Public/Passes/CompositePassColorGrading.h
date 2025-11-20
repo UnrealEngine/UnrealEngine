@@ -6,7 +6,7 @@
 #include "CompositePassBase.h"
 #include "Passes/CompositeCorePassMergeProxy.h"
 
-#include "CompositePassColorGrade.generated.h"
+#include "CompositePassColorGrading.generated.h"
 
 #define UE_API COMPOSITE_API
 
@@ -38,26 +38,26 @@ struct FCompositeTemperatureSettings
  * Color grade pass.
  * Assumes input is in linear working color space.
 */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grade Pass"))
-class UCompositePassColorGrade : public UCompositePassBase
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grading Pass"))
+class UCompositePassColorGrading : public UCompositePassBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
-	UE_API UCompositePassColorGrade(const FObjectInitializer& ObjectInitializer);
+	UE_API UCompositePassColorGrading(const FObjectInitializer& ObjectInitializer);
 	/** Destructor */
-	UE_API ~UCompositePassColorGrade();
+	UE_API ~UCompositePassColorGrading();
 
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 public:
 	/** Color temperature settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (DisplayName = "Temperature"))
 	FCompositeTemperatureSettings TemperatureSettings;
 
 	/** Color grade settings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowPostProcessCategories))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 };
 
