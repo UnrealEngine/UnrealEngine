@@ -84,10 +84,10 @@ namespace AutomationScripts
 
 			public int CompareTo(OrderFile Other)
 			{
-				int compare = (OrderSpecIndex.CompareTo(Other.OrderSpecIndex));
+				int compare = OrderSpecIndex.CompareTo(Other.OrderSpecIndex);
 				if (compare == 0)
 				{
-					return (AppendOrder.CompareTo(Other.AppendOrder));
+					return File.GetFileNameWithoutExtension().CompareTo(File.GetFileNameWithoutExtension());
 				}
 				return compare;
 			}

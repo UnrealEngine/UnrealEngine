@@ -567,16 +567,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				}
 			}
 			
-			Algo::SortBy(FoundFiles, [](const FString& Filename) {
-				FString Number;
-				int32 Order = 0;
-				if (Filename.Split(TEXT("_"), nullptr, &Number, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
-				{
-					Order = FCString::Atoi(*Number);
-				}
-				return Order;
-			});
-
+			FoundFiles.Sort();
 			if (FoundFiles.Num() > 0)
 			{
 				bHaveGameOpenOrder = bHaveGameOpenOrder || (&Spec != SecondaryOrderSpec);
