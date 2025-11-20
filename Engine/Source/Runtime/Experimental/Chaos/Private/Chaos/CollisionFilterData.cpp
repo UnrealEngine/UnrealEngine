@@ -220,6 +220,16 @@ namespace Chaos::Filter
 		return false;
 	}
 
+	uint64 FShapeFilterData::GetBlockChannels() const
+	{
+		return BlockChannels;
+	}
+
+	uint64 FShapeFilterData::GetOverlapChannels() const
+	{
+		return OverlapChannels;
+	}
+
 	uint64 FShapeFilterData::GetQueryBlockChannels() const
 	{
 		return BlockChannels;
@@ -239,8 +249,8 @@ namespace Chaos::Filter
 	{
 		const uint64 ChannelMask0 = GetCollisionChannelMask();
 		const uint64 ChannelMask1 = OtherShape.GetCollisionChannelMask();
-		const uint64 BlockMask0 = GetSimBlockChannels();
-		const uint64 BlockMask1 = OtherShape.GetSimBlockChannels();
+		const uint64 BlockMask0 = GetBlockChannels();
+		const uint64 BlockMask1 = OtherShape.GetBlockChannels();
 
 		const bool bBlocking = (ChannelMask0 & BlockMask1) && (ChannelMask1 & BlockMask0);
 		return bBlocking ? ENarrowFilterResult::Block : ENarrowFilterResult::None;
@@ -248,7 +258,7 @@ namespace Chaos::Filter
 
 	FString FShapeFilterData::ToString() const
 	{
-		return FString::Format(TEXT("Block(%x) Overlap(%x) CollisionChannel(%x) MaskFilter(%x) Flags(%x)"), { GetQueryBlockChannels(), GetQueryOverlapChannels(), GetCollisionChannelIndex(), GetMaskFilter(), (uint8)GetFlags() });
+		return FString::Format(TEXT("Block(%x) Overlap(%x) CollisionChannel(%x) MaskFilter(%x) Flags(%x)"), { GetBlockChannels(), GetOverlapChannels(), GetCollisionChannelIndex(), GetMaskFilter(), (uint8)GetFlags() });
 	}
 
 	uint32 FShapeFilterData::GetLegacyWord3() const
@@ -406,8 +416,8 @@ namespace Chaos::Filter
 		const uint64 QueryOverlapChannels = GetOverlapChannels();
 
 		const uint64 ShapeChannelMask = ShapeFilter.GetCollisionChannelMask();
-		const uint64 ShapeBlockChannels = ShapeFilter.GetQueryBlockChannels();
-		const uint64 ShapeOverlapChannels = ShapeFilter.GetQueryOverlapChannels();
+		const uint64 ShapeBlockChannels = ShapeFilter.GetBlockChannels();
+		const uint64 ShapeOverlapChannels = ShapeFilter.GetOverlapChannels();
 
 		ENarrowFilterResult QuerierHitType = ENarrowFilterResult::None;
 		ENarrowFilterResult ShapeHitType = ENarrowFilterResult::None;

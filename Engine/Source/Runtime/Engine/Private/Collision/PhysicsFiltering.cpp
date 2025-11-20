@@ -198,8 +198,8 @@ bool HasCollisionChannel(const Chaos::Filter::FQueryFilterData& QueryFilterData,
 FCollisionResponseContainer ExtractCollisionResponseContainer(const Chaos::Filter::FShapeFilterData& ShapeFilterData)
 {
 	FCollisionResponseContainer CollisionResponseContainer;
-	const uint64 BlockChannels = ShapeFilterData.GetQueryBlockChannels();
-	const uint64 OverlapChannels = ShapeFilterData.GetQueryOverlapChannels();
+	const uint64 BlockChannels = ShapeFilterData.GetBlockChannels();
+	const uint64 OverlapChannels = ShapeFilterData.GetOverlapChannels();
 
 	for (int32 ChannelIndex = 0; ChannelIndex < UE_ARRAY_COUNT(CollisionResponseContainer.EnumArray); ++ChannelIndex)
 	{

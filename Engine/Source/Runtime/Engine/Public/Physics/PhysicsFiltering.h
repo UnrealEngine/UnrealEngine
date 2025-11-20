@@ -81,8 +81,8 @@ struct FPhysicsFilterBuilder
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const Chaos::Filter::FShapeFilterData& FilterData = BuildShapeFilterData();
 		OutWord0 = SourceObjectID;
-		OutWord1 = (uint32)FilterData.GetQueryBlockChannels();
-		OutWord2 = (uint32)FilterData.GetQueryOverlapChannels();
+		OutWord1 = (uint32)FilterData.GetBlockChannels();
+		OutWord2 = (uint32)FilterData.GetOverlapChannels();
 		OutWord3 = FilterData.GetLegacyWord3();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
@@ -100,7 +100,7 @@ struct FPhysicsFilterBuilder
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const Chaos::Filter::FShapeFilterData& FilterData = BuildShapeFilterData();
 		OutWord0 = BodyIndex;
-		OutWord1 = (uint32)FilterData.GetSimBlockChannels();
+		OutWord1 = (uint32)FilterData.GetBlockChannels();
 		OutWord2 = ComponentID;
 		OutWord3 = FilterData.GetLegacyWord3();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
@@ -111,8 +111,8 @@ struct FPhysicsFilterBuilder
 	{
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
 		const Chaos::Filter::FShapeFilterData& FilterData = BuildShapeFilterData();
-		OutBlockingBits = (uint32)FilterData.GetQueryBlockChannels();
-		OutTouchingBits = (uint32)FilterData.GetQueryOverlapChannels();
+		OutBlockingBits = (uint32)FilterData.GetBlockChannels();
+		OutTouchingBits = (uint32)FilterData.GetOverlapChannels();
 		OutObjectTypeAndFlags = FilterData.GetLegacyWord3();
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
