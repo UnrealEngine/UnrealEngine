@@ -5,6 +5,7 @@
 #include "IChooserParameterBool.h"
 #include "IChooserParameterFloat.h"
 #include "IChooserParameterEnum.h"
+#include "ChooserParameterName.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "ChooserParameters.generated.h"
@@ -134,4 +135,18 @@ struct TStructOpsTypeTraits<FEnumAnimProperty> : public TStructOpsTypeTraitsBase
 		WithPostSerialize = true,
 	};
 #endif
+};
+
+USTRUCT(DisplayName = "Name Anim Param")
+struct FNameAnimProperty :  public FChooserParameterNameBase
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(DisplayName = "Variable", EditAnywhere, Category="Variable", meta = (AllowedType = "FName"))
+	FAnimNextVariableReference Variable;
+
+	virtual bool GetValue(FChooserEvaluationContext& Context, FName& OutResult) const override;
+	virtual bool SetValue(FChooserEvaluationContext& Context, const FName& InValue) const override;
+	virtual void GetDisplayName(FText& OutName) const override;
 };
