@@ -126,17 +126,6 @@ namespace UE::Audio::Insights
 				AddMessageToCache(MoveTemp(Message), OutMessageQueue);
 			}
 
-			template <TIsCacheableMessage T>
-			void CacheMessageIfLatest(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
-			{
-				TSharedPtr<T> Message = MakeShared<T>(Context);
-				const T* LastMessage = CacheManager.FindClosestMessage<T>(Message->GetMessageName(), CacheManager.GetCacheEndTimeStamp(), Message->GetID(), Message->Timestamp);
-				if (LastMessage == nullptr || LastMessage->Timestamp < Message->Timestamp)
-				{
-					AddMessageToCache(MoveTemp(Message), OutMessageQueue);
-				}
-			}
-
 		private:
 			AUDIOINSIGHTS_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 

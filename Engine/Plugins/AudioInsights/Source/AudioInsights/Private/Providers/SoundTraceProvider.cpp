@@ -237,50 +237,50 @@ namespace UE::Audio::Insights
 
 					case RouteId_Priority:
 					{
-						CacheMessageIfLatest<FSoundPriorityMessage>(Context, Messages.PriorityMessages);
+						CacheMessage<FSoundPriorityMessage>(Context, Messages.PriorityMessages);
 						break;
 					}
 
 					case RouteId_Distance:
 					{
-						CacheMessageIfLatest<FSoundDistanceMessage>(Context, Messages.DistanceMessages);
+						CacheMessage<FSoundDistanceMessage>(Context, Messages.DistanceMessages);
 						break;
 					}
 
 					case RouteId_DistanceAttenuation:
 					{
-						CacheMessageIfLatest<FSoundDistanceAttenuationMessage>(Context, Messages.DistanceAttenuationMessages);
+						CacheMessage<FSoundDistanceAttenuationMessage>(Context, Messages.DistanceAttenuationMessages);
 						break;
 					}
 
 					case RouteId_Filters:
 					{
-						CacheMessageIfLatest<FSoundLPFFreqMessage>(Context, Messages.LPFFreqMessages);
-						CacheMessageIfLatest<FSoundHPFFreqMessage>(Context, Messages.HPFFreqMessages);
+						CacheMessage<FSoundLPFFreqMessage>(Context, Messages.LPFFreqMessages);
+						CacheMessage<FSoundHPFFreqMessage>(Context, Messages.HPFFreqMessages);
 						break;
 					}
 
 					case RouteId_Amplitude:
 					{
-						CacheMessageIfLatest<FSoundEnvelopeMessage>(Context, Messages.AmplitudeMessages);
+						CacheMessage<FSoundEnvelopeMessage>(Context, Messages.AmplitudeMessages);
 						break;
 					}
 
 					case RouteId_Volume:
 					{
-						CacheMessageIfLatest<FSoundVolumeMessage>(Context, Messages.VolumeMessages);
+						CacheMessage<FSoundVolumeMessage>(Context, Messages.VolumeMessages);
 						break;
 					}
 
 					case RouteId_Pitch:
 					{
-						CacheMessageIfLatest<FSoundPitchMessage>(Context, Messages.PitchMessages);
+						CacheMessage<FSoundPitchMessage>(Context, Messages.PitchMessages);
 						break;
 					}
 
 					case RouteId_RelativeRenderCost:
 					{
-						CacheMessageIfLatest<FSoundRelativeRenderCostMessage>(Context, Messages.RelativeRenderCostMessages);
+						CacheMessage<FSoundRelativeRenderCostMessage>(Context, Messages.RelativeRenderCostMessages);
 						break;
 					}
 
