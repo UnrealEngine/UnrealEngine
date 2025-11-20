@@ -450,6 +450,7 @@ struct FRigVMFunction_MathBoolAny : public FRigVMFunction_MathBoolBase
 	{
 		Array.Reset();
 		Result = false;
+		IsEmpty = false;
 	}
 
 	RIGVM_METHOD()
@@ -481,6 +482,7 @@ struct FRigVMFunction_MathBoolAll : public FRigVMFunction_MathBoolBase
 	{
 		Array.Reset();
 		Result = false;
+		IsEmpty = false;
 	}
 
 	RIGVM_METHOD()
