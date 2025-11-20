@@ -163,7 +163,7 @@ bool UCustomizableObjectNodeMacroInstance::IsExperimental() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const
+UEdGraphPin* UCustomizableObjectNodeMacroInstance::GetMacroTunnelPin(ECOMacroIOType IONodeType, const FName& PinName) const
 {
 	UEdGraphPin* MacroIOPin = nullptr;
 

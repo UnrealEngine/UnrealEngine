@@ -450,7 +450,7 @@ void RecursiveVisitNodes(UCustomizableObjectNode& CurrentNode, const TFunction<v
 			else if (UCustomizableObjectNodeMacroInstance* MacroInstanceNode = Cast<UCustomizableObjectNodeMacroInstance>(ConnectedNode))
 			{
 				// First visit the graph of the Macro
-				if (const UEdGraphPin* OutputPin = MacroInstanceNode->GetMacroIOPin(ECOMacroIOType::COMVT_Output, ConnectedPin->PinName))
+				if (const UEdGraphPin* OutputPin = MacroInstanceNode->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, ConnectedPin->PinName))
 				{
 					if (UCustomizableObjectNode* OutputNode = Cast<UCustomizableObjectNode>(OutputPin->GetOwningNode()))
 					{
@@ -501,7 +501,7 @@ const UEdGraphPin* GraphTraversal::FindIOPinSourceThroughMacroContext(const UEdG
 
 	if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroIOPin(Pin.Direction == EGPD_Output ? ECOMacroIOType::COMVT_Output : ECOMacroIOType::COMVT_Input, Pin.PinName))
+		if (const UEdGraphPin* OutputPin = NodeMacro->GetMacroTunnelPin(Pin.Direction == EGPD_Output ? ECOMacroIOType::COMVT_Output : ECOMacroIOType::COMVT_Input, Pin.PinName))
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
 			{
@@ -583,7 +583,7 @@ UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCusto
 }
 
 
-const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh, TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLookForStaticMesh, TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext)
 {
 	check(Pin.Direction == EGPD_Output);
 	check(Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Mesh
@@ -732,21 +732,26 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 
 	else if (const UCustomizableObjectNodeMacroInstance* NodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
-		const UEdGraphPin* ConnectedPin = GraphTraversal::FindIOPinSourceThroughMacroContext(Pin, MacroContext);
-		
-		if (ConnectedPin)
+		const UEdGraphPin* OutputPin = NodeMacro->GetMacroTunnelPin(ECOMacroIOType::COMVT_Output, Pin.PinName);
+
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OutputPin))
 		{
+			MacroContext.Push(NodeMacro);
 			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
 		}
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* NodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
-		const UEdGraphPin* ConnectedPin = GraphTraversal::FindIOPinSourceThroughMacroContext(Pin, MacroContext);
+		const UCustomizableObjectNodeMacroInstance* MacroInstanceNode = MacroContext.Pop();
+		check(MacroInstanceNode);
 
-		if (ConnectedPin)
+		if (const UEdGraphPin* InputPin = MacroInstanceNode->FindPin(Pin.PinName, EEdGraphPinDirection::EGPD_Input))
 		{
-			return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+			{
+				return FindMeshBaseSource(*ConnectedPin, bOnlyLookForStaticMesh, MacroContext);
+			}
 		}
 	}
 

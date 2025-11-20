@@ -73,8 +73,8 @@ public:
 	UE_API virtual bool IsExperimental() const override;
 
 	// Node MacroInstance Interface
-	/** Returns the pin of the Macro's input/output node with the same name */
-	UE_API UEdGraphPin* GetMacroIOPin(ECOMacroIOType IONodeType, const FName& PinName) const;
+	/** Given a Macro pin, this function returns its I/O tunnel pin. */
+	UE_API UEdGraphPin* GetMacroTunnelPin(ECOMacroIOType IONodeType, const FName& PinName) const;
 };
 
 #undef UE_API

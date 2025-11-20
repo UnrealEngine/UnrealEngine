@@ -288,7 +288,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 				if(ConnectedPin)
 				{
 					//NOTE: This is the same is done in GenerateMutableSourceSurface. 
-					if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedPin, false, &GenerationContext.MacroNodesStack))
+					if (const UEdGraphPin* SkeletalMeshPin = FindMeshBaseSource(*ConnectedPin, false, GenerationContext.MacroNodesStack))
 					{
 						int32 MetadataLODIndex, MetadataSectionIndex;
 						MetadataLODIndex = MetadataSectionIndex = INDEX_NONE;
