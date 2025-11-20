@@ -1600,26 +1600,6 @@ public:
 	}
 #endif
 
-	// TODO: Remove after FORT-1001028.
-#if UE_BUILD_SHIPPING
-#define UE_TEMP_RHI_BUFFER_DEBUG_REF_COUNT 0
-#else
-#define UE_TEMP_RHI_BUFFER_DEBUG_REF_COUNT 1
-#endif
-#if UE_TEMP_RHI_BUFFER_DEBUG_REF_COUNT
-public:
-	std::atomic<int32> TEMP_DebugRefCount{ 0 };
-protected:
-	~FRHIBuffer()
-	{
-		const int32 DebugRefCount = TEMP_DebugRefCount;
-		if (DebugRefCount)
-		{
-			LowLevelFatalError(TEXT("TEMP_DebugRefCount has non-zero ref count on destruction: %d"), DebugRefCount);
-		}
-	}
-#endif
-
 protected:
 	void TakeOwnership(FRHIBuffer& Other)
 	{
