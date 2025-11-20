@@ -529,11 +529,9 @@ struct FLogContext
 	bool bDisabledOlderContext = false;
 };
 
-#if !NO_LOGGING
 // Compatibility function for FDebug::LogFormattedMessageWithCallstack to log a single line without checking log channel verbosity, accepting channel by name
 // This exists to be able to emit those lines as structured logs inheriting the log context fields
 void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix = TEXT(""));
-#endif
 } // UE::Logging::Private
 
 #if !NO_LOGGING

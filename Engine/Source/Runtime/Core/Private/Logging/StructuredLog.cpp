@@ -1818,10 +1818,12 @@ FORCENOINLINE static FCbObject SerializeDebugLogMessage(const TCHAR* Prefix, con
 	Writer.EndObject();
 	return Writer.Save().AsObject();
 }
+#endif // !NO_LOGGING
 
 UE_AUTORTFM_ALWAYS_OPEN
 void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix)
 {
+#if !NO_LOGGING
 	FCbObject Fields = SerializeDebugLogMessage(Prefix, Message);
 
 	FLogRecord Record;
@@ -1835,8 +1837,8 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 	Record.SetTime(FLogTime::Now());
 
 	DispatchLogRecord(Record);
-}
 #endif // !NO_LOGGING
+}
 } // UE::Logging::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
