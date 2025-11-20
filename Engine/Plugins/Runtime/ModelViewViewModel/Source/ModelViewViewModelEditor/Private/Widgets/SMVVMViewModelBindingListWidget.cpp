@@ -237,9 +237,10 @@ namespace Private
 			TArray<FConversionFunctionValue> ConversionFunctions = Subsystem->GetConversionFunctions(WidgetBlueprint, Source, Destination);
 			for (const FConversionFunctionValue& ConversionFunction : ConversionFunctions)
 			{
+				// Returns function pins that support the Source property. If there are multiple, just pick the first. 
+				// Currently no method to determine which parameter is the conversion value
 				TArray<FMVVMBlueprintPinId> ArgumentPins = Subsystem->GetConversionFunctionPins(WidgetBlueprint, ConversionFunction, Source);
-					// TODO: Find first argument that matches type
-				if (ArgumentPins.Num() == 1) // TODO: Should we pick first available parameter that matched type? Or skip?
+				if (!ArgumentPins.IsEmpty()) 
 				{
 					FMVVMFieldConversion Conversion(ConversionFunction, ArgumentPins[0]);
 					OutConversions.Add(Conversion);
