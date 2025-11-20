@@ -202,3 +202,35 @@ void FEnumAnimProperty::PostSerialize(const FArchive& Ar)
 	}
 }
 #endif
+
+
+bool FNameAnimProperty::GetValue(FChooserEvaluationContext& Context, FName& OutResult) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+	{
+		return UE::UAF::Private::GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
+bool FNameAnimProperty::SetValue(FChooserEvaluationContext& Context, const FName& InValue) const
+{
+	if(FUAFAssetInstance* Instance = UE::UAF::Private::GetFirstUAFAssetInstance(Context))
+ 	{
+		return UE::UAF::Private::SetVariableValue(Instance, Variable, InValue) == EPropertyBagResult::Success;
+ 	}
+ 	return false;
+}
+
+void FNameAnimProperty::GetDisplayName(FText& OutName) const
+{
+	FString DisplayName = Variable.GetName().ToString();
+	int Index = -1;
+	DisplayName.FindLastChar(':', Index);
+	if (Index>=0)
+	{
+		DisplayName = DisplayName.RightChop(Index + 1);
+	}
+	
+	OutName = FText::FromString(DisplayName);
+}

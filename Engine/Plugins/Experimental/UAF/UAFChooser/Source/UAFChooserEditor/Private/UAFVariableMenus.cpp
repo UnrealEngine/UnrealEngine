@@ -215,6 +215,11 @@ namespace UE::UAF::ChooserEditor
 	{
 		CreateUAFVariableMenus<FFloatAnimProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
 	}
+		
+	void CreateUAFNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+	{
+		CreateUAFVariableMenus<FNameAnimProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+	}
 	
 	void CreateUAFBoolPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
 	{
@@ -229,6 +234,7 @@ namespace UE::UAF::ChooserEditor
 	void RegisterVariableMenus()
 	{
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterFloatBase::StaticStruct(), CreateUAFFloatPropertyMenus);
+		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterNameBase::StaticStruct(), CreateUAFNamePropertyMenus);
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterBoolBase::StaticStruct(), CreateUAFBoolPropertyMenus);
 		UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterParameterMenuCreator(FChooserParameterEnumBase::StaticStruct(), CreateUAFEnumPropertyMenus);
 	}

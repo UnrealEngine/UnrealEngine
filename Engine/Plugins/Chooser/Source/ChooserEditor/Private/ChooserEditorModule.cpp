@@ -19,6 +19,7 @@
 #include "IAssetTools.h"
 #include "MultiEnumColumnEditor.h"
 #include "ObjectColumnEditor.h"
+#include "NameColumnEditor.h"
 #include "ObjectClassColumnEditor.h"
 #include "OutputFloatColumnEditor.h"
 #include "OutputObjectColumnEditor.h"
@@ -78,6 +79,7 @@ void FChooserEditorModule::StartupModule()
 	RegisterBoolWidgets();
 	RegisterEnumWidgets();
 	RegisterMultiEnumWidgets();
+	RegisterNameWidgets();
 	RegisterObjectWidgets();
 	RegisterObjectClassWidgets();
 	RegisterOutputObjectWidgets();

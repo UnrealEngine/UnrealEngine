@@ -170,33 +170,35 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBin
 			continue;
 		}
 
-
-		// Show struct properties.
-		MenuBuilder.AddSubMenu(
-		SNew(STextBlock).Text(FText::FromString(Struct->GetName())),
-		FNewMenuDelegate::CreateLambda([Struct, bAllowBindRoot, ContextIndex, Args](FMenuBuilder& MenuBuilder)
-			{
-				// Make first chain element representing the index in the context array.
-				TArray<TSharedPtr<FBindingChainElement>> BindingChain;
-				BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextIndex));
-
-				if(bAllowBindRoot)
+		if (Struct)
+		{
+			// Show struct properties.
+			MenuBuilder.AddSubMenu(
+			SNew(STextBlock).Text(FText::FromString(Struct->GetName())),
+			FNewMenuDelegate::CreateLambda([Struct, bAllowBindRoot, ContextIndex, Args](FMenuBuilder& MenuBuilder)
 				{
-					// Add menu entry for binding a struct (eg struct output column) directly to a context entry
-					MenuBuilder.AddMenuEntry(FText::FromString(Struct->GetName()), LOCTEXT("Bind directly to this context struct", "Bind directly to this context struct"),
-						FSlateIcon(),
-						FExecuteAction::CreateLambda([Args, ContextIndex]
-							{
-								TArray<FBindingChainElement> BindingChain;
-								BindingChain.Add({nullptr, ContextIndex});
-								Args.OnAddBinding.Execute(NAME_None, BindingChain);
-							}));
+					// Make first chain element representing the index in the context array.
+					TArray<TSharedPtr<FBindingChainElement>> BindingChain;
+					BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextIndex));
+
+					if(bAllowBindRoot)
+					{
+						// Add menu entry for binding a struct (eg struct output column) directly to a context entry
+						MenuBuilder.AddMenuEntry(FText::FromString(Struct->GetName()), LOCTEXT("Bind directly to this context struct", "Bind directly to this context struct"),
+							FSlateIcon(),
+							FExecuteAction::CreateLambda([Args, ContextIndex]
+								{
+									TArray<FBindingChainElement> BindingChain;
+									BindingChain.Add({nullptr, ContextIndex});
+									Args.OnAddBinding.Execute(NAME_None, BindingChain);
+								}));
 						
-				}
+					}
 				
-				const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-				PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
-			}));
+					const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
+					PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
+				}));
+		}
 	}
     	
 }
