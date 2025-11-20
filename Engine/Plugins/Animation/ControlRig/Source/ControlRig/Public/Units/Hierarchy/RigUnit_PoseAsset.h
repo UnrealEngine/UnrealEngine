@@ -143,8 +143,8 @@ protected:
 	
 	int32 ValidatePose(const FRigVMExecuteContext& ExecuteContext, const UPoseAsset* InPoseAsset, const FName& InPoseName, bool bReportWarning);
 	static const USkeleton* GetTargetSkeleton(const FRigVMExecuteContext& InExecuteContext);
-	void UpdateBoneHash(const URigHierarchy* InHierarchy, const UPoseAsset* InPoseAsset, const TArrayView<const FRigElementKey>& InItems);
-	void UpdateCurveHash(const URigHierarchy* InHierarchy, const UPoseAsset* InPoseAsset, const TArrayView<const FRigElementKey>& InItems);
+	void UpdateBoneHash(const URigHierarchy* InHierarchy, const UPoseAsset* InPoseAsset, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems);
+	void UpdateCurveHash(const URigHierarchy* InHierarchy, const UPoseAsset* InPoseAsset, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems);
 	TArrayView<const FRigElementKey> FilterBoneItems(const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FRigElementKey>& InItems, const TArray<FPoseAssetInfluenceForPose>& InInfluences);
 	TArrayView<const FRigElementKey> FilterCurveItems(const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FRigElementKey>& InItems);
 	bool GetAnimationPose(const FControlRigExecuteContext& ExecuteContext, const UPoseAsset* InPoseAsset, const URigHierarchy* InHierarchy, const TArrayView<const FPoseCurve>& InPoses, const TArrayView<const FRigElementKey>& InItems, TArrayView<const FRigElementKey>& OutKeys, TArray<FTransform>& OutBoneTransforms, TArrayView<const FRigElementKey>& OutCurveKeys, TArray<float>& OutCurveValues);
