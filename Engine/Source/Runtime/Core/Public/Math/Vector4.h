@@ -547,8 +547,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("FVector4 contains NaN: %s"), *ToString());
-			*this = TVector4();
-
 		}
 	}
 #else

@@ -612,7 +612,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("Matrix2x2 contains NaN"));
-			*const_cast<TMatrix2x2<T>*>(static_cast<const TMatrix2x2<T>*>(this)) = TMatrix2x2<T>(ForceInitToZero);
 		}
 	}
 #else

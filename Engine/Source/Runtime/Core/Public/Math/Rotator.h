@@ -64,7 +64,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("TRotator contains NaN: %s"), *ToString());
-			*const_cast<TRotator<T>*>(this) = ZeroRotator;
 		}
 	}
 
@@ -73,7 +72,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("%s: TRotator contains NaN: %s"), Message, *ToString());
-			*const_cast<TRotator<T>*>(this) = ZeroRotator;
 		}
 	}
 #else

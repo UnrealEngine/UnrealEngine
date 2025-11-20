@@ -673,7 +673,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("FVector2 contains NaN: %s"), *ToString());
-			*this = TVector2<T>::ZeroVector;
 		}
 	}
 #else

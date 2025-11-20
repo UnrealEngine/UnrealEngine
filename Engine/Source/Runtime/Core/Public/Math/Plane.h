@@ -50,7 +50,6 @@ public:
 		if (TVector<T>::ContainsNaN() || !FMath::IsFinite(W))
 		{
 			logOrEnsureNanError(TEXT("FPlane contains NaN: %s W=%3.3f"), *TVector<T>::ToString(), W);
-			*const_cast<TPlane<T>*>(static_cast<const TPlane<T>*>(this)) = TPlane<T>(ForceInitToZero);
 		}
 	}
 #else
