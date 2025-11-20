@@ -51,13 +51,13 @@ struct FChaosVDCameraDataWrapper
 	FChaosVDCameraIdentifier Camera;
 
 	UPROPERTY()
-	FVector Position;
+	FVector Position = FVector::ZeroVector;
 
 	UPROPERTY()
-	FQuat Rotation;
+	FQuat Rotation = FQuat::Identity;
 
 	UPROPERTY()
-	float FOV;
+	float FOV = 0;
 
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
