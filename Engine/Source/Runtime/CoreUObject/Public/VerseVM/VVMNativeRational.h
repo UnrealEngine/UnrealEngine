@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/TypeHash.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "VVMNativeRational.generated.h"
 
 // Used to represent integer rational numbers in Verse.
@@ -28,6 +29,12 @@ struct FVerseRational
 			int64 Remainder = A % B;
 			A = B;
 			B = Remainder;
+		}
+
+		// Avoid overflow dividing INT64_MIN / -1.
+		if ((Numerator == INT64_MIN || Denominator == INT64_MIN) && A == -1)
+		{
+			A = 1;
 		}
 
 		FVerseRational Result;
@@ -55,10 +62,10 @@ struct FVerseRational
 	{
 		FVerseRational ReducedR = R.ReduceAndNormalizeSigns();
 		// Make sure that integers hash the same whether represented as an int64 or a FVerseRational.
-		const uint32 NumeratorHash = GetTypeHash(R.Numerator);
-		return R.Denominator == 1
+		const uint32 NumeratorHash = GetTypeHash(ReducedR.Numerator);
+		return ReducedR.Denominator == 1
 				 ? NumeratorHash
-				 : HashCombineFast(NumeratorHash, GetTypeHash(R.Denominator));
+				 : HashCombineFast(NumeratorHash, GetTypeHash(ReducedR.Denominator));
 	}
 
 	friend void operator<<(FStructuredArchive::FSlot Slot, FVerseRational& R)
@@ -69,4 +76,13 @@ struct FVerseRational
 		FStructuredArchive::FSlot DenominatorField = Record.EnterField(TEXT("Denominator"));
 		DenominatorField << R.Denominator;
 	}
+};
+
+template <>
+struct TStructOpsTypeTraits<FVerseRational> : public TStructOpsTypeTraitsBase2<FVerseRational>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true
+	};
 };
