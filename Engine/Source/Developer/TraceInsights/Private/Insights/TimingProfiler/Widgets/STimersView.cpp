@@ -2988,6 +2988,13 @@ void STimersView::SelectTimerNode(uint32 TimerId)
 	FTimerNodePtr NodePtr = GetTimerNode(TimerId);
 	if (NodePtr)
 	{
+		FBaseTreeNodePtr ParentNodePtr = NodePtr->GetParent();
+		while (ParentNodePtr.IsValid())
+		{
+			check(ParentNodePtr->Is<FTimerNode>());
+			TreeView->SetItemExpansion(StaticCastSharedPtr<FTimerNode>(ParentNodePtr), true);
+			ParentNodePtr = ParentNodePtr->GetParent();
+		}
 		TreeView->SetSelection(NodePtr);
 		TreeView->RequestScrollIntoView(NodePtr);
 	}
