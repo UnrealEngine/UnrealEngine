@@ -1587,7 +1587,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 						RefractMix = 1;
 						break;
 					}
-					case SUBSTRATE_BSDF_TYPE_TOON
+					case SUBSTRATE_BSDF_TYPE_TOON:
 					{
 						// No refraction
 						break;
