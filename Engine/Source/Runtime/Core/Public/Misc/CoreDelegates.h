@@ -621,8 +621,11 @@ public:
 	// Called when a subprocess is detached (but not necessarily terminated) for multiprocess operation.
 	static CORE_API TMulticastDelegate<void(const UE::FMultiprocessDetachedContext&)> OnMultiprocessWorkerDetached;
 #endif
-private:
 
+	// Called during each FLowLevelMemTracker tick.
+	static CORE_API FSimpleMulticastDelegate OnLowLevelMemTrackerTick;
+
+private:
 	// Callbacks for hotfixes
 	static TArray<TDelegate<void(void*, int32)>> HotFixDelegates;
 

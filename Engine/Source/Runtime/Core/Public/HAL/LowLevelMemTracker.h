@@ -113,12 +113,21 @@ bool TrueOnFirstCallOnly(const Type&)
 // (currently only used on PS4 to stop it reserving a large chunk up front. This will go away with the new memory system)
 #define LLM_MEMORY_OVERHEAD (600LL*1024*1024)
 
-/*
+/**
  * LLM Trackers
  */
 enum class ELLMTracker : uint8
 {
+	/**
+	 * "Platform" indicates process heap space that is allocated directly from the kernel.
+	 * This value tracks pages committed by the operating system (VirtualAlloc, mmap).
+	 */
 	Platform,
+
+	/**
+	 * "Default" means memory that is both physically committed and logically allocated.
+	 * This value tracks memory actively in use by Unreal's allocators (FMemory::Malloc/Free, NewObject<T>, etc).
+	 */
 	Default,
 
 	Max,
