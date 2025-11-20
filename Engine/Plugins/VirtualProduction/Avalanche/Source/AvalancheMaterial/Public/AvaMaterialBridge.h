@@ -44,7 +44,11 @@ public:
 	{
 		UE_API FVisitOptions();
 		/** The registry to use to visit any materials of sub objects. Defaults to the global registry. */
-		TNotNull<const FMaterialBridgeRegistry*> MaterialBridgeRegistry; 
+		TNotNull<const FMaterialBridgeRegistry*> MaterialBridgeRegistry;
+		/** Callback when an owner is not yet complete and access its materials. Only called when bWaitOnOwnerCompletion is false. */
+		TDelegate<void(const FVisitedContext&)> OnOwnerPendingCompletion;
+		/** Whether to try to wait for owner completion to access its materials */
+		bool bTryWaitOnOwnerCompletion = true;
 		/** Whether to include debug materials */
 		bool bVisitDebugMaterials = false;
 	};

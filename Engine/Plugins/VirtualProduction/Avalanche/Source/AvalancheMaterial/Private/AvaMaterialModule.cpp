@@ -5,10 +5,13 @@
 #include "AvaDecalComponentMaterialBridge.h"
 #include "AvaLevelMaterialBridge.h"
 #include "AvaMaterialBridge.h"
+#include "AvaMaterialBridgeLog.h"
 #include "AvaMaterialBridgeRegistry.h"
 #include "AvaPrimitiveComponentMaterialBridge.h"
 #include "AvaStaticMeshMaterialBridge.h"
 #include "Modules/ModuleManager.h"
+
+DEFINE_LOG_CATEGORY(LogAvaMaterialBridge);
 
 IMPLEMENT_MODULE(FAvaMaterialModule, AvalancheMaterial)
 
