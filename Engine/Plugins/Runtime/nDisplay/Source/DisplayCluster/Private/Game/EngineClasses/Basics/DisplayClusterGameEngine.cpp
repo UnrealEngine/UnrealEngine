@@ -12,6 +12,7 @@
 #include "Engine/NetDriver.h"
 
 #include "GameFramework/GameModeBase.h"
+#include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -66,6 +67,9 @@ void UDisplayClusterGameEngine::Init(class IEngineLoop* InEngineLoop)
 
 	// Detect requested operation mode
 	OperationMode = DetectOperationMode();
+
+	// Modify any required CVars before keep initialization
+	ModifyCVars();
 
 	// Initialize Display Cluster
 	if (!GDisplayCluster->Init(OperationMode))
@@ -663,5 +667,17 @@ void UDisplayClusterGameEngine::PendingLevelUpdate(FWorldContext& Context, float
 	else if (TransitionType == ETransitionType::WaitingToConnect)
 	{
 		TransitionType = ETransitionType::None;
+	}
+}
+
+void UDisplayClusterGameEngine::ModifyCVars()
+{
+	// Always call Present() from the RHI thread to prevent the submission thread from deadlocking.
+	// Some synchronization policies wait for frame completion. In other words, they use GPU fences
+	// for synchronization during Present() call. This can't be done on the submission thread as
+	// it would deadlock itself.
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.D3D12.PresentOnSubmissionThread")))
+	{
+		CVar->Set(false);
 	}
 }
