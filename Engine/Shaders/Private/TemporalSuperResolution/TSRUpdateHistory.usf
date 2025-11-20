@@ -635,7 +635,7 @@ void FetchVelocityDilateBoundary(
 #else
 	[numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
 #endif
-void MainCS(
+void UpdateHistoryCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

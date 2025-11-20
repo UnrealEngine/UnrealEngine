@@ -19,7 +19,7 @@ RWTexture2DArray<tsr_half> FlickeringLumaOutput;
 //------------------------------------------------------- ENTRY POINT
 
 [numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
-void MainCS(
+void MeasureFlickeringLumaCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

@@ -146,7 +146,7 @@ RWTexture2D<tsr_halfC> SceneColorOutputMip1;
 	WAVESIZE(DIM_NYQUIST_WAVE_SIZE)
 #endif
 [numthreads(LANE_COUNT, 1, 1)]
-void MainCS(
+void ResolveHistoryCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
@@ -297,7 +297,7 @@ void MainCS(
 //------------------------------------------------------- ENTRY POINT REFERENCE
 
 [numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
-void MainCS(
+void ResolveHistoryCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

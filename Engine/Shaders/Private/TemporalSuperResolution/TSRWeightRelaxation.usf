@@ -152,7 +152,7 @@ void FetchInput(
 WAVESIZE(DIM_WAVE_SIZE)
 #endif
 [numthreads(LANE_COUNT * WAVE_COUNT, 1, 1)]
-void MainCS(
+void WeightRelaxationCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {

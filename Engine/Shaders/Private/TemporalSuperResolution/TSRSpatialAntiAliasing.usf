@@ -85,7 +85,7 @@ tsr_half2 SampleInputLDRLuma(tsr_short2x2 KernelCenter, tsr_short2 Offset)
 #else
 	[numthreads(TILE_SIZE * TILE_SIZE, 1, 1)]
 #endif
-void MainCS(
+void SpatialAntiAliasingCS(
 	uint2 GroupId : SV_GroupID,
 	uint GroupThreadIndex : SV_GroupIndex)
 {
