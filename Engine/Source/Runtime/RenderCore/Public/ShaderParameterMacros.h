@@ -106,14 +106,6 @@ public:
 		return TUniformBufferRef<TBufferStruct>(RHICreateUniformBuffer(nullptr, TUniformBufferMetadataHelper<TBufferStruct>::GetStructMetadata()->GetLayoutPtr(), Usage, EUniformBufferValidation::ValidateResources));
 	}
 
-	UE_DEPRECATED(5.3, "UpdateUniformBufferImmediate requires a command list.")
-	void UpdateUniformBufferImmediate(const TBufferStruct& Value)
-	{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RHIUpdateUniformBuffer(GetReference(), &Value);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	void UpdateUniformBufferImmediate(FRHICommandListBase& RHICmdList, const TBufferStruct& Value)
 	{
 		RHICmdList.UpdateUniformBuffer(GetReference(), &Value);
@@ -549,9 +541,6 @@ struct FRenderTargetBinding
 		ArraySlice = InArraySlice;
 		check(Validate());
 	}
-
-	UE_DEPRECATED(5.1, "GetMipIndex has been renamed to SetMipIndex.")
-	void GetMipIndex(uint8 InMipIndex) { SetMipIndex(InMipIndex); }
 
 private:
 	/** Intentionally kept private to force setting the load action in the constructor. */

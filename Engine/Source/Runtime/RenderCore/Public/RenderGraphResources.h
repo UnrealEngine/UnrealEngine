@@ -548,12 +548,6 @@ public:
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
 	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Texture, SRVDesc); }
 
-	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHITextureUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Texture, UAVDesc); }
-
-	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHITextureSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Texture, SRVDesc); }
-
 	inline FRHITexture* GetRHI() const { return Texture; }
 
 private:
@@ -1219,12 +1213,6 @@ public:
 	/** Finds a SRV matching the descriptor in the cache or creates a new one and updates the cache. */
 	inline FRHIShaderResourceView* GetOrCreateSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(RHICmdList, Buffer, SRVDesc); }
 
-	UE_DEPRECATED(5.3, "GetOrCreateUAV now requires a command list.")
-	inline FRHIUnorderedAccessView* GetOrCreateUAV(const FRHIBufferUAVCreateInfo& UAVDesc) { return ViewCache.GetOrCreateUAV(FRHICommandListImmediate::Get(), Buffer, UAVDesc); }
-
-	UE_DEPRECATED(5.3, "GetOrCreateSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetOrCreateSRV(const FRHIBufferSRVCreateInfo& SRVDesc) { return ViewCache.GetOrCreateSRV(FRHICommandListImmediate::Get(), Buffer, SRVDesc); }
-
 	/** Returns the RHI buffer. */
 	inline FRHIBuffer* GetRHI() const { return Buffer; }
 
@@ -1233,12 +1221,6 @@ public:
 	{
 		checkf(CachedSRV, TEXT("Only byte address and structured buffers can use the default GetSRV call"));
 		return CachedSRV;
-	}
-
-	UE_DEPRECATED(5.3, "GetSRV now requires a command list.")
-	inline FRHIShaderResourceView* GetSRV(const FRHIBufferSRVCreateInfo& SRVDesc)
-	{
-		return GetOrCreateSRV(FRHICommandListImmediate::Get(), SRVDesc);
 	}
 
 	inline FRHIShaderResourceView* GetSRV(FRHICommandListBase& RHICmdList, const FRHIBufferSRVCreateInfo& SRVDesc)

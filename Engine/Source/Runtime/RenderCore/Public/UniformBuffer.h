@@ -52,12 +52,6 @@ public:
 		UpdateRHI(RHICmdList);
 	}
 
-	UE_DEPRECATED(5.4, "SetContents requires a command list.")
-	void SetContents(const TBufferStruct& NewContents)
-	{
-		SetContents(FRenderResource::GetImmediateCommandList(), NewContents);
-	}
-
 	/** Sets the contents of the uniform buffer to all zeros. */
 	void SetContentsToZero(FRHICommandListBase& RHICmdList)
 	{
@@ -67,12 +61,6 @@ public:
 		}
 		FMemory::Memzero(Contents, sizeof(TBufferStruct));
 		UpdateRHI(RHICmdList);
-	}
-
-	UE_DEPRECATED(5.4, "SetContentsToZero requires a command list.")
-	void SetContentsToZero()
-	{
-		SetContentsToZero(FRenderResource::GetImmediateCommandList());
 	}
 
 	const uint8* GetContents() const 

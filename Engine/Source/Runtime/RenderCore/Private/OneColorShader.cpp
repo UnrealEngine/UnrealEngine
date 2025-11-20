@@ -30,13 +30,6 @@ void FOneColorPS::FillParameters(FParameters& Parameters, const FLinearColor* Co
 	}
 }
 
-void FOneColorPS::SetColors(FRHICommandList& RHICmdList, const TShaderMapRef<FOneColorPS>& Shader, const FLinearColor* Colors, int32 NumColors)
-{
-	FParameters Parameters;
-	Shader->FillParameters(Parameters, Colors, NumColors);
-	SetShaderParameters(RHICmdList, Shader, Shader.GetPixelShader(), Parameters);
-}
-
 IMPLEMENT_GLOBAL_SHADER(FOneColorPS,"/Engine/Private/OneColorShader.usf","MainPixelShader",SF_Pixel);
 
 TOneColorPixelShaderMRT::TOneColorPixelShaderMRT() = default;
@@ -81,13 +74,6 @@ void TOneColorPixelShaderMRT::ModifyCompilationEnvironment(const FGlobalShaderPe
 	{
 		OutEnvironment.SetRenderTargetOutputFormat(UintOutputStartIndex + UintTargetIndex, PF_R32_UINT);
 	}
-}
-
-void TOneColorPixelShaderMRT::SetColors(FRHICommandList& RHICmdList, const TShaderMapRef<TOneColorPixelShaderMRT>& Shader, const FLinearColor* Colors, int32 NumColors)
-{
-	FParameters Parameters;
-	Shader->FillParameters(Parameters, Colors, NumColors);
-	SetShaderParameters(RHICmdList, Shader, Shader.GetPixelShader(), Parameters);
 }
 
 // Compiling a version for every number of MRT's

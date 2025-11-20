@@ -36,16 +36,6 @@ public:
 	template <int NumChars>
 	using TStringBuilder = TAnsiStringBuilder<NumChars>;
 
-	/** Constexpr predicate indicating whether wide or ansi chars are used */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI")
-	static constexpr bool IsWide() { return false; }
-	/** Constexpr function returning the number of characters read in a single SIMD compare op */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI, so GetSimdCharCount() is always 16")
-	static constexpr int32 GetSimdCharCount() { return 16; }
-	/** Constexpr function returning a mask value for a single character */
-	UE_DEPRECATED(5.6, "Shader code is always assumed to be ANSI, so GetSingleCharMask() is always 1")
-	static constexpr int32 GetSingleCharMask() { return 1; }
-
 	/* Construct an empty shader source object; will still contain padding */
 	FShaderSource() { SetLen(0); };
 

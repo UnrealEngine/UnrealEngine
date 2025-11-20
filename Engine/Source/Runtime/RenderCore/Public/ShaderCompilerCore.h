@@ -512,19 +512,8 @@ struct FShaderCompilerOutput
 	double PreprocessTime;
 	bool bSucceeded;
 	bool bSupportsQueryingUsedAttributes;
-	UE_DEPRECATED(5.6, "bSerializeModifiedSource is no longer used")
-	bool bSerializeModifiedSource;
 	bool bSerializingForCache;
 	TArray<FString> UsedAttributes;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
-	// of bSerializeModifiedSource field. These can be removed once the deprecation window for this field ends.
-	FShaderCompilerOutput(FShaderCompilerOutput&&) = default;
-	FShaderCompilerOutput(const FShaderCompilerOutput&) = default;
-	FShaderCompilerOutput& operator=(FShaderCompilerOutput&&) = default;
-	FShaderCompilerOutput& operator=(const FShaderCompilerOutput&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TArray<FShaderCodeValidationStride> ParametersStrideToValidate;
 	TArray<FShaderCodeValidationType> ParametersSRVTypeToValidate;
@@ -544,9 +533,6 @@ struct FShaderCompilerOutput
 	 * currently required for shader formats which implement the independent preprocessing API And should only be set when compilation requires
 	 * a different entry point than was set on the FShaderCompilerInput struct. */
 	FString ModifiedEntryPointName;
-
-	UE_DEPRECATED(5.6, "Use symbols accessors (GetSymbolWriteAccess, GetSymbolReadView) on FShaderCode object instead (ShaderCode member)")
-	TArray<uint8> PlatformDebugData;
 
 	TArray<FGenericShaderStat> ShaderStatistics;
 

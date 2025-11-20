@@ -245,10 +245,6 @@ public:
 	/** Adds a user-defined dependency between two passes. This can be used to fine-tune async compute overlap by forcing a sync point. */
 	RENDERCORE_API void AddPassDependency(FRDGPass* Producer, FRDGPass* Consumer);
 
-	/** Sets the current command list stat for all subsequent passes. */
-	UE_DEPRECATED(5.5, "SetCommandListStat is deprecated. The underlying stats have been removed. Consider marking up rendering code with RDG event scopes.")
-	inline void SetCommandListStat(TStatId StatId) {}
-
 	/** A hint to the builder to flush work to the RHI thread after the last queued pass on the execution timeline. */
 	void AddDispatchHint();
 
@@ -447,18 +443,6 @@ public:
 		bForceCopyCrossGPU = true;
 	}
 #endif
-
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static void DumpDraw(const FRDGEventName& DrawEventName) {}
-
-	UE_DEPRECATED(5.5, "This path is no longer supported.")
-	static bool IsDumpingDraws() { return false; }
-
-	UE_DEPRECATED(5.6, "RemoveUnusedTextureWarning is no longer necessary.")
-	void RemoveUnusedTextureWarning(FRDGTextureRef Texture) {}
-
-	UE_DEPRECATED(5.6, "RemoveUnusedBufferWarning is no longer necessary.")
-	void RemoveUnusedBufferWarning(FRDGBufferRef Buffer) {}
 
 private:
 	static const char* const kDefaultUnaccountedCSVStat;

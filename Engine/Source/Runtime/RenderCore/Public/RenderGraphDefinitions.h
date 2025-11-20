@@ -118,8 +118,6 @@ enum class ERDGBuilderFlags
 	ParallelExecute = 1 << 2,
 
 	Parallel = ParallelSetup | ParallelCompile | ParallelExecute,
-
-	AllowParallelExecute UE_DEPRECATED(5.5, "Use ERDDGBuilderFlags::Parallel instead.") = Parallel,
 };
 ENUM_CLASS_FLAGS(ERDGBuilderFlags);
 

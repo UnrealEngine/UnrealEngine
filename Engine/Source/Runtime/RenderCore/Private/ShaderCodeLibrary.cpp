@@ -4513,11 +4513,6 @@ void FShaderLibraryCooker::DumpShaderTypeStats(const FString& DebugInfoDir, cons
 	}
 }
 
-void FShaderLibraryCooker::DumpShaderCodeStats()
-{
-	// stub - deprecated since UE 5.6
-}
-
 bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder)
 {
 	TMap<FName, TSet<FString>> FormatLibraryMap;

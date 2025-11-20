@@ -109,11 +109,6 @@ extern RENDERCORE_API void AdvanceRenderingThreadStatsGT( bool bDiscardCallstack
  */
 extern RENDERCORE_API void FlushRenderingCommands();
 
-UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_GameThread is deprecated. Enqueue a render command that calls ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
-extern RENDERCORE_API void FlushPendingDeleteRHIResources_GameThread();
-UE_DEPRECATED(5.6, "FlushPendingDeleteRHIResources_RenderThread is deprecated. Call ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) on the immediate RHI command list instead.")
-extern RENDERCORE_API void FlushPendingDeleteRHIResources_RenderThread();
-
 extern RENDERCORE_API void StartRenderCommandFenceBundler();
 extern RENDERCORE_API void StopRenderCommandFenceBundler();
 
@@ -1342,78 +1337,6 @@ extern RENDERCORE_API void UnregisterStopRenderingThreadDelegate(FDelegateHandle
 
 ///////////////////////////////////////////////////////////////////////////////
 // Deprecated Types
-
-class UE_DEPRECATED(5.6, "FRenderThreadScope is no longer used.") FRenderThreadScope
-{
-	typedef TFunction<void(FRHICommandListImmediate&)> RenderCommandFunction;
-	typedef TArray<RenderCommandFunction> RenderCommandFunctionArray;
-public:
-	FRenderThreadScope()
-	{
-		RenderCommands = new RenderCommandFunctionArray;
-	}
-
-	~FRenderThreadScope()
-	{
-		RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
-
-		ENQUEUE_RENDER_COMMAND(DispatchScopeCommands)(
-			[RenderCommandArray](FRHICommandListImmediate& RHICmdList)
-		{
-			for(int32 Index = 0; Index < RenderCommandArray->Num(); Index++)
-			{
-				(*RenderCommandArray)[Index](RHICmdList);
-			}
-
-			delete RenderCommandArray;
-		});
-	}
-
-	void EnqueueRenderCommand(RenderCommandFunction&& Lambda)
-	{
-		RenderCommands->Add(MoveTemp(Lambda));
-	}
-
-private:
-	RenderCommandFunctionArray* RenderCommands;
-};
-
-class UE_DEPRECATED(5.6, "FRenderCommand is no longer used") FRenderCommand
-{
-public:
-	static ENamedThreads::Type GetDesiredThread()
-	{
-		check(!GIsThreadedRendering || ENamedThreads::GetRenderThread() != ENamedThreads::GameThread);
-		return ENamedThreads::GetRenderThread();
-	}
-
-	static ESubsequentsMode::Type GetSubsequentsMode()
-	{
-		return ESubsequentsMode::FireAndForget;
-	}
-};
-
-template <typename TagType, typename LambdaType>
-class UE_DEPRECATED(5.6, "TEnqueueUniqueRenderCommandType is no longer used.") TEnqueueUniqueRenderCommandType : public FRenderCommand
-{
-public:
-	TEnqueueUniqueRenderCommandType(LambdaType&& InLambda) : Lambda(Forward<LambdaType>(InLambda)) {}
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR(TagType::GetName(), RenderCommandsChannel);
-		FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
-		Lambda(RHICmdList);
-	}
-
-	inline TStatId GetStatId() const
-	{
-		return TagType::GetStatId();
-	}
-
-private:
-	LambdaType Lambda;
-};
 
 ///////////////////////////////////////////////////////////////////////////////
 

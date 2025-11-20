@@ -1315,20 +1315,6 @@ void FlushRenderingCommands()
 	FCoreRenderDelegates::OnFlushRenderingCommandsEnd.Broadcast();
 }
 
-void FlushPendingDeleteRHIResources_GameThread()
-{
-	ENQUEUE_RENDER_COMMAND(FlushPendingDeleteRHIResources)(
-		[](FRHICommandListImmediate& RHICmdList)
-	{
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-	});
-}
-
-void FlushPendingDeleteRHIResources_RenderThread()
-{
-	FRHICommandListImmediate::Get().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-}
-
 FRHICommandListImmediate& GetImmediateCommandList_ForRenderCommand()
 {
 	return FRHICommandListExecutor::GetImmediateCommandList();

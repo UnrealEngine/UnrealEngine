@@ -126,12 +126,6 @@ inline FBufferRHIRef CreateTempMediaVertexBuffer(FRHICommandListBase& RHICmdList
 	return Vertices.Finalize();
 }
 
-UE_DEPRECATED(5.6, "CreateTempMediaVertexBuffer requires a Command List argument")
-inline FBufferRHIRef CreateTempMediaVertexBuffer(float ULeft = 0.0f, float URight = 1.0f, float VTop = 0.0f, float VBottom = 1.0f)
-{
-	return CreateTempMediaVertexBuffer(FRHICommandListImmediate::Get(), ULeft, URight, VTop, VBottom);
-}
-
 /**
  * The simple element vertex declaration resource type.
  */

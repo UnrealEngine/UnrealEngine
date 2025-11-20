@@ -835,7 +835,7 @@ enum class EShaderCodeFeatures : uint16
 	SixteenBitTypes         = 1 << 1,
 	TypedUAVLoadsExtended   = 1 << 2,
 	Atomic64                = 1 << 3,
-	DiagnosticBuffer UE_DEPRECATED(5.5, "EShaderCodeFeatures::DiagnosticBuffer is superseded by EShaderResourceUsageFlags::DiagnosticBuffer") = 1 << 4,
+	UNUSED_BIT_4            = 1 << 4,
 	BindlessResources       = 1 << 5,
 	BindlessSamplers        = 1 << 6,
 	StencilRef              = 1 << 7,

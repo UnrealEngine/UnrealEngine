@@ -248,9 +248,6 @@ public:
 	 */
 	RENDERCORE_API void Commit();
 
-	UE_DEPRECATED(5.4, "Use GlobalDynamicBuffer::GarbageCollect instead.")
-	void GarbageCollect() {}
-
 	/** Returns true if log statements should be made because we exceeded GMaxVertexBytesAllocatedPerFrame */
 	RENDERCORE_API bool IsRenderAlarmLoggingEnabled() const;
 
