@@ -2,17 +2,18 @@
 
 #include "SandboxUtils.h"
 
-#include "DirectoryWatcherModule.h"
-#include "IDirectoryWatcher.h"
-#include "Elements/Columns/TypedElementRevisionControlColumns.h"
 #include "HAL/FileManager.h"
-#include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Utils/PackageSandboxUtils.h"
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+#include "DirectoryWatcherModule.h"
+#include "IDirectoryWatcher.h"
+#endif
 
 namespace UE::FileSandboxCore
 {
@@ -45,19 +46,21 @@ void ReplayChanges(TConstArrayView<FString> DeletedFiles, TConstArrayView<FStrin
 	PurgePackages(PackagesPendingPurge);
 
 	// This is needed to make added files show up in the content browser
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	TArray<FFileChangeData> FileChanges;
 	Algo::Transform(AddedFiles, FileChanges, [](const FString& File){ return FFileChangeData(File, FFileChangeData::FCA_Added); });
 	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
 	{
 		DirectoryWatcherModule->RegisterExternalChanges(FileChanges);
 	}
+#endif
 
 	SynchronizeAssetRegistry();
 }
 	
 void SynchronizeAssetRegistry()
 {
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcherIfLoaded();
 	if (!DirectoryWatcher)
 	{
@@ -105,12 +108,15 @@ bool FlushPackageFile(const FString& InFilename, FName* OutPackageName, bool bFo
 	return false;
 }
 
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 FDirectoryWatcherModule& GetDirectoryWatcherModule()
 {
 	static const FName DirectoryWatcherModuleName = TEXT("DirectoryWatcher");
 	return FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(DirectoryWatcherModuleName);
 }
+#endif
 
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 FDirectoryWatcherModule* GetDirectoryWatcherModuleIfLoaded()
 {
 	static const FName DirectoryWatcherModuleName = TEXT("DirectoryWatcher");
@@ -120,13 +126,17 @@ FDirectoryWatcherModule* GetDirectoryWatcherModuleIfLoaded()
 	}
 	return nullptr;
 }
+#endif
 
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 IDirectoryWatcher* GetDirectoryWatcher()
 {
 	FDirectoryWatcherModule& DirectoryWatcherModule = GetDirectoryWatcherModule();
 	return DirectoryWatcherModule.Get();
 }
+#endif
 
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 IDirectoryWatcher* GetDirectoryWatcherIfLoaded()
 {
 	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
@@ -135,4 +145,5 @@ IDirectoryWatcher* GetDirectoryWatcherIfLoaded()
 	}
 	return nullptr;
 }
+#endif
 }

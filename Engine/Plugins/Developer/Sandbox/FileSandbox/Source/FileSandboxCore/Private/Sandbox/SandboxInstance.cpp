@@ -11,24 +11,20 @@
 #include "Utils/FileSandboxUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/SandboxUtils.h"
+#include "Utils/FileChange/FileChange.h"
 
 namespace UE::FileSandboxCore
 {
 namespace Private
 {
-static void SetManifestFileFromRevertedFileChanges(FFileSandboxCore_ManifestData& OutManifestData, TConstArrayView<FFileChangeData> InFileChanges)
+static void TrackRevertedFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifestData, const FFileChange& InChange)
 {
-	OutManifestData.Empty();
-
-	for (const FFileChangeData& Change : InFileChanges)
+	switch (InChange.Action)
 	{
-		switch (Change.Action)
-		{
-		case FFileChangeData::FCA_Added: OutManifestData.DeletedFiles.Add(Change.Filename); break;
-		case FFileChangeData::FCA_Modified: OutManifestData.ModifiedFiles.Add(Change.Filename); break;
-		case FFileChangeData::FCA_Removed: OutManifestData.AddedFiles.Add(Change.Filename); break;
-		default: break;
-		}
+	case EFileChangeAction::Added: OutManifestData.DeletedFiles.Add(InChange.Filename); break;
+	case EFileChangeAction::Modified: OutManifestData.ModifiedFiles.Add(InChange.Filename); break;
+	case EFileChangeAction::Removed: OutManifestData.AddedFiles.Add(InChange.Filename); break;
+	default: break;
 	}
 }
 }
@@ -67,13 +63,18 @@ FSandboxInstance::FSandboxInstance(
 	
 FSandboxInstance::~FSandboxInstance()
 {
+	// TODO DP UE-353328: In the future, we should save these changes out as the happen. Otherwise, we cannot recover from crashes that happen during sandbox.
+	ManifestContent.Empty();
+	const auto ProcessRevertedChange = [this](const FFileChange& Change)
+	{
+		Private::TrackRevertedFileChangeInManifest(ManifestContent, Change); 
+	};
+	
 	TArray<FName> PackagesPendingHotReload, PackagesPendingPurge;
-	TArray<FFileChangeData> FileChanges;
-	PlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge, &FileChanges);
+	PlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge, ProcessRevertedChange);
 	PlatformFile.Reset();
 
 	// Save the data before hot reloading or purging: in case that causes a crash we'll have an update to manifest file. 
-	Private::SetManifestFileFromRevertedFileChanges(ManifestContent, FileChanges);
 	SaveManifest();
 	// This just exists to handle e.g. the user having deleted the file manually during the sandbox. Normally, the metadata file should still be there.
 	if (!FPaths::FileExists(RootDirectory / GetMetadataFileName()))

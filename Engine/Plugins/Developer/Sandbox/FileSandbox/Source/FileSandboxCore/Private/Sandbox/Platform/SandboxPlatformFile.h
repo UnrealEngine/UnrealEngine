@@ -4,16 +4,23 @@
 
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Delegates/Delegate.h"
 #include "Delegates/IDelegateInstance.h"
 #include "GenericPlatform/GenericPlatformFile.h"
-#include "IDirectoryWatcher.h"
 #include "SandboxedPlatformFilePath.h"
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+#include "IDirectoryWatcher.h"
+#endif
 
 class ISourceControlProvider;
 
 namespace UE::FileSandboxCore
 {
-struct FPersistResult;
+	struct FFileChange;
+	struct FDiscardSandboxArgs;
+	struct FSandboxMountPoint;
+	struct FPersistResult;
 struct FPersistArgs;
 	
 DECLARE_MULTICAST_DELEGATE_TwoParams(FDeletionStateChanged, const FSandboxedPlatformFilePath&, bool /* bIsDeleted */);
@@ -77,11 +84,12 @@ public:
 	 *	Discard the sandbox state
 	 *	This will trigger directory watcher notifications for files that are restored.
 	 *	This will also gather packages that need to be hot reloaded or purge from memory
-	 *	@param OutPackagePendingHotReload	Array to be filled with package name that need to be hot reloaded
-	 *	@param OutPackagesPendingPurge		Array to be filled with package name that need to be purged
-	 *	@param OutFileChanges				Array to be filled with changes made to the filesystem
 	 */
-	void DiscardSandbox(TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge, TArray<FFileChangeData>* OutFileChanges = nullptr);
+	void DiscardSandbox(
+		TArray<FName>& OutPackagesPendingHotReload,
+		TArray<FName>& OutPackagesPendingPurge,
+		TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback = [](const FFileChange&){}
+		);
 
 	/** 
 	 * Gather all files changes that are currently in the sandbox.
@@ -104,15 +112,6 @@ private:
 	{
 		FString Path;
 		FFileStatData StatData;
-	};
-
-	struct FSandboxMountPoint
-	{
-		/** Sandbox path */
-		FSandboxedPlatformFilePath Path;
-
-		/** Sandbox directory watcher delegate handle (if any) */
-		FDelegateHandle OnDirectoryChangedHandle;
 	};
 	
 	/** Callback when a new content path is mounted */
@@ -150,7 +149,7 @@ private:
 	/** Helper function to get the contents of a directory, taking into account the sandbox state - paths are returned relative to InDirBase */
 	TArray<FDirectoryItem> GetDirectoryContents(const FSandboxedPlatformFilePath& InPath, const TCHAR* InDirBase) const;
 
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	/** Called when a file in a sandbox directory changes on disk */
 	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath);
 #endif

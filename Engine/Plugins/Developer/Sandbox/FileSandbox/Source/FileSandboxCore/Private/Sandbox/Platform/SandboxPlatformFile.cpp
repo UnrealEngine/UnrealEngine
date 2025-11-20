@@ -4,31 +4,28 @@
 
 #include "Containers/UnrealString.h"
 #include "Engine/GameEngine.h"
-#include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-#include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/FileHelper.h"
-#include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "SandboxMountPoint.h"
 #include "SourceControlOperations.h"
-#include "Templates/UniquePtr.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Types/Sandbox/PersistResult.h"
-#include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
-#include "Utils/PackageSandboxUtils.h"
+#include "Utils/FileChange/FileChange.h"
+#include "Utils/Persist/DiscardUtils.h"
 #include "Utils/SandboxUtils.h"
 
 #if WITH_EDITOR
@@ -36,12 +33,8 @@
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
 #include "FileHelpers.h"
-#include "GameMapsSettings.h"
 #include "IDirectoryWatcher.h"
-#include "PackageTools.h"
 #include "Selection.h"
-#include "Subsystems/AssetEditorSubsystem.h"
-#include "Subsystems/EditorActorSubsystem.h"
 #endif
 
 class IDirectoryWatcher;
@@ -847,101 +840,38 @@ FPersistResult FSandboxPlatformFile::PersistSandbox(ISourceControlProvider& InSo
 }
 
 void FSandboxPlatformFile::DiscardSandbox(
-	TArray<FName>& OutPackagesPendingHotReload, TArray<FName>& OutPackagesPendingPurge, TArray<FFileChangeData>* OutFileChanges
+	TArray<FName>& OutPackagesPendingHotReload, 
+	TArray<FName>& OutPackagesPendingPurge,
+	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
 	)
 {
 	// We need to disable the sandbox while we do this
 	TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
-
+	
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	TArray<FFileChangeData> FileChanges;
+#endif
+	const auto HandleFileChange = [&](const FFileChange& Change)
+	{
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+		FileChanges.Emplace(Change.ToDirectoryWatcherChange());
+#endif
+		InProcessFileChangeCallback(Change);
+	};
 
 	// Add any files that were deleted by the sandbox but exist in the non-sandbox directory
 	{
 		FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
-		for (auto It = DeletedSandboxPaths.CreateIterator(); It; ++It)
-		{
-			const FNonSandboxPath& NonSandboxPath = *It;
-			
-			// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
-			FName PackageName;
-			FlushPackageFile(NonSandboxPath, &PackageName);
-
-			if (LowerLevel->FileExists(*NonSandboxPath))
-			{
-				if (!PackageName.IsNone())
-				{
-					OutPackagesPendingHotReload.Add(PackageName);
-				}
-				FileChanges.Emplace(NonSandboxPath, FFileChangeData::FCA_Added);
-			}
-			It.RemoveCurrent();
-			continue;
-		}
-
-		// Clear the deleted path information
+		DiscardRemovedPaths(DeletedSandboxPaths, *LowerLevel, OutPackagesPendingPurge, HandleFileChange);
 		DeletedSandboxPaths.Reset();
 	}
 
 	{
 		FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
-		for (const FSandboxMountPoint& SandboxMountPoint : SandboxMountPoints)
-		{
-			// Modify any files that exist in both the non-sandbox and sandbox directories
-			// Delete any files that exist in the sandbox but don't exist in the non-sandbox directory
-			LowerLevel->IterateDirectoryRecursively(*SandboxMountPoint.Path.GetSandboxPath(), [this, &SandboxMountPoint, &FileChanges, &OutPackagesPendingHotReload, &OutPackagesPendingPurge](const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
-			{
-				if (!InIsDirectory)
-				{
-					const FSandboxedPlatformFilePath RemappedFilePath = FSandboxedPlatformFilePath::CreateNonSandboxPath(FPaths::ConvertRelativePathToFull(InFilenameOrDirectory), SandboxMountPoint.Path);
-
-					// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
-					FName PackageName;
-					FlushPackageFile(RemappedFilePath.GetNonSandboxPath(), &PackageName, false);
-
-					if (LowerLevel->FileExists(*RemappedFilePath.GetNonSandboxPath()))
-					{
-						if (!PackageName.IsNone())
-						{
-							OutPackagesPendingHotReload.Add(PackageName);
-							OutPackagesPendingPurge.Remove(PackageName);
-						}
-						
-						FileChanges.Emplace(RemappedFilePath.GetNonSandboxPath(), FFileChangeData::FCA_Modified);
-					}
-					else
-					{
-						if (!PackageName.IsNone())
-						{
-							OutPackagesPendingPurge.Add(PackageName);
-							OutPackagesPendingHotReload.Remove(PackageName);
-						}
-						
-						FileChanges.Emplace(RemappedFilePath.GetNonSandboxPath(), FFileChangeData::FCA_Removed);
-					}
-				}
-				return true; // Continue iteration
-			});
-
-			//FString SandboxRootPath = GetSandboxRootPath();
-			//FString Stashed = SandboxRootPath.Replace(TEXT("Sandbox"), TEXT("Stashed"));
-			//LowerLevel->MoveFile(SandboxRootPath, Stashed);
-			// Delete everything under the mount point
-			//LowerLevel->IterateDirectory(*SandboxMountPoint.Path.GetSandboxPath(), [this](const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
-			//{
-			//	if (InIsDirectory)
-			//	{
-			//		LowerLevel->DeleteDirectoryRecursively(InFilenameOrDirectory);
-			//	}
-			//	else
-			//	{
-			//		LowerLevel->DeleteFile(InFilenameOrDirectory);
-			//	}
-			//	return true; // Continue iteration
-			//});
-		}
+		DiscardAddedAndModifiedPaths(SandboxMountPoints, *LowerLevel, OutPackagesPendingHotReload, OutPackagesPendingPurge, HandleFileChange);
 	}
 
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	// Notify that the sandboxed directories have been restored to their original state
 	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
 	{
@@ -959,11 +889,6 @@ void FSandboxPlatformFile::DiscardSandbox(
 		}
 	}
 #endif
-
-	if (OutFileChanges)
-	{
-		*OutFileChanges = MoveTemp(FileChanges);
-	}
 }
 
 TArray<FString> FSandboxPlatformFile::GatherSandboxChangedFilenames() const
@@ -1045,7 +970,7 @@ void FSandboxPlatformFile::RegisterContentMountPath(const FString& InAssetPath, 
 		FSandboxMountPoint& SandboxMountPoint = SandboxMountPoints.Add_GetRef(
 			FSandboxMountPoint{ FSandboxedPlatformFilePath(MoveTemp(AbsoluteNonSandboxPath), MoveTemp(AbsoluteSandboxPath)) }
 			);
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 		if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
 		{
 			DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
@@ -1079,7 +1004,7 @@ void FSandboxPlatformFile::UnregisterContentMountPath(const FString& InAssetPath
 		SandboxMountPoints.RemoveAll([&AbsoluteSandboxPath](FSandboxMountPoint& InSandboxMountPoint) -> bool
 		{
 			const bool bShouldRemove = InSandboxMountPoint.Path.GetSandboxPath() == AbsoluteSandboxPath;
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 			if (bShouldRemove && InSandboxMountPoint.OnDirectoryChangedHandle.IsValid())
 			{
 				if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcherIfLoaded())
@@ -1189,7 +1114,7 @@ void FSandboxPlatformFile::NotifyFileDeleted(const FSandboxedPlatformFilePath& I
 		return;
 	}
 
-#if WITH_EDITOR
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
 	{
 		FFileChangeData FileChange(InPath.GetNonSandboxPath(), FFileChangeData::FCA_Removed);
@@ -1298,8 +1223,7 @@ TArray<FSandboxPlatformFile::FDirectoryItem> FSandboxPlatformFile::GetDirectoryC
 	return DirectoryContents;
 }
 
-#if WITH_EDITOR
-
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 void FSandboxPlatformFile::OnSandboxDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath)
 {
 	if (!IsSandboxEnabled())
@@ -1330,6 +1254,5 @@ void FSandboxPlatformFile::OnSandboxDirectoryChanged(const TArray<FFileChangeDat
 		DirectoryWatcherModule->RegisterExternalChanges(RemappedFileChanges);
 	}
 }
-
 #endif
 }

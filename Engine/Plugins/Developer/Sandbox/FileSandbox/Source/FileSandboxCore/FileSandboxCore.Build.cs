@@ -16,7 +16,6 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"DirectoryWatcher",
 					"Engine",
 					"Json",
 					"JsonUtilities", 
@@ -34,6 +33,10 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.bBuildEditor)
 			{
+				// DirectoryWatcher module is a disallowed dependency for some internal tools that use a runtime version of this build. 
+				PrivateDefinitions.Add("UE_SANDBOX_WITH_DIRECTORY_WATCHER=1");
+				PrivateDependencyModuleNames.Add("DirectoryWatcher");
+				
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
@@ -41,6 +44,10 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd"
 					}
 				);
+			}
+			else
+			{
+				PrivateDefinitions.Add("UE_SANDBOX_WITH_DIRECTORY_WATCHER=0");
 			}
 		}
 	}

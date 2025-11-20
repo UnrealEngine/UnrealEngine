@@ -22,8 +22,10 @@ void FlushPackageLoading(const FString& InPackageName, bool bForceBulkDataLoad =
 /** Alternate variant that flushes package loading by filename instead. */
 bool FlushPackageFile(const FString& InFilename, FName* OutPackageName = nullptr, bool bForceLoad = true);
 	
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 FDirectoryWatcherModule& GetDirectoryWatcherModule();
 FDirectoryWatcherModule* GetDirectoryWatcherModuleIfLoaded();
 IDirectoryWatcher* GetDirectoryWatcher();
 IDirectoryWatcher* GetDirectoryWatcherIfLoaded();
+#endif
 }
