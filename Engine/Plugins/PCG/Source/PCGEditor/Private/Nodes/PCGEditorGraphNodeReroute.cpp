@@ -120,8 +120,8 @@ UEdGraphPin* UPCGEditorGraphNodeReroute::GetOutputPin() const
 
 FText UPCGEditorGraphNodeNamedRerouteBase::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	// Never show full title, only list view
-	return Super::GetNodeTitle(ENodeTitleType::ListView);
+	// Never reformat the node name, as we don't want to have nodes that seems the same but ar not (example, "As_A" and "As A" would appear the same)
+	return PCGNode ? FText::FromName(PCGNode->NodeTitle) : FText{};
 }
 
 TSharedPtr<SGraphNode> UPCGEditorGraphNodeNamedRerouteBase::CreateVisualWidget()
