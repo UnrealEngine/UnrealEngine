@@ -113,10 +113,6 @@ void FLiveLinkClient::Initialize()
 {
 	LLM_SCOPE_BYTAG(LiveLink_LiveLinkClient);
 
-#if WITH_EDITOR
-	CachedEngineTime = 0.0;
-#endif
-
 	OnLiveLinkSubjectRemoved().AddRaw(this, &FLiveLinkClient::OnSubjectRemovedCallback);
 	FCoreDelegates::OnPreExit.AddRaw(this, &FLiveLinkClient::Shutdown);
 
@@ -362,11 +358,13 @@ void FLiveLinkClient::CacheValues()
 #if WITH_EDITOR
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const FAppTime& Time = FAppTime::Get_UnsafeNoCheck();
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	CachedEngineTime      = Time.CurrentTime;
-	CachedEngineFrameTime = Time.CurrentFrameTime;
+	if (Time.CurrentFrameTime.IsSet())
+	{
+		CachedEngineFrameTime = Time.CurrentFrameTime;
+	}
 #endif
 }
 
@@ -1201,7 +1199,13 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 	if (SubjectFrameData.FrameData.GetBaseData())
 	{
 		SubjectFrameData.FrameData.GetBaseData()->ArrivalTime.WorldTime = FPlatformTime::Seconds();
-		const TOptional<FQualifiedFrameTime>& CurrentTime = FApp::GetCurrentFrameTime();
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Have to use the unsafe method since we're calling this outside the game thread.
+		FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		const TOptional<FQualifiedFrameTime>& CurrentTime = Time.CurrentFrameTime;
 		if (CurrentTime.IsSet())
 		{
 			SubjectFrameData.FrameData.GetBaseData()->ArrivalTime.SceneTime = *CurrentTime;
@@ -1832,7 +1836,7 @@ bool FLiveLinkClient::EvaluateFrame_AnyThread(FLiveLinkSubjectName InSubjectName
 #if WITH_EDITOR
 		if (OnLiveLinkSubjectEvaluated().IsBound())
 		{
-			FLiveLinkTime RequestedTime = FLiveLinkTime(CachedEngineTime, CachedEngineFrameTime.Get(FQualifiedFrameTime()));
+			FLiveLinkTime RequestedTime = FLiveLinkTime(FPlatformTime::Seconds(), CachedEngineFrameTime.Get(FQualifiedFrameTime()));
 			FLiveLinkTime ResultTime;
 			if (bResult)
 			{

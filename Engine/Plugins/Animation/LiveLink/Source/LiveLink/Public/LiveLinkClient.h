@@ -342,7 +342,6 @@ private:
 	FOnLiveLinkSubjectEvaluated OnLiveLinkSubjectEvaluatedDelegate;
 
 	/** Cached value of the engine timecode and frame rate*/
-	double CachedEngineTime;
 	TOptional<FQualifiedFrameTime> CachedEngineFrameTime;
 #endif
 };

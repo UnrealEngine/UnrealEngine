@@ -188,8 +188,12 @@ void FLiveLinkSubject::Update()
 
 		case ELiveLinkSourceMode::EngineTime:
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			//Compute the evaluation time using all offsets (user offset + clock offset + smooth offset)
-			const double ReadTime = FApp::GetCurrentTime() - CachedSettings.BufferSettings.EngineTimeOffset - CachedSettings.BufferSettings.EngineTimeClockOffset - CachedSettings.BufferSettings.SmoothEngineTimeOffset;
+			const double ReadTime = Time.CurrentTime - CachedSettings.BufferSettings.EngineTimeOffset - CachedSettings.BufferSettings.EngineTimeClockOffset - CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 
 			UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' Read Time: %lf    User Offset: %.4lf    Clock Offset: %.4lf    Smooth Offset: %.4lf")
 				, *SubjectKey.SubjectName.ToString()
@@ -477,7 +481,10 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 		IncreaseFrameDroppedStat();
 	}
 
-	LastPushTime = FApp::GetCurrentTime();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	LastPushTime = Time.CurrentTime;
 }
 
 void FLiveLinkSubject::PreprocessFrame(FLiveLinkFrameDataStruct& InOutFrameData)
@@ -1093,7 +1100,11 @@ void FLiveLinkSubject::UpdateState()
 {
 	const ELiveLinkSubjectState PreviousState = State;
 
-	const bool bHasValidFrame = (FApp::GetCurrentTime() - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAppTime Time = FAppTime::Get_UnsafeNoCheck();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	const bool bHasValidFrame = (Time.CurrentTime - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
 	State = (bHasValidFrame && HasValidFrameSnapshot()) ? ELiveLinkSubjectState::Connected : ELiveLinkSubjectState::Unresponsive;
 
 	if (State != PreviousState)
