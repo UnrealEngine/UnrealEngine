@@ -9,22 +9,22 @@ class FUICommandList;
 
 namespace UE::SandboxedEditing
 {
-class FSandboxSystemViewModel;
+class FSandboxSystemModel;
 	
 /** Handles all commands for our app. Has the FUICommandList and binds all commands. */
-class FCommandMappings : public FNoncopyable
+class FStatusBarCommandMappings : public FNoncopyable
 {
 public:
 	
-	explicit FCommandMappings(const TSharedRef<FSandboxSystemViewModel>& InSandboxViewModel);
-	~FCommandMappings();
+	explicit FStatusBarCommandMappings(const TSharedRef<FSandboxSystemModel>& InSandboxViewModel);
+	~FStatusBarCommandMappings();
 
 	const TSharedRef<FUICommandList>& GetCommandList() const { return CommandList; }
 
 private: 
 
 	/** Required to handle the commands. */
-	const TSharedRef<FSandboxSystemViewModel> SandboxViewModel;
+	const TSharedRef<FSandboxSystemModel> SandboxViewModel;
 	
 	/** Holds our command bindings */
 	const TSharedRef<FUICommandList> CommandList;

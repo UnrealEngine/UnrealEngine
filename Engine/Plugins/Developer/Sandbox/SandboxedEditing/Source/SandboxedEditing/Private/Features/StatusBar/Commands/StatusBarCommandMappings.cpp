@@ -1,0 +1,70 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "StatusBarCommandMappings.h"
+
+#include "Features/StatusBar/Widgets/SCreateNewSandbox.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/Models/SandboxSystemModel.h"
+#include "Framework/Notifications.h"
+#include "StatusBarCommands.h"
+
+namespace UE::SandboxedEditing
+{
+FStatusBarCommandMappings::FStatusBarCommandMappings(const TSharedRef<FSandboxSystemModel>& InSandboxViewModel)
+	: SandboxViewModel(InSandboxViewModel)
+	, CommandList(MakeShared<FUICommandList>())
+{
+	FStatusBarCommands::Register();
+	
+	FStatusBarCommands& Commands = FStatusBarCommands::Get();
+	
+	CommandList->MapAction(
+		Commands.OpenCreateNewSandboxDialog,
+		FExecuteAction::CreateStatic(&ShowNewSandboxModal, InSandboxViewModel.ToSharedPtr())
+		);
+	
+	CommandList->MapAction(
+		Commands.LeaveSandbox,
+		FExecuteAction::CreateRaw(this, &FStatusBarCommandMappings::HandleLeaveSandbox),
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanLeaveSandbox)
+		);
+
+	CommandList->MapAction(
+		Commands.PersistAll,
+		FExecuteAction::CreateRaw(this, &FStatusBarCommandMappings::HandlePersistAll),
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanPersistAllChanges)
+	);
+
+	CommandList->MapAction(
+		Commands.DiscardAll,
+		FExecuteAction::CreateRaw(this, &FStatusBarCommandMappings::HandleDiscardAll),
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanDiscardAllChanges)
+	);
+}
+
+FStatusBarCommandMappings::~FStatusBarCommandMappings()
+{
+	FStatusBarCommands::Unregister();
+}
+
+void FStatusBarCommandMappings::HandleLeaveSandbox()
+{
+	const FString SandboxName = SandboxViewModel->GetActiveSandboxName();
+	SandboxViewModel->LeaveSandbox();
+
+	if (!SandboxName.IsEmpty()) // We expect this to be true
+	{
+		ShowLeftSandbox(*SandboxName);
+	}
+}
+
+void FStatusBarCommandMappings::HandlePersistAll()
+{
+	SandboxViewModel->PersistAllChanges();
+}
+
+void FStatusBarCommandMappings::HandleDiscardAll()
+{
+	SandboxViewModel->DiscardAllChanges();
+}
+}

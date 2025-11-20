@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SandboxedEditingCommands.h"
+#include "StatusBarCommands.h"
 
 #include "Styling/AppStyle.h"
 
@@ -8,17 +8,17 @@
 
 namespace UE::SandboxedEditing
 {
-FSandboxedEditingCommands::FSandboxedEditingCommands()
-	: TCommands<FSandboxedEditingCommands>
+FStatusBarCommands::FStatusBarCommands()
+	: TCommands<FStatusBarCommands>
 	(
-		"SandboxedEditing",
+		"SandboxedEditing.StatusBar",
 		NSLOCTEXT("Contexts", "SandboxedEditing", "SandboxedEditing"),
 		"LevelEditor",
 		FAppStyle::GetAppStyleSetName()
 	)
 {}
 
-void FSandboxedEditingCommands::RegisterCommands()
+void FStatusBarCommands::RegisterCommands()
 {
 	UI_COMMAND(OpenCreateNewSandboxDialog,
 		"New Sandbox", "Creates a new sandbox for asset modifications.", EUserInterfaceActionType::Button, FInputChord()

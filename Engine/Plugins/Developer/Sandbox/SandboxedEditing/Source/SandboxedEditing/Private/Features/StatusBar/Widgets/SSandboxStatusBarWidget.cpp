@@ -2,14 +2,14 @@
 
 #include "SSandboxStatusBarWidget.h"
 
-#include "Framework/Data/SandboxItem.h"
-#include "Framework/ViewModels/SandboxSystemViewModel.h"
+#include "Features/StatusBar/Commands/StatusBarCommands.h"
+#include "Framework/Models/SandboxItem.h"
+#include "Framework/Models/SandboxSystemModel.h"
+#include "Framework/Notifications.h"
 #include "SActionButton.h"
-#include "SandboxedEditingCommands.h"
 #include "Styling/AppStyle.h"
 #include "ToolMenus.h"
 #include "ToolWidgetsSlateTypes.h"
-#include "Framework/Notifications.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -20,7 +20,7 @@ namespace UE::SandboxedEditing
 {
 void SSandboxStatusBarWidget::Construct(
 	const FArguments& InArgs,
-	const TSharedRef<FSandboxSystemViewModel>& InViewModel, const TSharedRef<FUICommandList>& InCommandList
+	const TSharedRef<FSandboxSystemModel>& InViewModel, const TSharedRef<FUICommandList>& InCommandList
 	)
 {
 	ViewModel = InViewModel;
@@ -69,10 +69,10 @@ TSharedRef<SWidget> SSandboxStatusBarWidget::CreateStatusBarMenu()
 	{
 		FToolMenuSection& Section = Menu->AddSection("SandboxedEditingSection", LOCTEXT("SandboxedEditing.Sandbox", "Sandbox"));
 
-		Section.AddMenuEntry(FSandboxedEditingCommands::Get().OpenCreateNewSandboxDialog);
-		Section.AddMenuEntry(FSandboxedEditingCommands::Get().LeaveSandbox);
-		Section.AddMenuEntry(FSandboxedEditingCommands::Get().PersistAll);
-		Section.AddMenuEntry(FSandboxedEditingCommands::Get().DiscardAll);
+		Section.AddMenuEntry(FStatusBarCommands::Get().OpenCreateNewSandboxDialog);
+		Section.AddMenuEntry(FStatusBarCommands::Get().LeaveSandbox);
+		Section.AddMenuEntry(FStatusBarCommands::Get().PersistAll);
+		Section.AddMenuEntry(FStatusBarCommands::Get().DiscardAll);
 
 		BuildSandboxesMenu(Menu);
 	}

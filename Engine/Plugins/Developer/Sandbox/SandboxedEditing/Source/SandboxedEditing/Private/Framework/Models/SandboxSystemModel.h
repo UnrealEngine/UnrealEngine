@@ -18,7 +18,7 @@ struct FSandboxItem;
  * Bridges the sandbox system without exposing it directly.
  * Members added here should have direct corresponding UI elements.
  */
-class FSandboxSystemViewModel : public FNoncopyable
+class FSandboxSystemModel : public FNoncopyable
 {
 public:
 

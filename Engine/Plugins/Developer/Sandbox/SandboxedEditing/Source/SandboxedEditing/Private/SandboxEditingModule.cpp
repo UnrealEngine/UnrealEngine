@@ -2,7 +2,6 @@
 
 #include "SandboxEditingModule.h"
 
-#include "SandboxedEditingCommands.h"
 #include "SandboxedEditingStyle.h"
 
 namespace UE::SandboxedEditing

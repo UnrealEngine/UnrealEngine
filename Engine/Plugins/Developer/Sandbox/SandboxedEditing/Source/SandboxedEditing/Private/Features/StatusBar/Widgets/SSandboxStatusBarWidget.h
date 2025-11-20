@@ -8,7 +8,7 @@
 
 namespace UE::SandboxedEditing
 {
-class FSandboxSystemViewModel;
+class FSandboxSystemModel;
 
 /** Root widget that is placed in the status bar. */
 class SSandboxStatusBarWidget : public SCompoundWidget
@@ -18,12 +18,12 @@ public:
 	SLATE_BEGIN_ARGS(SSandboxStatusBarWidget){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemViewModel>& InViewModel, const TSharedRef<FUICommandList>& InCommandList);
+	void Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemModel>& InViewModel, const TSharedRef<FUICommandList>& InCommandList);
 
 private:
 
 	/** The model we're bound to. */
-	TSharedPtr<FSandboxSystemViewModel> ViewModel;
+	TSharedPtr<FSandboxSystemModel> ViewModel;
 	/** The commands needed to create the menu. */
 	TSharedPtr<FUICommandList> CommandList;
 

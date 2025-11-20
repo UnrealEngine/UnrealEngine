@@ -3,10 +3,10 @@
 #include "SCreateNewSandbox.h"
 
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/Data/CreateSandboxArgs.h"
-#include "Framework/ViewModels/SandboxSystemViewModel.h"
-#include "SPositiveActionButton.h"
+#include "Framework/Models/CreateSandboxArgs.h"
+#include "Framework/Models/SandboxSystemModel.h"
 #include "Framework/Notifications.h"
+#include "SPositiveActionButton.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -16,7 +16,6 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
-#include "Widgets/Notifications/SErrorText.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SWindow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -25,7 +24,7 @@
 
 namespace UE::SandboxedEditing
 {
-void ShowNewSandboxModal(TSharedPtr<FSandboxSystemViewModel> InViewModel)
+void ShowNewSandboxModal(TSharedPtr<FSandboxSystemModel> InViewModel)
 {
 	if (!ensure(InViewModel.IsValid()))
 	{
@@ -57,7 +56,7 @@ void ShowNewSandboxModal(TSharedPtr<FSandboxSystemViewModel> InViewModel)
 	}
 }
 	
-void SCreateNewSandbox::Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemViewModel>& InModel)
+void SCreateNewSandbox::Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemModel>& InModel)
 {
 	ParentWindow = InArgs._ParentWindow;
 	Model = InModel;

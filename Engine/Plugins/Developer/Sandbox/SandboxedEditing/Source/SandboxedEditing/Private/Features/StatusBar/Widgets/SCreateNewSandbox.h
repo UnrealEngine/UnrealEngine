@@ -11,11 +11,11 @@ class SErrorText;
 
 namespace UE::SandboxedEditing
 {
-class FSandboxSystemViewModel;
+class FSandboxSystemModel;
 struct FCreateSandboxArgs;
 	
 /** Shows a modal dialogue to the user for starting a new sandbox. */
-void ShowNewSandboxModal(TSharedPtr<FSandboxSystemViewModel> InViewModel);
+void ShowNewSandboxModal(TSharedPtr<FSandboxSystemModel> InViewModel);
 	
 class SCreateNewSandbox : public SCompoundWidget
 {
@@ -26,7 +26,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemViewModel>& InModel);
+	void Construct(const FArguments& InArgs, const TSharedRef<FSandboxSystemModel>& InModel);
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
@@ -42,7 +42,7 @@ private:
 	TWeakPtr<SWindow> ParentWindow;
 
 	/** Model use to determine whether a name is available. */
-	TSharedPtr<FSandboxSystemViewModel> Model;
+	TSharedPtr<FSandboxSystemModel> Model;
 	
 	TSharedPtr<SMultiLineEditableTextBox> DescriptionTextCtrl;
 	TSharedPtr<SEditableTextBox> NameTextCtrl;

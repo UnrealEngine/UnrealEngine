@@ -1,10 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SandboxSystemViewModel.h"
+#include "SandboxSystemModel.h"
 
 #include "Data/SandboxMetaData.h"
-#include "Framework/Data/CreateSandboxArgs.h"
-#include "Framework/Data/SandboxItem.h"
+#include "Framework/Models/CreateSandboxArgs.h"
+#include "Framework/Models/SandboxItem.h"
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
@@ -14,11 +14,11 @@
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
 
-#define LOCTEXT_NAMESPACE "FSandboxSystemViewModel"
+#define LOCTEXT_NAMESPACE "FSandboxSystemModel"
 
 namespace UE::SandboxedEditing
 {
-bool FSandboxSystemViewModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
+bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 {
 	if (!CanCreateNewSandbox(InArgs.Name))
 	{
@@ -38,7 +38,7 @@ bool FSandboxSystemViewModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 	return SandboxManager.CreateNewSandbox(Args).HasValue();
 }
 
-bool FSandboxSystemViewModel::CanCreateNewSandbox(const FString& InName, FText* Reason)
+bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reason)
 {
 	FileSandboxCore::EDirectorySuitability Suitability = FileSandboxCore::DetermineDirectorySuitability(InName);
 
@@ -50,7 +50,7 @@ bool FSandboxSystemViewModel::CanCreateNewSandbox(const FString& InName, FText* 
 	return Suitability == FileSandboxCore::EDirectorySuitability::Suitable;
 }
 
-bool FSandboxSystemViewModel::LoadSandbox(const FString& InRootDirectory)
+bool FSandboxSystemModel::LoadSandbox(const FString& InRootDirectory)
 {
 	if (CanLoadSandbox(InRootDirectory))
 	{
@@ -62,12 +62,12 @@ bool FSandboxSystemViewModel::LoadSandbox(const FString& InRootDirectory)
 	return false;
 }
 
-bool FSandboxSystemViewModel::CanLoadSandbox(const FString& InRootDirectory)
+bool FSandboxSystemModel::CanLoadSandbox(const FString& InRootDirectory)
 {
 	return !IsActiveSandbox(InRootDirectory);
 }
 
-bool FSandboxSystemViewModel::IsActiveSandbox(const FString& InRootDirectory) const
+bool FSandboxSystemModel::IsActiveSandbox(const FString& InRootDirectory) const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -76,7 +76,7 @@ bool FSandboxSystemViewModel::IsActiveSandbox(const FString& InRootDirectory) co
 	return Instance && FPaths::IsSamePath(Instance->GetRootDirectory(), InRootDirectory);
 }
 
-void FSandboxSystemViewModel::LeaveSandbox() const
+void FSandboxSystemModel::LeaveSandbox() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -84,7 +84,7 @@ void FSandboxSystemViewModel::LeaveSandbox() const
 	SandboxManager.LeaveSandbox();
 }
 
-bool FSandboxSystemViewModel::CanLeaveSandbox() const
+bool FSandboxSystemModel::CanLeaveSandbox() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -92,7 +92,7 @@ bool FSandboxSystemViewModel::CanLeaveSandbox() const
 	return SandboxManager.GetActiveSandboxInstance() != nullptr;
 }
 
-void FSandboxSystemViewModel::PersistAllChanges() const
+void FSandboxSystemModel::PersistAllChanges() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -105,12 +105,12 @@ void FSandboxSystemViewModel::PersistAllChanges() const
 	}
 }
 
-bool FSandboxSystemViewModel::CanPersistAllChanges() const
+bool FSandboxSystemModel::CanPersistAllChanges() const
 {
 	return HasActiveSandbox();
 }
 
-void FSandboxSystemViewModel::DiscardAllChanges() const
+void FSandboxSystemModel::DiscardAllChanges() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -123,12 +123,12 @@ void FSandboxSystemViewModel::DiscardAllChanges() const
 	}
 }
 
-bool FSandboxSystemViewModel::CanDiscardAllChanges() const
+bool FSandboxSystemModel::CanDiscardAllChanges() const
 {
 	return HasActiveSandbox();
 }
 
-FString FSandboxSystemViewModel::GetActiveSandboxName() const
+FString FSandboxSystemModel::GetActiveSandboxName() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -136,14 +136,14 @@ FString FSandboxSystemViewModel::GetActiveSandboxName() const
 	return SandboxInstance ? SandboxInstance->GetInitialMetaData().Name : FString();
 }
 
-bool FSandboxSystemViewModel::HasActiveSandbox() const
+bool FSandboxSystemModel::HasActiveSandbox() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	return Module.GetSandboxManager().GetActiveSandboxInstance() != nullptr;
 }
 
-TArray<FSandboxItem> FSandboxSystemViewModel::GetKnownSandboxes() const
+TArray<FSandboxItem> FSandboxSystemModel::GetKnownSandboxes() const
 {
 	using namespace FileSandboxCore;
 	

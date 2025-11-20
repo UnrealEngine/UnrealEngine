@@ -6,11 +6,11 @@
 
 namespace UE::SandboxedEditing
 {
-class FSandboxedEditingCommands : public TCommands<FSandboxedEditingCommands>
+class FStatusBarCommands : public TCommands<FStatusBarCommands>
 {
 public:
 
-	FSandboxedEditingCommands();
+	FStatusBarCommands();
 
 	//~ Begin TCommands Interface
 	virtual void RegisterCommands() override;
