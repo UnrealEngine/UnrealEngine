@@ -5,6 +5,10 @@
 
 namespace UE::Ava
 {
+FMaterialBridge::FVisitOptions::FVisitOptions()
+	: MaterialBridgeRegistry(&FMaterialBridgeRegistry::Get())
+{
+}
 
 void FMaterialBridge::Initialize()
 {
@@ -16,16 +20,11 @@ const UStruct* FMaterialBridge::GetBridgedType() const
 	return BridgedType;
 }
 
-FMaterialBridge::FVisitOptions::FVisitOptions()
-	: MaterialBridgeRegistry(&FMaterialBridgeRegistry::Get())
+void FMaterialBridge::VisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
-}
-
-void FMaterialBridge::VisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
-{
-	if (InDataView.IsValidFor(BridgedType))
+	if (InContext.Container.IsValidFor(BridgedType))
 	{
-		OnVisitMaterials(InDataView, InFunc, InOptions);
+		OnVisitMaterials(InContext, InFunc, InOptions);
 	}
 }
 

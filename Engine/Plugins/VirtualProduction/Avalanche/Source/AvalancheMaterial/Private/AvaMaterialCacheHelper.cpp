@@ -414,24 +414,24 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FName InS
 		};
 
 	// Gather all materials for object
-	MaterialBridge->VisitMaterials(FConstDataView(InObject),
-		[&AddIncompleteMaterial](const FMaterialBridge::FVisitedContext& InContext)
+	MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(InObject),
+		[&AddIncompleteMaterial](const FMaterialBridgeVisitContext& InContext, UMaterialInterface* InMaterial)
 		{
-			if (!InContext.Material)
+			if (!InMaterial)
 			{
 				return;
 			}
 
-			UMaterial* const Material = InContext.Material->GetMaterial();
+			UMaterial* const Material = InMaterial->GetMaterial();
 
 			// Add interface's material if it is different from the interface
-			if (Material && Material != InContext.Material && !Material->IsComplete())
+			if (Material && Material != InMaterial && !Material->IsComplete())
 			{
 				AddIncompleteMaterial(Material);
 			}
-			if (!InContext.Material->IsComplete())
+			if (!InMaterial->IsComplete())
 			{
-				AddIncompleteMaterial(InContext.Material);
+				AddIncompleteMaterial(InMaterial);
 			}
 		});
 

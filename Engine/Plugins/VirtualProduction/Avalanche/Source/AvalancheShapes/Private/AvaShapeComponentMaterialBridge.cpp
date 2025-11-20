@@ -11,17 +11,13 @@ const UStruct* FShapeComponentMaterialBridge::OnGetBridgedType() const
 	return UAvaShapeDynamicMeshBase::StaticClass();
 }
 
-void FShapeComponentMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
+void FShapeComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
-	const UAvaShapeDynamicMeshBase& Component = InDataView.Get<const UAvaShapeDynamicMeshBase>();
-
-	FVisitedContext Context;
-	Context.Owner = InDataView;
+	const UAvaShapeDynamicMeshBase& Component = InContext.Container.Get<const UAvaShapeDynamicMeshBase>();
 
 	for (const TPair<int32, FAvaShapeMeshData>& Pair : Component.GetMeshDatas())
 	{
-		Context.Material = Pair.Value.GetMaterial();
-		InFunc(Context);
+		InFunc(InContext, Pair.Value.GetMaterial());
 	}
 }
 

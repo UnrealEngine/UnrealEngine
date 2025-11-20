@@ -12,21 +12,18 @@ const UStruct* FStaticMeshMaterialBridge::OnGetBridgedType() const
 	return UStaticMesh::StaticClass();
 }
 
-void FStaticMeshMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFunctionRef<void(const FVisitedContext&)> InFunc, const FVisitOptions& InOptions) const
+void FStaticMeshMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
-	const UStaticMesh& StaticMesh = InDataView.Get<const UStaticMesh>();
-
-	FVisitedContext Context;
-	Context.Owner = InDataView;
+	const UStaticMesh& StaticMesh = InContext.Container.Get<const UStaticMesh>();
 
 	// If static mesh is compiling and visitor does not want to wait on materials, bail out.
 	// NOTE: Only LockedProperties needs to be checked for EStaticMeshAsyncProperties::StaticMaterials, but there's currently no option to check for it directly.
-	if (StaticMesh.IsCompiling() && !InOptions.bTryWaitOnOwnerCompletion)
+	if (StaticMesh.IsCompiling() && !InOptions.bTryWaitOnContainerCompletion)
 	{
-		if (InOptions.OnOwnerPendingCompletion.IsBound())
+		if (InOptions.OnContainerPendingCompletion.IsBound())
 		{
 			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Bridge could not visit materials of static mesh '%s'. It is currently compiling."), *StaticMesh.GetName());
-			InOptions.OnOwnerPendingCompletion.Execute(Context);
+			InOptions.OnContainerPendingCompletion.Execute(InContext);
 		}
 		else
 		{
@@ -37,11 +34,8 @@ void FStaticMeshMaterialBridge::OnVisitMaterials(FConstDataView InDataView, TFun
 
 	for (const FStaticMaterial& StaticMaterial : StaticMesh.GetStaticMaterials())
 	{
-		Context.Material = StaticMaterial.MaterialInterface;
-		InFunc(Context);
-
-		Context.Material = StaticMaterial.OverlayMaterialInterface;
-		InFunc(Context);
+		InFunc(InContext, StaticMaterial.MaterialInterface);
+		InFunc(InContext, StaticMaterial.OverlayMaterialInterface);
 	}
 }
 
