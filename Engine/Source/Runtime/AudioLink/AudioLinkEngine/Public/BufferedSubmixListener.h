@@ -44,5 +44,5 @@ private:
 	bool bZeroInputBuffer = false;
 	FString Name;
 
-	TObjectPtr<USoundSubmix> Submix;
+	TWeakObjectPtr<USoundSubmix> Submix;
 };
