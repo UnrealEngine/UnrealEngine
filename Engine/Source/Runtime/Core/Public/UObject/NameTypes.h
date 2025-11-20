@@ -1179,8 +1179,10 @@ public:
 
 	//@}
 
-	/** Run autotest on FNames. */
-	CORE_API static void AutoTest();
+	UE_DEPRECATED(5.8, "Tests for FName are registered with both test frameworks now.")
+	inline static void AutoTest()
+	{
+	}
 	
 	/**
 	 * Takes a string and breaks it down into a human readable string.
