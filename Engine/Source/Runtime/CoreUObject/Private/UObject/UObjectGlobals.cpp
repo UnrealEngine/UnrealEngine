@@ -3718,8 +3718,17 @@ UObject* StaticAllocateObject
 		InFlags |= RF_Transient;
 	}
 
+	const bool bIsAsyncLoading = (IsInAsyncLoadingThread() || IsInParallelLoadingThread());
+	
 	if (!bSubObject)
 	{
+		// This needs to be set at construction to prevent the object from having a short period where it can be found
+		// between its creation and the call to NotifyConstructedDuringAsyncLoading.
+		if (bIsAsyncLoading)
+		{
+			InternalSetFlags |= EInternalObjectFlags::AsyncLoadingPhase1;
+		}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		// We can't have two different, non-zero serial numbers
 		checkf(OldSerialNumber == 0 || SerialNumber == 0 || SerialNumber == OldSerialNumber, TEXT("Attempting to change a new object's (%s %s.%s) serial number (%d -> %d)"),
@@ -3773,7 +3782,7 @@ UObject* StaticAllocateObject
 		}
 	}
 
-	if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
+	if (bIsAsyncLoading)
 	{
 		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
 		if (ThreadContext.AsyncPackageLoader)
