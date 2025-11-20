@@ -143,6 +143,12 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 		FPassInputDeclArray Inputs;
 		Inputs.SetNum(2);
 
+		static const TCHAR* DebugNames[] =
+		{
+			TEXT("CompositeShadowReflectionCGTex"),
+			TEXT("CompositeShadowReflectionNoCGTex"),
+		};
+
 		for (int32 Index = 0; Index < 2; ++Index)
 		{
 			UCompositeShadowReflectionCatcherComponent* Component = CachedSceneCaptures[Index].Get();
@@ -151,6 +157,7 @@ bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSc
 			FResourceMetadata Metadata = {};
 			Metadata.bInvertedAlpha = true;
 			Metadata.bDistorted = Component->ShowFlags.LensDistortion;
+			Metadata.DebugName = DebugNames[Index];
 			const ResourceId TexId = InContext.FindOrCreateExternalTexture(Component->TextureTarget, Metadata);
 
 			Inputs[Index].Set<FPassExternalResourceDesc>({ TexId });

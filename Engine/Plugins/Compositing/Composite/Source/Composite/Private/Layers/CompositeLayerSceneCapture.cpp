@@ -133,6 +133,7 @@ bool UCompositeLayerSceneCapture::GetProxy(FTraversalContext& InContext, FSceneR
 	FResourceMetadata Metadata = {};
 	Metadata.bInvertedAlpha = true;
 	Metadata.bDistorted = CaptureComponent->ShowFlags.LensDistortion;
+	Metadata.DebugName = TEXT("CompositeSceneCaptureTex");
 
 	const ResourceId TexId = InContext.FindOrCreateExternalTexture(CaptureComponent->TextureTarget, Metadata);
 

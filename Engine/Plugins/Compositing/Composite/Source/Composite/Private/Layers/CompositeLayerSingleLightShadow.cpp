@@ -272,10 +272,10 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FS
 	FCompositeSingleLightShadowProxy* ShadowProxy;
 	{
 		// Display-resolution scene depth without jitter as an external texture.
-		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, {});
+		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
 
 		// Shadow map texture
-		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, {});
+		const ResourceId ShadowMapId = InContext.FindOrCreateExternalTexture(CachedShadowMapCapture->TextureTarget, { .DebugName = TEXT("CompositeShadowMapTex") });
 
 		// Setup shadow pass inputs
 		FPassInputDeclArray PassInputs;

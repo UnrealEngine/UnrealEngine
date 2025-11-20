@@ -159,7 +159,7 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 							const int32 MapIndex = UE::CompositeCore::EXTERNAL_RANGE_START_ID + Index;
 
 							UE::CompositeCore::FExternalRenderTarget& Target = SVE->ExternalInputs_RenderThread.Add(MapIndex);
-							Target.RenderTarget = CreateRenderTarget(TexResource->GetTextureRHI(), TEXT("CompositeExternalInput"));
+							Target.RenderTarget = CreateRenderTarget(TexResource->GetTextureRHI(), ExternalInput.Metadata.DebugName);
 							Target.Metadata = ExternalInput.Metadata;
 						}
 					}
@@ -554,26 +554,31 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 
 	for (const auto& Pair : SVE.ExternalInputs_RenderThread)
 	{
-		FPassInput& Resource = Textures.Add(Pair.Key);
-		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(Pair.Value.RenderTarget);
-		Resource.Texture = FScreenPassTexture{ TextureResource };
-		Resource.Metadata = Pair.Value.Metadata;
+		const TRefCountPtr<IPooledRenderTarget>& PooledRenderTarget = Pair.Value.RenderTarget;
+		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(PooledRenderTarget);
 
-		/**
-		 * Mark for internal access and store to reset in destructor.
-		 * 
-		 * Note: we exclude the active view family render target since it is already (and should remain) internal.
-		 * In practice, this can occur when our textures are accessed by pre-processing passes during a scene capture render.
-		 * 
-		 * Unfortunately, full AccessModeState information is not accessible outside of RDG or friend classes. See for example
-		 * GraphBuilder.UseExternalAccessMode(Buffer, AccessModeState.Access, AccessModeState.Pipelines); use in FRDGResourceDumpContext.
-		 */
-		FRHITexture* FamilyRenderTargetRHI = InView.Family->RenderTarget ? InView.Family->RenderTarget->GetRenderTargetTexture().GetReference() : nullptr;
-		if (TextureResource && (TextureResource->GetRHI() != FamilyRenderTargetRHI))
+		if (ensureMsgf(TextureResource, TEXT("Failed external pooled render target registration.")))
 		{
-			GraphBuilder.UseInternalAccessMode(TextureResource);
+			FPassInput& Resource = Textures.Add(Pair.Key);
+			Resource.Texture = FScreenPassTexture{ TextureResource };
+			Resource.Metadata = Pair.Value.Metadata;
 
-			RestoreToExternal.Add(TextureResource);
+			/**
+			 * Mark for internal access and store to reset in destructor.
+			 *
+			 * Note: we exclude the active view family render target since it is already (and should remain) internal.
+			 * In practice, this can occur when our textures are accessed by pre-processing passes during a scene capture render.
+			 *
+			 * Unfortunately, full AccessModeState information is not accessible outside of RDG or friend classes. See for example
+			 * GraphBuilder.UseExternalAccessMode(Buffer, AccessModeState.Access, AccessModeState.Pipelines); use in FRDGResourceDumpContext.
+			 */
+			FRHITexture* FamilyRenderTargetRHI = InView.Family->RenderTarget ? InView.Family->RenderTarget->GetRenderTargetTexture().GetReference() : nullptr;
+			if (PooledRenderTarget->GetRHI() != FamilyRenderTargetRHI)
+			{
+				GraphBuilder.UseInternalAccessMode(TextureResource);
+
+				RestoreToExternal.Add(TextureResource);
+			}
 		}
 	}
 }

@@ -182,7 +182,11 @@ namespace UE
 			if (!Output.IsValid())
 			{
 				const FRDGTextureDesc Desc = Inputs[0].Texture.Texture->Desc;
-				Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, TEXT("CompositeCoreMergeOutput"));
+
+				FString& DynamicDebugName = *GraphBuilder.AllocObject<FString>();
+				DynamicDebugName = FString::Printf(TEXT("%sOutput"), ParentName);
+
+				Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Desc, *DynamicDebugName);
 			}
 
 			FCompositeCoreMergeShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeCoreMergeShader::FParameters>();

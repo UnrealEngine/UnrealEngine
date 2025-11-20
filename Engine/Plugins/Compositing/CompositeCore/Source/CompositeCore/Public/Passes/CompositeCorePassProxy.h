@@ -62,12 +62,20 @@ namespace UE
 			
 			/** Source color encoding. */
 			EEncoding Encoding = EEncoding::Linear;
+
+			/** Debug name */
+			const TCHAR* DebugName = TEXT("CompositeTexture");
 			
 			/** Equality operator */
-			bool operator==(const FResourceMetadata& Other) const = default;
-			
-			/** Inequality operator */
-			bool operator!=(const FResourceMetadata& Other) const = default;
+			bool operator==(const FResourceMetadata& Other) const
+			{
+				return bInvertedAlpha == Other.bInvertedAlpha
+					&& bDistorted == Other.bDistorted
+					&& bPreExposed == Other.bPreExposed
+					&& Encoding == Other.Encoding;
+
+				// DebugName is intentionally ignored
+			}
 		};
 
 		/** Pass texture description for internal resources (default scene textures). */

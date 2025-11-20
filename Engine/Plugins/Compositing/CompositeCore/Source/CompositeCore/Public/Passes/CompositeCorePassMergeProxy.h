@@ -66,7 +66,7 @@ namespace UE
 			ECompositeCoreMergeOp MergeOp = ECompositeCoreMergeOp::Over;
 
 			/** Parent pass debug name. */
-			const TCHAR* ParentName = TEXT("None");
+			const TCHAR* ParentName = TEXT("MergePass");
 
 			/** Flag to enable or disable application of engine-provided lens distortion LUTs, true by default. */
 			ELensDistortionHandling bUseLensDistortion = ELensDistortionHandling::Enabled;

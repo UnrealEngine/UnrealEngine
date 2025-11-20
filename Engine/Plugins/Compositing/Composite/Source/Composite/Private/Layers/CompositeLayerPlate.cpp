@@ -456,6 +456,8 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 			{
 				FResourceMetadata Metadata = {};
 				Metadata.bDistorted = true;
+				Metadata.DebugName = TEXT("CompositePlateTex");
+
 				OutputTextureId = InContext.FindOrCreateExternalTexture(GetRenderTargetFn(), Metadata);
 
 				PrepassProxy->DeclareOutputOverride(OutputTextureId);
@@ -479,6 +481,8 @@ bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderin
 		// Register source texture into the frame work context (so that post-processing passes can refer to it).
 		FResourceMetadata Metadata = {};
 		Metadata.bDistorted = true;
+		Metadata.DebugName = TEXT("CompositePlateTex");
+
 		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
 		
 		const ResourceId OriginalTextureId = TextureId;
