@@ -1415,7 +1415,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 	const double DurationInSeconds	= FPlatformTime::ToSeconds64(DurationCycles);
 	const double CacheHitRatio		= InstallRequest.Progress.TotalContentSize > 0
 		? double(InstallRequest.Progress.TotalContentSize - InstallRequest.Progress.TotalInstallSize) / double(InstallRequest.Progress.TotalContentSize)
-		: 0.0;
+		: 1.0;
 
 #if !UE_BUILD_SHIPPING
 	FString DebugInfoString = FString::Join(DebugInfo, TEXT(","));

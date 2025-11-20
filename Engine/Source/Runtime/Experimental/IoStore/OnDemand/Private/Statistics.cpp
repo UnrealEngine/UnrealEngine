@@ -110,10 +110,15 @@ static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 
 FOnDemandImmediateAnalytic MakeAnalyticsEventFromResult(const TCHAR* EventName, const FResult& Result)
 {
-	FString ErrorCode = "Success";
-	FString ErrorJson = "{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}";
+	FString ErrorCode;
+	FString ErrorJson;
 
-	if (Result.HasError())
+	if (!Result.HasError())
+	{
+		ErrorCode = TEXTVIEW("Success");
+		ErrorJson = TEXTVIEW("{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}");
+	}
+	else
 	{
 		ErrorCode = FString(Result.GetError().GetModuleIdAndErrorCodeString());
 		ErrorJson = Result.GetError().SerializeToJsonForAnalytics();
@@ -522,9 +527,12 @@ struct FInstallerAnalytics
 
 	uint64 InstallCount = 0;
 	uint64 InstallErrorCount = 0;
+	uint64 InstallCacheMissCount = 0;
 	uint64 DownloadedBytes = 0;
 	uint64 TotalInstallDurationMs = 0;
-	double TotalCacheHitRatio = 0;
+	double TotalCacheHitRatio = 0.0;
+	double TotalFragmentionRatio = 0.0;
+	double DefraggedBlockFragmentionRatio = 0.0;
 };
 FMutex FInstallerAnalytics::Mutex;
 static FInstallerAnalytics InstallerAnalytics;
@@ -543,7 +551,6 @@ struct FInstallCacheAnalytics
 	uint64 PurgedBytes = 0;
 	uint64 PurgeCount = 0;
 	uint64 PurgeErrorCount = 0;
-	uint64 FragmentedBytes = 0;
 	uint64 DefragCount = 0;
 	uint64 DefragErrorCount = 0;
 	uint64 JournalCommitCount = 0;
@@ -1476,11 +1483,16 @@ void FOnDemandContentInstallerStats::OnRequestCompleted(
 
 	{
 		TUniqueLock Lock(InstallerAnalytics);
+		
+		InstallerAnalytics.InstallCount++;
 		if (Result.HasError() && !UE::UnifiedError::IsCancellationError(Result.GetError()))
 		{
 			InstallerAnalytics.InstallErrorCount++;
 		}
-		InstallerAnalytics.InstallCount++;
+		if (CacheHitRatio != 1.0)
+		{
+			InstallerAnalytics.InstallCacheMissCount++;
+		}
 		InstallerAnalytics.DownloadedBytes += DownloadedBytes;
 		InstallerAnalytics.TotalInstallDurationMs += uint64(FPlatformTime::ToMilliseconds64(DurationCycles));
 		InstallerAnalytics.TotalCacheHitRatio += CacheHitRatio;
@@ -1513,15 +1525,20 @@ void FOnDemandContentInstallerStats::ReportAnalytics(TArray<FAnalyticsEventAttri
 	const FTimespan OldestBlockAge = (Now >= OldestBlockAccess) ? (Now - OldestBlockAccess) : FTimespan::MaxValue();
 
 	const double AvgInstallDurationMs = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalInstallDurationMs / (double)CurrentInstallerAnalytics.InstallCount : 0.0;
-	const double AvgCacheHitRatio = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalCacheHitRatio / (double)CurrentInstallerAnalytics.InstallCount : 0.0;
+	const double AvgCacheHitRatio = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalCacheHitRatio / (double)CurrentInstallerAnalytics.InstallCount : 1.0;
+	const double AvgTotalFragmentationRatio = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.TotalFragmentionRatio / (double)CurrentInstallerAnalytics.InstallCount : 0.0;
+	const double AvgDefraggedBlockFragmentationRatio = CurrentInstallerAnalytics.InstallCount > 0 ? (double)CurrentInstallerAnalytics.DefraggedBlockFragmentionRatio / (double)CurrentInstallerAnalytics.InstallCount : 0.0;
 
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 		, TEXT("IadTotalInstallCount"), CurrentInstallerAnalytics.InstallCount
 		, TEXT("IadTotalInstallErrorCount"), CurrentInstallerAnalytics.InstallErrorCount 
+		, TEXT("IadTotalInstallCacheMissCount"), CurrentInstallerAnalytics.InstallCacheMissCount
 		, TEXT("IadTotalDownloadedBytes"), CurrentInstallerAnalytics.DownloadedBytes 
 		, TEXT("IadTotalInstallDurationMs"), CurrentInstallerAnalytics.TotalInstallDurationMs 
 		, TEXT("IadAvgInstallDurationMs"), AvgInstallDurationMs
 		, TEXT("IadAvgCacheHitRatio"), AvgCacheHitRatio
+		, TEXT("IadAvgTotalFragmentationRatio"), AvgTotalFragmentationRatio
+		, TEXT("IadAvgDefraggedBlockFragmentationRatio"), AvgDefraggedBlockFragmentationRatio
 		, TEXT("IadInstallCacheStartupErrorCode"), CurrentInstallCacheAnalytics.StartupErrorCode
 		, TEXT("IadInstallCacheVerificationRemovedBlockCount"), CurrentInstallCacheAnalytics.VerificationRemovedBlockCount 
 		, TEXT("IadInstallCacheFlushCount"), CurrentInstallCacheAnalytics.FlushCount 
@@ -1618,12 +1635,25 @@ void FOnDemandInstallCacheStats::OnPurge(
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
-void FOnDemandInstallCacheStats::OnDefrag(const FResult& Result, uint64 FragmentedBytes)
+void FOnDemandInstallCacheStats::OnDefrag(
+	const FResult& Result, 
+	uint64 TotalFragmentedBytes,
+	uint64 TotalCachedBytes,
+	uint64 BlocksToDefragFragmentedSize, 
+	uint64 BlocksToDefragTotalSize)
 {
 	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
 		return;
 	}
+
+	const double TotalFragmentionRatio = TotalCachedBytes > 0
+		? double(TotalFragmentedBytes) / double(TotalCachedBytes)
+		: 0.0;
+
+	const double BlocksToDefragFragmentionRatio = BlocksToDefragTotalSize > 0
+		? double(BlocksToDefragFragmentedSize) / double(BlocksToDefragTotalSize)
+		: 0.0;
 
 	{
 		UE::TUniqueLock Lock(InstallCacheAnalytics);
@@ -1632,11 +1662,22 @@ void FOnDemandInstallCacheStats::OnDefrag(const FResult& Result, uint64 Fragment
 			InstallCacheAnalytics.DefragErrorCount++;
 		}
 		InstallCacheAnalytics.DefragCount++;
-		InstallCacheAnalytics.FragmentedBytes += FragmentedBytes;
+	}
+
+	{
+		TUniqueLock Lock(InstallerAnalytics);
+		InstallerAnalytics.TotalFragmentionRatio += TotalFragmentionRatio;
+		InstallerAnalytics.DefraggedBlockFragmentionRatio += BlocksToDefragFragmentionRatio;
 	}
 
 	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCacheDefrag"), Result);
-	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray, TEXT("FragmentedBytes"), FragmentedBytes);
+	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray, 
+		TEXT("TotalFragmentedBytes"), TotalFragmentedBytes,
+		TEXT("TotalCachedBytes"), TotalCachedBytes,
+		TEXT("TotalFragmentionRatio"), TotalFragmentionRatio,
+		TEXT("DefraggedBlocksFragmentedSize"), BlocksToDefragFragmentedSize,
+		TEXT("DefraggedBlocksTotalSize"), BlocksToDefragTotalSize,
+		TEXT("DefraggedBlocksFragmentionRatio"), BlocksToDefragFragmentionRatio);
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 

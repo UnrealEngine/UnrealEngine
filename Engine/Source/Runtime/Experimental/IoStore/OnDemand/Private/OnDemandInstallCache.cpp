@@ -3003,46 +3003,19 @@ FResult FOnDemandInstallCache::Defrag(
 
 	if (TotalBytesToFree && *TotalBytesToFree == 0)
 	{
+		if (OutTotalFreedBytes)
+		{
+			*OutTotalFreedBytes = 0;
+		}
+
 		return MakeValue();
 	}
 
-	FResult Result			= MakeValue();
-	uint64 FragmentedBytes	= 0;
-
-	ON_SCOPE_EXIT
-	{
-		if (OutTotalFreedBytes != nullptr)
-		{
-			*OutTotalFreedBytes = Result.HasError() ? 0 : FragmentedBytes;
-		}
-		FOnDemandInstallCacheStats::OnDefrag(Result, FragmentedBytes);
-	};
-
-	const uint64 TotalCachedBytes = Algo::TransformAccumulate(BlockInfo,
-		[](const TPair<FCasBlockId, FCasBlockInfo>& Kv) { return Kv.Value.FileSize; },
-		uint64(0));
-
-	if (TotalCachedBytes > MaxCacheSize)
-	{
-		// Ruh-Roh! There's not enough of the disk quota left to run a defrag!
-		const FString ErrorMsg = FString::Printf(TEXT("Cache size is greater than disk quota - Cannot Defragment!, MaxCacheSize=%.2lf MiB"), 
-			ToMiB(MaxCacheSize));
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMsg);
-
-		FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(TotalCachedBytes);
-		Ctx.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMsg),
-		Result = MakeError(InstallCacheDefragError::MakeError(MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
-
-		// Append a critical error entry to clear the cache at next startup
-		FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
-		Transaction.CriticalError(FCasJournal::EErrorCode::DefragOutOfDiskSpace);
-		if (FResult CommitResult = FCasJournal::Commit(MoveTemp(Transaction)); CommitResult.HasError())
-		{
-			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
-		}
-
-		return Result;
-	}
+	FResult Result						= MakeValue();
+	uint64 TotalCachedBytes				= 0;
+	uint64 TotalFragmentedBytes			= 0;
+	uint64 BlocksToDefragFragmentedSize	= 0;
+	uint64 BlocksToDefragTotalSize		= 0;
 
 	struct FDefragBlockReferencedChunk
 	{
@@ -3068,8 +3041,6 @@ FResult FOnDemandInstallCache::Defrag(
 		return LHS.RefSize < RHS.RefSize;
 	});
 
-	uint64 TotalBlockSize = 0;
-
 	if (TotalBytesToFree)
 	{
 		// Partial defrag
@@ -3083,11 +3054,15 @@ FResult FOnDemandInstallCache::Defrag(
 			const FCasBlockId BlockId = Kv.Key;
 			const FCasBlockInfo& Info = Kv.Value;
 
+			TotalCachedBytes += Info.FileSize;
+			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
+				(Info.FileSize - Info.RefSize) : Info.FileSize;
+
 			if (!bPossibleToFreeBytes && Info.RefSize < Info.FileSize)
 			{
 				// Block is fragmented
-				FragmentedBytes += (Info.FileSize - Info.RefSize);
-				TotalBlockSize += Info.FileSize;
+				BlocksToDefragFragmentedSize += (Info.FileSize - Info.RefSize);
+				BlocksToDefragTotalSize += Info.FileSize;
 
 				FreedBlockBytes += Info.FileSize;
 				NewBlockBytes += Info.RefSize; // For now, assume that nothing will be moved to the current block
@@ -3104,10 +3079,10 @@ FResult FOnDemandInstallCache::Defrag(
 				// Block is too small whether or not its fragmented
 				if (ensure(Info.RefSize <= Info.FileSize))
 				{
-					FragmentedBytes += (Info.FileSize - Info.RefSize);
+					BlocksToDefragFragmentedSize += (Info.FileSize - Info.RefSize);
 				}
 
-				TotalBlockSize += Info.FileSize;
+				BlocksToDefragTotalSize += Info.FileSize;
 
 				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
 			}
@@ -3115,8 +3090,8 @@ FResult FOnDemandInstallCache::Defrag(
 
 		if (!bPossibleToFreeBytes)
 		{
-			FString ErrorMessage = "Failed to defrag the install cache due to all data being referenced by the game";
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMessage);
+			FStringView ErrorMessage(TEXTVIEW("Failed to defrag the install cache due to too much data being referenced by the game"));
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "{ErrorMessage}", ErrorMessage);
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(TotalCachedBytes);
 			Ctx.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMessage);
 			return Result = MakeError(InstallCacheDefragError::MakeError(MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
@@ -3130,11 +3105,15 @@ FResult FOnDemandInstallCache::Defrag(
 			const FCasBlockId BlockId = Kv.Key;
 			const FCasBlockInfo& Info = Kv.Value;
 
+			TotalCachedBytes += Info.FileSize;
+			TotalFragmentedBytes += ensure(Info.RefSize <= Info.FileSize) ?
+				(Info.FileSize - Info.RefSize) : Info.FileSize;
+
 			if (Info.RefSize < Info.FileSize)
 			{
 				// Block is fragmented
-				FragmentedBytes += (Info.FileSize - Info.RefSize);
-				TotalBlockSize += Info.FileSize;
+				BlocksToDefragFragmentedSize += (Info.FileSize - Info.RefSize);
+				BlocksToDefragTotalSize += Info.FileSize;
 
 				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
 			}
@@ -3143,10 +3122,10 @@ FResult FOnDemandInstallCache::Defrag(
 				// Block is too small whether or not its fragmented
 				if (ensure(Info.RefSize <= Info.FileSize))
 				{
-					FragmentedBytes += (Info.FileSize - Info.RefSize);
+					BlocksToDefragFragmentedSize += (Info.FileSize - Info.RefSize);
 				}
 
-				TotalBlockSize += Info.FileSize;
+				BlocksToDefragTotalSize += Info.FileSize;
 
 				BlocksToDefrag.Add(FDefragBlock{ .BlockId = BlockId, .LastAccess = Info.LastAccess });
 			}
@@ -3160,7 +3139,39 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), FragmentedBytes, TotalBlockSize, BlocksToDefrag.Num());
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag found %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), 
+		BlocksToDefragFragmentedSize, BlocksToDefragTotalSize, BlocksToDefrag.Num()); 
+
+	ON_SCOPE_EXIT
+	{
+		if (OutTotalFreedBytes != nullptr)
+		{
+			*OutTotalFreedBytes = Result.HasError() ? 0 : BlocksToDefragFragmentedSize;
+		}
+		FOnDemandInstallCacheStats::OnDefrag(Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
+	};
+
+	if (TotalCachedBytes > MaxCacheSize)
+	{
+		// Ruh-Roh! There's not enough of the disk quota left to run a defrag!
+		const FString ErrorMsg = FString::Printf(TEXT("Cache size is greater than disk quota - Cannot Defragment!, MaxCacheSize=%.2lf MiB"),
+			ToMiB(MaxCacheSize));
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMsg);
+
+		FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(TotalCachedBytes);
+		Ctx.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMsg),
+			Result = MakeError(InstallCacheDefragError::MakeError(MoveTemp(Ctx), UE::UnifiedError::EDetailFilter::All));
+
+		// Append a critical error entry to clear the cache at next startup
+		FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
+		Transaction.CriticalError(FCasJournal::EErrorCode::DefragOutOfDiskSpace);
+		if (FResult CommitResult = FCasJournal::Commit(MoveTemp(Transaction)); CommitResult.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
+		}
+
+		return Result;
+	}
 
 	// Right now, don't allow moving chunks to the current block for defrag. Its somewhat dangerous and hard to reason about.
 	// - Currently, the slack in the current block cannot be determined without opening a write handle to the block.
@@ -3204,9 +3215,10 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 	}
 
-	if (TotalBlockSize - FragmentedBytes != TotalRefBytes)
+	if (BlocksToDefragTotalSize - BlocksToDefragFragmentedSize != TotalRefBytes)
 	{
-		UE_LOGFMT(LogIoStoreOnDemand, Error, "Possibly corrupt CAS blocks - TotalBlockSize {TotalBlockSize}, FragmentedBytes {FragmentedBytes}, TotalRefBytes {TotalRefBytes}", TotalBlockSize,  FragmentedBytes, TotalRefBytes);
+		UE_LOGFMT(LogIoStoreOnDemand, Error, "Possibly corrupt CAS blocks - TotalBlockSize {TotalBlockSize}, FragmentedBytes {FragmentedBytes}, TotalRefBytes {TotalRefBytes}", 
+			BlocksToDefragTotalSize, BlocksToDefragFragmentedSize, TotalRefBytes);
 		ensure(false);
 	}
 
@@ -3337,7 +3349,8 @@ FResult FOnDemandInstallCache::Defrag(
 		}
 	}
 
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."), FragmentedBytes, TotalBlockSize, BlocksToDefrag.Num());
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks."),
+		BlocksToDefragTotalSize, BlocksToDefragTotalSize, BlocksToDefrag.Num());
 
 	return Result;
 }

@@ -169,7 +169,12 @@ public:
 		uint64 NewCacheSize,
 		uint64 BytesToPurge,
 		uint64 PurgedBytes) IAS_STATISTICS_IMPL()
-	static void OnDefrag(const FResult& Result, uint64 FragmentedBytes) IAS_STATISTICS_IMPL()
+	static void OnDefrag(
+		const FResult& Result,
+		uint64 TotalFragmentedBytes,
+		uint64 TotalCachedBytes,
+		uint64 BlocksToDefragFragmentedSize, 
+		uint64 BlocksToDefragTotalSize) IAS_STATISTICS_IMPL()
 	static void OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnCacheUsage(
 		uint64 MaxCacheSize,
