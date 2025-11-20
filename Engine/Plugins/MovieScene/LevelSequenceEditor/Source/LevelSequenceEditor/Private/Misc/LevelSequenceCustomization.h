@@ -48,6 +48,7 @@ private:
 	/** Object Binding Context Menu Extensions */
 	void ExtendObjectBindingContextMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FObjectBindingModel> ObjectBindingModel);
 	void AddAssignActorSubMenu(FMenuBuilder& MenuBuilder);
+	void AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder);
 	TSharedRef<SWidget> BuildActorPicker();
 
 	void AddActorsToBinding();

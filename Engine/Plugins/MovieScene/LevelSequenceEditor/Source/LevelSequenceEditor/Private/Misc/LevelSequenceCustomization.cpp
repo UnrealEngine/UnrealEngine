@@ -14,6 +14,7 @@
 #include "ISequencerModule.h"
 #include "LevelSequenceDirector.h"
 #include "LevelSequenceEditorCommands.h"
+#include "LevelSequenceEditorSubsystem.h"
 #include "LevelSequenceFBXInterop.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
@@ -283,10 +284,14 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 			}
 		}
 
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("BindingProperties", "Binding Properties"),
+			LOCTEXT("BindingPropertiesTooltip", "Modify the actor and object bindings for this track"),
+			FNewMenuDelegate::CreateRaw(this, &FLevelSequenceCustomization::AddBindingPropertiesSubMenu));
+
 		// Regular possessable
 		if (!bCustomBinding)
 		{
-			// Regular possessable
 			MenuBuilder.BeginSection("Possessable");
 
 			if (IsSelectedBindingRootPossessable())
@@ -346,8 +351,51 @@ void FLevelSequenceCustomization::ExtendObjectBindingContextMenu(FMenuBuilder& M
 	
 	if (bShowConvert)
 	{
-		// We don't add anything here, but the extension will
 		MenuBuilder.BeginSection("ConvertBinding");
+
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("ConvertBindingLabel", "Convert Selected Binding(s) To..."),
+			LOCTEXT("ConvertBindingLabelTooltip", "Convert selected bindings into another binding type"),
+			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
+				{
+					const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+					if (!Sequencer)
+					{
+						return;
+					}
+
+					UMovieSceneSequence* const Sequence = Sequencer->GetFocusedMovieSceneSequence();
+					if (!Sequence)
+					{
+						return;
+					}
+
+					const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
+					if (!BindingReferences)
+					{
+						return;
+					}
+
+					TArray<FGuid> ObjectBindings;
+					Sequencer->GetSelectedObjects(ObjectBindings);
+					if (ObjectBindings.IsEmpty())
+					{
+						return;
+					}
+
+					TArray<FSequencerChangeBindingInfo> Bindings;
+					for (FGuid ObjectGuid : ObjectBindings)
+					{
+						int32 BindingIndex = 0;
+						for (const FMovieSceneBindingReference& Reference : BindingReferences->GetReferences(ObjectGuid))
+						{
+							Bindings.Add({ Reference.ID, BindingIndex++ });
+						}
+					}
+
+					GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>()->AddChangeBindingTypeMenu(MenuBuilder, Sequencer.ToSharedRef(), Bindings, true, TFunction<void()>());
+				}));
+
 		MenuBuilder.EndSection();
 	}
 
@@ -403,6 +451,19 @@ void FLevelSequenceCustomization::AddAssignActorSubMenu(FMenuBuilder& MenuBuilde
 
 	MenuBuilder.AddMenuSeparator();
 	MenuBuilder.AddWidget(ActorPickerWidget, FText::GetEmpty(), true);
+}
+
+void FLevelSequenceCustomization::AddBindingPropertiesSubMenu(FMenuBuilder& MenuBuilder)
+{
+	if (TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+	{
+		if (ULevelSequenceEditorSubsystem* SubSystem = GEditor->GetEditorSubsystem<ULevelSequenceEditorSubsystem>())
+		{
+			TSharedRef<SWidget> DetailsView = SubSystem->BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef());
+			MenuBuilder.AddMenuSeparator();
+			MenuBuilder.AddWidget(DetailsView, FText::GetEmpty(), true);
+		}
+	}
 }
 
 TSharedRef<SWidget> FLevelSequenceCustomization::BuildActorPicker()
@@ -583,7 +644,31 @@ TSharedPtr<FExtender> FLevelSequenceCustomization::CreateObjectBindingSidebarMen
 
 void FLevelSequenceCustomization::ExtendObjectBindingSidebarMenu(FMenuBuilder& MenuBuilder, TSharedPtr<FObjectBindingModel> ObjectBindingModel)
 {
-	ExtendObjectBindingContextMenu(MenuBuilder, ObjectBindingModel);
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!Sequence)
+	{
+		return;
+	}
+
+	UMovieScene* MovieScene = Sequence->GetMovieScene();
+
+	FGuid ObjectBindingID = ObjectBindingModel->GetObjectGuid();
+
+	if (!MovieScene || !ObjectBindingID.IsValid())
+	{
+		return;
+	}
+
+	if (FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ObjectBindingID))
+	{
+		AddBindingPropertiesSubMenu(MenuBuilder);
+	}
 }
 
 } // namespace UE::Sequencer

@@ -627,6 +627,41 @@ void SequencerHelpers::BuildBlendingMenu(const TWeakPtr<FSequencer>& InWeakSeque
 		}));
 }
 
+void SequencerHelpers::BuildObjectBindingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+	, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& InObjectBindingModel
+	, FMenuBuilder& MenuBuilder)
+{
+	TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (!Sequencer || !InObjectBindingModel)
+	{
+		return;
+	}
+
+	const TSharedPtr<UE::Sequencer::FSequencerEditorViewModel> EditorViewModel = InObjectBindingModel->GetEditor();
+	if (!EditorViewModel)
+	{
+		return;
+	}
+
+	ISequencerModule& SequencerModule = FModuleManager::GetModuleChecked<ISequencerModule>(TEXT("Sequencer"));
+
+	TArray<UObject*> ContextObjects = { Sequencer->FindSpawnedObjectOrTemplate(InObjectBindingModel->GetObjectGuid()) };
+
+	const TSharedPtr<FExtender> Extender = EditorViewModel->GetSequencerMenuExtender(
+		SequencerModule.GetSidebarExtensibilityManager(), 
+		ContextObjects,
+		&FSequencerCustomizationInfo::OnBuildSidebarMenu, 
+		InObjectBindingModel);
+
+	if (Extender.IsValid())
+	{
+		MenuBuilder.PushExtender(Extender.ToSharedRef());
+	}
+
+	MenuBuilder.BeginSection(TEXT("ObjectBindingActions"));
+	MenuBuilder.EndSection();
+}
+
 TArray<TWeakObjectPtr<>> SequencerHelpers::GetSectionObjectsFromTrackAreaModels(const UE::Sequencer::FViewModelVariantIterator& InTrackAreaModels)
 {
 	using namespace UE::Sequencer;

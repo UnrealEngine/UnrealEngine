@@ -362,6 +362,7 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 		else if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = OutlinerItem.ImplicitCast())
 		{
 			ObjectBindings.Add(ObjectBindingModel);
+			SequencerHelpers::BuildObjectBindingMenu(WeakSequencer, ObjectBindingModel, MenuBuilder);
 		}
 		else if (const TViewModelPtr<FFolderModel> FolderModel = OutlinerItem.ImplicitCast())
 		{

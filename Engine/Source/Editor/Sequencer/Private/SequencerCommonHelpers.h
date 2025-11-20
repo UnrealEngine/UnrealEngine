@@ -22,6 +22,7 @@ namespace UE
 namespace Sequencer
 {
 	class FChannelModel;
+	class FObjectBindingModel;
 	class IOutlinerExtension;
 	struct FKeySelection;
 	struct FViewModelVariantIterator;
@@ -107,6 +108,13 @@ public:
 	 */
 	static void BuildBlendingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
 		, const TWeakObjectPtr<UMovieSceneTrack>& InTrackWeak
+		, FMenuBuilder& MenuBuilder);
+
+	/*
+	 * Build a menu for selected object bindings
+	 */
+	static void BuildObjectBindingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+		, const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& InObjectBindingModel
 		, FMenuBuilder& MenuBuilder);
 
 	/**

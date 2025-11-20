@@ -343,12 +343,15 @@ TSharedRef<SWidget> FMovieSceneBindingPropertyInfoListCustomization::GenerateBin
 		{
 			Bindings.Add({ BindingGuid, BindingIndex });
 		}
-		LevelSequenceEditorSubsystem->AddChangeBindingTypeMenu(MenuBuilder, Sequencer, Bindings, false, [this, Sequencer, &DetailBuilder]()
+		LevelSequenceEditorSubsystem->AddChangeBindingTypeMenu(MenuBuilder, Sequencer, Bindings, false, [this, &DetailBuilder]()
 			{
 				if (TSharedPtr<IDetailsView> DetailsView  = DetailBuilder.GetDetailsViewSharedPtr())
 				{
-					LevelSequenceEditorSubsystem->RefreshBindingDetails(DetailsView.Get(), BindingGuid);
-					LevelSequenceEditorSubsystem->OnFinishedChangingLocators(FPropertyChangedEvent(nullptr), DetailsView.ToSharedRef(), BindingGuid);
+					if (TSharedPtr<ISequencer> Sequencer = SequencerPtr.Pin())
+					{
+						LevelSequenceEditorSubsystem->RefreshBindingDetails(Sequencer.ToSharedRef(), DetailsView.Get(), BindingGuid);
+						LevelSequenceEditorSubsystem->OnFinishedChangingLocators(FPropertyChangedEvent(nullptr), Sequencer.ToSharedRef(), DetailsView.ToSharedRef(), BindingGuid);
+					}
 				}
 			});
 	}
@@ -426,7 +429,10 @@ TSharedRef<SWidget> FMovieSceneBindingPropertyInfoListCustomization::OnGetConver
 			{
 				if (TSharedPtr<IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr())
 				{
-					LevelSequenceEditorSubsystem->RefreshBindingDetails(DetailsView.Get(), BindingGuid);
+					if (TSharedPtr<ISequencer> Sequencer = SequencerPtr.Pin())
+					{
+						LevelSequenceEditorSubsystem->RefreshBindingDetails(Sequencer.ToSharedRef(), DetailsView.Get(), BindingGuid);
+					}
 				}
 			});
 	}
@@ -602,7 +608,10 @@ TSharedRef<SWidget> FMovieSceneBindingPropertyInfoDetailCustomization::OnGetChan
 			{
 				if (TSharedPtr<IDetailsView> DetailsView = StructBuilder.GetParentCategory().GetParentLayout().GetDetailsViewSharedPtr())
 				{
-					LevelSequenceEditorSubsystem->RefreshBindingDetails(DetailsView.Get(), BindingGuid);
+					if (TSharedPtr<ISequencer> Sequencer = SequencerPtr.Pin())
+					{
+						LevelSequenceEditorSubsystem->RefreshBindingDetails(Sequencer.ToSharedRef(), DetailsView.Get(), BindingGuid);
+					}
 				}
 			});
 	}
@@ -617,18 +626,6 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerCreated));
 
 	/* Menu extenders */
-	BindingPropertiesMenuExtender = MakeShareable(new FExtender);
-	BindingPropertiesMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-
-		FFormatNamedArguments Args;
-		MenuBuilder.AddSubMenu(
-			FText::Format(LOCTEXT("BindingProperties", "Binding Properties"), Args),
-			FText::Format(LOCTEXT("BindingPropertiesTooltip", "Modify the actor and object bindings for this track"), Args),
-			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder) { AddBindingPropertiesMenu(SubMenuBuilder); }));
-		}));
-
-	SequencerModule.GetObjectBindingContextMenuExtensibilityManager()->AddExtender(BindingPropertiesMenuExtender);
-
 	RebindComponentMenuExtender = MakeShareable(new FExtender);
 	RebindComponentMenuExtender->AddMenuExtension("Possessable", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
 		// Only add menu entries where the focused sequence is a ULevelSequence
@@ -649,40 +646,9 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 		}
 		}));
 
-	BindingPropertiesMenuExtender->AddMenuExtension("CustomBinding", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-
-		FFormatNamedArguments Args;
-		MenuBuilder.AddSubMenu(
-			FText::Format(LOCTEXT("BindingProperties", "Binding Properties"), Args),
-			FText::Format(LOCTEXT("BindingPropertiesTooltip", "Modify the actor and object bindings for this track"), Args),
-			FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder) { AddBindingPropertiesMenu(SubMenuBuilder); }));
-		}));
-
-	BindingPropertiesMenuExtender->AddMenuExtension("ConvertBinding", EExtensionHook::First, nullptr, FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder) {
-		 AddConvertBindingsMenu(MenuBuilder);
-		}));
-
 	SequencerModule.GetObjectBindingContextMenuExtensibilityManager()->AddExtender(RebindComponentMenuExtender);
 
 	SidebarMenuExtender = MakeShared<FExtender>();
-
-	SidebarMenuExtender->AddMenuExtension(TEXT("Possessable"), EExtensionHook::First, nullptr,
-		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
-			{
-				// Only add menu entries where the focused sequence is a ULevelSequence
-				if (!GetActiveSequencer())
-				{
-					return;
-				}
-
-				AddBindingPropertiesSidebar(MenuBuilder);
-			}));
-
-	SidebarMenuExtender->AddMenuExtension(TEXT("CustomBinding"), EExtensionHook::First, nullptr,
-		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
-			{
-				AddBindingPropertiesMenu(MenuBuilder);
-			}));
 
 	SidebarMenuExtender->AddMenuExtension(TEXT("TrackRowMetadata"), EExtensionHook::First, nullptr,
 		FMenuExtensionDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
@@ -703,7 +669,7 @@ void ULevelSequenceEditorSubsystem::Deinitialize()
 		SequencerModulePtr->UnregisterOnSequencerCreated(OnSequencerCreatedHandle);
 	}
 
-	BindingPropertyInfoList = nullptr;
+	BindingPropertyInfoLists.Empty();
 	TrackRowMetadataHelperList.Empty();
 	if (FSlateApplication::IsInitialized())
 	{
@@ -718,11 +684,25 @@ void ULevelSequenceEditorSubsystem::OnSequencerCreated(TSharedRef<ISequencer> In
 
 	Sequencers.Add(TWeakPtr<ISequencer>(InSequencer));
 	InSequencer->OnCloseEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerClosed);
+
+	// Create a new binding list that will be used with the sequencer that was just added
+	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(InSequencer);
+	if (!BindingPropertyInfoList)
+	{
+		UMovieSceneBindingPropertyInfoList* NewBindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
+		NewBindingPropertyInfoList->Sequencer = InSequencer;
+		BindingPropertyInfoLists.Add(NewBindingPropertyInfoList);
+	}
 }
 
 void ULevelSequenceEditorSubsystem::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)
 {
-	BindingPropertyInfoList = nullptr;
+	const uint32 IndexToRemove = BindingPropertyInfoLists.IndexOfByPredicate([InSequencer](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& List) { return List->Sequencer == InSequencer; });
+	if (IndexToRemove != INDEX_NONE)
+	{
+		BindingPropertyInfoLists.RemoveAt(IndexToRemove);
+	}
+
 	TrackRowMetadataHelperList.Empty();
 }
 
@@ -765,23 +745,6 @@ void ULevelSequenceEditorSubsystem::AddTrackRowMetadataCustomizations(TSharedRef
 			DetailsView->RegisterInstancedCustomPropertyTypeLayout("MovieSceneDirectorBlueprintConditionData", FOnGetPropertyTypeCustomizationInstance::CreateLambda([=]() {
 				return FMovieSceneDirectorBlueprintConditionCustomization::MakeInstance(MovieScene); }));
 		}
-	}
-}
-
-void ULevelSequenceEditorSubsystem::OnBindingPropertyMenuBeingDestroyed(const TSharedRef<IMenu>& Menu, TSharedRef<IDetailsView> DetailsView)
-{
-	TSharedPtr<SWidget> ContentWidget = Menu->GetContent();
-	TSharedPtr<SWidget> ParentWidget = DetailsView;
-	while (ParentWidget)
-	{
-		if (ParentWidget == ContentWidget)
-		{
-			// Binding Properties Menu has closed, clear the binding property list
-			BindingPropertyInfoList = nullptr;
-			FSlateApplication::Get().OnMenuBeingDestroyed().RemoveAll(this);
-			break;
-		}
-		ParentWidget = ParentWidget->GetParentWidget();
 	}
 }
 
@@ -1437,103 +1400,12 @@ void ULevelSequenceEditorSubsystem::RemoveInvalidBindings(const FMovieSceneBindi
 
 void ULevelSequenceEditorSubsystem::AddBindingPropertiesMenu(FMenuBuilder& MenuBuilder)
 {
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
-	}
-
-	TArray<FGuid> ObjectBindings;
-	Sequencer->GetSelectedObjects(ObjectBindings);
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
-	if (!Sequence)
-	{
-		return;
-	}
-	if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
-	{
+		TSharedRef<SWidget> DetailsView = BuildBindingPropertiesDetailsWidget(Sequencer.ToSharedRef());
 		MenuBuilder.AddMenuSeparator();
-
-		NotifyHook = FBindingPropertiesNotifyHook(Sequence);
-		// Set up a details panel for the list of locators
-		FDetailsViewArgs DetailsViewArgs;
-		{
-			DetailsViewArgs.bAllowSearch = false;
-			DetailsViewArgs.bCustomFilterAreaLocation = true;
-			DetailsViewArgs.bCustomNameAreaLocation = true;
-			DetailsViewArgs.bHideSelectionTip = true;
-			DetailsViewArgs.bLockable = false;
-			DetailsViewArgs.bSearchInitialKeyFocus = true;
-			DetailsViewArgs.bUpdatesFromSelection = false;
-			DetailsViewArgs.bShowOptions = false;
-			DetailsViewArgs.bShowModifiedPropertiesOption = false;
-			DetailsViewArgs.bShowScrollBar = false;
-			DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
-			DetailsViewArgs.NotifyHook = &NotifyHook;
-			DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
-		}
-
-		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
-
-		AddBindingDetailCustomizations(DetailsView, Sequencer, ObjectBindings[0]);
-
-		RefreshBindingDetails(&DetailsView.Get(), ObjectBindings[0]);
-		DetailsView->OnFinishedChangingProperties().AddUObject(this, &ULevelSequenceEditorSubsystem::OnFinishedChangingLocators, DetailsView, ObjectBindings[0]);
-
-		if (FSlateApplication::IsInitialized())
-		{
-			FSlateApplication::Get().OnMenuBeingDestroyed().AddUObject(this, &ULevelSequenceEditorSubsystem::OnBindingPropertyMenuBeingDestroyed, DetailsView);
-		}
 		MenuBuilder.AddWidget(DetailsView, FText::GetEmpty(), true);
 	}
-}
-
-void ULevelSequenceEditorSubsystem::AddConvertBindingsMenu(FMenuBuilder& MenuBuilder)
-{
-	// Binding conversion
-	
-	MenuBuilder.AddSubMenu(
-		LOCTEXT("ConvertBindingLabel", "Convert Selected Binding(s) To..."),
-		LOCTEXT("ConvertBindingLabelTooltip", "Convert selected bindings into another binding type"),
-		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
-			{
-				TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-				if (Sequencer == nullptr)
-				{
-					return;
-				}
-
-				UMovieSceneSequence* const Sequence = Sequencer->GetFocusedMovieSceneSequence();
-				if (!IsValid(Sequence))
-				{
-					return;
-				}
-
-				TArray<FGuid> ObjectBindings;
-				Sequencer->GetSelectedObjects(ObjectBindings);
-				if (ObjectBindings.Num() == 0)
-				{
-					return;
-				}
-
-				TArray<FSequencerChangeBindingInfo> Bindings;
-				const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
-				for (FGuid ObjectGuid : ObjectBindings)
-				{
-					int32 BindingIndex = 0;
-					for (const FMovieSceneBindingReference& Reference : BindingReferences->GetReferences(ObjectGuid))
-					{
-						Bindings.Add({ Reference.ID, BindingIndex++ });
-					}
-				}
-
-				AddChangeBindingTypeMenu(MenuBuilder, Sequencer.ToSharedRef(), Bindings, true, TFunction<void()>());
-			}));
 }
 
 void ULevelSequenceEditorSubsystem::AddBindingPropertiesSidebar(FMenuBuilder& MenuBuilder)
@@ -1613,21 +1485,74 @@ void ULevelSequenceEditorSubsystem::FBindingPropertiesNotifyHook::NotifyPostChan
 	GEditor->EndTransaction();
 }
 
+TSharedRef<SWidget> ULevelSequenceEditorSubsystem::BuildBindingPropertiesDetailsWidget(TSharedRef<ISequencer> Sequencer)
+{
+	TArray<FGuid> ObjectBindings;
+	Sequencer->GetSelectedObjects(ObjectBindings);
+	if (ObjectBindings.IsEmpty())
+	{
+		return SNullWidget::NullWidget;
+	}
 
-void ULevelSequenceEditorSubsystem::OnFinishedChangingLocators(const FPropertyChangedEvent& PropertyChangedEvent, TSharedRef<IDetailsView> DetailsView, FGuid ObjectBindingID)
+	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (!Sequence)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
+	if (!BindingReferences)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	// Set up a details panel for the list of locators
+	FDetailsViewArgs DetailsViewArgs;
+	{
+		DetailsViewArgs.bAllowSearch = false;
+		DetailsViewArgs.bCustomFilterAreaLocation = true;
+		DetailsViewArgs.bCustomNameAreaLocation = true;
+		DetailsViewArgs.bHideSelectionTip = true;
+		DetailsViewArgs.bLockable = false;
+		DetailsViewArgs.bSearchInitialKeyFocus = true;
+		DetailsViewArgs.bUpdatesFromSelection = false;
+		DetailsViewArgs.bShowOptions = false;
+		DetailsViewArgs.bShowModifiedPropertiesOption = false;
+		DetailsViewArgs.bShowScrollBar = false;
+		DetailsViewArgs.bAllowMultipleTopLevelObjects = false;
+
+		NotifyHook = FBindingPropertiesNotifyHook(Sequence);
+		DetailsViewArgs.NotifyHook = &NotifyHook;
+
+		DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+	}
+
+	TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+
+	AddBindingDetailCustomizations(DetailsView, Sequencer, ObjectBindings[0]);
+
+	RefreshBindingDetails(Sequencer, &DetailsView.Get(), ObjectBindings[0]);
+	DetailsView->OnFinishedChangingProperties().AddUObject(this, &ULevelSequenceEditorSubsystem::OnFinishedChangingLocators, Sequencer.ToWeakPtr(), DetailsView, ObjectBindings[0]);
+
+	return DetailsView;
+}
+
+void ULevelSequenceEditorSubsystem::OnFinishedChangingLocators(const FPropertyChangedEvent& PropertyChangedEvent, TWeakPtr<ISequencer> WeakSequencer, TSharedRef<IDetailsView> DetailsView, FGuid ObjectBindingID)
 {
 	const FScopedTransaction Transaction(LOCTEXT("ChangeBindingProperties", "Change Binding Properties"));
 
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer.ToSharedRef());
 	if (!BindingPropertyInfoList)
 	{
 		return;
 	}
 
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
 	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
 	if (!Sequence)
 	{
@@ -1999,14 +1924,28 @@ void ULevelSequenceEditorSubsystem::RebindComponent(const TArray<FMovieSceneBind
 	}
 }
 
+UMovieSceneBindingPropertyInfoList* ULevelSequenceEditorSubsystem::GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer)
+{
+	TObjectPtr<UMovieSceneBindingPropertyInfoList>* BindingPropertyInfoListPtr = BindingPropertyInfoLists.FindByPredicate([Sequencer](const TObjectPtr<UMovieSceneBindingPropertyInfoList>& List) { return List->Sequencer == Sequencer; });
+	if (BindingPropertyInfoListPtr)
+	{
+		return *BindingPropertyInfoListPtr;
+	}
+
+	return nullptr;
+}
+
 void ULevelSequenceEditorSubsystem::RefreshBindingDetails(IDetailsView* DetailsView, FGuid ObjectBindingID)
 {
-	if (DetailsView == nullptr)
+	if (TSharedPtr<ISequencer> Sequencer = GetActiveSequencer())
 	{
-		return;
+		RefreshBindingDetails(Sequencer.ToSharedRef(), DetailsView, ObjectBindingID);
 	}
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
+}
+
+void ULevelSequenceEditorSubsystem::RefreshBindingDetails(TSharedRef<ISequencer> Sequencer, IDetailsView* DetailsView, FGuid ObjectBindingID)
+{
+	if (DetailsView == nullptr)
 	{
 		return;
 	}
@@ -2016,29 +1955,32 @@ void ULevelSequenceEditorSubsystem::RefreshBindingDetails(IDetailsView* DetailsV
 	{
 		return;
 	}
-	if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
+
+	FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences();
+	if (!BindingReferences)
 	{
-		if (!BindingPropertyInfoList)
-		{
-			BindingPropertyInfoList = NewObject<UMovieSceneBindingPropertyInfoList>(this);
-		}
-		else
-		{
-			BindingPropertyInfoList->Bindings.Empty();
-		}
-
-		Algo::Transform(BindingReferences->GetReferences(ObjectBindingID), BindingPropertyInfoList->Bindings, [this](const FMovieSceneBindingReference& Reference)
-			{
-				UMovieSceneCustomBinding* CopiedBinding = nullptr;
-				if (Reference.CustomBinding)
-				{
-					CopiedBinding = Cast<UMovieSceneCustomBinding>(StaticDuplicateObject(Reference.CustomBinding, this));
-				}
-				return FMovieSceneBindingPropertyInfo{ Reference.Locator, Reference.ResolveFlags, CopiedBinding };
-			});
-
-		DetailsView->SetObject(BindingPropertyInfoList.Get(), true);
+		return;
 	}
+
+	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(Sequencer);
+	if (!BindingPropertyInfoList)
+	{
+		return;
+	}
+
+	BindingPropertyInfoList->Bindings.Empty();
+
+	Algo::Transform(BindingReferences->GetReferences(ObjectBindingID), BindingPropertyInfoList->Bindings, [this](const FMovieSceneBindingReference& Reference)
+		{
+			UMovieSceneCustomBinding* CopiedBinding = nullptr;
+			if (Reference.CustomBinding)
+			{
+				CopiedBinding = Cast<UMovieSceneCustomBinding>(StaticDuplicateObject(Reference.CustomBinding, this));
+			}
+			return FMovieSceneBindingPropertyInfo{ Reference.Locator, Reference.ResolveFlags, CopiedBinding };
+		});
+
+	DetailsView->SetObject(BindingPropertyInfoList, true);
 }
 
 void ULevelSequenceEditorSubsystem::RefreshTrackRowMetadataDetails(IDetailsView* DetailsView)
