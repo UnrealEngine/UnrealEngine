@@ -615,7 +615,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexColor(FVectorVMExternalFunction
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	USkeletalMeshComponent* Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
 	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
@@ -672,7 +671,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVertexUV(FVectorVMExternalFunctionCon
 
 	FNDIOutputParam<FVector2f> OutUV(Context);
 
-	USkeletalMeshComponent* Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
 	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
 	{
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;

@@ -13,6 +13,7 @@
 #include "NiagaraDataInterfaceSkeletalMesh.generated.h"
 
 class UNiagaraDataInterfaceSkeletalMesh;
+class USkinnedAsset;
 class USkeletalMesh;
 struct FSkeletalMeshSkinningData;
 struct FSkeletalMeshConnectivity;
@@ -67,8 +68,8 @@ struct FSkeletalMeshSkinningDataHandle
 
 struct FSkeletalMeshSkinningData
 {
-	FSkeletalMeshSkinningData(TWeakObjectPtr<USkeletalMeshComponent> InMeshComp)
-		: MeshComp(InMeshComp)
+	explicit FSkeletalMeshSkinningData(TWeakObjectPtr<USkinnedMeshComponent> InWeakMeshComponent)
+		: WeakMeshComponent(InWeakMeshComponent)
 		, DeltaSeconds(.0333f)
 		, CurrIndex(0)
 		, BoneMatrixUsers(0)
@@ -81,7 +82,7 @@ struct FSkeletalMeshSkinningData
 	bool IsUsed()const;
 	void ForceDataRefresh();
 
-	TWeakObjectPtr<USkeletalMeshComponent> GetWeakMeshComponent() const { return MeshComp; }
+	TWeakObjectPtr<USkinnedMeshComponent> GetWeakMeshComponent() const { return WeakMeshComponent; }
 
 	bool Tick(float InDeltaSeconds, bool bRequirePreskin = true);
 
@@ -208,7 +209,7 @@ private:
 
 	FRWLock RWGuard;
 
-	TWeakObjectPtr<USkeletalMeshComponent> MeshComp;
+	TWeakObjectPtr<USkinnedMeshComponent> WeakMeshComponent;
 
 	/** Delta seconds between calculations of the previous and current skinned positions. */
 	float DeltaSeconds;
@@ -285,7 +286,7 @@ private:
 class FNDI_SkeletalMesh_GeneratedData : public FNDI_GeneratedData
 {
 	FRWLock CachedSkinningDataGuard;
-	TMap<TWeakObjectPtr<USkeletalMeshComponent>, TSharedPtr<FSkeletalMeshSkinningData> > CachedSkinningData;
+	TMap<TWeakObjectPtr<USkinnedMeshComponent>, TSharedPtr<FSkeletalMeshSkinningData> > CachedSkinningData;
 
 	FRWLock CachedUvMappingGuard;
 	TArray<TSharedPtr<FSkeletalMeshUvMapping>> CachedUvMapping;
@@ -294,9 +295,9 @@ class FNDI_SkeletalMesh_GeneratedData : public FNDI_GeneratedData
 	TArray<TSharedPtr<FSkeletalMeshConnectivity>> CachedConnectivity;
 
 public:
-	NIAGARA_API FSkeletalMeshSkinningDataHandle GetCachedSkinningData(TWeakObjectPtr<USkeletalMeshComponent>& InComponent, FSkeletalMeshSkinningDataUsage Usage, bool bNeedsDataImmediately);
-	NIAGARA_API FSkeletalMeshUvMappingHandle GetCachedUvMapping(TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex, int32 InUvSetIndex, FMeshUvMappingUsage Usage, bool bNeedsDataImmediately);
-	NIAGARA_API FSkeletalMeshConnectivityHandle GetCachedConnectivity(TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex, FSkeletalMeshConnectivityUsage Usage, bool bNeedsDataImmediately);
+	NIAGARA_API FSkeletalMeshSkinningDataHandle GetCachedSkinningData(TWeakObjectPtr<USkinnedMeshComponent> InComponent, FSkeletalMeshSkinningDataUsage Usage, bool bNeedsDataImmediately);
+	NIAGARA_API FSkeletalMeshUvMappingHandle GetCachedUvMapping(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex, int32 InUvSetIndex, FMeshUvMappingUsage Usage, bool bNeedsDataImmediately);
+	NIAGARA_API FSkeletalMeshConnectivityHandle GetCachedConnectivity(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex, FSkeletalMeshConnectivityUsage Usage, bool bNeedsDataImmediately);
 
 	NIAGARA_API virtual void Tick(ETickingGroup TickGroup, float DeltaSeconds) override;
 
@@ -403,7 +404,7 @@ public:
 
 	virtual FString GetFriendlyName() const override { return TEXT("FSkeletalMeshGpuSpawnStaticBuffers"); }
 
-	USceneComponent* GetSceneComponent() const { return SceneComponent.Get(); }
+	USceneComponent* GetSceneComponent() const { return WeakSceneComponent.Get(); }
 
 	int32 GetLODIndex() const { return LODIndex; };
 
@@ -441,7 +442,7 @@ public:
 	int32 GetFilteredSocketBoneOffset() const { return FilteredSocketBoneOffset; }
 
 protected:
-	TWeakObjectPtr<USceneComponent> SceneComponent = nullptr;
+	TWeakObjectPtr<USceneComponent> WeakSceneComponent = nullptr;
 
 	FBufferRHIRef BufferTriangleUniformSamplerProbAliasRHI = nullptr;
 	FShaderResourceViewRHIRef BufferTriangleUniformSamplerProbAliasSRV = nullptr;
@@ -553,18 +554,18 @@ private:
 
 struct FNDISkeletalMesh_InstanceData
 {
-	/** Cached ptr to SkeletalMeshComponent we sample from, when found. Otherwise, the scene component to use to transform the PreviewMesh */
-	TWeakObjectPtr<USceneComponent> SceneComponent;
+	/** Cached ptr to Scene Component we sample from, when found. Otherwise, the scene component to use to transform the PreviewMesh */
+	TWeakObjectPtr<USceneComponent> WeakSceneComponent;
 
 	/** A binding to the user ptr we're reading the mesh from (if we are). */
 	FNiagaraParameterDirectBinding<UObject*> UserParamBinding;
 
 	/** Always reset the DI when the attach parent changes. */
-	TWeakObjectPtr<USceneComponent> CachedAttachParent;
+	TWeakObjectPtr<USceneComponent> WeakCachedAttachParent;
 
 	UObject* CachedUserParam;
 
-	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
+	TWeakObjectPtr<USkinnedAsset> WeakSkinnedMesh;
 
 	/** Handle to our skinning data. */
 	FSkeletalMeshSkinningDataHandle SkinningData;
@@ -668,10 +669,10 @@ struct FNDISkeletalMesh_InstanceData
 
 	inline const FSkinWeightVertexBuffer* GetSkinWeights() const
 	{
-		USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(SceneComponent.Get());
-		if (SkelComp != nullptr && SkelComp->GetSkeletalMeshAsset() != nullptr)
+		USkinnedMeshComponent* SkinnedComponent = Cast<USkinnedMeshComponent>(WeakSceneComponent.Get());
+		if (SkinnedComponent != nullptr && SkinnedComponent->GetSkinnedAsset() != nullptr)
 		{
-			return SkelComp->GetSkinWeightBuffer(CachedLODIdx);
+			return SkinnedComponent->GetSkinWeightBuffer(CachedLODIdx);
 		}
 		return CachedLODData ? &CachedLODData->SkinWeightVertexBuffer : nullptr;
 	}
@@ -715,6 +716,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Mesh")
 	TArray<FName> ComponentTags;
 
+	/** Class type we should look for when attaching defaults to USkeletalMeshComponent if unset */
+	UPROPERTY(EditAnywhere, Category = "Mesh")
+	TSubclassOf<USkinnedMeshComponent> OptionalComponentClass;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TObjectPtr<AActor> Source_DEPRECATED;
@@ -722,7 +727,7 @@ protected:
 
 	/** The source component from which to sample. Takes precedence over the direct mesh. Not exposed to the user, only indirectly accessible from blueprints. */
 	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> SourceComponent;
+	TObjectPtr<USkinnedMeshComponent> SourceComponent;
 
 public:
 	/** Reference to a user parameter if we're reading one. */
@@ -827,14 +832,14 @@ public:
 	//~ UNiagaraDataInterface interface END
 
 	/** This overload is for use when initializing per-instance data. It possibly uses the SystemInstance and instance data to initialize a user binding */
-	NIAGARA_API USkeletalMesh* GetSkeletalMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkeletalMeshComponent*& FoundSkelComp, FNDISkeletalMesh_InstanceData* InstData);
+	NIAGARA_API USkinnedAsset* GetSkinnedMesh(FNiagaraSystemInstance* SystemInstance, USceneComponent* AttachComponent, TWeakObjectPtr<USceneComponent>& SceneComponent, USkinnedMeshComponent*& FoundSkinnedComponent, FNDISkeletalMesh_InstanceData* InstData);
 	/** Finds the skeletal mesh based on settings of the DI and the hierarchy of the object provided */
-	NIAGARA_API USkeletalMesh* GetSkeletalMesh(UNiagaraComponent* Component);
+	NIAGARA_API USkinnedAsset* GetSkinnedMesh(UNiagaraComponent* Component);
 
-	USkeletalMeshComponent* GetSourceComponent() const { return SourceComponent; }
+	USkinnedMeshComponent* GetSourceComponent() const { return SourceComponent; }
 	AActor* GetSourceActor() const { return SoftSourceActor.Get(); }
 
-	NIAGARA_API int32 CalculateLODIndexAndSamplingRegions(USkeletalMesh* InMesh, TArray<int32>& OutSamplingRegionIndices, bool& OutAllRegionsAreAreaWeighting) const;
+	NIAGARA_API int32 CalculateLODIndexAndSamplingRegions(USkinnedAsset* SkinnedMesh, TArray<int32>& OutSamplingRegionIndices, bool& OutAllRegionsAreAreaWeighting) const;
 
 	NIAGARA_API virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
 
@@ -1002,7 +1007,7 @@ public:
 	// End of Direct Bone + Socket Sampling
 	//////////////////////////////////////////////////////////////////////////
 
-	NIAGARA_API void SetSourceComponentFromBlueprints(USkeletalMeshComponent* ComponentToUse);
+	NIAGARA_API void SetSourceComponentFromBlueprints(USkinnedMeshComponent* ComponentToUse);
 	NIAGARA_API void SetSamplingRegionsFromBlueprints(const TArray<FName>& InSamplingRegions);
 	NIAGARA_API void SetFilteredBonesFromBlueprints(const TArray<FName>& InFilteredBones);
 	NIAGARA_API void SetFilteredSocketsFromBlueprints(const TArray<FName>& InFilteredSockets);

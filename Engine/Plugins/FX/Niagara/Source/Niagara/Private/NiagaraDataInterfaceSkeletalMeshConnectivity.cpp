@@ -84,7 +84,7 @@ void FSkeletalMeshConnectivityHandle::PinAndInvalidateHandle()
 	ConnectivityData.Reset();
 }
 
-FSkeletalMeshConnectivity::FSkeletalMeshConnectivity(TWeakObjectPtr<USkeletalMesh> InMeshObject, int32 InLodIndex)
+FSkeletalMeshConnectivity::FSkeletalMeshConnectivity(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex)
 	: LodIndex(InLodIndex)
 	, MeshObject(InMeshObject)
 	, GpuUserCount(0)
@@ -149,14 +149,14 @@ void FSkeletalMeshConnectivity::Release()
 	}
 }
 
-bool FSkeletalMeshConnectivity::CanBeUsed(const TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex) const
+bool FSkeletalMeshConnectivity::CanBeUsed(const TWeakObjectPtr<USkinnedAsset>& InMeshObject, int32 InLodIndex) const
 {
 	return IsUsed() && LodIndex == InLodIndex && MeshObject == InMeshObject;
 }
 
-bool FSkeletalMeshConnectivity::IsValidMeshObject(TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex)
+bool FSkeletalMeshConnectivity::IsValidMeshObject(TWeakObjectPtr<USkinnedAsset>& MeshObject, int32 InLodIndex)
 {
-	USkeletalMesh* Mesh = MeshObject.Get();
+	USkinnedAsset* Mesh = MeshObject.Get();
 
 	if (!Mesh)
 	{
@@ -197,7 +197,7 @@ void FSkeletalMeshConnectivity::GetTriangleVertices(int32 TriangleIndex, int32& 
 	OutVertex2 = INDEX_NONE;
 }
 
-const FSkeletalMeshLODRenderData* FSkeletalMeshConnectivity::GetLodRenderData(const USkeletalMesh& Mesh, int32 LodIndex)
+const FSkeletalMeshLODRenderData* FSkeletalMeshConnectivity::GetLodRenderData(const USkinnedAsset& Mesh, int32 LodIndex)
 {
 	if (FSkeletalMeshRenderData* RenderData = Mesh.GetResourceForRendering())
 	{
@@ -212,7 +212,7 @@ const FSkeletalMeshLODRenderData* FSkeletalMeshConnectivity::GetLodRenderData(co
 
 const FSkeletalMeshLODRenderData* FSkeletalMeshConnectivity::GetLodRenderData() const
 {
-	if (const USkeletalMesh* Mesh = MeshObject.Get())
+	if (const USkinnedAsset* Mesh = MeshObject.Get())
 	{
 		return GetLodRenderData(*Mesh, LodIndex);
 	}
@@ -222,7 +222,7 @@ const FSkeletalMeshLODRenderData* FSkeletalMeshConnectivity::GetLodRenderData() 
 
 FString FSkeletalMeshConnectivity::GetMeshName() const
 {
-	if (const USkeletalMesh* Mesh = MeshObject.Get())
+	if (const USkinnedAsset* Mesh = MeshObject.Get())
 	{
 		return Mesh->GetPathName();
 	}
@@ -317,7 +317,7 @@ static bool BuildAdjacencyBuffer(const FSkeletalMeshLODRenderData& LodRenderData
 			{
 				const TriangleIndexType TestTriangle = AdjacentTriangles[InsertionPoint];
 
-				if (TestTriangle == INDEX_NONE)
+				if (TestTriangle == TriangleIndexType(INDEX_NONE))
 				{
 					AdjacentTriangles[InsertionPoint] = TriangleIt;
 					break;
@@ -328,7 +328,7 @@ static bool BuildAdjacencyBuffer(const FSkeletalMeshLODRenderData& LodRenderData
 				{
 					// skip empty entries
 					int32 ShiftIt = MaxAdjacencyCount - 1;
-					while (AdjacentTriangles[ShiftIt - 1] == INDEX_NONE)
+					while (AdjacentTriangles[ShiftIt - 1] == TriangleIndexType(INDEX_NONE))
 					{
 						--ShiftIt;
 					}

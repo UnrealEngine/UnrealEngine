@@ -695,28 +695,29 @@ void UNiagaraDataInterfaceSkeletalMesh::RandomTriangle(FVectorVMExternalFunction
 		return;
 	}
 
-	USkeletalMesh* SkelMesh = MeshAccessor.Mesh;
-	check(SkelMesh);
-	const int32 LODIndex = InstData->GetLODIndex();
-	const bool bAreaWeighted = SkelMesh->GetLODInfo(LODIndex)->bSupportUniformlyDistributedSampling;
-
-	if (bAreaWeighted)
+	if (USkeletalMesh* SkelMesh = MeshAccessor.Mesh)
 	{
-		const FSkeletalMeshSamplingInfo& SamplingInfo = SkelMesh->GetSamplingInfo();
-		const FSkeletalMeshSamplingBuiltData& SamplingInfoBuiltData = SamplingInfo.GetBuiltData();
-		if (SamplingInfoBuiltData.WholeMeshBuiltData.IsValidIndex(LODIndex))
+		const int32 LODIndex = InstData->GetLODIndex();
+		const bool bAreaWeighted = SkelMesh->GetLODInfo(LODIndex)->bSupportUniformlyDistributedSampling;
+
+		if (bAreaWeighted)
 		{
-			//-TODO: Consider adding a way to warn the user we failed to get the area weighted data
-			const FSkeletalMeshSamplingLODBuiltData& WholeMeshBuiltData = SamplingInfoBuiltData.WholeMeshBuiltData[LODIndex];
-			if (WholeMeshBuiltData.AreaWeightedTriangleSampler.GetNumEntries() > 0)
+			const FSkeletalMeshSamplingInfo& SamplingInfo = SkelMesh->GetSamplingInfo();
+			const FSkeletalMeshSamplingBuiltData& SamplingInfoBuiltData = SamplingInfo.GetBuiltData();
+			if (SamplingInfoBuiltData.WholeMeshBuiltData.IsValidIndex(LODIndex))
 			{
-				for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+				//-TODO: Consider adding a way to warn the user we failed to get the area weighted data
+				const FSkeletalMeshSamplingLODBuiltData& WholeMeshBuiltData = SamplingInfoBuiltData.WholeMeshBuiltData[LODIndex];
+				if (WholeMeshBuiltData.AreaWeightedTriangleSampler.GetNumEntries() > 0)
 				{
-					RandHelper.GetAndAdvance();
-					OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(i), RandHelper.Rand(i)));
-					OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
+					for (int32 i = 0; i < Context.GetNumInstances(); ++i)
+					{
+						RandHelper.GetAndAdvance();
+						OutTri.SetAndAdvance(WholeMeshBuiltData.AreaWeightedTriangleSampler.GetEntryIndex(RandHelper.Rand(i), RandHelper.Rand(i)));
+						OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
+					}
+					return;
 				}
-				return;
 			}
 		}
 	}
@@ -1002,7 +1003,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetTriCoordColor(FVectorVMExternalFuncti
 
 	FNDIOutputParam<FLinearColor> OutColor(Context);
 
-	USkeletalMeshComponent* Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
 	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
 	{
 		const FColorVertexBuffer& Colors = LODData->StaticVertexBuffers.ColorVertexBuffer;
@@ -1064,7 +1064,6 @@ void UNiagaraDataInterfaceSkeletalMesh::GetTriCoordUV(FVectorVMExternalFunctionC
 
 	FNDIOutputParam<FVector2f> OutUV(Context);
 
-	USkeletalMeshComponent* Comp = Cast<USkeletalMeshComponent>(InstData->SceneComponent.Get());
 	if ( const FSkeletalMeshLODRenderData* LODData = InstData->CachedLODData )
 	{
 		const FMultiSizeIndexContainer& Indices = LODData->MultiSizeIndexContainer;

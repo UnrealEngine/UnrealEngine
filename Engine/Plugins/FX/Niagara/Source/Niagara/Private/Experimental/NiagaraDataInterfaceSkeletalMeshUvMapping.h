@@ -8,16 +8,16 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FSkeletalMeshLODRenderData;
-class USkeletalMesh;
+class USkinnedAsset;
 
 struct FSkeletalMeshUvMapping : public FMeshUvMapping
 {
-	FSkeletalMeshUvMapping(TWeakObjectPtr<USkeletalMesh> InMeshObject, int32 InLodIndex, int32 InUvSetIndex);
+	FSkeletalMeshUvMapping(TWeakObjectPtr<USkinnedAsset> InMeshObject, int32 InLodIndex, int32 InUvSetIndex);
 	virtual ~FSkeletalMeshUvMapping() = default;
 
-	static bool IsValidMeshObject(const TWeakObjectPtr<USkeletalMesh>& MeshObject, int32 InLodIndex, int32 InUvSetIndex);
+	static bool IsValidMeshObject(const TWeakObjectPtr<USkinnedAsset>& MeshObject, int32 InLodIndex, int32 InUvSetIndex);
 
-	bool Matches(const TWeakObjectPtr<USkeletalMesh>& InMeshObject, int32 InLodIndex, int32 InUvSetIndex) const;
+	bool Matches(const TWeakObjectPtr<USkinnedAsset>& InMeshObject, int32 InLodIndex, int32 InUvSetIndex) const;
 
 	const FSkeletalMeshLODRenderData* GetLodRenderData() const;
 
@@ -26,8 +26,8 @@ struct FSkeletalMeshUvMapping : public FMeshUvMapping
 	int32 FindFirstTriangle(const FBox2D& InUvBox, FVector& BarycentricCoord) const;
 
 private:
-	static const FSkeletalMeshLODRenderData* GetLodRenderData(const USkeletalMesh& Mesh, int32 LodIndex, int32 UvSetIndex);
+	static const FSkeletalMeshLODRenderData* GetLodRenderData(const USkinnedAsset& Mesh, int32 LodIndex, int32 UvSetIndex);
 	virtual void BuildQuadTree() override;
 
-	TWeakObjectPtr<USkeletalMesh> MeshObject;
+	TWeakObjectPtr<USkinnedAsset> MeshObject;
 };
