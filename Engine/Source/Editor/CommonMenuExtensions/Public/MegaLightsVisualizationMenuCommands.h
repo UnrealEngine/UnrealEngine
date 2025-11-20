@@ -12,6 +12,7 @@
 
 #define UE_API COMMONMENUEXTENSIONS_API
 
+class SLevelViewport;
 class FEditorViewportClient;
 class FMenuBuilder;
 class FUICommandInfo;
@@ -50,7 +51,7 @@ public:
 
 	UE_API TCommandConstIterator CreateCommandConstIterator() const;
 
-	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu);
+	static UE_API void BuildVisualisationSubMenu(FMenuBuilder& Menu, TWeakPtr<SLevelViewport> WeakViewport);
 
 	UE_API virtual void RegisterCommands() override;
 
@@ -63,7 +64,7 @@ public:
 
 private:
 	void BuildCommandMap();
-	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type) const;
+	bool AddCommandTypeToMenu(FMenuBuilder& Menu, const EMegaLightsVisualizationType Type, TWeakPtr<SLevelViewport> WeakViewport) const;
 
 	static void ChangeMegaLightsVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
 	static bool IsMegaLightsVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);

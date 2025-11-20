@@ -1177,7 +1177,10 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			"VisualizeMegaLightsViewMode",
 			LOCTEXT("VisualizeMegaLightsViewModeDisplayName", "MegaLights"),
 			LOCTEXT("MegaLightsVisualizationMenu_ToolTip", "Select a mode for MegaLights visualization"),
-			FNewMenuDelegate::CreateStatic(&FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu),
+			FNewMenuDelegate::CreateLambda([WeakViewport = LevelViewport.ToWeakPtr()](FMenuBuilder& Menu)
+			{
+				FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(Menu, WeakViewport);
+			}),
 			FUIAction(
 				FExecuteAction(),
 				FCanExecuteAction(),
