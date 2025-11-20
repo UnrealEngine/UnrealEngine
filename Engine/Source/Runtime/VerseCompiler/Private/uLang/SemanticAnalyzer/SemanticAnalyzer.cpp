@@ -12219,6 +12219,23 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
+    CUTF8String CreateContextString() const
+    {
+        for (const CScope* Scope = _Context._Scope; Scope; Scope = Scope->_Parent)
+        {
+            if (Scope->GetKind() == Cases<CScope::EKind::Module, CScope::EKind::ModulePart, CScope::EKind::Class, CScope::EKind::Function, CScope::EKind::Interface, CScope::EKind::Enumeration>)
+            {
+                CScope::EKind Kind = Scope->GetKind();
+                return CUTF8String(
+                    "\nUsed inside %s %s.\n",
+                    Kind == CScope::EKind::ModulePart ? "module" : CScope::KindToCString(Kind),
+                    Scope->GetScopePath('/', EPathMode::PrefixSeparator).AsCString());
+            }
+        }
+        return "";
+    }
+    
+    //-------------------------------------------------------------------------------------------------
     template<typename TWhere, typename TPossibleDefinitions> 
     void CreateGlitchForMissingUsing(const TWhere& Where, EDiagnostic Diagnostic, const CUTF8String& Message, const TPossibleDefinitions& PossibleDefinitions)
     {
@@ -12292,7 +12309,7 @@ private:
         AppendGlitch(
             Where,
             Diagnostic,
-            CUTF8String("%s%s", Message.AsCString(), Extra.AsCString())
+            CUTF8String("%s%s%s", Message.AsCString(), CreateContextString().AsCString(), Extra.AsCString())
         );
     }
 
@@ -12842,7 +12859,8 @@ private:
                 }
                 else
                 {
-                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, CUTF8String("Unknown identifier `%s`.", Identifier._Symbol.AsCString()));
+                    AppendGlitch(VstNode, EDiagnostic::ErrSemantic_UnknownIdentifier, CUTF8String("Unknown identifier `%s`.%s", Identifier._Symbol.AsCString(),
+                        CreateContextString().AsCString()));
                 }
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New(TURef<CUnknownType>::New(Identifier._Symbol, *_Context._Scope)));
             }
