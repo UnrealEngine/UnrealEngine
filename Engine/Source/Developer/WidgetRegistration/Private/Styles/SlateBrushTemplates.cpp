@@ -5,6 +5,9 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/StyleColors.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 const FSlateBrush* FSlateBrushTemplates::DragHandle()
 {
 	const FSlateBrush* Brush = FCoreStyle::Get().GetBrush("VerticalBoxDragIndicatorShort");
@@ -39,19 +42,12 @@ const FSlateBrush* FSlateBrushTemplates::Recessed()
 	static const FSlateColorBrush ColorBrush{ FStyleColors::Recessed };
 	return &ColorBrush;
 }
+
 const FSlateBrush* FSlateBrushTemplates::GetBrushWithColor(EStyleColor Color)
 {
-	const FSlateBrush* ColorBrush = EStyleColorToSlateBrushMap.Find( Color );
-	
-	if ( ColorBrush )
-	{
-		return ColorBrush;
-	}
+	const TUniquePtr<FSlateColorBrush>& ColorBrushPtr = EStyleColorToSlateBrushMap.FindOrAdd(Color, MakeUnique<FSlateColorBrush>(Color));
 
-	const FSlateColorBrush NewColorBrush{ Color };
-	EStyleColorToSlateBrushMap.Add( Color, static_cast<const FSlateBrush>( NewColorBrush ) );
-
-	return EStyleColorToSlateBrushMap.Find( Color );;
+	return ColorBrushPtr.Get();
 }
 
 FSlateBrushTemplates& FSlateBrushTemplates::Get()
@@ -59,3 +55,5 @@ FSlateBrushTemplates& FSlateBrushTemplates::Get()
 	static FSlateBrushTemplates Templates;
 	return Templates;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

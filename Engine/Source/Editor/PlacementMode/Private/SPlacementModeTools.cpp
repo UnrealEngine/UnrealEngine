@@ -230,7 +230,7 @@ void SPlacementAssetEntry::Construct(const FArguments& InArgs, const TSharedPtr<
 	AssetTextPadding = FMargin{ 4, 0, 8, 1 };
 	DraggableAssetEndWidget = SNew(SBox )
 								.Padding( DragHandlePadding )
-								[  SNew(SImage).Image( FSlateBrushTemplates::DragHandle() ) ];
+								[  SNew(SImage).Image( FAppStyle::GetBrush("VerticalBoxDragIndicatorShort") ) ];
 	ThumbnailBoxWidth = 20;
 	
 	const FSlateBrush* CustomIconBrush = nullptr;
@@ -710,7 +710,7 @@ void SPlacementModeTools::Construct( const FArguments& InArgs, TSharedRef<SDockT
 			.FillHeight(1)
 			[
 				SNew(SBorder)
-				.BorderImage( FSlateBrushTemplates::Panel() )
+				.BorderImage( FAppStyle::GetBrush("Brushes.Panel") )
 				.Padding(0)
 				[
 					CategoryContentBuilder->GenerateWidgetSharedRef()

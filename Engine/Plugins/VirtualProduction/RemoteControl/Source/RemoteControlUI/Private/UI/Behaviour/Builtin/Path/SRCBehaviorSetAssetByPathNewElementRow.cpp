@@ -70,7 +70,7 @@ void SRCBehaviorSetAssetByPathNewElementRow::Construct(const FArguments& InArgs,
 			.Padding(4.f, 0.f)
 			[
 				SNew(SImage)
-				.Image(FSlateBrushTemplates::DragHandle())
+				.Image(FAppStyle::GetBrush("VerticalBoxDragIndicatorShort"))
 			]
 
 			+ SHorizontalBox::Slot()

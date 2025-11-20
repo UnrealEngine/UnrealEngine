@@ -1100,6 +1100,7 @@ void FStarshipCoreStyle::SetStyle(const TSharedRef< ISlateStyle >& NewStyle)
 
 void FStarshipCoreStyle::SetupColors(TSharedRef<FStyle>& Style)
 {
+	Style->Set("Colors.Transparent", FStyleColors::Transparent);
 	Style->Set("Colors.Black", FStyleColors::Black);
 	Style->Set("Colors.Title", FStyleColors::Title);
 	Style->Set("Colors.WindowBorder", FStyleColors::WindowBorder);
@@ -1149,6 +1150,7 @@ void FStarshipCoreStyle::SetupColors(TSharedRef<FStyle>& Style)
 	Style->Set("Colors.Warning", FStyleColors::Warning);
 	Style->Set("Colors.Error", FStyleColors::Error);
 
+	Style->Set("Brushes.Transparent", new FSlateColorBrush(FStyleColors::Transparent));
 	Style->Set("Brushes.Black", new FSlateColorBrush(FStyleColors::Black));
 	Style->Set("Brushes.Title", new FSlateColorBrush(FStyleColors::Title));
 	Style->Set("Brushes.Foldout", new FSlateColorBrush(FStyleColors::Foldout));

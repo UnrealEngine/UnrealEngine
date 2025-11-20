@@ -61,7 +61,7 @@ TSharedPtr<SWidget> FHeaderAndBodyContainer::GenerateWidget()
 	FCurveSequence RolloutCurve = FCurveSequence(0.0f, 1.0f, ECurveEaseFunction::CubicOut);
 
 	constexpr EStyleColor HeaderForegroundColor = EStyleColor::Foreground;
-	const FSlateBrush* ContainerBackgroundBrush = FSlateBrushTemplates::Recessed();
+	const FSlateBrush* ContainerBackgroundBrush = FAppStyle::GetBrush("Brushes.Recessed");
 
 	// TODO: create style class to put this information in
 	const FName NoBorderButtonStyle = "NoBorder";
@@ -86,7 +86,7 @@ TSharedPtr<SWidget> FHeaderAndBodyContainer::GenerateWidget()
 			.HeightOverride( FOptionalSize() )
 			[
 				SAssignNew( HeaderContentSBorder, SBorder )
-				.BorderImage( FSlateBrushTemplates::Dropdown() )
+				.BorderImage( FAppStyle::GetBrush("Brushes.Dropdown") )
 				.Padding( NoPadding )
 				[
 					SAssignNew( ExpansionButton, SButton )

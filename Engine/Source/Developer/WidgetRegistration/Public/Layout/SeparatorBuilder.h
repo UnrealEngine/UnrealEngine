@@ -135,12 +135,12 @@ private:
 	FSeparatorBuilder(EStyleColor InColor = EStyleColor::Background,
 		              EOrientation InOrientation = Orient_Horizontal,
 					  FSeparatorSize InSize = FSeparatorSizes::Small,
-					  const FSlateBrush* InImage = FSlateBrushTemplates::ThinLineHorizontal());
+					  const FSlateBrush* InImage = FAppStyle::GetBrush("ThinLine.Horizontal"));
 
 	/**
 	 * The const FSlateBrush* for the SSeparator
 	 */
-	const FSlateBrush* Image =  FSlateBrushTemplates::ThinLineHorizontal();
+	const FSlateBrush* Image = FAppStyle::GetBrush("ThinLine.Horizontal");
 
 	/**
 	 * The EOrientation that specifies whether this is a horizontal or vertical Separator

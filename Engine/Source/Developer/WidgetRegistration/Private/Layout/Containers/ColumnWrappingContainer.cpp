@@ -56,7 +56,7 @@ void FColumnWrappingContainer::Initialize()
 {
 	SAssignNew (MainContentSBorder,  SBorder )
  		.Padding(8.f)
-		.BorderImage(FSlateBrushTemplates::Panel())
+		.BorderImage(FAppStyle::GetBrush("Brushes.Panel"))
 		[
 			SAssignNew(UniformWrapPanel, SUniformWrapPanel)
 		 .HAlign(HAlign_Fill)
