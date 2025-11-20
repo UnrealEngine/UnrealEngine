@@ -18,6 +18,16 @@ class UAvaPlayableLevelStreaming : public UAvaPlayable
 {
 	GENERATED_BODY()
 public:
+	enum class ECacheShadersOnLevelLoadMethod : uint8
+	{
+		/** No shaders will be cached on load */
+		None,
+		/** Shaders will be cached only on the first level load. Subsequent level loads will not cache shaders */
+		FirstLoad,
+		/** Shaders will be cached every load */
+		EveryLoad,
+	};
+
 	//~ Begin UAvaPlayable
 	virtual bool LoadAsset(const FAvaSoftAssetPtr& InSourceAsset, bool bInInitiallyVisible, const FString& InLoadOptions) override;
 	virtual bool UnloadAsset() override;
@@ -117,6 +127,9 @@ protected:
 	 */
 	TSet<TObjectKey<UAvaPlayableLevelStreaming>> ParentPlayables;
 
+	/** The method of caching shaders when loading the level */
+	ECacheShadersOnLevelLoadMethod CacheShadersOnLevelLoadMethod = ECacheShadersOnLevelLoadMethod::None;
+
 	bool bOnPlayQueued = false;
 	
 	/** Enter Playables should be hidden until the transition has started. */
@@ -125,11 +138,11 @@ protected:
 	/** If true, all primitives from the playable will hidden. */
 	bool bShouldBeHidden = false;
 
-	/** True if shaders should be cached when loading the level */
-	bool bCacheShadersOnLoad = false;
-
 	/** True if shaders are currently being compiled */
 	bool bCachingShaders = false;
+
+	/** True if shaders have been cached for the level at some point in the past */
+	bool bHasEverCachedShaders = false;
 
 	/** True if the load command specified a transform. */
 	bool bHasTransform = false;
