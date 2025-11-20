@@ -133,11 +133,11 @@ namespace ChaosTest
 		Test.GetEvolution().SetParticleObjectState(Box, EObjectStateType::Kinematic);
 
 		// Floor -> CollisionChannel 0
-		Filter::FShapeFilterData FloorFilterData = Filter::FShapeFilterBuilder().SetCollisionChannelIndex(0).SetBlockChannelMasks(0xFFFFFFFF, 0).Build();
+		Filter::FShapeFilterData FloorFilterData = Filter::FShapeFilterBuilder().SetCollisionChannelIndex(0).SetBlockChannelMask(0xFFFFFFFF).Build();
 		Floor->ShapeInstances()[0]->SetShapeFilterData(FloorFilterData);
 
 		// Box -> CollisionChannel 1
-		Filter::FShapeFilterData BoxFilterData = Filter::FShapeFilterBuilder().SetCollisionChannelIndex(1).SetBlockChannelMasks(0xFFFFFFFF, 0).Build();
+		Filter::FShapeFilterData BoxFilterData = Filter::FShapeFilterBuilder().SetCollisionChannelIndex(1).SetBlockChannelMask(0xFFFFFFFF).Build();
 		Box->ShapeInstances()[0]->SetShapeFilterData(BoxFilterData);
 
 		Test.Tick();

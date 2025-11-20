@@ -124,10 +124,11 @@ namespace ImmediatePhysics
 		// Set the filter to collide with everything (we use a broad phase that only contains particle pairs that are explicitly set to collide)
 		FBodyCollisionData BodyCollisionData;
 
-		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(EFilterFlags::All);
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(EFilterFlags::All);
 		BodyCollisionData.CollisionFilterData.SimpleShapeFilterData = ShapeFilterData;
 		BodyCollisionData.CollisionFilterData.ComplexShapeFilterData = ShapeFilterData;
 		BodyCollisionData.CollisionFlags.bEnableSimCollisionSimple = true;
+		BodyCollisionData.CollisionFlags.bEnableQueryCollision = false;
 
 		BodyInstance->BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, BodyInstance->GetCollisionEnabled(), BodyInstance->BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
 

@@ -405,7 +405,7 @@ static bool CreateGeometry(
 	// pairs that are explicitly set to collide)
 	FBodyCollisionData BodyCollisionData;
 
-	const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(Chaos::EFilterFlags::All);
+	const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(Chaos::EFilterFlags::All);
 	BodyCollisionData.CollisionFilterData.ComplexShapeFilterData = BodyCollisionData.CollisionFilterData.SimpleShapeFilterData = ShapeFilter;
 	BodyCollisionData.CollisionFilterData.FilterInstanceData = Chaos::Filter::FInstanceData();
 

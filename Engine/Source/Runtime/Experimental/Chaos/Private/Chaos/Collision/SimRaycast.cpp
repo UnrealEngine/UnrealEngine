@@ -108,7 +108,7 @@ namespace Chaos::Private
 
 		// Run the channel filter
 		// NOTE: We return true if we want to keep the result
-		const Filter::ENarrowFilterResult HitType = FilterData.NarrowFilter(Shape->GetShapeFilterData(), true);
+		const Filter::ENarrowFilterResult HitType = FilterData.NarrowFilter(Shape->GetShapeFilterData());
 		return HitType != Filter::ENarrowFilterResult::None;
 	}
 
