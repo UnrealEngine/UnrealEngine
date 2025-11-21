@@ -15,6 +15,7 @@
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditingSubsystem.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeState.h"
 #include "Entries/AnimNextVariableEntry.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Graph/AnimNextAnimationGraphSchema.h"
@@ -102,6 +103,25 @@ void UAnimNextStateTree_EditorData::BuildFunctionHeadersContext(const FRigVMComp
 
 					// Graph gen isn't const since we need to cache generated names in the node
 					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+				}
+			}
+
+			for (const FStateTreeTransition& Transition : State.Transitions)
+			{
+				for (const FStateTreeEditorNode& Node : Transition.Conditions)
+				{
+					// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+					if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
+					{
+						FStateTreeBindableStructDesc Desc;
+						Desc.Struct = Condition->GetInstanceDataType();
+						Desc.Name = Node.GetName();
+						Desc.ID = Node.ID;
+						Desc.DataSource = EStateTreeBindableStructSource::Transition;
+
+						// Graph gen isn't const since we need to cache generated names in the node
+						const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticFunctionHeaders(ProgrammaticFunctionHeaderParams, &State, Desc);
+					}
 				}
 			}
 
