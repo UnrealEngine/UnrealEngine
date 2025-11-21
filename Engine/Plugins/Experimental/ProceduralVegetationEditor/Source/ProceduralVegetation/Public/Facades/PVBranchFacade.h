@@ -94,6 +94,24 @@ namespace PV::Facades
 		void GetSortedBranchIndicesByHierarchy(TArray<int32>& OutSortedIndices) const;
 		
 		int32 GetBranchIndexFromPointIndex(int32 PointIndex) const;
+		
+		int32 AddElements(int NumElements);
+
+		void FillParents(const TArray<TArray<int32>>& InputArray);
+		
+		void FillChildren(const TArray<TArray<int32>>& InputArray);
+		
+		void FillBranchPoints(const TArray<TArray<int32>>& InputArray);
+
+		void FillBranchNumbers(const TArray<int32>& InputArray);
+		
+		void FillBranchSourceBudNumber(const TArray<int32>& InputArray);
+		
+		void FillBranchHierarchyNumber(const TArray<int32>& InputArray);
+		
+		void FillBranchParentNumbers(const TArray<int32>& InputArray);
+		
+		void FillPlantNumbers(const TArray<int32>& InputArray);
 
 	private:
 		FManagedArrayCollection* Collection = nullptr;

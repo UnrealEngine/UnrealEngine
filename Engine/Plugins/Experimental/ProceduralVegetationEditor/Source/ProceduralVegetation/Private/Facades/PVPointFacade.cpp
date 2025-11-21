@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Facades/PVPointFacade.h"
+#include "PVFacadeCommon.h"
 #include "Facades/PVAttributesNames.h"
 
 namespace PV::Facades
@@ -498,5 +499,95 @@ namespace PV::Facades
 		{
 			Positions.RemoveElements(NumEntries, StartIndex);
 		}
+	}
+
+	int32 FPointFacade::AddElements(int NumElements)
+	{
+		if (!Positions.IsValid())
+		{
+			Positions.Add();
+		}
+		
+		return Positions.AddElements(NumElements);
+	}
+
+	void FPointFacade::FillPositions(const TArray<FVector3f>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(Positions, InputArray);
+	}
+
+	void FPointFacade::FillLFR(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(LengthFromRoot, InputArray);
+	}
+
+	void FPointFacade::FillPointScaleGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(PointScaleGradient, InputArray);
+	}
+
+	void FPointFacade::FillHullGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(HullGradient, InputArray);
+	}
+
+	void FPointFacade::FillMainTrunkGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(MainTrunkGradient, InputArray);
+	}
+
+	void FPointFacade::FillGroundGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(GroundGradient, InputArray);
+	}
+
+	void FPointFacade::FillPointScales(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(PointScale, InputArray);
+	}
+
+	void FPointFacade::FillBudDirections(const TArray<TArray<FVector3f>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BudDirections, InputArray);
+	}
+
+	void FPointFacade::FillBranchGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchGradients, InputArray);
+	}
+
+	void FPointFacade::FillBudHormoneLevels(const  TArray<TArray<float>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BudHormoneLevels, InputArray);
+	}
+
+	void FPointFacade::FillPlantGradients(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(PlantGradients, InputArray);
+	}
+
+	void FPointFacade::FillLengthFromSeeds(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(LengthFromSeed, InputArray);
+	}
+
+	void FPointFacade::FillBudNumbers(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BudNumber, InputArray);
+	}
+
+	void FPointFacade::FillBudLightDetected(const TArray<TArray<float>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BudLightDetected, InputArray);
+	}
+
+	void FPointFacade::FillBudDevelopment(const TArray<TArray<int>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BudDevelopment, InputArray);
+	}
+
+	void FPointFacade::FillNjordPixelID(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(NjordPixelIndex, InputArray);
 	}
 }

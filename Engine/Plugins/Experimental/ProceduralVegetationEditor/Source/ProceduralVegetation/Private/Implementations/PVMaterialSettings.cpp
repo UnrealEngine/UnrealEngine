@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVMaterialSettings.h"
+
+#include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
@@ -24,10 +26,15 @@ void FPVMaterialSettings::ApplyMaterialSettings(FManagedArrayCollection& Collect
 	TArray<FBranchUVData> BranchUVData;
 	SetBranchUVMaterial(Collection, UsedMaterials, BranchUVData);
 	SetUVOffsetAndScale(Collection, BranchUVData);
+
 	TArray<FPointUVData> PointUVData;
 	SetBaseUVs(Collection, PointUVData);
-	FitUVs01(Collection, PointUVData, UsedMaterials, BranchUVData);
-	SetOutputUVs(Collection, PointUVData, BranchUVData);
+
+	if (!PointUVData.IsEmpty())
+	{
+		FitUVs01(Collection, PointUVData, UsedMaterials, BranchUVData);
+		SetOutputUVs(Collection, PointUVData, BranchUVData);
+	}
 }
 
 void FPVMaterialSettings::SetMaterial(FString TrunkMaterial, FVector2f UMinMax, int32 Index)
@@ -180,7 +187,20 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(Collection);
 
 	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
+
+	if(PointScales.Num() == 0)
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("PointScales Array is empty when setting Base UVs."));
+		return;
+	}
+	
 	const float MaxPointScale = *Algo::MaxElement(PointScales);
+
+	if(MaxPointScale <= 0.0)
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("MaxPointScale is zero when setting Base UVs."));
+		return;
+	}
 
 	PointUVData.Init(FPointUVData(), PointScales.Num());
 	
@@ -214,8 +234,8 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 TArray<float> FPVMaterialSettings::MakeSegmentArray(const PV::Facades::FPointFacade& PointFacade,const TArray<int32>& Points,const float MaxPointScale, const int Mode) const
 {
 	TArray<float> SegmentArray;
-	
-	check(MaxPointScale > 0);
+
+	check(MaxPointScale > 0.0);
 	float MaxPointScaleRatio = 1.0f /(MaxPointScale * UE_TWO_PI);
 
 	for (int PointIndex = 0; PointIndex < Points.Num() - 1; PointIndex++)

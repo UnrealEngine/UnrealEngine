@@ -109,6 +109,40 @@ namespace PV::Facades
 		virtual void CopyEntry(int32 FromIndex, int32 ToIndex) override;
 
 		virtual void RemoveEntries(int32 NumEntries, int32 StartIndex) override;
+		
+		int32 AddElements(int NumElements);
+
+		void FillPositions(const TArray<FVector3f>& InputArray);
+
+		void FillLFR(const TArray<float>& InputArray);
+
+		void FillPointScaleGradients(const TArray<float>& InputArray);
+		
+		void FillHullGradients(const TArray<float>& InputArray);
+		
+		void FillMainTrunkGradients(const TArray<float>& InputArray);
+		
+		void FillGroundGradients(const TArray<float>& InputArray);
+		
+		void FillPointScales(const TArray<float>& InputArray);
+
+		void FillBudDirections(const TArray<TArray<FVector3f>>& InputArray);
+		
+		void FillBranchGradients(const TArray<float>& InputArray);
+		
+		void FillBudHormoneLevels(const TArray<TArray<float>>& InputArray);
+		
+		void FillPlantGradients(const TArray<float>& InputArray);
+		
+		void FillLengthFromSeeds(const TArray<float>& InputArray);
+		
+		void FillBudNumbers(const TArray<int32>& InputArray);
+		
+		void FillBudLightDetected(const TArray<TArray<float>>& InputArray);
+		
+		void FillBudDevelopment(const TArray<TArray<int>>& InputArray);
+
+		void FillNjordPixelID(const TArray<float>& InputArray);
 
 	private:
 		TManagedArrayAccessor<FVector3f> Positions;

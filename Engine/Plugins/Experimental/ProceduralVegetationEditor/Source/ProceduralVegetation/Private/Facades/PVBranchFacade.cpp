@@ -2,6 +2,7 @@
 
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVAttributesNames.h"
+#include "Facades/PVFacadeCommon.h"
 
 namespace PV::Facades
 {
@@ -447,5 +448,55 @@ namespace PV::Facades
 		}
 
 		return INDEX_NONE;
+	}
+
+	int32 FBranchFacade::AddElements(int NumElements)
+	{
+		if (!Parents.IsValid())
+		{
+			Parents.Add();
+		}
+		
+		return Parents.AddElements(NumElements);
+	}
+
+	void FBranchFacade::FillParents(const TArray<TArray<int32>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(Parents, InputArray);
+	}
+
+	void FBranchFacade::FillChildren(const TArray<TArray<int32>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(Children, InputArray);
+	}
+
+	void FBranchFacade::FillBranchPoints(const TArray<TArray<int32>>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchPoints, InputArray);
+	}
+
+	void FBranchFacade::FillBranchNumbers(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchNumbers, InputArray);
+	}
+
+	void FBranchFacade::FillBranchSourceBudNumber(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchSourceBudNumber, InputArray);
+	}
+
+	void FBranchFacade::FillBranchHierarchyNumber(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchHierarchyNumber, InputArray);
+	}
+
+	void FBranchFacade::FillBranchParentNumbers(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(BranchParentNumbers, InputArray);
+	}
+
+	void FBranchFacade::FillPlantNumbers(const TArray<int32>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(PlantNumbers, InputArray);
 	}
 }
