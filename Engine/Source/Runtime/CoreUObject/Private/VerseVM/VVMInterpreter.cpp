@@ -4626,7 +4626,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 #define UPDATE_EXECUTION_STATE(PC, Frame) \
 	NextPC = PC;                          \
-	State = FExecutionState(NextPC, Frame);
+	State = FExecutionState(NextPC, Frame)
 
 #define GET_FAILURE_CONTEXT [this] { \
 	return FailureContext();         \
@@ -4969,10 +4969,42 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			Task->AddToTaskGroup(Context);
 		}
-
 		DEF(Op.Dest, *Task);
 	}
 	END_OP_CASE(BeginTask)
+
+	BEGIN_OP_CASE(CallTask)
+	{
+		VValue ParentValue = GetOperand(Op.Parent);
+		VTask* Parent = ParentValue ? &ParentValue.StaticCast<VTask>() : nullptr;
+
+		VValue CalleeValue = GetOperand(Op.Callee);
+		VFunction& Callee = CalleeValue.StaticCast<VFunction>();
+
+		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
+
+		Task = &VTask::New(Context, NextPC, State.Frame, Task, Parent);
+		if (Op.bAddToTaskGroup)
+		{
+			Task->AddToTaskGroup(Context);
+		}
+
+		DEF(Op.Dest, *Task);
+
+		VFrame& Frame = VFrame::New(Context, nullptr, nullptr, VValue{}, *Callee.Procedure);
+		Frame.Registers[FRegisterIndex::SELF].Set(Context, Callee.Self.Get());
+		Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Callee.ParentScope ? VValue(*Callee.ParentScope) : VValue(GlobalFalse()));
+		for (auto First = Arguments.begin(), I = First, Last = Arguments.end(); I != Last; ++I)
+		{
+			Frame.Registers[FRegisterIndex::PARAMETER_START + (I - First)].Set(Context, GetOperand(*I));
+		}
+		auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
+			State = FExecutionState(PC, Frame);
+			NextPC = PC;
+		};
+		UpdateExecutionState(Callee.Procedure->GetOpsBegin(), &Frame);
+	}
+	END_OP_CASE(CallTask)
 
 	BEGIN_OP_CASE(EndTask)
 	{
@@ -5322,7 +5354,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VFrame* CallerFrame = Frame->CallerFrame.Get())
 		{
-			UPDATE_EXECUTION_STATE(Frame->CallerPC, CallerFrame)
+			UPDATE_EXECUTION_STATE(Frame->CallerPC, CallerFrame);
 		}
 		else
 		{

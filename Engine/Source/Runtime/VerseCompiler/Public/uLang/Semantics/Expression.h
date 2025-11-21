@@ -1966,7 +1966,7 @@ public:
     {
     }
 
-    CExprSet(bool bIsLive, const CCaptureControlScope* LiveScope, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
+    CExprSet(bool bIsLive, CCaptureControlScope* LiveScope, TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
         : CExprUnaryOp{Move(Operand), VstMappingType}
         , _bIsLive{bIsLive}
         , _LiveScope{LiveScope}
@@ -1978,7 +1978,7 @@ public:
     virtual CUTF8String GetErrorDesc() const override { return "set"; }
 
     bool _bIsLive;
-    const CCaptureControlScope* _LiveScope = nullptr;
+    CCaptureControlScope* _LiveScope = nullptr;
 };
 
 /**
@@ -1987,10 +1987,10 @@ public:
 class AUTORTFM_DISABLE CExprNewPointer : public CExpressionBase
 {
 public:
-    const CCaptureControlScope* _LiveScope;
+    CCaptureControlScope* _LiveScope;
     const TSRef<CExpressionBase> _Value;
     
-    CExprNewPointer(const CPointerType* PointerType, const CCaptureControlScope* LiveScope, TSRef<CExpressionBase> Value)
+    CExprNewPointer(const CPointerType* PointerType, CCaptureControlScope* LiveScope, TSRef<CExpressionBase> Value)
         : CExpressionBase(PointerType)
         , _LiveScope(LiveScope)
         , _Value(Move(Value))
@@ -2548,6 +2548,8 @@ class AUTORTFM_DISABLE CExprBranch : public CExprSubBlockBase
 public:
     virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Concurrent_Branch; }
     virtual CUTF8String  GetErrorDesc() const override { return "branch"; }
+
+    CCaptureControlScope* _Scope{nullptr};
 };
 
 
@@ -2561,8 +2563,10 @@ public:
 class AUTORTFM_DISABLE CExprSpawn : public CExprSubBlockBase
 {
 public:
-    virtual EAstNodeType     GetNodeType() const override  { return EAstNodeType::Concurrent_Spawn; }
-    virtual CUTF8String      GetErrorDesc() const override { return "spawn"; }
+    virtual EAstNodeType GetNodeType() const override  { return EAstNodeType::Concurrent_Spawn; }
+    virtual CUTF8String  GetErrorDesc() const override { return "spawn"; }
+
+    CCaptureControlScope* _Scope{nullptr};
 };
 
 class AUTORTFM_DISABLE CExprAwait : public CExprCompoundBase
@@ -2652,6 +2656,8 @@ public:
         _RangeExprs.Add(Move(Expr));
     }
 
+    CCaptureControlScope* _DomainScope{nullptr};
+
 private:
     TSRefArray<CExpressionBase> _DomainExprs;
     TSRefArray<CExpressionBase> _RangeExprs;
@@ -2675,8 +2681,6 @@ public:
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Concurrent_When; }
 
     virtual CUTF8String  GetErrorDesc() const override { return "when"; }
-
-    const CCaptureControlScope* _DomainScope{nullptr};
 };
 
 /**

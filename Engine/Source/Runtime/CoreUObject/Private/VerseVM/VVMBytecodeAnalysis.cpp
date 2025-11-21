@@ -29,7 +29,8 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 
 		auto AddOffset = [&](FLabelOffset& LabelOffset, const TCHAR* Name) {
 			// Make sure this analysis and IsBranch stay in sync.
-			V_DIE_UNLESS(IsBranch(Opcode) || Opcode == EOpcode::BeginFailureContext || Opcode == EOpcode::EndFailureContext || Opcode == EOpcode::BeginTask);
+			V_DIE_UNLESS(
+				IsBranch(Opcode) || Opcode == EOpcode::BeginFailureContext || Opcode == EOpcode::EndFailureContext || Opcode == EOpcode::BeginTask);
 			Targets.Add(Procedure.BytecodeOffset(LabelOffset.GetLabeledPC()));
 		};
 
@@ -395,7 +396,12 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 			}
 			if (Op.Opcode == EOpcode::EndTask)
 			{
-				Tasks.Pop();
+				// Tasks may be empty if the task is created via CallTask by the caller.
+				// The EndTask for such a call is the last op of the function.
+				if (!Tasks.IsEmpty())
+				{
+					Tasks.Pop();
+				}
 			}
 		});
 	}
@@ -711,8 +717,12 @@ struct FRegisterAllocator
 				}
 				if (Op.Opcode == EOpcode::EndTask)
 				{
-					V_DIE_UNLESS(TaskCount);
-					--TaskCount;
+					// TaskCount may be 0 if the task is created via CallTask by the caller.
+					// The EndTask for such a call is the last op of the function.
+					if (TaskCount)
+					{
+						--TaskCount;
+					}
 				}
 			});
 			V_DIE_UNLESS(TaskCount == 0);

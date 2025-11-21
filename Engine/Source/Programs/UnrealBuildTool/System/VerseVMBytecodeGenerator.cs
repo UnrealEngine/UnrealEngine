@@ -953,6 +953,12 @@ namespace UnrealBuildTool
 				.Arg("Parent", Role.Use)
 				.Const("bAddToTaskGroup", "bool")
 				.Jump("OnYield");
+			Inst("CallTask")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Parent", Role.Use)
+				.Arg("Callee", Role.Use)
+				.Arg("Arguments", Role.Use, Arity.Variadic)
+				.Const("bAddToTaskGroup", "bool");
 			Inst("EndTask")
 				.Arg("Write", Role.ClobberDef, Arity.Optional)
 				.Arg("Signal", Role.Use, Arity.Optional)

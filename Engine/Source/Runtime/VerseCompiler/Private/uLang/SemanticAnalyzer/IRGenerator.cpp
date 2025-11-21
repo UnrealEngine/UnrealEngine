@@ -16,6 +16,7 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/UniquePointer.h"
 #include "uLang/Diagnostics/Glitch.h"
+#include "uLang/Semantics/CaptureControlScope.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/ScopedAccessLevelType.h"
 #include "uLang/Semantics/SemanticClass.h"
@@ -442,7 +443,7 @@ private:
         case EAstNodeType::Concurrent_Upon:         // CExprUpon          - upon(E1) {E2}
             return GenBinaryAwaitOp(static_cast<CExprUpon&>(AstNode));
         case EAstNodeType::Concurrent_When:         // CExprWhen          - when(E1) {E2}
-            return GenWhen(static_cast<CExprWhen&>(AstNode));
+            return GenBinaryAwaitOp(static_cast<CExprWhen&>(AstNode));
 
         // Definitions
         case EAstNodeType::Definition_Module:      // CExprModuleDefinition
@@ -1898,11 +1899,18 @@ private:
 
     TSRef<CExprSet> GenSet(CExprSet& AstNode)
     {
-        return NewIrNode<CExprSet>(AstNode._bIsLive, AstNode._LiveScope, GenNode(*AstNode.Operand()));
+        CScope* Scope = AstNode._LiveScope ? AstNode._LiveScope : _Scope;
+        TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
+        return NewIrNode<CExprSet>(
+            AstNode._bIsLive,
+            AstNode._LiveScope,
+            GenNode(*AstNode.Operand()));
     }
 
     TSRef<CExprNewPointer> GenNewPointer(CExprNewPointer& AstNode)
     {
+        CScope* Scope = AstNode._LiveScope ? AstNode._LiveScope : _Scope;
+        TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
         return NewIrNode<CExprNewPointer>(
             static_cast<const CPointerType*>(AstNode.GetResultType(_Program)),
             AstNode._LiveScope,
@@ -2270,15 +2278,21 @@ private:
 
     TSRef<CExprBranch> GenBranch(CExprBranch& AstNode)
     {
+        CScope* Scope = AstNode._Scope ? AstNode._Scope : _Scope;
+        TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
         TSRef<CExprBranch> IrNode = NewIrNode<CExprBranch>();
         IrNode->SetExpr(GenNode(AstNode.Expr()));
+        IrNode->_Scope = AstNode._Scope;
         return IrNode;
     }
 
     TSRef<CExprSpawn> GenSpawn(CExprSpawn& AstNode)
     {
+        CScope* Scope = AstNode._Scope ? AstNode._Scope : _Scope;
+        TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
         TSRef<CExprSpawn> IrNode = NewIrNode<CExprSpawn>();
         IrNode->SetExpr(GenNode(AstNode.Expr()));
+        IrNode->_Scope = AstNode._Scope;
         return IrNode;
     }
 
@@ -2304,19 +2318,14 @@ private:
         return IrNode;
     }
 
-    TSRef<CExprWhen> GenWhen(const CExprWhen& AstNode)
-    {
-        TSRef<CExprWhen> Result = GenBinaryAwaitOp(AstNode);
-        Result->_DomainScope = AstNode._DomainScope;
-        return Result;
-    }
-
     template <typename T>
     TSRef<T> GenBinaryAwaitOp(const T& AstNode)
     {
-        return NewIrNode<T>(
+        auto Result = NewIrNode<T>(
             GenNodes(AstNode.GetDomainExprs()),
             GenNodes(AstNode.GetRangeExprs()));
+        Result->_DomainScope = AstNode._DomainScope;
+        return Result;
     }
 
     TSRef<CExprModuleDefinition> GenModuleDefinition(CExprModuleDefinition& AstNode)
