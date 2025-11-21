@@ -128,13 +128,26 @@ namespace ImmediatePhysics_Chaos
 		/** Get the angular velocity */
 		ENGINE_API FVector GetAngularVelocity() const;
 
+		/** Adds a force at the centre of mass */
 		ENGINE_API void AddForce(const FVector& Force);
 
+		/** Adds a "linear push" at the centre of mass, which can be a force, acceleration, impulse or velocity change */
+		ENGINE_API void AddForce(const FVector& Linear, EForceType ForceType);
+
+		/** Adds a "linear push" at the specified world location, which can be a force, acceleration, impulse or velocity change */
+		ENGINE_API void AddForceAtLocation(const FVector& Linear, const FVector& Location, EForceType ForceType);
+
+		/** Adds a linear impulse at the specified world location */
+		ENGINE_API void AddImpulseAtLocation(FVector Impulse, FVector Location);
+
+		/** Adds a torque to the body */
 		ENGINE_API void AddTorque(const FVector& Torque);
 
-		ENGINE_API void AddRadialForce(const FVector& Origin, FReal Strength, FReal Radius, ERadialImpulseFalloff Falloff, EForceType ForceType);
+		/** Adds a "rotation push" to the body, which can be an angular force, acceleration, impulse or velocity change */
+		ENGINE_API void AddTorque(const FVector& Angular, EForceType ForceType);
 
-		ENGINE_API void AddImpulseAtLocation(FVector Impulse, FVector Location);
+		/** Adds a "linear push" (depending on the ForceType) to the centre of mass of the body that is directed away from, and decays with distance from (up to Radius), Origin */
+		ENGINE_API void AddRadialForce(const FVector& Origin, FReal Strength, FReal Radius, ERadialImpulseFalloff Falloff, EForceType ForceType);
 
 		/** Set the linear damping*/
 		ENGINE_API void SetLinearDamping(FReal NewLinearDamping);
