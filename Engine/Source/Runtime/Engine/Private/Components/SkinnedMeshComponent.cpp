@@ -2421,7 +2421,7 @@ bool USkinnedMeshComponent::GetTwistAndSwingAngleOfDeltaRotationFromRefPose(FNam
 
 bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 {
-	if (!GEnableGPUSkinCache || !GetScene() || !GetScene()->GetGPUSkinCache())
+	if (!GetScene() || !GetScene()->GetGPUSkinCache() || !FGPUSkinCache::IsGPUSkinCacheEnabled(GetScene()->GetFeatureLevel()))
 	{
 		return false;
 	}
@@ -2442,7 +2442,7 @@ bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkinnedAsset()->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GetScene()->GetFeatureLevel()) && IsRayTracingEnabled())
 		{
 			return true;
 		}

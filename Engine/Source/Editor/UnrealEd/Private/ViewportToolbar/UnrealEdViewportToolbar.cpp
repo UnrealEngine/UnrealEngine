@@ -2294,7 +2294,7 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 			}
 		}
 
-		if (GEnableGPUSkinCache
+		if (FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel)
 			&& UE::UnrealEd::Private::ViewModesSubmenu::IsMenuSectionAvailable(
 				Context, EHidableViewModeMenuSections::GPUSkinCache
 			))

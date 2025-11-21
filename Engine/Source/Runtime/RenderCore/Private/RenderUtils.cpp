@@ -1586,7 +1586,8 @@ RENDERCORE_API bool AreSkinCacheShadersEnabled(EShaderPlatform Platform)
 RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> PerPlatformCVar(TEXT("r.SkinCache.Allow"));
-	return PerPlatformCVar.Get(Platform);
+	static FShaderPlatformCachedIniValue<bool> PerPlatformMobileCVar(TEXT("r.Mobile.SkinCache.Allow"));
+	return IsMobilePlatform(Platform) ? PerPlatformMobileCVar.Get(Platform) : PerPlatformCVar.Get(Platform);
 }
 
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform)

@@ -93,7 +93,7 @@ void FSkeletalMeshUpdatePacket::Init(FSceneInterface* InScene, FGPUSkinCache* In
 	Scene = InScene;
 
 #if RHI_RAYTRACING
-	bSkinCacheForRayTracingSupported = GPUSkinCache && GEnableGPUSkinCache && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported();
+	bSkinCacheForRayTracingSupported = GPUSkinCache && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GPUSkinCache->GetFeatureLevel());
 #endif
 
 	Init(Initializer);

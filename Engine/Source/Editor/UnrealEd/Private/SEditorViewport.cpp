@@ -710,7 +710,7 @@ void SEditorViewport::BindCommands()
 
 	MAP_VIEWMODE_ACTION( Commands.VisualizeLWCComplexity, VMI_LWCComplexity);
 
-	if (GEnableGPUSkinCache)
+	if (FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel))
 	{
 		MAP_VIEWMODE_ACTION(Commands.VisualizeGPUSkinCacheMode, VMI_VisualizeGPUSkinCache);
 		FGPUSkinCacheVisualizationMenuCommands::Get().BindCommands(CommandListRef, Client);

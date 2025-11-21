@@ -82,10 +82,16 @@ static TAutoConsoleVariable<bool> CVarAllowGPUSkinCache(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-static int32 GEnableGPUSkinCacheShaders = 0;
-static FAutoConsoleVariableRef CVarEnableGPUSkinCacheShaders(
+static TAutoConsoleVariable<bool> CVarMobileAllowGPUSkinCache(
+	TEXT("r.Mobile.SkinCache.Allow"),
+	true,
+	TEXT("Whether or not to allow the GPU skin Cache system to be enabled on the mobile renderer.\n"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarEnableGPUSkinCacheShaders(
 	TEXT("r.SkinCache.CompileShaders"),
-	GEnableGPUSkinCacheShaders,
+	0,
 	TEXT("Select which skinning paths to compile shaders for.\n")
 	TEXT("Inline shaders apply skinning in the vertex shader.\n")
 	TEXT("Skin cache shaders are used for skinning in compute jobs.\n")
@@ -93,18 +99,21 @@ static FAutoConsoleVariableRef CVarEnableGPUSkinCacheShaders(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 GEnableGPUSkinCache = 1;
-static TAutoConsoleVariable<int32> CVarEnableGPUSkinCache(
+static FAutoConsoleVariableRef CVarEnableGPUSkinCache(
 	TEXT("r.SkinCache.Mode"),
-	1,
+	GEnableGPUSkinCache,
 	TEXT("Whether or not to use the GPU compute skinning cache.\n")
 	TEXT("This will perform skinning on a compute job and not skin on the vertex shader.\n")
 	TEXT("Enabling requires r.SkinCache.CompileShaders!=0 and r.SkinCache.Allow=1\n")
 	TEXT("Disabling requires r.SkinCache.CompileShaders!=2\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: on(default)\n"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
 	ECVF_RenderThreadSafe
 );
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 static TAutoConsoleVariable<int32> CVarDefaultGPUSkinCacheBehavior(
 	TEXT("r.SkinCache.DefaultBehavior"),
@@ -112,27 +121,30 @@ static TAutoConsoleVariable<int32> CVarDefaultGPUSkinCacheBehavior(
 	TEXT("Default behavior if all skeletal meshes are included/excluded from the skin cache. If Support Ray Tracing is enabled on a mesh, will force inclusive behavior on that mesh.\n")
 	TEXT(" Exclusive ( 0): All skeletal meshes are excluded from the skin cache. Each must opt in individually.\n")
 	TEXT(" Inclusive ( 1): All skeletal meshes are included into the skin cache. Each must opt out individually. (default)"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)	{ FGlobalComponentRecreateRenderStateContext Context; })
-	);
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
+	ECVF_RenderThreadSafe
+);
 
 int32 GSkinCacheRecomputeTangents = 2;
-TAutoConsoleVariable<int32> CVarGPUSkinCacheRecomputeTangents(
+static FAutoConsoleVariableRef CVarGPUSkinCacheRecomputeTangents(
 	TEXT("r.SkinCache.RecomputeTangents"),
-	2,
+	GSkinCacheRecomputeTangents,
 	TEXT("This option enables recomputing the vertex tangents on the GPU.\n")
 	TEXT("Can be changed at runtime, requires both r.SkinCache.CompileShaders!=0, r.SkinCache.Mode=1, r.SkinCache.Allow=1 and r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents\n")
 	TEXT(" 0: off\n")
 	TEXT(" 1: on, forces all skinned object to Recompute Tangents\n")
 	TEXT(" 2: on, only recompute tangents on skinned objects who ticked the Recompute Tangents checkbox(default)\n"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
 	ECVF_RenderThreadSafe
 );
 
 static int32 GNumTangentIntermediateBuffers = 1;
-static TAutoConsoleVariable<float> CVarGPUSkinNumTangentIntermediateBuffers(
+static FAutoConsoleVariableRef CVarGPUSkinNumTangentIntermediateBuffers(
 	TEXT("r.SkinCache.NumTangentIntermediateBuffers"),
-	1,
+	GNumTangentIntermediateBuffers,
 	TEXT("How many intermediate buffers to use for intermediate results while\n")
 	TEXT("doing Recompute Tangents; more may allow the GPU to overlap compute jobs."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FGPUSkinCache::OnCVarUpdate(); }),
 	ECVF_RenderThreadSafe
 );
 
@@ -144,7 +156,7 @@ static TAutoConsoleVariable<float> CVarGPUSkinCacheDebug(
 );
 
 static int32 GStoreDuplicatedVerticesForRecomputeTangents = 0;
-FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTangents(
+static FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTangents(
 	TEXT("r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents"),
 	GStoreDuplicatedVerticesForRecomputeTangents,
 	TEXT("0: Don't store duplicated vertices for all skeletal mesh render sections. It will still be stored if the render section has bRecomputeTangent set. (default)\n")
@@ -153,7 +165,7 @@ FAutoConsoleVariableRef CVarGPUSkinCacheStoreDuplicatedVerticesForRecomputeTange
 );
 
 static int32 GUseDuplicatedVerticesForRecomputeTangents = 1;
-FAutoConsoleVariableRef CVarGPUSkinCacheAllowDupedVertesForRecomputeTangents(
+static FAutoConsoleVariableRef CVarGPUSkinCacheAllowDupedVertesForRecomputeTangents(
 	TEXT("r.SkinCache.UseDuplicatedVerticesForRecomputeTangents"),
 	GUseDuplicatedVerticesForRecomputeTangents,
 	TEXT("0: Disable usage of duplicated vertices for runtime tangent recomputation/\n")
@@ -162,7 +174,7 @@ FAutoConsoleVariableRef CVarGPUSkinCacheAllowDupedVertesForRecomputeTangents(
 );
 
 int32 GRecomputeTangentsParallelDispatch = 0;
-FAutoConsoleVariableRef CVarRecomputeTangentsParallelDispatch(
+static FAutoConsoleVariableRef CVarRecomputeTangentsParallelDispatch(
 	TEXT("r.SkinCache.RecomputeTangentsParallelDispatch"),
 	GRecomputeTangentsParallelDispatch,
 	TEXT("This option enables parallel dispatches for recompute tangents.\n")
@@ -172,7 +184,7 @@ FAutoConsoleVariableRef CVarRecomputeTangentsParallelDispatch(
 );
 
 static int32 GSkinCachePrintMemorySummary = 0;
-FAutoConsoleVariableRef CVarGPUSkinCachePrintMemorySummary(
+static FAutoConsoleVariableRef CVarGPUSkinCachePrintMemorySummary(
 	TEXT("r.SkinCache.PrintMemorySummary"),
 	GSkinCachePrintMemorySummary,
 	TEXT("Print break down of memory usage.")
@@ -181,8 +193,8 @@ FAutoConsoleVariableRef CVarGPUSkinCachePrintMemorySummary(
 	ECVF_RenderThreadSafe
 );
 
-bool GSkinCacheAsyncCompute = false;
-FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
+static bool GSkinCacheAsyncCompute = false;
+static FAutoConsoleVariableRef CVarSkinCacheAsyncCompute(
 	TEXT("r.SkinCache.AsyncCompute"),
 	GSkinCacheAsyncCompute,
 	TEXT(" 0: off\n")
@@ -201,7 +213,7 @@ static FAutoConsoleVariable CVarSkinCacheDynamicMeshBounds(
 	ECVF_ReadOnly
 );
 
-int32 GNumDispatchesToCapture = 0;
+static int32 GNumDispatchesToCapture = 0;
 static FAutoConsoleVariableRef CVarGPUSkinCacheNumDispatchesToCapture(
 	TEXT("r.SkinCache.Capture"),
 	GNumDispatchesToCapture,
@@ -1085,7 +1097,7 @@ FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWo
 {
 	check(World);
 
-	if (GSkinCacheRecomputeTangents == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
+	if (GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel) == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 	{
 		UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
 	}
@@ -1125,7 +1137,6 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// currently only implemented and tested on Window SM5 (needs Compute, Atomics, SRV for index buffers, UAV for VertexBuffers)
 		return IsGPUSkinCacheAvailable(Parameters.Platform);
 	}
 	
@@ -1168,7 +1179,6 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		// currently only implemented and tested on Window SM5 (needs Compute, Atomics, SRV for index buffers, UAV for VertexBuffers)
 		return IsGPUSkinCacheAvailable(Parameters.Platform);
 	}
 
@@ -1255,14 +1265,15 @@ void FGPUSkinCache::DispatchUpdateSkinTangentsTrianglePass(FRHICommandList& RHIC
 
 	if (!GRecomputeTangentsParallelDispatch)
 	{
-		if (StagingBuffers.Num() != GNumTangentIntermediateBuffers)
+		const int32 NumTangentIntermediateBuffers = FMath::Max(GNumTangentIntermediateBuffers, 1);
+		if (StagingBuffers.Num() != NumTangentIntermediateBuffers)
 		{
 			// Release extra buffers if shrinking
-			for (int32 Index = GNumTangentIntermediateBuffers; Index < StagingBuffers.Num(); ++Index)
+			for (int32 Index = NumTangentIntermediateBuffers; Index < StagingBuffers.Num(); ++Index)
 			{
 				StagingBuffers[Index].Release();
 			}
-			StagingBuffers.SetNum(GNumTangentIntermediateBuffers, EAllowShrinking::No);
+			StagingBuffers.SetNum(NumTangentIntermediateBuffers, EAllowShrinking::No);
 		}
 
 		// no need to clear the staging buffer because we create it cleared and clear it after each usage in the per vertex pass
@@ -1719,7 +1730,7 @@ void FGPUSkinCache::DispatchPassSetup(FTaskData& TaskData)
 	}
 
 #if RHI_RAYTRACING
-	if (IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+	if (IsGPUSkinCacheRayTracingSupported(FeatureLevel) && IsRayTracingEnabled())
 	{
 		for (FGPUSkinCacheEntry* SkinCacheEntry : PendingProcessRTGeometryEntries)
 		{
@@ -2002,7 +2013,7 @@ void FGPUSkinCache::DispatchPassExecute(FTaskData& TaskData)
 
 		if (TaskData.Pipeline == ERHIPipeline::Graphics)
 		{
-			RHICmdList.Transition(TransitionInfos, ERHIPipeline::Graphics, IsGPUSkinCacheRayTracingSupported() && !FRDGBuilder::IsImmediateMode() ? ERHIPipeline::All : ERHIPipeline::Graphics);
+			RHICmdList.Transition(TransitionInfos, ERHIPipeline::Graphics, IsGPUSkinCacheRayTracingSupported(FeatureLevel) && !FRDGBuilder::IsImmediateMode() ? ERHIPipeline::All : ERHIPipeline::Graphics);
 		}
 		else
 		{
@@ -2052,7 +2063,8 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 	{
 		if (Inputs.Mode == EGPUSkinCacheEntryMode::Raster)
 		{
-			if (GSkinCacheRecomputeTangents > 0)
+			const int32 SkinCacheRecomputeTangents = GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel);
+			if (SkinCacheRecomputeTangents > 0)
 			{
 				RecomputeTangentSections.Reserve(LodData.RenderSections.Num());
 
@@ -2061,7 +2073,7 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 					FGPUSkinCacheEntry::FRecomputeTangentSection& RecomputeTangentSection = RecomputeTangentSections.Emplace_GetRef();
 
 					const FSkelMeshRenderSection& RenderSection = LodData.RenderSections[Index];
-					if (LodData.MultiSizeIndexContainer.GetIndexBuffer() && (GSkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent))
+					if (LodData.MultiSizeIndexContainer.GetIndexBuffer() && (SkinCacheRecomputeTangents == 1 || RenderSection.bRecomputeTangent))
 					{
 						RecomputeTangentSection.bEnable = true;
 
@@ -2272,12 +2284,26 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 #endif
 }
 
-bool FGPUSkinCache::IsGPUSkinCacheRayTracingSupported()
+bool FGPUSkinCache::IsGPUSkinCacheEnabled(ERHIFeatureLevel::Type FeatureLevel)
+{
+	// Override runtime mode for cases where either inline or skin cache are not available.
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return (GEnableGPUSkinCache > 0 || !AreInlineSkinningShadersEnabled(ShaderPlatform)) && IsGPUSkinCacheAvailable(ShaderPlatform);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+int32 FGPUSkinCache::GetGPUSkinCacheRecomputeTangentsMode(ERHIFeatureLevel::Type FeatureLevel)
+{
+	return IsGPUSkinCacheEnabled(FeatureLevel) ? GSkinCacheRecomputeTangents : 0;
+}
+
+bool FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(ERHIFeatureLevel::Type FeatureLevel)
 {
 #if RHI_RAYTRACING
 	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Geometry.SupportSkeletalMeshes"));
 	static const bool SupportSkeletalMeshes = CVar->GetInt() != 0;
-	return IsRayTracingAllowed() && SupportSkeletalMeshes && GEnableGPUSkinCache;
+	return IsRayTracingAllowed() && SupportSkeletalMeshes && IsGPUSkinCacheEnabled(FeatureLevel);
 #else
 	return false;
 #endif
@@ -2287,7 +2313,7 @@ bool FGPUSkinCache::IsGPUSkinCacheRayTracingSupported()
 
 void FGPUSkinCache::ProcessRayTracingGeometryToUpdate(FRHICommandList& RHICmdList, FGPUSkinCacheEntry* SkinCacheEntry)
 {
-	check(IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled());
+	check(IsGPUSkinCacheRayTracingSupported(FeatureLevel) && IsRayTracingEnabled());
 
 	if (SkinCacheEntry && SkinCacheEntry->GPUSkin && SkinCacheEntry->GPUSkin->bSupportRayTracing)
 	{
@@ -2458,63 +2484,29 @@ void FGPUSkinCache::SetEntryGPUSkin(FGPUSkinCacheEntry* Entry, FSkeletalMeshObje
 	}
 }
 
-void FGPUSkinCache::CVarSinkFunction()
+void FGPUSkinCache::OnCVarUpdate()
 {
-	int32 NewGPUSkinCacheValue = CVarEnableGPUSkinCache.GetValueOnAnyThread() != 0;
-	int32 NewRecomputeTangentsValue = CVarGPUSkinCacheRecomputeTangents.GetValueOnAnyThread();
-	const int32 NewNumTangentIntermediateBuffers = CVarGPUSkinNumTangentIntermediateBuffers.GetValueOnAnyThread();
-
-	if (GEnableGPUSkinCacheShaders == 0)
+	if (GSkinCacheRecomputeTangents == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 	{
-		NewGPUSkinCacheValue = 0;
-		NewRecomputeTangentsValue = 0;
+		UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
 	}
-	else
+
+	ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh, [](FRHICommandList& RHICmdList)
 	{
-		if (GIsRHIInitialized && IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
-		{
-			// Skin cache is *required* for ray tracing.
-			NewGPUSkinCacheValue = 1;
-		}
+		++GGPUSkinCacheFlushCounter;
+	});
 
-		if (GEnableGPUSkinCacheShaders == 2)
+	TArray<UActorComponent*> Components;
+	for (USkinnedMeshComponent* Component : TObjectRange<USkinnedMeshComponent>())
+	{
+		if (Component->IsRegistered() && Component->IsRenderStateCreated())
 		{
-			// Inline skinning isn't supported.
-			NewGPUSkinCacheValue = 1;
+			Components.Emplace(Component);
 		}
 	}
 
-	if (NewGPUSkinCacheValue != GEnableGPUSkinCache || NewRecomputeTangentsValue != GSkinCacheRecomputeTangents || NewNumTangentIntermediateBuffers != GNumTangentIntermediateBuffers)
-	{		
-		if (NewRecomputeTangentsValue == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
-		{
-			UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
-		}
-
-		ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh,
-			[NewRecomputeTangentsValue, NewGPUSkinCacheValue, NewNumTangentIntermediateBuffers](FRHICommandList& RHICmdList)
-		{
-			GNumTangentIntermediateBuffers = FMath::Max(NewNumTangentIntermediateBuffers, 1);
-			GEnableGPUSkinCache = NewGPUSkinCacheValue;
-			GSkinCacheRecomputeTangents = NewRecomputeTangentsValue;
-			++GGPUSkinCacheFlushCounter;
-		});
-
-		TArray<UActorComponent*> Components;
-
-		for (USkinnedMeshComponent* Component : TObjectRange<USkinnedMeshComponent>())
-		{
-			if (Component->IsRegistered() && Component->IsRenderStateCreated())
-			{
-				Components.Emplace(Component);
-			}
-		}
-
-		FGlobalComponentRecreateRenderStateContext Context(Components);
-	}
+	FGlobalComponentRecreateRenderStateContext Context(Components);
 }
-
-FAutoConsoleVariableSink FGPUSkinCache::CVarSink(FConsoleCommandDelegate::CreateStatic(&CVarSinkFunction));
 
 void FGPUSkinCache::PrintMemorySummary() const
 {

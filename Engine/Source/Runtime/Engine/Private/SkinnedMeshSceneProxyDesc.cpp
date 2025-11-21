@@ -23,8 +23,6 @@
 #include "Animation/DebugSkelMeshComponent.h"
 #endif
 
-extern ENGINE_API int32 GEnableGPUSkinCache;
-
 FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
 { 
 	InitializeFromSkinnedMeshComponent(Component);
@@ -307,7 +305,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
-	if (!GEnableGPUSkinCache || !Scene || !Scene->GetGPUSkinCache())
+	if (!Scene || !Scene->GetGPUSkinCache() || !FGPUSkinCache::IsGPUSkinCacheEnabled(Scene->GetFeatureLevel()))
 	{
 		return false;
 	}
@@ -326,7 +324,7 @@ bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkinnedAsset()->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(Scene->GetFeatureLevel()) && IsRayTracingEnabled())
 		{
 			return true;
 		}
@@ -363,7 +361,7 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 {
 	const bool bGlobalDefault = GetSkinCacheDefaultBehavior() == ESkinCacheDefaultBehavior::Inclusive;
 
-	if (!GEnableGPUSkinCache)
+	if (!FGPUSkinCache::IsGPUSkinCacheEnabled(GMaxRHIFeatureLevel))
 	{
 		return false;
 	}
@@ -382,7 +380,7 @@ bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const U
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = InSkinnedAsset->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported() && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GMaxRHIFeatureLevel) && IsRayTracingEnabled())
 		{
 			return true;
 		}

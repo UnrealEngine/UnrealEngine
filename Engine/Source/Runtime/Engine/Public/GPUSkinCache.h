@@ -70,9 +70,8 @@ extern ENGINE_API bool GPUSkinCacheStoreDuplicatedVertices();
 
 extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
-// Is it actually enabled?
+UE_DEPRECATED(5.8, "Use FGPUSkinCache::IsGPUSkinCacheEnabled()" )
 extern ENGINE_API int32 GEnableGPUSkinCache;
-extern int32 GSkinCacheRecomputeTangents;
 
 class FGPUSkinCacheEntry;
 
@@ -178,7 +177,9 @@ public:
 	static FColor GetVisualizationDebugColor(const FName& GPUSkinCacheVisualizationMode, FGPUSkinCacheEntry* Entry, FGPUSkinCacheEntry* RayTracingEntry, uint32 SectionIndex);
 	ENGINE_API void DrawVisualizationInfoText(const FName& GPUSkinCacheVisualizationMode, FScreenMessageWriter& ScreenMessageWriter) const;
 
-	static bool IsGPUSkinCacheRayTracingSupported();
+	ENGINE_API static bool IsGPUSkinCacheEnabled(ERHIFeatureLevel::Type FeatureLevel);
+	static int32 GetGPUSkinCacheRecomputeTangentsMode(ERHIFeatureLevel::Type FeatureLevel);
+	static bool IsGPUSkinCacheRayTracingSupported(ERHIFeatureLevel::Type FeatureLevel);
 
 	static FRWBuffer* GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
 	static FRWBuffer* GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCacheEntry const* Entry, uint32 SectionIndex);
@@ -243,6 +244,8 @@ public:
 	// Releases the dynamic mesh bounds slot associated with a mesh.
 	ENGINE_API void ReleaseDynamicMeshBoundsSlot(int32 Offset, int32 NumSlots);
 
+	static void OnCVarUpdate();
+
 private:
 	friend FGPUSkinCacheEntry;
 
@@ -299,9 +302,6 @@ private:
 
 	ERHIFeatureLevel::Type FeatureLevel;
 	UWorld* World;
-
-	static void CVarSinkFunction();
-	static FAutoConsoleVariableSink CVarSink;
 
 	uint32 GetNextTransitionFence() { return ++TransitionFence; }
 	uint32 TransitionFence = 0;
