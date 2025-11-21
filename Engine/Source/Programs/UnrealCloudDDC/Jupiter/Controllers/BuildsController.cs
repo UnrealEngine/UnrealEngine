@@ -931,6 +931,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ProblemDetails { Title = $"Blob {e.Blob} in {e.Ns} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/{partName}.{format?}")]
@@ -1028,6 +1032,10 @@ namespace Jupiter.Controllers
 			catch (RefAlreadyExistsException)
 			{
 				return Problem($"Build already exists {ns} {bucket} {buildId}", statusCode: (int)HttpStatusCode.Conflict);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
@@ -1163,6 +1171,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(e.Message);
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		private async Task<BuildRecord?> GetBuildWithRetriesAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
@@ -1258,6 +1270,19 @@ namespace Jupiter.Controllers
 			catch (BlobNotFoundException e)
 			{
 				return NotFound(e.Message);
+			}
+			catch (AggregateException e)
+			{
+				if (e.InnerExceptions.Any(exception => exception.GetType() == typeof(RemoteServiceException)))
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+				}
+
+				throw;
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			return NotFound();
@@ -1367,6 +1392,10 @@ namespace Jupiter.Controllers
 			{
 				return NotFound(new ValidationProblemDetails { Title = $"Content Id {e.ContentId} not found" });
 			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 		}
 
 		[HttpPut("{ns}/{bucket}/{buildId}/parts/{partId}/blobs/{id}.{format?}")]
@@ -1435,6 +1464,10 @@ namespace Jupiter.Controllers
 			catch (TaskCanceledException)
 			{
 				return StatusCode(StatusCodes.Status408RequestTimeout, "Request cancelled");
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
 
