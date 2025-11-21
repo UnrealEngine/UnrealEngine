@@ -566,6 +566,8 @@ namespace uba
 					{
 						if (sb.EndsWith(TCV(".obj")))
 							AddCodeFile(sb, false, false);
+						if (sb.Contains('/') && sb.EndsWith(TCV(".lib")))
+							AddCodeFile(sb, false, false);
 					}
 				});
 		}
