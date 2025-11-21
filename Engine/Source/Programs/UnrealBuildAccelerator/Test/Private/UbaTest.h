@@ -30,4 +30,12 @@ namespace uba
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
 	const tchar* GetSystemApplication();
 	const tchar* GetSystemArguments();
+
+	struct TrackSystemUsage
+	{
+		TrackSystemUsage(Logger& logger);
+		~TrackSystemUsage();
+		Logger& logger;
+		u32 startHandleCount;
+	};
 }

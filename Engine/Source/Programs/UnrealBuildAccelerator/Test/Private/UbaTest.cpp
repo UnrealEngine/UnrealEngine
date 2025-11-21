@@ -49,6 +49,25 @@ namespace uba
 		AddExceptionHandler();
 		return RunTests(argc, argv);
 	}
+
+	TrackSystemUsage::TrackSystemUsage(Logger& l) : logger(l)
+	{
+		Event::ClearCache();
+		#if PLATFORM_WINDOWS
+		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&startHandleCount);
+		#endif
+	}
+
+	TrackSystemUsage::~TrackSystemUsage()
+	{
+		Event::ClearCache();
+		#if PLATFORM_WINDOWS
+		u32 endHandleCount = 0;
+		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&endHandleCount);
+		if (startHandleCount != endHandleCount)
+			logger.Error(TC("Handles were leaked while running test (%u)"), endHandleCount - startHandleCount);
+		#endif
+	}
 }
 
 #if PLATFORM_WINDOWS
