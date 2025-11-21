@@ -24,5 +24,8 @@ public:
 		FIoDispatcher::Get().MountContainerMeta(FilePath);
 	}
 
-	FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName);
+	static FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName)
+	{
+		return FIoDispatcher::Get().GetFilename(ChunkId, OutFilename, OutContainerName);
+	}
 };
