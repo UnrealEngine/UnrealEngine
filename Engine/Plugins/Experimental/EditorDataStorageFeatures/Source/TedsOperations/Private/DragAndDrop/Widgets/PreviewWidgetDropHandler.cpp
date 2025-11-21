@@ -2,6 +2,7 @@
 
 #include "DragAndDrop/Widgets/PreviewWidgetDropHandler.h"
 
+#include "Deletion/DeletionOperationInput.h"
 #include "Deletion/DeletionOperationSystem.h"
 #include "DragAndDrop/DropOperationInput.h"
 #include "DragAndDrop/DropOperationSystem.h"
@@ -193,6 +194,12 @@ void FPreviewWidgetDropHandler::RemovePreviews(DataStorage::ICoreProvider& Stora
 		return;
 	}
 
+	// Make sure the previews gets deleted.
+	for (RowHandle PreviewInputRow : PreviewInputRows.GetRows())
+	{
+		Storage.AddColumn<FDeletionForceTag>(PreviewInputRow);	
+	}
+	
 	// Delete our created previews.
 	(void)DeletionSystem->Apply(PreviewInputRows.GetRows());
 
