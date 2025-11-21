@@ -14,7 +14,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanCoreTechLib",
 			"RigLogicModule",
 			"MetaHumanSDKEditor",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
+			"MetaHumanCharacter",
 		});
 
 
@@ -85,7 +86,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanConfig",
 			"MetaHumanCore",
 			"MetaHumanPipeline",
-			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
