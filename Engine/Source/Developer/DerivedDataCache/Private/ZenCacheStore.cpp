@@ -2327,7 +2327,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 			// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
 			Params.Host = FString(ResolvedHost);
 			FString HostCandidates = HostBuilder.GetHostCandidatesString();
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), NodeName, *HostCandidates);
+			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), NodeName, *HostCandidates);
 		}		
 	}
 
