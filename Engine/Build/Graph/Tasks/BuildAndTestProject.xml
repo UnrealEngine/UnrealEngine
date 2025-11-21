@@ -75,6 +75,7 @@
 	<Option Name="ZenStoreHost" DefaultValue="" Description="The hostname or ip of the target zenserver. Do not include http://" />
 	<Option Name="ZenStorePort" DefaultValue="8558" Description="The port to use on the target zen server." />
 	<Option Name="ZenStreamingWinTestPool" DefaultValue="" Description="Override the default Win64 Zen Streaming Test Agent Pool." />
+	<Option Name="RemoteZenHost" DefaultValue="" Description="The hostname or ip of the target zenserver to import remote build snapshots" />
 	
 	<!-- 
 		Allow project graphs that Include this file to specify their own defaults.
@@ -1021,41 +1022,51 @@
 			
 		</Agent>
 
+		<!-- Zen Streaming Import, Stage, Publish -->
+		<Agent Name="Stage and Publish $(PlatformAgentName) Zen" Type="$(CompileAgentType)">
+			<Node Name="Zen Stage $(ProjectName) $(TargetPlatform)" Requires="$(PlatformCompileNodeName);$(PlatformSnapshotPublishNodeName)">
+				<Property Name="SnapshotFilenamePrefix" Value="SnapshotDescriptor"/>
+				<Property Name="SnapshotFilenamePrefix" Value="$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''"/>
+				<Property Name="SnapshotIdentifier" Value="$(ProjectName).$(UE_HORDE_JOBID)"/>			
+				
+				<Property Name="ZenSnapshotDescriptorFile" Value="$(NetworkSnapshotDescFileRoot)/$(uebp_BuildRoot_Escaped)/$(ProjectName)/$(StagedPlatformFolder)/$(Change)/$(SnapshotFilenamePrefix)-builds.json" />
 
-		<!-- Zen Streaming Import -->
-			<!-- Only Win64 supported at this time. -->
-		<Agent Name="Compile $(PlatformAgentName) Zen" Type="$(CompileAgentType)" If="'$(TargetPlatform)' == 'Win64'">
-			<Property Name="SnapshotFilenamePrefix" Value="SnapshotDescriptor"/>
-			<Property Name="SnapshotFilenamePrefix" Value="$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''"/>
-			<Property Name="SnapshotLocalDir" Value="$(RootDir)/Snapshots" />			
-			<Property Name="SnapshotIdentifier" Value="$(UE_HORDE_TEMPLATEID).$(BuildVersion).$(UE_HORDE_JOBID:-6).$(UE_HORDE_STEPID)" If="'$(UE_HORDE_JOBID)' != '' and '$(UE_HORDE_STEPID)' != '' and '$(UE_HORDE_TEMPLATEID)' != ''"/>
-			<Property Name="SnapshotIdentifier" Value="$(ProjectName).$(UE_HORDE_JOBID)"/>
-			
-			<Property Name="ZenSnapshotDescriptorFile" Value="$(NetworkSnapshotDescFileRoot)/$(uebp_BuildRoot_Escaped)/$(ProjectName)/$(StagedPlatformFolder)/$(Change)/$(SnapshotFilenamePrefix)-builds.json" />
-			<Property Name="ZenBuildOutputDirectory" Value="$(ProjectOutputDirectory)" />
-			<Property Name="ZenPublishFolder" Value="$(RootDir)/$(ProjectPath)/Saved/StagedBuilds/$(StagedPlatformFolder)"/>
-			<Property Name="ZenPublishFolder" Value="$(ZenBuildOutputDirectory)/$(StagedPlatformFolder)" />
- 
-			<Property Name="ZenArtificatNodeName" Value="$(CloudPlatformStagedArtifactNodeName)" If="$(PublishCloudArtifacts)"/>
-			<Property Name="ZenArtificatNodeName" Value="$(PlatformStagedArtifactNodeName)" If="$(PublishHordeArtifacts)"/>
- 
-			<!-- Build Project without cooking -->
-			<Node Name="Zen Compile $(ProjectName)Game $(TargetPlatform)" Requires="$(ZenArtificatNodeName)">
-				<Log Message="ZenPublishFolder: $(ZenPublishFolder)"/>
-				<Compile Target="$(ProjectName)Game" Platform="$(TargetPlatform)" Configuration="Test" Arguments="-uba"/>
-			</Node>
- 
-			<!-- Zen Streaming Stage -->
-			<Node Name="Zen Stage $(ProjectName) $(TargetPlatform)" Requires="Zen Compile $(ProjectName)Game $(TargetPlatform)">
-				<Command Name="BuildCookRun" Arguments="-project=$(ProjectName) -ScriptsForProject=$(ProjectName) -Platform=$(TargetPlatform) -Configuration=Test -SkipBuild -skipCook  -Stage -NoCodeSign " />
+				<Property Name="ZenBuildArgs" Value="-project=$(TargetProject) -platform=$(TargetPlatform) -ScriptsForProject=$(ProjectName) $(StageAndPackageArguments)" />
+				<Property Name="ZenBuildArgs" Value="$(ZenBuildArgs) -client" If="'$(TargetType)' == 'Client'" />			
+
+				<ZenImportSnapshot Project="$(TargetProject)" SnapshotDescriptorFile="$(ZenSnapshotDescriptorFile)" DestinationProjectId="$(SnapshotIdentifier)" If="$(DoLocalZenTest)"/>
+
+				<!-- Stage -->
+				<Switch>
+					<Case If="$(IsMobilePlatform)">
+						<ForEach Name="PackageConfiguration" Values="$(PackageConfigurations)" Separator="+">
+							<Command Name="BuildCookRun" Arguments="$(ZenBuildArgs) -configuration=$(PackageConfiguration) -skipbuild -skipcook -stage -pak" />
+						</ForEach>
+					</Case>
+					<Default>
+						<Property Name="ClientStageArguments" Value="$(ZenBuildArgs) -configuration=$(PackageConfigurations) -skipbuild -skipcook -stage -pak -NoCodeSign" />
+						<Command Name="BuildCookRun" Arguments="$(ClientStageArguments)" />
+					</Default>
+				</Switch>
 			</Node>
  
 			<!-- Zen Streaming Publish -->
-			<Node Name="Zen Publish $(ProjectName) $(TargetPlatform) files" Requires="Zen Stage $(ProjectName) $(TargetPlatform)" Produces="#Published Zen $(ProjectName) $(TargetPlatform) Files">
-				<Log Message="Tagging files at: $(ZenPublishFolder)" />
-				<Tag Files="$(ZenPublishFolder)/..." With="#Published Zen $(ProjectName) $(TargetPlatform) Files"/>
-			</Node>
-			
+			<Node Name="Zen Publish $(ProjectName) $(TargetPlatform) files" Requires="Zen Stage $(ProjectName) $(TargetPlatform)" >
+				<Property Name="TargetDirectory" Value="$(ProjectOutputDirectory)/$(StagedPlatformFolder)"/>
+				<Expand Name="WriteArtifactMetadataFile" Type="staged-build" Platform="$(StagedPlatformFolder)" Configuration="$(PackageConfigurations)" ArtifactDir="$(TargetDirectory)" />
+				<Tag Files="$(TargetDirectory)/..." With="#Published Zen $(ProjectName) $(TargetPlatform) Files"/>
+
+				<CreateCloudArtifact 
+					Name="$(ProjectName)-$(TargetPlatform)-Zen-Staged"
+					BuildGroup="$(BuildVersion)" 
+					Type="staged-build" 
+					BaseDir="$(TargetDirectory)" 
+					Metadata="cookPlatform=$(StagedPlatformFolder);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)" 
+					Project="$(TargetProject)" 
+					Platform="$(StagedPlatformFolder)" 
+					Files="#Published Zen $(ProjectName) $(TargetPlatform) Files"/>
+				<Delete Files="$(TargetDirectory)/artifactmetadata.json"/>
+			</Node>	 
 		</Agent>
 		
 		<!-- Test Time! -->
@@ -1247,22 +1258,22 @@
 				</Agent>
 
 				<!-- Zen Streaming Import Tests -->
-					<!-- Only Win64 Zen streaming testing supported at this time. -->
 				<Property Name="TestTargetAgentType" Value="$(TestAgentType)"/>
 				<Property Name="TestTargetAgentType" Value="$(ConfigAgentType)" If="'$(ConfigAgentType)' != ''"/>
 				<Property Name="TestTargetAgentType" Value="$(ZenStreamingWinTestPool)" If="'$(TargetPlatform)' == 'Win64' and '$(ZenStreamingWinTestPool)' != ''" /> 
  
-				<Agent Name="Run Zen Streaming Tests $(TargetPlatform)" Type="$(TestAgentType)">
+				<Agent Name="Run Zen Streaming Tests $(TargetPlatform)" Type="$(TestTargetAgentType)">
 					<!-- Setup Zen Args -->
 					<Property Name="SnapshotFilenamePrefix" Value="SnapshotDescriptor"/>
 					<Property Name="SnapshotFilenamePrefix" Value="$(UE_HORDE_TEMPLATEID)" If="'$(UE_HORDE_TEMPLATEID)' != ''"/>
-					<Property Name="SnapshotIdentifier" Value="$(UE_HORDE_TEMPLATEID).$(BuildVersion).$(UE_HORDE_JOBID:-6).$(UE_HORDE_STEPID)" If="'$(UE_HORDE_JOBID)' != '' and '$(UE_HORDE_STEPID)' != '' and '$(UE_HORDE_TEMPLATEID)' != ''"/>
 					<Property Name="SnapshotIdentifier" Value="$(ProjectName).$(UE_HORDE_JOBID)"/>
 					<Property Name="ZenSnapshotDescriptorFile" Value="$(NetworkSnapshotDescFileRoot)/$(uebp_BuildRoot_Escaped)/$(ProjectName)/$(StagedPlatformFolder)/$(Change)/$(SnapshotFilenamePrefix)-builds.json" />
-					
+
 					<!-- Setup Gauntlet Args -->
 					<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/$(StagedPlatformFolder)&quot;" />
-					<Property Name="GauntletBuildArg" Value="-build=&quot;$(ProjectOutputDirectory)/Packages/$(StagedPlatformFolder)&quot; -packaged" If="$(UsePackaged)" />
+					<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestArgs)"/>
+					<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestAltArgs)" If="ContainsItem('$(AlternateDevicePoolPlatforms)', '$(TargetPlatform)', ';')"/>
+					<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) -adbkeys=&quot;$(AdbKeysPath)&quot;" If="'$(AdbKeysPath)' != '' and '$(TargetPlatform)' == 'Android'"/>
  
 					<Do If="!$(Horde) And ('$(NetworkOutputDirectory)' != '' Or '$(GeneratedBuildVersion)' != '')">
 						<Property Name="TestDirectory" Value="$(NetworkOutputDirectory)" />
@@ -1275,10 +1286,55 @@
 					<!-- Run through all Test Configsconfigs -->
 					<ForEach Name="TestConfiguration" Values="$(TestConfigurations)" Separator="+">
 						<Property Name="NodeAnnotations" Value=""/>
-						<!-- Prerequisites for the test to run -->
+						
+						<!-- Retrieve Staged Build-->
+						<Property Name="ZenTestPrerequisites" Value="Zen Publish $(ProjectName) $(TargetPlatform) files" />
+						<Property Name="ZenCloudArtifactPlatformRetrieveWithConfig" Value="Zen $(CloudArtifactPlatformRetrieve) $(TestConfiguration)$(TestConfigTitle)"/>
+						<Node Name="$(ZenCloudArtifactPlatformRetrieveWithConfig)" Requires="$(ZenTestPrerequisites)">
+							<RetrieveCloudArtifact 
+								Name="$(ProjectName)-$(TargetPlatform)-Zen-Staged" 
+								Type="staged-build" 
+								OutputDir="$(ProjectOutputDirectory)/$(StagedPlatformFolder)" 
+								Project="$(TargetProject)" 
+								Platform="$(StagedPlatformFolder)" 
+								BuildGroup="$(BuildVersion)" 
+								AllowMultipleMatches="true"
+							/>
+						</Node>
+						<Property Name="ZenTestPrerequisites" Value="$(ZenTestPrerequisites);$(ZenCloudArtifactPlatformRetrieveWithConfig)" />
+
+						<!-- Install step -->
+						<Do If="!$(IsLocalPlatform) And $(WithDeviceReservation)">
+							<Property Name="NodeAnnotations" Value=""/>
+							<Property Name="NodeAnnotations" Value="Workflow=$(AnnotationsTarget)" If="ContainsItem('$(AnnotationsPlatforms)', '$(TargetPlatform)', ';') and ContainsItem('$(AnnotationsTests)', 'Install', ';')"/>
+							<Property Name="ZenInstallNodeName" Value="Zen $(PreNodeName)$(TargetPlatform) $(TestConfiguration)$(TestConfigTitle) Install Game"/>
+							<Property Name="InstallArgs" Value="-ClientCount=1 $(GauntletPreInstallArgs)"/>
+
+							<Do If="'$(AutomationReportOutputDirectory)' != ''">
+								<Property Name="OutputFragmentPath" Value="$(TargetPlatform)/$(TestConfiguration)/UE.InstallOnly" />
+								<Property Name="OutputReportPath" Value="$(AutomationReportOutputDirectory)/$(OutputFragmentPath)" />
+								<Property Name="GauntletReportArgs" Value="-logdir=&quot;$(OutputReportPath)&quot; -artifactname=Gauntlet" />
+							</Do>
+
+							<Node Name="$(ZenInstallNodeName)" Requires="$(ZenTestPrerequisites)" Annotations="DeviceReserve=Begin;$(NodeAnnotations)">
+								<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;UE.InstallOnly&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(GauntletReportArgs) $(InstallArgs)" />
+							</Node>
+
+							<Property Name="ZenTestPrerequisites" Value="$(ZenTestPrerequisites);$(ZenInstallNodeName)" />
+
+							<Do If="!ContainsItem('$(TargetPlatformsToSkipBootTests)', '$(TargetPlatform)', '+') Or !ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+')">
+								<Property Name="AllPlatformInstallNodes" Value="$(AllPlatformInstallNodes);$(ZenInstallNodeName)"/>
+							</Do>
+
+							<!-- Skip install for all other test node -->
+							<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) $(GauntletTestSkipInstallArgs)"/>
+						</Do>
+
+						<!-- Execute Zen Streaming Tests-->
 						<ForEach Name="TestName" Values="$(ZenStreamingTargetTestList)" Separator="+">
 							<Property Name="TestNameTitle" Value="$(TestName)"/>
 							<Expand Name="SanitizeTestNameTitle"/>
+							
 							<!-- Run and report on the test-->
 							<Do If="'$(AutomationReportOutputDirectory)' != ''">
 								<Property Name="OutputFragmentPath" Value="$(TargetPlatform)/$(TestConfiguration)/$(TestNameTitle)" />
@@ -1298,18 +1354,16 @@
 							<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestArgs)"/>
 							<Property Name="GauntletTestArgs" Value="$(GauntletTargetTestAltArgs)" If="ContainsItem('$(AlternateDevicePoolPlatforms)', '$(TargetPlatform)', ';')"/>
 							<Property Name="GauntletTestArgs" Value="$(GauntletTestArgs) -adbkeys=&quot;$(AdbKeysPath)&quot;" If="'$(AdbKeysPath)' != '' and '$(TargetPlatform)' == 'Android'"/>
- 
+
 							<!-- 'Requires' should be the package game and the publish folder is used; however some tests may require the editor ie: UE.TargetAutomation -->
-							<Node Name="$(TestNodeName)" Requires="Zen Publish $(ProjectName) $(TargetPlatform) files" Annotations="$(NodeAnnotations)" If="$(DoBuildZenStreaming) and '$(TargetPlatform)' == 'Win64'">
+							<Node Name="$(TestNodeName)" Requires="$(PlatformToolsNodeName);$(ZenTestPrerequisites)" Annotations="$(NodeAnnotations)">
 								<Property Name="ZenHost" Value="$(ZenStoreHost)"/>
 								<Property Name="ZenHost" Value="127.0.0.1" If="$(DoLocalZenTest)"/>
 								<Property Name="ZenPlatform" Value="$(TargetPlatform)"/>
 								<Property Name="ZenPlatform" Value="Windows" If="'$(TargetPlatform)' == 'Win64'"/>
-								<Property Name="ZenUtilitySpawnPath" Value="$(RootDir)\Engine\Binaries\Win64\zen.exe" />
-								<Property Name="SnapshotIdentifier" Value="$(ProjectName).$(UE_HORDE_JOBID)"/>
-								<Property Name="ZenArgs" Value="-clientargs=&quot;-ZenStoreHost=$(ZenHost) -ZenStorePort=$(ZenStorePort) -ZenStoreProject=$(SnapshotIdentifier) -ZenStorePlatform=$(ZenPlatform)&quot;" />
+								<Property Name="ZenArgs" Value="-ZenStoreHost=$(ZenHost) -clientargs=&quot;-ZenStorePort=$(ZenStorePort) -ZenStoreProject=$(SnapshotIdentifier) -ZenStorePlatform=$(ZenPlatform)&quot;" />
  
-								<!-- Launch a local Zen Server, import the snapshot, execute test, cleanup snapshot --> 
+								<!-- Launch a local Zen Server, import the snapshot, execute test, cleanup snapshot -->
 								<ZenLaunch Project="$(TargetProject)" If="$(DoLocalZenTest)" />
 								<ZenImportSnapshot Project="$(TargetProject)" RemoteZenHost="$(ZenHost)" RemoteZenPort="$(ZenStorePort)" SnapshotDescriptorFile="$(ZenSnapshotDescriptorFile)" DestinationProjectId="$(SnapshotIdentifier)" If="$(DoLocalZenTest)"/>
 								<Command Name="RunUnreal" Arguments="-project=$(TargetProject) -test=&quot;$(TestNameBeforeParentheses)&quot; -platform=$(TargetPlatform) -configuration=$(TestConfiguration) -target=$(TargetName) $(GauntletBuildArg) $(GauntletTestArgs) $(TestArgumentsWithinParentheses) $(GauntletReportArgs) $(TestConfigArgs) $(ZenArgs)"/>
@@ -1317,7 +1371,7 @@
 
 							<!-- Add it to our list -->
 							<Do If="!ContainsItem('$(TargetPlatformsToSkipTests)', '$(TargetPlatform)', '+') And (!Contains('$(TestListToIncludePlatforms)', '^$(TestNameBeforeParentheses)|') Or ContainsItem('$(TestListToIncludePlatforms)', '$(TestNameBeforeParentheses)|$(TargetPlatform)', '^'))">
-								<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)" If="$(DoBuildZenStreaming) and '$(TargetPlatform)' == 'Win64'"/>
+								<Property Name="AllPlatformTestNodes" Value="$(AllPlatformTestNodes);$(TestNodeName)" If="$(DoBuildZenStreaming)"/>
 							</Do>
 						</ForEach>
 					</ForEach>
@@ -1340,7 +1394,7 @@
 		<Property Name="PlatformTasks" Value="" />
 		<Property Name="PlatformTasks" Value="$(PlatformCompileNodeName);$(UploadSymbolsNodeName)" If="!$(SkipBuild)" />
 		<Property Name="PlatformTasks" Value="$(PlatformCompileNodeName) Server" If="!$(SkipBuild) and $(DedicatedServer)" />
-		<Property Name="PlatformTasks" Value="$(PlatformTasks);Zen Publish $(ProjectName) Win64 files" If="$(DoBuildZenStreaming)" />
+		<Property Name="PlatformTasks" Value="$(PlatformTasks);Zen Publish $(ProjectName) $(TargetPlatform) files" If="$(DoBuildZenStreaming)"/>
 		<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformCookNodeName)" If="!$(SkipCook) and !$(SkipPublish)" />
 		<Property Name="PlatformTasks" Value="$(PlatformTasks);$(PlatformCookNodeName) Server" If="!$(SkipCook) and !$(SkipPublish) and $(DedicatedServer)" />
 		<Property Name="PlatformTasks" Value="$(PlatformTasks);$(RequirePlatformStaged)" If="!$(SkipPublish)" />

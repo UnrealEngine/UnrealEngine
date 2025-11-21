@@ -906,6 +906,16 @@ namespace AutomatedPerfTest
 			if (Config.DoBuildZenStreaming)
 			{
 				Config.TestID = "APTZen";
+				string ZenHost = Config.ZenStoreHost;
+
+				if(Config.DoLocalZenTest)
+                {
+                    ZenHost = UnrealHelpers.GetHostIpAddress();
+                }
+
+				ClientRole.CommandLineParams.Add("DoBuildZenStreaming");
+				ClientRole.CommandLineParams.AddOrAppendParamValue("ZenStoreHost", ZenHost);
+
 			}
 			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestID", Config.TestID);
 
@@ -928,11 +938,6 @@ namespace AutomatedPerfTest
 			{
 				ClientRole.CommandLineParams.Add("llm");
 				ClientRole.CommandLineParams.Add("llmcsv");
-			}
-
-			if (Config.DoBuildZenStreaming)
-			{
-				ClientRole.CommandLineParams.Add("DoBuildZenStreaming");
 			}
 
 			if (Config.WaitForAttach)
