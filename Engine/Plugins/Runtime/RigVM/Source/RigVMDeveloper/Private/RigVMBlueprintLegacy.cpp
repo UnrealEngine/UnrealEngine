@@ -634,7 +634,7 @@ bool URigVMBlueprint::SetVariablePrivate(const FName& InName, const bool bInPriv
 
 bool URigVMBlueprint::SetVariablePublic(const FName& InName, const bool bIsPublic)
 {
-	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(this, InName, bIsPublic);
+	FBlueprintEditorUtils::SetBlueprintOnlyEditableFlag(this, InName, !bIsPublic);
 	return true;
 }
 
