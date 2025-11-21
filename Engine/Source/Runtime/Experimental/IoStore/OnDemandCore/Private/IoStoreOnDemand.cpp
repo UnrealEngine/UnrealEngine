@@ -270,19 +270,21 @@ static void MountFile(const TArray<FString>& Args)
 	FString HostPath = Args[2];
 	HostPath.TrimQuotesInline();
 	FStringView TocRelativeUrl;
-	TIoStatusOr<FOnDemandHostGroup> HostGroup = SplitHostAndTocUrl(HostPath, TocRelativeUrl);
-	if (HostGroup.IsOk() == false)
+	TIoStatusOr<FOnDemandHostGroup> HostResult = SplitHostAndTocUrl(HostPath, TocRelativeUrl);
+	if (HostResult.IsOk() == false)
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *HostGroup.Status().ToString());
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *HostResult.Status().ToString());
 		return;
 	}
+
+	FOnDemandHostGroup HostGroup = HostResult.ConsumeValueOrDie();
 
 	const FString& MountId = Args.Num() > 3 ? Args[3] : FilePaths[0];
 	for (const FString& FilePath : FilePaths)
 	{
 		FOnDemandMountArgs& MountArgs	= AllMountArgs.AddDefaulted_GetRef();
 		MountArgs.FilePath				= FilePath;
-		MountArgs.HostGroup				= HostGroup.ConsumeValueOrDie();
+		MountArgs.HostGroup				= HostGroup;
 		MountArgs.TocRelativeUrl		= TocRelativeUrl;
 		MountArgs.MountId				= MountId;
 	}
