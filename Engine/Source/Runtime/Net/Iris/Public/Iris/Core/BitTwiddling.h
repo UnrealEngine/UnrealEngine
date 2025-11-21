@@ -28,7 +28,7 @@ namespace UE::Net
  *         For signed integers a sign bit is assumed to be propagated to all higher bits.
  */
 template<typename T, typename TEnableIf<TIsSigned<T>::Value && sizeof(T) <= 4U, int32>::Type X = -1>
-uint32 GetBitsNeeded(const T Value)
+constexpr uint32 GetBitsNeeded(const T Value)
 {
 	typedef typename TUnsignedIntType<sizeof(T)>::Type SmallUnsignedType;
 
@@ -47,20 +47,20 @@ uint32 GetBitsNeeded(const T Value)
 }
 
 template<typename T, typename TEnableIf<!TIsSigned<T>::Value && sizeof(T) <= 4U, uint32>::Type X = 1U>
-uint32 GetBitsNeeded(const T Value)
+constexpr uint32 GetBitsNeeded(const T Value)
 {
 	return 32U - static_cast<uint32>(FPlatformMath::CountLeadingZeros(uint32(Value)));
 }
 
 template<typename T, typename TEnableIf<TIsSigned<T>::Value && sizeof(T) == 8U, int64>::Type X = -1LL>
-uint32 GetBitsNeeded(const T Value)
+constexpr uint32 GetBitsNeeded(const T Value)
 {
 	const uint64 MassagedValue = uint64(Value ^ (Value >> 63U));
 	return 65U - static_cast<uint32>(FPlatformMath::CountLeadingZeros64(MassagedValue));
 }
 
 template<typename T, typename TEnableIf<!TIsSigned<T>::Value && sizeof(T) == 8U, uint64>::Type X = 1ULL>
-uint32 GetBitsNeeded(const T Value)
+constexpr uint32 GetBitsNeeded(const T Value)
 {
 	return 64U - static_cast<uint32>(FPlatformMath::CountLeadingZeros64(Value));
 }
@@ -75,7 +75,7 @@ uint32 GetBitsNeeded(const T Value)
  * @note It is assumed UpperBound >= LowerBound.
  */
 template<typename T, typename TEnableIf<TIsSigned<T>::Value && sizeof(T) <= 4U, int32>::Type X = -1>
-uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
+constexpr uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
 {
 	using UnsignedType = typename TUnsignedIntType<sizeof(T)>::Type;
 	const uint32 Range = uint32(UnsignedType(UnsignedType(UpperBound) - UnsignedType(LowerBound)));
@@ -83,14 +83,14 @@ uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
 }
 
 template<typename T, typename TEnableIf<!TIsSigned<T>::Value && sizeof(T) <= 4U, uint32>::Type X = 1U>
-uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
+constexpr uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
 {
 	const uint32 Range = uint32(UpperBound) - uint32(LowerBound);
 	return 32U - static_cast<uint32>(FPlatformMath::CountLeadingZeros(Range));
 }
 
 template<typename T, typename TEnableIf<sizeof(T) == 8U, uint64>::Type X = 1ULL>
-uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
+constexpr uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
 {
 	const uint64 Range = uint64(UpperBound) - uint64(LowerBound);
 	return 64U - static_cast<uint32>(FPlatformMath::CountLeadingZeros64(Range));
@@ -98,7 +98,7 @@ uint32 GetBitsNeededForRange(const T LowerBound, const T UpperBound)
 
 /** GetLeastSignificantBit returns the least significant bit set in Value, or 0 if none is set. */
 template<typename T, typename TEnableIf<!TIsSigned<T>::Value, int>::Type X = 1>
-T GetLeastSignificantBit(const T Value)
+constexpr T GetLeastSignificantBit(const T Value)
 {
 	using SignedT = typename TSignedIntType<sizeof(T)>::Type;
 	const T LeastSignificantBit = Value & T(-SignedT(Value));

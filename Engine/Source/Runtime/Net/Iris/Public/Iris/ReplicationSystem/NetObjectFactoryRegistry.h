@@ -6,6 +6,7 @@
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Iris/Core/BitTwiddling.h"
 
 // Define this to increase the maximum amount of NetObjectFactories that can exist
 #ifndef UE_IRIS_MAX_NETOBJECT_FACTORIES
@@ -17,6 +18,8 @@ namespace UE::Net
 
 typedef uint8 FNetObjectFactoryId;
 enum { InvalidNetObjectFactoryId = MAX_uint8 };
+
+static_assert((uint32)UE_IRIS_MAX_NETOBJECT_FACTORIES < (uint32)InvalidNetObjectFactoryId, "We currently don't support more then 255 unique factories");
 
 
 /**
@@ -45,7 +48,7 @@ public:
 	static constexpr uint32 MaxFactories = UE_IRIS_MAX_NETOBJECT_FACTORIES;
 
 	/** The amount of bits to serialize FNetFactoryIds with  */
-	static constexpr uint32 GetMaxBits() { return GetNumBits(MaxFactories-1); }
+	static consteval uint32 GetMaxBits() { return UE::Net::GetBitsNeeded(MaxFactories-1); }
 
 	struct FFactoryData
 	{
@@ -64,11 +67,6 @@ private:
 	
 	FNetObjectFactoryRegistry() = delete;
 	~FNetObjectFactoryRegistry() = delete;
-
-	static constexpr uint32 GetNumBits(uint32 Number)
-	{
-		return Number==0 ? 0 : 1 + GetNumBits(Number >> 1);
-	}
 
 private:
 
