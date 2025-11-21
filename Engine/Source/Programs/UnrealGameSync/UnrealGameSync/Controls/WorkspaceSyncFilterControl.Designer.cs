@@ -213,6 +213,7 @@ namespace UnrealGameSync.Controls
 			// PresetComboBox
 			// 
 			PresetComboBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+			PresetComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
 			PresetComboBox.FormattingEnabled = true;
 			PresetComboBox.Location = new System.Drawing.Point(47, 3);
 			PresetComboBox.Name = "PresetComboBox";

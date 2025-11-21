@@ -227,6 +227,7 @@ namespace UnrealGameSync
 		{
 			presetComboBox.BeginUpdate();
 			presetComboBox.Items.Clear();
+			presetComboBox.Items.Add(String.Empty);
 			presetComboBox.Items.AddRange(presets.ToArray());
 			
 			foreach(object? item in presetComboBox.Items)

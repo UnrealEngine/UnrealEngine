@@ -59,6 +59,7 @@ namespace UnrealGameSync.Forms
 			// RoleSelector
 			// 
 			RoleSelector.FormattingEnabled = true;
+			RoleSelector.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
 			RoleSelector.Location = new System.Drawing.Point(17, 108);
 			RoleSelector.Margin = new System.Windows.Forms.Padding(4, 5, 4, 5);
 			RoleSelector.Name = "RoleSelector";
