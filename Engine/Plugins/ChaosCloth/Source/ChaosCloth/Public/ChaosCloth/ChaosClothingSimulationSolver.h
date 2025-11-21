@@ -23,9 +23,14 @@ struct FClothingSimulationCacheData;
 UENUM()
 enum class EChaosClothingSimulationSolverFictitiousForcesModel : uint8
 {
-	None,  // Don't apply fictitious forces.
-	Legacy,  // Use partial scaled angular velocity, fictitious forces are calculated from the portion of the scaled character velocities. Legacy behavio, use the FullScale model instead.
-	FullScale,  // Use full angular velocity, fictitious forces are calculated from the full scale character velocities.
+	// Don't apply fictitious forces.
+	None,
+	// Use partial scaled angular velocity, fictitious forces are calculated from the portion of the scaled character velocities. Legacy behavior, use the FullScale model instead.
+	Legacy,
+	// Use applied angular velocity (velocities after clamping), fictitious forces are calculated from the applied scale character velocities.
+	AppliedScale,
+	// Use full angular velocity, fictitious forces are calculated from the full scale character velocities.
+	FullScale,
 };
 
 namespace Chaos
