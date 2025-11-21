@@ -421,9 +421,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bUseDamagePropagation : 1;
 	bool bOptimizeForRuntimeMemory : 1;
 
-	uint8 PositionSolverIterations;
-	uint8 VelocitySolverIterations;
-	uint8 ProjectionSolverIterations;
+	int32 PositionSolverIterations;
+	int32 VelocitySolverIterations;
+	int32 ProjectionSolverIterations;
 
 	float BreakDamagePropagationFactor;
 	float ShockDamagePropagationFactor;
