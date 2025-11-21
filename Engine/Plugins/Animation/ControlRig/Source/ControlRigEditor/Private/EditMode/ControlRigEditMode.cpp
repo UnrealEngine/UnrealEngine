@@ -15,6 +15,7 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyScale.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyTransform.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyVector2D.h"
+#include "BlutilityMenuExtensions.h"
 #include "Components/StaticMeshComponent.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
 #include "Toolkits/ToolkitManager.h"
@@ -77,6 +78,7 @@
 #include "DragTool_BoxSelect.h"
 #include "DragTool_FrustumSelect.h"
 #include "AnimationEditorViewportClient.h"
+#include "ControlRigUtilityActions.h"
 #include "ControlShapeActorHelper.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "ModularRig.h"
@@ -3253,7 +3255,7 @@ void FControlRigEditMode::BindCommands()
 
 	CommandBindings->MapAction(
 		Commands.OpenSpacePickerWidget,
-		FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenSpacePickerWidget));
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenTabMenu));
 
 	CommandBindings->MapAction(
 		Commands.TogglePivotMode,
@@ -3518,6 +3520,75 @@ void FControlRigEditMode::SetAnimLayerPassthroughKey()
 			}
 		}
 	}
+}
+
+void FControlRigEditMode::OpenTabMenu()
+{
+	using namespace UE::ControlRigBlutility;
+	
+	if (!SupportUtilityActions())
+	{
+		return OpenSpacePickerWidget();
+	}
+	
+	auto GetViewportWidget = [ModeTools = GetModeManager()]() -> TWeakPtr<SViewport>
+	{
+		// NOTE: remove ModeTools == &GLevelEditorModeTools() to extend the tab menu in the ControlRig editor as well.
+		if (ModeTools && ModeTools == &GLevelEditorModeTools())
+		{
+			if (FEditorViewportClient* HoveredVPC = ModeTools->GetHoveredViewportClient())
+			{
+				const TSharedPtr<SEditorViewport>& EditorViewport = HoveredVPC->GetEditorViewportWidget();
+				const TSharedPtr<FSceneViewport>& SceneViewport = EditorViewport ? EditorViewport->GetSceneViewport() : nullptr;
+				return SceneViewport ? SceneViewport->GetViewportWidget() : nullptr;
+			}
+		}
+		return nullptr;
+	};
+	
+	FControlRigUtilityActions Actions;
+	const TWeakPtr<SViewport>& ViewportWidget = GetViewportWidget();
+	if (!ViewportWidget.IsValid() ||
+		(Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, ControlRigShapeActors), Actions.UtilityAndRigIndices.IsEmpty()))
+	{
+		return OpenSpacePickerWidget();
+	}
+
+	constexpr bool bCloseAfterSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection, nullptr);
+
+	// add space picker widget
+	{
+		FUIAction Action = FUIAction( FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenSpacePickerWidget) );
+		const FText Label = LOCTEXT("SpacePicker", "Space Picker");
+		const FText ToolTipText = LOCTEXT("SpacePicker Tooltip", "Switch Space");
+		MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
+	}
+
+	// add utility actions
+	{
+		const FBlutilityMenuExtensions::FMenuParams MenuParams({
+		   LOCTEXT("ControlRigMode_Actions", "Control Rig Actions"),
+		   LOCTEXT("ControlRigMode_Tooltip", "Control Rig Actions Tooltip"),
+			   NAME_None,
+			   false});
+
+		const FBlutilityMenuExtensions::FObjectActionParams ActionParams({
+		MoveTemp(Actions.SupportedRigs),
+			MoveTemp(Actions.UtilityAndRigIndices),
+			[](const FProperty*) { return true; }
+		});
+	
+		FBlutilityMenuExtensions::CreateObjectBlutilityActionsMenu(MenuBuilder, MenuParams, ActionParams);
+	}
+	
+	// create menu
+	FSlateApplication::Get().PushMenu(
+			ViewportWidget.Pin().ToSharedRef(),
+			FWidgetPath(),
+			MenuBuilder.MakeWidget(),
+		FSlateApplication::Get().GetCursorPos(),
+		FPopupTransitionEffect( FPopupTransitionEffect::ContextMenu ) );
 }
 
 void FControlRigEditMode::OpenSpacePickerWidget()

@@ -385,7 +385,10 @@ public:
 	UE_API void TogglePivotMode();
 
 private:
-	
+
+	/** Opens the space picker or a contextual menu with the picker and utility actions if any. */
+	void OpenTabMenu();
+
 	/** Whether or not we should Frame Selection or not*/
 	UE_API bool CanFrameSelection();
 
