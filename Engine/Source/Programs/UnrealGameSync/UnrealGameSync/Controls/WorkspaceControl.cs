@@ -384,7 +384,7 @@ namespace UnrealGameSync
 				else
 				{
 					OptionsContextMenu_ImportSnapshots.Enabled = false;
-					_logger.LogWarning("Unable to determine cloud host and namespace from project's UnrealGameSync.ini. Specify Host=<host> and Namespace=<namespace> in the [CloudStorage] section of your UnrealGameSync.ini to enable snapshot import.");					
+					_logger.LogWarning("Unable to determine cloud host and namespace from project's UnrealGameSync.ini. Specify Host=<host> and Namespace=<namespace> in the [CloudStorage] section of your UnrealGameSync.ini to enable snapshot import.");
 				}
 			}
 
@@ -1026,12 +1026,12 @@ namespace UnrealGameSync
 			{
 				options |= WorkspaceUpdateOptions.ImportSnapshots;
 			}
-			
+
 			if (_settings.SyncOptions.UseFastSync is true)
 			{
 				options |= WorkspaceUpdateOptions.FastSync;
 			}
-			
+
 			if (!syncOnly)
 			{
 				if (ProjectInfo.IsUEFNProject == false)
@@ -1720,7 +1720,7 @@ namespace UnrealGameSync
 			}
 
 			// if filtering by user, only show changes where the author contains the filter text
-			if( _authorsFilter.Any() )
+			if (_authorsFilter.Any())
 			{
 				// If none of the (potentially partial) username strings in the query are contained in the change's user, ignore this change
 				if (!_authorsFilter.Any(username => change.User.Contains(username, StringComparison.OrdinalIgnoreCase)))
@@ -2609,7 +2609,7 @@ namespace UnrealGameSync
 			{
 				return;
 			}
-			
+
 			if (e.Item == _expandItem && e.ColumnIndex == 0)
 			{
 				// Draw the expand item only once, centered in the full row
@@ -2617,7 +2617,7 @@ namespace UnrealGameSync
 				DrawExpandRow(e.Graphics, expandLayout);
 				return;
 			}
-			
+
 			ChangesRecord? change = (ChangesRecord?)e.Item.Tag;
 			if (change == null)
 			{
@@ -3435,11 +3435,11 @@ namespace UnrealGameSync
 				Color textColor = Color.White;
 
 				ApplicationThemeManager? manager = ProgramApplicationContext.GetThemeManager();
-				if ( manager != null && manager.Theme.UseDarkMode )
+				if (manager != null && manager.Theme.UseDarkMode)
 				{
 					textColor = ApplicationTheme.IsColorLight(badgeColor) ? Color.Black : Color.White;
 				}
-				
+
 				TextRenderer.DrawText(graphics, badgeText, _badgeFont, badgeRect, textColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
 			}
 		}
@@ -4248,14 +4248,14 @@ namespace UnrealGameSync
 						_logger.LogWarning("Maximum number of InfoMessage entries exceeded, found {MessageCount} messages but will only display {MaxMessages}", infoMessages.Length, maxInfoMessages);
 					}
 
-					foreach(string infoMessage in infoMessages.Take(Math.Min(infoMessages.Length, maxInfoMessages)))
+					foreach (string infoMessage in infoMessages.Take(Math.Min(infoMessages.Length, maxInfoMessages)))
 					{
 						ConfigObject infoMessageObj = new ConfigObject(infoMessage);
 
 						string? infoText = infoMessageObj.GetValue("Message");
 
 						if (String.IsNullOrEmpty(infoText) == false)
-						{						
+						{
 							StatusLine infoLine = CreateStatusLineFromMarkdown(infoText, applyDpiScalingToIcons: false);
 
 							string? infoTooltip = infoMessageObj.GetValue("Tooltip");
@@ -4914,6 +4914,12 @@ namespace UnrealGameSync
 		{
 			if (_contextMenuChange != null)
 			{
+				// Disable options that are not available for UEFn Projects
+				BuildListContextMenu_GenerateProjectFiles.Enabled = !ProjectInfo.IsUEFNProject;
+				BuildListContextMenu_Build.Enabled = !ProjectInfo.IsUEFNProject;
+				BuildListContextMenu_Rebuild.Enabled = !ProjectInfo.IsUEFNProject;
+				BuildListContextMenu_OpenVisualStudio.Enabled = !ProjectInfo.IsUEFNProject;
+
 				BuildListContextMenu_Sync.Image = s_hackToolStripMenuGutter;
 				BuildListContextMenu_Cancel.Image = s_hackToolStripMenuGutter;
 
@@ -6125,7 +6131,7 @@ namespace UnrealGameSync
 				{
 					WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.ScheduledBuild;
 
-					if ( ProjectInfo.IsUEFNProject == false )
+					if (ProjectInfo.IsUEFNProject == false)
 					{
 						options |= WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.GenerateProjectFiles | WorkspaceUpdateOptions.Build;
 					}
@@ -6355,7 +6361,7 @@ namespace UnrealGameSync
 					Dictionary<Guid, ConfigObject> projectBuildStepObjects = GetProjectBuildStepObjects(projectConfigFile);
 					List<BuildStep> userSteps = GetUserBuildSteps(projectBuildStepObjects);
 
-					Dictionary<string, ContextMenuStrip>  nameToMenu         = new Dictionary<string, ContextMenuStrip>(StringComparer.OrdinalIgnoreCase);
+					Dictionary<string, ContextMenuStrip> nameToMenu = new Dictionary<string, ContextMenuStrip>(StringComparer.OrdinalIgnoreCase);
 					Dictionary<string, ToolStripMenuItem> overflowNameToMenu = new Dictionary<string, ToolStripMenuItem>(StringComparer.OrdinalIgnoreCase);
 					foreach (BuildStep step in userSteps)
 					{
@@ -6369,7 +6375,7 @@ namespace UnrealGameSync
 							else
 							{
 								// At least one segment exists
-								string[] segments       = step.StatusPanelLink.Split('|');
+								string[] segments = step.StatusPanelLink.Split('|');
 								int lastSegmentStartIdx = step.StatusPanelLink.LastIndexOf('|');
 
 #pragma warning disable CA2000 // warning CA2000: Use recommended dispose pattern to ensure that object created by 'new ToolStripMenuItem(itemName)' is disposed on all paths. If possible, wrap the creation within a 'using' statement or a 'using' declaration. Otherwise, use a try-finally pattern, with a dedicated local variable declared before the try region and an unconditional Dispose invocation on non-null value in the 'finally' region, say 'x?.Dispose()'. If the object is explicitly disposed within the try region or the dispose ownership is transfered to another object or method, assign 'null' to the local variable just after such an operation to prevent double dispose in 'finally'.
@@ -6387,7 +6393,7 @@ namespace UnrealGameSync
 
 									// Walk the segments to find the parent menu, creating missing records along the way
 									string combinedSegmentKey = "";
-									for( int idx = 1; idx < segments.Length - 1; ++idx) // Skip the first segment since we know it's `More...`, and stop before the last segment since it's the name
+									for (int idx = 1; idx < segments.Length - 1; ++idx) // Skip the first segment since we know it's `More...`, and stop before the last segment since it's the name
 									{
 										combinedSegmentKey += segments[idx];
 										string segmentItemName = segments[idx].Replace("&", "&&", StringComparison.OrdinalIgnoreCase);
@@ -6398,7 +6404,7 @@ namespace UnrealGameSync
 											// Missing this segment
 											foundParentItem = new ToolStripMenuItem(segmentItemName);
 											overflowNameToMenu.Add(combinedSegmentKey, foundParentItem);
-											if(curParentItem != null)
+											if (curParentItem != null)
 											{
 												curParentItem.DropDownItems.Add(foundParentItem);
 											}
@@ -6664,11 +6670,11 @@ namespace UnrealGameSync
 		{
 			using SyncFilter filter = new SyncFilter(
 				_workspaceSettings,
-				GetSyncCategories(), 
-				_workspaceSettings.Preset, 
-				GetPresets(), 
+				GetSyncCategories(),
+				_workspaceSettings.Preset,
+				GetPresets(),
 				GetBaseContentPaths(),
-				_settings.Global.Filter, 
+				_settings.Global.Filter,
 				_workspaceSettings.Filter,
 				_perforceMonitor.LatestPerforceConfigSection(),
 				ProjectInfo.IsUEFNProject);
@@ -7378,7 +7384,7 @@ namespace UnrealGameSync
 			if (!String.IsNullOrWhiteSpace(_authorFilterText) && _authorFilterText != AuthorFilterPlaceholderText)
 			{
 				_authorsFilter.Clear();
-				_authorsFilter.AddAll( _authorFilterText.Split((char[])[';', '+'], StringSplitOptions.TrimEntries));
+				_authorsFilter.AddAll(_authorFilterText.Split((char[])[';', '+'], StringSplitOptions.TrimEntries));
 			}
 			else
 			{
@@ -7462,7 +7468,7 @@ namespace UnrealGameSync
 				return null;
 			}
 
-			using FileStream fs = new FileStream(newConfigFile.FullName, FileMode.Open,FileAccess.Read, FileShare.Read);
+			using FileStream fs = new FileStream(newConfigFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
 			List<string> lines = new List<string>();
 
 			using (StreamReader reader = new StreamReader(fs))
@@ -7594,7 +7600,7 @@ namespace UnrealGameSync
 
 			BuildListToolTip.BackColor = themeManager.Theme.InputBackgroundColor;
 			BuildListToolTip.ForeColor = themeManager.Theme.TextColor;
-			
+
 			UpdateSyncActionCheckboxes();
 		}
 	}
