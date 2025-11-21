@@ -7,28 +7,14 @@
 #include "/Engine/Private/GammaCorrectionCommon.ush"
 #include "/Engine/Private/PostProcessCommon.ush"
 
+#include "CompositeCommon.ush"
+
 // CIE 1931 D65 white point
 static const float3 XYZ_n = xyY_2_XYZ(float3(0.3127, 0.3290, 1.0));
 static const float ZeroEpsilon = 1.0e-6;
 static const float DeltaE_JND = 1.0;
 static const float Lstar_CIELUV = 100.0;
 static const float Lstar_CIELUV_Inv = 1.0 / Lstar_CIELUV;
-
-// Safe reciprocal
-float SafeRcp(float x)
-{
-	return x > 0.0 ? rcp(x) : 0.0;
-}
-
-float4 Unpremultiply(float4 InColor)
-{
-	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
-}
-
-float4 Premultiply(float4 InColor)
-{
-	return float4(InColor.xyz * InColor.w, InColor.w);
-}
 
 float LuminanceSRGB(float3 InColor)
 {

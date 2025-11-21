@@ -52,11 +52,15 @@ public:
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 public:
+	/** Color is divided by its alpha channel before processing, and multiplied again after. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	bool bUnpremult;
+
 	/** Color temperature settings. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (DisplayName = "Temperature"))
 	FCompositeTemperatureSettings TemperatureSettings;
 
-	/** Color grade settings. */
+	/** Color grading settings. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 };

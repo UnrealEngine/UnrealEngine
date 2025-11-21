@@ -4,6 +4,8 @@
 #include "/Engine/Private/TonemapCommon.ush"
 #include "/Engine/Private/ACES/ACESCommon.ush"
 
+#include "CompositeCommon.ush"
+
 static const float DefaultTemperature = 6500.0;
 static const float DefaultTint = 0.0;
 static const float Epsilon = 1e-8;
@@ -39,6 +41,7 @@ float4 Highlights_Gamma;
 float4 Highlights_Gain;
 float4 Highlights_Offset;
 
+uint bUnpremult;
 float ShadowsMax;
 float HighlightsMin;
 float HighlightsMax;
@@ -102,6 +105,11 @@ void MainPS(
     )
 {
     float4 LinearColor = InputTexture.Sample(InputSampler, InUVAndScreenPos.xy);
+	
+	if(bUnpremult)
+	{
+		LinearColor = Unpremultiply(LinearColor);
+	}
     
     BRANCH
 	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
@@ -113,5 +121,12 @@ void MainPS(
     
     ColorAP1.rgb = ColorCorrectAll(ColorAP1.rgb);
 
-    OutColor = mul(WorkingColorSpace.FromAP1, ColorAP1);
+	LinearColor = mul(WorkingColorSpace.FromAP1, ColorAP1);
+	
+	if(bUnpremult)
+	{
+		LinearColor = Premultiply(LinearColor);
+	}
+
+	OutColor = LinearColor;
 }
