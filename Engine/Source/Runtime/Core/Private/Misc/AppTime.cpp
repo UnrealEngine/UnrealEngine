@@ -28,9 +28,9 @@ CORE_API const FAppTime& FAppTime::Get()
 	{
 		return *TLSInstance;
 	}
-	else if (IsInSlateThread())
+	else if (IsInSlateThread() || IsInAsyncLoadingThread() || IsInParallelLoadingThread())
 	{
-		// @todo delta time refactor - ignore races with the slate thread for now
+		// @todo delta time refactor - ignore races with the slate thread and loading threads for now
 		return GameThreadInstance;
 	}
 	else
