@@ -54,7 +54,7 @@ namespace PCGGraph
 
 	static TAutoConsoleVariable<bool> CVarEnableWarningOnPinDestructiveChangesInPostLoad(
 		TEXT("pcg.Graph.EnableWarningOnPinDestructiveChangesInPostLoad"),
-		false,
+		true,
 		TEXT("Output warnings when destructive changes happens on PostLoad in UpdatePins."));
 }
 
