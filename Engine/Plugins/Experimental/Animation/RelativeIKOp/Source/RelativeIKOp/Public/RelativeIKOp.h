@@ -59,6 +59,8 @@ struct FDebugDrawBodyPair
 	bool bFullPos;
 	FVector PosB_A;
 	FVector PosA_B;
+
+	double Weight;
 };
 
 // Debug physics body info
@@ -118,6 +120,34 @@ struct FPinBoneSettings
 	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 };
 
+UENUM()
+enum class ERelativeIKFrameBoneConstraintType : uint8
+{
+	XYZ = 0,
+	Z = 1,
+	Default = XYZ,
+};
+
+struct FRelativeIKFrameBoneConstraint
+{
+	ERelativeIKFrameBoneConstraintType ConstraintType;
+	
+	double Weight;
+	FVector Offset;
+
+	FRelativeIKFrameBoneConstraint()
+	{
+		Reset();
+	}
+
+	void Reset()
+	{
+		ConstraintType = ERelativeIKFrameBoneConstraintType::Default;
+		Weight = 0.0;
+		Offset = FVector::ZeroVector;
+	}
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Settings"))
 struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 {
@@ -134,6 +164,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Physics body source -> target name mapping 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
+
+	// Maximum distance for which prop-floor info is baked
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
+	double FloorThreshold = 5.00;
 	
 	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Pinning", meta=(ReinitializeOnEdit))
@@ -141,11 +175,11 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Maximum distance for which body pair info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
-	double DistanceThreshold = 50.00;
+	double DistanceThreshold = 70.00;
 
 	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.01", ClampMax = "0.99"))
-	double DistHalfPointLambda = 0.5;
+	double DistHalfPointLambda = 0.15;
 
 	// DistHalfPointLambda*DistanceThreshold is the place where distance weight value be 0.5
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
@@ -349,17 +383,17 @@ private:
 	void UpdateTargetIKGoal(
 		TArray<FIKRigGoal>& OutIKGoals,
 		FName TargetBoneName,
-		double TargetWeight,
-		const FVector& TargetGoalLoc,
+		const FVector& TargetWeight,
+		const FVector& TargetGoalOffset,
 		const FTransform& InTargetBonePose);
 
 	void UpdatePropPinTransform(
 		FName SourceBoneName,
-		double TargetWeight,
-		const FVector& TargetPropLoc,
+		const FVector& TargetWeight,
+		const FVector& TargetPropOffset,
 		const FTransform& InTargetBonePose);
 
-	double ComputeTargetWeightedOffset(
+	FVector ComputeTargetWeightedOffset(
 		FVector& OutTargetOffset,
 		const TArray<int32>& EffectIndices,
 		const FVector& BoneLoc,
@@ -372,7 +406,7 @@ private:
 		const TArray<FName>& OutBones,
 		const TArray<int32>& EffectIndices);
 
-	double ComputeTargetWeightedOffsetRow(
+	FVector ComputeTargetWeightedOffsetRow(
 		Eigen::MatrixXd& OffsetMatrix,
 		int32 RowIdx,
 		const TArray<FName>& OutBones,
@@ -477,9 +511,8 @@ private:
 	TArray<FName> CacheSourceDomainBones;
 	TSet<FName> CacheBodyBones;
 	TArray<FName> CachePairEffectBoneNames;
-	TArray<double> FrameBoneWeights;
-	TArray<FVector> FrameBonePositions;
-	TArray<FVector> FrameBoneOffsets;
+	
+	TArray<FRelativeIKFrameBoneConstraint> FrameBoneConstraints;
 
 	// Cache skel and IK goal info
 	TArray<FTransform> CacheSourceBoneInitTfm;

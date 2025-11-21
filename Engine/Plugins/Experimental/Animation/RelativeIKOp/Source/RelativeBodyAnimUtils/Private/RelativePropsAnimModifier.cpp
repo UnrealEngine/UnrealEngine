@@ -319,12 +319,13 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 					}
 					if (bPropsFloorInfoBaking)
 					{
+						FTransform3f PropOffsetTfm(BakedAnimNotifyInfo->OffsetTransformsForBones[PropsAttachBones[PropsIdx]]);
 						int32 Offset = SampleIndex * BakedAnimNotifyInfo->PropsPairs.Num() + Count * 2;
 						int32 LowestVertexIndex = FindLowestIndex(PropsVLocations[PropsIdx]);
 						int32 HighestVertexIndex=FindHighestIndex(PropsVLocations[PropsIdx]);
 
-						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = PositionVertexBuffer.VertexPosition(LowestVertexIndex);
-						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = PositionVertexBuffer.VertexPosition(HighestVertexIndex);
+						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = PropOffsetTfm.TransformPosition(PositionVertexBuffer.VertexPosition(LowestVertexIndex));
+						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = PropOffsetTfm.TransformPosition(PositionVertexBuffer.VertexPosition(HighestVertexIndex));
 
 						Count++;
 					}
