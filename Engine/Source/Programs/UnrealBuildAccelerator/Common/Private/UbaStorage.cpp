@@ -83,6 +83,8 @@ namespace uba
 		{
 			if (!mappedMem)
 				return;
+			if (allocator.IsExternalMapping(handle))
+				allocator.UnmapExternalMapping(handle, mappedMem, mapSize);
 			view.Reset();
 		}
 

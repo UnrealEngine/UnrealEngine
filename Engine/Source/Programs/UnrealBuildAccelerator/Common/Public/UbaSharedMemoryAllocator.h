@@ -60,6 +60,8 @@ namespace uba
 
 		// This is really ugly. But very contained for virtual file mappings
 		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file);
+		bool IsExternalMapping(SharedMemoryHandle handle);
+		void UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size);
 
 	private:
 		struct InternalHandle;

@@ -368,6 +368,7 @@ namespace uba
 			// .. but only used in very special situations
 			FileMappingHandle file = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
 			u8* mem = MapViewOfFile(m_logger, file, FILE_MAP_READ, offset, size);
+			UBA_ASSERT(mem);
 			view.ReferenceExternalMemory(mem, size);
 			return true;
 		}
@@ -559,6 +560,18 @@ namespace uba
 		SharedMemoryHandle h;
 		h.internalHandle = 0x8000'0000'0000'0000 + file.ToU64();
 		return h;
+	}
+
+	bool SharedMemoryAllocator::IsExternalMapping(SharedMemoryHandle handle)
+	{
+		return (handle.internalHandle & 0x8000'0000'0000'0000) != 0;
+	}
+
+	void SharedMemoryAllocator::UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size)
+	{
+		UBA_ASSERT((handle.internalHandle & 0x8000'0000'0000'0000) != 0);
+		bool res = UnmapViewOfFile(m_logger, memory, size, TC("ExternalMapping"));
+		UBA_ASSERT(res); (void)res;
 	}
 
 	SharedMemoryAllocator::InternalHandle& SharedMemoryAllocator::GetHandle(SharedMemoryHandle h)
