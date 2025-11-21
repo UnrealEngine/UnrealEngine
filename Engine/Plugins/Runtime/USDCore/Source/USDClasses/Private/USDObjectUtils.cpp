@@ -205,7 +205,7 @@ UUsdAssetUserData* UsdUnreal::ObjectUtils::GetOrCreateAssetUserData(UObject* Obj
 		// For now we're expecting objects to only have one instance of UUsdAssetUserData
 		ensure(!AssetUserDataInterface->HasAssetUserDataOfClass(UUsdAssetUserData::StaticClass()));
 
-		AssetUserData = NewObject<UUsdAssetUserData>(Object, Class, TEXT("UsdAssetUserData"));
+		AssetUserData = NewObject<UUsdAssetUserData>(Object, Class, TEXT("UsdAssetUserData"), RF_Public);
 		AssetUserDataInterface->AddAssetUserData(AssetUserData);
 	}
 
