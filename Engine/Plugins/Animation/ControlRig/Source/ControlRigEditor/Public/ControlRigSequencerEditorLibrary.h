@@ -25,6 +25,7 @@
 
 #define UE_API CONTROLRIGEDITOR_API
 
+struct FRigControlElement;
 class ULevelSequence;
 class UTickableConstraint;
 class UTickableTransformConstraint;
@@ -70,6 +71,24 @@ enum class EAnimToolBlendOperation : uint8
 	BlendRelative,
 	BlendToEase,
 	SmoothRough,
+};
+
+
+USTRUCT(BlueprintType)
+struct FArrayOfRigControlValues
+{
+	GENERATED_BODY()
+
+	//Name of the Control
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	FName ControlName;
+
+	//Array of control rig values, will correspond usually to a frame value
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	TArray<FRigControlValue> Values;
+
+	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::GetControlValues
+	FRigControlElement* CachedElement = nullptr;
 };
 
 /**
@@ -394,6 +413,21 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static void SetInteraction(bool bIsInteracting);
+
+	/**
+	* Get an array per frame of specified control rig values for the specified control names. Use URigHierarchy::Get*FromControlValue functions to convert these
+	* FRigControlValue to Bool,Rotator,EulerTransform, etc..
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param ControlNames Names of the Control
+	* @param Frames Times to get the values
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns an array per control containing control values for each frame. Note that that lhe length of this array may not be equal to the length of the Control Names array
+	* if there are invalid ControlNames
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API TArray<FArrayOfRigControlValues> GetControlValues(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, 
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 	
 	/**
 	* Get ControlRig Control's World Transform at a specific time
@@ -1139,6 +1173,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void SetControlsMask(UMovieSceneSection* InSection, const TArray<FName>& ControlNames, bool bVisible);
 
+	/**
+	* Key Controls On Section at the current frame
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void KeyControls(UMovieSceneSection* InSection, const TArray<FName>& ControlNames);
+
+	/**
+	* Key Controls On Section at the specified frame
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void KeyControlsAtFrames(UMovieSceneSection* InSection, const TArray<FName>& ControlNames , const TArray<FFrameNumber>& AtTimes, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
 	/** Shows all of the controls for the given section */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void ShowAllControls(UMovieSceneSection* InSection);
@@ -1149,11 +1195,11 @@ public:
 
 	/** Set Control Rig priority order */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
-	static UE_API void SetControlRigPriorityOrder(UMovieSceneTrack* InSection,int32 PriorityOrder);
+	static UE_API void SetControlRigPriorityOrder(UMovieSceneTrack* InTrack,int32 PriorityOrder);
 
 	/** Get Control Rig prirority order */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
-	static UE_API int32 GetControlRigPriorityOrder(UMovieSceneTrack* InSection);
+	static UE_API int32 GetControlRigPriorityOrder(UMovieSceneTrack* InTrack);
 
 	/**	Whether or not the control rig is an FK Control Rig.
 	@param InControlRig Rig to test to see if FK Control Rig

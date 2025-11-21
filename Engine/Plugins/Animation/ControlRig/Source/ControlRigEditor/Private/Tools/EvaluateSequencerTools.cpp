@@ -834,7 +834,8 @@ namespace AIE
 			const int32 ChannelIndex = pChannelIndex->ChannelIndex;
 			switch (ControlElement->Settings.ControlType)
 			{
-
+			case ERigControlType::Bool:
+			case ERigControlType::Integer:
 			case ERigControlType::Float:
 			case ERigControlType::ScaleFloat:
 			{

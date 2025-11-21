@@ -3281,11 +3281,13 @@ TArray<TPair<FFrameNumber, double>>& PercentageDifferences)
 	}
 }
 
-template<typename ChannelType>
+template<typename ChannelType, typename ValueType>
 void AdjustmentBlend(UMovieSceneSection* Section, TArrayView<ChannelType*>& BaseChannels, 
 	TArrayView<ChannelType*>& LayerChannels,ISequencer* InSequencer)
 {
 	using namespace UE::AIE;
+	using namespace UE::MovieScene;
+
 	if (BaseChannels.Num() != LayerChannels.Num())
 	{
 		return;
@@ -3318,7 +3320,8 @@ void AdjustmentBlend(UMovieSceneSection* Section, TArrayView<ChannelType*>& Base
 				const double ValueDelta = (TotalPoseLayerChange / 100.0) * TimeValue.Value;
 				const double CurrentValue = (KeyInterval.EndValue > KeyInterval.StartValue) ?
 					PreviousValue + ValueDelta : PreviousValue - ValueDelta;
-				AddKeyToChannel(LayerChannel, DefaultInterpolation, TimeValue.Key, CurrentValue);
+				ValueType ValueTypeValue(CurrentValue);
+				AddKeyToChannel(LayerChannel, TimeValue.Key, ValueTypeValue, DefaultInterpolation);
 				PreviousValue = CurrentValue;
 			}
 		}
@@ -3871,11 +3874,11 @@ bool UAnimLayers::AdjustmentBlendLayers(ISequencer* InSequencer, int32 LayerInde
 
 								if (BaseDoubleChannels.Num() > 0)
 								{
-									AdjustmentBlend<FMovieSceneDoubleChannel>(SectionItem.Section.Get(), BaseDoubleChannels, LayerDoubleChannels, InSequencer);
+									AdjustmentBlend<FMovieSceneDoubleChannel, FMovieSceneDoubleValue>(SectionItem.Section.Get(), BaseDoubleChannels, LayerDoubleChannels, InSequencer);
 								}
 								else if (BaseFloatChannels.Num() > 0)
 								{
-									AdjustmentBlend<FMovieSceneFloatChannel>(SectionItem.Section.Get(), BaseFloatChannels, LayerFloatChannels, InSequencer);
+									AdjustmentBlend<FMovieSceneFloatChannel, FMovieSceneFloatValue>(SectionItem.Section.Get(), BaseFloatChannels, LayerFloatChannels, InSequencer);
 								}
 							}
 						}
