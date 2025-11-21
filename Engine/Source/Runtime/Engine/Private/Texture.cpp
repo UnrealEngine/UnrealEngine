@@ -545,8 +545,6 @@ void UTexture::BlockOnAnyAsyncBuild()
 	{
 		FTextureCompilingManager::Get().FinishCompilation({this});
 	}
-
-	check( ! IsDefaultTexture() ); // this is always true even in failure/error cases
 }
 
 bool UTexture::Modify(bool bAlwaysMarkDirty)
