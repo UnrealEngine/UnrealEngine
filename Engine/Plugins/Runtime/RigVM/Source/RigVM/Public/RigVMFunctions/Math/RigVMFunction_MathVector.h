@@ -550,7 +550,7 @@ struct FRigVMFunction_MathVectorNotEquals : public FRigVMFunction_MathVectorBase
 };
 
 /**
- * Returns true if the value is nearly zero
+ * Returns true if each component of the value is within a tolerance of zero
  */
 USTRUCT(meta=(DisplayName="Is Nearly Zero", TemplateName="IsNearlyZero", Keywords="AlmostZero,0"))
 struct FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorBase
@@ -571,17 +571,17 @@ struct FRigVMFunction_MathVectorIsNearlyZero : public FRigVMFunction_MathVectorB
 	UPROPERTY(meta=(Input))
 	FVector Value;
 
-	// The tolerance to use when comparing with zero
+	// The tolerance to use when comparing each component with zero
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
-	// True if the input vector almost zero given the tolerance
+	// True if the input vector is within Tolerance of zero in each component
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
 
 /**
- * Returns true if value A is almost equal to B
+ * Returns true if value A is within a tolerance (in each component) of B
  */
 USTRUCT(meta=(DisplayName="Is Nearly Equal", TemplateName="IsNearlyEqual", Keywords="AlmostEqual,=="))
 struct FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVectorBase
@@ -610,7 +610,7 @@ struct FRigVMFunction_MathVectorIsNearlyEqual : public FRigVMFunction_MathVector
 	UPROPERTY(meta=(Input))
 	float Tolerance;
 
-	// True if value A is almost equal to B given the tolerance
+	// True if every component of A is within Tolerance of the corresponding component of B
 	UPROPERTY(meta=(Output))
 	bool Result;
 };
