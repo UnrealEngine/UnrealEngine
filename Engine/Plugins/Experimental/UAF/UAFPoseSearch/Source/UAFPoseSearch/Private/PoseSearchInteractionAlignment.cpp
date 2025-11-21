@@ -21,10 +21,9 @@ void FEvaluationNotify_PoseSearchInteractionAlignment::Update(UE::UAF::FEvaluati
 {
 	using namespace UE::Anim;
 	using namespace UE::PoseSearch;
+	using namespace UE::UAF;
 
-	UNotifyState_PoseSearchInteractionAlignment* PoseSearchInteractionAlignment = CastChecked<UNotifyState_PoseSearchInteractionAlignment>(AnimNotify);
-
-	if (const TUniquePtr<UE::UAF::FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<UE::UAF::FKeyframeState>>(UE::UAF::KEYFRAME_STACK_NAME, 0))
+	if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{
 		const UObject* AnimContext = InstanceData.HostObject;
 
@@ -72,11 +71,8 @@ void FEvaluationNotify_PoseSearchInteractionAlignment::Update(UE::UAF::FEvaluati
 				const FTransform RootMotion = WarpCurrent.GetRelativeTransform(ContextTransform);
 				RootMotionProvider->OverrideRootMotion(RootMotion, Keyframe->Get()->Attributes);
 
-				//UE_VLOG_SPHERE(AnimContext, "MMIAlignment", Display, WarpStart.GetLocation(), 0, FColor::Red, TEXT(""));
 				UE_VLOG_SEGMENT(AnimContext, "MMIAlignment", Display, WarpStart.GetLocation(), WarpStart.GetLocation() + WarpStart.GetRotation().RotateVector(FVector::XAxisVector) * 30.f, FColor::Red, TEXT(""));
-				//UE_VLOG_SPHERE(AnimContext, "MMIAlignment", Display, WarpCurrent.GetLocation(), 0, FColor::Green, TEXT(""));
 				UE_VLOG_SEGMENT(AnimContext, "MMIAlignment", Display, WarpCurrent.GetLocation(), WarpCurrent.GetLocation() + WarpCurrent.GetRotation().RotateVector(FVector::XAxisVector) * 30.f, FColor::Green, TEXT(""));
-				//UE_VLOG_SPHERE(AnimContext, "MMIAlignment", Display, WarpEnd.GetLocation(), 0, FColor::Blue, TEXT(""));
 				UE_VLOG_SEGMENT(AnimContext, "MMIAlignment", Display, WarpEnd.GetLocation(), WarpEnd.GetLocation() + WarpEnd.GetRotation().RotateVector(FVector::XAxisVector) * 30.f, FColor::Blue, TEXT(""));
 			}
 		}
@@ -84,10 +80,4 @@ void FEvaluationNotify_PoseSearchInteractionAlignment::Update(UE::UAF::FEvaluati
 
 	WarpCurrentTime += InstanceData.DeltaTime;
 	bFirstFrame = false;
-}
-
-void FEvaluationNotify_PoseSearchInteractionAlignment::End(UE::UAF::FEvaluationNotifiesTrait::FInstanceData& InstanceData)
-{
-	static int End = 0;
-	End++;
 }
