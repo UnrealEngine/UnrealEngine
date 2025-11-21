@@ -12431,7 +12431,10 @@ private:
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Qualifier (%s:) cannot be used when an identifier already has a context.", _SuperName.AsCString()));
             }
-            else if (const CNominalType* QualifierNominalType = GetQualifierNominalType(VstNode, Qualifier); QualifierNominalType && !IsOkQualifier(QualifierNominalType, ContextNormalValueType))
+            else if (const CNominalType* QualifierNominalType = GetQualifierNominalType(VstNode, Qualifier); 
+                QualifierNominalType && 
+                QualifierNominalType->GetNormalType().GetKind() != ETypeKind::Module &&
+                !IsOkQualifier(QualifierNominalType, ContextNormalValueType))
             {
                 AppendGlitch(
                     VstNode,
