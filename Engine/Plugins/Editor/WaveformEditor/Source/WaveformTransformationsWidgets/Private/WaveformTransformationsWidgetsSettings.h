@@ -35,6 +35,7 @@ public:
 	virtual FText GetSectionText() const override;
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditUndo() override;
 	//~ End UDeveloperSettings interface
 
 	static FOnWaveformTransformationsWidgetsSettingsChanged& OnSettingChanged();

@@ -21,7 +21,17 @@ FWaveformTransformationMarkerRenderer::FWaveformTransformationMarkerRenderer()
 	check(Settings);
 	OnSettingChangedDelegateHandle = Settings->OnSettingChanged().AddLambda([this](const FName& PropertyName, const UWaveformTransformationsWidgetsSettings* Settings)
 		{
-			check(Settings)
+			check(Settings);
+
+			if (PropertyName.IsNone())
+			{
+				MarkerColor = Settings->MarkerColor;
+				SetLoopColors(Settings->LoopColors);
+				LabelTextColor = Settings->LabelTextColor;
+				LabelFontSize = Settings->LabelFontSize;
+
+				return;
+			}
 
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(UWaveformTransformationsWidgetsSettings, MarkerColor))
 			{
