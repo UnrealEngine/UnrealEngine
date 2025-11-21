@@ -66,7 +66,7 @@ namespace uba
 
 	bool IsMemoryHandle(const tchar* name);
 	bool IsFreeableMemoryHandle(const tchar* name);
-	void GetMappingHandleAndOffset(const wchar_t* str, u64& outHandle, u64& outOffset);
+	void GetMappingHandleAndOffset(const tchar* str, u64& outHandle, u64& outOffset);
 	inline constexpr tchar MemoryHandleChar = '^';
 	inline constexpr tchar FreeableMemoryHandleChar = '>';
 	inline constexpr tchar WrittenMemoryHandleChar = ':';
