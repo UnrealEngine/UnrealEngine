@@ -415,7 +415,8 @@ private:
 	void								TryEnterTickLoop();
 	void								TickLoop();
 	bool								Tick();
-	FIoStatus							TickMountRequest(FMountRequest& MountRequest);
+	void								EnqueueMountRequest(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&& OnCompleted);
+	FIoStatus							ProcessMountRequest(FMountRequest& MountRequest);
 	void								CompleteMountRequest(FMountRequest& MountRequest, FOnDemandMountResult&& MountResult);
 	void								OnEncryptionKeyAdded(const FGuid& Id, const FAES::FAESKey& Key);
 	void								OnHostGroupRegistered(const FName& HostGroup);
