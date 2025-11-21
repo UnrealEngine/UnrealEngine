@@ -270,7 +270,7 @@ namespace Gauntlet
 									Node.AddTestEvent(new UnrealTestEvent(EventSeverity.Error, "Test Failed to Start", new List<string> { ex.Message }));
 									PendingTests[i] = null;
 									NodeInfo.TimeSetupBegan = NodeInfo.TimeSetupEnded = NodeInfo.TimeTestEnded = DateTime.Now;
-									Horde.ReportInvalidatingIssue("FailedToStart", "The test encountered a failure on startup.");
+									Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.FailedToStart, "The test encountered a failure on startup.");
 									NodeInfo.Result = TestExecutionInfo.ExecutionResult.Interrupted;
 									CompletedTests.Add(NodeInfo);
 								}
@@ -309,7 +309,7 @@ namespace Gauntlet
 										PendingTests[i] = null;
 										NodeInfo.TimeSetupBegan = NodeInfo.TimeSetupEnded = NodeInfo.TimeTestEnded = DateTime.Now;
 										NodeInfo.Result = TestExecutionInfo.ExecutionResult.NotStarted;
-										Horde.ReportInvalidatingIssue("NotEnoughDevices", "The test was unable to secure enough devices to run.");
+										Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDevices, "The test was unable to secure enough devices to run.");
 										CompletedTests.Add(NodeInfo);
 									}
 								}

@@ -386,7 +386,7 @@ namespace Gauntlet
 	/// Delegate to fire when a process exits unexpectedly.
 	/// We pass in the Role Instance instead of the Role so we can get all of the instantiated data.
 	/// </summary>
-	public delegate void UnexpectedProcessExitDelegate(UnrealSessionInstance.RoleInstance InRole);
+	public delegate void OnTryToRestoreProcessDelegate(UnrealSessionInstance.RoleInstance InRole);
 
 	/// <summary>
 	/// This class represents a process-role in a test and defines the type, command line,
@@ -542,9 +542,9 @@ namespace Gauntlet
 		public bool RespawnProcessOnUnexpectedExit { get; set; }
 
 		/// <summary>
-		/// What to do if this role exits unexpectedly.
+		/// What to do if this role exits unexpectedly and we try to restore it
 		/// </summary>
-		public UnexpectedProcessExitDelegate OnProcessExitedUnexpectedly;
+		public OnTryToRestoreProcessDelegate OnTryToRestoreProcess;
 
 	}
 

@@ -120,7 +120,7 @@ namespace Gauntlet
 			if (ParseParam("forcestepfail"))
 			{
 				string ErrorMessage = "-forcestepfail specified on commandline.";
-				Horde.ReportInvalidatingIssue("TestCategory", ErrorMessage);
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.TestStepMessage, ErrorMessage);
 				throw new AutomationException(ErrorMessage);
 			}
 			if (ParseParam("log"))
@@ -142,14 +142,14 @@ namespace Gauntlet
 			if (string.IsNullOrEmpty(ContextOptions.Build))
 			{
 				string ErrorMessage = "No build specified. Use -build=p:\\path\\to\\build";
-				Horde.ReportInvalidatingIssue("BuildNotSpecified", ErrorMessage);
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.BuildNotSpecified, ErrorMessage);
 				throw new AutomationException(ErrorMessage);
 			}
 
 			if (typeof(UnrealBuildSource).IsAssignableFrom(ContextOptions.BuildSourceType) == false)
 			{
 				string ErrorMessage = "Provided BuildSource type does not inherit from UnrealBuildSource";
-				Horde.ReportInvalidatingIssue("InvalidBuildSource", ErrorMessage);
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidBuildSource, ErrorMessage);
 				throw new AutomationException(ErrorMessage);
 			}
 
@@ -435,7 +435,7 @@ namespace Gauntlet
 				if (!Enum.TryParse<EPerfSpec>(PerfSpecArg, true, out PerfSpec))
 				{
 					string ErrorMessage = string.Format("Unable to convert perfspec '{0}' into an EPerfSpec", PerfSpec);
-					Horde.ReportInvalidatingIssue("InvalidPerfSpec", ErrorMessage);
+					Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidPerfSpec, ErrorMessage);
 					throw new AutomationException(ErrorMessage);
 				}
 

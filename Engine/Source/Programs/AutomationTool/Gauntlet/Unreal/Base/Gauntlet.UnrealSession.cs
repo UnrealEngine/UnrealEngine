@@ -176,7 +176,7 @@ namespace Gauntlet
 		/// <summary>
 		/// What to do if this role exits unexpectedly.
 		/// </summary>
-		public UnexpectedProcessExitDelegate OnProcessExitedUnexpectedly;
+		public OnTryToRestoreProcessDelegate OnTryToRestoreProcess;
 
 		/// <summary>
 		/// Is this role Null?
@@ -740,7 +740,7 @@ namespace Gauntlet
 			if (!CheckRolesArePossible(ref ValidationIssues))
 			{
 				ValidationIssues.ForEach(S => Log.Error(KnownLogEvents.Gauntlet_BuildDropEvent, S));
-				Horde.ReportInvalidatingIssue("BuildNotFound", "The test was unable to find the necessary executables.");
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.BuildNotFound, "The test was unable to find the necessary executables.");
 				throw new AutomationException("One or more issues occurred when validating build {0} against requested roles", InSource.BuildName);
 			}
 
@@ -905,7 +905,7 @@ namespace Gauntlet
 						return null;
 					}
 					// If device reservation fails, the device pool cannot support this launch.
-					Horde.ReportInvalidatingIssue("NotEnoughDevices", "The test was unable to secure enough devices to run.");
+					Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDevices, "The test was unable to secure enough devices to run.");
 					throw new AutomationException("Failed to acquire all devices for launch. See above for details.");
 				}
 
@@ -1525,6 +1525,7 @@ namespace Gauntlet
 							string ErrorMessage = string.Format("Encountered error setting up device {0} for role {1}. {2}", Device, Role, Ex);
 							if (ErrorMessage.Contains("not enough space") && Device.Platform == BuildHostPlatform.Current.Platform)
 							{
+								Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDriveSpace, ErrorMessage);
 								Log.Error(ErrorMessage);
 								// If on desktop platform, we are not retrying.
 								// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
@@ -1578,7 +1579,7 @@ namespace Gauntlet
 
 					if (SessionRetries == 0)
 					{
-						Horde.ReportInvalidatingIssue("ApplicationInstallFailed", "Unable to install application for session.");
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidPerfSpec, "Unable to install application for session.");
 						throw new AutomationException("Unable to install application for session.");
 					}
 
@@ -1848,12 +1849,16 @@ namespace Gauntlet
 					{
 						// If on desktop platform, we are not retrying.
 						// It is unlikely that space is going to be made and InstallBuildParallel has marked the build path as problematic.
+
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.NotEnoughDriveSpace, Message);
 						Log.Error(EventType, Message);
 						throw;
 					}
 					else if (IsOverlayException(Ex))
 					{
 						// Errors with Overlay executables are caused by missing files or improper setup, inform user and exit early
+
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.OverlayException, Message);
 						Log.Error(EventType, "Device {DeviceName} {Message}", Device.Name, Message);
 						throw;
 					}

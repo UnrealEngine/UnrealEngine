@@ -149,7 +149,7 @@ namespace Gauntlet
 					Console.CancelKeyPress += new ConsoleCancelEventHandler((obj, args) =>
 					{
 						CancelSignalled = true;
-
+						Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.TestCancelled, "Test was manually cancelled");
 						// fire all abort handlers
 						foreach (var Handler in AbortHandlers)
 						{

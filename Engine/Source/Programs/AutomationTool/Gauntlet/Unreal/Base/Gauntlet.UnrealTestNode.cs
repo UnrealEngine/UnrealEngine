@@ -644,7 +644,10 @@ namespace Gauntlet
 				{
 					return false;
 				}
-				RoleInstance.Role.OnProcessExitedUnexpectedly.Invoke(RoleInstance);
+				if (RoleInstance.Role.OnTryToRestoreProcess != null)
+				{
+					RoleInstance.Role.OnTryToRestoreProcess.Invoke(RoleInstance);
+				}
 				IAppInstall DesiredInstall = UnrealApp.RolesToInstalls[RoleInstance.Role];
 				UnrealApp.SessionInstance.RecoverProcessForRole(RoleInstance.Role, DesiredInstall);
 			}
@@ -709,6 +712,7 @@ namespace Gauntlet
 
 			if (Config == null)
 			{
+				Horde.ReportInvalidatingIssue(Horde.GauntletHordeStepMessage.InvalidConfig, "Null config returned for this test.");
 				throw new AutomationException("Test {0} returned null config!", this);
 			}
 
@@ -784,7 +788,7 @@ namespace Gauntlet
 					SessionRole.SkipCleanDeviceArtifacts = TestRole.SkipCleanDeviceArtifacts;
 					SessionRole.ArchiveDevArtifacts = TestRole.ArchiveDevArtifacts;
 					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
-					SessionRole.OnProcessExitedUnexpectedly = TestRole.OnProcessExitedUnexpectedly;
+					SessionRole.OnTryToRestoreProcess = TestRole.OnTryToRestoreProcess;
 
 					Log.Verbose("Created SessionRole {Role} from RoleContext {Context} (RoleType={Type})", SessionRole, RoleContext, TypesToRoles.Key);
 
@@ -833,7 +837,7 @@ namespace Gauntlet
 					SessionRole.CompressScreenshots = TestRole.CompressScreenshots;
 					SessionRole.CreateGifFromScreenshots = TestRole.CreateGifFromScreenshots;
 					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
-					SessionRole.OnProcessExitedUnexpectedly = TestRole.OnProcessExitedUnexpectedly;
+					SessionRole.OnTryToRestoreProcess = TestRole.OnTryToRestoreProcess;
 					SessionRoles.Add(SessionRole);
 				}
 			}
@@ -1302,6 +1306,7 @@ namespace Gauntlet
 			{
 				if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut))
 				{
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
 					SetTestResult(TestResult.TimedOut);
 				}
 				else
@@ -2316,6 +2321,8 @@ namespace Gauntlet
 				double SecondsSinceSessionStart = DateTime.Now.Subtract(SessionStartTime).TotalSeconds;
 				if (SecondsSinceSessionStart > HeartbeatOptions.TimeoutBeforeFirstActiveHeartbeat)
 				{
+
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.HeartbeatTimeout);
 					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Time} seconds have passed without detecting the first active Gauntlet heartbeat.", HeartbeatOptions.TimeoutBeforeFirstActiveHeartbeat);
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.TimedOut);
@@ -2328,6 +2335,7 @@ namespace Gauntlet
 				double SecondsSinceLastActiveHeartbeat = DateTime.Now.Subtract(LastActiveHeartbeatTime).TotalSeconds;
 				if (SecondsSinceLastActiveHeartbeat > HeartbeatOptions.TimeoutBetweenActiveHeartbeats)
 				{
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.HeartbeatTimeout);
 					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Time} seconds have passed without detecting any active Gauntlet heartbeats.", HeartbeatOptions.TimeoutBetweenActiveHeartbeats);
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.TimedOut);
@@ -2340,6 +2348,7 @@ namespace Gauntlet
 				double SecondsSinceLastHeartbeat = DateTime.Now.Subtract(LastHeartbeatTime).TotalSeconds;
 				if (SecondsSinceLastHeartbeat > HeartbeatOptions.TimeoutBetweenAnyHeartbeats)
 				{
+					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.HeartbeatTimeout);
 					Log.Error(KnownLogEvents.Gauntlet_TestEvent, "{Time} seconds have passed without detecting any Gauntlet heartbeats.", HeartbeatOptions.TimeoutBetweenAnyHeartbeats);
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.TimedOut);

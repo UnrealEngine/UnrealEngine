@@ -47,6 +47,64 @@ namespace Gauntlet
 			Error
 		}
 
+		public class HordeStepMessage
+		{
+			public JobStepMessageLevels Severity { get; private set; }
+			public string Message { get; private set; }
+			public HordeStepMessage(string InMessage, JobStepMessageLevels InSeverity)
+			{
+				Message = InMessage;
+				Severity = InSeverity;
+			}
+		}
+		
+
+		public partial class GauntletHordeStepMessage
+		{
+			public static HordeStepMessage TestStepMessage = new HordeStepMessage("TestCategory", JobStepMessageLevels.Error);
+
+			// Failures unrelated to game functionality
+			public static HordeStepMessage CannotAccessBuild = new HordeStepMessage("CannotAccessBuild", JobStepMessageLevels.Error);
+			public static HordeStepMessage NotEnoughDriveSpace = new HordeStepMessage("NotEnoughDriveSpace", JobStepMessageLevels.Error);
+			public static HordeStepMessage InvalidBuildSource = new HordeStepMessage("InvalidBuildSource", JobStepMessageLevels.Error);
+			public static HordeStepMessage InvalidPerfSpec = new HordeStepMessage("InvalidPerfSpec", JobStepMessageLevels.Error);
+			public static HordeStepMessage InstallationFailed = new HordeStepMessage("InstallationFailed", JobStepMessageLevels.Error);
+			public static HordeStepMessage InvalidConfig = new HordeStepMessage("InvalidConfig", JobStepMessageLevels.Error);
+			public static HordeStepMessage NotEnoughDevices = new HordeStepMessage("NotEnoughDevices", JobStepMessageLevels.Error);
+			public static HordeStepMessage BuildNotFound = new HordeStepMessage("BuildNotFound", JobStepMessageLevels.Error);
+			public static HordeStepMessage BuildNotSpecified = new HordeStepMessage("BuildNotSpecified", JobStepMessageLevels.Error);
+			public static HordeStepMessage FailedToStart = new HordeStepMessage("FailedToStart", JobStepMessageLevels.Error);
+			public static HordeStepMessage InvalidBackend = new HordeStepMessage("InvalidBackend", JobStepMessageLevels.Error);
+			public static HordeStepMessage WrongAccountUsed = new HordeStepMessage("WrongAccountUsed", JobStepMessageLevels.Error);
+			public static HordeStepMessage TestCancelled = new HordeStepMessage("TestCancelled", JobStepMessageLevels.Error);
+
+			// Failures related to game/service functionality
+			public static HordeStepMessage LoginFailed = new HordeStepMessage("LoginFailed", JobStepMessageLevels.Error);
+			public static HordeStepMessage MatchmakingFailed = new HordeStepMessage("MatchmakingFailed", JobStepMessageLevels.Error);
+			public static HordeStepMessage TestTimeoutExceeded = new HordeStepMessage("TestTimeoutExceeded", JobStepMessageLevels.Error);
+			public static HordeStepMessage HeartbeatTimeout = new HordeStepMessage("HeartbeatTimeout", JobStepMessageLevels.Error);
+			public static HordeStepMessage OverlayException = new HordeStepMessage("OverlayException", JobStepMessageLevels.Error);
+			public static HordeStepMessage TestCasesFailed = new HordeStepMessage("TestCasesFailed", JobStepMessageLevels.Error);
+			public static HordeStepMessage MissingArtifacts = new HordeStepMessage("MissingArtifacts", JobStepMessageLevels.Error);
+			public static HordeStepMessage UnacceptablePerf = new HordeStepMessage("UnacceptablePerf", JobStepMessageLevels.Error);
+			public static HordeStepMessage UnacceptableMem = new HordeStepMessage("UnacceptableMem", JobStepMessageLevels.Error);
+			public static HordeStepMessage HardwareFailure = new HordeStepMessage("HardwareFailure", JobStepMessageLevels.Error);
+			public static HordeStepMessage ServerCrashDetected = new HordeStepMessage("ServerCrashDetected", JobStepMessageLevels.Error);
+			public static HordeStepMessage ClientCrashDetected = new HordeStepMessage("ClientCrashDetected", JobStepMessageLevels.Error);
+			public static HordeStepMessage EditorCrashDetected = new HordeStepMessage("EditorCrashDetected", JobStepMessageLevels.Error);
+
+			// Warning states for if things are getting close to bad
+			public static HordeStepMessage TestWarningsDetected = new HordeStepMessage("TestWarningsDetected", JobStepMessageLevels.Warning);
+			public static HordeStepMessage PerfWarningsDetected = new HordeStepMessage("PerfWarningsDetected", JobStepMessageLevels.Warning);
+			public static HordeStepMessage MemWarningsDetected = new HordeStepMessage("MemWarningsDetected", JobStepMessageLevels.Warning);
+			public static HordeStepMessage ReplayGettingStale = new HordeStepMessage("ReplayGettingStale", JobStepMessageLevels.Warning);
+			public static HordeStepMessage ImproperRpcCallDetected = new HordeStepMessage("ImproperRpcCallDetected", JobStepMessageLevels.Warning);
+
+			// Success states
+			public static HordeStepMessage TestSucceeded = new HordeStepMessage("TestSucceeded", JobStepMessageLevels.Info);
+			public static HordeStepMessage TestDataGenerated = new HordeStepMessage("TestDataGenerated", JobStepMessageLevels.Info);
+
+		}
 
 #nullable enable
 		private static string? curStepMessage { get; set; } = null;
@@ -59,12 +117,11 @@ namespace Gauntlet
 		/// Good message example "TestTimedOut", or "IslandNotFound", or "LoginFailed"
 		/// Bad message example "This test timed out after 3 hours", "7 of 8 islands found"
 		/// </summary>
-		/// <param name="inMessage"></param>
-		/// <param name="inSeverity"></param>
-		public static void UpdateStepMessage(string inMessage, JobStepMessageLevels inSeverity)
+		/// <param name="InStepMessage">A predefined object that describes what happened.</param>
+		public static void UpdateStepMessage(HordeStepMessage InStepMessage)
 		{
-			curStepMessage = inMessage;
-			curStepSeverity = inSeverity.ToString();
+			curStepMessage = InStepMessage.Message;
+			curStepSeverity = InStepMessage.Severity.ToString();
 		}
 
 		/// <summary>
@@ -72,20 +129,20 @@ namespace Gauntlet
 		/// be used right before an exception is thrown. If it is being used outside of a currently running test (as in, the test is actively ticking), you want to set
 		/// bGenerateSummary to true
 		/// </summary>
-		/// <param name="IssueType">Describes the type of issue (ex. NotEnoughDevices) - should be general so it can be shown in one line</param>
+		/// <param name="InMessage">A predefined object that describes what happened.</param>
 		/// <param name="IssueDescription">In-depth description of the issue. If the issue type was NotEnoughDevices, for example, this is where you would say what sort of device
 		/// you were looking for.</param>
 		/// <param name="bGenerateSummary"> Whether or not we should immediately generate the summary log. If this is being called from outside of a test node, set to yes.</param>
-		public static void ReportInvalidatingIssue(string IssueType, string IssueDescription, bool bGenerateSummary = true)
+		public static void ReportInvalidatingIssue(HordeStepMessage InMessage, string IssueDescription, bool bGenerateSummary = true)
 		{
-			string InvalidatingIssueString = $"**Invalidating issue found:** {IssueType}\n";
+			string InvalidatingIssueString = $"**Invalidating issue found:** {InMessage.Message}\n";
 			OnStepSummary += () => InvalidatingIssueString;
 			if (!string.IsNullOrEmpty(IssueDescription))
 			{
 				OnStepSummary += () => $"More details: {IssueDescription}";
 			}
 
-			UpdateStepMessage(IssueType, JobStepMessageLevels.Error);
+			UpdateStepMessage(InMessage);
 			if (bGenerateSummary)
 			{
 				GenerateSummary();
