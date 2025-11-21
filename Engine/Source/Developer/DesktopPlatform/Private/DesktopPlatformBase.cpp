@@ -1357,7 +1357,7 @@ struct FTargetFileVisitor : IPlatformFile::FDirectoryStatVisitor
 		FStringView FileNameOrDirectory(InFileNameOrDirectory);
 
 		// NOTE: This code needs to behave the same as FindAllRulesSourceFiles in Rules.cs
-		if (FStringView WithoutExtension = UE::String::RemoveFromEnd(FileNameOrDirectory, TEXTVIEW(".Target.cs"));
+		if (FStringView WithoutExtension = UE::String::RemoveFromEnd(FileNameOrDirectory, TEXTVIEW(".Target.cs"), ESearchCase::IgnoreCase);
 			WithoutExtension.Len() != FileNameOrDirectory.Len())
 		{
 			FString TargetName = FPaths::GetCleanFilename(FString(WithoutExtension));
