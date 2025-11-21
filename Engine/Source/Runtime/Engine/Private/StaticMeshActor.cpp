@@ -41,8 +41,10 @@ AStaticMeshActor::AStaticMeshActor(const FObjectInitializer& ObjectInitializer)
 	bCanBeInCluster = (GetClass() == AStaticMeshActor::StaticClass());
 }
 
-void AStaticMeshActor::BeginPlay()
+void AStaticMeshActor::PostInitializeComponents()
 {
+	Super::PostInitializeComponents();
+
 	// Since we allow AStaticMeshActor to specify whether it replicates via bStaticMeshReplicateMovement - per placed instance
 	// and we do the normal SetReplicates call in PostInitProperties, before instanced properties are serialized in, 
 	// we need to do this here. 
@@ -53,11 +55,9 @@ void AStaticMeshActor::BeginPlay()
 		bReplicates = false;
 		SetRemoteRoleForBackwardsCompat(ROLE_SimulatedProxy);
 		SetReplicates(true);
-	}	
+	}
 
 	SetPhysicsReplicationMode(StaticMeshPhysicsReplicationMode);
-
-	Super::BeginPlay();
 }
 
 FString AStaticMeshActor::GetDetailedInfoInternal() const
