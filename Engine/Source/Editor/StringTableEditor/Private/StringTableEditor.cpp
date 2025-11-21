@@ -672,7 +672,7 @@ FReply FStringTableEditor::OnImportFromCSVClicked()
 			{
 				const FScopedTransaction Transaction(LOCTEXT("ImportStringTableEntries", "Import String Table Entries"));
 				StringTable->Modify();
-				StringTable->GetMutableStringTable()->ImportStrings(OutFiles[0]);
+				StringTable->GetMutableStringTable()->ImportStringsFromCSVFile(OutFiles[0]);
 				HandlePostChange();
 			}
 		}
@@ -708,7 +708,7 @@ FReply FStringTableEditor::OnExportToCSVClicked()
 			UStringTable* StringTable = Cast<UStringTable>(GetEditingObject());
 			if (StringTable)
 			{
-				StringTable->GetStringTable()->ExportStrings(OutFiles[0]);
+				StringTable->GetStringTable()->ExportStringsToCSVFile(OutFiles[0]);
 			}
 		}
 	}

@@ -8,10 +8,15 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "KismetStringTableLibrary.generated.h"
 
+class UStringTable;
+
 UCLASS(meta=(BlueprintThreadSafe, ScriptName="StringTableLibrary"), MinimalAPI)
 class UKismetStringTableLibrary : public UBlueprintFunctionLibrary
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
+
+	UFUNCTION(BlueprintPure, Category="Utilities|String Table", meta=(DisplayName="Get String Table ID"))
+	static ENGINE_API FName GetTableId(const UStringTable* StringTable);
 
 	/** Returns true if the given table ID corresponds to a registered string table. */
 	UFUNCTION(BlueprintPure, Category="Utilities|String Table", meta=(DisplayName="Is String Table Registered"))
@@ -44,4 +49,20 @@ class UKismetStringTableLibrary : public UBlueprintFunctionLibrary
 	/** Returns an array of all meta-data IDs within the given string table entry */
 	UFUNCTION(BlueprintPure, Category="Utilities|String Table", meta=(DisplayName="Get Meta-Data IDs from String Table Entry"))
 	static ENGINE_API TArray<FName> GetMetaDataIdsFromStringTableEntry(const FName TableId, const FString& Key);
+
+	/** Export the key, string, and meta-data information in the given string table to a CSV string (does not export the namespace) */
+	UFUNCTION(BlueprintCallable, Category="Utilities|String Table", meta=(DisplayName="Export String Table to CSV String"))
+	static ENGINE_API bool ExportTableToCSVString(const FName TableId, FString& OutCSVString);
+
+	/** Export the key, string, and meta-data information in the given string table to a CSV file (does not export the namespace) */
+	UFUNCTION(BlueprintCallable, Category="Utilities|String Table", meta=(DisplayName="Export String Table to CSV File"))
+	static ENGINE_API bool ExportTableToCSVFile(const FName TableId, const FString& Filename);
+
+	/** Import key, string, and meta-data information from a CSV string to the given string table (does not import the namespace) */
+	UFUNCTION(BlueprintCallable, Category="Utilities|String Table", meta=(DisplayName="Import String Table from CSV String"))
+	static ENGINE_API bool ImportTableFromCSVString(const FName TableId, const FString& CSVString);
+
+	/** Import key, string, and meta-data information from a CSV file to the given string table (does not import the namespace) */
+	UFUNCTION(BlueprintCallable, Category="Utilities|String Table", meta=(DisplayName="Import String Table from CSV File"))
+	static ENGINE_API bool ImportTableFromCSVFile(const FName TableId, const FString& Filename);
 };

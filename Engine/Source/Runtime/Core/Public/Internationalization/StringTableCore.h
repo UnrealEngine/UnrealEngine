@@ -161,10 +161,24 @@ public:
 	CORE_API void Serialize(FArchive& Ar);
 
 	/** Export the key, string, and meta-data information in this string table to a CSV file (does not export the namespace) */
+	UE_DEPRECATED(5.8, "ExportStrings is deprecated in favor of ExportStringsToCSVFile")
 	CORE_API bool ExportStrings(const FString& InFilename) const;
 
+	/** Export the key, string, and meta-data information in this string table to a CSV string (does not export the namespace) */
+	CORE_API FString ExportStringsToCSVString() const;
+
+	/** Export the key, string, and meta-data information in this string table to a CSV file (does not export the namespace) */
+	CORE_API bool ExportStringsToCSVFile(const FString& InFilename) const;
+
 	/** Import key, string, and meta-data information from a CSV file to this string table (does not import the namespace) */
+	UE_DEPRECATED(5.8, "ImportStrings is deprecated in favor of ImportStringsFromCSVFile")
 	CORE_API bool ImportStrings(const FString& InFilename);
+
+	/** Import key, string, and meta-data information from a CSV string to this string table (does not import the namespace) */
+	CORE_API bool ImportStringsFromCSVString(const FString& InCSVString, const TCHAR* InErrorContext = TEXT("<unknown>"));
+
+	/** Import key, string, and meta-data information from a CSV file to this string table (does not import the namespace) */
+	CORE_API bool ImportStringsFromCSVFile(const FString& InFilename);
 
 private:
 	/** Pointer back to the asset that owns this table */

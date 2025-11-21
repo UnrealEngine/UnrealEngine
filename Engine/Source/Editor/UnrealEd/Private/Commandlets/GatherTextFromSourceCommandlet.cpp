@@ -1935,7 +1935,7 @@ void UGatherTextFromSourceCommandlet::FSourceFileParseContext::AddStringTableFro
 		const FString FullImportPath = InRootPath / InTableFilename;
 
 		FStringTableRef TmpStringTable = FStringTable::NewStringTable();
-		if (TmpStringTable->ImportStrings(FullImportPath))
+		if (TmpStringTable->ImportStringsFromCSVFile(FullImportPath))
 		{
 			const FSourceLocation SourceLocation = FSourceLocation(InTableFilename, INDEX_NONE);
 			const FName TablePlatformName = GetSplitPlatformNameFromPath_Static(InTableFilename, SplitPlatforms);

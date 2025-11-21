@@ -410,6 +410,11 @@ void FStringTable::Serialize(FArchive& Ar)
 
 bool FStringTable::ExportStrings(const FString& InFilename) const
 {
+	return ExportStringsToCSVFile(InFilename);
+}
+
+FString FStringTable::ExportStringsToCSVString() const
+{
 	FString ExportedStrings;
 
 	{
@@ -471,25 +476,29 @@ bool FStringTable::ExportStrings(const FString& InFilename) const
 		}
 	}
 
+	return ExportedStrings;
+}
+
+bool FStringTable::ExportStringsToCSVFile(const FString& InFilename) const
+{
+	FString ExportedStrings = ExportStringsToCSVString();
 	return FFileHelper::SaveStringToFile(ExportedStrings, *InFilename);
 }
 
 bool FStringTable::ImportStrings(const FString& InFilename)
 {
-	FString ImportedStrings;
-	if (!FFileHelper::LoadFileToString(ImportedStrings, *InFilename))
-	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Could not open file."), *InFilename);
-		return false;
-	}
+	return ImportStringsFromCSVFile(InFilename);
+}
 
-	const FCsvParser ImportedStringsParser(ImportedStrings);
+bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const TCHAR* InErrorContext)
+{
+	const FCsvParser ImportedStringsParser(InCSVString);
 	const FCsvParser::FRows& Rows = ImportedStringsParser.GetRows();
 
 	// Must have at least 2 rows (header and content)
 	if (Rows.Num() <= 1)
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Incorrect number of rows (must be at least 2)."), *InFilename);
+		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Incorrect number of rows (must be at least 2)."), InErrorContext);
 		return false;
 	}
 
@@ -526,12 +535,12 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 		if (KeyColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'Key'."), *InFilename);
+			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'Key'."), InErrorContext);
 		}
 		if (SourceStringColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'SourceString'."), *InFilename);
+			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'SourceString'."), InErrorContext);
 		}
 		if (!bValidHeader)
 		{
@@ -580,6 +589,17 @@ bool FStringTable::ImportStrings(const FString& InFilename)
 	}
 
 	return true;
+}
+
+bool FStringTable::ImportStringsFromCSVFile(const FString& InFilename)
+{
+	FString ImportedStrings;
+	if (!FFileHelper::LoadFileToString(ImportedStrings, *InFilename))
+	{
+		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Could not open file."), *InFilename);
+		return false;
+	}
+	return ImportStringsFromCSVString(ImportedStrings, *InFilename);
 }
 
 

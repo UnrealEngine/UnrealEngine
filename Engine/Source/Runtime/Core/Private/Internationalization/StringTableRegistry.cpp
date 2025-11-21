@@ -176,7 +176,7 @@ void FStringTableRegistry::OnDirectoryChanged(const TArray<FFileChangeData>& InF
 				FStringTablePtr StringTable = FindMutableStringTable(TableId);
 				if (StringTable.IsValid())
 				{
-					if (!StringTable->ImportStrings(FileChange.Filename))
+					if (!StringTable->ImportStringsFromCSVFile(FileChange.Filename))
 					{
 						UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FileChange.Filename);
 					}
@@ -201,7 +201,7 @@ void FStringTableRegistry::Internal_LocTableFromFile(const FName InTableId, cons
 	StringTable->SetNamespace(InNamespace);
 
 	const FString FullPath = InRootPath / InFilePath;
-	if (!StringTable->ImportStrings(FullPath))
+	if (!StringTable->ImportStringsFromCSVFile(FullPath))
 	{
 		UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FullPath);
 	}
