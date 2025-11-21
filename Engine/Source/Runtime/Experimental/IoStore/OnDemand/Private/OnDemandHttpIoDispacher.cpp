@@ -93,7 +93,7 @@ void OnHttpClientCVarChanged(IConsoleVariable* CVar)
 	if (ensure(CVar != nullptr))
 	{
 		const FString CVarName = IConsoleManager::Get().FindConsoleObjectName(CVar);
-		UE_LOGFMT(LogIas, Log, "Existing http client config invalidated as cvar '{CvarName}' has changed", CVarName);
+		UE_LOGFMT(LogIas, Log, "Existing http client config invalidated as cvar '{0}' has changed", CVarName);
 
 		OnRecreateHttpClient.Broadcast();
 	}
@@ -1470,7 +1470,7 @@ void FHttpDispatcher::UpdateThreadPriorityIfNeeded()
 	EThreadPriority DesiredThreadPriority = (EThreadPriority)GThreadPriorities[ThreadPriorityIndex];
 	if (DesiredThreadPriority != ThreadPriority)
 	{
-		UE_LOGFMT(LogHttpIoDispatcher, Log, "Updated IoService.Http thread priority to '{Priority}'", LexToString(DesiredThreadPriority));
+		UE_LOGFMT(LogHttpIoDispatcher, Log, "Updated IoService.Http thread priority to '{0}'", LexToString(DesiredThreadPriority));
 
 		FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
 		ThreadPriority = DesiredThreadPriority;
