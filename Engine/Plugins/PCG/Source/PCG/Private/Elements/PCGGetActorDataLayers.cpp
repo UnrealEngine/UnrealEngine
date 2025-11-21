@@ -61,7 +61,7 @@ bool FPCGGetActorDataLayersElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		// Add PCGParam Output with DataLayers
-		FPCGTaggedData& DataLayerSetOutput = Context->OutputData.TaggedData.Emplace_GetRef();
+		FPCGTaggedData& DataLayerSetOutput = Context->OutputData.TaggedData.Emplace_GetRef(Input);
 		UPCGParamData* OutputParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 		DataLayerSetOutput.Pin = PCGPinConstants::DefaultOutputLabel;
 		DataLayerSetOutput.Data = OutputParamData;

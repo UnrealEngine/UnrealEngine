@@ -136,7 +136,7 @@ bool FPCGGenerateSeedElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
-		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef(Input);
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 		Output.Data = OutputData;
 	}
