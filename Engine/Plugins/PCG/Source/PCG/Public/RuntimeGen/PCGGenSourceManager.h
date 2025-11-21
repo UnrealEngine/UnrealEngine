@@ -4,15 +4,15 @@
 
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 
+class AController;
+class AGameModeBase;
 class APCGWorldActor;
+class APlayerController;
 class UPCGGenSourceComponent;
 class UPCGGenSourceEditorCamera;
 class UPCGGenSourceWPStreamingSource;
-
-class AController;
-class AGameModeBase;
-class APlayerController;
 class UWorld;
+struct FPCGRuntimeGenContext;
 
 /**
  * The runtime Generation Source Manager tracks generation sources in the world for use by the Runtime Generation Scheduler.
@@ -28,6 +28,9 @@ public:
 
 	/** Creates the set of all generation sources tracked by the manager. Call 'Tick()' to keep tracked generation sources up to date. */
 	TSet<IPCGGenSourceBase*> PCG_API GetAllGenSources(const APCGWorldActor* InPCGWorldActor);
+
+	/** Creates a set of generation sources that are unique for a given runtime gen context (de-duplicating sources which will produce equivalent grid cell scans). */
+	void GetUniqueGenSources(const FPCGRuntimeGenContext& InContext, TSet<IPCGGenSourceBase*>& OutUniqueGenSources);
 
 	/** Adds a UPCGGenSource to be tracked by the GenSourceManager. */
 	bool PCG_API RegisterGenSource(IPCGGenSourceBase* InGenSource, FName InGenSourceName = NAME_None);

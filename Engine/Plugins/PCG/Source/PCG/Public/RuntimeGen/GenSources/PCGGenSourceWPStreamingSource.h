@@ -6,8 +6,6 @@
 
 #include "PCGGenSourceWPStreamingSource.generated.h"
 
-#define UE_API PCG_API
-
 struct FWorldPartitionStreamingSource;
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -16,14 +14,12 @@ class UE_DEPRECATED(5.7, "No longer supported.") UPCGGenSourceWPStreamingSource 
 	GENERATED_BODY()
 
 public:
-	/** Returns the world space position of this gen source. */
-	UE_API virtual TOptional<FVector> GetPosition() const override;
-
-	/** Returns the normalized forward vector of this gen source. */
-	UE_API virtual TOptional<FVector> GetDirection() const override;
+	//~ Begin IPCGGenSourceInterface
+	PCG_API virtual TOptional<FVector> GetPosition() const override;
+	PCG_API virtual TOptional<FVector> GetDirection() const override;
+	virtual FString GetDebugName() const override { return GetName(); }
+	//~ End IPCGGenSourceInterface
 
 public:
 	const FWorldPartitionStreamingSource* StreamingSource;
 };
-
-#undef UE_API

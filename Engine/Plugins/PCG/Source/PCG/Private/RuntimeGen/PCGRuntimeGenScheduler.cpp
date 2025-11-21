@@ -141,32 +141,54 @@ namespace PCGRuntimeGenSchedulerHelpers
 			TickStartTime = FPlatformTime::Seconds();
 		}
 
-		void EndTick(const FPCGRuntimeGenScheduler& InRuntimeGenScheduler)
+		void EndTick(const FPCGRuntimeGenScheduler& InRuntimeGenScheduler, const TSet<IPCGGenSourceBase*>& InGenSources)
 		{
 			if (CVarEnableDebugOverlay.GetValueOnGameThread())
 			{
 				const double ElapsedMs = (FPlatformTime::Seconds() - TickStartTime) * 1000.0;
+
+				FStringBuilderBase GenSourceStringBuilder;
+				for (const IPCGGenSourceBase* GenSource : InGenSources)
+				{
+					if (GenSource)
+					{
+						const TOptional<FVector> Position = GenSource->GetPosition();
+						const TOptional<FVector> Direction = GenSource->GetDirection();
+
+						GenSourceStringBuilder.Appendf(TEXT("        [%s] Position: %s Direction: %s\n"),
+							*GenSource->GetDebugName(),
+							Position ? *Position->ToString() : TEXT("UNSET"),
+							Direction ? *Direction->ToString() : TEXT("UNSET"));
+					}
+					else
+					{
+						GenSourceStringBuilder.Append(TEXT("        NULL SOURCE\n"));
+					}
+				}
 
 				GEngine->AddOnScreenDebugMessage(
 					/*Key=*/-1,
 					/*TimeToDisplay=*/0.0f,
 					FColor::Yellow,
 					FString::Printf(
-						TEXT("PCG Runtime Generation\n")
+						TEXT("PCG Runtime Generation%s\n")
 						TEXT("    Tick time: %.3fms\n")
 						TEXT("        Generate Calls: %d\n")
 						TEXT("        Cleanup Calls: %d\n")
 						TEXT("        Grid Cell Scans: %d\n")
 						TEXT("    Num Generating Components: %d / %d\n")
 						TEXT("    PA Pool: %d / %d available\n")
-						TEXT("    VT Preloads: %d\n"),
+						TEXT("    VT Preloads: %d\n")
+						TEXT("    Unique generation sources:\n%s"),
+						PCGHelpers::IsServer(InRuntimeGenScheduler.World) ? TEXT(" (Server)") : TEXT(""),
 						ElapsedMs,
 						GenerateCallCounter,
 						CleanupCallCounter,
 						GridCellScanCounter,
 						NumGeneratingComponents, FMath::Max(1, CVarNumGeneratingComponentsAtSameTime.GetValueOnGameThread()),
 						InRuntimeGenScheduler.PartitionActorPool.Num(), InRuntimeGenScheduler.PartitionActorPoolSize,
-						VTPreloadCounter)
+						VTPreloadCounter,
+						GenSourceStringBuilder.ToString())
 				);
 			}
 		}
@@ -202,6 +224,8 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	bPoolingWasEnabledLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnablePooling.GetValueOnAnyThread();
 	BasePoolSizeLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationBasePoolSize.GetValueOnAnyThread();
 	FramesUntilGeneration = PCGRuntimeGenSchedulerHelpers::CVarFramesBeforeFirstGenerate.GetValueOnGameThread();
+
+	RefreshContext();
 
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.AddRaw(this, &FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged);
 
@@ -266,20 +290,14 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 
 	TickCVars(InPCGWorldActor);
 
-	GenSources.Empty(GenSources.Num());
+	Context.PCGWorldActor = InPCGWorldActor;
 
-	if (bAnyRuntimeGenExecutionSourcesExist)
+	// Update and grab unique generation sources.
+	GenSources.Empty(GenSources.Num());
+	if (Context.bAnyRuntimeGenSourcesExist)
 	{
 		GenSourceManager->Tick();
-		GenSources = GenSourceManager->GetAllGenSources(InPCGWorldActor);
-
-		for (IPCGGenSourceBase* GenSource : GenSources)
-		{
-			if (ensure(GenSource))
-			{
-				GenSource->Tick();
-			}
-		}
+		GenSourceManager->GetUniqueGenSources(Context, GenSources);
 	}
 
 	if (!CachedPrimingInfos.IsEmpty() && !GenSources.IsEmpty() && PCGRuntimeGenSchedulerHelpers::CVarEnableVirtualTexturePriming.GetValueOnGameThread())
@@ -343,7 +361,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 	}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
-	PCGRuntimeGenSchedulerHelpers::Stats.EndTick(*this);
+	PCGRuntimeGenSchedulerHelpers::Stats.EndTick(*this, GenSources);
 #endif
 }
 
@@ -377,30 +395,13 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 	}
 #endif
 
-	if (bAnyRuntimeGenExecutionSourcesExistDirty)
+	if (bContextDirty)
 	{
-		const bool bDidAnyRuntimeGenComponentsExist = bAnyRuntimeGenExecutionSourcesExist;
-		bAnyRuntimeGenExecutionSourcesExist = TrackingManager->AnyRuntimeGenExecutionSourcesExist();
-		bAnyRuntimeGenExecutionSourcesExistDirty = false;
-
-		if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
-		{
-			if (bDidAnyRuntimeGenComponentsExist != bAnyRuntimeGenExecutionSourcesExist)
-			{
-				if (bAnyRuntimeGenExecutionSourcesExist)
-				{
-					UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NOW RUNTIME EXECUTION SOURCES IN THE LEVEL. SCHEDULER WILL BEGIN TICKING."));
-				}
-				else
-				{
-					UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NO MORE RUNTIME EXECUTION SOURCES. SCHEDULER WILL ONLY TICK TO CLEANUP."));
-				}
-			}
-		}
+		RefreshContext();
 	}
 
 	// We can stop ticking if there are no runtime gen components alive and there are no generated components that need cleaning up.
-	if (!bAnyRuntimeGenExecutionSourcesExist && GeneratedComponents.IsEmpty() && GeneratedComponentsToRemove.IsEmpty())
+	if (!Context.bAnyRuntimeGenSourcesExist && GeneratedComponents.IsEmpty() && GeneratedComponentsToRemove.IsEmpty())
 	{
 		return false;
 	}
@@ -1418,7 +1419,7 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentRegistered(UPCGComponent* InOri
 	}
 
 	// When an original/non-partitioned component is registered, we need to dirty the state.
-	bAnyRuntimeGenExecutionSourcesExistDirty = true;
+	bContextDirty = true;
 
 #if WITH_EDITOR
 	RegisterGraphParameterChangedEvent(InOriginalComponent);
@@ -1437,7 +1438,7 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 	check(TrackingManager);
 
 	// When an original/non-partitioned component is unregistered, we need to dirty the state.
-	bAnyRuntimeGenExecutionSourcesExistDirty = true;
+	bContextDirty = true;
 
 #if WITH_EDITOR
 	UnregisterGraphParameterChangedEvent(InOriginalComponent);
@@ -1992,7 +1993,7 @@ void FPCGRuntimeGenScheduler::RefreshComponent(IPCGGraphExecutionSource* InCompo
 	if (!bIsLocalComponent)
 	{
 		// When an original/non-partitioned component is refreshed, we need to dirty the state.
-		bAnyRuntimeGenExecutionSourcesExistDirty = true;
+		bContextDirty = true;
 	}
 }
 
@@ -2148,6 +2149,59 @@ void FPCGRuntimeGenScheduler::CacheVirtualTexturePrimingInfos(UPCGComponent* InO
 	{
 		CachedPrimingInfos.Add(InOriginalComponent, MoveTemp(PrimingInfos));
 	}
+}
+
+void FPCGRuntimeGenScheduler::RefreshContext()
+{
+	const bool bAnyRuntimeGenSourcesBefore = Context.bAnyRuntimeGenSourcesExist;
+
+	Context.bAnySourcesUse2DGrids = false;
+	Context.bAnySourcesUse3DGrids = false;
+	Context.bAnySourcesUseFrustumCulling = false;
+	Context.bAnyRuntimeGenSourcesExist = false;
+
+	auto ProcessExecutionSources = [&ContextInner=Context](const TSet<IPCGGraphExecutionSource*>& InExecutionSources)
+	{
+		for (IPCGGraphExecutionSource* ExecutionSource : InExecutionSources)
+		{
+			if (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+			{
+				ContextInner.bAnyRuntimeGenSourcesExist = true;
+
+				const bool bUses2DGrid = ExecutionSource->GetExecutionState().Use2DGrid();
+				ContextInner.bAnySourcesUse2DGrids |= bUses2DGrid;
+				ContextInner.bAnySourcesUse3DGrids |= !bUses2DGrid;
+
+				if (const UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+				{
+					if (UPCGSchedulingPolicyBase* Policy = Component->GetRuntimeGenSchedulingPolicy())
+					{
+						ContextInner.bAnySourcesUseFrustumCulling |= Policy->CullsBasedOnDirection();
+					}
+				}
+			}
+		}
+	};
+
+	ProcessExecutionSources(TrackingManager->GetAllRegisteredNonPartitionedExecutionSources());
+	ProcessExecutionSources(TrackingManager->GetAllRegisteredPartitionedExecutionSources());
+
+	if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
+	{
+		if (bAnyRuntimeGenSourcesBefore != Context.bAnyRuntimeGenSourcesExist)
+		{
+			if (Context.bAnyRuntimeGenSourcesExist)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NOW RUNTIME EXECUTION SOURCES IN THE LEVEL. SCHEDULER WILL BEGIN TICKING."));
+			}
+			else
+			{
+				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NO MORE RUNTIME EXECUTION SOURCES. SCHEDULER WILL ONLY TICK TO CLEANUP."));
+			}
+		}
+	}
+
+	bContextDirty = false;
 }
 
 #if WITH_EDITOR

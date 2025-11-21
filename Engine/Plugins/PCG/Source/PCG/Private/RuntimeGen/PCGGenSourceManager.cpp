@@ -5,12 +5,14 @@
 #include "PCGModule.h"
 #include "PCGWorldActor.h"
 #include "Helpers/PCGHelpers.h"
+#include "RuntimeGen/PCGRuntimeGenContext.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 #include "RuntimeGen/GenSources/PCGGenSourceComponent.h"
 #include "RuntimeGen/GenSources/PCGGenSourceEditorCamera.h"
 #include "RuntimeGen/GenSources/PCGGenSourcePlayer.h"
 #include "RuntimeGen/GenSources/PCGGenSourceWPStreamingSource.h"
 
+#include "Algo/NoneOf.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/GameModeBase.h"
@@ -58,7 +60,6 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	if (bDirty)
 	{
 		UpdatePerTickGenSources(InPCGWorldActor);
-		bDirty = false;
 	}
 
 	TSet<IPCGGenSourceBase*> AllGenSources;
@@ -66,12 +67,28 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 
 	for (TScriptInterface<IPCGGenSourceBase> GenSource : RegisteredGenSources)
 	{
-		AllGenSources.Add(GenSource.GetInterface());
+		if (GenSource)
+		{
+			if (bDirty)
+			{
+				GenSource->Tick();
+			}
+
+			AllGenSources.Add(GenSource.GetInterface());
+		}
 	}
 
 	for (const TPair<FName, TScriptInterface<IPCGGenSourceBase>>& NamedGenSource : RegisteredNamedGenSources)
 	{
-		AllGenSources.Add(NamedGenSource.Value.GetInterface());
+		if (NamedGenSource.Value)
+		{
+			if (bDirty)
+			{
+				NamedGenSource.Value->Tick();
+			}
+
+			AllGenSources.Add(NamedGenSource.Value.GetInterface());
+		}
 	}
 
 	// Support deprecated behavior
@@ -81,11 +98,34 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	// Acquire a generation source for the active editor viewport if one exists.
 	if (EditorCameraGenSource && EditorCameraGenSource->EditorViewportClient)
 	{
+		if (bDirty)
+		{
+			EditorCameraGenSource->Tick();
+		}
+
 		AllGenSources.Add(EditorCameraGenSource);
 	}
 #endif
 
+	// Flag that all gen sources have been ticked.
+	bDirty = false;
+
 	return AllGenSources;
+}
+
+void FPCGGenSourceManager::GetUniqueGenSources(const FPCGRuntimeGenContext& InContext, TSet<IPCGGenSourceBase*>& OutUniqueGenSources)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGenSourceManager::GetUniqueGenSources);
+
+	TSet<IPCGGenSourceBase*> AllGenSources = GetAllGenSources(InContext.PCGWorldActor);
+
+	for (IPCGGenSourceBase* GenSource : AllGenSources)
+	{
+		if (GenSource->GetPosition().IsSet() && Algo::NoneOf(OutUniqueGenSources, [&InContext, GenSource](const IPCGGenSourceBase* InAddedGenSource) { return InAddedGenSource && InAddedGenSource->IsEquivalent(GenSource, InContext); }))
+		{
+			OutUniqueGenSources.Add(GenSource);
+		}
+	}
 }
 
 bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FName InGenSourceName)
@@ -198,7 +238,8 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	// Remove obsolete sources
 	for (TMap<FName, TScriptInterface<IPCGGenSourceBase>>::TIterator It = RegisteredNamedGenSources.CreateIterator(); It; ++It)
 	{
-		if (UPCGGenSourcePlayer* SourcePlayer = Cast<UPCGGenSourcePlayer>(It.Value().GetInterface()); !CurrentControllers.Contains(SourcePlayer->GetPlayerController().Get()))
+		const UPCGGenSourcePlayer* SourcePlayer = Cast<UPCGGenSourcePlayer>(It.Value().GetInterface());
+		if (SourcePlayer && !CurrentControllers.Contains(SourcePlayer->GetPlayerController().Get()))
 		{
 			It.RemoveCurrent();
 		}
@@ -230,24 +271,15 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 void FPCGGenSourceManager::GatherWorldPartitionGenSources(TSet<IPCGGenSourceBase*>& OutGenSources) const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Acquire a generation source for each active streaming source that doesn't have a generation source already (based on name collision test).
 	for (TObjectPtr<UPCGGenSourceWPStreamingSource> WPGenSource : WorldPartitionGenSources)
 	{
-		bool bAlreadyTracked = false;
-
-		if (const TScriptInterface<IPCGGenSourceBase>* FoundGenSource = (WPGenSource && WPGenSource->StreamingSource) ? RegisteredNamedGenSources.Find(WPGenSource->StreamingSource->Name) : nullptr)
+		if (WPGenSource)
 		{
-		// We've seen during cinematics there are two generation sources with the same name but with different locations in the world, so match based on position too.
-			TOptional<FVector> WPGenSourcePosition = WPGenSource->GetPosition();
-			TOptional<FVector> FoundGenSourcePosition = (*FoundGenSource)->GetPosition();
-			if (WPGenSourcePosition && FoundGenSourcePosition && (*FoundGenSourcePosition - *WPGenSourcePosition).SquaredLength() < UE_KINDA_SMALL_NUMBER)
+			if (bDirty)
 			{
-				bAlreadyTracked = true;
+				WPGenSource->Tick();
 			}
-		}
 
-		if (!bAlreadyTracked)
-		{
 			OutGenSources.Add(WPGenSource);
 		}
 	}

@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "Grid/PCGGridDescriptor.h"
 #include "RuntimeGen/PCGRuntimeGenChangeDetection.h"
+#include "RuntimeGen/PCGRuntimeGenContext.h"
 
 #include "UObject/WeakObjectPtr.h"
 
@@ -214,6 +215,9 @@ private:
 	/** Cache VT priming infos found in graph params of the given component. */
 	void CacheVirtualTexturePrimingInfos(UPCGComponent* InOriginalComponent);
 
+	/** Update RGS context information. */
+	void RefreshContext();
+
 #if WITH_EDITOR
 	void RegisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
 	void UnregisterGraphParameterChangedEvent(UPCGComponent* InOriginalComponent);
@@ -259,10 +263,6 @@ private:
 	/** Requests to flush all actors are deferred so they can be handled at a known time during tick. */
 	bool bActorFlushRequested = false;
 
-	/** Track the existence of runtime gen execution sources to avoid unnecessary computation when there is no work to do. */
-	bool bAnyRuntimeGenExecutionSourcesExist = false;
-	bool bAnyRuntimeGenExecutionSourcesExistDirty = false;
-
 	/** Setting up a PA calls APCGPartitionActor::AddGraphInstance which later calls RefreshComponent, which can create
 	* an infinite refresh loop. To break this loop we write the OC pointer to this variable, and if Refresh gets called for
 	* this OC we early out. Basically we don't respond to refresh calls for a component we are midway through setting up.
@@ -280,6 +280,12 @@ private:
 
 	/** Used to detect when world state (generation sources, cvars etc) have changed enough to warrant rescanning generation cells. */
 	PCGRuntimeGenChangeDetection::FDetector ChangeDetector;
+
+	/** Meta-information about current context. */
+	FPCGRuntimeGenContext Context;
+
+	/** Whether Context needs to be refreshed. */
+	bool bContextDirty = true;
 
 #if WITH_EDITOR
 	TMap<TObjectKey<UPCGComponent>, FDelegateHandle> GraphParamChangedEventHandles;

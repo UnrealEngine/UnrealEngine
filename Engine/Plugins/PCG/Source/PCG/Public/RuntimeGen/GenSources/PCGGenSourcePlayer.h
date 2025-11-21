@@ -6,8 +6,6 @@
 
 #include "PCGGenSourcePlayer.generated.h"
 
-#define UE_API PCG_API
-
 class APlayerController;
 
 /**
@@ -19,23 +17,17 @@ class UPCGGenSourcePlayer : public UObject, public IPCGGenSourceBase
 	GENERATED_BODY()
 
 public:
-	/** Update the generation source so that it can cache data that is queried often (e.g. view frustum). Should be called every tick on any active generation sources. */
-	UE_API virtual void Tick() override;
-
-	/** Returns the world space position of this gen source. */
-	UE_API virtual TOptional<FVector> GetPosition() const override;
-
-	/** Returns the normalized forward vector of this gen source. */
-	UE_API virtual TOptional<FVector> GetDirection() const override;
-
-	/** Returns the view frustum of this gen source. */
+	//~ Begin IPCGGenSourceInterface
+	PCG_API virtual void Tick() override;
+	PCG_API virtual TOptional<FVector> GetPosition() const override;
+	PCG_API virtual TOptional<FVector> GetDirection() const override;
 	virtual TOptional<FConvexVolume> GetViewFrustum(bool bIs2DGrid) const override { return ViewFrustum; }
-
-	/** Returns true if this is a local gen source. (network) */
 	virtual bool IsLocal() const override;
+	virtual FString GetDebugName() const override { return GetName(); }
+	//~ End IPCGGenSourceInterface
 
 	TWeakObjectPtr<const APlayerController> GetPlayerController() const { return PlayerController; }
-	UE_API void SetPlayerController(const APlayerController* InPlayerController);
+	PCG_API void SetPlayerController(const APlayerController* InPlayerController);
 
 	bool IsValid() const { return PlayerController.IsValid(); }
 
@@ -46,5 +38,3 @@ protected:
 	TOptional<FVector> CachedPosition;
 	TOptional<FVector> CachedDirection;
 };
-
-#undef UE_API
