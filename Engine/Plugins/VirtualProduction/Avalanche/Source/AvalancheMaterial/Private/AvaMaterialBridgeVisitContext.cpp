@@ -5,12 +5,12 @@
 namespace UE::Ava
 {
 
-FMaterialBridgeVisitContext::FMaterialBridgeVisitContext(const UObject* InContainer)
+FMaterialBridgeVisitContext::FMaterialBridgeVisitContext(UObject* InContainer)
 	: Container(InContainer)
 {
 }
 
-FMaterialBridgeVisitContext::FMaterialBridgeVisitContext(const UObject* InContainer, TNotNull<const FMaterialBridgeVisitContext*> InParentContext)
+FMaterialBridgeVisitContext::FMaterialBridgeVisitContext(UObject* InContainer, TNotNull<const FMaterialBridgeVisitContext*> InParentContext)
 	: Container(InContainer)
 	, ParentContext(InParentContext)
 {

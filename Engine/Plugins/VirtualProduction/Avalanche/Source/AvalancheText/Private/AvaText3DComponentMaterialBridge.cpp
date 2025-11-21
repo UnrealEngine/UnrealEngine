@@ -19,12 +19,10 @@ void FText3DComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisit
 
 	if (const UText3DMaterialExtensionBase* MaterialExtension = Component.GetMaterialExtension())
 	{
-		const FMaterialBridgeVisitContext VisitContext(MaterialExtension, &InContext);
-
 		MaterialExtension->ForEachMaterial(
-			[&InFunc, &VisitContext](const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface* InMaterial)->bool
+			[&InFunc, &InContext](const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface* InMaterial)->bool
 			{
-				InFunc(VisitContext, InMaterial);
+				InFunc(InContext, InMaterial);
 				return true; // continue				
 			});
 	}

@@ -18,7 +18,7 @@ void FLevelMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& I
 {
 	const ULevel& Level = InContext.Container.Get<const ULevel>();
 
-	for (const AActor* Actor : Level.Actors)
+	for (AActor* Actor : Level.Actors)
 	{
 		if (const FMaterialBridge* MaterialBridge = InOptions.MaterialBridgeRegistry->GetMaterialBridgeForObject(Actor))
 		{

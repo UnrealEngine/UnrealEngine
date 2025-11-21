@@ -15,11 +15,11 @@ class FMaterialBridgeVisitContext
 public:
 	FMaterialBridgeVisitContext() = default;
 
-	explicit UE_API FMaterialBridgeVisitContext(const UObject* InContainer);
-	explicit UE_API FMaterialBridgeVisitContext(const UObject* InContainer, TNotNull<const FMaterialBridgeVisitContext*> InParentContext);
+	explicit UE_API FMaterialBridgeVisitContext(UObject* InContainer);
+	explicit UE_API FMaterialBridgeVisitContext(UObject* InContainer, TNotNull<const FMaterialBridgeVisitContext*> InParentContext);
 
 	/** Container of the visited material */
-	FConstDataView Container;
+	FDataView Container;
 
 	/** Parent of this context for additional information (e.g. container of the container) */
 	const FMaterialBridgeVisitContext* ParentContext = nullptr;

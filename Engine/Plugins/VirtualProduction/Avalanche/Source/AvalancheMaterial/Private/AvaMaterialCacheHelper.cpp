@@ -562,7 +562,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 		});
 
 	// Gather all materials for object
-	MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(InObject),
+	MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(const_cast<UObject*>(InObject)),
 		[&AddIncompleteMaterial](const FMaterialBridgeVisitContext& InContext, UMaterialInterface* InMaterial)
 		{
 			if (!InMaterial)
