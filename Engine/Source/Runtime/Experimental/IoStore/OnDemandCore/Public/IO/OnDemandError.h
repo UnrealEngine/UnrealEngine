@@ -165,6 +165,7 @@ struct FInstallCacheErrorContext
 	FIoStatus		IoError = FIoStatus(EIoErrorCode::Unknown);
 	uint64			MaxCacheSize = 0;
 	uint64			CacheSize = 0;
+	uint64			RequestedSize = 0;
 	uint64			DiskTotalBytes = 0;
 	uint64			DiskFreeBytes = 0;
 	uint32			LineNo = uint32(__builtin_LINE());
@@ -227,6 +228,7 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), int32(Ctx.IoError.GetSystemErrorCode()));
 	Writer.AddInteger(ANSITEXTVIEW("MaxCacheSize"), Ctx.MaxCacheSize);
 	Writer.AddInteger(ANSITEXTVIEW("CacheSize"), Ctx.CacheSize);
+	Writer.AddInteger(ANSITEXTVIEW("RequestedSize"), Ctx.RequestedSize);
 	Writer.AddInteger(ANSITEXTVIEW("DiskTotalBytes"), Ctx.DiskTotalBytes);
 	Writer.AddInteger(ANSITEXTVIEW("DiskFreeBytes"), Ctx.DiskFreeBytes);
 	Writer.AddInteger(ANSITEXTVIEW("LineNo"), uint32(Ctx.LineNo));
