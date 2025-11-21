@@ -914,7 +914,7 @@ namespace HordeServer.Jobs
 
 			JobAudit(jobId, "Job {JobId} added, stream {StreamId}, templateRefId {TemplateId}, name {Name}, commitId {CommitId}", jobId, streamId.Id, templateRefId, name, commitId);
 
-			await CreateBatchesInternalAsync(newJob, graph, _logger, GetJobLogger(jobId));
+			CreateBatchesInternal(newJob, graph, _logger, GetJobLogger(jobId));
 
 			await _jobs.InsertOneAsync(newJob, null, cancellationToken);
 
@@ -1382,7 +1382,7 @@ namespace HordeServer.Jobs
 			// Update the batches
 			if (updateBatches)
 			{
-				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobId));
 			}
 
 			// Update the new list of job steps
@@ -1468,7 +1468,7 @@ namespace HordeServer.Jobs
 
 				// Force an update of all batches in the job. This will fail or reschedule any nodes that can no longer be executed in this batch.
 				updates.Clear();
-				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 				if (retriedNodes.Count > 0)
 				{
@@ -1719,18 +1719,13 @@ namespace HordeServer.Jobs
 			if (refreshBatches)
 			{
 				updates.Clear(); // UpdateBatches will update the entire batches list. We need to remove all the individual step updates to avoid an exception.
-				await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
 			// Update the state of dependent jobsteps
 			if (refreshDependentJobSteps)
 			{
 				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
-				/*
-				IJob jobObj = CreateJobObject(jobDocument, graph);
-				await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
-				*/
-
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
@@ -1867,7 +1862,7 @@ namespace HordeServer.Jobs
 			jobDocument.GraphHash = newGraph.Id;
 			updates.Add(updateBuilder.Set(x => x.GraphHash, jobDocument.GraphHash));
 
-			await UpdateBatchesInternalAsync(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, newGraph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			// Update the new list of job steps
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
@@ -1947,7 +1942,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -1978,7 +1973,7 @@ namespace HordeServer.Jobs
 			}
 
 			List<UpdateDefinition<JobDocument>> updates = new List<UpdateDefinition<JobDocument>>();
-			await UpdateBatchesInternalAsync(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			UpdateBatchesInternal(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updates, cancellationToken);
 		}
@@ -2090,27 +2085,17 @@ namespace HordeServer.Jobs
 		}
 
 #pragma warning disable CA1822 // Mark members as static
-		private async Task UpdateBatchesInternalAsync(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		private void UpdateBatchesInternal(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 #pragma warning restore CA1822 // Mark members as static
 		{
 			UpdateBatches(job, graph, updates, logger, jobAudit);
-			/* UE-354742 - Reviewing JobStepRef Emission
-			IJob jobObj = CreateJobObject(job, graph);
-			await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
-			*/
-			await ValueTask.CompletedTask;
 		}
 
 #pragma warning disable CA1822 // Mark members as static
-		private async Task CreateBatchesInternalAsync(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		private void CreateBatchesInternal(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 #pragma warning restore CA1822 // Mark members as static
 		{
 			CreateBatches(job, graph, logger, jobAudit);
-			/* UE-354742 - Reviewing JobStepRef Emission
-			IJob jobObj = CreateJobObject(job, graph);
-			await UpdateRefStateAsync(jobObj, graph, _jobStepRefs);
-			*/
-			await ValueTask.CompletedTask;
 		}
 
 		/// <summary>

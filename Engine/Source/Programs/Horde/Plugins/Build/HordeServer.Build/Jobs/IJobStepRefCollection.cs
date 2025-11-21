@@ -62,21 +62,6 @@ namespace HordeServer.Jobs
 		Task<IJobStepRef?> FindAsync(JobId jobId, JobStepBatchId batchId, JobStepId stepId);
 
 		/// <summary>
-		/// Gets job step references given a jobId and batchId.
-		/// </summary>
-		/// <param name="jobId">The job to obtain the steps from.</param>
-		/// <param name="batchId">The batch to obtain the steps from.</param>
-		/// <returns>The list of job step refs.</returns>
-		Task<List<IJobStepRef>> FindAsync(JobId jobId, JobStepBatchId batchId);
-
-		/// <summary>
-		/// Gets job step references given a jobId.
-		/// </summary>
-		/// <param name="jobId">The job to obtain the steps from.</param>
-		/// <returns>The list of job step refs.</returns>
-		Task<List<IJobStepRef>> FindAsync(JobId jobId);
-
-		/// <summary>
 		/// Gets job step references given an array of ids
 		/// </summary>
 		/// <param name="ids"></param>
@@ -178,110 +163,6 @@ namespace HordeServer.Jobs
 				}
 
 				await jobStepRefs.InsertOrReplaceAsync(new JobStepRefId(job.Id, batch.Id, step.Id), job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, step.LogId, batch.PoolId, batch.AgentId, step.State, outcome, job.UpdateIssues, lastSuccess, lastWarning, waitTime, initTime, job.CreateTimeUtc, step.StartTimeUtc ?? DateTime.UtcNow, step.FinishTimeUtc, step.Metadata?.ToList());
-			}
-		}
-
-		/// <summary>
-		/// Updates a job step ref.
-		/// </summary>
-		/// <param name="jobStepRefs">The job step ref collection.</param>
-		/// <param name="job">The job which the job step belongs to..</param>
-		/// <param name="batch">The batch which the job step belongs to.</param>
-		/// <param name="existingStepRef">The existing job step ref to update.</param>
-		/// <param name="logger">The logger.</param>
-		/// <returns>Task object associated with the operation.</returns>
-		public static async Task UpdateAsync(this IJobStepRefCollection jobStepRefs, IJob job, IJobStepBatch batch, IJobStepRef existingStepRef, ILogger? logger = null)
-		{
-			if (job.PreflightCommitId == null)
-			{
-				float waitTime = (float)(batch.GetWaitTime() ?? TimeSpan.Zero).TotalSeconds;
-				float initTime = (float)(batch.GetInitTime() ?? TimeSpan.Zero).TotalSeconds;
-
-				string nodeName = existingStepRef.NodeName;
-
-				CommitIdWithOrder? lastSuccess = null;
-				CommitIdWithOrder? lastWarning = null;
-				JobStepOutcome? newOutcome = existingStepRef.Outcome;
-				JobStepState? newState = existingStepRef.State;
-
-				if (newOutcome != JobStepOutcome.Success)
-				{
-					IJobStepRef? prevStep = await jobStepRefs.GetPrevStepForNodeAsync(job.StreamId, job.TemplateId, nodeName, job.CommitId);
-					if (prevStep != null)
-					{
-						lastSuccess = prevStep.LastSuccess;
-						if (newOutcome != JobStepOutcome.Warnings)
-						{
-							lastWarning = prevStep.LastWarning;
-						}
-					}
-				}
-
-				if (job.AbortedByUserId != null)
-				{
-					newOutcome = JobStepOutcome.Failure;
-					newState = JobStepState.Aborted;
-				}
-
-				if (batch.Error != JobStepBatchError.None)
-				{
-					newOutcome = JobStepOutcome.Failure;
-				}
-
-				if (logger != null)
-				{
-					logger.LogInformation("Updating step reference {StepId} for job {JobId}, batch {BatchId}, with outcome {JobStepOutcome}", existingStepRef.Id, job.Id, batch.Id, newOutcome);
-				}
-
-				await jobStepRefs.InsertOrReplaceAsync(existingStepRef.Id, job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, existingStepRef.LogId, batch.PoolId, batch.AgentId, newState, newOutcome, job.UpdateIssues, lastSuccess, lastWarning, waitTime, initTime, job.CreateTimeUtc, existingStepRef.StartTimeUtc, existingStepRef.FinishTimeUtc, existingStepRef.Metadata?.ToList());
-			}
-		}
-
-		/// <summary>
-		/// Updates a job step ref.
-		/// </summary>
-		/// <param name="jobStepRefs">The job step ref collection.</param>
-		/// <param name="job">The job which the job step belongs to..</param>
-		/// <param name="existingStepRef">The existing job step ref to update.</param>
-		/// <param name="logger">The logger.</param>
-		/// <returns>Task object associated with the operation.</returns>
-		public static async Task UpdateAsync(this IJobStepRefCollection jobStepRefs, IJob job, IJobStepRef existingStepRef, ILogger? logger = null)
-		{
-			if (job.PreflightCommitId == null)
-			{
-
-				string nodeName = existingStepRef.NodeName;
-
-				CommitIdWithOrder? lastSuccess = null;
-				CommitIdWithOrder? lastWarning = null;
-				JobStepOutcome? newOutcome = existingStepRef.Outcome;
-				JobStepState? newState = existingStepRef.State;
-
-				if (newOutcome != JobStepOutcome.Success)
-				{
-					IJobStepRef? prevStep = await jobStepRefs.GetPrevStepForNodeAsync(job.StreamId, job.TemplateId, nodeName, job.CommitId);
-					if (prevStep != null)
-					{
-						lastSuccess = prevStep.LastSuccess;
-						if (newOutcome != JobStepOutcome.Warnings)
-						{
-							lastWarning = prevStep.LastWarning;
-						}
-					}
-				}
-
-				if (job.AbortedByUserId != null)
-				{
-					newOutcome = JobStepOutcome.Failure;
-					newState = JobStepState.Aborted;
-				}
-
-				if (logger != null)
-				{
-					//logger.LogInformation("Updating step reference {StepId} for job {JobId}, batch {BatchId}, with outcome {JobStepOutcome}", , job.Id, batch.Id, newOutcome);
-				}
-
-				await jobStepRefs.InsertOrReplaceAsync(existingStepRef.Id, job.Name, nodeName, job.StreamId, job.TemplateId, job.CommitId, existingStepRef.LogId, existingStepRef.PoolId, existingStepRef.AgentId, newState, newOutcome, job.UpdateIssues, lastSuccess, lastWarning, existingStepRef.BatchWaitTime, existingStepRef.BatchInitTime, job.CreateTimeUtc, existingStepRef.StartTimeUtc, existingStepRef.FinishTimeUtc, existingStepRef.Metadata?.ToList());
 			}
 		}
 	}
