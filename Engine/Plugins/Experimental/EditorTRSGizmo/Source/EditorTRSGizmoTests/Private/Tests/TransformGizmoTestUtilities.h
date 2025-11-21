@@ -97,7 +97,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			const ETransformGizmoPartIdentifier InPartId,
 			const EAxis::Type InAxis,
 			const TOptional<const Tests::FLocator>& InStartLocatorOverride,
-			const TFunction<FVector2D(const float)>& InDragFunction,
+			const Tests::FLocator::FOffsetFunction& InDragFunction,
 			const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction,
 			const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
 			const FString& InValuePastFormLabel);

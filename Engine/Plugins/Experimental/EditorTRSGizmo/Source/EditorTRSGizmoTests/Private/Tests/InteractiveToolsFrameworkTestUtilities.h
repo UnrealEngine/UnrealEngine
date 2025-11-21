@@ -111,12 +111,13 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		bool bUseElementLocator = false;
 		TSharedPtr<IElementLocator> ElementLocator = nullptr;
 
-		int32 Steps = 32;
-		float Time = 0.0f; // Total time (in seconds) for the action to reach this location
+		int32 Steps = 0; // The number of simulated sub-steps used to emulate the movement
 		TOptional<FIntPoint> Offset;	// Relative
 		TOptional<FIntPoint> Location;	// Absolute
 
-		TFunction<FVector2D(const float)> OffsetFunction = nullptr;
+		using FOffsetFunction = TFunction<FVector2D(const float)>; 
+		// An offset function. It is fed the current progress through the motion and the step size of the function
+		FOffsetFunction OffsetFunction = nullptr;
 
 		/** Get the estimated time based on both the specified Time, and Steps at 30fps. */
 		float GetEstimatedTime() const;
@@ -125,12 +126,12 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 		static FLocator FromWorldPositionInViewport(const TSharedRef<IElementLocator>& InViewportLocator, const FSceneView* InSceneView, const FVector& InWorldPosition);
 
-		static FLocator FromOffsetFunction(const TFunction<FVector2D(const float)>& InOffsetFunction, const int32 InSteps);
+		static FLocator FromOffsetFunction(const FOffsetFunction& InOffsetFunction, const int32 InSteps);
 
-		static FLocator FromOffset(const TSharedRef<IElementLocator>& InElementLocator, const FIntPoint& InOffset, const float& InTimeSeconds = 0.0f);
+		static FLocator FromOffset(const TSharedRef<IElementLocator>& InElementLocator, const FIntPoint& InOffset, int32 InSteps = 0);
 		
-		static FLocator FromOffset(const FIntPoint& InOffset, const float& InTimeSeconds = 0.0f);
-
+		static FLocator FromOffset(const FIntPoint& InOffset, int32 Steps = 0);
+		
 		void AppendToActions(IAsyncActionSequence& InActions) const;
 	};
 

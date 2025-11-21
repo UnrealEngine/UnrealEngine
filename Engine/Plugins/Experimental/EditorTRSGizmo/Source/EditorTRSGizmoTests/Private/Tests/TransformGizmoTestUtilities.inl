@@ -10,6 +10,7 @@
 #include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorViewportCommands.h"
 #include "InteractiveGizmoManager.h"
+#include "TransformGizmoEditorSettings.h"
 
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 {
@@ -67,9 +68,12 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 		// Ensure experimental gizmo enabled
 		{
-			UEditorTRSEditorSettings* Settings = GetMutableDefault<UEditorTRSEditorSettings>();
-			Settings->bEnableExperimentalGizmo58 = true;
-			Settings->PostEditChange();
+			UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
+			GizmoSettings->SetUseExperimentalGizmo(true);
+		
+			UEditorTRSEditorSettings* TRSSettings = GetMutableDefault<UEditorTRSEditorSettings>();
+			TRSSettings->SetEnableExperimentalGizmo58(true);
+			TRSSettings->PostEditChange();
 		}
 	}
 
@@ -228,6 +232,12 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			ViewportClient->SetWidgetCoordSystemSpace(InCoordinateSystem);
 		}
 	}
+	
+	inline TAutoConsoleVariable<int32> CVarDragSteps(
+		TEXT("Editor.Gizmos.Tests.DragSteps"),
+		16,
+		TEXT("Controls the number of steps in a simulated drag.")
+	);
 
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
@@ -244,7 +254,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			Tests::FLocator::FromOffset(
 				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X / 2.5f),
 					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y / 2.5f)),
-					1.5f),
+					CVarDragSteps.GetValueOnAnyThread()),
 			InGetDeltaFunction,
 			InGetValueStringFunction,
 			InValuePastFormLabel);
@@ -252,7 +262,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
-		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const TOptional<const Tests::FLocator>& InStartLocatorOverride, const TFunction<FVector2D(const float)>& InDragFunction,
+		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const TOptional<const Tests::FLocator>& InStartLocatorOverride, const Tests::FLocator::FOffsetFunction& InDragFunction,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
 		const FString& InValuePastFormLabel)
 	{
@@ -263,11 +273,11 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			InAxis,
 			InStartLocatorOverride,
 			Tests::FLocator::FromOffsetFunction(
-				[this, InDragFunction](const float InTimeSeconds)
+				[this, InDragFunction](const float InAlpha)
 				{
-					return InDragFunction(InTimeSeconds) * UserDragDirectionMultiplier;
+					return InDragFunction(InAlpha) * UserDragDirectionMultiplier;
 				},
-				16),
+				CVarDragSteps.GetValueOnAnyThread()),
 			InGetDeltaFunction,
 			InGetValueStringFunction,
 			InValuePastFormLabel);
@@ -352,7 +362,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			FLocator::FromOffset(
 				FIntPoint(InDragDirection.X * (this->SharedEnvironment->EditorProvider->ViewportSize.X / 2.5f),
 					InDragDirection.Y * (this->SharedEnvironment->EditorProvider->ViewportSize.Y / 2.5f)),
-					1.5f));
+					CVarDragSteps.GetValueOnAnyThread()));
 
 		this->TestCommandBuilder
 			.Then(*FString::Printf(TEXT("Check that the actor was %s in the %s axis"), *InValuePastFormLabel, LexToString(InAxis)),

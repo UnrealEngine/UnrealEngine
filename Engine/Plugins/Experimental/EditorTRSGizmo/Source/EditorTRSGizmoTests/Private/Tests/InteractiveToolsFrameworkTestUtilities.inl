@@ -14,7 +14,19 @@
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
 {
-	constexpr bool bLoadDefaultMapAfterTestsComplete = false;
+	inline TAutoConsoleVariable<bool> CVarResizeWindow(
+		TEXT("Editor.ITF.Tests.ResizeWindow"),
+		false,
+		TEXT("Set to true to resize the main window to a consistent size for automated recording.")
+	);
+	
+	inline TAutoConsoleVariable<int32> CVarRestoreMap(
+		TEXT("Editor.ITF.Tests.RestoreMap"),
+		0,
+		TEXT("Controls how the map is restored after tests are run.\n")
+		TEXT("	0 - Do not restore the map")
+		TEXT("	1 - Restore to the default startup map")
+	);
 
 	template <typename ActorType>
 	ActorType* FTestWorld::SpawnActor(const FName InName, const FTransform& InTransform)
@@ -73,7 +85,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				}
 			}
 
-			if (SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
+			if (CVarResizeWindow.GetValueOnAnyThread() && SharedEnvironment->EditorProvider.IsValid() && SharedEnvironment->EditorProvider->TopLevelWindow.IsValid())
 			{
 				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
 			}
@@ -82,7 +94,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		}
 
 		IAutomationDriverModule::Get().Disable();
-		if (bLoadDefaultMapAfterTestsComplete)
+		if (CVarRestoreMap.GetValueOnAnyThread() == 1)
 		{
 			FEditorFileUtils::LoadDefaultMapAtStartup();
 		}
@@ -131,7 +143,10 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				ASSERT_THAT(IsNotNull(TopLevelWindow.Get(), TEXT("Cannot find Level Editor parent window")));
 
 				SharedEnvironment->WindowSize = TopLevelWindow->GetSizeInScreen();
-				TopLevelWindow->Resize(SharedEnvironment->ViewportSize);
+				if (CVarResizeWindow.GetValueOnAnyThread())
+				{
+					TopLevelWindow->Resize(SharedEnvironment->ViewportSize);
+				}
 				TopLevelWindow->BringToFront(true);
 
 				TArray<TSharedRef<SWindow>> VisibleWindows;
@@ -302,7 +317,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		{
 			// Camera
 			{
-				const FVector TestCameraLocation = FVector(246.0f, 363.0f, 459.0f);
+				const FVector TestCameraLocation = FVector(246.0f, 363.0f, 109.0f);
 				const FRotator TestCameraRotation = FRotator(-15.0f, -135.0f, 0.0f);
 
 				TestWorld->SetViewportCamera(TestCameraLocation, TestCameraRotation);
@@ -310,7 +325,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 			// Actor
 			{
-				const FVector TestActorLocation = FVector(0.0f, 0.0f, 350.0f);
+				const FVector TestActorLocation = FVector(0.0f, 0.0f, 0.0f);
 				const FRotator TestActorRotation = FRotator(30.0f, 0.0f, 0.0f);
 
 				AStaticMeshActor* TestMeshActor = TestWorld->SpawnCube(NAME_Default, FTransform(TestActorRotation, TestActorLocation));
@@ -333,12 +348,18 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	}
 
 #pragma region Interaction
+	inline TAutoConsoleVariable<float> CVarActionDelay(
+		TEXT("Editor.ITF.Tests.ActionDelay"),
+		0.05f,
+		TEXT("Controls the delay between actions when a simulated click & drag is performed.")
+	);
+
 	template <typename Derived, typename AsserterType>
 	void TInteractionTest<Derived, AsserterType>::DoClickDrag(
 		FTestCommandBuilder& InCommandBuilder, const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const FLocator& InStart, const FLocator& InEnd)
 	{
 		const float DragTime = InEnd.GetEstimatedTime();
-		constexpr float ExtraWaitTime = 3.0f; // The sum of any explicit Wait's within the sequence
+		const float ExtraWaitTime = CVarActionDelay.GetValueOnAnyThread() * 3.0f; // The sum of any explicit Wait's within the sequence
 		const FTimespan Timeout = FTimespan::FromSeconds(FMath::Max(DriverWaitTimeout.GetTotalSeconds(), DragTime + ExtraWaitTime + 1.0f));
 
 		InCommandBuilder
@@ -351,7 +372,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 				InStart.AppendToActions(Actions);
 
-				Actions.Wait(FTimespan::FromSeconds(2.0f));
+				Actions.Wait(FTimespan::FromSeconds(CVarActionDelay.GetValueOnAnyThread()));
 
 				return LocalSequence->Perform();
 			},
@@ -381,7 +402,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				// Move to the end location
 				InEnd.AppendToActions(Actions);
 
-				Actions.Wait(FTimespan::FromSeconds(0.1f));
+				Actions.Wait(FTimespan::FromSeconds(CVarActionDelay.GetValueOnAnyThread()));
 
 				// Release the drag
 				{
@@ -397,7 +418,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				}
 
 				Actions.Release(EKeys::AnyKey);
-				Actions.Wait(FTimespan::FromSeconds(0.1f));
+				Actions.Wait(FTimespan::FromSeconds(CVarActionDelay.GetValueOnAnyThread()));
 
 				return LocalSequence->Perform();
 			},

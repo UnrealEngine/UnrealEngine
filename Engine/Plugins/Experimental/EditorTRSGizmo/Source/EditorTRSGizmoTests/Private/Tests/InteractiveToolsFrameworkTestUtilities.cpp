@@ -191,14 +191,9 @@ namespace UE::Editor::InteractiveToolsFramework
 
 		float FLocator::GetEstimatedTime() const
 		{
-			if (FMath::IsNearlyZero(Time))
-			{
-				return Time;
-			}
-
 			// Conservative estimate
 			constexpr float FramesPerSecond = 30.0f;
-			return Time + (Steps * (1.0f / FramesPerSecond)); 
+			return Steps * (1.0f / FramesPerSecond); 
 		}
 
 		FLocator FLocator::Empty()
@@ -222,7 +217,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			return Locator;
 		}
 
-		FLocator FLocator::FromOffsetFunction(const TFunction<FVector2D(const float)>& InOffsetFunction, const int32 InSteps)
+		FLocator FLocator::FromOffsetFunction(const FOffsetFunction& InOffsetFunction, const int32 InSteps)
 		{
 			FLocator Locator;
 			Locator.Steps = InSteps;
@@ -231,19 +226,19 @@ namespace UE::Editor::InteractiveToolsFramework
 			return Locator;
 		}
 
-		FLocator FLocator::FromOffset(const TSharedRef<IElementLocator>& InElementLocator, const FIntPoint& InOffset, const float& InTimeSeconds)
+		FLocator FLocator::FromOffset(const TSharedRef<IElementLocator>& InElementLocator, const FIntPoint& InOffset, int32 InSteps)
 		{
 			FLocator Locator(InElementLocator);
-			Locator.Time = InTimeSeconds;
+			Locator.Steps = InSteps;
 			Locator.Offset = InOffset;	
 
 			return Locator;
 		}
 
-		FLocator FLocator::FromOffset(const FIntPoint& InOffset, const float& InTimeSeconds)
+		FLocator FLocator::FromOffset(const FIntPoint& InOffset, int32 InSteps)
 		{
 			FLocator Locator;
-			Locator.Time = InTimeSeconds;
+			Locator.Steps = InSteps;
 			Locator.Offset = InOffset;
 
 			return Locator;
@@ -265,7 +260,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			}
 			else if (Offset.IsSet())
 			{
-				if (!FMath::IsNearlyZero(Time))
+				if (Steps > 0)
 				{
 					FVector2D Direction = FVector2D(Offset.GetValue());
 					const float Distance = Direction.Length();
@@ -286,12 +281,19 @@ namespace UE::Editor::InteractiveToolsFramework
 			}
 			else if (OffsetFunction.IsSet())
 			{
-				const int32 NumSteps = FMath::Max(1, Steps - 1); 
-				for (int32 StepIdx = 0; StepIdx < Steps; ++StepIdx)
+				// Jump to the first offset.
+				FVector2D Last = OffsetFunction(0.0f);
+				InActions.MoveByOffset(Last.X, Last.Y);
+				
+				const int32 NumSteps = FMath::Max(1, Steps - 1);
+				for (int32 StepIdx = 1; StepIdx < Steps; ++StepIdx)
 				{
+					// Move incrementally to each next step
 					const float Alpha = Steps > 1 ? static_cast<float>(StepIdx) / NumSteps : 1.0f;
-					const FVector2D Delta = OffsetFunction(Alpha);
+					const FVector2D Next = OffsetFunction(Alpha); 
+					const FVector2D Delta = Next - Last;
 					InActions.MoveByOffset(Delta.X, Delta.Y);
+					Last = Next;
 				}
 			}
 		}
