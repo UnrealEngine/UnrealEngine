@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "IO/IoChunkId.h"
+#include "Misc/SecureHash.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
@@ -13,6 +14,8 @@ namespace UE::IoStore::Private
 {
 
 struct FContainerTargetSpec;
+struct FContainerTargetFile;
+struct FCookedPackage;
 struct FIoStoreArguments;
 struct FShaderInfo;
 
@@ -62,6 +65,13 @@ struct FShaderAssociationInfo
 
 	// The list of shaders referenced by each package. This can be used to look up in to ContainerShaderInfos.
 	TMap<FName /* PackageName */, TArray<FShaderChunkInfoKey>> PackageShaderMap;
+
+	// Adds a shader chunk info key to the PackageShaderMap for the specified package name.
+	FORCEINLINE void AddPackageShaderInfoKey(const FName& PackageName, const FShaderChunkInfoKey& InfoKey)
+	{
+		TArray<FShaderAssociationInfo::FShaderChunkInfoKey>& PackageShaders = PackageShaderMap.FindOrAdd(PackageName);
+		PackageShaders.Add(InfoKey);
+	}
 };
 
 struct FIoStoreShaderLibraryOutput
@@ -73,8 +83,18 @@ struct FIoStoreShaderLibraryOutput
 // Processor to load cooked shader libraries and package them into IoStore entries
 class FIoStoreShaderLibraryProcessor
 {
+	TMap<FIoChunkId, FShaderInfo*> ChunkIdToShaderInfoMap;
+	TMap<FSHAHash, TArray<FIoChunkId>> ShaderMapToGroupChunkIds; // Maps from shader map hash to its set of shader group IoChunk Ids
+	TMap<FName, TSet<FSHAHash>> PackageNameToShaderMaps;
+	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> ContainerTargetToShaderLibrary;
+
 public:
 	void ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArray<FContainerTargetSpec*>& ContainerTargets, FIoStoreShaderLibraryOutput& Output);
+
+private:
+	bool ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output);
+	void UpdatePackageStoreShaders(FCookedPackage* Package, const FName& ContainerTargetName);
+	void AddAllReferencedShadersToContainerTarget(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output);
 
 };
 

@@ -1580,7 +1580,7 @@ static void CreateDiskLayout(
 					if (ShaderType && *ShaderType == FShaderInfo::Inline)
 					{
 						check(ContainerTarget->InlineShaders.Contains(Shader));
-						FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(Shader->ChunkId);
+						FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(Shader->ShaderGroupChunk.ChunkId);
 						check(ShaderTargetFile);
 						PackageInlineShaders.Add(ShaderTargetFile);
 					}
@@ -1610,7 +1610,7 @@ static void CreateDiskLayout(
 				ShaderTargetFiles.Reserve(SortedShaders.Num());
 				for (const FShaderInfo* ShaderInfo : SortedShaders)
 				{
-					FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(ShaderInfo->ChunkId);
+					FContainerTargetFile* ShaderTargetFile = ShaderTargetFilesMap.FindRef(ShaderInfo->ShaderGroupChunk.ChunkId);
 					check(ShaderTargetFile);
 					ShaderTargetFiles.Add(ShaderTargetFile);
 				}
@@ -5159,22 +5159,22 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->GlobalShaders)
 		{
 			++GlobalShaderCount;
-			GlobalShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			GlobalShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->SharedShaders)
 		{
 			++SharedShaderCount;
-			SharedShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			SharedShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->UniqueShaders)
 		{
 			++UniqueShaderCount;
-			UniqueShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			UniqueShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 		for (const FShaderInfo* ShaderInfo : ContainerTarget->InlineShaders)
 		{
 			++InlineShaderCount;
-			InlineShaderSize += ShaderInfo->CodeIoBuffer.DataSize();
+			InlineShaderSize += ShaderInfo->ShaderGroupChunk.CodeIoBuffer.DataSize();
 		}
 	}
 

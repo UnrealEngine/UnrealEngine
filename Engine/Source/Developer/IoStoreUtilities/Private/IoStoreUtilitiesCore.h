@@ -171,27 +171,36 @@ struct FIoStoreArguments
 	}
 };
 
+// IoChunk per shader group
+struct FShaderGroupIoChunk
+{
+	FIoChunkId ChunkId;
+	FIoBuffer CodeIoBuffer;
+	uint32 LoadOrderFactor = (uint32)MAX_int32; // the smaller the order, the more likely this will be loaded
+
+	static bool Sort(const FShaderGroupIoChunk& A, const FShaderGroupIoChunk& B)
+	{
+		if (A.LoadOrderFactor == B.LoadOrderFactor)
+		{
+			// Shader chunk IDs are the hash of the shader so this is consistent across builds.
+			return FMemory::Memcmp(A.ChunkId.GetData(), B.ChunkId.GetData(), A.ChunkId.GetSize()) < 0;
+		}
+		return A.LoadOrderFactor < B.LoadOrderFactor;
+	}
+};
+
 struct FShaderInfo
 {
 	enum EShaderType { Normal, Global, Inline };
 
-	FIoChunkId ChunkId;
-	FIoBuffer CodeIoBuffer;
-	// the smaller the order, the more likely this will be loaded
-	uint32 LoadOrderFactor = MAX_uint32;
+	FShaderGroupIoChunk ShaderGroupChunk;
 	TSet<struct FCookedPackage*> ReferencedByPackages;
 	TMap<FContainerTargetSpec*, EShaderType> TypeInContainer;
 
-	// This is used to ensure build determinism and such must be stable
-	// across builds.
+	// This is used to ensure build determinism and such must be stable across builds.
 	static bool Sort(const FShaderInfo* A, const FShaderInfo* B)
 	{
-		if (A->LoadOrderFactor == B->LoadOrderFactor)
-		{
-			// Shader chunk IDs are the hash of the shader so this is consistent across builds.
-			return FMemory::Memcmp(A->ChunkId.GetData(), B->ChunkId.GetData(), A->ChunkId.GetSize()) < 0;
-		}
-		return A->LoadOrderFactor < B->LoadOrderFactor;
+		return FShaderGroupIoChunk::Sort(A->ShaderGroupChunk, B->ShaderGroupChunk);
 	}
 };
 
