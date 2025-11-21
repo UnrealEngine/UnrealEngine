@@ -33,7 +33,6 @@ namespace uba
 
 	inline constexpr u32 CREATE_ALWAYS = 2;
 	inline constexpr u32 OPEN_EXISTING = 3;
-	inline constexpr u32 PAGE_READONLY = 0x02;
 	#endif
 	inline constexpr u32 FILE_SHARE_ALL = 0x00000007;
 

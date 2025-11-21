@@ -70,8 +70,8 @@ namespace uba
 					u64 writtenCount = argWriteIt - argWriteBuffer;
 					if (writtenCount + 1 == argBufferSize)
 					{
-						UBA_ASSERT(argWriteBuffer == temp);
-						argBufferSize = argumentsLen + 1;
+						UBA_ASSERTF(argWriteBuffer == temp, TC("argWriteBuffer already replaced for size %llu, and now we need %llu"), argBufferSize, writtenCount + 1);
+						argBufferSize = argumentsLen + 16;
 						argWriteBuffer = new CharType[argBufferSize];
 						argWriteIt = argWriteBuffer + writtenCount;
 						memcpy(argWriteBuffer, temp, writtenCount *sizeof(CharType));

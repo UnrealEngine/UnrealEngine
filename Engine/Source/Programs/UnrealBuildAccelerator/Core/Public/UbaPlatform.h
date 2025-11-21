@@ -116,6 +116,8 @@ namespace uba
 	bool UseSemaphoreForLocalEvents();
 	bool UseSemaphoreForSharedEvents();
 
+	inline constexpr u64 PageSize = 64 * 1024;
+
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;
 	inline constexpr tchar PathSeparator = '\\';
@@ -183,6 +185,8 @@ namespace uba
 	#define UBA_NOINLINE __attribute__((noinline))
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
+	inline constexpr u32 PAGE_READONLY = 0x02;
+
 	struct FileMappingHandle
 	{
 		FileMappingHandle(int shmFd_ = -1, int lockFd_ = -1, u64 uid_ = ~u64(0)) : shmFd(shmFd_), lockFd(lockFd_), uid(uid_) {};
