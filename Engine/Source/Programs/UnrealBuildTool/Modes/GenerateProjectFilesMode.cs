@@ -25,6 +25,7 @@ namespace UnrealBuildTool
 		[CommandLine("-ProjectFileFormat")]
 		[CommandLine("-VisualStudio", Value = nameof(ProjectFileFormat.VisualStudio))]
 		[CommandLine("-2022", Value = nameof(ProjectFileFormat.VisualStudio2022))] // + override compiler
+		[CommandLine("-2026", Value = nameof(ProjectFileFormat.VisualStudio2026))] // + override compiler
 		[CommandLine("-Makefile", Value = nameof(ProjectFileFormat.Make))]
 		[CommandLine("-CMakefile", Value = nameof(ProjectFileFormat.CMake))]
 		[CommandLine("-QMakefile", Value = nameof(ProjectFileFormat.QMake))]
