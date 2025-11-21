@@ -105,7 +105,7 @@ void FDynamicMeshAttributeSet::Copy(const FDynamicMeshAttributeSet& Copy)
 }
 
 
-bool FDynamicMeshAttributeSet::IsCompact()
+bool FDynamicMeshAttributeSet::IsCompact() const
 {
 	for (int UVIdx = 0; UVIdx < NumUVLayers(); UVIdx++)
 	{

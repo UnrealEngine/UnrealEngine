@@ -92,7 +92,7 @@ public:
 	GEOMETRYCORE_API void Copy(const FDynamicMeshAttributeSet& Copy);
 
 	/** returns true if the attached overlays/attributes are compact */
-	GEOMETRYCORE_API bool IsCompact();
+	GEOMETRYCORE_API bool IsCompact() const;
 
 	/**
 	 * Performs a CompactCopy of the attached overlays/attributes.

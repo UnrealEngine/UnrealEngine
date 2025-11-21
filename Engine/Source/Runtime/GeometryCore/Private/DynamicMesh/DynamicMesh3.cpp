@@ -359,7 +359,7 @@ void FDynamicMesh3::AppendWithOffsets(const FDynamicMesh3& ToAppend, FAppendInfo
 
 void FDynamicMesh3::CompactCopy(const FDynamicMesh3& copy, bool bNormals, bool bColors, bool bUVs, bool bAttributes, FCompactMaps* CompactInfo)
 {
-	if (copy.IsCompact() && ((!bAttributes || !HasAttributes()) || AttributeSet->IsCompact())) {
+	if (copy.IsCompact() && ((!bAttributes || !copy.HasAttributes()) || copy.Attributes()->IsCompact())) {
 		Copy(copy, bNormals, bColors, bUVs, bAttributes);
 		if (CompactInfo)
 		{
