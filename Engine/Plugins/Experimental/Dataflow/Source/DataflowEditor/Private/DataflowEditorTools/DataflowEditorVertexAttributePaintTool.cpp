@@ -817,6 +817,7 @@ void UDataflowEditorVertexAttributePaintTool::Shutdown(EToolShutdownType Shutdow
 
 	if (ToolProperties)
 	{
+		ToolProperties->DisplayProperties.ColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
 		ToolProperties->SaveProperties(this);
 	}
 
