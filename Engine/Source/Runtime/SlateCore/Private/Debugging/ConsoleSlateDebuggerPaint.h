@@ -57,6 +57,7 @@ private:
 	FAutoConsoleVariableRef MaxNumberOfWidgetInListRefCVar;
 	FAutoConsoleVariableRef LogWarningIfWidgetIsPaintedMoreThanOnceRefCVar;
 	FAutoConsoleVariableRef OnlyGameWindowRefCVar;
+	FAutoConsoleVariableRef OnlyInvalidationRootRefCVar;
 	FAutoConsoleVariableRef DrawBorderEnabledRefCVar;
 	FAutoConsoleVariableRef DrawFillEnabledRefCVar;
 };

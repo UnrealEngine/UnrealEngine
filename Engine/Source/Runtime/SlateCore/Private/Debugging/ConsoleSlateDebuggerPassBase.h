@@ -51,15 +51,16 @@ protected:
 	
 	struct FWidgetInfo 
 	{
-		FConsoleSlateDebuggerUtility::TSWindowId Window;
+		FConsoleSlateDebuggerUtility::TSWindowId Window = FConsoleSlateDebuggerUtility::InvalidWindowId;
 		TWeakPtr<const SWidget> Widget; // used to check if the widget has been destroyed
 		FVector2f PaintLocation;
 		FVector2f PaintSize;
 		FString WidgetName;
-		
-		uint32 LastUpdatedFrame;
-		double LastUpdatedTime;
-		int32 UpdateCount;
+
+		bool bInInvalidationRoot = false;
+		uint32 LastUpdatedFrame = 0;
+		double LastUpdatedTime = 0.0;
+		int32 UpdateCount = 0;
 	};
 
 	/**
@@ -81,7 +82,7 @@ protected:
 	/* Should be called by CVars that should only save the current config */
 	void SaveConfigOnVariableChanged(IConsoleVariable* Variable);
 	/* Should be called by the CVar that changes the scope of the widgets retrieved. Ends up rebuilding the widget list */
-	void HandleDebugGameWindowOnlyChanged(IConsoleVariable* Variable);
+	void RebuildWidgetListOnVariableChanged(IConsoleVariable* Variable);
 	/* Called on EndFrame to reset the counts and remove deleted widgets */
 	void HandleEndFrame();
 	/* Called by Slate to draw additional elements on screen. */
@@ -103,6 +104,7 @@ protected:
 	bool bLogWidgetName;
 	bool bLogWidgetNameOnce;
 	bool bDebugGameWindowOnly;
+	bool bInvalidationRootOnly;
 	FLinearColor MostRecentColor;
 	FLinearColor LeastRecentColor;
 	FLinearColor DrawWidgetNameColor;

@@ -55,7 +55,12 @@ FConsoleSlateDebuggerPaint::FConsoleSlateDebuggerPaint()
 		TEXT("SlateDebugger.Paint.OnlyGameWindow")
 		, bDebugGameWindowOnly
 		, TEXT("Option to only debug the game window")
-		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPaint::HandleDebugGameWindowOnlyChanged))
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPaint::RebuildWidgetListOnVariableChanged))
+	, OnlyInvalidationRootRefCVar(
+		TEXT("SlateDebugger.Paint.OnlyInvalidationRoot")
+		, bInvalidationRootOnly
+		, TEXT("Option to only debug widgets within an Invalidation Root")
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPaint::RebuildWidgetListOnVariableChanged))
 	, DrawBorderEnabledRefCVar(
 		TEXT("SlateDebugger.Paint.DrawBorder")
 		, bDrawBorder
@@ -83,6 +88,7 @@ void FConsoleSlateDebuggerPaint::LoadConfig()
 	GConfig->GetBool(*Section, TEXT("bLogWarningIfWidgetIsPaintedMoreThanOnce"), bLogWarningIfWidgetIsPaintedMoreThanOnce, *GEditorPerProjectIni);
 
 	OnlyGameWindowRefCVar->Set(bDebugGameWindowOnly, ECVF_SetByProjectSetting);
+	OnlyInvalidationRootRefCVar->Set(bInvalidationRootOnly, ECVF_SetByProjectSetting);
 	EnableWidgetsNameListRefCVar->Set(bDisplayWidgetsNameList, ECVF_SetByProjectSetting);
 	DrawFillEnabledRefCVar->Set(bDrawBox, ECVF_SetByProjectSetting);
 	DrawBorderEnabledRefCVar->Set(bDrawBorder, ECVF_SetByProjectSetting);

@@ -50,7 +50,12 @@ FConsoleSlateDebuggerPrepass::FConsoleSlateDebuggerPrepass()
 		TEXT("SlateDebugger.Prepass.OnlyGameWindow")
 		, bDebugGameWindowOnly
 		, TEXT("Option to only debug the game window")
-		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::HandleDebugGameWindowOnlyChanged))
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::RebuildWidgetListOnVariableChanged))
+	, OnlyInvalidationRootRefCVar(
+		TEXT("SlateDebugger.Prepass.OnlyInvalidationRoot")
+		, bInvalidationRootOnly
+		, TEXT("Option to only debug widgets within an Invalidation Root")
+		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerPrepass::RebuildWidgetListOnVariableChanged))
 	, DrawBorderEnabledRefCVar(
 		TEXT("SlateDebugger.Prepass.DrawBorder")
 		, bDrawBorder
@@ -76,6 +81,7 @@ void FConsoleSlateDebuggerPrepass::LoadConfig()
 	FConsoleSlateDebuggerPassBase::LoadConfig();
 	
 	OnlyGameWindowRefCVar->Set(bDebugGameWindowOnly, ECVF_SetByProjectSetting);
+	OnlyInvalidationRootRefCVar->Set(bInvalidationRootOnly, ECVF_SetByProjectSetting);
 	EnableWidgetsNameListRefCVar->Set(bDisplayWidgetsNameList, ECVF_SetByProjectSetting);
 	DrawFillEnabledRefCVar->Set(bDrawBox, ECVF_SetByProjectSetting);
 	DrawBorderEnabledRefCVar->Set(bDrawBorder, ECVF_SetByProjectSetting);

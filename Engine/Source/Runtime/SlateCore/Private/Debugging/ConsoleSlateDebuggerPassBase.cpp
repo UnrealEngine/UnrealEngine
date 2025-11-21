@@ -23,6 +23,7 @@ FConsoleSlateDebuggerPassBase::FConsoleSlateDebuggerPassBase()
 	, bLogWidgetName(false)
 	, bLogWidgetNameOnce(false)
 	, bDebugGameWindowOnly(true)
+	, bInvalidationRootOnly(false)
 	, MostRecentColor(0.75f, 0.0f, 0.0f, 0.02f)
 	, LeastRecentColor(0.0f, 0.75f, 0.0f, 0.5f)
 	, DrawWidgetNameColor(FColorList::SpicyPink)
@@ -40,17 +41,18 @@ void FConsoleSlateDebuggerPassBase::LoadConfig()
 {
 	const FString Section = *GetConfigSection();
 	GConfig->GetBool(*Section, TEXT("bDebugGameWindowOnly"), bDebugGameWindowOnly, *GEditorPerProjectIni);
+	GConfig->GetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bDrawBox"), bDrawBox, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bDrawBorder"), bDrawBorder, *GEditorPerProjectIni);
 	GConfig->GetBool(*Section, TEXT("bLogWidgetName"), bLogWidgetName, *GEditorPerProjectIni);
 	FColor TmpColor;
-	if (GConfig->GetColor(*Section, TEXT("MostRecentColor"), TmpColor, *GEditorPerProjectIni))
+	if (GConfig->GetColor(*Section, TEXT("MostRecentPaintColor"), TmpColor, *GEditorPerProjectIni))
 	{
 		MostRecentColor = TmpColor;
 	}
-	if (GConfig->GetColor(*Section, TEXT("LeastRecentColor"), TmpColor, *GEditorPerProjectIni))
+	if (GConfig->GetColor(*Section, TEXT("LeastRecentPaintColor"), TmpColor, *GEditorPerProjectIni))
 	{
 		LeastRecentColor = TmpColor;
 	}
@@ -66,6 +68,7 @@ void FConsoleSlateDebuggerPassBase::SaveConfig()
 {
 	const FString Section = *GetConfigSection();
 	GConfig->SetBool(*Section, TEXT("bDebugGameWindowOnly"), bDebugGameWindowOnly, *GEditorPerProjectIni);
+	GConfig->SetBool(*Section, TEXT("bInvalidationRootOnly"), bInvalidationRootOnly, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bDisplayWidgetsNameList"), bDisplayWidgetsNameList, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
 	GConfig->SetBool(*Section, TEXT("bDrawBox"), bDrawBox, *GEditorPerProjectIni);
@@ -142,7 +145,7 @@ void FConsoleSlateDebuggerPassBase::SaveConfigOnVariableChanged(IConsoleVariable
 	SaveConfig();
 }
 
-void FConsoleSlateDebuggerPassBase::HandleDebugGameWindowOnlyChanged(IConsoleVariable* Variable)
+void FConsoleSlateDebuggerPassBase::RebuildWidgetListOnVariableChanged(IConsoleVariable* Variable)
 {
 	SaveConfig();
 	if (bEnabled)
@@ -209,14 +212,31 @@ void FConsoleSlateDebuggerPassBase::HandlePaintDebugInfo(const FPaintArgs& InArg
 		);
 	};
 
-	for (const TPair<FConsoleSlateDebuggerUtility::TSWidgetId, FWidgetInfo>& Pair : Widgets)
+	for (TPair<FConsoleSlateDebuggerUtility::TSWidgetId, FWidgetInfo>& Pair : Widgets)
 	{
-		const FWidgetInfo& WidgetInfo = Pair.Value;
+		FWidgetInfo& WidgetInfo = Pair.Value;
 		if (WidgetInfo.Window != PaintWindow)
 		{
 			continue;
 		}
-		
+
+		if (bInvalidationRootOnly & !WidgetInfo.bInInvalidationRoot)
+		{
+			continue;
+		}
+
+		if (TSharedPtr<const SWidget> Widget = WidgetInfo.Widget.Pin())
+		{
+			// Skip the widget if collapsed or not in a window anymore (ex: in an unactive tab)
+			if (Widget->GetProxyHandle().GetWidgetVisibility(Widget.Get()).IsCollapsed() || !FSlateApplicationBase::Get().FindWidgetWindow(Widget.ToSharedRef()))
+			{
+				continue;
+			}
+			// Update with latest size and location
+			WidgetInfo.PaintLocation = Widget->GetPersistentState().AllottedGeometry.GetAbsolutePosition();
+			WidgetInfo.PaintSize = Widget->GetPersistentState().AllottedGeometry.GetAbsoluteSize();
+		}
+
 		if (WidgetInfo.LastUpdatedFrame == GFrameNumber)
 		{
 			++NumberOfWidgetsUpdatedThisFrame;
@@ -351,6 +371,17 @@ FConsoleSlateDebuggerPassBase::FWidgetInfo& FConsoleSlateDebuggerPassBase::AddUp
 	FoundItem->Widget = Widget.AsWeak();
 	FoundItem->PaintLocation = Widget.GetPersistentState().AllottedGeometry.GetAbsolutePosition();
 	FoundItem->PaintSize = Widget.GetPersistentState().AllottedGeometry.GetAbsoluteSize();
+	FoundItem->bInInvalidationRoot = Widget.GetProxyHandle().GetInvalidationRootHandle().GetInvalidationRoot() != nullptr;
+	if (!FoundItem->bInInvalidationRoot)
+	{
+		// If the widget was added to the Invalidation Root after it stopped caching, the widget would not be inside an invalidation root
+		TSharedPtr<const SWidget> InvalidationRoot = Widget.AsShared();
+		while (InvalidationRoot && !InvalidationRoot->Advanced_IsInvalidationRoot())
+		{
+			InvalidationRoot = InvalidationRoot->GetParentWidget();
+		}
+		FoundItem->bInInvalidationRoot = InvalidationRoot.IsValid();
+	}
 	FoundItem->LastUpdatedFrame = LastUpdatedFrame;
 	FoundItem->LastUpdatedTime = FSlateApplicationBase::Get().GetCurrentTime();
 	if (GFrameNumber != FoundItem->LastUpdatedFrame) // if we do not have the time at which it was drawn, we estimate
