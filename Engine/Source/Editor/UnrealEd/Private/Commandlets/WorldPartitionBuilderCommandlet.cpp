@@ -14,6 +14,7 @@
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionBuilder.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
 #include "UObject/GCObjectScopeGuard.h"
 #include "Trace/Trace.h"
 
@@ -208,6 +209,9 @@ int32 UWorldPartitionBuilderCommandlet::Main(const FString& Params)
 			}
 		}
 		AdditionalWorldPackagesToProcess.Empty();
+
+		//Collect Garbage between each levels to avoid problems when reusing levels.
+		FWorldPartitionHelpers::DoCollectGarbage();
 	}
 
 	// Autosubmit
