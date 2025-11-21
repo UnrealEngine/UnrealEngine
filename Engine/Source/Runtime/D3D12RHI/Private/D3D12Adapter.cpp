@@ -88,17 +88,10 @@ bool D3D12_ShouldBreakOnD3DDebugWarnings()
 	return GD3D12DebugCvar.GetValueOnAnyThread() == 3;
 }
 
-int32 GPreferredBarrierImplementation =
-#if D3D12RHI_HAS_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE
-	// Prefer enhanced barriers when available
-	2
-#else
-	// 1 for now (e.g. EBs only on platforms where that's the only available implementation type)
-	// There's a hole in the EB API that means we have to do some hacking to make it "work" and that's
-	// not guaranteed to do the right thing on a wide range of drivers so we can't use them by default
-	1
-#endif
-	;
+// 1 for now (e.g. EBs only on platforms where that's the only available implementation type)
+// There's a hole in the EB API that means we have to do some hacking to make it "work" and that's
+// not guaranteed to do the right thing on a wide range of drivers so we can't use them by default
+int32 GPreferredBarrierImplementation = 1;
 static FAutoConsoleVariableRef CVarPreferredBarrierImplementation(
 	TEXT("r.D3D12.PreferredBarrierImplementation"),
 	GPreferredBarrierImplementation,
