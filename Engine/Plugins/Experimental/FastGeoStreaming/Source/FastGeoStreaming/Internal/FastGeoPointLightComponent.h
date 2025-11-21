@@ -19,15 +19,17 @@ public:
 	virtual ~FFastGeoPointLightComponentBase() = default;
 
 protected:
+	//~ Begin FFastGeoComponent interface
+	bool ShouldComponentAddToRenderScene() const;
+	//~ End FFastGeoComponent interface
+
 	//~ Begin FFastGeoLocalLightComponent interface
 	virtual FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() override { return GetPointLightSceneProxyDesc(); }
 	virtual const FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() const override { return GetPointLightSceneProxyDesc(); }
-	virtual FLightSceneProxy* CreateSceneProxy() override;
 	//~ End FFastGeoLocalLightComponent interface
 
 	virtual FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() = 0;
 	virtual const FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() const = 0;
-	virtual FLightSceneProxy* CreateTypedSceneProxy() = 0;
 
 	bool IsPointLightSupported() const;
 };
@@ -50,10 +52,13 @@ public:
 	//~ End FFastGeoComponent interface
 
 protected:
+	//~ Begin FFastGeoLightComponent interface
+	virtual FLightSceneProxy* CreateTypedSceneProxy() override;
+	//~ End FFastGeoLightComponent interface
+
 	//~ Begin FFastGeoPointLightComponentBase interface
 	virtual FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() const override { return SceneProxyDesc; }
-	virtual FLightSceneProxy* CreateTypedSceneProxy() override;
 	//~ End FFastGeoPointLightComponentBase interface
 
 private:

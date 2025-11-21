@@ -14,13 +14,9 @@ FFastGeoPointLightComponentBase::FFastGeoPointLightComponentBase(int32 InCompone
 {
 }
 
-FLightSceneProxy* FFastGeoPointLightComponentBase::CreateSceneProxy()
+bool FFastGeoPointLightComponentBase::ShouldComponentAddToRenderScene() const
 {
-	if (ShouldComponentAddToScene() && IsPointLightSupported())
-	{
-		return CreateTypedSceneProxy();
-	}
-	return nullptr;
+	return Super::ShouldComponentAddToRenderScene() && IsPointLightSupported();
 }
 
 bool FFastGeoPointLightComponentBase::IsPointLightSupported() const
@@ -57,8 +53,6 @@ void FFastGeoPointLightComponent::InitializeFromComponent(UActorComponent* Compo
 
 FLightSceneProxy* FFastGeoPointLightComponent::CreateTypedSceneProxy()
 {
-	FSceneInterface* Scene = GetScene();
-	check(Scene);
-	SceneProxyDesc.SceneInterface = Scene;
+	check(SceneProxyDesc.SceneInterface == GetScene());
 	return new FPointLightSceneProxy(SceneProxyDesc);
 }

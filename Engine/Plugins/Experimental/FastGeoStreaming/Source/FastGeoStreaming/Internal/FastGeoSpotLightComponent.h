@@ -23,10 +23,13 @@ public:
 	//~ End FFastGeoComponent interface
 
 protected:
+	//~ Begin FFastGeoLightComponent interface
+	virtual FLightSceneProxy* CreateTypedSceneProxy() override;
+	//~ End FFastGeoLightComponent interface
+
 	//~ Begin FFastGeoPointLightComponentBase interface
 	virtual FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() override { return SceneProxyDesc; }
 	virtual const FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() const override { return SceneProxyDesc; }
-	virtual FLightSceneProxy* CreateTypedSceneProxy() override;
 	//~ End FFastGeoPointLightComponentBase interface
 
 private:

@@ -45,7 +45,7 @@ public:
 	virtual void InitializeFromComponent(UActorComponent* Component);
 #endif
 	int32 GetComponentIndex() const { return ComponentIndex; }
-	void MarkRenderStateDirty();
+	void MarkRenderStateDirty(bool bEvenIfNotCreated);
 	bool IsRenderStateDirty() const;
 	bool IsRenderStateDelayed() const;
 	bool IsRenderStateCreated() const;
@@ -54,8 +54,7 @@ public:
 	virtual void Serialize(FArchive& Ar);
 	virtual void InitializeDynamicProperties() {}
 	virtual void ApplyWorldTransform(const FTransform& InTransform);
-	virtual bool ShouldComponentAddToScene() const;
-	virtual bool ShouldCreateRenderState() const { return false; }
+	virtual bool ShouldComponentAddToRenderScene() const;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
 	virtual void UpdateVisibility() {}

@@ -84,7 +84,7 @@ void FFastGeoDecalComponent::ApplyWorldTransform(const FTransform& InTransform)
 void FFastGeoDecalComponent::UpdateVisibility()
 {
 	UpdateVisibilityInternal();
-	MarkRenderStateDirty();
+	MarkRenderStateDirty(true);
 }
 
 void FFastGeoDecalComponent::UpdateVisibilityInternal()
@@ -95,13 +95,19 @@ void FFastGeoDecalComponent::UpdateVisibilityInternal()
 #endif
 }
 
-bool FFastGeoDecalComponent::ShouldCreateRenderState() const
+bool FFastGeoDecalComponent::ShouldComponentAddToRenderScene() const
 {
-	return FApp::CanEverRender() && ShouldComponentAddToScene() && SceneProxyDesc.bDrawInGame;
+	return Super::ShouldComponentAddToRenderScene() && SceneProxyDesc.bDrawInGame;
 }
 
 void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
+	if (!ShouldComponentAddToRenderScene())
+	{
+		ProxyState = EProxyCreationState::None;
+		return;
+	}
+
 	FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None);
 	check(!SceneProxy);
@@ -279,6 +285,6 @@ void FFastGeoDecalComponent::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
 	int32 CurrJobSetCompleted = LatestPSOPrecacheJobSetCompleted.load();
 	while (CurrJobSetCompleted < JobSetThatJustCompleted && !LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)) {}
-	MarkRenderStateDirty();
+	MarkRenderStateDirty(false);
 }
 #endif

@@ -296,6 +296,12 @@ FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 
 void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
+	if (!ShouldComponentAddToRenderScene())
+	{
+		ProxyState = EProxyCreationState::None;
+		return;
+	}
+
 	FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None);
 	ProxyState = EProxyCreationState::Creating;
@@ -476,15 +482,9 @@ bool FFastGeoPrimitiveComponent::IsRenderStateCreated() const
 	return Super::IsRenderStateCreated();
 }
 
-bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
+bool FFastGeoPrimitiveComponent::ShouldComponentAddToRenderScene() const
 {
-	if (!FApp::CanEverRender())
-	{
-		return false;
-	}
-
-	// If the detail mode setting allows it, add it to the scene.
-	if (!ShouldComponentAddToScene())
+	if (!Super::ShouldComponentAddToRenderScene())
 	{
 		return false;
 	}
@@ -492,6 +492,11 @@ bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
 	const bool bShouldCreateRenderState = (bIsVisible && !SceneProxyDesc.bIsHidden) || SceneProxyDesc.bCastHiddenShadow || SceneProxyDesc.bAffectIndirectLightingWhileHidden || SceneProxyDesc.bRayTracingFarField;
 	return bShouldCreateRenderState;
+}
+
+bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
+{
+	return ShouldComponentAddToRenderScene();
 }
 
 bool FFastGeoPrimitiveComponent::IsRegistered() const
@@ -542,7 +547,7 @@ FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 
 void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
 {
-	Super::MarkRenderStateDirty();
+	Super::MarkRenderStateDirty(false);
 }
 
 void FFastGeoPrimitiveComponent::DestroyRenderState()

@@ -24,14 +24,8 @@ void FFastGeoRectLightComponent::InitializeFromComponent(UActorComponent* Compon
 }
 #endif
 
-FLightSceneProxy* FFastGeoRectLightComponent::CreateSceneProxy()
+FLightSceneProxy* FFastGeoRectLightComponent::CreateTypedSceneProxy()
 {
-	if (ShouldComponentAddToScene())
-	{
-		FSceneInterface* Scene = GetScene();
-		check(Scene);
-		SceneProxyDesc.SceneInterface = Scene;
-		return new FRectLightSceneProxy(SceneProxyDesc);
-	}
-	return nullptr;
+	check(SceneProxyDesc.SceneInterface == GetScene());
+	return new FRectLightSceneProxy(SceneProxyDesc);
 }

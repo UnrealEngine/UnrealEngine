@@ -20,7 +20,7 @@ public:
 
 	//~ Begin FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
-	virtual bool ShouldCreateRenderState() const override;
+	virtual bool ShouldComponentAddToRenderScene() const override;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
 	virtual void UpdateVisibility() override;
@@ -32,15 +32,17 @@ public:
 protected:
 	virtual FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() = 0;
 	virtual const FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() const = 0;
-	virtual FLightSceneProxy* CreateSceneProxy() = 0;
+	virtual FLightSceneProxy* CreateTypedSceneProxy() = 0;
 
 	void InitializeSceneProxyDescDynamicProperties();
 	bool UpdateVisibilityInternal();
 
 private:
+	FLightSceneProxy* CreateSceneProxy();
+
 	// Persistent data
 	bool bAffectsWorld = true;
-	bool bComponentIsVisible = true;
+	bool bSourceComponentIsVisible = true;
 
 	// Transient data
 	bool bIsVisible = true;

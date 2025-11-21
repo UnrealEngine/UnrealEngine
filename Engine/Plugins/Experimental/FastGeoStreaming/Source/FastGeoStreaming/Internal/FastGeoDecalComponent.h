@@ -23,7 +23,7 @@ public:
 	//~ Begin FFastGeoComponent interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
-	virtual bool ShouldCreateRenderState() const override;
+	virtual bool ShouldComponentAddToRenderScene() const override;
 	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
 	virtual void UpdateVisibility() override;

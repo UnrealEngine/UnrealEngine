@@ -153,9 +153,9 @@ bool FFastGeoComponent::IsRenderStateDirty() const
 	return bRenderStateDirty;
 }
 
-void FFastGeoComponent::MarkRenderStateDirty()
+void FFastGeoComponent::MarkRenderStateDirty(bool bEvenIfNotCreated)
 {
-	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !IsRenderStateDirty())
+	if ((IsRenderStateCreated() || IsRenderStateDelayed() || bEvenIfNotCreated) && !IsRenderStateDirty())
 	{
 		bRenderStateDirty = true;
 
@@ -164,8 +164,13 @@ void FFastGeoComponent::MarkRenderStateDirty()
 	}
 }
 
-bool FFastGeoComponent::ShouldComponentAddToScene() const
+bool FFastGeoComponent::ShouldComponentAddToRenderScene() const
 {
+	if (!FApp::CanEverRender())
+	{
+		return false;
+	}
+
 	// If the detail mode setting allows it, add it to the scene.
 	return DetailMode <= GetCachedScalabilityCVars().DetailMode;
 }

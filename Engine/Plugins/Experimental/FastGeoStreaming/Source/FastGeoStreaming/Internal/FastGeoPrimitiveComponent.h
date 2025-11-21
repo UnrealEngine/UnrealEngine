@@ -141,6 +141,7 @@ public:
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual bool IsCollisionEnabled() const override;
+	virtual bool ShouldComponentAddToRenderScene() const override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
 	virtual void MarkPrecachePSOsRequired() override;
 #if WITH_EDITOR

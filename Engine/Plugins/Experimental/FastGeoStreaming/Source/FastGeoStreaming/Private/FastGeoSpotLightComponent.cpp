@@ -25,8 +25,6 @@ void FFastGeoSpotLightComponent::InitializeFromComponent(UActorComponent* Compon
 
 FLightSceneProxy* FFastGeoSpotLightComponent::CreateTypedSceneProxy()
 {
-	FSceneInterface* Scene = GetScene();
-	check(Scene);
-	SceneProxyDesc.SceneInterface = Scene;
+	check(SceneProxyDesc.SceneInterface == GetScene());
 	return new FSpotLightSceneProxy(SceneProxyDesc);
 }

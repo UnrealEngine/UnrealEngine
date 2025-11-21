@@ -206,7 +206,7 @@ void UFastGeoContainer::Register()
 					Component.ApplyWorldTransform(Transform);
 				}
 
-				if (Component.ShouldCreateRenderState())
+				if (Component.ShouldComponentAddToRenderScene())
 				{
 					PendingCreate.RenderState.ComponentsToProcess.Add(&Component);
 				}

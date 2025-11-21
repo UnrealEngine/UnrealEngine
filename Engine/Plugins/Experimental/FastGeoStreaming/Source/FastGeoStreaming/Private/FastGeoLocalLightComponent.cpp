@@ -15,7 +15,7 @@ const FFastGeoElementType FFastGeoLocalLightComponent::Type(&FFastGeoComponent::
 FFastGeoLocalLightComponent::FFastGeoLocalLightComponent(int32 InComponentIndex, FFastGeoElementType InType)
 	: Super(InComponentIndex, InType)
 	, bAffectsWorld(true)
-	, bComponentIsVisible(true)
+	, bSourceComponentIsVisible(true)
 	, bIsVisible(true)
 	, SceneProxy(nullptr)
 {
@@ -28,7 +28,7 @@ void FFastGeoLocalLightComponent::InitializeFromComponent(UActorComponent* Compo
 
 	ULocalLightComponent* LocalLightComponent = CastChecked<ULocalLightComponent>(Component);
 	bAffectsWorld = LocalLightComponent->bAffectsWorld;
-	bComponentIsVisible = LocalLightComponent->IsVisible() && LocalLightComponent->GetOwner() && !LocalLightComponent->GetOwner()->IsHidden();
+	bSourceComponentIsVisible = LocalLightComponent->IsVisible() && LocalLightComponent->GetOwner() && !LocalLightComponent->GetOwner()->IsHidden();
 }
 #endif
 
@@ -38,7 +38,7 @@ void FFastGeoLocalLightComponent::Serialize(FArchive& Ar)
 
 	// Serialize persistent data
 	Ar << bAffectsWorld;
-	Ar << bComponentIsVisible;
+	Ar << bSourceComponentIsVisible;
 
 	// Serialize persistent data from FLocalLightSceneProxyDesc
 	FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
@@ -51,47 +51,35 @@ void FFastGeoLocalLightComponent::Serialize(FArchive& Ar)
 	}
 }
 
-bool FFastGeoLocalLightComponent::ShouldCreateRenderState() const
+bool FFastGeoLocalLightComponent::ShouldComponentAddToRenderScene() const
 {
-	if (!FApp::CanEverRender())
-	{
-		return false;
-	}
-
-	// If the detail mode setting allows it, add it to the scene.
-	if (!ShouldComponentAddToScene())
-	{
-		return false;
-	}
-
-	return bAffectsWorld && bComponentIsVisible;
+	return Super::ShouldComponentAddToRenderScene() && bAffectsWorld && bSourceComponentIsVisible && bIsVisible;
 }
 
 void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
+	InitializeSceneProxyDescDynamicProperties();
+	if (!ShouldComponentAddToRenderScene())
+	{
+		ProxyState = EProxyCreationState::None;
+		return;
+	}
+
 	FWriteScopeLock WriteLock(*Lock.Get());
 	check(ProxyState == EProxyCreationState::None);
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
-	InitializeSceneProxyDescDynamicProperties();
 	check(!SceneProxy);
 	SceneProxy = CreateSceneProxy();
 	if (SceneProxy)
 	{
+		check(bIsVisible);
 		FLightSceneDesc LightSceneDesc{ .Transform = WorldTransform, .SceneProxy = SceneProxy};
 		FSceneInterface* Scene = GetScene();
 		check(Scene);
-		if (bIsVisible)
-		{
-			Scene->BatchAddLights(MakeArrayView(&LightSceneDesc, 1));
-		}
-		else
-		{
-			// This should be revisited to avoid needing to create an invisible light.
-			// Note that this is currently only possible when FastGeo.Show 0 is set.
-			Scene->BatchAddInvisibleLights(MakeArrayView(&LightSceneDesc, 1));
-		}
+
+		Scene->BatchAddLights(MakeArrayView(&LightSceneDesc, 1));
 
 		check(LightSceneDesc.SceneProxy);
 		ProxyState = EProxyCreationState::Created;
@@ -100,6 +88,17 @@ void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* C
 	{
 		ProxyState = EProxyCreationState::None;
 	}
+}
+
+FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy()
+{
+	check(ShouldComponentAddToRenderScene());
+
+	FSceneInterface* Scene = GetScene();
+	check(Scene);
+	FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
+	SceneProxyDesc.SceneInterface = Scene;
+	return CreateTypedSceneProxy();
 }
 
 void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
@@ -128,7 +127,7 @@ void FFastGeoLocalLightComponent::UpdateVisibility()
 {
 	if (UpdateVisibilityInternal())
 	{
-		MarkRenderStateDirty();
+		MarkRenderStateDirty(true);
 	}
 }
 
