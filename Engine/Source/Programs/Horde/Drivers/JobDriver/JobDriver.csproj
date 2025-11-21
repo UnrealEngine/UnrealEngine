@@ -9,7 +9,6 @@
     <AssemblyName>JobDriver</AssemblyName>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>false</EmbedUntrackedSources>
-    <DebugType>pdbonly</DebugType>
     <Configurations>Debug;Release;Analyze</Configurations>
     <NoWarn>$(NoWarn);1701;1702;NU3003</NoWarn>
   </PropertyGroup>
