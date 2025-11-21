@@ -56,6 +56,13 @@ bool FPCGWriteDataIndexElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			UPCGData* NewData = Data->DuplicateData(Context);
 			FPCGMetadataDomain* IndexAttributeDomain = NewData ? NewData->MutableMetadata()->GetMetadataDomainFromSelector(Settings->IndexAttribute) : nullptr;
+
+			// Ensure attribute doesn't exist because we need to change the default value
+			if(IndexAttributeDomain && IndexAttributeDomain->HasAttribute(IndexAttributeName))
+			{
+				IndexAttributeDomain->DeleteAttribute(IndexAttributeName);
+			}
+
 			FPCGMetadataAttribute<int32>* IndexAttribute = IndexAttributeDomain ? IndexAttributeDomain->FindOrCreateAttribute<int32>(IndexAttributeName, DataIndex, /*bAllowInterpolation=*/false) : nullptr;
 
 			if (!IndexAttribute)
