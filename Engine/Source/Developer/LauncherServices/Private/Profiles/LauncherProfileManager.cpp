@@ -604,7 +604,7 @@ void FLauncherProfileManager::LoadProfiles( )
 			}
 			else
 			{
-				IFileManager::Get().Delete(*ProfileFilePath);
+				UE_LOG(LogLauncherProfile, Warning, TEXT("could not load %s - ignoring"), *ProfileFilePath);
 			}
 		}
 	}
