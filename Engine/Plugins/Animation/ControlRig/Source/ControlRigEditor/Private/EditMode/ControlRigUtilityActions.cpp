@@ -197,7 +197,11 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 		{
 			if (ActionUtilityPrototype->IsLatestVersion() && !ActionUtilityPrototype->GetCallableFunctions().IsEmpty())
 			{
-				return ActionUtilityPrototype->GetSupportedClasses();
+				return ActionUtilityPrototype->GetSupportedClasses().FilterByPredicate([](const TSoftClassPtr<UObject>& SupportedClass)
+				{
+					const UClass* SupportedClassPtr = SupportedClass.Get();
+					return SupportedClassPtr && SupportedClassPtr->IsChildOf(UControlRig::StaticClass());
+				});
 			}
 			return TArray<TSoftClassPtr<UObject>>();
 		}();
@@ -209,7 +213,7 @@ FControlRigUtilityActions FControlRigUtilityActions::GetControlRigUtilityActions
 		
 		for (UControlRig* SelectedRig : SelectedRigs)
 		{
-			const bool bIsRigSupported = Algo::AnyOf(SupportedClasses, [SelectedRig, bOnlyGeneric, &SelectedModulesPerRig](TSoftClassPtr<UObject> SupportedClass)
+			const bool bIsRigSupported = Algo::AnyOf(SupportedClasses, [SelectedRig, bOnlyGeneric, &SelectedModulesPerRig](const TSoftClassPtr<UObject>& SupportedClass)
 			{
 				return bOnlyGeneric ? SupportedClass == UControlRig::StaticClass() : SelectedRig->IsA(SupportedClass.Get());
 			});
