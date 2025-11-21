@@ -36,9 +36,11 @@ void FConfiguration::Init()
 	UE_LOG(LogSubmitToolDebug, Log, TEXT("Packaged Root %s"), *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXT("..")));
 
 #if PLATFORM_WINDOWS
+	Configuration.Values.Add(TEXT("$(ScriptExt)"), TEXT(".bat"));
 	Configuration.Values.Add(TEXT("$(RunUAT)"), BatchFileDir + TEXT("/RunUAT.bat"));
 	Configuration.Values.Add(TEXT("$(RunUBT)"), BatchFileDir + TEXT("/RunUBT.bat"));
 #elif (PLATFORM_LINUX || PLATFORM_MAC)
+	Configuration.Values.Add(TEXT("$(ScriptExt)"), TEXT(".sh"));
 	Configuration.Values.Add(TEXT("$(RunUAT)"), BatchFileDir + TEXT("/RunUAT.sh"));
 	Configuration.Values.Add(TEXT("$(RunUBT)"), BatchFileDir + TEXT("/RunUBT.sh"));
 #else

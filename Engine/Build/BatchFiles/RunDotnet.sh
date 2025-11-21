@@ -1,6 +1,6 @@
 #!/bin/bash
 
-## Unreal Engine dotnet setup script
+## Unreal Engine script to setup and run the bundled dotnet
 ## Copyright Epic Games, Inc. All Rights Reserved.
 
 ## This script is expecting to exist in the UE/Engine/Build/BatchFiles directory.  It will not work correctly
