@@ -5045,6 +5045,11 @@ private:
                 continue;
             }
 
+            if (DataDef->_DataMember->GetOverriddenDefinition())
+            {
+                continue;
+            }
+
             auto&& AddVstMapping = [DataDef](auto AstNode) {
                 if (const Vst::Node* VstNode = DataDef->GetMappedVstNode())
                 {
