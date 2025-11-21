@@ -7,6 +7,7 @@
 #include "Lumen/LumenSceneData.h"
 #include "RendererModule.h"
 #include "ScenePrivate.h"
+#include "LightComponentId.h"
 #include "SceneViewStateSystemMemory.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 
@@ -204,7 +205,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		GetRenderTargetGPUSizeBytes(MobileBloomSetup_EyeAdaptation, bLogSizes) +
 		GetRenderTargetGPUSizeBytes(VisualizeMotionVectors, bLogSizes);
 
-	for (const TPair<const ULightComponent*, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)
+	for (const TPair<FLightComponentId, TSharedPtr<FScreenSpaceDenoiserHistory>>& ShadowHistoryIt : ShadowHistories)
 	{
 		if (ShadowHistoryIt.Value.IsValid())
 		{
@@ -454,7 +455,7 @@ uint64 FSceneViewState::GetGPUSizeBytes(bool bLogSizes) const
 	TotalSize += GetRenderTargetGPUSizeBytes(CombinedLUTRenderTarget, bLogSizes);
 	TotalSize += PrevFrameViewInfo.GetGPUSizeBytes(bLogSizes);
 	TotalSize += LightShaftOcclusionHistory.GetGPUSizeBytes(bLogSizes);
-	for (const TPair<const ULightComponent*, TUniquePtr<FTemporalAAHistory>>& LightShaftBloomIt : LightShaftBloomHistoryRTs)
+	for (const TPair<FLightComponentId, TUniquePtr<FTemporalAAHistory>>& LightShaftBloomIt : LightShaftBloomHistoryRTs)
 	{
 		if (LightShaftBloomIt.Value.IsValid())
 		{

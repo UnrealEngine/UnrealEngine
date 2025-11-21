@@ -8,6 +8,7 @@
 #include "FastGeoElementType.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 #include "Components/ComponentInterfaces.h"
+#include "Components/SceneComponent.h"
 #include "Async/TaskGraphInterfaces.h"
 
 class UWorld;
@@ -52,7 +53,8 @@ public:
 	virtual bool IsCollisionEnabled() const { return false; }
 	virtual void Serialize(FArchive& Ar);
 	virtual void InitializeDynamicProperties() {}
-	virtual void ApplyWorldTransform(const FTransform& InTransform) {}
+	virtual void ApplyWorldTransform(const FTransform& InTransform);
+	virtual bool ShouldComponentAddToScene() const;
 	virtual bool ShouldCreateRenderState() const { return false; }
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
@@ -77,10 +79,14 @@ public:
 
 protected:
 	// Persistent Data
-	int32 ComponentIndex;
+	int32 ComponentIndex = INDEX_NONE;
+	FTransform LocalTransform{ FTransform::Identity };
+	FTransform WorldTransform{ FTransform::Identity };
+	TEnumAsByte<enum EDetailMode> DetailMode = EDetailMode::DM_Low;
 
 	// Transient Data
-	FFastGeoComponentCluster* Owner;
+	FFastGeoComponentCluster* Owner = nullptr;
+	TUniquePtr<FRWLock> Lock;
 
 	enum EPhysicsStateCreation
 	{

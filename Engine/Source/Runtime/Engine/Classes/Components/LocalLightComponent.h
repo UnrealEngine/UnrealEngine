@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
+#include "LocalLightSceneProxyDesc.h"
 #include "Components/LightComponent.h"
 #include "LocalLightComponent.generated.h"
 
@@ -82,6 +83,17 @@ public:
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~ End UObject Interface
+
+	inline static FLocalLightSceneProxyDesc BuildSceneProxyDesc(const ULocalLightComponent& InLightComponent)
+	{
+		FLocalLightSceneProxyDesc ProxyDesc;
+		BuildSceneProxyDesc(InLightComponent, ProxyDesc);
+		return ProxyDesc;
+	}
+
+protected:
+
+	ENGINE_API static void BuildSceneProxyDesc(const ULocalLightComponent& InLightComponent, FLocalLightSceneProxyDesc& OutProxyDesc);
 
 private:
 

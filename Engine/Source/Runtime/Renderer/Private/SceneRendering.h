@@ -25,6 +25,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveViewRelevance.h"
 #include "LightShaftRendering.h"
+#include "LightComponentId.h"
 #include "StaticBoundShaderState.h"
 #include "Templates/UniquePtr.h"
 #include "MeshDrawCommands.h"
@@ -1074,7 +1075,7 @@ struct FPreviousViewInfo
 	FScreenSpaceDenoiserHistory ReflectedSkyLightHistory;
 
 	// History for shadow denoising.
-	TMap<const ULightComponent*, TSharedPtr<FScreenSpaceDenoiserHistory>> ShadowHistories;
+	TMap<FLightComponentId, TSharedPtr<FScreenSpaceDenoiserHistory>> ShadowHistories;
 
 	// History for denoising all lights penumbra at once.
 	FScreenSpaceDenoiserHistory PolychromaticPenumbraHarmonicsHistory;

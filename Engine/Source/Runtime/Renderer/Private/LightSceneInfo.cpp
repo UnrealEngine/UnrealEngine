@@ -64,20 +64,17 @@ FLightSceneInfo::FLightSceneInfo(FLightSceneProxy* InProxy, bool InbVisible)
 	, Type((ELightComponentType)InProxy->GetLightType())
 	, Id(INDEX_NONE)
 	, DynamicShadowMapChannel(-1)
-	, bPrecomputedLightingIsValid(InProxy->GetLightComponent()->IsPrecomputedLightingValid())
+	, bPrecomputedLightingIsValid(InProxy->IsPrecomputedLightingValid())
 	, bVisible(InbVisible)
-	, bEnableLightShaftBloom(InProxy->GetLightComponent()->bEnableLightShaftBloom)
-	, BloomScale(InProxy->GetLightComponent()->BloomScale)
-	, BloomThreshold(InProxy->GetLightComponent()->BloomThreshold)
-	, BloomMaxBrightness(InProxy->GetLightComponent()->BloomMaxBrightness)
-	, BloomTint(InProxy->GetLightComponent()->BloomTint)
+	, bEnableLightShaftBloom(InProxy->IsLightShaftBloomEnabled())
+	, BloomScale(InProxy->GetBloomScale())
+	, BloomThreshold(InProxy->GetBloomThreshold())
+	, BloomMaxBrightness(InProxy->GetBloomMaxBrightness())
+	, BloomTint(InProxy->GetBloomTint())
 	, NumUnbuiltInteractions(0)
 	, bCreatePerObjectShadowsForDynamicObjects(Proxy->ShouldCreatePerObjectShadowsForDynamicObjects())
-	, Scene(InProxy->GetLightComponent()->GetScene()->GetRenderScene())
+	, Scene(static_cast<FScene*>(InProxy->GetSceneInterface()))
 {
-	// Only visible lights can be added in game
-	check(bVisible || GIsEditor);
-
 }
 
 void FLightSceneInfo::AddToScene()

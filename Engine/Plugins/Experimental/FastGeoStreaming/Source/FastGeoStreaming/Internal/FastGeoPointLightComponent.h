@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "FastGeoLocalLightComponent.h"
+#include "PointLightSceneProxyDesc.h"
+
+class FLightSceneProxy;
+
+class FASTGEOSTREAMING_API FFastGeoPointLightComponentBase : public FFastGeoLocalLightComponent
+{
+public:
+	typedef FFastGeoLocalLightComponent Super;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoPointLightComponentBase(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoPointLightComponentBase() = default;
+
+protected:
+	//~ Begin FFastGeoLocalLightComponent interface
+	virtual FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() override { return GetPointLightSceneProxyDesc(); }
+	virtual const FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() const override { return GetPointLightSceneProxyDesc(); }
+	virtual FLightSceneProxy* CreateSceneProxy() override;
+	//~ End FFastGeoLocalLightComponent interface
+
+	virtual FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() = 0;
+	virtual const FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() const = 0;
+	virtual FLightSceneProxy* CreateTypedSceneProxy() = 0;
+
+	bool IsPointLightSupported() const;
+};
+
+class FASTGEOSTREAMING_API FFastGeoPointLightComponent : public FFastGeoPointLightComponentBase
+{
+public:
+	typedef FFastGeoPointLightComponentBase Super;
+
+	/** Static type identifier for this element class */
+	static const FFastGeoElementType Type;
+
+	FFastGeoPointLightComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	virtual ~FFastGeoPointLightComponent() = default;
+
+	//~ Begin FFastGeoComponent interface
+#if WITH_EDITOR
+	virtual void InitializeFromComponent(UActorComponent* Component) override;
+#endif
+	//~ End FFastGeoComponent interface
+
+protected:
+	//~ Begin FFastGeoPointLightComponentBase interface
+	virtual FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() override { return SceneProxyDesc; }
+	virtual const FPointLightSceneProxyDesc& GetPointLightSceneProxyDesc() const override { return SceneProxyDesc; }
+	virtual FLightSceneProxy* CreateTypedSceneProxy() override;
+	//~ End FFastGeoPointLightComponentBase interface
+
+private:
+	FPointLightSceneProxyDesc SceneProxyDesc{};
+};

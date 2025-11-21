@@ -180,18 +180,42 @@ public:
 	 * @param Light - light component to add
 	 */
 	virtual void AddLight(ULightComponent* Light) = 0;
+
 	/** 
 	 * Removes a light component from the scene
 	 * 
 	 * @param Light - light component to remove
 	 */
 	virtual void RemoveLight(ULightComponent* Light) = 0;
+
 	/** 
 	 * Adds a new light component to the scene which is currently invisible, but needed for editor previewing
 	 * 
 	 * @param Light - light component to add
 	 */
 	virtual void AddInvisibleLight(ULightComponent* Light) = 0;
+
+	/**
+	 * Adds new lights to the scene
+	 *
+	 * @param InLights - lights to add
+	 */
+	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
+	/**
+	 * Removes lights from the scene
+	 *
+	 * @param InLights - lights to remove
+	 */
+	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
+	/**
+	 * Adds new invisible lights to the scene
+	 *
+	 * @param InLights - lights to add
+	 */
+	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) = 0;
+
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) = 0;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) = 0;
 
@@ -578,6 +602,13 @@ public:
 	 * @param	RelevantLights	[out]	Array of lights interacting with primitive
 	 */
 	virtual void GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULightComponent*>* RelevantLights ) const = 0;
+
+	/**
+	 * Retrieves the number of lights interacting with the passed in primitive.
+	 *
+	 * @param	Primitive				Primitive to retrieve interacting lights for
+	 */
+	virtual int32 GetRelevantLightCount(UPrimitiveComponent* Primitive) const = 0;
 	/**
 	 * Indicates if hit proxies should be processed by this scene
 	 *

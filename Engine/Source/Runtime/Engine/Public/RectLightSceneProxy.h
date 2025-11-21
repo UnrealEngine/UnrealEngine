@@ -11,6 +11,7 @@
 #include "LocalLightSceneProxy.h"
 #include "SceneManagement.h"
 
+struct FRectLightSceneProxyDesc;
 
 class FRectLightSceneProxy : public FLocalLightSceneProxy
 {
@@ -25,18 +26,14 @@ public:
 	FVector4f	SourceTextureScaleOffset;
 
 	FRectLightSceneProxy(const URectLightComponent* Component);
+	ENGINE_API FRectLightSceneProxy(const FRectLightSceneProxyDesc& Desc);
 	virtual ~FRectLightSceneProxy();
 
+	//~Begin FLightSceneProxy Interface
 	virtual bool IsRectLight() const override;
-
 	virtual bool HasSourceTexture() const override;
-
-	/** Accesses parameters needed for rendering the light. */
 	virtual void GetLightShaderParameters(FLightRenderParameters& OutLightParameters, uint32 Flags=0) const override;
-
-	/**
-	* Sets up a projected shadow initializer for shadows from the entire scene.
-	* @return True if the whole-scene projected shadow should be used.
-	*/
-	virtual bool GetWholeSceneProjectedShadowInitializer(const FSceneViewFamily& ViewFamily, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const;
+	virtual bool GetWholeSceneProjectedShadowInitializer(const FSceneViewFamily& ViewFamily, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const override;
+	//~End FLightSceneProxy Interface
 };
+

@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-	PointLightComponent.cpp: PointLightComponent implementation.
-=============================================================================*/
-
 #include "Components/PointLightComponent.h"
 #include "RenderUtils.h"
 #include "UObject/ConstructorHelpers.h"
@@ -14,82 +10,6 @@
 #include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PointLightComponent)
-
-int32 GAllowPointLightCubemapShadows = 1;
-static FAutoConsoleVariableRef CVarAllowPointLightCubemapShadows(
-	TEXT("r.AllowPointLightCubemapShadows"),
-	GAllowPointLightCubemapShadows,
-	TEXT("When 0, will prevent point light cube map shadows from being used and the light will be unshadowed.")
-	);
-
-void FLocalLightSceneProxy::UpdateRadius_GameThread(float ComponentRadius)
-{
-	FLocalLightSceneProxy* InLightSceneInfo = this;
-	ENQUEUE_RENDER_COMMAND(UpdateRadius)(
-		[InLightSceneInfo, ComponentRadius](FRHICommandList& RHICmdList)
-		{
-			InLightSceneInfo->UpdateRadius(ComponentRadius);
-		});
-}
-
-/** Accesses parameters needed for rendering the light. */
-void FPointLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& LightParameters, uint32 Flags) const
-{
-	LightParameters.WorldPosition = GetOrigin();
-	LightParameters.InvRadius = InvRadius;
-	LightParameters.Color = GetColor();
-	LightParameters.FalloffExponent = FalloffExponent;
-
-	// TODO LWC - GetDirection() seems like it needs to be normalized, somehow accumulating error with large-scale position values
-	LightParameters.Direction = (FVector3f)-GetDirection(); // LWC_TODO: Precision Loss
-	LightParameters.Tangent = FVector3f(WorldToLight.M[0][2], WorldToLight.M[1][2], WorldToLight.M[2][2]);
-	LightParameters.SpotAngles = FVector2f( -2.0f, 1.0f );
-	LightParameters.SpecularScale = FMath::Clamp(SpecularScale, 0.f, 1.f);
-	LightParameters.DiffuseScale = FMath::Clamp(DiffuseScale, 0.f, 1.f);
-	LightParameters.SourceRadius = SourceRadius;
-	LightParameters.SoftSourceRadius = SoftSourceRadius;
-	LightParameters.SourceLength = SourceLength;
-	LightParameters.RectLightBarnCosAngle = 0.0f;
-	LightParameters.RectLightBarnLength = -2.0f;
-	LightParameters.RectLightAtlasUVOffset = FVector2f::ZeroVector;
-	LightParameters.RectLightAtlasUVScale = FVector2f::ZeroVector;
-	LightParameters.RectLightAtlasMaxLevel = FLightRenderParameters::GetRectLightAtlasInvalidMIPLevel();
-	LightParameters.IESAtlasIndex = INDEX_NONE;
-	LightParameters.InverseExposureBlend = InverseExposureBlend;
-	LightParameters.LightFunctionAtlasLightIndex = GetLightFunctionAtlasLightIndex();
-	LightParameters.bAffectsTranslucentLighting = AffectsTranslucentLighting() ? 1 : 0;
-
-	if (IESAtlasId != ~0)
-	{
-		GetSceneInterface()->GetLightIESAtlasSlot(this, &LightParameters);
-	}
-}
-
-/**
-* Sets up a projected shadow initializer for shadows from the entire scene.
-* @return True if the whole-scene projected shadow should be used.
-*/
-bool FPointLightSceneProxy::GetWholeSceneProjectedShadowInitializer(const FSceneViewFamily& ViewFamily, TArray<FWholeSceneProjectedShadowInitializer, TInlineAllocator<6> >& OutInitializers) const
-{
-	if ((ViewFamily.GetFeatureLevel() >= ERHIFeatureLevel::SM5 || DoesRuntimeSupportOnePassPointLightShadows(ViewFamily.GetShaderPlatform()))
-		&& GAllowPointLightCubemapShadows != 0)
-	{
-		FWholeSceneProjectedShadowInitializer& OutInitializer = *new(OutInitializers) FWholeSceneProjectedShadowInitializer;
-		OutInitializer.PreShadowTranslation = -GetLightToWorld().GetOrigin();
-		OutInitializer.WorldToLight = GetWorldToLight().RemoveTranslation();
-		OutInitializer.Scales = FVector2D(1, 1);
-		OutInitializer.SubjectBounds = FBoxSphereBounds(FVector(0, 0, 0),FVector(Radius,Radius,Radius),Radius);
-		OutInitializer.WAxis = FVector4(0,0,1,0);
-		OutInitializer.MinLightW = 0.1f;
-		OutInitializer.MaxDistanceToCastInLightW = Radius;
-		OutInitializer.bOnePassPointLightShadow = true;
-
-		OutInitializer.bRayTracedDistanceField = UseRayTracedDistanceFieldShadows() && DoesPlatformSupportDistanceFieldShadowing(ViewFamily.GetShaderPlatform());
-		return true;
-	}
-		
-	return false;
-}
 
 UPointLightComponent::UPointLightComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -356,3 +276,13 @@ void UPointLightComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 #endif // WITH_EDITOR
 
+void UPointLightComponent::BuildSceneProxyDesc(const UPointLightComponent& InLightComponent, FPointLightSceneProxyDesc& OutProxyDesc)
+{
+	ULocalLightComponent::BuildSceneProxyDesc(InLightComponent, OutProxyDesc);
+
+	OutProxyDesc.LightFalloffExponent = InLightComponent.LightFalloffExponent;
+	OutProxyDesc.SourceRadius = InLightComponent.SourceRadius;
+	OutProxyDesc.SoftSourceRadius = InLightComponent.SoftSourceRadius;
+	OutProxyDesc.SourceLength = InLightComponent.SourceLength;
+	OutProxyDesc.bUseInverseSquaredFalloff = InLightComponent.bUseInverseSquaredFalloff;
+}

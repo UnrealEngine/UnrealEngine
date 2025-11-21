@@ -22,6 +22,9 @@
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Components/DecalComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/RectLightComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/Info.h"
 #include "WorldPartition/WorldPartition.h"
@@ -112,7 +115,10 @@ namespace FastGeo
 			{ UInstancedStaticMeshComponent::StaticClass(), FFastGeoInstancedStaticMeshComponent::Type },
 			{ USkinnedMeshComponent::StaticClass(), FFastGeoSkinnedMeshComponent::Type },
 			{ UInstancedSkinnedMeshComponent::StaticClass(), FFastGeoInstancedSkinnedMeshComponent::Type },
-			{ UDecalComponent::StaticClass(), FFastGeoDecalComponent::Type }
+			{ UDecalComponent::StaticClass(), FFastGeoDecalComponent::Type },
+			{ UPointLightComponent::StaticClass(), FFastGeoPointLightComponent::Type },
+			{ USpotLightComponent::StaticClass(), FFastGeoSpotLightComponent::Type },
+			{ URectLightComponent::StaticClass(), FFastGeoRectLightComponent::Type },
 		};
 
 		// Walk the component class hierarchy and look for a fast geo mapping
@@ -1046,6 +1052,10 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		{
 			return { EFastGeoTransform::Discard, [PrimitiveComponent] { return FString::Printf(TEXT("Component %s has no collision and is not visible"), *FastGeo::GetComponentShortName(PrimitiveComponent)); } };
 		}
+	}
+	else if (!bIsSceneComponentVisible)
+	{
+		return { EFastGeoTransform::Discard, [SceneComponent] { return FString::Printf(TEXT("Component %s has is not visible"), *FastGeo::GetComponentShortName(SceneComponent)); } };
 	}
 
 	if (CanIgnoreComponent(InComponent))

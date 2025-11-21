@@ -8,6 +8,7 @@
 #include "Engine/MapBuildDataRegistry.h"
 #include "Engine/TextureLightProfile.h"
 #include "EngineDefines.h"
+#include "LightSceneProxyDesc.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -17,86 +18,104 @@
 #include "UObject/Package.h"
 
 FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
-	: LightComponent(InLightComponent)
-	, SceneInterface(InLightComponent->GetScene())
-	, IndirectLightingScale(InLightComponent->IndirectLightingIntensity)
-	, VolumetricScatteringIntensity(FMath::Max(InLightComponent->VolumetricScatteringIntensity, 0.0f))
-	, RayEndBias(InLightComponent->bOverrideRayEndBias ? FMath::Max(InLightComponent->RayEndBias, 0.0f) : -1.0f)
-	, ShadowResolutionScale(InLightComponent->ShadowResolutionScale)
-	, ShadowBias(InLightComponent->ShadowBias)
-	, ShadowSlopeBias(InLightComponent->ShadowSlopeBias)
-	, ShadowSharpen(InLightComponent->ShadowSharpen)
-	, ContactShadowLength(InLightComponent->ContactShadowLength)
-	, ContactShadowCastingIntensity(InLightComponent->ContactShadowCastingIntensity)
-	, ContactShadowNonCastingIntensity(InLightComponent->ContactShadowNonCastingIntensity)
-	, SpecularScale(InLightComponent->SpecularScale)
-	, DiffuseScale(InLightComponent->DiffuseScale)
-	, LightGuid(InLightComponent->LightGuid)
-	, RayStartOffsetDepthScale(InLightComponent->RayStartOffsetDepthScale)
-	, IESTexture(0)
-	, bContactShadowLengthInWS(InLightComponent->ContactShadowLengthInWS ? true : false)
-	, bMovable(InLightComponent->IsMovable())
-	, bStaticLighting(InLightComponent->HasStaticLighting())
-	, bStaticShadowing(InLightComponent->HasStaticShadowing())
-	, bCastDynamicShadow(InLightComponent->CastShadows&& InLightComponent->CastDynamicShadows)
-	, bCastStaticShadow(InLightComponent->CastShadows&& InLightComponent->CastStaticShadows)
-	, bCastTranslucentShadows(InLightComponent->CastTranslucentShadows)
-	, bTransmission(InLightComponent->bTransmission && bCastDynamicShadow && !bStaticShadowing)
-	, bCastVolumetricShadow(InLightComponent->bCastVolumetricShadow)
-	, bCastHairStrandsDeepShadow(InLightComponent->bCastDeepShadow)
-	, bCastShadowsFromCinematicObjectsOnly(InLightComponent->bCastShadowsFromCinematicObjectsOnly)
-	, bForceCachedShadowsForMovablePrimitives(InLightComponent->bForceCachedShadowsForMovablePrimitives)
-	, CastRaytracedShadow(InLightComponent->CastShadows == 0 ? (TEnumAsByte<ECastRayTracedShadow::Type>) ECastRayTracedShadow::Disabled : InLightComponent->CastRaytracedShadow)
-	, bAffectReflection(InLightComponent->bAffectReflection)
-	, bAffectGlobalIllumination(InLightComponent->bAffectGlobalIllumination)
-	, bAffectTranslucentLighting(InLightComponent->bAffectTranslucentLighting)
-	, bUsedAsAtmosphereSunLight(InLightComponent->IsUsedAsAtmosphereSunLight())
-	, bUseRayTracedDistanceFieldShadows(InLightComponent->bUseRayTracedDistanceFieldShadows)
-	, bUseVirtualShadowMaps(false)	// See below
+	: FLightSceneProxy(ULightComponent::BuildSceneProxyDesc(*InLightComponent))
+{
+}
+
+FLightSceneProxy::FLightSceneProxy(const FLightSceneProxyDesc& InLightDesc)
+	: LightComponent(InLightDesc.LightComponent)
+	, LightComponentId(InLightDesc.LightComponentId)
+	, SceneInterface(InLightDesc.SceneInterface)
+	, Color(InLightDesc.Color)
+	, IndirectLightingScale(InLightDesc.IndirectLightingScale)
+	, VolumetricScatteringIntensity(FMath::Max(InLightDesc.VolumetricScatteringIntensity, 0.0f))
+	, RayEndBias(InLightDesc.RayEndBias)
+	, ShadowResolutionScale(InLightDesc.ShadowResolutionScale)
+	, ShadowBias(InLightDesc.ShadowBias)
+	, ShadowSlopeBias(InLightDesc.ShadowSlopeBias)
+	, ShadowSharpen(InLightDesc.ShadowSharpen)
+	, ContactShadowLength(InLightDesc.ContactShadowLength)
+	, ContactShadowCastingIntensity(InLightDesc.ContactShadowCastingIntensity)
+	, ContactShadowNonCastingIntensity(InLightDesc.ContactShadowNonCastingIntensity)
+	, SpecularScale(InLightDesc.SpecularScale)
+	, DiffuseScale(InLightDesc.DiffuseScale)
+	, LightGuid(InLightDesc.LightGuid)
+	, ShadowMapChannel(INDEX_NONE) // Initialized below
+	, PreviewShadowMapChannel(INDEX_NONE) // Initialized below
+	, RayStartOffsetDepthScale(InLightDesc.RayStartOffsetDepthScale)
+	, StaticShadowDepthMap(InLightDesc.GetStaticShadowDepthMap())
+	, LightFunctionScale(InLightDesc.LightFunctionScale)
+	, LightFunctionFadeDistance(InLightDesc.LightFunctionFadeDistance)
+	, LightFunctionDisabledBrightness(InLightDesc.LightFunctionDisabledBrightness)
+	, LightFunctionMaterial(nullptr) // Initialized below
+	, IESTexture(InLightDesc.IESTexture)
+	, bContactShadowLengthInWS(InLightDesc.bContactShadowLengthInWS)
+	, bMovable(InLightDesc.bMovable)
+	, bStaticLighting(InLightDesc.bStaticLighting)
+	, bStaticShadowing(InLightDesc.bStaticShadowing)
+	, bCastDynamicShadow(InLightDesc.bCastDynamicShadow)
+	, bCastStaticShadow(InLightDesc.bCastStaticShadow)
+	, bCastTranslucentShadows(InLightDesc.bCastTranslucentShadows)
+	, bTransmission(InLightDesc.bTransmission)
+	, bCastVolumetricShadow(InLightDesc.bCastVolumetricShadow)
+	, bCastHairStrandsDeepShadow(InLightDesc.bCastHairStrandsDeepShadow)
+	, bCastShadowsFromCinematicObjectsOnly(InLightDesc.bCastShadowsFromCinematicObjectsOnly)
+	, bForceCachedShadowsForMovablePrimitives(InLightDesc.bForceCachedShadowsForMovablePrimitives)
+	, CastRaytracedShadow(InLightDesc.CastRaytracedShadow)
+	, bAffectReflection(InLightDesc.bAffectReflection)
+	, bAffectGlobalIllumination(InLightDesc.bAffectGlobalIllumination)
+	, bAffectTranslucentLighting(InLightDesc.bAffectTranslucentLighting)
+	, bUsedAsAtmosphereSunLight(InLightDesc.bUsedAsAtmosphereSunLight)
+	, bUseRayTracedDistanceFieldShadows(InLightDesc.bUseRayTracedDistanceFieldShadows)
+	, bUseVirtualShadowMaps(false) // Initialized below
 	, bCastModulatedShadows(false)
 	, bUseWholeSceneCSMForMovableObjects(false)
-	, bSelected(InLightComponent->IsSelected() || InLightComponent->IsOwnerSelected())
-	, bAllowMegaLights(InLightComponent->bAllowMegaLights)
-	, MegaLightsShadowMethod(InLightComponent->MegaLightsShadowMethod)
+	, bSelected(InLightDesc.bSelected)
+	, bAllowMegaLights(InLightDesc.bAllowMegaLights)
+	, bIsPrecomputedLightingValid(InLightDesc.bIsPrecomputedLightingValid)
+	, bEnableLightShaftBloom(InLightDesc.bEnableLightShaftBloom)
+	, BloomScale(InLightDesc.BloomScale)
+	, BloomThreshold(InLightDesc.BloomThreshold)
+	, BloomMaxBrightness(InLightDesc.BloomMaxBrightness)
+	, BloomTint(InLightDesc.BloomTint)
+	, MegaLightsShadowMethod(InLightDesc.MegaLightsShadowMethod)
 	, LightFunctionAtlasLightIndex(0)
-	, AtmosphereSunLightIndex(InLightComponent->GetAtmosphereSunLightIndex())
-	, AtmosphereSunDiskColorScale(InLightComponent->GetAtmosphereSunDiskColorScale())
-	, LightType(InLightComponent->GetLightType())
-	, LightingChannelMask(GetLightingChannelMaskForStruct(InLightComponent->LightingChannels))
-	, ViewLightingChannelMask(InLightComponent->ViewLightingChannels.GetMaskForStruct())
-	, StatId(InLightComponent->GetStatID(true))
-	, ComponentName(InLightComponent->GetFName())
-	, LevelName(InLightComponent->GetOwner() ? InLightComponent->GetOwner()->GetLevel()->GetOutermost()->GetFName() : NAME_None)
+	, AtmosphereSunLightIndex(InLightDesc.AtmosphereSunLightIndex)
+	, AtmosphereSunDiskColorScale(InLightDesc.AtmosphereSunDiskColorScale)
+	, LightType(InLightDesc.LightType)
+	, LightingChannelMask(InLightDesc.LightingChannelMask)
+	, ViewLightingChannelMask(InLightDesc.ViewLightingChannelMask)
+	, StatId(InLightDesc.GetStatID())
+	, ComponentName(InLightDesc.ComponentName)
+	, LevelName(InLightDesc.LevelName)
+	, VSMTexelDitherScale(1.0f)
+	, VSMResolutionLodBias(0.0f)
 	, FarShadowDistance(0)
 	, FarShadowCascadeCount(0)
+	, ModulatedShadowColor(EForceInit::ForceInitToZero)
 	, ShadowAmount(1.0f)
-	, SamplesPerPixel(1)
-	, DeepShadowLayerDistribution(InLightComponent->DeepShadowLayerDistribution)
+	, SamplesPerPixel(InLightDesc.SamplesPerPixel)
+	, DeepShadowLayerDistribution(InLightDesc.DeepShadowLayerDistribution)
 	, IESAtlasId(~0u)
 #if ACTOR_HAS_LABELS
-	, OwnerNameOrLabel(InLightComponent->GetOwner() ? InLightComponent->GetOwner()->GetActorNameOrLabel() : InLightComponent->GetName())
+	, OwnerNameOrLabel(InLightDesc.OwnerNameOrLabel)
 #endif
 {
 	check(SceneInterface);
+	check(LightComponentId.IsValid());
 
 	// Currently we use virtual shadows maps for all lights when the global setting is enabled
 	bUseVirtualShadowMaps = ::UseVirtualShadowMaps(SceneInterface->GetShaderPlatform(), SceneInterface->GetFeatureLevel());
+	
 	// Treat stationary lights as movable when VSMs are enabled
-	if (bUseVirtualShadowMaps)
+	if (bUseVirtualShadowMaps || !IsStaticLightingAllowed())
 	{
 		bStaticShadowing = bStaticLighting;
 	}
 
-	if (!IsStaticLightingAllowed())
+	if ((InLightDesc.MapBuildDataShadowMapChannel != INDEX_NONE) && bStaticShadowing && !bStaticLighting)
 	{
-		bStaticShadowing = bStaticLighting;
-	}
-
-	const FLightComponentMapBuildData* MapBuildData = InLightComponent->GetLightComponentMapBuildData();
-
-	if (MapBuildData && bStaticShadowing && !bStaticLighting)
-	{
-		ShadowMapChannel = MapBuildData->ShadowMapChannel;
+		ShadowMapChannel = InLightDesc.MapBuildDataShadowMapChannel;
 	}
 	else
 	{
@@ -104,32 +123,13 @@ FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 	}
 
 	// Use the preview channel if valid, otherwise fallback to the lighting build channel
-	PreviewShadowMapChannel = InLightComponent->PreviewShadowMapChannel != INDEX_NONE ? InLightComponent->PreviewShadowMapChannel : ShadowMapChannel;
+	PreviewShadowMapChannel = InLightDesc.PreviewShadowMapChannel != INDEX_NONE ? InLightDesc.PreviewShadowMapChannel : ShadowMapChannel;
 
-	StaticShadowDepthMap = &LightComponent->StaticShadowDepthMap;
-
-	if (LightComponent->IESTexture)
+	if (InLightDesc.LightFunctionMaterial &&
+		InLightDesc.LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
 	{
-		IESTexture = LightComponent->IESTexture;
+		LightFunctionMaterial = InLightDesc.LightFunctionMaterial->GetRenderProxy();
 	}
-
-	Color = LightComponent->GetColoredLightBrightness();
-
-	if (LightComponent->LightFunctionMaterial &&
-		LightComponent->LightFunctionMaterial->GetMaterial()->MaterialDomain == MD_LightFunction)
-	{
-		LightFunctionMaterial = LightComponent->LightFunctionMaterial->GetRenderProxy();
-	}
-	else
-	{
-		LightFunctionMaterial = NULL;
-	}
-
-	LightFunctionScale = LightComponent->LightFunctionScale;
-	LightFunctionFadeDistance = LightComponent->LightFunctionFadeDistance;
-	LightFunctionDisabledBrightness = LightComponent->DisabledBrightness;
-
-	SamplesPerPixel = LightComponent->SamplesPerPixel;
 
 	if (bCastDynamicShadow && IsMobilePlatform(SceneInterface->GetShaderPlatform()))
 	{
@@ -142,8 +142,6 @@ FLightSceneProxy::FLightSceneProxy(const ULightComponent* InLightComponent)
 
 		bTransmission = false;
 	}
-	VSMTexelDitherScale = 1.0f;
-	VSMResolutionLodBias = 0.0f;
 }
 
 FLightSceneProxy::~FLightSceneProxy() = default;

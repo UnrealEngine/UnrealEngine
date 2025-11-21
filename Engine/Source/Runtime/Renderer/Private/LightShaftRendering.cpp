@@ -612,11 +612,11 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 							if (View.State)
 							{
 								FSceneViewState* ViewState = static_cast<FSceneViewState*>(View.State);
-								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponent());
+								TUniquePtr<FTemporalAAHistory>* Entry = ViewState->LightShaftBloomHistoryRTs.Find(LightSceneProxy.GetLightComponentId());
 								if (Entry == nullptr)
 								{
 									TemporalHistory = new FTemporalAAHistory;
-									ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponent(), TemporalHistory);
+									ViewState->LightShaftBloomHistoryRTs.Emplace(LightSceneProxy.GetLightComponentId(), TemporalHistory);
 								}
 								else
 								{
@@ -666,7 +666,7 @@ void FDeferredShadingSceneRenderer::RenderLightShaftBloom(
 // InScene is passed in, as the Scene pointer in the class itself may be null, if it was allocated without a scene.
 void FSceneViewState::TrimHistoryRenderTargets(const FScene* InScene)
 {
-	for (TMap<const ULightComponent*, TUniquePtr<FTemporalAAHistory>>::TIterator It(LightShaftBloomHistoryRTs); It; ++It)
+	for (TMap<FLightComponentId, TUniquePtr<FTemporalAAHistory>>::TIterator It(LightShaftBloomHistoryRTs); It; ++It)
 	{
 		bool bLightIsUsed = false;
 
@@ -674,7 +674,7 @@ void FSceneViewState::TrimHistoryRenderTargets(const FScene* InScene)
 		{
 			const FLightSceneInfo* const LightSceneInfo = LightIt->LightSceneInfo;
 
-			if (LightSceneInfo->Proxy->GetLightComponent() == It.Key())
+			if (LightSceneInfo->Proxy->GetLightComponentId() == It.Key())
 			{
 				bLightIsUsed = true;
 				break;

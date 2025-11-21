@@ -28,6 +28,7 @@ LightGridInjection.cpp
 #include "VolumetricFog.h"
 #include "VolumetricCloudRendering.h"
 #include "Components/LightComponent.h"
+#include "Components/RectLightComponent.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "PixelShaderUtils.h"
 #include "ShaderPrint.h"

@@ -28,6 +28,9 @@ FFastGeoComponentCluster::FFastGeoComponentCluster(const FFastGeoComponentCluste
 	InstancedSkinnedMeshComponents = InOther.InstancedSkinnedMeshComponents;
 	ProceduralISMComponents = InOther.ProceduralISMComponents;
 	DecalComponents = InOther.DecalComponents;
+	RectLightComponents = InOther.RectLightComponents;
+	SpotLightComponents = InOther.SpotLightComponents;
+	PointLightComponents = InOther.PointLightComponents;
 }
 
 FArchive& operator<<(FArchive& Ar, FFastGeoComponentCluster& ComponentCluster)
@@ -46,6 +49,9 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 	Ar << InstancedSkinnedMeshComponents;
 	Ar << ProceduralISMComponents;
 	Ar << DecalComponents;
+	Ar << RectLightComponents;
+	Ar << SpotLightComponents;
+	Ar << PointLightComponents;
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -98,6 +104,18 @@ FFastGeoComponent* FFastGeoComponentCluster::GetComponent(uint32 InComponentType
 	else if (FFastGeoDecalComponent::Type.IsSameTypeID(InComponentTypeID))
 	{
 		return DecalComponents.IsValidIndex(InComponentIndex) ? &DecalComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoRectLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return RectLightComponents.IsValidIndex(InComponentIndex) ? &RectLightComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoSpotLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return SpotLightComponents.IsValidIndex(InComponentIndex) ? &SpotLightComponents[InComponentIndex] : nullptr;
+	}
+	else if (FFastGeoPointLightComponent::Type.IsSameTypeID(InComponentTypeID))
+	{
+		return PointLightComponents.IsValidIndex(InComponentIndex) ? &PointLightComponents[InComponentIndex] : nullptr;
 	}
 	check(false);
 	return nullptr;
@@ -254,6 +272,18 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 	{
 		NewComponent = &DecalComponents.Emplace_GetRef(DecalComponents.Num());
 	}
+	else if (InComponentType == FFastGeoRectLightComponent::Type)
+	{
+		NewComponent = &RectLightComponents.Emplace_GetRef(RectLightComponents.Num());
+	}
+	else if (InComponentType == FFastGeoSpotLightComponent::Type)
+	{
+		NewComponent = &SpotLightComponents.Emplace_GetRef(SpotLightComponents.Num());
+	}
+	else if (InComponentType == FFastGeoPointLightComponent::Type)
+	{
+		NewComponent = &PointLightComponents.Emplace_GetRef(PointLightComponents.Num());
+	}
 	else
 	{
 		unimplemented(); // Should never be reached, missing type handling
@@ -274,5 +304,8 @@ bool FFastGeoComponentCluster::HasComponents() const
 		   InstancedSkinnedMeshComponents.Num() > 0 || 
 		   SkinnedMeshComponents.Num() > 0 || 
 		   ProceduralISMComponents.Num() > 0 || 
-		   DecalComponents.Num() > 0;
+		   DecalComponents.Num() > 0 ||
+		   RectLightComponents.Num() > 0 ||
+		   SpotLightComponents.Num() > 0 ||
+		   PointLightComponents.Num() > 0;
 }

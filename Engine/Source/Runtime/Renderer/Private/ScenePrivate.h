@@ -32,6 +32,7 @@
 #include "TextureLayout.h"
 #include "SceneRendering.h"
 #include "LightMapRendering.h"
+#include "LightComponentId.h"
 #include "VelocityRendering.h"
 #include "VolumeRendering.h"
 #include "CommonRenderResources.h"
@@ -753,14 +754,17 @@ public:
 
 		inline bool operator == (const FProjectedShadowKey &Other) const
 		{
-			return (PrimitiveId == Other.PrimitiveId && Light == Other.Light && ShadowSplitIndex == Other.ShadowSplitIndex && bTranslucentShadow == Other.bTranslucentShadow);
+			return ((PrimitiveId == Other.PrimitiveId) && 
+					(LightComponentId == Other.LightComponentId) && 
+					(ShadowSplitIndex == Other.ShadowSplitIndex) && 
+					(bTranslucentShadow == Other.bTranslucentShadow));
 		}
 
 		FProjectedShadowKey(const FProjectedShadowInfo& ProjectedShadowInfo);
 
-		FProjectedShadowKey(FPrimitiveComponentId InPrimitiveId, const ULightComponent* InLight, int32 InSplitIndex, bool bInTranslucentShadow)
+		FProjectedShadowKey(FPrimitiveComponentId InPrimitiveId, const FLightComponentId& InLightComponentId, int32 InSplitIndex, bool bInTranslucentShadow)
 			: PrimitiveId(InPrimitiveId)
-			, Light(InLight)
+			, LightComponentId(InLightComponentId)
 			, ShadowSplitIndex(InSplitIndex)
 			, bTranslucentShadow(bInTranslucentShadow)
 		{
@@ -768,12 +772,12 @@ public:
 
 		friend inline uint32 GetTypeHash(const FSceneViewState::FProjectedShadowKey& Key)
 		{
-			return PointerHash(Key.Light,GetTypeHash(Key.PrimitiveId));
+			return HashCombineFast(GetTypeHash(Key.LightComponentId), GetTypeHash(Key.PrimitiveId));
 		}
 
 	private:
 		FPrimitiveComponentId PrimitiveId;
-		const ULightComponent* Light;
+		FLightComponentId LightComponentId;
 		int32 ShadowSplitIndex;
 		bool bTranslucentShadow;
 	};
@@ -993,7 +997,7 @@ public:
 	// Temporal AA result for light shafts of last frame
 	FTemporalAAHistory LightShaftOcclusionHistory;
 	// Temporal AA result for light shafts of last frame
-	TMap<const ULightComponent*, TUniquePtr<FTemporalAAHistory> > LightShaftBloomHistoryRTs;
+	TMap<FLightComponentId, TUniquePtr<FTemporalAAHistory> > LightShaftBloomHistoryRTs;
 
 	FIntRect DistanceFieldAOHistoryViewRect;
 	TRefCountPtr<IPooledRenderTarget> DistanceFieldAOHistoryRT;
@@ -3426,6 +3430,9 @@ public:
 	virtual void AddLight(ULightComponent* Light) override;
 	virtual void RemoveLight(ULightComponent* Light) override;
 	virtual void AddInvisibleLight(ULightComponent* Light) override;
+	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override;
+	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override;
+	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override;
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
 	virtual bool HasSkyLightRequiringLightingBuild() const override;
@@ -3603,6 +3610,9 @@ public:
 	 */
 	virtual void GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULightComponent*>* RelevantLights ) const override;
 
+	/** Retrieves the number of lights interacting with the passed in primitive. */
+	virtual int32 GetRelevantLightCount(UPrimitiveComponent* Primitive) const override;
+
 	/** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
 	virtual void SetPrecomputedVisibility(const FPrecomputedVisibilityHandler* InPrecomputedVisibilityHandler) override;
 
@@ -3720,7 +3730,7 @@ public:
 	virtual bool HasAnyLights() const override 
 	{ 
 		check(IsInGameThread());
-		return NumVisibleLights_GameThread > 0 || NumEnabledSkylights_GameThread > 0; 
+		return NumVisibleLights_AnyThread > 0 || NumEnabledSkylights_GameThread > 0;
 	}
 
 	virtual bool IsEditorScene() const override { return bIsEditorScene; }
@@ -4089,9 +4099,8 @@ private:
 
 	/** 
 	 * The number of visible lights in the scene
-	 * Note: This is tracked on the game thread!
 	 */
-	int32 NumVisibleLights_GameThread;
+	std::atomic<int32> NumVisibleLights_AnyThread;
 
 	/** 
 	 * Whether the scene has a valid sky light.

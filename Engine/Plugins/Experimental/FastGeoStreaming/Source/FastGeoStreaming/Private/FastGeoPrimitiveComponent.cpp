@@ -35,14 +35,11 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(int32 InComponentIndex, F
 	: Super(InComponentIndex, InType)
 	, LocalBounds(ForceInit)
 	, WorldBounds(ForceInit)
-	, Lock(MakeUnique<FRWLock>())
 {
 }
 
 FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveComponent& Other)
-	: FFastGeoComponent(Other)
-	, LocalTransform(Other.LocalTransform)
-	, WorldTransform(Other.WorldTransform)
+	: Super(Other)
 	, LocalBounds(Other.LocalBounds)
 	, WorldBounds(Other.WorldBounds)
 	, bIsVisible(Other.bIsVisible)
@@ -51,7 +48,6 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, bRasterizeAsFilledConvexVolume(Other.bRasterizeAsFilledConvexVolume)
 	, bCanEverAffectNavigation(Other.bCanEverAffectNavigation)
 	, CustomPrimitiveData(Other.CustomPrimitiveData)
-	, DetailMode(Other.DetailMode)
 	, bHasCustomNavigableGeometry(Other.bHasCustomNavigableGeometry)
 	, BodyInstance(Other.BodyInstance)
 	, RuntimeVirtualTextures(Other.RuntimeVirtualTextures)
@@ -66,7 +62,6 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, bPSOPrecacheRequired(false)
 	, PSOPrecacheRequestPriority(EPSOPrecachePriority::Medium)
 #endif
-	, Lock(MakeUnique<FRWLock>())
 {
 }
 
@@ -75,8 +70,6 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Serialize persistent data from FFastGeoPrimitiveComponent
-	Ar << LocalTransform;
-	Ar << WorldTransform;
 	Ar << LocalBounds;
 	Ar << WorldBounds;
 	FArchive_Serialize_BitfieldBool(Ar, bIsVisible);
@@ -85,7 +78,6 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, bRasterizeAsFilledConvexVolume);
 	FArchive_Serialize_BitfieldBool(Ar, bCanEverAffectNavigation);
 	Ar << CustomPrimitiveData.Data;
-	Ar << DetailMode;
 	Ar << bHasCustomNavigableGeometry;
 	Ar << RuntimeVirtualTextures;
 	FBodyInstance::StaticStruct()->SerializeItem(Ar, &BodyInstance, nullptr);
@@ -164,12 +156,6 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.VirtualTextureMainPassMaxDrawDistance;
 }
 
-void FFastGeoPrimitiveComponent::ApplyWorldTransform(const FTransform& InTransform)
-{
-	check(!GetOwnerContainer()->IsRegistered());
-	WorldTransform = LocalTransform * InTransform;
-}
-
 #if WITH_EDITOR
 
 void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Component)
@@ -178,16 +164,12 @@ void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Compon
 
 	// Initialize properties not handled by InitializeFromPrimitiveComponent
 	UPrimitiveComponent* PrimitiveComponent = CastChecked<UPrimitiveComponent>(Component);
-	PrimitiveComponent->UpdateComponentToWorld();
-	LocalTransform = PrimitiveComponent->GetComponentToWorld();
-	WorldTransform = LocalTransform;
 	bIsVisible = PrimitiveComponent->IsVisible();
 	bStaticWhenNotMoveable = PrimitiveComponent->GetStaticWhenNotMoveable();
 	bFillCollisionUnderneathForNavmesh = PrimitiveComponent->bFillCollisionUnderneathForNavmesh;
 	bRasterizeAsFilledConvexVolume = PrimitiveComponent->bRasterizeAsFilledConvexVolume;
 	bCanEverAffectNavigation = PrimitiveComponent->CanEverAffectNavigation();
 	CustomPrimitiveData = PrimitiveComponent->GetCustomPrimitiveData();
-	DetailMode = PrimitiveComponent->DetailMode;
 	bHasCustomNavigableGeometry = PrimitiveComponent->bHasCustomNavigableGeometry;
 	BodyInstance.CopyBodyInstancePropertiesFrom(&PrimitiveComponent->BodyInstance);
 	RuntimeVirtualTextures = PrimitiveComponent->GetRuntimeVirtualTextures();
@@ -502,8 +484,7 @@ bool FFastGeoPrimitiveComponent::ShouldCreateRenderState() const
 	}
 
 	// If the detail mode setting allows it, add it to the scene.
-	const bool bDetailModeAllowsRendering = DetailMode <= GetCachedScalabilityCVars().DetailMode;
-	if (!bDetailModeAllowsRendering)
+	if (!ShouldComponentAddToScene())
 	{
 		return false;
 	}

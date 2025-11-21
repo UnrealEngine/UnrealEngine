@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "LocalLightSceneProxy.h"
+#include "LocalLightSceneProxyDesc.h"
 #include "Components/LocalLightComponent.h"
 #include "Math/InverseRotationMatrix.h"
 #include "SceneManagement.h"
@@ -12,21 +13,29 @@
 
 /** Initialization constructor. */
 FLocalLightSceneProxy::FLocalLightSceneProxy(const ULocalLightComponent* Component)
-	: FLightSceneProxy(Component)
-	, MaxDrawDistance(Component->MaxDrawDistance)
-	, FadeRange(Component->MaxDistanceFadeRange)
-	, InverseExposureBlend(Component->InverseExposureBlend)
+	: FLocalLightSceneProxy(ULocalLightComponent::BuildSceneProxyDesc(*Component))
 {
-	UpdateRadius(Component->AttenuationRadius);
 }
 
-/**
-* Called on the light scene info after it has been passed to the rendering thread to update the rendering thread's cached info when
-* the light's radius changes.
-*/
-void UpdateRadius_GameThread(float Radius);
+FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& LightDesc)
+	: FLightSceneProxy(LightDesc)
+	, MaxDrawDistance(LightDesc.MaxDrawDistance)
+	, FadeRange(LightDesc.MaxDistanceFadeRange)
+	, InverseExposureBlend(LightDesc.InverseExposureBlend)
+{
+	UpdateRadius(LightDesc.AttenuationRadius);
+}
 
-// FLightSceneInfo interface.
+void FLocalLightSceneProxy::UpdateRadius_GameThread(float InRadius)
+{
+	FLocalLightSceneProxy* InLightSceneInfo = this;
+	ENQUEUE_RENDER_COMMAND(UpdateRadius)(
+		[InLightSceneInfo, InRadius](FRHICommandList& RHICmdList)
+		{
+			InLightSceneInfo->UpdateRadius(InRadius);
+		});
+}
+
 float FLocalLightSceneProxy::GetMaxDrawDistance() const
 {
 	return MaxDrawDistance;
@@ -96,16 +105,6 @@ float FLocalLightSceneProxy::GetEffectiveScreenRadius(const FViewMatrices& Shado
 
 	const float LightDistance = (GetOrigin() - ShadowViewMatrices.GetViewOrigin()).Size();
 	return ScreenScale * GetRadius() / FMath::Max(LightDistance, 1.0f);
-}
-
-float FLocalLightSceneProxy::GetEffectiveScreenRadius(const FViewMatrices& ShadowViewMatrices) const
-{
-	// Use the distance from the view origin to the light to approximate perspective projection
-	// We do not use projected screen position since it causes problems when the light is behind the camera
-
-	const float LightDistance = (GetOrigin() - ShadowViewMatrices.GetViewOrigin()).Size();
-
-	return ShadowViewMatrices.GetScreenScale() * GetRadius() / FMath::Max(LightDistance, 1.0f);
 }
 
 FVector FLocalLightSceneProxy::GetPerObjectProjectedShadowProjectionPoint(const FBoxSphereBounds& SubjectBounds) const

@@ -7,6 +7,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
+#include "UnrealEngine.h"
 
 const FFastGeoElementType FFastGeoComponent::Type(&IFastGeoElement::Type);
 
@@ -14,13 +15,18 @@ FFastGeoComponent::FFastGeoComponent(int32 InComponentIndex, FFastGeoElementType
 	: Super(InType)
 	, ComponentIndex(InComponentIndex)
 	, Owner(nullptr)
+	, Lock(MakeUnique<FRWLock>())
 {
 }
 
 FFastGeoComponent::FFastGeoComponent(const FFastGeoComponent& Other)
 : Super(Other)
 , ComponentIndex(Other.ComponentIndex)
+, LocalTransform(Other.LocalTransform)
+, WorldTransform(Other.WorldTransform)
+, DetailMode(Other.DetailMode)
 , Owner(Other.Owner)
+, Lock(MakeUnique<FRWLock>())
 , PhysicsStateCreation(EPhysicsStateCreation::NotCreated)
 , ProxyState(EProxyCreationState::None)
 , bRenderStateDirty(false)
@@ -30,6 +36,11 @@ FFastGeoComponent::FFastGeoComponent(const FFastGeoComponent& Other)
 #if WITH_EDITOR
 void FFastGeoComponent::InitializeFromComponent(UActorComponent* InComponent)
 {
+	USceneComponent* SceneComponent = CastChecked<USceneComponent>(InComponent);
+	SceneComponent->UpdateComponentToWorld();
+	LocalTransform = SceneComponent->GetComponentToWorld();
+	WorldTransform = LocalTransform;
+	DetailMode = SceneComponent->DetailMode;
 }
 #endif
 
@@ -86,6 +97,15 @@ FLinearColor FFastGeoComponent::GetDebugColor() const
 void FFastGeoComponent::Serialize(FArchive& Ar)
 {
 	Ar << ComponentIndex;
+	Ar << LocalTransform;
+	Ar << WorldTransform;
+	Ar << DetailMode;
+}
+
+void FFastGeoComponent::ApplyWorldTransform(const FTransform& InTransform)
+{
+	check(!GetOwnerContainer()->IsRegistered());
+	WorldTransform = LocalTransform * InTransform;
 }
 
 void FFastGeoComponent::OnAsyncCreatePhysicsState()
@@ -142,4 +162,10 @@ void FFastGeoComponent::MarkRenderStateDirty()
 		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		WorldSubsystem->AddToComponentsPendingRecreate(this);
 	}
+}
+
+bool FFastGeoComponent::ShouldComponentAddToScene() const
+{
+	// If the detail mode setting allows it, add it to the scene.
+	return DetailMode <= GetCachedScalabilityCVars().DetailMode;
 }

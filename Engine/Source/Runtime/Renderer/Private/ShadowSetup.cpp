@@ -3052,7 +3052,7 @@ void FProjectedShadowInfo::ComputeScissorRectOptim()
 
 FSceneViewState::FProjectedShadowKey::FProjectedShadowKey(const FProjectedShadowInfo& ProjectedShadowInfo)
 	: PrimitiveId(ProjectedShadowInfo.GetParentSceneInfo() ? ProjectedShadowInfo.GetParentSceneInfo()->PrimitiveComponentId : FPrimitiveComponentId())
-	, Light(ProjectedShadowInfo.GetLightSceneInfo().Proxy->GetLightComponent())
+	, LightComponentId(ProjectedShadowInfo.GetLightSceneInfo().Proxy->GetLightComponentId())
 	, ShadowSplitIndex(ProjectedShadowInfo.CascadeSettings.ShadowSplitIndex)
 	, bTranslucentShadow(ProjectedShadowInfo.bTranslucentShadow)
 {
@@ -3310,7 +3310,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 		// Check if the subject primitive is shadow relevant.
 		const bool bPrimitiveIsShadowRelevant = ViewRelevance.bShadowRelevance;
 
-		const FSceneViewState::FProjectedShadowKey OpaqueKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponent(), INDEX_NONE, false);
+		const FSceneViewState::FProjectedShadowKey OpaqueKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponentId(), INDEX_NONE, false);
 
 		// Check if the shadow and preshadow are occluded.
 		const bool bOpaqueShadowIsOccluded = 
@@ -3320,7 +3320,7 @@ void FSceneRenderer::CreatePerObjectProjectedShadow(
 				((FSceneViewState*)View.State)->IsShadowOccluded(OpaqueKey, NumBufferedFrames)
 			);
 
-		const FSceneViewState::FProjectedShadowKey TranslucentKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponent(), INDEX_NONE, true);
+		const FSceneViewState::FProjectedShadowKey TranslucentKey(PrimitiveSceneInfo->PrimitiveComponentId, LightSceneInfo->Proxy->GetLightComponentId(), INDEX_NONE, true);
 
 		const bool bTranslucentShadowIsOccluded = 
 			!bCreateTranslucentObjectShadow ||

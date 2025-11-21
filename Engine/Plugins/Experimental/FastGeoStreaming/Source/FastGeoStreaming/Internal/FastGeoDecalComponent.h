@@ -46,13 +46,10 @@ protected:
 
 private:
 	// Persistent data
-	FTransform LocalTransform;
-	FTransform WorldTransform;
 	FVector DecalSize;
 	uint8 bIsVisible : 1 = true;
 	FDeferredDecalSceneProxyDesc SceneProxyDesc{};
 	FDeferredDecalProxy* SceneProxy = nullptr;
-	TUniquePtr<FRWLock> Lock;
 	FTimerHandle TimerHandle_DestroyDecalComponent;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING

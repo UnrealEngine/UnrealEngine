@@ -48,6 +48,7 @@
 #include "MobileBasePassRendering.h"
 #include "PrimitiveSceneDesc.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
+#include "LightSceneDesc.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
@@ -1160,7 +1161,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	RayTracingDynamicGeometryUpdateManager(nullptr)
 #endif
 ,	PersistentViewStateDebugFlags(0)
-,	NumVisibleLights_GameThread(0)
+,	NumVisibleLights_AnyThread(0)
 ,	NumEnabledSkylights_GameThread(0)
 ,	SceneFrameNumber(0)
 ,	SceneFrameNumberRenderThread(0)
@@ -2310,65 +2311,105 @@ void FScene::AddLight(ULightComponent* Light)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
 
-	// Create the light's scene proxy.
-	FLightSceneProxy* Proxy = Light->CreateSceneProxy();
-	if(Proxy)
+	if (!Light->SceneProxy)
 	{
-		// Associate the proxy with the light.
-		Light->SceneProxy = Proxy;
+		// Create the light's scene proxy.
+		Light->SceneProxy = Light->CreateSceneProxy();
+	}
 
-		// Update the light's transform and position.
-		Proxy->SetTransform(Light->GetComponentTransform().ToMatrixNoScale(), Light->GetLightPosition());
+	FLightSceneDesc LightSceneDesc{ .Transform = Light->GetComponentTransform(), .SceneProxy = Light->SceneProxy };
+	BatchAddLights(MakeArrayView(&LightSceneDesc, 1));
+}
 
-		// Create the light scene info.
-		Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, true);
+void FScene::BatchAddLights(TArrayView<FLightSceneDesc> InLights)
+{
+	LLM_SCOPE(ELLMTag::SceneRender);
 
-		INC_DWORD_STAT(STAT_SceneLights);
+	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToAdd;
+	LightsToAdd.Reserve(InLights.Num());
 
-		// Adding a new light
-		++NumVisibleLights_GameThread;
+	for (const FLightSceneDesc& LightDesc : InLights)
+	{
+		if (FLightSceneProxy* Proxy = LightDesc.GetSceneProxy())
+		{
+			// Update the light's transform and position.
+			Proxy->SetTransform(LightDesc.GetTransform().ToMatrixNoScale(), LightDesc.GetPosition());
 
-		// Send a command to the rendering thread to add the light to the scene.
-		FLightSceneInfo* LightSceneInfo = Proxy->LightSceneInfo;
-		ENQUEUE_RENDER_COMMAND(FAddLightCommand)(
-			[this, LightSceneInfo] (FRHICommandListBase&)
+			// Create the light scene info.
+			Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, true);
+
+			INC_DWORD_STAT(STAT_SceneLights);
+
+			// Adding a new light
+			++NumVisibleLights_AnyThread;
+
+			LightsToAdd.Emplace(Proxy->LightSceneInfo);
+		}
+	}
+
+	if (!LightsToAdd.IsEmpty())
+	{
+		// Send a command to the rendering thread to add the lights to the scene.
+		ENQUEUE_RENDER_COMMAND(BatchAddLightsCommand)(
+			[this, LightsToAdd = MoveTemp(LightsToAdd)](FRHICommandListBase& RHICmdList)
 			{
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Scene_AddLight);
-				FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-
-				// It should not have been added to the scene already
-				check(LightSceneInfo->Id == INDEX_NONE);
-				SceneLightInfoUpdates->EnqueueAdd(LightSceneInfo);
+				for (FLightSceneInfo* LightSceneInfo : LightsToAdd)
+				{
+					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
+					// It should not have been added to the scene already
+					check(LightSceneInfo->Id == INDEX_NONE);
+					SceneLightInfoUpdates->EnqueueAdd(LightSceneInfo);
+				}
 			});
 	}
 }
 
 void FScene::AddInvisibleLight(ULightComponent* Light)
 {
-	// Create the light's scene proxy.
-	FLightSceneProxy* Proxy = Light->CreateSceneProxy();
-
-	if(Proxy)
+	if (!Light->SceneProxy)
 	{
-		// Associate the proxy with the light.
-		Light->SceneProxy = Proxy;
+		// Create the light's scene proxy.
+		Light->SceneProxy = Light->CreateSceneProxy();
+	}
 
-		// Update the light's transform and position.
-		Proxy->SetTransform(Light->GetComponentTransform().ToMatrixNoScale(),Light->GetLightPosition());
+	FLightSceneDesc LightSceneDesc{ .Transform = Light->GetComponentTransform(), .SceneProxy = Light->SceneProxy };
+	BatchAddInvisibleLights(MakeArrayView(&LightSceneDesc, 1));
+}
 
-		// Create the light scene info.
-		Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, false);
+void FScene::BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights)
+{
+	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToAdd;
+	LightsToAdd.Reserve(InLights.Num());
 
-		INC_DWORD_STAT(STAT_SceneLights);
+	for (const FLightSceneDesc& LightDesc : InLights)
+	{
+		if (FLightSceneProxy* Proxy = LightDesc.GetSceneProxy())
+		{
+			// Update the light's transform and position.
+			Proxy->SetTransform(LightDesc.GetTransform().ToMatrixNoScale(), LightDesc.GetPosition());
 
-		// Send a command to the rendering thread to add the light to the scene.
-		FScene* Scene = this;
-		FLightSceneInfo* LightSceneInfo = Proxy->LightSceneInfo;
-		ENQUEUE_RENDER_COMMAND(FAddLightCommand)(
-			[Scene, LightSceneInfo] (FRHICommandListBase&)
+			// Create the light scene info.
+			Proxy->LightSceneInfo = new FLightSceneInfo(Proxy, false);
+
+			INC_DWORD_STAT(STAT_SceneLights);
+
+			// Send a command to the rendering thread to add the light to the scene.
+			LightsToAdd.Emplace(Proxy->LightSceneInfo);
+		}
+	}
+
+	if (!LightsToAdd.IsEmpty())
+	{
+		// Send a command to the rendering thread to add the lights to the scene.
+		ENQUEUE_RENDER_COMMAND(BatchAddInvisibleLightsCommand)(
+			[this, LightsToAdd = MoveTemp(LightsToAdd)](FRHICommandListBase& RHICmdList)
 			{
-				FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
-				LightSceneInfo->Id = Scene->InvisibleLights.Add(FLightSceneInfoCompact(LightSceneInfo));
+				for (FLightSceneInfo* LightSceneInfo : LightsToAdd)
+				{
+					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
+					LightSceneInfo->Id = InvisibleLights.Add(FLightSceneInfoCompact(LightSceneInfo));
+				}
 			});
 	}
 }
@@ -3644,41 +3685,63 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 
 void FScene::RemoveLight(ULightComponent* Light)
 {
-	if(Light->SceneProxy)
+	FLightSceneDesc LightSceneDesc{ .SceneProxy = Light->SceneProxy };
+	BatchRemoveLights(MakeArrayView(&LightSceneDesc, 1));
+
+	// Disassociate the primitive's render info.
+	Light->SceneProxy = nullptr;
+}
+
+void FScene::BatchRemoveLights(TArrayView<FLightSceneDesc> InLights)
+{
+	TArray<FLightSceneInfo*, SceneRenderingAllocator> LightsToRemove;
+	LightsToRemove.Reserve(InLights.Num());
+
+	for (const FLightSceneDesc& LightDesc : InLights)
 	{
-		FLightSceneInfo* LightSceneInfo = Light->SceneProxy->GetLightSceneInfo();
+		if (LightDesc.SceneProxy)
+		{
+			FLightSceneInfo* LightSceneInfo = LightDesc.SceneProxy->GetLightSceneInfo();
 
-		DEC_DWORD_STAT(STAT_SceneLights);
+			DEC_DWORD_STAT(STAT_SceneLights);
 
-		// Removing one visible light
-		--NumVisibleLights_GameThread;
-
-		// Disassociate the primitive's render info.
-		Light->SceneProxy = nullptr;
-
-		// Send a command to the rendering thread to queue the light for removal from the scene.
-		ENQUEUE_RENDER_COMMAND(FQueueRemoveLightCommand)(
-			[this, LightSceneInfo] (FRHICommandListBase&)
+			if (LightSceneInfo->bVisible)
 			{
-				FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
+				// Removing one visible light
+				--NumVisibleLights_AnyThread;
+			}
 
-				if (LightSceneInfo->bVisible)
-				{
-					SceneLightInfoUpdates->EnqueueDelete(LightSceneInfo);
-					// Note: all the deletes are deferred now (except the invisible ones) as this simpifies the update buffer.
-					return;
-				}
-				else
-				{
-					// There should never be updates queued for lights that are not visible
-					check(!SceneLightInfoUpdates->HasCommand(LightSceneInfo));
-					// The "invisible lights" are removed at once.
-					InvisibleLights.RemoveAt(LightSceneInfo->Id);
-				}
+			LightsToRemove.Emplace(LightSceneInfo);
+		}
+	}
 
-				// Free the light scene info and proxy.
-				delete LightSceneInfo->Proxy;
-				delete LightSceneInfo;
+	if (!LightsToRemove.IsEmpty())
+	{
+		// Send a command to the rendering thread to queue the light for removal from the scene.
+		ENQUEUE_RENDER_COMMAND(BatchRemoveLightsCommand)(
+			[this, LightsToRemove = MoveTemp(LightsToRemove)](FRHICommandListBase& RHICmdList)
+			{
+				for (FLightSceneInfo* LightSceneInfo : LightsToRemove)
+				{
+					FScopeCycleCounter Context(LightSceneInfo->Proxy->GetStatId());
+
+					if (LightSceneInfo->bVisible)
+					{
+						// Note: all the deletes are deferred now (except the invisible ones) as this simpifies the update buffer.
+						SceneLightInfoUpdates->EnqueueDelete(LightSceneInfo);
+					}
+					else
+					{
+						// There should never be updates queued for lights that are not visible
+						check(!SceneLightInfoUpdates->HasCommand(LightSceneInfo));
+						// The "invisible lights" are removed at once.
+						InvisibleLights.RemoveAt(LightSceneInfo->Id);
+
+						// Free the light scene info and proxy.
+						delete LightSceneInfo->Proxy;
+						delete LightSceneInfo;
+					}
+				}
 			});
 	}
 }
@@ -4108,13 +4171,44 @@ void FScene::GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULi
 				GetRelevantLights_RenderThread( PrimitiveSceneProxy, RelevantLightProxies );
 				for (const FLightSceneProxy* LightSceneProxy : RelevantLightProxies)
 				{
-					RelevantLights->Add(LightSceneProxy->GetLightComponent());
+					check(LightSceneProxy);
+					if (const ULightComponent* LightComponent = FLightSceneProxyComponentAccessor::Get(*LightSceneProxy))
+					{
+						RelevantLights->Add(LightComponent);
+					}
 				}
 			});
 
 		// We need to block the main thread as the rendering thread needs to finish modifying the array before we can continue.
 		FlushRenderingCommands();
 	}
+}
+
+int32 FScene::GetRelevantLightCount(UPrimitiveComponent* Primitive) const
+{
+	int32 Count = 0;
+	if (Primitive && Primitive->GetSceneProxy() != nullptr)
+	{
+		// Add interacting lights to the array.
+		ENQUEUE_RENDER_COMMAND(FGetRelevantLightsCommand)(
+			[this, PrimitiveSceneProxy = Primitive->GetSceneProxy(), &Count](FRHICommandListBase&)
+			{
+				TArray<const FLightSceneProxy*> RelevantLightProxies;
+				GetRelevantLights_RenderThread(PrimitiveSceneProxy, RelevantLightProxies);
+				for (const FLightSceneProxy* LightSceneProxy : RelevantLightProxies)
+				{
+					if (LightSceneProxy->GetLightComponentId().IsValid())
+					{
+						++Count;
+					}
+				}
+			});
+	}
+
+	// Flush rendering commands to wait for command to execute
+	FlushRenderingCommands();
+
+	return Count;
 }
 
 /** Sets the precomputed visibility handler for the scene, or NULL to clear the current one. */
@@ -6692,6 +6786,9 @@ public:
 	virtual void AddLight(ULightComponent* Light) override {}
 	virtual void RemoveLight(ULightComponent* Light) override {}
 	virtual void AddInvisibleLight(ULightComponent* Light) override {}
+	virtual void BatchAddLights(TArrayView<FLightSceneDesc> InLights) override {}
+	virtual void BatchAddInvisibleLights(TArrayView<FLightSceneDesc> InLights) override {}
+	virtual void BatchRemoveLights(TArrayView<FLightSceneDesc> InLights) override {}
 	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override {}
 	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override {}
 	virtual bool HasSkyLightRequiringLightingBuild() const { return false; }
@@ -6769,6 +6866,11 @@ public:
 	 * @param	RelevantLights	[out]	Array of lights interacting with primitive
 	 */
 	virtual void GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULightComponent*>* RelevantLights ) const override {}
+
+	virtual int32 GetRelevantLightCount(UPrimitiveComponent* Primitive) const override
+	{
+		return 0;
+	}
 
 	/**
 	 * @return		true if hit proxies should be rendered in this scene.

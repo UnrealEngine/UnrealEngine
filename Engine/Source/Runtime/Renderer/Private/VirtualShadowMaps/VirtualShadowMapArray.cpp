@@ -8,6 +8,7 @@
 #include "GPUMessaging.h"
 #include "HairStrands/HairStrandsData.h"
 #include "InstanceCulling/InstanceCullingMergedContext.h"
+#include "LightComponentId.h"
 #include "Nanite/Nanite.h"
 #include "RendererModule.h"
 #include "Rendering/NaniteResources.h"
@@ -455,8 +456,8 @@ FAutoConsoleCommand CmdDumpVSMLightNames(
 	FConsoleCommandDelegate::CreateStatic(DumpVSMLightNames)
 );
 
-UPTRINT GVirtualShadowMapLastSelectedVisualizeLightId = 0;
-UPTRINT GVirtualShadowMapVisualizeLightId = 0;
+FLightComponentId GVirtualShadowMapLastSelectedVisualizeLightId;
+FLightComponentId GVirtualShadowMapVisualizeLightId;
 bool GVirtualShadowMapVisualizeByLightId = false;
 
 FString GVirtualShadowMapVisualizeLightName;
@@ -1846,7 +1847,7 @@ void FVirtualShadowMapVisualizeLightSearch::CheckLight(const FLightSceneProxy* C
 		UE_LOG(LogRenderer, Display, TEXT("%s"), *CheckLightName);
 	}
 
-	const UPTRINT CheckProxyId = (UPTRINT)(CheckProxy->GetLightComponent());
+	const FLightComponentId CheckProxyId = CheckProxy->GetLightComponentId();
 
 	const int SelectAdjacentVisualizeLight = GetVirtualShadowMapVisualizationData().SelectAdjacentVisualizeLight;
 	const bool SelectNextLight = SelectAdjacentVisualizeLight > 0;
@@ -1862,8 +1863,8 @@ void FVirtualShadowMapVisualizeLightSearch::CheckLight(const FLightSceneProxy* C
 
 	if (GVirtualShadowMapVisualizeByLightId)
 	{
-		UPTRINT FoundAdjacentLightId = FoundProxy ? (UPTRINT)(FoundProxy->GetLightComponent()) : 0;
-		bool bIsFoundAdjacentLightInvalid = FoundAdjacentLightId == 0;
+		FLightComponentId FoundAdjacentLightId = FoundProxy ? FoundProxy->GetLightComponentId() : FLightComponentId();
+		bool bIsFoundAdjacentLightInvalid = !FoundAdjacentLightId.IsValid();
 
 		if (SelectPrevLight
 			// Light comes before current selection
@@ -1917,11 +1918,11 @@ void FVirtualShadowMapVisualizeLightSearch::ChooseLight()
 
 	if (FoundProxy)
 	{
-		GVirtualShadowMapVisualizeLightId = (UPTRINT)(FoundProxy->GetLightComponent());
+		GVirtualShadowMapVisualizeLightId = FoundProxy->GetLightComponentId();
 	}
 	else if (SelectAdjacentVisualizeLight) // selected past first or last light, select none
 	{
-		GVirtualShadowMapVisualizeLightId = 0;
+		GVirtualShadowMapVisualizeLightId = FLightComponentId();
 	}
 #endif //VSM_ENABLE_VISUALIZATION
 }

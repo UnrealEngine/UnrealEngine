@@ -7,6 +7,7 @@
 #include "ScreenSpaceDenoise.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LightSceneProxy.h"
+#include "LightComponentId.h"
 #include "StaticBoundShaderState.h"
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
@@ -2446,19 +2447,19 @@ public:
 			// Get the packed penumbra and hit distance in Penumbra texture.
 			InputSignal.Textures[BatchedSignalId] = Parameters.InputTextures.Mask;
 
-			const ULightComponent* LightComponent = Settings.LightSceneInfo[BatchedSignalId]->Proxy->GetLightComponent();
-			TSharedPtr<FScreenSpaceDenoiserHistory>* PrevHistoryEntry = PreviousViewInfos->ShadowHistories.Find(LightComponent);
+			const FLightComponentId& LightComponentId = Settings.LightSceneInfo[BatchedSignalId]->Proxy->GetLightComponentId();
+			TSharedPtr<FScreenSpaceDenoiserHistory>* PrevHistoryEntry = PreviousViewInfos->ShadowHistories.Find(LightComponentId);
 			PrevHistories[BatchedSignalId] = PrevHistoryEntry ? PrevHistoryEntry->Get() : nullptr;
 			NewHistories[BatchedSignalId] = nullptr;
 				
 			if (!View.bStatePrevViewInfoIsReadOnly)
 			{
 				check(View.ViewState);
-				TSharedPtr<FScreenSpaceDenoiserHistory>* NewHistoryEntry = View.ViewState->PrevFrameViewInfo.ShadowHistories.Find(LightComponent);
+				TSharedPtr<FScreenSpaceDenoiserHistory>* NewHistoryEntry = View.ViewState->PrevFrameViewInfo.ShadowHistories.Find(LightComponentId);
 				if (NewHistoryEntry == nullptr)
 				{
 					FScreenSpaceDenoiserHistory* NewHistory = new FScreenSpaceDenoiserHistory;
-					View.ViewState->PrevFrameViewInfo.ShadowHistories.Emplace(LightComponent, NewHistory);
+					View.ViewState->PrevFrameViewInfo.ShadowHistories.Emplace(LightComponentId, NewHistory);
 					NewHistories[BatchedSignalId] = NewHistory;
 				}
 				else

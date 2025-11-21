@@ -20,19 +20,15 @@ FFastGeoDecalComponent::FFastGeoDecalComponent(int32 InComponentIndex, FFastGeoE
 	, DecalSize(FVector::ZeroVector)
 	, bIsVisible(true)
 	, SceneProxy(nullptr)
-	, Lock(MakeUnique<FRWLock>())
 {
 }
 
 FFastGeoDecalComponent::FFastGeoDecalComponent(const FFastGeoDecalComponent& Other)
 	: Super(Other)
-	, LocalTransform(Other.LocalTransform)
-	, WorldTransform(Other.WorldTransform)
 	, DecalSize(Other.DecalSize)
 	, bIsVisible(Other.bIsVisible)
 	, SceneProxyDesc(Other.SceneProxyDesc)
 	, SceneProxy(nullptr)
-	, Lock(MakeUnique<FRWLock>())
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	, LatestPSOPrecacheJobSetCompleted(0)
 	, LatestPSOPrecacheJobSet(0)
@@ -46,10 +42,7 @@ void FFastGeoDecalComponent::InitializeFromComponent(UActorComponent* Component)
 	Super::InitializeFromComponent(Component);
 
 	UDecalComponent* DecalComponent = CastChecked<UDecalComponent>(Component);
-	DecalComponent->UpdateComponentToWorld();
 	SceneProxyDesc = FDeferredDecalSceneProxyDesc(DecalComponent);
-	LocalTransform = DecalComponent->GetComponentToWorld();
-	WorldTransform = LocalTransform;
 	DecalSize = DecalComponent->DecalSize;
 	bIsVisible = SceneProxyDesc.bDrawInGame;
 	check(SceneProxyDesc.Bounds == CalcBounds());
@@ -60,8 +53,6 @@ void FFastGeoDecalComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	Ar << LocalTransform;
-	Ar << WorldTransform;
 	Ar << DecalSize;
 	FArchive_Serialize_BitfieldBool(Ar, bIsVisible);
 
@@ -84,8 +75,8 @@ void FFastGeoDecalComponent::Serialize(FArchive& Ar)
 
 void FFastGeoDecalComponent::ApplyWorldTransform(const FTransform& InTransform)
 {
-	check(!GetOwnerContainer()->IsRegistered());
-	WorldTransform = LocalTransform * InTransform;
+	Super::ApplyWorldTransform(InTransform);
+
 	SceneProxyDesc.Bounds = CalcBounds();
 	SceneProxyDesc.TransformWithDecalScale = GetTransformIncludingDecalSize();
 }
@@ -106,7 +97,7 @@ void FFastGeoDecalComponent::UpdateVisibilityInternal()
 
 bool FFastGeoDecalComponent::ShouldCreateRenderState() const
 {
-	return FApp::CanEverRender() && SceneProxyDesc.bDrawInGame;
+	return FApp::CanEverRender() && ShouldComponentAddToScene() && SceneProxyDesc.bDrawInGame;
 }
 
 void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Context)

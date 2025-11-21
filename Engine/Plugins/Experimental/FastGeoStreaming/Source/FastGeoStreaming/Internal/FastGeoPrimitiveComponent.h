@@ -141,7 +141,6 @@ public:
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual bool IsCollisionEnabled() const override;
-	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
 	virtual void MarkPrecachePSOsRequired() override;
 #if WITH_EDITOR
@@ -188,8 +187,6 @@ protected:
 
 protected:
 	// Persistent data
-	FTransform LocalTransform;
-	FTransform WorldTransform;
 	FBoxSphereBounds LocalBounds;
 	FBoxSphereBounds WorldBounds;
 	uint8 bIsVisible : 1 = true;
@@ -198,7 +195,6 @@ protected:
 	uint8 bRasterizeAsFilledConvexVolume : 1 = false;
 	uint8 bCanEverAffectNavigation : 1 = false;
 	FCustomPrimitiveData CustomPrimitiveData;
-	TEnumAsByte<enum EDetailMode> DetailMode = EDetailMode::DM_Low;
 	TEnumAsByte<EHasCustomNavigableGeometry::Type> bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::No;
 	FBodyInstance BodyInstance;
 	TArray<URuntimeVirtualTexture*> RuntimeVirtualTextures;
@@ -233,8 +229,6 @@ protected:
 	std::atomic<EPSOPrecachePriority> PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
 	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
 #endif
-
-	TUniquePtr<FRWLock> Lock;
 
 	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;

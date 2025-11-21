@@ -10,6 +10,9 @@
 #include "FastGeoInstancedSkinnedMeshComponent.h"
 #include "FastGeoProceduralISMComponent.h"
 #include "FastGeoDecalComponent.h"
+#include "FastGeoRectLightComponent.h"
+#include "FastGeoSpotLightComponent.h"
+#include "FastGeoPointLightComponent.h"
 
 class ULevel;
 class UFastGeoContainer;
@@ -90,6 +93,9 @@ protected:
 	TArray<FFastGeoInstancedSkinnedMeshComponent> InstancedSkinnedMeshComponents;
 	TArray<FFastGeoProceduralISMComponent> ProceduralISMComponents;
 	TArray<FFastGeoDecalComponent> DecalComponents;
+	TArray<FFastGeoRectLightComponent> RectLightComponents;
+	TArray<FFastGeoSpotLightComponent> SpotLightComponents;
+	TArray<FFastGeoPointLightComponent> PointLightComponents;
 
 	template <typename ThisType, typename TComponent, typename TFunc>
 	static void ForEachComponent(ThisType* Self, TFunc&& InFunc)
@@ -122,6 +128,9 @@ protected:
 		ForEachArray(Self->InstancedSkinnedMeshComponents);
 		ForEachArray(Self->ProceduralISMComponents);
 		ForEachArray(Self->DecalComponents);
+		ForEachArray(Self->RectLightComponents);
+		ForEachArray(Self->SpotLightComponents);
+		ForEachArray(Self->PointLightComponents);
 	}
 
 	template <typename ThisType, typename TComponent, typename TFunc>
@@ -161,8 +170,11 @@ protected:
 			   ForEachArray(Self->InstancedStaticMeshComponents) &&
 			   ForEachArray(Self->SkinnedMeshComponents) &&
 			   ForEachArray(Self->InstancedSkinnedMeshComponents) &&
-			   ForEachArray(Self->ProceduralISMComponents) && 
-			   ForEachArray(Self->DecalComponents);
+			   ForEachArray(Self->ProceduralISMComponents) &&
+			   ForEachArray(Self->DecalComponents) &&
+			   ForEachArray(Self->RectLightComponents) &&
+			   ForEachArray(Self->SpotLightComponents) &&
+			   ForEachArray(Self->PointLightComponents);
 	}
 
 private:

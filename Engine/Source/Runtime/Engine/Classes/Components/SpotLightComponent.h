@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
+#include "SpotLightSceneProxyDesc.h"
 #include "Components/PointLightComponent.h"
 #include "SpotLightComponent.generated.h"
 
@@ -44,6 +45,7 @@ class USpotLightComponent : public UPointLightComponent
 	ENGINE_API virtual FBox GetStreamingBounds() const override;
 #endif
 
+	static FVector2f GetClampedConeAngles(float InInnerConeAngle, float InOuterConeAngle);
 	ENGINE_API FVector2f GetClampedConeAngles() const;
 	ENGINE_API float GetHalfConeAngle() const;
 	ENGINE_API float GetCosHalfConeAngle() const;
@@ -51,7 +53,15 @@ class USpotLightComponent : public UPointLightComponent
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+	inline static FSpotLightSceneProxyDesc BuildSceneProxyDesc(const USpotLightComponent& InLightComponent)
+	{
+		FSpotLightSceneProxyDesc ProxyDesc;
+		BuildSceneProxyDesc(InLightComponent, ProxyDesc);
+		return ProxyDesc;
+	}
+
+protected:
+
+	ENGINE_API static void BuildSceneProxyDesc(const USpotLightComponent& InLightComponent, FSpotLightSceneProxyDesc& OutProxyDesc);
 };
-
-
-

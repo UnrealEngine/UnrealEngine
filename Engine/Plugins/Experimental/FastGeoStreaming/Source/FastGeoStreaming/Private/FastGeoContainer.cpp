@@ -13,6 +13,7 @@
 #include "Engine/Level.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureLightProfile.h"
 #include "Engine/World.h"
 #include "Misc/Timeout.h"
 #include "NavigationSystem.h"
@@ -683,6 +684,7 @@ public:
 	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container)
 	{
 		KnownClasses.Add(UTexture::StaticClass());
+		KnownClasses.Add(UTextureLightProfile::StaticClass());
 		KnownClasses.Add(URuntimeVirtualTexture::StaticClass());
 		KnownClasses.Add(UStaticMesh::StaticClass());
 		KnownClasses.Add(UMaterialInterface::StaticClass());

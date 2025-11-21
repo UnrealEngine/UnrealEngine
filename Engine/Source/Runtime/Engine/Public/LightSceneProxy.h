@@ -6,12 +6,11 @@
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector.h"
+#include "LightComponentId.h"
 #include "UObject/NameTypes.h"
 
 class ULightComponent;
 class FMaterialRenderProxy;
-struct FViewMatrices;
-struct FLightRenderParameters;
 class FSceneView;
 class FSceneViewFamily;
 class FWholeSceneProjectedShadowInitializer;
@@ -21,6 +20,9 @@ class FRHICommandList;
 class FLightSceneInfo;
 class UTextureLightProfile;
 class FTexture;
+struct FViewMatrices;
+struct FLightRenderParameters;
+struct FLightSceneProxyDesc;
 
 enum ELightShaderParameterFlags
 {
@@ -43,8 +45,9 @@ class FLightSceneProxy : public FLightSceneProxyFixLayout
 {
 public:
 
-	/** Initialization constructor. */
+	/** Initialization constructors. */
 	ENGINE_API FLightSceneProxy(const ULightComponent* InLightComponent);
+	ENGINE_API FLightSceneProxy(const FLightSceneProxyDesc& Desc);
 	ENGINE_API virtual ~FLightSceneProxy();
 
 	/**
@@ -183,7 +186,9 @@ public:
 	 * The game thread owns UObject state and may be writing to them at any time.
 	 * Mirror the data in the scene proxy and access that instead.
 	 */
+	UE_DEPRECATED(5.8, "Use GetLightComponentId instead.")
 	inline const ULightComponent* GetLightComponent() const { return LightComponent; }
+	inline const FLightComponentId& GetLightComponentId() const { return LightComponentId; }
 	inline FSceneInterface* GetSceneInterface() const { return SceneInterface; }
 	inline FLightSceneInfo* GetLightSceneInfo() const { return LightSceneInfo; }
 	inline const FMatrix& GetWorldToLight() const { return WorldToLight; }
@@ -239,6 +244,14 @@ public:
 
 	inline bool IsSelected() const { return bSelected; }
 	inline void SetSelected(bool bNewSelected) { bSelected = bNewSelected; }
+
+	// Necessary to build FLightSceneInfo
+	inline bool IsPrecomputedLightingValid() const { return bIsPrecomputedLightingValid; }
+	inline bool IsLightShaftBloomEnabled() const { return bEnableLightShaftBloom; }
+	inline float GetBloomScale() const { return BloomScale; }
+	inline float GetBloomThreshold() const { return BloomThreshold; }
+	inline float GetBloomMaxBrightness() const { return BloomMaxBrightness; }
+	inline const FColor& GetBloomTint() const { return BloomTint; }
 
 	/**
 	 * Use to get the owning actor label (or component name as fallback, if the owner is null or ENABLE_DEBUG_LABELS is off) for diagnostic messages, debug or profiling.
@@ -318,8 +331,11 @@ protected:
 	friend class FScene;
 	friend class FLightSceneInfo;
 
-	/** The light component. */
+	/** The light component. (Only necessary for FScene::GetRelevantLights) */
 	const ULightComponent* LightComponent;
+
+	/** The runtime unique id used to identify a light component. */
+	const FLightComponentId LightComponentId;
 
 	/** The scene the primitive is in. */
 	FSceneInterface* SceneInterface;
@@ -472,6 +488,24 @@ protected:
 	/** Whether the light should be rendered with MegaLights. */
 	const uint8 bAllowMegaLights : 1;
 
+	/** Whether the precomputed lighting is valid. */
+	uint8 bIsPrecomputedLightingValid : 1;
+
+	/** Whether to render light shaft bloom from this light. */
+	uint8 bEnableLightShaftBloom : 1;
+
+	/** Scales the additive color. */
+	float BloomScale = 1.0f;
+
+	/** Scene color must be larger than this to create bloom in the light shafts. */
+	float BloomThreshold = 1.0f;
+
+	/** After exposure is applied, scene color brightness larger than BloomMaxBrightness will be rescaled down to BloomMaxBrightness. */
+	float BloomMaxBrightness = 1.0f;
+
+	/** Multiplies against scene color to create the bloom color. */
+	FColor BloomTint = FColor(EForceInit::ForceInitToZero);
+
 	/** Whether the light shadows are computed with shadow-mapping or ray-tracing (when available). */
 	const TEnumAsByte<EMegaLightsShadowMethod::Type> MegaLightsShadowMethod;
 
@@ -542,4 +576,18 @@ private:
 	// May store the label or name of the actor containing the component or if there is no actor the name of the component itself
 	FString OwnerNameOrLabel;
 #endif
+
+	friend struct FLightSceneProxyComponentAccessor;
 };
+
+/** Accessor used by FScene::GetRelevantLights. */
+struct FLightSceneProxyComponentAccessor
+{
+private:
+	static const ULightComponent* Get(const FLightSceneProxy& LightSceneProxy)
+	{
+		return LightSceneProxy.LightComponent;
+	}
+	friend class FScene;
+};
+
