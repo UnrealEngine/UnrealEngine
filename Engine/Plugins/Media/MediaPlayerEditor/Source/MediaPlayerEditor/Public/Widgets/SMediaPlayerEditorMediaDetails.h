@@ -6,6 +6,8 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MEDIAPLAYEREDITOR_API
+
 class STextBlock;
 class UMediaPlayer;
 class UMediaTexture;;
@@ -29,12 +31,20 @@ public:
 	 * @param InArgs			The declaration data for this widget.
 	 * @param InMediaPlayer		The MediaPlayer to show the details for.
 	 * @param InMediaTexture	The MediaTexture to show the details for.
+	 * @param InTextStyleName	The text style name to use.
 	 *
 	 */
-	void Construct(const FArguments& InArgs, UMediaPlayer* InMediaPlate, UMediaTexture* InMediaTexture);
+	UE_API void Construct(const FArguments& InArgs, UMediaPlayer* InMediaPlayer, UMediaTexture* InMediaTexture, FName InTextStyleName = NAME_None);
 
 	//~ SWidget interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+protected:
+	/** Accessor for media player. */
+	UE_API virtual UMediaPlayer* GetMediaPlayer() const;
+
+	/** Accessor for the media texture. */
+	UE_API virtual UMediaTexture* GetMediaTexture() const;
 
 private:
 
@@ -44,9 +54,9 @@ private:
 	void UpdateDetails();
 
 	/** Pointer to the MediaPlayer that is being viewed. */
-	TWeakObjectPtr<UMediaPlayer> MediaPlayer;
+	TWeakObjectPtr<UMediaPlayer> MediaPlayerWeak;
 	/** Pointer to the MediaTexture that is being viewed. */
-	TWeakObjectPtr<UMediaTexture> MediaTexture;
+	TWeakObjectPtr<UMediaTexture> MediaTextureWeak;
 
 	/** Our widgets. */
 	TSharedPtr<STextBlock> MediaPlayerName;
@@ -63,3 +73,5 @@ private:
 	TSharedPtr<STextBlock> VideoDecoderProvider;
 	TSharedPtr<STextBlock> AudioDecoderProvider;
 };
+
+#undef UE_API

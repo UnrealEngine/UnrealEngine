@@ -15,10 +15,14 @@
  *****************************************************************************/
 
 void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
-	UMediaPlayer* InMediaPlayer, UMediaTexture* InMediaTexture)
+	UMediaPlayer* InMediaPlayer, UMediaTexture* InMediaTexture, FName InTextStyleName)
 {
-	MediaPlayer = InMediaPlayer;
-	MediaTexture = InMediaTexture;
+	// Remark: these can be null.
+	MediaPlayerWeak = InMediaPlayer;
+	MediaTextureWeak = InMediaTexture;
+
+	const ISlateStyle& SlateStyle = FAppStyle::Get();
+	const FName StyleName = InTextStyleName.IsNone() ? TEXT("NormalText") : InTextStyleName;
 
 	ChildSlot
 		[
@@ -41,6 +45,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(MediaPlayerName, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Resolution.
@@ -50,6 +55,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(ResolutionText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Frame rate.
@@ -59,6 +65,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(FrameRateText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Resource size.
@@ -68,6 +75,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(ResourceSizeText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Method.
@@ -77,6 +85,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(MethodText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 						]
 
@@ -92,6 +101,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(LODBiasText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Num mips.
@@ -101,6 +111,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(NumMipsText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Num tiles.
@@ -110,6 +121,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(NumTilesText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Format.
@@ -119,6 +131,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(FormatText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Start Timecode.
@@ -128,6 +141,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(StartTimecodeText, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Seek Performance
@@ -137,6 +151,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(SeekPerformance, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Video decoder provider
@@ -146,6 +161,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(VideoDecoderProvider, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 
 							// Audio decoder provider
@@ -155,6 +171,7 @@ void SMediaPlayerEditorMediaDetails::Construct(const FArguments& InArgs,
 								.Padding(4.0f)
 								[
 									SAssignNew(AudioDecoderProvider, STextBlock)
+									.TextStyle(SlateStyle, StyleName)
 								]
 						]
 				]
@@ -171,6 +188,16 @@ void SMediaPlayerEditorMediaDetails::Tick(const FGeometry& AllottedGeometry, con
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	UpdateDetails();
+}
+
+UMediaPlayer* SMediaPlayerEditorMediaDetails::GetMediaPlayer() const
+{
+	return MediaPlayerWeak.Get();
+}
+
+UMediaTexture* SMediaPlayerEditorMediaDetails::GetMediaTexture() const
+{
+	return MediaTextureWeak.Get();
 }
 
 void SMediaPlayerEditorMediaDetails::UpdateDetails()
@@ -190,6 +217,9 @@ void SMediaPlayerEditorMediaDetails::UpdateDetails()
 	FString VideoDecoderImpl;
 	FString AudioDecoderImpl;
 
+	const UMediaPlayer* MediaPlayer = GetMediaPlayer();
+	UMediaTexture* MediaTexture = GetMediaTexture();
+	
 	// Get player info.
 	if (MediaPlayer != nullptr)
 	{

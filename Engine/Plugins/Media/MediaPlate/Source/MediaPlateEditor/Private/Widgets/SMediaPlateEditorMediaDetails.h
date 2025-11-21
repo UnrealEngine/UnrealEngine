@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Styling/ISlateStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SMediaPlayerEditorMediaDetails.h"
 
 class STextBlock;
 class UMediaPlateComponent;
@@ -14,7 +14,7 @@ class UMediaPlateComponent;
  * Implements the details panel of the MediaPlate asset editor.
  */
 class SMediaPlateEditorMediaDetails
-	: public SCompoundWidget
+	: public SMediaPlayerEditorMediaDetails
 {
 public:
 
@@ -31,29 +31,13 @@ public:
 	 */
 	void Construct(const FArguments& InArgs, UMediaPlateComponent& InMediaPlate);
 
-	//~ SWidget interface
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+protected:
+	//~ Begin SMediaPlayerEditorMediaDetails
+	virtual UMediaPlayer* GetMediaPlayer() const override;
+	virtual UMediaTexture* GetMediaTexture() const override;
+	//~ End SMediaPlayerEditorMediaDetails
 
 private:
-
-	/**
-	 * Updates our widgets to reflect the current state.
-	 */
-	void UpdateDetails();
-
 	/** Pointer to the MediaPlate that is being viewed. */
 	TWeakObjectPtr<UMediaPlateComponent> MediaPlate;
-
-	/** Our widgets. */
-	TSharedPtr<STextBlock> MediaPlayerName;
-	TSharedPtr<STextBlock> FormatText;
-	TSharedPtr<STextBlock> FrameRateText;
-	TSharedPtr<STextBlock> LODBiasText;
-	TSharedPtr<STextBlock> MethodText;
-	TSharedPtr<STextBlock> NumMipsText;
-	TSharedPtr<STextBlock> NumTilesText;
-	TSharedPtr<STextBlock> ResolutionText;
-	TSharedPtr<STextBlock> ResourceSizeText;
-	TSharedPtr<STextBlock> StartTimecodeText;
-	TSharedPtr<STextBlock> SeekPerformance;
 };
