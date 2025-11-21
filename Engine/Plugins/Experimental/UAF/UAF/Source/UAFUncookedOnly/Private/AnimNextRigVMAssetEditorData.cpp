@@ -230,38 +230,6 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 	RefreshExternalModels();
 
 	Initialize(/*bRecompileVM*/false);
-	
-	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
-
-	GetRigVMClient()->PatchFunctionReferencesOnLoad();
-	TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader> OldHeaders;
-	TArray<FName> BackwardsCompatiblePublicFunctions;
-	GetRigVMClient()->PatchFunctionsOnLoad(this, BackwardsCompatiblePublicFunctions, OldHeaders);
-
-	// Register function references at RigVMBuildData
-	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
-	{
-		TArray<FRigVMReferenceNodeData> ReferenceNodeDatas;
-		const TArray<URigVMGraph*> AllModels = GetAllModels();
-		for (URigVMGraph* ModelToVisit : AllModels)
-		{
-			for (URigVMNode* Node : ModelToVisit->GetNodes())
-			{
-				if (URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
-				{
-					ReferenceNodeDatas.Add(FRigVMReferenceNodeData(ReferenceNode));
-				}
-			}
-		}
-
-		// update the build data from the current function references
-		for (const FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
-		{
-			BuildData->RegisterFunctionReference(ReferenceNodeData);
-		}
-
-		BuildData->ClearInvalidReferences();
-	}
 
 	// Mark this as being dirty so that we recompile when needed
 	SetVMRecompilationRequired(true);
@@ -392,6 +360,38 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageConte
 void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
+
+	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+
+	GetRigVMClient()->PatchFunctionReferencesOnLoad();
+	TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader> OldHeaders;
+	TArray<FName> BackwardsCompatiblePublicFunctions;
+	GetRigVMClient()->PatchFunctionsOnLoad(this, BackwardsCompatiblePublicFunctions, OldHeaders);
+
+	// Register function references at RigVMBuildData
+	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
+	{
+		TArray<FRigVMReferenceNodeData> ReferenceNodeDatas;
+		const TArray<URigVMGraph*> AllModels = GetAllModels();
+		for (URigVMGraph* ModelToVisit : AllModels)
+		{
+			for (URigVMNode* Node : ModelToVisit->GetNodes())
+			{
+				if (URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+				{
+					ReferenceNodeDatas.Add(FRigVMReferenceNodeData(ReferenceNode));
+				}
+			}
+		}
+
+		// update the build data from the current function references
+		for (const FRigVMReferenceNodeData& ReferenceNodeData : ReferenceNodeDatas)
+		{
+			BuildData->RegisterFunctionReference(ReferenceNodeData);
+		}
+
+		BuildData->ClearInvalidReferences();
+	}
 
 	ReconstructAllNodes(); // If this is not executed on a node for whatever reason, it will appear transparent in the editor
 
