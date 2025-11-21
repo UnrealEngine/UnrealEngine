@@ -819,6 +819,18 @@ namespace InstallBundleManagerAnalytics
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("EstimatedFullDownloadBytes"), RequestCompleteInfo.EstimatedFullDownloadBytes));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("BPTErrorCode"), RequestCompleteInfo.BPTErrorCode));
 		Attributes.Add(FAnalyticsEventAttribute(TEXT("DownloadType"), RequestCompleteInfo.DownloadType));
+
+		// Only add attributes if they're not all 0, and 'TotalCompressedBytes' is a good indicator.
+		if (RequestCompleteInfo.BundleDecompressionInfo.TotalCompressedBytes > 0)
+		{
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalCompressedBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalCompressedBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressedBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressedBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalActuallyReadBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalActuallyReadBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalActuallyWrittenBytes"), RequestCompleteInfo.BundleDecompressionInfo.TotalActuallyWrittenBytes));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionReadTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionReadTime));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionDecompressTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionDecompressTime));
+			Attributes.Add(FAnalyticsEventAttribute(TEXT("TotalDecompressionWriteTime"), RequestCompleteInfo.BundleDecompressionInfo.TotalDecompressionWriteTime));
+		}
 		
 		FString ChunckDonwloadInfoString;
 		FInstallBundleManagerUtilJsonWriter JsonWriter(&ChunckDonwloadInfoString);

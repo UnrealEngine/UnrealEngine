@@ -504,6 +504,17 @@ enum class UE_DEPRECATED(5.7, "Use EInstallBundleCacheStatsFlags") EInstallBundl
 	CSV
 };
 
+struct FBundleDecompressionInfo
+{
+	uint64 TotalCompressedBytes{};				// total amount of bytes in compressed files (incl headers)
+	uint64 TotalDecompressedBytes{};			// total amount of bytes in decompressed files (incl headers)
+	uint64 TotalActuallyReadBytes{};			// total amount of compressed bytes actually read this session (excl headers)
+	uint64 TotalActuallyWrittenBytes{};			// total amount of decompressed bytes actually written this session (excl headers)
+	double TotalDecompressionReadTime{};		// seconds spent reading compressed bytes this session
+	double TotalDecompressionDecompressTime{};	// seconds spent decompressing this session
+	double TotalDecompressionWriteTime{};		// seconds spent writing decompressed bytes this session
+};
+
 struct FBundleRequestCompleteInfo
 {
 	FString PreviousManifest;
@@ -511,9 +522,10 @@ struct FBundleRequestCompleteInfo
 	FString OldManifestVersion;
 	FString InstallManifestVersion;
 	FString OldVersionTimeStamp;
-	uint64 TotalDownloadedBytes;
-	uint64 EstimatedFullDownloadBytes;
+	uint64 TotalDownloadedBytes{};
+	uint64 EstimatedFullDownloadBytes{};
 	FString Result;
 	FString BPTErrorCode;
 	FString DownloadType;
+	FBundleDecompressionInfo BundleDecompressionInfo;
 };
