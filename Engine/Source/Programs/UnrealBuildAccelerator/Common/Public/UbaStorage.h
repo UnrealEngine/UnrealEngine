@@ -78,8 +78,6 @@ namespace uba
 		virtual void AddStats(StorageStats& stats) = 0;
 		virtual void TraceUpdate(Trace& trace, u32 startRow) = 0;
 
-		static void GetMappingString(StringBufferBase& out, SharedMemoryHandle handle, u64 offset, bool canBeFreed);
-
 		virtual void SetTrace(Trace* trace, bool detailed) {}
 		virtual void Ping() {}
 

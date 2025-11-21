@@ -665,7 +665,7 @@ namespace uba
 
 					fileSize = entry.contentSize;
 					if (entry.memoryHandle.IsValid())
-						Storage::GetMappingString(newName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
+						GetMappingString(newName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 					else
 						newName.Append(entry.isDir ? TC("$d") : TC("$f"));
 				}
@@ -2631,7 +2631,7 @@ namespace uba
 					{
 						StringBuffer<128> mappingName;
 						if (entry.mapping.IsValid())
-							Storage::GetMappingString(mappingName, entry.mapping, entry.mappingOffset);
+							GetMappingString(mappingName, entry.mapping, entry.mappingOffset);
 						else
 							mappingName.Append(TCV("Not valid"));
 						logStr.Appendf(TC(" Success: %s Size: %u IsDir: %s Mapping name: %s Mapping offset: %u"), ToString(entry.success), entry.size, ToString(entry.isDir), mappingName.data, entry.mappingOffset);

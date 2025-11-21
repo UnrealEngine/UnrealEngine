@@ -409,7 +409,7 @@ namespace uba
 				if (!entry.isInvisible)
 				{
 					StringBuffer<> name;
-					Storage::GetMappingString(name, memoryHandle, 0, entry.canBeFreed);
+					GetMappingString(name, memoryHandle, 0, entry.canBeFreed);
 
 					SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
 					BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
@@ -829,7 +829,7 @@ namespace uba
 			out.size = entry.contentSize;
 			if (entry.memoryHandle.IsValid())
 			{
-				Storage::GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
+				GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 				updateRequestingProcess();
 			}
 			else
@@ -980,7 +980,7 @@ namespace uba
 			entry.canBeFreed = canBeFreed;
 			entry.memoryOffset = memoryOffset;
 			entry.memoryHandle = memoryHandle;
-			Storage::GetMappingString(out.name, memoryHandle, memoryOffset, entry.canBeFreed);
+			GetMappingString(out.name, memoryHandle, memoryOffset, entry.canBeFreed);
 
 			if (canBeFreed)
 			{
@@ -1039,7 +1039,7 @@ namespace uba
 				return false;
 			out.size = entry.contentSize;
 			if (entry.memoryHandle.IsValid())
-				Storage::GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
+				GetMappingString(out.name, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 			else
 				out.name.Append(entry.isDir ? TC("$d") : TC("$f"));
 			return true;
@@ -1079,7 +1079,7 @@ namespace uba
 
 				entry.memoryOffset = mappedViewWrite.offset;
 				entry.memoryHandle = mappedViewWrite.handle;
-				Storage::GetMappingString(out.name, mappedViewWrite.handle, mappedViewWrite.offset, entry.canBeFreed);
+				GetMappingString(out.name, mappedViewWrite.handle, mappedViewWrite.offset, entry.canBeFreed);
 			}
 			mvrg.Execute();
 		}
@@ -1087,7 +1087,7 @@ namespace uba
 		{
 			UBA_ASSERT(mappedViewRead.memory == nullptr);
 			entry.memoryOffset = mappedViewRead.offset;
-			Storage::GetMappingString(out.name, mappedViewRead.handle, mappedViewRead.offset, entry.canBeFreed);
+			GetMappingString(out.name, mappedViewRead.handle, mappedViewRead.offset, entry.canBeFreed);
 			entry.memoryHandle = mappedViewRead.handle;
 			contentSize = mappedViewRead.size;
 		}
@@ -3010,7 +3010,7 @@ namespace uba
 				{
 					UBA_ASSERT(entry.isInvisible);
 					out.size = entry.contentSize;
-					Storage::GetMappingString(out.fileName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
+					GetMappingString(out.fileName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 					return true;
 				}
 			}
@@ -3692,7 +3692,7 @@ namespace uba
 		entry.isInvisible = transient;
 
 		StringBuffer<> mappingName;
-		Storage::GetMappingString(mappingName, memoryHandle, mappingOffset, entry.canBeFreed);
+		GetMappingString(mappingName, memoryHandle, mappingOffset, entry.canBeFreed);
 
 		entry.success = true;
 

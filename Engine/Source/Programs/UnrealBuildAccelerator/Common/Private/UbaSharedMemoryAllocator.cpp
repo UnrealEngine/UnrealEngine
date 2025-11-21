@@ -841,4 +841,14 @@ namespace uba
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void GetMappingString(StringBufferBase& out, SharedMemoryHandle handle, u64 offset, bool canBeFreed)
+	{
+		out.Append(canBeFreed ? FreeableMemoryHandleChar : MemoryHandleChar);
+		out.AppendBase62(handle.internalHandle);
+		if (offset)
+			out.Append('-').AppendBase62(offset);
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

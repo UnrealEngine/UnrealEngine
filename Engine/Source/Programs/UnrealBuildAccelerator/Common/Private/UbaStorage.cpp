@@ -22,14 +22,6 @@ namespace uba
 
     CasKey EmptyFileKey = []() { CasKeyHasher hasher; return ToCasKey(hasher, false); }();
 
-	void Storage::GetMappingString(StringBufferBase& out, SharedMemoryHandle handle, u64 offset, bool canBeFreed)
-	{
-		out.Append(canBeFreed ? FreeableMemoryHandleChar : MemoryHandleChar);
-		out.AppendBase62(handle.internalHandle);
-		if (offset)
-			out.Append('-').AppendBase62(offset);
-	}
-
 	StorageCreateInfo::StorageCreateInfo(const tchar* rootDir_, LogWriter& w, WorkManager& wm)
 	:	writer(w)
 	,	workManager(wm)

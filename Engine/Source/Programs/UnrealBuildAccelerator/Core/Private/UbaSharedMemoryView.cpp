@@ -235,5 +235,22 @@ namespace uba
 		return *name == FreeableMemoryHandleChar;
 	}
 
+	void GetMappingHandleAndOffset(const wchar_t* str, u64& outHandle, u64& outOffset)
+	{
+		const wchar_t* handleStr = str + 1;
+		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
+		outOffset = 0;
+		if (!handleStrEnd)
+		{
+			handleStrEnd = handleStr + wcslen(handleStr);
+		}
+		else
+		{
+			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
+			outOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
+		}
+		outHandle = StringToValueBase62(handleStr, handleStrEnd - handleStr);
+	};
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

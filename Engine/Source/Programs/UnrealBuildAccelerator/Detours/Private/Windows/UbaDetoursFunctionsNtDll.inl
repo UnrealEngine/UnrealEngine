@@ -1192,28 +1192,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	auto GetHandleAndOffset = [&](u64& outHandle, u64& outOffset)
-		{
-			const wchar_t* handleStr = lpFileName + 1;
-			const wchar_t* handleStrEnd = wcschr(handleStr, '-');
-			outOffset = 0;
-			if (!handleStrEnd)
-			{
-				handleStrEnd = handleStr + wcslen(handleStr);
-			}
-			else
-			{
-				const wchar_t* mappingOffsetStr = handleStrEnd + 1;
-				outOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
-			}
-			outHandle = StringToValueBase62(handleStr, handleStrEnd - handleStr);
-		};
-
 	if (IsMemoryHandle(lpFileName)) // It is a HANDLE from session process
 	{
 		u64 mappingHandle;
 		u64 mappingOffset;
-		GetHandleAndOffset(mappingHandle, mappingOffset);
+		GetMappingHandleAndOffset(lpFileName, mappingHandle, mappingOffset);
 
 		if (mappingHandle & 0x8000'0000'0000'0000)
 		{
@@ -1277,9 +1260,11 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (!info.memoryFile)
 		{
-			const wchar_t* handleStr = lpFileName + 1;
-			UBA_ASSERT(!wcschr(handleStr, '-'));
-			auto memoryHandle = SharedMemoryHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
+			u64 mappingHandle;
+			u64 mappingOffset;
+			GetMappingHandleAndOffset(lpFileName, mappingHandle, mappingOffset);
+			UBA_ASSERT(mappingOffset == 0);
+			auto memoryHandle = SharedMemoryHandle::FromU64(mappingHandle);
 			UBA_ASSERT(info.size != InvalidValue);
 			u64 mappingHandleSize = info.size;
 
