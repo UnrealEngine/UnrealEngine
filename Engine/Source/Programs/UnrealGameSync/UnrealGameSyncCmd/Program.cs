@@ -22,7 +22,6 @@ using Serilog;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Commands;
 using UnrealGameSyncCmd.Utils;
-using Log = EpicGames.Core.Log;
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
 namespace UnrealGameSyncCmd
@@ -172,7 +171,7 @@ namespace UnrealGameSyncCmd
 					// init command is a special case and should not rely on the command context
 					case InitCommand initCommand:
 						{
-							await initCommand.ExecuteAsync(logger, args, loggerFactory, globalSettings);
+							await InitCommand.ExecuteAsync(logger, args, loggerFactory, globalSettings);
 							break;
 						}
 						

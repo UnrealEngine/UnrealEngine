@@ -21,7 +21,7 @@ namespace UnrealGameSyncCmd.Commands
 {
 	internal class InitCommand : ICommand
 	{
-		public async Task ExecuteAsync(ILogger logger, CommandLineArguments args, ILoggerFactory loggerFactory, UserSettings settings)
+		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args, ILoggerFactory loggerFactory, UserSettings? settings)
 		{
 			// Get the positional argument indicating the file to look for
 			string? initName;

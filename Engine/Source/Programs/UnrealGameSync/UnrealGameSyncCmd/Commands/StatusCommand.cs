@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 using EpicGames.Perforce;
 
 using UnrealGameSync;
-using UnrealGameSyncCmd.Utils;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace UnrealGameSyncCmd.Commands
 {
@@ -16,11 +16,16 @@ namespace UnrealGameSyncCmd.Commands
 	{
 		public override async Task ExecuteAsync(CommandContext context)
 		{
-			ILogger logger = context.Logger!;
-			IPerforceConnection perforceClient = context.PerforceClient!;
-			WorkspaceStateWrapper state = context.WorkspaceState!;
+			ILogger logger = context.Logger ?? NullLogger.Instance;
+			if (context.PerforceClient == null || context.WorkspaceState == null || context.Arguments == null || context.UserWorkspaceSettings == null)
+			{
+				logger.LogWarning("Unable to determine status due to invalid CommandContext");
+				return;
+			}
+			IPerforceConnection perforceClient = context.PerforceClient;
+			WorkspaceStateWrapper state = context.WorkspaceState;
 
-			bool update = context.Arguments!.HasOption("-Update");
+			bool update = context.Arguments.HasOption("-Update");
 			context.Arguments.CheckAllArgumentsUsed();
 
 			UserWorkspaceSettings settings = context.UserWorkspaceSettings;
