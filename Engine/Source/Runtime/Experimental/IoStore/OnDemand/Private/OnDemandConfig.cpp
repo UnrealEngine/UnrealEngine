@@ -38,14 +38,6 @@ static FAutoConsoleVariableRef CVar_IoStoreOnDemandInstallCacheEnabled(
 	ECVF_ReadOnly
 );
 
-/** Temp cvar to allow the fallback url to be hotfixed in case of problems */
-static FString GDistributedEndpointFallbackUrl;
-static FAutoConsoleVariableRef CVar_DistributedEndpointFallbackUrl(
-	TEXT("ias.DistributedEndpointFallbackUrl"),
-	GDistributedEndpointFallbackUrl,
-	TEXT("CDN url to be used if a distributed endpoint cannot be reached (overrides IoStoreOnDemand.ini)")
-);
-
 ////////////////////////////////////////////////////////////////////////////////
 static bool ParseEncryptionKeyParam(const FString& Param, FGuid& OutKeyGuid, FAES::FAESKey& OutKey)
 {
