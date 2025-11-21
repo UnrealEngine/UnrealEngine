@@ -56,9 +56,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	friend class UE::Dataflow::FGraph;
 	friend struct FDataflowConnection;
 
-	UE_DEPRECATED(5.6, "Outputs type has changed and has been made private (see ExpandedOutputs)")
-	TMap< int, FDataflowOutput* > Outputs;
-
 	UE_DEPRECATED(5.7, "Will be made private in 5.9, use IsColorOverriden() instead.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (InlineEditConditionToggle, DisplayAfter = "bActive"))
 	bool bOverrideColor = false;
@@ -98,14 +95,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API FText GetPinDisplayName(const FName& PropertyName, const UE::Dataflow::FPin::EDirection Direction = UE::Dataflow::FPin::EDirection::NONE) const;
 	DATAFLOWCORE_API TArray<FString> GetPinMetaData(const FName& PropertyName, const UE::Dataflow::FPin::EDirection Direction = UE::Dataflow::FPin::EDirection::NONE) const;
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParameters() const { return GetRenderParametersImpl(); }
-	// Copy node property values from another node
-	UE_DEPRECATED(5.4, "FDataflowNode::CopyNodeProperties is deprecated.")
-	DATAFLOWCORE_API void CopyNodeProperties(const TSharedPtr<FDataflowNode> CopyFromDataflowNode);
-
-	UE_DEPRECATED(5.4, "FDataflowNode::IsDeprecated is deprecated.")
-	virtual bool IsDeprecated() { return false; }
-	UE_DEPRECATED(5.4, "FDataflowNode::IsExperimental is deprecated.")
-	virtual bool IsExperimental() { return false; }
 
 	/** Override if node will generate primitives from the RenderCollection.*/
 	virtual bool HasRenderCollectionPrimitives() const
@@ -290,13 +279,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return RegisterOutputConnection(UE::Dataflow::TConnectionReference<T>(Reference), UE::Dataflow::TConnectionReference<T>(Passthrough), PropertyName);
 	}
 
-	template <typename T>
-	UE_DEPRECATED(5.5, "PassthroughName is no longer needed to register output connections")
-	FDataflowOutput& RegisterOutputConnection(const T* Reference, const T* Passthrough, const FName& PropertyName, const FName& PassthroughName)
-	{
-		return RegisterOutputConnection(UE::Dataflow::TConnectionReference<T>(Reference), UE::Dataflow::TConnectionReference<T>(Passthrough), PropertyName);
-	}
-
 	template<typename T>
 	FDataflowInput& RegisterInputArrayConnection(const UE::Dataflow::TConnectionReference<T>& Reference, const FName& ElementPropertyName = NAME_None,
 		const FName& ArrayPropertyName = NAME_None)
@@ -470,16 +452,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	template<class T>
+	UE_DEPRECATED(5.8, "This code path is not supported, use context to evaluate nodes and connections asynchronously")
 	TFuture<const T&> GetValueParallel(UE::Dataflow::FContext& Context, const UE::Dataflow::TConnectionReference<T>& Reference) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		checkSlow(FindInput(Reference));
 		return FindInput(Reference)->template GetValueParallel<T>(Context, *static_cast<const T*>(Reference.Reference));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	template<class T>
+	UE_DEPRECATED(5.8, "This code path is not supported, use context to evaluate nodes and connections asynchronously")
 	TFuture<const T&> GetValueParallel(UE::Dataflow::FContext& Context, const T* Reference) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetValueParallel(Context, UE::Dataflow::TConnectionReference<T>(Reference));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -786,12 +774,6 @@ protected:
 	* the default implementation returns the same type 
 	*/
 	DATAFLOWCORE_API virtual FName GetDependentConnectionType(const FDataflowConnection& SourceConnection, const FDataflowConnection& DependentConnection) const;
-
-	UE_DEPRECATED(5.6, "Use inputs and outputs SetTypeDependencyGroup() to declare dependent types")
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; }
-
-	UE_DEPRECATED(5.6, "Use inputs and outputs SetTypeDependencyGroup() to declare dependent types")
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) { return false; }
 
 	template <typename T>
 	bool SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference)

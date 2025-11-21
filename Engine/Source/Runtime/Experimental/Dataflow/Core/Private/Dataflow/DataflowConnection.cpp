@@ -11,22 +11,6 @@
 const UE::Dataflow::FConnectionKey UE::Dataflow::FConnectionKey::Invalid = { (uint32)INDEX_NONE, INDEX_NONE, (uint32)INDEX_NONE };
 const UE::Dataflow::FPin UE::Dataflow::FPin::InvalidPin = { UE::Dataflow::FPin::EDirection::NONE, NAME_None, NAME_None };
 
-FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, FName InType, FName InName, FDataflowNode* InOwningNode, const FProperty* InProperty, FGuid InGuid)
-	: OwningNode(InOwningNode)
-	, Property(InProperty)
-	, Guid(InGuid)
-	, Direction(InDirection)
-	, OriginalType(InType)
-	, Name(InName)
-{
-	ensure(!OriginalType.ToString().Contains(TEXT(" ")));
-	ensure(!Type.ToString().Contains(TEXT(" ")));
-	// this cannot be in the initializer because of  warning V670 about order of initialization
-	Offset = OwningNode ? OwningNode->GetPropertyOffset(Name) : INDEX_NONE;
-	SetTypeInternal(InType);
-	InitFromType();
-}
-
 FDataflowConnection::FDataflowConnection(UE::Dataflow::FPin::EDirection InDirection, const UE::Dataflow::FConnectionParameters& Params)
 	: OwningNode(Params.Owner)
 	, Property(Params.Property)
@@ -284,11 +268,10 @@ FString FDataflowConnection::GetPropertyTypeNameTooltip() const
 {
 #if WITH_EDITORONLY_DATA
 	FString TypeNameStr = Type.ToString();
-	if (bIsAnyType)
+	if (bIsAnyType && ensure(Property))
 	{
 		if (!HasConcreteType())
 		{
-			check(Property);
 			TypeNameStr = TEXT("Wildcard");
 		}
 		if (Property->GetClass()->IsChildOf(FStructProperty::StaticClass()))

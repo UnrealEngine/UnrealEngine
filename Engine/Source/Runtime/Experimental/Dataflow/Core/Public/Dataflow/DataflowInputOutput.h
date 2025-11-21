@@ -57,9 +57,6 @@ private:
 	bool bIsRequired = false;
 
 public:
-	UE_DEPRECATED(5.5, "Deprecated constructor : Guid is now passed through FInputParameters")
-	DATAFLOWCORE_API FDataflowInput(const UE::Dataflow::FInputParameters& Param, FGuid InGuid);
-
 	DATAFLOWCORE_API FDataflowInput(const UE::Dataflow::FInputParameters& Param = {});
 
 	virtual bool IsConnected() const override;
@@ -95,6 +92,7 @@ public:
 	DATAFLOWCORE_API void PullValue(UE::Dataflow::FContext& Context) const;
 
 	template<class T>
+	UE_DEPRECATED(5.8, "This code path is not supported, use context to evaluate nodes and connections asynchronously")
 	TFuture<const T&> GetValueParallel(UE::Dataflow::FContext& Context, const T& Default) const;
 
 	virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
@@ -153,9 +151,6 @@ struct FDataflowOutput : public FDataflowConnection
 	
 	TArray< FDataflowInput* > Connections;
 
-	UE_DEPRECATED(5.5, "Use PassthroughKey instead")
-	uint32 PassthroughOffset = INDEX_NONE;
-
 	UE::Dataflow::FConnectionKey PassthroughKey;
 
 protected:
@@ -167,9 +162,6 @@ public:
 	
 	mutable TSharedPtr<FCriticalSection> OutputLock;
 	
-	UE_DEPRECATED(5.5, "Deprecated constructor : Guid is now passed through FOutputParameters")
-	DATAFLOWCORE_API FDataflowOutput(const UE::Dataflow::FOutputParameters& Param, FGuid InGuid);
-
 	DATAFLOWCORE_API FDataflowOutput(const UE::Dataflow::FOutputParameters& Param = {});
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -193,12 +185,6 @@ public:
 	DATAFLOWCORE_API virtual bool RemoveConnection(FDataflowConnection* InInput) override;
 
 	virtual void GetConnections(TArray<FDataflowConnection*>& OutConnections) const override;
-
-	UE_DEPRECATED(5.5, "Use SetPassthroughInput instead")
-	virtual void SetPassthroughOffset(const uint32 InPassthroughOffset)
-	{
-		SetPassthroughInput(UE::Dataflow::FConnectionKey(InPassthroughOffset, INDEX_NONE, INDEX_NONE));
-	}
 
 	DATAFLOWCORE_API FDataflowOutput& SetPassthroughInput(const UE::Dataflow::FConnectionReference& Reference);
 	DATAFLOWCORE_API FDataflowOutput& SetPassthroughInput(const UE::Dataflow::FConnectionKey& Key);
@@ -354,6 +340,7 @@ public:
 	
 	DATAFLOWCORE_API bool Evaluate(UE::Dataflow::FContext& Context) const;
 
+	UE_DEPRECATED(5.8, "This code path is not supported, use context to evaluate nodes and connections asynchronously")
 	DATAFLOWCORE_API TFuture<bool> EvaluateParallel(UE::Dataflow::FContext& Context) const;
 
 	DATAFLOWCORE_API virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
@@ -474,6 +461,7 @@ typename UE::Dataflow::FContextValue FDataflowInput::GetValueFromAnyType(UE::Dat
 }
 
 template<class T>
+UE_DEPRECATED(5.8, "This code path is not supported, use context to evaluate nodes and connections asynchronously")
 TFuture<const T&> FDataflowInput::GetValueParallel(UE::Dataflow::FContext& Context, const T& Default) const
 {
 	return Async(EAsyncExecution::TaskGraph, [&]() -> const T& { return this->GetValue<T>(Context, Default); });

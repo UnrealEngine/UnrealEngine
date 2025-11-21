@@ -18,14 +18,6 @@ namespace UE::Dataflow::Private
 FDataflowInput FDataflowInput::NoOpInput = FDataflowInput();
 FDataflowOutput FDataflowOutput::NoOpOutput = FDataflowOutput();
 
-
-FDataflowInput::FDataflowInput(const UE::Dataflow::FInputParameters& Param, FGuid InGuid)
-	: FDataflowConnection(UE::Dataflow::FPin::EDirection::INPUT, Param)
-	, Connection(nullptr)
-{
-	Guid = InGuid;
-}
-
 FDataflowInput::FDataflowInput(const UE::Dataflow::FInputParameters& Param)
 	: FDataflowConnection(UE::Dataflow::FPin::EDirection::INPUT, Param)
 	, Connection(nullptr)
@@ -162,14 +154,6 @@ void* FDataflowArrayInput::RealAddress() const
 //
 //
 //
-
-
-FDataflowOutput::FDataflowOutput(const UE::Dataflow::FOutputParameters& Param, FGuid InGuid)
-	: FDataflowConnection(UE::Dataflow::FPin::EDirection::OUTPUT, Param)
-{
-	Guid = InGuid;
-	OutputLock = MakeShared<FCriticalSection>();
-}
 
 FDataflowOutput::FDataflowOutput(const UE::Dataflow::FOutputParameters& Param)
 	: FDataflowConnection(UE::Dataflow::FPin::EDirection::OUTPUT, Param)
@@ -327,6 +311,7 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 	return true;
 }
 
+// Deprecated 5.8
 TFuture<bool> FDataflowOutput::EvaluateParallel(UE::Dataflow::FContext& Context) const
 {
 	return Async(EAsyncExecution::TaskGraph, [&]() -> bool { return this->Evaluate(Context); });
@@ -387,7 +372,7 @@ void FDataflowOutput::ForwardInput(const FDataflowInput* Input, UE::Dataflow::FC
 {
 	if (Property && OwningNode)
 	{
-		if (Input->GetConnectedOutputs().Num())
+		if (Input && Input->GetConnectedOutputs().Num())
 		{
 			ensure(Input->GetType() == GetType());
 			ensure(Input->GetConnectedOutputs().Num() == 1);

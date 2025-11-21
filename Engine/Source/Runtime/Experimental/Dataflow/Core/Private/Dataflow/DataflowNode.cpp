@@ -1424,17 +1424,6 @@ TArray<FString> FDataflowNode::GetPinMetaData(const FName& PropertyFullName, con
 	return TArray<FString>();
 }
 
-void FDataflowNode::CopyNodeProperties(const TSharedPtr<FDataflowNode> CopyFromDataflowNode)
-{
-	TArray<uint8> NodeData;
-
-	FObjectWriter ArWriter(NodeData);
-	CopyFromDataflowNode->SerializeInternal(ArWriter);
-
-	FObjectReader ArReader(NodeData);
-	this->SerializeInternal(ArReader);
-}
-
 TSharedPtr<UE::Dataflow::FGraph> FDataflowNode::GetDataflowGraph() const
 {
 	return WeakDataflowGraph.Pin();
@@ -1526,17 +1515,6 @@ void FDataflowNode::NotifyConnectionTypeChanged(FDataflowConnection* Connection)
 	if (Connection && Connection->IsAnyType())
 	{
 		OnConnectionTypeChanged(*Connection);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (Connection->GetDirection() == UE::Dataflow::FPin::EDirection::INPUT)
-		{
-			OnInputTypeChanged((FDataflowInput*)Connection);
-		}
-		if (Connection->GetDirection() == UE::Dataflow::FPin::EDirection::OUTPUT)
-		{
-			OnOutputTypeChanged((FDataflowOutput*)Connection);
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
