@@ -81,6 +81,11 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGGenerateLandscapeTexturesSettings::Get
 }
 #endif
 
+FString UPCGGenerateLandscapeTexturesSettings::GetAdditionalTitleInformation() const
+{
+	return (bGenerateHeightMap ? LOCTEXT("GenerateGrassMapsNodeSubtitle_HeightAndGrass", "Height and Grass Maps") : LOCTEXT("GenerateGrassMapsNodeSubtitle_GrassOnly", "Grass Maps")).ToString();
+}
+
 void UPCGGenerateLandscapeTexturesSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo)
 {
 	if (PreconfigureInfo.PreconfiguredIndex == 1)
