@@ -5,7 +5,12 @@ using UnrealGameSync;
 
 namespace UnrealGameSyncCmd
 {
-	internal abstract class Command
+	internal interface ICommand
+	{
+
+	}
+
+	internal abstract class Command : ICommand
 	{
 		internal static BuildConfig EditorConfig => BuildConfig.Development;
 

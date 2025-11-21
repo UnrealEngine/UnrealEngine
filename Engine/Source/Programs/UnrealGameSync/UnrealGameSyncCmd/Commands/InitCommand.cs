@@ -19,20 +19,21 @@ using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
 namespace UnrealGameSyncCmd.Commands
 {
-	internal class InitCommand : Command
+	internal class InitCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public async Task ExecuteAsync(ILogger logger, CommandLineArguments args, ILoggerFactory loggerFactory, UserSettings settings)
 		{
-			ILogger logger = context.Logger!;
-			IPerforceConnection perforce = context.PerforceClient!;
 			// Get the positional argument indicating the file to look for
 			string? initName;
-			context.Arguments!.TryGetPositionalArgument(out initName);
+			args!.TryGetPositionalArgument(out initName);
 
 			// Get the config settings from the command line
 			InitCommandOptions options = new InitCommandOptions();
-			context.Arguments.ApplyTo(options);
-			context.Arguments.CheckAllArgumentsUsed();
+			args.ApplyTo(options);
+			args.CheckAllArgumentsUsed();
+
+			// do not use the command context perforce as it relies on the .ugs/settings files to exist
+			using IPerforceConnection perforce = await PerforceConnectionUtils.ConnectAsync(options.ServerAndPort, options.UserName, null, loggerFactory);
 
 			// Get the host name
 			InfoRecord perforceInfo = await perforce.GetInfoAsync(InfoOptions.ShortOutput);
@@ -41,11 +42,11 @@ namespace UnrealGameSyncCmd.Commands
 			// Create the perforce connection
 			if (initName != null)
 			{
-				await InitNewClientAsync(perforce, initName, hostName, options, context.GlobalSettings, logger);
+				await InitNewClientAsync(perforce, initName, hostName, options, settings, logger);
 			}
 			else
 			{
-				await InitExistingClientAsync(perforce, hostName, options, context.GlobalSettings, logger);
+				await InitExistingClientAsync(perforce, hostName, options, settings, logger);
 			}
 		}
 

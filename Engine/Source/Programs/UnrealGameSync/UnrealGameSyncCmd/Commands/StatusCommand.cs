@@ -23,7 +23,7 @@ namespace UnrealGameSyncCmd.Commands
 			bool update = context.Arguments!.HasOption("-Update");
 			context.Arguments.CheckAllArgumentsUsed();
 
-			UserWorkspaceSettings settings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+			UserWorkspaceSettings settings = context.UserWorkspaceSettings;
 			logger.LogInformation("User: {UserName}", settings.UserName);
 			logger.LogInformation("Server: {ServerAndPort}", settings.ServerAndPort);
 			logger.LogInformation("Project: {ClientProjectPath}", settings.ClientProjectPath);

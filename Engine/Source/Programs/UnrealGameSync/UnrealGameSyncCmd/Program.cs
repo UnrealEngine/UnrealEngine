@@ -22,7 +22,7 @@ using Serilog;
 using UnrealGameSync;
 using UnrealGameSyncCmd.Commands;
 using UnrealGameSyncCmd.Utils;
-
+using Log = EpicGames.Core.Log;
 using UserErrorException = UnrealGameSyncCmd.Exceptions.UserErrorException;
 
 namespace UnrealGameSyncCmd
@@ -165,10 +165,26 @@ namespace UnrealGameSyncCmd
 					}
 				}
 
-				Command instance = (Command)Activator.CreateInstance(command.Type)!;
-				using CommandContext commandContext = await CommandContext.CreateAsync(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+				ICommand instance = (ICommand)Activator.CreateInstance(command.Type)!;
 
-				await instance.ExecuteAsync(commandContext!);
+				switch (instance)
+				{
+					// init command is a special case and should not rely on the command context
+					case InitCommand initCommand:
+						{
+							await initCommand.ExecuteAsync(logger, args, loggerFactory, globalSettings);
+							break;
+						}
+						
+					case Command contextCommand:
+						{
+							using CommandContext commandContext = await CommandContext.CreateAsync(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);
+
+							await contextCommand.ExecuteAsync(commandContext!);
+							break;
+						}
+				}
+
 				return 0;
 			}
 			catch (UserErrorException ex)
