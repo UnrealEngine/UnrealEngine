@@ -3549,7 +3549,7 @@ void FControlRigEditMode::OpenTabMenu()
 	FControlRigUtilityActions Actions;
 	const TWeakPtr<SViewport>& ViewportWidget = GetViewportWidget();
 	if (!ViewportWidget.IsValid() ||
-		(Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, ControlRigShapeActors), Actions.UtilityAndRigIndices.IsEmpty()))
+		(Actions = FControlRigUtilityActions::GetControlRigUtilityActions(WorldPtr, RuntimeControlRigs), Actions.UtilityAndRigIndices.IsEmpty()))
 	{
 		return OpenSpacePickerWidget();
 	}

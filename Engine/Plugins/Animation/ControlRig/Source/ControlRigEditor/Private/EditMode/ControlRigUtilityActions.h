@@ -22,9 +22,7 @@ bool SupportUtilityActions();
 struct FControlRigUtilityActions
 {
 	/** Returns the actions/functions and rigs to which they can be applied. */
-	static FControlRigUtilityActions GetControlRigUtilityActions(
-		const UWorld* InWorld,
-		const TMap<TWeakObjectPtr<UControlRig>, TArray<TObjectPtr<AControlRigShapeActor>>>& InControlRigShapeActors);
+	static FControlRigUtilityActions GetControlRigUtilityActions(const UWorld* InWorld, const TArrayView<TWeakObjectPtr<UControlRig>>& InRigs);
 	
 	// Supported control rig objects
 	TArray<UObject*> SupportedRigs;
