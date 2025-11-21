@@ -1273,6 +1273,7 @@ void ULyraSettingsLocal::ApplyNonResolutionSettings()
 	{
 		ApplyDisplayGamma();
 		ApplySafeZoneScale();
+		SetMobileFPSMode(DesiredMobileFrameRateLimit);
 		UpdateGameModeDeviceProfileAndFps();
 	}
 
