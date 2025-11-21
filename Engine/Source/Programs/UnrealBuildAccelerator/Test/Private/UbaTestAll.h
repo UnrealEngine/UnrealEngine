@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaStringBuffer.h"
 #include "UbaTest.h"
@@ -28,6 +29,7 @@ namespace uba
 		UBA_TEST(TestMemoryBlock) \
 		UBA_TEST(TestParseArguments) \
 		UBA_TEST(TestBinaryWriter) \
+		UBA_TEST(TestSharedMemory) \
 		UBA_TEST(TestFileMappingBuffer) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestSockets) \
@@ -80,11 +82,12 @@ namespace uba
 		UBA_TEST(TestStdOutViaCmd) \
 		UBA_TEST(TestVolumeCache) \
 		UBA_TEST(TestDependencyCrawler) \
-		UBA_TEST(TestVirtualFile) \
-		UBA_TEST(TestRemoteVirtualFile) \
+		UBA_TEST(TestCreateVirtualFile) \
+		UBA_TEST(TestRemoteCreateVirtualFile) \
+		UBA_TEST(TestRegisterVirtualFile) \
+		UBA_TEST(TestRemoteRegisterVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
 		UBA_TEST(TestSessionSpecialCopy) \
-		UBA_TEST(TestSharedMemory) \
 
 
 #define UBA_LINUX_TESTS \
@@ -126,7 +129,6 @@ namespace uba
 	#define UBA_TEST(x) bool x(LoggerWithWriter& logger, const StringBufferBase& testRootDir);
 	UBA_TESTS
 	#undef UBA_TEST
-
 
 	#define UBA_TEST(x) \
 		if (!filter || Contains(TC(#x), filter)) \

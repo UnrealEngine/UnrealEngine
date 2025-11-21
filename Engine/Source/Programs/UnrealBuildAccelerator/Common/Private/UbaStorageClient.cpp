@@ -120,7 +120,7 @@ namespace uba
 	{
 		delete m_proxyClient;
 		for (auto& pair : m_localStorageFiles)
-			CloseFileMapping(m_logger, pair.second.casEntry.mappingHandle, pair.second.fileName.c_str());
+			m_sharedMemory.CloseHandle(m_logger, pair.second.casEntry.memoryHandle, pair.second.fileName.c_str());
 	}
 
 	bool StorageClient::IsUsingProxy()
@@ -165,9 +165,9 @@ namespace uba
 		if (findIt != m_localStorageFiles.end())
 		{
 			const LocalFile& localFile = findIt->second;
-			if (localFile.casEntry.mappingHandle.IsValid())
+			if (localFile.casEntry.memoryHandle.IsValid())
 			{
-				GetMappingString(out, localFile.casEntry.mappingHandle, 0);
+				GetMappingString(out, localFile.casEntry.memoryHandle, 0, false);
 				return true;
 			}
 
@@ -182,7 +182,7 @@ namespace uba
 		return StorageImpl::GetCasFileName(out, casKey);
 	}
 
-	MappedView StorageClient::MapView(const CasKey& casKey, const tchar* hint)
+	MappedView2 StorageClient::MapView(const CasKey& casKey, const tchar* hint)
 	{
 		SCOPED_READ_LOCK(m_localStorageFilesLock, tempLock);
 		auto findIt = m_localStorageFiles.find(AsCompressed(casKey, false));
@@ -192,11 +192,11 @@ namespace uba
 			return StorageImpl::MapView(casKey, hint);
 
 		LocalFile& file = findIt->second;
-		if (!file.casEntry.mappingHandle.IsValid())
+		if (!file.casEntry.memoryHandle.IsValid())
 			return StorageImpl::MapView(casKey, hint);
 
-		MappedView view;
-		view.handle = file.casEntry.mappingHandle;
+		MappedView2 view;
+		view.handle = file.casEntry.memoryHandle;
 		view.size = file.casEntry.size;
 		view.offset = 0;
 		view.isCompressed = false;
@@ -215,7 +215,6 @@ namespace uba
 	{
 		CasKey casKey = casKeyTmp;
 
-		FileMappingType mappingType = MappedView_Transient;
 		bool shouldStore = mappingBuffer == nullptr;
 		UBA_ASSERT(AsCompressed(casKey, false) != CasKeyZero);
 
@@ -238,10 +237,10 @@ namespace uba
 			if (lf.casEntry.exists)
 			{
 				out.casKey = findIt->first;
-				if (lf.casEntry.mappingHandle.IsValid())
+				if (lf.casEntry.memoryHandle.IsValid())
 				{
 					out.size = lf.casEntry.size;
-					out.view.handle = lf.casEntry.mappingHandle;
+					out.view.handle = lf.casEntry.memoryHandle;
 					out.view.size = lf.casEntry.size;
 					out.view.isCompressed = false;
 				}
@@ -575,7 +574,7 @@ namespace uba
 						UBA_ASSERT(!writeMem || mappedView.size == sizeOnDisk);
 						if (!writeMem)
 						{
-							mappedView = mappingBuffer->AllocAndMapView(mappingType, sizeOnDisk, memoryMapAlignment, hint);
+							mappedView = mappingBuffer->AllocAndMapView(sizeOnDisk, memoryMapAlignment, hint);
 							writeMem = mappedView.memory;
 							if (!writeMem)
 								return false;
@@ -863,9 +862,9 @@ namespace uba
 
 		if (shouldStore)
 		{
-			casEntry->mappingHandle = mappedView.handle;
-			casEntry->mappingOffset = mappedView.offset;
-			casEntry->mappingSize = fileSize;
+			casEntry->memoryHandle = mappedView.handle;
+			casEntry->memoryOffset = mappedView.offset;
+			casEntry->memorySize = fileSize;
 
 			casEntry->exists = true;
 			casEntryLock.Execute();
@@ -908,7 +907,7 @@ namespace uba
 		return StorageImpl::HasCasFile(casKey, out);
 	}
 
-	bool StorageClient::StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory, bool storeCompressed)
+	bool StorageClient::StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle memoryHandle, u64 memoryOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory, bool storeCompressed)
 	{
 		NetworkClient& client = m_client; // Don't use proxy
 
@@ -918,7 +917,7 @@ namespace uba
 		u8* fileMem = nullptr;
 
 		FileAccessor source(m_logger, fileName);
-		if (!mappingHandle.IsValid())
+		if (!memoryHandle.IsValid())
 		{
 			if (!source.OpenMemoryRead())
 				return false;
@@ -927,13 +926,18 @@ namespace uba
 		}
 		else
 		{
-			fileMem = MapViewOfFile(m_logger, mappingHandle, FILE_MAP_READ, mappingOffset, fileSize);
+			UBA_ASSERT(!memoryOffset);
+			fileMem = m_sharedMemory.MapView(memoryHandle, hint);
 			if (!fileMem)
 				return m_logger.Error(TC("%s - MapViewOfFile failed (%s)"), fileName, LastErrorToText().data);
 			isPersistentMapping = true;
 		}
 
-		auto unmapGuard = MakeGuard([&](){ if (isPersistentMapping) UnmapViewOfFile(m_logger, fileMem, fileSize, fileName); });
+		auto unmapGuard = MakeGuard([&]()
+			{
+				if (isPersistentMapping)
+					m_sharedMemory.UnmapView(memoryHandle, fileMem);
+			});
 
 		CasKey casKey = CalculateCasKey(fileMem, fileSize, storeCompressed);
 		if (casKey == CasKeyZero)
@@ -942,20 +946,15 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_localStorageFilesLock, lock);
 		auto insres = m_localStorageFiles.try_emplace(AsCompressed(casKey, false));
 		LocalFile& localFile = insres.first->second;
-		if (keepMappingInMemory && isPersistentMapping && !localFile.casEntry.mappingHandle.IsValid())
+
+		if (keepMappingInMemory && isPersistentMapping && !localFile.casEntry.memoryHandle.IsValid())
 		{
-			FileMappingHandle mappingHandle2;
-			if (DuplicateFileMapping(m_logger, GetCurrentProcessHandle(), mappingHandle, GetCurrentProcessHandle(), mappingHandle2, FILE_MAP_READ, false, 0, fileName))
-			{
-				localFile.casEntry.mappingHandle = mappingHandle2;
-				localFile.casEntry.size = fileSize;
-				localFile.casEntry.exists = true;
-			}
-			else
-				m_logger.Warning(TC("Failed to duplicate handle for file mapping %s (%s)"), fileName, LastErrorToText().data);
+			localFile.casEntry.memoryHandle = m_sharedMemory.DuplicateHandle(memoryHandle, TC(""));
+			localFile.casEntry.size = fileSize;
+			localFile.casEntry.exists = true;
 		}
 
-		if (!isPersistentMapping && !localFile.casEntry.mappingHandle.IsValid() && localFile.fileName.empty())
+		if (!isPersistentMapping && !localFile.casEntry.memoryHandle.IsValid() && localFile.fileName.empty())
 		{
 			localFile.casEntry.size = fileSize;
 			localFile.casEntry.verified = true;

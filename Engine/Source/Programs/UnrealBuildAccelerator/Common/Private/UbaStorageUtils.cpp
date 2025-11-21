@@ -51,7 +51,7 @@ namespace uba
 	}
 
 
-	CasKey CalculateCasKey(u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint)
+	CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint)
 	{
 		CasKeyHasher hasher;
 
@@ -67,7 +67,7 @@ namespace uba
 				Atomic<u64> refCount = 2;
 				Atomic<u64> counter = 0;
 				Atomic<u64> doneCounter = 0;
-				u8* fileMem = nullptr;
+				const u8* fileMem = nullptr;
 				u64 workCount = 0;
 				u64 fileSize = 0;
 				bool error = false;
@@ -98,7 +98,7 @@ namespace uba
 
 					u64 startOffset = BufferSlotSize*index;
 					u64 toRead = Min(BufferSlotSize, rec->fileSize - startOffset);
-					u8* slot = rec->fileMem + startOffset;
+					const u8* slot = rec->fileMem + startOffset;
 					CasKeyHasher hasher;
 					hasher.Update(slot, toRead);
 					rec->keys[index] = ToCasKey(hasher, false);
@@ -986,8 +986,9 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	CompressWriter::CompressWriter(Logger& l, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
+	CompressWriter::CompressWriter(Logger& l, SharedMemoryAllocator& a, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc, u8 ccl, bool avof)
 	:	m_logger(l)
+	,	m_allocator(a)
 	,	m_bufferSlots(bs)
 	,	m_workManager(wm)
 	,	m_stats(s)
@@ -1018,18 +1019,17 @@ namespace uba
 		return true;
 	}
 
-	bool CompressWriter::CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
+	bool CompressWriter::CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint)
 	{
 		u64 mappingSize = fileSize + 1024;
-		FileMappingHandle destMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, mappingSize, nullptr, hint);
-		if (!destMapping.IsValid())
-			return false;
-		auto destGuard = MakeGuard([&]() { CloseFileMapping(m_logger, destMapping, hint); });
 
-		u8* compressedData = MapViewOfFile(m_logger, destMapping, FILE_MAP_WRITE, 0, mappingSize);
+		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
+		m_allocator.ExtendMemory(destMapping, mappingSize);
+		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
+		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
 		if (!compressedData)
 			return false;
-		auto unmapGuard = MakeGuard([&]() { UnmapViewOfFile(m_logger, compressedData, mappingSize, hint); });
+		auto unmapGuard = MakeGuard([&]() { m_allocator.UnmapView(destMapping, compressedData); });
 
 		LinearWriterMem destination(compressedData, mappingSize);
 		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize))

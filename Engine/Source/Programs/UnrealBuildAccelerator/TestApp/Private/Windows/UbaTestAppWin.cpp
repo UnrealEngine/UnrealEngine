@@ -190,12 +190,35 @@ int wmain(int argc, wchar_t* argv[])
 			if (fh == INVALID_HANDLE_VALUE)
 				return LogError(L"Failed to open File4.out for read with write permissions");
 			DWORD bytesRead;
-			char data[1];
-			if (!ReadFile(fh, data, 1, &bytesRead, NULL) || bytesRead != 1 || data[0] != '0')
+			wchar_t data[1];
+			if (!ReadFile(fh, data, sizeof(data), &bytesRead, NULL) || bytesRead != sizeof(data) || data[0] != '0')
 				return LogError(L"Failed to read one byte from File4.out");
 			CloseHandle(fh);
 		}
 
+		auto createForRead = [](const wchar_t* fileName, wchar_t expectedData)
+			{
+				HANDLE fh = CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+				if (fh == INVALID_HANDLE_VALUE)
+					return LogError(L"Failed to open File5.h for read with write permissions");
+				DWORD bytesRead;
+				wchar_t data[1];
+				if (!ReadFile(fh, data, sizeof(data), &bytesRead, NULL) || bytesRead != sizeof(data) || data[0] != expectedData)
+					return LogError(L"Failed to read one byte from %s", fileName);
+				CloseHandle(fh);
+				return 0;
+			};
+
+		if (createForRead(L"File4.obj", '9'))
+			return -1;
+		if (createForRead(L"File4.obj", '9'))
+			return -1;
+		if (createForRead(L"File4.lib", '9'))
+			return -1;
+
+		
+		if (WriteTestFile(L"Foo", 8, L"MemoryFile.out"))
+			return -1;
 
 		{
 			STARTUPINFOW si;
@@ -394,6 +417,18 @@ int wmain(int argc, wchar_t* argv[])
 
 		buf[0] = wchar_t('1' + readIndex);
 		return WriteTestFile(buf, 2, L"SpecialFile1");
+	}
+	else if (wcscmp(argv[1], L"-testRegisterVirtualFile") == 0)
+	{
+		wchar_t data[3];
+		if (ReadTestFile(data, 6, L"First.txt") == -1)
+			return -1;
+		if (memcmp(data, L"Foo", 6) != 0)
+			return -1;
+		if (ReadTestFile(data, 6, L"Second.txt") == -1)
+			return -1;
+		if (memcmp(data, L"Bar", 6) != 0)
+			return -1;
 	}
 	else
 	{

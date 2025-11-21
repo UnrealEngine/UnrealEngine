@@ -61,8 +61,8 @@ namespace uba
 		if (originalSize != copySize)
 			return logger.Error(TC("Size mismatch between %s and %s (%llu vs %llu)"), detoursLib.data, detoursLibCopy.data, originalSize, copySize);
 
-		u8 originalBuffer[64 * 1024];
-		u8 copyBuffer[64 * 1024];
+		u8 originalBuffer[PageSize];
+		u8 copyBuffer[PageSize];
 		u64 left = originalSize;
 		while (left)
 		{
@@ -146,7 +146,7 @@ namespace uba
 
 		CasKey key;
 		bool storeCompressed = false;
-		if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
+		if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, SharedMemoryHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
 			return logger.Error(TC("Failed to store file %s"), fileName.data);
 
 		fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
@@ -288,7 +288,7 @@ namespace uba
 		auto store = [&]()
 			{
 				bool storeCompressed = true;
-				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
+				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, SharedMemoryHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
 					return logger.Error(TC("Failed to store file %s"), fileName.data);
 				return true;
 			};

@@ -4,7 +4,7 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaDefinitions.h"
 #include "UbaFileAccessor.h"
-#include "UbaFileMapping.h"
+#include "UbaFileMappingBuffer.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
 #include "UbaProcessUtils.h"
@@ -12,6 +12,7 @@
 #include "UbaFile.h"
 #include "UbaLogger.h"
 #include "UbaRootPaths.h"
+#include "UbaSharedMemoryAllocator.h"
 #include "UbaTest.h"
 #include "UbaThread.h"
 #include "UbaTimer.h"
@@ -141,9 +142,11 @@ namespace uba
 		#if !PLATFORM_WINDOWS
 		if (IsRunningDarling()) // bug in darling, this does not work
 			return true;
-		FileMappingBuffer mappingBuffer(logger);
-		mappingBuffer.AddTransient(TC("Temp"), false);
-		MappedView view = mappingBuffer.AllocAndMapView(MappedView_Transient, 1024, 1, TC("Foo"));
+		SharedMemoryAllocator allocator(logger);
+		allocator.Init(1024 * 1024);
+		FileMappingBuffer mappingBuffer(logger, allocator);
+		mappingBuffer.Init(TC(""), 64*1024, 64 * 1024);
+		MappedView view = mappingBuffer.AllocAndMapView(1024, 1, TC("Foo"));
 		SharedEvent* ev = new (view.memory) SharedEvent();
 		if (!ev->Create(EventResetType_Manual))
 			return logger.Error(TC("Failed to create event"));

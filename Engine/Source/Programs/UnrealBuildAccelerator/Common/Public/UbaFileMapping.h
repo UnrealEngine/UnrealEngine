@@ -2,15 +2,16 @@
 
 #pragma once
 
+#include "UbaDefinitions.h"
 #include "UbaEnvironment.h"
 #include "UbaEvent.h"
 #include "UbaHash.h"
+#include "UbaSharedMemoryView.h"
 #include "UbaSynchronization.h"
 
 namespace uba
 {
 	class Logger;
-	class WorkManager;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -42,117 +43,31 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct MappedView
+	struct FileMappingAllocation
 	{
 		FileMappingHandle handle;
 		u64 offset = 0;
-		u64 size = 0;
 		u8* memory = nullptr;
-		bool isCompressed = true;
-		bool isIndependent = false;
-	};
-
-	enum FileMappingType : u8
-	{
-		MappedView_Transient = 0,
-		MappedView_Persistent = 1,
-	};
-
-	class FileMappingBuffer
-	{
-	public:
-		FileMappingBuffer(Logger& logger, WorkManager* workManager = nullptr);
-		~FileMappingBuffer();
-
-		bool AddTransient(const tchar* name, bool keepMapped);
-		bool AddPersistent(const tchar* name, FileHandle fileHandle, u64 size, u64 capacity);
-		void CloseDatabase();
-
-		MappedView AllocAndMapView(FileMappingType type, u64 size, u64 alignment, const tchar* hint, bool allowShrink = false, bool isIndependent = false);
-		MappedView MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent = false);
-		MappedView MapViewWrite(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent = false);
-		MappedView MapView(const StringView& str, u64 size, const tchar* hint);
-		void UnmapView(MappedView view, const tchar* hint, u64 newSize = InvalidValue, bool allowDeferredUnmap = true);
-		
-		void GetSizeAndCount(FileMappingType type, u64& outSize, u32& outCount);
-		FileMappingHandle GetPersistentHandle(u32 index) { return m_storage[MappedView_Persistent].files[index].handle; }
-		FileHandle GetPersistentFile(u32 index) { return m_storage[MappedView_Persistent].files[index].file; }
-		u64 GetPersistentSize(u32 index) { return m_storage[MappedView_Persistent].files[index].size; }
-
-		u64 GetFileMappingCapacity();
-
-	private:
-		struct File
-		{
-			File* next = nullptr;
-			const tchar* name = nullptr;
-			FileHandle file = InvalidFileHandle;
-			FileMappingHandle handle;
-			u64 size = 0;
-			u64 capacity = 0;
-			u8* mappedMemory = nullptr;
-			//Atomic<u32> activeMapCount;
-			bool commitOnAlloc = false;
-			bool keepMapped = false;
-		};
-
-		MappedView MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent, u32 desiredAccess);
-		MappedView AllocAndMapViewNoLock(File& file, u64 size, u64 alignment, const tchar* hint);
-		File& GetFile(FileMappingHandle handle, u8& outStorageIndex);
-
-		Logger& m_logger;
-		WorkManager* m_workManager;
-		u64 m_pageSize = 0;
-
-		struct MappingStorage
-		{
-			File files[128];
-			u32 fileCount = 0;
-			u32 fullFileCount = 0;
-
-			Futex availableFilesLock;
-			Event availableFilesEvent;
-			File* availableFile = nullptr;
-
-			MappingStorage() : availableFilesEvent(EventResetType_Auto) {}
-		};
-
-		File* PopFile(MappingStorage& storage, u64 size, u64 alignment);
-		void PushFile(MappingStorage& storage, File* file);
-		void CloseMappingStorage(MappingStorage& storage);
-
-		MappingStorage m_storage[2];
-
-		FileMappingBuffer(const FileMappingBuffer&) = delete;
-		void operator=(const FileMappingBuffer&) = delete;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class FileMappingAllocator
+	class FixedSizeFileMappingAllocator
 	{
 	public:
-		FileMappingAllocator(Logger& logger, const tchar* name);
-		~FileMappingAllocator();
+		FixedSizeFileMappingAllocator(Logger& logger, const tchar* name);
+		~FixedSizeFileMappingAllocator();
 
 		bool Init(u64 blockSize, u64 capacity);
 
-		struct Allocation
-		{
-			FileMappingHandle handle;
-			u64 offset = 0;
-			u8* memory = nullptr;
-		};
-
-		Allocation Alloc(const tchar* hint);
-		void Free(Allocation allocation);
+		FileMappingAllocation Alloc(const tchar* hint);
+		void Free(FileMappingAllocation allocation);
 
 		u64 GetSize();
 
 	private:
 		Logger& m_logger;
 		const tchar* m_name;
-		u64 m_pageSize = 0;
 		u64 m_capacity = 0;
 		u64 m_blockSize = 0;
 
@@ -162,7 +77,9 @@ namespace uba
 
 		Set<u64> m_availableBlocks;
 
-		FileMappingAllocator(const FileMappingAllocator&) = delete;
-		void operator=(const FileMappingAllocator&) = delete;
+		FixedSizeFileMappingAllocator(const FixedSizeFileMappingAllocator&) = delete;
+		void operator=(const FixedSizeFileMappingAllocator&) = delete;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

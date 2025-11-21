@@ -479,6 +479,8 @@ namespace uba
 		{
 			if (!m_updateThreadWakeup.IsSet())
 				break;
+			
+			m_session.FlushDeadProcesses();
 
 			while (RunCacheQuery())
 				;
@@ -1285,7 +1287,7 @@ namespace uba
 					auto& writtenFile = kv.second;
 					if (StringView(writtenFile.name).EndsWith(TC(".pch")))
 					{
-						stats.baseline = writtenFile.mappingWritten;
+						stats.baseline = writtenFile.memoryWritten;
 						processPeakMemory = stats.baseline;
 					}
 				}

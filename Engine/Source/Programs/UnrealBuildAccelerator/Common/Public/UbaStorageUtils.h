@@ -4,6 +4,7 @@
 
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFile.h"
+#include "UbaFileMapping.h"
 #include "UbaHash.h"
 #include "UbaNetworkMessage.h"
 #include <oodle2.h>
@@ -11,6 +12,7 @@
 namespace uba
 {
 	class FileAccessor;
+	class SharedMemoryAllocator;
 	struct BufferCache;
 	struct StorageStats;
 
@@ -22,7 +24,7 @@ namespace uba
 	u8 GetCompressor(const tchar* str);
 	u8 GetCompressionLevel(const tchar* str);
 
-	CasKey CalculateCasKey(u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint);
+	CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint);
 	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc = {}, const tchar* hint = TC(""), u32* outError = nullptr, const Function<bool(u64)>& progressFunc = {});
 	bool SendFile(Logger& logger, NetworkClient& client, WorkManager* workManager, const CasKey& casKey, const u8* sourceMem, u64 sourceSize, const tchar* hint);
 
@@ -72,14 +74,15 @@ namespace uba
 
 	struct CompressWriter
 	{
-		CompressWriter(Logger& l, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
+		CompressWriter(Logger& l, SharedMemoryAllocator& a, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
 
 		bool CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath);
-		bool CompressToMapping(FileMappingHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint);
+		bool CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint);
 		bool CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten);
 		bool CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize);
 
 		Logger& m_logger;
+		SharedMemoryAllocator& m_allocator;
 		BufferCache& m_bufferSlots;
 		WorkManager& m_workManager;
 		StorageStats& m_stats;

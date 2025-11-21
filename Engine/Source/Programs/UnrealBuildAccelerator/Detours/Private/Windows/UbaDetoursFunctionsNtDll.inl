@@ -957,7 +957,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 				bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
 
-				// If file is an output file we still allllow this path and accept wrong (compressed) size.
+				// If file is an output file we still allow this path and accept wrong (compressed) size.
 				// This is a bit hacky but we don't want to transfer and decompress file just to get the size
 				if (allowEarlyOut && !useContent && !isWriteAttributes && (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName, g_systemTemp)))
 				{
@@ -1125,11 +1125,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		}
 		else
 		{
-			if (!info.mappingChecked && info.name[0] == '^' && !g_runningRemote && CouldBeCompressedFile(fileName))
-			{
+			if (IsFreeableMemoryHandle(info.name))
 				Rpc_CheckRemapping(fileName, fileNameKey);
-				info.mappingChecked = true;
-			}
 			lpFileName = info.name;
 		}
 	}
@@ -1195,73 +1192,109 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return STATUS_SUCCESS;
 	}
 
-	if (lpFileName[0] == '^') // It is a HANDLE from session process
+	auto GetHandleAndOffset = [&](u64& outHandle, u64& outOffset)
+		{
+			const wchar_t* handleStr = lpFileName + 1;
+			const wchar_t* handleStrEnd = wcschr(handleStr, '-');
+			outOffset = 0;
+			if (!handleStrEnd)
+			{
+				handleStrEnd = handleStr + wcslen(handleStr);
+			}
+			else
+			{
+				const wchar_t* mappingOffsetStr = handleStrEnd + 1;
+				outOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
+			}
+			outHandle = StringToValueBase62(handleStr, handleStrEnd - handleStr);
+		};
+
+	if (IsMemoryHandle(lpFileName)) // It is a HANDLE from session process
 	{
-		if (isWrite)
+		u64 mappingHandle;
+		u64 mappingOffset;
+		GetHandleAndOffset(mappingHandle, mappingOffset);
+
+		if (mappingHandle & 0x8000'0000'0000'0000)
 		{
-			Rpc_WriteLogf(TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
-			UBA_ASSERTF(false, TC("Mapped file %s cant be open for write (%s)"), lpFileName, info.originalName);
-			return STATUS_ACCESS_DENIED;
+			mappingHandle &= ~0x8000'0000'0000'0000;
+
+			HANDLE fileMapHandle;
+			if (!True_DuplicateHandle(g_hostProcess, (HANDLE)mappingHandle, GetCurrentProcess(), &fileMapHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
+			{
+				Rpc_WriteLogf(L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
+				UBA_ASSERTF(fileMapHandle, L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
+				return STATUS_ACCESS_DENIED;
+			}
+
+			u64 alignedOffsetStart = AlignUp(mappingOffset - (PageSize - 1), PageSize);
+			u64 mapSize = (mappingOffset - alignedOffsetStart) + info.size;
+
+			LARGE_INTEGER li = ToLargeInteger(alignedOffsetStart);
+			u8* mem = (u8*)True_MapViewOfFile(fileMapHandle, FILE_MAP_READ, li.HighPart, li.LowPart, mapSize); // We will leak the mapping until process end
+			UBA_ASSERTF(mem, TC("MapViewOfFile failed for %s (%s)"), info.originalName, LastErrorToText().data);
+
+			info.fileMapMem = mem + mappingOffset - alignedOffsetStart;
+			info.fileMapMemSize = info.size;
+			info.isFileMap = true;
+
+			CloseHandle(fileMapHandle);
+
+			lookupLock.Leave();
+			*hFileHandle = CreateFileHandle();
+			TrackFileInput();
+
+			DEBUG_LOG_DETOURED(funcName, L"(SHAREDMEMFILE)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+			return STATUS_SUCCESS;
 		}
 
-		const wchar_t* handleStr = lpFileName + 1;
-		const wchar_t* handleStrEnd = wcschr(handleStr, '-');
-		u64 mappingOffset = 0;
-		if (!handleStrEnd)
+		SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(mappingHandle);
+
+		if (g_permanentFilesMemory && memoryHandle == g_permanentFilesHandle)
 		{
-			handleStrEnd = handleStr + wcslen(handleStr);
+			info.fileMapMem = g_permanentFilesMemory + mappingOffset;
+			info.fileMapMemSize = info.size;
 		}
-		else
+		else if (info.trueFileMapHandle.IsValid() && (info.trueFileMapHandle != memoryHandle || info.trueFileMapOffset != mappingOffset))
 		{
-			const wchar_t* mappingOffsetStr = handleStrEnd + 1;
-			mappingOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
+			// File has changed (should probably close previous)
+			info.fileMapMem = nullptr;
 		}
-		HANDLE mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, handleStrEnd - handleStr)).mh;
+
+		info.trueFileMapHandle = memoryHandle;
 		info.trueFileMapOffset = mappingOffset;
-
 		info.isFileMap = true;
-		if (!True_DuplicateHandle(g_hostProcess, mappingHandle, GetCurrentProcess(), &info.trueFileMapHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		{
-			Rpc_WriteLogf(L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
-			UBA_ASSERTF(info.trueFileMapHandle, L"Can't duplicate handle 0x%llx (%ls) for file %ls (Error %u)", uintptr_t(mappingHandle), lpFileName, info.originalName, GetLastError());
-			return STATUS_ACCESS_DENIED;
-		}
 
 		lookupLock.Leave();
-
-		UBA_ASSERT(info.size != InvalidValue);
-		UBA_ASSERTF(!isDeleteOnClose, TC("Creating file mapping %s that has delete on close"), info.originalName);
 		*hFileHandle = CreateFileHandle();
-
 		TrackFileInput();
 
-		DEBUG_LOG_DETOURED(funcName, L"(MAPPED)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
+		DEBUG_LOG_DETOURED(funcName, L"(SHAREDMEMFILE)%ls %llu (%ls) (%ls) -> Success", isWriteStr, uintptr_t(*hFileHandle), lpFileName, (fileName.data != lpFileName ? fileName.data : L""));
 		return STATUS_SUCCESS;
 	}
 
-	if (lpFileName[0] == ':') // It is a HANDLE from session process. A written file that is writable
+	if (lpFileName[0] == WrittenMemoryHandleChar) // It is a HANDLE from session process. A written file that is writable
 	{
 		if (!info.memoryFile)
 		{
 			const wchar_t* handleStr = lpFileName + 1;
 			UBA_ASSERT(!wcschr(handleStr, '-'));
-			auto mappingHandle = FileMappingHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
+			auto memoryHandle = SharedMemoryHandle::FromU64(StringToValueBase62(handleStr, wcslen(handleStr)));
 			UBA_ASSERT(info.size != InvalidValue);
 			u64 mappingHandleSize = info.size;
 
 			info.memoryFile = new MemoryFile(nullptr, false);
 			MemoryFile& mf = *info.memoryFile;
-			HANDLE newHandle = 0;
-			True_DuplicateHandle(g_hostProcess, mappingHandle.mh, GetCurrentProcess(), &newHandle, 0, FALSE, DUPLICATE_SAME_ACCESS);
-			UBA_ASSERTF(newHandle, L"DuplicateHandle failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 			mf.writtenSize = mappingHandleSize;
 			mf.committedSize = AlignUp(mappingHandleSize, g_pageSize);
 			mf.mappedSize = mf.committedSize;
-			TimerScope ts2(g_kernelStats.mapViewOfFile);
-			mf.baseAddress = (u8*)True_MapViewOfFile(newHandle, FILE_MAP_READ | FILE_MAP_ALL_ACCESS, 0, 0, mf.mappedSize);
-			UBA_ASSERTF(mf.baseAddress, L"MapViewOfFile failed when opening temp file %ls (%u)", fileName.data, GetLastError());
 			mf.reserveSize = FileTypeMaxSize(fileName, isSystemOrTempFile);
-			mf.mappingHandle.mh = newHandle;
+
+			TimerScope ts2(g_kernelStats.mapViewOfFile);
+
+			mf.memoryHandle = memoryHandle;
+			Rpc_UpdateSharedMemory(mf.memoryView, g_sharedMemoryAllocator, memoryHandle, mf.reserveSize);
+			mf.baseAddress = mf.memoryView.GetMemory();
 		}
 
 		if (CreateDisposition != FILE_OPEN && CreateDisposition != FILE_OPEN_IF)
@@ -1284,7 +1317,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			bool isOutput = (isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName, g_systemTemp);
 			bool isLocal = !isOutput;
-			MemoryFile* mf = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, fileName.data);
+			MemoryFile* mf = new MemoryFile(isLocal, FileTypeMaxSize(fileName, isSystemOrTempFile), isThrowAway, FileTypeCommitSize(fileName), fileName.data);
 
 			if (!isThrowAway && CreateDisposition == FILE_OPEN)
 			{
@@ -1553,8 +1586,8 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		return res;
 	}
 
-	FileMappingHandle mappingHandle;
-	u64 mappingWritten = 0;
+	SharedMemoryHandle memoryHandle;
+	u64 memoryWritten = 0;
 	FileInfo& fi = *fo->fileInfo;
 	const wchar_t* path = fi.name;
 	wchar_t temp[512];
@@ -1563,7 +1596,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		if (IsWrite(fo->desiredAccess, 0))
 		{
 			// TODO: There are race conditions in this code. There could be other file handles accessing the same piece of memory (allthough unlikely)
-			u64 alignedWritten = AlignUp(mf->writtenSize, 64 * 1024);
+			u64 alignedWritten = AlignUp(mf->writtenSize, PageSize);
 			if (alignedWritten < mf->committedSize)
 			{
 				u64 decommitSize = u64(mf->committedSize - alignedWritten);
@@ -1575,20 +1608,12 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 						ToInvestigate(L"Failed to decommit memory (%u)", GetLastError());
 #pragma warning(pop)
 				}
-				else
-				{
-					// Speculative change. According to stackoverflow (I know) this can hint the system that this memory is not needed anymore.
-					// Building UnrealEditor and friends put huge pressure on committed space and anything that can reduce that is valuable
-					if (!::VirtualUnlock(mf->baseAddress + alignedWritten, decommitSize))
-						if (GetLastError() != ERROR_NOT_LOCKED)
-							ToInvestigate(L"Failed to unlock memory (%u)", GetLastError());
-				}
 				mf->committedSize = alignedWritten;
 			}
 		}
 
-		mappingHandle = mf->mappingHandle;
-		mappingWritten = mf->writtenSize;
+		memoryHandle = mf->memoryHandle;
+		memoryWritten = mf->writtenSize;
 
 		u32 orginalNameLen = TStrlen(fi.originalName);
 		if ((fo->deleteOnClose || IsWrite(fo->desiredAccess, 0)) && g_rules->IsOutputFile({fi.originalName, orginalNameLen}, g_systemTemp) && !g_rules->IsThrowAway(StringView(fi.originalName, orginalNameLen), g_runningRemote))
@@ -1645,7 +1670,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 
 	if (fo->closeId)
 	{
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, memoryWritten, true);
 	}
 	else
 	{

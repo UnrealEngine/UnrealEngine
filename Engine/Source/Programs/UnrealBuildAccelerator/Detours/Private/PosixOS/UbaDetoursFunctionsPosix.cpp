@@ -488,7 +488,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 		return -1;
 	}
 
-	if (realFileName[0] == '^')
+	if (IsMemoryHandle(realFileName))
 	{
 		DEBUG_LOG_DETOURED(funcName, "FAILED %s (%s)", fileName.data, realFileName);
 		UBA_ASSERTF(false, "^ filenames not implemented");
@@ -600,8 +600,8 @@ void Shared_close(int fd, const TrueClose& trueClose)
 	if (--fo->refCount)
 		return;
 
-	FileMappingHandle mappingHandle;
-	u64 mappingWritten = 0;
+	SharedMemoryHandle memoryHandle;
+	u64 memoryWritten = 0;
 	FileInfo& fi = *fo->fileInfo;
 	const tchar* path = fi.name;
 
@@ -612,7 +612,7 @@ void Shared_close(int fd, const TrueClose& trueClose)
 		closeGuard.Execute();
 		//for (auto& kv : g_fileHandles)
 		//	UBA_ASSERT(&fi != kv.second.fileObject->fileInfo);
-		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
+		Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, memoryWritten, true);
 	}
 	delete fo;
 }
@@ -2863,6 +2863,8 @@ namespace uba
 			reader.ReadString(g_virtualApplication);
 			reader.ReadString(g_virtualWorkingDir);
 
+			reader.ReadU64(); // shared memory allocator handle
+			reader.ReadU64(); // permanent files memory handle
 			directoryTableHandle = reader.ReadU64();
 			directoryTableSize = reader.ReadU32();
 			directoryTableCount = reader.ReadU32();
@@ -2951,11 +2953,11 @@ namespace uba
 				if (!fo->closeId)
 					continue;
 				TRUE_WRAPPER(close)(kv.first);
-				FileMappingHandle mappingHandle;
-				u64 mappingWritten = 0;
+				SharedMemoryHandle memoryHandle;
+				u64 memoryWritten = 0;
 				FileInfo& fi = *fo->fileInfo;
 				const tchar* path = fi.name;
-				Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), mappingHandle, mappingWritten, true);
+				Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, memoryWritten, true);
 			}
 		}
 		
@@ -3028,9 +3030,11 @@ namespace uba
 		}
 		else
 		{
+			#if UBA_DEBUG_LOG_ENABLED
 			g_debugFile = (FileHandle)open("/dev/tty", O_WRONLY);
 			sb.Append('\n');
 			WriteDebug(sb.data, sb.count);
+			#endif
 		}
 
 		CloseCom();

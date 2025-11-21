@@ -4,11 +4,14 @@
 #include "UbaBinaryReaderWriter.h"
 #include "UbaSharedMemoryAllocator.h"
 #include "UbaSharedMemoryView.h"
+#include "UbaTest.h"
 
 namespace uba
 {
 	bool TestSharedMemory(LoggerWithWriter& logger, const StringBufferBase& rootDir)
 	{
+		TrackSystemUsage tsu(logger);
+
 		{
 			SharedMemoryAllocator mem(logger);
 			mem.Init(64ull * 1024 * 1024 * 1024);
@@ -27,19 +30,19 @@ namespace uba
 			{
 				{
 					StackBinaryWriter<1024> writer;
-					mem.ExtendMemory(writer, viewHandle1, 64 * 1024);
+					mem.ExtendMemory(writer, viewHandle1, PageSize);
 					BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
 					view1.AddRequestedMemory(handle, reader, SharedMemoryMapType_ReadWrite, 0, TC(""), 0xff);
 				}
 				{
 					StackBinaryWriter<1024> writer;
-					mem.ExtendMemory(writer, viewHandle2, 64 * 1024);
+					mem.ExtendMemory(writer, viewHandle2, PageSize);
 					BinaryReader reader(writer.GetData(), 0, writer.GetPosition());
 					view2.AddRequestedMemory(handle, reader, SharedMemoryMapType_ReadWrite, 0, TC(""), 0xdd);
 				}
 			}
 
-			u8* ptr = mem.MapView(viewHandle1, SharedMemoryMapType_ReadOnly);
+			u8* ptr = mem.MapView(viewHandle1, TC(""), SharedMemoryMapType_ReadOnly);
 			mem.UnmapView(viewHandle1, ptr);
 
 			SharedMemoryView view3;
@@ -52,19 +55,18 @@ namespace uba
 			SharedMemoryHandle viewHandle4 = mem.CreateHandle(logger, TC(""));
 			SharedMemoryView view4;
 			view4.Init(handle, 1024 * 1024);
-			mem.ExtendMemory(view4, viewHandle4, 64 * 1024, TC(""), false, mem.GetReserved() / 2);
-			mem.ExtendMemory(view4, viewHandle4, 64 * 1024, TC(""), false, mem.GetReserved() / 2 + view4.GetMappedSize());
+			mem.ExtendMemory(view4, viewHandle4, PageSize, TC(""), false);
+			mem.ExtendMemory(view4, viewHandle4, PageSize, TC(""), false);
 		}
 
 		{
 			SharedMemoryAllocator mem(logger);
 			mem.Init(1024 * 1024);
-
 			SharedMemoryHandle viewHandle1 = mem.CreateHandle(logger, TC(""));
 			SharedMemoryHandle viewHandle2 = mem.CreateHandle(logger, TC(""));
 
 			StackBinaryWriter<1024> writer1;
-			mem.ExtendMemory(writer1, viewHandle1, 64 * 1024);
+			mem.ExtendMemory(writer1, viewHandle1, PageSize);
 
 			StackBinaryWriter<1024> writer2;
 			mem.ExtendMemory(writer2, viewHandle2, (1024-64) * 1024);
@@ -72,6 +74,7 @@ namespace uba
 			mem.CloseHandle(logger, viewHandle1, TC(""));
 			mem.CloseHandle(logger, viewHandle2, TC(""));
 		}
+
 		return true;
 	}
 }

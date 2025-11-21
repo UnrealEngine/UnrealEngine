@@ -659,13 +659,13 @@ namespace uba
 							return m_logger.Error(TC("Error retrieving cas entry %s (%s) (2)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
 						entry.contentSize = result.size;
-						entry.mapping = result.view.handle;
-						entry.mappingOffset = result.view.offset;
+						entry.memoryHandle = result.view.handle;
+						entry.memoryOffset = result.view.offset;
 					}
 
 					fileSize = entry.contentSize;
-					if (entry.mapping.IsValid())
-						Storage::GetMappingString(newName, entry.mapping, entry.mappingOffset);
+					if (entry.memoryHandle.IsValid())
+						Storage::GetMappingString(newName, entry.memoryHandle, entry.memoryOffset, entry.canBeFreed);
 					else
 						newName.Append(entry.isDir ? TC("$d") : TC("$f"));
 				}
@@ -673,7 +673,7 @@ namespace uba
 
 			UBA_ASSERTF(!newName.IsEmpty(), TC("No casfile available for %s using %s"), fileName.data, CasKeyString(casKey).str);
 
-			if (newName[0] != '^')
+			if (!IsMemoryHandle(newName.data))
 			{
 				TrackHintScope ths(tws, AsView(TC("CreateMemoryMap")));
 				if (!isDir && memoryMapAlignment)
@@ -682,7 +682,8 @@ namespace uba
 						retryEntryGuard.Execute();
 
 					MemoryMap map;
-					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, false))
+					bool canBeFreed = false;
+					if (!GetOrCreateMemoryMapFromFile(map, fileNameKey, newName.data, IsCompressed(newCasKey), memoryMapAlignment, fileName.data, nullptr, canBeFreed))
 					{
 						if (!shouldRetry)
 							return false;
@@ -730,8 +731,8 @@ namespace uba
 
 			if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
 			{
-				CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
-				file.mappingHandle = {};
+				m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
+				file.memoryHandle = {};
 				#if UBA_DEBUG
 				m_logger.Info(TC("Skipping sending back temp file %s"), file.name.c_str());
 				#endif
@@ -740,10 +741,10 @@ namespace uba
 
 			TimerScope timer(sendFiles);
 #ifdef _DEBUG
-			if (!pair.second.mappingHandle.IsValid())
+			if (!pair.second.memoryHandle.IsValid())
 				m_logger.Warning(TC("%s is not using file mapping"), file.name.c_str());
 #endif
-			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, file.name) && file.mappingWritten < m_keepOutputFileMemoryMapsThreshold;
+			bool keepMappingInMemory = IsWindows && IsMaybeReadAfterWritten(process, file.name) && file.memoryWritten < m_keepOutputFileMemoryMapsThreshold;
 			bool compressed = rules.SendFileCompressedFromClient(file.name);
 			if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 				return false;
@@ -756,14 +757,14 @@ namespace uba
 		CasKey casKey;
 		{
 			TimerScope ts(m_stats.storageSend);
-			if (!m_storage.StoreCasFileClient(casKey, file.key, file.backedName.c_str(), file.mappingHandle, 0, file.mappingWritten, file.name.c_str(), keepMappingInMemory, compressed))
+			if (!m_storage.StoreCasFileClient(casKey, file.key, file.backedName.c_str(), file.memoryHandle, 0, file.memoryWritten, file.name.c_str(), keepMappingInMemory, compressed))
 				return false;
 		}
 		if (casKey == CasKeyZero)
-			return m_logger.Warning(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), file.backedName.c_str(), file.mappingWritten, file.name.c_str());
+			return m_logger.Warning(TC("Failed to store cas on server for local file %s (size %llu destination %s)"), file.backedName.c_str(), file.memoryWritten, file.name.c_str());
 	
-		CloseFileMapping(m_logger, file.mappingHandle, file.backedName.c_str());
-		file.mappingHandle = {};
+		m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
+		file.memoryHandle = {};
 
 		StackBinaryReader<128> reader;
 		{
@@ -2721,5 +2722,9 @@ namespace uba
 
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
 		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
+
+		m_sharedMemory.TraceStats(m_trace, 30);
+		m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
+		m_storage.TraceUpdate(m_trace, 300);
 	}
 }

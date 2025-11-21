@@ -40,6 +40,7 @@ namespace uba
 
 		SessionServerCreateInfo sessionServerInfo(storage, server, logWriter);
 		sessionServerInfo.rootDir = rootDir.data;
+		sessionServerInfo.readIntermediateFilesCompressed = true;
 		sessionServerInfo.Apply(config);
 
 		#if UBA_DEBUG
@@ -293,6 +294,10 @@ namespace uba
 		}
 
 		if (!CreateTestFile(logger, ToView(workingDir), TCV("File4.out"), TCV("0")))
+			return false;
+		if (!CreateTestFile(logger, ToView(workingDir), TCV("File4.obj"), TCV("9")))
+			return false;
+		if (!CreateTestFile(logger, ToView(workingDir), TCV("File4.lib"), TCV("9")))
 			return false;
 
 		if (!RunTestApp(logger, workingDir, runProcess, TC("")))
@@ -766,7 +771,7 @@ namespace uba
 #endif
 	}
 
-	bool RunVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
+	bool RunCreateVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 	{
 		bool transient = *(bool*)extraData;
 
@@ -819,34 +824,64 @@ namespace uba
 		return true;
 	}
 
-	bool TestVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	bool TestCreateVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
 		bool transient = true;
-		if (!RunLocal(logger, testRootDir, config, RunVirtualFileTest, &transient))
+		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
 			return false;
 		transient = false;
-		if (!RunLocal(logger, testRootDir, config, RunVirtualFileTest, &transient))
+		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
 			return false;
 		return true;
 	}
 
-	bool TestRemoteVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	bool TestRemoteCreateVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
 		config.AddTable(TC("Storage")).AddValue(TC("CreateIndependentMappings"), true);
 		bool transient = true;
-		if (!RunRemote(logger, testRootDir, config, RunVirtualFileTest, &transient))
+		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
 			return false;
 		transient = false;
-		if (!RunRemote(logger, testRootDir, config, RunVirtualFileTest, &transient))
+		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
 			return false;
 		return true;
 	}
 
-	#if PLATFORM_MAC
+	bool RunRegisterVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
+	{
+		StringBuffer<> bigFile;
+		if (!CreateTestFile(bigFile, logger, ToView(workingDir), TCV("BigFile.txt"), TCV("FooBar")))
+			return false;
+		if (!session.RegisterVirtualFile(StringBuffer(workingDir).Append(TCV("First.txt")).data, bigFile.data, 0, sizeof(tchar)*3))
+			return false;
+		if (!session.RegisterVirtualFile(StringBuffer(workingDir).Append(TCV("Second.txt")).data, bigFile.data, sizeof(tchar) * 3, sizeof(tchar) * 3))
+			return false;
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-testRegisterVirtualFile")))
+			return false;
+		return true;
+	}
+
+	bool TestRegisterVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		if (!RunLocal(logger, testRootDir, config, RunRegisterVirtualFileTest))
+			return false;
+		return true;
+	}
+
+	bool TestRemoteRegisterVirtualFile(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		Config config;
+		if (!RunRemote(logger, testRootDir, config, RunRegisterVirtualFileTest))
+			return false;
+		return true;
+	}
+
+#if PLATFORM_MAC
 	bool RunXCodeSelect(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 	{
 		#if UBA_DEBUG // Failing on farm for some reason... need to revisit

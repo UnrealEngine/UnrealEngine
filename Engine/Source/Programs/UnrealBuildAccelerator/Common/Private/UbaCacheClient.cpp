@@ -1353,13 +1353,13 @@ namespace uba
 
 				FileAccessor file(m_logger, casKeyFileName.data);
 
-				auto mh = casEntry->mappingHandle;
+				auto mh = casEntry->memoryHandle;
 				if (mh.IsValid()) // If file was created by helper it will be in the transient mapped memory
 				{
-					u64 mappingOffset = casEntry->mappingOffset;
-					u64 mappingSize = casEntry->mappingSize;
+					u64 memoryOffset = casEntry->memoryOffset;
+					u64 memorySize = casEntry->memorySize;
 
-					mappedView = m_storage.m_casDataBuffer.MapView(mh, mappingOffset, mappingSize, path.data, casEntry->mappingIsIndependent);
+					mappedView = m_storage.m_casDataBuffer.MapView(mh, memoryOffset, memorySize, path.data);
 					fileData = mappedView.memory;
 					fileSize = mappedView.size;
 				}
@@ -1390,7 +1390,7 @@ namespace uba
 				FileAccessor file(m_logger, path.data);
 				if (!file.OpenMemoryRead())
 					return false;
-				MemoryBlock block(AlignUp(file.GetSize() + 16, 64*1024));
+				MemoryBlock block(AlignUp(file.GetSize() + 16, PageSize));
 				u32& rootOffsetsStart = *(u32*)block.Allocate(sizeof(u32), 1, TC(""));
 				rootOffsetsStart = 0;
 				Vector<u32> rootOffsets;

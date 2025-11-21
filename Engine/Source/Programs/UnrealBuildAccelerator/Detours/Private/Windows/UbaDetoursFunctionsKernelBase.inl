@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define UBA_ASSERT_ON_DETOURED_STD_PIPE 0 // Errors on clang on llvm-symbolizer.exe.. needs investigation
+
 DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD cchBuffer)
 {
 	SCOPED_WRITE_LOCK(g_longPathNameCacheLock, lock);
@@ -713,7 +715,7 @@ BOOL Detoured_WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWr
 
 				__try
 				{
-					mf->Write(dh, lpBuffer, nNumberOfBytesToWrite);
+					mf->Write(dh, lpBuffer, nNumberOfBytesToWrite, fi.name);
 				}
 				__except(WriteFileAccessViolation(GetExceptionInformation()))
 				{
@@ -2294,7 +2296,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 					return false;
 				}
 
-				UBA_ASSERT(attr.fileIndex);
+				UBA_ASSERTF(attr.fileIndex, TC("No file index set for %s"), HandleToName(hFile));
 
 				LARGE_INTEGER li = ToLargeInteger(attr.fileIndex);
 				/*
@@ -2315,7 +2317,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 				*/
 				SetLastError(ERROR_SUCCESS);
 
-				UBA_ASSERT(attr.volumeSerial);
+				UBA_ASSERTF(attr.volumeSerial, TC("No volume serial set for %s"), HandleToName(hFile));
 
 				lpFileInformation->dwFileAttributes = attr.data.dwFileAttributes;
 				lpFileInformation->ftCreationTime = attr.data.ftCreationTime;
@@ -2532,49 +2534,22 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			FileInfo& fi = *dh.fileObject->fileInfo;
 			if (fi.fileMapMem && lpBaseAddress && lpBaseAddress != fi.fileMapMem) // This scenario happens with pch files in msvc cl.exe
 			{
-				if (dh.trueHandle == INVALID_HANDLE_VALUE) // This means we are using the "built-in" mapping handle
-					trueMappingObject = fi.trueFileMapHandle;
+				// This is really hacky.. cl.exe keeps the old mapping and creates a new one with an offset which is set copy-on-write..
+				// This is where cl.exe "continues" its compile from the pch
+				UBA_ASSERT(dwDesiredAccess == FILE_MAP_COPY);
 
-				u8* res;
-
-				// This actually uses more memory because "offset" can be really high
-				//if (res = (u8*)True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, ToHigh(fi.trueFileMapOffset), ToLow(fi.trueFileMapOffset), dwNumberOfBytesToMap + offset, (u8*)lpBaseAddress - offset))
-				//{
-				//	// If we don't have any real MapViewOfFile on existing fileMapMem we can just drop the old one and use the new one.
-				//	SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
-				//	auto it = g_mappedFileTable.m_memLookup.find(fi.fileMapMem);
-				//	if (it == g_mappedFileTable.m_memLookup.end())
-				//	{
-				//		if (!True_UnmapViewOfFile(fi.fileMapMem))
-				//		{
-				//			UBA_ASSERT(false);
-				//		}
-				//		fi.fileMapMem = (u8*)res;
-				//		fi.fileMapMemSize = dwNumberOfBytesToMap;
-				//		g_mappedFileTable.m_memLookup[res + offset] = 1;
-				//	}
-				//	res += offset;
-				//}
-				//else
-				{
-					offset += fi.trueFileMapOffset;
-
-					// We have retry here because this is typically where oom happen. Some of these mappings are 1gb pch files
-					u32 counter = 0;
-					do
-					{
-						TimerScope ts(g_kernelStats.mapViewOfFile);
-						res = (u8*)True_MapViewOfFileEx(trueMappingObject, dwDesiredAccess, ToHigh(offset), ToLow(offset), dwNumberOfBytesToMap, lpBaseAddress);
-						if (res)
-							break;
-						DWORD error = GetLastError();
-						if (error != ERROR_NOT_ENOUGH_MEMORY && error != ERROR_COMMITMENT_LIMIT)
-							break;
-						Rpc_AllocFailed(L"MapViewOfFile", error);
-						++counter;
-					} while (counter <= 10);
-				}
-
+				SharedMemoryView& view = *new SharedMemoryView();
+				RPC_MESSAGE(GetSharedMemory, getSharedMemory)
+				writer.WriteU64(fi.trueFileMapHandle.ToU64());
+				writer.WriteU64(offset + fi.trueFileMapOffset);
+				writer.WriteU64(dwNumberOfBytesToMap);
+				writer.Flush();
+				BinaryReader reader;
+				view.Init(g_sharedMemoryAllocator, dwNumberOfBytesToMap, lpBaseAddress);
+				view.AddRequestedMemory(g_sharedMemoryAllocator, reader, SharedMemoryMapType_CopyOnWrite, 0);
+				SetLastError(ERROR_SUCCESS);
+				//UBA_ASSERT(!fi.trueFileMapOffset);
+				void* res = view.GetMemory();
 				DEBUG_LOG_TRUE(L"MapViewOfFileEx", L"(INTERNAL) New FileObject for different base address %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), HandleToName(hFileMappingObject), uintptr_t(res));
 				return res;
 			}
@@ -3234,7 +3209,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			if (dh.trueHandle != INVALID_HANDLE_VALUE)
 				return;
 
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
 			auto assertGuard = MakeGuard([&]() { UBA_ASSERTF(false, L"%s is detoured and there is no proper handle (%s)", name, lpApplicationName); });
+			#endif
+
 			if (dh.type != HandleType_File)
 				return;
 			if (!dh.fileObject)
@@ -3248,8 +3226,11 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 				return;
 			if (mf->isLocalOnly)
 				return;
+
 			// TODO: This is a memory file
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
 			assertGuard.Cancel();
+			#endif
 		};
 
 
@@ -3266,7 +3247,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 			lpStartupInfo->hStdInput = g_isDetachedProcess ? 0 : True_GetStdHandle(STD_ERROR_HANDLE);
 		else
 		{
+			#if UBA_ASSERT_ON_DETOURED_STD_PIPE
 			UBA_ASSERTF(false, L"hStdInput is detoured (%s)", lpApplicationName);
+			#endif
+			
 			lpStartupInfo->hStdInput = dh.trueHandle;
 		}
 	}

@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "UbaDefinitions.h"
 #include "UbaDetoursFunctionsWin.h"
 #include "UbaDetoursFileMappingTable.h"
+#include "UbaSharedMemoryView.h"
 
 namespace uba
 {
@@ -61,19 +63,22 @@ namespace uba
 	struct MemoryFile
 	{
 		MemoryFile(u8* data = nullptr, bool localOnly = true);
-		MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_ = false, const tchar* fileName = nullptr);
+		MemoryFile(bool localOnly, u64 reserveSize, bool isThrowAway, u32 commitStepSize, const tchar* fileName = nullptr);
 
 		void Reserve(u64 reserveSize_, const tchar* fileName = nullptr);
 		void Unreserve();
-		void Write(struct DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite);
+		void Write(struct DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite, const tchar* hint);
 		void EnsureCommitted(const struct DetouredHandle& handle, u64 size);
 		void Remap(const struct DetouredHandle& handle, u64 size);
 
 		u64 fileIndex = ~u64(0);
 		u64 fileTime = ~u64(0);
 		u32 volumeSerial = 0;
+		u32 commitStepSize = 1024*1024;
 
-		FileMappingHandle mappingHandle;
+		SharedMemoryHandle memoryHandle;
+		SharedMemoryView memoryView;
+
 		u8* baseAddress = nullptr;
 		u64 reserveSize = 0;
 		u64 mappedSize = 0;

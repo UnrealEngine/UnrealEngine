@@ -115,7 +115,7 @@ namespace uba
 		ProcessImpl* m_parentProcess;
 		Futex m_initLock;
 		u32 m_id;
-		FileMappingAllocator::Allocation m_comMemory;
+		FileMappingAllocation m_comMemory;
 
 	#if PLATFORM_WINDOWS
 		SharedEvent m_cancelEvent;
@@ -146,6 +146,7 @@ namespace uba
 			Futex writtenFilesLock;
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
+			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
 		};
 
 		u32 m_nativeProcessId = 0;

@@ -63,6 +63,12 @@ namespace uba
 			return 8ull * 1024 * 1024 * 1024;
 		}
 
+		// When writing this type of file, how big commits should shared memory system take. We want as few as possible without wasting memory
+		virtual u32 FileTypeCommitSize(StringView file) const
+		{
+			return 1 * 1024 * 1024;
+		}
+
 		// Outputfile means that it is kept in memory and then sent back to session process which can decide to write it to disk or send it over network
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const
 		{
@@ -96,9 +102,9 @@ namespace uba
 
 		// Return true if the file is never/rarely read after it was written.
 		// This is an optimization where the written file is not kept in file mappings after written
-		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const
+		virtual bool IsMaybeReadAfterWritten(const StringView& fileName) const
 		{
-			return true;
+			return false;
 		}
 
 		virtual bool AllowStorageProxy(const StringView& file) const

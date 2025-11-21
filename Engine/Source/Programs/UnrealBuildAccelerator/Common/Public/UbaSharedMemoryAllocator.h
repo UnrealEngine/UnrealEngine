@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "UbaDefinitions.h"
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
 #include "UbaSharedMemoryView.h"
+
+// Track shared memory allocations to be able to trace biggest allocations
+#define UBA_TRACK_SHARED_MEMORY_ALLOCATIONS 0
 
 namespace uba
 {
@@ -18,17 +22,25 @@ namespace uba
 	{
 	public:
 		bool Init(u64 capacity, u64 commitStepSize = 16ull*1024*1024);
+		void Deinit(bool keepFileMapping); // keepFileMapping can be used to just leak handle for shutdown
 
 		operator SharedMemoryAllocatorHandle() const;
-		u64 GetReserved();
+		u64 GetCapacity();
 
 		SharedMemoryHandle CreateHandle(Logger& logger, const tchar* hint, bool priority = false); // Priority means it will have a compressable handle id
+		SharedMemoryHandle DuplicateHandle(SharedMemoryHandle handle, const tchar* hint);
 		void ClearHandle(SharedMemoryHandle handle);
 		void CloseHandle(Logger& logger, SharedMemoryHandle handle, const tchar* hint);
 
 		void ExtendMemory(BinaryWriter& out, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
 		void ExtendMemory(SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
-		void ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true, u64 preferredOffset = 0);
+		void ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint = TC(""), bool zeroMemory = true);
+		void TrimMemory(SharedMemoryHandle handle, u64 usedSize);
+
+		u8* ReserveMemory(SharedMemoryHandle handle, u64 size);
+		void CommitMemory(SharedMemoryHandle handle, u64 offset, u64 size);
+		void DecommitMemory(SharedMemoryHandle handle, u64 offset, u64 size);
+		void UnreserveMemory(SharedMemoryHandle handle);
 
 		u64 GetCommitted(SharedMemoryHandle handle);
 		u64 GetRefCount(SharedMemoryHandle handle);
@@ -37,7 +49,7 @@ namespace uba
 		bool MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly, u64 offset = 0, u64 size = ~0llu);
 
 
-		u8* MapView(SharedMemoryHandle handle, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly);
+		u8* MapView(SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly);
 		void UnmapView(SharedMemoryHandle handle, u8* memory);
 
 
@@ -46,24 +58,28 @@ namespace uba
 		SharedMemoryAllocator(Logger& logger);
 		~SharedMemoryAllocator();
 
+		// This is really ugly. But very contained for virtual file mappings
+		SharedMemoryHandle RegisterExternalMapping(FileMappingHandle file);
+
 	private:
 		struct InternalHandle;
 		struct Slice;
 
 		InternalHandle& GetHandle(SharedMemoryHandle h);
 		void ReleaseHandle(SharedMemoryHandle h);
-		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory, u64 preferredOffset);
+		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory);
 		void ClearHandle(InternalHandle& handle);
-		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset);
+		Slice AllocateNoLock(u64 desiredSize, u64 existingSliceCount);
 		void FreeNoLock(Slice slice);
 
 		Logger& m_logger;
 
 		u64 m_commitStepSize;
 		FileMappingHandle m_fileMapping;
-		u64 m_reserved = 0;
+		u64 m_capacity = 0; // Capacity is total reserved address space from system
+		u64 m_reserved = 0; // Reserved is the amount of address space used
+		u64 m_committed = 0; // Committed is the amount of pages in address space that has been committed
 		u8* m_memory = nullptr;
-		u64 m_committed = 0;
 
 		u64 m_used = 0;
 
@@ -81,6 +97,11 @@ namespace uba
 
 		SharedMemoryAllocator(const SharedMemoryAllocator&) = delete;
 		SharedMemoryAllocator& operator=(const SharedMemoryAllocator&) = delete;
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		InternalHandle* m_firstHandle = nullptr;
+		Futex m_handleLock;
+		#endif
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

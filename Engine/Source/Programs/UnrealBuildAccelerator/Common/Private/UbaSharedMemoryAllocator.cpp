@@ -8,19 +8,12 @@
 #if PLATFORM_WINDOWS
 #include <windows.h>
 #else
-#define GetCurrentProcess() 0
-#define UnmapViewOfFile2(...) false
-#define VirtualFree(...) false
-#define VirtualAlloc(...) nullptr
-#define VirtualAlloc2(...) nullptr
-#define MapViewOfFile3(...) nullptr
-#define ZeroMemory(...) {}
-#define PAGE_READONLY 0x02
-#define PAGE_READWRITE 0x04
+#define ZeroMemory(mem, size) memset(mem, 0, size)
+#define DiscardVirtualMemory(...)
 #define PAGE_WRITECOPY 0x08
 #endif
 
-#define UBA_DEBUG_HINTS 1
+#define UBA_DEBUG_HINTS (UBA_DEBUG || UBA_TRACK_SHARED_MEMORY_ALLOCATIONS)
 
 namespace uba
 {
@@ -46,7 +39,14 @@ namespace uba
 		#else
 		const tchar* GetHint() { return TC("EnableDebugHints"); }
 		#endif
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		Atomic<u64> committed = 0;
+		InternalHandle* next;
+		InternalHandle* prev;
+		#endif
 	};
+
 
 	#define UBA_REF_COUNT(f) UBA_ASSERTF(h.refCount, TC( #f " accessing released shared memory handle (%s)"), h.GetHint());
 
@@ -54,13 +54,15 @@ namespace uba
 
 	bool SharedMemoryAllocator::Init(u64 capacity, u64 commitStepSize)
 	{
-		m_commitStepSize = commitStepSize;
-		m_reserved = AlignUp(capacity, 64 * 1024);
-		m_fileMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_reserved, nullptr, TC("SharedMemoryAllocator"));
+		m_commitStepSize = Min(commitStepSize, capacity);
+		m_capacity = AlignUp(capacity, PageSize);
+		m_fileMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_capacity, nullptr, TC("SharedMemoryAllocator"));
 		if (!m_fileMapping.IsValid())
 			return false;
 
-		m_memory = MapViewOfFile(m_logger, m_fileMapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, m_reserved);
+		m_memory = MapViewOfFile(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity);
+		UBA_ASSERTF(m_memory, TC("MapViewOfFile failed trying to map %llu bytes (%s)"), m_capacity, LastErrorToText().data);
+
 		if (!m_memory)
 		{
 			CloseFileMapping(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
@@ -69,14 +71,25 @@ namespace uba
 		return true;
 	}
 
-	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
+	void SharedMemoryAllocator::Deinit(bool keepFileMapping)
 	{
-		return { m_fileMapping.ToU64() };
+		if (m_memory)
+			UnmapViewOfFile(m_logger, m_memory, m_capacity, TC("SharedMemoryAllocator"));
+		m_memory = nullptr;
+
+		if (m_fileMapping.IsValid() && !keepFileMapping)
+			CloseFileMapping(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
+		m_fileMapping = {};
 	}
 
-	u64 SharedMemoryAllocator::GetReserved()
+	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
 	{
-		return m_reserved;
+		return m_fileMapping;
+	}
+
+	u64 SharedMemoryAllocator::GetCapacity()
+	{
+		return m_capacity;
 	}
 
 	SharedMemoryHandle SharedMemoryAllocator::CreateHandle(Logger& logger, const tchar* hint, bool priority)
@@ -86,6 +99,16 @@ namespace uba
 
 		#if UBA_DEBUG_HINTS
 		h->hint = hint;
+		#endif
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		{
+			SCOPED_FUTEX(m_handleLock, l);
+			if (m_firstHandle)
+				m_firstHandle->prev = h;
+			h->next = m_firstHandle;
+			m_firstHandle = h;
+		}
 		#endif
 
 		if (priority)
@@ -98,9 +121,17 @@ namespace uba
 			}
 		}
 
-		//LoggerWithWriter(g_consoleLogWriter, TC("")).Info(TC("CREATED %s (%llu)"), hint, h);
-
 		return { u64(h) };
+	}
+
+	SharedMemoryHandle SharedMemoryAllocator::DuplicateHandle(SharedMemoryHandle handle, const tchar* hint)
+	{
+		if (!handle.internalHandle)
+			return {};
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(DuplicateHandle);
+		++h.refCount;
+		return handle;
 	}
 
 	void SharedMemoryAllocator::ClearHandle(SharedMemoryHandle handle)
@@ -108,7 +139,7 @@ namespace uba
 		if (!handle.internalHandle)
 			return;
 		auto& h = GetHandle(handle);
-		UBA_REF_COUNT(ClearHandle)
+		UBA_REF_COUNT(ClearHandle);
 		ClearHandle(h);
 	}
 
@@ -127,7 +158,7 @@ namespace uba
 		auto& slices = h.slices;
 		
 		u32 sliceCount = u32(slices.size());
-		ExtendHandle(h, size, hint, zeroMemory, 0);
+		ExtendHandle(h, size, hint, zeroMemory);
 		u32 newCount = u32(slices.size());
 
 		out.WriteU32(newCount - sliceCount);
@@ -144,10 +175,10 @@ namespace uba
 		UBA_ASSERT(handle.internalHandle);
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(ExtendMemory);
-		ExtendHandle(h, size, hint, zeroMemory, 0);
+		ExtendHandle(h, size, hint, zeroMemory);
 	}
 
-	void SharedMemoryAllocator::ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory, u64 preferredOffset)
+	void SharedMemoryAllocator::ExtendMemory(SharedMemoryView& view, SharedMemoryHandle handle, u64 size, const tchar* hint, bool zeroMemory)
 	{
 		UBA_ASSERT(handle.internalHandle);
 		auto& h = GetHandle(handle);
@@ -155,10 +186,119 @@ namespace uba
 
 		auto& slices = h.slices;
 		u32 sliceCount = u32(slices.size());
-		ExtendHandle(h, size, hint, zeroMemory, preferredOffset);
+		ExtendHandle(h, size, hint, zeroMemory);
 
 		for (u32 i=sliceCount, e= u32(slices.size()); i!=e; ++i)
 			view.ExtendMemory(*this, slices[i].offset, slices[i].size, SharedMemoryMapType_ReadWrite, hint);
+	}
+
+	void SharedMemoryAllocator::TrimMemory(SharedMemoryHandle handle, u64 usedSize)
+	{
+		UBA_ASSERT(handle.internalHandle);
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(TrimMemory);
+		UBA_ASSERT(h.refCount == 1);
+
+		usedSize = AlignUp(usedSize, PageSize);
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		h.committed = usedSize;
+		#endif
+
+		auto& slices = h.slices;
+		for (u32 i = 0, e = u32(slices.size()); i != e; ++i)
+		{
+			u64 sliceSize = slices[i].size;
+			if (usedSize <= sliceSize)
+			{
+				SCOPED_FUTEX(m_lock, lock);
+				if (u64 left = sliceSize - usedSize)
+				{
+					u64 offset = slices[i].offset + usedSize;
+					FreeNoLock({ offset, left });
+					slices[i].size = usedSize;
+				}
+				for (u32 j = ++i; j != e; ++j)
+					FreeNoLock(slices[j]);
+				slices.resize(i);
+				return;
+			}
+
+			usedSize -= sliceSize;
+		}
+	}
+
+	u8* SharedMemoryAllocator::ReserveMemory(SharedMemoryHandle handle, u64 size)
+	{
+		UBA_ASSERT(AlignUp(size, PageSize) == size);
+		UBA_ASSERT(handle.internalHandle);
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(ReserveMemory);
+
+		UBA_ASSERT(h.slices.empty());
+
+		auto& slice = h.slices.emplace_back();
+		SCOPED_FUTEX(m_lock, lock);
+		slice.offset = m_reserved;
+		m_reserved += size;
+		slice.size = size;
+		lock.Leave();
+
+		return m_memory + slice.offset;
+	}
+
+	void SharedMemoryAllocator::CommitMemory(SharedMemoryHandle handle, u64 offset, u64 size)
+	{
+		UBA_ASSERT(AlignUp(offset, PageSize) == offset);
+		UBA_ASSERT(AlignUp(size, PageSize) == size);
+		UBA_ASSERT(handle.internalHandle);
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(CommitMemory);
+
+		UBA_ASSERT(h.slices.size() == 1);
+		auto& slice = h.slices.back();
+		MapViewCommit(m_logger, m_memory + slice.offset + offset, size);
+
+		SCOPED_FUTEX(m_lock, lock);
+		m_committed += size;
+		m_used += size;
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		h.committed += size;
+		#endif
+	}
+
+	void SharedMemoryAllocator::DecommitMemory(SharedMemoryHandle handle, u64 offset, u64 size)
+	{
+		if (!handle.internalHandle)
+			return;
+		if (!size)
+			return;
+		UBA_ASSERT(AlignUp(offset, PageSize) == offset);
+		UBA_ASSERT(AlignUp(size, PageSize) == size);
+		UBA_ASSERT(handle.internalHandle);
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(DecommitMemory);
+		UBA_ASSERT(h.slices.size() == 1);
+		auto& slice = h.slices.back();
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		h.committed -= size;
+		#endif
+
+		// Unfortunately windows has no way of decommitting memory from anonymous file mappings.
+		SCOPED_FUTEX(m_lock, lock);
+		FreeNoLock({ slice.offset + offset, size });
+	}
+
+	void SharedMemoryAllocator::UnreserveMemory(SharedMemoryHandle handle)
+	{
+		if (!handle.internalHandle)
+			return;
+		UBA_ASSERT(handle.internalHandle);
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(UnreserveMemory);
+		h.slices.clear();
 	}
 
 	u64 SharedMemoryAllocator::GetCommitted(SharedMemoryHandle handle)
@@ -206,17 +346,13 @@ namespace uba
 
 			if (size <= sliceSize)
 			{
-				out.Write7BitEncoded(AlignUp(size, 64*1024));
+				out.Write7BitEncoded(AlignUp(size, PageSize));
 				break;
 			}
 
 			out.Write7BitEncoded(sliceSize);
 			size -= sliceSize;
-			if (!size)
-				break;
 		}
-
-		//wprintf(L"WRITING %u slices for %s\n", count, h.GetHint());
 
 		totCount = count;
 	}
@@ -225,6 +361,16 @@ namespace uba
 	{
 		if (!handle.internalHandle)
 			return false;
+
+		if (handle.internalHandle & 0x8000'0000'0000'0000)
+		{
+			// TODO: Right now we leak this mapping. Not good..
+			// .. but only used in very special situations
+			FileMappingHandle file = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
+			u8* mem = MapViewOfFile(m_logger, file, FILE_MAP_READ, offset, size);
+			view.ReferenceExternalMemory(mem, size);
+			return true;
+		}
 
 		auto& h = GetHandle(handle);
 		UBA_REF_COUNT(MapView);
@@ -280,7 +426,7 @@ namespace uba
 		return true;
 	}
 
-	u8* SharedMemoryAllocator::MapView(SharedMemoryHandle handle, SharedMemoryMapType mapType)
+	u8* SharedMemoryAllocator::MapView(SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType)
 	{
 		if (!handle.internalHandle)
 			return nullptr;
@@ -306,25 +452,42 @@ namespace uba
 		else if (mapType == SharedMemoryMapType_CopyOnWrite)
 			protect = PAGE_WRITECOPY;
 
-		u8* memory = (u8*)VirtualAlloc2(GetCurrentProcess(), nullptr, committed, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
+		auto& kernelStats = KernelStats::GetCurrent();
+
+		u8* memory;
+		{
+			TimerScope ts(kernelStats.virtualAlloc2);
+			#if PLATFORM_WINDOWS
+			memory = (u8*)VirtualAlloc2(GetCurrentProcess(), nullptr, committed, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
+			#else
+			memory = (u8*)mmap(NULL, committed, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+			#endif
+		}
 		UBA_ASSERT(memory);
 
-		auto& stats = KernelStats::GetCurrent().mapViewOfFile3;
 		u64 pos = 0;
 		for (Slice slice : h.slices)
 		{
 			u8* targetAddress = memory + pos;
 
+			#if PLATFORM_WINDOWS
 			if (pos + slice.size < committed)
 			{
+				TimerScope ts(kernelStats.virtualFree);
 				bool res = VirtualFree(targetAddress, slice.size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 				UBA_ASSERTF(res, TC("VirtualFree failed for pos %llu with size %llu (%s)"), pos, slice.size, LastErrorToText().data); (void)res;
 			}
+			#endif
 
-			stats.bytes += slice.size;
-			TimerScope ts(stats);
+			kernelStats.mapViewOfFile3.bytes += slice.size;
+			TimerScope ts(kernelStats.mapViewOfFile3);
 
+			#if PLATFORM_WINDOWS
 			void* viewA = MapViewOfFile3(m_fileMapping.mh, GetCurrentProcess(), targetAddress, slice.offset, slice.size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
+			#else
+			void* viewA = mmap(targetAddress, slice.size, protect, MAP_SHARED | MAP_FIXED, m_fileMapping.shmFd, slice.offset);
+			#endif
+
 			UBA_ASSERTF(viewA, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
 			pos += slice.size;
 		}
@@ -343,32 +506,41 @@ namespace uba
 
 		if (h.slices.size() == 1)
 		{
-			UBA_ASSERT(memory >= m_memory && memory < m_memory + m_committed);
+			UBA_ASSERT(memory >= m_memory && memory < m_memory + m_reserved);
 			ReleaseHandle(handle);
 			return;
 		}
 		u64 pos = 0;
 		u32 res; (void)res;
 
-		auto& stats = KernelStats::GetCurrent().unmapViewOfFile2;
+		{
+			auto& kernelStats = KernelStats::GetCurrent();
 
-		for (Slice slice : h.slices)
-		{
-			stats.bytes += slice.size;
-			TimerScope ts(stats);
-			res = UnmapViewOfFile2(GetCurrentProcess(), memory + pos, MEM_PRESERVE_PLACEHOLDER);
-			UBA_ASSERTF(res, TC("UnmapViewOfFile2 failed on pos %llu for %s (%s)"), pos, h.GetHint(), LastErrorToText().data);
-			pos += slice.size;
-		}
-		if (h.slices.size() > 1)
-		{
-			res = VirtualFree(memory, pos, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
+			#if PLATFORM_WINDOWS
+			for (Slice slice : h.slices)
+			{
+				TimerScope ts(kernelStats.unmapViewOfFile2);
+				res = UnmapViewOfFile2(GetCurrentProcess(), memory + pos, MEM_PRESERVE_PLACEHOLDER);
+				UBA_ASSERTF(res, TC("UnmapViewOfFile2 failed on pos %llu for %s (%s)"), pos, h.GetHint(), LastErrorToText().data);
+				pos += slice.size;
+			}
+			if (h.slices.size() > 1)
+			{
+				TimerScope ts(kernelStats.virtualFree);
+				res = VirtualFree(memory, pos, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
+				UBA_ASSERTF(res, TC("VirtualFree failed (%s)"), LastErrorToText().data);
+			}
+
+			TimerScope ts(kernelStats.virtualFree);
+			res = VirtualFree(memory, 0, MEM_RELEASE);
 			UBA_ASSERTF(res, TC("VirtualFree failed (%s)"), LastErrorToText().data);
+			#else
+			u64 committed = 0;
+			for (Slice slice : h.slices)
+				committed += slice.size;
+			munmap(memory, committed);
+			#endif
 		}
-
-		res = VirtualFree(memory, 0, MEM_RELEASE);
-		UBA_ASSERTF(res, TC("VirtualFree failed (%s)"), LastErrorToText().data);
-
 		ReleaseHandle(handle);
 	}
 
@@ -379,46 +551,70 @@ namespace uba
 
 	SharedMemoryAllocator::~SharedMemoryAllocator()
 	{
-		if (m_memory)
-			UnmapViewOfFile(m_logger, m_memory, m_reserved, TC("SharedMemoryAllocator"));
-		if (m_fileMapping.IsValid())
-			CloseFileMapping(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
+		Deinit(false);
+	}
+
+	SharedMemoryHandle SharedMemoryAllocator::RegisterExternalMapping(FileMappingHandle file)
+	{
+		SharedMemoryHandle h;
+		h.internalHandle = 0x8000'0000'0000'0000 + file.ToU64();
+		return h;
 	}
 
 	SharedMemoryAllocator::InternalHandle& SharedMemoryAllocator::GetHandle(SharedMemoryHandle h)
 	{
+		UBA_ASSERT(!(h.internalHandle & 0x8000'0000'0000'0000));
 		if (h.internalHandle <= sizeof_array(m_priorityHandles))
 			return *m_priorityHandles[h.internalHandle - 1];
 		return *(InternalHandle*)h.internalHandle;
 	}
 
-	void SharedMemoryAllocator::ReleaseHandle(SharedMemoryHandle h)
+	void SharedMemoryAllocator::ReleaseHandle(SharedMemoryHandle handle)
 	{
-		InternalHandle& handle = GetHandle(h);
-		UBA_ASSERT(handle.refCount);
-		if (--handle.refCount)
+		InternalHandle& h = GetHandle(handle);
+		UBA_REF_COUNT(ReleaseHandle);
+		if (--h.refCount)
 			return;
-		ClearHandle(handle);
-		#if !UBA_DEBUG_HINTS
-		delete& handle;
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		{
+			SCOPED_FUTEX(m_handleLock, l);
+			if (m_firstHandle == &h)
+				m_firstHandle = h.next;
+			if (h.prev)
+				h.prev->next = h.next;
+			if (h.next)
+				h.next->prev = h.prev;
+		}
 		#endif
-		if (h.internalHandle <= sizeof_array(m_priorityHandles))
-			m_priorityHandles[h.internalHandle - 1] = 0;
+
+		ClearHandle(h);
+
+		#if !UBA_DEBUG_HINTS
+		delete& h;
+		#endif
+		if (handle.internalHandle <= sizeof_array(m_priorityHandles))
+			m_priorityHandles[handle.internalHandle - 1] = 0;
 		--m_handleCount;
 	}
 
-	void SharedMemoryAllocator::ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory, u64 preferredOffset)
+	void SharedMemoryAllocator::ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory)
 	{
-		size = AlignUp(size, 64 * 1024);
+		size = AlignUp(size, PageSize);
 		u64 left = size;
 
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		handle.committed += size;
+		#endif
+
 		auto& slices = handle.slices;
+
 		u32 sliceCount = u32(slices.size());
 
 		SCOPED_FUTEX(m_lock, lock);
 		while (left)
 		{
-			Slice slice = AllocateNoLock(left, preferredOffset);
+			Slice slice = AllocateNoLock(left, slices.size());
 			slices.push_back(slice);
 			left -= slice.size;
 		}
@@ -433,6 +629,11 @@ namespace uba
 	{
 		if (handle.slices.empty())
 			return;
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		handle.committed = 0;
+		#endif
+
 		SCOPED_FUTEX(m_lock, lock);
 		for (auto& slice : handle.slices)
 			FreeNoLock(slice);
@@ -440,18 +641,20 @@ namespace uba
 		handle.slices.clear();
 	}
 
-	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 preferredOffset)
+	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 existingSliceCount)
 	{
 		// Find best fit.
 		// Will return first iterator not less than desiredSize
 		auto it = m_freeMemoryBySize.lower_bound({ desiredSize, 0 });
 		if (it == m_freeMemoryBySize.end())
 		{
-			if (!m_freeMemory.empty())
+			bool isEmpty = m_freeMemory.empty();
+
+			if (!isEmpty)
 			{
 				--it;
 				u64 size = it->size;
-				if (size >= desiredSize / 2) // Half the size is ok
+				if (size >= desiredSize / 4) // Quarter the size is ok
 				{
 					u64 offset = it->offset;
 					m_freeMemoryBySize.erase(it);
@@ -461,13 +664,29 @@ namespace uba
 				}
 			}
 
+			UBA_ASSERT(m_memory);
 			// No block is big enough, create new one
-			u64 toCommit = Min(AlignUp(desiredSize, m_commitStepSize), m_reserved);
-			UBA_SHIPPING_ASSERTF(m_committed + toCommit <= m_reserved, TC("Not enough space reserved for commit (Reserved: %llu, Committed: %llu Requested: %llu"), m_reserved, m_committed, toCommit);
-			void* res = VirtualAlloc(m_memory + m_committed, toCommit, MEM_COMMIT, PAGE_READWRITE);
-			UBA_SHIPPING_ASSERTF(res == m_memory + m_committed, TC("VirtualAlloc failed (%s)"), LastErrorToText().data);
-			u64 offset = m_committed;
+			u64 toCommit = Min(AlignUp(desiredSize, m_commitStepSize), m_capacity);
+			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu"), m_capacity, m_reserved, toCommit);
+			bool res = MapViewCommit(m_logger, m_memory + m_reserved, toCommit);
+			UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed (%s)"), LastErrorToText().data);
+			u64 offset = m_reserved;
+			m_reserved += toCommit;
 			m_committed += toCommit;
+
+			// Coalece with last block if it ends at offset
+			if (!isEmpty)
+			{
+				auto lastIt = m_freeMemory.rbegin();
+				if (lastIt->first + lastIt->second == offset)
+				{
+					offset = lastIt->first;
+					toCommit += lastIt->second;
+					m_freeMemoryBySize.erase({ lastIt->second, lastIt->first });
+					m_freeMemory.erase(lastIt->first);
+				}
+			}
+
 			u64 size = toCommit;
 			if (toCommit > desiredSize)
 			{
@@ -517,11 +736,15 @@ namespace uba
 
 		m_used -= slice.size;
 
+		// Need to measure if this is a good idea
+		// DiscardVirtualMemory(m_memory + slice.offset, slice.size);
+
 		if (it == m_freeMemory.end()) // The slice to add is after last
 		{
 			if (m_freeMemory.empty()) // No slices found at all
 			{
-				m_freeMemory.try_emplace(slice.offset, slice.size);
+				bool res = m_freeMemory.try_emplace(slice.offset, slice.size).second;
+				UBA_ASSERT(res);(void)res;
 				m_freeMemoryBySize.insert({ slice.size, slice.offset });
 				return;
 			}
@@ -538,7 +761,8 @@ namespace uba
 				}
 				else // This is a new slot
 				{
-					m_freeMemory.try_emplace(slice.offset, slice.size);
+					bool res = m_freeMemory.try_emplace(slice.offset, slice.size).second;
+					UBA_ASSERT(res);(void)res;
 					m_freeMemoryBySize.insert({ slice.size, slice.offset });
 					return;
 				}
@@ -565,7 +789,9 @@ namespace uba
 
 			if (!addedToPrev)
 			{
-				it = m_freeMemory.emplace(slice.offset, slice.size).first;
+				auto res = m_freeMemory.try_emplace(slice.offset, slice.size);
+				UBA_ASSERT(res.second);
+				it = res.first;
 			}
 
 			auto next = it; ++next;
@@ -590,6 +816,28 @@ namespace uba
 		StringBuffer<> str;
 		str.Appendf(TC("%s/%s (%llu)"), BytesToText(m_used).str, BytesToText(m_committed).str, m_handleCount.load());
 		trace.StatusUpdate(startRow, 7, str, LogEntryType_Info);
+
+		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
+		SCOPED_FUTEX(m_handleLock, lock);
+		Map<SizeAndOffset, const tchar*> handles;
+		for (InternalHandle* it = m_firstHandle; it; it = it->next)
+			if (u64 committed = it->committed.load())
+				handles.emplace(SizeAndOffset{ committed, u64(it) }, it->GetHint());
+		Vector<u32> items;
+		for (auto ri = handles.rbegin(), re = handles.rend(); ri !=re; ++ri)
+		{
+			const tchar* hint = ri->second;
+			if (const tchar* lastSlash = TStrrchr(hint, PathSeparator))
+				hint = lastSlash + 1;
+			str.Clear().Appendf(TC("%s  %s"), BytesToText(ri->first.size).str, hint);
+			u32 stringId = trace.StringAdd(str);
+			items.push_back(stringId);
+		}
+		lock.Leave();
+
+		u32 allocsStringId = trace.StringAdd(TCV("Allocs"));
+		trace.TableUpdate(allocsStringId, 25, 50, items.data(), u32(items.size()));
+		#endif
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

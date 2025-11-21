@@ -38,6 +38,9 @@ namespace uba
 		UBA_PROCESS_MESSAGE(ResolveCallstack) \
 		UBA_PROCESS_MESSAGE(CheckRemapping) \
 		UBA_PROCESS_MESSAGE(RunSpecialProgram) \
+		UBA_PROCESS_MESSAGE(CreateSharedMemory) \
+		UBA_PROCESS_MESSAGE(CommitSharedMemory) \
+		UBA_PROCESS_MESSAGE(GetSharedMemory) \
 
 	enum MessageType : u8
 	{

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaMemory.h"
+#include "UbaPlatform.h"
 
 namespace uba
 {
@@ -10,7 +11,8 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct SharedMemoryAllocatorHandle { u64 internalHandle = 0; };
+	using SharedMemoryAllocatorHandle = FileMappingHandle;
+	
 	struct SharedMemoryHandle
 	{
 		inline bool IsValid() const { return internalHandle != 0; }
@@ -40,6 +42,7 @@ namespace uba
 		u64 GetMappedSize() { return m_mappedSize; }
 		u64 GetCapacity() { return m_capacity; }
 
+		u8* DetachMemory();
 		~SharedMemoryView();
 
 	private:
@@ -60,4 +63,14 @@ namespace uba
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool IsMemoryHandle(const tchar* name);
+	bool IsFreeableMemoryHandle(const tchar* name);
+	inline constexpr tchar MemoryHandleChar = '^';
+	inline constexpr tchar FreeableMemoryHandleChar = '>';
+	inline constexpr tchar WrittenMemoryHandleChar = ':';
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
+
+template<> struct std::hash<uba::SharedMemoryHandle> { size_t operator()(const uba::SharedMemoryHandle& h) const { return h.internalHandle; } };

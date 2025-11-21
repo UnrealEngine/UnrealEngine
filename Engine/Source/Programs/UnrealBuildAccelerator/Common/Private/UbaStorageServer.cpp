@@ -153,25 +153,24 @@ namespace uba
 
 	void StorageServer::ActiveFetch::Release(StorageServer& server, const tchar* reason)
 	{
-		if (mappedView.handle.IsValid())
+		if (ownsMapping)
 		{
-			if (ownsMapping)
-			{
-				++server.m_activeUnmap;
-				server.GetServer().AddWork([&server, mb = memoryBegin, mp = mappedView, rfh = readFileHandle, reason](const WorkContext& context)
-					{
-						if (!UnmapViewOfFile(server.m_logger, mb, mp.size, reason))
-							server.m_logger.Error(TC("%s - Failed to unmap memory at 0x%llx with size %llu (%s)"), reason, mb, mp.size, LastErrorToText().data);
-						if (!CloseFileMapping(server.m_logger, mp.handle, reason))
-							server.m_logger.Error(TC("%s - Failed to close file mapping %llu (%s)"), reason, mp.handle.ToU64(), LastErrorToText().data);
-						if (!CloseFile(nullptr, rfh))
-							server.m_logger.Error(TC("%s - Failed to close file (%s)"), reason, LastErrorToText().data);
+			++server.m_activeUnmap;
+			server.GetServer().AddWork([&server, mb = memoryBegin, mps = mappedView.size, fmp = fileMappingHandle, rfh = readFileHandle, reason](const WorkContext& context)
+				{
+					if (!UnmapViewOfFile(server.m_logger, mb, mps, reason))
+						server.m_logger.Error(TC("%s - Failed to unmap memory at 0x%llx with size %llu (%s)"), reason, mb, mps, LastErrorToText().data);
+					if (!CloseFileMapping(server.m_logger, fmp, reason))
+						server.m_logger.Error(TC("%s - Failed to close file mapping %llu (%s)"), reason, fmp.ToU64(), LastErrorToText().data);
+					if (!CloseFile(nullptr, rfh))
+						server.m_logger.Error(TC("%s - Failed to close file (%s)"), reason, LastErrorToText().data);
 
-						--server.m_activeUnmap;
-					}, 1, TC("ActiveFetchRelease"));
-			}
-			else
-				server.m_casDataBuffer.UnmapView(mappedView, reason);
+					--server.m_activeUnmap;
+				}, 1, TC("ActiveFetchRelease"));
+		}
+		else if (mappedView.handle.IsValid())
+		{
+			server.m_casDataBuffer.UnmapView(mappedView, reason);
 		}
 		else
 		{
@@ -235,8 +234,8 @@ namespace uba
 				}
 
 				m_casDataBuffer.UnmapView(store.mappedView, TC("OnDisconnected"));
-				if (store.mappedView.isIndependent)
-					CloseFileMapping(m_logger, store.mappedView.handle, TC("StoreDone"));
+				if (m_casDataBuffer.IsIndependent(store.mappedView.handle))
+					m_casDataBuffer.CloseIndependent(store.mappedView.handle, store.mappedView.size, TC("StoreDone"));
 
 				CasEntryWriteLock casEntryLock(*store.casEntry);
 				if (!store.casEntry->beingWritten)
@@ -303,18 +302,17 @@ namespace uba
 			return;
 		if (!casEntry.dropped || !m_dropIndependentMappingsOnCopy)
 			return;
-		if (!casEntry.mappingIsIndependent || !casEntry.mappingHandle.IsValid())
+		if (!casEntry.memoryHandle.IsValid() || !m_casDataBuffer.IsIndependent(casEntry.memoryHandle))
 			return;
-		FileMappingHandle mapping = casEntry.mappingHandle;
-		casEntry.mappingHandle = {};
-		casEntry.mappingIsIndependent = false;
+		SharedMemoryHandle memoryHandle = casEntry.memoryHandle;
+		casEntry.memoryHandle = {};
 		casEntry.verified = true;
 		casEntry.exists = false;
 		casEntry.dropped = false;
 
-		m_server.AddWork([this, mapping](const WorkContext& context)
+		m_server.AddWork([this, memoryHandle, size = casEntry.memorySize](const WorkContext& context)
 			{
-				CloseFileMapping(m_logger, mapping, TC("ReleaseCasEntryNoLock"));
+				m_casDataBuffer.CloseIndependent(memoryHandle, size, TC("ReleaseCasEntryNoLock"));
 			}, 1, TC("ReleaseCasEntryNoLock"));
 	}
 
@@ -638,7 +636,7 @@ namespace uba
 							m_logger.Info(TC("Server did not find cas %s for %s in file table lookup. Recalculating cas key"), CasKeyString(casKey).str, hint.data);
 							if (!CalculateCasKey(checkedCasKey, hint.data))
 							{
-								m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client &u. Can't calculate cas key for file"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
+								m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't calculate cas key for file"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
 								writer.WriteU16(0);
 								return false;
 							}
@@ -707,6 +705,7 @@ namespace uba
 				const u8* memoryPos = nullptr;
 				bool ownsMapping = false;
 
+				FileMappingHandle fileMappingHandle;
 				MappedView mappedView;
 				auto mvg = MakeGuard([&]()
 					{
@@ -716,9 +715,9 @@ namespace uba
 							if (mappedView.memory)
 								if (!UnmapViewOfFile(m_logger, mappedView.memory, fileSize, TC("FetchBegin")))
 									m_logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), hint.data, mappedView.memory, fileSize, LastErrorToText().data);
-							if (mappedView.handle.IsValid())
-								if (!CloseFileMapping(m_logger, mappedView.handle, hint.data))
-									m_logger.Error(TC("Failed to close file mapping for %s with handle %llu (%s)"), hint.data, mappedView.handle.ToU64(), LastErrorToText().data);
+							if (fileMappingHandle.IsValid())
+								if (!CloseFileMapping(m_logger, fileMappingHandle, hint.data))
+									m_logger.Error(TC("Failed to close file mapping for %s with handle %llu (%s)"), hint.data, fileMappingHandle.ToU64(), LastErrorToText().data);
 						}
 						else
 						{
@@ -729,12 +728,12 @@ namespace uba
 
 				todoRemoveMe(6);
 
-				bool useFileMapping = casEntry.mappingHandle.IsValid();
+				bool useFileMapping = casEntry.memoryHandle.IsValid();
 				if (useFileMapping)
 				{
-					mappedView = m_casDataBuffer.MapView(casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, CasKeyString(casKey).str, casEntry.mappingIsIndependent);
+					mappedView = m_casDataBuffer.MapView(casEntry.memoryHandle, casEntry.memoryOffset, casEntry.memorySize, CasKeyString(casKey).str);
 					memoryBegin = mappedView.memory;
-					fileSize = casEntry.mappingSize;
+					fileSize = casEntry.memorySize;
 					if (!memoryBegin)
 						return m_logger.Error(TC("Failed to map memory map for %s. Will use file handle instead (%s)"), CasKeyString(casKey).str, LastErrorToText().data);
 					memoryPos = memoryBegin;
@@ -754,11 +753,11 @@ namespace uba
 					if (fileSize > BufferSlotSize)
 					{
 						ownsMapping = true;
-						mappedView.handle = CreateFileMappingW(m_logger, readFileHandle, PAGE_READONLY, fileSize, casFile.data);
-						if (!mappedView.handle.IsValid())
+						fileMappingHandle = CreateFileMappingW(m_logger, readFileHandle, PAGE_READONLY, fileSize, casFile.data);
+						if (!fileMappingHandle.IsValid())
 							return m_logger.Error(TC("Failed to create file mapping of %s (%s)"), casFile.data, LastErrorToText().data);
 						u64 offset = memoryPos - memoryBegin;
-						mappedView.memory = MapViewOfFile(m_logger, mappedView.handle, FILE_MAP_READ, 0, fileSize);
+						mappedView.memory = MapViewOfFile(m_logger, fileMappingHandle, FILE_MAP_READ, 0, fileSize);
 						if (!mappedView.memory)
 							return m_logger.Error(TC("Failed to map memory of %s with size %llu (%s)"), casFile.data, fileSize, LastErrorToText().data);
 						memoryBegin = mappedView.memory;
@@ -799,26 +798,26 @@ namespace uba
 				{
 					if (!ReadFile(m_logger, casFile.data, readFileHandle, writeBuffer, toWrite))
 					{
-						UBA_ASSERT(false); // Implement
-						return m_logger.Error(TC("Failed to read file %s (%s) (1)"), casFile.data, LastErrorToText().data);;
+						UBA_ASSERTF(false, TC("ReadFile failed for file %s trying to read %u bytes (%s)"), casFile.data, toWrite, LastErrorToText().data); // Implement
+						return m_logger.Error(TC("Failed to read file %s (%s) (1)"), casFile.data, LastErrorToText().data);
 					}
 				}
 				else
 				{
-					u8* buffer = m_bufferSlots.Pop();;
+					u8* buffer = m_bufferSlots.Pop();
 					memoryBegin = buffer;
 					memoryPos = memoryBegin;
 					u32 toRead = u32(Min(left, BufferSlotSize));
  					if (!ReadFile(m_logger, casFile.data, readFileHandle, buffer, toRead))
 					{
 						UBA_ASSERT(false); // Implement
-						return m_logger.Error(TC("Failed to read file %s (%s) (2)"), casFile.data, LastErrorToText().data);;
+						return m_logger.Error(TC("Failed to read file %s (%s) (2)"), casFile.data, LastErrorToText().data);
 					}
 					memcpy(writeBuffer, memoryPos, toWrite);
 					memoryPos += toWrite;
 
 					if (!CloseFile(casFile.data, readFileHandle))
-						m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);;
+						m_logger.Error(TC("Failed to close file %s (%s)"), casFile.data, LastErrorToText().data);
 					readFileHandle = InvalidFileHandle;
 				}
 
@@ -864,6 +863,7 @@ namespace uba
 				mappedView.size = fileSize;
 
 				fetch.readFileHandle = readFileHandle;
+				fetch.fileMappingHandle = fileMappingHandle;
 				fetch.mappedView = mappedView;
 				fetch.ownsMapping = ownsMapping;
 				fetch.memoryBegin = memoryBegin;
@@ -1077,7 +1077,7 @@ namespace uba
 				}
 				else
 				{
-					mappedView = m_casDataBuffer.AllocAndMapView(MappedView_Transient, fileSize, 1, CasKeyString(casKey).str, false, m_createIndependentMappings);
+					mappedView = m_casDataBuffer.AllocAndMapView(fileSize, 1, CasKeyString(casKey).str, m_createIndependentMappings);
 					if (!mappedView.memory)
 					{
 						casEntry.verified = false;
@@ -1159,10 +1159,9 @@ namespace uba
 					CasEntry& casEntry = *activeStore.casEntry;
 					{
 						CasEntryWriteLock casEntryLock(casEntry);
-						casEntry.mappingHandle = activeStore.mappedView.handle;
-						casEntry.mappingOffset = activeStore.mappedView.offset;
-						casEntry.mappingSize = totalWritten;
-						casEntry.mappingIsIndependent = activeStore.mappedView.isIndependent;
+						casEntry.memoryHandle = activeStore.mappedView.handle;
+						casEntry.memoryOffset = activeStore.mappedView.offset;
+						casEntry.memorySize = totalWritten;
 						casEntry.exists = true;
 						casEntry.beingWritten = false;
 					}

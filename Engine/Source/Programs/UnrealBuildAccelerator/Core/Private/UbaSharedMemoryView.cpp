@@ -9,15 +9,6 @@
 #if PLATFORM_WINDOWS
 #include <windows.h>
 #pragma comment(lib, "onecore.lib")
-#else
-#define GetCurrentProcess() 0
-#define UnmapViewOfFile2(...) false
-#define VirtualFree(...) false
-#define VirtualAlloc2(...) nullptr
-#define MapViewOfFile3(...) nullptr
-#define PAGE_READONLY 0x02
-#define PAGE_READWRITE 0x04
-#define PAGE_WRITECOPY 0x08
 #endif
 
 namespace uba
@@ -40,11 +31,9 @@ namespace uba
 			m_memory = sharedMemory + sliceOffset;
 			return true;
 		}
-
 		if (!InternalInit(handle, capacity, nullptr, hint))
 			return false;
-		AddRequestedMemory(handle, reader, sliceCount, SharedMemoryMapType_ReadOnly, 0, hint, 0);
-		return true;
+		return AddRequestedMemory(handle, reader, sliceCount, SharedMemoryMapType_ReadOnly, 0, hint, 0);
 	}
 
 	bool SharedMemoryView::AddRequestedMemory(SharedMemoryAllocatorHandle handle, BinaryReader& reader, SharedMemoryMapType mapType, u64 offset, const tchar* hint, u8 init)
@@ -66,26 +55,28 @@ namespace uba
 			return;
 		}
 
+		#if PLATFORM_WINDOWS
 		bool res; (void)res;
 
 		if (m_mappedSize)
 		{
-			auto& stats = KernelStats::GetCurrent().unmapViewOfFile2;
+			auto& kernelStats = KernelStats::GetCurrent();
 			{
-				TimerScope ts(stats);
+				TimerScope ts(kernelStats.unmapViewOfFile2);
 				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory, MEM_PRESERVE_PLACEHOLDER);
 				UBA_ASSERT(res);
 			}
 
 			for (u64 mapping : m_additionalMappings)
 			{
-				TimerScope ts(stats);
+				TimerScope ts(kernelStats.unmapViewOfFile2);
 				res = UnmapViewOfFile2(GetCurrentProcess(), m_memory + mapping, MEM_PRESERVE_PLACEHOLDER);
 				UBA_ASSERT(res);
 			}
 
 			if (m_mappedSize < m_capacity || !m_additionalMappings.empty())
 			{
+				TimerScope ts(kernelStats.virtualFree);
 				res = VirtualFree(m_memory, m_capacity, MEM_RELEASE | MEM_COALESCE_PLACEHOLDERS);
 				UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
 			}
@@ -96,9 +87,22 @@ namespace uba
 		}
 		res = VirtualFree(m_memory, 0, MEM_RELEASE);
 		UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
+		#else
+		munmap(m_memory, m_capacity); 
+		#endif
 
 		m_memory = nullptr;
 		m_capacity = 0;
+	}
+
+	u8* SharedMemoryView::DetachMemory()
+	{
+		u8* mem = m_memory;
+		m_memory = nullptr;
+		m_capacity = 0;
+		m_mappedSize = 0;
+		m_additionalMappings.clear();
+		return mem;
 	}
 
 	SharedMemoryView::~SharedMemoryView()
@@ -108,8 +112,16 @@ namespace uba
 
 	bool SharedMemoryView::InternalInit(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
 	{
-		m_capacity = AlignUp(capacity, 64 * 1024);
+		m_capacity = AlignUp(capacity, PageSize);
+
+		TimerScope ts(KernelStats::GetCurrent().virtualAlloc2);
+
+		#if PLATFORM_WINDOWS
 		m_memory = (u8*)VirtualAlloc2(GetCurrentProcess(), baseAddress, m_capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
+		#else
+		m_memory = (u8*)mmap(NULL, m_capacity, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		#endif
+
 		UBA_ASSERTF(m_memory, TC("VirtualAlloc2 failed (%s)"), LastErrorToText().data);
 		return m_memory != 0;
 	}
@@ -151,11 +163,11 @@ namespace uba
 
 	bool SharedMemoryView::ExtendMemory(SharedMemoryAllocatorHandle handle, u64 offset, u64 size, SharedMemoryMapType mapType, const tchar* hint, u8 init)
 	{
-		UBA_ASSERTF(handle.internalHandle, TC("Allocator handle not initialized (%s)"), hint);
+		UBA_ASSERTF(handle.IsValid(), TC("Allocator handle not initialized (%s)"), hint);
 		UBA_ASSERTF(m_memory, TC("Init failed?"));
 		UBA_ASSERTF(m_capacity != ~0ull, TC("Can't extend memory on a view directly mapped on to allocator mapping (%s)"), hint);
-		UBA_ASSERTF(AlignUp(offset, 64 * 1024) == offset, TC("ExtendMemory got offset %llu parameter which is not aligned (%s)"), offset, hint);
-		UBA_ASSERTF(AlignUp(size, 64 * 1024) == size, TC("ExtendMemory got size %llu which is not aligned (%s)"), size, hint);
+		UBA_ASSERTF(AlignUp(offset, PageSize) == offset, TC("ExtendMemory got offset %llu parameter which is not aligned (%s)"), offset, hint);
+		UBA_ASSERTF(AlignUp(size, PageSize) == size, TC("ExtendMemory got size %llu which is not aligned (%s)"), size, hint);
 
 		u8* targetAddress = m_memory + m_mappedSize;
 
@@ -164,25 +176,36 @@ namespace uba
 		if (left < size)
 			return false;
 
-		if (u64 toRelease = m_capacity - m_mappedSize - size)
-		{
-			bool res = VirtualFree(targetAddress + size, toRelease, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
-			UBA_ASSERTF(res, TC("VirtualFree for placeholder failed releasing %llu at %llu (Capacity: %llu MappedSize: %llu) - %s (%s)"), toRelease, size, m_capacity, m_mappedSize, LastErrorToText().data, hint);
-			if (!res)
-				return false;
-		}
+		auto& kernelStats = KernelStats::GetCurrent();
 
+		#if PLATFORM_WINDOWS
 		u32 protect = PAGE_READWRITE;
 		if (mapType == SharedMemoryMapType_ReadOnly)
 			protect = PAGE_READONLY;
 		else if (mapType == SharedMemoryMapType_CopyOnWrite)
 			protect = PAGE_WRITECOPY;
 
-		auto& stats = KernelStats::GetCurrent().mapViewOfFile3;
-		stats.bytes += size;
-		TimerScope ts(stats);
+		if (u64 toRelease = m_capacity - m_mappedSize - size)
+		{
+			TimerScope ts(kernelStats.virtualFree);
+			bool res = VirtualFree(targetAddress + size, toRelease, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+			UBA_ASSERTF(res, TC("VirtualFree for placeholder failed releasing %llu at %llu (Capacity: %llu MappedSize: %llu) - %s (%s)"), toRelease, size, m_capacity, m_mappedSize, LastErrorToText().data, hint);
+			if (!res)
+				return false;
+		}
 
-		void* viewA = MapViewOfFile3((HANDLE)handle.internalHandle, GetCurrentProcess(), targetAddress, offset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
+		kernelStats.mapViewOfFile3.bytes += size;
+		TimerScope ts(kernelStats.mapViewOfFile3);
+		void* viewA = MapViewOfFile3(handle.mh, GetCurrentProcess(), targetAddress, offset, size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
+		#else
+		UBA_ASSERT(mapType != SharedMemoryMapType_CopyOnWrite);
+		u32 protect = PROT_READ;
+		if (mapType == SharedMemoryMapType_ReadWrite)
+			protect |= PROT_WRITE;
+		TimerScope ts(kernelStats.mapViewOfFile3);
+		void* viewA = mmap(targetAddress, size, protect, MAP_SHARED | MAP_FIXED, handle.shmFd, offset);
+		#endif
+
 		UBA_ASSERTF(viewA, TC("MapViewOfFile3 failed - %s (%s)"), LastErrorToText().data, hint);
 		if (!viewA)
 			return false;
@@ -196,6 +219,20 @@ namespace uba
 		m_mappedSize += size;
 
 		return true;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool IsMemoryHandle(const tchar* name)
+	{
+		UBA_ASSERT(name && *name);
+		return *name == MemoryHandleChar || *name == FreeableMemoryHandleChar;
+	}
+
+	bool IsFreeableMemoryHandle(const tchar* name)
+	{
+		UBA_ASSERT(name && *name);
+		return *name == FreeableMemoryHandleChar;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

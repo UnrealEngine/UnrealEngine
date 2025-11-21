@@ -40,7 +40,7 @@ namespace uba
 			FileInfo& info = insres.first->second;
 			if (!insres.second)
 			{
-				if (info.name && info.name[0] == '^' && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
+				if (info.name && IsMemoryHandle(info.name) && !mappedFileName.Equals(info.name, false)) // Mapped file has been re-mapped.
 				{
 					UBA_ASSERTF(!info.memoryFile, TC("Mapped file %s has changed mapping (%s to %s) while being in use"), info.originalName, info.name, mappedFileName.data);
 					info.name = m_memoryBlock.Strdup(mappedFileName).data;
@@ -129,7 +129,7 @@ namespace uba
 		return tableOffset;
 	}
 
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, const FileMappingHandle& mappingHandle, u64 mappingWritten, bool success)
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 memoryWritten, bool success)
 	{
 		u32 directoryTableSize;
 		{
@@ -139,8 +139,8 @@ namespace uba
 			//writer.WriteU32(attributes); // TODO THIS
 			writer.WriteBool(deleteOnClose);
 			writer.WriteBool(success);
-			writer.WriteU64(mappingHandle.ToU64());
-			writer.WriteU64(mappingWritten);
+			writer.WriteU64(memoryHandle.ToU64());
+			writer.WriteU64(memoryWritten);
 			if (*newName)
 			{
 				StringBuffer<> fixedName;
@@ -185,14 +185,14 @@ namespace uba
 			StringBufferBase& backedName = originalName.Clear();
 			reader.ReadString(backedName);
 
-			FileMappingHandle mappingHandle = FileMappingHandle::FromU64(reader.Read7BitEncoded());
+			SharedMemoryHandle memoryHandle = SharedMemoryHandle::FromU64(reader.Read7BitEncoded());
 			u64 fileSize = reader.Read7BitEncoded();
 			info.fileNameKey = key;
 			info.size = fileSize;
 			info.created = true;
 
-			if (mappingHandle.IsValid())
-				backedName.Clear().Append(':').AppendBase62(mappingHandle.ToU64());
+			if (memoryHandle.IsValid())
+				backedName.Clear().Append(WrittenMemoryHandleChar).AppendBase62(memoryHandle.ToU64());
 
 			if (!info.name || !backedName.Equals(info.name))
 				info.name = g_mappedFileTable.m_memoryBlock.Strdup(backedName).data;
@@ -207,9 +207,13 @@ namespace uba
 				if (!mf->isLocalOnly)
 				{
 					DEBUG_LOG(TC("Unmapping old memoryfile for: %s"), info.originalName);
-					UnmapViewOfFile(mf->baseAddress);
-					CloseHandle(mf->mappingHandle.mh);
-					CloseHandle(mf->mappingHandle.fh);
+
+#if UBA_DEBUG
+					UBA_ASSERTF(false, TC("REPORT THIS TO UBA DEVS"));
+					//UnmapViewOfFile(mf->baseAddress);
+					//CloseHandle(mf->memoryHandle.mh);
+					//CloseHandle(mf->memoryHandle.fh);
+#endif
 				}
 				#endif
 				// delete mf; // Let them leak
@@ -262,6 +266,66 @@ namespace uba
 	{
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 		Rpc_GetWrittenFilesNoLock(true);
+	}
+
+	SharedMemoryHandle Rpc_CreateSharedMemory(SharedMemoryView& out, SharedMemoryAllocatorHandle allocatorHandle, u64 capacity, u64 initialSize, const tchar* hint)
+	{
+		RPC_MESSAGE(CreateSharedMemory, createSharedMemory)
+		writer.WriteU64(initialSize);
+		writer.WriteString(hint);
+		writer.Flush();
+		BinaryReader reader;
+		SharedMemoryHandle handle{ reader.Read7BitEncoded() };
+
+		out.Init(allocatorHandle, capacity);
+		if (initialSize)
+			out.AddRequestedMemory(allocatorHandle, reader);
+		return handle;
+	}
+
+	void Rpc_CommitSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 size)
+	{
+		if (!handle.IsValid())
+			return;
+		RPC_MESSAGE(CommitSharedMemory, commitSharedMemory)
+		writer.WriteU64(handle.ToU64());
+		writer.WriteU64(size);
+		writer.Flush();
+		BinaryReader reader;
+		view.AddRequestedMemory(allocatorHandle, reader);
+	}
+
+	void Rpc_GetSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, u8* allocatorMem, SharedMemoryHandle handle, u64 offset, u64 size, const tchar* hint)
+	{
+		UBA_ASSERTF(AlignUp(offset, PageSize) == offset, TC("Offset %llu unaligned. Can't get unaligned shared memory (%s)"), offset, hint);
+		//UBA_ASSERTF(AlignUp(size, PageSize) == size, TC("Size %llu unaligned. Can't get unaligned shared memory (%s)"), size, hint);
+
+		RPC_MESSAGE(GetSharedMemory, getSharedMemory)
+		writer.WriteU64(handle.ToU64());
+		writer.WriteU64(offset);
+		writer.WriteU64(size);
+		writer.Flush();
+		BinaryReader reader;
+		u64 committed = size;
+		if (!committed)
+			committed = reader.Read7BitEncoded();
+		view.Init(allocatorHandle, allocatorMem, reader, committed, hint);
+		//UBA_ASSERTF(u64(view.GetMemory()) != 0xFFFFFFFFFFFFFFFFllu, TC("%llu %llu %llu"), offset, size, committed);
+		//view.AddRequestedMemory(allocatorHandle, reader, SharedMemoryMapType_ReadOnly);
+	}
+
+	void Rpc_UpdateSharedMemory(SharedMemoryView& view, SharedMemoryAllocatorHandle allocatorHandle, SharedMemoryHandle handle, u64 capacity)
+	{
+		RPC_MESSAGE(GetSharedMemory, getSharedMemory)
+		writer.WriteU64(handle.ToU64());
+		writer.WriteU64(0);
+		writer.WriteU64(0);
+		writer.Flush();
+		BinaryReader reader;
+		u64 committed = reader.Read7BitEncoded(); (void)committed;
+		UBA_ASSERT(committed <= capacity);
+		view.Init(allocatorHandle, capacity);
+		view.AddRequestedMemory(allocatorHandle, reader);
 	}
 
 	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)

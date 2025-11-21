@@ -60,6 +60,15 @@ namespace uba
 				return 1024 * 1024 * 1024;
 			return Super::FileTypeMaxSize(file, isSystemOrTempFile);
 		}
+		virtual u32 FileTypeCommitSize(StringView file) const
+		{
+			if (file.EndsWith(TCV(".pch")))
+				return 8 * 1024 * 1024;
+			if (file.EndsWith(TCV(".sarif")) || file.EndsWith(TCV(".json")) || file.EndsWith(TCV(".h")))
+				return 64 * 1024;
+			return Super::FileTypeCommitSize(file);
+		}
+
 		virtual bool IsThrowAway(StringView fileName, bool isRunningRemote) const override
 		{
 			return fileName.Contains(TCV("vctip_")) || Super::IsThrowAway(fileName, isRunningRemote);
@@ -103,12 +112,12 @@ namespace uba
 				;
 		}
 
-		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const override
+		virtual bool IsMaybeReadAfterWritten(const StringView& fileName) const override
 		{
-			return fileName.EndsWith(TCV(".dep.json"))
+			return !(fileName.EndsWith(TCV(".dep.json"))
 				|| fileName.EndsWith(TCV(".sarif"))
 				|| fileName.EndsWith(TCV(".exe"))
-				|| fileName.EndsWith(TCV(".dll"));
+				|| fileName.EndsWith(TCV(".dll")));
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
@@ -194,11 +203,12 @@ namespace uba
 			return Super::AllowStorageProxy(file);
 		}
 
-		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const override
+		virtual bool IsMaybeReadAfterWritten(const StringView& fileName) const override
 		{
-			return fileName.EndsWith(TCV(".pdb"))
+			return !(fileName.EndsWith(TCV(".pdb"))
 				|| fileName.EndsWith(TCV(".exe"))
-				|| fileName.EndsWith(TCV(".dll"));
+				//|| fileName.EndsWith(TCV(".exp"))  // This is used by clang
+				|| fileName.EndsWith(TCV(".dll")));
 		}
 
 		virtual bool CanDependOnCompressedFiles() override
@@ -342,9 +352,9 @@ namespace uba
 				|| (file.EndsWith(TCV(".rsp")) && !file.EndsWith(TCV("Shared.rsp")));
 		}
 
-		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const override
+		virtual bool IsMaybeReadAfterWritten(const StringView& fileName) const override
 		{
-			return fileName.EndsWith(TCV(".d")) || fileName.EndsWith(TCV(".d.tmp"));
+			return !(fileName.EndsWith(TCV(".d")) || fileName.EndsWith(TCV(".d.tmp")));
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const override

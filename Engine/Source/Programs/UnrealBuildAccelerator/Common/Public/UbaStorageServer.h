@@ -103,6 +103,7 @@ namespace uba
 			Atomic<u64> sendCasTime = 0;
 
 			FileHandle readFileHandle = InvalidFileHandle;
+			FileMappingHandle fileMappingHandle;
 			MappedView mappedView;
 			const u8* memoryBegin = nullptr;
 			const u8* memoryPos = nullptr;

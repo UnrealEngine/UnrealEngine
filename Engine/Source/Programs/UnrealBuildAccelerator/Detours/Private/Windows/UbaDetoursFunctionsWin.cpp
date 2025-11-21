@@ -59,6 +59,11 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 namespace uba
 {
 	extern HANDLE g_hostProcess;
+	SharedMemoryAllocatorHandle g_sharedMemoryAllocator;
+	u8* g_sharedMemory;
+
+	SharedMemoryHandle g_permanentFilesHandle;
+	u8* g_permanentFilesMemory;
 
 bool g_useMiMalloc;
 constexpr u64  g_pageSize = 64*1024;
@@ -300,8 +305,9 @@ MemoryFile::MemoryFile(u8* data, bool localOnly)
 {
 }
 
-MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, const tchar* fileName)
-:	isLocalOnly(localOnly)
+MemoryFile::MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_, u32 commitStepSize_, const tchar* fileName)
+:	commitStepSize(commitStepSize_)
+,	isLocalOnly(localOnly)
 ,	isThrowAway(isThrowAway_)
 {
 	if (!isThrowAway)
@@ -319,65 +325,11 @@ void MemoryFile::Reserve(u64 reserveSize_, const tchar* fileName)
 			FatalError(1354, L"VirtualAlloc failed trying to reserve %llu for %s. (Error code: %u)", reserveSize, fileName, GetLastError());
 		mappedSize = reserveSize;
 	}
-#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
-	else if (fileName && !g_runningRemote)
-	{
-		StringBuffer<> tempFileName;
-		tempFileName.Appendf(L"\\??\\").Append(fileName);
-		if (false)
-			tempFileName.Append(L".uba.tmp");
-
-		UNICODE_STRING us;
-		us.Length = USHORT(tempFileName.count*sizeof(tchar));
-		us.MaximumLength = us.Length;
-		us.Buffer = tempFileName.data;
-
-		SuppressDetourScope _;
-		{
-			TimerScope ts(g_kernelStats.createFile);
-			OBJECT_ATTRIBUTES oa;
-			InitializeObjectAttributes(&oa, &us, OBJ_CASE_INSENSITIVE, NULL, NULL);
-			IO_STATUS_BLOCK iosb;
-			ACCESS_MASK desiredAccess = GENERIC_READ | GENERIC_WRITE | DELETE | SYNCHRONIZE | FILE_WRITE_ATTRIBUTES;
-			ULONG shareAccess = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-			ULONG createOptions = FILE_SYNCHRONOUS_IO_NONALERT;// | FILE_DELETE_ON_CLOSE;
-			NTSTATUS status = ZwCreateFile(&mappingHandle.fh, desiredAccess, &oa, &iosb, 0, FILE_ATTRIBUTE_NORMAL, shareAccess, FILE_OVERWRITE_IF, createOptions, 0, 0);
-			if (status != STATUS_SUCCESS)
-				FatalError(1347, L"ZwCreateFile failed to create %s. (Error code: 0x%x)", us.Buffer, status);
-		}
-		FILE_DISPOSITION_INFO info;
-		info.DeleteFile = true;
-		if (!::SetFileInformationByHandle(mappingHandle.fh, FileDispositionInfo, &info, sizeof(info)))
-			FatalError(1347, L"SetFileInformationByHandle failed to set delete-on-close on %s. (Error code: 0x%x)", us.Buffer, GetLastError());
-		{
-			TimerScope ts(g_kernelStats.createFileMapping);
-			LARGE_INTEGER liMaxSize; liMaxSize.QuadPart = 2;
-			NTSTATUS status = ZwCreateSection(&mappingHandle.mh, SECTION_ALL_ACCESS, 0, &liMaxSize, PAGE_READWRITE, SEC_COMMIT, mappingHandle.fh);
-			if (status != STATUS_SUCCESS)
-				FatalError(1348, L"NtCreateSection failed to reserve %llu. (Error code: 0x%x)", reserveSize, status);
-		}
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		NTSTATUS status = ZwMapViewOfSection(mappingHandle.mh, NtCurrentProcess(), (void**)&baseAddress, 0, 0, NULL, &reserveSize, 2, MEM_RESERVE, PAGE_READWRITE);
-		if (status != STATUS_SUCCESS)
-			FatalError(1348, L"ZwMapViewOfSection failed trying to reserve %llu. (Error code: 0x%x)", reserveSize, status);
-		mappedSize = reserveSize;
-	}
-#endif
 	else
 	{
-		HANDLE handle;
-		{
-			mappedSize = 32 * 1024 * 1024;
-			TimerScope ts(g_kernelStats.createFileMapping);
-			handle = True_CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE | SEC_RESERVE, ToHigh(reserveSize), ToLow(reserveSize), NULL);
-			if (!handle)
-				FatalError(1348, L"CreateFileMappingW failed trying to reserve %llu for %s. (Error code: %u)", reserveSize, fileName, GetLastError());
-		}
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		baseAddress = (u8*)True_MapViewOfFile(handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
-		if (!baseAddress)
-			FatalError(1353, L"MapViewOfFile failed trying to map %llu for %s. ReservedSize: %llu (Error code: %u)", mappedSize, fileName, reserveSize, GetLastError());
-		mappingHandle = { 0, handle };
+		memoryHandle = Rpc_CreateSharedMemory(memoryView, g_sharedMemoryAllocator, reserveSize, 0, fileName);
+		mappedSize = reserveSize;
+		baseAddress = memoryView.GetMemory();
 	}
 }
 
@@ -389,15 +341,13 @@ void MemoryFile::Unreserve()
 	}
 	else
 	{
-		True_UnmapViewOfFile(baseAddress);
-		CloseHandle(mappingHandle.mh);
-		mappingHandle.mh = nullptr;
+		memoryView.Reset();
 	}
 	baseAddress = nullptr;
 	committedSize = 0;
 }
 
-void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite)
+void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite, const tchar* hint)
 {
 	u64 newPos = handle.pos + nNumberOfBytesToWrite;
 
@@ -424,59 +374,36 @@ void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 
 	if (committedSize >= size)
 		return;
+	if (size > reserveSize)
+		FatalError(1347, L"Reserved size of %ls is smaller than what is requested to be. ReserveSize: %llu Written: %llu Requested: %llu", HandleToName(handle), reserveSize, writtenSize, size);
+	/*
 	if (size > mappedSize)
 	{
-		bool shouldRemap = true;
-		if (size > reserveSize)
-		{
-			if (writtenSize == 0 && !isReported)
-			{
-				u64 newReserve = AlignUp(size, g_pageSize);
-				if (reserveSize)
-					Rpc_WriteLogf(L"TODO: RE-RESERVING MemoryFile. Initial reserve: %llu, New reserve: %llu. Please fix application rules", reserveSize, newReserve);
-				Unreserve();
-				Reserve(newReserve);
-				shouldRemap = false;
-			}
-			else
-				FatalError(1347, L"Reserved size of %ls is smaller than what is requested to be. ReserveSize: %llu Written: %llu Requested: %llu", HandleToName(handle), reserveSize, writtenSize, size);
-		}
-
 		if (shouldRemap)
-			Remap(handle, size);
+		{
+			memoryHandle = Rpc_CreateSharedMemory(memoryView, g_sharedMemoryAllocator, reserveSize, 0, TC(""));
+			mappedSize = reserveSize;
+			baseAddress = memoryView.GetMemory();
+		}
 	}
-
-#if UBA_ENABLE_ON_DISK_FILE_MAPPINGS
-	if (mappingHandle.fh)
-	{
-		if (!committedSize)
-			committedSize = size;
-		else
-			committedSize = Min(reserveSize, Max(size, committedSize * 2));
-		auto lg = ToLargeInteger(committedSize);
-		NtExtendSection(mappingHandle.mh, &lg);
-	}
-	else
-#endif
+	*/
 	{
 		u64 toCommit = Min(reserveSize, AlignUp(size - committedSize, g_pageSize));
-		if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
-			FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
-		if (g_allowDiscardVirtualMemory)
-			DiscardVirtualMemory(baseAddress + committedSize, toCommit);
+
+		if (!isLocalOnly)
+		{
+			toCommit = AlignUp(toCommit, u64(commitStepSize));
+			Rpc_CommitSharedMemory(memoryView, g_sharedMemoryAllocator, memoryHandle, toCommit);
+		}
+		else
+		{
+			if (!VirtualAlloc(baseAddress + committedSize, toCommit, MEM_COMMIT, PAGE_READWRITE))
+				FatalError(1347, L"Failed to ensure virtual memory for %ls trying to commit %llu at %llx. MappedSize: %llu, CommittedSize: %llu RequestedSize: %llu. (%u)", HandleToName(handle), toCommit, baseAddress + committedSize, mappedSize, committedSize, size, GetLastError());
+			if (g_allowDiscardVirtualMemory)
+				DiscardVirtualMemory(baseAddress + committedSize, toCommit);
+		}
 		committedSize += toCommit;
 	}
-}
-
-void MemoryFile::Remap(const DetouredHandle& handle, u64 size)
-{
-	UBA_ASSERT(!mappingHandle.fh);
-	True_UnmapViewOfFile(baseAddress);
-	mappedSize = Min(reserveSize, AlignUp(Max(size, mappedSize * 4), g_pageSize));
-	TimerScope ts(g_kernelStats.mapViewOfFile);
-	baseAddress = (u8*)True_MapViewOfFile(mappingHandle.mh, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, mappedSize);
-	if (!baseAddress)
-		FatalError(1347, L"MapViewOfFile failed trying to map %llu for %ls. ReservedSize: %llu (Error code: %u)", mappedSize, HandleToName(handle), reserveSize, GetLastError());
 }
 
 void ToInvestigate(const wchar_t* format, ...)
@@ -559,7 +486,8 @@ const wchar_t* HandleToName(HANDLE handle)
 }
 
 
-u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
+u64 FileTypeMaxSize(StringView file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
+u32 FileTypeCommitSize(StringView file) { return g_rules->FileTypeCommitSize(file); }
 
 bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr)
 {
@@ -575,35 +503,14 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 		numberOfBytesToMap = info.size;
 	}
 
-	u64 alignedOffsetStart = 0;
-	if (info.trueFileMapOffset)
-	{
-		offset += info.trueFileMapOffset;
-		u64 endOffset = offset + numberOfBytesToMap;
-		alignedOffsetStart = AlignUp(offset - (g_pageSize - 1), g_pageSize);
-		u64 alignedOffsetEnd = AlignUp(endOffset, g_pageSize);
-		u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), mapSize, baseAddress);
-		
-		// TODO: This is ugly.. but in some cases we have created virtual files pointing into segments of real file
-		// and real file size is not aligned to page size so we need to set map size to 0 to allow it to map up to size of file
-		if (!info.fileMapMem)
-			info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), 0, baseAddress);
-	}
-	else
-	{
-		UBA_ASSERTF(!info.freeFileMapOnClose, TC("File %s has been freed because of earlier close and is now reopened (%s)"), info.name, info.originalName);
-		TimerScope ts(g_kernelStats.mapViewOfFile);
-		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, 0, 0, numberOfBytesToMap, baseAddress);
-	}
+	offset += info.trueFileMapOffset;
+	u64 alignedOffsetStart = AlignUp(offset - (PageSize - 1), PageSize);
+	u64 mapSize = (offset - alignedOffsetStart) + numberOfBytesToMap;
 
-	if (info.fileMapMem == nullptr || (baseAddress && info.fileMapMem != baseAddress))
-	{
-		ToInvestigate(L"MapViewOfFileEx failed trying to map %llu bytes on address 0x%llx with offset %llu, using %llu with access %u (%u)", numberOfBytesToMap, u64(baseAddress), alignedOffsetStart, u64(info.trueFileMapHandle), info.fileMapViewDesiredAccess, GetLastError());
-		return false;
-	}
-	info.fileMapMem += (offset - alignedOffsetStart);
+	SharedMemoryView view;
+	Rpc_GetSharedMemory(view, g_sharedMemoryAllocator, g_sharedMemory, info.trueFileMapHandle, alignedOffsetStart, mapSize, info.originalName);
+
+	info.fileMapMem = view.DetachMemory() + (offset - alignedOffsetStart);
 	info.fileMapMemSize = info.size;
 
 	DEBUG_LOG_TRUE(L"INTERNAL MapViewOfFileEx", L"(%ls) (size: %llu) (%ls) -> 0x%llx", info.name, numberOfBytesToMap, info.originalName, uintptr_t(info.fileMapMem));
@@ -633,19 +540,17 @@ void CloseCaches()
 			DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls)", uintptr_t(info.fileMapMem), info.name, info.originalName);
 			True_UnmapViewOfFile(info.fileMapMem);
 		}
-		if (info.trueFileMapHandle != 0)
+		if (info.trueFileMapHandle.IsValid())
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", uintptr_t(info.trueFileMapHandle), info.name, info.originalName);
-			CloseHandle(info.trueFileMapHandle);
+			DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", info.trueFileMapHandle.ToU64(), info.name, info.originalName);
+
+			// TODO
+			//CloseHandle(info.trueFileMapHandle);
 		}
 
 		// Let them leak
 		if (info.memoryFile && !info.memoryFile->isLocalOnly)
-		{
-			UnmapViewOfFile(info.memoryFile->baseAddress);
-			CloseHandle(info.memoryFile->mappingHandle.mh);
-			CloseHandle(info.memoryFile->mappingHandle.fh);
-		}
+			info.memoryFile->memoryView.Reset();
 		//if (info.memoryFile && info.memoryFile != &g_emptyMemoryFile)
 		//	delete info.memoryFile;
 	}
@@ -1071,6 +976,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	StringBuffer<512> applicationBuffer;
 	StringBuffer<512> workingDirBuffer;
 
+	HANDLE sharedMemoryAllocatorHandle;
+	SharedMemoryHandle permanentFilesHandle;
 	HANDLE directoryTableHandle;
 	u32 directoryTableSize;
 	u32 directoryTableCount;
@@ -1089,6 +996,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		reader.ReadString(applicationBuffer);
 		reader.ReadString(workingDirBuffer);
 
+		sharedMemoryAllocatorHandle = (HANDLE)reader.ReadU64();
+		permanentFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
 		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
 		directoryTableSize = reader.ReadU32();
 		directoryTableCount = reader.ReadU32();
@@ -1130,6 +1039,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	#endif
 
+	if (!True_DuplicateHandle(g_hostProcess, sharedMemoryAllocatorHandle, GetCurrentProcess(), &g_sharedMemoryAllocator.mh, 0, FALSE, DUPLICATE_SAME_ACCESS))
+		UBA_ASSERTF(false, L"Failed to duplicate filetable handle (%u)", GetLastError());
+
 	if (!True_DuplicateHandle(g_hostProcess, mappedFileTableHandle, GetCurrentProcess(), &mappedFileTableHandle, 0, FALSE, DUPLICATE_SAME_ACCESS))
 		UBA_ASSERTF(false, L"Failed to duplicate filetable handle (%u)", GetLastError());
 
@@ -1156,6 +1068,14 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	{
 		TimerScope ts2(g_stats.dirTable);
 		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize);
+	}
+
+	if (permanentFilesHandle.IsValid())
+	{
+		SharedMemoryView permanentFilesView;
+		Rpc_GetSharedMemory(permanentFilesView, g_sharedMemoryAllocator, nullptr, permanentFilesHandle, 0, 0, TC("PermanentFiles"));
+		g_permanentFilesHandle = permanentFilesHandle;
+		g_permanentFilesMemory = permanentFilesView.DetachMemory();
 	}
 
 	if (g_isChild)

@@ -3,17 +3,11 @@
 #include "UbaFileMapping.h"
 #include "UbaBottleneck.h"
 #include "UbaDirectoryIterator.h"
-#include "UbaFile.h"
-#include "UbaPlatform.h"
 #include "UbaProcessStats.h"
-#include "UbaTimer.h"
-#include "UbaWorkManager.h"
 
 #if !PLATFORM_WINDOWS
 #include <sys/file.h>
 #endif
-
-#define UBA_DEBUG_FILE_MAPPING 0
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -371,7 +365,7 @@ namespace uba
 		if (h.uid == ~u64(0))
 			return true;
 		if (close(h.shmFd) != 0)
-			UBA_ASSERT(false);
+			UBA_ASSERTF(false, "Failed to close file mapping (%s)", strerror(errno));
 
 		StringBuffer<64> uidName;
 		GetMappingHandleName(uidName, h.uid);
@@ -460,448 +454,30 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	FileMappingBuffer::FileMappingBuffer(Logger& logger, WorkManager* workManager)
-	:	m_logger(logger)
-	,	m_workManager(workManager)
-	{
-		m_pageSize = 64*1024;
-	}
-
-	FileMappingBuffer::~FileMappingBuffer()
-	{
-		CloseMappingStorage(m_storage[MappedView_Transient]);
-		CloseMappingStorage(m_storage[MappedView_Persistent]);
-	}
-
-	u64 FileMappingBuffer::GetFileMappingCapacity()
-	{
-		return (IsWindows ? 32ull : 8ull) * 1024 * 1024 * 1024; // Linux can't have larger than 8gb
-	}
-
-	bool FileMappingBuffer::AddTransient(const tchar* name, bool keepMapped)
-	{
-		MappingStorage& storage = m_storage[MappedView_Transient];
-		File** prev = &storage.availableFile;
-		for (u32 i = 0; i != sizeof_array(storage.files); ++i)
-		{
-			File& file = storage.files[i];
-			file.name = name;
-			file.keepMapped = keepMapped;
-			*prev = &file;
-			prev = &file.next;
-		}
-		storage.fileCount = sizeof_array(storage.files);
-		return true;
-	}
-
-	bool FileMappingBuffer::AddPersistent(const tchar* name, FileHandle fileHandle, u64 size, u64 capacity)
-	{
-		FileMappingHandle sparseMemoryHandle = uba::CreateFileMappingW(m_logger, fileHandle, PAGE_READWRITE, capacity, name);
-		if (!sparseMemoryHandle.IsValid())
-		{
-			m_logger.Error(TC("Failed to create file mapping (%s)"), LastErrorToText().data);
-			return false;
-		}
-
-		MappingStorage& storage = m_storage[MappedView_Persistent];
-		File& f = storage.files[storage.fileCount++];
-		f.name = name;
-		f.file = fileHandle;
-		f.handle = sparseMemoryHandle;
-		f.size = size;
-		f.capacity = capacity;
-
-		PushFile(storage, &f);
-		return true;
-	}
-
-	void FileMappingBuffer::CloseDatabase()
-	{
-		CloseMappingStorage(m_storage[MappedView_Persistent]);
-	}
-
-	MappedView FileMappingBuffer::AllocAndMapView(FileMappingType type, u64 size, u64 alignment, const tchar* hint, bool allowShrink, bool isIndependent)
-	{
-		if (isIndependent)
-		{
-			UBA_ASSERT(!allowShrink);
-			FileMappingHandle mapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE, size, nullptr, hint);
-			if (!mapping.IsValid())
-				return {};
-			u8* memory = MapViewOfFile(m_logger, mapping, FILE_MAP_WRITE, 0, size, true);
-			if (!memory)
-			{
-				CloseFileMapping(m_logger, mapping, hint);
-				return {};
-			}
-			MappedView res;
-			res.handle = mapping;
-			res.memory = memory;
-			res.size = size;
-			res.isIndependent = true;
-			return res;
-		}
-
-		MappingStorage& storage = m_storage[type];
-		File* file = PopFile(storage, size, alignment);
-		if (!file)
-			return {};
-
-		if (allowShrink)
-			return AllocAndMapViewNoLock(*file, size, alignment, hint);
-
-		MappedView res = AllocAndMapViewNoLock(*file, size, alignment, hint);
-
-		PushFile(storage, file);
-		return res;
-	}
-
-	MappedView FileMappingBuffer::AllocAndMapViewNoLock(File& f, u64 size, u64 alignment, const tchar* hint)
-	{
-		MappedView res;
-
-		u64 offset = AlignUp(f.size, alignment);
-		u64 alignedOffsetStart = AlignUp(offset - (m_pageSize - 1), m_pageSize);
-
-		u64 newOffset = offset + size;
-		u64 alignedOffsetEnd = AlignUp(newOffset, m_pageSize);
-		
-		if (alignedOffsetEnd > f.capacity)
-		{
-			m_logger.Error(TC("%s - AllocAndMapView has reached max capacity %llu trying to allocate %llu for %s"), f.name, f.capacity, size, hint);
-			return res;
-		}
-
-		u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-		u8* data;
-		if (f.mappedMemory)
-		{
-			data = f.mappedMemory + alignedOffsetStart;
-		}
-		else
-		{
-			data = MapViewOfFile(m_logger, f.handle, FILE_MAP_WRITE, alignedOffsetStart, mapSize);
-			if (!data)
-			{
-				m_logger.Error(TC("%s - AllocAndMapView failed to map view of file for %s with size %llu and offset %llu (%s)"), f.name, hint, size, alignment, LastErrorToText().data);
-				return res;
-			}
-		}
-
-		u64 committedBefore = AlignUp(offset, m_pageSize);
-		u64 committedAfter = AlignUp(newOffset, m_pageSize);
-
-		if (f.commitOnAlloc && committedBefore != committedAfter)
-		{
-			u64 commitStart = committedBefore - alignedOffsetStart;
-			u64 commitSize = committedAfter - committedBefore;
-			if (!MapViewCommit(m_logger, data + commitStart, commitSize, true))
-			{
-				UnmapViewOfFile(m_logger, data, mapSize, hint);
-				m_logger.Error(TC("%s - Failed to allocate/map %s for %s (%s)"), f.name, BytesToText(commitSize).str, hint, LastErrorToText().data);
-				return res;
-			}
-
-			PrefetchVirtualMemory(data + commitStart, commitSize);
-		}
-
-		f.size = newOffset;
-		//++f.activeMapCount;
-
-		res.handle = f.handle;
-		res.offset = offset;
-		res.size = size;
-		res.memory = data + (offset - alignedOffsetStart);
-		return res;
-	}
-
-	FileMappingBuffer::File& FileMappingBuffer::GetFile(FileMappingHandle handle, u8& outStorageIndex)
-	{
-		for (u8 storageI = 0; storageI != 2; ++storageI)
-		{
-			MappingStorage& storage = m_storage[storageI];
-			for (u32 i = 0; i != storage.fileCount; ++i)
-				if (storage.files[i].handle == handle)
-				{
-					outStorageIndex = storageI;
-					return storage.files[i];
-				}
-		}
-		UBA_ASSERT(false);
-		static FileMappingBuffer::File error;
-		return error;
-	}
-
-	FileMappingBuffer::File* FileMappingBuffer::PopFile(MappingStorage& storage, u64 size, u64 alignment)
-	{
-		while (true)
-		{
-			SCOPED_FUTEX(storage.availableFilesLock, lock);
-			File* file = storage.availableFile;
-			if (!file)
-			{
-				if (storage.fullFileCount == storage.fileCount)
-				{
-					m_logger.Error(TC("All files are full!"));
-					return nullptr;
-				}
-				lock.Leave();
-				storage.availableFilesEvent.IsSet();
-				continue;
-			}
-			storage.availableFile = file->next;
-			lock.Leave();
-
-			if (!file->handle.IsValid())
-			{
-				UBA_ASSERT(&storage == &m_storage[MappedView_Transient]);
-				u64 capacity = GetFileMappingCapacity();
-				file->handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE | SEC_RESERVE, capacity, nullptr, TC("FileMappingBuffer"));
-				if (!file->handle.IsValid())
-				{
-					m_logger.Error(TC("%s - Failed to create memory map (%s)"), file->name, LastErrorToText().data);
-					return nullptr;
-				}
-				file->commitOnAlloc = true;
-				file->capacity = capacity;
-
-				if (file->keepMapped)
-					file->mappedMemory = MapViewOfFile(m_logger, file->handle, FILE_MAP_WRITE, 0, capacity);
-
-			}
-			else
-			{
-				u64 newSize = AlignUp(file->size, alignment) + size;
-				if (newSize > file->capacity)
-				{
-					lock.Enter();
-					++storage.fullFileCount; // We will never add this file back to the available file list
-					continue;
-				}
-			}
-			return file;
-		}
-		return nullptr;
-	}
-
-	void FileMappingBuffer::PushFile(MappingStorage& storage, File* file)
-	{
-		SCOPED_FUTEX(storage.availableFilesLock, lock);
-		file->next = storage.availableFile;
-		storage.availableFile = file;
-		storage.availableFilesEvent.Set();
-	}
-
-	void FileMappingBuffer::CloseMappingStorage(MappingStorage& storage)
-	{
-		SCOPED_FUTEX(storage.availableFilesLock, lock);
-		u32 filesTaken = storage.fullFileCount;
-		while (true)
-		{
-			while (storage.availableFile)
-			{
-				storage.availableFile = storage.availableFile->next;
-				++filesTaken;
-			}
-			lock.Leave();
-			if (filesTaken == storage.fileCount)
-				break;
-			storage.availableFilesEvent.IsSet();
-			lock.Enter();
-		}
-
-		for (u32 i=0; i!=storage.fileCount; ++i)
-		{
-			File& file = storage.files[i];
-			if (file.mappedMemory)
-			{
-				UnmapViewOfFile(m_logger, file.mappedMemory, file.capacity, TC("FileMappingBuffer"));
-				file.mappedMemory = nullptr;
-			}
-			//UBA_ASSERT(!file.activeMapCount);
-			CloseFileMapping(m_logger, file.handle, TC("FileMappingBuffer"));
-			CloseFile(nullptr, file.file);
-		}
-		storage.fileCount = 0;
-		storage.availableFile = nullptr;
-	}
-
-	MappedView FileMappingBuffer::MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent)
-	{
-		return MapView(handle, offset, size, hint, isIndependent, FILE_MAP_READ);
-	}
-
-	MappedView FileMappingBuffer::MapViewWrite(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent)
-	{
-		return MapView(handle, offset, size, hint, isIndependent, FILE_MAP_WRITE);
-	}
-
-	MappedView FileMappingBuffer::MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent, u32 desiredAccess)
-	{
-		UBA_ASSERT(handle.IsValid());// && (handle == m_files[0].handle || handle == m_files[1].handle));
-
-		MappedView res;
-
-		if (isIndependent)
-		{
-			u8* data = MapViewOfFile(m_logger, handle, desiredAccess, offset, size);
-			if (!data)
-				return {};
-			res.handle = handle;
-			res.offset = offset;
-			res.size = size;
-			res.memory = data;
-			res.isIndependent = true;
-			return res;
-		}
-
-		u8 storageIndex = 255;
-		File& file = GetFile(handle, storageIndex);
-
-		u64 alignedOffsetStart = 0;
-
-		u8* data;
-		if (file.mappedMemory)
-		{
-			data = file.mappedMemory;
-		}
-		else
-		{
-			alignedOffsetStart = AlignUp(offset - (m_pageSize - 1), m_pageSize);
-			u64 newOffset = offset + size;
-			u64 alignedOffsetEnd = AlignUp(newOffset, m_pageSize);
-			data = MapViewOfFile(m_logger, handle, desiredAccess, alignedOffsetStart, alignedOffsetEnd - alignedOffsetStart);
-			if (!data)
-			{
-				m_logger.Error(TC("%s - MapView failed to map view of file for %s with size %llu and offset %llu (%s)"), file.name, hint, size, offset, LastErrorToText().data);
-				return res;
-			}
-		}
-
-		//++file.activeMapCount;
-
-		res.handle = handle;
-		res.offset = offset;
-		res.size = size;
-		res.memory = data + (offset - alignedOffsetStart);
-		return res;
-	}
-
-	MappedView FileMappingBuffer::MapView(const StringView& str, u64 size, const tchar* hint)
-	{
-#if PLATFORM_WINDOWS
-		const tchar* handleStr = str.data + 1;
-		const tchar* handleStrEnd = TStrchr(handleStr, '-');
-		u64 mappingOffset = 0;
-		if (handleStrEnd)
-		{
-			const tchar* mappingOffsetStr = handleStrEnd + 1;
-			mappingOffset = StringToValueBase62(mappingOffsetStr, wcslen(mappingOffsetStr));
-		}
-		else
-			handleStrEnd = handleStr + wcslen(handleStr);
-
-		FileMappingHandle h = FileMappingHandle::FromU64(StringToValueBase62(handleStr, handleStrEnd - handleStr));
-		
-		return MapView(h, mappingOffset, size, hint);
-#else
-		return {};
-#endif
-	}
-
-	void FileMappingBuffer::UnmapView(MappedView view, const tchar* hint_, u64 newSize, bool allowDeferredUnmap)
-	{
-		if (!view.handle.IsValid())
-			return;
-
-		auto unmap = [=, this](const tchar* hint)
-			{
-				if (view.isIndependent)
-				{
-					if (!UnmapViewOfFile(m_logger, view.memory, view.size, hint))
-						m_logger.Error(TC("Failed to unmap view on address %llx (offset %llu) - %s (%s)"), u64(view.memory), view.offset, hint, LastErrorToText().data);
-					return;
-				}
-
-				u8 storageIndex = 255;
-				File& file = GetFile(view.handle, storageIndex);
-
-				u64 alignedOffsetStart = AlignUp(view.offset - (m_pageSize - 1), m_pageSize);
-				u64 alignedOffsetEnd = AlignUp(view.offset + view.size, m_pageSize);
-
-				u8* memory = view.memory - (view.offset - alignedOffsetStart);
-				u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
-				if (!file.mappedMemory)
-					if (!UnmapViewOfFile(m_logger, memory, mapSize, hint))
-						m_logger.Error(TC("%s - Failed to unmap view on address %llx (offset %llu) - %s (%s)"), file.name, u64(memory), view.offset, hint, LastErrorToText().data);
-
-				if (newSize != InvalidValue)
-				{
-					if (newSize != view.size)
-					{
-						UBA_ASSERT(!file.commitOnAlloc);
-						UBA_ASSERTF(newSize < view.size, TC("%s - Reserved too little memory. Reserved %llu, needed %llu for %s"), file.name, view.size, newSize, hint);
-						file.size -= view.size - newSize;
-					}
-
-					MappingStorage& storage = m_storage[storageIndex];
-					PushFile(storage, &file);
-				}
-
-				//--file.activeMapCount;
-			};
-
-		#if UBA_DEBUG_FILE_MAPPING
-		allowDeferredUnmap = false;
-		#endif
-
-		if (allowDeferredUnmap && m_workManager && newSize == InvalidValue)
-			m_workManager->AddWork([=, h = TString(hint_)](const WorkContext&) { unmap(h.c_str()); }, 1, TC("UnmapView"));
-		else
-			unmap(hint_);
-	}
-
-	void FileMappingBuffer::GetSizeAndCount(FileMappingType type, u64& outSize, u32& outCount)
-	{
-		MappingStorage& storage = m_storage[type];
-		outSize = 0;
-		outCount = 0;
-		for (u32 i = 0; i != storage.fileCount; ++i)
-		{
-			if (storage.files[i].handle.IsValid())
-				++outCount;
-			outSize += storage.files[i].size;
-		}
-	}
-
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	FileMappingAllocator::FileMappingAllocator(Logger& logger, const tchar* name)
+	FixedSizeFileMappingAllocator::FixedSizeFileMappingAllocator(Logger& logger, const tchar* name)
 	:	m_logger(logger)
 	,	m_name(name)
 	{
 	}
 
-	FileMappingAllocator::~FileMappingAllocator()
+	FixedSizeFileMappingAllocator::~FixedSizeFileMappingAllocator()
 	{
 		if (m_mappingHandle.IsValid())
-			CloseFileMapping(m_logger, m_mappingHandle, TC("FileMappingAllocator"));
+			CloseFileMapping(m_logger, m_mappingHandle, TC("FixedSizeFileMappingAllocator"));
 	}
 
-	bool FileMappingAllocator::Init(u64 blockSize, u64 capacity)
+	bool FixedSizeFileMappingAllocator::Init(u64 blockSize, u64 capacity)
 	{
-		m_mappingHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, capacity, nullptr, TC("FileMappingAllocator"));
+		m_mappingHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, capacity, nullptr, TC("FixedSizeFileMappingAllocator"));
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("%s - Failed to create memory map with capacity %llu (%s)"), m_name, capacity, LastErrorToText().data);
 
 		m_blockSize = blockSize;
-		m_pageSize = 64*1024;
 		m_capacity = capacity;
 		return true;
 	}
 
-	FileMappingAllocator::Allocation FileMappingAllocator::Alloc(const tchar* hint)
+	FileMappingAllocation FixedSizeFileMappingAllocator::Alloc(const tchar* hint)
 	{
 		SCOPED_FUTEX(m_mappingLock, lock);
 
@@ -944,7 +520,7 @@ namespace uba
 		return {m_mappingHandle, offset, data};
 	}
 
-	void FileMappingAllocator::Free(Allocation allocation)
+	void FixedSizeFileMappingAllocator::Free(FileMappingAllocation allocation)
 	{
 		UBA_ASSERT(allocation.handle == m_mappingHandle);
 		if (!UnmapViewOfFile(m_logger, allocation.memory, m_blockSize, m_name, true))
@@ -953,4 +529,6 @@ namespace uba
 		SCOPED_FUTEX(m_mappingLock, lock);
 		m_availableBlocks.insert(index);
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

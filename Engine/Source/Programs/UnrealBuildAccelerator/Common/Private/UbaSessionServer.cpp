@@ -261,6 +261,8 @@ namespace uba
 
 		if (m_trace.IsWriting())
 		{
+			m_sharedMemory.TraceStats(m_trace, 30);
+
 			m_trace.WriteSessionSummary([&](Logger& logger)
 				{
 					PrintSummary(logger);
@@ -2302,6 +2304,21 @@ namespace uba
 		}
 
 		m_trace.SessionUpdate(0, serverConnectionCount, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);
+
+#if 0
+		m_sharedMemory.TraceStats(m_trace, 30);
+
+		m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
+
+		m_trace.StatusUpdate(40, 1, TCV("Independents"), LogEntryType_Info);
+		StringBuffer<> str;
+		u64 created = m_independentMappingCreated;
+		u64 count = m_independentMappingActive;
+		str.Appendf(TC("Active: %llu, Created: %llu"), count, created);
+		m_trace.StatusUpdate(40, 7, str, LogEntryType_Info);
+
+		m_storage.TraceUpdate(m_trace, 300);
+#endif
 	}
 
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)
@@ -2388,7 +2405,7 @@ namespace uba
 
 	bool SessionServer::HandleDebugFileNotFoundError(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-#if PLATFORM_WINDOWS
+#if 0//PLATFORM_WINDOWS
 		StringBuffer<> errorPath;
 		reader.ReadString(errorPath);
 		StringBuffer<> workDir;

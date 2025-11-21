@@ -150,7 +150,7 @@ namespace uba
 	:	m_session(session)
 	,	m_parentProcess(parent)
 	,	m_id(id)
-	,	m_comMemory(detourEnabled ? m_session.m_processCommunicationAllocator.Alloc(TC("")) : FileMappingAllocator::Allocation())
+	,	m_comMemory(detourEnabled ? m_session.m_processCommunicationAllocator.Alloc(TC("")) : FileMappingAllocation())
 		#if !PLATFORM_WINDOWS
 	,	m_cancelEvent(CreateSharedEvent(m_comMemory.memory, 0))
 	,	m_writeEvent(CreateSharedEvent(m_comMemory.memory, 1))
@@ -206,8 +206,8 @@ namespace uba
 		if (!m_parentProcess)
 		{
 			for (auto& pair : m_shared.writtenFiles)
-				if (pair.second.mappingHandle.IsValid())
-					CloseFileMapping(m_session.m_logger, pair.second.mappingHandle, pair.second.name.c_str());
+				if (pair.second.memoryHandle.IsValid())
+					m_session.m_sharedMemory.CloseHandle(m_session.m_logger, pair.second.memoryHandle, pair.second.name.c_str());
 			delete &m_shared;
 		}
 	}
@@ -722,6 +722,13 @@ namespace uba
 
 		CallExitedFunc();
 
+		if (!m_parentProcess)
+		{
+			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
+				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
+			m_shared.sharedMemoryHandles.clear();
+		}
+
 		UBA_ASSERT(m_refCount);
 
 		if (m_processStats.exitTime)
@@ -902,6 +909,8 @@ namespace uba
 		writer.WriteBool(m_parentProcess != nullptr);
 		writer.WriteString(m_startInfo.application);
 		writer.WriteString(m_startInfo.workingDir);
+		writer.WriteU64(response.sharedMemoryAllocatorHandle.ToU64());
+		writer.WriteU64(response.permanentFilesHandle.ToU64());
 		writer.WriteU64(response.directoryTableHandle);
 		writer.WriteU32(response.directoryTableSize);
 		writer.WriteU32(response.directoryTableCount);
@@ -976,8 +985,8 @@ namespace uba
 		msg.attributes = DefaultAttributes(); // reader.ReadFileAttributes(); TODO
 		msg.deleteOnClose = reader.ReadBool();
 		msg.success = reader.ReadBool();
-		msg.mappingHandle = FileMappingHandle::FromU64(reader.ReadU64());
-		msg.mappingWritten = reader.ReadU64();
+		msg.memoryHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
+		msg.memoryWritten = reader.ReadU64();
 		msg.newNameKey = reader.ReadStringKey();
 		if (msg.newNameKey != StringKeyZero)
 			reader.ReadString(msg.newName);
@@ -1143,8 +1152,8 @@ namespace uba
 			}
 
 			u64 fileSize;
-			if (wf.mappingHandle.IsValid())
-				fileSize = wf.mappingWritten;
+			if (wf.memoryHandle.IsValid())
+				fileSize = wf.memoryWritten;
 			else if (!FileExists(m_session.m_logger, wf.backedName.c_str(), &fileSize))
 				continue;
 			else if (wf.name == wf.backedName)
@@ -1189,7 +1198,7 @@ namespace uba
 			w->WriteBool(isInTemp);
 			w->WriteString(fileName);
 			w->WriteString(wf.backedName);
-			w->Write7BitEncoded(wf.mappingHandle.ToU64());
+			w->Write7BitEncoded(wf.memoryHandle.ToU64());
 			w->Write7BitEncoded(fileSize);
 			++count;
 		}
@@ -1544,6 +1553,43 @@ namespace uba
 		return true;
 	}
 
+	bool ProcessImpl::HandleCreateSharedMemory(BinaryReader& reader, BinaryWriter& writer)
+	{
+		u64 initialSize = reader.ReadU64();
+		StringBuffer<> hint;
+		reader.ReadString(hint);
+		SharedMemoryHandle h = m_session.m_sharedMemory.CreateHandle(m_session.m_logger, hint.data);
+		writer.Write7BitEncoded(h.ToU64());
+		if (initialSize)
+			m_session.m_sharedMemory.ExtendMemory(writer, h, initialSize);
+
+		SCOPED_FUTEX(m_shared.writtenFilesLock, lock);
+		m_shared.sharedMemoryHandles.insert(h);
+		return true;
+	}
+
+	bool ProcessImpl::HandleCommitSharedMemory(BinaryReader& reader, BinaryWriter& writer)
+	{
+		SharedMemoryHandle h = SharedMemoryHandle::FromU64(reader.ReadU64());
+		u64 size = reader.ReadU64();
+		m_session.m_sharedMemory.ExtendMemory(writer, h, size);
+		return true;
+	}
+
+	bool ProcessImpl::HandleGetSharedMemory(BinaryReader& reader, BinaryWriter& writer)
+	{
+		SharedMemoryHandle h = SharedMemoryHandle::FromU64(reader.ReadU64());
+		u64 offset = reader.ReadU64();
+		u64 size = reader.ReadU64();
+		if (!size)
+		{
+			size = m_session.m_sharedMemory.GetCommitted(h);
+			writer.Write7BitEncoded(size);
+		}
+		m_session.m_sharedMemory.WriteViewSlices(writer, h, offset, size);
+		return true;
+	}
+
 	bool ProcessImpl::WriteFilesToDisk(bool isExiting)
 	{
 		Vector<WrittenFile*> files;
@@ -1556,7 +1602,7 @@ namespace uba
 			if (m_parentProcess)
 				continue;
 			kv.second.owner = nullptr;
-			if (kv.second.mappingHandle.IsValid())
+			if (kv.second.memoryHandle.IsValid())
 				files.push_back(&kv.second);
 		}
 
@@ -2455,6 +2501,6 @@ namespace uba
 
 	bool ProcessImpl::IsCalledFromThis() const
 	{
-		return m_messageThread->IsInside();
+		return m_messageThread && m_messageThread->IsInside();
 	}
 }
