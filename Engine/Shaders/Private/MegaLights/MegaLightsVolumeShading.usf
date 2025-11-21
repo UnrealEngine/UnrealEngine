@@ -3,6 +3,7 @@
 #include "../Common.ush"
 #include "../SHCommon.ush"
 #include "../BlueNoise.ush"
+#include "../ComputeShaderUtils.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
@@ -25,6 +26,11 @@ RWTexture3D<float3> RWVolumeResolvedLighting;
 float VolumeMaxShadingWeight;
 uint DebugLightId;
 uint ShadingPassIndex;
+
+#if INDIRECT_VOXEL_DISPATCH
+StructuredBuffer<uint> VoxelAllocator;
+StructuredBuffer<uint> VoxelData;
+#endif
 
 void LoadPackedLightSamples(inout uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], int3 DownsampledVolumeCoord)
 {
@@ -94,11 +100,21 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], ui
  */
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, THREADGROUP_SIZE)]
 void VolumeShadeLightSamplesCS(
+	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupId : SV_GroupID,
-	uint3 GroupThreadId : SV_GroupThreadID,
-	uint3 DispatchThreadId : SV_DispatchThreadID)
+	uint GroupIndex : SV_GroupIndex)
 {
+#if INDIRECT_VOXEL_DISPATCH
+	const uint VoxelIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE * THREADGROUP_SIZE * THREADGROUP_SIZE);
+	if (VoxelIndex >= VoxelAllocator[0])
+	{
+		return;
+	}
+	const uint PackedVolumeCoord = VoxelData[VoxelIndex];
+	uint3 VolumeCoord = uint3(PackedVolumeCoord & 0x3FF, (PackedVolumeCoord >> 10) & 0x3FF, (PackedVolumeCoord >> 20) & 0x3FF);
+#else
 	uint3 VolumeCoord = DispatchThreadId.xyz;
+#endif
 	if (all(VolumeCoord < VolumeViewSize))
 	{
 		FShaderPrintContext DebugContext = InitVolumeDebugContext(VolumeCoord, /*bDownsampled*/ false, float2(0.5, 0.05));
