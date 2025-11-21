@@ -428,7 +428,8 @@ bool FDesktopPlatformMac::FileDialogShared(bool bSave, const void* ParentWindowH
 
 			if ([AllowedFileTypes count] == 1)
 			{
-				[AllowedFileTypes addObject:@""];
+				// Duplicate the type for the description
+				[AllowedFileTypes addObject:AllowedFileTypes[0]];
 			}
 			
 			[AccessoryView AddAllowedFileTypes:AllowedFileTypes];

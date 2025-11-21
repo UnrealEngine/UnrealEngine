@@ -568,7 +568,7 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName 
 				NSLOCTEXT("UnrealEd", "PreviewJson", "Preview Json").ToString(),
 				DefaultLocation,
 				TEXT(""),
-				TEXT("*.json"),
+				TEXT("json (*.json)|*.json"),
 				EFileDialogFlags::None,
 				OpenedFiles
 			);
