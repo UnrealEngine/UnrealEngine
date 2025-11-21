@@ -62,6 +62,7 @@ void UPCGEditorGraph::InitFromNodeGraph(UPCGGraph* InPCGGraph)
 	PCGGraph = InPCGGraph;
 
 	PCGGraph->OnGraphParametersChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphUserParametersChanged);
+	PCGGraph->OnGraphChangedDelegate.AddUObject(this, &UPCGEditorGraph::OnGraphChanged);
 
 	ReconstructGraph();
 }
@@ -150,16 +151,17 @@ void UPCGEditorGraph::BeginDestroy()
 	Super::BeginDestroy();
 
 	OnClose();
+
+	if (PCGGraph)
+	{
+		PCGGraph->OnGraphChangedDelegate.RemoveAll(this);
+		PCGGraph->OnGraphParametersChangedDelegate.RemoveAll(this);
+	}
 }
 
 void UPCGEditorGraph::OnClose()
 {
 	ReplicateExtraNodes();
-
-	if (PCGGraph)
-	{
-		PCGGraph->OnGraphParametersChangedDelegate.RemoveAll(this);
-	}
 }
 
 void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCreateInbound, bool bCreateOutbound)
@@ -393,6 +395,15 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 				}
 			}
 		}
+	}
+}
+
+void UPCGEditorGraph::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
+{
+	if (!!(ChangeType & EPCGChangeType::ExternalModification))
+	{
+		//Changes caused by external tools: Editor graph should be reconstructed.
+		ReconstructGraph();
 	}
 }
 
