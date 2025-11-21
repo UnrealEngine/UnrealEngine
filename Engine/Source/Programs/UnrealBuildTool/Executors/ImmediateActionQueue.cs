@@ -254,12 +254,11 @@ namespace UnrealBuildTool
 		/// Construct a new instance of the action queue
 		/// </summary>
 		/// <param name="actions">Collection of actions</param>
-		/// <param name="maxActionArtifactCacheTasks">Max number of concurrent artifact cache tasks</param>
 		/// <param name="progressWriterText">Text to be displayed with the progress writer</param>
 		/// <param name="writeToolOutput">Action to invoke when writing tool output</param>
 		/// <param name="flushToolOutput">Action to invoke when flushing tool output</param>
 		/// <param name="logger">Logging interface</param>
-		public ImmediateActionQueue(IEnumerable<LinkedAction> actions, int maxActionArtifactCacheTasks, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
+		public ImmediateActionQueue(IEnumerable<LinkedAction> actions, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
 		:	base(actions.Count(), progressWriterText, writeToolOutput, flushToolOutput, logger)
 		{
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
