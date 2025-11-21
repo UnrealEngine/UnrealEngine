@@ -173,7 +173,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
 			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Warning, TEXT("%s"), *LoadError.ToString());
-			return -1;
+			return 0;
 		}
 	}
 

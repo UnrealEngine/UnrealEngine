@@ -196,7 +196,7 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 					("error", *LoadError.ToString()),
 					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 				);
-				return -1;
+				return 0;
 			}
 		}
 
@@ -227,7 +227,7 @@ int32 UInternationalizationExportCommandlet::Main(const FString& Params)
 					("error", *LoadError.ToString()),
 					("id", InternationalizationExportCommandlet::LocalizationLogIdentifier)
 				);
-				return -1;
+				return 0;
 			}
 		}
 
