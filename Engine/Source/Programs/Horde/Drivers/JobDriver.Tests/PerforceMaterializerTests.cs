@@ -74,11 +74,11 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
 		
 		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
+		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(7, state!.Changelist);
+		Assert.AreEqual(9, state!.Changelist);
 	}
 	
 	[TestMethod]
@@ -106,7 +106,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(7, state!.Changelist);
+		Assert.AreEqual(9, state!.Changelist);
 	}
 	
 	[TestMethod]
@@ -116,7 +116,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		
 		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
 		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
+		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
@@ -211,8 +211,10 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	[TestMethod]
 	public async Task TestAllStatesAsync()
 	{
-		StreamState[] mainState = [Main(2), Main(4), Main(5), Main(7), Main(7, 8)];
-		StreamState[] releaseStates = [Release(10), Release(11)];
+		StreamState[] mainState = [Main(2), Main(4), Main(5), Main(7), Main(7, 8), Main(9)];
+		StreamState[] releaseStates = [Release(11), Release(12)];
+		mainState = mainState.Select(x => x with { RemoveUntracked = false }).ToArray();
+		releaseStates = releaseStates.Select(x => x with { RemoveUntracked = false }).ToArray();
 		
 		StreamState?[] localStates = [null, ..mainState, ..releaseStates];
 		StreamState[] targetStates = [..mainState, ..releaseStates];
@@ -233,9 +235,9 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		}
 	}
 
-	private StreamState Main(int cl, int shelvedCl = 0) => new (Fixture.StreamFooMain, cl, shelvedCl);
-	private StreamState Release(int cl, int shelvedCl = 0) => new (Fixture.StreamFooRelease, cl, shelvedCl);
-	private record StreamState(StreamFixture Stream, int Cl, int ShelvedCl = 0)
+	private StreamState Main(int cl, int shelvedCl = -1) => new (Fixture.StreamFooMain, cl, shelvedCl);
+	private StreamState Release(int cl, int shelvedCl = -1) => new (Fixture.StreamFooRelease, cl, shelvedCl);
+	private record StreamState(StreamFixture Stream, int Cl, int ShelvedCl = -1, bool RemoveUntracked = true)
 	{
 		public override string ToString()
 		{
@@ -273,7 +275,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 				Directory.Move(stateDir, backupDir);
 			}
 			
-            using PerforceMaterializer pm = CreatePm(scenario.ServerState.Stream, identifier: id);
+			using PerforceMaterializer pm = CreatePm(scenario.ServerState.Stream, identifier: id);
 			await SyncToStateAsync(pm, scenario.ServerState, cancellationToken);
 
 			// Now that the workspace has been synced, reset the local files back
@@ -296,7 +298,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 
 	private static async Task SyncToStateAsync(PerforceMaterializer pm, StreamState state, CancellationToken cancellationToken)
 	{
-		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions(), cancellationToken);
+		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions { RemoveUntracked = state.RemoveUntracked }, cancellationToken);
 		state.Stream.GetChangelist(state.ShelvedCl > 0 ? state.ShelvedCl : state.Cl).AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(cancellationToken);
 		

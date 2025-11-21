@@ -220,14 +220,13 @@ public class StreamFixture
 			}
 		}
 
-		// Ignore null check to make tests more readable
-		return null!;
+		throw new Exception($"Change {changeNum} not found in {Root}");
 	}
 }
 
 public class PerforceFixture
 {
-	public StreamFixture StreamFooMain { get; } = new("//Foo/Main", 7,
+	public StreamFixture StreamFooMain { get; } = new("//Foo/Main", 9,
 		new List<ChangelistFixture>
 		{
 			new(0, ChangelistFixture.Placeholder, new List<DepotFileFixture>()),
@@ -289,15 +288,25 @@ public class PerforceFixture
 					new("//Foo/Main/main.h", "main.h", "This is change main.h #3\n", 3),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/shelved.cpp", "shelved.cpp", "This is change shelved.cpp #1\n", 1),
+					new("//Foo/Main/unused.cpp", "unused.cpp", "This is change unused.cpp #2\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
 					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
 				}, true),
+			new(9, "Did more changes to main",
+				new List<DepotFileFixture>()
+				{
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #4\n", 3),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #4\n", 2),
+					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
+					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
+					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),
+				})
 		});
 
 	public StreamFixture StreamFooRelease { get; } = new("//Foo/Release", 11,
 		new List<ChangelistFixture>
 		{
-			new(10, "Initial import",
+			new(11, "Initial import",
 				new List<DepotFileFixture>()
 				{
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2\n", 1),
@@ -305,7 +314,7 @@ public class PerforceFixture
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					// data.txt is excluded in view
 				}),
-			new(11, "Initial import",
+			new(12, "Initial import",
 				new List<DepotFileFixture>()
 				{
 					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #2 in //Foo/Release\n", 1),
@@ -316,14 +325,14 @@ public class PerforceFixture
 				}),
 		});
 	
-	public StreamFixture StreamFooSparseDev { get; } = new("//Foo/Main-SparseDev", 12,
+	public StreamFixture StreamFooSparseDev { get; } = new("//Foo/Main-SparseDev", 13,
 		new List<ChangelistFixture>
 		{
-			new(12, "Stream //Foo/Main-SparseDev saved.", // TODO: add action
+			new(13, "Stream //Foo/Main-SparseDev saved.", // TODO: add action
 				new List<DepotFileFixture>()
 				{
-					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #3\n", 3),
-					new("//Foo/Main/main.h", "main.h", "This is change main.h #2\n", 2),
+					new("//Foo/Main/main.cpp", "main.cpp", "This is change main.cpp #4\n", 3),
+					new("//Foo/Main/main.h", "main.h", "This is change main.h #4\n", 2),
 					new("//Foo/Main/shared.h", "shared.h", "This is change common.h #1\n", 1),
 					new("//Foo/Main/Data/data.txt", "Data/data.txt", "This is change data.txt #1\n", 1),
 					new("//Foo/Main/Data/moredata.txt", "Data/moredata.txt", "This is change moredata.txt #1\n", 1),

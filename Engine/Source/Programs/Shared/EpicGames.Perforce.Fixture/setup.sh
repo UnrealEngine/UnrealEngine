@@ -122,10 +122,20 @@ p4 change -i << EOF
 Change: new
 Description: A shelved CL
 EOF
+# Re-add a file that's been deleted. This is known to cause tracking issues.
+echo "This is change unused.cpp #2" > $CLIENT_ROOT/unused.cpp && p4 add -c 8 $CLIENT_ROOT/unused.cpp
 echo "This is change shelved.cpp #1" > $CLIENT_ROOT/shelved.cpp && p4 add -c 8 $CLIENT_ROOT/shelved.cpp
 p4 edit -c 8 main.h && echo "This is change main.h #3" > $CLIENT_ROOT/main.h
 p4 delete -c 8 main.cpp
 p4 shelve -c 8
+p4 revert -c 8 //...
+
+# Changelist #9
+p4 edit main.cpp
+p4 edit main.h
+echo "This is change main.cpp #4" > $CLIENT_ROOT/main.cpp
+echo "This is change main.h #4" > $CLIENT_ROOT/main.h
+p4 submit -d "Did more changes to main"
 
 
 # Create alternative release stream
@@ -157,11 +167,11 @@ EOF
 mkdir -p $CLIENT_ROOT
 cd $CLIENT_ROOT
 
-# Changelist #10
+# Changelist #11
 p4 populate -d "Populate from CL 5" //Foo/Main/...@5 //Foo/Release/...
 p4 sync
 
-# Changelist #11
+# Changelist #12
 p4 edit main.cpp
 echo "This is change main.cpp #2 in //Foo/Release" > $CLIENT_ROOT/main.cpp
 echo "This is change release.cpp #1 in //Foo/Release" > $CLIENT_ROOT/release.cpp && p4 add $CLIENT_ROOT/release.cpp
