@@ -39,10 +39,6 @@
 //         read access bit if we're also setting the write access bit
 #define PLATFORM_REQUIRES_LAYOUT_DEPTH_STENCIL_WRITE_NOT_COMPATIBLE_WITH_ACCESS_DEPTH_STENCIL_READ !(PLATFORM_WINDOWS)
 
-// Debugging bits
-#define D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_BATCHED 0
-#define D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_FLUSHED 0
-
 
 // Each platform must provide its own implementation of this
 extern D3D12_BARRIER_LAYOUT GetSkipFastClearEliminateLayoutFlags();
@@ -1642,6 +1638,8 @@ static D3D12_BARRIER_LAYOUT GetEBLayout(
 	return GetEBLayout(ConvertToD3D12Access(InRHIAccess), InRHIPipe, InTexture);
 }
 
+#if D3D12RHI_BARRIER_LOGGING
+
 static void LogGlobalBarrier(
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
@@ -1667,41 +1665,48 @@ D3D12 Global Barrier
 #undef ENUM_STRING_AND_VALUE
 }
 
-template <typename TResourcePtr>
 static const ID3D12Resource* GetID3D12ResourcePtr(
-	TResourcePtr ResourcePtr)
+	const FD3D12Resource* ResourcePtr)
 {
-	using NonCVResourceType = std::remove_cv_t<std::remove_pointer_t<TResourcePtr>>;
-
-	if constexpr (std::is_same_v<FD3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr->GetResource();
-	}
-	else if constexpr (std::is_same_v<ID3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr;
-	}
+	return ResourcePtr->GetResource();
 }
 
-template <typename TResourcePtr>
-static FString GetResourceName(
-	const TResourcePtr ResourcePtr)
+static const ID3D12Resource* GetID3D12ResourcePtr(
+	const ID3D12Resource* ResourcePtr)
 {
-	using NonCVResourceType = std::remove_cv_t<std::remove_pointer_t<TResourcePtr>>;
+	return ResourcePtr;
+}
 
-	if constexpr (std::is_same_v<FD3D12Resource, NonCVResourceType>)
-	{
-		return ResourcePtr->GetName()->ToString();
-	}
-	else if constexpr (std::is_same_v<ID3D12Resource, NonCVResourceType>)
-	{
-		return GetD312ObjectName(const_cast<NonCVResourceType*>(ResourcePtr));
-	}
+static FString GetResourceName(
+	const FD3D12Resource* ResourcePtr)
+{
+	return ResourcePtr->GetName().ToString();
+}
+
+static FString GetResourceName(
+	const ID3D12Resource* ResourcePtr)
+{
+	return GetD312ObjectName(const_cast<ID3D12Resource*>(ResourcePtr));
+}
+
+static FString ConvertSubresourceToString(
+	uint32 Subresource)
+{
+	return (Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES) ?
+		TEXT("All") :
+		FString::FromInt(Subresource);
+}
+
+static bool ShouldLogBarrier(
+	const FString& ResourceName)
+{
+	const FString& Filter = GD3D12LogBarriersResourceFilter;
+	return Filter.IsEmpty() || ResourceName.Contains(Filter);
 }
 
 template <typename TResourcePtr>
 static void LogTextureBarrier(
-	const TResourcePtr* pResource,
+	const TResourcePtr pResource,
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
 	D3D12_BARRIER_ACCESS AccessBefore,
@@ -1711,6 +1716,12 @@ static void LogTextureBarrier(
 	uint32 Subresource,
 	bool bDiscard)
 {
+	const FString ResourceName = GetResourceName(pResource);
+	if (!ShouldLogBarrier(ResourceName))
+	{
+		return;
+	}
+
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
@@ -1724,17 +1735,17 @@ D3D12 Texture Barrier
   |     AccessAfter: %s (0x%08x)
   |    LayoutBefore: %s (0x%08x)
   |     LayoutAfter: %s (0x%08x)
-  |     Subresource: %u
+  |     Subresource: %s
   |         Discard: %u
 )"),
-	*GetResourceName(pResource), GetID3D12ResourcePtr(pResource),
+	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
 	ENUM_STRING_AND_VALUE(AccessBefore),
 	ENUM_STRING_AND_VALUE(AccessAfter),
 	ENUM_STRING_AND_VALUE(LayoutBefore),
 	ENUM_STRING_AND_VALUE(LayoutAfter),
-	Subresource,
+	*ConvertSubresourceToString(Subresource),
 	static_cast<uint32>(bDiscard));
 
 #undef ENUM_STRING_AND_VALUE
@@ -1742,12 +1753,18 @@ D3D12 Texture Barrier
 
 template <typename TResourcePtr>
 static void LogBufferBarrier(
-	const TResourcePtr* pResource,
+	const TResourcePtr pResource,
 	D3D12_BARRIER_SYNC SyncBefore,
 	D3D12_BARRIER_SYNC SyncAfter,
 	D3D12_BARRIER_ACCESS AccessBefore,
 	D3D12_BARRIER_ACCESS AccessAfter)
 {
+	const FString ResourceName = GetResourceName(pResource);
+	if (!ShouldLogBarrier(ResourceName))
+	{
+		return;
+	}
+
 #define ENUM_STRING_AND_VALUE(EnumVal) \
 	*ConvertToString(EnumVal), static_cast<uint32>(EnumVal)
 
@@ -1760,7 +1777,7 @@ D3D12 Buffer Barrier
   |    AccessBefore: %s (0x%08x)
   |     AccessAfter: %s (0x%08x)
 )"),
-	*GetResourceName(pResource), GetID3D12ResourcePtr(pResource),
+	*ResourceName, GetID3D12ResourcePtr(pResource),
 	ENUM_STRING_AND_VALUE(SyncBefore),
 	ENUM_STRING_AND_VALUE(SyncAfter),
 	ENUM_STRING_AND_VALUE(AccessBefore),
@@ -1837,6 +1854,8 @@ static void LogBarriers(
 		}
 	}
 }
+
+#endif // D3D12RHI_BARRIER_LOGGING
 
 // Use the top bit of the flags enum to mark transitions as "idle" time (used to remove the swapchain wait time for back buffers).
 static const D3D12_BARRIER_TYPE BarrierType_CountAsIdleTime = D3D12_BARRIER_TYPE(1ull << ((sizeof(D3D12_BARRIER_TYPE) * 8) - 1));
@@ -1963,8 +1982,11 @@ void FD3D12EnhancedBarriersBatcher::AddBarriers(
 
 	checkSlow(CheckBarrierValuesAreCompatible(Barriers, Context.GetRHIPipeline()));
 
-#if D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_BATCHED
-	LogBarriers(Barriers);
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogBarriers(Barriers);
+	}
 #endif
 
 	static constexpr D3D12_BARRIER_TYPE BaseBarrierType = GetBarrierType<TNonQualifiedType>();
@@ -2242,8 +2264,11 @@ void FD3D12EnhancedBarriersBatcher::FlushIntoCommandList(
 		}
 
 		const int32 BatchNumGroups = BatchEnd - BatchStart;
-#if D3D12_ENHANCED_BARRIERS_LOG_BARRIERS_WHEN_FLUSHED
-		LogBarriers(MakeArrayView<const D3D12_BARRIER_GROUP>(&BarrierGroups[BatchStart], BatchNumGroups));
+#if D3D12RHI_BARRIER_LOGGING
+		if (GD3D12LogBarriers & D3D12LogBarriersWhenFlushed)
+		{
+			LogBarriers(MakeArrayView<const D3D12_BARRIER_GROUP>(&BarrierGroups[BatchStart], BatchNumGroups));
+		}
 #endif
 		CommandList.GraphicsCommandList8()->Barrier(BatchNumGroups, &BarrierGroups[BatchStart]);
 

@@ -102,18 +102,20 @@ static FString ConvertToResourceStateString(
 	return ResourceStateString;
 }
 
+#if D3D12RHI_BARRIER_LOGGING
+
 static void LogResourceBarriers(
 	TConstArrayView<D3D12_RESOURCE_BARRIER> Barriers,
 	ID3D12CommandList* const pCommandList,
-	ED3D12QueueType QueueType,
-	const FString& ResourceName)
+	ED3D12QueueType QueueType)
 {
 	// Configure what resource barriers are logged.
+	const FString& Filter = GD3D12LogBarriersResourceFilter;
 	const bool bLogAll = true;
 	const bool bLogTransitionDepth = true;
 	const bool bLogTransitionRenderTarget = true;
 	const bool bLogTransitionUAV = true;
-	const bool bCheckResourceName = ResourceName.IsEmpty() ? false : true;
+	const bool bCheckResourceName = !Filter.IsEmpty();
 
 	// Create the state bit mask to indicate what barriers should be logged.
 	uint32 ShouldLogMask = bLogAll ? static_cast<uint32>(-1) : 0;
@@ -147,7 +149,7 @@ static void LogResourceBarriers(
 			{
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.Transition.pResource);
 
-				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
 					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
 						*BarrierResourceName,
@@ -163,7 +165,7 @@ static void LogResourceBarriers(
 		case D3D12_RESOURCE_BARRIER_TYPE_UAV:
 			{
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.UAV.pResource);
-				if ((bCheckResourceName == false) || (BarrierResourceName == ResourceName))
+				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
 					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: UAV Barrier %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
 				}
@@ -175,7 +177,7 @@ static void LogResourceBarriers(
 				const FString BarrierResourceNameBefore = GetD312ObjectName(currentBarrier.Aliasing.pResourceBefore);
 				const FString BarrierResourceNameAfter = GetD312ObjectName(currentBarrier.Aliasing.pResourceAfter);
 				
-				if ((bCheckResourceName == false) || (BarrierResourceNameBefore == ResourceName) || (BarrierResourceNameAfter == ResourceName))
+				if (!bCheckResourceName || BarrierResourceNameBefore.Contains(Filter) || BarrierResourceNameAfter.Contains(Filter))
 				{
 					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
 				}
@@ -188,6 +190,8 @@ static void LogResourceBarriers(
 		}
 	}
 }
+
+#endif // D3D12RHI_BARRIER_LOGGING
 
 static D3D12_RESOURCE_STATES GetDiscardedResourceState(
 	const D3D12_RESOURCE_DESC& InDesc,
@@ -797,6 +801,16 @@ void FD3D12LegacyBarriersBatcher::AddUAV(
 	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 	Barrier.UAV.pResource = nullptr;	// Ignore the resource ptr for now. HW doesn't do anything with it.
 
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
+
 	if (!GD3D12BatchResourceBarriers)
 	{
 		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
@@ -841,6 +855,16 @@ int32 FD3D12LegacyBarriersBatcher::AddTransition(
 		Barrier.Flags |= BarrierFlag_CountAsIdleTime;
 	}
 
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
+
 	if (!GD3D12BatchResourceBarriers)
 	{
 		FlushIntoCommandList(Context.GetCommandList(), Context.GetTimestampQueries());
@@ -859,6 +883,16 @@ void FD3D12LegacyBarriersBatcher::AddAliasingBarrier(
 	Barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
 	Barrier.Aliasing.pResourceBefore = InResourceBefore;
 	Barrier.Aliasing.pResourceAfter = InResourceAfter;
+
+#if D3D12RHI_BARRIER_LOGGING
+	if (GD3D12LogBarriers & D3D12LogBarriersWhenBatched)
+	{
+		LogResourceBarriers(
+			MakeConstArrayView<D3D12_RESOURCE_BARRIER>({Barrier}),
+			Context.GetCommandList().BaseCommandList().Get(),
+			Context.GetCommandList().QueueType);
+	}
+#endif
 
 	if (!GD3D12BatchResourceBarriers)
 	{
@@ -903,10 +937,13 @@ void FD3D12LegacyBarriersBatcher::FlushIntoCommandList(
 			InsertTimestamp(true);
 		}
 
-#if DEBUG_RESOURCE_STATES
-   		TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
-   		TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(	reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
-		LogResourceBarriers(ConstArrayView, CommandList.Interfaces.CommandList.GetReference(), CommandList.QueueType, FString(DX12_RESOURCE_NAME_TO_LOG));
+#if D3D12RHI_BARRIER_LOGGING
+		if (GD3D12LogBarriers & D3D12LogBarriersWhenFlushed)
+		{
+			TArrayView<FD3D12ResourceBarrier> SubsetBarriers(Barriers.GetData() + BatchStart, BatchEnd - BatchStart);
+			TConstArrayView<D3D12_RESOURCE_BARRIER> ConstArrayView(reinterpret_cast<const D3D12_RESOURCE_BARRIER*>(SubsetBarriers.GetData()), SubsetBarriers.Num());
+			LogResourceBarriers(ConstArrayView, CommandList.BaseCommandList().Get(), CommandList.QueueType);
+		}
 #endif
 		CommandList.GraphicsCommandList()->ResourceBarrier(BatchEnd - BatchStart, &Barriers[BatchStart]);
 #if DEBUG_RESOURCE_STATES
