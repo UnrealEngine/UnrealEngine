@@ -220,16 +220,14 @@ FSlateColor SCustomLaunchPlatformCombo::GetPlatformTextColor( const PlatformInfo
 	{
 		bool bHasSupportedBuildTarget;
 
-		if (GetAdvancedPlatformsOption.Get())
+		bHasSupportedBuildTarget = BuildTargets.Contains(PlatformInfo->PlatformType);
+		if (!GetAdvancedPlatformsOption.Get() && !bHasSupportedBuildTarget)
 		{
-			bHasSupportedBuildTarget = BuildTargets.Contains(PlatformInfo->PlatformType);
-		}
-		else
-		{
-			bHasSupportedBuildTarget = PlatformInfo->VanillaInfo->Flavors.ContainsByPredicate( [BuildTargets]( const PlatformInfo::FTargetPlatformInfo* Info )
-			{
-				return BuildTargets.Contains(Info->PlatformType);
-			});
+			bHasSupportedBuildTarget = 
+				PlatformInfo->VanillaInfo->Flavors.ContainsByPredicate( [BuildTargets]( const PlatformInfo::FTargetPlatformInfo* Info )
+				{
+					return BuildTargets.Contains(Info->PlatformType);
+				});
 		}
 
 		if (!bHasSupportedBuildTarget)
