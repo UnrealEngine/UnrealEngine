@@ -129,9 +129,6 @@ namespace ProjectLauncher
 	bool FModel::IsAdvancedProfile(const ILauncherProfileRef& Profile) const
 	{
 		return 
-				Profile->IsCreatingDLC() ||
-				Profile->IsCreatingReleaseVersion() ||
-				Profile->IsGeneratingPatch() ||				
 				Profile->GetPackagingMode() == ELauncherProfilePackagingModes::SharedRepository ||
 				Profile->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyRepository ||
 				Profile->GetLaunchMode() == ELauncherProfileLaunchModes::CustomRoles
@@ -672,7 +669,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (Profile->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
 		{
-			return EContentScheme::DevelopmentPackage;
+			if (Profile->IsCreatingReleaseVersion() || Profile->IsGeneratingPatch() || Profile->IsCreatingDLC())
+			{
+				return EContentScheme::SubmissionPackage;
+			}
+			else
+			{
+				return EContentScheme::DevelopmentPackage;
+			}
 		}
 		else if (Profile->IsPackingWithUnrealPak())
 		{
@@ -696,16 +700,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
 	{
-		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage);
+		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bUseZen = (ContentScheme != EContentScheme::LooseFiles && ContentScheme != EContentScheme::CookOnTheFly);
 		bool bCOTF = (ContentScheme == EContentScheme::CookOnTheFly);
-		bool bPackage = (ContentScheme == EContentScheme::DevelopmentPackage);
+		bool bPackage = (ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bZenPakStreaming = (ContentScheme == EContentScheme::ZenPakStreaming);
+		bool bSubmissionPackage = (ContentScheme == EContentScheme::SubmissionPackage);
 		// FIXME: may need to turn off Zen/Pak in UAT somehow if it's set in project defaults?
 
 		Profile->SetUseZenPakStreaming(bZenPakStreaming);
 		Profile->SetDeployWithUnrealPak(bPakFiles);
 		Profile->SetUseZenStore(bUseZen);
+		Profile->SetCreateReleaseVersion(bSubmissionPackage);
+		Profile->SetGeneratePatch(false);
+		Profile->SetCreateDLC(false);
 		if (!bPakFiles)
 		{
 			Profile->SetGenerateChunks(false);
@@ -1054,6 +1062,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case EContentScheme::ZenStreaming:       return LOCTEXT("ContentSchemeZenStreaming","Zen Streaming");
 			case EContentScheme::ZenPakStreaming:    return LOCTEXT("ContentSchemeZenPakStreaming","Zen Pak Streaming"); 
 			case EContentScheme::DevelopmentPackage: return LOCTEXT("ContentSchemeDevPackage","Development Package");
+			case EContentScheme::SubmissionPackage:  return LOCTEXT("ContentSchemeSubPackage","Submission Package");
 			case EContentScheme::LooseFiles:         return LOCTEXT("ContentSchemeLooseFiles","Loose Files (legacy)");
 			case EContentScheme::CookOnTheFly:       return LOCTEXT("ContentSchemeCOTF","Cook On The Fly"); 
 		}
@@ -1071,6 +1080,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case EContentScheme::ZenStreaming:       return LOCTEXT("ContentSchemeTipZenStreaming","Stream cooked game content from Zen Server");
 			case EContentScheme::ZenPakStreaming:    return LOCTEXT("ContentSchemeTipZenPakStreaming","Stream an existing Pak Files build via a Zen");
 			case EContentScheme::DevelopmentPackage: return LOCTEXT("ContentSchemeTipDevPackage","Package cooked game content into a single installable package file for development purposes, where available");
+			case EContentScheme::SubmissionPackage:  return LOCTEXT("ContentSchemeTipSubPackage","Package cooked game content into a single package or patch for submission to a game store, where available");
 			case EContentScheme::LooseFiles:         return LOCTEXT("ContentSchemeTipLooseFiles","Store cooked game assets in individual files (legacy - recommend moving to Zen Streaming. This option will not work if the project is already configured with 'Use Zen Store')");
 			case EContentScheme::CookOnTheFly:       return LOCTEXT("ContentSchemeTipCOTF","Only cook game assets when the game requires them, and send them over the network (legacy - slow)");
 		}
@@ -1091,6 +1101,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			case ProjectLauncher::EContentScheme::ZenStreaming:       return TEXT("ZenStreaming");
 			case ProjectLauncher::EContentScheme::ZenPakStreaming:    return TEXT("ZenPakStreaming");
 			case ProjectLauncher::EContentScheme::DevelopmentPackage: return TEXT("DevelopmentPackage");
+			case ProjectLauncher::EContentScheme::SubmissionPackage:  return TEXT("SubmissionPackage");
 			case ProjectLauncher::EContentScheme::LooseFiles:         return TEXT("LooseFiles");
 			case ProjectLauncher::EContentScheme::CookOnTheFly:       return TEXT("CookOnTheFly");
 			default: return TEXT("Unknown");
@@ -1119,6 +1130,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (FCString::Stricmp(String, TEXT("DevelopmentPackage")) == 0) 
 		{
 			OutContentScheme = ProjectLauncher::EContentScheme::DevelopmentPackage;
+			return true;
+		}
+		else if (FCString::Stricmp(String, TEXT("SubmissionPackage")) == 0)
+		{
+			OutContentScheme = ProjectLauncher::EContentScheme::SubmissionPackage;
 			return true;
 		}
 		else if (FCString::Stricmp(String, TEXT("LooseFiles")) == 0) 

@@ -34,6 +34,7 @@ namespace ProjectLauncher
 		ZenStreaming,
 		ZenPakStreaming,
 		DevelopmentPackage,
+		SubmissionPackage,
 		LooseFiles,
 		CookOnTheFly,
 		MAX

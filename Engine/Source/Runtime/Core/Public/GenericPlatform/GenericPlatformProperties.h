@@ -325,4 +325,10 @@ struct FGenericPlatformProperties
 	{
 		return false;
 	}
+
+	// Whether the platform has non-trivial patching requirements, where regular workflows may result in invalid patches
+	static constexpr UE_FORCEINLINE_HINT bool HasNonTrivialPatchGeneration()
+	{
+		return false;
+	}
 };

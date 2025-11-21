@@ -289,9 +289,17 @@ public:
 	virtual bool RequiresOriginalReleaseVersionForPatch() const = 0;
 
 	/**
+	 * Checks whether the platform has non-trivial patching requirements, where regular workflows
+	 * may result in invalid patches. It is recommended to check the platform's documentation.
+	 *
+	 * @return true if this platform has non-trivial patching requirements, false otherwise.
+	 */
+	virtual bool HasNonTrivialPatchGeneration() const = 0;
+
+	/**
 	* Checks whether this platform has a secure shippable package format, and therefore doesn't need any encryption or signing support
 	*
-	* @return true if this platform requires cooked data, false otherwise.
+	* @return true if this platform has a secure shippable package format, false otherwise.
 	*/
 	virtual bool HasSecurePackageFormat() const = 0;
 	

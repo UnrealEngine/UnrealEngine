@@ -38,7 +38,7 @@ namespace ProjectLauncher
 
 		ForPak = [this]()
 		{
-			return (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage);
+			return (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		};
 
 		ForZen = [this]()
@@ -79,6 +79,11 @@ namespace ProjectLauncher
 		ForRun = [this]()
 		{
 			return GetIsRunning();
+		};
+
+		ForSubmissionPackage = [this]()
+		{
+			return (ContentScheme == EContentScheme::SubmissionPackage);
 		};
 
 		EmptyString = []()
@@ -340,6 +345,183 @@ namespace ProjectLauncher
 		);
 	}
 
+	void FGenericProfileTreeBuilder::AddSubmissionPackageProperty( FLaunchProfileTreeNode& HeadingNode )
+	{
+		auto TryGetTargetPlatform = [this](const ITargetPlatform*& OutPlatform)
+		{
+			const TArray<FString>& CookedPlatforms = Profile->GetCookedPlatforms();
+			if (CookedPlatforms.Num() == 1)
+			{
+				const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatformManager()->GetTargetPlatforms();
+				for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
+				{
+					if (CookedPlatforms[0] == TargetPlatform->PlatformName())
+					{
+						OutPlatform = TargetPlatform;
+						return true;
+					}
+				}
+			}
+
+			OutPlatform = nullptr;
+			return false;
+		};
+
+		auto HasNonTrivialPatchGeneration = [TryGetTargetPlatform]()
+		{
+			const ITargetPlatform* Platform;
+			return TryGetTargetPlatform(Platform) && Platform->HasNonTrivialPatchGeneration();
+		};
+
+		auto IsBasedOnReleaseVersionVisible = [this]
+		{
+			return ForSubmissionPackage() && (Profile->IsCreatingDLC() || Profile->IsGeneratingPatch());
+		};
+
+		auto IsOriginalReleaseVersionVisible = [this, TryGetTargetPlatform]
+		{
+			const ITargetPlatform* Platform;
+			return ForSubmissionPackage() && TryGetTargetPlatform(Platform) && Platform->RequiresOriginalReleaseVersionForPatch() && Profile->IsGeneratingPatch();
+		};
+
+
+		// ... warning banner ...
+		HeadingNode.AddWidget( FText::GetEmpty(),
+			{
+				.IsVisible = [this,HasNonTrivialPatchGeneration]() { return ForSubmissionPackage() && HasNonTrivialPatchGeneration(); }
+			},
+			SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("ToolPanel.LightGroupBorder"))
+			.BorderBackgroundColor(FAppStyle::Get().GetSlateColor("Colors.Warning"))
+			[
+				SNew(STextBlock)
+				.Margin(FMargin(8,2))
+				.ColorAndOpacity(FLinearColor::White)
+				.AutoWrapText(true)
+				.Text(LOCTEXT("ComplexPkgInfo", "This platform has some additional complexities for creating submission packages and patches. Please refer to the relevant documentation for details."))
+			]
+		)
+
+		// ... release version ...
+		.AddBoolean( LOCTEXT("CreateReleaseLabel", "Create Release Version"),
+			{
+				.GetValue = [this]()				{ return Profile->IsCreatingReleaseVersion(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetCreateReleaseVersion(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsCreatingReleaseVersion(); },
+				.IsVisible = ForSubmissionPackage,
+			}
+		)
+		.AddString( LOCTEXT("ReleaseVersionNameLabel", "Release Version Name"),
+			{
+				.GetValue = [this]()				{ return Profile->GetCreateReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ Profile->SetCreateReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->GetCreateReleaseVersionName(); },
+				.IsVisible = ForSubmissionPackage,
+				.IsEnabled = [this]()				{ return Profile->IsCreatingReleaseVersion() || Profile->IsGeneratingPatch(); },
+			}
+		)
+
+		// ... various release/distribution options ....
+		.AddBoolean( LOCTEXT("EncryptIniLabel", "Encrypt ini files"),
+			{
+				.GetValue = [this]()				{ return Profile->IsEncryptingIniFiles(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetEncryptingIniFiles(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsEncryptingIniFiles(); },
+				.IsVisible = ForSubmissionPackage,
+			}
+		)
+		.AddBoolean( LOCTEXT("ForDistributionLabel", "This build is for distribution to the public"),
+			{
+				.GetValue = [this]()				{ return Profile->IsForDistribution(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetForDistribution(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsForDistribution(); },
+				.IsVisible = ForSubmissionPackage,
+			}
+		)
+		.AddBoolean( LOCTEXT("IncludePrereqLabel", "Include an installer for prerequisites"),
+			{
+				.GetValue = [this]()				{ return Profile->IsIncludingPrerequisites(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetIncludePrerequisites(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsIncludingPrerequisites(); },
+				.IsVisible = ForSubmissionPackage,
+			}
+		)
+		.AddBoolean( LOCTEXT("BinaryConfigLabel", "Make a binary config file for faster runtime settings"),
+			{
+				.GetValue = [this]()				{ return Profile->MakeBinaryConfig(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetMakeBinaryConfig(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->MakeBinaryConfig(); },
+				.IsVisible = ForSubmissionPackage,
+			}
+		)
+
+		// ... patch/DLC options ...
+		.AddBoolean( LOCTEXT("CreatePatchLabel", "Create Patch"),
+			{
+				.GetValue = [this]()				{ return Profile->IsGeneratingPatch(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetGeneratePatch(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsGeneratingPatch(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage(); },
+				.IsEnabled = [this]()				{ return !Profile->IsCreatingDLC(); },
+			}
+		)
+		.AddBoolean( LOCTEXT("CreateDLCLabel", "Create DLC"),
+			{
+				.GetValue = [this]()				{ return Profile->IsCreatingDLC(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetCreateDLC(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsCreatingDLC(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage(); },
+				.IsEnabled = [this]()				{ return !Profile->IsGeneratingPatch(); },
+			}
+		)
+
+		.AddString( LOCTEXT("BasedOnReleaseVersionNameLabel", "Based On Release Version Name"),
+			{
+				.GetValue = [this]()				{ return Profile->GetBasedOnReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ Profile->SetBasedOnReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->GetBasedOnReleaseVersionName(); },
+				.IsVisible = IsBasedOnReleaseVersionVisible,
+			}
+		)
+		.AddString( LOCTEXT("OriginalReleaseVersionNameLabel", "Original Release Version Name"),
+			{
+				.GetValue = [this]()				{ return Profile->GetOriginalReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ Profile->SetOriginalReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->GetOriginalReleaseVersionName(); },
+				.IsVisible = IsOriginalReleaseVersionVisible,
+			}
+		)
+
+		.AddBoolean( LOCTEXT("AddPatchLevelLabel", "Add Patch Level (not generally needed)"),
+			{
+				.GetValue = [this]()				{ return Profile->ShouldAddPatchLevel(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetAddPatchLevel(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->ShouldAddPatchLevel(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsGeneratingPatch(); },
+			}
+		)
+
+		.AddString( LOCTEXT("DLCNameLabel", "DLC Name"),
+			{
+				.GetValue = [this]()				{ return Profile->GetDLCName(); },
+				.SetValue = [this](FString Value)	{ Profile->SetDLCName(Value); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->GetDLCName(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsCreatingDLC(); },
+			}
+		)
+		.AddBoolean( LOCTEXT("DLCIncludeEngineLabel", "DLC Includes Engine Content"),
+			{
+				.GetValue = [this]()				{ return Profile->IsDLCIncludingEngineContent(); },
+				.SetValue = [this](bool bValue)		{ Profile->SetDLCIncludeEngineContent(bValue); },
+				.GetDefaultValue = [this]()			{ return DefaultProfile->IsDLCIncludingEngineContent(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsCreatingDLC(); },
+			}
+		)
+
+		;
+	}
+
+
 	void FGenericProfileTreeBuilder::AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
@@ -490,7 +672,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return GetDeployToDevice(); },
 				.SetValue = [this](bool bValue)	{ SetDeployToDevice(bValue); },
 				.GetDefaultValue = [this]()		{ return GetDeployToDevice(DefaultProfile); },
-				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly); },
+				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly) && (ContentScheme != EContentScheme::SubmissionPackage); },
 				.Validation = FValidation({ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook, ELauncherProfileValidationErrors::CopyToDeviceRequiresNoPackaging, ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch, ELauncherProfileValidationErrors::DeployedDeviceGroupRequired }),
 			}
 		);
@@ -503,6 +685,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return Profile->IsDeployingIncrementally(); },
 				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalDeploying(bValue); },
 				.GetDefaultValue = [this]()		{ return DefaultProfile->IsDeployingIncrementally(); },
+				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly) && (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForDeployment,
 			}
 		);
@@ -512,6 +695,7 @@ namespace ProjectLauncher
 	{
 		HeadingNode.AddWidget( LOCTEXT("TargetDeviceLabel", "Target Device"), 
 			{
+				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly) && (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForDeployment,
 				.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::LaunchDeviceIsUnauthorized} ),
 			},
@@ -527,7 +711,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()			{ return GetIsRunning(); },
 				.SetValue = [this](bool bValue)	{ SetIsRunning(bValue); },
 				.GetDefaultValue = [this]()		{ return GetIsRunning(DefaultProfile); },
-				.IsVisible = [this]()           { return Profile->GetAutomatedTests().Num() == 0; }, // run is implied when there are automated tests
+				.IsVisible = [this]()           { return (ContentScheme != EContentScheme::SubmissionPackage) && Profile->GetAutomatedTests().Num() == 0; }, // run is implied when there are automated tests
 				.Validation = FValidation({ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch, ELauncherProfileValidationErrors::NoLaunchRoleDeviceAssigned}),
 			}
 		);
@@ -541,6 +725,7 @@ namespace ProjectLauncher
 			{
 				.IsDefault = [this]()		{ return Profile->GetDefaultLaunchRole()->GetInitialMap().IsEmpty(); },
 				.SetToDefault = [this]()	{ Profile->GetDefaultLaunchRole()->SetInitialMap(FString()); InitalMapCombo->SetSelectedItem(GetInitialMap()); },
+				.IsVisible = [this]()		{ return (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForRun,
 				.Validation = FValidation({ELauncherProfileValidationErrors::InitialMapNotAvailable}),
 			},
@@ -566,6 +751,7 @@ namespace ProjectLauncher
 				.GetValue = [this]()				{ return GetCommandLine(EBuildTargetType::Unknown); },
 				.SetValue = [this](FString Value)	{ SetCommandLine(Value, EBuildTargetType::Unknown); },
 				.GetDefaultValue = EmptyString,
+				.IsVisible = [this]()				{ return (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForRun,
 				.Validation = FValidation({ELauncherProfileValidationErrors::MalformedLaunchCommandLine}),
 			}
@@ -936,6 +1122,13 @@ namespace ProjectLauncher
 			return false;
 		}
 
+		// cannot create a submission package from the Basic Launch
+		if (ProfileType == EProfileType::Basic && InContentScheme == EContentScheme::SubmissionPackage)
+		{
+			// don't set a reason - just hide the item for Basic Launch
+			return false;
+		}
+
 		// loose files can't be selected if the project is using zen store because there's no way to opt-out of Zen Store from the UAT command line.
 		if (InContentScheme == EContentScheme::LooseFiles && ProjectSettings.bUseZenStore)
 		{
@@ -956,6 +1149,13 @@ namespace ProjectLauncher
 			&& !ProjectSettings.bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(Profile))
 		{
 			OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
+			return false;
+		}
+
+		// cannot make a submission package outside of the shipping configuration
+		if (InContentScheme == EContentScheme::SubmissionPackage && Profile->GetBuildConfiguration() != EBuildConfiguration::Shipping)
+		{
+			OutReason = LOCTEXT("SubPkgShippingOnly", "Submission packages require a Shipping build");
 			return false;
 		}
 

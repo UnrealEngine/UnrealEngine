@@ -424,6 +424,11 @@ public:
 		return TPlatformProperties::RequiresOriginalReleaseVersionForPatch();
 	}
 
+	virtual bool HasNonTrivialPatchGeneration() const override
+	{
+		return TPlatformProperties::HasNonTrivialPatchGeneration();
+	}
+
 	virtual bool HasSecurePackageFormat() const override
 	{
 		return TPlatformProperties::HasSecurePackageFormat();
@@ -763,6 +768,10 @@ public:
 	virtual bool RequiresOriginalReleaseVersionForPatch() const override 
 	{
 		return TargetPlatformControls->RequiresOriginalReleaseVersionForPatch();
+	}
+	virtual bool HasNonTrivialPatchGeneration() const override 
+	{
+		return TargetPlatformControls->HasNonTrivialPatchGeneration();
 	}
 	virtual bool HasSecurePackageFormat() const override 
 	{

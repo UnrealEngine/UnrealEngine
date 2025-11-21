@@ -31,6 +31,9 @@ namespace ProjectLauncher
 		AddImportZenSnapshotProperty(ContentSchemeHeader);
 		AddZenPakStreamingPathProperty(ContentSchemeHeader);
 
+		FLaunchProfileTreeNode& SubmissionHeader = TreeData->AddHeading( TEXT("Release"), LOCTEXT("ReleaseHeading", "Release / DLC / Patching") );
+		AddSubmissionPackageProperty(SubmissionHeader);
+
 		FLaunchProfileTreeNode& CookingHeader = TreeData->AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") );
 		AddCookProperty(CookingHeader);
 		AddIncrementalCookProperty(CookingHeader);

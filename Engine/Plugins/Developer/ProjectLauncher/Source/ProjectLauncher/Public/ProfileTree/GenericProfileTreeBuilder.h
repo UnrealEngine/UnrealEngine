@@ -58,6 +58,7 @@ namespace ProjectLauncher
 		UE_API void AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode);
 		UE_API void AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode );
+		UE_API void AddSubmissionPackageProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddCookProperty( FLaunchProfileTreeNode& HeadingNode );
 		UE_API void AddBuildProperty( FLaunchProfileTreeNode& HeadingNode );
@@ -84,6 +85,7 @@ namespace ProjectLauncher
 		FLaunchProfileTreeNode::FGetBool ForCode;
 		FLaunchProfileTreeNode::FGetBool ForDeployment;
 		FLaunchProfileTreeNode::FGetBool ForRun;
+		FLaunchProfileTreeNode::FGetBool ForSubmissionPackage;
 		FLaunchProfileTreeNode::FGetString EmptyString;
 
 
