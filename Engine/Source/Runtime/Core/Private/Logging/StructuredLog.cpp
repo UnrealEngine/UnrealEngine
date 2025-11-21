@@ -996,11 +996,8 @@ FDateTime FLogTime::GetUtcTime() const
 template <typename CharType>
 FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharType>& Out, const FLogRecord& Record)
 {
-	const UTF8CHAR* Utf8Format = Record.GetUtf8Format();
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	const TCHAR* Format = Record.GetFormat();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	if (UNLIKELY(!Utf8Format && !Format))
+	if (UNLIKELY(!Format))
 	{
 		return;
 	}
@@ -1008,18 +1005,10 @@ FORCENOINLINE static void FormatDynamicRecordMessageTo(TStringBuilderBase<CharTy
 	const TCHAR* TextNamespace = Record.GetTextNamespace();
 	const TCHAR* TextKey = Record.GetTextKey();
 	checkf(!TextNamespace == !TextKey,
-		TEXT("Log record must have both or neither of the text namespace and text key. [[%s]]"),
-		Utf8Format ? StringCast<TCHAR>(Utf8Format).Get() : Format);
+		TEXT("Log record must have both or neither of the text namespace and text key. [[%s]]"), Format);
 
 	TOptional<FInlineLogTemplate> LocalTemplate;
-	if (LIKELY(Utf8Format))
-	{
-		TextKey ? LocalTemplate.Emplace(TextNamespace, TextKey, Utf8Format) : LocalTemplate.Emplace(Utf8Format);
-	}
-	else
-	{
-		TextKey ? LocalTemplate.Emplace(TextNamespace, TextKey, Format) : LocalTemplate.Emplace(Format);
-	}
+	TextKey ? LocalTemplate.Emplace(TextNamespace, TextKey, Format) : LocalTemplate.Emplace(Format);
 	LocalTemplate->FormatTo(Out, Record.GetFields().CreateViewIterator());
 }
 
@@ -1102,11 +1091,7 @@ void FLogRecord::ConvertToCommonLog(FUtf8StringBuilderBase& OutFormat, FCbWriter
 	}
 
 	// TODO: Process localized format strings to remove argument modifiers and convert escaped braces.
-	if (LIKELY(Utf8Format))
-	{
-		OutFormat.Append(Utf8Format);
-	}
-	else if (Format)
+	if (LIKELY(Format))
 	{
 		OutFormat.Append(Format);
 	}
@@ -1184,19 +1169,19 @@ class FLogTemplateFieldIterator
 public:
 	inline explicit FLogTemplateFieldIterator(const FLogTemplate& Template)
 		: NextOp(Template.GetOpData())
-		, NextFormat(Template.GetUtf8Format())
+		, NextFormat(Template.GetFormat())
 	{
 		++*this;
 	}
 
 	FLogTemplateFieldIterator& operator++();
 	inline explicit operator bool() const { return !!NextOp; }
-	inline const FUtf8StringView& GetName() const { return Name; }
+	inline const FStringView& GetName() const { return Name; }
 
 private:
-	FUtf8StringView Name;
+	FStringView Name;
 	const uint8* NextOp = nullptr;
-	const UTF8CHAR* NextFormat = nullptr;
+	const TCHAR* NextFormat = nullptr;
 };
 
 FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
@@ -1208,7 +1193,7 @@ FLogTemplateFieldIterator& FLogTemplateFieldIterator::operator++()
 		FLogTemplateOp Op = FLogTemplateOp::Load(NextOp);
 		if (Op.Code == FLogTemplateOp::OpName)
 		{
-			Name = FUtf8StringView(NextFormat + 1, Op.Value - 2);
+			Name = FStringView(NextFormat + 1, Op.Value - 2);
 			NextFormat += Op.GetSkipSize();
 			return *this;
 		}
@@ -1351,7 +1336,7 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
 
-	TArray<FUtf8StringView, TInlineAllocator<16>> FieldNames;
+	TArray<FAnsiString, TInlineAllocator<16>> FieldNames;
 
 	// Anonymous. Extract names from Template.
 	if (!Fields->Name)
@@ -1360,10 +1345,12 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 		for (const FLogField* FieldsEnd = Fields + FieldCount; Fields != FieldsEnd; ++Fields, ++It)
 		{
 			check(It);
-			Fields->WriteValue(Writer.SetName(It.GetName()), Fields->Value);
+			const auto Name = StringCast<ANSICHAR>(It.GetName().GetData(), It.GetName().Len());
+			const FAnsiStringView NameView(Name.Get(), Name.Length());
+			Fields->WriteValue(Writer.SetName(NameView), Fields->Value);
 			if (bHasContext)
 			{
-				FieldNames.Emplace(It.GetName());
+				FieldNames.Emplace(NameView);
 			}
 		}
 		check(!It);
@@ -1392,7 +1379,7 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 			if (!Node->bDisabledByNewerContext)
 			{
 				const FAnsiStringView NodeName = Node->Name;
-				ActiveContext.Add(!FieldNames.FindByPredicate([NodeName](FUtf8StringView Name) { return NodeName.Equals(Name); }));
+				ActiveContext.Add(!FieldNames.FindByPredicate([NodeName](FAnsiStringView Name) { return NodeName.Equals(Name); }));
 				++ContextIndex;
 			}
 		}
@@ -1427,7 +1414,7 @@ FORCENOINLINE static FLogTemplate& CreateLogTemplate(const FLogCategoryBase& Cat
 {
 	for (FLogTemplate* Template = Log.DynamicData.Template.load(std::memory_order_acquire);;)
 	{
-		if (Template && Template->GetUtf8Format() == Log.Format)
+		if (Template && Template->GetFormat() == Log.Format)
 		{
 			return *Template;
 		}
@@ -1459,7 +1446,7 @@ template <typename StaticLogRecordType>
 inline static FLogTemplate& EnsureLogTemplate(const FLogCategoryBase& Category, const StaticLogRecordType& Log, const FLogField* Fields, const int32 FieldCount)
 {
 	// Format can change on a static log record due to Live Coding.
-	if (FLogTemplate* Template = Log.DynamicData.Template.load(std::memory_order_acquire); LIKELY(Template && Template->GetUtf8Format() == Log.Format))
+	if (FLogTemplate* Template = Log.DynamicData.Template.load(std::memory_order_acquire); LIKELY(Template && Template->GetFormat() == Log.Format))
 	{
 		return *Template;
 	}
@@ -1479,7 +1466,7 @@ inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const
 	FLogTemplate& Template = EnsureLogTemplate(Category, Log, Fields, FieldCount);
 
 	FLogRecord Record;
-	Record.SetUtf8Format(Log.Format);
+	Record.SetFormat(Log.Format);
 	Record.SetTemplate(&Template);
 	Record.SetFields(SerializeLogFields(Template, Fields, FieldCount));
 	Record.SetFile(Log.File);
@@ -1604,7 +1591,7 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocaliz
 namespace UE::Logging::Private
 {
 
-static constexpr const UTF8CHAR* const GStaticBasicLogFormat = UTF8TEXT("{Message}");
+static constexpr const TCHAR* const GStaticBasicLogFormat = TEXT("{Message}");
 
 static FLogTemplate* GetStaticBasicLogTemplate()
 {
@@ -1675,7 +1662,7 @@ static void BasicLogV(TStaticBasicLogRecordParam<TCHAR> Log, const FLogCategoryB
 		FCbObject Fields = SerializeBasicLogMessage(Log, Args);
 
 		FLogRecord Record;
-		Record.SetUtf8Format(GStaticBasicLogFormat);
+		Record.SetFormat(GStaticBasicLogFormat);
 		Record.SetTemplate(GetStaticBasicLogTemplate());
 		Record.SetFields(MoveTemp(Fields));
 		Record.SetFile(Log.File);
@@ -1718,7 +1705,7 @@ static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLog
 	FCbObject Fields = SerializeBasicLogMessage(Log, Args);
 
 	FLogRecord Record;
-	Record.SetUtf8Format(GStaticBasicLogFormat);
+	Record.SetFormat(GStaticBasicLogFormat);
 	Record.SetTemplate(GetStaticBasicLogTemplate());
 	Record.SetFields(MoveTemp(Fields));
 	Record.SetFile(Log.File);
@@ -1806,7 +1793,7 @@ template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordPara
 template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
 #if !NO_LOGGING
-static constexpr const UTF8CHAR* const GDebugMessageLogFormat = UTF8TEXT("{Prefix}{Message}");
+static constexpr const TCHAR* const GDebugMessageLogFormat = TEXT("{Prefix}{Message}");
 
 static FLogTemplate* GetDebugMessageLogTemplate()
 {
@@ -1840,7 +1827,7 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 	FCbObject Fields = SerializeDebugLogMessage(Prefix, Message);
 
 	FLogRecord Record;
-	Record.SetUtf8Format(GDebugMessageLogFormat);
+	Record.SetFormat(GDebugMessageLogFormat);
 	Record.SetTemplate(GetDebugMessageLogTemplate());
 	Record.SetFields(MoveTemp(Fields));
 	Record.SetFile(File);

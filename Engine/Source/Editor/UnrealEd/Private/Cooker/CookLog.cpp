@@ -4,7 +4,7 @@
 
 #include "Cooker/CookLogPrivate.h"
 
-#include "Containers/Utf8String.h"
+#include "Containers/AnsiString.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookWorkerClient.h"
@@ -142,8 +142,7 @@ private:
 		TFunctionRef<bool(FName, const FString&)> MessagePassesFilter,
 		TFunctionRef<bool(const FString&, FString&)> TryTransformMessage);
 
-	template <UE::CCharType CharType>
-	void ReportActiveLog(FReplicatedLogData&& LogData, TStringView<CharType> FormatMessage, ELogVerbosity::Type Verbosity);
+	void ReportActiveLog(FReplicatedLogData&& LogData, FStringView FormatMessage, ELogVerbosity::Type Verbosity);
 	void RecordLogForIncrementalCook(FReplicatedLogData&& LogData, ELogVerbosity::Type Verbosity);
 	void RecordLogForIncrementalCookGameThreadPortion(FName PackageName, FReplicatedLogData&& LogData);
 
@@ -158,7 +157,7 @@ private:
 
 	FCriticalSection TableLock;
 	TArray<FString> StringTable;
-	TArray<FUtf8String> Utf8StringTable;
+	TArray<FAnsiString> AnsiStringTable;
 	TArray<FUniqueLogTemplate> TemplateTable;
 };
 
@@ -249,7 +248,7 @@ void FLogHandler::ConditionalPruneReplay()
 	// Flush if the tables in the serialization context have exceeded 100 entries
 	const int32 TableSizeToFlushAt = 100;
 	if ((StringTable.Num() > TableSizeToFlushAt)
-		|| (Utf8StringTable.Num() > TableSizeToFlushAt)
+		|| (AnsiStringTable.Num() > TableSizeToFlushAt)
 		|| (TemplateTable.Num() > TableSizeToFlushAt))
 	{
 		PruneReplay();
@@ -260,7 +259,7 @@ void FLogHandler::PruneReplay()
 {
 	// We are going to drop data from our tables that might be pointed to from logs still pending in GLog. So Flush
 	// logs before we prune the tables.
-	if (!StringTable.IsEmpty() || !Utf8StringTable.IsEmpty() || !TemplateTable.IsEmpty())
+	if (!StringTable.IsEmpty() || !AnsiStringTable.IsEmpty() || !TemplateTable.IsEmpty())
 	{
 		// NOTE: We only call FlushThreadedLogs on GLog even though we might serialize structured logs via GLog or GWarn.
 		// GWarn is an output device, but GLog is a an output redirector, and only the redirector has/needs FlushThreadedLogs.
@@ -269,7 +268,7 @@ void FLogHandler::PruneReplay()
 	}
 
 	StringTable.Empty();
-	Utf8StringTable.Empty();
+	AnsiStringTable.Empty();
 	TemplateTable.Empty();
 }
 
@@ -292,16 +291,7 @@ void FLogHandler::SerializeRecord(const UE::FLogRecord& Record)
 {
 	FReplicatedLogData SerializedData;
 	Marshal(SerializedData, Record);
-	if (const UTF8CHAR* Utf8Format = Record.GetUtf8Format())
-	{
-		ReportActiveLog<UTF8CHAR>(MoveTemp(SerializedData), Utf8Format, Record.GetVerbosity());
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		ReportActiveLog<TCHAR>(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	ReportActiveLog(MoveTemp(SerializedData), Record.GetFormat(), Record.GetVerbosity());
 }
 
 void FLogHandler::Flush()
@@ -339,16 +329,7 @@ void FLogHandler::Marshal(FReplicatedLogData& OutData, const FLogRecord& LogReco
 	Writer << LogRecord.GetCategory();
 	Writer << static_cast<uint8>(LogRecord.GetVerbosity());
 	Writer << LogRecord.GetTime().GetUtcTime();
-	if (const UTF8CHAR* Utf8Format = LogRecord.GetUtf8Format())
-	{
-		Writer << Utf8Format;
-	}
-	else
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		Writer << LogRecord.GetFormat();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
+	Writer << LogRecord.GetFormat();
 	Writer << LogRecord.GetFields();
 	Writer << LogRecord.GetFile();
 	Writer << LogRecord.GetLine();
@@ -453,8 +434,9 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 		{
 			SerializedString = MoveTemp(TransformedString);
 		}
-		FUtf8String& FormatString = Utf8StringTable.Emplace_GetRef(SerializedString);
-		OutLogRecord.SetUtf8Format(*FormatString);
+		FString& FormatString = StringTable.AddDefaulted_GetRef();
+		FormatString = MoveTemp(SerializedString);
+		OutLogRecord.SetFormat(*FormatString);
 	}
 	else
 	{
@@ -468,9 +450,9 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (TUtf8StringBuilder<64> FileStringBuilder; LoadFromCompactBinary(*It++, FileStringBuilder))
 	{
-		FUtf8String& FileString = Utf8StringTable.AddDefaulted_GetRef();
+		FAnsiString& FileString = AnsiStringTable.AddDefaulted_GetRef();
 		FileString = FileStringBuilder.ToString();
-		OutLogRecord.SetFile((const ANSICHAR*)*FileString);
+		OutLogRecord.SetFile(*FileString);
 	}
 	else
 	{
@@ -519,20 +501,19 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 
 	if (bHasTextKey)
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetTextNamespace(), OutLogRecord.GetTextKey(), OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 	else
 	{
-		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetUtf8Format()).Get();
+		FLogTemplate* LogTemplate = TemplateTable.Emplace_GetRef(OutLogRecord.GetFormat()).Get();
 		OutLogRecord.SetTemplate(LogTemplate);
 	}
 
 	return bOk;
 }
 
-template <UE::CCharType CharType>
-void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, TStringView<CharType> FormatMessage,
+void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, FStringView FormatMessage,
 	ELogVerbosity::Type Verbosity)
 {
 	if (COTFS.CookWorkerClient)
@@ -541,7 +522,7 @@ void FLogHandler::ReportActiveLog(FReplicatedLogData&& LogData, TStringView<Char
 	}
 	else if (COTFS.CookDirector)
 	{
-		if (FormatMessage.StartsWith(LITERAL(CharType, "[CookWorker")))
+		if (FormatMessage.StartsWith(TEXT("[CookWorker")))
 		{
 			// Do not store logs from CookWorkers; only the CookWorker saving the package needs to store those logs.
 			return;
