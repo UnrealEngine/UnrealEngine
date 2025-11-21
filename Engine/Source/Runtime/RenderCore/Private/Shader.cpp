@@ -2502,12 +2502,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(Substrate::GetShadingQuality(Platform));
 		}
 
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("SSHEEN"));
-			KeyGen.Append(Substrate::GetSheenQuality(Platform));
-		}
-
 		if (Substrate::IsGlintEnabled(Platform))
 		{
 			KeyGen.AppendSeparator();

@@ -638,7 +638,7 @@ namespace Substrate
 	RENDERCORE_API bool IsStochasticLightingEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsRoughDiffuseEnabled();
 	RENDERCORE_API bool IsRoughDiffuseEnabled(EShaderPlatform InPlatform);
-	UE_DEPRECATED(5.7, "Plase use IsGlintEnabled(EShaderPlatform InPlatform)")
+	UE_DEPRECATED(5.7, "Please use IsGlintEnabled(EShaderPlatform InPlatform)")
 	RENDERCORE_API bool IsGlintEnabled();
 	RENDERCORE_API bool IsGlintEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API uint32 GlintLUTIndex();
@@ -649,7 +649,7 @@ namespace Substrate
 	RENDERCORE_API bool IsSpecularProfileEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsDBufferPassEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform);
-	UE_DEPRECATED(5.7, "Plase use IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)")
+	UE_DEPRECATED(5.7, "Please use IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform)")
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled();
 	RENDERCORE_API bool IsAdvancedVisualizationEnabled(EShaderPlatform InPlatform);
 	RENDERCORE_API bool IsMaterialLayeringSupportEnabled();
@@ -666,7 +666,9 @@ namespace Substrate
 
 	RENDERCORE_API uint32 GetNormalQuality();
 
+	UE_DEPRECATED(5.8, "This function is no longer used. It will always return 1.")
 	RENDERCORE_API uint32 GetSheenQuality();
+	UE_DEPRECATED(5.8, "This function is no longer used. It will always return 1.")
 	RENDERCORE_API uint32 GetSheenQuality(EShaderPlatform InPlatform);
 
 	RENDERCORE_API uint32 GetShadingQuality();

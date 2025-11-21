@@ -17,10 +17,6 @@
 #include "/Engine/Private/Substrate/Glint/GlintThirdParty.ush"
 #endif
 
-#ifndef SUBSTRATE_SHEEN_QUALITY
-#define SUBSTRATE_SHEEN_QUALITY 0
-#endif
-
 float3 SubstrateLobeWeight(FPathTracingPayload Payload, float SatNoL)
 {
 	// See reference in LuminanceWeight
@@ -60,19 +56,14 @@ void SubstrateGlint(FPathTracingPayload Payload, float3 InTangentV, float3 InTan
 
 struct FSubstrateSheenData
 {
-#if SUBSTRATE_SHEEN_QUALITY == 1
 	float2 Tangent; 	// Captures rotation within the local tangent frame
 	float aInv; 		// LTC Coefficients
 	float bInv;
-#else
-	float Roughness;
-#endif
 	float Scale;      	// overall scale factor for the sheen lobe
 	float Attenuation; 	// amount by which other lobes have to be scaled
 
 	void Prepare(float3 V, float FuzzRoughness, float FuzzAmount)
 	{
-#if SUBSTRATE_SHEEN_QUALITY == 1
 		Tangent = V.xy;
 		const float Len2 = length2(Tangent);
 		if (Len2 > 0)
@@ -89,19 +80,12 @@ struct FSubstrateSheenData
 		const float DirectionalAlbedo = LTC.z;
 		Scale = FuzzAmount * DirectionalAlbedo;
 		Attenuation = 1 - FuzzAmount * DirectionalAlbedo; // equivalent to: lerp(1.0f, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
-#else
-		Roughness = MakeRoughnessSafe(FuzzRoughness, SUBSTRATE_MIN_FUZZ_ROUGHNESS);
-		FBxDFEnergyTermsA Fuzz = ComputeClothEnergyTermsA(Roughness, V.z);
-		Scale = FuzzAmount * Fuzz.W;
-		Attenuation = 1 - FuzzAmount * Fuzz.E;
-#endif
 	}
 
 
 
 	float4 Eval(float3 L, float3 V, float3 H, float3 FuzzColor)
 	{
-#if SUBSTRATE_SHEEN_QUALITY == 1
 		if (L.z > 0)
 		{
 			const float3 LocalL = float3(
@@ -131,23 +115,12 @@ struct FSubstrateSheenData
 #endif
 			return float4(Weight * FuzzColor, Pdf);
 		}
-#else
-		// Charlie's Cloth Lobe
-		if (V.z > 0 && L.z > 0)
-		{
-			const float DCloth = D_Charlie(Roughness, H.z);
-			const float3 FCloth = F_Schlick(FuzzColor, dot(V, H));
-			const float3 Weight = (2 * PI * L.z * DCloth * Vis_Ashikhmin(V.z, L.z)) * FCloth;
-			const float Pdf = 1.0 / (2 * PI);
-			return float4(Weight, Pdf);
-		}
-#endif
 		return 0;
 	}
 
 	float3 Sample(float2 Rand)
 	{
-#if SUBSTRATE_SHEEN_QUALITY == 1 && USE_SHEEN_LTC_SAMPLER == 1
+#if USE_SHEEN_LTC_SAMPLER == 1
 		const float3 CosSample = CosineSampleHemisphere(Rand).xyz;
 		// NOTE: The vector is scaled by aInv compared to the reference implementation to avoid unecessary divides
 		const float3 LocalL = normalize(float3(CosSample.x - CosSample.z * bInv, CosSample.y, aInv * CosSample.z));
@@ -163,12 +136,8 @@ struct FSubstrateSheenData
 
 FBxDFEnergyTermsA ComputeSheenEnergyTerms(float NoV, float SheenRoughness)
 {
-#if SUBSTRATE_SHEEN_QUALITY == 1
 	FBxDFEnergyTermsA Result;
 	Result.E = SheenLTC_DirectionalAlbedo(NoV, SheenRoughness, View.SheenLTCTexture, View.SheenLTCSampler);
 	Result.W = Result.E; // overall weight is the directional albedo
 	return Result;
-#else
-	return ComputeClothEnergyTermsA(SheenRoughness, NoV);
-#endif
 }

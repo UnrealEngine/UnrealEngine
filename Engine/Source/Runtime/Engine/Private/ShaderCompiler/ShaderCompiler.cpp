@@ -4022,9 +4022,6 @@ void GlobalBeginCompileShader(
 			const bool bLowQuality = SubstrateShadingQuality == 0;
 			SET_SHADER_DEFINE(Input.Environment, USE_ACHROMATIC_BXDF_ENERGY, bLowQuality ? 1u : 0u);
 
-			const uint32 SubstrateSheenQuality = FMath::Clamp(Substrate::GetSheenQuality(Target.GetPlatform()), 0u, 1u);
-			Input.Environment.SetDefine(TEXT("SUBSTRATE_SHEEN_QUALITY"), bLowQuality ? 0 : SubstrateSheenQuality);
-
 			const uint32 SubstrateNormalQuality = Substrate::GetNormalQuality();
 			SET_SHADER_DEFINE(Input.Environment, SUBSTRATE_NORMAL_QUALITY, SubstrateNormalQuality);
 			if (SubstrateNormalQuality == 0)

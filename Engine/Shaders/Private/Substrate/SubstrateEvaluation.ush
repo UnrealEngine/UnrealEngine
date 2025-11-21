@@ -49,10 +49,6 @@
 #define MATERIALBLENDING_ANY_TRANSLUCENT 0
 #endif
 
-#ifndef SUBSTRATE_SHEEN_QUALITY
-#define SUBSTRATE_SHEEN_QUALITY 0
-#endif
-
 #ifndef SUBSTRATE_SSS_TRANSMISSION
 #define SUBSTRATE_SSS_TRANSMISSION 0
 #endif
@@ -1056,10 +1052,11 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				const float  FuzzRoughness = MakeRoughnessSafe(SLAB_FUZZ_ROUGHNESS(BSDFContext.BSDF), SUBSTRATE_MIN_FUZZ_ROUGHNESS);
 
 				// F0 is ignored, as energy preservation is handle solely based on the white directional albedo and FuzzAmount
-				FBxDFEnergyTermsA EnergyTerms = (FBxDFEnergyTermsA)1.f;
+				FBxDFEnergyTermsA ClothEnergyTerms = (FBxDFEnergyTermsA)1.f;
 				float3 ClothSpecularPathValueNoL = 0;
 
-				#if SUBSTRATE_SHEEN_QUALITY == 1
+				#if 1
+				// Always use Sheen LTC as its cost is affordable and has better quality
 				// Disney LTC
 				{
 					float DirectionalAlbedo = 1;
@@ -1073,25 +1070,27 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 						ClothSpecularPathValueNoL = FuzzF0 * SheenLTC_Eval(BSDFContext.V, AreaLight.DiffuseL, BSDFContext.N, BSDFContext.Context.NoV, FuzzRoughness, View.SheenLTCTexture, View.SheenLTCSampler, DirectionalAlbedo);
 						ClothSpecularPathValueNoL *= DirectionalAlbedo;
 					}
-					EnergyTerms.E = DirectionalAlbedo;
-					EnergyTerms.W = 1.f;
+					ClothEnergyTerms.E = DirectionalAlbedo;
+					ClothEnergyTerms.W = 1.f;
 				}
 				#else
+				// UE_DEPRECATED: Keep Charlie Sheen for now, but code will be removed in future release
 				// Charlie cloth modle for D and Ashikhmin for visibility (more efficient than Charlie).
 				{
-					// ComputeEnergyConservation(EnergyTerms) is not taken into account because we do not want white fuzz to reflect all incoming energy
+					// ComputeEnergyConservation(ClothEnergyTerms) is not taken into account because we do not want white fuzz to reflect all incoming energy
 					// The fuzz should have some transmission to the lower lobes. In order to pass a furnace test, a combination of white diffuse+white fuzz is required
-					EnergyTerms = ComputeClothEnergyTermsA(FuzzRoughness, BSDFContext.Context.NoV);
+					ClothEnergyTerms = ComputeClothEnergyTermsA(FuzzRoughness, BSDFContext.Context.NoV);
 
 					float ClothD   = D_Charlie(FuzzRoughness, BSDFContext.Context.NoH);
 					float ClothVis = Vis_Ashikhmin(BSDFContext.Context.NoV, AreaLight.NoL);
 					float3 ClothF  = F_Schlick(FuzzF0, BSDFContext.Context.VoH);
-					ClothSpecularPathValueNoL = (ClothD * ClothVis) * ClothF * ComputeEnergyConservation(EnergyTerms) * AreaLight.NoL;
+					ClothSpecularPathValueNoL = (ClothD * ClothVis) * ClothF * ComputeEnergyConservation(ClothEnergyTerms) * AreaLight.NoL;
 				}
 				#endif //SUBSTRATE_SHEEN_QUALITY
 
 				// The specular and diffuse components below the fuzz are only attenuated linearly according to the amount of fuzz.
-				const float3 Cloth_DirectionalAlbedo_SpecularTransmission = lerp(1.0, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
+				const float ClothEnegyPreservation = 1.f - ClothEnergyTerms.E;
+				const float3 Cloth_DirectionalAlbedo_SpecularTransmission = lerp(1.0, ClothEnegyPreservation, FuzzAmount);
 
 				// Area light are not supported by the cloth BRDF
 				float3 ClothIntegratedSpecularValue = (ShadowTerms.SurfaceShadow * AreaLight.Falloff * FuzzAmount) * AreaLight.FalloffColor * ClothSpecularPathValueNoL;
@@ -1897,7 +1896,8 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 				const float  FuzzRoughness = MakeRoughnessSafe(SLAB_FUZZ_ROUGHNESS(BSDFContext.BSDF), SUBSTRATE_MIN_FUZZ_ROUGHNESS);
 
 				FBxDFEnergyTermsA ClothEnergyTerms = (FBxDFEnergyTermsA)1.0f;
-				#if SUBSTRATE_SHEEN_QUALITY == 1
+				// Always use Sheen LTC as its cost is affordable and has better quality
+				#if 1
 				{
 					const float DirectionalAlbedo = SheenLTC_DirectionalAlbedo(BSDFContext.Context.NoV, FuzzRoughness, View.SheenLTCTexture, View.SheenLTCSampler);
 					ClothEnergyTerms.E = DirectionalAlbedo;
@@ -1905,13 +1905,15 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 				}
 				#else
 				{
+					// UE_DEPRECATED: Keep Charlie Sheen for now, but code will be removed in future release
 					// F0 is ignored, as energy preservation is handle solely based on the white directional albedo and FuzzAmount
 					ClothEnergyTerms = ComputeClothEnergyTermsA(FuzzRoughness, BSDFContext.Context.NoV);
 				}
-				#endif // SUBSTRATE_SHEEN_QUALITY
+				#endif
 
 				// The specular and diffuse components below the fuzz are only attenuated linearly according to the amount of fuzz.
-				const float Cloth_DirectionalAlbedo_SpecularTransmission = lerp(1.0, ComputeEnergyPreservation(ClothEnergyTerms), FuzzAmount);
+				const float ClothEnegyPreservation = 1.f - ClothEnergyTerms.E;
+				const float Cloth_DirectionalAlbedo_SpecularTransmission = lerp(1.0, ClothEnegyPreservation, FuzzAmount);
 
 				SubstrateEnvLightResult.DiffuseColor		*= Cloth_DirectionalAlbedo_SpecularTransmission;
 				SubstrateEnvLightResult.DiffuseWeight		*= Cloth_DirectionalAlbedo_SpecularTransmission;

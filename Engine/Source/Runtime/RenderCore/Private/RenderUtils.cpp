@@ -2056,12 +2056,6 @@ static TAutoConsoleVariable<int32> CVarSubstrateOpaqueMaterialRoughRefraction(
 	TEXT("Enable Substrate opaque material rough refractions effect from top layers over layers below. (Experimental for now since this is not a path validated in production)"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarSubstrateSheenQuality(
-	TEXT("r.Substrate.SheenQuality"),
-	0, // Substrate 60fps by default
-	TEXT("Define Substrate sheen quality (0: Charlie-based sheen, 1: Disney-based sheen). r.Substrate.ShadingQuality=0 forces SheenQuality to 0. This variable is read-only."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
-
 static TAutoConsoleVariable<int32> CVarSubstrateShadingQuality(
 	TEXT("r.Substrate.ShadingQuality"),
 	0, // Substrate 60fps by default
@@ -2343,13 +2337,12 @@ namespace Substrate
 
 	uint32 GetSheenQuality()
 	{
-		return CVarSubstrateSheenQuality.GetValueOnAnyThread();
+		return 1u;
 	}
 
 	uint32 GetSheenQuality(EShaderPlatform InPlatform)
 	{
-		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.SheenQuality"));
-		return CVar.Get(InPlatform);
+		return 1u;
 	}
 
 	uint32 GetShadingQuality()
