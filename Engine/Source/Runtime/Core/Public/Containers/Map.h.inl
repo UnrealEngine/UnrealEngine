@@ -37,6 +37,8 @@ public:
 	typedef TPair<KeyType, ValueType> ElementType;
 
 protected:
+	using ElementSetType = TSET<ElementType, KeyFuncs, SetAllocator>;
+
 	[[nodiscard]] constexpr TMAPBASE() = default;
 	[[nodiscard]] explicit consteval TMAPBASE(EConstEval)
 	: Pairs(ConstEval)
@@ -168,7 +170,7 @@ public:
 	}
 
 	/** Compacts the pair set to remove holes. Does not change the iteration order of the elements. */
-	UE_FORCEINLINE_HINT void CompactStable()
+	UE_FORCEINLINE_HINT void CompactStable() requires (&ElementSetType::CompactStable != nullptr)
 	{
 		Pairs.CompactStable();
 	}
@@ -761,8 +763,6 @@ public:
 	}
 
 protected:
-	using ElementSetType = TSET<ElementType, KeyFuncs, SetAllocator>;
-
 	/** The base of TMAPBASE iterators. */
 	template<bool bConst>
 	class TBaseIterator
@@ -921,7 +921,16 @@ public:
 	public:
 
 		/** Initialization constructor. */
-		[[nodiscard]] inline TIterator(TMAPBASE& InMap, bool bInRequiresRehashOnRemoval = false)
+		[[nodiscard]] inline TIterator(TMAPBASE& InMap)
+		: TBaseIterator<false>(InMap.Pairs.CreateIterator())
+		, Map(InMap)
+		, bElementsHaveBeenRemoved(false)
+		, bRequiresRehashOnRemoval(false)
+		{
+		}
+
+		UE_DEPRECATED(5.8, "TSet::Relax has been deprecated. Memory updates post iteration should be handled manually as necessary.")
+		[[nodiscard]] inline TIterator(TMAPBASE& InMap, bool bInRequiresRehashOnRemoval /* = false */)
 		: TBaseIterator<false>(InMap.Pairs.CreateIterator())
 		, Map(InMap)
 		, bElementsHaveBeenRemoved(false)
@@ -932,10 +941,15 @@ public:
 		/** Destructor. */
 		inline ~TIterator()
 		{
-			if (bElementsHaveBeenRemoved && bRequiresRehashOnRemoval)
-			{
-				Map.Pairs.Relax();
-			}
+		    if constexpr (requires { Map.Pairs.Relax(); })
+		    {
+			    if (bElementsHaveBeenRemoved && bRequiresRehashOnRemoval)
+			    {
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					Map.Pairs.Relax();
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			    }
+		    }
 		}
 
 		/** Removes the current pair from the map without losing the iteration position.
@@ -1158,7 +1172,7 @@ public:
 	 * TSet index resulting in tighter packing without moving any existing items. Also useful for
 	 * some types of determinism. @see TSparseArray::SortFreeList() for more info.
 	 */
-	void SortFreeList()
+	void SortFreeList() requires (&Super::ElementSetType::SortFreeList != nullptr)
 	{
 		Super::Pairs.SortFreeList();
 	}

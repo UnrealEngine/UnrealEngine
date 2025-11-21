@@ -310,7 +310,7 @@ void FDataprepPreviewSystem::IncrementalProcess()
 		{
 			CurrentProgress.CurrentFilterIndex++;
 			CurrentProgress.CurrentObjectProcessed = 0;
-			CurrentProgress.Iterator = MakeUnique<FResultIterator>( PreviewResult, false );
+			CurrentProgress.Iterator = MakeUnique<FResultIterator>( PreviewResult );
 		}
 	}
 }
@@ -324,11 +324,11 @@ void FDataprepPreviewSystem::RestartProcessing()
 
 	if ( PreviewResult.Num() > 0 )
 	{
-		CurrentProgress.Iterator = MakeUnique<FResultIterator>( PreviewResult, false );
+		CurrentProgress.Iterator = MakeUnique<FResultIterator>( PreviewResult );
 
 		if ( bResetProcessStatus )
 		{
-			FResultIterator ResultIterator( PreviewResult, false );
+			FResultIterator ResultIterator( PreviewResult );
 			while ( ResultIterator )
 			{
 				FDataprepPreviewProcessingResult& Result = ResultIterator.Value().Get();

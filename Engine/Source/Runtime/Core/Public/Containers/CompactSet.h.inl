@@ -536,25 +536,12 @@ public:
 		}
 	}
 
-	/** Deprecated - default behavior now, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
+	/** Deprecated */
 	void Compact()
 	{
-	}
-
-	/** Deprecated - use sparse array if this behavior is required, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void CompactStable()
-	{
-		ensureMsgf(false, TEXT("Compact sets are always compact so CompactStable will not do anything. If you hit this then you likely need to use a different pattern to maintain order, see RemoveStable"));
-	}
-
-	/** Deprecated - unnecessary, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void SortFreeList()
-	{
-	}
-
-	/** Deprecated - default behavior now, keeping this here so UE_TCOMPACT_SET can be swapped with TSet without changing code */
-	void Relax()
-	{
+		// Data is always compacted, but this is useful to be able to more easily swap between sparse and compact sets
+		// We can at least perform a shrink here to maintain memory parity with sparse set
+		Shrink();
 	}
 
 	/** 

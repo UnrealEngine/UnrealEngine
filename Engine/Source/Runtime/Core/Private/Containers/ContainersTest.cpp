@@ -814,21 +814,24 @@ namespace
 			check(Map.Remove(Key1) == 1);
 			check(Map.Remove(Key2) == 1);
 
-			// Re-add the 2 elements in the same order. Without the call to SortFreeList()
-			// the elements would end up in a different locations/order compared to the
-			// original insertions. SortFreeList() should ensure that re-adding the elements
-			// gives use the same container layout as long as we perform the same operations
-			// in the same order as before.
-			Map.SortFreeList();
-			Map.Add(Key1, Value);
-			Map.Add(Key2, Value);
-			const FContainerTestValueType* NewValuePtr0 = Map.Find(Key0);
-			const FContainerTestValueType* NewValuePtr1 = Map.Find(Key1);
-			const FContainerTestValueType* NewValuePtr2 = Map.Find(Key2);
+			if constexpr (requires { Map.SortFreeList(); })
+			{
+				// Re-add the 2 elements in the same order. Without the call to SortFreeList()
+				// the elements would end up in a different locations/order compared to the
+				// original insertions. SortFreeList() should ensure that re-adding the elements
+				// gives use the same container layout as long as we perform the same operations
+				// in the same order as before.
+				Map.SortFreeList();
+				Map.Add(Key1, Value);
+				Map.Add(Key2, Value);
+				const FContainerTestValueType* NewValuePtr0 = Map.Find(Key0);
+				const FContainerTestValueType* NewValuePtr1 = Map.Find(Key1);
+				const FContainerTestValueType* NewValuePtr2 = Map.Find(Key2);
 
-			check(ValuePtr0 == NewValuePtr0);
-			check(ValuePtr1 == NewValuePtr1);
-			check(ValuePtr2 == NewValuePtr2);
+				check(ValuePtr0 == NewValuePtr0);
+				check(ValuePtr1 == NewValuePtr1);
+				check(ValuePtr2 == NewValuePtr2);
+			}
 		}
 	}
 

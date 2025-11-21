@@ -257,7 +257,7 @@ public:
 	inline void Shrink()
 	{
 		Elements.Shrink();
-		Relax();
+		ConditionalRehash(Elements.Num(), EAllowShrinking::Yes);
 	}
 
 	/** Compacts the allocated elements into a contiguous range. */
@@ -310,6 +310,7 @@ public:
 	}
 
 	/** Relaxes the set's hash to a size strictly bounded by the number of elements in the set. */
+	UE_DEPRECATED(5.8, "Removing support for relax, use Shrink instead for better memory savings.")
 	UE_FORCEINLINE_HINT void Relax()
 	{
 		ConditionalRehash(Elements.Num(), EAllowShrinking::Yes);
