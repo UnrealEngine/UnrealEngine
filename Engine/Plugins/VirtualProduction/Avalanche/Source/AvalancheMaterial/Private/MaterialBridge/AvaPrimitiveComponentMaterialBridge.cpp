@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaPrimitiveComponentMaterialBridge.h"
+#include "MaterialBridge/AvaPrimitiveComponentMaterialBridge.h"
 #include "AvaDataView.h"
 #include "Components/PrimitiveComponent.h"
 
@@ -12,7 +12,7 @@ const UStruct* FPrimitiveComponentMaterialBridge::OnGetBridgedType() const
 	return UPrimitiveComponent::StaticClass();
 }
 
-void FPrimitiveComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EVisitFlow FPrimitiveComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UPrimitiveComponent& Component = InContext.Container.Get<const UPrimitiveComponent>();
 
@@ -21,8 +21,13 @@ void FPrimitiveComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVi
 
 	for (UMaterialInterface* Material : Materials)
 	{
-		InFunc(InContext, Material);
+		if (InFunc(InContext, Material) == EVisitFlow::Break)
+		{
+			return EVisitFlow::Break;
+		}
 	}
+
+	return EVisitFlow::Continue;
 }
 
 } // UE::Ava

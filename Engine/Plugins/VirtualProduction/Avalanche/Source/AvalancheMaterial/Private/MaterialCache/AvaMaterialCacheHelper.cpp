@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaMaterialCacheHelper.h"
+#include "MaterialCache/AvaMaterialCacheHelper.h"
 #include "AvaDataView.h"
-#include "AvaMaterialBridge.h"
-#include "AvaMaterialBridgeRegistry.h"
-#include "AvaMaterialCacheLog.h"
-#include "AvaMaterialCacheSettings.h"
+#include "MaterialBridge/AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialCache/AvaMaterialCacheLog.h"
+#include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "MaterialShared.h"
 #include "Materials/Material.h"
 #include "ShaderCompiler.h"
@@ -262,6 +262,10 @@ void FMaterialCacheHelper::DumpMaterials()
 
 void FMaterialCacheHelper::AddReferencedObjects(FReferenceCollector& InCollector)
 {
+	for (TPair<FObjectKey, FObjectData>& Pair : Objects)
+	{
+		InCollector.AddReferencedObjects(Pair.Value.PendingSubobjects);
+	}
 	for (TPair<FMaterialKey, FMaterialData>& Pair : MaterialsPendingCache)
 	{
 		InCollector.AddReferencedObject(Pair.Value.Material);
@@ -549,7 +553,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 	// Options to not wait for the container to have materials available and instead get a callback
 	FMaterialBridge::FVisitOptions VisitOptions;
 	VisitOptions.bTryWaitOnContainerCompletion = false;
-	VisitOptions.OnContainerPendingCompletion.BindLambda([&InObjectData](const FMaterialBridgeVisitContext& InContext)
+	VisitOptions.OnContainerPendingCompletion.BindLambda([&InObjectData](const FMaterialBridgeVisitContext& InContext)->EVisitFlow
 		{
 			if (const UObject* Container = InContext.Container.GetPtr<const UObject>())
 			{
@@ -559,15 +563,16 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 			{
 				ensureMsgf(0, TEXT("Container of type '%s' not supported for deferring material gather"), *GetNameSafe(InContext.Container.GetStruct()));
 			}
+			return EVisitFlow::Continue;
 		});
 
 	// Gather all materials for object
 	MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(const_cast<UObject*>(InObject)),
-		[&AddIncompleteMaterial](const FMaterialBridgeVisitContext& InContext, UMaterialInterface* InMaterial)
+		[&AddIncompleteMaterial](const FMaterialBridgeVisitContext& InContext, UMaterialInterface* InMaterial)->EVisitFlow
 		{
 			if (!InMaterial)
 			{
-				return;
+				return EVisitFlow::Continue;
 			}
 
 			UMaterial* const Material = InMaterial->GetMaterial();
@@ -581,6 +586,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 			{
 				AddIncompleteMaterial(InMaterial);
 			}
+			return EVisitFlow::Continue;
 		}
 		, VisitOptions);
 

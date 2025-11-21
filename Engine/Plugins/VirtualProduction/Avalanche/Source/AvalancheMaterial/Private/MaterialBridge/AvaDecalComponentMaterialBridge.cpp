@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaDecalComponentMaterialBridge.h"
+#include "MaterialBridge/AvaDecalComponentMaterialBridge.h"
 #include "AvaDataView.h"
 #include "Components/DecalComponent.h"
 
@@ -12,10 +12,10 @@ const UStruct* FDecalComponentMaterialBridge::OnGetBridgedType() const
 	return UDecalComponent::StaticClass();
 }
 
-void FDecalComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EVisitFlow FDecalComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UDecalComponent& Component = InContext.Container.Get<const UDecalComponent>();
-	InFunc(InContext, Component.GetDecalMaterial());
+	return InFunc(InContext, Component.GetDecalMaterial());
 }
 
 } // UE::Ava

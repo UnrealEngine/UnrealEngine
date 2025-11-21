@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaShapesModule.h"
-#include "AvaMaterialBridgeRegistry.h"
 #include "AvaShapeComponentMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FAvaShapesModule, AvalancheShapes)

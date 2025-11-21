@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTextModule.h"
-#include "AvaMaterialBridgeRegistry.h"
 #include "AvaText3DComponentMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FAvaTextModule, AvalancheText)

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaMaterialBridge.h"
-#include "AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 
 namespace UE::Ava
 {
@@ -20,12 +20,13 @@ const UStruct* FMaterialBridge::GetBridgedType() const
 	return BridgedType;
 }
 
-void FMaterialBridge::VisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EVisitFlow FMaterialBridge::VisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	if (InContext.Container.IsValidFor(BridgedType))
 	{
-		OnVisitMaterials(InContext, InFunc, InOptions);
+		return OnVisitMaterials(InContext, InFunc, InOptions);
 	}
+	return EVisitFlow::Continue;
 }
 
 } // UE::Ava

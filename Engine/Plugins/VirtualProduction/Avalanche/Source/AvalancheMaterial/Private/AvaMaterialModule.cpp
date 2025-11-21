@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaMaterialModule.h"
-#include "AvaActorMaterialBridge.h"
-#include "AvaDecalComponentMaterialBridge.h"
-#include "AvaLevelMaterialBridge.h"
-#include "AvaMaterialBridge.h"
-#include "AvaMaterialBridgeLog.h"
-#include "AvaMaterialBridgeRegistry.h"
-#include "AvaPrimitiveComponentMaterialBridge.h"
-#include "AvaStaticMeshMaterialBridge.h"
+#include "MaterialBridge/AvaActorMaterialBridge.h"
+#include "MaterialBridge/AvaDecalComponentMaterialBridge.h"
+#include "MaterialBridge/AvaLevelMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeLog.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/AvaPrimitiveComponentMaterialBridge.h"
+#include "MaterialBridge/AvaStaticMeshMaterialBridge.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogAvaMaterialBridge);

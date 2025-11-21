@@ -13,19 +13,23 @@ const UStruct* FText3DComponentMaterialBridge::OnGetBridgedType() const
 	return UText3DComponent::StaticClass();
 }
 
-void FText3DComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<void(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EVisitFlow FText3DComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UText3DComponent& Component = InContext.Container.Get<const UText3DComponent>();
+
+	EVisitFlow VisitFlow = EVisitFlow::Continue;
 
 	if (const UText3DMaterialExtensionBase* MaterialExtension = Component.GetMaterialExtension())
 	{
 		MaterialExtension->ForEachMaterial(
-			[&InFunc, &InContext](const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface* InMaterial)->bool
+			[&InFunc, &InContext, &VisitFlow](const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface* InMaterial)->bool
 			{
-				InFunc(InContext, InMaterial);
-				return true; // continue				
+				VisitFlow = InFunc(InContext, InMaterial);
+				return VisitFlow == EVisitFlow::Continue;
 			});
 	}
+
+	return VisitFlow;
 }
 
 } // UE::Ava

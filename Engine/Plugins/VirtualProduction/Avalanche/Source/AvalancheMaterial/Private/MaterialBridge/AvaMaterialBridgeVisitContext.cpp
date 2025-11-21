@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaMaterialBridgeVisitContext.h"
+#include "MaterialBridge/AvaMaterialBridgeVisitContext.h"
 
 namespace UE::Ava
 {

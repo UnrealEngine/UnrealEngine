@@ -2,11 +2,11 @@
 
 #include "Rundown/AvaRundown.h"
 
-#include "AvaMaterialCacheHelper.h"
-#include "AvaMaterialCacheSettings.h"
 #include "AvaMediaSettings.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
+#include "MaterialCache/AvaMaterialCacheHelper.h"
+#include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "Playable/AvaPlayable.h"
 #include "Playback/AvaPlaybackGraph.h"
 #include "Playback/AvaPlaybackManager.h"

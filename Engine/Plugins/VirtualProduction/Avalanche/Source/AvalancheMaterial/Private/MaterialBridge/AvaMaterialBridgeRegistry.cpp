@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AvaMaterialBridgeRegistry.h"
-#include "AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/AvaMaterialBridge.h"
 
 namespace UE::Ava
 {
