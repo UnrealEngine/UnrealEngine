@@ -1374,7 +1374,7 @@ bool GetPlaneCutPath(const FDynamicMesh3& Mesh, int32 GroupID,
 		CurrentEdgeVertPlaneDistances[0] = (float)FVector::PointPlaneDist((FVector)Mesh.GetVertex(EdgeVids.A), CutPlaneOrigin, CutPlaneNormal);
 		CurrentEdgeVertPlaneDistances[1] = (float)FVector::PointPlaneDist((FVector)Mesh.GetVertex(EdgeVids.B), CutPlaneOrigin, CutPlaneNormal);
 
-			OutputPath.Emplace(FMeshSurfacePoint(StartPoint.ElementID, StartPoint.EdgeTValue), FDynamicMesh3::InvalidID);
+			OutputPath.Emplace(FMeshSurfacePoint::MakeEdgePoint(StartPoint.ElementID, StartPoint.EdgeTValue), FDynamicMesh3::InvalidID);
 		}
 	check(OutputPath.Num() == 1);
 
@@ -1440,7 +1440,7 @@ bool GetPlaneCutPath(const FDynamicMesh3& Mesh, int32 GroupID,
 						if (EndPoint.ElementID == TriangleEids[i])
 						{
 							// Got to the end
-							OutputPath.Emplace(FMeshSurfacePoint(EndPoint.ElementID, EndPoint.EdgeTValue), FDynamicMesh3::InvalidID);
+							OutputPath.Emplace(FMeshSurfacePoint::MakeEdgePoint(EndPoint.ElementID, EndPoint.EdgeTValue), FDynamicMesh3::InvalidID);
 							return true;
 						}
 					}
@@ -1508,7 +1508,7 @@ bool GetPlaneCutPath(const FDynamicMesh3& Mesh, int32 GroupID,
 						EdgeTValue = 1 - EdgeTValue;
 					}
 
-					if (UpdateNextPoint(FMeshSurfacePoint(Eid, EdgeTValue)))
+					if (UpdateNextPoint(FMeshSurfacePoint::MakeEdgePoint(Eid, EdgeTValue)))
 					{
 						CurrentEdgeVertPlaneDistances[0] = PlaneDistanceA;
 						CurrentEdgeVertPlaneDistances[1] = PlaneDistanceB;
@@ -1577,7 +1577,7 @@ bool GetPlaneCutPath(const FDynamicMesh3& Mesh, int32 GroupID,
 					if (EndPoint.ElementID == TriangleEids[i])
 					{
 						// Got to the end
-						OutputPath.Emplace(FMeshSurfacePoint(EndPoint.ElementID, EndPoint.EdgeTValue), FDynamicMesh3::InvalidID);
+						OutputPath.Emplace(FMeshSurfacePoint::MakeEdgePoint(EndPoint.ElementID, EndPoint.EdgeTValue), FDynamicMesh3::InvalidID);
 						return true;
 					}
 				}
@@ -1632,7 +1632,7 @@ bool GetPlaneCutPath(const FDynamicMesh3& Mesh, int32 GroupID,
 					Swap(CurrentEdgeVertPlaneDistances[0], CurrentEdgeVertPlaneDistances[1]);
 				}
 
-				OutputPath.Emplace(FMeshSurfacePoint(Eid, EdgeTValue), FDynamicMesh3::InvalidID);
+				OutputPath.Emplace(FMeshSurfacePoint::MakeEdgePoint(Eid, EdgeTValue), FDynamicMesh3::InvalidID);
 			}//end cutting through edge
 		}//end if last point was edge
 
