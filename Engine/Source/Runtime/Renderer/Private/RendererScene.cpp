@@ -4172,7 +4172,7 @@ void FScene::GetRelevantLights( UPrimitiveComponent* Primitive, TArray<const ULi
 				for (const FLightSceneProxy* LightSceneProxy : RelevantLightProxies)
 				{
 					check(LightSceneProxy);
-					if (const ULightComponent* LightComponent = FLightSceneProxyComponentAccessor::Get(*LightSceneProxy))
+					if (const ULightComponent* LightComponent = LightSceneProxy->LightComponent)
 					{
 						RelevantLights->Add(LightComponent);
 					}

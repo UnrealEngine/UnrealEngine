@@ -576,18 +576,4 @@ private:
 	// May store the label or name of the actor containing the component or if there is no actor the name of the component itself
 	FString OwnerNameOrLabel;
 #endif
-
-	friend struct FLightSceneProxyComponentAccessor;
 };
-
-/** Accessor used by FScene::GetRelevantLights. */
-struct FLightSceneProxyComponentAccessor
-{
-private:
-	static const ULightComponent* Get(const FLightSceneProxy& LightSceneProxy)
-	{
-		return LightSceneProxy.LightComponent;
-	}
-	friend class FScene;
-};
-
