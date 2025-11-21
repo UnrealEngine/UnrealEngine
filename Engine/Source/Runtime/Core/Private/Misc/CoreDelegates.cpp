@@ -394,5 +394,3 @@ TMulticastDelegate<void(EForkProcessRole /* ProcessRole */)> FCoreDelegates::OnP
 FSimpleMulticastDelegate FCoreDelegates::OnChildEndFramePostFork;
 FCoreDelegates::FOnDisallowedExecCommandCalled FCoreDelegates::OnDisallowedExecCommandCalled;
 FCoreDelegates::FOnNamedCommandParsed FCoreDelegates::OnNamedCommandParsed;
-
-FSimpleMulticastDelegate FCoreDelegates::OnLowLevelMemTrackerTick;

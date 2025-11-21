@@ -11,7 +11,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/Fork.h"
 #include "Misc/Parse.h"
 #include "UObject/GarbageCollection.h"
@@ -29,17 +28,12 @@
 #include "VerseVM/VVMNeverDestroyed.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSubspace.h"
-#include "pas_all_heaps_ue.h"
-#include "pas_heap_summary_ue.h"
-#include "pas_lock_ue.h"
 #include "pas_scavenger_ue.h"
 #include "pas_utils_ue.h"
 #include "verse_heap_mark_bits_page_commit_controller_ue.h"
 #include "verse_heap_ue.h"
 
 #include <stdarg.h>
-
-LLM_DEFINE_TAG(Libpas);
 
 namespace Verse
 {
@@ -55,7 +49,6 @@ FHeapIterationSet* FHeap::CensusIterationSet;
 std::byte* FHeap::EmergentTypeBase;
 bool FHeap::bWithoutThreading;
 FThread* FHeap::CollectorThread;
-FDelegateHandle FHeap::OnLLMTickHandle;
 UE::FMutex FHeap::GlobalRootMutex;
 TNeverDestroyed<TArray<FGlobalHeapRoot*>> FHeap::GlobalRoots;
 UE::FMutex FHeap::GlobalCensusRootMutex;
@@ -154,8 +147,6 @@ void FHeap::Initialize()
 		verse_heap_did_become_ready_for_allocation();
 		bIsInitialized = true;
 
-		OnLLMTickHandle = FCoreDelegates::OnLowLevelMemTrackerTick.AddStatic(&FHeap::OnLowLevelMemTrackerTick);
-
 		if (!FPlatformProcess::SupportsMultithreading())
 		{
 			bWithoutThreading = true;
@@ -199,18 +190,7 @@ void FHeap::Deinitialize()
 		FRunningContext RunningContext = FRunningContextPromise{};
 		FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
 		Context.ReleaseForManualStackScanning();
-		FCoreDelegates::OnLowLevelMemTrackerTick.Remove(OnLLMTickHandle);
 	}
-}
-
-void FHeap::OnLowLevelMemTrackerTick()
-{
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	pas_heap_summary HeapSummary = pas_all_heaps_lock_and_compute_total_non_utility_summary(pas_lock_is_not_held);
-
-	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Platform, LLM_TAG_NAME(Libpas), ELLMTagSet::None, HeapSummary.committed, /*bAddToTotal*/ false);
-	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(Libpas), ELLMTagSet::None, HeapSummary.allocated, /*bAddToTotal*/ false);
-#endif
 }
 
 bool FHeap::IsWithoutThreadingDuringCollection()

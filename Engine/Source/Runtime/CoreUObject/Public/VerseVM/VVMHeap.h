@@ -5,7 +5,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/Array.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/AlignmentTemplates.h"
@@ -15,8 +14,6 @@
 #include <atomic>
 #include <cstddef>
 
-LLM_DECLARE_TAG_API(Libpas, COREUOBJECT_API);
-
 class FThread;
 
 namespace UE
@@ -24,6 +21,8 @@ namespace UE
 class FConditionVariable;
 class FMutex;
 } // namespace UE
+
+extern "C" struct pas_heap;
 
 namespace Verse
 {
@@ -309,8 +308,6 @@ private:
 	static void CollectorThreadMain();
 	static void CollectorThreadBody(FIOContext Context);
 
-	static void OnLowLevelMemTrackerTick();
-
 	static void WaitForTrigger(FIOContext Context);
 
 	static void RunCollectionCycle(FIOContext Context);
@@ -348,7 +345,6 @@ private:
 	static bool bWithoutThreading;
 
 	static FThread* CollectorThread;
-	static FDelegateHandle OnLLMTickHandle;
 
 	static UE::FMutex GlobalRootMutex;
 	static TNeverDestroyed<TArray<FGlobalHeapRoot*>> GlobalRoots;
