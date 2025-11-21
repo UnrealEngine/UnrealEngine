@@ -16,7 +16,6 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
@@ -476,7 +475,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executes a list of actions.
 		/// </summary>
-		public static async Task ExecuteActionsAsync(BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, IActionArtifactCache? actionArtifactCache = null, ActionExecutor? executor = null)
+		public static async Task ExecuteActionsAsync(BuildConfiguration BuildConfiguration, List<LinkedAction> ActionsToExecute, List<TargetDescriptor> TargetDescriptors, ILogger Logger, ActionExecutor? executor = null)
 		{
 			if (ActionsToExecute.Count == 0)
 			{
@@ -485,7 +484,7 @@ namespace UnrealBuildTool
 				if (executor != null)
 				{
 					// We still want to run the executor to give it a chance to clean up in case it has tasks running that can be cancelled
-					await InternalExecuteActions(executor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(executor, ActionsToExecute, Logger);
 				}
 			}
 			else
@@ -494,22 +493,22 @@ namespace UnrealBuildTool
 				if (executor == null)
 				{
 					using ActionExecutor SelectedExecutor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
-					await InternalExecuteActions(SelectedExecutor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(SelectedExecutor, ActionsToExecute, Logger);
 				}
 				else
 				{
-					await InternalExecuteActions(executor, ActionsToExecute, Logger, actionArtifactCache);
+					await InternalExecuteActions(executor, ActionsToExecute, Logger);
 				}
 			}
 		}
 
-		static async Task InternalExecuteActions(ActionExecutor Executor, List<LinkedAction> ActionsToExecute, ILogger Logger, IActionArtifactCache? actionArtifactCache = null)
+		static async Task InternalExecuteActions(ActionExecutor Executor, List<LinkedAction> ActionsToExecute, ILogger Logger)
 		{
 			Logger.LogInformation("Using {ExecutorName} executor to run {ActionCount} action(s)", Executor.Name, ActionsToExecute.Count);
 
 			// Execute the build
 			Stopwatch Timer = Stopwatch.StartNew();
-			bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger, actionArtifactCache);
+			bool Result = await Executor.ExecuteActionsAsync(ActionsToExecute, Logger);
 			Executor.PostTelemetryEvent();
 
 			Logger.LogInformation("Total time in {ExecutorName} executor: {TotalSeconds:0.00} seconds", Executor.Name, Timer.Elapsed.TotalSeconds);

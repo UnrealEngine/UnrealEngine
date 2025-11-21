@@ -13,7 +13,6 @@ using EpicGames.Core;
 using EpicGames.UBA;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace UnrealBuildTool
@@ -485,7 +484,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> inputActions, Microsoft.Extensions.Logging.ILogger logger, IActionArtifactCache? actionArtifactCache)
+		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> inputActions, Microsoft.Extensions.Logging.ILogger logger)
 		{
 			// Disable cache server when using hot reload path (there would likely never be any cache hits anyway)
 			// Note we can't do this earlier because HotReloadMode is not set until actions are created

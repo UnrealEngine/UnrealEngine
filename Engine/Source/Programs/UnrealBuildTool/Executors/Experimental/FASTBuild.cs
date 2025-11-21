@@ -23,7 +23,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
@@ -474,7 +473,7 @@ namespace UnrealBuildTool
 
 		/// <inheritdoc/>
 		[SupportedOSPlatform("windows")]
-		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> Actions, ILogger Logger, IActionArtifactCache? actionArtifactCache)
+		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> Actions, ILogger Logger)
 		{
 			if (!Actions.Any())
 			{
@@ -496,7 +495,7 @@ namespace UnrealBuildTool
 				return result;
 			}
 
-			return await LocalExecutor.ExecuteActionsAsync(Actions, Logger, actionArtifactCache);
+			return await LocalExecutor.ExecuteActionsAsync(Actions, Logger);
 		}
 
 		private void AddText(string StringToWrite)

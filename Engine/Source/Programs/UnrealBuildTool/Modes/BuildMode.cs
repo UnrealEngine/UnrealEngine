@@ -561,7 +561,7 @@ namespace UnrealBuildTool
 					if (PreprocessActions.Count > 0)
 					{
 						Logger.LogInformation("Updating module dependencies...");
-						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PreprocessActions, TargetDescriptors, Logger, null, executor);
+						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, PreprocessActions, TargetDescriptors, Logger, executor);
 
 						foreach (FileItem ProducedItem in PreprocessActions.SelectMany(x => x.ProducedItems))
 						{
@@ -797,7 +797,7 @@ namespace UnrealBuildTool
 					//using ITimelineEvent ExcuteTimer = Timeline.ScopeEvent("Executing ActionGraph");
 					using (GlobalTracer.Instance.BuildSpan("ActionGraph.ExecuteActions()").StartActive())
 					{
-						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, null, executor);
+						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, executor);
 					}
 
 					// these are parsed by external tools wishing to open this file directly

@@ -9,27 +9,9 @@ using EpicGames.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
-	/// <summary>
-	/// Defines the phase of execution
-	/// </summary>
-	enum ActionPhase : byte
-	{
-
-		/// <summary>
-		/// Check for already existing artifacts for the inputs
-		/// </summary>
-		ArtifactCheck,
-
-		/// <summary>
-		/// Compile the action
-		/// </summary>
-		Compile,
-	}
-
 	/// <summary>
 	/// Defines the type of the runner.
 	/// </summary>
@@ -51,12 +33,11 @@ namespace UnrealBuildTool
 	/// Actions are assigned a runner when they need executing
 	/// </summary>
 	/// <param name="Type">Type of the runner</param>
-	/// <param name="ActionPhase">The action phase that this step supports</param>
 	/// <param name="RunAction">Function to be run queue running a task</param>
 	/// <param name="UseActionWeights">If true, use the action weight as a secondary limit</param>
 	/// <param name="MaxActions">Maximum number of action actions</param>
 	/// <param name="MaxActionWeight">Maximum weight of actions</param>
-	record ImmediateActionQueueRunner(ImmediateActionQueueRunnerType Type, ActionPhase ActionPhase, Func<LinkedAction, Func<Task>?> RunAction, bool UseActionWeights = false, int MaxActions = Int32.MaxValue, double MaxActionWeight = Int32.MaxValue)
+	record ImmediateActionQueueRunner(ImmediateActionQueueRunnerType Type, Func<LinkedAction, Func<Task>?> RunAction, bool UseActionWeights = false, int MaxActions = Int32.MaxValue, double MaxActionWeight = Int32.MaxValue)
 	{
 		/// <summary>
 		/// Current number of active actions
@@ -150,11 +131,6 @@ namespace UnrealBuildTool
 			public LinkedAction Action;
 
 			/// <summary>
-			/// Phase of the action
-			/// </summary>
-			public ActionPhase Phase;
-
-			/// <summary>
 			/// Current status of the execution
 			/// </summary>
 			public ActionStatus Status;
@@ -206,8 +182,6 @@ namespace UnrealBuildTool
 		public int StopCompilationAfterNumErrors = Int32.MaxValue;
 
 		public int CompletedActions => _completedActions;
-		public int CacheHitActions => _cacheHitActions;
-		public int CacheMissActions => _cacheMissActions;
 
 		/// <summary>
 		/// Return true if the queue is done
@@ -238,16 +212,6 @@ namespace UnrealBuildTool
 		/// Tracks the number of completed actions.
 		/// </summary>
 		private int _completedActions = 0;
-
-		/// <summary>
-		/// Tracks the number of completed actions from cache hits.
-		/// </summary>
-		private int _cacheHitActions = 0;
-
-		/// <summary>
-		/// Tracks the number of unsuccessful actions from cache misses.
-		/// </summary>
-		private int _cacheMissActions = 0;
 
 		/// <summary>
 		/// Flags used to track how StartManyActions should run
@@ -284,24 +248,18 @@ namespace UnrealBuildTool
 		/// </summary>
 		private readonly TaskCompletionSource _doneTaskSource = new();
 
-		/// <summary>
-		/// If set, artifact cache used to retrieve previously compiled results and save new results
-		/// </summary>
-		private readonly IActionArtifactCache? _actionArtifactCache;
-
 		private bool _disposedValue;
 
 		/// <summary>
 		/// Construct a new instance of the action queue
 		/// </summary>
 		/// <param name="actions">Collection of actions</param>
-		/// <param name="actionArtifactCache">If true, the artifact cache is being used</param>
 		/// <param name="maxActionArtifactCacheTasks">Max number of concurrent artifact cache tasks</param>
 		/// <param name="progressWriterText">Text to be displayed with the progress writer</param>
 		/// <param name="writeToolOutput">Action to invoke when writing tool output</param>
 		/// <param name="flushToolOutput">Action to invoke when flushing tool output</param>
 		/// <param name="logger">Logging interface</param>
-		public ImmediateActionQueue(IEnumerable<LinkedAction> actions, IActionArtifactCache? actionArtifactCache, int maxActionArtifactCacheTasks, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
+		public ImmediateActionQueue(IEnumerable<LinkedAction> actions, int maxActionArtifactCacheTasks, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
 		:	base(actions.Count(), progressWriterText, writeToolOutput, flushToolOutput, logger)
 		{
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
@@ -310,10 +268,6 @@ namespace UnrealBuildTool
 			int count = actions.Count();
 			Actions = new ActionState[count];
 
-			_actionArtifactCache = actionArtifactCache;
-
-			bool readArtifacts = _actionArtifactCache != null && _actionArtifactCache.EnableReads;
-			ActionPhase initialPhase = readArtifacts ? ActionPhase.ArtifactCheck : ActionPhase.Compile;
 			int index = 0;
 			foreach (LinkedAction action in actions)
 			{
@@ -322,35 +276,8 @@ namespace UnrealBuildTool
 				{
 					Action = action,
 					Status = ActionStatus.Queued,
-					Phase = action.ArtifactMode.HasFlag(ArtifactMode.Enabled) ? initialPhase : ActionPhase.Compile,
 					PrereqActionsSortIndex = action.PrerequisiteActions.Select(a => a.SortIndex).ToArray()
 				};
-			}
-
-			if (readArtifacts)
-			{
-				Func<Task> runAction(LinkedAction action)
-				{
-					return new Func<Task>(async () =>
-					{
-						ActionArtifactResult result = await _actionArtifactCache!.CompleteActionFromCacheAsync(action, CancellationToken);
-						if (result.Success)
-						{
-							ExecuteResults results = new(result.LogLines, result.ExitCode, TimeSpan.Zero, TimeSpan.Zero, 0, action, "[Cache]");
-							Interlocked.Increment(ref _cacheHitActions);
-							OnActionCompleted(action, results.ExitCode == 0, results);
-							OnArtifactsRead?.Invoke(action);
-						}
-						else
-						{
-							Interlocked.Increment(ref _cacheMissActions);
-							OnArtifactsMiss?.Invoke(action);
-							RequeueAction(action);
-						}
-					});
-				}
-
-				_runners.Add(new(ImmediateActionQueueRunnerType.Automatic, ActionPhase.ArtifactCheck, runAction, false, maxActionArtifactCacheTasks, 0));
 			}
 
 			// Cancel the queue when Ctrl-C is pressed
@@ -399,7 +326,7 @@ namespace UnrealBuildTool
 		/// <returns>Created runner</returns>
 		public ImmediateActionQueueRunner CreateAutomaticRunner(Func<LinkedAction, Func<Task>?> runAction, bool useActionWeights, int maxActions, double maxActionWeight)
 		{
-			ImmediateActionQueueRunner runner = new(ImmediateActionQueueRunnerType.Automatic, ActionPhase.Compile, runAction, useActionWeights, maxActions, maxActionWeight);
+			ImmediateActionQueueRunner runner = new(ImmediateActionQueueRunnerType.Automatic, runAction, useActionWeights, maxActions, maxActionWeight);
 			_runners.Add(runner);
 			return runner;
 		}
@@ -414,7 +341,7 @@ namespace UnrealBuildTool
 		/// <returns>Created runner</returns>
 		public ImmediateActionQueueRunner CreateManualRunner(Func<LinkedAction, Func<Task>?> runAction, bool useActionWeights = false, int maxActions = Int32.MaxValue, double maxActionWeight = Double.MaxValue)
 		{
-			ImmediateActionQueueRunner runner = new(ImmediateActionQueueRunnerType.Manual, ActionPhase.Compile, runAction, useActionWeights, maxActions, maxActionWeight);
+			ImmediateActionQueueRunner runner = new(ImmediateActionQueueRunnerType.Manual, runAction, useActionWeights, maxActions, maxActionWeight);
 			_runners.Add(runner);
 			return runner;
 		}
@@ -489,15 +416,11 @@ namespace UnrealBuildTool
 		/// <param name="totalActions">Out parameter, the total number of actions</param>
 		/// <param name="succeededActions">Out parameter, the number of successful actions</param>
 		/// <param name="failedActions">Out parameter, the number of failed actions</param>
-		/// <param name="cacheHitActions">Out parameter, the number of cache hit actions</param>
-		/// <param name="cacheMissActions">Out parameter, the number of cache miss actions</param>
-		public void GetActionResultCounts(out int totalActions, out int succeededActions, out int failedActions, out int cacheHitActions, out int cacheMissActions)
+		public void GetActionResultCounts(out int totalActions, out int succeededActions, out int failedActions)
 		{
 			totalActions = Actions.Length;
 			succeededActions = Results.Where(x => x?.ExitCode == 0).Count();
 			failedActions = Results.Where(x => x != null && x.ExitCode != 0).Count();
-			cacheHitActions = _cacheHitActions;
-			cacheMissActions = _cacheMissActions;
 		}
 
 		/// <summary>
@@ -511,7 +434,6 @@ namespace UnrealBuildTool
 			{
 				ActionState actionState = Actions[actionIndex];
 				if (actionState.Status == ActionStatus.Queued &&
-					actionState.Phase == ActionPhase.Compile &&
 					GetActionReadyState(actionState) == ActionReadyState.Ready)
 				{
 					yield return actionState.Action;
@@ -693,7 +615,6 @@ namespace UnrealBuildTool
 
 					case ActionReadyState.Error:
 						Actions[actionIndex].Status = ActionStatus.Error;
-						Actions[actionIndex].Phase = ActionPhase.Compile;
 						completedActions++;
 						break;
 
@@ -702,7 +623,7 @@ namespace UnrealBuildTool
 						Func<Task>? runAction = null;
 						if (runner != null)
 						{
-							if (runner.IsUnderLimits && runner.ActionPhase == Actions[actionIndex].Phase)
+							if (runner.IsUnderLimits)
 							{
 								runAction = runner.RunAction(Actions[actionIndex].Action);
 								if (runAction != null)
@@ -716,7 +637,7 @@ namespace UnrealBuildTool
 							foreach (ImmediateActionQueueRunner tryRunner in _runners)
 							{
 								if (tryRunner.Type == ImmediateActionQueueRunnerType.Automatic &&
-									tryRunner.IsUnderLimits && tryRunner.ActionPhase == Actions[actionIndex].Phase)
+									tryRunner.IsUnderLimits)
 								{
 									runAction = tryRunner.RunAction(Actions[actionIndex].Action);
 									if (runAction != null)
@@ -857,18 +778,6 @@ namespace UnrealBuildTool
 				// Use to track that action states have changed
 				_lastActionChange++;
 
-				// If we are doing an artifact check, then move to compile phase
-				bool wasArtifactCheck = false;
-				if (Actions[actionIndex].Phase == ActionPhase.ArtifactCheck)
-				{
-					wasArtifactCheck = true;
-					Actions[actionIndex].Phase = ActionPhase.Compile;
-					if (status != ActionStatus.Finished && (results?.ExitCode ?? 0) == 0)
-					{
-						status = ActionStatus.Queued;
-					}
-				}
-
 				Actions[actionIndex].Status = status;
 				Actions[actionIndex].Runner = null;
 				if (results != null)
@@ -896,12 +805,6 @@ namespace UnrealBuildTool
 						break;
 
 					case ActionStatus.Finished:
-						// Notify the artifact handler of the action completing.  We don't wait on the resulting task.  The
-						// cache is required to remember any pending saves and a final call to Flush will wait for everything to complete.
-						if (!wasArtifactCheck)
-						{
-							_actionArtifactCache?.ActionCompleteAsync(action, CancellationToken);
-						}
 						completedActions = 1;
 						break;
 
@@ -1036,14 +939,6 @@ namespace UnrealBuildTool
 		{
 			foreach (int prereqIndex in action.PrereqActionsSortIndex)
 			{
-
-				// To avoid doing artifact checks on actions that might need compiling,
-				// we first make sure the action is in the compile phase
-				if (Actions[prereqIndex].Phase != ActionPhase.Compile)
-				{
-					return ActionReadyState.NotReady;
-				}
-
 				// Respect the compile status of the action
 				switch (Actions[prereqIndex].Status)
 				{

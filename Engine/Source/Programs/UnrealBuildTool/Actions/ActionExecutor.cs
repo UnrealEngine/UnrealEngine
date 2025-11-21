@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.LogMatchers;
 using Microsoft.Extensions.Logging;
-using UnrealBuildTool.Artifacts;
 
 namespace UnrealBuildTool
 {
@@ -60,9 +59,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ActionsToExecute">Actions to be executed</param>
 		/// <param name="Logger">Logger for output</param>
-		/// <param name="actionArtifactCache">Cache used to read/write action outputs.</param>
 		/// <returns>True if the build succeeded, false otherwise</returns>
-		public abstract Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger, IActionArtifactCache? actionArtifactCache = null);
+		public abstract Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> ActionsToExecute, ILogger Logger);
 
 		/// <summary>
 		/// When completed, get a populated telemetry event for this executor
