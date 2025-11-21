@@ -301,6 +301,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeMenuPanel()
 				.Text(LOCTEXT("TimelineTab", "Timeline Template"))
 				.Icon(FSlateIcon(FCineAssemblyToolsStyle::StyleName, "Icons.Sequencer").GetIcon())
 				.HAlign(HAlign_Left)
+				.Visibility_Lambda([this]() { return SchemaToConfigure->bIsDataOnly ? EVisibility::Collapsed : EVisibility::Visible; })
 		];
 }
 
