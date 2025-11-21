@@ -303,7 +303,7 @@ namespace
 		return DecompressionFuncRefType(DecompressionFuncNoOp);
 	}
 
-	inline miro::SubImageCompression::FuncRefType SelectCompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat)
+	miro::SubImageCompression::FuncRefType SelectCompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat)
 	{
 		using CompressionFuncRefType = miro::SubImageCompression::FuncRefType;
 

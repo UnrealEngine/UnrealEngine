@@ -11,8 +11,8 @@ namespace UE::Mutable::Private
 namespace SubImageFormat
 {	
 
-	extern miro::SubImageDecompression::FuncRefType SelectDecompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat);
-	extern miro::SubImageCompression::FuncRefType SelectCompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat);	
+	miro::SubImageDecompression::FuncRefType SelectDecompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat);
+	miro::SubImageCompression::FuncRefType SelectCompressionFunction(EImageFormat DestFormat, EImageFormat SrcFormat);	
 
 	using UncompressedFormatFuncType = void(FImageSize, FImageSize, FImageSize, const uint8*, uint8*); 
 	UncompressedFormatFuncType* SelectUncompressedFormatFunction(EImageFormat DestFormat, EImageFormat SrcFormat);
