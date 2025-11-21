@@ -26,6 +26,7 @@ UAnimNotify_PlaySound::UAnimNotify_PlaySound()
 
 #if WITH_EDITORONLY_DATA
 	NotifyColor = FColor(196, 142, 255, 255);
+	bFollowEditable = true;
 	bPreviewIgnoreAttenuation = false;
 #endif // WITH_EDITORONLY_DATA
 }
@@ -109,5 +110,41 @@ void UAnimNotify_PlaySound::ValidateAssociatedAssets()
 		}
 	}
 }
-#endif
 
+void UAnimNotify_PlaySound::PostLoad()
+{
+	Super::PostLoad();
+	
+	if (!AttachName.IsNone())
+	{
+		// Sound MUST follow its owner if it follows one of its bones (edit condition prevents bFollow to become false in this case).
+		bFollowEditable = false;
+		bFollow = true;
+	}
+	else
+	{
+		// If no bone name is given, the user can choose whether it follows the root bone or not by setting bFollow themselves.
+		bFollowEditable = true;
+	}
+}
+
+void UAnimNotify_PlaySound::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, AttachName))
+	{
+		if (!AttachName.IsNone())
+		{
+			// Sound MUST follow its owner if it follows one of its bones (edit condition prevents bFollow to become false in this case).
+			bFollowEditable = false;
+			bFollow = true;
+		}
+		else
+		{
+			// If no bone name is given, the user can choose whether it follows the root bone or not by setting bFollow themselves.
+			bFollowEditable = true;
+		}
+	}
+}
+#endif

@@ -28,8 +28,13 @@ public:
 	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 #if WITH_EDITOR
 	ENGINE_API virtual void ValidateAssociatedAssets() override;
-#endif
 	// End UAnimNotify interface
+	
+	//~ Begin UObject interface
+	ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+#endif
 
 	// Sound to Play
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AnimNotify", meta=(ExposeOnSpawn = true))
@@ -43,19 +48,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AnimNotify", meta=(ExposeOnSpawn = true))
 	float PitchMultiplier;
 
-	// If this sound should follow its owner
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify")
+	// If this sound should follow its owner. Automatically true if Attach Name is set. 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "AnimNotify", meta=(EditCondition="bFollowEditable", HideEditConditionToggle, DisplayPriority=1))
 	uint32 bFollow:1;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	uint32 bFollowEditable:1;
+	
 	UPROPERTY(Config, EditAnywhere, Category = "AnimNotify")
 	uint32 bPreviewIgnoreAttenuation:1;
 #endif
 
 	// Socket or bone name to attach sound to
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AnimNotify", meta=(EditCondition="bFollow", ExposeOnSpawn = true))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="AnimNotify", meta=(ExposeOnSpawn = true, DisplayPriority=0))
 	FName AttachName;
 };
-
-
-
