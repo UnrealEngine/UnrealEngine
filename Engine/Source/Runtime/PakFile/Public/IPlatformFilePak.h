@@ -2752,7 +2752,8 @@ struct FPakSignatureFile
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Failed to decrypt signature"), *InFilename);
+				FString EncryptedHashString = BytesToHex(EncryptedHash.GetData(), EncryptedHash.Num());
+				UE_LOG(LogPakFile, Warning, TEXT("Pak signature table validation failed for '%s'! Failed to decrypt signature. Signature EncryptedHash: (Bytes=%d, Data=%s)"), *InFilename, EncryptedHash.Num(), *EncryptedHashString);
 			}
 		}
 
