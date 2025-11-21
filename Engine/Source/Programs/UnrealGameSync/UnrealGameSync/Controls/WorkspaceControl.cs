@@ -1088,7 +1088,13 @@ namespace UnrealGameSync
 				options |= WorkspaceUpdateOptions.SyncBaseContent;
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(
+				GetSyncCategories(), 
+				_projectSettings.Preset, 
+				GetPresets(), 
+				_settings.Global.Filter, 
+				_workspaceSettings.Filter, 
+				_perforceMonitor.LatestPerforceConfigSection());
 
 			WorkspaceUpdateContext context = new WorkspaceUpdateContext(
 				changeNumber,
@@ -6670,9 +6676,10 @@ namespace UnrealGameSync
 		{
 			using SyncFilter filter = new SyncFilter(
 				_workspaceSettings,
-				GetSyncCategories(),
-				_workspaceSettings.Preset,
-				GetPresets(),
+				_projectSettings,
+				GetSyncCategories(), 
+				_projectSettings.Preset, 
+				GetPresets(), 
 				GetBaseContentPaths(),
 				_settings.Global.Filter,
 				_workspaceSettings.Filter,
@@ -6685,6 +6692,8 @@ namespace UnrealGameSync
 
 				_workspaceSettings.Filter = filter.WorkspaceFilter;
 				_workspaceSettings.Save(_logger);
+
+				_projectSettings.Save(_logger);
 			}
 		}
 

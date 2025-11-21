@@ -40,6 +40,7 @@ namespace UnrealGameSync
 		}
 
 		private readonly UserWorkspaceSettings _userWorkspaceSettings;
+		private readonly UserProjectSettings _userProjectSettings;
 		private readonly Dictionary<Guid, WorkspaceSyncCategory> _uniqueIdToCategory;
 		private readonly string _roleName;
 		private readonly IDictionary<string, Preset> _roles;
@@ -49,7 +50,8 @@ namespace UnrealGameSync
 		public FilterSettings WorkspaceFilter;
 		
 		public SyncFilter(
-			UserWorkspaceSettings _workspaceSettings,
+			UserWorkspaceSettings userWorkspaceSettings,
+			UserProjectSettings userProjectSettings,
 			Dictionary<Guid, WorkspaceSyncCategory> uniqueIdToCategory,
 			string roleName,
 			IDictionary<string, Preset> roles,
@@ -62,7 +64,8 @@ namespace UnrealGameSync
 			InitializeComponent(defaultToWorkspaceView);
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
-			_userWorkspaceSettings = _workspaceSettings;
+			_userWorkspaceSettings = userWorkspaceSettings;
+			_userProjectSettings = userProjectSettings;
 			_uniqueIdToCategory = uniqueIdToCategory;
 			_roleName = roleName;
 			_roles = roles;
@@ -111,7 +114,7 @@ namespace UnrealGameSync
 			WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
 			WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
 
-			if (_workspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
+			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
 				WorkspaceControl.SyncBaseContentCheckBox.Enabled = true;
 				WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
@@ -379,7 +382,7 @@ namespace UnrealGameSync
 
 				if(WorkspaceControl.PresetComboBox.SelectedItem is string preset)
 				{
-					_userWorkspaceSettings.Preset = preset;
+					_userProjectSettings.Preset = preset;
 				}
 			}
 
