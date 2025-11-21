@@ -33,16 +33,6 @@ extern UNREALED_API class UEditorEngine* GEditor;
 
 #define LOCTEXT_NAMESPACE "RendererSettings"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-namespace EAlphaChannelMode
-{
-	EAlphaChannelMode::Type FromInt(int32 InAlphaChannelMode)
-	{
-		return static_cast<EAlphaChannelMode::Type>(FMath::Clamp(InAlphaChannelMode, (int32)Disabled, (int32)AllowThroughTonemapper));
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 namespace EDefaultBackBufferPixelFormat
 {
 	EPixelFormat Convert2PixelFormat(EDefaultBackBufferPixelFormat::Type InDefaultBackBufferPixelFormat)
@@ -377,6 +367,12 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 					bEnableSubstrate = true;
 				}
 			}
+		}
+
+		if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bEnableAlphaChannelInPostProcessing))
+		{
+			// Auto-disable primitive alpha holdout if alpha output is disabled.
+			bDeferredSupportPrimitiveAlphaHoldout &= bEnableAlphaChannelInPostProcessing;
 		}
 
 		ExportValuesToConsoleVariables(PropertyChangedEvent.Property);

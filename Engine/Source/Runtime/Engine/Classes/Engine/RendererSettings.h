@@ -107,10 +107,6 @@ namespace EVertexDeformationOutputsVelocity
 	};
 }
 
-/**
- * Enumerates available options for alpha channel through post processing. The renderer will always generate premultiplied RGBA
- * with alpha as translucency (0 = fully opaque; 1 = fully translucent).
- */
 UENUM()
 namespace EAlphaChannelMode
 {
@@ -127,13 +123,6 @@ namespace EAlphaChannelMode
 		AllowThroughTonemapper = Enabled UMETA(Hidden)
 	};
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-namespace EAlphaChannelMode
-{
-	ENGINE_API EAlphaChannelMode::Type FromInt(int32 InAlphaChannelMode);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** used by FPostProcessSettings AutoExposure*/
 UENUM()

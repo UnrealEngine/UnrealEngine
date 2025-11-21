@@ -1380,7 +1380,8 @@ void RenderSingleScatteringWithLiveShading(
 
 		// Output
 		PassParameters->RWLightingTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeRadianceTexture);
-		if (IsPrimitiveAlphaHoldoutEnabled(View))
+
+		if (IsDeferredPrimitiveAlphaHoldoutSupported())
 		{
 			PassParameters->RWHoldoutTexture = GraphBuilder.CreateUAV(HeterogeneousVolumeHoldoutTexture);
 		}

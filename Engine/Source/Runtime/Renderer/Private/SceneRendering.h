@@ -3134,10 +3134,13 @@ inline const FViewFamilyInfo& GetViewFamilyInfo(const TArrayView<const FViewInfo
 	return *(const FViewFamilyInfo*)Views[0].Family;
 }
 
-/** Checks whether primitive alpha holdout is active.*/
+/** Checks whether deferred primitive alpha holdout is supported in shaders.*/
+bool IsDeferredPrimitiveAlphaHoldoutSupported();
+
+/** Checks whether primitive alpha holdout is enabled.*/
 bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View);
 
-/** Checks whether primitive alpha holdout is active for any view.*/
+/** Checks whether primitive alpha holdout is enabled for any view.*/
 bool IsPrimitiveAlphaHoldoutEnabledForAnyView(TArrayView<const FViewInfo> Views);
 
 bool SceneCaptureRequiresAlphaChannel(const FSceneView& View);

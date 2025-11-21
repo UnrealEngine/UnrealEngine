@@ -6317,6 +6317,12 @@ void CreateQuarterResolutionDepthMinAndMaxFromDepthTexture(FRDGBuilder& GraphBui
 	}
 }
 
+bool IsDeferredPrimitiveAlphaHoldoutSupported()
+{
+	// Read-only cvar is expected to match SUPPORT_PRIMITIVE_ALPHA_HOLDOUT shader definition
+	return CVarPrimitiveAlphaHoldoutSupport.GetValueOnRenderThread();
+}
+
 bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View)
 {
 	// Note: r.Deferred.SupportPrimitiveAlphaHoldout excludes the path tracer
