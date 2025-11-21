@@ -497,7 +497,7 @@ namespace ShaderCodeArchive
 /** Descriptor of a shader map. This concept exists in run time, so this class describes the information stored in the library for a particular FShaderMap */
 struct FIoStoreShaderMapEntry
 {
-	/** Offset to an the first shader index referenced by this shader map in the array of shader indices. */
+	/** Offset to the first shader index referenced by this shader map in the array of shader indices. */
 	uint32 ShaderIndicesOffset = 0u;
 	/** Number of shaders in this shader map. */
 	uint32 NumShaders = 0u;
