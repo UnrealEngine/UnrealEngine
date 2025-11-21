@@ -11,13 +11,13 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class ZenCliEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_HttpOperationErrorPattern = new Regex(
+		static readonly Regex s_httpOperationErrorPattern = new Regex(
 			@"Error: Operation failed due to a http error: (?<message>.*)\((?<http_error>\d+)\)");
 
-		static readonly Regex s_HttpRequestErrorPattern = new Regex(
+		static readonly Regex s_httpRequestErrorPattern = new Regex(
 			@"HttpClient request failed.*?""error_code"": (?<http_error>\d+)");
 
-		static readonly Regex s_HttpRequestJsonErrorPattern = new Regex(
+		static readonly Regex s_httpRequestJsonErrorPattern = new Regex(
 			@"HttpClient request failed.*? Status: (?<http_error>\d+), Error: \'");
 
 		public LogEventMatch? Match(ILogCursor input)
@@ -25,7 +25,7 @@ namespace EpicGames.LogMatchers
 			// Error: Operation failed due to a http error: Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({"error_code": 504}) (504)
 			// HttpClient request failed (session: guid): Url: url, Status: 504, Error: '' (0), Bytes: 0/19 (Up/Down), Elapsed: 1m00s, Response: '{\"error_code\": 504}', Reason: 'Gateway Time-out'
 			Match? httpMatch;
-			if (input.TryMatch(s_HttpOperationErrorPattern, out httpMatch) || input.TryMatch(s_HttpRequestErrorPattern, out httpMatch) || input.TryMatch(s_HttpRequestJsonErrorPattern, out httpMatch))
+			if (input.TryMatch(s_httpOperationErrorPattern, out httpMatch) || input.TryMatch(s_httpRequestErrorPattern, out httpMatch) || input.TryMatch(s_httpRequestJsonErrorPattern, out httpMatch))
 			{
 				LogEventBuilder builder = new LogEventBuilder(input);
 				string httpError = httpMatch.Groups["http_error"].Value;

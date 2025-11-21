@@ -3,6 +3,7 @@
 using EpicGames.Core;
 using EpicGames.Horde.Issues.Handlers;
 using Microsoft.Extensions.Logging;
+using System;
 using System.Text.RegularExpressions;
 
 #pragma warning disable MA0016
@@ -91,7 +92,7 @@ namespace EpicGames.LogMatchers
 						// If we found the underline pattern, the current line should be our lingering reference
 						if (builder.Current.TryMatch(ReportLingeringReference, out match))
 						{
-							if (match.Groups.TryGetValue("ObjectText", out Group? group) && !string.IsNullOrEmpty(group.Value))
+							if (match.Groups.TryGetValue("ObjectText", out Group? group) && !String.IsNullOrEmpty(group.Value))
 							{
 								builder.Annotate(group, WorldLeakIssueHandler.LingeringReference);
 								bFoundLingeringReference = true;
@@ -105,11 +106,11 @@ namespace EpicGames.LogMatchers
 					else if (!bFoundFirstObject && builder.Current.TryMatch(ReportBodyPattern, out match))
 					{
 						// optional
-						if (match.Groups.TryGetValue("ObjectFlags", out Group? objectFlagGroup) && !string.IsNullOrEmpty(objectFlagGroup.Value))
+						if (match.Groups.TryGetValue("ObjectFlags", out Group? objectFlagGroup) && !String.IsNullOrEmpty(objectFlagGroup.Value))
 						{
 							builder.TryAnnotate(objectFlagGroup, WorldLeakIssueHandler.ObjectFlags);
 						}
-						if (match.Groups.TryGetValue("ObjectText", out Group? objectTextGroup) && !string.IsNullOrEmpty(objectTextGroup.Value))
+						if (match.Groups.TryGetValue("ObjectText", out Group? objectTextGroup) && !String.IsNullOrEmpty(objectTextGroup.Value))
 						{
 							builder.TryAnnotate(objectTextGroup, WorldLeakIssueHandler.ObjectText);
 							bFoundFirstObject = true;
