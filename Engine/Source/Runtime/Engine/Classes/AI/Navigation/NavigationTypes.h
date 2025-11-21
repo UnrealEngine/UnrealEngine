@@ -404,7 +404,7 @@ struct FMovementProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MovementProperties)
 	uint8 bCanSwim:1;
 
-	/** If true, this Pawn is capable of flying. */
+	/** If true, this Pawn is capable of flying. By default, Pawn can only use NavData with matching bCanFly values.*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=MovementProperties)
 	uint8 bCanFly:1;
 

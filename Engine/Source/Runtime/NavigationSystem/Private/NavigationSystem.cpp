@@ -2336,6 +2336,14 @@ const ANavigationData* UNavigationSystemV1::GetNavDataForProps(const FNavAgentPr
 				continue;
 			}
 
+			// Make sure to only allow NavData and Agent matches that have matching bCanFly.
+			// This prevents ground-based Pawns from inadvertently getting associated with flying-based NavData when their PreferredNavData isn't set.
+
+			if (NavIt.bCanFly != AgentProperties.bCanFly)
+			{
+				continue;
+			}
+
 			ExcessRadius = NavIt.AgentRadius - AgentProperties.AgentRadius;
 			ExcessHeight = bSkipAgentHeightCheckWhenPickingNavData ? 0.f : (NavIt.AgentHeight - AgentHeight);
 
