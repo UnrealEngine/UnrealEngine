@@ -203,6 +203,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.BuildHealt
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.BuildHealth.Tests", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\BuildHealth\HordeServer.Epic.BuildHealth.Tests\HordeServer.Epic.BuildHealth.Tests.csproj", "{E6957836-2ED0-F971-4520-CD2E0EB3F1A8}"
 EndProject
+
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "EpicSandbox", "EpicSandbox", "{B444ED9F-177B-4398-A797-F1B5748531E9}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.EpicSandbox", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\EpicSandbox\HordeServer.Epic.EpicSandbox\HordeServer.Epic.EpicSandbox.csproj", "{956EEB42-FD48-BED8-A46E-F48D4827C580}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HordeServer.Epic.EpicSandbox.Tests", "..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\EpicPlugins\EpicSandbox\HordeServer.Epic.EpicSandbox.Tests\HordeServer.Epic.EpicSandbox.Tests.csproj", "{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}"
+EndProject
+
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers", "..\Shared\EpicGames.LogMatchers\EpicGames.LogMatchers.csproj", "{32D124D2-906D-3879-099D-CB90F89FAC49}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers.Tests", "..\Shared\EpicGames.LogMatchers.Tests\EpicGames.LogMatchers.Tests.csproj", "{45DF6424-E889-F26A-A2DE-17ED15F316BA}"
@@ -1081,6 +1089,32 @@ Global
 		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.Release|Any CPU.Build.0 = Release|Any CPU
 		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
 		{45DF6424-E889-F26A-A2DE-17ED15F316BA}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Development|Any CPU.ActiveCfg = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Development|Any CPU.Build.0 = Analyze|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.Release|Any CPU.Build.0 = Release|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{956EEB42-FD48-BED8-A46E-F48D4827C580}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.DebugAutoUpdate|Any CPU.ActiveCfg = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.DebugAutoUpdate|Any CPU.Build.0 = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Development|Any CPU.ActiveCfg = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Development|Any CPU.Build.0 = Analyze|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.ReleaseAutoUpdate|Any CPU.ActiveCfg = Release|Any CPU
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8}.ReleaseAutoUpdate|Any CPU.Build.0 = Release|Any CPU
+
+
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -1162,6 +1196,10 @@ Global
 		{B444ED9F-177B-4398-A797-C1B5748531E9} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
 		{956EEB42-FD48-BED8-A46E-D48D4827C580} = {B444ED9F-177B-4398-A797-C1B5748531E9}
 		{E6957836-2ED0-F971-4520-CD2E0EB3F1A8} = {B444ED9F-177B-4398-A797-C1B5748531E9}
+		{B444ED9F-177B-4398-A797-F1B5748531E9} = {961438D5-A7F8-41D9-9DB2-0F2ECAB9FE79}
+		{956EEB42-FD48-BED8-A46E-F48D4827C580} = {B444ED9F-177B-4398-A797-F1B5748531E9}
+		{E6957836-2ED0-F971-4520-FD2E0EB3F1A8} = {B444ED9F-177B-4398-A797-F1B5748531E9}
+
 		{32D124D2-906D-3879-099D-CB90F89FAC49} = {84144B9A-C142-4656-96C8-1D23B9A1C63D}
 		{45DF6424-E889-F26A-A2DE-17ED15F316BA} = {84144B9A-C142-4656-96C8-1D23B9A1C63D}
 	EndGlobalSection
