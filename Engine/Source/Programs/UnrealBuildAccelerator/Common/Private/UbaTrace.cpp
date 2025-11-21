@@ -698,6 +698,17 @@ namespace uba
 		writer.WriteBool(success);
 	}
 
+	void Trace::TableUpdate(u32 name, u32 rowCharWidth, u32 rowMaxCount, const u32* items, u32 itemCount)
+	{
+		BEGIN_TRACE_ENTRY(TableUpdate);
+		writer.Write7BitEncoded(name);
+		writer.Write7BitEncoded(rowCharWidth);
+		writer.Write7BitEncoded(rowMaxCount);
+		writer.Write7BitEncoded(itemCount);
+		for (u32 i=0; i!=itemCount; ++i)
+			writer.Write7BitEncoded(items[i]);
+	}
+
 	TraceChannel::TraceChannel(Logger& logger) : m_logger(logger)
 	{
 	}

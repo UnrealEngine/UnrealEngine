@@ -182,6 +182,13 @@ namespace uba
 			Vector<TString> lines;
 		};
 
+		struct Table
+		{
+			Vector<const tchar*> items;
+			u32 rowCharWidth;
+			u32 rowMaxCount;
+		};
+
 		Vector<Session> sessions;
 		Vector<CacheSummary> cacheSummaries;
 		Vector<WorkTrack> workTracks;
@@ -189,6 +196,7 @@ namespace uba
 		Vector<ActiveProcessCount> activeProcessCounts;
 		Map<u64, StatusUpdate> statusMap;
 		Map<u32, CacheWrite> cacheWrites;
+		Map<u32, Table> tables;
 		u64 realStartTime = 0;
 		u64 traceSystemStartTimeUs = 0;
 		u64 startTime = 0;

@@ -1964,6 +1964,38 @@ namespace uba
 			SetActiveFont(m_defaultFont);
 		}
 
+		if (true)
+		{
+			for (auto& kv : m_traceView.tables)
+			{
+				auto& table = kv.second;
+				u32 tableOffsetX = m_activeFont.height*40;
+				u32 tableOffsetY = 30;
+
+				u32 rowOffset = m_activeFont.height + 2;
+				u32 columnOffset = table.rowCharWidth * m_activeFont.height;
+
+				u32 columnIndex = 0;
+				u32 rowIndex = 0;
+				for (const tchar* item : table.items)
+				{
+					u32 y = tableOffsetY + rowIndex*rowOffset;
+					u32 x = tableOffsetX + columnIndex*columnOffset;
+					if (int(x) >= progressRect.right)
+						break;
+
+					ExtTextOutW(hdc, x, y, ETO_CLIPPED, nullptr, item, TStrlen(item), NULL);
+
+					++rowIndex;
+					if (rowIndex > table.rowMaxCount || int(y) >= progressRect.bottom)
+					{
+						rowIndex = 0;
+						++columnIndex;
+					}
+				}
+			}
+		}
+
 		SelectObject(textDC, oldBmp);
 		DeleteObject(nullBmp);
 		DeleteDC(textDC);

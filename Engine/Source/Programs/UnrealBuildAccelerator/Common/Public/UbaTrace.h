@@ -75,6 +75,7 @@ namespace uba
 		UBA_TRACE_TYPE(SessionInfo) \
 		UBA_TRACE_TYPE(StringAdd) \
 		UBA_TRACE_TYPE(StatusUpdate2) \
+		UBA_TRACE_TYPE(TableUpdate) \
 
 	enum TraceType : u8
 	{
@@ -156,6 +157,8 @@ namespace uba
 		void TaskBegin(u32 processId, StringView description, StringView details, const Color& color);
 		void TaskHint(u32 processId, StringView hint);
 		void TaskEnd(u32 processId, bool success);
+
+		void TableUpdate(u32 name, u32 rowCharWidth, u32 rowMaxCount, const u32* items, u32 itemCount);
 
 		virtual u32 TrackWorkStart(const StringView& desc, const Color& color) final override;
 		virtual void TrackWorkHint(u32 id, const StringView& hint, u64 startTime = 0) final override;

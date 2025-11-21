@@ -65,6 +65,7 @@ namespace uba
 		strings.clear();
 		statusMap.clear();
 		cacheWrites.clear();
+		tables.clear();
 		activeProcessCounts.clear();
 		maxActiveProcessCount = 0;
 		startTime = 0;
@@ -1270,6 +1271,19 @@ namespace uba
 			auto& status = out.statusMap[key];
 			u64 stringIndex = reader.Read7BitEncoded();
 			status.text = out.strings[stringIndex];
+			status.type = LogEntryType_Info;
+			break;
+		}
+		case TraceType_TableUpdate:
+		{
+			u32 name = u32(reader.Read7BitEncoded());
+			TraceView::Table& table = out.tables[name];
+			table.rowCharWidth = u32(reader.Read7BitEncoded());
+			table.rowMaxCount = u32(reader.Read7BitEncoded());
+			u32 itemCount = u32(reader.Read7BitEncoded());
+			table.items.resize(itemCount);
+			for (u32 i = 0; i != itemCount; ++i)
+				table.items[i] = out.strings[reader.Read7BitEncoded()];
 			break;
 		}
 		case TraceType_ProcessBreadcrumbs:
