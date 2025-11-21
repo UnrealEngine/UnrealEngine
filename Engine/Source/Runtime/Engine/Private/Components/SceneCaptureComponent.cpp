@@ -39,6 +39,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "UnrealEngine.h"
 #include "SceneRenderBuilderInterface.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneCaptureComponent)
 
@@ -515,6 +516,8 @@ void USceneCaptureComponent::UpdateDeferredCaptures(FSceneInterface* Scene)
 
 void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstArrayView<const FSceneViewFamily*> ViewFamilies, ISceneRenderBuilder& SceneRenderBuilder)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneCaptureUpdateDeferredCapturesInternal);
+
 	FScopeLock ScopeLock(&SceneCapturesToUpdateMapCS);
 	UWorld* World = Scene->GetWorld();
 	if (!World || SceneCapturesToUpdateMap.Num() == 0)
