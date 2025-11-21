@@ -342,6 +342,8 @@ public:
 
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
 
+	UE_API virtual FBox GetWorldSpaceFocusBox() override;
+
 	UE_API void SetBrushMode(EDataflowEditorToolEditOperation BrushMode);
 	UE_API bool IsInBrushMode() const;
 	UE_API bool IsVolumetricBrush() const;

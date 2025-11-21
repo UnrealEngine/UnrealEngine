@@ -29,6 +29,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Logging/LogMacros.h"
+#include "Math/Box.h"
 #include "ModelingToolTargetUtil.h"
 #include "Polygon2.h"
 #include "PreviewMesh.h"
@@ -874,6 +875,32 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 void UDataflowEditorVertexAttributePaintTool::OnPropertyModified(UObject* PropertySet, FProperty* Property)
 {
 	CalculateBrushRadius();
+}
+
+FBox UDataflowEditorVertexAttributePaintTool::GetWorldSpaceFocusBox()
+{
+	if (ToolProperties->EditingMode == EDataflowEditorToolEditMode::Mesh)
+	{
+		if (PreviewMesh && PreviewMesh->GetMesh())
+		{
+			TArray<int32> SelectedVertices = GetSelectedVertices();
+			if (!SelectedVertices.IsEmpty())
+			{
+				const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
+				const FTransform3d Transform(PreviewMesh->GetTransform());
+
+				FBox MeshBounds(EForceInit::ForceInit);
+				for (const int32 VertexID : SelectedVertices)
+				{
+					MeshBounds += Transform.TransformPosition(Mesh->GetVertex(VertexID));
+				}
+				return static_cast<FBox>(MeshBounds);
+			}
+			return FBox(PreviewMesh->GetMesh()->GetBounds());
+		}
+
+	}
+	return Super::GetWorldSpaceFocusBox();
 }
 
 float UDataflowEditorVertexAttributePaintTool::GetBrushMinRadius() const
