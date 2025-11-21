@@ -40,6 +40,10 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 	UE_REMOVE_OPTIONAL_PARENS(ParamType) ParamName{__VA_ARGS__};																						\
 	Stack.StepCompiledIn<PropertyType>(&ParamName);
 
+#define PARAM_PASSED_BY_REF_PASSTHRU(ParamName, PropertyType, ParamType, PassThruType)																	\
+	UE_REMOVE_OPTIONAL_PARENS(PassThruType) ParamName##Temp;																							\
+	UE_REMOVE_OPTIONAL_PARENS(ParamType)& ParamName = Stack.StepCompiledInRef<PropertyType, UE_REMOVE_OPTIONAL_PARENS(ParamType)>(&ParamName##Temp);
+
 #define PARAM_PASSED_BY_REF(ParamName, PropertyType, ParamType)																							\
 	UE_REMOVE_OPTIONAL_PARENS(ParamType) ParamName##Temp;																								\
 	UE_REMOVE_OPTIONAL_PARENS(ParamType)& ParamName = Stack.StepCompiledInRef<PropertyType, UE_REMOVE_OPTIONAL_PARENS(ParamType)>(&ParamName##Temp);
@@ -86,11 +90,11 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 #define P_GET_TINTERFACE(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FInterfaceProperty, TScriptInterface<ObjectType>)
 #define P_GET_TINTERFACE_REF(ObjectType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FInterfaceProperty, TScriptInterface<ObjectType>)
 
-#define P_GET_WEAKOBJECT(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FWeakObjectProperty, ObjectType)
-#define P_GET_WEAKOBJECT_REF(ObjectType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FWeakObjectProperty, ObjectType)
+#define P_GET_WEAKOBJECT(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FWeakObjectProperty, typename UE_REMOVE_OPTIONAL_PARENS(ObjectType)::ElementType*)
+#define P_GET_WEAKOBJECT_REF(ObjectType,ParamName)	PARAM_PASSED_BY_REF_PASSTHRU(ParamName, FWeakObjectProperty, ObjectType, typename UE_REMOVE_OPTIONAL_PARENS(ObjectType)::ElementType*)
 
-#define P_GET_WEAKOBJECT_NO_PTR(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FWeakObjectProperty, ObjectType)
-#define P_GET_WEAKOBJECT_REF_NO_PTR(ObjectType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FWeakObjectProperty, ObjectType)
+#define P_GET_WEAKOBJECT_NO_PTR(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FWeakObjectProperty, typename UE_REMOVE_OPTIONAL_PARENS(ObjectType)::ElementType*)
+#define P_GET_WEAKOBJECT_REF_NO_PTR(ObjectType,ParamName)	PARAM_PASSED_BY_REF_PASSTHRU(ParamName, FWeakObjectProperty, ObjectType, typename UE_REMOVE_OPTIONAL_PARENS(ObjectType)::ElementType*)
 
 #define P_GET_SOFTOBJECT(ObjectType,ParamName)		PARAM_PASSED_BY_VAL(ParamName, FSoftObjectProperty, ObjectType)
 #define P_GET_SOFTOBJECT_REF(ObjectType,ParamName)	PARAM_PASSED_BY_REF(ParamName, FSoftObjectProperty, ObjectType)
