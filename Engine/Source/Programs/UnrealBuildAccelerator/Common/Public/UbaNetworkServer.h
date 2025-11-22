@@ -42,6 +42,7 @@ namespace uba
 		bool logConnections = true;
 		bool useKeepAlive = false;
 		bool useMessagePriority = false;
+		bool useThreadedSend = false;
 
 		u32 recvBufferSize = 0;
 		u32 sendBufferSize = 0;
@@ -183,6 +184,7 @@ namespace uba
 		bool m_logConnections = true;
 		bool m_useKeepAlive = false;
 		bool m_useMessagePriority = false;
+		bool m_useThreadedSend = false;
 		bool m_allClientsDisconnected = false;
 
 		Futex m_addConnectionsLock;

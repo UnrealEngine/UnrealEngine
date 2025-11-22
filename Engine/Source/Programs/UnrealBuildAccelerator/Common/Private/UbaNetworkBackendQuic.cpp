@@ -165,6 +165,10 @@ namespace uba
 	{
 	}
 
+	void NetworkBackendQuic::SetThreadedSend(void* connection)
+	{
+	}
+
 	void NetworkBackendQuic::SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback)
 	{
 		auto& conn = *(Connection*)connection;

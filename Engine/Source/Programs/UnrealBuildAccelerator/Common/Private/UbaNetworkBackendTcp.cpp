@@ -26,6 +26,7 @@
 #include <arpa/inet.h>
 #include <ifaddrs.h>
 #include <poll.h>
+#include <sys/uio.h>
 #define TIMEVAL timeval
 #define SOCKET_ERROR -1
 #define SOCKET int
@@ -51,8 +52,6 @@
 #define UBA_USE_OVERLAPPED_SEND PLATFORM_WINDOWS
 #define UBA_USE_OVERLAPPED_SEND_WITH_LOCK 0
 #define UBA_USE_IOCP PLATFORM_WINDOWS
-
-#define UBA_EXPERIMENTAL_WRITE_QUEUE 0
 
 namespace uba
 {
@@ -87,18 +86,33 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if UBA_EXPERIMENTAL_WRITE_QUEUE
 	struct SendBlock
 	{
-		const void* data;
+		const u8* data;
 		u32 dataLen;
 		SendBlock* next;
+		Event sent;
 	};
-	#endif
+
+	struct ThreadedSendContext
+	{
+		SendBlock* firstBlock = nullptr;
+		SendBlock* lastBlock = nullptr;
+		Event blockQueueEvent;
+		Futex blockQueueLock;
+		Thread thread;
+	};
 
 	struct NetworkBackendTcp::Connection
 	{
 		Connection(Logger& l, SOCKET s) : logger(l), socket(s), ready(EventResetType_Manual) { CreateGuid(uid); }
+		~Connection()
+		{
+			delete threadedSendContext;
+			#if PLATFORM_WINDOWS
+			if (wsaEvent != WSA_INVALID_EVENT) WSACloseEvent(wsaEvent);
+			#endif
+		}
 
 		Logger& logger;
 		Atomic<SOCKET> socket;
@@ -144,14 +158,28 @@ namespace uba
 		bool receivingHeader = true;
 		#endif
 
-		#if UBA_EXPERIMENTAL_WRITE_QUEUE
-		SendBlock* firstBlock = nullptr;
-		SendBlock* lastBlock = nullptr;
-		Futex blockQueueLock;
-		#endif
+		ThreadedSendContext* threadedSendContext = nullptr;
 
 		Connection(const Connection&) = delete;
 		void operator=(const Connection&) = delete;
+
+		#if PLATFORM_WINDOWS
+		WSAEVENT wsaEvent = WSA_INVALID_EVENT;
+		#endif
+
+		void CreateWSAEvent(SOCKET s)
+		{
+			#if PLATFORM_WINDOWS
+			if (IsRunningWine())
+				return;
+			WSAEVENT ev = WSACreateEvent();
+			if (ev == WSA_INVALID_EVENT)
+				return;
+			if (WSAEventSelect(s, ev, FD_WRITE | FD_CLOSE) == SOCKET_ERROR)
+				return;
+			wsaEvent = ev;
+			#endif
+		}
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -282,9 +310,14 @@ namespace uba
 				continue;
 			SOCKET s = conn.socket;
 			conn.socket = INVALID_SOCKET;
+			auto context = conn.threadedSendContext;
+			if (context)
+				context->blockQueueEvent.Set();
 			ShutdownSocket(conn.logger, s, TC("Dtor"));
 			lock2.Leave();
 			conn.recvThread.Wait();
+			if (context)
+				context->thread.Wait();
 			CloseSocket(conn.logger, s, TC("Dtor"));
 		}
 		m_connections.clear();
@@ -363,6 +396,17 @@ namespace uba
 		conn.recvTimeoutMs = timeoutMs;
 		conn.recvTimeoutContext = context;
 		conn.recvTimeoutCallback = callback;
+	}
+
+	void NetworkBackendTcp::SetThreadedSend(void* connection)
+	{
+		auto& conn = *(Connection*)connection;
+		if (conn.threadedSendContext)
+			return;
+		auto context = new ThreadedSendContext();
+		context->blockQueueEvent.Create(EventResetType_Auto);
+		context->thread.Start([this, connPtr = &conn] { ThreadSend(*connPtr); return 0; }, TC("UbaTcpSnd"));
+		conn.threadedSendContext = context;
 	}
 
 	void NetworkBackendTcp::SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback)
@@ -599,6 +643,7 @@ namespace uba
 			SCOPED_FUTEX(m_connectionsLock, lock);
 			auto it = m_connections.emplace(m_connections.end(), logger, clientSocket);
 			auto& conn = *it;
+			conn.CreateWSAEvent(clientSocket);
 			#if UBA_USE_IOCP
 			if (m_iocpHandle)
 				CreateIoCompletionPort((HANDLE)clientSocket, m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -689,6 +734,10 @@ namespace uba
 			SCOPED_FUTEX(connection.sendLock, lock);
 			connection.socket = INVALID_SOCKET;
 		}
+
+		if (auto context = connection.threadedSendContext)
+			context->blockQueueEvent.Set();
+
 		if (auto cb = connection.disconnectCallback)
 		{
 			auto context = connection.disconnectContext;
@@ -866,6 +915,7 @@ namespace uba
 		SCOPED_FUTEX(m_connectionsLock, lock);
 		auto it = m_connections.emplace(m_connections.end(), logger, socketFd);
 		auto& conn = *it;
+		conn.CreateWSAEvent(socketFd);
 		#if UBA_USE_IOCP
 		if (m_iocpHandle)
 			CreateIoCompletionPort((HANDLE)socketFd, m_iocpHandle, (ULONG_PTR)&conn, 0);
@@ -880,6 +930,7 @@ namespace uba
 			ShutdownSocket(logger, conn.socket, TC("Connect"));
 			conn.ready.Set();
 			conn.recvThread.Wait();
+			UBA_ASSERT(!conn.threadedSendContext);
 			SCOPED_FUTEX(m_connectionsLock, lock2);
 			m_connections.erase(it);
 			return false;
@@ -942,6 +993,199 @@ namespace uba
 		}
 	}
 
+	void NetworkBackendTcp::ThreadSend(Connection& connection)
+	{
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+
+		auto& logger = connection.logger;
+
+		if (!connection.ready.IsSet(60000)) // This should never time out!
+			return;
+
+		SendBlock* first = nullptr;
+		SendBlock* last = nullptr;
+
+		const tchar* hint = TC("ThreadSend");
+
+		auto& context = *connection.threadedSendContext;
+
+		auto closeGuard = MakeGuard([&]()
+			{
+				for (;first;first=first->next)
+					first->sent.Set();
+				SCOPED_FUTEX(context.blockQueueLock, queueLock);
+				first = context.firstBlock;
+				context.firstBlock = (SendBlock*)~0ull;
+				context.lastBlock = nullptr;
+				queueLock.Leave();
+				for (; first; first = first->next)
+					first->sent.Set();
+			});
+
+		while (connection.socket != INVALID_SOCKET)
+		{
+			SCOPED_FUTEX(context.blockQueueLock, queueLock);
+			SendBlock* newFirst = context.firstBlock;
+			SendBlock* newLast = context.lastBlock;
+			context.firstBlock = nullptr;
+			context.lastBlock = nullptr;
+			queueLock.Leave();
+
+			if (!first && !newFirst)
+			{
+				context.blockQueueEvent.IsSet();
+				continue;
+			}
+
+			if (newFirst)
+			{
+				if (first)
+				{
+					UBA_ASSERT(last);
+					last->next = newFirst;
+					last = newLast;
+				}
+				else
+				{
+					first = newFirst;
+					last = newLast;
+				}
+			}
+
+			SOCKET socket = connection.socket;
+			if (socket == INVALID_SOCKET)
+				break;
+
+		#if PLATFORM_WINDOWS
+			WSABUF buf[256];
+			u32 count = 0;
+			for (SendBlock* it = first; it && count < 255; it = it->next, ++count)
+				buf[count] = { u32(it->dataLen), (char*)it->data };
+			DWORD bytesSent = 0;
+			int res = WSASend(socket, buf, count, &bytesSent, 0, NULL, NULL);
+		#else
+			iovec buf[IOV_MAX];
+			u32 count = 0;
+			for (SendBlock* it = first; it && count < IOV_MAX; it = it->next, ++count)
+				buf[count] = { (void*)it->data, it->dataLen };
+			ssize_t res = writev(socket, buf, count);
+			u64 bytesSent = (u64)res;
+		#endif
+
+			if (res != SOCKET_ERROR)
+			{
+				while (bytesSent)
+				{
+					if (bytesSent >= first->dataLen)
+					{
+						bytesSent -= first->dataLen;
+						auto temp = first;
+						first = first->next;
+						temp->dataLen = 0;
+						temp->sent.Set();
+					}
+					else
+					{
+						// only part of block was sent
+						first->dataLen -= bytesSent;
+						first->data += bytesSent;
+						bytesSent = 0;
+					}
+				}
+				continue;
+			}
+
+			if (!HandleSendError(connection, logger, hint))
+				return;
+		}
+	}
+
+	bool NetworkBackendTcp::HandleSendError(Connection& connection, Logger& logger, const tchar* hint)
+	{
+		SOCKET socket = connection.socket;
+		if (socket == INVALID_SOCKET)
+			return false;
+
+		u32 lastError = WSAGetLastError();
+		if (lastError != WSAEWOULDBLOCK)
+		{
+			#if UBA_LOG_SOCKET_ERRORS
+			logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+			#endif
+			return false;
+		}
+
+		u32 timeoutMs = 40 * 1000; // 40 seconds timeout to begin with
+
+#if PLATFORM_WINDOWS
+		if (connection.wsaEvent != WSA_INVALID_EVENT)
+		{
+			for (u32 i = 0; i != 2; ++i)
+			{
+				DWORD wr = WSAWaitForMultipleEvents(1, &connection.wsaEvent, FALSE, timeoutMs, FALSE);
+				if (wr == WSA_WAIT_TIMEOUT)
+				{
+					if (i == 0)
+					{
+						logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+						timeoutMs = DefaultNetworkSendTimeoutSeconds * 1000; // 10 minutes send timeout
+						continue;
+					}
+					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+					return false;
+				}
+				if (wr == WSA_WAIT_FAILED)
+				{
+					#if UBA_LOG_SOCKET_ERRORS
+					logger.Info(TC("SendSocket - WSAWaitForMultipleEvents returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					#endif
+				}
+				WSANETWORKEVENTS ne{};
+				if (WSAEnumNetworkEvents(socket, connection.wsaEvent, &ne) == SOCKET_ERROR)
+				{
+					#if UBA_LOG_SOCKET_ERRORS
+					logger.Info(TC("SendSocket - WSAEnumNetworkEvents returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					#endif
+					return false;
+				}
+				if (ne.lNetworkEvents & FD_CLOSE)
+					return false;
+			}
+		}
+		else
+#endif
+		{
+			for (u32 i = 0; i != 2; ++i)
+			{
+				WSAPOLLFD p;
+				p.fd = socket;
+				p.revents = 0;
+				p.events = POLLWRNORM;
+				int res = WSAPoll(&p, 1, int(timeoutMs));
+				if (!res)
+				{
+					if (i == 0)
+					{
+						logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
+						timeoutMs = DefaultNetworkSendTimeoutSeconds * 1000; // 10 minutes send timeout
+						continue;
+					}
+					logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
+					return false;
+				}
+				if (res == SOCKET_ERROR)
+				{
+					#if UBA_LOG_SOCKET_ERRORS
+					logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
+					#endif
+					return false;
+				}
+				break;
+			}
+		}
+		return true;
+	}
+
 	bool NetworkBackendTcp::SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint)
 	{
 		#if UBA_EMULATE_BAD_INTERNET
@@ -952,94 +1196,28 @@ namespace uba
 		}
 		#endif
 
-#if UBA_EXPERIMENTAL_WRITE_QUEUE
-		if (true)
+		if (auto context = connection.threadedSendContext)
 		{
-			SendBlock newBlock { b, u32(bufferLen), nullptr };
+			SendBlock newBlock { (const u8*)b, u32(bufferLen), nullptr };
 
-			SCOPED_FUTEX(connection.blockQueueLock, queueLock);
-			if (connection.lastBlock)
-				connection.lastBlock->next = &newBlock;
+			newBlock.sent.Create(EventResetType_Manual);
+
+			SCOPED_FUTEX(context->blockQueueLock, queueLock);
+			if (context->lastBlock)
+				context->lastBlock->next = &newBlock;
 			else
-				connection.firstBlock = &newBlock;
-			connection.lastBlock = &newBlock;
-			queueLock.Leave();
-
-			SCOPED_FUTEX(connection.sendLock, sendLock);
-			//if (newBlock.dataLen == 0)
-			//	return true;
-
-			queueLock.Enter();
-			SendBlock* first = connection.firstBlock;
-			if (!first)
-				return true;
-			connection.firstBlock = nullptr;
-			connection.lastBlock = nullptr;
-			queueLock.Leave();
-
-			while (true)
 			{
-				WSABUF buf[256];
-				u32 count = 0;
-				u32 totalSend = 0;
-				while (first)
-				{
-					if (totalSend + u32(first->dataLen) > 128*1024*1024)
-						break;
-					buf[count++] = { u32(first->dataLen), (char*)first->data };
-					totalSend += first->dataLen;
-					first = first->next;
-					if (count == 255)
-						break;
-				}
-
-				if (count > 20)
-				{
-					logger.Info(TC("Multisend: %u"), count);
-				}
-
-				Event ev(true);
-				OVERLAPPED overlapped {};
-				overlapped.hEvent = ev.GetHandle();
-
-				SOCKET socket = connection.socket;
-				if (socket == INVALID_SOCKET)
+				if (context->firstBlock == (SendBlock*)~0ull)
 					return false;
-				int sent = WSASend(socket, buf, count, NULL, 0, &overlapped, NULL);
-				if (sent == SOCKET_ERROR)
-				{
-					u32 lastError = WSAGetLastError();
-					if (lastError != WSA_IO_PENDING)
-					{
-						#if UBA_LOG_SOCKET_ERRORS
-						logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
-						#endif
-						return false;
-					}
-				}
-
-				ev.IsSet();
-
-				DWORD bytesSent;
-				DWORD flags;
-				if (!WSAGetOverlappedResult(socket, &overlapped, &bytesSent, FALSE, &flags))
-				{
-					#if UBA_LOG_SOCKET_ERRORS
-					logger.Info(TC("WSAGetOverlappedResult - error for socket %i: %s (%s)"), socket, LastErrorToText().data, hint);
-					#endif
-					return false;
-				}
-
-				if (bytesSent != totalSend)
-				{
-					logger.Info(TC("ERROR TRIED TO SEND %llu but sent %u"), totalSend, bytesSent);
-				}
-				if (!first)
-					return true;
-				ev.Reset();
+				context->firstBlock = &newBlock;
+				context->blockQueueEvent.Set();
 			}
+			context->lastBlock = &newBlock;
+			queueLock.Leave();
+
+			newBlock.sent.IsSet();
+			return newBlock.dataLen == 0;
 		}
-#endif
 
 
 #if UBA_USE_OVERLAPPED_SEND
@@ -1152,50 +1330,15 @@ namespace uba
 		while (left)
 		{
 			int sent = (int)send(socket, (char*)buffer, u32(left), 0);
-			if (sent == SOCKET_ERROR)
+			if (sent != SOCKET_ERROR)
 			{
-				u32 lastError = WSAGetLastError();
-				if (lastError == WSAEWOULDBLOCK)
-				{
-					u64 timeoutMs = 40 * 1000; // 40 seconds timeout to begin with
-
-					for (u32 i=0; i!=2; ++i)
-					{
-						WSAPOLLFD p;
-						p.fd = socket;
-						p.revents = 0;
-						p.events = POLLWRNORM;
-						int res = WSAPoll(&p, 1, int(timeoutMs));
-						if (!res)
-						{
-							if (i == 0)
-							{
-								logger.Info(TC("SendSocket - WSAPoll returned timeout after 40 seconds for socket %i (%s)"), socket, hint);
-								timeoutMs = DefaultNetworkSendTimeoutSeconds * 1000; // 10 minutes send timeout
-								continue;
-							}
-							logger.Info(TC("SendSocket - WSAPoll returned timeout after 10 minutes for socket %i (%s)"), socket, hint);
-							return false;
-						}
-						if (res == SOCKET_ERROR)
-						{
-							#if UBA_LOG_SOCKET_ERRORS
-							logger.Info(TC("SendSocket - WSAPoll returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
-							#endif
-							return false;
-						}
-						break;
-					}
-					continue;
-				}
-				#if UBA_LOG_SOCKET_ERRORS
-				logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
-				#endif
-				return false;
+				buffer += sent;
+				left -= sent;
+				continue;
 			}
 
-			buffer += sent;
-			left -= sent;
+			if (!HandleSendError(connection, logger, hint))
+				return false;
 		}
 		return true;
 	}
@@ -1950,7 +2093,7 @@ namespace uba
 		optname = SO_RCVBUFFORCE;
 		#endif
 		if (setsockopt(socket, SOL_SOCKET, optname, (const char*)&windowSize, sizeof(windowSize)) == SOCKET_ERROR)
-			return logger.Error(TC("setsockopt TCP_NODELAY error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
+			return logger.Error(TC("setsockopt SO_RCVBUF error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 		return true;
 	}
 
@@ -1961,7 +2104,7 @@ namespace uba
 		optname = SO_SNDBUFFORCE;
 		#endif
 		if (setsockopt(socket, SOL_SOCKET, optname, (const char*)&windowSize, sizeof(windowSize)) == SOCKET_ERROR)
-			return logger.Error(TC("setsockopt TCP_NODELAY error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
+			return logger.Error(TC("setsockopt SO_SNDBUF error: (error: %s)"), LastErrorToText(WSAGetLastError()).data);
 		return true;
 	}
 

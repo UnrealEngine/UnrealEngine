@@ -24,6 +24,7 @@ namespace uba
 		table.GetValueAsBool(logConnections, TC("LogConnections"));
 		table.GetValueAsBool(useKeepAlive, TC("UseKeepAlive"));
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));
+		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
 	}
 
 	struct NetworkServer::Client
@@ -795,6 +796,7 @@ namespace uba
 		m_logConnections = info.logConnections;
 		m_useKeepAlive = info.useKeepAlive;
 		m_useMessagePriority = info.useMessagePriority;
+		m_useThreadedSend = info.useThreadedSend;
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
@@ -1578,6 +1580,8 @@ namespace uba
 				backend.SetRecvBufferSize(backendConnection, m_recvBufferSize);
 			if (m_sendBufferSize)
 				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
+			if (m_useThreadedSend)
+				backend.SetThreadedSend(backendConnection);
 		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);

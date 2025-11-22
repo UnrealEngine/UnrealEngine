@@ -39,6 +39,7 @@ namespace uba
 		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint) override;
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) override;
+		virtual void SetThreadedSend(void* connection) override;
 		virtual void SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback) override;
 		virtual void SetAllowLessThanBodySize(void* connection, bool allow) override;
 		virtual void SetPriority(void* connection) override;
@@ -65,6 +66,8 @@ namespace uba
 		struct RecvCache;
 		bool ThreadListen(Logger& logger, ListenEntry& entry);
 		void ThreadRecv(Connection& connection);
+		void ThreadSend(Connection& connection);
+		bool HandleSendError(Connection& connection, Logger& logger, const tchar* hint);
 		bool SendSocket(Connection& connection, Logger& logger, const void* b, u64 bufferLen, const tchar* hint);
 		bool RecvSocket(Connection& connection, RecvCache& recvCache, void* b, u32& bufferLen, const tchar* hint, bool isFirstCall, bool allowLess);
 

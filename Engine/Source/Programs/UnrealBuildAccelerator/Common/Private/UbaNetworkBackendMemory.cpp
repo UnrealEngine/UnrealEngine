@@ -133,6 +133,10 @@ namespace uba
 	{
 	}
 
+	void NetworkBackendMemory::SetThreadedSend(void* connection)
+	{
+	}
+
 	void NetworkBackendMemory::SetDisconnectCallback(void* connection, void* context, DisconnectCallback* callback)
 	{
 		UBA_ASSERT(m_connection);

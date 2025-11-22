@@ -254,6 +254,7 @@ extern "C"
 		info.workerCount = workerCount;
 		info.sendSize = sendSize;
 		info.receiveTimeoutSeconds = receiveTimeoutSeconds;
+		info.useThreadedSend = true;
 		info.Apply(GetConfig());
 
 		bool success = true;
