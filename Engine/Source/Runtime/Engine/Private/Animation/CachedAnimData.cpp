@@ -262,6 +262,18 @@ float FCachedAnimRelevancyData::GetRelevantAnimTime(UAnimInstance& InAnimInstanc
 	return 0.f;
 }
 
+float FCachedAnimRelevancyData::GetRelevantAnimTimeFraction(UAnimInstance& InAnimInstance) const
+{
+	CacheIndices(InAnimInstance);
+
+	if (MachineIndex != INDEX_NONE && StateIndex != INDEX_NONE)
+	{
+		return InAnimInstance.GetRelevantAnimTimeFraction(MachineIndex, StateIndex);
+	}
+
+	return 0.f;
+}
+
 float FCachedAnimRelevancyData::GetRelevantAnimTimeRemaining(UAnimInstance& InAnimInstance) const
 {
 	CacheIndices(InAnimInstance);

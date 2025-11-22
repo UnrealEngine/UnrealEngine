@@ -136,6 +136,7 @@ struct FCachedAnimRelevancyData
 	FName StateName;
 
 	ENGINE_API float GetRelevantAnimTime(UAnimInstance& InAnimInstance) const;
+	ENGINE_API float GetRelevantAnimTimeFraction(UAnimInstance& InAnimInstance) const;
 	ENGINE_API float GetRelevantAnimTimeRemaining(UAnimInstance& InAnimInstance) const;
 	ENGINE_API float GetRelevantAnimTimeRemainingFraction(UAnimInstance& InAnimInstance) const;
 
