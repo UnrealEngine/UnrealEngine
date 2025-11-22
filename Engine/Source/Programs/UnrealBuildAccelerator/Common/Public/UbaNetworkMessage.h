@@ -20,6 +20,7 @@ namespace uba
 		bool Send(BinaryReader& response);
 		bool Send(BinaryReader& response, Timer& outTimer);
 		bool Send();
+		bool Send(Timer& outTimer);
 
 		using DoneFunc = void(bool error, void* userData);
 		bool SendAsync(BinaryReader& response, DoneFunc* func, void* userData); // Try to minimize work in GetResponseFunc since it is running on receiving thread

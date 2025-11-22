@@ -1623,8 +1623,7 @@ namespace uba
 
 		exitTime = oldExitTime;
 
-		StackBinaryReader<16> reader;
-		if (!msg.Send(reader, m_stats.procFinishedMsg) && m_loop)
+		if (!msg.Send(m_stats.procFinishedMsg) && m_loop)
 			return m_logger.Error(TC("Failed to send ProcessFinished message!"));
 		return true;
 	}
@@ -1824,7 +1823,7 @@ namespace uba
 		dest.Append(TCV("<log>")).Append(logFile);
 		f.name = dest.data;
 		f.key = ToStringKeyLower(dest);
-		SendFile(f, pi.GetId(), false, true);
+		SendFile(f, 0, false, true);
 		for (auto& child : pi.m_childProcesses)
 			SendLogFileToServer(*(ProcessImpl*)child.m_process);
 	}

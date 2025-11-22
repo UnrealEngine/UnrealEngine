@@ -12,6 +12,15 @@
 
 namespace uba
 {
+	struct SessionServer::ReceivedFile
+	{
+		u32 processId;
+		CasKey casKey;
+		StringKey destinationKey;
+		TString destination;
+		u32 attributes;
+	};
+
 	class SessionServer::RemoteProcess final : public Process
 	{
 	public:
@@ -95,6 +104,7 @@ namespace uba
 		u64 m_peakMemory = 0;
 		Event m_done;
 		Vector<ProcessLogLine> m_logLines;
+		Vector<ReceivedFile> m_receivedFiles;
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
 		bool m_cancelled = false;
@@ -122,6 +132,8 @@ namespace uba
 			table->GetValueAsBool(remoteTraceEnabled, TC("RemoteTraceEnabled"));
 			table->GetValueAsBool(nameToHashTableEnabled, TC("NameToHashTableEnabled"));
 			table->GetValueAsBool(traceIOEnabled, TC("TraceIOEnabled"));
+			table->GetValueAsBool(customCasKeysEnabled, TC("CustomCasKeysEnabled"));
+
 		}
 	}
 
@@ -185,6 +197,7 @@ namespace uba
 		m_remoteLogEnabled = info.remoteLogEnabled;
 		m_remoteTraceEnabled = info.remoteTraceEnabled;
 		m_traceIOEnabled = info.traceIOEnabled;
+		m_customCasKeysEnabled = info.customCasKeysEnabled;
 
 		if (m_resetCas)
 			m_storage.Reset();
@@ -457,6 +470,11 @@ namespace uba
 
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)
 	{
+		if (!m_customCasKeysEnabled)
+		{
+			m_logger.Error(TC("Custom cas keys not enabled. Enable with config option CustomCasKeysEnabled"));
+			return;
+		}
 		StringBuffer<> workingDir;
 		FixFileName(workingDir, workingDir_, nullptr);
 		if (workingDir[workingDir.count - 1] != '\\')
@@ -1148,34 +1166,17 @@ namespace uba
 		#endif
 	}
 
-	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::WriteReceivedFile(ReceivedFile& file, RemoteProcess* process, const ConnectionInfo& connectionInfo)
 	{
 		u32 clientId = connectionInfo.GetId();
-		u32 processId = reader.ReadU32();
-		StringBuffer<> destination;
-		reader.ReadString(destination);
-		StringKey destinationKey = reader.ReadStringKey();
-		u32 attributes = reader.ReadU32();
-		UBA_ASSERT(attributes);
-		CasKey casKey = reader.ReadCasKey();
-		Storage::RetrieveResult res;
-		bool success = m_storage.RetrieveCasFile(res, casKey, destination.data, nullptr, 1, true, clientId);
-		casKey = res.casKey;
-
-		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
-
-		if (!success)
-		{
-			auto logType = connectionInfo.ShouldDisconnect() ? LogEntryType_Info : LogEntryType_Warning;
-			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, clientId, destination.data);
-			return true;
-		}
+		StringView destination = file.destination;
+		CasKey casKey = file.casKey;
 
 		if (destination.StartsWith(TC("<log>")))
 		{
 			StringBuffer<> logPath;
 			logPath.Append(m_sessionLogDir).Append(destination.data + 5);
-			if (!m_storage.CopyOrLink(casKey, logPath.data, attributes, false, clientId))
+			if (!m_storage.CopyOrLink(casKey, logPath.data, file.attributes, false, clientId))
 				m_logger.Error(TC("Failed to copy cas from %s to %s"), CasKeyString(casKey).str, logPath.data);
 			else if (!m_storage.DropCasFile(casKey, false, logPath.data))
 				m_logger.Error(TC("Failed to drop cas %s"), CasKeyString(casKey).str);
@@ -1197,32 +1198,26 @@ namespace uba
 				ubaPath.Append(TCV("Connection")).AppendValue(clientId);
 
 			ubaPath.Append(TCV(".uba"));
-			m_storage.CopyOrLink(casKey, ubaPath.data, attributes, false, clientId);
+			m_storage.CopyOrLink(casKey, ubaPath.data, file.attributes, false, clientId);
 			m_storage.DropCasFile(casKey, false, ubaPath.data);
 			return true;
 		}
 
-		ProcessHandle h = GetProcess(processId);
-		if (!h.IsValid())
-		{
-			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
-			success = false;
-			return false;
-		}
+		if (!process)
+			return m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message for file %s"), file.processId, destination.data).ToFalse();
 
-		auto& process = *(RemoteProcess*)h.m_process;
-		auto& startInfo = process.GetStartInfo();
+		auto& startInfo = process->GetStartInfo();
 		auto& rules = *startInfo.rules;
 
 		bool shouldWriteToDisk = ShouldWriteToDisk(destination);
 
 		{
-			SCOPED_WRITE_LOCK(process.m_writtenFilesLock, lock);
-			process.m_writtenFiles.try_emplace(destination.ToString(), casKey);
+			SCOPED_WRITE_LOCK(process->m_writtenFilesLock, lock);
+			process->m_writtenFiles.try_emplace(destination.ToString(), casKey);
 		}
 
 		// We need to report before writing to flush out potential deferred cas creations
-		m_storage.ReportFileWrite(destinationKey, destination.data);
+		m_storage.ReportFileWrite(file.destinationKey, destination.data);
 
 		if (shouldWriteToDisk)
 		{
@@ -1244,25 +1239,20 @@ namespace uba
 				writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 			}
 
-			success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, clientId, formattingFunc);
-			if (!success)
-				m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
-			else
-				TraceWrittenFile(processId, destination);
+			if (!m_storage.CopyOrLink(casKey, destination.data, file.attributes, writeCompressed, clientId, formattingFunc))
+				return m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
+			TraceWrittenFile(file.processId, destination);
 		}
 		else
 		{
 			if (!rules.IsInvisible(destination))
-			{
-				success = m_storage.FakeCopy(casKey, destination.data, 0, 0, attributes);
-				if (!success)
-					m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
-			}
+				if (!m_storage.FakeCopy(casKey, destination.data, 0, 0, file.attributes))
+					return m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
 			SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
-			m_receivedFiles.try_emplace(destinationKey, casKey);
+			m_receivedFiles.try_emplace(file.destinationKey, casKey);
 		}
 
-		if (success && !rules.IsInvisible(destination))
+		if (!rules.IsInvisible(destination))
 		{
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
 			RegisterCreateFileForWrite(StringKeyZero, destination, shouldWriteToDisk, 0, 0, invalidateStorage);
@@ -1270,12 +1260,54 @@ namespace uba
 			if (startInfo.trackInputs)
 			{
 				u64 bytes = GetStringWriteSize(destination.data, destination.count);
-				u64 prevSize = process.m_trackedOutputs.size();
-				process.m_trackedOutputs.resize(prevSize + bytes);
-				BinaryWriter w2(process.m_trackedOutputs.data(), prevSize, prevSize + bytes);
+				u64 prevSize = process->m_trackedOutputs.size();
+				process->m_trackedOutputs.resize(prevSize + bytes);
+				BinaryWriter w2(process->m_trackedOutputs.data(), prevSize, prevSize + bytes);
 				w2.WriteString(destination);
 			}
 		}
+		return true;
+	}
+
+	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		u32 clientId = connectionInfo.GetId();
+
+		ReceivedFile file;
+		file.processId = reader.ReadU32();
+		file.destination = reader.ReadString();
+		file.destinationKey = reader.ReadStringKey();
+		file.attributes = reader.ReadU32();
+		CasKey casKey = reader.ReadCasKey();
+
+		Storage::RetrieveResult res;
+		bool success = m_storage.RetrieveCasFile(res, casKey, file.destination.c_str(), nullptr, 1, true, clientId);
+		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
+
+		if (!success)
+		{
+			auto logType = connectionInfo.ShouldDisconnect() ? LogEntryType_Info : LogEntryType_Warning;
+			m_logger.Logf(logType, TC("Failed to retrieve cas for %s from client %u (Needed to write %s)"), CasKeyString(casKey).str, clientId, file.destination.c_str());
+			return true;
+		}
+		file.casKey = res.casKey;
+
+		if (!file.processId)
+		{
+			success = WriteReceivedFile(file, nullptr, connectionInfo);
+			return true;
+		}
+
+		ProcessHandle h = GetProcess(file.processId);
+		if (!h.IsValid())
+		{
+			m_logger.Info(TC("Failed to find process for id %u when receiving SendFileToServer message"), file.processId);
+			success = false;
+			return false;
+		}
+
+		auto& process = *(RemoteProcess*)h.m_process;
+		process.m_receivedFiles.push_back(file);
 		return true;
 	}
 
@@ -1601,6 +1633,22 @@ namespace uba
 			for (auto& line : process.m_logLines)
 				func(process.m_startInfo.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
 
+		Timer writeFilesTimer;
+		if (exitCode == 0)
+		{
+			TimerScope ts(writeFilesTimer);
+			Atomic<bool> writeSuccess = true;
+			m_server.ParallelFor(u32(process.m_receivedFiles.size()), process.m_receivedFiles, [&](const WorkContext&, auto& it)
+				{
+					if (!WriteReceivedFile(*it, &process, connectionInfo))
+						writeSuccess = false;
+					++writeFilesTimer.count;
+				}, AsView(TC("WriteReceivedFiles")));
+			if (!writeSuccess)
+				exitCode = UBA_EXIT_CODE(20);
+			--writeFilesTimer.count;
+		}
+
 		u32 id = process.m_processId;
 		Vector<ProcessLogLine> emptyLines;
 		auto& logLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
@@ -1609,11 +1657,7 @@ namespace uba
 		ProcessStats processStats;
 		processStats.Read(reader, ~0u);
 
-		//SessionStats sessionStats;
-		//sessionStats.Read(reader);
-		//StorageStats storageStats;
-		//storageStats.Read(reader);
-
+		processStats.writeFiles = writeFilesTimer; // The writeFiles stats from client session is not really useful since it is a noop
 		process.m_processorTime = processStats.cpuTime;
 		process.m_wallTime = processStats.wallTime;
 		process.m_peakMemory = processStats.peakJobMemory > 0 ? processStats.peakJobMemory : processStats.peakMemory;
@@ -1913,6 +1957,7 @@ namespace uba
 		CasKey casKeyOverride = CasKeyZero;
 
 		bool deferCreation = true;
+		if (m_customCasKeysEnabled)
 		{
 			SCOPED_FUTEX(m_customCasKeysLock, lock);
 			auto findIt = m_customCasKeys.find(fileNameKey);

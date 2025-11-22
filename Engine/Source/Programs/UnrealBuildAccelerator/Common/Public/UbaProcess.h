@@ -7,6 +7,8 @@
 #include "UbaSession.h"
 #include "UbaStats.h"
 
+#define UBA_EXIT_CODE(x) (9000 + x)
+
 namespace uba
 {
 	class Process

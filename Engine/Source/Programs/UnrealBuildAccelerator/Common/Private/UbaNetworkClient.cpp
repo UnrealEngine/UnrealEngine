@@ -912,6 +912,12 @@ namespace uba
 		return m_client->Send(*this, nullptr, 0, false);
 	}
 
+	bool NetworkMessage::Send(Timer& outTimer)
+	{
+		TimerScope ts(outTimer);
+		return Send();
+	}
+
 	bool NetworkMessage::Send(BinaryReader& response)
 	{
 		if (!m_client->Send(*this, (u8*)response.GetPositionData(), u32(response.GetLeft()), false))
@@ -923,8 +929,7 @@ namespace uba
 	bool NetworkMessage::Send(BinaryReader& response, Timer& outTimer)
 	{
 		TimerScope ts(outTimer);
-		bool res = Send(response);
-		return res;
+		return Send(response);
 	}
 
 	bool NetworkMessage::SendAsync(BinaryReader& response, DoneFunc* func, void* userData)

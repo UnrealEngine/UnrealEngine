@@ -123,6 +123,9 @@ namespace uba
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer) override final;
 		virtual void PrintSessionStats(Logger& logger) override final;
 		
+		struct ReceivedFile;
+		bool WriteReceivedFile(ReceivedFile& file, RemoteProcess* process, const ConnectionInfo& connectionInfo);
+
 		void TraceSessionUpdate();
 
 		void WriteRemoteEnvironmentVariables(BinaryWriter& writer);
@@ -216,6 +219,7 @@ namespace uba
 		bool m_remoteLogEnabled = false;
 		bool m_remoteTraceEnabled = false;
 		bool m_traceIOEnabled = false;
+		bool m_customCasKeysEnabled = false;
 
 		Scheduler* m_outerScheduler = nullptr;
 

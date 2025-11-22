@@ -44,8 +44,6 @@ extern char **environ;
 
 //////////////////////////////////////////////////////////////////////////////
 
-#define UBA_EXIT_CODE(x) (9000 + x)
-
 namespace uba
 {
 	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
