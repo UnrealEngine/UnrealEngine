@@ -11,7 +11,7 @@ const UStruct* FShapeComponentMaterialBridge::OnGetBridgedType() const
 	return UAvaShapeDynamicMeshBase::StaticClass();
 }
 
-EVisitFlow FShapeComponentMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EMaterialBridgeVisitFlow FShapeComponentMaterialBridge::OnVisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	const UAvaShapeDynamicMeshBase& Component = InContext.Container.Get<const UAvaShapeDynamicMeshBase>();
 

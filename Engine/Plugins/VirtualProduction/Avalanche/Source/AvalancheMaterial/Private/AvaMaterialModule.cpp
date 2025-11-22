@@ -17,12 +17,14 @@ IMPLEMENT_MODULE(FAvaMaterialModule, AvalancheMaterial)
 
 void FAvaMaterialModule::StartupModule()
 {
-	UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::GetMutable();
+	// Low priority for built-in handlers
+	constexpr uint32 MaterialBridgePriority = 0;
 
 	// Register built-in material bridges
-	MaterialBridgeRegistry.Register<UE::Ava::FLevelMaterialBridge>();
-	MaterialBridgeRegistry.Register<UE::Ava::FActorMaterialBridge>();
-	MaterialBridgeRegistry.Register<UE::Ava::FPrimitiveComponentMaterialBridge>();
-	MaterialBridgeRegistry.Register<UE::Ava::FDecalComponentMaterialBridge>();
-	MaterialBridgeRegistry.Register<UE::Ava::FStaticMeshMaterialBridge>();
+	UE::Ava::FMaterialBridgeRegistry& MaterialBridgeRegistry = UE::Ava::FMaterialBridgeRegistry::GetMutable();
+	MaterialBridgeRegistry.Register<UE::Ava::FLevelMaterialBridge>(MaterialBridgePriority);
+	MaterialBridgeRegistry.Register<UE::Ava::FActorMaterialBridge>(MaterialBridgePriority);
+	MaterialBridgeRegistry.Register<UE::Ava::FPrimitiveComponentMaterialBridge>(MaterialBridgePriority);
+	MaterialBridgeRegistry.Register<UE::Ava::FDecalComponentMaterialBridge>(MaterialBridgePriority);
+	MaterialBridgeRegistry.Register<UE::Ava::FStaticMeshMaterialBridge>(MaterialBridgePriority);
 }

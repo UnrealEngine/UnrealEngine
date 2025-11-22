@@ -17,46 +17,54 @@ FMaterialBridgeRegistry& FMaterialBridgeRegistry::GetMutable()
 	return MaterialBridgeRegistry;
 }
 
-const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridgeForObject(const UObject* InObject) const
+const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridge(FConstDataView InData) const
 {
-	if (InObject)
-	{
-		return GetMaterialBridgeForType(InObject->GetClass());
-	}
-	return nullptr;
-}
-
-const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridgeForType(const UStruct* InStruct) const
-{
-	if (!InStruct)
+	if (!InData.IsValid())
 	{
 		return nullptr;
 	}
-	for (const UStruct* Struct : InStruct->GetSuperStructIterator())
+	for (const UStruct* Struct : InData.GetStruct()->GetSuperStructIterator())
 	{
-		if (const TUniquePtr<FMaterialBridge>* MaterialBridge = RegisteredMaterialBridges.Find(Struct))
+		const TArray<TUniquePtr<FMaterialBridge>>* MaterialBridges = RegisteredMaterialBridges.Find(Struct);
+		if (!MaterialBridges)
 		{
-			return MaterialBridge->Get();
+			continue;
+		}
+		for (const TUniquePtr<FMaterialBridge>& MaterialBridge : *MaterialBridges)
+		{
+			if (MaterialBridge.IsValid() && MaterialBridge->Supports(InData))
+			{
+				return MaterialBridge.Get();
+			}
 		}
 	}
 	return nullptr;
 }
 
-
-void FMaterialBridgeRegistry::RegisterInternal(TUniquePtr<UE::Ava::FMaterialBridge>&& InMaterialBridge)
+void FMaterialBridgeRegistry::RegisterInternal(TUniquePtr<UE::Ava::FMaterialBridge>&& InMaterialBridge, uint32 InPriority)
 {
 	if (!ensureMsgf(UObjectInitialized(), TEXT("Cannot register Material Bridges. UObject system not initialized!")))
 	{
 		return;
 	}
 
-	InMaterialBridge->Initialize();
-	const UStruct* const BridgedType = InMaterialBridge->GetBridgedType();
+	InMaterialBridge->Initialize(InPriority);
 
-	if (ensureMsgf(BridgedType, TEXT("Cannot register Material Bridge with a null bridged type!")))
+	const UStruct* const BridgedType = InMaterialBridge->GetBridgedType();
+	if (!ensureMsgf(BridgedType, TEXT("Cannot register Material Bridge with a null bridged type!")))
 	{
-		RegisteredMaterialBridges.Add(BridgedType, MoveTemp(InMaterialBridge));
+		return;
 	}
+
+	TArray<TUniquePtr<FMaterialBridge>>& MaterialBridges = RegisteredMaterialBridges.FindOrAdd(BridgedType);
+	MaterialBridges.Add(MoveTemp(InMaterialBridge));
+
+	// Sort the bridges from highest to lowest priority
+	MaterialBridges.StableSort(
+		[](const TUniquePtr<FMaterialBridge>& A, const TUniquePtr<FMaterialBridge>& B)
+		{
+			return A->GetPriority() > B->GetPriority();
+		});
 }
 
 } // UE::Ava

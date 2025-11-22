@@ -12,7 +12,7 @@ const UStruct* FActorMaterialBridge::OnGetBridgedType() const
 	return AActor::StaticClass();
 }
 
-EVisitFlow FActorMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitContext& InContext, TFunctionRef<EVisitFlow(const FMaterialBridgeVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EMaterialBridgeVisitFlow FActorMaterialBridge::OnVisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
 {
 	const AActor& Actor = InContext.Container.Get<const AActor>();
 
@@ -27,9 +27,9 @@ EVisitFlow FActorMaterialBridge::OnVisitMaterials(const FMaterialBridgeVisitCont
 			{
 				return;
 			}
-			if (const FMaterialBridge* MaterialBridge = InOptions.MaterialBridgeRegistry->GetMaterialBridgeForObject(InComponent))
+			if (const FMaterialBridge* MaterialBridge = InOptions.MaterialBridgeRegistry->GetMaterialBridge(FConstDataView(InComponent)))
 			{
-				VisitFlow = MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(InComponent, &InContext), InFunc, InOptions);
+				VisitFlow = MaterialBridge->VisitMaterials(FVisitContext(InComponent, &InContext), InFunc, InOptions);
 			}
 		});
 

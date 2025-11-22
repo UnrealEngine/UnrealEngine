@@ -12,6 +12,7 @@
 namespace UE::Ava
 {
 	class FMaterialBridge;
+	struct FConstDataView;
 }
 
 namespace UE::Ava
@@ -25,23 +26,21 @@ public:
 	UE_API static FMaterialBridgeRegistry& GetMutable();
 
 	template<typename InMaterialBridgeType, typename... InArgTypes> requires (UE::CDerivedFrom<InMaterialBridgeType, UE::Ava::FMaterialBridge>)
-	void Register(InArgTypes&&... InArgs)
+	void Register(uint32 InPriority, InArgTypes&&... InArgs)
 	{
-		this->RegisterInternal(MakeUnique<InMaterialBridgeType>(InArgs...));
+		this->RegisterInternal(MakeUnique<InMaterialBridgeType>(InArgs...), InPriority);
 	}
 
 	/** Tries to find the most relevant material bridge for a given object, returning a null if object is invalid, or if a relevant material bridge was not found. */
-	UE_API const FMaterialBridge* GetMaterialBridgeForObject(const UObject* InObject) const;
-
-	/** Tries to find the most relevant material bridge for a given type, returning null if a relevant material bridge was not found. */
-	UE_API const FMaterialBridge* GetMaterialBridgeForType(const UStruct* InType) const;
+	UE_API const FMaterialBridge* GetMaterialBridge(FConstDataView InData) const;
 
 protected:
-	UE_API void RegisterInternal(TUniquePtr<UE::Ava::FMaterialBridge>&& InMaterialBridge);
+	/** Initializes the material bridge and adds it to this registry */
+	UE_API void RegisterInternal(TUniquePtr<UE::Ava::FMaterialBridge>&& InMaterialBridge, uint32 InPriority);
 
 private:
 	/** Registered material bridges by their supported type */
-	TMap<TObjectKey<UStruct>, TUniquePtr<FMaterialBridge>> RegisteredMaterialBridges;
+	TMap<TObjectKey<UStruct>, TArray<TUniquePtr<FMaterialBridge>>> RegisteredMaterialBridges;
 };
 
 } // UE::Ava
