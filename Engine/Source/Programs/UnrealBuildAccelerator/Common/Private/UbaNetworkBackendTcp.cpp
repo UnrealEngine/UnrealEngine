@@ -995,8 +995,6 @@ namespace uba
 
 	void NetworkBackendTcp::ThreadSend(Connection& connection)
 	{
-		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-
 		auto& logger = connection.logger;
 
 		if (!connection.ready.IsSet(60000)) // This should never time out!
