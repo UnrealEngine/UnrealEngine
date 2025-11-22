@@ -2074,6 +2074,8 @@ void FLowLevelMemTracker::TickInternal()
 		// GetTracker()->Update.
 		FPlatformMemory::UpdateCustomLLMTags();
 
+		FCoreDelegates::OnLowLevelMemTrackerTick.Broadcast();
+
 		UpdateTags();
 
 		// update the trackers
