@@ -385,15 +385,13 @@ struct FCachedLUTSettings
 		const int32 TonemappingMethodOverride = CVarLUTTonemappingMethod.GetValueOnRenderThread();
 		const uint32 TonemappingMethod = (TonemappingMethodOverride >= 0) ?
 			static_cast<uint32>(TonemappingMethodOverride) :
-			(static_cast<uint32>(ViewFamily.RenderTarget->GetSceneHDREnabled() ?
-				Settings.TonemappingMethodHDR :
-				Settings.TonemappingMethodSDR));
+			static_cast<uint32>(Settings.TonemappingMethod);
 		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, TonemappingMethod, bHasChanged);
 
 		const int32 TonemappingSDRInvEOTFOverride = CVarLUTTonemappingSDRInvEOTF.GetValueOnRenderThread();
 		const uint32 TonemappingSDRInvEOTF = (TonemappingSDRInvEOTFOverride >= 0) ?
 			static_cast<uint32>(TonemappingSDRInvEOTFOverride) :
-			static_cast<uint32>(Settings.TonemappingMethodSDR == ETonemappingMethod::StandardACES);
+			static_cast<uint32>(Settings.TonemappingMethod == ETonemappingMethod::StandardACES);
 		UPDATE_CACHE_SETTINGS(Parameters.TonemappingSDRInvEOTF, TonemappingSDRInvEOTF, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.FilmSlope, Settings.FilmSlope, bHasChanged);

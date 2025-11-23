@@ -437,8 +437,7 @@ FPostProcessSettings::FPostProcessSettings()
 	ExpandGamut = 1.0f;
 	ToneCurveAmount = 1.0;
 
-	TonemappingMethodSDR = ETonemappingMethod::Filmic;
-	TonemappingMethodHDR = ETonemappingMethod::Filmic;
+	TonemappingMethod = ETonemappingMethod::Filmic;
 
 	// default values:
 

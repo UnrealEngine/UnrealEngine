@@ -53,8 +53,7 @@ bool FPostProcessUtils::OverridePostProcessSettings(FPostProcessSettings& ThisFr
 		UE_SET_PP(ExpandGamut);
 		UE_SET_PP(ToneCurveAmount);
 
-		UE_SET_PP(TonemappingMethodSDR);
-		UE_SET_PP(TonemappingMethodHDR);
+		UE_SET_PP(TonemappingMethod);
 		UE_SET_PP(FilmSlope);
 		UE_SET_PP(FilmToe);
 		UE_SET_PP(FilmShoulder);
@@ -360,8 +359,7 @@ bool FPostProcessUtils::BlendPostProcessSettings(FPostProcessSettings& ThisFrom,
 		UE_LERP_PP(ExpandGamut);
 		UE_LERP_PP(ToneCurveAmount);
 
-		UE_SET_PP(TonemappingMethodSDR);
-		UE_SET_PP(TonemappingMethodHDR);
+		UE_SET_PP(TonemappingMethod);
 		UE_LERP_PP(FilmSlope);
 		UE_LERP_PP(FilmToe);
 		UE_LERP_PP(FilmShoulder);
