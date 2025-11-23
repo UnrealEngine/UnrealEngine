@@ -1148,6 +1148,7 @@ namespace uba
 				}
 				if (ne.lNetworkEvents & FD_CLOSE)
 					return false;
+				break;
 			}
 		}
 		else
