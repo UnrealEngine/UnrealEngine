@@ -350,6 +350,7 @@ void FAndroidStats::UpdateAndroidStats()
 		*/
 		UE::TUniqueLock Lock(CSVStatsLock);
 		UE::Android::FCPUStatValues::Get().PushStats();
+		UE::ThermalStats::GetAndPushStats();
 	}
 
 	static uint64 LastCollectionTime = FPlatformTime::Cycles64();
@@ -478,7 +479,6 @@ void FAndroidStats::UpdateAndroidStats()
 	}, UE::Tasks::ETaskPriority::BackgroundLow);
 #endif
 
-	UE::ThermalStats::GetAndPushStats();
 }
 
 
