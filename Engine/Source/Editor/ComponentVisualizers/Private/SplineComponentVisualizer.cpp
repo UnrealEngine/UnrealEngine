@@ -233,12 +233,16 @@ public:
 		UI_COMMAND(ToggleSnapTangentAdjustments, "Allow Tangents Updates On Snap", "Allow tangents to update when performing snap operations on points.", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 #define AXIS_UI_COMMAND(CommandName, Axis, LabelText, TooltipText, ButtonType) \
-	CommandName = FUICommandInfoDecl(this->AsShared(), \
+	FUICommandInfo::MakeCommandInfo( \
+		AsShared(), \
+		CommandName, \
 		TEXT(#CommandName), \
 		FText::Format(LOCTEXT(#CommandName, LabelText), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
-		FText::Format(LOCTEXT(#CommandName TEXT("_ToolTip"), TooltipText), AxisDisplayInfo::GetAxisDisplayName(Axis))) \
-		.UserInterfaceType(ButtonType) \
-		.DefaultChord(FInputChord());
+		FText::Format(LOCTEXT(#CommandName TEXT("_ToolTip"), TooltipText), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
+		FSlateIcon(), \
+		ButtonType, \
+		FInputChord() \
+		); \
 
 		AXIS_UI_COMMAND(SnapAllToSelectedY, EAxisList::Left, "Snap All To Selected {0}", "Snap all spline points to selected spline point world {0} position.", EUserInterfaceActionType::Button)
 		AXIS_UI_COMMAND(SnapAllToSelectedZ, EAxisList::Up, "Snap All To Selected {0}", "Snap all spline points to selected spline point world {0} position.", EUserInterfaceActionType::Button)

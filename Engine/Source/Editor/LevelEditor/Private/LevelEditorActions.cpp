@@ -4329,12 +4329,16 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND( DeltaTransformToActors, "Delta Transform", "Apply Delta Transform to selected elements", EUserInterfaceActionType::Button, FInputChord() );
 
 	#define AXIS_UI_COMMAND(CommandName, Axis) \
-	CommandName = FUICommandInfoDecl(this->AsShared(), \
+	FUICommandInfo::MakeCommandInfo( \
+		AsShared(), \
+		CommandName, \
 		TEXT(#CommandName), \
 		FText::Format(LOCTEXT("MirrorAxisLabel", "Mirror {0} Axis"), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
-		FText::Format(LOCTEXT("MirrorAxisTooltip", "Mirrors the element along the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(Axis))) \
-		.UserInterfaceType(EUserInterfaceActionType::Button) \
-		.DefaultChord(FInputChord());
+		FText::Format(LOCTEXT("MirrorAxisTooltip", "Mirrors the element along the {0} axis"), AxisDisplayInfo::GetAxisDisplayName(Axis)), \
+		FSlateIcon(), \
+		EUserInterfaceActionType::Button, \
+		FInputChord() \
+		); \
 
 	AXIS_UI_COMMAND(MirrorActorY, EAxisList::Left)
 	AXIS_UI_COMMAND(MirrorActorZ, EAxisList::Up)
