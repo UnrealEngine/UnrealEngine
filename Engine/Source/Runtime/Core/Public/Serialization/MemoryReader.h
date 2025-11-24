@@ -107,8 +107,9 @@ public:
 		}
 	}
 
-	explicit FMemoryReaderView(TArrayView<const uint8> InBytes, bool bIsPersistent = false)
-		: FMemoryReaderView(MakeMemoryView(InBytes), bIsPersistent)
+	template <typename InElementType, typename InSizeType>
+	explicit FMemoryReaderView(TArrayView<InElementType, InSizeType>&& InBytes, bool bIsPersistent = false)
+		: FMemoryReaderView(InBytes, bIsPersistent)
 	{
 	}
 

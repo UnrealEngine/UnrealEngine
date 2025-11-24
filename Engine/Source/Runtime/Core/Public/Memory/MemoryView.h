@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/ContiguousRange.h"
 #include "CoreTypes.h"
 #include "HAL/PlatformString.h"
 #include "Math/NumericLimits.h"
@@ -59,6 +60,14 @@ public:
 	inline TMemoryView(DataType* InData, DataEndType* InDataEnd)
 		: Data(InData)
 		, Size(static_cast<uint64>(static_cast<ByteType*>(ImplicitConv<DataType*>(InDataEnd)) - static_cast<ByteType*>(InData)))
+	{
+	}
+
+	/** Construct a view from a contiguous range of any type with compatible const/volatile qualifiers. */
+	template <UE::CContiguousRange RangeType>
+		requires std::is_convertible_v<decltype(GetDataHelper(DeclVal<RangeType>())), DataType*>
+	constexpr inline TMemoryView(RangeType& Range)
+		: TMemoryView(GetDataHelper(Range), (uint64)GetNum(Range) * sizeof(*GetDataHelper(Range)))
 	{
 	}
 
