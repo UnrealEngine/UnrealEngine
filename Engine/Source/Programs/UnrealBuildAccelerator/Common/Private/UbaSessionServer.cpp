@@ -1696,6 +1696,16 @@ namespace uba
 		if (session.enabled)
 			++m_availableRemoteSlotCount;
 
+		if (process->m_startInfo.applicationStr == TC("speedtest"))
+		{
+			m_trace.ProcessReturned(process->m_processId, TCV("speedtest"));
+			process->m_exitCode = 0;
+			process->m_server = nullptr;
+			process->m_done.Set();
+			process->CallProcessExit(h);
+			return true;
+		}
+
 		m_logger.Detail(TC("Client %s returned process %u to queue (%s)"), session.name.c_str(), processId, reason.data);
 		++m_returnedRemoteProcessCount;
 
@@ -2585,6 +2595,20 @@ namespace uba
 			writer.WriteCasKey(detoursSymbolsKey);
 		}
 
+		return true;
+	}
+
+	bool SessionServer::HandleSpeedTest(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		writer.AllocWrite(SendMaxSize-10);
+		return true;
+	}
+
+	bool SessionServer::HandleLogEntry(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		auto logType = (LogEntryType)reader.ReadByte();
+		TString str = reader.ReadString();
+		m_logger.Log(logType, str.c_str(), u32(str.size()));
 		return true;
 	}
 }

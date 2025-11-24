@@ -102,6 +102,7 @@ namespace uba
 		logger.Info(TC("   -cachecommand=<cmd>     Send command to cache server. Will output result in log"));
 		logger.Info(TC("   -writecachesummary      Write cache summary file about connected cache server"));
 		logger.Info(TC("   -decompress=<file>      Decompress a compressed file in-place"));
+		logger.Info(TC("   -speedtest              Run a network speedtest"));
 		logger.Info(TC(""));
 		logger.Info(TC("  CoordinatorOptions (if coordinator set):"));
 		logger.Info(TC("   -uri=<address>          Uri to coordinator"));
@@ -184,6 +185,7 @@ namespace uba
 		bool useHackVfs = false;
 		bool useScheduler = false;
 		bool decompressInPlace = false;
+		bool speedTest = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
@@ -464,6 +466,10 @@ namespace uba
 				else if (name.Equals(TCV("-storeraw")))
 				{
 					storeCompressed = false;
+				}
+				else if (name.Equals(TCV("-speedtest")))
+				{
+					speedTest = true;
 				}
 				else if (name.Equals(TCV("-dir")))
 				{
@@ -953,6 +959,13 @@ namespace uba
 			return true;
 		}
 
+		if (speedTest)
+		{
+			if (commandType == CommandType_NotSet)
+				commandType = CommandType_Agent;
+			application = TC("speedtest");
+		}
+
 		if (exit)
 			return true;
 
@@ -971,7 +984,7 @@ namespace uba
 			if (application.empty())
 				return PrintHelp(TC("No executable provided"));
 
-			if (!IsAbsolutePath(application.c_str()))
+			if (!IsAbsolutePath(application.c_str()) && !speedTest)
 			{
 				StringBuffer<> fullApplicationName;
 				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, {}))
@@ -1087,8 +1100,11 @@ namespace uba
 		signal(SIGTERM, ConsoleHandler);
 		#endif
 
-		NetworkBackendTcp networkBackend(logWriter);
+		NetworkBackendTcpCreateInfo nbtci(logWriter);
+		NetworkBackendTcp networkBackend(nbtci);
+
 		NetworkServerCreateInfo nsci(logWriter);
+		nsci.useThreadedSend = true;
 		nsci.Apply(config);
 
 		//nsci.workerCount = 4;
@@ -1326,6 +1342,29 @@ namespace uba
 
 		CoordinatorWrapper coordinator;
 
+		auto CreateCoordinator = [&](Scheduler* scheduler)
+			{
+				if (coordinatorName.empty())
+					return true;
+				StringBuffer<512> coordinatorWorkDir(g_rootDir);
+				coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
+				StringBuffer<512> binariesDir;
+				if (!GetDirectoryOfCurrentModule(logger, binariesDir))
+					return false;
+
+				CoordinatorCreateInfo cinfo;
+				cinfo.workDir = coordinatorWorkDir.data;
+				cinfo.binariesDir = binariesDir.data;
+
+				// TODO: This is very horde specific.. maybe all these parameters should be a string or something
+				cinfo.pool = coordinatorPool.c_str();
+				cinfo.maxCoreCount = 1;
+				cinfo.logging = false;
+				if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, scheduler))
+					return false;
+				return true;
+			};
+
 		auto RunScheduler = [&](const TString& app, const TString& arg)
 		{
 			/*
@@ -1365,6 +1404,11 @@ namespace uba
 			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
 			Scheduler scheduler(info);
+
+
+			if (!CreateCoordinator(&scheduler))
+				return false;
+
 
 			if (StringView(app).EndsWith(TCV(".yaml")))
 			{
@@ -1444,26 +1488,6 @@ namespace uba
 				return RunQueue();
 		};
 
-
-		if (!coordinatorName.empty())
-		{
-			StringBuffer<512> coordinatorWorkDir(g_rootDir);
-			coordinatorWorkDir.EnsureEndsWithSlash().Append(coordinatorName);
-			StringBuffer<512> binariesDir;
-			if (!GetDirectoryOfCurrentModule(logger, binariesDir))
-				return false;
-
-			CoordinatorCreateInfo cinfo;
-			cinfo.workDir = coordinatorWorkDir.data;
-			cinfo.binariesDir = binariesDir.data;
-
-			// TODO: This is very horde specific.. maybe all these parameters should be a string or something
-			cinfo.pool = coordinatorPool.c_str();
-			cinfo.maxCoreCount = coordinatorMaxCoreCount;
-			cinfo.logging = true;
-			if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer))
-				return false;
-		}
 		auto cg = MakeGuard([&]() { coordinator.Destroy(); });
 
 #if PLATFORM_WINDOWS	// Annoying that link.exe/lld-link.exe needs path to windows folder.. 
@@ -1492,6 +1516,9 @@ namespace uba
 			}
 			else
 			{
+				if (!CreateCoordinator(nullptr))
+					return false;
+
 				switch (commandType)
 				{
 				case CommandType_Native:

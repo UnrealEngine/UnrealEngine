@@ -1757,13 +1757,23 @@ namespace uba
 		}
 	}
 
-	void SessionClient::SendNotification(const StringView& text)
+	void SessionClient::SendNotification(StringView text)
 	{
 		StackBinaryWriter<1024> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Notification, writer);
 		writer.WriteU32(m_sessionId);
 		writer.WriteString(text);
 		msg.Send();
+	}
+
+	void SessionClient::SendLogEntry(StringView text, LogEntryType type)
+	{
+		StackBinaryWriter<1024> writer;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_LogEntry, writer);
+		writer.WriteByte(type);
+		writer.WriteString(text);
+		StackBinaryReader<16> reader;
+		msg.Send(reader);
 	}
 
 	bool SessionClient::SendRootsHandle(RootsHandle rootsHandle)
@@ -2028,6 +2038,14 @@ namespace uba
 
 				for (InternalProcessStartInfo& startInfo : startInfos)
 				{
+					if (startInfo.applicationStr == TC("speedtest"))
+					{
+						RunSpeedTest();
+						SendReturnProcess(startInfo.processId, TC("speedtest"));
+						continue;
+					}
+
+
 					startInfo.uiLanguage = int(m_uiLanguage);
 					startInfo.priorityClass = m_defaultPriorityClass;
 					startInfo.useCustomAllocator = !m_disableCustomAllocator;
@@ -2334,6 +2352,45 @@ namespace uba
 		outTableOffset = tableOffset;
 
 		return true;
+	}
+
+	void SessionClient::RunSpeedTest()
+	{
+		u64 dataSize = 300ull * 1024 * 1024;
+		u8* dest = new u8[dataSize];
+
+		u64 messageCount = dataSize / (SendMaxSize - 10);
+
+		struct Entry
+		{
+			Entry(NetworkClient& c, BinaryWriter& w, u8* d) : msg(c, ServiceId, SessionMessageType_SpeedTest, w), ev(EventResetType_Manual), reader(d) {}
+			NetworkMessage msg;
+			Event ev;
+			BinaryReader reader;
+		};
+
+		for (u32 j=0; j!=10; ++j)
+		{
+			StringBuffer<> note;
+			note.Appendf(TC("Receiving 300mb (%i)"), j);
+			SendLogEntry(note);
+
+			List<Entry> entries;
+
+			u64 start = GetTime();
+			for (u64 i=0; i!=messageCount;++i)
+			{
+				StackBinaryWriter<16> writer;
+				auto& entry = entries.emplace_back(m_client, writer, dest + (SendMaxSize - 10) * i);
+				writer.WriteByte(0);
+				entry.msg.SendAsync(entry.reader, [](bool err, void* userData) { ((Event*)userData)->Set(); }, &entry.ev);
+			}
+			for (auto& entry : entries)
+				entry.ev.IsSet();
+
+			note.Clear().Appendf(TC(".. took (%s)"), TimeToText(GetTime() - start).str);
+			SendLogEntry(note);
+		}
 	}
 
 	bool SessionClient::AllocFailed(Process& process, const tchar* allocType, u32 error)
@@ -2722,8 +2779,8 @@ namespace uba
 		// send and recv are swapped on purpose because that is how visualizer is visualizing 
 		m_trace.SessionUpdate(0, 0, send, recv, m_lastPing, m_memAvail, m_memTotal, m_cpuUsage);
 
-		m_sharedMemory.TraceStats(m_trace, 30);
-		m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
-		m_storage.TraceUpdate(m_trace, 300);
+		//m_sharedMemory.TraceStats(m_trace, 30);
+		//m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
+		//m_storage.TraceUpdate(m_trace, 300);
 	}
 }

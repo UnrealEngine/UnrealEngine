@@ -103,13 +103,15 @@ namespace uba
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
 		void SendPing(u64 memAvail, u64 memTotal);
-		void SendNotification(const StringView& text);
+		void SendNotification(StringView text);
+		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 		bool ParseDirectoryTable();
 		bool EntryExists(const StringView& path, u32& outTableOffset);
+		void RunSpeedTest();
 
 		void ThreadCreateProcessLoop();
 
