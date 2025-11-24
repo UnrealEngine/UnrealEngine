@@ -93,8 +93,11 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	/// Name of this materializer
 	/// </summary>
 	public const string TypeName = "Perforce";
-	
+
+	internal const int CurrentStateVersion = 2;
 	internal enum TransactionStatus { Clean = 0, Dirty = 1 }
+
+	internal record WorkspaceFile(string ClientFile, string LocalFile);
 	internal record State(
 		int Version,
 		TransactionStatus Status,
@@ -102,20 +105,21 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		string Identifier,
 		string Stream,
 		int Changelist,
-		int ShelvedChangelist);
+		int ShelvedChangelist,
+		List<WorkspaceFile> DirtyFiles);
 	
-    /// <inheritdoc/>
+	/// <inheritdoc/>
 	public DirectoryReference SyncDir { get; }
-    
+
 	/// <inheritdoc/>
 	public DirectoryReference BaseDir { get; }
 
-    /// <inheritdoc/>
+	/// <inheritdoc/>
 	public string Name => TypeName;
 
 	/// <inheritdoc/>
 	public string Identifier { get; }
-	
+
 	/// <inheritdoc/>
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; private set; }
 	
@@ -133,6 +137,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private IPerforceConnection? _perforceWithClient;
 	private const string StateFilename = "State.json";
 	private const bool PreferNativePerforceClient = true;
+	private const int MaxFilesLogged = 100;
 	private readonly string _stateFile;
 	private readonly string _stateTempFile;
 
@@ -228,7 +233,12 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		
 		State? state = await LoadStateAsync(cancellationToken);
 		
-		bool isDirty = state == null || state.Status == TransactionStatus.Dirty || state.Identifier != Identifier || state.Stream != _options.AgentWorkspace.Stream;
+		bool isDirty = state == null
+			|| state.Version != CurrentStateVersion
+			|| state.Status == TransactionStatus.Dirty
+			|| state.Identifier != Identifier
+			|| state.Stream != _options.AgentWorkspace.Stream;
+		
 		_logger.LogInformation("Status: {Status}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
 			state?.Status,
 			state?.Client, _perforceSettings.ClientName,
@@ -237,7 +247,6 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			state?.Changelist, changeNum,
 			state?.ShelvedChangelist, shelveChangeNum,
 			isDirty);
-		
 		
 		if (isDirty)
 		{
@@ -288,7 +297,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			changeNum = changesRecords[0].Number;
 		}
 
-		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, cancellationToken);
+		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, [], cancellationToken);
 		
 		{
 			using TelemetrySpan syncSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Sync");
@@ -318,18 +327,12 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 		if (shelveChangeNum > 0)
 		{
-			using TelemetrySpan unshelveSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Unshelve");
-			using ILoggerProgress status = _logger.BeginProgressScope("Unshelving files...");
-			Stopwatch unshelveTimer = Stopwatch.StartNew();
-			
-			List<UnshelveRecord> unshelveRecords = await _perforceWithClient.UnshelveAsync(shelveChangeNum, -1, null, null, null, UnshelveOptions.ForceOverwrite, Array.Empty<string>(), cancellationToken);
-
-			unshelveSpan.SetAttribute("horde.pm.file_count", unshelveRecords.Count);
-			_logger.LogInformation("Unshelved {FileCount} files.", unshelveRecords.Count);
-			status.Progress = $"({unshelveTimer.Elapsed.TotalSeconds:0.0}s)";
+			await UnshelveAsync(_perforceWithClient, client, changeNum, shelveChangeNum, cancellationToken);
 		}
-
-		await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, shelveChangeNum, cancellationToken);
+		else
+		{
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, shelveChangeNum, [], cancellationToken);
+		}
 	}
 	
 	/// <inheritdoc/>
@@ -369,6 +372,109 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		SyncOptions syncOptions = new () { RemoveUntracked = removeUntrackedFiles };
 		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, syncOptions, cancellationToken);
 	}
+	
+		/// <summary>
+		/// Replays the effects of unshelving a changelist
+		/// But clobbering files in the workspace rather than actually unshelving them.
+		/// This to prevent problems with multiple machines locking them.
+		/// </summary>
+		public async Task UnshelveAsync(IPerforceConnection perforce, ClientRecord client, int changeNum, int shelveChangeNum, CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(UnshelveAsync)}");
+			
+			// Need to mark those files as dirty - update the workspace with those files 
+			// Delete is fine, but need to flag anything added
+			Stopwatch timer = Stopwatch.StartNew();
+			_logger.LogInformation("Unshelving changelist {Change}...", shelveChangeNum);
+
+			// Query the contents of the shelved changelist
+			List<DescribeRecord> records = await perforce.DescribeAsync(DescribeOptions.Shelved, -1, [shelveChangeNum], cancellationToken);
+			if (records.Count != 1)
+			{
+				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} is not shelved");
+			}
+			DescribeRecord lastRecord = records[0];
+			if (lastRecord.Files.Count == 0)
+			{
+				throw new WorkspaceMaterializationException($"Changelist {shelveChangeNum} does not contain any shelved files");
+			}
+
+			// Query the location of each file
+			List<PerforceResponse<WhereRecord>> whereResponseList = await perforce.TryWhereAsync(lastRecord.Files.Select(x => x.DepotFile).ToArray(), cancellationToken).ToListAsync(cancellationToken);
+			Dictionary<string, WhereRecord> whereRecords = whereResponseList.Where(x => x.Succeeded).Select(x => x.Data).ToDictionary(x => x.DepotFile, x => x, StringComparer.OrdinalIgnoreCase);
+
+			// Parse out all the list of deleted and modified files
+			List<WhereRecord> deleteFiles = [];
+			List<WhereRecord> writeFiles = [];
+			foreach (DescribeFileRecord fileRecord in lastRecord.Files)
+			{
+				if (!whereRecords.TryGetValue(fileRecord.DepotFile, out WhereRecord? whereRecord))
+				{
+					_logger.LogInformation("Unable to get location of {File} in current workspace; ignoring.", fileRecord.DepotFile);
+					continue;
+				}
+
+				switch (fileRecord.Action)
+				{
+					case FileAction.Delete:
+					case FileAction.MoveDelete:
+						deleteFiles.Add(whereRecord);
+						break;
+					case FileAction.Add:
+					case FileAction.Edit:
+					case FileAction.MoveAdd:
+					case FileAction.Branch:
+					case FileAction.Integrate:
+						writeFiles.Add(whereRecord);
+						break;
+					case FileAction.None:
+					case FileAction.Purge:
+					case FileAction.Archive:
+					case FileAction.Import:
+					case FileAction.Unknown:
+					default:
+						throw new Exception($"Unknown action '{fileRecord.Action}' for shelved file {fileRecord.DepotFile}");
+				}
+			}
+
+			List<WorkspaceFile> dirtyFiles = writeFiles
+				.Concat(deleteFiles)
+				.Select(x => new WorkspaceFile(x.ClientFile, x.Path))
+				.ToList();
+			
+			await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
+
+			// Delete all the files
+			foreach (WhereRecord deleteFile in deleteFiles)
+			{
+				string localPath = deleteFile.Path;
+				if (File.Exists(localPath))
+				{
+					_logger.LogInformation("  Deleting {LocalPath}", localPath);
+					FileUtils.ForceDeleteFile(localPath);
+				}
+			}
+
+			// Use common paths with wild cards speed up the print operation with one call instead of many calls to print.
+			_logger.LogInformation("Writing files from shelved changelist {Change}", shelveChangeNum);
+			PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{SyncDir.FullName}{Path.DirectorySeparatorChar}...", $"//{perforce.Settings.ClientName}/...@={shelveChangeNum}", cancellationToken);
+			if (!printResponse.Succeeded)
+			{
+				_logger.LogWarning("Unable to print shelved changelist: {Error}", printResponse.ToString());
+			}
+
+			foreach (PerforceResponse<PrintRecord> pr in printResponse.Take(MaxFilesLogged))
+			{
+				_logger.LogInformation("Unshelved {Action} {File}", pr.Data.Action, pr.Data.DepotFile);
+			}
+			if (printResponse.Count > MaxFilesLogged)
+			{
+				_logger.LogInformation(".. with {MoreCount} more files", printResponse.Count - MaxFilesLogged);
+			}
+
+			_logger.LogInformation("Completed in {TimeSeconds}s", $"{timer.Elapsed.TotalSeconds:0.0}");
+			await SaveStateAsync(TransactionStatus.Clean, client.Name, changeNum, shelveChangeNum, dirtyFiles, cancellationToken);
+		}
 	
 	internal static async Task<IPerforceConnection> CreatePerforceWithoutClientAsync(RpcAgentWorkspace agentWorkspace, ILogger logger, CancellationToken cancellationToken)
 	{
@@ -449,9 +555,39 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 	private async Task RevertInternalAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
 	{
+		if (_perforceSettings == null || _perforceWithClient == null)
+		{
+			throw new WorkspaceMaterializationException("Perforce settings/client not initialized!");
+		}
+		
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(RevertInternalAsync)}");
 		using ILoggerProgress status = _logger.BeginProgressScope("Reverting files...");
 		Stopwatch timer = Stopwatch.StartNew();
+
+		State? state = await LoadStateAsync(cancellationToken);
+		if (state is { DirtyFiles.Count: > 0 })
+		{
+			foreach (WorkspaceFile wf in state.DirtyFiles)
+			{
+				FileUtils.ForceDeleteFile(wf.LocalFile);
+			}
+			
+			List<string> dirtyClientFiles = state.DirtyFiles.Select(x => $"{x.ClientFile}@{state.Changelist}").ToList();
+			List<SyncRecord> syncedFiles = await _perforceWithClient.SyncAsync(
+				EpicGames.Perforce.SyncOptions.Force, -1, _options.SyncThreads, _options.SyncBatch, _options.SyncBatchSize,
+				-1, -1, dirtyClientFiles, cancellationToken).ToListAsync(cancellationToken);
+			
+			foreach (SyncRecord sr in syncedFiles.Take(MaxFilesLogged))
+			{
+				_logger.LogInformation("Restored dirty file: {File}", sr.DepotFile);
+			}
+			if (syncedFiles.Count > MaxFilesLogged)
+			{
+				_logger.LogInformation(".. with {MoreCount} more files", syncedFiles.Count - MaxFilesLogged);
+			}
+			
+			await SaveStateAsync(TransactionStatus.Clean, state.Client, state.Changelist, state.ShelvedChangelist, [], cancellationToken);
+		}
 
 		List<RevertRecord> revertRecords = await perforce.RevertAsync(-1, null, RevertOptions.DeleteAddedFiles, "//...", cancellationToken);
 		_logger.LogInformation("Reverted {FileCount} files.", revertRecords.Count);
@@ -540,9 +676,9 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		return $"{exclude}{stream}{path} //{clientName}{path}";
 	}
 
-	private Task SaveStateAsync(TransactionStatus status, string client ,int changelist, int shelvedChangelist, CancellationToken cancellationToken)
+	private Task SaveStateAsync(TransactionStatus status, string client ,int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
 	{
-		State pms = new (1, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist);
+		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles);
 		return SaveStateAsync(pms, cancellationToken);
 	}
 	
@@ -576,14 +712,6 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		{
 			_logger.LogWarning(e, "Failed to load local workspace state");
 			return null;
-		}
-	}
-
-	private void ResetState()
-	{
-		if (File.Exists(_stateFile))
-		{
-			File.Delete(_stateFile);
 		}
 	}
 

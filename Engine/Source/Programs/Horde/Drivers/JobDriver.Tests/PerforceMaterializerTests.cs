@@ -14,7 +14,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Trace;
-using FileSet = System.Collections.Generic.HashSet<(string clientFile, long size, string digest)>;
 using SyncOptions = JobDriver.Execution.SyncOptions;
 
 namespace JobDriver.Tests;
@@ -30,13 +29,13 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	public async Task WalkChangeListsWithReusedMaterializerAsync()
 	{
 		CancellationToken ct = CancellationToken.None;
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
-		List<StreamState> states = [Main(2), Main(3), Main(4), Main(5), Main(6), Main(7), Main(7, 8)];
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		List<WorkspaceState> states = new(PerforceSnapshot.FooMainStates);
 		states.AddRange(states.SkipLast(1).Reverse());
-		foreach (StreamState ss in states)
+		foreach (WorkspaceState ss in states)
 		{
-			await pm.SyncAsync(ss.Cl, ss.ShelvedCl, new SyncOptions(), ct);
-			Fixture.StreamFooMain.GetChangelist(ss.ShelvedCl > 0 ? ss.ShelvedCl : ss.Cl).AssertDepotFiles(pm.SyncDir.FullName);
+			await pm.SyncAsync(ss.Cl, ss.ShelvedCl, new SyncOptions() { RemoveUntracked = false }, ct);
+			PerforceSnapshot.GetSnapshot().GetStream(ss.Stream).GetWorkspace(ss.Cl, ss.ShelvedCl).AssertDepotFiles(pm.SyncDir.FullName);
 			await pm.FinalizeAsync(ct);
 		}
 	}
@@ -45,115 +44,53 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	[Ignore] // Disabled for now as it mutates the stream. Need to obliterate after submit, or similar kind of restore
 	public async Task Submit_Async()
 	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
 		
 		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.GetChangelist(7).AssertDepotFiles(pm.SyncDir.FullName);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(7).AssertDepotFiles(pm.SyncDir.FullName);
 		await SubmitFileAsync(pm, "Adding new file", "hello.txt", "Hello world!");
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		Assert.IsTrue(true, "Submit went through without exception being thrown");
 	}
 
-	private static async Task SubmitFileAsync(PerforceMaterializer pm, string clDescription, string filename, string fileContent)
-	{
-		string tempFile = Path.Join(pm.SyncDir.FullName, filename);
-		await File.WriteAllTextAsync(tempFile, fileContent);
-
-		IPerforceConnection perforce = await pm.GetPerforceWithClientAsync();
-		List<AddRecord> addRecords = await perforce.AddAsync(-1, tempFile);
-		ChangeRecord change = new () { Description = clDescription };
-		change.Files.Add(addRecords[0].DepotFile);
-		change = await perforce.CreateChangeAsync(change);
-		await perforce.SubmitAsync(change.Number, SubmitOptions.None);
-	}
-
 	[TestMethod]
-	public async Task Sync_Latest_Async()
+	[DataRow(PerforceSnapshot.FooMain, IWorkspaceMaterializer.LatestChangeNumber, 9)]
+	[DataRow(PerforceSnapshot.FooMain, IWorkspaceMaterializer.LatestChangeNumber, 9, true)]
+	[DataRow(PerforceSnapshot.FooMainSparseDev, IWorkspaceMaterializer.LatestChangeNumber, 9)]
+	[DataRow(PerforceSnapshot.FooMainSparseDev, 13, 13)]
+	public async Task Sync_Async(string streamName, int changeNum, int expectedChangeNum, bool syncTwice = false)
 	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		using PerforceMaterializer pm = CreatePm(streamName);
 		
-		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.SyncAsync(changeNum, -1, new SyncOptions(), CancellationToken.None);
+		if (syncTwice)
+		{
+			await pm.SyncAsync(changeNum, -1, new SyncOptions(), CancellationToken.None);
+		}
+		PerforceSnapshot.GetSnapshot().GetStream(streamName).GetWorkspace(expectedChangeNum).AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(9, state!.Changelist);
-	}
-	
-	[TestMethod]
-	public async Task Sync_LatestManuallySpecified_SparseDev_Async()
-	{
-		StreamFixture stream = Fixture.StreamFooSparseDev;
-		using PerforceMaterializer pm = CreatePm(stream);
-		
-		await pm.SyncAsync(stream.Head.Number, -1, new SyncOptions(), CancellationToken.None);
-		stream.GetChangelist(stream.Head.Number).AssertDepotFiles(pm.SyncDir.FullName);
-		await pm.FinalizeAsync(CancellationToken.None);
-
-		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(stream.Head.Number, state!.Changelist);
-	}
-	
-	[TestMethod]
-	public async Task Sync_Latest_SparseDev_Async()
-	{
-		StreamFixture stream = Fixture.StreamFooSparseDev;
-		using PerforceMaterializer pm = CreatePm(stream);
-		
-		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		stream.GetChangelist(stream.Head.Number).AssertDepotFiles(pm.SyncDir.FullName);
-		await pm.FinalizeAsync(CancellationToken.None);
-
-		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(9, state!.Changelist);
-	}
-	
-	[TestMethod]
-	public async Task Sync_SameChangelistTwice_Async()
-	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
-		
-		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
-		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
-		await pm.FinalizeAsync(CancellationToken.None);
-
-		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(Fixture.StreamFooMain.Head.Number, state!.Changelist);
-	}
-	
-	[TestMethod]
-	[Ignore] // Views not implemented
-	public async Task SyncWithViewAsync()
-	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
-		await pm.SyncAsync(7, -1, new SyncOptions(), CancellationToken.None);
-		ChangelistFixture cl = Fixture.StreamFooMain.GetChangelist(7);
-		ChangelistFixture clWithView = new (cl.Number, cl.Description, cl.StreamFiles.Where(x => x.ClientFile != "Data/data.txt").ToList());
-		clWithView.AssertDepotFiles(pm.SyncDir.FullName);
-		await pm.FinalizeAsync(CancellationToken.None);
-		
-		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
-		Assert.AreEqual(7, state!.Changelist);
+		Assert.AreEqual(expectedChangeNum, state!.Changelist);
 	}
 	
 	[TestMethod]
 	public async Task Conform_RemoveUntracked_Async()
 	{
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
 		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
 		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
 		
 		await pm.ConformAsync(true, CancellationToken.None);
-		Fixture.StreamFooMain.Head.AssertDepotFiles(pm.SyncDir.FullName);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
 	}
 	
 	[TestMethod]
 	public async Task Conform_KeepUntracked_Async()
 	{
 		// Arrange
-		using PerforceMaterializer pm = CreatePm(Fixture.StreamFooMain);
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
 		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
 		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
 		
@@ -161,9 +98,10 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.ConformAsync(false, CancellationToken.None);
 		
 		// Assert
-		(FileSet localFiles, FileSet expectedFiles) = Fixture.StreamFooMain.Head.GetFileSets(pm.SyncDir.FullName);
-		expectedFiles.Add((_untrackedFile.clientFile, _untrackedFile.size, _untrackedFile.digest));
-		ChangelistFixture.AssertFileSets(localFiles, expectedFiles);
+		HashSet<WorkspaceFile> expectedWorkspaceFiles = new (PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).Files); // Copy set
+		HashSet<WorkspaceFile> actualLocalFiles = PerforceSnapshot.GetLocalFileSet(pm.SyncDir.FullName);
+		expectedWorkspaceFiles.Add(WorkspaceFile.Create(_untrackedFile.clientFile, _untrackedFile.content));
+		WorkspaceSnapshot.AssertFileSets(actualLocalFiles, expectedWorkspaceFiles);
 	}
 	
 	[TestMethod]
@@ -178,7 +116,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			UserName = PerforceConnection.UserName,
 			Password = PerforceConnection.Settings.Password,
 			Identifier = $"{TestGuid}-{identifier}",
-			Stream = Fixture.StreamFooMain.Root,
+			Stream = PerforceSnapshot.FooMain,
 			Method = "name=perforce"
 		};
 		
@@ -192,9 +130,6 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await PerforceExecutor.ConformMaterializersAsync(factories, TempDir, [raw], removeUntrackedFiles, [], NoOpTracer, logger, CancellationToken.None);
 	}
 	
-	private const string Stream = "//Foo/Main";
-	private const string ClientName = "MyComputer";
-	
 	[TestMethod]
 	[DataRow("Platforms/...", "//Foo/Main/Platforms/... //MyComputer/Platforms/...")]
 	[DataRow(" Platforms/...", "//Foo/Main/Platforms/... //MyComputer/Platforms/...")]
@@ -204,30 +139,31 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	[DataRow("/Engine/Build/...", "//Foo/Main/Engine/Build/... //MyComputer/Engine/Build/...")]
 	public void ConvertHordeViews(string hordeView, string expected)
 	{
-		string actual = PerforceMaterializer.ConvertHordeViewToClientView(hordeView, Stream, ClientName);
+		string actual = PerforceMaterializer.ConvertHordeViewToClientView(hordeView, "//Foo/Main", "MyComputer");
 		Assert.AreEqual(expected, actual);
 	}
 
 	[TestMethod]
 	public async Task TestAllStatesAsync()
 	{
-		StreamState[] mainState = [Main(2), Main(4), Main(5), Main(7), Main(7, 8), Main(9)];
-		StreamState[] releaseStates = [Release(11), Release(12)];
-		mainState = mainState.Select(x => x with { RemoveUntracked = false }).ToArray();
-		releaseStates = releaseStates.Select(x => x with { RemoveUntracked = false }).ToArray();
+		List<WorkspaceState> mainStates = new(PerforceSnapshot.FooMainStates);
+		List<WorkspaceState> releaseStates = new(PerforceSnapshot.FooReleaseStates);
 		
-		StreamState?[] localStates = [null, ..mainState, ..releaseStates];
-		StreamState[] targetStates = [..mainState, ..releaseStates];
+		mainStates = mainStates.Select(x => x with { RemoveUntracked = true }).ToList();
+		releaseStates = releaseStates.Select(x => x with { RemoveUntracked = true }).ToList();
+		
+		WorkspaceState?[] localStates = [null, ..mainStates, ..releaseStates];
+		WorkspaceState[] targetStates = [..mainStates, ..releaseStates];
 
-		foreach (StreamState? localState in localStates)
+		foreach (WorkspaceState? localState in localStates)
 		{
 			// Server state can only be empty or match the local state for now
 			// This could theoretically differ, so checking as "serverStates = [..localStates]" would be more robust
 			// But requires more (slightly expensive) checks 
-			StreamState?[] serverStates = [null, localState];
-			foreach (StreamState? serverState in serverStates)
+			WorkspaceState?[] serverStates = [null, localState];
+			foreach (WorkspaceState? serverState in serverStates)
 			{
-				foreach (StreamState targetState in targetStates)
+				foreach (WorkspaceState targetState in targetStates)
 				{
 					await SyncWithScenarioAsync(localState, serverState, targetState, CancellationToken.None);
 				}
@@ -235,18 +171,9 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		}
 	}
 
-	private StreamState Main(int cl, int shelvedCl = -1) => new (Fixture.StreamFooMain, cl, shelvedCl);
-	private StreamState Release(int cl, int shelvedCl = -1) => new (Fixture.StreamFooRelease, cl, shelvedCl);
-	private record StreamState(StreamFixture Stream, int Cl, int ShelvedCl = -1, bool RemoveUntracked = true)
-	{
-		public override string ToString()
-		{
-			return $"Stream={Stream.Root} CL={Cl} Shelve={ShelvedCl}";
-		}
-	}
-	private record SyncScenario(StreamState? LocalState, StreamState? ServerState, StreamState TargetState);
+	private record SyncScenario(WorkspaceState? LocalState, WorkspaceState? ServerState, WorkspaceState TargetState);
 
-	private Task SyncWithScenarioAsync(StreamState? localState, StreamState? serverState, StreamState targetState, CancellationToken cancellationToken)
+	private Task SyncWithScenarioAsync(WorkspaceState? localState, WorkspaceState? serverState, WorkspaceState targetState, CancellationToken cancellationToken)
 	{
 		return SyncWithScenarioAsync(new SyncScenario(localState, serverState, targetState), cancellationToken);
 	}
@@ -296,20 +223,20 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		}
 	}
 
-	private static async Task SyncToStateAsync(PerforceMaterializer pm, StreamState state, CancellationToken cancellationToken)
+	private static async Task SyncToStateAsync(PerforceMaterializer pm, WorkspaceState state, CancellationToken cancellationToken)
 	{
 		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions { RemoveUntracked = state.RemoveUntracked }, cancellationToken);
-		state.Stream.GetChangelist(state.ShelvedCl > 0 ? state.ShelvedCl : state.Cl).AssertDepotFiles(pm.SyncDir.FullName);
+		PerforceSnapshot.GetSnapshot().GetStream(state.Stream).GetWorkspace(state.Cl, state.ShelvedCl).AssertDepotFiles(pm.SyncDir.FullName);
 		await pm.FinalizeAsync(cancellationToken);
 		
 		PerforceMaterializer.State? pmState = await pm.LoadStateForTestAsync(cancellationToken);
 		Assert.AreEqual(state.Cl, pmState!.Changelist);
 		Assert.AreEqual(state.ShelvedCl, pmState!.ShelvedChangelist);
-		Assert.AreEqual(state.Stream.Root, pmState.Stream);
+		Assert.AreEqual(state.Stream, pmState.Stream);
 		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, pmState.Status);
 	}
 
-	private PerforceMaterializer CreatePm(StreamFixture stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null)
+	private PerforceMaterializer CreatePm(string stream, string? dataDir = null, string? identifier = "pmTest", string[]? view = null)
 	{
 		ILogger logger = LoggerFactory.CreateLogger("PM");
 		RpcAgentWorkspace raw = new ()
@@ -318,11 +245,24 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			UserName = PerforceConnection.UserName,
 			Password = PerforceConnection.Settings.Password,
 			Identifier = $"{TestGuid}-{identifier}",
-			Stream = stream.Root,
+			Stream = stream,
 		};
 		raw.View.AddRange(view ?? []);
 		PerforceMaterializerOptions options = new(dataDir ?? TempDir.FullName, raw);
 		return new PerforceMaterializer(options, NoOpTracer, logger);
+	}
+	
+	private static async Task SubmitFileAsync(PerforceMaterializer pm, string clDescription, string filename, string fileContent)
+	{
+		string tempFile = Path.Join(pm.SyncDir.FullName, filename);
+		await File.WriteAllTextAsync(tempFile, fileContent);
+
+		IPerforceConnection perforce = await pm.GetPerforceWithClientAsync();
+		List<AddRecord> addRecords = await perforce.AddAsync(-1, tempFile);
+		ChangeRecord change = new () { Description = clDescription };
+		change.Files.Add(addRecords[0].DepotFile);
+		change = await perforce.CreateChangeAsync(change);
+		await perforce.SubmitAsync(change.Number, SubmitOptions.None);
 	}
 }
 

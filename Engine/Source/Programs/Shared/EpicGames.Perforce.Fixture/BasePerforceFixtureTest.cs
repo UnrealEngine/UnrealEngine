@@ -17,7 +17,7 @@ namespace EpicGames.Perforce.Fixture;
 [TestClass]
 public abstract class BasePerforceFixtureTest : IDisposable
 {
-	private const string EnvVar = "EPICGAMES_P4_FIXTURE_SERVER_URL";
+	internal const string EnvVar = "EPICGAMES_P4_FIXTURE_SERVER_URL";
 	private const string UseDefaultMarker = "default";
 	private const string DefaultUrl = "p4://test.user@localhost:1666";
 
@@ -106,6 +106,11 @@ public abstract class BasePerforceFixtureTest : IDisposable
 
 	private PerforceConnection GetPerforceConnection(string connectionString)
 	{
+		return GetPerforceConnection(connectionString, _clientName, LoggerFactory.CreateLogger<PerforceConnection>());
+	}
+
+	internal static PerforceConnection GetPerforceConnection(string connectionString, string clientName, ILogger logger)
+	{
 		connectionString = connectionString == UseDefaultMarker ? DefaultUrl : connectionString;
 		Uri uri = new(connectionString);
 
@@ -117,7 +122,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 		PerforceSettings perforceSettings = new(serverAndPort, username)
 		{
 			AppName = "Perforce Test Fixture",
-			ClientName = _clientName,
+			ClientName = clientName,
 			PreferNativeClient = true
 		};
 
@@ -126,7 +131,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 			perforceSettings.Password = password;
 		}
 
-		return new PerforceConnection(perforceSettings, LoggerFactory.CreateLogger<PerforceConnection>());
+		return new PerforceConnection(perforceSettings, logger);
 	}
 
 	private static (string username, string? password) GetCredentialsFromUri(Uri uri)
