@@ -138,3 +138,26 @@ void GetInstanceID_{ParameterName}(int FrameIndex, int EmitterIndex, int Attribu
 		Value.AcquireTag = asint({ParameterName}_CacheData[FrameData.Int32DataOffset + ((AttributeIndex + 1) * FrameData.NumInstances) + InstanceIndex]);
 	}
 }
+
+void GetInstanceIndexFromID_{ParameterName}(int FrameIndex, int EmitterIndex, int AttributeIndex, NiagaraID ID, out bool bValid, out int Value)
+{
+	bValid = false;
+	Value = -1;
+
+	if ( AttributeIndex != -1 )
+	{
+		{ParameterName}_EmitterFrameData FrameData = GetEmitterFrameData_{ParameterName}(FrameIndex, EmitterIndex);
+		for ( int InstanceIndex=0; InstanceIndex < FrameData.NumInstances; ++InstanceIndex )
+		{
+			NiagaraID InstanceID;
+			InstanceID.Index = asint({ParameterName}_CacheData[FrameData.Int32DataOffset + ((AttributeIndex + 0) * FrameData.NumInstances) + InstanceIndex]);
+			InstanceID.AcquireTag = asint({ParameterName}_CacheData[FrameData.Int32DataOffset + ((AttributeIndex + 1) * FrameData.NumInstances) + InstanceIndex]);
+			if (InstanceID.Index == ID.Index && InstanceID.AcquireTag == ID.AcquireTag)
+			{
+				bValid = true;
+				Value = InstanceIndex;
+				return;
+			}
+		}
+	}
+}
