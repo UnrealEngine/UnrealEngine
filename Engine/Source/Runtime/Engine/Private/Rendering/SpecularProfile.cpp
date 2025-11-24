@@ -50,7 +50,7 @@ static bool ForceUpdateSpecularProfile()
 
 static bool IsSpecularProfileSupport(EShaderPlatform InShaderPlatform)
 {
-	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::SM5) && Substrate::IsSpecularProfileEnabled(InShaderPlatform);
+	return IsFeatureLevelSupported(InShaderPlatform, ERHIFeatureLevel::ES3_1) && Substrate::IsSpecularProfileEnabled(InShaderPlatform);
 }
 
 class FSpecularProfileCopyCS : public FGlobalShader
