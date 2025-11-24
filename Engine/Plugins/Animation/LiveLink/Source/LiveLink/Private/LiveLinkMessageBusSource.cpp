@@ -101,7 +101,7 @@ void FLiveLinkMessageBusSource::Update()
 	else
 	{
 		const double HeartbeatTimeout = GetDefault<ULiveLinkSettings>()->GetMessageBusHeartbeatTimeout();
-		const double CurrentTime = FApp::GetCurrentTime();
+		const double CurrentTime = FPlatformTime::Seconds();
 
 		float BytesLastSecond = 0.f;
 		if (TOptional<FMessageTransportStatistics> Statistics = UE::LiveLinkHub::FClientNetworkStatisticsModel::GetLatestNetworkStatistics(ConnectionAddress))
