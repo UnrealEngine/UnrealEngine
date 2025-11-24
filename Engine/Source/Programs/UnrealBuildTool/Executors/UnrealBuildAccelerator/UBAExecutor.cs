@@ -139,12 +139,18 @@ namespace UnrealBuildTool
 			_cancellationSource = new();
 			if (useInitTask)
 			{
-				_initTask = new(() => { Init(targetDescriptors, logger); }, TaskCreationOptions.LongRunning);
+				_initTask = new(() =>
+				{
+					// We know the BuildMode is the only one using init tasks which means we can let process exit do cleanup
+					// instead of explicitly doing it with the executor shutdown
+					Init(targetDescriptors, logger, false);
+				}, TaskCreationOptions.LongRunning);
+
 				_initTask.Start();
 			}
 		}
 
-		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
+		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger, bool cleanupOnShutdown)
 		{
 			XmlConfig.ApplyTo(this);
 			XmlConfig.ApplyTo(UBAConfig);
@@ -266,6 +272,11 @@ namespace UnrealBuildTool
 			if (!String.IsNullOrEmpty(UBAConfig.CompressionLevel))
 			{
 				config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
+			}
+
+			if (!cleanupOnShutdown)
+			{
+				config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
 			}
 
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
@@ -500,7 +511,7 @@ namespace UnrealBuildTool
 
 			if (_initTask == null)
 			{
-				Init(_targetDescriptors, logger);
+				Init(_targetDescriptors, logger, true);
 			}
 			else
 			{
