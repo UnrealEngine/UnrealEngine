@@ -288,13 +288,6 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	void CompilerOptions::SetImageTiling(int32 Tiling)
-	{
-		m_pD->ImageTiling = Tiling;
-	}
-
-
-	//---------------------------------------------------------------------------------------------
 	void CompilerOptions::SetDataPackingStrategy(int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit, uint64 PackagedDataBytesLimit)
 	{
 		m_pD->EmbeddedDataBytesLimit = EmbeddedDataBytesLimit;

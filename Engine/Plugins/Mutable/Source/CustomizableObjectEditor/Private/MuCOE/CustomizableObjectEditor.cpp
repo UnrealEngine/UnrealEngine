@@ -1107,30 +1107,6 @@ TSharedRef<SWidget> FCustomizableObjectEditor::GenerateCompileOptionsMenuContent
 			MenuBuilder.AddWidget(CompileTextureCompressionCombo.ToSharedRef(), LOCTEXT("MutableCompileTextureCompressionType", "Texture Compression"));
 		}
 
-		// Image tiling
-		// Unfortunately SNumericDropDown doesn't work with integers at the time of writing.
-		TArray<SNumericDropDown<float>::FNamedValue> TilingOptions;
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(0, FText::FromString(TEXT("0")), FText::FromString(TEXT("Disabled"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(64, FText::FromString(TEXT("64")), FText::FromString(TEXT("64"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(128, FText::FromString(TEXT("128")), FText::FromString(TEXT("128"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(256, FText::FromString(TEXT("256")), FText::FromString(TEXT("256"))));
-		TilingOptions.Add(SNumericDropDown<float>::FNamedValue(512, FText::FromString(TEXT("512")), FText::FromString(TEXT("512"))));
-
-		CompileTilingCombo = SNew(SNumericDropDown<float>)
-			.DropDownValues(TilingOptions)
-			.Value_Lambda([this]() 
-				{ 
-					return CustomizableObject ? float(CustomizableObject->GetPrivate()->ImageTiling) : 0.0f;
-				})
-			.OnValueChanged_Lambda([this](float Value) 
-				{ 
-					if (CustomizableObject)
-					{
-						CustomizableObject->GetPrivate()->ImageTiling = int32(Value);
-						CustomizableObject->Modify();
-					}
-				});
-		MenuBuilder.AddWidget(CompileTilingCombo.ToSharedRef(), LOCTEXT("MutableCompileImageTiling", "Image Tiling"));
 	}
 	MenuBuilder.EndSection();
 
@@ -1550,7 +1526,6 @@ void FCustomizableObjectEditor::ResetCompileOptions()
 	CustomizableObject->GetPrivate()->TextureCompression = DefaultObject->TextureCompression;
 	CustomizableObject->GetPrivate()->EmbeddedDataBytesLimit = DefaultObject->EmbeddedDataBytesLimit;
 	CustomizableObject->GetPrivate()->PackagedDataBytesLimit = DefaultObject->PackagedDataBytesLimit;
-	CustomizableObject->GetPrivate()->ImageTiling = DefaultObject->ImageTiling;
 }
 
 void FCustomizableObjectEditor::OnChangeCompileOptimizationLevel(TSharedPtr<FString> NewSelection, ESelectInfo::Type SelectInfo)

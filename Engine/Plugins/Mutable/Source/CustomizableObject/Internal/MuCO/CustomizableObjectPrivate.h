@@ -2040,9 +2040,6 @@ public:
 	uint64 EmbeddedDataBytesLimit = 1024;
 
 	UPROPERTY()
-	int32 ImageTiling = 0;
-
-	UPROPERTY()
 	bool bDisableTableMissingDataWarning = false;
 
 	/** Used to keep the same cooked data distribution between builds. 

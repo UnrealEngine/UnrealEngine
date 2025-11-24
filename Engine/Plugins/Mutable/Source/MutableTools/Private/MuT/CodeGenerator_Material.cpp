@@ -690,12 +690,9 @@ namespace UE::Mutable::Private
 							// Enforce block size and optimizations
 							blockAd = GenerateImageSize(blockAd, FIntVector2(BlockDesc.m_size));
 
-							EImageFormat baseFormat = imageAd->GetImageDesc().m_format;
+							//EImageFormat baseFormat = imageAd->GetImageDesc().m_format;
 							// Actually don't do it, it will be propagated from the top format operation.
 							//Ptr<ASTOp> blockAd = GenerateImageFormat(blockAd, baseFormat);
-
-							// Apply tiling to avoid generating chunks of image that are too big.
-							blockAd = ApplyTiling(blockAd, ImageOptions.RectSize, LayoutBlockDesc.FinalFormat);
 
 							// Compose layout operation
 							Ptr<ASTOpImageCompose> composeOp = new ASTOpImageCompose();

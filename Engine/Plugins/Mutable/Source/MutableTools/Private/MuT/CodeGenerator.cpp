@@ -791,61 +791,6 @@ namespace UE::Mutable::Private
 	}
 
 
-	Ptr<ASTOp> CodeGenerator::ApplyTiling(Ptr<ASTOp> Source, UE::Math::TIntVector2<int32> Size, EImageFormat Format)
-	{
-		// For now always apply tiling
-		if (CompilerOptions->ImageTiling==0)
-		{
-			return Source;
-		}
-
-		int32 TileSize = CompilerOptions->ImageTiling;
-
-		int32 TilesX = FMath::DivideAndRoundUp<int32>(Size[0], TileSize);
-		int32 TilesY = FMath::DivideAndRoundUp<int32>(Size[1], TileSize);
-		if (TilesX * TilesY <= 2)
-		{
-			return Source;
-		}
-
-		Ptr<ASTOpImagePlainColor> BaseImage = new ASTOpImagePlainColor;
-		BaseImage->Size[0] = Size[0];
-		BaseImage->Size[1] = Size[1];
-		BaseImage->Format = Format;
-		BaseImage->LODs = 1;
-
-		Ptr<ASTOp> CurrentImage = BaseImage;
-
-		for (int32 Y = 0; Y < TilesY; ++Y)
-		{
-			for (int32 X = 0; X < TilesX; ++X)
-			{
-				int32 MinX = X * TileSize;
-				int32 MinY = Y * TileSize;
-				int32 TileSizeX = FMath::Min(TileSize, Size[0] - MinX);
-				int32 TileSizeY = FMath::Min(TileSize, Size[1] - MinY);
-
-				Ptr<ASTOpImageCrop> TileImage = new ASTOpImageCrop();
-				TileImage->Source = Source;
-				TileImage->Min[0] = MinX;
-				TileImage->Min[1] = MinY;
-				TileImage->Size[0] = TileSizeX;
-				TileImage->Size[1] = TileSizeY;
-
-				Ptr<ASTOpImagePatch> PatchedImage = new ASTOpImagePatch();
-				PatchedImage->base = CurrentImage;
-				PatchedImage->patch = TileImage;
-				PatchedImage->location[0] = MinX;
-				PatchedImage->location[1] = MinY;
-
-				CurrentImage = PatchedImage;
-			}
-		}
-
-		return CurrentImage;
-	}
-
-
 	TSharedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
 	{
 		// Create a patching mask for the block
@@ -2799,9 +2744,6 @@ namespace UE::Mutable::Private
 					ExpectedSize[0] = InOutLayoutBlockDesc.BlockPixelsX * RectInCells.size[0];
 					ExpectedSize[1] = InOutLayoutBlockDesc.BlockPixelsY * RectInCells.size[1];
 					FragmentOp = GenerateImageSize(FragmentOp, ExpectedSize);
-
-					// Apply tiling to avoid generating chunks of image that are too big.
-					FragmentOp = ApplyTiling(FragmentOp, ExpectedSize, InOutLayoutBlockDesc.FinalFormat);
 
 					// Compose operation
 					Ptr<ASTOpImageCompose> ComposeOp = new ASTOpImageCompose();

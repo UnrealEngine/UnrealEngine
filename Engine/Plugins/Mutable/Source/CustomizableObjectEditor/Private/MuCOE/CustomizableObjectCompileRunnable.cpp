@@ -315,8 +315,6 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 
 	// We always compile for progressive image generation.
 	CompilerOptions->SetEnableProgressiveImages(true);
-	
-	CompilerOptions->SetImageTiling(Options.ImageTiling);
 
 	// On server builds we don't want materials and images to be generted.
 	if (Options.TargetPlatform && Options.TargetPlatform->IsServerOnly())

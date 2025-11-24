@@ -77,9 +77,6 @@ struct FCompilationOptions
 	bool bForceLargeLODBias = false;
 	int32 DebugBias = 0;
 
-	// Control image tiled generation
-	int32 ImageTiling = 0;
-
 	/** If true, gather all game asset references and save them in the Customizable Object. 
 	 *
 	 * This option does not modify the DDC Key. 

@@ -213,7 +213,6 @@ private:
 	TArray< TSharedPtr<FString> > CompileOptimizationStrings;
 	TSharedPtr<STextComboBox> CompileTextureCompressionCombo;
 	TArray< TSharedPtr<FString> > CompileTextureCompressionStrings;
-	TSharedPtr<SNumericDropDown<float>> CompileTilingCombo;
 	TSharedPtr<SNumericDropDown<float>> EmbeddedDataLimitCombo;
 	TSharedPtr<SNumericDropDown<float>> PackagedDataLimitCombo;
 

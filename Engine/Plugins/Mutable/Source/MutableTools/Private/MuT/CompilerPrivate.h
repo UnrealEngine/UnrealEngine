@@ -40,7 +40,6 @@ namespace UE::Mutable::Private
 		int32 MinTextureResidentMipCount = 3;
 
         int32 ImageCompressionQuality = 0;
-		int32 ImageTiling = 0 ;
 
 		bool bIgnoreStates = false;
 		bool bLog = false;

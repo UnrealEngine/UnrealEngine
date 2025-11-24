@@ -2457,7 +2457,6 @@ FCompilationOptions UCustomizableObjectPrivate::GetCompileOptions() const
 	Options.bSkinWeightProfilesEnabled = IsAltSkinWeightProfilesEnabled();
 	Options.bPhysicsAssetMergeEnabled = IsPhysicsAssetMergeEnabled();
 	Options.bAnimBpPhysicsManipulationEnabled = IsEnabledAnimBpPhysicsAssetsManipulation();
-	Options.ImageTiling = ImageTiling;
 
 	return Options;
 }
@@ -3184,7 +3183,6 @@ void SerializeCompilationOptionsForDDC(FArchive& Ar, FCompilationOptions& Option
 	Ar << Options.bSkinWeightProfilesEnabled;
 	Ar << Options.bPhysicsAssetMergeEnabled;
 	Ar << Options.bAnimBpPhysicsManipulationEnabled;
-	Ar << Options.ImageTiling;
 	Ar << Options.ParamNamesToSelectedOptions;
 }
 

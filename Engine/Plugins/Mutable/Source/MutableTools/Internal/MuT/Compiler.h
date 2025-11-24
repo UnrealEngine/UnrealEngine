@@ -65,11 +65,6 @@ namespace UE::Mutable::Private
 		//! with FSystem::SetImagecompressionQuality
 		UE_API void SetImageCompressionQuality(int32 Quality);
 
-		/** Set the image tiling strategy :
-		 * If 0 (default) there is no tiling. Otherwise, images will be generated in tiles of the given size or less, and assembled afterwards as a final step.
-		 */
-		UE_API void SetImageTiling(int32 Tiling);
-
         //! 
         UE_API void SetDataPackingStrategy( int32 MinTextureResidentMipCount, uint64 EmbeddedDataBytesLimit, uint64 PackagedDataBytesLimit);
 
