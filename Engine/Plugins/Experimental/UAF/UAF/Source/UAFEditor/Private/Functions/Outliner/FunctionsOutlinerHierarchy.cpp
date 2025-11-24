@@ -117,6 +117,23 @@ FFunctionsOutlinerHierarchy::FFunctionsOutlinerHierarchy(ISceneOutlinerMode* Mod
 {
 }
 
+void FFunctionsOutlinerHierarchy::RecurseCollapseNodeGraphs(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, URigVMLibraryNode* LibraryNode) const
+{
+	int32 SubIndex = 0;
+	for (URigVMNode* Node : LibraryNode->GetContainedGraph()->GetNodes())
+	{
+		if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+		{
+			if (FSceneOutlinerTreeItemPtr CollapsedItem = Mode->CreateItemFor<FFunctionsOutlinerCollapsedGraphItem>(FFunctionsOutlinerCollapsedGraphItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), ++SubIndex, CollapseNode, LibraryNode}))
+			{
+				OutItems.Add(CollapsedItem);
+				
+				RecurseCollapseNodeGraphs(EditorData, OutItems, CollapseNode);
+			}
+		}
+	}
+}
+
 void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
 	TSet<FString> ParsedCategories;
@@ -172,17 +189,7 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetE
 
 				if (LibraryNode->GetContainedGraph())
 				{
-					int32 SubIndex = 0;
-					for (URigVMNode* Node : LibraryNode->GetContainedGraph()->GetNodes())
-					{
-						if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
-						{
-							if (FSceneOutlinerTreeItemPtr CollapsedItem = Mode->CreateItemFor<FFunctionsOutlinerCollapsedGraphItem>(FFunctionsOutlinerCollapsedGraphItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), ++SubIndex, CollapseNode, LibraryNode}))
-							{
-								OutItems.Add(CollapsedItem);
-							}
-						}
-					}
+					RecurseCollapseNodeGraphs(EditorData, OutItems, LibraryNode);
 				}
 			}
 		}

@@ -4,6 +4,8 @@
 
 #include "Common/Outliner/OutlinerHierarchy.h"
 
+class URigVMLibraryNode;
+
 namespace UE::UAF::Editor
 {
 class FFunctionsOutlinerHierarchy : public FOutlinerHierarchy
@@ -13,5 +15,7 @@ public:
 
 	FFunctionsOutlinerHierarchy(ISceneOutlinerMode* Mode);
 	virtual void CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
+private:
+	void RecurseCollapseNodeGraphs(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, URigVMLibraryNode* LibraryNode) const;
 };
 }
