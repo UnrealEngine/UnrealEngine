@@ -1362,8 +1362,12 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, FString
 	UObject* Result = nullptr;
 	const bool bContainsObjectName = UE::String::FindFirstChar(InName, TEXT('.')) != INDEX_NONE;
 
+	uint32 ResolveFlags = LoadFlags;
+	ResolveFlags &= LOAD_EditorOnly | LOAD_NoVerify | LOAD_DeferDependencyLoads;
+	ResolveFlags |= LOAD_Quiet | LOAD_NoWarn;
 	// break up the name into packages, returning the innermost name and its outer
-	ResolveName2(InOuter, StrName, true, true, LoadFlags & (LOAD_EditorOnly | LOAD_NoVerify | LOAD_Quiet | LOAD_NoWarn | LOAD_DeferDependencyLoads), InstancingContext);
+	ResolveName2(InOuter, StrName, true, true, ResolveFlags, InstancingContext);
+
 	if (InOuter)
 	{
 		// If we have a full UObject name then attempt to find the object in memory first,
@@ -1432,21 +1436,33 @@ UObject* StaticLoadObjectInternal(UClass* ObjectClass, UObject* InOuter, FString
 
 UObject* StaticLoadObject(UClass* ObjectClass, UObject* InOuter, FStringView InName, FStringView Filename, uint32 LoadFlags, UPackageMap* Sandbox, bool bAllowObjectReconciliation, const FLinkerInstancingContext* InstancingContext)
 {
-	UObject* Result = StaticLoadObjectInternal(ObjectClass, InOuter, InName, Filename, LoadFlags, Sandbox, bAllowObjectReconciliation, InstancingContext);
+	UObject* Result = StaticLoadObjectInternal(ObjectClass, InOuter, InName, Filename, LoadFlags | LOAD_NoWarn, Sandbox, bAllowObjectReconciliation, InstancingContext);
 	if (!Result)
 	{
 		TStringBuilder<512> ObjectName;
 		ObjectName = InName;
 		ResolveName2(InOuter, ObjectName, true, true, LoadFlags & LOAD_EditorOnly, InstancingContext);
 
-		if (InOuter == nullptr || FLinkerLoad::IsKnownMissingPackage(FName(*InOuter->GetPathName())) == false)
+		bool bWarnIfMissing = (LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0;
+		auto IsKnownMissing = [](UObject* Obj) { return Obj && FLinkerLoad::IsKnownMissingPackage(FName(*Obj->GetPathName())); };
+		if (bWarnIfMissing && !IsKnownMissing(InOuter))
 		{
 			// we haven't created or found the object, error
+			TStringBuilder<128> ObjectPath;
+			if (ObjectClass)
+			{
+				ObjectPath << ObjectClass->GetFName() << TEXT(" ");
+			}
+			if (InOuter)
+			{
+				InOuter->GetPathName(nullptr, ObjectPath);
+				ObjectPath << TEXT(".");
+			}
+			ObjectPath << ObjectName;
+
 			FFormatNamedArguments Arguments;
-			Arguments.Add(TEXT("ClassName"), ObjectClass ? FText::FromString(ObjectClass->GetName()) : NSLOCTEXT("Core", "None", "None"));
-			Arguments.Add(TEXT("OuterName"), InOuter ? FText::FromString(InOuter->GetPathName()) : NSLOCTEXT("Core", "None", "None"));
-			Arguments.Add(TEXT("ObjectName"), FText::FromStringView(ObjectName.ToView()));
-			const FString Error = FText::Format(NSLOCTEXT("Core", "ObjectNotFound", "Failed to find object '{ClassName} {OuterName}.{ObjectName}'"), Arguments).ToString();
+			Arguments.Add(TEXT("ObjectPath"), FText::FromStringView(ObjectPath.ToView()));
+			const FString Error = FText::Format(NSLOCTEXT("Core", "ObjectNotFound", "Failed to find object '{ObjectPath}'"), Arguments).ToString();
 			SafeLoadError(InOuter, LoadFlags, *Error);
 
 			if (InOuter && !InOuter->HasAnyFlags(RF_WasLoaded))
@@ -1734,6 +1750,8 @@ UPackage* LoadPackage(UPackage* InOuter, const TCHAR* InLongPackageNameOrFilenam
 #endif
 	if (InLongPackageNameOrFilename && InLongPackageNameOrFilename[0] != '\0')
 	{
+		bool bWarnIfMissing = (LoadFlags & (LOAD_NoWarn | LOAD_Quiet)) == 0;
+
 		FString BufferName;
 		// Make sure we're trying to load long package names only.
 		if (FPackageName::IsShortPackageName(FStringView(InLongPackageNameOrFilename)))
@@ -1752,14 +1770,14 @@ UPackage* LoadPackage(UPackage* InOuter, const TCHAR* InLongPackageNameOrFilenam
 			}
 			else
 			{
-				UE_LOG(LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
+				UE_CLOG(bWarnIfMissing, LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
 				return nullptr;
 			}
 		}
 
 		if (!FPackagePath::TryFromMountedName(InLongPackageNameOrFilename, PackagePath))
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
+			UE_CLOG(bWarnIfMissing, LogUObjectGlobals, Warning, TEXT("LoadPackage can't find package %s."), InLongPackageNameOrFilename);
 			return nullptr;
 		}
 	}
