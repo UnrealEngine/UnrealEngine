@@ -21,6 +21,7 @@
 #include "Dataflow/ChaosFleshKinematicConstraintNode.h"
 #include "Dataflow/ChaosFleshKinematicMuscleAttachmentsNode.h"
 #include "Dataflow/ChaosFleshKinematicSkeletonConstraintNode.h"
+#include "Dataflow/ChaosFleshMakeFleshAssetNode.h"
 #include "Dataflow/ChaosFleshRadialTetrahedronNode.h"
 #include "Dataflow/ChaosFleshTriangleMeshSimulationPropertiesNode.h"
 #include "Dataflow/ChaosFleshSkeletalMeshConstraintNode.h"
@@ -67,6 +68,7 @@ void IChaosFleshNodesPlugin::StartupModule()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FKinematicMuscleAttachmentsDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FKinematicSkeletonConstraintDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FKinematicSkeletalMeshInitializationDataflowNode);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeFleshAssetNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRadialTetrahedronDataflowNodes);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FReadSkeletalMeshCurvesDataflowNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetCollidableVerticesDataflowNode);

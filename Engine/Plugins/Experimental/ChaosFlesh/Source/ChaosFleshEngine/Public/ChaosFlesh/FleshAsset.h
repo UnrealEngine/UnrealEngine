@@ -18,8 +18,11 @@
 
 class UFleshAsset;
 class UDataflow;
+struct FReferenceSkeleton;
+struct FSkeletalMaterial;
 class USkeletalMesh;
 class USkeleton;
+class FSkeletalMeshRenderData;
 
 /**
 *	FFleshAssetEdit
@@ -89,6 +92,7 @@ public:
 	virtual void PostEditUndo() override;
 	/** Propogate the fact that transform have been updated to all components */
 	void PropagateTransformUpdateToComponents() const;
+	void BuildResourceForRendering(FSkeletalMeshRenderData& OutSkeletalMeshRenderData) const;
 #endif //if WITH_EDITOR
 
 	/**Editing the collection should only be through the edit object.*/
@@ -101,6 +105,10 @@ public:
 
 	void SetFleshCollection(TUniquePtr<FFleshCollection>&& InCollection);
 	TSharedPtr<const FFleshCollection> GetFleshCollection() const { return FleshCollection; }
+
+	TArray<FSkeletalMaterial> GetMaterials() const;
+	const FReferenceSkeleton& GetRefSkeleton() const;
+	FGuid GetAssetGuid() const;
 
 	TManagedArray<FVector3f>& GetPositions();
 	const TManagedArray<FVector3f>* FindPositions() const;
@@ -228,6 +236,10 @@ public:
 	
 #endif // WITH_EDITORONLY_DATA
 
+private:
+	/** A unique identifier as used by the section rendering code. */
+	UPROPERTY()
+	FGuid AssetGuid = FGuid::NewGuid();
 };
 
 
