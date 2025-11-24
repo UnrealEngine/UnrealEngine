@@ -2988,8 +2988,25 @@ void CollectRasterPSOInitializersForPipeline(
 	}
 	else
 	{
-		const auto AddPSOInitializers = [&](FNaniteRasterPipeline& RasterPipeline)
+		const auto AddPSOInitializers = [&](bool bForceDisableWPOOrDisplacement, bool bForceDisablePixelEval)
 		{
+			// Set up a theoretical RasterPipeline that enables the feature set we're collecting for
+			// NOTE: When we force disable pixel programmable, we also force disable displacement
+			FNaniteRasterPipeline RasterPipeline;
+			RasterPipeline.bWPOEnabled = !bForceDisableWPOOrDisplacement;
+			RasterPipeline.bDisplacementEnabled = !bForceDisableWPOOrDisplacement;
+			RasterPipeline.bPerPixelEval = !bForceDisablePixelEval;
+			RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
+			if (RasterPipeline.bSkinnedMesh)
+			{
+				RasterPipeline.bSplineMesh = false;
+			}
+			else
+			{
+				RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
+			}
+			RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
+
 			const uint32 MaterialBitFlags = PackMaterialBitFlags_GameThread(RasterMaterial, RasterPipeline);
 			const bool bVertexProgrammable = FNaniteMaterialShader::IsVertexProgrammable(MaterialBitFlags);
 			const bool bPixelProgrammable = FNaniteMaterialShader::IsPixelProgrammable(MaterialBitFlags);
@@ -3006,36 +3023,10 @@ void CollectRasterPSOInitializersForPipeline(
 				/* bVoxel */ false, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
 		};
 
-		// Only enable pixel eval on masked if not marked as ignored
-		bool bIsMasked = RasterMaterial.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
-
-		// Set up a RasterPipeline that enables the feature set we're collecting for
-		FNaniteRasterPipeline RasterPipeline;
-		RasterPipeline.bCastShadow = PreCacheParams.bCastShadow;
-		RasterPipeline.bWPOEnabled = RasterMaterial.MaterialUsesWorldPositionOffset_GameThread();
-		RasterPipeline.bDisplacementEnabled = RasterMaterial.MaterialUsesDisplacement_GameThread();
-		RasterPipeline.bPerPixelEval = bIsMasked || RasterMaterial.MaterialUsesPixelDepthOffset_GameThread();
-		RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
-		if (RasterPipeline.bSkinnedMesh)
-		{
-			RasterPipeline.bSplineMesh = false;
-		}
-		else
-		{
-			RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
-		}
-		RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
-		RasterPipeline.bHasDisplacementFadeOut = RasterMaterial.IsDisplacementFadeEnabled();
-		RasterPipeline.bHasPixelDistance = PreCacheParams.bHasPixelDistance;
-		RasterPipeline.bHasWPODistance = PreCacheParams.bHasWPODistance;
-
-		AddPSOInitializers(RasterPipeline);
-			
-		FNaniteRasterPipeline FallbackPipeline;
-		if (RasterPipeline.GetFallbackPipeline(FallbackPipeline))
-		{
-			AddPSOInitializers(FallbackPipeline);
-		}
+		// Add initializers for all features that can be toggled in fallback bins (NOTE: can't disable both)
+		AddPSOInitializers(false /*bForceDisableWPOOrDisplacement*/, false /*bForceDisablePixelEval*/);
+		AddPSOInitializers(false /*bForceDisableWPOOrDisplacement*/, true /*bForceDisablePixelEval*/);
+		AddPSOInitializers(true /*bForceDisableWPOOrDisplacement*/, false /*bForceDisablePixelEval*/);
 	}
 }
 

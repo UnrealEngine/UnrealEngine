@@ -109,16 +109,6 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 		return ForcedLodModel;
 	}
 
-	int32 GetWorldPositionOffsetDisableDistance() const
-	{
-		return WorldPositionOffsetDisableDistance;
-	}
-
-	float GetNanitePixelProgrammableDistance() const
-	{
-		return NanitePixelProgrammableDistance;
-	}
-
 	bool IsDisplayNaniteFallbackMesh() const
 	{
 		return bDisplayNaniteFallbackMesh;

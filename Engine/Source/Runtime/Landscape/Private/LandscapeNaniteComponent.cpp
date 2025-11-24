@@ -160,9 +160,6 @@ void ULandscapeNaniteComponent::CollectPSOPrecacheData(const FPSOPrecacheParams&
 	for (FMaterialInterfacePSOPrecacheParams& Params : OutParams)
 	{
 		Params.Priority = EPSOPrecachePriority::High;
-
-		// Ignore masked because don't want this to be the only reason for pixel programmable
-		Params.PSOPrecacheParams.bIgnoreMaskMaterial = true;
 	}
 }
 

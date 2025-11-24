@@ -1247,8 +1247,6 @@ void ULandscapeComponent::PostLoad()
 		FPSOPrecacheParams PrecachePSOParams;
 		SetupPrecachePSOParams(PrecachePSOParams);
 
-		PrecachePSOParams.bIgnoreMaskMaterial = !UE::Landscape::UseLandscapeVertexMask();
-
 		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeVertexFactory::StaticType));
 

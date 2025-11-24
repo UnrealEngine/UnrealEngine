@@ -110,7 +110,6 @@ namespace UE::Landscape
 {
 	bool NeedsFixedGridVertexFactory(EShaderPlatform InShaderPlatform);
 	bool ShouldBuildGrassMapRenderingResources();
-	bool UseLandscapeVertexMask();
 } // namespace UE::Landscape
 
 /** The uniform shader parameters for a landscape draw call. */

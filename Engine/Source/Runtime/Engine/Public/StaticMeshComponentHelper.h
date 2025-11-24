@@ -218,8 +218,6 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 	PrecachePSOParams.bCastShadow = bAnySectionCastsShadows;
 	PrecachePSOParams.bReverseCulling = PrecachePSOParams.bReverseCulling || Component.IsReverseCulling() != bIsLocalToWorldDeterminantNegative;
 	PrecachePSOParams.bForceLODModel = Component.GetForcedLodModel() > 0;
-	PrecachePSOParams.bHasWPODistance = Component.GetWorldPositionOffsetDisableDistance() > 0;
-	PrecachePSOParams.bHasPixelDistance = Component.GetNanitePixelProgrammableDistance() > 0;
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFTypesPerMaterialIndex)
 	{
