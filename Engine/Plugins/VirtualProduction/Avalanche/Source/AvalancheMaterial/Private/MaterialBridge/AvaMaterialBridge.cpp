@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialBridge/AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeLog.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 
 namespace UE::Ava
 {
+
 void FMaterialBridge::Initialize(uint32 InPriority)
 {
 	BridgedType = OnGetBridgedType();
@@ -21,22 +23,22 @@ uint32 FMaterialBridge::GetPriority() const
 	return Priority;
 }
 
-bool FMaterialBridge::Supports(FConstDataView InContainer) const
+bool FMaterialBridge::IsMaterialContainerSupported(FConstDataView InMaterialContainer) const
 {
-	if (InContainer.IsValidFor(BridgedType))
+	if (InMaterialContainer.IsValidFor(BridgedType))
 	{
-		return OnSupports(InContainer);
+		return OnIsMaterialContainerSupported(InMaterialContainer);
 	}
 	return false;
 }
 
-EMaterialBridgeVisitFlow FMaterialBridge::VisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EControlFlow FMaterialBridge::AccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
-	if (InContext.Container.IsValidFor(BridgedType))
+	if (InContext.MaterialContainer.IsValidFor(BridgedType))
 	{
-		return OnVisitMaterials(InContext, InFunc, InOptions);
+		return OnAccessSlots(InContext, InFunc, InOptions);
 	}
-	return EVisitFlow::Continue;
+	return EControlFlow::Continue;
 }
 
 } // UE::Ava

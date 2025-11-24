@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialBridge/AvaStaticMeshMaterialBridge.h"
+#include "MaterialBridge/Common/AvaStaticMeshMaterialBridge.h"
 #include "MaterialBridge/AvaMaterialBridgeLog.h"
 #include "Engine/StaticMesh.h"
 
@@ -12,9 +12,9 @@ const UStruct* FStaticMeshMaterialBridge::OnGetBridgedType() const
 	return UStaticMesh::StaticClass();
 }
 
-EMaterialBridgeVisitFlow FStaticMeshMaterialBridge::OnVisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const
+EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
-	const UStaticMesh& StaticMesh = InContext.Container.Get<const UStaticMesh>();
+	const UStaticMesh& StaticMesh = InContext.MaterialContainer.Get<const UStaticMesh>();
 
 	// If static mesh is compiling and visitor does not want to wait on materials, bail out.
 	// NOTE: Only LockedProperties needs to be checked for EStaticMeshAsyncProperties::StaticMaterials, but there's currently no option to check for it directly.
@@ -27,21 +27,30 @@ EMaterialBridgeVisitFlow FStaticMeshMaterialBridge::OnVisitMaterials(const FVisi
 		}
 
 		UE_LOG(LogAvaMaterialBridge, Warning, TEXT("Material Bridge could not visit materials of static mesh '%s'. It is currently compiling."), *StaticMesh.GetName());
-		return EVisitFlow::Continue;
+		return EControlFlow::Continue;
 	}
 
 	for (const FStaticMaterial& StaticMaterial : StaticMesh.GetStaticMaterials())
 	{
-		if (InFunc(InContext, StaticMaterial.MaterialInterface) == EVisitFlow::Break)
+		// Base Material
 		{
-			return EVisitFlow::Break;
+			const FSlot Slot(StaticMaterial.MaterialInterface);
+			if (InFunc(InContext, Slot) == EControlFlow::Break)
+			{
+				return EControlFlow::Break;
+			}
 		}
-		if (InFunc(InContext, StaticMaterial.OverlayMaterialInterface) == EVisitFlow::Break)
+
+		// Overlay Material
 		{
-			return EVisitFlow::Break;
+			const FSlot Slot(StaticMaterial.OverlayMaterialInterface);
+			if (InFunc(InContext, Slot) == EControlFlow::Break)
+			{
+				return EControlFlow::Break;
+			}
 		}
 	}
-	return EVisitFlow::Continue;
+	return EControlFlow::Continue;
 }
 
 } // UE::Ava

@@ -551,44 +551,45 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 		};
 
 	// Options to not wait for the container to have materials available and instead get a callback
-	FMaterialBridgeVisitOptions VisitOptions;
-	VisitOptions.bTryWaitOnContainerCompletion = false;
-	VisitOptions.OnContainerPendingCompletion.BindLambda([&InObjectData](const FMaterialBridgeVisitContext& InContext)->EMaterialBridgeVisitFlow
+	FMaterialBridgeReadSlotOptions ReadSlotOptions;
+	ReadSlotOptions.bTryWaitOnContainerCompletion = false;
+	ReadSlotOptions.OnContainerPendingCompletion.BindLambda([&InObjectData](const FMaterialBridgeReadSlotContext& InContext)->EControlFlow
 		{
-			if (const UObject* Container = InContext.Container.GetPtr<const UObject>())
+			if (const UObject* Container = InContext.MaterialContainer.GetPtr<const UObject>())
 			{
 				InObjectData.PendingSubobjects.Add(Container);
 			}
 			else
 			{
-				ensureMsgf(0, TEXT("Container of type '%s' not supported for deferring material gather"), *GetNameSafe(InContext.Container.GetStruct()));
+				ensureMsgf(0, TEXT("Container of type '%s' not supported for deferring material gather"), *GetNameSafe(InContext.MaterialContainer.GetStruct()));
 			}
-			return EMaterialBridgeVisitFlow::Continue;
+			return EControlFlow::Continue;
 		});
 
 	// Gather all materials for object
-	MaterialBridge->VisitMaterials(FMaterialBridgeVisitContext(const_cast<UObject*>(InObject)),
-		[&AddIncompleteMaterial](const FMaterialBridgeVisitContext& InContext, UMaterialInterface* InMaterial)->EMaterialBridgeVisitFlow
+	MaterialBridge->AccessSlots(FMaterialBridgeReadSlotContext(InObject),
+		[&AddIncompleteMaterial](const FMaterialBridgeReadSlotContext& InContext, const FMaterialBridgeSlot& InSlot)->EControlFlow
 		{
-			if (!InMaterial)
+			UMaterialInterface* const SlotMaterial = InSlot.GetMaterial();
+			if (!SlotMaterial)
 			{
-				return EMaterialBridgeVisitFlow::Continue;
+				return EControlFlow::Continue;
 			}
 
-			UMaterial* const Material = InMaterial->GetMaterial();
+			UMaterial* const Material = SlotMaterial->GetMaterial();
 
 			// Add interface's material if it is different from the interface
-			if (Material && Material != InMaterial && !Material->IsComplete())
+			if (Material && Material != SlotMaterial && !Material->IsComplete())
 			{
 				AddIncompleteMaterial(Material);
 			}
-			if (!InMaterial->IsComplete())
+			if (!SlotMaterial->IsComplete())
 			{
-				AddIncompleteMaterial(InMaterial);
+				AddIncompleteMaterial(SlotMaterial);
 			}
-			return EMaterialBridgeVisitFlow::Continue;
+			return EControlFlow::Continue;
 		}
-		, VisitOptions);
+		, ReadSlotOptions);
 
 	return true;
 }

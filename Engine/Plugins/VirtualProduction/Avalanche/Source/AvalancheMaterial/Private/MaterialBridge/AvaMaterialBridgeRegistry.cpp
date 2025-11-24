@@ -17,13 +17,13 @@ FMaterialBridgeRegistry& FMaterialBridgeRegistry::GetMutable()
 	return MaterialBridgeRegistry;
 }
 
-const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridge(FConstDataView InData) const
+const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridge(FConstDataView InMaterialContainer) const
 {
-	if (!InData.IsValid())
+	if (!InMaterialContainer.IsValid())
 	{
 		return nullptr;
 	}
-	for (const UStruct* Struct : InData.GetStruct()->GetSuperStructIterator())
+	for (const UStruct* Struct : InMaterialContainer.GetStruct()->GetSuperStructIterator())
 	{
 		const TArray<TUniquePtr<FMaterialBridge>>* MaterialBridges = RegisteredMaterialBridges.Find(Struct);
 		if (!MaterialBridges)
@@ -32,7 +32,7 @@ const FMaterialBridge* FMaterialBridgeRegistry::GetMaterialBridge(FConstDataView
 		}
 		for (const TUniquePtr<FMaterialBridge>& MaterialBridge : *MaterialBridges)
 		{
-			if (MaterialBridge.IsValid() && MaterialBridge->Supports(InData))
+			if (MaterialBridge.IsValid() && MaterialBridge->IsMaterialContainerSupported(InMaterialContainer))
 			{
 				return MaterialBridge.Get();
 			}

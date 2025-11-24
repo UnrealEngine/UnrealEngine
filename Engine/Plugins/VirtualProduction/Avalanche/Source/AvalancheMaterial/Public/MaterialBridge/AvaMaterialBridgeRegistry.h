@@ -31,8 +31,8 @@ public:
 		this->RegisterInternal(MakeUnique<InMaterialBridgeType>(InArgs...), InPriority);
 	}
 
-	/** Tries to find the most relevant material bridge for a given object, returning a null if object is invalid, or if a relevant material bridge was not found. */
-	UE_API const FMaterialBridge* GetMaterialBridge(FConstDataView InData) const;
+	/** Tries to find the most relevant material bridge for a given material container, returning a null if object is invalid, or if a relevant material bridge was not found. */
+	UE_API const FMaterialBridge* GetMaterialBridge(FConstDataView InMaterialContainer) const;
 
 protected:
 	/** Initializes the material bridge and adds it to this registry */

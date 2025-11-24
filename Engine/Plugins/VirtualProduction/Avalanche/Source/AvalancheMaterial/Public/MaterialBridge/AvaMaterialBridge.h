@@ -2,8 +2,10 @@
 
 #pragma once
 
-#include "AvaMaterialBridgeVisitContext.h"
+#include "AvaEnums.h"
+#include "AvaMaterialBridgeSlot.h"
 #include "Containers/ContainersFwd.h"
+#include "Context/AvaMaterialBridgeReadSlotContext.h"
 #include "StructUtils/StructUtilsTypes.h"
 #include "UObject/ObjectPtr.h"
 
@@ -14,13 +16,16 @@ class UMaterialInterface;
 namespace UE::Ava
 {
 
-/** Base class that allows interacting with materials from any type of data view (Actors, ActorComponents, etc). */
+/** 
+ * Base class that allows interacting with material containers from any type of data view (Actors, ActorComponents, etc). 
+ * A Material Bridge allows the user to generically access a material container's material slots for read (see AccessSlots)
+ */
 class FMaterialBridge
 {
 public:
-	using EVisitFlow = EMaterialBridgeVisitFlow;
-	using FVisitOptions = FMaterialBridgeVisitOptions;
-	using FVisitContext = FMaterialBridgeVisitContext;
+	using FSlot              = FMaterialBridgeSlot;
+	using FReadSlotOptions   = FMaterialBridgeReadSlotOptions;
+	using FReadSlotContext   = FMaterialBridgeReadSlotContext;
 
 	virtual ~FMaterialBridge() = default;
 
@@ -35,32 +40,35 @@ public:
 
 	/**
 	 * Whether this Material Bridge supports the given Material Container.
-	 * @param InContainer a valid material container of the supported type of this material bridge.
+	 * @param InMaterialContainer a valid material container of the supported type of this material bridge.
 	 * @return true if this material bridge supports the container, false otherwise.
 	 */
-	UE_API bool Supports(FConstDataView InContainer) const;
+	UE_API bool IsMaterialContainerSupported(FConstDataView InMaterialContainer) const;
 
 	/**
-	 * Visits all the used materials in the given context.
-	 * @param InContext the current context to find materials from.
-	 * @param InFunc function to call for each material found.
-	 * @param InOptions visit options. see FVisitOptions
-	 * @return the iteration result of VisitMaterials.
+	 * Access the found material slots in the given context for read.
+	 * @param InContext the current context to access materials
+	 * @param InFunc function to call for each material slot accessed.
+	 * @param InOptions access options. see FMaterialBridgeReadSlotAccessOptions
+	 * @return the iteration result of AccessSlots.
 	 */
-	UE_API EVisitFlow VisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions = {}) const;
+	UE_API EControlFlow AccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const;
 
 protected:
 	/** Retrieves the type that this bridge supports. Only called once in Initialize() */
 	virtual const UStruct* OnGetBridgedType() const = 0;
 
 	/**  Whether this material bridge supports the given material container.*/
-	virtual bool OnSupports(FConstDataView InContainer) const
+	virtual bool OnIsMaterialContainerSupported(FConstDataView InMaterialContainer) const
 	{
 		return true;
 	}
 
-	/** Get all the used materials in the given context. */
-	virtual EVisitFlow OnVisitMaterials(const FVisitContext& InContext, TFunctionRef<EVisitFlow(const FVisitContext&, UMaterialInterface*)> InFunc, const FVisitOptions& InOptions) const = 0;
+	/** Accesses the found material slots in the given context for read */
+	virtual EControlFlow OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
+	{
+		return EControlFlow::Continue;
+	}
 
 private:
 	/** The type that this Material Bridge works on */
