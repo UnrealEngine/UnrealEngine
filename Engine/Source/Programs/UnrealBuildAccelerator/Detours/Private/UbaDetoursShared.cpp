@@ -586,7 +586,7 @@ namespace uba
 			{
 				StringBuffer<> temp;
 				u32 closeId;
-				Rpc_CreateFileW(fileName, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, false);
+				Rpc_CreateFileW(fileName, fileNameKey, AccessFlag_Read, temp.data, temp.capacity, fileSize, closeId, true);
 			}
 		}
 
