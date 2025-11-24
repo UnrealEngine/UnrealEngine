@@ -38,6 +38,7 @@ void UActorDescContainerInstance::RegisterContainer(const FInitializeParams& InP
 	ContainerInitParams.ContentBundleGuid = InParams.ContentBundleGuid;
 	ContainerInitParams.ExternalDataLayerAsset = InParams.ExternalDataLayerAsset;
 	ContainerInitParams.bShouldRegisterEditorDeletages = InParams.bShouldRegisterEditorDeletages;
+	ContainerInitParams.bShouldGatherInternalActors = InParams.bShouldGatherInternalActors;
 
 	SetContainer(UActorDescContainerSubsystem::GetChecked().RegisterContainer(ContainerInitParams));
 }

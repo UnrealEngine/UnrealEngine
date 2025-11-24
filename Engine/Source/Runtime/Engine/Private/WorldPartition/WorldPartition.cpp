@@ -784,6 +784,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	{
 		UActorDescContainerInstance::FInitializeParams ContainerInitParams(UActorDescContainerInstance::GetContainerPackageNameFromWorld(OuterWorld));
 		ContainerInitParams.SetShouldRegisterEditorDeletages(bIsEditor);
+		ContainerInitParams.bShouldGatherInternalActors = false;
 
 		ActorDescContainerInstance = RegisterActorDescContainerInstance(ContainerInitParams);
 
@@ -2237,6 +2238,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 		InitParams.ContentBundleGuid = InParams.ContentBundleGuid;
 		InitParams.ExternalDataLayerAsset = InParams.ExternalDataLayerAsset;
 		InitParams.bShouldRegisterEditorDeletages = InParams.bShouldRegisterEditorDeletages;
+		InitParams.bShouldGatherInternalActors = InParams.bShouldGatherInternalActors;
 		
 		const FWorldDataLayersActorDesc* WorldDataLayerActorsDesc = nullptr;
 		InitParams.FilterActorDescFunc = [this, &WorldDataLayerActorsDesc, &InParams](const FWorldPartitionActorDesc* ActorDesc)

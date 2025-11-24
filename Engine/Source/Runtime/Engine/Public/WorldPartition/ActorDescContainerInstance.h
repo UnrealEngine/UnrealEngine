@@ -80,6 +80,7 @@ public:
 
 		bool bCreateContainerInstanceHierarchy;
 		bool bShouldRegisterEditorDeletages = true;
+		bool bShouldGatherInternalActors = true;
 
 		/* Custom filter function used to filter actors descriptors. */
 		TUniqueFunction<bool(const FWorldPartitionActorDesc*)> FilterActorDescFunc;

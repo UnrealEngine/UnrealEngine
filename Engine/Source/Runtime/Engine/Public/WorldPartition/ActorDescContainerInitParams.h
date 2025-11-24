@@ -40,6 +40,9 @@ struct FActorDescContainerInitParams
 
 	/** If the container should bind to editor events */
 	bool bShouldRegisterEditorDeletages = true;
+	
+	/** Whether non-external actors should be gathered */
+	bool bShouldGatherInternalActors = true;
 
 	/** The associated External Data Layer Asset */
 	const UExternalDataLayerAsset* ExternalDataLayerAsset = nullptr;

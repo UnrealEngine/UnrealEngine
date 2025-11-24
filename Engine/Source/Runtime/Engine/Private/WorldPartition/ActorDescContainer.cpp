@@ -96,6 +96,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 		}
 
 		// Gather non-external actors
+		if (InitParams.bShouldGatherInternalActors)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GetInternalAssets);
 
