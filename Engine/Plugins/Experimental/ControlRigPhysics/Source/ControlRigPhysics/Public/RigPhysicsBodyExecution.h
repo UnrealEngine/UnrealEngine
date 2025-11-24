@@ -513,4 +513,202 @@ struct FRigUnit_HierarchySetPhysicsBodyDamping : public FRigUnit_PhysicsBaseMuta
 	float AngularDamping = 0;
 };
 
+/**
+ * This will add a force (or impulse, torque, velocity change etc) to the body. The force record 
+ * will be stored in the physics body component, and then applied next time the solver is stepped, 
+ * after which the record will be cleared.
+ */
+USTRUCT(meta = (DisplayName = "Add Force", Varying, Keywords = "Physics, Impulse, Torque, Acceleration, Velocity"))
+struct FRigUnit_HierarchyAddPhysicsBodyForce : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyAddPhysicsBodyForce()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The desired force/torque to be applied
+	UPROPERTY(meta = (Input))
+	FPhysicsControlForceAndTorqueData ForceAndTorque;
+
+	// The optional name of this force record. Used to identify the force records, and potentially delete it.
+	// Can be blank.
+	UPROPERTY(meta = (Input))
+	FName Name;
+};
+
+/**
+ * Removes all force records (assuming they hasn't been applied yet) with the given Name on the Body component.
+ */
+USTRUCT(meta = (DisplayName = "Remove Force", Varying, Keywords = "Physics, Impulse, Torque, Acceleration, Velocity"))
+struct FRigUnit_HierarchyRemovePhysicsBodyForce : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyRemovePhysicsBodyForce()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The name of the force record to remove.
+	UPROPERTY(meta = (Input))
+	FName Name;
+};
+
+/**
+ * Retrieves the current simulation transform of the body.
+ */
+USTRUCT(meta = (DisplayName = "Get Physics Body Transform", Varying))
+struct FRigUnit_HierarchyGetPhysicsBodyTransform : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetPhysicsBodyTransform()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be queried
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The current body transform.
+	UPROPERTY(meta = (Output))
+	FTransform Transform;
+};
+
+/**
+ * Retrieves the current simulation centre of mass transform of the body.
+ */
+USTRUCT(meta = (DisplayName = "Get Physics Body CoM Transform", Varying))
+struct FRigUnit_HierarchyGetPhysicsBodyCoMTransform : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetPhysicsBodyCoMTransform()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be queried
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The current centre of mass transform of the body.
+	UPROPERTY(meta = (Output))
+	FTransform CoMTransform;
+};
+
+/**
+ * Retrieves the current centre of mass linear velocity of the body.
+ */
+USTRUCT(meta = (DisplayName = "Get Physics Body Linear Velocity", Varying))
+struct FRigUnit_HierarchyGetPhysicsBodyLinearVelocity : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetPhysicsBodyLinearVelocity()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be queried
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The current body linear velocity.
+	UPROPERTY(meta = (Output))
+	FVector LinearVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Retrieves the current centre of mass angular velocity of the body.
+ */
+USTRUCT(meta = (DisplayName = "Get Physics Body Angular Velocity", Varying))
+struct FRigUnit_HierarchyGetPhysicsBodyAngularVelocity : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetPhysicsBodyAngularVelocity()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be queried
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The current body angular velocity.
+	UPROPERTY(meta = (Output))
+	FVector AngularVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Retrieves the current linear velocity of the body at a point in space.
+ */
+USTRUCT(meta = (DisplayName = "Get Physics Body Point Velocity", Varying))
+struct FRigUnit_HierarchyGetPhysicsBodyPointVelocity : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchyGetPhysicsBodyPointVelocity()
+	{
+		PhysicsBodyComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsBodyComponentKey.Name = FRigPhysicsBodyComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Body to be queried
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsBodyComponentKey;
+
+	// The position to calculate the velocity at.
+	UPROPERTY(meta = (Input))
+	FVector Position;
+
+	// The space that Position is specified in.
+	UPROPERTY(meta = (Input))
+	EPhysicsControlSpace Space = EPhysicsControlSpace::Body;
+
+	// The current velocity at Position.
+	UPROPERTY(meta = (Output))
+	FVector Velocity = FVector::ZeroVector;
+};
+
+
 #undef UE_API

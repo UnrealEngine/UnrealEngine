@@ -336,21 +336,18 @@ void FAnimNode_RigidBodyWithControl::InitSimulationSpace(
 	const FTransform& ComponentToWorld,
 	const FTransform& BoneToComponent)
 {
-	FTransform SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BoneToComponent);
+	SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BoneToComponent);
 	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
 	PreviousPreviousSimulationSpaceTransform = SimulationSpaceTransform;
 }
 
 void FAnimNode_RigidBodyWithControl::CalculateSimulationSpaceMotion(
-	ESimulationSpace         Space, 
-	const FTransform& SimulationSpaceTransform,
-	const FTransform&        ComponentToWorld, 
 	const float              Dt,
 	const FSimSpaceSettings& Settings,
-	FVector& SpaceLinearVel, 
-	FVector& SpaceAngularVel, 
-	FVector& SpaceLinearAcc, 
-	FVector& SpaceAngularAcc)
+	FVector&                 SpaceLinearVel, 
+	FVector&                 SpaceAngularVel, 
+	FVector&                 SpaceLinearAcc, 
+	FVector&                 SpaceAngularAcc)
 {
 	SpaceLinearVel = FVector::ZeroVector;
 	SpaceAngularVel = FVector::ZeroVector;
@@ -364,7 +361,7 @@ void FAnimNode_RigidBodyWithControl::CalculateSimulationSpaceMotion(
 	}
 
 	// If the simulation is in world space, the simulation space is stationary
-	if (Space == ESimulationSpace::WorldSpace)
+	if (SimulationSpace == ESimulationSpace::WorldSpace)
 	{
 		SpaceLinearVel = Settings.ExternalLinearVelocity;
 		SpaceAngularVel = Settings.ExternalAngularVelocity;
@@ -372,13 +369,17 @@ void FAnimNode_RigidBodyWithControl::CalculateSimulationSpaceMotion(
 	}
 
 	// World-space component linear velocity and acceleration
-	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), Dt);
-	SpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousSimulationSpaceTransform.GetTranslation(), SimulationSpaceTransform.GetTranslation(), Dt);
+	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(
+		PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), Dt);
+	SpaceLinearVel = Chaos::FVec3::CalculateVelocity(
+		PreviousSimulationSpaceTransform.GetTranslation(), SimulationSpaceTransform.GetTranslation(), Dt);
 	SpaceLinearAcc = (SpaceLinearVel - PrevSpaceLinearVel) / Dt;
 
 	// World-space component angular velocity and acceleration
-	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), Dt);
-	SpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousSimulationSpaceTransform.GetRotation(), SimulationSpaceTransform.GetRotation(), Dt);
+	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(
+		PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), Dt);
+	SpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(
+		PreviousSimulationSpaceTransform.GetRotation(), SimulationSpaceTransform.GetRotation(), Dt);
 	SpaceAngularAcc = (SpaceAngularVel - PrevSpaceAngularVel) / Dt;
 
 	// Apply Z scale
@@ -544,6 +545,9 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 		}
 
 		const FTransform BaseBoneTM = Output.Pose.GetComponentSpaceTransform(BaseBoneRef.GetCompactPoseIndex(BoneContainer));
+
+		// Now we know the base bone, we can calculate the simulation space transform
+		SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, CompWorldSpaceTM, BaseBoneTM);
 
 		// Initialize potential new bodies because of LOD change.
 		if (ResetSimulatedTeleportType == ETeleportType::None && bCheckForBodyTransformInit)
@@ -761,6 +765,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 				// can apply to bodies that aren't under the influence of a modifier
 				ApplyControlAndModifierUpdatesAndParametersToRecords(ControlAndModifierUpdates, ControlAndModifierParameters);
 				ApplyControlsAndModifiers(SimSpaceGravity, DeltaSeconds);
+				ApplyForcesAndTorques(CompWorldSpaceTM, BaseBoneTM);
 			}
 
 			// Note that the simulation interpolates kinematic targets to handle substepping
@@ -789,15 +794,11 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 				SimSpaceSettingsToUse = &RBANWithControl_SimSpaceOverride;
 			}
 
-			const FTransform SpaceTransform = SpaceToWorldTransform(SimulationSpace, CompWorldSpaceTM, BaseBoneTM);
 			FVector SimulationSpaceLinearVelocity;
 			FVector SimulationSpaceAngularVelocity;
 			FVector SimulationSpaceLinearAcceleration;
 			FVector SimulationSpaceAngularAcceleration;
 			CalculateSimulationSpaceMotion(
-				SimulationSpace,
-				SpaceTransform,
-				CompWorldSpaceTM,
 				DeltaSeconds,
 				*SimSpaceSettingsToUse,
 				SimulationSpaceLinearVelocity,
@@ -805,11 +806,11 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 				SimulationSpaceLinearAcceleration,
 				SimulationSpaceAngularAcceleration);
 
-			UpdateWorldObjects(SpaceTransform, SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity, DeltaSeconds);
-			UpdateClothColliderObjects(SpaceTransform);
+			UpdateWorldObjects(SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity, DeltaSeconds);
+			UpdateClothColliderObjects();
 
 			Simulation->UpdateSimulationSpace(
-				SpaceTransform, SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity,
+				SimulationSpaceTransform, SimulationSpaceLinearVelocity, SimulationSpaceAngularVelocity,
 				SimulationSpaceLinearAcceleration, SimulationSpaceAngularAcceleration);
 
 			Simulation->SetSimulationSpaceSettings(
@@ -1606,7 +1607,7 @@ void FAnimNode_RigidBodyWithControl::RemoveClothColliderObjects()
 	ClothColliders.Reset();
 }
 
-void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects(const FTransform& SpaceTransform)
+void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects()
 {
 	for (FClothCollider& ClothCollider : ClothColliders)
 	{
@@ -1615,9 +1616,9 @@ void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects(const FTransform
 			// Calculate the sim-space transform of this object
 			const FTransform CompWorldTransform = ClothCollider.SkeletalMeshComponent->GetBoneTransform(ClothCollider.BoneIndex);
 			FTransform CompSpaceTransform;
-			CompSpaceTransform.SetTranslation(SpaceTransform.InverseTransformPosition(
+			CompSpaceTransform.SetTranslation(SimulationSpaceTransform.InverseTransformPosition(
 				CompWorldTransform.GetLocation()));
-			CompSpaceTransform.SetRotation(SpaceTransform.InverseTransformRotation(
+			CompSpaceTransform.SetRotation(SimulationSpaceTransform.InverseTransformRotation(
 				CompWorldTransform.GetRotation()));
 			CompSpaceTransform.SetScale3D(FVector::OneVector);	// TODO - sort out scale for world objects in local sim
 
@@ -1762,7 +1763,7 @@ void FAnimNode_RigidBodyWithControl::PurgeExpiredWorldObjects()
 // component-based simulation and need to update stationary objects into our space, or simply
 // because the objects are moving.
 void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
-	const FTransform& SpaceTransform, const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds)
+	const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RigidBodyNodeWithControl_UpdateWorldObjects);
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigidBodyWithControl"));
@@ -1777,10 +1778,10 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 		// We will want the "previous" simulation space to calculate velocities. Get it from the
 		// velocity, so we can take advantage of that being zero at initialisation/reset times etc.
 		const FVector PrevSimSpacePosition = 
-			SpaceTransform.GetLocation() - LinearVel * DeltaSeconds;
+			SimulationSpaceTransform.GetLocation() - LinearVel * DeltaSeconds;
 		const FQuat SimSpaceDeltaOrientation = FQuat::MakeFromRotationVector(AngularVel * DeltaSeconds);
 		const FQuat PrevSimSpaceOrientation = 
-			SimSpaceDeltaOrientation.Inverse() * SpaceTransform.GetRotation();
+			SimSpaceDeltaOrientation.Inverse() * SimulationSpaceTransform.GetRotation();
 		const FTransform PrevSimSpaceTransform(PrevSimSpaceOrientation, PrevSimSpacePosition, FVector::OneVector);
 
 		for (const auto& WorldEntry : ComponentsInSim)
@@ -1792,14 +1793,14 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 
 				// Calculate the sim-space transform of this object
 				const FTransform CompWorldTransform = OverlapComp->BodyInstance.GetUnrealWorldTransform();
-				const FVector WorldPosition = CompWorldTransform.GetLocation();
-				const FQuat WorldOrientation = CompWorldTransform.GetRotation();
+				const FVector CompWorldPosition = CompWorldTransform.GetLocation();
+				const FQuat CompWorldOrientation = CompWorldTransform.GetRotation();
 
-				const FVector CompSpacePosition = SpaceTransform.InverseTransformPosition(WorldPosition);
-				const FQuat CompSpaceOrientation = SpaceTransform.InverseTransformRotation(WorldOrientation);
+				const FVector CompSimSpacePosition = SimulationSpaceTransform.InverseTransformPosition(CompWorldPosition);
+				const FQuat CompSimSpaceOrientation = SimulationSpaceTransform.InverseTransformRotation(CompWorldOrientation);
 
 				// TODO - sort out scale for world objects in local sim
-				const FTransform CompSpaceTransform(CompSpaceOrientation, CompSpacePosition, FVector::OneVector);
+				const FTransform CompSimSpaceTransform(CompSimSpaceOrientation, CompSimSpacePosition, FVector::OneVector);
 
 				// We need to set the velocity - either because the object or the space is
 				// moving. Ideally would do this by setting the velocity (with transformations), but
@@ -1815,16 +1816,16 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 				// To get the previous component space transform, we estimate the previous world space
 				// transform, and then put that into the previous sim space.
 
-				const FVector PrevWorldPosition = WorldPosition - Velocity * DeltaSeconds;
+				const FVector PrevCompWorldPosition = CompWorldPosition - Velocity * DeltaSeconds;
 				const FQuat DeltaWorldOrientation = FQuat::MakeFromRotationVector(AngularVelocity * DeltaSeconds);
-				const FQuat PrevWorldOrientation = DeltaWorldOrientation.Inverse() * WorldOrientation;
+				const FQuat PrevCompWorldOrientation = DeltaWorldOrientation.Inverse() * CompWorldOrientation;
 
-				const FVector PrevCompSpacePosition = PrevSimSpaceTransform.InverseTransformPosition(WorldPosition);
-				const FQuat PrevCompSpaceOrientation = PrevSimSpaceTransform.InverseTransformRotation(WorldOrientation);
-				const FTransform PrevCompSpaceTransform(PrevCompSpaceOrientation, PrevCompSpacePosition, FVector::OneVector);
+				const FVector PrevCompSimSpacePosition = PrevSimSpaceTransform.InverseTransformPosition(CompWorldPosition);
+				const FQuat PrevCompSimSpaceOrientation = PrevSimSpaceTransform.InverseTransformRotation(CompWorldOrientation);
+				const FTransform PrevCompSimSpaceTransform(PrevCompSimSpaceOrientation, PrevCompSimSpacePosition, FVector::OneVector);
 
-				ActorHandle->InitWorldTransform(PrevCompSpaceTransform);
-				ActorHandle->SetKinematicTarget(CompSpaceTransform);
+				ActorHandle->InitWorldTransform(PrevCompSimSpaceTransform);
+				ActorHandle->SetKinematicTarget(CompSimSpaceTransform);
 			}
 		}
 	}
@@ -1839,16 +1840,16 @@ void FAnimNode_RigidBodyWithControl::UpdateWorldObjects(
 
 				// Calculate the sim-space transform of this object
 				const FTransform CompWorldTransform = OverlapComp->BodyInstance.GetUnrealWorldTransform();
-				const FVector WorldPosition = CompWorldTransform.GetLocation();
-				const FQuat WorldOrientation = CompWorldTransform.GetRotation();
+				const FVector CompWorldPosition = CompWorldTransform.GetLocation();
+				const FQuat CompWorldOrientation = CompWorldTransform.GetRotation();
 
-				const FVector CompSpacePosition = SpaceTransform.InverseTransformPosition(WorldPosition);
-				const FQuat CompSpaceOrientation = SpaceTransform.InverseTransformRotation(WorldOrientation);
+				const FVector CompSimSpacePosition = SimulationSpaceTransform.InverseTransformPosition(CompWorldPosition);
+				const FQuat CompSimSpaceOrientation = SimulationSpaceTransform.InverseTransformRotation(CompWorldOrientation);
 
 				// TODO - sort out scale for world objects in local sim
-				const FTransform CompSpaceTransform(CompSpaceOrientation, CompSpacePosition, FVector::OneVector);
+				const FTransform CompSimSpaceTransform(CompSimSpaceOrientation, CompSimSpacePosition, FVector::OneVector);
 
-				ActorHandle->InitWorldTransform(CompSpaceTransform);
+				ActorHandle->InitWorldTransform(CompSimSpaceTransform);
 			}
 		}
 	}

@@ -27,11 +27,10 @@ DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_LogControlsModifiersAndSets"),
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyControlAndModifierUpdatesAndParametersToRecords"), STAT_RigidBodyNodeWithControl_ApplyControlAndModifierUpdatesAndParametersToRecords, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyControlsAndModifierDatas"), STAT_RigidBodyNodeWithControl_ApplyControlsAndModifierDatas, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyControlsAndModifiers"), STAT_RigidBodyNodeWithControl_ApplyControlsAndModifiers, STATGROUP_Anim);
-
+DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyForcesAndTorques"), STAT_RigidBodyNodeWithControl_ApplyForcesAndTorques, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyControls"), STAT_RigidBodyNodeWithControl_ApplyControls, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyModifiers"), STAT_RigidBodyNodeWithControl_ApplyModifiers, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_SetPhysicsJointEnabled"), STAT_RigidBodyNodeWithControl_SetPhysicsJointEnabled, STATGROUP_Anim);
-
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyKinematicTargets"), STAT_RigidBodyNodeWithControl_ApplyKinematicTargets, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("RigidBodyNodeWithControl_ApplyCurrentConstraintProfile"), STAT_RigidBodyNodeWithControl_ApplyCurrentConstraintProfile, STATGROUP_Anim);
 
@@ -914,6 +913,109 @@ void FAnimNode_RigidBodyWithControl::ApplyControlsAndModifiers(const FVector& Si
 			for (const TMap<FName, FRigidBodyModifierRecord>::ElementType& NameRecordPair : ModifierRecords)
 			{
 				ApplyModifier(NameRecordPair.Value, SimSpaceGravity);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+void FAnimNode_RigidBodyWithControl::ApplyForceAndTorque(
+	const FPhysicsControlForceAndTorqueData& ForceAndTorqueData,
+	const FRigidBodyModifierRecord&          ModifierRecord,
+	const FTransform&                        ComponentToWorld, 
+	const FTransform&                        BaseBoneTM)
+{
+	if (ModifierRecord.ActorHandle && ModifierRecord.ActorHandle->IsSimulated())
+	{
+		ImmediatePhysics::FActorHandle* ActorHandle = ModifierRecord.ActorHandle;
+
+		// Need to convert the requested force/torque into simulation space
+		FVector LinearSS;
+		FVector AngularSS;
+
+		switch (ForceAndTorqueData.ForceAndTorqueSpace)
+		{
+		case EPhysicsControlSpace::World:
+			LinearSS = WorldVectorToSpaceNoScale(
+				SimulationSpace, ForceAndTorqueData.Linear, ComponentToWorld, BaseBoneTM);
+			AngularSS = WorldVectorToSpaceNoScale(
+				SimulationSpace, ForceAndTorqueData.Angular, ComponentToWorld, BaseBoneTM);
+			break;
+		case EPhysicsControlSpace::Component:
+			LinearSS = ConvertCSVectorToSimSpace(
+				SimulationSpace, ForceAndTorqueData.Linear, ComponentToWorld, BaseBoneTM);
+			AngularSS = ConvertCSVectorToSimSpace
+				(SimulationSpace, ForceAndTorqueData.Angular, ComponentToWorld, BaseBoneTM);
+			break;
+		case EPhysicsControlSpace::Body:
+			LinearSS = ActorHandle->GetWorldTransform().GetRotation() * ForceAndTorqueData.Linear;
+			AngularSS = ActorHandle->GetWorldTransform().GetRotation() * ForceAndTorqueData.Angular;
+			break;
+		default:
+			LinearSS = FVector::ZeroVector;
+			AngularSS = FVector::ZeroVector;
+			break;
+		}
+
+		// Apply it differently depending on the location
+		ImmediatePhysics_Shared::EForceType FT = ConvertForceType(ForceAndTorqueData.Type);
+		switch (ForceAndTorqueData.LocationSpace)
+		{
+		case EPhysicsControlSpace::World:
+		{
+			FVector SimSpaceLocation = WorldPositionToSpace(
+				SimulationSpace, ForceAndTorqueData.Location, ComponentToWorld, BaseBoneTM);
+			ActorHandle->AddForceAtLocation(LinearSS, SimSpaceLocation, FT);
+		}
+		break;
+		case EPhysicsControlSpace::Component:
+		{
+			FVector SimSpaceLocation = ConvertCSPositionToSimSpace(
+				SimulationSpace, ForceAndTorqueData.Location, ComponentToWorld, BaseBoneTM);
+			ActorHandle->AddForceAtLocation(LinearSS, SimSpaceLocation, FT);
+		}
+		break;
+		case EPhysicsControlSpace::Body:
+		{
+			FVector SimSpaceLocation = ActorHandle->GetWorldTransform().TransformPositionNoScale(
+				ActorHandle->GetLocalCoMLocation() + ForceAndTorqueData.Location);
+			ActorHandle->AddForceAtLocation(LinearSS, SimSpaceLocation, FT);
+		}
+		break;
+		default:
+			break;
+		}
+		// Torque doesn't get applied at a location
+		ActorHandle->AddTorque(AngularSS, FT);
+	}
+}
+
+//======================================================================================================================
+void FAnimNode_RigidBodyWithControl::ApplyForcesAndTorques(
+	const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+{
+	SCOPE_CYCLE_COUNTER(STAT_RigidBodyNodeWithControl_ApplyForcesAndTorques);
+	for (TMap<FName, FPhysicsControlForceAndTorqueData>::ElementType& ForceAndTorquePair : ForcesAndTorques.ForcesAndTorques)
+	{
+		FName Name = ForceAndTorquePair.Key;
+		const FPhysicsControlForceAndTorqueData& ForceAndTorqueData = ForceAndTorquePair.Value;
+
+		const TArray<FName>& Names = NameRecords.GetBodyModifierNamesInSet(Name);
+		if (Names.IsEmpty())
+		{
+			if (FRigidBodyModifierRecord* ModifierRecord = ModifierRecords.Find(Name))
+			{
+				ApplyForceAndTorque(ForceAndTorqueData, *ModifierRecord, ComponentToWorld, BaseBoneTM);
+			}
+		}
+		else
+		{
+			for (const FName& ModifierName : Names)
+			{
+				if (FRigidBodyModifierRecord* ModifierRecord = ModifierRecords.Find(ModifierName))
+				{
+					ApplyForceAndTorque(ForceAndTorqueData, *ModifierRecord, ComponentToWorld, BaseBoneTM);
+				}
 			}
 		}
 	}

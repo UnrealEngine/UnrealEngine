@@ -424,10 +424,10 @@ struct FRigPhysicsSolverSettings
 
 	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data);
 
-	// If true, then any physics component below (the element owning this one) will be automatically
-	// added to this solver, if its UseAutomaticSolver flag is set.
+	// If true, then any physics body component below (the element owning this one) will be automatically
+	// added to this solver, if its UseAutomaticSolver/AutoFindSolver flag is set.
 	UPROPERTY(EditAnywhere, Category = SolverSettings)
-	bool bAutomaticallyAddPhysicsComponents = true;
+	bool bAutomaticallyAddPhysicsBodyComponents = true;
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigPhysicsSimulationSpace SimulationSpace = ERigPhysicsSimulationSpace::Component;
@@ -758,7 +758,7 @@ struct FRigPhysicsBodySolverSettings
 	// If true (and the physics solver is not explicitly set), then this component will be added to
 	// any physics solver that exists above it in the hierarchy, if that solver allows automatically
 	// adding physics components.
-	UPROPERTY(EditAnywhere, Category = Solver)
+	UPROPERTY(EditAnywhere, DisplayName="Auto Find Solver", Category = Solver)
 	bool bUseAutomaticSolver = true;
 
 	// The bone that is used to initialize physics, as well as what to track when the body is set to be kinematic.

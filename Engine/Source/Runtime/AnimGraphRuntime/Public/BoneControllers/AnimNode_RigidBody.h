@@ -373,7 +373,8 @@ private:
 		FVector& SpaceLinearAcc,
 		FVector& SpaceAngularAcc);
 
-	// Gather cloth collision sources from the supplied Skeltal Mesh and add a kinematic actor representing each one of them to the sim.
+	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
+	// representing each one of them to the sim.
 	ANIMGRAPHRUNTIME_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
 	
 	// Remove all cloth collider objects from the sim.
@@ -610,13 +611,37 @@ inline FVector WorldPositionToSpace(
 }
 
 inline FTransform ConvertCSTransformToSimSpace(
-	ESimulationSpace Space, const FTransform& InCSTransform, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+	ESimulationSpace SimSpace, const FTransform& InCSTransform, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
 {
-	switch (Space)
+	switch (SimSpace)
 	{
 	case ESimulationSpace::ComponentSpace: return InCSTransform;
 	case ESimulationSpace::WorldSpace:  return InCSTransform * ComponentToWorld;
 	case ESimulationSpace::BaseBoneSpace: return InCSTransform.GetRelativeTransform(BaseBoneTM); break;
 	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSTransform;
+	}
+}
+
+inline FVector ConvertCSVectorToSimSpace(
+	ESimulationSpace SimSpace, const FVector& InCSVector, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+{
+	switch (SimSpace)
+	{
+	case ESimulationSpace::ComponentSpace: return InCSVector;
+	case ESimulationSpace::WorldSpace:  return ComponentToWorld.TransformVectorNoScale(InCSVector);
+	case ESimulationSpace::BaseBoneSpace: return BaseBoneTM.InverseTransformVectorNoScale(InCSVector); break;
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSVector;
+	}
+}
+
+inline FVector ConvertCSPositionToSimSpace(
+	ESimulationSpace SimSpace, const FVector& InCSPosition, const FTransform& ComponentToWorld, const FTransform& BaseBoneTM)
+{
+	switch (SimSpace)
+	{
+	case ESimulationSpace::ComponentSpace: return InCSPosition;
+	case ESimulationSpace::WorldSpace:  return ComponentToWorld.TransformPosition(InCSPosition);
+	case ESimulationSpace::BaseBoneSpace: return BaseBoneTM.InverseTransformPosition(InCSPosition); break;
+	default: ensureMsgf(false, TEXT("Unsupported Simulation Space")); return InCSPosition;
 	}
 }

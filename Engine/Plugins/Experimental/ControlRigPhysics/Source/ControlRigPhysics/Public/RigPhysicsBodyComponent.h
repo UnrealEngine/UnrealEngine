@@ -3,7 +3,6 @@
 #pragma once
 
 #include "RigPhysicsData.h"
-
 #include "PhysicsControlData.h"
 
 #include "Rigs/RigPhysics.h"
@@ -64,6 +63,18 @@ public:
 	virtual FName GetDefaultComponentName() const override { return GetDefaultName(); }
 
 	static FName GetDefaultName() { return TEXT("PhysicsBody"); }
+
+	// Danny TODO Should any/all of these (a) be UPROPERTYs, and thus visible (b) result in a call
+	// to Hierarchy.Notify(...) when modified?
+
+	// Forces (etc) that should be applied and then cleared at the next solver step.
+	TArray<FPhysicsControlNamedForceAndTorqueData> ForceAndTorques;
+
+	// Internal/runtime state, in component space
+	FTransform Transform;
+	FTransform CoMTransform;
+	FVector    LinearVelocity = FVector::ZeroVector;
+	FVector    AngularVelocity = FVector::ZeroVector;
 };
 
 #undef UE_API

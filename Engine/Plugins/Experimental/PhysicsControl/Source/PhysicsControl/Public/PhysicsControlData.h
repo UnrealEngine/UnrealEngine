@@ -232,6 +232,20 @@ struct FPhysicsControlModifierSparseData
 	uint8 bEnablebUpdateKinematicFromSimulation : 1;
 };
 
+// Specifies a space for queries, forces etc
+UENUM(BlueprintType)
+enum class EPhysicsControlSpace : uint8
+{
+	// World space. For a control rig, this is the space of the control rig, rather than the "real"
+	// world, so is the same as Component.
+	World,
+	// If a skeleton/bone is being used, the target is in the space of that component. If not then
+	// it is in the space of the owning component (e.g. PhysicsControl, or ControlRig etc).
+	Component,
+	// In the space of the body under consideration
+	Body
+};
+
 /**
  * Analogous to the ControlData, this indicates how an individual controlled body should move
  */
@@ -1110,6 +1124,62 @@ struct FPhysicsControlAndBodyModifierCreationDatas
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	TMap<FName, FPhysicsBodyModifierCreationData> Modifiers;
+};
+
+UENUM(BlueprintType)
+enum class EPhysicsControlForceType : uint8
+{
+	Force,
+	Acceleration,
+	Impulse,
+	VelocityChange
+};
+
+UE_API EPhysicsControlForceType ConvertForceType(ImmediatePhysics_Shared::EForceType InForceType);
+UE_API ImmediatePhysics_Shared::EForceType ConvertForceType(EPhysicsControlForceType InForceType);
+
+USTRUCT(BlueprintType)
+struct FPhysicsControlForceAndTorqueData
+{
+	GENERATED_BODY();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	EPhysicsControlSpace LocationSpace = EPhysicsControlSpace::Body;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	EPhysicsControlSpace ForceAndTorqueSpace = EPhysicsControlSpace::World;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	EPhysicsControlForceType Type = EPhysicsControlForceType::Force;
+
+	/// The linear force/acceleration/impulse/velocity change
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	FVector Linear = FVector::ZeroVector;
+
+	/// The angular torque/acceleration/impulse/velocity change
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	FVector Angular = FVector::ZeroVector;
+
+	// The position at which the linear force will be applied
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	FVector Location = FVector::ZeroVector;
+};
+
+USTRUCT(BlueprintType)
+struct FPhysicsControlNamedForceAndTorqueData
+{
+	GENERATED_BODY();
+
+	FPhysicsControlNamedForceAndTorqueData() {}
+
+	FPhysicsControlNamedForceAndTorqueData(const FName InName, const FPhysicsControlForceAndTorqueData& InData)
+		: Name(InName), ForceAndTorqueData(InData) {}
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	FName Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Force)
+	FPhysicsControlForceAndTorqueData ForceAndTorqueData;
 };
 
 // Functions to interpolate between various control/modifier datas

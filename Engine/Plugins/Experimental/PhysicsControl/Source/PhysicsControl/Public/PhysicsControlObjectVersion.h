@@ -14,7 +14,7 @@ struct FPhysicsControlObjectVersion
 		ControlRigIncludeDriveInJoint,
 		ControlRigRemoveCurrentDataFromPhysicsComponent,
 		ControlRigUseAutomaticSolver,
-		ControlRigAutomaticallyAddPhysicsComponents,
+		ControlRigAutomaticallyAddPhysicsBodyComponents,
 		ControlRigControlAddChildBodyComponentKey,
 		ControlRigControlAddControlMultiplier,
 		ControlRigSeparateOutJointFromBody,

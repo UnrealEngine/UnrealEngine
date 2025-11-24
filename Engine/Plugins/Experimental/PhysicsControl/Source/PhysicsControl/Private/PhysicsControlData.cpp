@@ -13,6 +13,34 @@
 #define SET_ENABLED_PARAM(NAME) Output.bEnable##NAME = A.bEnable##NAME && B.bEnable##NAME
 
 //======================================================================================================================
+EPhysicsControlForceType ConvertForceType(ImmediatePhysics_Shared::EForceType InForceType)
+{
+	switch (InForceType)
+	{
+	case ImmediatePhysics_Shared::EForceType::AddForce: return EPhysicsControlForceType::Force;
+	case ImmediatePhysics_Shared::EForceType::AddAcceleration: return EPhysicsControlForceType::Acceleration;
+	case ImmediatePhysics_Shared::EForceType::AddImpulse: return EPhysicsControlForceType::Impulse;
+	case ImmediatePhysics_Shared::EForceType::AddVelocity: return EPhysicsControlForceType::VelocityChange;
+	default:
+		return EPhysicsControlForceType::Force;
+	}
+}
+
+//======================================================================================================================
+ImmediatePhysics_Shared::EForceType ConvertForceType(EPhysicsControlForceType InForceType)
+{
+	switch (InForceType)
+	{
+	case EPhysicsControlForceType::Force: return ImmediatePhysics_Shared::EForceType::AddForce;
+	case EPhysicsControlForceType::Acceleration: return ImmediatePhysics_Shared::EForceType::AddAcceleration;
+	case EPhysicsControlForceType::Impulse: return ImmediatePhysics_Shared::EForceType::AddImpulse;
+	case EPhysicsControlForceType::VelocityChange: return ImmediatePhysics_Shared::EForceType::AddVelocity;
+	default:
+		return ImmediatePhysics_Shared::EForceType::AddForce;
+	}
+}
+
+//======================================================================================================================
 FPhysicsControlSetUpdates& FPhysicsControlSetUpdates::operator+=(const FPhysicsControlSetUpdates& Other)
 {
 	ControlSetUpdates.Append(Other.ControlSetUpdates);

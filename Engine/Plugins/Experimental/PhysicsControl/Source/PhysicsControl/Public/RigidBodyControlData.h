@@ -91,6 +91,19 @@ struct FRigidBodyKinematicTargets
 };
 
 /**
+ * A set of forces and torques
+ */
+USTRUCT(BlueprintType)
+struct FRigidBodyForcesAndTorques
+{
+	GENERATED_BODY();
+
+	/** Forces (etc) to apply to the named body modifier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
+	TMap<FName, FPhysicsControlForceAndTorqueData> ForcesAndTorques;
+};
+
+/**
  * This is the record for a control. It stores the "original" data, which will normally stay fixed.
  * In addition, it will also store some updates to these original data which will determine how the actual
  * controls get used.

@@ -270,9 +270,9 @@ FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverSettings& Data)
 			Ar << ResetCooldownFrames;
 		}
 	}
-	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigAutomaticallyAddPhysicsComponents)
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigAutomaticallyAddPhysicsBodyComponents)
 	{
-		Ar << Data.bAutomaticallyAddPhysicsComponents;
+		Ar << Data.bAutomaticallyAddPhysicsBodyComponents;
 	}
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) >= FPhysicsControlObjectVersion::ControlRigWorldCollision)
 	{

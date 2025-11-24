@@ -149,7 +149,7 @@ public:
 	// This will initialise/create the simulation and then create everything we need in it. 
 	void Instantiate(
 		const FRigVMExecuteContext&       ExecuteContext, 
-		const URigHierarchy&              Hierarchy, 
+		URigHierarchy&                    Hierarchy, 
 		const FRigPhysicsSolverComponent* SolverComponent);
 
 	// Integrates the simulation forwards.
@@ -221,7 +221,7 @@ private:
 
 	// Creates low level bodies
 	void InstantiatePhysicsBodies(
-		const URigHierarchy&              Hierarchy,
+		URigHierarchy&                    Hierarchy,
 		const FRigPhysicsSolverComponent* SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
@@ -278,6 +278,12 @@ private:
 		const FRigBodyRecord&              Record, 
 		const FRigPhysicsBodyComponent*    PhysicsComponent);
 
+	void ApplyForcesPrePhysics(
+		const FRigVMExecuteContext&        ExecuteContext, 
+		const FRigPhysicsSolverComponent*  SolverComponent,
+		const FRigBodyRecord&              Record, 
+		const FRigPhysicsBodyComponent*    PhysicsComponent);
+
 	void UpdateJointPrePhysics(
 		const URigHierarchy&               Hierarchy, 
 		FRigJointRecord&                   JointRecord,
@@ -326,36 +332,57 @@ private:
 	// Converts a transform from component space (e.g. coming from the owning control rig) into the
 	// simulation space
 	FTransform ConvertComponentSpaceTransformToSimSpace(
-		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& ComponentSpaceTM) const;
 
+	// Converts a component space position to simulation space, including translation
+	FVector ConvertComponentSpacePositionToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& ComponentSpacePosition) const;
+
+	// Converts a component space vector to simulation space, ignoring translation
 	FVector ConvertComponentSpaceVectorToSimSpace(
-		const FRigPhysicsSolverSettings& SolverSettings, const FVector& V) const;
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& ComponentSpaceVector) const;
+
+	// Converts a transform specified in world space to the simulation space
+	FTransform ConvertWorldTransformToSimSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldSpaceTM) const;
+
+	// Converts a position specified in world space to the simulation space
+	FVector ConvertWorldPositionToSimSpaceNoScale(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldSpacePosition) const;
+
+	// Converts a vector specified in world space to the simulation space (e.g. converting gravity)
+	FVector ConvertWorldVectorToSimSpaceNoScale(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldSpaceVector) const;
 
 	// Converts a transform from the simulation space to component space (e.g. for writing back to
 	// the owning control rig)
 	FTransform ConvertSimSpaceTransformToComponentSpace(
-		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
+		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& SimSpaceTM) const;
 
-	// Converts a vector specified in world space to the simulation space (e.g. converting gravity)
-	FVector ConvertWorldVectorToSimSpaceNoScale(
-		const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const;
+	// Converts a simulation space position to component space, including translation
+	FVector ConvertSimSpacePositionToComponentSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& SimSpacePosition) const;
 
-	// Converts a transform specified in world space to the simulation space
-	FTransform ConvertWorldTransformToSimSpace(
-		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldTM) const;
+	// Converts a simulation space position to component space, ignoring translation
+	FVector ConvertSimSpaceVectorToComponentSpace(
+		const FRigPhysicsSolverSettings& SolverSettings, const FVector& SimSpaceVector) const;
 
+	// Converts a collision space transform to simulation space
 	FTransform ConvertCollisionSpaceTransformToSimSpace(
 		const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const;
-
-	ImmediatePhysics::FJointHandle* CreateConstraint(
-		ImmediatePhysics::FActorHandle* ChildActorHandle, ImmediatePhysics::FActorHandle* ParentActorHandle);
 
 	// Gets the simulation actor handle for a component key. Note that the component key could be a
 	// body or a solver component. Can return nullptr
 	ImmediatePhysics::FActorHandle* GetActor(const FRigComponentKey& ComponentKey) const;
 
+	// Updates the PhysicsBodyComponent with the state of the rigid body from the record. Assumes
+	// that FinalComponentSpaceTM has been set.
+	void SetPhysicsBodyComponentState(
+		const FRigPhysicsSolverSettings& SolverSettings, 
+		FRigBodyRecord&                  Record, 
+		FRigPhysicsBodyComponent&        PhysicsBodyComponent) const;
+
 private:
-	TObjectPtr<UControlRig> OwningControlRig;
 	FRigComponentKey        PhysicsSolverComponentKey;
 
 	// A name that identifies what owns us - just used for debugging/logging

@@ -389,6 +389,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = Controls, meta = (PinShownByDefault))
 	FRigidBodyKinematicTargets KinematicTargets;
 
+	/**
+	 * Forces/torques that should be applied to dynamic bodies that are under the influence of a body modifier.
+	 */
+	UPROPERTY(EditAnywhere, Category = Controls, meta = (PinShownByDefault))
+	FRigidBodyForcesAndTorques ForcesAndTorques;
+
 	/** 
 	 * These options configure the way constraint transforms can be modified at runtime to match the current Skeletal
 	 * Mesh. This can be useful when applying a single RBwC node to assets with different skeletons.
@@ -450,7 +456,7 @@ private:
 
 	UE_API void InitPhysics(const UAnimInstance* InAnimInstance);
 	UE_API void UpdateWorldGeometry(const UWorld& World, const USkeletalMeshComponent& SKC);
-	UE_API void UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& RootBoneTM, const float DeltaSeconds);
+	UE_API void UpdateWorldForces(const FTransform& ComponentToWorld, const FTransform& BaseBoneTM, const float DeltaSeconds);
 
 public:
 	UE_API const FTransform GetBodyTransform(const int32 BodyIndex) const;
@@ -463,7 +469,7 @@ public:
 		const FName ModifierName, const FName BoneName, const FPhysicsControlModifierData& ModifierData);
 	UE_API FName CreateBodyModifier(const FName BoneName, const FPhysicsControlModifierData& ModifierData);
 
-private:
+protected:
 
 	// Add a new physics body and update the body name to index map
 	UE_API int32 AddBody(ImmediatePhysics::FActorHandle* const BodyHandle); 
@@ -479,6 +485,15 @@ private:
 	UE_API void ApplyModifier(const FRigidBodyModifierRecord& BodyModifierRecord, const FVector& SimSpaceGravity);
 
 	UE_API void ApplyControlsAndModifiers(const FVector& SimSpaceGravity, float DeltaTime);
+
+	UE_API void ApplyForcesAndTorques(
+		const FTransform& ComponentToWorld, const FTransform& BaseBoneTM);
+
+	UE_API void ApplyForceAndTorque(
+		const FPhysicsControlForceAndTorqueData& ForceAndTorqueData,
+		const FRigidBodyModifierRecord& ModifierRecord,
+		const FTransform& ComponentToWorld,
+		const FTransform& BaseBoneTM);
 
 	// This applies kinematic targets to any that have been set through the body modifiers
 	UE_API void ApplyKinematicTargets();
@@ -523,9 +538,6 @@ private:
 
 	// Calculate simulation space transform, velocity etc to pass into the solver
 	UE_API void CalculateSimulationSpaceMotion(
-		ESimulationSpace Space,
-		const FTransform& SpaceTransform,
-		const FTransform& ComponentToWorld,
 		const float Dt,
 		const FSimSpaceSettings& Settings,
 		FVector& SpaceLinearVel,
@@ -552,7 +564,7 @@ private:
 	UE_API void RemoveClothColliderObjects();
 
 	// Update the sim-space transforms of all cloth collider objects.
-	UE_API void UpdateClothColliderObjects(const FTransform& SpaceTransform);
+	UE_API void UpdateClothColliderObjects();
 
 	// Gather nearby world objects and add them to the sim
 	UE_API void CollectWorldObjects();
@@ -564,7 +576,7 @@ private:
 	UE_API void PurgeExpiredWorldObjects();
 
 	// Update sim-space transforms of world objects
-	UE_API void UpdateWorldObjects(const FTransform& SpaceTransform, const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
+	UE_API void UpdateWorldObjects(const FVector& LinearVel, const FVector& AngularVel, const float DeltaSeconds);
 
 	// Advances the simulation by a given timestep
 	UE_API void RunPhysicsSimulation(float DeltaSeconds, const FVector& SimSpaceGravity);
@@ -724,6 +736,7 @@ private:
 	FVector PreviousComponentLinearVelocity;
 
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
+	FTransform SimulationSpaceTransform;
 	FTransform PreviousSimulationSpaceTransform;
 	FTransform PreviousPreviousSimulationSpaceTransform;
 };
