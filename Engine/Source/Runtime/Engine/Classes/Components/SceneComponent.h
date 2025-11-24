@@ -106,7 +106,7 @@ private:
 
 	/** What we are currently attached to. If valid, RelativeLocation etc. are used relative to this object */
 	UPROPERTY(ReplicatedUsing = OnRep_AttachParent)
-	TObjectPtr<USceneComponent> AttachParent;
+	TWeakObjectPtr<USceneComponent> AttachParent;
 
 	/** Optional socket name on AttachParent that we are attached to. */
 	UPROPERTY(ReplicatedUsing = OnRep_AttachSocketName)
@@ -1696,7 +1696,7 @@ inline const TArray<TObjectPtr<USceneComponent>>& USceneComponent::GetAttachChil
 
 inline USceneComponent* USceneComponent::GetAttachParent() const
 {
-	return AttachParent;
+	return AttachParent.GetEvenIfUnreachable();
 }
 
 inline FName USceneComponent::GetAttachSocketName() const
