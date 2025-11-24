@@ -248,17 +248,31 @@ struct AUTORTFM_DISABLE FExecutionState
 // In Verse, all functions conceptually take a single argument tuple
 // To avoid unnecessary boxing and unboxing of VValues, we add an optimization where we try to avoid boxing/unboxing as much as possible
 // This function reconciles the number of expected parameters with the number of provided arguments and boxes/unboxes only as needed
-template <typename ArgFunction, typename StoreFunction, typename NamedArgFunction, typename NamedStoreFunction>
-AUTORTFM_DISABLE static void UnboxArguments(FAllocationContext Context, uint32 NumParams, uint32 NumNamedParams, uint32 NumArgs, FNamedParam* NamedParams, TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs, ArgFunction GetArg, StoreFunction StoreArg, NamedArgFunction GetNamedArg, NamedStoreFunction StoreNamedArg)
+template <typename ArgFunction, typename StoreFunction>
+AUTORTFM_DISABLE static void CopyPositionalArguments(
+	FAllocationContext Context,
+	uint32 NumArgs,
+	ArgFunction GetArg,
+	StoreFunction StoreArg)
 {
-	// --- Unnamed parameters -------------------------------
+	/* direct passing */
+	for (uint32 Arg = 0; Arg < NumArgs; ++Arg)
+	{
+		StoreArg(Arg, GetArg(Arg));
+	}
+}
+
+template <typename ArgFunction, typename StoreFunction>
+AUTORTFM_DISABLE static void CopyPositionalArguments(
+	FAllocationContext Context,
+	uint32 NumParams,
+	uint32 NumArgs,
+	ArgFunction GetArg,
+	StoreFunction StoreArg)
+{
 	if (NumArgs == NumParams)
 	{
-		/* direct passing */
-		for (uint32 Arg = 0; Arg < NumArgs; ++Arg)
-		{
-			StoreArg(Arg, GetArg(Arg));
-		}
+		CopyPositionalArguments(Context, NumArgs, GetArg, StoreArg);
 	}
 	else if (NumArgs == 1)
 	{
@@ -284,8 +298,17 @@ AUTORTFM_DISABLE static void UnboxArguments(FAllocationContext Context, uint32 N
 	{
 		V_DIE("Unexpected parameter/argument count mismatch");
 	}
+}
 
-	// --- Named parameters ---------------------------------
+template <typename NamedArgFunction, typename NamedStoreFunction>
+AUTORTFM_DISABLE static void CopyNamedArguments(
+	FAllocationContext Context,
+	uint32 NumNamedParams,
+	FNamedParam* NamedParams,
+	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	NamedArgFunction GetNamedArg,
+	NamedStoreFunction StoreNamedArg)
+{
 	const uint32 NumNamedArgs = NamedArgs ? NamedArgs->Num() : 0;
 	for (uint32 NamedParamIdx = 0; NamedParamIdx < NumNamedParams; ++NamedParamIdx)
 	{
@@ -302,6 +325,66 @@ AUTORTFM_DISABLE static void UnboxArguments(FAllocationContext Context, uint32 N
 	}
 }
 
+template <typename ArgFunction, typename StoreFunction, typename NamedArgFunction, typename NamedStoreFunction>
+AUTORTFM_DISABLE static void CopyArguments(
+	FAllocationContext Context,
+	uint32 NumParams,
+	uint32 NumNamedParams,
+	uint32 NumArgs,
+	FNamedParam* NamedParams,
+	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	ArgFunction GetArg,
+	StoreFunction StoreArg,
+	NamedArgFunction GetNamedArg,
+	NamedStoreFunction StoreNamedArg)
+{
+	CopyPositionalArguments(Context, NumParams, NumArgs, GetArg, StoreArg);
+	CopyNamedArguments(Context, NumNamedParams, NamedParams, NamedArgs, GetNamedArg, StoreNamedArg);
+}
+
+template <typename ReturnSlotType>
+AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
+	FRunningContext Context,
+	FOp* CallerPC,
+	VFrame* CallerFrame,
+	ReturnSlotType ReturnSlot,
+	VProcedure& Procedure,
+	VValue Self,
+	VScope* Scope)
+{
+	VFrame& Frame = VFrame::New(Context, CallerPC, CallerFrame, ReturnSlot, Procedure);
+
+	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
+
+	Frame.Registers[FRegisterIndex::SELF].Set(Context, Self);
+	Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Scope ? VValue(*Scope) : VValue(GlobalFalse()));
+
+	return Frame;
+}
+
+template <typename ReturnSlotType, typename ArgFunction>
+AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
+	FRunningContext Context,
+	FOp* CallerPC,
+	VFrame* CallerFrame,
+	ReturnSlotType ReturnSlot,
+	VProcedure& Procedure,
+	VValue Self,
+	VScope* Scope,
+	ArgFunction GetArg)
+{
+	VFrame& Frame = MakeFrameForCallee(Context, CallerPC, CallerFrame, ReturnSlot, Procedure, Self, Scope);
+
+	CopyPositionalArguments(
+		Context, Procedure.NumPositionalParameters,
+		GetArg,
+		[&](uint32 Param, VValue Value) {
+			Frame.Registers[FRegisterIndex::PARAMETER_START + Param].Set(Context, Value);
+		});
+
+	return Frame;
+}
+
 template <typename ReturnSlotType, typename ArgFunction, typename NamedArgFunction>
 AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	FRunningContext Context,
@@ -316,14 +399,9 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	ArgFunction GetArg,
 	NamedArgFunction GetNamedArg)
 {
-	VFrame& Frame = VFrame::New(Context, CallerPC, CallerFrame, ReturnSlot, Procedure);
+	VFrame& Frame = MakeFrameForCallee(Context, CallerPC, CallerFrame, ReturnSlot, Procedure, Self, Scope);
 
-	check(FRegisterIndex::PARAMETER_START + Procedure.NumPositionalParameters + Procedure.NumNamedParameters <= Procedure.NumRegisters);
-
-	Frame.Registers[FRegisterIndex::SELF].Set(Context, Self);
-	Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Scope ? VValue(*Scope) : VValue(GlobalFalse()));
-
-	UnboxArguments(
+	CopyArguments(
 		Context, Procedure.NumPositionalParameters, Procedure.NumNamedParameters, NumArgs, Procedure.GetNamedParamsBegin(), NamedArgs,
 		GetArg,
 		[&](uint32 Param, VValue Value) {
@@ -2247,12 +2325,10 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		VFunction::Args Args;
 		Args.AddUninitialized(NativeFunction->NumPositionalParameters);
-		UnboxArguments(
-			Context, NativeFunction->NumPositionalParameters, 0, Arguments.Num(), nullptr, nullptr,
+		CopyPositionalArguments(
+			Context, NativeFunction->NumPositionalParameters, Arguments.Num(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
-			[&](uint32 Param, VValue Value) { Args[Param] = Value; },
-			[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); },
-			[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
+			[&](uint32 Param, VValue Value) { Args[Param] = Value; });
 
 		VValue OpEffectToken = IncomingEffectToken;
 
@@ -4991,18 +5067,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 		DEF(Op.Dest, *Task);
 
-		VFrame& Frame = VFrame::New(Context, nullptr, nullptr, VValue{}, *Callee.Procedure);
-		Frame.Registers[FRegisterIndex::SELF].Set(Context, Callee.Self.Get());
-		Frame.Registers[FRegisterIndex::SCOPE].Set(Context, Callee.ParentScope ? VValue(*Callee.ParentScope) : VValue(GlobalFalse()));
-		for (auto First = Arguments.begin(), I = First, Last = Arguments.end(); I != Last; ++I)
-		{
-			Frame.Registers[FRegisterIndex::PARAMETER_START + (I - First)].Set(Context, GetOperand(*I));
-		}
-		auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
-			State = FExecutionState(PC, Frame);
-			NextPC = PC;
-		};
-		UpdateExecutionState(Callee.Procedure->GetOpsBegin(), &Frame);
+		VProcedure& Procedure = *Callee.Procedure;
+		VFrame& Frame = MakeFrameForCallee(
+			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Get(), Callee.ParentScope.Get(),
+			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); });
+		UPDATE_EXECUTION_STATE(Callee.Procedure->GetOpsBegin(), &Frame);
 	}
 	END_OP_CASE(CallTask)
 

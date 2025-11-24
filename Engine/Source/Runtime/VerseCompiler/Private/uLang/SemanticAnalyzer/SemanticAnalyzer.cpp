@@ -16453,7 +16453,11 @@ private:
 
         TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, CoPrimitiveExpr);
 
-        SExprCtx BodyExprCtx = ExprCtx.With(ExprCtx.AllowedEffects | EffectSets::Suspends).WithResultIsSpawned(nullptr);
+        // `WithResultIsSpawned` allows `suspends` effect if the body is an
+        // invocation, but not generally `suspends` effect.  `branch` analysis
+        // passes `ExprCtx` with `suspends` allowed effect, while `spawn`
+        // analysis only allows general `suspends` effect in the new VM.
+        SExprCtx BodyExprCtx = ExprCtx.With(ExprCtx.AllowedEffects & ~EffectSets::Decides).WithResultIsSpawned(nullptr);
 
         CExprMacroCall::CClause& BodyClause = MacroCallAst.Clauses()[0];
         if (BodyClause.Exprs().Num() == 0)
@@ -16462,12 +16466,6 @@ private:
         }
         else if (BodyClause.Exprs().Num() == 1)
         {
-            // Analyze the subexpression, in a local scope.
-            TSRef<CControlScope> Scope(_Context._Scope->CreateNestedControlScope());
-            TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope,
-                VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion)
-                ? Scope
-                : _Context._Scope);
             TSRef<CExpressionBase> ExprAst = Move(BodyClause.Exprs()[0]);
             if (TSPtr<CExpressionBase> NewExprAst = AnalyzeExpressionAst(ExprAst, BodyExprCtx))
             {
@@ -16909,93 +16907,68 @@ private:
         {
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
-        TSRef<CExprSpawn> SpawnExpr = TSRef<CExprSpawn>::New();
-        TGuardValue<const CExpressionBase*> BreakableGuard(_Context._Breakable, SpawnExpr.Get());
-
-        const int32_t NumValues = MacroCallAst.Clauses()[0].Exprs().Num();
-
         SEffectSet RequiredEffects = EffectSets::Transacts & ~EffectSets::Dictates;
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
             RequiredEffects |= EffectSets::NoRollback;
         }
         RequireEffects(MacroCallAst, RequiredEffects, ExprCtx.AllowedEffects, "'spawn' macro");
-
-        // Allow the transacts/no_rollback effects in the body.
-        SEffectSet BodyAllowedEffects = EffectSets::Transacts | EffectSets::NoRollback;
-        if (!ExprCtx.AllowedEffects[EEffect::dictates])
+        TSRef<CExprSpawn> ResultAst = TSRef<CExprSpawn>::New();
+        CScope* Scope;
+        if (VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion))
         {
-            BodyAllowedEffects &= ~EffectSets::Dictates;
+            CCaptureControlScope* CaptureControlScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
+            ResultAst->_Scope = CaptureControlScope;
+            Scope = CaptureControlScope;
         }
-
-        const CTypeBase* ExprResultType = nullptr;
-        if (NumValues >= 1)
+        else
         {
-            if (NumValues > 1)
+            Scope = _Context._Scope;
+        }
+        TGuardValue<CScope*> ScopeGuard(_Context._Scope, Scope);
+        SExprCtx ExprExprCtx = ExprCtx;
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        {
+            TArray<TSRef<CExpressionBase>>& Exprs = MacroCallAst.Clauses()[0].Exprs();
+            if (Exprs.Num() > 1)
             {
                 // Non-fatal error.
                 AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
                     "Too many arguments. `spawn` will ignore everything except the first argument.");
+                Exprs = {Exprs[0]};
             }
-
-            // Analyze the subexpression, in a local scope.
-            CScope* Scope;
-            if (VerseFN::UploadedAtFNVersion::ConcurrencyAddScope(_Context._Package->_UploadedAtFNVersion))
-            {
-                CCaptureControlScope* CaptureControlScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
-                SpawnExpr->_Scope = CaptureControlScope;
-                Scope = CaptureControlScope;
-            }
-            else
-            {
-                Scope = _Context._Scope;
-            }
-            TGuardValue<CScope*> ScopeGuard(_Context._Scope, Scope);
-
-            SpawnExpr->SetExpr(Move(MacroCallAst.Clauses()[0].Exprs()[0]));
-            if (TSPtr<CExpressionBase> NewSpawnArgAst = AnalyzeExpressionAst(SpawnExpr->Expr().AsRef(), SExprCtx::Default().With(BodyAllowedEffects).WithResultIsSpawned(nullptr)))
-            {
-                SpawnExpr->SetExpr(Move(NewSpawnArgAst));
-            }
-            const CExpressionBase& AsyncCallAst = *SpawnExpr->Expr();
-
-            // @TODO: SOL-1423, DetermineInvokeTime() re-traverses the expression tree, which could add up time wise 
-            //        (approaching on n^2) -- there should be a better way to check this on the initial ProcessExpression()
-            if (!SemanticTypeUtils::IsUnknownType(AsyncCallAst.GetResultType(*_Program)))
-            {
-                if (AsyncCallAst.DetermineInvokeTime(*_Program) != EInvokeTime::Async)
-                {
-                    AppendGlitch(AsyncCallAst, EDiagnostic::ErrSemantic_ExpectedAsyncExprs,
-                        "Non-async argument. `spawn` expects an async argument (currently must be a single coroutine call) to run concurrently.");
-                }
-                // @TODO: SOL-1108, currently the backend only accepts direct coroutine calls as `spawn{}` arguments.
-                //        Even though this is not a limitation of the semantic analysis here, we're emitting an error so 
-                //        that it can be communicated through language services (error underlining, etc.)
-                else if (AsyncCallAst.GetNodeType() != EAstNodeType::Invoke_Invocation)
-                {
-                    AppendGlitch(AsyncCallAst, EDiagnostic::ErrSemantic_Unimplemented,
-                        "Non-Coroutine argument. Currently, `spawn` expects a single coroutine call as an argument.");
-                }
-            }
-
-            ExprResultType = SpawnExpr->Expr()->GetResultType(*_Program);
         }
         else
         {
-            AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_UnexpectedNumberOfArguments,
-                "Missing argument. `spawn` requires an async argument.");
+            ExprExprCtx = ExprExprCtx.With(ExprExprCtx.AllowedEffects | EEffect::suspends);
+        }
+        AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprExprCtx);
+        const CExpressionBase* Expr = ResultAst->Expr().Get();
+        if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
+        {
+            if (Expr && Expr->GetNodeType() != EAstNodeType::Invoke_Invocation)
+            {
+                AppendGlitch(*Expr, EDiagnostic::ErrSemantic_Unimplemented,
+                    "Non-Coroutine argument. Currently, `spawn` expects a single coroutine call as an argument.");
+            }
+        }
+        const CTypeBase* ExprResultType;
+        if (Expr)
+        {
+            ExprResultType = Expr->GetResultType(*_Program);
+        }
+        else
+        {
             ExprResultType = _Program->GetDefaultUnknownType();
         }
-
         const CTypeBase* ResultType = _Program->InstantiateTaskType(ExprResultType);
         if (!ResultType)
         {
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_AsyncRequiresTaskClass);
             ResultType = _Program->GetDefaultUnknownType();
         }
-        SpawnExpr->SetResultType(ResultType);
-
-        return ReplaceMapping(MacroCallAst, Move(SpawnExpr));
+        ResultAst->SetResultType(ResultType);
+        return ReplaceMapping(MacroCallAst, Move(ResultAst));
     }
 
 
@@ -17409,7 +17382,7 @@ private:
         {
             AppendGlitch(MacroCallAst, EDiagnostic::ErrSemantic_ExpectedCoroutine);
         }
-        AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprCtx);
+        AnalyzeConcurrentExpr(MacroCallAst, ResultAst, ExprCtx.With(ExprCtx.AllowedEffects | EEffect::suspends));
         return ReplaceMapping(MacroCallAst, Move(ResultAst));
     }
 
