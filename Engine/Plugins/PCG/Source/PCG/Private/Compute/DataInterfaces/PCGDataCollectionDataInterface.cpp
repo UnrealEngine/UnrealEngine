@@ -467,6 +467,7 @@ void UPCGDataCollectionDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGDataCollectionDataInterfaceParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, DataCollectionBuffer)
+	SHADER_PARAMETER(uint32, BufferSizeBytes)
 	SHADER_PARAMETER(uint32, ElementCountMultiplier)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, GraphToBufferAttributeId)
 	SHADER_PARAMETER(int32, FirstRemappedAttributeId)
@@ -725,6 +726,7 @@ void FPCGDataCollectionDataProviderProxy::GatherDispatchData(FDispatchData const
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 		Parameters.DataCollectionBuffer = BufferUAV;
+		Parameters.BufferSizeBytes = static_cast<uint32>(SizeBytes);
 		Parameters.ElementCountMultiplier = ElementCountMultiplier;
 		Parameters.GraphToBufferAttributeId = AttributeIdRemapSRV;
 		Parameters.FirstRemappedAttributeId = FirstRemappedAttributeId;
