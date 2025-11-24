@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Chaos/Core.h"
+#include "Chaos/AABB.h"
 #include "Chaos/ChaosLogUtil.h"
 #include "Chaos/LowLevelTest/ChaosTestCatch2.h"
 
@@ -43,5 +44,11 @@ namespace Catch
 	struct StringMaker<FVector3f>
 	{
 		static std::string convert(FVector3f const& Value) { return StringMaker<Chaos::FVec3f>::convert(Chaos::FVec3f(Value)); }
+	};
+
+	template<typename T, int d>
+	struct StringMaker<Chaos::TAABB<T, d>>
+	{
+		static std::string convert(Chaos::TAABB<T, d> const& Value) { return StringMaker<FString>::convert(Value.ToString()); }
 	};
 }
