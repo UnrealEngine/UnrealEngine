@@ -2,14 +2,75 @@
 
 #include "IREEUtils.h"
 
+#include "Containers/UnrealString.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "IREEUtilsLog.h"
+#include "Logging/LogVerbosity.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 
 namespace UE::IREEUtils
 {
+
+#if PLATFORM_MAC
+namespace Private {
+
+TOptional<FString> GetMacSdkPath()
+{
+	static TOptional<FString> Cached = []() -> TOptional<FString>
+	{
+		// Runs /usr/bin/xcrun --sdk macosx --show-sdk-path and captures stdout
+		FString Output, Error;
+		int32 ReturnCode = -1;
+		const bool bLaunched = FPlatformProcess::ExecProcess(TEXT("/usr/bin/xcrun"), TEXT("--sdk macosx --show-sdk-path"), &ReturnCode, &Output, &Error);
+
+		Output.TrimStartAndEndInline();
+
+		if (bLaunched && ReturnCode == 0 && !Output.IsEmpty() && IFileManager::Get().DirectoryExists(*Output))
+		{
+			UE_LOG(LogIREEUtils, Log, TEXT("Found macOS SDK at %s"), *Output);
+			
+			return Output;
+		}
+
+		if (!Output.IsEmpty())
+		{
+			UE_LOG(LogIREEUtils, Warning, TEXT("xcrun output: %s"), *Output);
+		}
+		UE_LOG(LogIREEUtils, Warning, TEXT("Failed to get macOS SDK path (launched = %d, code = %d). Error: %s"), (bLaunched ? 1 : 0), ReturnCode, *Error);
+
+		return {};
+	}();
+
+	return Cached;
+}
+
+} // namepsace Private		
+#endif // PLATFORM_MAC
+
+bool ResolveSdkPaths(FString& String)
+{
+#if PLATFORM_MAC
+
+	const TOptional<FString> MacSdkPath = Private::GetMacSdkPath();
+
+	if (MacSdkPath.IsSet())
+	{
+		String.ReplaceInline(*FString("${MAC_SDK_ROOT}"), *MacSdkPath.GetValue());
+	}
+	else
+	{
+		if (String.Contains(*FString("${MAC_SDK_ROOT}")))
+		{
+			return false;
+		}
+	}
+#endif // PLATFORM_MAC	
+	return true;
+}
 
 bool ResolveEnvironmentVariables(FString& String)
 {

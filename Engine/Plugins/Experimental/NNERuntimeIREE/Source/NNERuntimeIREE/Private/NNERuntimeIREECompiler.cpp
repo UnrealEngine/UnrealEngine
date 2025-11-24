@@ -234,6 +234,12 @@ namespace UE::NNERuntimeIREE
 					bResult = false;
 					continue;
 				}
+				if (!IREEUtils::ResolveSdkPaths(CompilerArguments))
+				{
+					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].CompilerArguments);
+					bResult = false;
+					continue;
+				}
 				CompilerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
@@ -256,6 +262,12 @@ namespace UE::NNERuntimeIREE
 				if (!IREEUtils::ResolveEnvironmentVariables(LinkerArguments))
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].LinkerArguments);
+					bResult = false;
+					continue;
+				}
+				if (!IREEUtils::ResolveSdkPaths(LinkerArguments))
+				{
+					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].LinkerArguments);
 					bResult = false;
 					continue;
 				}

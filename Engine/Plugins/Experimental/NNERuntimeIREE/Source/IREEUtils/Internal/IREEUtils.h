@@ -7,6 +7,8 @@
 namespace UE::IREEUtils
 {
 
+IREEUTILS_API bool ResolveSdkPaths(FString& String);
+
 IREEUTILS_API bool ResolveEnvironmentVariables(FString& String);
 
 IREEUTILS_API void RunCommand(const FString& Command, const FString& Arguments, const FString& WorkingDir, const FString& LogFilePath = FString());
