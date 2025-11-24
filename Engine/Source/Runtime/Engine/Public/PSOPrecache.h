@@ -49,6 +49,10 @@ struct FPSOPrecacheParams
 		bAnyMaterialHasWorldPositionOffset = false;
 		StencilWriteMask = (uint8)EStencilMask::SM_Default;
 		BasePassPixelFormat = (uint16)PF_Unknown;
+		bHasWPODistance = false;
+		bHasPixelDistance = false;
+		bIgnoreMaskMaterial = false;
+
 		Unused = 0;
 	}
 
@@ -133,7 +137,11 @@ struct FPSOPrecacheParams
 
 			uint64 BasePassPixelFormat : 16;
 
-			uint64 Unused : 18;
+			uint64 bHasWPODistance : 1;
+			uint64 bHasPixelDistance : 1;
+			uint64 bIgnoreMaskMaterial : 1;
+
+			uint64 Unused : 15;
 		};
 		uint64 Data;
 	};
