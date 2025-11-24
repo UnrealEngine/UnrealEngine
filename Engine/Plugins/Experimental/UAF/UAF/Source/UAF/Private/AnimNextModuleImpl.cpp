@@ -27,6 +27,7 @@
 #include "Variables/AnimNextSoftFunctionPtr.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
+#include "CrashReporter/CrashReporterHandler.h"
 #include "Factory/SystemFactory.h"
 #include "Features/IModularFeatures.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
@@ -46,6 +47,10 @@ namespace UE::UAF
 	void FAnimNextModuleImpl::StartupModule()
 	{
 		GetMutableDefault<UAnimNextConfig>()->LoadConfig();
+		
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		FCrashReporterHandler::Register();
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 
 		FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
@@ -140,6 +145,10 @@ namespace UE::UAF
 		FDataRegistry::Destroy();
 		FSystemFactory::Destroy();
 		FSystemReference::Destroy();
+		
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		FCrashReporterHandler::Unregister();
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 	}
 }
 

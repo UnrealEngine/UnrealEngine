@@ -6,6 +6,7 @@
 #include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
+#include "CrashReporter/CrashReporterHandler.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
@@ -35,17 +36,20 @@ namespace UE::UAF
 
 void FModuleEventTickFunction::Initialize(float InDeltaTime)
 {
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Initialize);
 	ModuleInstance->RunScriptEvent(InitializeEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
 {
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), ExecuteBindings_WT);
 	ModuleInstance->RunScriptEvent(ExecuteBindings_WTEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::EndTick(float DeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EndTick, FColor::Orange);
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), EndTick);
 
 	// Give module a chance to finish up processing
 	ModuleInstance->EndExecution(DeltaTime);
@@ -121,6 +125,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	LLM_SCOPE_BYNAME(TEXT("UAF"));
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), ExecuteTick);
 	
 	check(PostExecuteGameThreadTaskList.IsEmpty());	// Should always be empty since we move it to the game thread task
 
@@ -182,6 +187,7 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 void FModuleEventTickFunction::Run(float InDeltaTime)
 {
 	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
+	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Run);
 	
 	while (!PreExecuteTasks.IsEmpty())
 	{

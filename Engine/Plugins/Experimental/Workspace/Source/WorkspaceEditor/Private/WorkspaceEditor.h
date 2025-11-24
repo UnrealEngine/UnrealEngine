@@ -150,6 +150,10 @@ private:
 	bool AreAssetEntriesModified() const;
 
 	bool IsViewportPinned() const;
+		
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	void OnProvideAdditionalCrashContext(FCrashContextExtendedWriter& CrashContextExtendedWriter) const;
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** The asset being edited */
 	TObjectPtr<UWorkspace> Workspace = nullptr;

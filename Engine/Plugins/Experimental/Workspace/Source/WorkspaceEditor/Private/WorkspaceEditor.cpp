@@ -40,6 +40,9 @@
 namespace UE::Workspace
 {
 
+static bool GOutputWorkspaceStateToCrashContext = false;
+static FAutoConsoleVariableRef GOutputWorkspaceStateToCrashContextVar(TEXT("Workspace.OutputWorkspaceStateToCrashContext"), GOutputWorkspaceStateToCrashContext, TEXT("When enabled will output the state of all workspace editor instances to the crash context"));
+
 FWorkspaceEditorSelectionScope::FWorkspaceEditorSelectionScope(const TSharedPtr< IWorkspaceEditor>& InWorkspaceEditor) : WeakWorkspaceEditor(InWorkspaceEditor)
 {
 	const TSharedPtr<FWorkspaceEditor> SharedWorkspaceEditor = StaticCastSharedPtr<FWorkspaceEditor>(InWorkspaceEditor);
@@ -235,6 +238,13 @@ void FWorkspaceEditor::CreateWidgets()
 
 void FWorkspaceEditor::PostInitAssetEditor()
 {
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	if (GOutputWorkspaceStateToCrashContext)
+	{
+		FGenericCrashContext::OnAdditionalCrashContextDelegate().AddSP(this, &FWorkspaceEditor::OnProvideAdditionalCrashContext);
+	}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
+
 	if (UContextObjectStore* ContextObjectStore = GetEditorModeManager().GetInteractiveToolsContext()->ContextObjectStore)
 	{
 		UAssetEditorToolkitMenuContext* AssetEditorContext = ContextObjectStore->FindContext<UAssetEditorToolkitMenuContext>();
@@ -1069,6 +1079,49 @@ bool FWorkspaceEditor::IsViewportPinned() const
 {
 	return ViewportPinnedAssetPath.IsValid();
 }
+
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+void FWorkspaceEditor::OnProvideAdditionalCrashContext(FCrashContextExtendedWriter& CrashContextExtendedWriter) const
+{
+	thread_local TStringBuilder<1024> Builder;  
+	{
+		// Workspace asset
+		Builder.Append(GetNameSafe(Workspace));
+		Builder << TEXT('\n');
+
+		// Workspace asset
+		if (Workspace)
+		{
+			Builder << TEXT("Root Asset: ");
+			const UObject* RootAsset = Workspace->GetRootAsset();
+			Builder.Append(GetNameSafe(RootAsset));
+			Builder << TEXT("\nLoaded Assets:\n");
+
+			TArray<TObjectPtr<UObject>> LoadedWorkspaceAssets;
+			Workspace->GetAssets(LoadedWorkspaceAssets);
+			for (const TObjectPtr<UObject>& Asset : LoadedWorkspaceAssets)
+			{
+				Builder << TEXT("\t+ ");
+				Builder.Append(GetNameSafe(RootAsset));
+				Builder << TEXT('\n');
+			}
+		}
+
+		const FWorkspaceDocument& CurrentDocument = GetFocusedWorkspaceDocument();
+		if (CurrentDocument.Export.GetIdentifier() != NAME_None)
+		{
+			Builder << TEXT("Focussed Document:\n");
+			Builder << TEXT("\tExport Path: ");
+			Builder.Append(CurrentDocument.Export.GetFullPath());
+			Builder << TEXT("\tObject: ");
+			Builder.Append(CurrentDocument.Object ? CurrentDocument.Object->GetPathName() : TEXT("None"));
+			Builder << TEXT('\n');
+		}
+	}
+	
+	CrashContextExtendedWriter.AddString(*GetEditorName().ToString(), Builder.ToString());
+}
+#endif // WITH_ADDITIONAL_CRASH_CONTEXTS
 
 void FWorkspaceEditor::FindInContentBrowser_Execute()
 {

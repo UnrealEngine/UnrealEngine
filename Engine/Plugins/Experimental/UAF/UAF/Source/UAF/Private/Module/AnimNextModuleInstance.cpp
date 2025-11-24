@@ -12,6 +12,7 @@
 #include "SceneInterface.h"
 #include "Script/UAFScriptComponent.h"
 #include "Algo/TopologicalSort.h"
+#include "CrashReporter/CrashReporterHandler.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
 #include "Logging/StructuredLog.h"
@@ -434,6 +435,8 @@ const UAnimNextModule* FAnimNextModuleInstance::GetSystem() const
 void FAnimNextModuleInstance::OnCompileJobFinished()
 {
 	using namespace UE::UAF;
+	
+	UAF_CRASH_REPORTER_SCOPE(Object, GetSystem(), OnCompileJobFinished);
 
 	FGuardValue_Bitfield(bIsRecreatingOnCompile, true);
 
