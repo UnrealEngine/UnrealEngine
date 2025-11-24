@@ -20,7 +20,7 @@ namespace ViewportLayoutThreePanesDefs
 TSharedRef<SWidget> FEditorViewportLayoutThreePanes::MakeViewportLayout(TSharedPtr<FAssetEditorViewportLayout> InParentLayout, const FString& LayoutString)
 {
 	FEngineShowFlags OrthoShowFlags(ESFIM_Editor);	
-	ApplyViewMode(VMI_BrushWireframe, false, OrthoShowFlags);
+	ApplyViewMode(VMI_Unlit, false, OrthoShowFlags);
 
 	FEngineShowFlags PerspectiveShowFlags(ESFIM_Editor);	
 	ApplyViewMode(VMI_Lit, true, PerspectiveShowFlags);

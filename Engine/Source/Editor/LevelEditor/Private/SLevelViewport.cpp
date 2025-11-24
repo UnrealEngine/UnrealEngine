@@ -316,7 +316,7 @@ void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewp
 	FLevelEditorViewportInstanceSettings ViewportInstanceSettings;
 	ViewportInstanceSettings.ViewportType = InConstructionArguments.ViewportType;
 	ViewportInstanceSettings.PerspViewModeIndex = VMI_Lit;
-	ViewportInstanceSettings.OrthoViewModeIndex = VMI_BrushWireframe;
+	ViewportInstanceSettings.OrthoViewModeIndex = VMI_Unlit;
 	ViewportInstanceSettings.bIsRealtime = InConstructionArguments.bRealtime;
 	ConstructLevelEditorViewportClient(ViewportInstanceSettings);
 
@@ -3141,8 +3141,8 @@ FLevelEditorViewportInstanceSettings SLevelViewport::LoadLegacyConfigFromIni(con
 
 	if(!GConfig->GetInt(*IniSection, *(InConfigKey+TEXT(".OrthoViewModeIndex")), (int32&)ViewportInstanceSettings.OrthoViewModeIndex, GEditorPerProjectIni))
 	{
-		// Default to Brush Wireframe for an orthographic viewport
-		ViewportInstanceSettings.OrthoViewModeIndex = (ViewportInstanceSettings.ViewportType != LVT_Perspective && LegacyViewModeIndex != VMI_Unknown) ? LegacyViewModeIndex : VMI_BrushWireframe;
+		// Default to Unlit for an orthographic viewport
+		ViewportInstanceSettings.OrthoViewModeIndex = (ViewportInstanceSettings.ViewportType != LVT_Perspective && LegacyViewModeIndex != VMI_Unknown) ? LegacyViewModeIndex : VMI_Unlit;
 	}
 
 	{

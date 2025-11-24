@@ -1448,71 +1448,75 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 			FMatrix::FReal ZScale = 0.5f / UE_OLD_WORLD_MAX;
 			FMatrix::FReal ZOffset = UE_OLD_WORLD_MAX;
 			
-			if (SupportsManualOrthographicDepthControl())
+			//Only lit mode render passes require the restricted depth, so wireframe and unlit can just use the standard path
+			if (!(ViewFamily->EngineShowFlags.Wireframe || ViewFamily->EngineShowFlags.UnlitViewmode))
 			{
-				FMinimalViewInfo CalculatePlanesViewInfo;
-				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-				CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-				CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+				if (SupportsManualOrthographicDepthControl())
+				{
+					FMinimalViewInfo CalculatePlanesViewInfo;
+					CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+					CalculatePlanesViewInfo.AspectRatio = AspectRatio;
+					CalculatePlanesViewInfo.bConstrainAspectRatio = false;
 
-				CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;				
-				CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-				CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-				CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-				CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-				CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
-				CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
-				CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
+					CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
+					CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
+					CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
+					CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
+					CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
+					CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
+					CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
+					CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
 
-				SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
-				
-				if (OrthographicNearPlane.IsSet())
-				{
-					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
-				}
-				else if (!ViewFamily->EngineShowFlags.Wireframe)
-				{
-					CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
-				}
-				
-				if (OrthographicFarPlane.IsSet())
-				{
-					CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
-				}
-				else if (!ViewFamily->EngineShowFlags.Wireframe)
-				{
-					CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
-				}
-				
-				ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
-				const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
-				if (Denominator > 0.0f)
-				{
-					ZScale = 1.0f / Denominator;
-					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
-				}
-			}
-			else if(!ViewFamily->EngineShowFlags.Wireframe)
-			{
-				FMinimalViewInfo CalculatePlanesViewInfo;
-				CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-				CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-				CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+					SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
 
-				CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;				
-				CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-				CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-				CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-				CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-				CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = true;
-				CalculatePlanesViewInfo.OrthoNearClipPlane = OrthoWidth * -CVarOrthoEditorDebugClipPlaneScale.GetValueOnAnyThread();
-				CalculatePlanesViewInfo.OrthoFarClipPlane = FarPlane - NearPlane + CalculatePlanesViewInfo.OrthoNearClipPlane;
+					if (OrthographicNearPlane.IsSet())
+					{
+						CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
+					}
+					else if (!ViewFamily->EngineShowFlags.Wireframe)
+					{
+						CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
+					}
 
-				CalculatePlanesViewInfo.AutoCalculateOrthoPlanes(ViewInitOptions);
-				if(ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo))
+					if (OrthographicFarPlane.IsSet())
+					{
+						CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
+					}
+					else if (!ViewFamily->EngineShowFlags.Wireframe)
+					{
+						CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
+					}
+
+					ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
+					const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
+					if (Denominator > 0.0f)
+					{
+						ZScale = 1.0f / Denominator;
+						ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+					}
+				}
+				else
 				{
-					ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
-					ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+					FMinimalViewInfo CalculatePlanesViewInfo;
+					CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+					CalculatePlanesViewInfo.AspectRatio = AspectRatio;
+					CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+
+					CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
+					CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
+					CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
+					CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
+					CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
+					CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = true;
+					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthoWidth * -CVarOrthoEditorDebugClipPlaneScale.GetValueOnAnyThread();
+					CalculatePlanesViewInfo.OrthoFarClipPlane = FarPlane - NearPlane + CalculatePlanesViewInfo.OrthoNearClipPlane;
+
+					CalculatePlanesViewInfo.AutoCalculateOrthoPlanes(ViewInitOptions);
+					if (ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo))
+					{
+						ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
+						ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
+					}
 				}
 			}
 			

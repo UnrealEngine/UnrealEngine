@@ -107,7 +107,7 @@ struct FLevelEditorViewportInstanceSettings
 	FLevelEditorViewportInstanceSettings()
 		: ViewportType(LVT_Perspective)
 		, PerspViewModeIndex(VMI_Lit)
-		, OrthoViewModeIndex(VMI_BrushWireframe)
+		, OrthoViewModeIndex(VMI_Unlit)
 		, EditorShowFlagsString()
 		, GameShowFlagsString()
 		, BufferVisualizationMode()
