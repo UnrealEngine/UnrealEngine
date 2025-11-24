@@ -12,9 +12,6 @@
 #include <carbon/common/Log.h>
 #include <carbon/utils/TaskThreadPool.h>
 #include <carbon/utils/Timer.h>
-#include "carbon/utils/StringUtils.h"
-
-#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 #include <filesystem>
 #include <mutex>
@@ -68,43 +65,40 @@ bool LoadSkinningModelBinary(const std::string& filename,
     {
         CARBON_CRITICAL("Missing file {}. Check your database.", filename);
     }
-
     skinningModel.clear();
     regionsIncluded.clear();
 
-    auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(filename);
+    auto pFile = OpenUtf8File(filename, "rb");
+    if (pFile)
+    {
+        int readNumOfRegions = 0;
+        size_t itemsRead = fread(&readNumOfRegions, sizeof(readNumOfRegions), 1, pFile);
+        if (itemsRead == 0)
+        {
+            return false;
+        }
 
-    if (!ModelData)
+        bool fileRead = true;
+        for (int r = 0; r < readNumOfRegions; r++)
+        {
+            SkinningRegionData regionData;
+            fileRead &= io::FromBinaryFile(pFile, regionData.name);
+            fileRead &= io::FromBinaryFile(pFile, regionData.mean);
+            fileRead &= io::FromBinaryFile(pFile, regionData.modes);
+            fileRead &= io::FromBinaryFile(pFile, regionData.weights);
+            fileRead &= io::FromBinaryFile(pFile, regionData.combinedVertexMapping);
+            fileRead &= io::FromBinaryFile(pFile, regionData.jointsMapping);
+
+            skinningModel[regionData.name] = regionData;
+            regionsIncluded.push_back(regionData.name);
+        }
+
+        return fileRead;
+    }
+    else
     {
         return false;
     }
-
-    ModelData->open();
-
-    int readNumOfRegions = 0;
-    if (!io::FromBinaryFile(ModelData.get(), readNumOfRegions))
-    {
-        return false;
-    }
-
-    bool success = true;
-    for (int r = 0; r < readNumOfRegions; r++)
-    {
-        SkinningRegionData regionData;
-        success &= io::FromBinaryFile(ModelData.get(), regionData.name);
-        success &= io::FromBinaryFile(ModelData.get(), regionData.mean);
-        success &= io::FromBinaryFile(ModelData.get(), regionData.modes);
-        success &= io::FromBinaryFile(ModelData.get(), regionData.weights);
-        success &= io::FromBinaryFile(ModelData.get(), regionData.combinedVertexMapping);
-        success &= io::FromBinaryFile(ModelData.get(), regionData.jointsMapping);
-
-        skinningModel[regionData.name] = regionData;
-        regionsIncluded.push_back(regionData.name);
-    }
-
-    ModelData.release();
-
-    return success;
 }
 
 bool LoadGeneCodeBinary(const std::string& filename,
@@ -333,8 +327,6 @@ bool ModelData::Load(const RigCalibrationDatabaseDescription& pcaDatabaseModelHa
                 }
             }));
     }
-
-    m->initializationFutures.Wait();
 
     if (loadBlendshapes)
     {

@@ -3,11 +3,7 @@
 #include <nrr/AssetGeneration.h>
 #include <rig/Rig.h>
 #include <dna/BinaryStreamReader.h>
-#include "carbon/utils/StringUtils.h"
 
-#include <trio/Stream.h>
-#include <terse/archives/binary/InputArchive.h>
-#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -657,47 +653,46 @@ bool AssetGeneration<T>::SaveModelBinary(const std::string& AssetGenerationModel
 template <class T>
 bool AssetGeneration<T>::LoadModelBinary(const std::string& AssetGenerationModelFile)
 {
-    auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(AssetGenerationModelFile);
-
-    if (!ModelData)
-    {
-        return false;
-    }
-
-    ModelData->open();
+    FILE* pFile = OpenUtf8File(AssetGenerationModelFile, "rb");
     bool bSuccess = true;
-    int32_t version = -1;
-    bSuccess &= io::FromBinaryFile(ModelData.get(), version);
-
-    if (bSuccess && version == 1)
+    if (pFile)
     {
-        bSuccess &= FromBinaryFile(ModelData.get(), m_config);
-        bSuccess &= FromBinaryFile(ModelData.get(), m_salivaWrapDeformer);
-        bSuccess &= FromBinaryFile(ModelData.get(), m_cartilageWrapDeformer);
-        bSuccess &= FromBinaryFile(ModelData.get(), m_eyelashesGenerator);
-        bSuccess &= FromBinaryFile(ModelData.get(), m_eyeEdgeGenerator);
-        bSuccess &= FromBinaryFile(ModelData.get(), m_eyeshellGenerator);
-        std::map<std::string, std::shared_ptr<Mesh<T>>> allMeshes;
-        bSuccess &= io::FromBinaryFile(ModelData.get(), allMeshes);
-        m_allMeshes.clear();
-        for (const auto& [key, value] : allMeshes)
+        int32_t version;
+        bSuccess &= io::FromBinaryFile(pFile, version);
+        if (bSuccess && version == 1)
         {
-            m_allMeshes[key] = std::static_pointer_cast<const Mesh<T>>(value);
-        }
+            bSuccess &= FromBinaryFile(pFile, m_config);
+            bSuccess &= FromBinaryFile(pFile, m_salivaWrapDeformer);
+            bSuccess &= FromBinaryFile(pFile, m_cartilageWrapDeformer);
+            bSuccess &= FromBinaryFile(pFile, m_eyelashesGenerator);
+            bSuccess &= FromBinaryFile(pFile, m_eyeEdgeGenerator);
+            bSuccess &= FromBinaryFile(pFile, m_eyeshellGenerator);
+            std::map<std::string, std::shared_ptr<Mesh<T>>> allMeshes;
+            bSuccess &= io::FromBinaryFile(pFile, allMeshes);
+            m_allMeshes.clear();
+            for (const auto& [key, value] : allMeshes)
+            {
+                m_allMeshes[key] = std::static_pointer_cast<const Mesh<T>>(value);
+            }
 
-        // set the meshes in the asset generation objects to those in m_allMeshes
-        m_salivaWrapDeformer.SetMeshes(m_allMeshes[m_config.m_salivaDriverMeshName], m_allMeshes[m_config.m_salivaMeshName]);
-        m_cartilageWrapDeformer.SetMeshes(m_allMeshes[m_config.m_cartilageDriverMeshName], m_allMeshes[m_config.m_cartilageMeshName]);
-        m_eyelashesGenerator.SetMeshes(m_allMeshes[m_config.m_eyelashesDriverMeshName], m_allMeshes[m_config.m_eyelashesMeshName]);
-        m_eyeEdgeGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeEdgeMeshName]);
-        m_eyeshellGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeshellMeshName]);
+            // set the meshes in the asset generation objects to those in m_allMeshes
+            m_salivaWrapDeformer.SetMeshes(m_allMeshes[m_config.m_salivaDriverMeshName], m_allMeshes[m_config.m_salivaMeshName]);
+            m_cartilageWrapDeformer.SetMeshes(m_allMeshes[m_config.m_cartilageDriverMeshName], m_allMeshes[m_config.m_cartilageMeshName]);
+            m_eyelashesGenerator.SetMeshes(m_allMeshes[m_config.m_eyelashesDriverMeshName], m_allMeshes[m_config.m_eyelashesMeshName]);
+            m_eyeEdgeGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeEdgeMeshName]);
+            m_eyeshellGenerator.SetMeshes(m_allMeshes[m_config.m_headMeshName], m_allMeshes[m_config.m_eyeLeftMeshName], m_allMeshes[m_config.m_eyeRightMeshName], m_allMeshes[m_config.m_eyeshellMeshName]);
+
+        }
+        else
+        {
+            bSuccess = false;
+        }
+        fclose(pFile);
     }
     else
     {
         bSuccess = false;
     }
-
-    ModelData.release();
 
     return bSuccess;
 }
@@ -774,40 +769,5 @@ template bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<float
 template bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<double>& config);
 
 
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, AssetGenerationConfiguration<T>& config)
-{
-    bool success = true;
-    int32_t version;
-    success &= io::FromBinaryFile(stream, version);
-    if (success && version == 1)
-    {
-        success &= io::FromBinaryFile(stream, config.m_archetypePath);
-        success &= io::FromBinaryFile(stream, config.m_salivaDriverMeshName);
-        success &= io::FromBinaryFile(stream, config.m_salivaMeshName);
-        success &= FromBinaryFile(stream, config.m_salivaWrapDeformerParams);
-        success &= io::FromBinaryFile(stream, config.m_cartilageDriverMeshName);
-        success &= io::FromBinaryFile(stream, config.m_cartilageMeshName);
-        success &= FromBinaryFile(stream, config.m_cartilageWrapDeformerParams);
-        success &= io::FromBinaryFile(stream, config.m_eyelashesDriverMeshName);
-        success &= io::FromBinaryFile(stream, config.m_eyelashesMeshName);
-        success &= FromBinaryFile(stream, config.m_eyelashesGeneratorParams);
-        success &= io::FromBinaryFile(stream, config.m_headMeshName);
-        success &= io::FromBinaryFile(stream, config.m_eyeLeftMeshName);
-        success &= io::FromBinaryFile(stream, config.m_eyeRightMeshName);
-        success &= io::FromBinaryFile(stream, config.m_eyeEdgeMeshName);
-        success &= io::FromBinaryFile(stream, config.m_eyeshellMeshName);
-        success &= FromBinaryFile(stream, config.m_eyeEdgeGeneratorParams);
-        success &= FromBinaryFile(stream, config.m_eyeshellGeneratorParams);
-    }
-    else
-    {
-        success = false;
-    }
-    return success;
-}
-
-template bool FromBinaryFile(trio::BoundedIOStream* stream, AssetGenerationConfiguration<float>& config);
-template bool FromBinaryFile(trio::BoundedIOStream* stream, AssetGenerationConfiguration<double>& config);
-
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
+

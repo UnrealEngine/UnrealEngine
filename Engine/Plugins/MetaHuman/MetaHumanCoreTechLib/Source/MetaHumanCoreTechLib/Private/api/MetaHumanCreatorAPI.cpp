@@ -40,6 +40,7 @@
 #include <filesystem>
 #include <map>
 #include <numeric>
+#include <memory>
 #include <mutex>
 #include <random>
 
@@ -50,8 +51,6 @@
 #include <trio/Stream.h>
 
 #include <nls/serialization/EigenSerialization.h>
-
-#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 using namespace TITAN_NAMESPACE;
 
@@ -196,7 +195,7 @@ namespace
         DmtGizmoData& dmtGizmoData,
         DmtLandmarkData& dmtLandmarkData)
     {
-        if (!FMetaHumanFileResourceLoader::ResourceExists(filename))
+        if (!std::filesystem::exists(Utf8Path(filename)))
         {
             LOG_ERROR("Failed to load mesh landmarks. File not existing on specified path.");
             return false;
@@ -206,8 +205,7 @@ namespace
         const std::string meshName = rigGeometry.GetMeshName(meshIndex);
 
         auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
-    	auto json = FMetaHumanFileResourceLoader::GetJsonElementForFile(filename);
-        meshLandmarks->DeserializeJson(json, rigGeometry.GetMesh(meshName), meshName);
+        meshLandmarks->Load(filename, rigGeometry.GetMesh(meshName), meshName);
 
         const auto landmarkIndicesSet = meshLandmarks->GetAllVertexIndices();
         const auto landmarksByName = meshLandmarks->LandmarksBarycentricCoordinates();
@@ -694,23 +692,23 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         dna::BinaryStreamReader* Impl = static_cast<dna::BinaryStreamReader*>(InDnaReader);
         TITAN_CHECK_OR_RETURN(Impl, nullptr, "dna archetype implementation is not valid");
         TITAN_CHECK_OR_RETURN(InMhcDataPath, nullptr, "model path is not valid");
-    	
-    	const std::string PCAModelDescriptionPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "uemhc_rig_calibration_data.json");
-    	const std::string PresetsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "presets.json");
-    	const std::string LandmarksPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "landmarks_config.json");
-    	const std::string SymmetryPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "symmetry.json");
-    	const std::string MasksPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "masks_face.json");
-    	const std::string FaceSurfaceJointsMappingPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "surface_joints_face.json");
-    	const std::string BodyJointsMappingPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "surface_joints_body.json");
-    	const std::string EyelashesVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "eyelashes_variants.binary");
-    	const std::string TeethVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "teeth_variants.binary");
-    	const std::string SpeciesVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "species_variants.binary");
-    	const std::string HFVariantsPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "hf_variants.binary");
-    	const std::string FaceLodGenerationConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "face_lod_generation.binary");
-    	const std::string VolumetricJointsConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "volumetric_joints.json");
-    	const std::string AssetGenerationConfigPath = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "asset_generation.binary");
-    	const std::string inputSkinningWeightsConfigJsonFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "skinningWeightsConfig.json");
-    	const std::string boundsConfigFilename = FMetaHumanFileResourceLoader::GetResolvedPathForFile(InMhcDataPath, "bounds_config.json");
+
+        const std::string PCAModelDescriptionPath = (std::filesystem::path(InMhcDataPath) / "uemhc_rig_calibration_data.json").string();
+        const std::string PresetsPath = (std::filesystem::path(InMhcDataPath) / "presets.json").string();
+        const std::string LandmarksPath = (std::filesystem::path(InMhcDataPath) / "landmarks_config.json").string();
+        const std::string SymmetryPath = (std::filesystem::path(InMhcDataPath) / "symmetry.json").string();
+        const std::string MasksPath = (std::filesystem::path(InMhcDataPath) / "masks_face.json").string();
+        const std::string FaceSurfaceJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_face.json").string();
+        const std::string BodyJointsMappingPath = (std::filesystem::path(InMhcDataPath) / "surface_joints_body.json").string();
+        const std::string EyelashesVariantsPath = (std::filesystem::path(InMhcDataPath) / "eyelashes_variants.binary").string();
+        const std::string TeethVariantsPath = (std::filesystem::path(InMhcDataPath) / "teeth_variants.binary").string();
+        const std::string SpeciesVariantsPath = (std::filesystem::path(InMhcDataPath) / "species_variants.binary").string();
+        const std::string HFVariantsPath = (std::filesystem::path(InMhcDataPath) / "hf_variants.binary").string();
+        const std::string FaceLodGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "face_lod_generation.binary").string();
+        const std::string VolumetricJointsConfigPath = (std::filesystem::path(InMhcDataPath) / "volumetric_joints.json").string();
+        const std::string AssetGenerationConfigPath = (std::filesystem::path(InMhcDataPath) / "asset_generation.binary").string();
+        const std::string inputSkinningWeightsConfigJsonFilename = (std::filesystem::path(InMhcDataPath) / "skinningWeightsConfig.json").string();
+        const std::string boundsConfigFilename = (std::filesystem::path(InMhcDataPath) / "bounds_config.json").string();
 
         std::shared_ptr<MetaHumanCreatorAPI> mhcApi(new MetaHumanCreatorAPI);
 
@@ -723,7 +721,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         mhcApi->m->rigCalibrationModelData = std::make_shared<ModelData>();
         mhcApi->m->lodGenerationData = nullptr;
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(PCAModelDescriptionPath))
+        if (std::filesystem::exists(Utf8Path(PCAModelDescriptionPath)))
         {
             RigCalibrationDatabaseDescription databaseDescriptionLoader;
             databaseDescriptionLoader.Load(PCAModelDescriptionPath);
@@ -777,12 +775,13 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         auto rigGeometry = std::make_shared<RigGeometry<float>>();
         TITAN_CHECK_OR_RETURN(rigGeometry->Init(Impl, true), nullptr, "cannot load rig geometry");
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(inputSkinningWeightsConfigJsonFilename))
+        if (std::filesystem::exists(Utf8Path(inputSkinningWeightsConfigJsonFilename)))
         {
             JsonElement skinningWeightsConfigJson;
             try
             {
-            	skinningWeightsConfigJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(inputSkinningWeightsConfigJsonFilename);
+                const std::string skinningWeightsConfigData = ReadFile(inputSkinningWeightsConfigJsonFilename);
+                skinningWeightsConfigJson = ReadJson(skinningWeightsConfigData);
             }
             catch (const std::exception& e)
             {
@@ -858,10 +857,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         const std::string faceMeshName = rigGeometry->GetMeshName(faceMeshIndex);
         mhcApi->m->faceArchetypeMesh = std::make_shared<Mesh<float>>(rigGeometry->GetMesh(faceMeshIndex));
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(MasksPath))
+        if (std::filesystem::exists(Utf8Path(MasksPath)))
         {
-        	const JsonElement vertexWeightsJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(MasksPath);
-        	mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(vertexWeightsJson, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
+            mhcApi->m->masks = VertexWeights<float>::LoadAllVertexWeights(MasksPath, rigGeometry->GetMesh(faceMeshIndex).NumVertices());
         }
         {
             auto it = mhcApi->m->masks.find(FaceFitMaskName);
@@ -871,20 +869,18 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(VolumetricJointsConfigPath) || FMetaHumanFileResourceLoader::ResourceExists(FaceSurfaceJointsMappingPath))
+        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)) || std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
         {
             mhcApi->m->bindPoseJointsCalculation = std::make_shared<BindPoseJointsCalculation>();
         }
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(VolumetricJointsConfigPath))
+        if (std::filesystem::exists(Utf8Path(VolumetricJointsConfigPath)))
         {
-        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(VolumetricJointsConfigPath);
-            mhcApi->m->bindPoseJointsCalculation->LoadVolumetricJointsJson(json);
+            mhcApi->m->bindPoseJointsCalculation->LoadVolumetricConfig(VolumetricJointsConfigPath);
         }
-        if (FMetaHumanFileResourceLoader::ResourceExists(FaceSurfaceJointsMappingPath))
+        if (std::filesystem::exists(Utf8Path(FaceSurfaceJointsMappingPath)))
         {
-        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(FaceSurfaceJointsMappingPath);
-            mhcApi->m->bindPoseJointsCalculation->LoadSurfaceJointsMapFromJson(json);
+            mhcApi->m->bindPoseJointsCalculation->LoadSurfaceConfig(FaceSurfaceJointsMappingPath);
         }
 
 
@@ -913,9 +909,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
         mhcApi->m->meshSmoothing = meshSmoothing;
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(PresetsPath))
+        if (std::filesystem::exists(Utf8Path(PresetsPath)))
         {
-        	const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(PresetsPath);
+            const auto json = ReadJson(ReadFile(PresetsPath));
             mhcApi->m->presets.clear();
             for (const auto& [name, obj] : json.Object())
             {
@@ -942,7 +938,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             }
         }
 
-        const JsonElement symmetryJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(SymmetryPath);
+        const auto symmetryJson = ReadJson(ReadFile(SymmetryPath));
         if (symmetryJson.Contains("symmetry"))
         {
             if (symmetryJson["symmetry"].IsObject())
@@ -964,9 +960,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
         }
 
         mhcApi->m->bodySurfaceJointMap.clear();
-        if (FMetaHumanFileResourceLoader::ResourceExists(BodyJointsMappingPath))
+        if (std::filesystem::exists(Utf8Path(BodyJointsMappingPath)))
         {
-            const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyJointsMappingPath);
+            const JsonElement json = ReadJson(ReadFile(BodyJointsMappingPath));
             if (json.Contains("joint_correspondence"))
             {
                 for (const auto& element : json["joint_correspondence"].Array())
@@ -1017,7 +1013,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
 
         auto loadBlendModel = [](const std::string& filename)
         {
-            if (FMetaHumanFileResourceLoader::ResourceExists(filename))
+            if (std::filesystem::exists(Utf8Path(filename)))
             {
                 auto model = std::make_shared<IdentityBlendModel<float>>();
                 if (model->LoadModelBinary(filename))
@@ -1055,7 +1051,7 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->hfVariants = hfMatrix.block(3 * faceRange.first, 0, 3 * (faceRange.second - faceRange.first), hfMatrix.cols());
         }
 
-        if (FMetaHumanFileResourceLoader::ResourceExists(FaceLodGenerationConfigPath))
+        if (std::filesystem::exists(Utf8Path(FaceLodGenerationConfigPath)))
         {
             mhcApi->m->lodGenerationData = std::make_shared<LodGeneration<float>>();
             if (!mhcApi->m->lodGenerationData->LoadModelBinary(FaceLodGenerationConfigPath))
@@ -1111,9 +1107,9 @@ std::shared_ptr<MetaHumanCreatorAPI> MetaHumanCreatorAPI::CreateMHCApi(dna::Read
             mhcApi->m->regionRotationRanges.push_back({ euler - Eigen::Vector3f::Constant(defaultRotationRange), euler + Eigen::Vector3f::Constant(defaultRotationRange) });
             mhcApi->m->regionScaleRanges.push_back({ 0.85f, 1.3f });
         }
-        if (FMetaHumanFileResourceLoader::ResourceExists(boundsConfigFilename))
+        if (std::filesystem::exists(Utf8Path(boundsConfigFilename)))
         {
-            const JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(boundsConfigFilename);
+            const auto json = ReadJson(ReadFile(boundsConfigFilename));
             if (json.IsArray() && (int)json.Size() == mhcApi->m->patchBlendModel->NumPatches())
             {
                 for (int i = 0; i < mhcApi->m->patchBlendModel->NumPatches(); ++i)
@@ -1773,19 +1769,19 @@ bool MetaHumanCreatorAPI::GetParameters(const State& State, Eigen::VectorXf& Out
 
 bool MetaHumanCreatorAPI::SetParameters(State& state, const Eigen::VectorXf& inParameters) const
 {
-	try
-	{
-		TITAN_RESET_ERROR;
-		auto pbmStateConst = state.m->State();
-		auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
-		pbmState->DeserializeFromVector(inParameters);
-		state.m->UpdateCombinedState();
-		return true;
-	}
-	catch (const std::exception& e)
-	{
-		TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
-	}
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto pbmStateConst = state.m->State();
+        auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
+        pbmState->DeserializeFromVector(inParameters);
+    	state.m->UpdateCombinedState();
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
+    }
 }
 
 bool MetaHumanCreatorAPI::GetModelIdentifier(const State& State, std::string& OutIdentifier) const

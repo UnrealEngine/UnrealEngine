@@ -4,8 +4,6 @@
 #include <ts/utils/ts_utils.h>
 #include <ts/ResizeHelper.h>
 
-#include "resourceloader/MetaHumanFileResourceLoader.h"
-
 
 #if defined(TS_SSE_SUPPORT_RESIZE)
 #define TS_SSE_SUPPORT_TS_MODEL
@@ -30,18 +28,12 @@ bool TextureModel::VersionCheck()
 bool TextureModel::Load(const std::string& ts_params_path, IModel_Data_Provider& modelDataProvider)
 {
     // TS parameters
-	JsonElement ts_params_json;
-	if (FMetaHumanFileResourceLoader::ResourceExists(ts_params_path))
-	{
-		ts_params_json = FMetaHumanFileResourceLoader::GetJsonElementForFile(ts_params_path.c_str());
-	}
-	
-    if (!ts::detail::LoadTSParams(ts_params_json, m_params, m_characterParams))
+    if (!ts::detail::LoadTSParams(ts_params_path, m_params, m_characterParams))
     {
         return false;
     };
 
-    // If the local model has an incorrect version, fail initialization
+    // If the local model has an incorrect version, fail initalization
     if (!VersionCheck())
     {
         return false;

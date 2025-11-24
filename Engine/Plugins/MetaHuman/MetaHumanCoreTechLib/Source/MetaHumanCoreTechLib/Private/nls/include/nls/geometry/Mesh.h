@@ -8,8 +8,6 @@
 
 #include <vector>
 
-namespace trio { class BoundedIOStream; }
-
 // forward decs for friend declaration below
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 template <class T>
@@ -24,9 +22,6 @@ bool ToBinaryFile(FILE* pFile, const Mesh<T>& mesh);
 
 template <typename T>
 bool FromBinaryFile(FILE* pFile, Mesh<T>& mesh);
-
-template <class U>
-bool FromBinaryFile(trio::BoundedIOStream* stream, Mesh<U>& mesh);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::io)
 
@@ -222,9 +217,6 @@ public:
 
     template <class U> 
     friend bool TITAN_NAMESPACE::io::FromBinaryFile(FILE* pFile, Mesh<U>& mesh);
-
-    template <class U>
-    friend bool TITAN_NAMESPACE::io::FromBinaryFile(trio::BoundedIOStream* stream, Mesh<U>& mesh);
 
 private:
     static constexpr int32_t m_version = 1;

@@ -6,11 +6,6 @@
 #include <nls/geometry/WrapDeformer.h>
 #include <carbon/io/JsonIO.h>
 
-namespace trio
-{
-    class BoundedIOStream;
-}
-
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 /*
@@ -80,8 +75,6 @@ public:
     friend bool ToBinaryFile(FILE* pFile, const EyeAssetGenerator<U>& eyeAssetGenerator);
     template <class U>
     friend bool FromBinaryFile(FILE* pFile, EyeAssetGenerator<U>& eyeAssetGenerator);
-    template <class U>
-    friend bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGenerator<U>& eyeAssetGenerator);
 
 private:
 
@@ -126,11 +119,5 @@ bool ToBinaryFile(FILE* pFile, const EyeAssetGenerator<T>& eyeAssetGenerator);
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, EyeAssetGenerator<T>& eyeAssetGenerator);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGeneratorParams<T>& params);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, EyeAssetGenerator<T>& eyeAssetGenerator);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)
