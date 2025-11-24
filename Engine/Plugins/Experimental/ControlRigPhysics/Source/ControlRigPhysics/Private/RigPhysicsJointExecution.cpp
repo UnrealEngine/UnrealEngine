@@ -21,6 +21,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsJointExecution)
 
 //======================================================================================================================
+inline FRigPhysicsJointComponent* GetJoint(URigHierarchy* Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigPhysicsJointComponent>(Hierarchy->FindComponent(Key));
+}
+
+//======================================================================================================================
 FRigUnit_AddPhysicsJoint_Execute()
 {
 	if (!ExecuteContext.Hierarchy)
@@ -60,8 +66,7 @@ FRigUnit_HierarchySetJointData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData = JointData;
 	}
@@ -75,8 +80,7 @@ FRigUnit_HierarchyGetJointData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		JointData = Component->JointData;
 	}
@@ -90,8 +94,7 @@ FRigUnit_HierarchySetJointLinearLimit_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData.LinearConstraint = LinearLimit.LinearConstraint;
 	}
@@ -105,8 +108,7 @@ FRigUnit_HierarchySetJointConeLimit_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData.ConeConstraint = ConeLimit.ConeConstraint;
 	}
@@ -120,8 +122,7 @@ FRigUnit_HierarchySetJointTwistLimit_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData.TwistConstraint = TwistLimit.TwistConstraint;
 	}
@@ -135,8 +136,7 @@ FRigUnit_HierarchySetJointEnabled_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->JointData.bEnabled = bEnabled;
 	}
@@ -150,8 +150,7 @@ FRigUnit_HierarchySetJointDriveData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->DriveData = DriveData;
 	}
@@ -165,8 +164,7 @@ FRigUnit_HierarchyGetJointDriveData_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		DriveData = Component->DriveData;
 	}
@@ -180,8 +178,7 @@ FRigUnit_HierarchySetJointDriveUseSkeletalAnimation_Execute()
 	{
 		return;
 	}
-	if (FRigPhysicsJointComponent* Component = Cast<FRigPhysicsJointComponent>(
-		ExecuteContext.Hierarchy->FindComponent(PhysicsJointComponentKey)))
+	if (FRigPhysicsJointComponent* Component = GetJoint(ExecuteContext.Hierarchy, PhysicsJointComponentKey))
 	{
 		Component->DriveData.bUseSkeletalAnimation = bUseSkeletalAnimation;
 	}
