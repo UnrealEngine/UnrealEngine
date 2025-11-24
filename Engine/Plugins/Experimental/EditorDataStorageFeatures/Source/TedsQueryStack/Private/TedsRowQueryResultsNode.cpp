@@ -4,16 +4,49 @@
 
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Hash/xxhash.h"
 
 namespace UE::Editor::DataStorage::QueryStack
 {
-	FRowQueryResultsNode::FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncFlags SyncFlags)
+	FRowQueryResultsNode::FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode)
 		: QueryNode(MoveTemp(InQueryNode))
 		, Storage(Storage)
-		, SyncFlags(SyncFlags)
 	{
-		Refresh();
-		QueryRevision = QueryNode->GetRevision();
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Remaps the only valid combination of ESyncFlags to the new sync actions for backwards compatibility.
+	static FRowQueryResultsNode::ESyncActions RemapSyncOptions(FRowQueryResultsNode::EDeprecatedSyncFlags SyncFlags)
+	{
+		bool bRequestIncrementWhenDifferent = EnumHasAllFlags(SyncFlags, FRowQueryResultsNode::EDeprecatedSyncFlags::IncrementWhenDifferent);
+		EnumRemoveFlags(SyncFlags, FRowQueryResultsNode::ESyncFlags::IncrementWhenDifferent);
+
+		switch (SyncFlags)
+		{
+		default:
+			[[fallthrough]];
+		case FRowQueryResultsNode::ESyncFlags::None:
+			return FRowQueryResultsNode::ESyncActions::None;
+		case FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate:
+			return bRequestIncrementWhenDifferent
+				? FRowQueryResultsNode::ESyncActions::RefreshOnUpdate
+				: FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate;
+		case FRowQueryResultsNode::ESyncFlags::RefreshOnQueryChange:
+			return FRowQueryResultsNode::ESyncActions::RefreshOnQueryChange;
+		}
+	}
+
+	FRowQueryResultsNode::FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, EDeprecatedSyncFlags InSyncFlags)
+		: FRowQueryResultsNode(Storage, MoveTemp(InQueryNode), RemapSyncOptions(InSyncFlags))
+	{
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	FRowQueryResultsNode::FRowQueryResultsNode(ICoreProvider& Storage, TSharedPtr<IQueryNode> InQueryNode, ESyncActions InSyncAction)
+		: QueryNode(MoveTemp(InQueryNode))
+		, Storage(Storage)
+		, SyncAction(InSyncAction)
+	{
 	}
 	
 	INode::RevisionId FRowQueryResultsNode::GetRevision() const
@@ -23,42 +56,49 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowQueryResultsNode::Refresh()
 	{
-		if (EnumHasAllFlags(SyncFlags, ESyncFlags::IncrementWhenDifferent))
-		{
-			FRowHandleArray NewRows;
-			RefreshInternal(NewRows);
-			if (NewRows.Num() != Rows.Num())
-			{
-				Rows = MoveTemp(NewRows);
-				Revision++;
-			}
-			else
-			{
-				Rows.Sort();
-				NewRows.Sort();
-				FRowHandleArrayView NewRowView = NewRows.GetRows();
-				if (FMemory::Memcmp(NewRowView.GetData(), Rows.GetRows().GetData(), NewRowView.NumBytes()) != 0)
-				{
-					Rows = MoveTemp(NewRows);
-					Revision++;
-				}
-			}
-		}
-		else
-		{
-			Rows.Empty();
-			RefreshInternal(Rows);
-			Revision++;
-		}
+		Refresh(FTimespan::MaxValue());
+	}
+
+	void FRowQueryResultsNode::Refresh(FTimespan AllottedTime)
+	{
+		Rows.Empty();
+		RefreshInternal(AllottedTime, Rows);
+		Revision++;
 	}
 
 	void FRowQueryResultsNode::Update(FTimespan AllottedTime)
 	{
-		if (EnumHasAllFlags(SyncFlags, ESyncFlags::RefreshOnUpdate) ||
-			(EnumHasAllFlags(SyncFlags, ESyncFlags::RefreshOnQueryChange) && QueryRevision != QueryNode->GetRevision()))
+		bool bUpdateQuery = QueryRevision != QueryNode->GetRevision();
+		if (bUpdateQuery)
 		{
-			Refresh();
 			QueryRevision = QueryNode->GetRevision();
+			TopologyHash = 0;
+			QueryUpdated();
+		}
+
+		switch (SyncAction)
+		{
+		case ESyncActions::None:
+			break;
+		case ESyncActions::RefreshOnUpdate:
+		{
+			uint64 NewTopologyHash = Storage.CalculateQueryTablesTopologyHash(QueryNode->GetQuery());
+			if (TopologyHash != NewTopologyHash)
+			{
+				Refresh(AllottedTime);
+				TopologyHash = NewTopologyHash;
+			}
+			break;
+		}
+		case ESyncActions::RefreshOnQueryChange:
+			if (bUpdateQuery)
+			{
+				Refresh(AllottedTime);
+			}
+			break;
+		case ESyncActions::ForceRefreshOnUpdate:
+			Refresh(AllottedTime);
+			break;
 		}
 	}
 
@@ -77,6 +117,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Rows;
 	}
 
+	void FRowQueryResultsNode::RefreshInternal(FTimespan AllottedTime, FRowHandleArray& TargetRows)
+	{
+		RefreshInternal(TargetRows);
+	}
+	
 	void FRowQueryResultsNode::RefreshInternal(FRowHandleArray& TargetRows)
 	{
 		using namespace UE::Editor::DataStorage::Queries;

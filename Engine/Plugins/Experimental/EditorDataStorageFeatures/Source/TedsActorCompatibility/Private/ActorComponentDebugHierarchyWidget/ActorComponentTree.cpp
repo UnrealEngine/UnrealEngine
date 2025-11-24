@@ -73,7 +73,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 					TSharedPtr<QueryStack::IRowNode> TopLevelRowNode = MakeShared<QueryStack::FRowQueryCallbackResultsNode>(
 						*DataStorageInterface,
 						QueryNode,
-						QueryStack::FRowQueryResultsNode::ESyncFlags::IncrementWhenDifferent | QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate,
+						QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate,
 						FilterRowsBySelectionSet
 						);
 

@@ -53,7 +53,7 @@ namespace UE::Editor::DataStorage::Picker
 			{
 				FinalNode =
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-						ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+						ReferenceQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
 			else
 			{
@@ -139,7 +139,7 @@ namespace UE::Editor::DataStorage::Picker
 			{
 				FinalNode =
 					MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
-						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+						TypeQueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 			}
 			else
 			{

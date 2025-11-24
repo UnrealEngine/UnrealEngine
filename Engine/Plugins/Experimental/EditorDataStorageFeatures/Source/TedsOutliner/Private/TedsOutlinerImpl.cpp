@@ -813,14 +813,14 @@ void FTedsOutlinerImpl::RecompileQueries()
 	TSharedPtr<IQueryNode> CombinedQueryNode = MakeShared<FQueryMergeNode>(*Storage, QueryNodes);
 
 	// If we have a monitor node, it handles updating the collector node automatically. Otherwise, we need it to update on tick
-	FRowQueryResultsNode::ESyncFlags SyncFlags =
-		CreationParams.bUseDefaultObservers ? FRowQueryResultsNode::ESyncFlags::None : FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate;
+	FRowQueryResultsNode::ESyncActions SyncActions =
+		CreationParams.bUseDefaultObservers ? FRowQueryResultsNode::ESyncActions::None : FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate;
 
 	// Node to collect all rows matching the initial query (stored so OR filters can filter on the original query)
-	InitialRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, InitialQueryNode, SyncFlags);
+	InitialRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, InitialQueryNode, SyncActions);
 
 	// Node to collect all rows matching the composite query
-	CombinedRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, SyncFlags);
+	CombinedRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, SyncActions);
 
 	FilterNodes.Empty();
 	TSharedPtr<IRowNode> PrimaryFilterNode = CombinedRowCollectorNode;

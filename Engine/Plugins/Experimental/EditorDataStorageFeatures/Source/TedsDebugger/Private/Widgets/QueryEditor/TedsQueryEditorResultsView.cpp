@@ -32,6 +32,13 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		Model->GetModelChangedDelegate().Remove(ModelChangedDelegateHandle);
 		Model->OnHierarchyChanged().Remove(HierarchyChangedDelegateHandle);
+
+		if (CountQueryHandle != InvalidQueryHandle)
+		{
+			ICoreProvider& TedsInterface = Model->GetTedsInterface();
+			TedsInterface.UnregisterQuery(CountQueryHandle);
+			CountQueryHandle = InvalidQueryHandle;
+		}
 	}
 
 	void SResultsView::Construct(const FArguments& InArgs, FTedsQueryEditorModel& InModel)
@@ -50,10 +57,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	
 		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
 
-		// Use RefreshOnUpdate to re-run the query every frame since we don't have a good change detection mechanism for hierarchies right now
+		// Use ForceRefreshOnUpdate to re-run the query every frame since we don't have a good change detection mechanism for hierarchies right now
 		// and just using observers can cause the visual hierarchy to go out of sync
 		RowQueryStack = MakeShared<FRowQueryResultsNode>(Model->GetTedsInterface(), QueryNode,
-			FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+			FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 		//RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
 		
 		ChildSlot

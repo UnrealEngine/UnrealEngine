@@ -76,7 +76,7 @@ void UOperationSystem::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& S
 	GetQueryDescription(QueryDescription);
 
 	QueryNode   = MakeShared<FQueryNode>(Storage, MoveTemp(QueryDescription));
-	ResultsNode = MakeShared<FRowQueryResultsNode>(Storage, QueryNode, FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+	ResultsNode = MakeShared<FRowQueryResultsNode>(Storage, QueryNode, FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 	Executor    = MakeShared<FExplicitUpdateExecutor>("Operations", ResultsNode);
 }
 

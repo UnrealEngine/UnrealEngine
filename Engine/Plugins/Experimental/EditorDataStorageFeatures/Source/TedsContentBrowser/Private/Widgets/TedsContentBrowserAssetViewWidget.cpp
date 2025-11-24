@@ -35,7 +35,7 @@ public:
 		TSharedRef<QueryStack::FQueryNode> QueryNode = MakeShared<QueryStack::FQueryNode>(*Storage, Arguments._InitParams.QueryDescription);
 
 		// For now we just refresh the query on update every frame since this is a prototype, in the future we can use a monitor node if perf is a concern
-		RowView = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+		RowView = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage, QueryNode, QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 		
 		TSharedPtr<SWidget> ChildWidget;
 

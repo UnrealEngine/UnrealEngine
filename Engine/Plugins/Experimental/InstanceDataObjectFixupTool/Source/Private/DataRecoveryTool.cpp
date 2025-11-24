@@ -513,7 +513,7 @@ TSharedRef<SWidget> SDataRecoveryTool::MakeTEDSTableViewer()
 
 	ReferenceQueryResultsNode = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 		ReferenceQueryNode,
-		QueryStack::FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
+		QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
 
 	TSharedPtr<QueryStack::IRowNode> SearchNode;
 	TSharedPtr<SBox> SearchBoxContainer = SNew(SBox);
