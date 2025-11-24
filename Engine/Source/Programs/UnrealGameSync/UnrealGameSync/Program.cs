@@ -36,6 +36,9 @@ namespace UnrealGameSync
 		/// </summary>
 		static CreateTelemetrySinkDelegate CreateTelemetrySink { get; } = (userName, sessionId, log) => new NullTelemetrySink();
 
+		// Session lock tracking
+		private static SessionLockTracker SessionLockTracker { get; } = new SessionLockTracker();
+
 		public static string GetVersionString()
 		{
 			AssemblyInformationalVersionAttribute? version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
@@ -370,7 +373,15 @@ namespace UnrealGameSync
 			SentrySdk.CaptureException(e.Exception);
 
 			using ThreadExceptionDialog dialog = new ThreadExceptionDialog(e.Exception);
-			dialog.ShowDialog();
+
+			if (SessionLockTracker.IsSessionLocked)
+			{
+				dialog.Show();
+			}
+			else
+			{
+				dialog.ShowDialog();
+			}
 		}
 
 		private static void Application_UnobservedException_Sentry(object? sender, UnobservedTaskExceptionEventArgs args)
