@@ -29,25 +29,29 @@ UChaosSwimmingMode::UChaosSwimmingMode(const FObjectInitializer& ObjectInitializ
 
 void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
-	if (!Simulation)
-	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosSwimmingMode"));
-		return;
-	}
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_GenerateMove);
 
-	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
-	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
-	if (!DefaultSimInputs || !CharacterInputs)
+	if (!ensureMsgf(Simulation, TEXT("No Simulation set on ChaosSwimmingMode")))
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSwimmingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		return;
+	}
+	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (!ensureMsgf(DefaultSimInputs, TEXT("ChaosSwimmingMode requires FChaosMoverSimulationDefaultInputs")))
+	{
+		return;
+	}
+	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+	if (!ensureMsgf(CharacterInputs, TEXT("ChaosSwimmingMode requires FCharacterDefaultInputs")))
+	{
+		return;
+	}	
+	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	if (!ensureMsgf(StartingSyncState, TEXT("ChaosSwimmingMode requires FMoverDefaultSyncState")))
+	{
 		return;
 	}
 	
-	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	check(StartingSyncState);
-	
-	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
-	
+	const float DeltaSeconds = TimeStep.StepMs * 0.001f;	
 	const float HalfHeight = DefaultSimInputs->PawnCollisionHalfHeight;
 	FVector Velocity = StartingSyncState->GetVelocity_WorldSpace();
 	
@@ -215,20 +219,31 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 
 void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
-	if (!Simulation)
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_SimulationTick);
+
+	if (!ensureMsgf(Simulation, TEXT("No Simulation set on ChaosSwimmingMode")))
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosSwimmingMode"));
+		return;
+	}	
+	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	if (!ensureMsgf(DefaultSimInputs != nullptr, TEXT("No FChaosMoverSimulationDefaultInputs in UChaosSwimmingMode::SimulationTick_Implementation, skipping")))
+	{
 		return;
 	}
-	
-	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	const FMoverTickStartData& StartState = Params.StartState;
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
+	if (!ensureMsgf(CharacterInputs, TEXT("ChaosSwimmingMode requires FCharacterDefaultInputs")))
+	{
+		return;
+	}
+	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
+	if (!ensureMsgf(StartingSyncState, TEXT("ChaosSwimmingMode requires FMoverDefaultSyncState")))
+	{
+		return;
+	}
+
 	FProposedMove ProposedMove = Params.ProposedMove;
 	const FVector UpDir = DefaultSimInputs->UpDir;
-
-	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
-	check(StartingSyncState);
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	OutputSyncState = *StartingSyncState;

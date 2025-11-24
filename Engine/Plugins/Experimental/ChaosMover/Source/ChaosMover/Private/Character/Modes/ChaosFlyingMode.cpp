@@ -26,6 +26,8 @@ UChaosFlyingMode::UChaosFlyingMode(const FObjectInitializer& ObjectInitializer)
 
 void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFlyingMode_GenerateMove);
+
 	if (!Simulation)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));
@@ -99,6 +101,8 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& St
 
 void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFlyingMode_SimulationTick);
+
 	if (!Simulation)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));

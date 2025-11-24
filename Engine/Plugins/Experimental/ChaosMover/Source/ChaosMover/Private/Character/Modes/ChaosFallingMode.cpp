@@ -44,6 +44,8 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 
 void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFallingMode_GenerateMove);
+
 	if (!Simulation)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
@@ -175,6 +177,8 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 
 void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(ChaosFallingMode_SimulationTick);
+
 	if (!Simulation)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFallingMode"));
