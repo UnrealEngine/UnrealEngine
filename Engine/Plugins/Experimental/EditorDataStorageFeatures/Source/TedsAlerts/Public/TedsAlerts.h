@@ -28,9 +28,11 @@ namespace UE::Editor::DataStorage::Alerts
 	 * @Priority If there are multiple alerts for the same type, the priority is used to order the alerts so the most important
 	 *		one is shown when the active alert is removed. Higher values indicate higher priority.
 	 * @Action An optional callback that gets triggered when the user presses the alert icon.
+	 * @HierarchyName Optional hierarchy name to use when resolving parent alerts. The alert queries will walk up the parent chain in the provided
+	 *		hierarchy to add the child alert column
 	 */
 	TEDSALERTS_API void AddAlert(ICoreProvider& DataStorage, RowHandle TargetRow, const FName& Name, FText Message, 
-		Columns::FAlertColumnType Type, uint8 Priority = 127, Columns::FAlertActionCallback Action = {});
+		Columns::FAlertColumnType Type, uint8 Priority = 127, Columns::FAlertActionCallback Action = {}, const FName& HierarchyName = NAME_None);
 	/**
 	 * Add an alert to the provided row. Various tools like the Outliner monitor for alerts and can show them for instance as
 	 * a colored triangle with a exclamation count. If a row also has a parent row handle, the alerts will propagate their count
@@ -44,9 +46,11 @@ namespace UE::Editor::DataStorage::Alerts
 	 * @Priority If there are multiple alerts for the same type, the priority is used to order the alerts so the most important
 	 *		one is shown when the active alert is removed. Higher values indicate higher priority.
 	 * @Action An optional callback that gets triggered when the user presses the alert icon.
+	 * @HierarchyName Optional hierarchy name to use when resolving parent alerts. The alert queries will walk up the parent chain in the provided
+	 *		hierarchy to add the child alert column
 	 */
 	TEDSALERTS_API void AddAlert(IQueryContext& Context, RowHandle TargetRow, const FName& Name, FText Message,
-		Columns::FAlertColumnType Type, uint8 Priority = 127, Columns::FAlertActionCallback Action = {});
+		Columns::FAlertColumnType Type, uint8 Priority = 127, Columns::FAlertActionCallback Action = {}, const FName& HierarchyName = NAME_None);
 	
 	/**
 	 * Locates the first alerts with the provided name in the alert chain found at the provided row and updates its text.

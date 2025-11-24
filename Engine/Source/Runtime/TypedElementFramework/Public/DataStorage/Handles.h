@@ -21,6 +21,10 @@ namespace UE::Editor::DataStorage
 	struct FHierarchyHandle
 	{
 		uint64 Reserved = 0;
+		bool operator==(FHierarchyHandle Other) const
+		{
+			return Reserved == Other.Reserved;
+		}
 	};
 } // namespace UE::Editor::DataStorage
 

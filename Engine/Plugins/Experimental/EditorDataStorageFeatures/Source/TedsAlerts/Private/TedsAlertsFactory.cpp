@@ -2,7 +2,6 @@
 
 #include "TedsAlertsFactory.h"
 
-#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -25,9 +24,7 @@ void UTedsAlertsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider&
 {
 	RegisterSubQueries(DataStorage);
 	RegisterSortUnsortedAlertsQuery(DataStorage);
-	RegisterOnAddQueries(DataStorage);
 	RegisterOnRemoveQueries(DataStorage);
-	RegisterParentUpdatesQueries(DataStorage);
 	RegisterChildAlertUpdatesQueries(DataStorage);
 }
 
@@ -49,6 +46,23 @@ UE::Editor::DataStorage::QueryHandle UTedsAlertsFactory::GetSortedAlertsQuery() 
 UE::Editor::DataStorage::QueryHandle UTedsAlertsFactory::GetUnsortedAlertsQuery() const
 {
 	return UnsortedAlertsQuery;
+}
+
+void UTedsAlertsFactory::RegisterAlertHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FName& InHierarchyName)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	FHierarchyHandle HierarchyHandle = DataStorage.FindHierarchyByName(InHierarchyName);
+	
+	if (DataStorage.IsValidHierarchyHandle(HierarchyHandle) && !RegisteredHierarchies.Contains(InHierarchyName))
+	{
+		RegisterOnAddHierarchyQueries(DataStorage, HierarchyHandle);
+		RegisterOnRemoveHierarchyQueries(DataStorage, HierarchyHandle);
+		RegisterParentUpdatesHierarchyQueries(DataStorage, HierarchyHandle);
+		RegisterChildAlertHierarchyUpdatesQueries(DataStorage, InHierarchyName, HierarchyHandle);
+
+		RegisteredHierarchies.Add(InHierarchyName);
+	}
 }
 
 void UTedsAlertsFactory::RegisterSubQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -74,20 +88,23 @@ void UTedsAlertsFactory::RegisterSubQueries(UE::Editor::DataStorage::ICoreProvid
 			.ReadWrite<FTedsAlertActionColumn>()
 		.Compile());
 
+	AlertHierarchyQuery = DataStorage.RegisterQuery(
+		Select()
+			.ReadWrite<FTedsAlertHierarchyColumn>()
+		.Compile());
+
 	ChildAlertColumnReadWriteQuery = DataStorage.RegisterQuery(
 		Select()
 			.ReadWrite<FTedsChildAlertColumn>()
-		.Compile());
-
-	ParentReadOnlyQuery = DataStorage.RegisterQuery(
-		Select()
-			.ReadOnly<FTableRowParentColumn>()
 		.Compile());
 }
 
 void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
+
+	constexpr int32 AlertActionQueryIndex = 1;
+	constexpr int32 AlertHierarchyQueryIndex = 2;
 
 	DataStorage.RegisterQuery(
 		Select("Sort unsorted alerts", FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update)),
@@ -110,12 +127,12 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage
 									if (TargetAlert.Message.IsEmpty())
 									{
 										// This is a placeholder so override it.
-										AssignAlert(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, 1);
+										AssignAlert(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, AlertActionQueryIndex, AlertHierarchyQueryIndex);
 									}
 									else
 									{
 										// The active alert needs to be replaced so swap the active alert with the new alert.
-										SwapAlerts(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, 1);
+										SwapAlerts(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, AlertActionQueryIndex, AlertHierarchyQueryIndex);
 									}
 									// (Re)calculate child alerts.
 									Context.ActivateQueries(AlertConditionName);
@@ -124,7 +141,7 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage
 								{
 									// Found a spot in the chain. To avoid having to track the previous entry, just swap the 
 									// alert at that spot with the new one and chain them up.
-									SwapAlerts(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, 1);
+									SwapAlerts(Context, TargetRow, TargetAlert, NewAlertContext, NewAlertRow, NewAlert, AlertActionQueryIndex, AlertHierarchyQueryIndex);
 								}
 								NextRow = InvalidRowHandle;
 							}
@@ -150,33 +167,7 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage
 		.DependsOn()
 			.SubQuery(SortedAlertsQuery)
 			.SubQuery(AlertActionQuery)
-		.Compile());
-}
-
-void UTedsAlertsFactory::RegisterOnAddQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select("Register alert with parent on alert add", FObserver::OnAdd<FTedsAlertColumn>(),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.ActivateQueries(AlertConditionName);
-			})
-		.Where()
-			.All<FTableRowParentColumn>() // Only need to do an update pass if there are parents.
-			.None<FTedsAlertChainTag>()
-		.Compile());
-
-	DataStorage.RegisterQuery(
-		Select("Register alert with parent on parent add", FObserver::OnAdd<FTableRowParentColumn>(),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.ActivateQueries(AlertConditionName);
-			})
-		.Where()
-			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
-			.None<FTedsAlertChainTag>()
+			.SubQuery(AlertHierarchyQuery)
 		.Compile());
 }
 
@@ -208,6 +199,8 @@ void UTedsAlertsFactory::RegisterOnRemoveQueries(UE::Editor::DataStorage::ICoreP
 						}
 					}));
 
+				Context.RemoveColumns<FTedsAlertHierarchyColumn, FTedsAlertActionColumn>(Row);
+
 				// Update any alert parents.
 				Context.ActivateQueries(AlertConditionName);
 			})
@@ -217,79 +210,11 @@ void UTedsAlertsFactory::RegisterOnRemoveQueries(UE::Editor::DataStorage::ICoreP
 			.SubQuery(SortedAlertsQuery)
 			.SubQuery(UnsortedAlertsQuery)
 		.Compile());
-
-	DataStorage.RegisterQuery(
-		Select("Update alert upon parent removal", FObserver::OnRemove<FTableRowParentColumn>(),
-			[](IQueryContext& Context, RowHandle Row)
-			{
-				Context.ActivateQueries(AlertConditionName);
-			})
-		.Where()
-			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
-			.None<FTedsAlertChainTag>()
-		.Compile());
-}
-
-void UTedsAlertsFactory::RegisterParentUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
-{
-	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select(
-			"Trigger alert update if alert's parent changed", 
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
-			[](IQueryContext& Context, FTedsAlertColumn& Alert, const FTableRowParentColumn& Parent)
-			{
-				if (Alert.CachedParent != Parent.Parent)
-				{
-					Alert.CachedParent = Parent.Parent;
-					Context.ActivateQueries(AlertConditionName);
-				}
-			})
-		.Where()
-			.Any<FTypedElementSyncBackToWorldTag, FTypedElementSyncFromWorldTag>()
-			.None<FTedsAlertChainTag>()
-		.Compile());
-
-	DataStorage.RegisterQuery(
-		Select(
-			"Trigger alert update if child alert's parent changed",
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
-			[](IQueryContext& Context, FTedsChildAlertColumn& ChildAlert, const FTableRowParentColumn& Parent)
-			{
-				if (ChildAlert.CachedParent != Parent.Parent)
-				{
-					ChildAlert.CachedParent = Parent.Parent;
-					Context.ActivateQueries(AlertConditionName);
-				}
-			})
-		.Where()
-			.Any<FTypedElementSyncBackToWorldTag, FTypedElementSyncFromWorldTag>()
-			.None<FTedsAlertChainTag>()
-		.Compile());
 }
 
 void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
-
-	DataStorage.RegisterQuery(
-		Select(
-			"Add missing child alerts",
-			FPhaseAmble(FPhaseAmble::ELocation::Preamble, EQueryTickPhase::PostPhysics)
-				.MakeActivatable(AlertConditionName),
-			[](IQueryContext& Context, RowHandle Row, FTedsAlertColumn& Alert, const FTableRowParentColumn& Parent)
-			{
-				if (Context.IsRowAssigned(Parent.Parent))
-				{
-					AddChildAlertsToHierarchy(Context, Parent.Parent, 0);
-				}
-			})
-		.Where()
-			.None<FTedsAlertChainTag>()
-		.DependsOn()
-			.SubQuery(ParentReadOnlyQuery)
-		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
@@ -306,21 +231,6 @@ void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(UE::Editor::DataStorag
 
 	DataStorage.RegisterQuery(
 		Select(
-			"Increment child alerts",
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
-				.MakeActivatable(AlertConditionName),
-			[](IQueryContext& Context, RowHandle Row, FTedsAlertColumn& Alert)
-			{
-				IncrementParents(Context, Alert.CachedParent, Alert.AlertType, 0);
-			})
-		.Where()
-			.None<FTedsAlertChainTag>()
-		.DependsOn()
-			.SubQuery(ChildAlertColumnReadWriteQuery)
-		.Compile());
-
-	DataStorage.RegisterQuery(
-		Select(
 			"Remove unused child alerts",
 			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
 				.MakeActivatable(AlertConditionName),
@@ -333,20 +243,146 @@ void UTedsAlertsFactory::RegisterChildAlertUpdatesQueries(UE::Editor::DataStorag
 						return;
 					}
 				}
-				Context.RemoveColumns<FTedsChildAlertColumn>(Row);
+				Context.RemoveColumns<FTedsChildAlertColumn, FTedsAlertHierarchyColumn>(Row);
 				Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
 			})
+		.Compile());
+}
+
+
+void UTedsAlertsFactory::RegisterOnAddHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select("Register alert with parent on alert hierarchy add", FObserver::OnAdd<FTedsAlertHierarchyColumn>(),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					Context.ActivateQueries(AlertConditionName);
+				}
+			})
+		.Where()
+			.All(DataStorage.GetChildTagType(InHierarchyHandle)) // Only need to do an update pass if there are parents.
+			.None<FTedsAlertChainTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select("Register alert with parent on parent add (FHierarchyHandle)",
+			FObserver(FObserver::EEvent::Add, DataStorage.GetChildTagType(InHierarchyHandle)),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					Context.ActivateQueries(AlertConditionName);
+				}
+			})
+		.Where()
+			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
+			.None<FTedsAlertChainTag>()
+		.Compile());
+}
+
+void UTedsAlertsFactory::RegisterOnRemoveHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select("Update alert upon parent removal", FObserver(FObserver::EEvent::Remove, DataStorage.GetChildTagType(InHierarchyHandle)),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					Context.ActivateQueries(AlertConditionName);
+				}
+			})
+		.Where()
+			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
+			.None<FTedsAlertChainTag>()
+		.Compile());
+}
+
+void UTedsAlertsFactory::RegisterParentUpdatesHierarchyQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	if (const UScriptStruct* ParentChangedColumnType = DataStorage.GetParentChangedColumnType(InHierarchyHandle))
+	{
+		DataStorage.RegisterQuery(
+			Select(
+			"Trigger alert update if alert or child alert's parent changed", 
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default)),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					Context.ActivateQueries(AlertConditionName);
+				}
+			})
+		.Where()
+			.All(ParentChangedColumnType)
+			.Any<FTedsAlertColumn, FTedsChildAlertColumn>()
+			.None<FTedsAlertChainTag>()
+		.Compile());
+	}
+}
+
+void UTedsAlertsFactory::RegisterChildAlertHierarchyUpdatesQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage, const FName& InHierarchyName, UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+    
+	DataStorage.RegisterQuery(
+		Select(
+			"Add missing child alerts",
+			FPhaseAmble(FPhaseAmble::ELocation::Preamble, EQueryTickPhase::PostPhysics)
+				.MakeActivatable(AlertConditionName),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					RowHandle ParentRow = Context.GetParentRow(Row);
+					if (Context.IsRowAssigned(ParentRow))
+					{
+						AddChildAlertsToHierarchy(Context, ParentRow, AlertHierarchyColumn.HierarchyHandle);
+					}
+				}
+			})
+		.AccessesHierarchy(InHierarchyName)
+		.Where()
+			.None<FTedsAlertChainTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			"Increment child alerts",
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.MakeActivatable(AlertConditionName),
+			[InHierarchyHandle](IQueryContext& Context, RowHandle Row, FTedsAlertColumn& Alert, const FTedsAlertHierarchyColumn& AlertHierarchyColumn)
+			{
+				if (AlertHierarchyColumn.HierarchyHandle == InHierarchyHandle)
+				{
+					IncrementParents(Context, Context.GetParentRow(Row), Alert.AlertType, 0);
+				}
+			})
+		.AccessesHierarchy(InHierarchyName)
+		.Where()
+			.None<FTedsAlertChainTag>()
+		.DependsOn()
+			.SubQuery(ChildAlertColumnReadWriteQuery)
 		.Compile());
 }
 
 void UTedsAlertsFactory::AssignAlert(
 	UE::Editor::DataStorage::ISubqueryContext& TargetContext, UE::Editor::DataStorage::RowHandle TargetRow, FTedsAlertColumn& Target,
 	UE::Editor::DataStorage::IQueryContext& SourceContext, UE::Editor::DataStorage::RowHandle SourceRow, FTedsAlertColumn& Source,
-	int32 AlertActionQueryIndex)
+	int32 AlertActionQueryIndex, int32 AlertHierarchyQueryIndex)
 {
 	Target = MoveTemp(Source);
 	Target.NextAlert = UE::Editor::DataStorage::InvalidRowHandle;
-	
+
+	// Assign Alert Action
 	FTedsAlertActionColumn* TargetAction = GetAction(SourceContext, TargetRow, AlertActionQueryIndex);
 	FTedsAlertActionColumn* SourceAction = GetAction(SourceContext, SourceRow, AlertActionQueryIndex);
 	if (SourceAction)
@@ -368,6 +404,28 @@ void UTedsAlertsFactory::AssignAlert(
 		}
 	}
 
+	// Assign Alert Hierarchy
+	FTedsAlertHierarchyColumn* TargetHierarchy = GetHierarchy(SourceContext, TargetRow, AlertHierarchyQueryIndex);
+	FTedsAlertHierarchyColumn* SourceHierarchy = GetHierarchy(SourceContext, SourceRow, AlertHierarchyQueryIndex);
+	if (SourceHierarchy)
+	{
+		if (TargetHierarchy)
+		{
+			*TargetHierarchy = MoveTemp(*SourceHierarchy);
+		}
+		else
+		{
+			SourceContext.AddColumn(TargetRow, MoveTemp(*SourceHierarchy));
+		}
+	}
+	else
+	{
+		if (TargetHierarchy)
+		{
+			TargetContext.RemoveColumns<FTedsAlertHierarchyColumn>(TargetRow);
+		}
+	}
+	
 	// Notify UI.
 	TargetContext.AddColumns<FTypedElementSyncBackToWorldTag>(TargetRow);
 	// Fully absorbed into the placeholder so the addition to the chain is no longer needed.
@@ -377,7 +435,7 @@ void UTedsAlertsFactory::AssignAlert(
 void UTedsAlertsFactory::SwapAlerts(
 	UE::Editor::DataStorage::ISubqueryContext& OriginalContext, UE::Editor::DataStorage::RowHandle OriginalRow, FTedsAlertColumn& Original,
 	UE::Editor::DataStorage::IQueryContext& NewContext, UE::Editor::DataStorage::RowHandle NewRow, FTedsAlertColumn& New,
-	int32 AlertActionQueryIndex)
+	int32 AlertActionQueryIndex, int32 AlertHierarchyQueryIndex)
 {
 	Swap(Original, New);
 	
@@ -403,6 +461,32 @@ void UTedsAlertsFactory::SwapAlerts(
 			{
 				NewContext.AddColumn(NewRow, MoveTemp(*OriginalAction));
 				OriginalContext.RemoveColumns<FTedsAlertActionColumn>(OriginalRow);
+			}
+		}
+	}
+
+	// Swap the alert hierarchy columns if they exist.
+	{
+		FTedsAlertHierarchyColumn* OriginalHierarchy = GetHierarchy(NewContext, OriginalRow, AlertHierarchyQueryIndex);
+		FTedsAlertHierarchyColumn* NewHierarchy = GetHierarchy(NewContext, NewRow, AlertHierarchyQueryIndex);
+		if (NewHierarchy)
+		{
+			if (OriginalHierarchy)
+			{
+				Swap(*OriginalHierarchy, *NewHierarchy);
+			}
+			else
+			{
+				OriginalContext.AddColumn(OriginalRow, MoveTemp(*NewHierarchy));
+				NewContext.RemoveColumns<FTedsAlertHierarchyColumn>(NewRow);
+			}
+		}
+		else
+		{
+			if (OriginalHierarchy)
+			{
+				NewContext.AddColumn(NewRow, MoveTemp(*OriginalHierarchy));
+				OriginalContext.RemoveColumns<FTedsAlertHierarchyColumn>(OriginalRow);
 			}
 		}
 	}
@@ -441,8 +525,22 @@ FTedsAlertActionColumn* UTedsAlertsFactory::GetAction(UE::Editor::DataStorage::I
 	return Result;
 }
 
+FTedsAlertHierarchyColumn* UTedsAlertsFactory::GetHierarchy(UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle Row,
+	int32 ChildAlertQueryIndex)
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	
+	FTedsAlertHierarchyColumn* Result = nullptr;
+	Context.RunSubquery(ChildAlertQueryIndex, Row, CreateSubqueryCallbackBinding(
+		[&Result](ISubqueryContext& Context, FTedsAlertHierarchyColumn& HierarchyColumn)
+		{
+			Result = &HierarchyColumn;
+		}));
+	return Result;
+}
+
 void UTedsAlertsFactory::AddChildAlertsToHierarchy(
-	UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle Parent, int32 ParentQueryIndex)
+	UE::Editor::DataStorage::IQueryContext& Context, UE::Editor::DataStorage::RowHandle Parent, UE::Editor::DataStorage::FHierarchyHandle HierarchyHandle)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -450,15 +548,17 @@ void UTedsAlertsFactory::AddChildAlertsToHierarchy(
 	do
 	{
 		RowHandle NextParent = Parent;
-		bHasParent = MoveToNextParent(NextParent, Context, ParentQueryIndex);
+		bHasParent = MoveToNextParent(NextParent, Context);
 
 		// Check if a child alert column exists and add one if not.
 		if (!Context.HasColumn<FTedsChildAlertColumn>(Parent))
 		{
 			FTedsChildAlertColumn ChildAlert;
 			ResetChildAlertCounters(ChildAlert);
-			ChildAlert.CachedParent = NextParent;
 			Context.AddColumn(Parent, MoveTemp(ChildAlert));
+
+			// Child Alerts also need the hierarchy column to make sure they can walk up the parent chain
+			Context.AddColumn(Parent, FTedsAlertHierarchyColumn{.HierarchyHandle = HierarchyHandle});
 		}
 		Parent = NextParent;
 	} while (bHasParent);
@@ -478,24 +578,18 @@ void UTedsAlertsFactory::IncrementParents(
 			{
 				ChildAlert.Counts[static_cast<size_t>(AlertType)]++;
 				Context.AddColumns<FTypedElementSyncBackToWorldTag>(Row);
-				ParentRow = ChildAlert.CachedParent;
+				ParentRow = Context.GetParentRow(ParentRow);
 			}));
 		checkf(Result.Count > 0, TEXT("Expected to be able to setup the child alert, but it was missing on the parent column."));
 	}
 }
 
 bool UTedsAlertsFactory::MoveToNextParent(
-	UE::Editor::DataStorage::RowHandle& Parent, UE::Editor::DataStorage::IQueryContext& Context, int32 SubQueryIndex)
+	UE::Editor::DataStorage::RowHandle& Parent, UE::Editor::DataStorage::IQueryContext& Context)
 {
 	using namespace UE::Editor::DataStorage::Queries;
-
-	FQueryResult Result = Context.RunSubquery(SubQueryIndex, Parent, CreateSubqueryCallbackBinding(
-		[&Parent](const FTableRowParentColumn& NextParent)
-		{
-			Parent = NextParent.Parent;
-		}));
-	Parent = Result.Count != 0 ? Parent : InvalidRowHandle;
-	return Result.Count != 0;
+	Parent = Context.GetParentRow(Parent);
+	return Context.IsRowAvailable(Parent);
 }
 
 void UTedsAlertsFactory::ResetChildAlertCounters(FTedsChildAlertColumn& ChildAlert)
