@@ -430,6 +430,20 @@ public class BlobService : IBlobService
 			using TelemetrySpan _ = _tracer.StartActiveSpan("HierarchicalStore.Populate").SetAttribute("operation.name", "HierarchicalStore.Populate");
 			using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope($"blob.populate", "Populating caches with blob contents");
 
+			if (numStoreMisses == 1 && blobContents.BufferedPayload is FilesystemBufferedPayload payload && _blobStores[0] is FileSystemStore fileSystemStore)
+			{
+				IBlobStore blobStore = _blobStores[0];
+				using TelemetrySpan scope = _tracer.StartActiveSpan("HierarchicalStore.PopulateStore")
+					.SetAttribute("operation.name", "HierarchicalStore.PopulateStore")
+					.SetAttribute("Mode", "MoveBufferedPayload")
+					.SetAttribute("BlobStore", blobStore.GetType().Name);
+
+				// blob is buffered on filesystem and needs to be written into the filesystem cache only this allows us to move the file instead of copying
+				await fileSystemStore.MoveBufferedPayloadAsync(ns, blob, payload, cancellationToken: cancellationToken);
+
+				return await blobStore.GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
+			}
+
 			bool streamCanSeek = blobContents.Stream.CanSeek;
 			
 			// no using statement as the blob contents will take ownership of this buffered payload and dispose it when the contents it is disposed

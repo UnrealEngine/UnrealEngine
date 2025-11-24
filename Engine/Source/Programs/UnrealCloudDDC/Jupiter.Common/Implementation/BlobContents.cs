@@ -9,7 +9,7 @@ namespace Jupiter.Implementation
 {
 	public sealed class BlobContents : IDisposable, IAsyncDisposable
 	{
-		private readonly Stream? _stream;
+		private Stream? _stream;
 		private readonly IBufferedPayload? _bufferedPayload;
 
 		public BlobContents(Stream stream, long length, string? localPath = null)
@@ -30,7 +30,6 @@ namespace Jupiter.Implementation
 		public BlobContents(IBufferedPayload payload)
 		{
 			_bufferedPayload = payload;
-			_stream = _bufferedPayload.GetStream();
 			Length = payload.Length;
 			LocalPath = null;
 		}
@@ -46,6 +45,11 @@ namespace Jupiter.Implementation
 		{
 			get
 			{
+				if (_bufferedPayload != null && _stream == null)
+				{
+					_stream = _bufferedPayload.GetStream();
+				}
+
 				if (_stream == null)
 				{
 					throw new Exception("Stream not set in blob contents, did you specify support for redirect uris but forgot to check result?");
@@ -56,6 +60,8 @@ namespace Jupiter.Implementation
 		public long Length { get; }
 
 		public string? LocalPath { get; }
+		
+		public IBufferedPayload? BufferedPayload => _bufferedPayload;
 
 		public void Dispose()
 		{

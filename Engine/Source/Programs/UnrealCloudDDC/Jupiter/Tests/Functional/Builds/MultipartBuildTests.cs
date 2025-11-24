@@ -33,6 +33,7 @@ namespace Jupiter.FunctionalTests.Builds
 		protected MultipartBuildTests(string namespaceSuffix)
 		{
 			TestNamespace = new NamespaceId($"test-builds-{namespaceSuffix}");
+			LocalTestDir = Path.Combine(Path.GetTempPath(), "MultipartBuildTests", Path.GetRandomFileName());
 		}
 		
 		private TestServer? _server;
@@ -45,6 +46,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 		private BlobId _looseFileHash = null!;
 		private BlobId _largeFileHash = null!;
+		protected string LocalTestDir { get; init; }
 
 		[TestInitialize]
 		public async Task SetupAsync()
@@ -582,8 +584,13 @@ namespace Jupiter.FunctionalTests.Builds
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:BuildStoreImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Memory.ToString()),
-				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
-				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString())
+				// Use a filesystem cache layer to enable more realistic deployment including testing of the file buffered payload move
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem.ToString()), 
+				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:1", UnrealCloudDDCSettings.StorageBackendImplementations.S3.ToString()),
+				new KeyValuePair<string, string?>("Filesystem:RootDir", LocalTestDir),
+				new KeyValuePair<string, string?>("S3:BucketName", TestNamespace.ToString()),
+				// reduce the size at which we only buffer into memory to trigger filesystem buffering and thus test the file buffered payload move
+				new KeyValuePair<string, string?>("S3:MultiPartMaxMemoryBufferSize", "10")
 			};
 		}
 

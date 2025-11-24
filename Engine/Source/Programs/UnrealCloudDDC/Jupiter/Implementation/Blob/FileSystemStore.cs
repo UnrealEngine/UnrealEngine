@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using Jupiter.Common;
+using Jupiter.Common.Implementation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -387,6 +388,12 @@ namespace Jupiter.Implementation
 
 			return di.GetDirectories().Select(x => new NamespaceId(x.Name)).ToAsyncEnumerable();
 		}
+
+		public async Task MoveBufferedPayloadAsync(NamespaceId ns, BlobId blobId, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
+		{
+			string path = GetFilesystemPath(blobId);
+			await GetBackend(ns).MoveBufferedPayloadAsync(path, bufferedPayload, cancellationToken);
+		}
 	}
 
 	public class FileStorageBackend : IStorageBackend
@@ -551,6 +558,29 @@ namespace Jupiter.Implementation
 		{
 			FileInfo fileInfo = GetFilesystemPath(path);
 			return Task.FromResult(new BlobMetadata(fileInfo.Length, fileInfo.CreationTime));
+		}
+
+		public Task MoveBufferedPayloadAsync(string path, FilesystemBufferedPayload bufferedPayload, CancellationToken cancellationToken)
+		{
+			FileInfo fileInfo = GetFilesystemPath(path);
+			if (cancellationToken.IsCancellationRequested)
+			{
+				return Task.CompletedTask;
+			}
+			
+			fileInfo.Directory?.Create();
+
+			try
+			{
+				File.Move(bufferedPayload.TempFile.FullName, fileInfo.FullName, true);
+			}
+			catch (IOException) when (File.Exists(fileInfo.FullName))
+			{
+			}
+
+			UpdateLastWriteTime(fileInfo.FullName, DateTime.UnixEpoch);
+
+			return Task.CompletedTask;
 		}
 	}
 }
