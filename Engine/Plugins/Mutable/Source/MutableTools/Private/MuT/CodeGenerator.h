@@ -44,9 +44,10 @@
 #include "Templates/TypeHash.h"
 #include "Tasks/Pipe.h"
 
-
 namespace UE::Mutable::Private
 {
+	extern TAutoConsoleVariable<bool> CVarAllowMulticompose;
+
 	class NodeImageParameterConvert;
 	class NodeExternalParameter;
 	class NodeExternalOperation;
@@ -55,10 +56,6 @@ namespace UE::Mutable::Private
 	class NodeMaterialExternal;
 	class NodeScalarExternal;
 	class NodeMaterialSkeletalMeshBreak;
-}
-
-namespace UE::Mutable::Private
-{
 	class NodeImageExternal;
 	class NodeMeshExternal;
 	class ASTOpMaterialModify;
@@ -143,6 +140,8 @@ namespace UE::Mutable::Private
     {
 		
 		friend class FirstPassGenerator;
+
+		struct FLayoutBlockDesc;
 
     public:
 
@@ -513,6 +512,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOp> op;
 			bool Parameter = false;
+			bool bCanMulticompose = true;
 		};
 
 		/** */
@@ -591,6 +591,9 @@ namespace UE::Mutable::Private
 
 		/** */
 		Ptr<ASTOp> GenerateImageSize(Ptr<ASTOp>, UE::Math::TIntVector2<int32>);
+
+		/** */
+		Ptr<ASTOp> GenerateImageMulticompose(Ptr<ASTOp> BaseOp, Ptr<ASTOp> LayoutOp, const FImageGenerationOptions& Options, const NodeImagePtrConst& NodeImage, TSharedPtr<const FLayout> SourceLayout, const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc );
 
 		/** Evaluate if the image to generate is big enough to be split in separate operations and tiled afterwards. */
 		Ptr<ASTOp> ApplyTiling(Ptr<ASTOp> Source, UE::Math::TIntVector2<int32> Size, EImageFormat Format);
@@ -1201,6 +1204,7 @@ namespace UE::Mutable::Private
 
 		void CheckModifiersForSurface(const NodeSurfaceNew&, const TArray<FirstPassGenerator::FModifier>&, int32 LODIndex);
 
+		bool HasImageBlockModifiers(const FParameterKey& ImageKey, const TArray<FirstPassGenerator::FModifier>&, int32 LODIndex) const;
 
 		void GenerateMaterialImage(
 			const TPair<FParameterKey, FImageParameterData>& ImageData,
@@ -1213,7 +1217,6 @@ namespace UE::Mutable::Private
 			const FMeshGenerationResult& MeshResults,
 			const TBitArray<>& LayoutFromExtension,
 			const void* ErrorContext);
-
     };
 
 	

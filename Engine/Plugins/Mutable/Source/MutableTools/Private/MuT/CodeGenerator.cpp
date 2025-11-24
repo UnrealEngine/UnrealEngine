@@ -103,6 +103,11 @@
 
 namespace UE::Mutable::Private
 {
+	TAutoConsoleVariable<bool> CVarAllowMulticompose(
+		TEXT("mutable.AllowImageMulticompose"),
+		false,
+		TEXT("If set to true, enables the use of multicompose."),
+		ECVF_Default);
 
 	CodeGenerator::CodeGenerator(CompilerOptions::Private* Options, TFunction<void()>& InWaitCallback)
 		: WaitCallback(InWaitCallback),
@@ -2780,6 +2785,12 @@ namespace UE::Mutable::Private
 					// If we don't know the size of a layout block in pixels, calculate it
 					UpdateLayoutBlockDesc(InOutLayoutBlockDesc, ExtendDesc, RectInCells.size);
 
+					if (CVarAllowMulticompose.GetValueOnAnyThread() && ExtendResult.bCanMulticompose)
+					{
+						LastBase = GenerateImageMulticompose(LastBase, BaseMeshResults.LayoutOps[LayoutIndex], ImageOptions, MatchingEdit->Extend, ExtendLayout, InOutLayoutBlockDesc);
+						break;
+					}
+
 					// Adjust the format and size of the block to be added
 					// Actually don't do it, it will be propagated from the top format operation.
 					//FragmentOp = GenerateImageFormat(FragmentOp, FinalImageFormat);
@@ -2873,5 +2884,45 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
+	}
+
+
+	bool CodeGenerator::HasImageBlockModifiers(const FParameterKey& ImageKey, const TArray<FirstPassGenerator::FModifier>& Modifiers, int32 LODIndex) const
+	{
+		check(LODIndex >= 0);
+
+		// Process patch image modifiers (from edit modifiers)
+		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)
+		{
+			if (Modifier.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
+			{
+				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(Modifier.Node);
+
+				bool bAffectsLOD = Edit->LODs.IsValidIndex(LODIndex);
+
+				if (!bAffectsLOD)
+				{
+					continue;
+				}
+
+				const NodeModifierSurfaceEdit::FTexture* MatchingEdit = Edit->LODs[LODIndex].Textures.FindByPredicate(
+					[&](const NodeModifierSurfaceEdit::FTexture& Candidate)
+					{
+						return (Candidate.MaterialParameterKey == ImageKey);
+					});
+
+				if (!MatchingEdit)
+				{
+					continue;
+				}
+
+				if (MatchingEdit->PatchImage.get())
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 }

@@ -17,6 +17,7 @@
 #include "MuT/ASTOpImageTransform.h"
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMakeGrowMap.h"
 #include "MuT/ASTOpImageResize.h"
 #include "MuT/ASTOpImageMultiLayer.h"
@@ -383,6 +384,48 @@ namespace UE::Mutable::Private
 
 					Ptr<ASTOp> blockOp = NewOp->BlockImage.child();
 					NewOp->BlockImage = Visit(blockOp, CurrentSinkingOp);
+
+					Result = NewOp;
+				}
+
+				break;
+			}
+
+			case EOpType::IM_MULTICOMPOSE:
+			{
+				// We can only optimise if the layout grid blocks size in pixels is
+				// still an integer after relative scale
+				bool bIsAcceptable = false;
+				{
+					const ASTOpImageMultiCompose* TypedAt = static_cast<const ASTOpImageMultiCompose*>(at.get());
+					Ptr<ASTOp> OriginalBaseOp = TypedAt->Base.child();
+
+					// \todo: recursion-proof cache?
+					int32 LayoutBlockPixelsX = 0;
+					int32 LayoutBlockPixelsY = 0;
+					OriginalBaseOp->GetLayoutBlockSize(&LayoutBlockPixelsX, &LayoutBlockPixelsY);
+
+					int32 ScaledLayoutBlockPixelsX = int32(LayoutBlockPixelsX * ScaleX);
+					int32 ScaledLayoutBlockPixelsY = int32(LayoutBlockPixelsY * ScaleY);
+					int32 UnscaledLayoutBlockPixelsX = int32(ScaledLayoutBlockPixelsX / ScaleX);
+					int32 UnscaledLayoutBlockPixelsY = int32(ScaledLayoutBlockPixelsY / ScaleY);
+					bIsAcceptable =
+						(LayoutBlockPixelsX != 0 && LayoutBlockPixelsY != 0)
+						&&
+						(LayoutBlockPixelsX == UnscaledLayoutBlockPixelsX)
+						&&
+						(LayoutBlockPixelsY == UnscaledLayoutBlockPixelsY);
+				}
+
+				if (bIsAcceptable)
+				{
+					Ptr<ASTOpImageMultiCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+
+					Ptr<ASTOp> baseOp = NewOp->Base.child();
+					NewOp->Base = Visit(baseOp, CurrentSinkingOp);
+
+					Ptr<ASTOp> SourceImageOp = NewOp->SourceImage.child();
+					NewOp->SourceImage = Visit(SourceImageOp, CurrentSinkingOp);
 
 					Result = NewOp;
 				}

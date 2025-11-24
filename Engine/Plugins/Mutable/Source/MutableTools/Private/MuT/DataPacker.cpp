@@ -18,6 +18,7 @@
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageLayer.h"
 #include "MuT/ASTOpImageLayerColor.h"
 #include "MuT/ASTOpImageMultiLayer.h"
@@ -124,6 +125,26 @@ namespace UE::Mutable::Private
                 }
                 break;
             }
+
+			case EOpType::IM_MULTICOMPOSE:
+			{
+				recurse = false;
+				const ASTOpImageMultiCompose* op = static_cast<const ASTOpImageMultiCompose*>(node.get());
+
+				TArray<bool> NewState;
+				NewState.Init(false, int32(EImageFormat::Count));
+				RecurseWithState(op->Layout.child(), NewState);
+				RecurseWithState(op->Base.child(), NewState);
+				RecurseWithState(op->SourceLayout.child(), NewState);
+				RecurseWithState(op->SourceImage.child(), NewState);
+
+				//if (op->Mask)
+				//{
+				//	NewState[(int32)EImageFormat::L_UBitRLE] = true;
+				//	RecurseWithState(op->Mask.child(), NewState);
+				//}
+				break;
+			}
 
             case EOpType::IM_LAYERCOLOUR:
             {

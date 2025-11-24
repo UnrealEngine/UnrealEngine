@@ -355,6 +355,7 @@ namespace UE::Mutable::Private
 					{
 					case EOpType::IM_BLANKLAYOUT:
 					case EOpType::IM_COMPOSE:
+					case EOpType::IM_MULTICOMPOSE:
 					case EOpType::ME_MERGE:
 					case EOpType::ME_CLIPWITHMESH:
 					case EOpType::ME_CLIPMORPHPLANE:

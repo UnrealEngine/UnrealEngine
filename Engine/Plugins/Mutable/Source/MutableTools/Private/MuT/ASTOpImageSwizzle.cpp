@@ -13,6 +13,7 @@
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageMultiLayer.h"
@@ -1221,6 +1222,15 @@ namespace UE::Mutable::Private
 			Ptr<ASTOpImageCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageCompose>(at);
 			newOp->Base = Visit(newOp->Base.child(), CurrentSwizzleOp);
 			newOp->BlockImage = Visit(newOp->BlockImage.child(), CurrentSwizzleOp);
+			newAt = newOp;
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			Ptr<ASTOpImageMultiCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+			newOp->Base = Visit(newOp->Base.child(), CurrentSwizzleOp);
+			newOp->SourceImage = Visit(newOp->SourceImage.child(), CurrentSwizzleOp);
 			newAt = newOp;
 			break;
 		}

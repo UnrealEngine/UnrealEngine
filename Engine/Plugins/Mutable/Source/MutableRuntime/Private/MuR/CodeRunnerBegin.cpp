@@ -2146,6 +2146,16 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
+
+			case EOpType::IM_MULTICOMPOSE:
+			{
+				OP::ImageMultiComposeArgs Args = Program.GetOpArgs<OP::ImageMultiComposeArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.Base, Item));
+				PushOp(FScheduledOpInline(Args.SourceImage, Item));
+
+				StoreNone(Item);
+				break;
+			}
 	
 			case EOpType::IM_INTERPOLATE:
 				{

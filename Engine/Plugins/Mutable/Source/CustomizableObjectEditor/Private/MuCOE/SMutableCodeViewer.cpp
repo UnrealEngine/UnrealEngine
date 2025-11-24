@@ -1729,10 +1729,21 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 	case UE::Mutable::Private::EOpType::IM_COMPOSE:
 	{
 		UE::Mutable::Private::OP::ImageComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageComposeArgs>(InParentAddress);
-		AddOpFunc(Args.layout, TEXT("layout "));
-		AddOpFunc(Args.base, TEXT("base "));
-		AddOpFunc(Args.blockImage, TEXT("blockImage "));
-		AddOpFunc(Args.mask, TEXT("mask "));
+		AddOpFunc(Args.layout, TEXT("Layout "));
+		AddOpFunc(Args.base, TEXT("Base "));
+		AddOpFunc(Args.blockImage, TEXT("BlockImage "));
+		AddOpFunc(Args.mask, TEXT("Mask "));
+		break;
+	}
+
+	case UE::Mutable::Private::EOpType::IM_MULTICOMPOSE:
+	{
+		UE::Mutable::Private::OP::ImageMultiComposeArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::ImageMultiComposeArgs>(InParentAddress);
+		AddOpFunc(Args.Layout, TEXT("Layout "));
+		AddOpFunc(Args.Base, TEXT("Base "));
+		AddOpFunc(Args.SourceLayout, TEXT("SourceLayout"));
+		AddOpFunc(Args.SourceImage, TEXT("SourceImage"));
+		
 		break;
 	}
 		

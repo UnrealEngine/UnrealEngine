@@ -13,6 +13,7 @@
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImagePixelFormat.h"
 #include "MuT/ASTOpImageBlankLayout.h"
@@ -394,6 +395,30 @@ namespace UE::Mutable::Private
 				newOp->BlockImage = Visit(blockOp, currentMipmapOp);
 
 				newAt = newOp;
+			}
+
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			const ASTOpImageMultiCompose* typedAt = static_cast<const ASTOpImageMultiCompose*>(at.get());
+			if (!currentMipmapOp->bOnlyTail
+				//&&
+				// Don't move the mipmapping if we are composing with a mask.
+				// TODO: allow mipmapping in the masks, RLE formats, etc.
+				//!typedAt->Mask
+				)
+			{
+				Ptr<ASTOpImageMultiCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+
+				Ptr<ASTOp> BaseOp = NewOp->Base.child();
+				NewOp->Base = Visit(BaseOp, currentMipmapOp);
+
+				Ptr<ASTOp> SourceImageOp = NewOp->SourceImage.child();
+				NewOp->SourceImage = Visit(SourceImageOp, currentMipmapOp);
+
+				newAt = NewOp;
 			}
 
 			break;

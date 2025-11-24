@@ -1765,6 +1765,8 @@ enum class ECustomizableObjectVersions : int32
 
 	AddMaterialModify,
 
+	AddImageMultiCompose,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

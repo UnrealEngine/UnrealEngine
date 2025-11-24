@@ -17,6 +17,7 @@
 #include "MuT/ASTOpImageTransform.h"
 #include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMakeGrowMap.h"
 #include "MuT/ASTOpImageInterpolate.h"
 #include "MuT/ASTOpImagePlainColor.h"
@@ -351,6 +352,29 @@ namespace UE::Mutable::Private
 				MaskOp->Source = NewOp->Mask.child();
 				NewOp->Mask = MaskOp;
 			}
+
+			Result = NewOp;
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			Ptr<ASTOpImageMultiCompose> NewOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(SourceAt);
+
+			Ptr<ASTOpImageResize> BaseOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			BaseOp->Source = NewOp->Base.child();
+			NewOp->Base = BaseOp;
+
+			Ptr<ASTOpImageResize> SourceImageOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			SourceImageOp->Source = NewOp->SourceImage.child();
+			NewOp->SourceImage = SourceImageOp;
+
+			//if (NewOp->Mask)
+			//{
+			//	Ptr<ASTOpImageResize> MaskOp = UE::Mutable::Private::Clone<ASTOpImageResize>(this);
+			//	MaskOp->Source = NewOp->Mask.child();
+			//	NewOp->Mask = MaskOp;
+			//}
 
 			Result = NewOp;
 			break;

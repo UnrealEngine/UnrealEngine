@@ -181,6 +181,9 @@ namespace UE::Mutable::Private
         //! Copy an image into a rect of another one.
         IM_COMPOSE,
 
+		//! Copy blocks from an image into a another one.
+		IM_MULTICOMPOSE,
+
         //! Interpolate between 2 images taken from a row of targets (2 consecutive targets).
         IM_INTERPOLATE,
 
@@ -743,6 +746,23 @@ namespace UE::Mutable::Private
             ADDRESS mask;
             uint64 BlockId;
         };
+
+		struct ImageMultiComposeArgs
+		{
+			ADDRESS Layout;
+			ADDRESS SourceLayout;
+			ADDRESS Base;
+			ADDRESS SourceImage;
+
+			//ADDRESS Mask;
+
+			/** Size of the image to create. If 0, reuse size from base.*/
+			uint16 LayoutBlockSizeInPixelsX = 0;
+			uint16 LayoutBlockSizeInPixelsY = 0;
+
+			uint16 SourceSizeX = 0;
+			uint16 SourceSizeY = 0;
+		};
 
         struct ImageInterpolateArgs
         {

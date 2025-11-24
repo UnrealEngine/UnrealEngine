@@ -376,6 +376,8 @@ namespace OpImageMultiComposeInternal
 			TConstArrayView<int32> SourceMipPerRect,
 			int32 CompressionQuality)
 	{
+		MUTABLE_CPUPROFILER_SCOPE(ImageMultiCompose);
+
 		using namespace OpImageMultiComposeInternal;
 
 		check(DstRects.Num() == SrcRects.Num());

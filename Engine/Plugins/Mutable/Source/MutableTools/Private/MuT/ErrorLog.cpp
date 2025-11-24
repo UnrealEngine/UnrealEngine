@@ -280,6 +280,7 @@ namespace UE::Mutable::Private
 		TEXT("IM_RESIZEREL     "),
 		TEXT("IM_BLANKLAYOUT   "),
 		TEXT("IM_COMPOSE       "),
+		TEXT("IM_MULTICOMPOSE  "),
 		TEXT("IM_INTERPOLATE   "),
 		TEXT("IM_SATURATE      "),
 		TEXT("IM_LUMINANCE     "),

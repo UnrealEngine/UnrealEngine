@@ -674,6 +674,14 @@ namespace UE::Mutable::Private
 							// Try to update the layout block desc if we don't know it yet.
 							UpdateLayoutBlockDesc(LayoutBlockDesc, BlockDesc, RectInCells.size);
 
+							// TODO: Allow using multicompose on images with image block modifiers
+							if (CVarAllowMulticompose.GetValueOnAnyThread() && ImageResult.bCanMulticompose && !HasImageBlockModifiers(ImageData.Key, Modifiers, ImageOptions.LODIndex))
+							{
+								// Replace IM_COMPOSE with a IM_MULTICOMPOSE operation.
+								imageAd = GenerateImageMulticompose(imageAd, MeshResults.LayoutOps[LayoutIndex], ImageOptions, pImageNode, pLayout, LayoutBlockDesc);
+								break;
+							}
+
 							// Even if we force the size afterwards, we need some size hint in some cases, like image projections.
 							ImageOptions.RectSize = UE::Math::TIntVector2<int32>(BlockDesc.m_size);
 

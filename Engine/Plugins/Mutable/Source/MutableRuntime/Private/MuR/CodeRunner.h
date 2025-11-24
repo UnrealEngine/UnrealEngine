@@ -109,6 +109,15 @@ namespace  UE::Mutable::Private
 					uint16 ScaleYEncodedHalf;
 					float MipValue;
 				} ImageTransform;
+
+				struct
+				{
+					int32 NextHeapIndex;
+					bool bHasBlocksToCompose;
+					uint8 SourceLOD;
+					uint8 SourceNumLODs;
+				} MultiCompose;
+
 			};
 
 			TSharedPtr<const FResource> Resource;

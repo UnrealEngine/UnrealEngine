@@ -282,6 +282,8 @@ namespace UE::Mutable::Private
         // Only process children if there are runtime parameters in the subtree
         processChildren = HasRuntimeParamVisitor.HasAny(At);
 
+		// TODO IM_MULTICOMPOSE
+
         EOpType type = At->GetOpType();
         switch ( type )
         {

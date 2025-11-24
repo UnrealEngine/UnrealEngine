@@ -12,6 +12,7 @@
 #include "MuR/Types.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
+#include "MuT/ASTOpImageMultiCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
 #include "MuT/ASTOpImagePatch.h"
 #include "MuT/ASTOpImageLayer.h"
@@ -438,6 +439,31 @@ namespace UE::Mutable::Private
 
 				Ptr<ASTOp> blockOp = newOp->BlockImage.child();
 				newOp->BlockImage = Visit(blockOp, currentFormatOp);
+
+				newAt = newOp;
+			}
+
+			break;
+		}
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			if (isBlockFormat)
+			{
+				// Since blocks can be resized at runtime anyway, push the format down and rely on reformatting on the fly if necessary.
+
+				// We move the format down the two paths
+				Ptr<ASTOpImageMultiCompose> newOp = UE::Mutable::Private::Clone<ASTOpImageMultiCompose>(at);
+
+				// TODO: We have to make sure we don't end up with two different formats if
+				// there is an formatIfAlpha
+
+				Ptr<ASTOp> BaseOp = newOp->Base.child();
+				newOp->Base = Visit(BaseOp, currentFormatOp);
+
+				// TODO: Do not force a format to the Source Image it's from a TextureParameter
+				Ptr<ASTOp> SourceImageOp = newOp->SourceImage.child();
+				newOp->SourceImage = Visit(SourceImageOp, currentFormatOp);
 
 				newAt = newOp;
 			}

@@ -98,6 +98,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Image,			},	// IM_RESIZEREL
 		{ EDataType::Image,			},	// IM_BLANKLAYOUT
 		{ EDataType::Image,			},	// IM_COMPOSE
+		{ EDataType::Image,			},	// IM_MULTICOMPOSE
 		{ EDataType::Image,			},	// IM_INTERPOLATE
 		{ EDataType::Image,			},	// IM_SATURATE
 		{ EDataType::Image,			},	// IM_LUMINANCE
@@ -515,6 +516,16 @@ namespace UE::Mutable::Private
             f(args.mask );
             break;
         }
+
+		case EOpType::IM_MULTICOMPOSE:
+		{
+			OP::ImageMultiComposeArgs args = program.GetOpArgs<OP::ImageMultiComposeArgs>(at);
+			f(args.Layout);
+			f(args.Base);
+			f(args.SourceLayout);
+			f(args.SourceImage);
+			break;
+		}
 
         case EOpType::IM_INTERPOLATE:
         {
