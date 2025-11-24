@@ -4260,10 +4260,6 @@ FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 	Ar << Input.ShaderName;
 	Ar << Input.SupportedHardwareMask;
 	Ar << Input.UsedOutputs;
-	// VSDisallowedUniformBufferNames and NonVSDisallowedUniformBufferNames are not used in FShaderCompileJob::GetInputHash because these do not influence
-	// the result of the shader compilation and are only there to perform validation wrt what material uniform buffer is used
-	Ar << Input.VSDisallowedUniformBufferNames;
-	Ar << Input.NonVSDisallowedUniformBufferNames;
 	Ar << Input.DumpDebugInfoRootPath;
 	Ar << Input.DumpDebugInfoPath;
 	Ar << Input.DebugInfoFlags;

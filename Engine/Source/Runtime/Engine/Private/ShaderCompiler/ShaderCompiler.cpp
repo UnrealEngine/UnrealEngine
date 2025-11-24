@@ -185,19 +185,6 @@ static TAutoConsoleVariable<int> CVarShaderCompilerLogSlowJobThreshold(
 );
 
 
-bool GUseMaterialVSUniformBuffer = true;
-static FAutoConsoleVariableRef CVarUseMaterialVSUniformBuffer(
-	TEXT("r.ShaderCompiler.UseMaterialVSUniformBuffer"),
-	GUseMaterialVSUniformBuffer,
-	TEXT("If true, translate/compile vertex shaders with a dedicated uniform buffer"),
-	ECVF_ReadOnly
-);
-
-bool UseMaterialVSUniformBuffer()
-{
-	return GUseMaterialVSUniformBuffer;
-}
-
 bool AreShaderErrorsFatal()
 {
 	return CVarAreShaderErrorsFatal.GetValueOnAnyThread();
@@ -3277,18 +3264,6 @@ void GlobalBeginCompileShader(
 
 	Input.bIncludeUsedOutputs = false;
 	Input.bBindlessEnabled = UE::ShaderCompiler::ShouldCompileWithBindlessEnabled(ShaderPlatform, Input);
-
-	if (UseMaterialVSUniformBuffer())
-	{
-		Input.VSDisallowedUniformBufferNames.Add(TEXT("Material"));
-		Input.NonVSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
-	}
-	else
-	{
-		// Make sure we don't try to include the MaterialVS by mistake
-		Input.VSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
-		Input.NonVSDisallowedUniformBufferNames.Add(TEXT("MaterialVS"));
-	}
 
 	if (GDumpShaderDebugInfoBindless)
 	{

@@ -806,7 +806,7 @@ static bool BuildShaderOutputFromSpirv(
 							if (InternalState.UseRootParametersStructure())
 							{
 								check(ReflectionSlot == FShaderParametersMetadata::kRootCBufferBindingIndex);
-								HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output, InternalState.Input);
+								HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output);
 							}
 
 							// Register all uniform buffer members of Globals as loose data
@@ -840,7 +840,7 @@ static bool BuildShaderOutputFromSpirv(
 						{
 							check(BindingTypeCount == ReflectionSlot);
 							check(!UsedUniformBufferSlots[ReflectionSlot]);
-							HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output, InternalState.Input);
+							HandleReflectedUniformBuffer(ResourceName, ReflectionSlot, Output);
 							AddShaderValidationUBSize(BindingTypeCount, Binding->block.padded_size, Output);
 
 							const EUniformBufferMemberReflectionReason Reason = ShouldReflectUniformBufferMembers(InternalState.Input, ResourceName);
@@ -864,8 +864,7 @@ static bool BuildShaderOutputFromSpirv(
 										MemberName,
 										Member.absolute_offset,
 										Member.size,
-										Output,
-										InternalState.Input
+										Output
 									);
 								}
 							}

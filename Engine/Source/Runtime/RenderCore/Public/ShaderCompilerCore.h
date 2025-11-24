@@ -233,11 +233,6 @@ struct FShaderCompilerInput
 	// Shader pipeline information
 	TArray<FString> UsedOutputs;
 
-	// Uniform buffer that are (dis)allowed to be used for (non) VS frequencies: relies on reflection data to fail 
-	// compilation even though the shader may actually compile. This ensures we don't start using a uniform buffer by mistake
-	TArray<FString> VSDisallowedUniformBufferNames;
-	TArray<FString> NonVSDisallowedUniformBufferNames;
-
 	// Dump debug path (up to platform) e.g. "D:/Project/Saved/ShaderDebugInfo/PCD3D_SM5"
 	FString DumpDebugInfoRootPath;
 	// only used if enabled by r.DumpShaderDebugInfo (platform/groupname) e.g. ""

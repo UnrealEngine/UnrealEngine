@@ -379,8 +379,6 @@ struct FMaterialRenderContext
 	ENGINE_API FGuid GetExternalTextureGuid(const FGuid& ExternalTextureGuid, const FName& ParameterName, int32 SourceTextureIndex) const;
 };
 
-using EShaderFrequencyMask = uint16;
-
 class FMaterialVirtualTextureStack
 {
 	DECLARE_TYPE_LAYOUT(FMaterialVirtualTextureStack, NonVirtual);
@@ -430,7 +428,6 @@ public:
 				return false;
 			}
 		}
-		// Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return true;
 	}
 
@@ -445,7 +442,6 @@ public:
 	LAYOUT_ARRAY(int32, LayerUniformExpressionIndices, VIRTUALTEXTURE_SPACE_MAXLAYERS);
 	/** Index of a texture reference if we create a stack from a single known texture that has it's own layer stack. */
 	LAYOUT_FIELD(int32, PreallocatedStackTextureIndex);
-	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialCacheTagStack
@@ -455,7 +451,6 @@ class FMaterialCacheTagStack
 public:
 	friend bool operator==(const FMaterialCacheTagStack& Lhs, const FMaterialCacheTagStack& Rhs)
 	{
-		// Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.TagGuid != Rhs.TagGuid;
 	}
 
@@ -465,7 +460,6 @@ public:
 	}
 	
 	LAYOUT_FIELD(FGuid, TagGuid);
-	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 /**
@@ -543,7 +537,6 @@ class FMaterialTextureParameterInfo
 public:
 	friend inline bool operator==(const FMaterialTextureParameterInfo& Lhs, const FMaterialTextureParameterInfo& Rhs)
 	{
-        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureIndex == Rhs.TextureIndex && Lhs.SamplerSource == Rhs.SamplerSource && Lhs.VirtualTextureLayerIndex == Rhs.VirtualTextureLayerIndex;
 	}
 	friend inline bool operator!=(const FMaterialTextureParameterInfo& Lhs, const FMaterialTextureParameterInfo& Rhs)
@@ -560,7 +553,6 @@ public:
 	LAYOUT_FIELD_INITIALIZED(int32, TextureIndex, INDEX_NONE);
 	LAYOUT_FIELD(TEnumAsByte<ESamplerSourceMode>, SamplerSource);
 	LAYOUT_FIELD_INITIALIZED(uint8, VirtualTextureLayerIndex, 0u);
-	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialTextureCollectionParameterInfo
@@ -569,7 +561,6 @@ class FMaterialTextureCollectionParameterInfo
 public:
 	friend inline bool operator==(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
 	{
-        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.ParameterInfo == Rhs.ParameterInfo && Lhs.TextureCollectionIndex == Rhs.TextureCollectionIndex && Lhs.bIsVirtualCollection == Rhs.bIsVirtualCollection;
 	}
 	friend inline bool operator!=(const FMaterialTextureCollectionParameterInfo& Lhs, const FMaterialTextureCollectionParameterInfo& Rhs)
@@ -583,7 +574,6 @@ public:
 	LAYOUT_FIELD(FHashedMaterialParameterInfo, ParameterInfo);
 	LAYOUT_FIELD(int32, TextureCollectionIndex);
 	LAYOUT_FIELD(bool, bIsVirtualCollection);
-	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FMaterialExternalTextureParameterInfo
@@ -592,7 +582,6 @@ class FMaterialExternalTextureParameterInfo
 public:
 	friend inline bool operator==(const FMaterialExternalTextureParameterInfo& Lhs, const FMaterialExternalTextureParameterInfo& Rhs)
 	{
-        // Note: ShaderFrequencyMask is intentionally ignored — it only affects the editor-side decision to include the parameter in the VS compact uniform buffer.
 		return Lhs.SourceTextureIndex == Rhs.SourceTextureIndex && Lhs.ExternalTextureGuid == Rhs.ExternalTextureGuid && Lhs.ParameterName == Rhs.ParameterName;
 	}
 	friend inline bool operator!=(const FMaterialExternalTextureParameterInfo& Lhs, const FMaterialExternalTextureParameterInfo& Rhs)
@@ -605,7 +594,6 @@ public:
 	LAYOUT_FIELD(FScriptName, ParameterName);
 	LAYOUT_FIELD(FGuid, ExternalTextureGuid);
 	LAYOUT_FIELD(int32, SourceTextureIndex);
-	LAYOUT_FIELD_EDITORONLY(EShaderFrequencyMask, ShaderFrequencyMask);
 };
 
 class FUniformParameterOverrides
@@ -664,29 +652,6 @@ private:
 	TMap<FTextureParameterKey, UTexture*> RenderThreadTextureOverrides[NumMaterialTextureParameterTypes];
 };
 
-/** Metadata allowing to create a dense uniform buffer from the generic one*/
-class FCompactionMetaDataSegment
-{
-	DECLARE_TYPE_LAYOUT(FCompactionMetaDataSegment, NonVirtual);
-public:
-	LAYOUT_FIELD(uint16, SrcOffset);
-	LAYOUT_FIELD(uint16, DestOffset);
-	LAYOUT_FIELD(uint16, SizeToCopy);
-};
-
-
-/** Stores information per frequency about the values stored in FUniformExpressionSet*/
-class FCompactUniformExpressionSet
-{
-	DECLARE_TYPE_LAYOUT(FCompactUniformExpressionSet, NonVirtual);
-public:
-	FCompactUniformExpressionSet() : UniformPreshaderBufferSize(0u) {}
-
-	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
-	LAYOUT_FIELD(TMemoryImageArray<FCompactionMetaDataSegment>, CompactionSegments);
-	LAYOUT_FIELD(uint32, UniformPreshaderBufferSize);
-};
-
 /** Stores all uniform expressions for a material generated from a material translation. */
 class FUniformExpressionSet
 {
@@ -698,17 +663,13 @@ public:
 	bool operator==(const FUniformExpressionSet& ReferenceSet) const;
 	ENGINE_API FString GetSummaryString() const;
 
-#if WITH_EDITOR
-	TArray<FShaderParametersMetadata*> CreateBufferStructs();
-#endif
+	FShaderParametersMetadata* CreateBufferStruct();
 
 	void SetParameterCollections(TConstArrayView<const class UMaterialParameterCollection*> Collections);
 
 	ENGINE_API void FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, const FUniformExpressionCache& UniformExpressionCache, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const;
 
 	ENGINE_API void FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, TConstArrayView<IAllocatedVirtualTexture*> AllocatedVTs, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const;
-
-	static void CompactUniformBuffer(uint8* DestBuffer, int32 DestBufferSize, const uint8* SrcBuffer, int32 SrcBufferSize, const FCompactUniformExpressionSet& CompactUniforms);
 
 	// Get a combined hash of all referenced Texture2D's underlying RHI textures, going through TextureReferences. Can be used to tell if any texture has gone through texture streaming mip changes recently.
 	ENGINE_API uint32 GetReferencedTexture2DRHIHash(const FMaterialRenderContext& MaterialRenderContext) const;
@@ -781,24 +742,6 @@ public:
 
 	void CountTextureCollections(uint32& BindlessCollections, uint32& VirtualCollections) const;
 
-	const FCompactUniformExpressionSet* GetCompactUniformsVS() const 
-	{ 
-		check(CompactUniformsVSOptional.Num() <= 1); 
-		return CompactUniformsVSOptional.IsEmpty() ? nullptr : &CompactUniformsVSOptional[0]; 
-	}
-
-	FCompactUniformExpressionSet* GetCompactUniformsVS() 
-	{ 
-		check(CompactUniformsVSOptional.Num() <= 1); 
-		return CompactUniformsVSOptional.IsEmpty() ? nullptr : &CompactUniformsVSOptional[0]; 
-	}
-
-	FCompactUniformExpressionSet* CreateCompactUniformsVS()
-	{
-		CompactUniformsVSOptional.Empty();
-		CompactUniformsVSOptional.Add(FCompactUniformExpressionSet());
-		return &CompactUniformsVSOptional[0];
-	}
 protected:
 	union FVTPackedStackAndLayerIndex
 	{
@@ -844,11 +787,6 @@ protected:
 	LAYOUT_FIELD(TMemoryImageArray<FGuid>, ParameterCollections);
 
 	LAYOUT_FIELD(FRHIUniformBufferLayoutInitializer, UniformBufferLayoutInitializer);
-	
-	// Using TMemoryImageArray here because CompactUniformsVS is optional for now, and we don't want to bloat FUniformExpressionSet when disabled
-	// FUniformExpressionSet are getting copied with shadermaps, so things are usually copied by value, so having a pointer makes things trickier
-	LAYOUT_FIELD(TMemoryImageArray<FCompactUniformExpressionSet>, CompactUniformsVSOptional);
-
 };
 
 /**
@@ -1833,7 +1771,6 @@ public:
 
 	const FUniformExpressionSet& GetUniformExpressionSet() const { return GetContent()->MaterialCompilationOutput.UniformExpressionSet; }
 	const FRHIUniformBufferLayout* GetUniformBufferLayout() const { return UniformBufferLayout; }
-	const FRHIUniformBufferLayout* GetUniformBufferLayoutVS() const { return UniformBufferLayoutVS; }
 
 	int32 GetNumRefs() const { return NumRefs; }
 	int32 GetRefCount() const { return NumRefs; }
@@ -1897,7 +1834,6 @@ private:
 #endif // WITH_EDITOR
 
 	FUniformBufferLayoutRHIRef UniformBufferLayout;
-	FUniformBufferLayoutRHIRef UniformBufferLayoutVS;
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	float CompileTime;
@@ -3092,7 +3028,7 @@ private:
 
 	/** Populates OutEnvironment with defines needed to compile shaders for this material. */
 	void SetupMaterialEnvironment(
-		TConstArrayView<FShaderParametersMetadata*> InUniformBufferStructs,
+		const FShaderParametersMetadata& InUniformBufferStruct,
 		const FUniformExpressionSet& InUniformExpressionSet,
 		FShaderCompilerEnvironment& OutEnvironment
 		) const;

@@ -390,7 +390,7 @@ void BuildMetalShaderOutput(
 		}
 		UsedUniformBufferSlots[UBIndex] = true;
 
-		HandleReflectedUniformBuffer(UniformBlock.Name, UBIndex, ShaderOutput, ShaderInput);
+		HandleReflectedUniformBuffer(UniformBlock.Name, UBIndex, ShaderOutput);
 	}
 	
 	if (bOutOfBounds)

@@ -353,15 +353,6 @@ FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedSamplerFixup;
 FUObjectAnnotationSparseBool GMaterialFunctionsThatNeedFeatureLevelSM6Fix;
 
 static const TCHAR* CPD_UI_ErrorMessage = TEXT("Custom Primitive Data can't be used with the UI material domain.");
-
-bool GAllowSkipAlphaComputationForMaterialBlend = true;
-static FAutoConsoleVariableRef CVarAllowSkipAlphaComputationForMaterialBlend(
-	TEXT("r.MaterialEditor.AllowSkipAlphaComputationForMaterialBlend"),
-	GAllowSkipAlphaComputationForMaterialBlend,
-	TEXT("If true, Allow to skip alpha computation when evaluating material blend nodes if the 2 values are equal"),
-	ECVF_ReadOnly
-);
-
 #endif // #if WITH_EDITOR
 
 // Helper functions to handle determinism during cooking
@@ -7091,11 +7082,6 @@ FExpressionInput* UMaterialExpressionBlendMaterialAttributes::GetInput(int32 Inp
 	}
 }
 
-static inline bool AllowSkipAlphaComputationForMaterialBlend()
-{
-	return GAllowSkipAlphaComputationForMaterialBlend;
-}
-
 int32 UMaterialExpressionBlendMaterialAttributes::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	const FGuid AttributeID = Compiler->GetMaterialAttribute();
@@ -7139,11 +7125,6 @@ int32 UMaterialExpressionBlendMaterialAttributes::Compile(class FMaterialCompile
 	Compiler->SubstrateTreeStackPush(this, 1);
 	int32 ResultB = B.CompileWithDefault(Compiler, AttributeID);
 	Compiler->SubstrateTreeStackPop();
-	if (AllowSkipAlphaComputationForMaterialBlend() && (ResultA == ResultB))
-	{
-		return ResultA;
-	}
-
 	int32 ResultAlpha = Alpha.Compile(Compiler);
 
 	MaterialAttributeBlendFunction BlendFunction = FMaterialAttributeDefinitionMap::GetBlendFunction(AttributeID);

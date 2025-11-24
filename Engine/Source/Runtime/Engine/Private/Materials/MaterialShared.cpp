@@ -141,8 +141,6 @@ IMPLEMENT_TYPE_LAYOUT(FMaterialTextureCollectionParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialExternalTextureParameterInfo);
 IMPLEMENT_TYPE_LAYOUT(FMaterialVirtualTextureStack);
 IMPLEMENT_TYPE_LAYOUT(FMaterialCacheTagStack);
-IMPLEMENT_TYPE_LAYOUT(FCompactionMetaDataSegment);
-IMPLEMENT_TYPE_LAYOUT(FCompactUniformExpressionSet);
 
 struct FAllowCachingStaticParameterValues
 {
@@ -2556,16 +2554,13 @@ FMaterial::~FMaterial()
 
 /** Populates OutEnvironment with defines needed to compile shaders for this material. */
 void FMaterial::SetupMaterialEnvironment(
-	TConstArrayView<FShaderParametersMetadata*> InUniformBufferStructs,
+	const FShaderParametersMetadata& InUniformBufferStruct,
 	const FUniformExpressionSet& InUniformExpressionSet,
 	FShaderCompilerEnvironment& OutEnvironment
 	) const
 {
 	// Add the material uniform buffer definition.
-	for (const FShaderParametersMetadata* InUniformBufferStruct : InUniformBufferStructs)
-	{
-		FShaderUniformBufferParameter::ModifyCompilationEnvironment(InUniformBufferStruct->GetShaderVariableName(), *InUniformBufferStruct, GetShaderPlatform(), OutEnvironment);
-	}
+	FShaderUniformBufferParameter::ModifyCompilationEnvironment(TEXT("Material"), InUniformBufferStruct, GetShaderPlatform(), OutEnvironment);
 
 	if (GetMaterialDomain() == MD_Surface)
 	{
@@ -3588,12 +3583,9 @@ bool FMaterial::BeginCompileShaderMap(
 		FShaderCompileUtilities::ApplyDerivedDefines(*MaterialEnvironment, nullptr, (EShaderPlatform)GetShaderPlatform());
 
 		{
-			TArray<FShaderParametersMetadata*> UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs();
-			SetupMaterialEnvironment(UniformBufferStructs, NewCompilationOutput.UniformExpressionSet, *MaterialEnvironment);
-			for (FShaderParametersMetadata* UniformBufferStruct : UniformBufferStructs)
-			{
-				delete UniformBufferStruct;
-			}
+			FShaderParametersMetadata* UniformBufferStruct = NewCompilationOutput.UniformExpressionSet.CreateBufferStruct();
+			SetupMaterialEnvironment(*UniformBufferStruct, NewCompilationOutput.UniformExpressionSet, *MaterialEnvironment);
+			delete UniformBufferStruct;
 		}
 
 		// we can ignore requests for synch compilation if we are compiling for a different platform than we're running, or we're a commandlet that doesn't render (e.g. cooker)
@@ -4215,9 +4207,6 @@ FMaterialRenderContext::FMaterialRenderContext(
 FMaterialVirtualTextureStack::FMaterialVirtualTextureStack()
 	: NumLayers(0u)
 	, PreallocatedStackTextureIndex(INDEX_NONE)
-#if WITH_EDITORONLY_DATA
-	, ShaderFrequencyMask(0)
-#endif
 {
 	for (uint32 i = 0u; i < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++i)
 	{
@@ -4228,9 +4217,6 @@ FMaterialVirtualTextureStack::FMaterialVirtualTextureStack()
 FMaterialVirtualTextureStack::FMaterialVirtualTextureStack(int32 InPreallocatedStackTextureIndex)
 	: NumLayers(0u)
 	, PreallocatedStackTextureIndex(InPreallocatedStackTextureIndex)
-#if WITH_EDITORONLY_DATA
-	, ShaderFrequencyMask(0)
-#endif
 {
 	for (uint32 i = 0u; i < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++i)
 	{

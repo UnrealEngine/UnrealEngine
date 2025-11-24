@@ -51,7 +51,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogShaderCompilers, Log, All);
 
 bool AreShaderErrorsFatal();
 bool CreateShadersOnLoad();
-bool UseMaterialVSUniformBuffer();
 
 extern ENGINE_API bool IsShaderJobCacheDDCEnabled();
 extern ENGINE_API bool IsMaterialMapDDCEnabled();

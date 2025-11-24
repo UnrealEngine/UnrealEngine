@@ -673,7 +673,7 @@ void BuildShaderOutputInternal(
 		uint16 UBIndex = UniformBlock.Index;
 
 		UsedUniformBufferSlots[UBIndex] = true;
-		HandleReflectedUniformBuffer(UniformBlock.Name, UBIndex, ShaderOutput, ShaderInput);
+		HandleReflectedUniformBuffer(UniformBlock.Name, UBIndex, ShaderOutput);
 		Header.Bindings.NumUniformBuffers++;
 	}
 
@@ -720,7 +720,7 @@ void BuildShaderOutputInternal(
 	for (auto& PackedUB : CCHeader.PackedUBs)
 	{
 		UsedUniformBufferSlots[PackedUB.Attribute.Index] = true;
-		HandleReflectedUniformBuffer(PackedUB.Attribute.Name, PackedUB.Attribute.Index, ShaderOutput, ShaderInput);
+		HandleReflectedUniformBuffer(PackedUB.Attribute.Name, PackedUB.Attribute.Index, ShaderOutput);
 		Header.Bindings.NumUniformBuffers++;
 
 		// Nothing else...
