@@ -684,7 +684,7 @@ FORCEINLINE EOrigin GetSchemaOrigin(FSchemaView Schema, UObject* Instance)
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 template<class DispatcherType, typename ObjectType>
-FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance)
+AUTORTFM_INFER FORCEINLINE_DEBUGGABLE void VisitMembers(DispatcherType& Dispatcher, FSchemaView Schema, ObjectType* Instance)
 {
 	check(!Schema.IsEmpty());
 
