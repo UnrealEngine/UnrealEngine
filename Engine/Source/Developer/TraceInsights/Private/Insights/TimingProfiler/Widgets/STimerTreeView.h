@@ -46,6 +46,14 @@ class STimingView;
 class STimerTreeView : public SCompoundWidget
 {
 public:
+	enum class ETreeType
+	{
+		Timers,
+		Callers,
+		Callees,
+	};
+
+public:
 	/** Default constructor. */
 	STimerTreeView();
 
@@ -59,7 +67,7 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, const FText& InViewName);
+	void Construct(const FArguments& InArgs, const FText& InViewName, ETreeType InTreeType);
 
 	void Reset();
 
@@ -254,6 +262,8 @@ private:
 private:
 	/** Table view model. */
 	TSharedPtr<FTable> Table;
+
+	ETreeType TreeType;
 
 	/** The view name (ex.: "Callers" or "Callees"). */
 	FText ViewName;

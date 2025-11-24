@@ -29,6 +29,8 @@ struct FTimersViewColumns
 
 	// Inclusive Time columns
 	static const FName TotalInclusiveTimeColumnID;
+	static const FName ParentPercentageInclusiveTimeColumnID;
+	static const FName RootPercentageInclusiveTimeColumnID;
 	static const FName MaxInclusiveTimeColumnID;
 	static const FName UpperQuartileInclusiveTimeColumnID;
 	static const FName AverageInclusiveTimeColumnID;
@@ -38,6 +40,7 @@ struct FTimersViewColumns
 
 	// Exclusive Time columns
 	static const FName TotalExclusiveTimeColumnID;
+	static const FName PercentageExclusiveInclusiveTimeColumnID;
 	static const FName MaxExclusiveTimeColumnID;
 	static const FName UpperQuartileExclusiveTimeColumnID;
 	static const FName AverageExclusiveTimeColumnID;
@@ -99,7 +102,8 @@ struct FTimersViewColumnFactory
 {
 public:
 	static void CreateTimersViewColumns(TArray<TSharedRef<FTableColumn>>& Columns);
-	static void CreateTimerTreeViewColumns(TArray<TSharedRef<FTableColumn>>& Columns);
+	static void CreateCallersViewColumns(TArray<TSharedRef<FTableColumn>>& Columns);
+	static void CreateCalleesViewColumns(TArray<TSharedRef<FTableColumn>>& Columns);
 
 	static TSharedRef<FTableColumn> CreateNameColumn();
 	static TSharedRef<FTableColumn> CreateIdColumn();
@@ -110,12 +114,15 @@ public:
 	static TSharedRef<FTableColumn> CreateAverageInstanceCountColumn();
 
 	static TSharedRef<FTableColumn> CreateTotalInclusiveTimeColumn();
+	static TSharedRef<FTableColumn> CreateParentPercentageInclusiveTimeColumn();
+	static TSharedRef<FTableColumn> CreateRootPercentageInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMaxInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateAverageInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMedianInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMinInclusiveTimeColumn();
 
 	static TSharedRef<FTableColumn> CreateTotalExclusiveTimeColumn();
+	static TSharedRef<FTableColumn> CreatePercentageExclusiveInclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMaxExclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateAverageExclusiveTimeColumn();
 	static TSharedRef<FTableColumn> CreateMedianExclusiveTimeColumn();
@@ -124,6 +131,7 @@ public:
 private:
 	static constexpr float TotalTimeColumnInitialWidth = 60.0f;
 	static constexpr float TimeMsColumnInitialWidth = 50.0f;
+	static constexpr float PercentageColumnInitialWidth = 50.0f;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

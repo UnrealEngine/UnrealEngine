@@ -200,7 +200,7 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 class FDoubleValueFormatterAsCustomNumber : public FTableCellValueFormatter
 {
 public:
@@ -218,7 +218,28 @@ public:
 private:
 	FNumberFormattingOptions FormattingOptions;
 };
-	
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FDoubleValueFormatterAsPercent : public FTableCellValueFormatter
+{
+public:
+	FDoubleValueFormatterAsPercent()
+	{
+		FormattingOptions.MinimumFractionalDigits = 2;
+		FormattingOptions.MaximumFractionalDigits = 2;
+	}
+	virtual ~FDoubleValueFormatterAsPercent() = default;
+
+	const FNumberFormattingOptions& GetFormattingOptions() const { return FormattingOptions; }
+	FNumberFormattingOptions& GetFormattingOptions() { return FormattingOptions; }
+
+	UE_API virtual FText FormatValue(const TOptional<FTableCellValue>& InValue) const override;
+
+private:
+	FNumberFormattingOptions FormattingOptions;
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FDoubleValueFormatterAsTimeAuto : public FTableCellValueFormatter

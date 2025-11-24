@@ -26,10 +26,12 @@ const FName FTimersViewColumns::MetaGroupNameColumnID(TEXT("MetaGroupName"));
 const FName FTimersViewColumns::TypeColumnID(TEXT("Type"));
 const FName FTimersViewColumns::InstanceCountColumnID(TEXT("Count"));
 const FName FTimersViewColumns::ChildInstanceCountColumnID(TEXT("ChildCount"));
-const FName FTimersViewColumns::AverageInstanceCountColumnID(TEXT("AverageCount")); 
+const FName FTimersViewColumns::AverageInstanceCountColumnID(TEXT("AverageCount"));
 
 // Inclusive Time columns
 const FName FTimersViewColumns::TotalInclusiveTimeColumnID(TEXT("TotalInclTime"));
+const FName FTimersViewColumns::ParentPercentageInclusiveTimeColumnID(TEXT("ParentPercentageInclTime"));
+const FName FTimersViewColumns::RootPercentageInclusiveTimeColumnID(TEXT("RootPercentageInclTime"));
 const FName FTimersViewColumns::MaxInclusiveTimeColumnID(TEXT("MaxInclTime"));
 const FName FTimersViewColumns::UpperQuartileInclusiveTimeColumnID(TEXT("UpperQuartileInclTime"));
 const FName FTimersViewColumns::AverageInclusiveTimeColumnID(TEXT("AverageInclTime"));
@@ -39,6 +41,7 @@ const FName FTimersViewColumns::MinInclusiveTimeColumnID(TEXT("MinInclTime"));
 
 // Exclusive Time columns
 const FName FTimersViewColumns::TotalExclusiveTimeColumnID(TEXT("TotalExclTime"));
+const FName FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID(TEXT("PercentageExclInclTime"));
 const FName FTimersViewColumns::MaxExclusiveTimeColumnID(TEXT("MaxExclTime"));
 const FName FTimersViewColumns::UpperQuartileExclusiveTimeColumnID(TEXT("UpperQuartileExclTime"));
 const FName FTimersViewColumns::AverageExclusiveTimeColumnID(TEXT("AverageExclTime"));
@@ -66,6 +69,7 @@ void FTimersViewColumnFactory::CreateTimersViewColumns(TArray<TSharedRef<FTableC
 	Columns.Add(CreateMinInclusiveTimeColumn());
 
 	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateMaxExclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
 	Columns.Add(CreateMedianExclusiveTimeColumn());
@@ -74,7 +78,7 @@ void FTimersViewColumnFactory::CreateTimersViewColumns(TArray<TSharedRef<FTableC
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTimersViewColumnFactory::CreateTimerTreeViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
+void FTimersViewColumnFactory::CreateCallersViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
 {
 	Columns.Reset();
 
@@ -84,8 +88,31 @@ void FTimersViewColumnFactory::CreateTimerTreeViewColumns(TArray<TSharedRef<FTab
 	Columns.Add(CreateInstanceCountColumn());
 	Columns.Add(CreateChildInstanceCountColumn());
 	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
+	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
 	Columns.Add(CreateAverageInclusiveTimeColumn());
 	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
+	Columns.Add(CreateAverageExclusiveTimeColumn());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimersViewColumnFactory::CreateCalleesViewColumns(TArray<TSharedRef<FTableColumn>>& Columns)
+{
+	Columns.Reset();
+
+	Columns.Add(CreateNameColumn());
+	Columns.Add(CreateIdColumn());
+	Columns.Add(CreateTypeColumn());
+	Columns.Add(CreateInstanceCountColumn());
+	Columns.Add(CreateChildInstanceCountColumn());
+	Columns.Add(CreateTotalInclusiveTimeColumn());
+	Columns.Add(CreateParentPercentageInclusiveTimeColumn());
+	Columns.Add(CreateRootPercentageInclusiveTimeColumn());
+	Columns.Add(CreateAverageInclusiveTimeColumn());
+	Columns.Add(CreateTotalExclusiveTimeColumn());
+	Columns.Add(CreatePercentageExclusiveInclusiveTimeColumn());
 	Columns.Add(CreateAverageExclusiveTimeColumn());
 }
 
@@ -378,7 +405,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateChildInstanceCountColum
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-	
+
 TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInstanceCountColumn()
 {
 	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::AverageInstanceCountColumnID);
@@ -386,7 +413,7 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateAverageInstanceCountCol
 
 	Column.SetShortName(LOCTEXT("AverageInstanceCount_ColumnName", "C.Avg"));
 	Column.SetTitleName(LOCTEXT("AverageInstanceCount_ColumnTitle", "Average Instance Count"));
-	
+
 	Column.SetDescription(ETraceFrameType::TraceFrameType_Count,
 		LOCTEXT("AverageInstanceCount_ColumnDesc",
 			"Total number of timing event instances of the selected timer in the selected range\n"
@@ -474,6 +501,136 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalInclusiveTimeColum
 	Column.SetValueGetter(Getter);
 
 	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsTimeAuto>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalInclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateParentPercentageInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::ParentPercentageInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("ParentPercentageInclusiveTime_ColumnName", "% Parent"));
+	Column.SetTitleName(LOCTEXT("ParentPercentageInclusiveTime_ColumnTitle", "Total Inclusive Time / Parent's Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("ParentPercentageInclusiveTime_ColumnDesc", "Percentage of total inclusive duration (the selected timer relative to the parent timer)");
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FParentPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::ParentPercentageInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				FBaseTreeNodePtr ParentNode = TimerNode.GetParent();
+				if (ParentNode.IsValid() && ParentNode->Is<FTimerNode>())
+				{
+					const double ParentTime = ParentNode->As<FTimerNode>().GetAggregatedStats().TotalInclusiveTime;
+					if (ParentTime > 0.0)
+					{
+						const double Time = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+						return TOptional<FTableCellValue>(FTableCellValue(Time / ParentTime));
+					}
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FParentPercentageInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalInclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateRootPercentageInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::RootPercentageInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("RootPercentageInclusiveTime_ColumnName", "% Root"));
+	Column.SetTitleName(LOCTEXT("RootPercentageInclusiveTime_ColumnTitle", "Total Inclusive Time / Root's Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("RootPercentageInclusiveTime_ColumnDesc", "Percentage of total inclusive duration (the selected timer relative to the root timer)");
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FRootPercentageInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::RootPercentageInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				FBaseTreeNodePtr RootNode = TimerNode.GetParent();
+				while (RootNode.IsValid() && RootNode->GetParent().IsValid())
+				{
+					RootNode = RootNode->GetParent();
+				}
+				if (RootNode.IsValid() && RootNode->Is<FTimerNode>())
+				{
+					const double RootTime = RootNode->As<FTimerNode>().GetAggregatedStats().TotalInclusiveTime;
+					if (RootTime > 0.0)
+					{
+						const double Time = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+						return TOptional<FTableCellValue>(FTableCellValue(Time / RootTime));
+					}
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FRootPercentageInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
 	Column.SetValueFormatter(Formatter);
 
 	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
@@ -762,6 +919,65 @@ TSharedRef<FTableColumn> FTimersViewColumnFactory::CreateTotalExclusiveTimeColum
 	Column.SetValueGetter(Getter);
 
 	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsTimeAuto>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);
+	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FTimerNodeSortingByTotalExclusiveTime>(ColumnRef);
+	Column.SetValueSorter(Sorter);
+	Column.SetInitialSortMode(EColumnSortMode::Descending);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTableColumn> FTimersViewColumnFactory::CreatePercentageExclusiveInclusiveTimeColumn()
+{
+	TSharedRef<FTimersTableColumn> ColumnRef = MakeShared<FTimersTableColumn>(FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID);
+	FTimersTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("PercentageExclusiveInclusiveTime_ColumnName", "Excl/Incl"));
+	Column.SetTitleName(LOCTEXT("PercentageExclusiveInclusiveTime_ColumnTitle", "Total Exclusive Time / Total Inclusive Time (%)"));
+
+	FText Description = LOCTEXT("PercentageExclusiveInclusiveTime_ColumnDesc", "Percentage of total exclusive duration from the total inclusive duration");
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Count, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Game, Description);
+	Column.SetDescription(ETraceFrameType::TraceFrameType_Rendering, Description);
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		//ETableColumnFlags::ShouldBeVisible |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Right);
+	Column.SetInitialWidth(PercentageColumnInitialWidth);
+
+	Column.SetDataType(ETableCellDataType::Double);
+	Column.SetAggregation(ETableColumnAggregation::Sum);
+
+	class FPercentageExclusiveInclusiveTimeValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FTimersViewColumns::PercentageExclusiveInclusiveTimeColumnID);
+			if (Node.Is<FTimerNode>())
+			{
+				const FTimerNode& TimerNode = Node.As<FTimerNode>();
+				const double InclTime = TimerNode.GetAggregatedStats().TotalInclusiveTime;
+				if (InclTime > 0.0)
+				{
+					const double ExclTime = TimerNode.GetAggregatedStats().TotalExclusiveTime;
+					return TOptional<FTableCellValue>(FTableCellValue(ExclTime / InclTime));
+				}
+			}
+			return TOptional<FTableCellValue>();
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FPercentageExclusiveInclusiveTimeValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FDoubleValueFormatterAsPercent>();
 	Column.SetValueFormatter(Formatter);
 
 	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FSorterByDoubleValue>(ColumnRef);

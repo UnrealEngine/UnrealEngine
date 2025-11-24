@@ -335,6 +335,33 @@ FText FDoubleValueFormatterAsCustomNumber::FormatValue(const TOptional<FTableCel
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FText FDoubleValueFormatterAsPercent::FormatValue(const TOptional<FTableCellValue>& InValue) const
+{
+	if (InValue.IsSet())
+	{
+		const double Value = InValue.GetValue().Double;
+		if (std::isnan(Value))
+		{
+			return FText::FromString(TEXT("NaN"));
+		}
+		else if (Value == 0.0)
+		{
+			return FText::FromString(TEXT("0%"));
+		}
+		else if (Value == 1.0)
+		{
+			return FText::FromString(TEXT("100%"));
+		}
+		else
+		{
+			return FText::AsPercent(Value, &FormattingOptions);
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FText FDoubleValueFormatterAsTimeAuto::FormatValue(const TOptional<FTableCellValue>& InValue) const
 {
 	if (InValue.IsSet())

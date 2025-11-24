@@ -153,9 +153,10 @@ void STimerTreeView::InitCommandList()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void STimerTreeView::Construct(const FArguments& InArgs, const FText& InViewName)
+void STimerTreeView::Construct(const FArguments& InArgs, const FText& InViewName, ETreeType InTreeType)
 {
 	ViewName = InViewName;
+	TreeType = InTreeType;
 
 	TSharedRef<FTimerButterflyAggregator> TimerButterflyAggregator = FTimingProfilerManager::Get()->GetTimerButterflyAggregator();
 
@@ -821,7 +822,18 @@ void STimerTreeView::InitializeAndShowHeaderColumns()
 {
 	// Create columns.
 	TArray<TSharedRef<FTableColumn>> Columns;
-	FTimersViewColumnFactory::CreateTimerTreeViewColumns(Columns);
+	if (TreeType == ETreeType::Callers)
+	{
+		FTimersViewColumnFactory::CreateCallersViewColumns(Columns);
+	}
+	else if (TreeType == ETreeType::Callees)
+	{
+		FTimersViewColumnFactory::CreateCalleesViewColumns(Columns);
+	}
+	else
+	{
+		FTimersViewColumnFactory::CreateTimersViewColumns(Columns);
+	}
 	if (ensure(Columns.Num() > 0 && Columns[0]->IsHierarchy()))
 	{
 		Columns[0]->SetShortName(ViewName);
