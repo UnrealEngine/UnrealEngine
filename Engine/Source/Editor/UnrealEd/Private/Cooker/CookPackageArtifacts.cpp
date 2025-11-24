@@ -828,7 +828,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		{
 			// Pull transient packages out of the runtime dependencies for performance; we don't need them for
 			// deciding what gets cooked. 
-			// Runtime and script dependencies also cause RedirectionTarget dependencies, so record those.
+			// Runtime dependencies also cause RedirectionTarget dependencies, so record those.
 			for (TArray<FName>::TIterator Iter(InOutRuntimeDependencies); Iter; ++Iter)
 			{
 				FName DependencyPackageName = *Iter;
@@ -837,10 +837,15 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 				{
 				case EPackageMountPoint::GeneratedContent:
 				case EPackageMountPoint::Content:
-				case EPackageMountPoint::Script:
 					// Keep it
 					RedirectionTargets.Add(DependencyPackageName);
 					break;
+
+				// Do not add redirection dependencies for native package. Those dependencies are too wide and already
+				// included in schema hash or package digest.
+				case EPackageMountPoint::Script:
+					break;
+
 				default:
 					Iter.RemoveCurrentSwap();
 					break;
