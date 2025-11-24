@@ -969,6 +969,9 @@ private:
 	void InitializeForWorld(FWorldContextId WorldContext);
 	void OnPostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
 	void InitializeBatchForNewWorld(FBatchData& BatchData);
+#if WITH_EDITOR
+	void EndPIE(bool bStartSimulate);
+#endif
 
 	FActiveSyncPoint* GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData);
 	FActiveSyncPoint* GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup);

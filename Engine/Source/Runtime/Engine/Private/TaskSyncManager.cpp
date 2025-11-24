@@ -7,6 +7,10 @@
 #include "Engine/World.h"
 #include "Misc/ScopeLock.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TaskSyncManager)
 
 DEFINE_LOG_CATEGORY_STATIC(LogTaskSync, Log, All);
@@ -969,6 +973,9 @@ FTaskSyncManager::FTaskSyncManager()
 		GEngine->OnWorldContextDestroyed().AddRaw(this, &FTaskSyncManager::OnWorldContextRemove);
 	}
 	FWorldDelegates::OnPostWorldInitialization.AddRaw(this, &FTaskSyncManager::OnPostWorldInitialization);
+#if WITH_EDITOR	
+	FEditorDelegates::EndPIE.AddRaw(this, &FTaskSyncManager::EndPIE);
+#endif
 }
 
 FTaskSyncManager::~FTaskSyncManager()
@@ -978,6 +985,9 @@ FTaskSyncManager::~FTaskSyncManager()
 		GEngine->OnWorldContextDestroyed().RemoveAll(this);
 	}
 	FWorldDelegates::OnPostWorldInitialization.RemoveAll(this);
+#if WITH_EDITOR	
+	FEditorDelegates::EndPIE.RemoveAll(this);
+#endif
 }
 
 void FTaskSyncManager::RegisterSyncPointInternal(const FSyncPointDescription& InDescription)
@@ -1447,6 +1457,20 @@ void FTaskSyncManager::OnWorldContextRemove(FWorldContext& InWorldContext)
 		ReleaseWorldContext(FWorldContextId(InWorldContext.World()));
 	}
 }
+
+#if WITH_EDITOR
+void FTaskSyncManager::EndPIE(bool bStartSimulate)
+{
+	// PIE shutdown doesn't properly call OnWorldContextDestroyed, so iterate the list ourselves
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::PIE)
+		{
+			OnWorldContextRemove(const_cast<FWorldContext&>(Context));
+		}
+	}
+}
+#endif
 
 FWorldContextId FTaskSyncManager::GetCurrentWorldContext() const
 {
