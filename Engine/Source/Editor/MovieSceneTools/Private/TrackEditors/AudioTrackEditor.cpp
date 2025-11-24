@@ -845,7 +845,7 @@ FText FAudioSection::GetSectionToolTip() const
 
 	FText AttachToolTip;
 
-	const FMovieSceneActorReferenceData& AttachActorData = AudioSection->GetAttachActorData();
+	const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
 
 	TMovieSceneChannelData<const FMovieSceneActorReferenceKey> ChannelData = AttachActorData.GetData();
 	TArrayView<const FMovieSceneActorReferenceKey> Values = ChannelData.GetValues().Num() != 0

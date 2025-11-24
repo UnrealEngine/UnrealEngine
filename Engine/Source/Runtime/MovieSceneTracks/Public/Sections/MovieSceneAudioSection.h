@@ -2,17 +2,17 @@
 
 #pragma once
 
+#include "Channels/MovieSceneActorReferenceChannel.h"
 #include "Channels/MovieSceneAudioTriggerChannel.h"
 #include "Channels/MovieSceneBoolChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneIntegerChannel.h"
 #include "Channels/MovieSceneStringChannel.h"
 #include "Components/AudioComponent.h"
-#include "Decorations/MovieSceneScalingAnchors.h"
 #include "CoreMinimal.h"
+#include "Decorations/MovieSceneScalingAnchors.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "MovieSceneSection.h"
-#include "Sections/MovieSceneActorReferenceSection.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ObjectMacros.h"
 
@@ -136,7 +136,7 @@ public:
 	/*
 	 * @return The attach actor data
 	 */
-	const FMovieSceneActorReferenceData& GetAttachActorData() const { return AttachActorData; }
+	const FMovieSceneActorReferenceChannel& GetAttachActorData() const { return AttachActorData; }
 
 	/*
 	 * @return The attach component given the bound actor and the actor attach key with the component and socket names
@@ -264,7 +264,7 @@ private:
 	TMap<FName, FMovieSceneAudioTriggerChannel> Inputs_Trigger;
 
 	UPROPERTY()
-	FMovieSceneActorReferenceData AttachActorData;
+	FMovieSceneActorReferenceChannel AttachActorData;
 
 	/* Allow looping if the section length is greater than the sound duration */
 	UPROPERTY(EditAnywhere, Category = "Audio")

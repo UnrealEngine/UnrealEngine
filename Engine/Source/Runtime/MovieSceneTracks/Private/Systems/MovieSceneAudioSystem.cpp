@@ -372,7 +372,7 @@ private:
 		// Root audio track
 		if (BoundObject == nullptr)
 		{
-			const FMovieSceneActorReferenceData& AttachActorData = AudioSection->GetAttachActorData();
+			const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
 
 			USceneComponent* AttachComponent = nullptr;
 			FMovieSceneActorReferenceKey AttachKey;

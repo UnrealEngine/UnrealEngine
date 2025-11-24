@@ -383,6 +383,34 @@ void FComponentDetachParams::ApplyDetach(USceneComponent* ChildComponentToAttach
 	}
 }
 
+/* ---------------------------------------------------------------------------
+ * Actor reference conversion functions
+ * ---------------------------------------------------------------------------*/
+void ConvertOperationalProperty(const FActorReferenceComponent& InComponentData, TObjectPtr<AActor>& Out)
+{
+	Out = InComponentData.WeakActor.Get();
+}
+
+void ConvertOperationalProperty(const FActorReferenceComponent& InComponentData, TSoftObjectPtr<AActor>& Out)
+{
+	Out = InComponentData.WeakActor.Get();
+}
+
+void ConvertOperationalProperty(TObjectPtr<AActor> const InActor, FActorReferenceComponent& Out)
+{
+	// This conversion is incomplete: we end up with an FActorReferenceComponent that has a resolved actor,
+	// but its object binding ID is left invalid, because we don't know where that actor "came from" in terms
+	// of object binding resolution. This is fine because we should only end up here for saving pre-animated
+	// state, which means we only care about saving and restoring the actor pointer.
+	Out.WeakActor = InActor.Get();
+}
+
+void ConvertOperationalProperty(TSoftObjectPtr<AActor> const InActor, FActorReferenceComponent& Out)
+{
+	// See comment above.
+	Out.WeakActor = InActor.Get();
+}
+
 
 static bool GMovieSceneTracksComponentTypesDestroyed = false;
 static TUniquePtr<FMovieSceneTracksComponentTypes> GMovieSceneTracksComponentTypes;
@@ -488,6 +516,49 @@ struct FObjectHandler : TPropertyComponentHandler<FObjectPropertyTraits, FObject
 	}
 };
 
+struct FActorReferenceHandler : TPropertyComponentHandler<FActorReferencePropertyTraits, FActorReferenceComponent>
+{
+	virtual void DispatchInitializePropertyMetaDataTasks(const FPropertyDefinition& Definition, FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents, UMovieSceneEntitySystemLinker* Linker) override
+	{
+		FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+		FMovieSceneTracksComponentTypes* TrackComponents = FMovieSceneTracksComponentTypes::Get();
+
+		FEntityTaskBuilder()
+			.Read(BuiltInComponents->BoundObject)
+			.Read(BuiltInComponents->PropertyBinding)
+			.ReadOptional(BuiltInComponents->CustomPropertyIndex)
+			.Write(TrackComponents->ActorReference.MetaDataComponents.GetType<0>())
+			.FilterAll({ BuiltInComponents->Tags.NeedsLink })
+			.Iterate_PerEntity(&Linker->EntityManager, [TrackComponents](UObject* Object, const FMovieScenePropertyBinding& Binding, const FCustomPropertyIndex* OptionalCustomPropertyIndex, FActorReferencePropertyTraits::FActorReferenceMetaData& OutMetaData)
+			{
+				if (OptionalCustomPropertyIndex)
+				{
+					if (const auto* CustomMetaData = TrackComponents->Accessors.ActorReference.MetaData.Find(OptionalCustomPropertyIndex->Value))
+					{
+						OutMetaData.Type = CustomMetaData->Type;
+						return;
+					}
+				}
+
+				FTrackInstancePropertyBindings Bindings(Binding.PropertyName, Binding.PropertyPath.ToString());
+				ensure(Bindings.HasValidBinding(*Object));
+				FProperty* BoundProperty = Bindings.GetProperty(*Object);
+				if (FObjectProperty* BoundObjectProperty = CastField<FObjectProperty>(BoundProperty))
+				{
+					OutMetaData.Type = EActorReferenceType::ObjectPointer;
+				}
+				else if (FSoftObjectProperty* BoundSoftObjectProperty = CastField<FSoftObjectProperty>(BoundProperty))
+				{
+					OutMetaData.Type = EActorReferenceType::SoftObjectPointer;
+				}
+				else
+				{
+					ensureAlwaysMsgf(false, TEXT("Unsupported actor reference type for property '%s' on object '%s'"), *Bindings.GetPropertyPath(), *GetNameSafe(Object));
+				}
+			});
+	}
+};
+
 FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 {
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
@@ -505,6 +576,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	ComponentRegistry->NewPropertyType(String, TEXT("FString"));
 	ComponentRegistry->NewPropertyType(Text, TEXT("FText"));
 	ComponentRegistry->NewPropertyType(Object, TEXT("Object"));
+	ComponentRegistry->NewPropertyType(ActorReference, TEXT("Actor Reference"));
 
 	ComponentRegistry->NewPropertyType(Transform, TEXT("FTransform"));
 	ComponentRegistry->NewPropertyType(EulerTransform, TEXT("FEulerTransform"));
@@ -533,6 +605,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 
 	Bool.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Bool Bitfield"));
 	Object.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Object Class"));
+	ActorReference.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Actor Reference Type"));
 
 	ComponentRegistry->NewComponentType(&QuaternionRotationChannel[0], TEXT("Quaternion Rotation Channel 0"));
 	ComponentRegistry->NewComponentType(&QuaternionRotationChannel[1], TEXT("Quaternion Rotation Channel 1"));
@@ -543,6 +616,9 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	ComponentRegistry->NewComponentType(&RotatorChannel[2], TEXT("Rotator Channel X (Roll)"));
 
 	ComponentRegistry->NewComponentType(&ConstraintChannel, TEXT("Constraint Channel"));
+
+	ComponentRegistry->NewComponentType(&ActorReferenceChannel, TEXT("Actor Reference Channel"));
+	ComponentRegistry->NewComponentType(&ActorReferenceResult, TEXT("Actor Reference Result"));
 
 	ComponentRegistry->NewComponentType(&AttachParent, TEXT("Attach Parent"));
 	ComponentRegistry->NewComponentType(&AttachComponent, TEXT("Attachment Component"));
@@ -706,6 +782,13 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	.AddSoleChannel(BuiltInComponents->ObjectResult)
 	.SetCustomAccessors(&Accessors.Object)
 	.Commit(FObjectHandler());
+
+	// --------------------------------------------------------------------------------------------
+	// Set up Actor Reference properties
+	BuiltInComponents->PropertyRegistry.DefineProperty(ActorReference, TEXT("Apply Actor Reference Properties"))
+	.AddSoleChannel(ActorReferenceResult)
+	.SetCustomAccessors(&Accessors.ActorReference)
+	.Commit(FActorReferenceHandler());
 
 	// --------------------------------------------------------------------------------------------
 	// Set up float parameters
@@ -876,6 +959,13 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	// --------------------------------------------------------------------------------------------
 	// Set up camera shake components
 	ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(CameraShake, CameraShakeInstance);
+
+	// --------------------------------------------------------------------------------------------
+	// Set up actor reference components
+	ComponentRegistry->Factories.DuplicateChildComponent(ActorReferenceChannel);
+	ComponentRegistry->Factories.DuplicateChildComponent(ActorReferenceResult);
+	ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(ActorReferenceChannel, ActorReferenceResult);
+	ComponentRegistry->Factories.DefineMutuallyInclusiveComponent(ActorReferenceChannel, BuiltInComponents->EvalTime);
 
 	InitializeMovieSceneTracksAccessors(this);
 }

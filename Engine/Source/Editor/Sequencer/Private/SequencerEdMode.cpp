@@ -947,7 +947,7 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 			for (UMovieSceneSection* Section : AudioTrack->GetAudioSections())
 			{
 				UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(Section);
-				const FMovieSceneActorReferenceData& AttachActorData = AudioSection->GetAttachActorData();
+				const FMovieSceneActorReferenceChannel& AttachActorData = AudioSection->GetAttachActorData();
 
 				TMovieSceneChannelData<const FMovieSceneActorReferenceKey> ChannelData = AttachActorData.GetData();
 				TArrayView<const FMovieSceneActorReferenceKey> Values = ChannelData.GetValues().Num() != 0

@@ -2,27 +2,26 @@
 
 #pragma once
 
-#include "Math/Range.h"
-#include "Math/Transform.h"
+#include "Channels/MovieSceneActorReferenceChannel.h"
+#include "Channels/MovieSceneFloatChannel.h"
+#include "Channels/MovieSceneObjectPathChannel.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
-#include "EntitySystem/MovieScenePropertySystemTypes.h"
 #include "EntitySystem/MovieScenePropertyMetaData.h"
+#include "EntitySystem/MovieScenePropertySystemTypes.h"
 #include "EntitySystem/MovieScenePropertyTraits.h"
-#include "Engine/EngineTypes.h"
 #include "EulerTransform.h"
-#include "TransformData.h"
-#include "MovieSceneTracksPropertyTypes.h"
-#include "Styling/SlateColor.h"
-#include "ConstraintChannel.h"
+#include "GameFramework/Actor.h"
 #include "Materials/MaterialParameters.h"
-#include "Sections/MovieSceneCameraShakeSection.h"
+#include "Math/Range.h"
+#include "Math/Transform.h"
 #include "Misc/Guid.h"
 #include "MovieSceneTracksPropertyTraits.h"
+#include "MovieSceneTracksPropertyTypes.h"
+#include "Sections/MovieSceneCameraShakeSection.h"
+#include "Styling/SlateColor.h"
 #include "Tracks/MovieSceneMaterialTrack.h"
-#include "Channels/MovieSceneFloatChannel.h"
-#include "Channels/MovieSceneDoubleChannel.h"
-#include "Channels/MovieSceneObjectPathChannel.h"
+
 #include "MovieSceneTracksComponentTypes.generated.h"
 
 class UMaterialParameterCollection;
@@ -209,6 +208,32 @@ namespace UE
 {
 namespace MovieScene
 {
+
+struct FSourceActorReferenceChannel
+{
+	FSourceActorReferenceChannel()
+		: Source(nullptr)
+	{}
+
+	FSourceActorReferenceChannel(const FMovieSceneActorReferenceChannel* InSource)
+		: Source(InSource)
+	{}
+
+	const FMovieSceneActorReferenceChannel* Source;
+};
+
+enum class EActorReferenceType
+{
+	ObjectPointer,
+	SoftObjectPointer
+};
+
+struct FActorReferenceComponent
+{
+	FMovieSceneObjectBindingID ObjectBindingID;
+	TWeakObjectPtr<AActor> WeakActor;
+	EActorReferenceType Type = EActorReferenceType::ObjectPointer;
+};
 
 struct FComponentAttachParamsDestination
 {
@@ -494,6 +519,124 @@ struct FObjectPropertyTraits : IPropertyTraits
 	}
 };
 
+struct FActorReferencePropertyTraits : IPropertyTraits
+{
+	static constexpr bool bIsComposite = false;
+
+	struct FActorReferenceMetaData
+	{
+		EActorReferenceType Type = EActorReferenceType::ObjectPointer;
+	};
+
+	using StorageType = FActorReferenceComponent;
+	using MetaDataType = TPropertyMetaData<FActorReferenceMetaData>;
+
+	using ObjectPointerTraitsImpl = TPropertyTraits<TObjectPtr<AActor>, FActorReferenceComponent>;
+	using SoftObjectPointerTraitsImpl = TPropertyTraits<TSoftObjectPtr<AActor>, FActorReferenceComponent>;
+
+	FORCEINLINE static bool SupportsProperty(const FProperty& InProperty)
+	{
+		if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(&InProperty))
+		{
+			return ObjectProperty->PropertyClass->IsChildOf<AActor>();
+		}
+		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(&InProperty))
+		{
+			return SoftObjectProperty->PropertyClass->IsChildOf<AActor>();
+		}
+		return false;
+	}
+	FORCEINLINE static FIntermediatePropertyValue CoercePropertyValue(const FProperty& InProperty, const FSourcePropertyValue& InPropertyValue)
+	{
+		// This will return an FActorReferenceComponent that has (probably) a valid actor pointer, but no cached binding ID for it.
+		// We'll have to handle that ourselves in the track editor, since going from a property value to a channel value means 
+		// converting an AActor pointer to a FMovieSceneObjectBindingID, and we don't have the context to do that here.
+		FActorReferenceComponent ComponentData;
+		ComponentData.WeakActor = *InPropertyValue.Cast<AActor*>();
+		return FIntermediatePropertyValue::FromValue(ComponentData);
+	}
+	FORCEINLINE static void UnpackChannels(const FActorReferenceComponent& InValue, const FProperty& Property, FUnpackedChannelValues& OutUnpackedValues)
+	{
+		// We expect the given value to have been computed by UActorReferenceChannelEvaluatorSystem, which caches the binding ID along
+		// with the resolved actor pointer.
+		FMovieSceneActorReferenceKey ChannelValue;
+		ChannelValue.Object = InValue.ObjectBindingID;
+		OutUnpackedValues.Add(FUnpackedChannelValue(TIndexedChannelValue<FMovieSceneActorReferenceChannel>(ChannelValue, 0), NAME_None));
+	}
+
+	static void GetObjectPropertyValue(const UObject* InObject, FActorReferenceMetaData MetaData, const FCustomPropertyAccessor& BaseCustomAccessor, FActorReferenceComponent& OutValue)
+	{
+		const TCustomPropertyAccessor<FActorReferencePropertyTraits>& CustomAccessor = static_cast<const TCustomPropertyAccessor<FActorReferencePropertyTraits>&>(BaseCustomAccessor);
+		OutValue = (*CustomAccessor.Functions.Getter)(InObject, MetaData);
+	}
+	static void GetObjectPropertyValue(const UObject* InObject, FActorReferenceMetaData MetaData, uint16 PropertyOffset, FActorReferenceComponent& OutValue)
+	{
+		switch (MetaData.Type)
+		{
+			case EActorReferenceType::ObjectPointer:
+				ObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyOffset, OutValue);
+				break;
+			case EActorReferenceType::SoftObjectPointer:
+				SoftObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyOffset, OutValue);
+				break;
+		}
+	}
+	static void GetObjectPropertyValue(const UObject* InObject, FActorReferenceMetaData MetaData, FTrackInstancePropertyBindings* PropertyBindings, FActorReferenceComponent& OutValue)
+	{
+		switch (MetaData.Type)
+		{
+			case EActorReferenceType::ObjectPointer:
+				ObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyBindings, OutValue);
+				break;
+			case EActorReferenceType::SoftObjectPointer:
+				SoftObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyBindings, OutValue);
+				break;
+		}
+	}
+	static void GetObjectPropertyValue(const UObject* InObject, FActorReferenceMetaData MetaData, const FName& PropertyPath, StorageType& OutValue)
+	{
+		switch (MetaData.Type)
+		{
+			case EActorReferenceType::ObjectPointer:
+				ObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyPath, OutValue);
+				break;
+			case EActorReferenceType::SoftObjectPointer:
+				SoftObjectPointerTraitsImpl::GetObjectPropertyValue(InObject, PropertyPath, OutValue);
+				break;
+		}
+	}
+
+	static void SetObjectPropertyValue(UObject* InObject, FActorReferenceMetaData MetaData, const FCustomPropertyAccessor& BaseCustomAccessor, const FActorReferenceComponent& InValue)
+	{
+		const TCustomPropertyAccessor<FActorReferencePropertyTraits>& CustomAccessor = static_cast<const TCustomPropertyAccessor<FActorReferencePropertyTraits>&>(BaseCustomAccessor);
+		(*CustomAccessor.Functions.Setter)(InObject, MetaData, InValue);
+	}
+	static void SetObjectPropertyValue(UObject* InObject, FActorReferenceMetaData MetaData, uint16 PropertyOffset, const FActorReferenceComponent& InValue)
+	{
+		switch (MetaData.Type)
+		{
+			case EActorReferenceType::ObjectPointer:
+				ObjectPointerTraitsImpl::SetObjectPropertyValue(InObject, PropertyOffset, InValue);
+				break;
+			case EActorReferenceType::SoftObjectPointer:
+				SoftObjectPointerTraitsImpl::SetObjectPropertyValue(InObject, PropertyOffset, InValue);
+				break;
+		}
+	}
+	static void SetObjectPropertyValue(UObject* InObject, FActorReferenceMetaData MetaData, FTrackInstancePropertyBindings* PropertyBindings, const FActorReferenceComponent& InValue)
+	{
+		switch (MetaData.Type)
+		{
+			case EActorReferenceType::ObjectPointer:
+				ObjectPointerTraitsImpl::SetObjectPropertyValue(InObject, PropertyBindings, InValue);
+				break;
+			case EActorReferenceType::SoftObjectPointer:
+				SoftObjectPointerTraitsImpl::SetObjectPropertyValue(InObject, PropertyBindings, InValue);
+				break;
+		}
+	}
+};
+
 using FBytePropertyTraits               = TPropertyTraits<uint8, uint8>;
 using FEnumPropertyTraits               = TPropertyTraits<uint8, uint8>;
 using FIntPropertyTraits                = TDynamicVariantPropertyTraits<int64, int64, int32, int16, int8>;
@@ -538,6 +681,7 @@ struct FMovieSceneTracksComponentTypes
 	TPropertyComponents<FStringPropertyTraits> String;
 	TPropertyComponents<FTextPropertyTraits> Text;
 	TPropertyComponents<FObjectPropertyTraits> Object;
+	TPropertyComponents<FActorReferencePropertyTraits> ActorReference;
 
 	TPropertyComponents<FFloatParameterTraits> FloatParameter;
 	TPropertyComponents<FColorParameterTraits> ColorParameter;
@@ -546,6 +690,9 @@ struct FMovieSceneTracksComponentTypes
 	TComponentTypeID<FSourceDoubleChannel> RotatorChannel[3];
 
 	TComponentTypeID<FConstraintComponentData> ConstraintChannel;
+
+	TComponentTypeID<FSourceActorReferenceChannel> ActorReferenceChannel;
+	TComponentTypeID<FActorReferenceComponent> ActorReferenceResult;
 
 	TComponentTypeID<TWeakObjectPtr<USceneComponent>> AttachParent;
 	TComponentTypeID<FAttachmentComponent> AttachComponent;
@@ -619,6 +766,28 @@ struct FMovieSceneTracksComponentTypes
 		TMap<int32, FMovieSceneTracksComponentTypes::FObjectPropertyRegistration::FMetaData> MetaData;
 	};
 
+	struct FActorReferencePropertyRegistration : TCustomPropertyRegistration<FActorReferencePropertyTraits>
+	{
+		struct FMetaData
+		{
+			EActorReferenceType Type = EActorReferenceType::ObjectPointer;
+		};
+
+		void Add(UClass* ClassType, FName PropertyName, GetterFunc Getter, SetterFunc Setter)
+		{
+			TCustomPropertyRegistration<FActorReferencePropertyTraits>::Add(ClassType, PropertyName, Getter, Setter);
+		}
+
+		void Add(UClass* ClassType, FName PropertyName, GetterFunc Getter, SetterFunc Setter, FMetaData InMetaData)
+		{
+			int32 CustomIndex = CustomAccessors.Num();
+			TCustomPropertyRegistration<FActorReferencePropertyTraits>::Add(ClassType, PropertyName, Getter, Setter);
+			MetaData.Add(CustomIndex, InMetaData);
+		}
+
+		TMap<int32, FMovieSceneTracksComponentTypes::FActorReferencePropertyRegistration::FMetaData> MetaData;
+	};
+
 	struct FAccessors
 	{
 		TCustomPropertyRegistration<FBoolPropertyTraits> Bool;
@@ -633,6 +802,7 @@ struct FMovieSceneTracksComponentTypes
 		TCustomPropertyRegistration<FTransformPropertyTraits> Transform;
 		TCustomPropertyRegistration<FComponentTransformPropertyTraits, 1> ComponentTransform;
 		FObjectPropertyRegistration Object;
+		FActorReferencePropertyRegistration ActorReference;
 
 	} Accessors;
 

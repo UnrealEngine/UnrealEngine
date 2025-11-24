@@ -249,7 +249,7 @@ void FMovieSceneToolsModule::StartupModule()
 		SequencerModule.RegisterChannelInterface<FMovieSceneStringChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneTextChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneParticleChannel>();
-		SequencerModule.RegisterChannelInterface<FMovieSceneActorReferenceData>();
+		SequencerModule.RegisterChannelInterface<FMovieSceneActorReferenceChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneEventSectionData>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneObjectPathChannel>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneTimeWarpChannel>();

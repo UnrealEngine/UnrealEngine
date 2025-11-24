@@ -233,7 +233,7 @@ FKeyHandle AddOrUpdateKey(FMovieSceneTimeWarpChannel* Channel, UMovieSceneSectio
 	return AddOrUpdateKey(Channel, SectionToKey, ExternalValue, InTime, Sequencer, InObjectBindingID, PropertyBindings);
 }
 
-FKeyHandle AddOrUpdateKey(FMovieSceneActorReferenceData* Channel, UMovieSceneSection* SectionToKey, FFrameNumber InTime, ISequencer& Sequencer, const FGuid& InObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings)
+FKeyHandle AddOrUpdateKey(FMovieSceneActorReferenceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber InTime, ISequencer& Sequencer, const FGuid& InObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings)
 {
 	if (PropertyBindings && InObjectBindingID.IsValid())
 	{
@@ -307,7 +307,7 @@ bool CanCreateKeyEditor(const FMovieSceneObjectPathChannel* Channel)
 	return true;
 }
 
-bool CanCreateKeyEditor(const FMovieSceneActorReferenceData* Channel)
+bool CanCreateKeyEditor(const FMovieSceneActorReferenceChannel* Channel)
 {
 	return true;
 }
@@ -718,9 +718,9 @@ private:
 };
 
 
-TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneActorReferenceData>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
+TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneActorReferenceChannel>& Channel, const UE::Sequencer::FCreateKeyEditorParams& Params)
 {
-	const FMovieSceneActorReferenceData* RawChannel = Channel.Get();
+	const FMovieSceneActorReferenceChannel* RawChannel = Channel.Get();
 	if (!RawChannel)
 	{
 		return SNullWidget::NullWidget;
@@ -728,7 +728,7 @@ TSharedRef<SWidget> CreateKeyEditor(const TMovieSceneChannelHandle<FMovieSceneAc
 
 	TFunction<TOptional<FMovieSceneActorReferenceKey>(UObject&, FTrackInstancePropertyBindings*)> Func;
 
-	TSequencerKeyEditor<FMovieSceneActorReferenceData, FMovieSceneActorReferenceKey> KeyEditor(Params.ObjectBindingID, Channel, Params.OwningSection, Params.Sequencer, Params.PropertyBindings, Func);
+	TSequencerKeyEditor<FMovieSceneActorReferenceChannel, FMovieSceneActorReferenceKey> KeyEditor(Params.ObjectBindingID, Channel, Params.OwningSection, Params.Sequencer, Params.PropertyBindings, Func);
 
 	auto OnSetCurrentValueLambda = [KeyEditor](const FMovieSceneActorReferenceKey& ActorKey) mutable
 	{
