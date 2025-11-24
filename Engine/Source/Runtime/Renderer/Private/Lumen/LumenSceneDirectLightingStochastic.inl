@@ -165,7 +165,7 @@ class FLumenSceneEvaluateStandaloneLightMaterialCS : public FMaterialShader
 		SHADER_PARAMETER(uint32, ViewIndex)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTilePerLightCounters)
@@ -225,7 +225,7 @@ class FLumenSceneEvaluateStandaloneLightCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, ViewIndex)
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-		SHADER_PARAMETER(FVector2f, ViewExposure)
+		SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLightCloudTransmittanceParameters, LightCloudTransmittanceParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenSceneDirectLighting::FLightDataParameters, LumenLightData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardTilePerLightCounters)
@@ -285,7 +285,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenSceneLightingStochasticParameters, )
 	SHADER_PARAMETER_ARRAY(FMatrix44f, FrustumTranslatedWorldToClip, [LUMEN_MAX_VIEWS])
 	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
 	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
-	SHADER_PARAMETER(FVector2f, ViewExposure)
+	SHADER_PARAMETER_SCALAR_ARRAY(float, ViewExposure, [LUMEN_MAX_VIEWS])
 END_SHADER_PARAMETER_STRUCT()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -592,7 +592,7 @@ static void ComputeStochasticLighting(
 			CommonParameters.FrustumTranslatedWorldToClip[OriginIndex] = ViewOrigin.FrustumTranslatedWorldToClip;
 			CommonParameters.PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 			CommonParameters.PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-			CommonParameters.ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+			GET_SCALAR_ARRAY_ELEMENT(CommonParameters.ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 		}
 
 		if (true || bDebug)
@@ -861,7 +861,7 @@ static void ComputeStochasticLighting(
 
 						PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 						PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-						PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+						GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 					}
 
 					FLumenSceneEvaluateStandaloneLightMaterialCS::FPermutationDomain PermutationVector;
@@ -919,7 +919,7 @@ static void ComputeStochasticLighting(
 
 						PassParameters->PreViewTranslationHigh[OriginIndex] = ViewOrigin.PreViewTranslationDF.High;
 						PassParameters->PreViewTranslationLow[OriginIndex] = ViewOrigin.PreViewTranslationDF.Low;
-						PassParameters->ViewExposure[OriginIndex] = ViewOrigin.LastEyeAdaptationExposure;
+						GET_SCALAR_ARRAY_ELEMENT(PassParameters->ViewExposure, OriginIndex) = ViewOrigin.LastEyeAdaptationExposure;
 					}
 
 					FLumenSceneEvaluateStandaloneLightCS::FPermutationDomain PermutationVector;

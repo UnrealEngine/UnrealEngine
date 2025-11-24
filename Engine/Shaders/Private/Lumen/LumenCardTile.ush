@@ -120,7 +120,7 @@ uint2 PackLightTileForLightPass(FLightTileForLightPass Tile)
 float4x4 FrustumTranslatedWorldToClip[LUMEN_MAX_VIEWS];
 float4 PreViewTranslationHigh[LUMEN_MAX_VIEWS];
 float4 PreViewTranslationLow[LUMEN_MAX_VIEWS];
-float2 ViewExposure;
+DECLARE_SCALAR_ARRAY(float, ViewExposure, LUMEN_MAX_VIEWS);
 
 FDFVector3 GetPreViewTranslation(uint ViewIndex)
 {

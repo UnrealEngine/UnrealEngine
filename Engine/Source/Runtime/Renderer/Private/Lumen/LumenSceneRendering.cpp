@@ -427,7 +427,7 @@ struct FLumenSurfaceCacheCullPrimitivesTask
 public:
 	FLumenSurfaceCacheCullPrimitivesTask(
 		TSparseArray<FLumenPrimitiveGroupCullingInfo>& InPrimitiveCullingInfos,
-		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
+		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
@@ -678,7 +678,7 @@ public:
 	FLumenSurfaceCacheUpdateMeshCardsTask(
 		const TSparseSpanArray<FLumenMeshCards>& InLumenMeshCards,
 		const TSparseSpanArray<FLumenCard>& InLumenCards,
-		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
+		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
 		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
@@ -1294,7 +1294,7 @@ void ProcessSceneAddOpsReadbackData(FLumenSceneData& LumenSceneData, const FLume
 
 void UpdateSurfaceCachePrimitives(
 	FLumenSceneData& LumenSceneData,
-	const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins,
+	const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins,
 	bool bOrthographicCamera,
 	float LumenSceneDetail,
 	float MaxCardUpdateDistanceFromCamera,
@@ -1473,7 +1473,7 @@ void UpdateSurfaceCachePrimitives(
 void UpdateSurfaceCacheMeshCards(
 	FLumenSceneData& LumenSceneData,
 	FLumenSceneData::FFeedbackData LumenFeedbackData,
-	const TArray<FVector, TInlineAllocator<2>>& LumenSceneCameraOrigins,
+	const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& LumenSceneCameraOrigins,
 	bool bOrthographicCamera,
 	float LumenSceneDetail,
 	float MaxCardUpdateDistanceFromCamera,
