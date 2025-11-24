@@ -42,16 +42,18 @@ public:
 	/** 
 	 * Selects the next button in the group 
 	 * @param bAllowWrap Whether to wrap to the first button if the last one is currently selected
+	 * @param bAllowSound Whether the selected button should play its click sound
 	 */
 	UFUNCTION(BlueprintCallable, Category = BaseButtonGroup)
-	UE_API void SelectNextButton(bool bAllowWrap = true);
+	UE_API void SelectNextButton(bool bAllowWrap = true, const bool bAllowSound = true);
 
 	/** 
 	 * Selects the previous button in the group 
 	 * @param bAllowWrap Whether to wrap to the first button if the last one is currently selected
+	 * @param bAllowSound Whether the selected button should play its click sound
 	 */
 	UFUNCTION(BlueprintCallable, Category = BaseButtonGroup)
-	UE_API void SelectPreviousButton(bool bAllowWrap = true);
+	UE_API void SelectPreviousButton(bool bAllowWrap = true, const bool bAllowSound = true);
 
 	/**
 	 * Selects a button at a specific index in the group. Clears all selection if given an invalid index.

@@ -54,7 +54,7 @@ void UCommonButtonGroupBase::DeselectAll()
 	}
 }
 
-void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
+void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/, const bool bAllowSound /*= true*/)
 {
 	const int32 NumButtons = Buttons.Num();
 	int32 NumRecursiveSelections = 0;
@@ -86,7 +86,7 @@ void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
 			UCommonButtonBase* NextButton = GetButtonBaseAtIndex(SelectionIndex);
 			if (NextButton && NextButton->IsInteractionEnabled())
 			{
-				SelectButtonAtIndex(SelectionIndex);
+				SelectButtonAtIndex(SelectionIndex, bAllowSound);
 			}
 			else
 			{
@@ -99,7 +99,7 @@ void UCommonButtonGroupBase::SelectNextButton(bool bAllowWrap /*= true*/)
 	SelectNextButtonRecursive(SelectedButtonIndex, bAllowWrap);
 }
 
-void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/)
+void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/, const bool bAllowSound /*= true*/)
 {
 	const int32 NumButtons = Buttons.Num();
 	int32 NumRecursiveSelections = 0;
@@ -131,7 +131,7 @@ void UCommonButtonGroupBase::SelectPreviousButton(bool bAllowWrap /*= true*/)
 			UCommonButtonBase* PrevButton = GetButtonBaseAtIndex(SelectionIndex);
 			if (PrevButton && PrevButton->IsInteractionEnabled())
 			{
-				SelectButtonAtIndex(SelectionIndex);
+				SelectButtonAtIndex(SelectionIndex, bAllowSound);
 			}
 			else
 			{
