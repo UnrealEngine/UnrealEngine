@@ -6,6 +6,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
+#include "LevelSequence.h"
 #include "MovieSceneAudioControlBusTrack.h"
 #include "SequencerSettings.h"
 #include "SoundControlBus.h"
@@ -86,6 +87,15 @@ bool FAudioControlBusTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Typ
 	return Type == UMovieSceneAudioControlBusTrack::StaticClass();
 }
 
+bool FAudioControlBusTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
+{
+	if (InSequence && InSequence->IsTrackSupported(UMovieSceneAudioControlBusTrack::StaticClass()) == ETrackSupport::NotSupported)
+	{
+		return false;
+	}
+
+	return InSequence && InSequence->IsA(ULevelSequence::StaticClass());
+}
 
 const FSlateBrush* FAudioControlBusTrackEditor::GetIconBrush() const
 {

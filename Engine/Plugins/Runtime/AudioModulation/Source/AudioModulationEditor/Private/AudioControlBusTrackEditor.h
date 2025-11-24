@@ -35,6 +35,7 @@ public:
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
 	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
+	UE_API virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 	UE_API virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
 

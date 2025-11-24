@@ -37,7 +37,8 @@ public class AudioModulationEditor : ModuleRules
 				"MovieScene",
 				"Sequencer",
 				"SequencerCore",
-				"MovieSceneTools"
+				"MovieSceneTools",
+				"LevelSequence"
 			}
 		);
 

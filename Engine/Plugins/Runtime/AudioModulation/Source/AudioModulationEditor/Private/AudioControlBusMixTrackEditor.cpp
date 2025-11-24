@@ -6,6 +6,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
+#include "LevelSequence.h"
 #include "MovieSceneAudioControlBusMixTrack.h"
 #include "SequencerSettings.h"
 #include "Styling/SlateIconFinder.h"
@@ -83,6 +84,16 @@ void FAudioControlBusMixTrackEditor::BuildAddTrackMenu(FMenuBuilder& MenuBuilder
 bool FAudioControlBusMixTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type) const
 {
 	return Type == UMovieSceneAudioControlBusMixTrack::StaticClass();
+}
+
+bool FAudioControlBusMixTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) const
+{
+	if (InSequence && InSequence->IsTrackSupported(UMovieSceneAudioControlBusMixTrack::StaticClass()) == ETrackSupport::NotSupported)
+	{
+		return false;
+	}
+
+	return InSequence && InSequence->IsA(ULevelSequence::StaticClass());
 }
 
 void FAudioControlBusMixTrackEditor::AddControlBusAssetTrackToSequence(const FAssetData& InAssetData)
