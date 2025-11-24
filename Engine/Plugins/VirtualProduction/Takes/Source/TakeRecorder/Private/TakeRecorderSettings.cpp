@@ -48,7 +48,7 @@ FString UTakeRecorderUserSettings::GetResolvedPresetSaveDir() const
 UTakeRecorderProjectSettings::UTakeRecorderProjectSettings()
 {
 	Settings.RootTakeSaveDir.Path = TEXT("/Cinematics/Takes");
-	Settings.TakeSaveDir = TEXT("{year}-{month}-{day}/{slate}_{take}");
+	Settings.TakeSaveDir = TEXT("Takes_{year}{month}{day}/{slate}_{take}");
 	Settings.DefaultSlate = TEXT("Scene_1");
 	Settings.bRecordSourcesIntoSubSequences = true;
 	Settings.bRecordToPossessable = false;
