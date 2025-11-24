@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <nls/geometry/ClosestPointData.h>
+#include <trio/Stream.h>
+#include <terse/archives/binary/InputArchive.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -84,5 +86,36 @@ template bool ToBinaryFile(FILE* pFile, const ClosestPointData<double>& closestP
 
 template bool FromBinaryFile(FILE* pFile, ClosestPointData<float>& closestPointData);
 template bool FromBinaryFile(FILE* pFile, ClosestPointData<double>& closestPointData);
+
+template <class T>
+bool FromBinaryFile(trio::BoundedIOStream* stream, ClosestPointData<T>& closestPointData)
+{
+    if (!stream)
+    {
+        return false;
+    }
+
+    bool success = true;
+    int32_t version;
+
+    success &= io::FromBinaryFile(stream, version);
+
+    if (success && version == 1)
+    {
+        success &= FromBinaryFile(stream, closestPointData.bcs);
+        success &= io::FromBinaryFile(stream, closestPointData.weight);
+        success &= io::FromBinaryFile(stream, closestPointData.deltaInLocalCoordSystem);
+    }
+    else
+    {
+        success = false;
+    }
+
+    return success;
+}
+
+template bool FromBinaryFile(trio::BoundedIOStream* stream, ClosestPointData<float>& closestPointData);
+template bool FromBinaryFile(trio::BoundedIOStream* stream, ClosestPointData<double>& closestPointData);
+
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

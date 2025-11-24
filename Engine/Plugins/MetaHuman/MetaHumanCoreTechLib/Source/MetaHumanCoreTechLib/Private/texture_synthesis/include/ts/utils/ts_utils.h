@@ -97,7 +97,7 @@ namespace detail {
                                                                                                          const std::pair<Eigen::Vector3f, Eigen::Vector3f>& range,
                                                                                                          TITAN_NAMESPACE::TaskThreadPool* task_thread_pool);
     
-    bool LoadTSParams(const std::string& ts_params_path, TextureModelParams& model_params, std::vector<CharacterParams>& character_params);
+    bool LoadTSParams(const JsonElement& ts_params_json, TextureModelParams& model_params, std::vector<CharacterParams>& character_params);
     
     float Interpolate(const std::array<float, 2>& extremes, const float x);
     

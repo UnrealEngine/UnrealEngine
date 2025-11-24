@@ -98,14 +98,10 @@ bool HasCharacterParamsFormat(const JsonElement& chr_json)
     return true;
 }
 
-bool LoadTSParams(const std::string& ts_params_path, 
+bool LoadTSParams(const JsonElement& ts_params_json, 
                   TextureModelParams& model_params,
                   std::vector<CharacterParams>& characters_params)
 {   
-    if (!std::filesystem::exists(ts_params_path)) {
-        return false;
-    }
-    const JsonElement ts_params_json = ReadJson(ReadFile(ts_params_path));
     if (!ts_params_json.IsObject()) { return false; }
     const auto& ts_params_map = ts_params_json.Map();
     if (ts_params_map.find("model") == ts_params_map.end()) { return false; }
