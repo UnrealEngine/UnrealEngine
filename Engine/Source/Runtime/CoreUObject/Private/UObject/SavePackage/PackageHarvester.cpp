@@ -1298,6 +1298,9 @@ void FPackageHarvester::HarvestPackageHeaderName(FName Name)
 
 void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FName Name)
 {
+	// Searchable names are only ever saved into the editor scope, so don't harvest the type object for game saves
+	FHarvestScope EditorOnlyScope = EnterConditionalEditorOnlyScope(true);
+	
 	// Make sure the object is tracked as a dependency
 	bool bAlreadyTrackedInAllHarvestingRealms = true;
 	ForEachExportHarvestingRealm([this, &bAlreadyTrackedInAllHarvestingRealms, TypeObject](ESaveRealm HarvestingRealm)
