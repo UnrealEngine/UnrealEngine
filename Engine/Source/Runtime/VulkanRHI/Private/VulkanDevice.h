@@ -107,6 +107,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTExtendedDynamicState2 : 1;
 			uint64 HasEXTExtendedDynamicState3 : 1;
 			uint64 HasEXTVertexInputDynamicState : 1;
+			uint64 HasEXTImageRobustness : 1;
 
 			// Promoted to 1.4
 			uint64 HasKHRMaintenance5 : 1;
