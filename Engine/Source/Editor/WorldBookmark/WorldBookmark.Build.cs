@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class WorldBookmark : ModuleRules
 {
 	public WorldBookmark(ReadOnlyTargetRules Target) : base(Target)

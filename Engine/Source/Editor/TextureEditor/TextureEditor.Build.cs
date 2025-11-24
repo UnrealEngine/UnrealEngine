@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class TextureEditor : ModuleRules
 {
 	public TextureEditor(ReadOnlyTargetRules Target) : base(Target)

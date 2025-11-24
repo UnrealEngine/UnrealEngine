@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class AssetTagsEditor : ModuleRules
 {
 	public AssetTagsEditor(ReadOnlyTargetRules Target) : base(Target)

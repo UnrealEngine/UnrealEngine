@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class SceneDepthPickerMode : ModuleRules
 {
     public SceneDepthPickerMode(ReadOnlyTargetRules Target) : base(Target)

@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class StaticMeshEditor : ModuleRules
 {
 	public StaticMeshEditor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class DistCurveEditor : ModuleRules
 {
 	public DistCurveEditor(ReadOnlyTargetRules Target) : base(Target)

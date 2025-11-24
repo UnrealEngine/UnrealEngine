@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class StatsViewer : ModuleRules
 {
 	public StatsViewer(ReadOnlyTargetRules Target) : base(Target)

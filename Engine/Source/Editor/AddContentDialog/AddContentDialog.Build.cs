@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class AddContentDialog : ModuleRules
 {
 	public AddContentDialog(ReadOnlyTargetRules Target) : base(Target)

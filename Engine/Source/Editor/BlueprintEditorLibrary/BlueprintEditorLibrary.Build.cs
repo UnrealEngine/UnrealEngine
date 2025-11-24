@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class BlueprintEditorLibrary : ModuleRules
 {
 	public BlueprintEditorLibrary(ReadOnlyTargetRules Target) : base(Target)

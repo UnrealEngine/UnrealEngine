@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class ToolMenusEditor : ModuleRules
 	{
 		public ToolMenusEditor(ReadOnlyTargetRules Target) : base(Target)

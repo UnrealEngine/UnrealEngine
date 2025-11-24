@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 	public class MassEntityDebugger : ModuleRules
 	{
 		public MassEntityDebugger(ReadOnlyTargetRules Target) : base(Target)

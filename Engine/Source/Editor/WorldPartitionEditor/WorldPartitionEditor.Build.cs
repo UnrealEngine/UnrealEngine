@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class WorldPartitionEditor : ModuleRules
 {
     public WorldPartitionEditor(ReadOnlyTargetRules Target) : base(Target)

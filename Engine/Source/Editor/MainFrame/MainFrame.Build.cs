@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class MainFrame : ModuleRules
 {
 	public MainFrame(ReadOnlyTargetRules Target) : base(Target)

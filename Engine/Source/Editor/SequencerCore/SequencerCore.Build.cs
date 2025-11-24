@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class SequencerCore : ModuleRules
 {
 	public SequencerCore(ReadOnlyTargetRules Target) : base(Target)

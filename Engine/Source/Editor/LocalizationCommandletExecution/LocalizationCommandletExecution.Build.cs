@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class LocalizationCommandletExecution : ModuleRules
 {
 	public LocalizationCommandletExecution(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class LocalizationDashboard : ModuleRules
 {
 	public LocalizationDashboard(ReadOnlyTargetRules Target) : base(Target)

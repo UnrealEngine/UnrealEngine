@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class SkeletonEditor : ModuleRules
 {
 	public SkeletonEditor(ReadOnlyTargetRules Target) : base(Target)

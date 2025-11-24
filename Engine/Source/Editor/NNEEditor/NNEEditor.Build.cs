@@ -3,6 +3,7 @@
 using System.IO;
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class NNEEditor : ModuleRules
 {
 	public NNEEditor(ReadOnlyTargetRules Target) : base(Target)

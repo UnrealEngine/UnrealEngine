@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class EnvironmentLightingViewer : ModuleRules
 {
 	public EnvironmentLightingViewer(ReadOnlyTargetRules Target) : base(Target)
