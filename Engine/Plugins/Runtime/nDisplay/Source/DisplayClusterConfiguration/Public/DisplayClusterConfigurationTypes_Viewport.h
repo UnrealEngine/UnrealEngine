@@ -80,6 +80,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
 	TMap<FString, EDisplayClusterConfigurationICVFX_OverrideChromakeyType> PerCameraOverrideChromakeyType;
 
+	/** Enforced rendering order for ICVFX cameras on this viewport.
+	 * Cameras listed here will be rendered in this order (index 0 is composed on top).
+	 * Cameras not in this list will be composed below, in their default order based on RenderOrder property.
+	 * If empty, all cameras use default render order. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
+	TArray<FString> EnforcedCameraOrder;
+
 	/** The order in which the ICVFX cameras are composited over is reversed. Useful for time-multiplexed displays. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
 	bool bReverseCameraPriority = false;

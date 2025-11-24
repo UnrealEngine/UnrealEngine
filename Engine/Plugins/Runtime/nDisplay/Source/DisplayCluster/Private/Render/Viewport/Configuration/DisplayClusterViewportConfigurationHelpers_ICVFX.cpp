@@ -86,6 +86,16 @@ bool FDisplayClusterViewportConfigurationHelpers_ICVFX::CreateProjectionPolicyIC
 	return true;
 }
 
+FString FDisplayClusterViewportConfigurationHelpers_ICVFX::BuildCameraViewportId(const FString& InClusterNodeId, const FString& InCameraName)
+{
+	return ImplGetNameICVFX(
+		InClusterNodeId,
+		InCameraName,
+		DisplayClusterViewportStrings::icvfx::camera,
+		DisplayClusterViewportStrings::icvfx::suffix::none
+	);
+}
+
 bool FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraProjectionSettingsICVFX(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy)
 {
 	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = InConfiguration.GetStageSettings();

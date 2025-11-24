@@ -6,10 +6,11 @@
 #include "Views/Details/DisplayClusterConfiguratorBaseDetailCustomization.h"
 #include "Types/SlateEnums.h"
 
+class FDisplayClusterConfiguratorNodeSelection;
+class SDisplayClusterConfigurationSearchableComboBox;
+class SWidget;
 class UDisplayClusterConfigurationData;
 class UDisplayClusterConfigurationViewport;
-class SWidget;
-class SDisplayClusterConfigurationSearchableComboBox;
 
 /** Details panel customization for the UDisplayClusterConfigurationViewport object */
 class FDisplayClusterConfiguratorViewportDetailsCustomization final : public FDisplayClusterConfiguratorBaseDetailCustomization
@@ -49,6 +50,9 @@ private:
 	/** Gets the text to display for the currently selected camera */
 	FText GetSelectedCameraText() const;
 
+	/** Customizes the EnforcedCameraOrder array property with camera name dropdowns */
+	void CustomizeEnforcedCameraOrder(IDetailLayoutBuilder& InLayoutBuilder);
+
 private:
 	/** The list of camera items to display in the dropdown menu */
 	TArray<TSharedPtr<FString>>	CameraOptions;
@@ -67,4 +71,7 @@ private:
 
 	/** The combo box that is being displayed in the details panel for the Camera property */
 	TSharedPtr<SDisplayClusterConfigurationSearchableComboBox> CameraComboBox;
+
+	/** The helper object used to generate the custom array widget for the EnforcedCameraOrder property */
+	TSharedPtr<FDisplayClusterConfiguratorNodeSelection> CameraOrderNodeSelection;
 };

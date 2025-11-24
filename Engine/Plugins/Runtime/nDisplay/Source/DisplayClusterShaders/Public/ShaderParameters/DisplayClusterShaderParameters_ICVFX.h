@@ -112,6 +112,7 @@ public:
 		LightCardOver.Reset();
 		UVLightCardUnder.Reset();
 		UVLightCardOver.Reset();
+		EnforcedCameraOrder.Reset();
 
 		OverrideUVLightCardRenderMode = EDisplayClusterShaderParametersICVFX_LightCardRenderMode::None;
 		LightCardGamma = 2.2;
@@ -134,30 +135,71 @@ public:
 		OverrideUVLightCardRenderMode = InParameters.OverrideUVLightCardRenderMode;
 
 		LightCardGamma = InParameters.LightCardGamma;
+
+		EnforcedCameraOrder = InParameters.EnforcedCameraOrder;
 	}
 
 	inline void SortCamerasRenderOrder(const bool bReverseOrder = false)
 	{
-		Cameras.Sort([bReverseOrder](const FCameraSettings& It1, const FCameraSettings& It2)
+		// Default sorting: by RenderOrder, then alphabetically by ViewportId
+		auto DefaultCameraSort = [](const FCameraSettings& It1, const FCameraSettings& It2)
 		{
-			bool bComparisonResult;
-
 			if (It1.RenderOrder == It2.RenderOrder)
 			{
-				bComparisonResult = It1.Resource.ViewportId.Compare(It2.Resource.ViewportId, ESearchCase::IgnoreCase) < 0;
+				return It1.Resource.ViewportId.Compare(It2.Resource.ViewportId, ESearchCase::IgnoreCase) < 0;
 			}
-			else
+			return It1.RenderOrder < It2.RenderOrder;
+		};
+
+		// If we have an enforced camera order, apply it first
+		if (!EnforcedCameraOrder.IsEmpty())
+		{
+			TArray<FCameraSettings> EnforcedCameras;
+			TArray<FCameraSettings> RemainingCameras;
+
+			// Separate cameras into enforced and remaining groups
+			for (const FCameraSettings& CameraIt : Cameras)
 			{
-				bComparisonResult = It1.RenderOrder < It2.RenderOrder;
+				const int32 EnforcedIndex = EnforcedCameraOrder.IndexOfByKey(CameraIt.Resource.ViewportId);
+				if (EnforcedIndex != INDEX_NONE)
+				{
+					EnforcedCameras.Add(CameraIt);
+				}
+				else
+				{
+					RemainingCameras.Add(CameraIt);
+				}
 			}
 
-			if (bReverseOrder)
-			{
-				bComparisonResult = !bComparisonResult;
-			}
+			// Sort remaining cameras using default logic
+			RemainingCameras.Sort(DefaultCameraSort);
 
-			return bComparisonResult;
-		});
+			// Sort enforced cameras by their position in the EnforcedCameraOrder array
+			// Index 0 in EnforcedCameraOrder composes on top, and conveniently appears at top in the details panel.
+			// Note: The final order will be reversed if the bReverseOrder option is used.
+			EnforcedCameras.Sort([this](const FCameraSettings& It1, const FCameraSettings& It2)
+			{
+				const int32 Index1 = EnforcedCameraOrder.IndexOfByKey(It1.Resource.ViewportId);
+				const int32 Index2 = EnforcedCameraOrder.IndexOfByKey(It2.Resource.ViewportId);
+				return Index1 > Index2; // Reverse: lower index renders later (on top)
+			});
+
+			// Combine EnforcedCameras with RemainingCameras. EnforcedCameras fill the top of the stack,
+			// while the remaining ones are appended and preserve their original relative order.
+			Cameras = RemainingCameras;
+			Cameras.Append(EnforcedCameras);
+		}
+		else
+		{
+			// No enforced order, use default sorting
+			Cameras.Sort(DefaultCameraSort);
+		}
+
+		// Apply reverse order as the final step
+		if (bReverseOrder)
+		{
+			Algo::Reverse(Cameras);
+		}
 	}
 
 public:
@@ -291,6 +333,11 @@ public:
 		/** The texture to use to render the chromakey markers for any regions of overlaping ICVFX frustums */
 		FTextureRHIRef OverlapChromakeyMarkerTextureRHI;
 
+		/**
+		 * Camera render order priority. Lower values render first (appear underneath), higher values render last (appear on top).
+		 * When multiple cameras have the same RenderOrder, they are sorted alphabetically by viewport ID.
+		 * Can be overridden per-viewport using EnforcedCameraOrder array.
+		 */
 		int32 RenderOrder = -1;
 	};
 
@@ -367,9 +414,13 @@ public:
 	// UV LightCard resources
 	FDisplayClusterShaderParametersICVFX_ViewportResource    UVLightCardUnder;
 	FDisplayClusterShaderParametersICVFX_ViewportResource    UVLightCardOver;
+
 	// Force UVLC to render merged (per-viewport LC)
 	EDisplayClusterShaderParametersICVFX_LightCardRenderMode OverrideUVLightCardRenderMode = EDisplayClusterShaderParametersICVFX_LightCardRenderMode::None;
 
 	// The gamma that the light card renders have been encoded with, used to linearize during final composite
 	float LightCardGamma = 2.2;
+
+	// Enforced camera order for custom sorting. Contains the camera viewport ids, where index 0 should be composed on top, index 1 below it, and so on. 
+	TArray<FString> EnforcedCameraOrder;
 };

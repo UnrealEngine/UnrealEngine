@@ -75,4 +75,13 @@ public:
 
 	static FDisplayClusterViewport* FindViewportICVFX(FDisplayClusterViewportConfiguration& InConfiguration, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId);
 	static FDisplayClusterViewport* CreateViewportICVFX(FDisplayClusterViewportConfiguration& InConfiguration, const FString& InViewportId, const FString& InResourceId, const FString& InResourceSuffixId, TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
+
+	/** Constructs the full ICVFX camera viewport ID from a camera name.
+	 * 
+	 * @param InClusterNodeId - The cluster node ID
+	 * @param InCameraName - The camera component name
+	 * 
+	 * @return The constructed viewport ID string.
+	 */
+	static FString BuildCameraViewportId(const FString& InClusterNodeId, const FString& InCameraName);
 };

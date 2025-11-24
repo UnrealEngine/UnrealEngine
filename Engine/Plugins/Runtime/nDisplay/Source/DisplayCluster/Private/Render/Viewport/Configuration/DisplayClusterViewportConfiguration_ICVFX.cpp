@@ -161,6 +161,29 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 			// Gain direct access to internal settings of the viewport:
 			FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = TargetIt->GetRenderSettingsICVFXImpl();
 
+			// Clear enforced camera order each frame to avoid stale data
+			InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Empty();
+
+			// Build enforced camera order by resolving camera names to viewport IDs
+			if (const UDisplayClusterConfigurationViewport* ViewportCfg = TargetIt->GetViewportConfigurationData())
+			{
+
+				if (!ViewportCfg->ICVFX.EnforcedCameraOrder.IsEmpty())
+				{
+					const FString& ClusterNodeId = Configuration.GetClusterNodeId();
+
+					// Build full viewport IDs from camera names using helper
+					for (const FString& CameraName : ViewportCfg->ICVFX.EnforcedCameraOrder)
+					{
+						if (!CameraName.IsEmpty())
+						{
+							const FString ViewportId = FDisplayClusterViewportConfigurationHelpers_ICVFX::BuildCameraViewportId(ClusterNodeId, CameraName);
+							InOutRenderSettingsICVFX.ICVFX.EnforcedCameraOrder.Add(ViewportId);
+						}
+					}
+				}
+			}
+
 			// Sort cameras by render order for each target
 			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder(EnumHasAnyFlags(InOutRenderSettingsICVFX.Flags, EDisplayClusterViewportICVFXFlags::ReverseCameraPriority));
 
@@ -323,9 +346,13 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 
 bool FDisplayClusterViewportConfiguration_ICVFX::ImplGetStageCameras()
 {
+	// Clear stage cameras unconditionally to prevent stale data
+	StageCameras.Empty();
+
 	ADisplayClusterRootActor* SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
 	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);
 	const UDisplayClusterConfigurationData* ConfigurationData = Configuration.GetConfigurationData();
+
 	if (!(SceneRootActor && ConfigurationRootActor && ConfigurationData))
 	{
 		return false;

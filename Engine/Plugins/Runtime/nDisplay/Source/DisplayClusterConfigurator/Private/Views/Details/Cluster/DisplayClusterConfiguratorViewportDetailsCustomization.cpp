@@ -2,19 +2,22 @@
 
 #include "DisplayClusterConfiguratorViewportDetailsCustomization.h"
 
-#include "DisplayClusterRootActor.h"
+#include "Components/DisplayClusterCameraComponent.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_Viewport.h"
-#include "DisplayClusterProjectionStrings.h"
 #include "DisplayClusterConfiguratorLog.h"
-#include "Components/DisplayClusterCameraComponent.h"
+#include "DisplayClusterProjectionStrings.h"
+#include "DisplayClusterRootActor.h"
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
-#include "Views/Details/Widgets/SDisplayClusterConfiguratorComponentPicker.h"
+#include "Views/Details/Cluster/DisplayClusterConfiguratorNodeSelectionCustomization.h"
 #include "Views/Details/Widgets/SDisplayClusterConfigurationSearchableComboBox.h"
+#include "Views/Details/Widgets/SDisplayClusterConfiguratorComponentPicker.h"
 
-#include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailChildrenBuilder.h"
+#include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 
 void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InLayoutBuilder)
@@ -40,12 +43,22 @@ void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeDetails(I
 	{
 		ConfigurationViewportPtr = Cast<UDisplayClusterConfigurationViewport>(SelectedObjects[0]);
 	}
-	check(ConfigurationViewportPtr != nullptr);
+
+	if (ConfigurationViewportPtr == nullptr)
+	{
+		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("No valid viewport selected in details panel."));
+		return;
+	}
 
 	if (!ConfigurationViewportPtr->ProjectionPolicy.ShouldDisplayICVFXCategory())
 	{
 		IDetailCategoryBuilder& Category = InLayoutBuilder.EditCategory(DisplayClusterConfigurationStrings::categories::InCameraVFXCategory);
 		Category.SetCategoryVisibility(false);
+	}
+	else
+	{
+		// Customize the EnforcedCameraOrder array property with ICVFX camera dropdowns
+		CustomizeEnforcedCameraOrder(InLayoutBuilder);
 	}
 
 	{
@@ -133,8 +146,14 @@ void FDisplayClusterConfiguratorViewportDetailsCustomization::ResetCameraOptions
 
 	AActor* RootActor = GetRootActor();
 
+	if (!RootActor)
+	{
+		return;
+	}
+
 	TArray<UActorComponent*> ActorComponents;
 	RootActor->GetComponents(UDisplayClusterCameraComponent::StaticClass(), ActorComponents);
+
 	for (UActorComponent* ActorComponent : ActorComponents)
 	{
 		const FString ComponentName = ActorComponent->GetName();
@@ -208,4 +227,61 @@ FText FDisplayClusterConfiguratorViewportDetailsCustomization::GetSelectedCamera
 	}
 
 	return FText::FromString(SelectedOption);
+}
+
+void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeEnforcedCameraOrder(IDetailLayoutBuilder& InLayoutBuilder)
+{
+	// Get the ICVFX property group
+	TSharedPtr<IPropertyHandle> ICVFXHandle = InLayoutBuilder.GetProperty(
+		GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationViewport, ICVFX));
+
+	if (!ICVFXHandle.IsValid() || !ICVFXHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	// Get the EnforcedCameraOrder array property
+	TSharedPtr<IPropertyHandle> EnforcedCameraOrderHandle = ICVFXHandle->GetChildHandle(
+		GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationViewport_ICVFX, EnforcedCameraOrder));
+
+	if (!EnforcedCameraOrderHandle.IsValid() || !EnforcedCameraOrderHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	ADisplayClusterRootActor* RootActor = GetRootActor();
+
+	if (RootActor == nullptr)
+	{
+		return;
+	}
+
+	// Create a node selection builder configured for ICVFX cameras
+	CameraOrderNodeSelection = MakeShared<FDisplayClusterConfiguratorNodeSelection>(
+		FDisplayClusterConfiguratorNodeSelection::EOperationMode::ICVFXCameras,
+		RootActor,
+		nullptr /* FDisplayClusterConfiguratorBlueprintEditor */);
+
+	CameraOrderNodeSelection->IsEnabled(true);
+
+	// Get the property row and hide it since we're replacing with custom builder
+	IDetailPropertyRow* PropertyRow = InLayoutBuilder.EditDefaultProperty(EnforcedCameraOrderHandle);
+	if (PropertyRow)
+	{
+		PropertyRow->Visibility(EVisibility::Collapsed);
+	}
+
+	// Add the custom array builder to the ICVFX category
+	IDetailCategoryBuilder& ICVFXCategory = InLayoutBuilder.EditCategory(
+		DisplayClusterConfigurationStrings::categories::InCameraVFXCategory);
+
+	// Create a custom array builder manually since we need to pass IDetailCategoryBuilder
+	TSharedRef<FDetailArrayBuilder> ArrayBuilder = MakeShared<FDetailArrayBuilder>(
+		EnforcedCameraOrderHandle.ToSharedRef());
+
+	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(
+		CameraOrderNodeSelection.Get(),
+		&FDisplayClusterConfiguratorNodeSelection::GenerateSelectionWidget));
+
+	ICVFXCategory.AddCustomBuilder(ArrayBuilder);
 }

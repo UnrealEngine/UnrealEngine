@@ -2,10 +2,11 @@
 
 #include "DisplayClusterConfiguratorNodeSelectionCustomization.h"
 
-#include "DisplayClusterRootActor.h"
+#include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfiguratorUtils.h"
+#include "DisplayClusterRootActor.h"
 #include "Views/Details/Widgets/SDisplayClusterConfigurationSearchableComboBox.h"
 
 #include "DetailLayoutBuilder.h"
@@ -51,7 +52,8 @@ ADisplayClusterRootActor* FDisplayClusterConfiguratorNodeSelection::GetRootActor
 		RootActor = RootActorPtr.Get();
 	}
 
-	check(RootActor);
+	ensure(RootActor);
+
 	return RootActor;
 }
 
@@ -155,7 +157,25 @@ void FDisplayClusterConfiguratorNodeSelection::GenerateSelectionWidget(
 void FDisplayClusterConfiguratorNodeSelection::ResetOptions()
 {
 	Options.Reset();
-	if (UDisplayClusterConfigurationData* ConfigData = GetConfigData())
+
+	if (OperationMode == ICVFXCameras)
+	{
+		// Get ICVFX camera components from the root actor
+		if (ADisplayClusterRootActor* RootActor = GetRootActor())
+		{
+			TArray<UActorComponent*> CameraComponents;
+			RootActor->GetComponents(UDisplayClusterICVFXCameraComponent::StaticClass(), CameraComponents);
+
+			for (UActorComponent* Component : CameraComponents)
+			{
+				if (Component->IsA<UDisplayClusterICVFXCameraComponent>())
+				{
+					Options.Add(MakeShared<FString>(Component->GetName()));
+				}
+			}
+		}
+	}
+	else if (UDisplayClusterConfigurationData* ConfigData = GetConfigData())
 	{
 		for (const TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : ConfigData->Cluster->Nodes)
 		{
