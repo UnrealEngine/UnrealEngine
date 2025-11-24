@@ -35,6 +35,8 @@ namespace uba
 
 			#if PLATFORM_WINDOWS
 			coordinatorBin.Append(TCV("UbaCoordinator")).Append(coordinatorType).Append(TCV(".dll"));
+			#elif PLATFORM_MAC
+			coordinatorBin.Append(TCV("libUbaCoordinator")).Append(coordinatorType).Append(TCV(".dylib"));
 			#else
 			coordinatorBin.Append(TCV("libUbaCoordinator")).Append(coordinatorType).Append(TCV(".so"));
 			#endif

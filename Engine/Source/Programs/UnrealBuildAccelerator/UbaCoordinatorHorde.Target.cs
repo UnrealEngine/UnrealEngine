@@ -51,6 +51,15 @@ public class UbaCoordinatorHordeTarget : TargetRules
 			GlobalDefinitions.Add("PLATFORM_WINDOWS=0");
 		}
 
+		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Apple))
+		{
+			OutputFile = Path.Combine(BinariesFolder, $"lib{LaunchModuleName}.dylib");
+		}
+		else
+		{
+			GlobalDefinitions.Add("PLATFORM_MAC=0");
+		}
+
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Linux))
 		{
 			OutputFile = Path.Combine(BinariesFolder, $"lib{LaunchModuleName}.so");
