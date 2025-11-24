@@ -1011,6 +1011,8 @@ private:
 				Class->AssembleReferenceTokenStream();
 			}
 
+			checkSlow(Class->HasAllClassFlags(CLASS_TokenStreamAssembled));
+
 			FSchemaView Schema = Class->ReferenceSchema.Get();
 			Dispatcher.Context.ReferencingObject = CurrentObject;
 
