@@ -29,7 +29,7 @@ namespace PV::Export
 	{
 		Success,
 		Fail,
-		Canceled,
+		Cancelled,
 		Skipped
 	};
 

@@ -729,7 +729,7 @@ FReply FPVEditor::ExportInternal()
 			
 			break;
 		}
-		else if (ExportResult == PV::Export::EExportResult::Canceled)
+		else if (ExportResult == PV::Export::EExportResult::Cancelled)
 		{
 			FString MeshNames = "{ ";
 			for (int32 j = i; j < NodesToExport.Num(); j++)
