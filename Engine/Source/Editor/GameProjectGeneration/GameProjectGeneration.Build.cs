@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class GameProjectGeneration : ModuleRules
 {
 	public GameProjectGeneration(ReadOnlyTargetRules Target) : base(Target)

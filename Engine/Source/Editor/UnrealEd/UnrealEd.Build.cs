@@ -389,5 +389,9 @@ public class UnrealEd : ModuleRules
 		{
 			PrivateIncludePathModuleNames.Add("LiveCoding");
 		}
+
+		// Unreal editor adds delegates that are triggered in `UObject` construction and thus
+		// requires transactional support.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }

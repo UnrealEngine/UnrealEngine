@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class RewindDebuggerInterface : ModuleRules
 {
 	public RewindDebuggerInterface(ReadOnlyTargetRules Target) : base(Target)

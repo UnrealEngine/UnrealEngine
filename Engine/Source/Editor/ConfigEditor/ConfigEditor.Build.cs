@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class ConfigEditor : ModuleRules
 {
 	public ConfigEditor(ReadOnlyTargetRules Target) : base(Target)

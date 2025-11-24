@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class MovieSceneTools : ModuleRules
 {
 	public MovieSceneTools(ReadOnlyTargetRules Target) : base(Target)

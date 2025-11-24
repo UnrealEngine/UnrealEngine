@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class DerivedDataWidgets : ModuleRules
 {
 	public DerivedDataWidgets(ReadOnlyTargetRules Target)

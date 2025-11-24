@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class PixelInspectorModule : ModuleRules
 {
     public PixelInspectorModule(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class LandscapeEditor : ModuleRules
 {
 	public LandscapeEditor(ReadOnlyTargetRules Target) : base(Target)

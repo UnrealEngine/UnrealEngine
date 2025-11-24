@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor)]
 	public class VREditor : ModuleRules
 	{
         public VREditor(ReadOnlyTargetRules Target) : base(Target)

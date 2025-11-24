@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class ZenEditor : ModuleRules
 {
 	public ZenEditor(ReadOnlyTargetRules Target)

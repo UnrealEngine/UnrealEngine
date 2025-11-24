@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class PackagesDialog : ModuleRules
 {
 	public PackagesDialog(ReadOnlyTargetRules Target) : base(Target)

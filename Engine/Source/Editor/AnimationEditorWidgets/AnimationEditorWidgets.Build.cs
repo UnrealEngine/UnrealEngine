@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class AnimationEditorWidgets : ModuleRules
 {
 	public AnimationEditorWidgets(ReadOnlyTargetRules Target) : base(Target)

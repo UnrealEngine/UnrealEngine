@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class Layers : ModuleRules
 {
 	public Layers(ReadOnlyTargetRules Target) : base(Target)

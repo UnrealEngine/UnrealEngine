@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor)]
 	public class UATHelper : ModuleRules
 	{
 		public UATHelper(ReadOnlyTargetRules Target) : base(Target)

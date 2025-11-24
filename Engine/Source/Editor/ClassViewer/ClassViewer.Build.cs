@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class ClassViewer : ModuleRules
 {
 	public ClassViewer(ReadOnlyTargetRules Target) : base(Target)

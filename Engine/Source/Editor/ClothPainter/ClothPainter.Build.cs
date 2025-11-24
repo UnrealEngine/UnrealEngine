@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class ClothPainter : ModuleRules
 {
 	public ClothPainter(ReadOnlyTargetRules Target) : base(Target)

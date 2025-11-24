@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class NewLevelDialog : ModuleRules
 {
 	public NewLevelDialog(ReadOnlyTargetRules Target) : base(Target)

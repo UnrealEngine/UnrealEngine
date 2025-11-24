@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class HierarchicalLODOutliner : ModuleRules
 {
     public HierarchicalLODOutliner(ReadOnlyTargetRules Target) : base(Target)

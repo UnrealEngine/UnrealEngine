@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class DataLayerEditor : ModuleRules
 {
 	public DataLayerEditor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
+	[SupportedTargetTypes(TargetType.Editor)]
 	public class StructUtilsEditor : ModuleRules
 	{
 		public StructUtilsEditor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class SVGDistanceField : ModuleRules
 {
 	public SVGDistanceField(ReadOnlyTargetRules Target) : base(Target)

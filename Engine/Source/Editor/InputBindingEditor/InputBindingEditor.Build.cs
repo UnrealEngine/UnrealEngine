@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class InputBindingEditor : ModuleRules
 {
 	public InputBindingEditor(ReadOnlyTargetRules Target) : base(Target)

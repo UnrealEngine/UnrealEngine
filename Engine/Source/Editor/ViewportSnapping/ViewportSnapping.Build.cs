@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedTargetTypes(TargetType.Editor)]
 public class ViewportSnapping : ModuleRules
 {
 	public ViewportSnapping(ReadOnlyTargetRules Target) : base(Target)
