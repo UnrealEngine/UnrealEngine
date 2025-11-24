@@ -9,12 +9,6 @@
 
 namespace ConstraintsEvaluationGraph
 {
-
-static bool	bUseEvaluationGraph = true;
-static FAutoConsoleVariableRef CVarUseEvaluationGraph(
-	TEXT("Constraints.UseEvaluationGraph"),
-	bUseEvaluationGraph,
-	TEXT("Use Evaluation Graph to update constraints when manipulating.") );
 	
 static bool	bDebugGraph = false;
 static FAutoConsoleVariableRef CVarDebugEvaluationGraph(
@@ -22,11 +16,6 @@ static FAutoConsoleVariableRef CVarDebugEvaluationGraph(
 	bDebugGraph,
 	TEXT("Print debug info about constraints evaluation graph.") );
 	
-}
-
-bool FConstraintsEvaluationGraph::UseEvaluationGraph()
-{
-	return ConstraintsEvaluationGraph::bUseEvaluationGraph;
 }
 
 FConstraintNode& FConstraintsEvaluationGraph::GetNode(const TWeakObjectPtr<UTickableConstraint>& InConstraint)

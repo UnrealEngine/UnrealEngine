@@ -67,8 +67,6 @@ public:
 
 	/* Get Sorted Constraints */
 	bool GetSortedConstraints(TArray<TWeakObjectPtr<UTickableConstraint>>& OutConstraints);
-
-	static bool UseEvaluationGraph();
 	
 private:
 

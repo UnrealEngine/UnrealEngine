@@ -930,7 +930,7 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	const UE::Private::FScopedControllerContext Context(World);
 	
 	// use evaluation graph cached data
-	if (FConstraintsEvaluationGraph::UseEvaluationGraph() && bSorted)
+	if (bSorted)
 	{
 		TArray<TWeakObjectPtr<UTickableConstraint>> SortedConstraints;
 		if (Subsystem->GetEvaluationGraph(Context.GetWorld()).GetSortedConstraints(SortedConstraints))
@@ -940,20 +940,11 @@ TArray< TWeakObjectPtr<UTickableConstraint> > FConstraintsManagerController::Get
 	}
 
 	TArray<TWeakObjectPtr<UTickableConstraint>> Constraints = Subsystem->GetConstraints(Context.GetWorld());
-
 	// Remove stale constraints (note that GCd constraints should already have been caught by UConstraintSubsystem)
 	Constraints.RemoveAll([](const TWeakObjectPtr<UTickableConstraint>& ExistingConstraint) -> bool
 	{
 		return ExistingConstraint.IsStale();
 	});
-	
-	if (!bSorted)
-	{
-		return Constraints;
-	}
-
-	UE::Constraints::Graph::SortConstraints(Context.GetWorld(), Constraints);
-	
 	return Constraints;
 }
 
@@ -1039,10 +1030,6 @@ void FConstraintsManagerController::InvalidateEvaluationGraph() const
 
 void FConstraintsManagerController::FlushEvaluationGraph() const
 {
-	if (!FConstraintsEvaluationGraph::UseEvaluationGraph())
-	{
-		return;
-	}
 	UConstraintSubsystem* SubSystem = UConstraintSubsystem::Get();
 	if (!SubSystem || !World)
 	{
