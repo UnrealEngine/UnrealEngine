@@ -29,6 +29,9 @@
 #include "ViewModels/Stack/NiagaraStackViewModel.h"
 #include "NiagaraEditorStyle.h"
 
+#include "Materials/MaterialInterface.h"
+#include "MaterialEditorValidation.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackRendererItem)
 
 #define LOCTEXT_NAMESPACE "UNiagaraStackRendererItem"
@@ -652,8 +655,35 @@ void UNiagaraStackRendererItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 		TArray<FNiagaraRendererFeedback> Warnings;
 		TArray<FNiagaraRendererFeedback> Infos;
 
+		// Query feedback from the renderer
 		RendererProperties->GetRendererFeedback(GetEmitterViewModel()->GetEmitter(), Errors, Warnings, Infos);
 
+		// Query feedback from the material validation system
+		if (UMaterialEditorValidationSubsystem* MaterialValidationSubsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
+		{
+			TArray<UMaterialInterface*> RendererMaterials;
+			RendererProperties->GetUsedMaterials(nullptr, RendererMaterials);
+
+			for (UMaterialInterface* Material : RendererMaterials)
+			{
+				if (Material == nullptr)
+				{
+					continue;
+				}
+
+				FMaterialEditorValidatorContext MaterialValidatorContext;
+				MaterialValidationSubsystem->Validate(Material, MaterialValidatorContext);
+				if (MaterialValidatorContext.Message.IsEmpty() == false)
+				{
+					Warnings.Emplace(
+						MaterialValidatorContext.Message,
+						FText::Format(LOCTEXT("MaterialValidationMessage", "Material '{0}' has validation issues."), FText::FromName(Material->GetFName()))
+					);
+				}
+			}
+		}
+
+		// Convert feedback into stack issues
 		ProcessRendererIssues(Errors, EStackIssueSeverity::Error, NewIssues);		
 		ProcessRendererIssues(Warnings, EStackIssueSeverity::Warning, NewIssues);		
 		ProcessRendererIssues(Infos, EStackIssueSeverity::Info, NewIssues);	

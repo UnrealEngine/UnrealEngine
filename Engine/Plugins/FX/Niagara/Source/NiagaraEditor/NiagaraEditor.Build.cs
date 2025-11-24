@@ -54,7 +54,8 @@ public class NiagaraEditor : ModuleRules
 				"SparseVolumeTexture",
 				"PlacementMode",
 				"EngineSettings",
-				"EditorConfig"
+				"EditorConfig",
+				"MaterialEditor",
 			}
 		);
 

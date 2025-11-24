@@ -39,7 +39,7 @@ public:
 	UE_API void RemoveValidator(UMaterialEditorValidatorBase* InValidator);
 	
 	/** Call Validate() on all registered validators.*/
-	bool Validate(UMaterialInterface* InMaterial, FMaterialEditorValidatorContext& InContext) const;
+	UE_API bool Validate(UMaterialInterface* InMaterial, FMaterialEditorValidatorContext& InContext) const;
 
 private:
 	/** The array of registered validators. */
