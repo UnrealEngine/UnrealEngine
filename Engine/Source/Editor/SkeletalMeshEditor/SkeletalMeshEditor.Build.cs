@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class SkeletalMeshEditor : ModuleRules
 {
 	public SkeletalMeshEditor(ReadOnlyTargetRules Target) : base(Target)

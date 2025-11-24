@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class WorkspaceMenuStructure : ModuleRules
 {
 	public WorkspaceMenuStructure(ReadOnlyTargetRules Target) : base(Target)

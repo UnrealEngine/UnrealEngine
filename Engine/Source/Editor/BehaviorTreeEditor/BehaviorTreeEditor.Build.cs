@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class BehaviorTreeEditor : ModuleRules
 {
 	public BehaviorTreeEditor(ReadOnlyTargetRules Target) : base(Target)

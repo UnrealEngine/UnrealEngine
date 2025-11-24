@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
-[SupportedTargetTypes(TargetType.Editor)]
 public class DerivedDataEditor : ModuleRules
 {
 	public DerivedDataEditor(ReadOnlyTargetRules Target)

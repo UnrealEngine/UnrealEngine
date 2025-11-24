@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class KismetCompiler : ModuleRules
 {
 	public KismetCompiler(ReadOnlyTargetRules Target) : base(Target)

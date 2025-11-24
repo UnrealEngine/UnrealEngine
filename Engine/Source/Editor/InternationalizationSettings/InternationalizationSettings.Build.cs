@@ -2,7 +2,6 @@
 
 namespace UnrealBuildTool.Rules
 {
-	[SupportedTargetTypes(TargetType.Editor)]
 	public class InternationalizationSettings : ModuleRules
 	{
 		public InternationalizationSettings(ReadOnlyTargetRules Target) : base(Target)

@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class FontEditor : ModuleRules
 {
 	public FontEditor(ReadOnlyTargetRules Target) : base(Target)

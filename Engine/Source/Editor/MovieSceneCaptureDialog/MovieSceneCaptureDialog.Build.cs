@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class MovieSceneCaptureDialog : ModuleRules
 {
 	public MovieSceneCaptureDialog(ReadOnlyTargetRules Target) : base(Target)

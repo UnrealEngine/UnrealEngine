@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class StructViewer : ModuleRules
 {
 	public StructViewer(ReadOnlyTargetRules Target) : base(Target)

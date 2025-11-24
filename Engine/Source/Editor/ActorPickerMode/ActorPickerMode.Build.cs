@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class ActorPickerMode : ModuleRules
 {
     public ActorPickerMode(ReadOnlyTargetRules Target) : base(Target)

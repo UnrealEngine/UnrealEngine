@@ -3,7 +3,6 @@
 using UnrealBuildTool;
 using System.IO;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class SubobjectEditor : ModuleRules
 {
 	public SubobjectEditor(ReadOnlyTargetRules Target) : base(Target)

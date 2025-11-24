@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class SourceControlWindowExtender : ModuleRules
 {
 	public SourceControlWindowExtender(ReadOnlyTargetRules Target) : base(Target)

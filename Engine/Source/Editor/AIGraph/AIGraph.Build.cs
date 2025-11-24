@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class AIGraph : ModuleRules
 {
 	public AIGraph(ReadOnlyTargetRules Target) : base(Target)

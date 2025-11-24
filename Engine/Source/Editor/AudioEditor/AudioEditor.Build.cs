@@ -3,7 +3,6 @@
 using System.IO;
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class AudioEditor : ModuleRules
 {
 	public AudioEditor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class StatusBar : ModuleRules
 {
 	public StatusBar(ReadOnlyTargetRules Target)

@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class VirtualizationEditor : ModuleRules
 {
 	public VirtualizationEditor(ReadOnlyTargetRules Target)

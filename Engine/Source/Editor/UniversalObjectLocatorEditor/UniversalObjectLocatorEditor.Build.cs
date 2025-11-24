@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class UniversalObjectLocatorEditor : ModuleRules
 {
 	public UniversalObjectLocatorEditor(ReadOnlyTargetRules Target) : base(Target)

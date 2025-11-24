@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class SerializedRecorderInterface : ModuleRules
 {
     public SerializedRecorderInterface(ReadOnlyTargetRules Target) : base(Target)

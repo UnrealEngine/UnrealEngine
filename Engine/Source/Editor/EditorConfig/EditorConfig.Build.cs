@@ -2,7 +2,6 @@
 
 namespace UnrealBuildTool.Rules
 {
-	[SupportedTargetTypes(TargetType.Editor)]
 	public class EditorConfig : ModuleRules
 	{
 		public EditorConfig(ReadOnlyTargetRules Target) : base(Target)

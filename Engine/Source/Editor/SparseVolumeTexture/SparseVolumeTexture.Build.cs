@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class SparseVolumeTexture : ModuleRules
 {
 	public SparseVolumeTexture(ReadOnlyTargetRules Target) : base(Target)

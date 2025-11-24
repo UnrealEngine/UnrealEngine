@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class Persona : ModuleRules
 {
     public Persona(ReadOnlyTargetRules Target) : base(Target)

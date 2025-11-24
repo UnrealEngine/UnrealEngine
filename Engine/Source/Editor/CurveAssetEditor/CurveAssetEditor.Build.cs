@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class CurveAssetEditor : ModuleRules
 {
 	public CurveAssetEditor(ReadOnlyTargetRules Target) : base(Target)

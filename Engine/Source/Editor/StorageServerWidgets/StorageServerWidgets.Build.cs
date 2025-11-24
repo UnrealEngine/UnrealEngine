@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor, TargetType.Program)]
 public class StorageServerWidgets : ModuleRules
 {
 	public StorageServerWidgets(ReadOnlyTargetRules Target)

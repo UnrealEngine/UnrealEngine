@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class EditorSubsystem : ModuleRules
 {
     public EditorSubsystem(ReadOnlyTargetRules Target)

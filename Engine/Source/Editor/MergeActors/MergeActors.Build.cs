@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class MergeActors : ModuleRules
 {
 	public MergeActors(ReadOnlyTargetRules Target) : base(Target)

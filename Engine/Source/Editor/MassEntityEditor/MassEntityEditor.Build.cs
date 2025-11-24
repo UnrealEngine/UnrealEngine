@@ -2,7 +2,6 @@
 
 namespace UnrealBuildTool.Rules
 {
-	[SupportedTargetTypes(TargetType.Editor)]
 	public class MassEntityEditor : ModuleRules
 	{
 		public MassEntityEditor(ReadOnlyTargetRules Target) : base(Target)

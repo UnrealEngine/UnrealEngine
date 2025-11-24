@@ -4,8 +4,7 @@ using UnrealBuildTool;
 
 namespace UnrealBuildTool.Rules
 {
-    [SupportedTargetTypes(TargetType.Editor)]
-	public class ViewportInteraction : ModuleRules
+    public class ViewportInteraction : ModuleRules
     {
         public ViewportInteraction(ReadOnlyTargetRules Target) : base(Target)
         {

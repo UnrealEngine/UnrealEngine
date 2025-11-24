@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class ActionableMessage : ModuleRules
 {
 	public ActionableMessage(ReadOnlyTargetRules Target) : base(Target)

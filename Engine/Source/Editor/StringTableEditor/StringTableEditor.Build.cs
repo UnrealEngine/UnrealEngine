@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class StringTableEditor : ModuleRules
 {
 	public StringTableEditor(ReadOnlyTargetRules Target)

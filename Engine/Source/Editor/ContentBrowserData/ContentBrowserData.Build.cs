@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class ContentBrowserData : ModuleRules
 {
 	public ContentBrowserData(ReadOnlyTargetRules Target) : base(Target)

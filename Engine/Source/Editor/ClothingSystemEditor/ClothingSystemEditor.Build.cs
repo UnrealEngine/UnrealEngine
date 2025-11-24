@@ -3,7 +3,6 @@
 using UnrealBuildTool;
 using System.IO;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class ClothingSystemEditor : ModuleRules
 {
 	public ClothingSystemEditor(ReadOnlyTargetRules Target) : base(Target)

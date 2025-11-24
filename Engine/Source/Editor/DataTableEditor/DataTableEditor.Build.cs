@@ -2,7 +2,6 @@
 
 using UnrealBuildTool;
 
-[SupportedTargetTypes(TargetType.Editor)]
 public class DataTableEditor : ModuleRules
 {
 	public DataTableEditor(ReadOnlyTargetRules Target) : base(Target)

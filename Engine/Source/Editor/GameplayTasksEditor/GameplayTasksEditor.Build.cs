@@ -2,7 +2,6 @@
 
 namespace UnrealBuildTool.Rules
 {
-	[SupportedTargetTypes(TargetType.Editor)]
 	public class GameplayTasksEditor : ModuleRules
 	{
         public GameplayTasksEditor(ReadOnlyTargetRules Target) : base(Target)

@@ -2,8 +2,7 @@
 
 namespace UnrealBuildTool.Rules
 {
-    [SupportedTargetTypes(TargetType.Editor)]
-	public class PIEPreviewDeviceProfileSelector : ModuleRules
+    public class PIEPreviewDeviceProfileSelector : ModuleRules
 	{
         public PIEPreviewDeviceProfileSelector(ReadOnlyTargetRules Target) : base(Target)
 		{

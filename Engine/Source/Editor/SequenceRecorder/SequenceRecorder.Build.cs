@@ -2,7 +2,6 @@
 
 namespace UnrealBuildTool.Rules
 {
-	[SupportedTargetTypes(TargetType.Editor)]
 	public class SequenceRecorder : ModuleRules
 	{
 		public SequenceRecorder(ReadOnlyTargetRules Target) : base(Target)
