@@ -1,24 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+namespace UnrealBuildTool.Rules;
 
-// Copyright Epic Games, Inc. All Rights Reserved.
-
-using UnrealBuildTool;
-
-namespace UnrealBuildTool.Rules
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
+public class HordeTest : ModuleRules
 {
-	public class HordeTest : ModuleRules
+	public HordeTest(ReadOnlyTargetRules target) : base(target)
 	{
-		public HordeTest(ReadOnlyTargetRules Target) : base(Target)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-				"Core",
-				"Horde",
-				"DesktopPlatform",
-				"HTTP"
-				}
-			);
-		}
+		PrivateDependencyModuleNames.AddRange([
+			"Core",
+			"Horde",
+			"DesktopPlatform",
+			"HTTP"
+		]);
 	}
 }
