@@ -39,47 +39,6 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeMaterial> Material;
 
-		struct FParameterIdentifier
-		{
-			/** Name of the parameter inside the material. */
-			FString ParameterName;
-
-			/** Index of the Material Layer. If it isn't a layered material then -1. */
-			int32 MaterialLayerIndex = -1;
-
-			//TODO: Add the possibility to modify blend parameters not just layer parameters.
-			//ParameterType: Global, Blend or Layer
-		};
-
-		struct FImageData
-		{
-			FParameterIdentifier ParameterInfo;
-			FString MaterialName;
-			FString MaterialParameterName;
-			Ptr<NodeImage> Image;
-
-			/** Index of the layout transform to apply to this image. It could be negative, to indicate no layout transform. */
-			int8 LayoutIndex = 0;
-		};
-
-		TArray<FImageData> Images;
-
-		struct FVectorData
-		{
-			FParameterIdentifier ParameterInfo;
-			Ptr<NodeColour> Vector;
-		};
-
-		TArray<FVectorData> Vectors;
-
-		struct FScalar
-		{
-			FParameterIdentifier ParameterInfo;
-			Ptr<NodeScalar> Scalar;
-		};
-
-		TArray<FScalar> Scalars;
-
 		struct FStringData
 		{
 			FString Name;

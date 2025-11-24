@@ -71,6 +71,7 @@ namespace UE::Mutable::Private
 		{ EDataType::Color,			},	// CO_MATERIAL_BREAK
 		{ EDataType::Image,			},	// IM_MATERIAL_BREAK
 		{ EDataType::Image,			},	// IM_PARAMETER_FROM_MATERIAL
+		{ EDataType::Material,		},	// MI_MODIFY
 
 		{ EDataType::Bool,			},	// BO_EQUAL_SC_CONST
 		{ EDataType::Bool,			},	// BO_AND
@@ -145,9 +146,6 @@ namespace UE::Mutable::Private
 		{ EDataType::Mesh,			},	// ME_SKELETALMESH_BREAK
 
 		{ EDataType::Instance,		},	// IN_ADDMESH
-		{ EDataType::Instance,		},	// IN_ADDIMAGE
-		{ EDataType::Instance,		},	// IN_ADDVECTOR
-		{ EDataType::Instance,		},	// IN_ADDSCALAR
 		{ EDataType::Instance,		},	// IN_ADDSTRING
 		{ EDataType::Instance,		},	// IN_ADDSURFACE
 		{ EDataType::Instance,		},	// IN_ADDCOMPONENT
@@ -309,6 +307,45 @@ namespace UE::Mutable::Private
 			OP::MaterialBreakArgs Args = program.GetOpArgs<OP::MaterialBreakArgs>(at);
 			f(Args.Material);
 			f(Args.ParameterName);
+			break;
+		}
+		
+		case EOpType::MI_MODIFY:
+		{
+			OP::MaterialModifyArgs Args = program.GetOpArgs<OP::MaterialModifyArgs>(at);
+			int32 ParameterCount = Args.NumParameters;
+
+			//Dynamic data can't be stored into arg structures
+			const uint8* Data = program.GetOpArgsPointer(at);
+			Data += sizeof(OP::MaterialModifyArgs);
+
+			// First, the material
+			f(Args.Material);
+
+			// Store parameter names and schedule the parameter operations
+			for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+			{
+				OP::ADDRESS NewName;
+				FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
+				Data += sizeof(OP::ADDRESS);
+
+				uint32 LayerIndex;
+				FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+				Data += sizeof(int32);
+
+				OP::ADDRESS NewParameterOperation;
+				FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
+				f(NewParameterOperation);
+				Data += sizeof(OP::ADDRESS);
+
+				// Evaluate non lazy branches here
+				if (GetOpDataType(program.GetOpType(NewParameterOperation)) == EDataType::Image)
+				{
+					// Jump Image Parameter Index
+					Data += sizeof(int32);
+				}
+			}
+
 			break;
 		}
 
@@ -852,9 +889,6 @@ namespace UE::Mutable::Private
         
         //-------------------------------------------------------------------------------------
         case EOpType::IN_ADDMESH:
-        case EOpType::IN_ADDIMAGE:
-        case EOpType::IN_ADDVECTOR:
-        case EOpType::IN_ADDSCALAR:
         case EOpType::IN_ADDSTRING:
         case EOpType::IN_ADDCOMPONENT:
         case EOpType::IN_ADDSURFACE:

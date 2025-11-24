@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "MuR/Material.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/PassthroughObject.h"
@@ -26,9 +27,9 @@ namespace UE::Mutable::Private
 
 		PASSTHROUGH_ID MaterialId = PASSTHROUGH_ID_INVALID;
 
-		TMap<FName, FVector4f> ColorValues;
-		TMap<FName, float> ScalarValues;
-		TMap<FName, Ptr<NodeImage>> ImageValues;
+		TMap<FParameterKey, FVector4f> ColorValues;
+		TMap<FParameterKey, float> ScalarValues;
+		TMap<FParameterKey, Ptr<NodeImage>> ImageValues;
 
 	protected:
 

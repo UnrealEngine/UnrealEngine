@@ -30,11 +30,11 @@ namespace UE::Mutable::Private
 		TArray<FRangeData> Ranges;
 
 		/** List of all the parameters that this material can be broken into. */
-		TArray<FString> ScalarParameterNames;
-		TArray<FString> ColorParameterNames;
+		TArray<FParameterKey> ScalarParameterKeys;
+		TArray<FParameterKey> ColorParameterKeys;
 
 		/** Image Parameters are evaluated at runtime. */
-		TMap<FString, ASTChild> ImageOperations;
+		TMap<FParameterKey, ASTChild> ImageOperations;
 
 		/** Index of the parameter in the final program parameter list. 
 		* This is generated at link time, because the parameters may be reordered. 

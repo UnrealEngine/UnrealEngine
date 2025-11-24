@@ -117,6 +117,7 @@
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/NodeSkeletalMeshParameter.h"
+#include "MuT/NodeMaterialModify.h"
 
 
 namespace UE::Mutable::Private
@@ -260,7 +261,8 @@ namespace UE::Mutable::Private
 	FNodeType NodeMaterialParameter::StaticType = FNodeType(Node::EType::MaterialParameter, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialExternal::StaticType = FNodeType(Node::EType::MaterialExternal, NodeMaterial::GetStaticType());
 	FNodeType NodeMaterialSkeletalMeshBreak::StaticType = FNodeType(Node::EType::MaterialSkeletalMeshBreak, NodeMaterial::GetStaticType());
-
+	FNodeType NodeMaterialModify::StaticType = FNodeType(Node::EType::MaterialModify, NodeMaterial::GetStaticType());
+	
 	FNodeType NodeImageMaterialBreak::StaticType = FNodeType(Node::EType::ImageMaterialBreak, NodeImage::GetStaticType());
 	FNodeType NodeScalarMaterialBreak::StaticType = FNodeType(Node::EType::ScalarMaterialBreak, NodeScalar::GetStaticType());
 	FNodeType NodeColourMaterialBreak::StaticType = FNodeType(Node::EType::ColourMaterialBreak, NodeColour::GetStaticType());

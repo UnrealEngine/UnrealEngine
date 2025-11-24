@@ -38,7 +38,8 @@ namespace UE::Mutable::Private
 			const ASTOpMaterialBreak* Other = static_cast<const ASTOpMaterialBreak*>(&OtherUntyped);
 			return Type == Other->Type &&
 				Material == Other->Material &&
-				ParameterName == Other->ParameterName;
+				ParameterName == Other->ParameterName &&
+				LayerIndex == Other->LayerIndex;
 		}
 		return false;
 	}
@@ -50,6 +51,7 @@ namespace UE::Mutable::Private
 		Result->Type = Type;
 		Result->ParameterName = ParameterName;
 		Result->Material = MapChild(Material.child());
+		Result->LayerIndex = LayerIndex;
 
 		return Result;
 	}
@@ -66,6 +68,7 @@ namespace UE::Mutable::Private
 		uint64 res = std::hash<uint64>()(uint64(Type));
 		hash_combine(res, GetTypeHash(ParameterName));
 		hash_combine(res, Material.child().get());
+		hash_combine(res, GetTypeHash(LayerIndex));
 		
 		return res;
 	}
@@ -95,6 +98,7 @@ namespace UE::Mutable::Private
 			}
 
 			Args.ParameterName = Program.AddConstant(ParameterName.ToString());
+			Args.LayerIndex = LayerIndex;
 
 			AppendCode(Program.ByteCode, Args);
 		}

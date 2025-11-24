@@ -39,7 +39,7 @@ namespace UE::Mutable::Private
 		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
 		
 		/** Image Parameters are evaluated at runtime. */
-		TMap<FName, ASTChild> ImageOperations;
+		TMap<FParameterKey, ASTChild> ImageOperations;
 
 	public:
 

@@ -79,7 +79,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
 		{
 			GenerationContext.CurrentMaterialParameterId = ConnectedPin->PinId.ToString();
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
 			NodeComponentNew->OverlayMaterial = MaterialNode;
 		}
 		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
@@ -192,7 +192,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialOverridePin))
 				{
-					MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+					MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
 				}
 			}
 

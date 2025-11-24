@@ -253,6 +253,7 @@ namespace UE::Mutable::Private
 		TEXT("CO_MATERIAL_BREAK"),
 		TEXT("IM_MATERIAL_BREAK"),
 		TEXT("IM_PARAMETER_FROM_MATERIAL"),
+		TEXT("MI_MODIFY        "),
 
 		TEXT("BO_EQUAL_SC_CONST"),
 		TEXT("BO_AND           "),
@@ -327,9 +328,6 @@ namespace UE::Mutable::Private
 		TEXT("ME_SKELETALMESH_BREAK"),
 
 		TEXT("IN_ADDMESH       "),
-		TEXT("IN_ADDIMAGE      "),
-		TEXT("IN_ADDVECTOR     "),
-		TEXT("IN_ADDSCALAR     "),
 		TEXT("IN_ADDSTRING     "),
         TEXT("IN_ADDSURFACE    "),
         TEXT("IN_ADDCOMPONENT  "),

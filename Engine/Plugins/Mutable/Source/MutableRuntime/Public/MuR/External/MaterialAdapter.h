@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,6 +17,8 @@ namespace UE::Mutable
 	{
 		class FMaterial;
 		class CodeRunner;
+
+		struct FParameterKey;
 	}
 
 	
@@ -37,17 +39,17 @@ namespace UE::Mutable
 		
 		FMaterialAdapter& operator=(FMaterialAdapter&& Other) = delete;
 
-		MUTABLERUNTIME_API TOptional<TValueConst<FFloatAdapter>> GetFloat(const FName& ParameterName) const;
+		MUTABLERUNTIME_API TOptional<TValueConst<FFloatAdapter>> GetFloat(const Private::FParameterKey& ParameterKey) const;
 
-		MUTABLERUNTIME_API bool SetFloat(const FName& ParameterName, const TValueConst<FFloatAdapter>* Value);
+		MUTABLERUNTIME_API bool SetFloat(const Private::FParameterKey& ParameterKey, const TValueConst<FFloatAdapter>* Value);
 		
-		MUTABLERUNTIME_API TOptional<TValueConst<FVectorAdapter>> GetVector(const FName& ParameterName) const;
+		MUTABLERUNTIME_API TOptional<TValueConst<FVectorAdapter>> GetVector(const Private::FParameterKey& ParameterKey) const;
 		
-		MUTABLERUNTIME_API bool SetVector(const FName& ParameterName, const TValueConst<FVectorAdapter>* Value);
+		MUTABLERUNTIME_API bool SetVector(const Private::FParameterKey& ParameterKey, const TValueConst<FVectorAdapter>* Value);
 		
-		MUTABLERUNTIME_API TOptional<TValueConst<FTextureAdapter>> GetTexture(const FName& ParameterName) const;
+		MUTABLERUNTIME_API TOptional<TValueConst<FTextureAdapter>> GetTexture(const Private::FParameterKey& ParameterKey) const;
 
-		MUTABLERUNTIME_API bool SetTexture(const FName& ParameterName, const TValueConst<FTextureAdapter>* Value);
+		MUTABLERUNTIME_API bool SetTexture(const Private::FParameterKey& ParameterKey, const TValueConst<FTextureAdapter>* Value);
 	
 	private:
 		TSharedPtr<Private::FMaterial> Material;

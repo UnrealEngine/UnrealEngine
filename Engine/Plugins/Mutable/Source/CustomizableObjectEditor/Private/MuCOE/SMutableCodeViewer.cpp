@@ -1691,9 +1691,6 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 	}
 
 	case UE::Mutable::Private::EOpType::IN_ADDMESH:
-	case UE::Mutable::Private::EOpType::IN_ADDIMAGE:
-	case UE::Mutable::Private::EOpType::IN_ADDVECTOR:
-	case UE::Mutable::Private::EOpType::IN_ADDSCALAR:
 	case UE::Mutable::Private::EOpType::IN_ADDSTRING:
 	case UE::Mutable::Private::EOpType::IN_ADDCOMPONENT:
 	case UE::Mutable::Private::EOpType::IN_ADDSURFACE:
@@ -2614,18 +2611,6 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				{
 					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
 				}
-				else if(OperationType == UE::Mutable::Private::EOpType::IN_ADDIMAGE)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDVECTOR)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
-				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDSCALAR)
-				{
-					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
-				}
 				else if (OperationType == UE::Mutable::Private::EOpType::IN_ADDCOMPONENT)
 				{
 					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(OperationAddress).name;
@@ -3318,17 +3303,6 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		OpName += StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.Format)]).Get();
 		OpName += FString::Printf(TEXT(" size %d x %d"), Args.Size[0], Args.Size[1]);
 		OpName += FString::Printf(TEXT(" mips %d"), Args.LODs);
-		break;
-	}
-
-	case UE::Mutable::Private::EOpType::IN_ADDIMAGE:
-	{
-		UE::Mutable::Private::OP::InstanceAddArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::InstanceAddArgs>(MutableOperation);
-		if (Program.ConstantStrings.IsValidIndex(Args.name))
-		{
-			OpName += TEXT(" name: ");
-			OpName += Program.ConstantStrings[Args.name];
-		}
 		break;
 	}
 

@@ -7,6 +7,7 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeScalar.h"
 #include "MuR/ImageTypes.h"
+#include "MuR/Material.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Ptr.h"
 
@@ -27,10 +28,10 @@ namespace UE::Mutable::Private
 		/** Data for every modified texture. */
 		struct FTexture
 		{
-			/** Name used to match the image with the original one being modified. 
-			* This should match the MaterialParameterName in a NodeSurfaceNew::FImageData.
+			/** Key used to match the image with the original one being modified. 
+			* This should match the MaterialParameterKey in a NodeSurfaceNew::FImageData.
 			*/
-			FString MaterialParameterName;
+			FParameterKey MaterialParameterKey;
 
 			/** Image to add if extgending. */
 			Ptr<NodeImage> Extend;

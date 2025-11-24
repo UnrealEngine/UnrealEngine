@@ -128,27 +128,8 @@ namespace UE::Mutable::Private
 
         return 0;
     }
-	
-	
-    int32 FInstance::GetImageCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images.Num();
-	}
 
-	
-    int32 FInstance::GetVectorCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors.Num();
-	}
-
-	
-    int32 FInstance::GetScalarCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars.Num();
-	}
-
-    
-    int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
+int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex ) const
     {
 		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.Num();
 	}
@@ -159,61 +140,7 @@ namespace UE::Mutable::Private
 		return Components[ComponentIndex].LODs[LODIndex].MeshId;
     }
 
-	
-	FImageId FInstance::GetImageId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].Id;
-	}
 
-	
-    FName FInstance::GetImageName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].Name;
-	}
-
-	
-	int32 FInstance::GetImageLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Images[ImageIndex].LayerIndex;
-	}
-
-	
-	FVector4f FInstance::GetVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].Value;
-	}
-	
-	
-	FName FInstance::GetVectorName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].Name;
-	}
-
-
-	int32 FInstance::GetVectorLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const
-	{
-		return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Vectors[VectorIndex].LayerIndex;
-	}
-	
-	
-    float FInstance::GetScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].Value;
-	}
-
-	
-	FName FInstance::GetScalarName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].Name;
-	}
-
-
-	int32 FInstance::GetScalarLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const
-	{
-        return Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Scalars[ScalarIndex].LayerIndex;
-	}
-
-	
     FString FInstance::GetString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 StringIndex ) const
     {
 		bool bValid = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex].Strings.IsValidIndex(StringIndex);
@@ -364,69 +291,6 @@ namespace UE::Mutable::Private
 	}
 
 
-    int32 FInstance::AddImage( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& ImageId, FName Name, int32 LayerIndex)
-	{
-		// Automatically create the necessary lods and components
-		while (ComponentIndex >= Components.Num())
-		{
-			AddComponent();
-		}
-		while (LODIndex >= Components[ComponentIndex].LODs.Num())
-		{
-			AddLOD(ComponentIndex);
-		}
-		while (SurfaceIndex >= Components[ComponentIndex].LODs[LODIndex].Surfaces.Num())
-		{
-			AddSurface(LODIndex, ComponentIndex);
-		}
-
-		FInstanceSurface& Surface = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex];
-		return Surface.Images.Add({ ImageId, Name, LayerIndex });
-	}
-	
-	
-    int32 FInstance::AddVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f& Vector, FName Name, int32 LayerIndex)
-	{
-		// Automatically create the necessary lods and components
-		while (ComponentIndex >= Components.Num())
-		{
-			AddComponent();
-		}
-		while (LODIndex >= Components[ComponentIndex].LODs.Num())
-		{
-			AddLOD(ComponentIndex);
-		}
-		while (SurfaceIndex >= Components[ComponentIndex].LODs[LODIndex].Surfaces.Num())
-		{
-			AddSurface(LODIndex, ComponentIndex);
-		}
-
-		FInstanceSurface& Surface = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex];
-		return Surface.Vectors.Add({ Vector, Name , LayerIndex } );
-	}
-
-	
-    int32 FInstance::AddScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float Scalar, FName Name, int32 LayerIndex)
-    {
-        // Automatically create the necessary lods and components
-		while (ComponentIndex >= Components.Num())
-		{
-			AddComponent();
-		}
-		while (LODIndex >= Components[ComponentIndex].LODs.Num())
-		{
-			AddLOD(ComponentIndex);
-		}
-		while (SurfaceIndex >= Components[ComponentIndex].LODs[LODIndex].Surfaces.Num())
-		{
-			AddSurface(LODIndex, ComponentIndex);
-		}
-
-		FInstanceSurface& Surface = Components[ComponentIndex].LODs[LODIndex].Surfaces[SurfaceIndex];
-		return Surface.Scalars.Add({ Scalar, Name, LayerIndex });
-    }
-	
-    
     int32 FInstance::AddString( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name)
     {
         // Automatically create the necessary lods and components

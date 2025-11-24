@@ -2,6 +2,7 @@
 
 #include "MuT/AST.h"
 #include "MuT/ASTOpAddLOD.h"
+#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpImageCompose.h"
 #include "MuT/ASTOpImageMipmap.h"
@@ -11,6 +12,7 @@
 #include "MuT/ASTOpImageResizeLike.h"
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
+#include "MuT/ASTOpMaterialModify.h"
 #include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpInstanceAdd.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
@@ -1687,10 +1689,7 @@ namespace UE::Mutable::Private
             {
                 switch(Type)
                 {
-                case EOpType::IN_ADDIMAGE:
                 case EOpType::IN_ADDMESH:
-                case EOpType::IN_ADDVECTOR:
-                case EOpType::IN_ADDSCALAR:
                 case EOpType::IN_ADDSTRING:
                 {
 					const ASTOpInstanceAdd* TypedOp = static_cast<const ASTOpInstanceAdd*>(At.get());
@@ -1708,6 +1707,23 @@ namespace UE::Mutable::Private
                     }
                     return false;
                 }
+				case EOpType::IN_ADDMATERIAL:
+				{
+					const ASTOpAddMaterial* TypedOp = static_cast<const ASTOpAddMaterial*>(At.get());
+
+					TPair<bool, bool> NewState;
+					NewState.Key = false; //resource root
+					NewState.Value = bThisIsRuntime;
+					RecurseWithState(TypedOp->Instance.child(), NewState);
+
+					if (TypedOp->Material)
+					{
+						NewState.Key = true; //resource root
+						NewState.Value = bThisIsRuntime;
+						RecurseWithState(TypedOp->Material.child(), NewState);
+					}
+					return false;
+				}
 
                 default:
                 {
@@ -1818,39 +1834,86 @@ namespace UE::Mutable::Private
 
         // TODO: Finer grained: what if the runtime parameter just selects between compressed
         // textures? We don't want them uncompressed.
-        if( type==EOpType::IN_ADDIMAGE )
+
+        if(type == EOpType::MI_MODIFY)
         {
-			ASTOpInstanceAdd* TypedOp = static_cast<ASTOpInstanceAdd*>(At.get());
-			
-			if (TypedOp && TypedOp->value)
-			{			
-				Ptr<ASTOp> ImageOp = TypedOp->value.child();
+			ASTOpMaterialModify* TypedOp = static_cast<ASTOpMaterialModify*>(At.get());
 
-				// Does it have a runtime parameter in its subtree?
-				bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+			if (TypedOp)
+			{
+				bool bHasChanged = false;
 
-				if (bAlwaysUncompress || hasRuntimeParameter)
+				// Check if we need to add a compress pixel format to uncompress any texture of the material modify
+				for (TPair<FParameterKey, ASTChild>& Parameter : TypedOp->ParametersToModify)
 				{
-					FImageDesc imageDesc = ImageOp->GetImageDesc( true );
-
-					// Is it a compressed format?
-					EImageFormat format = imageDesc.m_format;
-					EImageFormat uncompressedFormat = GetUncompressedFormat( format );
-					bool isCompressedFormat = (uncompressedFormat != format);
-
-					if (isCompressedFormat)
+					if (!Parameter.Value.Child || !Parameter.Value.Child.get() || GetOpDataType(Parameter.Value.Child->GetOpType()) != EDataType::Image)
 					{
-						Ptr<ASTOpInstanceAdd> NewOp = UE::Mutable::Private::Clone<ASTOpInstanceAdd>(At);
-
-						// Add a new format operation to uncompress the image
-						Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
-						fop->Format = uncompressedFormat;
-						fop->FormatIfAlpha = uncompressedFormat;
-						fop->Source = ImageOp;
-
-						NewOp->value = fop;
-						At = NewOp;
+						continue;
 					}
+
+					Ptr<ASTOp> ImageOp = Parameter.Value.child();
+
+					// Does it have a runtime parameter in its subtree?
+					bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+
+					if (bAlwaysUncompress || hasRuntimeParameter)
+					{
+						FImageDesc imageDesc = ImageOp->GetImageDesc(true);
+
+						// Is it a compressed format?
+						EImageFormat format = imageDesc.m_format;
+						EImageFormat uncompressedFormat = GetUncompressedFormat(format);
+						bool isCompressedFormat = (uncompressedFormat != format);
+
+						if (isCompressedFormat)
+						{
+							bHasChanged = true;
+							break;
+						}
+					}
+				}
+
+				// Clone the operation and add a compressed pixel format operation if needed
+				if (bHasChanged)
+				{
+					Ptr<ASTOpMaterialModify> NewOp = UE::Mutable::Private::Clone<ASTOpMaterialModify>(TypedOp);
+
+					// If needed, add a a compressed pixel format operation for all images 
+					for (TPair<FParameterKey, ASTChild>& Parameter : NewOp->ParametersToModify)
+					{
+						if (GetOpDataType(Parameter.Value.Child->GetOpType()) != EDataType::Image)
+						{
+							continue;
+						}
+
+						Ptr<ASTOp> ImageOp = Parameter.Value.child();
+
+						// Does it have a runtime parameter in its subtree?
+						bool hasRuntimeParameter = HasRuntimeParamVisitor.HasAny(ImageOp);
+
+						if (bAlwaysUncompress || hasRuntimeParameter)
+						{
+							FImageDesc imageDesc = ImageOp->GetImageDesc(true);
+
+							// Is it a compressed format?
+							EImageFormat format = imageDesc.m_format;
+							EImageFormat uncompressedFormat = GetUncompressedFormat(format);
+							bool isCompressedFormat = (uncompressedFormat != format);
+
+							if (isCompressedFormat)
+							{
+								// Add a new format operation to uncompress the image
+								Ptr<ASTOpImagePixelFormat> fop = new ASTOpImagePixelFormat;
+								fop->Format = uncompressedFormat;
+								fop->FormatIfAlpha = uncompressedFormat;
+								fop->Source = ImageOp;
+
+								Parameter.Value = ASTChild(NewOp, fop);
+							}
+						}
+					}
+
+					At = NewOp;
 				}
 			}
         }

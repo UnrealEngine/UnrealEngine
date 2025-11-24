@@ -82,6 +82,10 @@ namespace UE::Mutable::Private
 		ED_SWITCH,
 		MI_SWITCH,
 
+		//-----------------------------------------------------------------------------------------
+	   // Material operations
+	   //-----------------------------------------------------------------------------------------
+
 		//! Selects a parameter value from a Material
 		SC_MATERIAL_BREAK,
 		CO_MATERIAL_BREAK,
@@ -89,6 +93,9 @@ namespace UE::Mutable::Private
 
 		//! Converts a texture of a material parameter into a texture parameter to process it at runtime.
 		IM_PARAMETER_FROM_MATERIAL,
+
+    	//! Modifies the parameter values of a material
+		MI_MODIFY,
 
         //-----------------------------------------------------------------------------------------
         // Boolean operations
@@ -323,15 +330,6 @@ namespace UE::Mutable::Private
 
         //! Add a mesh to an instance
         IN_ADDMESH,
-
-        //! Add an image to an instance
-        IN_ADDIMAGE,
-
-        //! Add a vector to an instance
-        IN_ADDVECTOR,
-
-        //! Add a scalar to an instance
-        IN_ADDSCALAR,
 
         //! Add a string to an instance
         IN_ADDSTRING,
@@ -1112,7 +1110,6 @@ namespace UE::Mutable::Private
             uint32 ExternalId;
 
             ADDRESS name;
-			int32 LayerIndex; // Will be removed in UE-351597.
         };
 
 		struct InstanceAddExtensionDataArgs
@@ -1174,6 +1171,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Material;
 			STRING_ADDRESS ParameterName;
+			int32 LayerIndex;
 		};
 
 		struct MaterialBreakImageParameterArgs
@@ -1190,6 +1188,12 @@ namespace UE::Mutable::Private
     	struct ImageParameterConvertArgs
     	{
     		ADDRESS ImageParameter;
+    	};
+
+    	struct MaterialModifyArgs
+    	{
+    		ADDRESS Material;
+    		uint32 NumParameters;
     	};
     };
 

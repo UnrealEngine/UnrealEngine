@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MuR/External/MaterialAdapter.h"
 
@@ -31,9 +31,9 @@ namespace UE::Mutable
 	}
 
 
-	TOptional<TValueConst<FFloatAdapter>> FMaterialAdapter::GetFloat(const FName& ParameterName) const
+	TOptional<TValueConst<FFloatAdapter>> FMaterialAdapter::GetFloat(const Private::FParameterKey& ParameterKey) const
 	{
-		float* Result = Material->ScalarParameters.Find(ParameterName);
+		float* Result = Material->ScalarParameters.Find(ParameterKey);
 		if (!Result)
 		{
 			return {};
@@ -48,29 +48,29 @@ namespace UE::Mutable
 	}
 
 
-	bool FMaterialAdapter::SetFloat(const FName& ParameterName, const TValueConst<FFloatAdapter>* Value)
+	bool FMaterialAdapter::SetFloat(const Private::FParameterKey& ParameterKey, const TValueConst<FFloatAdapter>* Value)
 	{
-		if (!Material->ScalarParameters.Contains(ParameterName))
+		if (!Material->ScalarParameters.Contains(ParameterKey))
 		{
 			return false;
 		}
 
 		if (Value)
 		{
-			Material->ScalarParameters.Add(ParameterName, Value->Get().GetValue());
+			Material->ScalarParameters.Add(ParameterKey, Value->Get().GetValue());
 		}
 		else
 		{
-			Material->ScalarParameters.Remove(ParameterName);
+			Material->ScalarParameters.Remove(ParameterKey);
 		}
 		
 		return true;
 	}
 
 
-	TOptional<TValueConst<FVectorAdapter>> FMaterialAdapter::GetVector(const FName& ParameterName) const
+	TOptional<TValueConst<FVectorAdapter>> FMaterialAdapter::GetVector(const Private::FParameterKey& ParameterKey) const
 	{
-		FVector4f* Result = Material->ColorParameters.Find(ParameterName);
+		FVector4f* Result = Material->ColorParameters.Find(ParameterKey);
 		if (!Result)
 		{
 			return {};
@@ -85,40 +85,42 @@ namespace UE::Mutable
 	}
 
 
-	bool FMaterialAdapter::SetVector(const FName& ParameterName, const TValueConst<FVectorAdapter>* Value)
+	bool FMaterialAdapter::SetVector(const Private::FParameterKey& ParameterKey, const TValueConst<FVectorAdapter>* Value)
 	{
-		if (!Material->ColorParameters.Contains(ParameterName))
+		if (!Material->ColorParameters.Contains(ParameterKey))
 		{
 			return false;
 		}
 
 		if (Value)
 		{
-			Material->ColorParameters.Add(ParameterName, Value->Get().GetValue());
+			Material->ColorParameters.Add(ParameterKey, Value->Get().GetValue());
 		}
 		else
 		{
-			Material->ColorParameters.Remove(ParameterName);
+			Material->ColorParameters.Remove(ParameterKey);
 		}
 		
 		return true;
 	}
 
 
-	TOptional<TValueConst<FTextureAdapter>> FMaterialAdapter::GetTexture(const FName& ParameterName) const
+	TOptional<TValueConst<FTextureAdapter>> FMaterialAdapter::GetTexture(const Private::FParameterKey& ParameterKey) const
 	{
-		TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>>* Result = Material->ImageParameters.Find(ParameterName);
+		UE::Mutable::Private::FMaterial::FImageParameterData* Result = Material->ImageParameters.Find(ParameterKey);
 		if (!Result)
 		{
 			return {};
 		}
 
-		if (ensure(Result->IsType<TSharedPtr<const Private::FImage>>()))
+		TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Variant = Result->ImageParameter;
+
+		if (ensure(Variant.IsType<TSharedPtr<const Private::FImage>>()))
 		{
 			TValue<FTextureAdapter> Value;
 			Value.Ptr = MakeShared<FInstancedStruct>();
 			Value.Ptr->InitializeAs(FTextureAdapter::StaticStruct());
-			Value.Ptr->GetMutable<FTextureAdapter>().Image = ConstCastSharedPtr<Private::FImage>(Result->Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If lazy wait
+			Value.Ptr->GetMutable<FTextureAdapter>().Image = ConstCastSharedPtr<Private::FImage>(Variant.Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If lazy wait
 			
 			return TOptional<TValueConst<FTextureAdapter>>(MoveTemp(Value));
 		}
@@ -128,10 +130,11 @@ namespace UE::Mutable
 		}
 	}
 
-	
-	bool FMaterialAdapter::SetTexture(const FName& ParameterName, const TValueConst<FTextureAdapter>* Value)
+	bool FMaterialAdapter::SetTexture(const Private::FParameterKey& ParameterKey, const TValueConst<FTextureAdapter>* Value)
 	{
-		if (!Material->ImageParameters.Contains(ParameterName))
+		UE::Mutable::Private::FMaterial::FImageParameterData* ImageData = Material->ImageParameters.Find(ParameterKey);
+
+		if (!ImageData)
 		{
 			return false;
 		}
@@ -141,11 +144,11 @@ namespace UE::Mutable
 			TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Image;
 			Image.Set<TSharedPtr<const Private::FImage>>(Value->Get().Image);
 			
-			Material->ImageParameters.Add(ParameterName, Image);
+			Material->ImageParameters.Add(ParameterKey, { Image, ImageData->ImagePropertyIndex });
 		}
 		else
 		{
-			Material->ImageParameters.Remove(ParameterName);
+			Material->ImageParameters.Remove(ParameterKey);
 		}
 		
 		return true;

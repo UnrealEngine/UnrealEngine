@@ -34,6 +34,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory)
 	FCOVariable VariableData;
 
+	/** Layer index of this parameter inside a Layered Material.
+	-1 if the material does not contain layers.*/
+	UPROPERTY(EditAnywhere, Category = NoCategory)
+	int32 LayerIndex = -1;
+
 };
 
 
@@ -62,6 +67,7 @@ public:
 
 	// Own interface
 	FName GetPinParameterName(const UEdGraphPin& Pin) const;
+	int32 GetPinParameterLayerIndex(const UEdGraphPin& Pin) const;
 
 	UPROPERTY()
 	FEdGraphPinReference MaterialPinRef;

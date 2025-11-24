@@ -43,6 +43,7 @@
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeLOD.h"
+#include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshFormat.h"
 #include "MuT/NodeMeshFragment.h"
@@ -232,6 +233,7 @@ static const char* MutableNodeNames[] =
 	"MaterialParameter",
 	"MaterialExternal",
 	"MaterialSkeletalMeshBreak",
+	"MaterialModify",
 
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",
@@ -466,20 +468,7 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		UE::Mutable::Private::NodeSurfaceNew* SurfaceNew = StaticCast<UE::Mutable::Private::NodeSurfaceNew*>(ParentNode);
 		AddChildFunc(SurfaceNew->Mesh.get(), TEXT("MESH"));
 
-		for (int32 l = 0; l < SurfaceNew->Images.Num(); ++l)
-		{
-			AddChildFunc(SurfaceNew->Images[l].Image.get(), FString::Printf(TEXT("IMAGE [%s]"), *SurfaceNew->Images[l].ParameterInfo.ParameterName));
-		}
-
-		for (int32 l = 0; l < SurfaceNew->Vectors.Num(); ++l)
-		{
-			AddChildFunc(SurfaceNew->Vectors[l].Vector.get(), FString::Printf(TEXT("VECTOR [%s]"), *SurfaceNew->Vectors[l].ParameterInfo.ParameterName));
-		}
-
-		for (int32 l = 0; l < SurfaceNew->Scalars.Num(); ++l)
-		{
-			AddChildFunc(SurfaceNew->Scalars[l].Scalar.get(), FString::Printf(TEXT("SCALAR [%s]"), *SurfaceNew->Scalars[l].ParameterInfo.ParameterName));
-		}
+		AddChildFunc(SurfaceNew->Material.get(), TEXT("MATERIAL"));
 
 		for (int32 l = 0; l < SurfaceNew->Strings.Num(); ++l)
 		{
@@ -887,6 +876,26 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		AddChildFunc(ScalarTableVar->Y.get(), TEXT("Y"));
 		AddChildFunc(ScalarTableVar->Z.get(), TEXT("Z"));
 		AddChildFunc(ScalarTableVar->W.get(), TEXT("W"));
+	}
+
+	else if (ParentNode->GetType() == UE::Mutable::Private::NodeMaterialModify::GetStaticType())
+	{
+		UE::Mutable::Private::NodeMaterialModify* MaterialModify = StaticCast<UE::Mutable::Private::NodeMaterialModify*>(ParentNode);
+
+		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::FImageParameterData>& ImageData : MaterialModify->ImageParameters)
+		{
+			AddChildFunc(ImageData.Value.ImageNode.get(), FString::Printf(TEXT("IMAGE [%s]"), *ImageData.Key.ParameterName.ToString()));
+		}
+
+		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour>>& ColorData : MaterialModify->ColorParameters)
+		{
+			AddChildFunc(ColorData.Value.get(), FString::Printf(TEXT("VECTOR [%s]"), *ColorData.Key.ParameterName.ToString()));
+		}
+
+		for (const TPair<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar>>& ScalarData : MaterialModify->ScalarParameters)
+		{
+			AddChildFunc(ScalarData.Value.get(), FString::Printf(TEXT("SCALAR [%s]"), *ScalarData.Key.ParameterName.ToString()));
+		}
 	}
 	
 	else

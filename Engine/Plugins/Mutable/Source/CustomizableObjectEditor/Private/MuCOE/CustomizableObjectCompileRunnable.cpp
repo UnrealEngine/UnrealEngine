@@ -318,10 +318,10 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	
 	CompilerOptions->SetImageTiling(Options.ImageTiling);
 
-	// On server builds we don't want the images to be generted.
+	// On server builds we don't want materials and images to be generted.
 	if (Options.TargetPlatform && Options.TargetPlatform->IsServerOnly())
 	{
-		CompilerOptions->SetDisableImageGeneration(true);
+		CompilerOptions->SetDisableMaterialGeneration(true);
 	}
 
 	TFunction<void()> WaitCallback = [WeakCompiler=WeakCompiler]()

@@ -526,98 +526,6 @@ namespace UE::Mutable::Private
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
-
-        case EOpType::IN_ADDVECTOR:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-				TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-                }
-
-                if ( Args.value )
-                {
-					FVector4f value = LoadColor( FCacheAddress(Args.value,Item) );
-
-                    OP::ADDRESS nameAd = Args.name;
-                    check(  nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-
-                    Result->AddVector( 0, 0, 0, value, FName(Name), Args.LayerIndex );
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
-        case EOpType::IN_ADDSCALAR:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-                    AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.instance, Item),
-                           FScheduledOp( Args.value, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-                TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-                    Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-                }
-
-                if ( Args.value )
-                {
-                    float value = LoadScalar( FCacheAddress(Args.value,Item) );
-
-                    OP::ADDRESS nameAd = Args.name;
-                    check(  nameAd < (uint32)Program.ConstantStrings.Num() );
-                    const FString& Name = Program.ConstantStrings[ nameAd ];
-
-                    Result->AddScalar( 0, 0, 0, value, FName(Name), Args.LayerIndex);
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
         case EOpType::IN_ADDSTRING:
         {
 			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>( Item.At );
@@ -972,48 +880,6 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IN_ADDIMAGE:
-        {
-			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-            switch (Item.Stage)
-            {
-            case 0:
-				// We don't build the resources when building instance: just store ids for them.
-				AddOp( FScheduledOp( Item.At, Item, 1), FScheduledOp( Args.instance, Item) );
-                break;
-
-            case 1:
-            {
-                TSharedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
-                TSharedPtr<FInstance> Result;
-                if (!Base)
-                {
-                    Result = MakeShared<FInstance>();
-                }
-                else
-                {
-					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(Base);
-				}
-
-                if ( Args.value )
-                {
-					FImageId ImageId = FSystem::GetImageId(System->WorkingMemoryManager.CurrentImageIdRegistry, InModel, InParams, Args.value);
-					OP::ADDRESS NameAd = Args.name;
-					check(NameAd < (uint32)Program.ConstantStrings.Num());
-					const FString& Name = Program.ConstantStrings[NameAd];
-					Result->AddImage(0, 0, 0, ImageId, FName(Name), Args.LayerIndex);
-                }
-                StoreInstance( Item, Result );
-                break;
-            }
-
-            default:
-                check(false);
-            }
-
-            break;
-        }
-
         case EOpType::IN_ADDOVERLAYMATERIAL:
         	{
         		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
@@ -1117,6 +983,7 @@ namespace UE::Mutable::Private
         		case 1:
         			{
         				TSharedPtr<const FInstance> Base = LoadInstance(FCacheAddress(Args.Instance, Item));
+						TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
 
         				TSharedPtr<FInstance> Result;
         				if (Base)
@@ -1131,7 +998,7 @@ namespace UE::Mutable::Private
         				if (Args.Material)
         				{
         					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
-        					Result->SetMaterialId(0, 0, 0, MaterialId);
+							Result->SetMaterialId(0, 0, 0, MaterialId);
         				}
 
         				StoreInstance(Item, Result);
@@ -5620,25 +5487,28 @@ namespace UE::Mutable::Private
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 				
-				if (!Image)
+				if (!ImageParameterData)
 				{
 					StoreImage(Item, nullptr);
 				}
 				else
 				{
-					if (Image->IsType<OP::ADDRESS>())
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+
+					if (ImageParameter.IsType<OP::ADDRESS>())
 					{
 						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
+						ItemNextStage.CustomState = ImageParameter.Get<OP::ADDRESS>();
 
 						AddOp(ItemNextStage,
-							FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
+							FScheduledOp(ImageParameter.Get<OP::ADDRESS>(), Item));
 					}
 					else
 					{
-						StoreImage(Item, Image->Get<TSharedPtr<const FImage>>());
+						StoreImage(Item, ImageParameter.Get<TSharedPtr<const FImage>>());
 					}
 				}
 				break;
@@ -5649,10 +5519,21 @@ namespace UE::Mutable::Private
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 
-				TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(Image->Get<OP::ADDRESS>(), Item));
-				StoreImage(Item, pImage);
+				if (!ImageParameterData)
+				{
+					StoreImage(Item, nullptr);
+				}
+				else
+				{
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>& ImageParameter = ImageParameterData->ImageParameter;
+					TSharedPtr<const FImage> pImage = LoadImage(FCacheAddress(ImageParameter.Get<OP::ADDRESS>(), Item));
+
+					StoreImage(Item, pImage);
+				}
+
 				break;
 			}
 
@@ -6122,7 +6003,8 @@ namespace UE::Mutable::Private
 					
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const float* Value = Material->ScalarParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const float* Value = Material->ScalarParameters.Find(ParameterKey);
 
 				StoreScalar(Item, Value ? *Value : 0.0f);
 
@@ -6437,7 +6319,8 @@ namespace UE::Mutable::Private
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const FVector4f* Value = Material->ColorParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
 
 				StoreColor(Item, Value ? *Value : FVector4f::Zero());
 
@@ -6553,61 +6436,282 @@ namespace UE::Mutable::Private
  
 			if (MaterialInterface)
 			{
-				// Images
+				// Get Name indexes for each type of parameters
+				//Images
 				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
 				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
+				// Scalars
+				const TArray<uint32>& ScalarParameterNames = Program.ConstantUInt32Lists[Args.ScalarParameterNames];
+				// Vectors
+				const TArray<uint32>& ColorParameterNames = Program.ConstantUInt32Lists[Args.ColorParameterNames];
 
+				// Get Parameter layers from program bytecode
+				const uint8* Data = Program.GetOpArgsPointer(Item.At);
+				Data += sizeof(OP::MaterialParameterArgs);
+
+				// Get parameter values from the material. Order maters since we store layer indexes directly to the program (Scalar, Colors, Textures)
+				// Scalars
+				for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameterNames.Num(); ++ParameterIndex)
+				{
+					// Get Scalar Parameter Name
+					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
+
+					// Get Scalar Parameter Layer
+					int32 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					Data += sizeof(int32);
+
+					// Construct Scalar parameter info
+					FHashedMaterialParameterInfo ScalarParameterInfo;
+					ScalarParameterInfo.Name = FScriptName(FName(ParameterName));
+					ScalarParameterInfo.Index = LayerIndex;
+					ScalarParameterInfo.Association = ScalarParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find Texture using the parameter info
+					float ScalarValue;
+					bool bParameterFound = MaterialInterface->GetScalarParameterValue(ScalarParameterInfo, ScalarValue);
+
+					if (bParameterFound)
+					{
+						Material->ScalarParameters.Add({ FName(ScalarParameterInfo.Name), ScalarParameterInfo.Index }, ScalarValue);
+					}
+				}
+
+				// Colors
+				for (int32 ParameterIndex = 0; ParameterIndex < ColorParameterNames.Num(); ++ParameterIndex)
+				{
+					// Get Color Parameter Name
+					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
+
+					// Get Color Parameter Layer
+					int32 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					Data += sizeof(int32);
+
+					// Construct Scalar parameter info
+					FHashedMaterialParameterInfo ColorParameterInfo;
+					ColorParameterInfo.Name = FScriptName(FName(ParameterName));
+					ColorParameterInfo.Index = LayerIndex;
+					ColorParameterInfo.Association = ColorParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find Texture using the parameter info
+					FLinearColor VectorValue;
+					bool bParameterFound = MaterialInterface->GetVectorParameterValue(ColorParameterInfo, VectorValue);
+
+					if (bParameterFound)
+					{
+						Material->ColorParameters.Add({FName(ColorParameterInfo.Name), ColorParameterInfo.Index}, VectorValue);
+					}
+				}
+
+				// Textures
 				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)
 				{
+					// Get Image Parameter Name
 					const FString& ParameterName = Program.ConstantStrings[ImageParameterNames[ParameterIndex]];
+					
+					// Get Image Parameter Layer
+					int32 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					Data += sizeof(int32);
 
+					// Construct image parameter info
+					FHashedMaterialParameterInfo ImageParameterInfo;
+					ImageParameterInfo.Name = FScriptName(FName(ParameterName));
+					ImageParameterInfo.Index = LayerIndex;
+					ImageParameterInfo.Association = ImageParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+					// Find Texture using the parameter info
 					UTexture* Texture;
-					bool bParameterFound = MaterialInterface->GetTextureParameterValue(FName(ParameterName), Texture);
+					bool bParameterFound = MaterialInterface->GetTextureParameterValue(ImageParameterInfo, Texture);
 
+					// Store Texture into the FMaterial
 					if (bParameterFound)
 					{
 						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewParameterImage;
 						NewParameterImage.Set<OP::ADDRESS>(ImageParameterOperations[ParameterIndex]);
-						
-						Material->ImageParameters.Add(FName(ParameterName), NewParameterImage);
-					}
-				}
 
-				// Scalars
-				const TArray<uint32>& ScalarParameterNames = Program.ConstantUInt32Lists[Args.ScalarParameterNames];
+						FMaterial::FImageParameterData NewImageParameter;
+						NewImageParameter.ImageParameter = NewParameterImage;
 
-				for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameterNames.Num(); ++ParameterIndex)
-				{
-					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
-
-					float ScalarValue;
-					bool bParameterFound = MaterialInterface->GetScalarParameterValue(FName(ParameterName), ScalarValue);
-					
-					if (bParameterFound)
-					{
-						Material->ScalarParameters.Add(FName(ParameterName), ScalarValue);
-					}
-				}
-
-				// Vectors
-				const TArray<uint32>& ColorParameterNames = Program.ConstantUInt32Lists[Args.ColorParameterNames];
-
-				for (int32 ParameterIndex = 0; ParameterIndex < ColorParameterNames.Num(); ++ParameterIndex)
-				{
-					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
-
-					FLinearColor VectorValue;
-					bool bParameterFound = MaterialInterface->GetVectorParameterValue(FName(ParameterName), VectorValue);
-					
-					if (bParameterFound)
-					{
-						Material->ColorParameters.Add(FName(ParameterName), VectorValue);
+						Material->ImageParameters.Add({FName(ImageParameterInfo.Name), ImageParameterInfo.Index}, NewImageParameter);
 					}
 				}
 			}
 
 			StoreMaterial(Item, Material);
 
+			break;
+		}
+			
+		case EOpType::MI_MODIFY:
+		{
+			OP::MaterialModifyArgs Args = Program.GetOpArgs<OP::MaterialModifyArgs>(Item.At);
+			int32 ParameterCount = Args.NumParameters;
+
+			//Dynamic data can't be stored into arg structures
+			const uint8* Data = Program.GetOpArgsPointer(Item.At);
+			Data += sizeof(OP::MaterialModifyArgs);
+
+			switch (Item.Stage)
+			{
+			case 0:
+			{
+				TArray<FScheduledOp> Deps;
+
+				// First, Schedule the material
+				Deps.Emplace(Args.Material, Item);
+
+				// Then, Schedule parameter operations
+				for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+				{
+					OP::ADDRESS NewName;
+					FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					uint32 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					Data += sizeof(int32);
+
+					OP::ADDRESS NewParameterOperation;
+					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
+					Data += sizeof(OP::ADDRESS);
+
+					// Evaluate non lazy branches here
+					if (GetOpDataType(Program.GetOpType(NewParameterOperation)) != EDataType::Image)
+					{
+						Deps.Emplace(NewParameterOperation, Item);
+					}
+					else
+					{
+						// Jump Image Parameter Index
+						Data += sizeof(int32);
+					}
+				}
+
+				AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+				break;
+			}
+			case 1:
+			{
+				TArray<OP::ADDRESS> ParameterNames;
+				TArray<int32> ParameterLayerIndex;
+				TArray<OP::ADDRESS> ParameterOperations;
+				TArray<int32> ImageParameterIndexArray;
+
+				for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+				{
+					OP::ADDRESS NewName;
+					FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
+					ParameterNames.Add(NewName);
+					Data += sizeof(OP::ADDRESS);
+
+					uint32 LayerIndex;
+					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+					ParameterLayerIndex.Add(LayerIndex);
+					Data += sizeof(int32);
+
+					OP::ADDRESS NewParameterOperation;
+					FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
+					ParameterOperations.Add(NewParameterOperation);
+					Data += sizeof(OP::ADDRESS);
+
+					// Evaluate lazy branches here
+					if (GetOpDataType(Program.GetOpType(NewParameterOperation)) == EDataType::Image)
+					{
+						int32 ImageParameterIndex;
+						FMemory::Memcpy(&ImageParameterIndex, Data, sizeof(int32));
+						ImageParameterIndexArray.Add(ImageParameterIndex);
+						Data += sizeof(int32);
+					}
+				}
+
+				TSharedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TSharedPtr<FMaterial> Result;
+
+				if (Material.IsValid())
+				{
+					Result = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(Material);
+					int32 ImageIndex = 0;
+				
+					// ParameterIndex 0 is reserver for the material operation
+					for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+					{
+						// Get the parameter name from the constant string
+						const FName ParameterName = FName(Program.ConstantStrings[ParameterNames[ParameterIndex]]);
+
+						// Construct the parameter key
+						FParameterKey ParameterKey = { ParameterName, ParameterLayerIndex[ParameterIndex] };						
+						EDataType OperationType = GetOpDataType(Program.GetOpType(ParameterOperations[ParameterIndex]));
+
+						switch (OperationType)
+						{
+						case EDataType::Image:
+						{
+							//TODO: Evaluate the non-lazy textures
+							TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewParameterImage;
+							NewParameterImage.Set<OP::ADDRESS>(ParameterOperations[ParameterIndex]);
+
+							FMaterial::FImageParameterData ImageParameterData;
+							ImageParameterData.ImageParameter = NewParameterImage;
+							ImageParameterData.ImagePropertyIndex = ImageParameterIndexArray[ImageIndex];
+							
+							FMaterial::FImageParameterData& Value = Result->ImageParameters.FindOrAdd(ParameterKey);
+							Value = ImageParameterData;
+
+							ImageIndex++;
+							break;
+						}
+						case EDataType::Color:
+						{
+							const FVector4f Color = LoadColor(FCacheAddress(ParameterOperations[ParameterIndex], Item));
+							FVector4f& Value = Result->ColorParameters.FindOrAdd(ParameterKey);
+							Value = Color;
+							
+							break;
+						}
+						case EDataType::Scalar:
+						{
+							float Scalar = LoadScalar(FCacheAddress(ParameterOperations[ParameterIndex], Item));
+							float& Value = Result->ScalarParameters.FindOrAdd(ParameterKey);
+							Value = Scalar;
+							
+							break;
+						}
+						case EDataType::None:
+						{
+							// If the Address is invalid, we remove the parameter from the material.
+
+							if (Result->ImageParameters.Contains(ParameterKey))
+							{
+								Result->ImageParameters.Remove(ParameterKey);
+								ImageIndex++;
+							}
+							else if (Result->ColorParameters.Contains(ParameterKey))
+							{
+								Result->ColorParameters.Remove(ParameterKey);
+							}
+							else if (Result->ScalarParameters.Contains(ParameterKey))
+							{
+								Result->ScalarParameters.Remove(ParameterKey);
+							}
+
+							break;
+						}
+						default:
+							unimplemented();
+						}
+					}
+				}
+
+				StoreMaterial(Item, Result);
+				break;
+			}
+
+			default:
+				break;
+			}
+				
 			break;
 		}
 
@@ -6903,7 +7007,6 @@ namespace UE::Mutable::Private
             break;
 
         case EOpType::IN_ADDMESH:
-        case EOpType::IN_ADDIMAGE:
         case EOpType::IN_ADDMATERIAL:
         case EOpType::IN_ADDOVERLAYMATERIAL:
         case EOpType::IN_ADDOVERRIDEMATERIAL:
@@ -8304,31 +8407,33 @@ namespace UE::Mutable::Private
 				CacheMaterialOp.Type = FScheduledOp::EType::Full;
 
 				TSharedPtr<const FMaterial> Material = LoadMaterial(CacheMaterialOp);
-					
+			
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
 
-				if (!Image)
+				if (ImageParameterData)
 				{
-					ImageDescResults.FindOrAdd(Item.At);
-					StoreValidDesc(Item);
-				}
-				else
-				{
-					if (Image->IsType<OP::ADDRESS>())
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+					if (ImageParameter.IsType<OP::ADDRESS>())
 					{
 						FScheduledOp ItemNextStage(Item.At, Item, 2);
-						ItemNextStage.CustomState = Image->Get<OP::ADDRESS>();
+						ItemNextStage.CustomState = ImageParameter.Get<OP::ADDRESS>();
 
 						AddOp(ItemNextStage,
-							FScheduledOp(Image->Get<OP::ADDRESS>(), Item));
+								FScheduledOp(ImageParameter.Get<OP::ADDRESS>(), Item));
 					}
 					else
 					{
 						ImageDescResults.FindOrAdd(Item.At);
 						StoreValidDesc(Item);
 					}
+				}
+				else
+				{
+					ImageDescResults.FindOrAdd(Item.At);
+					StoreValidDesc(Item);
 				}
 
 				break;
@@ -8342,10 +8447,16 @@ namespace UE::Mutable::Private
 
 				check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
-				const TVariant<OP::ADDRESS, TSharedPtr<const FImage>>* Image = Material->ImageParameters.Find(FName(ParameterName));
+				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+					
+				if (ImageParameterData)
+				{
+					const TVariant<OP::ADDRESS, TSharedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 
-				FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
-				Result = ImageDescResults.FindChecked(Image->Get<OP::ADDRESS>());
+					FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
+					Result = ImageDescResults.FindChecked(ImageParameter.Get<OP::ADDRESS>());
+				}
 
 				StoreValidDesc(Item);
 				break;

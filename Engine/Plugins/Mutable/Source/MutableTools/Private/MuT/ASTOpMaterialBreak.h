@@ -24,6 +24,8 @@ namespace UE::Mutable::Private
 
 		FName ParameterName;
 
+		int32 LayerIndex;
+
 	public:
 
 		ASTOpMaterialBreak();

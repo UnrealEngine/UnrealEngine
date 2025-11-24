@@ -18,6 +18,7 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeMaterial> MaterialSource;
 		FName ParameterName;
+		int32 LayerIndex;
 
 	public:
 

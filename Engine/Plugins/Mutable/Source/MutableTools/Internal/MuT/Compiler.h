@@ -82,7 +82,7 @@ namespace UE::Mutable::Private
 		/** */
 		UE_API void SetReferencedResourceCallback(const FReferencedImageResourceFunc&, const FReferencedMeshResourceFunc&);
 
-        UE_API void SetDisableImageGeneration(bool bDisabled);
+        UE_API void SetDisableMaterialGeneration(bool bDisabled);
         UE_API void SetDisableMeshGeneration(bool bDisabled);
 
         //! Different data packing strategies

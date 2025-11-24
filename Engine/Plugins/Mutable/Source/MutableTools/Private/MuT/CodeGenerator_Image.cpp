@@ -1900,13 +1900,14 @@ namespace UE::Mutable::Private
 
 		// Set the parameter name that this break node will generate
 		MaterialOp->ParameterName = Node->ParameterName;
+		MaterialOp->LayerIndex = Node->LayerIndex;
 
 		// Generate Material Source
 		FMaterialGenerationResult MaterialSourceResult;
 		FMaterialGenerationOptions MaterialSourceOptions;
-		// Temporary fix
 		MaterialSourceOptions.ComponentId = InOptions.ComponentId;
 		MaterialSourceOptions.LODIndex = InOptions.LODIndex;
+		MaterialSourceOptions.State = InOptions.State;
 		MaterialSourceOptions.ImageLayoutStrategy = InOptions.ImageLayoutStrategy;
 		MaterialSourceOptions.RectSize = InOptions.RectSize;
 		MaterialSourceOptions.LayoutBlockId = InOptions.LayoutBlockId;

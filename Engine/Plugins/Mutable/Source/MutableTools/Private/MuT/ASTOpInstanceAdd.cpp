@@ -38,8 +38,7 @@ namespace UE::Mutable::Private
 				value == other->value &&
 				id == other->id &&
 				ExternalId == other->ExternalId &&
-				name == other->name &&
-				LayerIndex == other->LayerIndex;
+				name == other->name;
 		}
 		return false;
 	}
@@ -54,7 +53,6 @@ namespace UE::Mutable::Private
 		n->id = id;
 		n->ExternalId = ExternalId;
 		n->name = name;
-		n->LayerIndex = LayerIndex;
 		return n;
 	}
 
@@ -73,9 +71,6 @@ namespace UE::Mutable::Private
 		switch (type)
 		{
 		case EOpType::IN_ADDMESH:
-		case EOpType::IN_ADDIMAGE:
-		case EOpType::IN_ADDVECTOR:
-		case EOpType::IN_ADDSCALAR:
 		case EOpType::IN_ADDSTRING:
 		case EOpType::IN_ADDSURFACE:
 		case EOpType::IN_ADDCOMPONENT:
@@ -110,7 +105,6 @@ namespace UE::Mutable::Private
 			Args.id = id;
 			Args.ExternalId = ExternalId;
 			Args.name = Program.AddConstant(name);
-			Args.LayerIndex = LayerIndex;
 
 			if (instance)
 			{
@@ -121,7 +115,7 @@ namespace UE::Mutable::Private
 			{
 				Args.value = value->linkedAddress;
 
-				if (type == EOpType::IN_ADDIMAGE || type == EOpType::IN_ADDMESH)
+				if (type == EOpType::IN_ADDMESH)
 				{
 					// Find out relevant parameters. \todo: this may be optimised by reusing partial
 					// values in a LINK_CONTEXT or similar

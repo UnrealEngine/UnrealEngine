@@ -1763,6 +1763,8 @@ enum class ECustomizableObjectVersions : int32
 
 	TexutreParametersFormatFromReferenceTexture,
 
+	AddMaterialModify,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

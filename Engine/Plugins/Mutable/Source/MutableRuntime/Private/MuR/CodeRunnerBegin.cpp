@@ -702,49 +702,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IN_ADDVECTOR:
-			case EOpType::IN_ADDSCALAR:
-				{
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-					switch (Item.Stage)
-					{
-					case 0:
-						{
-							PushOp(FScheduledOpInline(Item, 1));
-							PushOp(FScheduledOpInline(Args.instance, Item));
-
-							break;
-						}
-
-					case 1:
-						{
-							TSharedPtr<const FInstance> InInstance;
-							if (Args.instance)
-							{
-								InInstance = LoadInstance(Args.instance);
-							}
-
-							TSharedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance); // TODO GMT It will always clone due to a second reference being in the ResultsInstance
-							}
-							else
-							{
-								Instance = MakeShared<FInstance>();
-							}
-
-							StoreInstance( Item, Instance);
-							break;
-						}
-
-					default:
-						unimplemented();
-					}
-
-					break;
-				}
-        		
 			case EOpType::IN_ADDMESH:
 				{
 					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
@@ -797,57 +754,6 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-			case EOpType::IN_ADDIMAGE:
-				{
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
-					switch (Item.Stage)
-					{
-					case 0:
-						{
-							PushOp(FScheduledOpInline(Item, 1));
-							PushOp(FScheduledOpInline(Args.instance, Item));
-							PushOp(FScheduledOpInline(Args.value, Item));
-
-							break;
-						}
-						
-					case 1:
-						{
-							TSharedPtr<const FInstance> InInstance;
-							if (Args.instance)
-							{
-								InInstance = LoadInstance(Args.instance);
-							}
-
-							TSharedPtr<FInstance> Instance;
-							if (InInstance)
-							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
-							}
-							else
-							{
-								Instance = MakeShared<FInstance>();
-							}
-							
-							if (Args.value)
-							{
-								FImageId ImageId = FSystem::GetImageId(System.GetPrivate()->WorkingMemoryManager.CurrentImageIdRegistry, Model, Params.Get(), Args.value);
-								OP::ADDRESS NameAd = Args.name;
-								check(NameAd < (uint32)Program.ConstantStrings.Num());
-								const FString& Name = Program.ConstantStrings[NameAd];
-								Instance->AddImage(0, 0, 0, ImageId, FName(Name), Args.LayerIndex);
-							}
-							
-							StoreInstance(Item, Instance);
-							break;
-						}
-
-					default:
-						unimplemented();
-					}
-
-					break;
-				}
 			case EOpType::IN_ADDMATERIAL:
 				{
 					OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
@@ -1044,7 +950,7 @@ namespace UE::Mutable::Private
 								}
 							}
 
-							StoreInstance(Item, Instance);							
+							StoreInstance(Item, Instance);
 							break;
 						}
 
@@ -2553,6 +2459,111 @@ namespace UE::Mutable::Private
 					break;
 				}
 			
+			case EOpType::MI_MODIFY:
+			{
+				OP::MaterialModifyArgs Args = Program.GetOpArgs<OP::MaterialModifyArgs>(Item.At);
+				int32 ParameterCount = Args.NumParameters;
+
+				switch (Item.Stage)
+				{
+					case 0:
+					{
+						// Push next stage
+						PushOp(FScheduledOpInline(Item, 1));
+
+						//Dynamic data can't be stored into arg structures
+						const uint8* Data = Program.GetOpArgsPointer(Item.At);
+						Data += sizeof(OP::MaterialModifyArgs);
+
+						// First, Schedule the material
+						PushOp(FScheduledOpInline(Args.Material, Item));
+
+						// Store parameter names and schedule the parameter operations
+						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+						{
+							OP::ADDRESS NewName;
+							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							uint32 LayerIndex;
+							FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+							Data += sizeof(int32);
+
+							OP::ADDRESS NewParameterOperation;
+							FMemory::Memcpy(&NewParameterOperation, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							// Skip 0 addresses since do not need to load anything
+							if (NewParameterOperation == 0)
+							{
+								continue;
+							}
+
+							PushOp(FScheduledOpInline(NewParameterOperation, Item));
+
+							// Evaluate non lazy branches here
+							if (GetOpDataType(Program.GetOpType(NewParameterOperation)) == EDataType::Image)
+							{
+								// Jump Image Parameter Index
+								Data += sizeof(int32);
+							}
+						}
+
+						break;
+					}
+					case 1:
+					{
+						//Dynamic data can't be stored into arg structures
+						const uint8* Data = Program.GetOpArgsPointer(Item.At);
+						
+						//Material
+						Data += sizeof(OP::MaterialModifyArgs);
+
+						// Store parameter names and schedule the parameter operations
+						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
+						{
+							OP::ADDRESS NewName;
+							FMemory::Memcpy(&NewName, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							uint32 LayerIndex;
+							FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
+							Data += sizeof(int32);
+
+							OP::ADDRESS ParameterOperation;
+							FMemory::Memcpy(&ParameterOperation, Data, sizeof(OP::ADDRESS));
+							Data += sizeof(OP::ADDRESS);
+
+							// Skip 0 addresses since do not need to load anything
+							if (ParameterOperation == 0)
+							{
+								continue;
+							}
+
+							EOpType OpType = Program.GetOpType(ParameterOperation);
+							EDataType DataType = GetOpDataType(OpType);
+
+							// Evaluate non lazy branches here
+							if ( DataType == EDataType::Image)
+							{
+								// Jump Image Parameter Index
+								Data += sizeof(int32);
+							}
+							else if (DataType == EDataType::Scalar)
+							{
+								// Pop float value
+								LoadFloat(ParameterOperation);
+							}
+						}
+
+						StoreNone(Item);
+						break;
+					}
+				}
+
+				break;
+			}
+
 			default:
 				unimplemented();
 			}

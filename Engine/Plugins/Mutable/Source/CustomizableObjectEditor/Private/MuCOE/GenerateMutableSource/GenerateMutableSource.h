@@ -181,6 +181,23 @@ public:
 
 uint32 GetTypeHash(const FGeneratedKey& Key);
 
+// Struct used for external options of the GenerateMutableSourceX functions.
+struct FSourceExternalOptions
+{
+	// GenerateMutableSourceMesh
+	FMutableSourceMeshData MeshOptions;
+	bool bLinkedToExtendMaterial = false;
+	bool bOnlyConnectedLOD = false;
+
+	// GenerateMutableSourceImage
+	int32 ReferenceTextureSize = 0;
+
+	// GenerateMutableSourceMaterial
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = nullptr;
+
+	bool operator==(const FSourceExternalOptions& Other) const = default;
+};
+
 
 struct FGeneratedSourceExternalKey
 {
@@ -223,20 +240,20 @@ struct FImageKey
 
 struct FGeneratedImagePropertiesKey
 {
-	FGeneratedImagePropertiesKey(const UCustomizableObjectNodeMaterialBase* InMaterial, uint32 InImageIndex)
+	FGeneratedImagePropertiesKey(const UCustomizableObjectNode* InMaterial, UE::Mutable::Private::FParameterKey InImageKey)
 	{
 		MaterialReferenceId = (PTRINT)InMaterial;
-		ImageIndex = InImageIndex;
+		ImageKey = InImageKey;
 	}
 
 	bool operator==(const FGeneratedImagePropertiesKey& Other) const
 	{
-		return MaterialReferenceId == Other.MaterialReferenceId && ImageIndex == Other.ImageIndex;
+		return MaterialReferenceId == Other.MaterialReferenceId && ImageKey == Other.ImageKey;
 	}
 
 
 	PTRINT MaterialReferenceId = 0;
-	uint32 ImageIndex = 0;
+	UE::Mutable::Private::FParameterKey ImageKey;
 };
 
 // Structure storing results to propagate up when generating mutable mesh node expressions.
@@ -299,7 +316,7 @@ inline uint32 GetTypeHash(const FImageKey& Key)
 
 inline uint32 GetTypeHash(const FGeneratedImagePropertiesKey& Key)
 {
-	uint32 GuidHash = HashCombineFast(GetTypeHash(Key.MaterialReferenceId), Key.ImageIndex);
+	uint32 GuidHash = HashCombineFast(GetTypeHash(Key.MaterialReferenceId), GetTypeHash(Key.ImageKey));
 
 	return GuidHash;
 }
@@ -375,7 +392,6 @@ struct FGroupProjectorImageInfo
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageResizeNode;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfNode;
 	UCustomizableObjectNodeMaterialBase* TypedNodeMat;
 	FString TextureName;
 	FString RealTextureName;
@@ -387,13 +403,11 @@ struct FGroupProjectorImageInfo
 		const FString& InTextureName,
 		const FString& InRealTextureName,
 		UCustomizableObjectNodeMaterialBase* InTypedNodeMat,
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> InSurfNode,
 		int32 InUVLayout,
 		int32 LayerIndex)
 		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName), UVLayout(InUVLayout), LayerIndex(LayerIndex)
 	{
 		ImageNode = InImageNode;
-		SurfNode = InSurfNode;
 	}
 
 	static FString GenerateId(const UCustomizableObjectNode* TypedNodeMat, int32 ImageIndex)
@@ -954,7 +968,8 @@ struct FMutableGraphGenerationContext
 	
 	struct FMaterialBreakParameter {
 		FName ParameterName;
-		EMaterialParameterType ParameterType = EMaterialParameterType::None;
+		FName ParameterType;
+		int32 LayerIndex;
 	};
 
 	/** Name of the material break Node that is being compiled.
@@ -1047,7 +1062,7 @@ FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName&
 
 FString GenerateGameplayTag(const FString& GameplayTag);
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeMaterialBase* Material, uint32 ImageIndex);
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeMaterialBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey);
 
 // Computes the LOD bias for a texture given the current mesh LOD and automatic LOD settings, the reference texture settings
 // and whether it's being built for a server or not
@@ -1075,3 +1090,4 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, F
 /** Convert a mesh to Mutable format.
 */
 UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);
+

@@ -59,6 +59,15 @@ void UCONodeMaterialBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins*
 		{
 			// Use the same pin data as the old pin since the new one is a copy
 			UEdGraphPin* NewPin = CustomCreatePin(EGPD_Output, PinData->VariableData.Type, PinData->VariableData.Name, PinData);
+
+			if (PinData->LayerIndex == 0)
+			{
+				NewPin->PinFriendlyName = FText::Format(LOCTEXT("BackgroundLayerText", "{0} - Background"), FText::FromName(PinData->VariableData.Name));
+			}
+			else if (PinData->LayerIndex > 0)
+			{
+				NewPin->PinFriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), FText::FromName(PinData->VariableData.Name), FText::FromString(FString::FromInt(PinData->LayerIndex)));
+			}
 		}
 	}
 }
@@ -163,12 +172,13 @@ void UCONodeMaterialBreak::AddPinFromUI()
 
 FName UCONodeMaterialBreak::GetPinParameterName(const UEdGraphPin& Pin) const
 {
-	if (const UCONodeMaterialBreakPinData* PinData = Cast<UCONodeMaterialBreakPinData>(GetPinData(Pin)))
-	{
-		return PinData->VariableData.Name;
-	}
+	return GetPinData<UCONodeMaterialBreakPinData>(Pin).VariableData.Name;
+}
 
-	return NAME_None;
+
+int32 UCONodeMaterialBreak::GetPinParameterLayerIndex(const UEdGraphPin& Pin) const
+{
+	return GetPinData<UCONodeMaterialBreakPinData>(Pin).LayerIndex;
 }
 
 

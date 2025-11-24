@@ -11,36 +11,33 @@
 
 namespace UE::Mutable::Private
 {
-struct FProgram;
+	struct FProgram;
 
-
-//---------------------------------------------------------------------------------------------
-//! Adds a material to an Instance
-//---------------------------------------------------------------------------------------------
-class ASTOpAddMaterial final : public ASTOp
-{
-public:
-
-	//! Type of switch
-	EOpType Type = EOpType::NONE;
-
-	ASTChild Instance;
-	ASTChild Material;
-
-public:
-
-	ASTOpAddMaterial();
-	ASTOpAddMaterial(const ASTOpAddMaterial&) = delete;
-	~ASTOpAddMaterial();
-
-	EOpType GetOpType() const override { return Type; }
-	uint64 Hash() const override;
-	void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
-	bool IsEqual(const ASTOp& OtherUntyped) const override;
-	Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
-	void Link(FProgram& Program, FLinkerOptions* Options) override;
-};
-
-
+	//---------------------------------------------------------------------------------------------
+	//! Adds a material to an Instance
+	//---------------------------------------------------------------------------------------------
+	class ASTOpAddMaterial final : public ASTOp
+	{
+	public:
+	
+		//! Type of switch
+		EOpType Type = EOpType::NONE;
+	
+		ASTChild Instance;
+		ASTChild Material;
+	
+	public:
+	
+		ASTOpAddMaterial();
+		ASTOpAddMaterial(const ASTOpAddMaterial&) = delete;
+		~ASTOpAddMaterial();
+	
+		EOpType GetOpType() const override { return Type; }
+		uint64 Hash() const override;
+		void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
+		bool IsEqual(const ASTOp& OtherUntyped) const override;
+		Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
+		void Link(FProgram& Program, FLinkerOptions* Options) override;
+	};
 }
 

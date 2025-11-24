@@ -24,7 +24,7 @@ namespace UE::Mutable::Private
 	void ASTOpConstantResource::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
 		/** Image Parameters are evaluated at runtime. */
-		for (TPair<FName, ASTChild >& Element : ImageOperations)
+		for (TPair<FParameterKey, ASTChild >& Element : ImageOperations)
 		{
 			f(Element.Value);
 		}
@@ -55,7 +55,7 @@ namespace UE::Mutable::Private
 		n->ValueHash = ValueHash;
 		n->SourceDataDescriptor = SourceDataDescriptor;
 
-		for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
+		for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 		{
 			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
 		}
@@ -492,12 +492,15 @@ namespace UE::Mutable::Private
 					check(MaterialValue);
 
 					// Store linked child images into the material constant
-					for (const TPair<FName, ASTChild>& ImageOperation : ImageOperations)
+					for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 					{
 						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewImage;
 						NewImage.Set<OP::ADDRESS>(ImageOperation.Value->linkedAddress);
 
-						MaterialValue->ImageParameters.Add(FName(ImageOperation.Key), NewImage);
+						FMaterial::FImageParameterData ImageParameterData;
+						ImageParameterData.ImageParameter = NewImage;
+
+						MaterialValue->ImageParameters.Add(ImageOperation.Key, ImageParameterData);
 					}
 
 					Args.ID = MaterialValue->PassthroughObject.GetId();
@@ -540,7 +543,7 @@ namespace UE::Mutable::Private
 		}
 		else if (Type == EOpType::MI_CONSTANT)
 		{
-			if (TMap<FName, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			if (TMap<FParameterKey, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
 			{
 				Result = Iterator.Value()->GetImageDesc();
 			}

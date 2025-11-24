@@ -33,6 +33,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = NoCategory)
 	FCOVariable VariableData;
+	
+	/** Layer index of this parameter inside a Layered Material.
+	-1 if the material does not contain layers.*/
+	UPROPERTY(EditAnywhere, Category = NoCategory)
+	int32 LayerIndex = -1;
 };
 
 UCLASS()
@@ -53,12 +58,14 @@ public:
 	virtual bool HasPinViewer() const override;
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
 	virtual void AddPinFromUI() override;
+	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
 	virtual bool IsExperimental() const override;
 
 	// Own interface
 	FName GetPinParameterName(const UEdGraphPin& Pin) const;
+	int32 GetPinParameterLayerIndex(const UEdGraphPin& Pin) const;
 
 public:
 	

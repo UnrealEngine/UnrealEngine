@@ -1,0 +1,217 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MuT/ASTOpMaterialModify.h"
+
+#include "MuT/ASTOpBoolEqualIntConst.h"
+#include "HAL/PlatformMath.h"
+#include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "Misc/AssertionMacros.h"
+#include "MuR/ModelPrivate.h"
+#include "MuR/Parameters.h"
+#include "MuR/RefCounted.h"
+#include "MuR/Types.h"
+#include "MuT/CodeOptimiser.h"
+
+
+namespace UE::Mutable::Private
+{
+	ASTOpMaterialModify::ASTOpMaterialModify()
+		: Material(this)
+	{
+	}
+
+	ASTOpMaterialModify::~ASTOpMaterialModify()
+	{
+		// Explicit call needed to avoid recursive destruction
+		ASTOp::RemoveChildren();
+	}
+
+
+	void ASTOpMaterialModify::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	{
+		f(Material);
+
+		for (TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
+		{
+			f(Parameter.Value);
+		}
+	}
+
+
+	bool ASTOpMaterialModify::IsEqual(const ASTOp& OtherUntyped) const
+	{
+		if (OtherUntyped.GetOpType() == GetOpType())
+		{
+			const ASTOpMaterialModify* Other = static_cast<const ASTOpMaterialModify*>(&OtherUntyped);
+			return GetOpType() == Other->GetOpType() &&
+				Material == Other->Material &&
+				ParametersToModify == Other->ParametersToModify &&
+				ImagePropertyIndexMap == Other->ImagePropertyIndexMap;
+		}
+		return false;
+	}
+
+
+	UE::Mutable::Private::Ptr<ASTOp> ASTOpMaterialModify::Clone(MapChildFuncRef MapChild) const
+	{
+		Ptr<ASTOpMaterialModify> Result = new ASTOpMaterialModify();
+		Result->Material = MapChild(Material.child());
+
+		//Clone array of parameters
+		Result->ParametersToModify.Reserve(ParametersToModify.Num());
+		for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
+		{
+			Result->ParametersToModify.Add(Parameter.Key, ASTChild(Result, MapChild(Parameter.Value.child())));
+		}
+
+		Result->ImagePropertyIndexMap = ImagePropertyIndexMap;
+		
+		return Result;
+	}
+
+
+	EOpType ASTOpMaterialModify::GetOpType() const
+	{ 
+		return EOpType::MI_MODIFY;
+	}
+
+
+	uint64 ASTOpMaterialModify::Hash() const
+	{
+		uint64 res = std::hash<uint64>()(uint64(GetOpType()));
+		hash_combine(res, Material.child().get());
+
+		for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
+		{
+			hash_combine(res, GetTypeHash(Parameter.Key));
+			hash_combine(res, Parameter.Value.child().get());
+		}
+
+		for (const TPair<FParameterKey, int32>& Parameter : ImagePropertyIndexMap)
+		{
+			hash_combine(res, GetTypeHash(Parameter.Key));
+			hash_combine(res, GetTypeHash(Parameter.Value));
+		}
+
+		return res;
+	}
+
+
+	void ASTOpMaterialModify::Assert()
+	{
+		ASTOp::Assert();
+	}
+
+
+	void ASTOpMaterialModify::Link(FProgram& Program, FLinkerOptions*)
+	{
+		// Already linked?
+		if (!linkedAddress)
+		{
+			linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+			Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+			AppendCode(Program.ByteCode, GetOpType());
+
+			OP::MaterialModifyArgs Args;
+			FMemory::Memzero(Args);
+
+			if (Material)
+			{
+				Args.Material = Material->linkedAddress;
+			}
+
+			Args.NumParameters = ParametersToModify.Num();
+			AppendCode(Program.ByteCode, Args);
+
+			//Store parameters info directly into the bytecode
+			for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
+			{
+				//Parameter Name
+				AppendCode(Program.ByteCode,Program.AddConstant(Parameter.Key.ParameterName.ToString()));
+				
+				// Layer Index
+				AppendCode(Program.ByteCode, Parameter.Key.LayerIndex);
+
+				// Check if the exist a child operation
+				if (Parameter.Value)
+				{
+					AppendCode(Program.ByteCode, Parameter.Value->linkedAddress);
+
+					// Only images need this step
+					if (GetOpDataType(Parameter.Value.Child->GetOpType()) == EDataType::Image)
+					{
+						int32* ImagePropertyIndex = ImagePropertyIndexMap.Find(Parameter.Key);
+						check(ImagePropertyIndex) // All images must have this index
+
+						AppendCode(Program.ByteCode, *ImagePropertyIndex);
+
+						// Code from the removed operation IN_ADDIMAGE:
+						// Find out relevant parameters. \todo: this may be optimised by reusing partial
+						// values in a LINK_CONTEXT or similar
+						SubtreeRelevantParametersVisitorAST visitor;
+						visitor.Run(Parameter.Value.child());
+
+						TArray<uint16> params;
+						for (const FString& paramName : visitor.Parameters)
+						{
+							for (int32 i = 0; i < Program.Parameters.Num(); ++i)
+							{
+								const auto& param = Program.Parameters[i];
+								if (param.Name == paramName)
+								{
+									params.Add(uint16(i));
+									break;
+								}
+							}
+						}
+
+						params.Sort();
+
+						auto it = Program.ParameterLists.Find(params);
+
+						if (it != INDEX_NONE)
+						{
+							Program.RelevantParameterList.Add(Parameter.Value->linkedAddress, it);
+						}
+						else
+						{
+							Program.RelevantParameterList.Add(Parameter.Value->linkedAddress, Program.ParameterLists.Num());
+							Program.ParameterLists.Add(params);
+						}
+					}
+				}
+				else // If the child is not valid, means that we want to delete the already existing value of the parameter
+				{
+					AppendCode(Program.ByteCode, 0);
+				}
+			}
+		}
+	}
+
+
+	FImageDesc ASTOpMaterialModify::GetImageDesc(bool returnBestOption, FGetImageDescContext* Context) const
+	{
+		check(GetOpType() == EOpType::MI_MODIFY);
+
+		FImageDesc Result;
+
+		if (Material)
+		{
+			Result = Material->GetImageDesc();
+		}
+
+		return Result;
+	}
+
+
+	FSourceDataDescriptor ASTOpMaterialModify::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
+	{
+		if (Material)
+		{
+			return Material->GetSourceDataDescriptor(Context);
+		}
+
+		return {};
+	}
+}
+

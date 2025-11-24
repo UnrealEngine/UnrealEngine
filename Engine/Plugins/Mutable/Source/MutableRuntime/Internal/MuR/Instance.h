@@ -24,33 +24,6 @@ namespace UE::Mutable::Private
 
 		FMaterialId MaterialId;
 
-		struct FInstanceImage
-		{
-			FImageId Id;
-			FName Name;
-			int32 LayerIndex;
-		};
-
-		TArray<FInstanceImage> Images;
-
-		struct FInstanceVector
-		{
-			FVector4f Value;
-			FName Name;
-			int32 LayerIndex;
-		};
-
-		TArray<FInstanceVector> Vectors;
-
-		struct FInstanceScalar
-		{
-			float Value;
-			FName Name;
-			int32 LayerIndex;
-		};
-
-		TArray<FInstanceScalar> Scalars;
-
 		struct FInstanceString
 		{
 			FString Value;
@@ -166,87 +139,6 @@ namespace UE::Mutable::Private
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
   		UE_API FMeshId GetMeshId( int32 ComponentIndex, int32 LODIndex ) const;
 
-		//! Get the number of images in a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        UE_API int32 GetImageCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
-
-        //! Get an image resource id from a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
- 		UE_API FImageId GetImageId( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
-
-		//! Get the name of an image in a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
-		UE_API FName GetImageName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex ) const;
-
-		//! Get the Layer Index of an image in a Material
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param ImageIndex Index of the image, from 0 to GetImageCount()-1
-		UE_API int32 GetImageLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ImageIndex) const;
-
-		//! Get the number of vectors in a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        UE_API int32 GetVectorCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
-
-		//! Get a vector from a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
-        UE_API FVector4f GetVector( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const;
-
-		//! Get the name of a vector in a component
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
-		UE_API FName GetVectorName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex ) const;
-
-		//! Get the Layer Index of a vector in a Material
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-		//! \param VectorIndex Index of the vector, from 0 to GetVectorCount()-1
-		UE_API int32 GetVectorLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 VectorIndex) const;
-
-        //! Get the number of scalar values in a component
-        //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        UE_API int32 GetScalarCount( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
-
-        //! Get a scalar value from a component
-        //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
-        UE_API float GetScalar( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const;
-
-        //! Get the name of a scalar from a component
-        //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-        //! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
-		UE_API FName GetScalarName( int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex ) const;
-
-		//! Get the Layer Index of a scalar in a Material
-		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
-		//! \param SurfaceIndex Index of the surface, from 0 to GetSurfaceCount()-1
-		//! \param ScalarIndex Index of the scalar, from 0 to GetScalarCount()-1
-		UE_API int32 GetScalarLayerIndex(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, int32 ScalarIndex) const;
-
         //! Get the number of string values in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
 		//! \param LODIndex Index of the level of detail, from 0 to GetLODCount()-1
@@ -299,12 +191,6 @@ namespace UE::Mutable::Private
 		int32 AddSurface(int32 ComponentIndex, int32 LODIndex);
 
 		void SetSurfaceName(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, FName Name);
-
-		int32 AddImage(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FImageId& Image, FName Name, int32 LayerIndex);
-
-		int32 AddVector(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FVector4f& Vector, FName Name, int32 LayerIndex);
-
-		int32 AddScalar(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, float Scalar, FName Name, int32 LayerIndex);
 
 		int32 AddString(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex, const FString& Value, FName Name);
 

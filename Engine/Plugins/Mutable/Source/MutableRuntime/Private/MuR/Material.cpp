@@ -66,4 +66,32 @@ namespace UE::Mutable::Private
 			ColorParameters == Other.ColorParameters &&
 			ScalarParameters == Other.ScalarParameters;
 	};
+
+
+	void FMaterial::FImageParameterData::Serialise(FOutputArchive& arch) const
+	{
+		arch << ImageParameter;
+		arch << ImagePropertyIndex;
+	}
+
+
+	void FMaterial::FImageParameterData::Unserialise(FInputArchive& arch)
+	{
+		arch >> ImageParameter;
+		arch >> ImagePropertyIndex;
+	}
+
+
+	void FParameterKey::Serialise(FOutputArchive& arch) const
+	{
+		arch << ParameterName;
+		arch << LayerIndex;
+	}
+
+
+	void FParameterKey::Unserialise(FInputArchive& arch)
+	{
+		arch >> ParameterName;
+		arch >> LayerIndex;
+	}
 }

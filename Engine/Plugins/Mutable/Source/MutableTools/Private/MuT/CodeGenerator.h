@@ -37,6 +37,7 @@
 #include "MuT/NodeProjector.h"
 #include "MuT/NodeString.h"
 #include "MuT/NodeSurfaceNew.h"
+#include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeModifierSurfaceEdit.h"
 #include "MuT/Table.h"
 #include "MuT/TablePrivate.h"
@@ -60,6 +61,7 @@ namespace UE::Mutable::Private
 {
 	class NodeImageExternal;
 	class NodeMeshExternal;
+	class ASTOpMaterialModify;
 	class ASTOpParameter;
 	class FLayout;
 	class NodeColourArithmeticOperation;
@@ -98,6 +100,7 @@ namespace UE::Mutable::Private
 	class NodeMaterial;
 	class NodeMaterialBreak;
 	class NodeMaterialConstant;
+	class NodeMaterialModify;
 	class NodeMaterialTable;
 	class NodeMaterialSwitch;
 	class NodeMaterialVariation;
@@ -610,6 +613,16 @@ namespace UE::Mutable::Private
 			/** The LOD being generated. */
 			int32 LODIndex = -1;
 
+			/** Array with all the tags for the modifiers. */
+			TArray<FString> Tags;
+
+			/** Modifiers to apply. */
+			TArray<FirstPassGenerator::FModifier> Modifiers;
+
+			FMeshGenerationResult MeshResults;
+			
+			TBitArray<> LayoutFromExtension;
+
 			/** */
 			CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy = CompilerOptions::TextureLayoutStrategy::None;
 
@@ -661,6 +674,7 @@ namespace UE::Mutable::Private
 		void GenerateMaterial_Parameter(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialParameter* node);
 		void GenerateMaterial_External(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialExternal* node);
     	void GenerateMaterial_BreakSkeletalMesh(const FMaterialGenerationOptions&, FMaterialGenerationResult& OutResult, const NodeMaterialSkeletalMeshBreak* InNode);
+		void GenerateMaterial_Modify(const FMaterialGenerationOptions&, FMaterialGenerationResult& result, const NodeMaterialModify* node);
 
 		/** */
 		Ptr<ASTOp> GenerateMissingMaterialCode(const TCHAR* strWhere, const void* ErrorContext);
@@ -1167,7 +1181,7 @@ namespace UE::Mutable::Private
 			const TArray<FirstPassGenerator::FModifier>&, 
 			const FImageGenerationOptions&, 
 			Ptr<ASTOp> BaseImageOp,
-			const NodeSurfaceNew::FImageData& ImageData,
+			const FParameterKey& ImageParameterKey,
 			FIntPoint GridSize,
 			const FLayoutBlockDesc& LayoutBlockDesc,
 			box< FIntVector2 > RectInCells,
@@ -1178,14 +1192,27 @@ namespace UE::Mutable::Private
 			const FMeshGenerationStaticOptions& Options,
 			const FMeshGenerationResult& BaseMeshResults,
 			Ptr<ASTOp> ImageAd, 
-			CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy, 
+			CompilerOptions::TextureLayoutStrategy ImageLayoutStrategy,
 			int32 LayoutIndex, 
-			const NodeSurfaceNew::FImageData& ImageData,
+			const FParameterKey& ImageParameterKey,
 			FIntPoint GridSize,
 			CodeGenerator::FLayoutBlockDesc& InOutLayoutBlockDesc,
 			const void* ModifiedNodeErrorContext);
 
 		void CheckModifiersForSurface(const NodeSurfaceNew&, const TArray<FirstPassGenerator::FModifier>&, int32 LODIndex);
+
+
+		void GenerateMaterialImage(
+			const TPair<FParameterKey, FImageParameterData>& ImageData,
+			FImageGenerationResult& OutImageGenerated,
+			const TArray<FirstPassGenerator::FModifier>& Modifiers,
+			const int32 State,
+			const int32 ComponentId,
+			const int32 LODIndex,
+			const TArray<FString>& Tags,
+			const FMeshGenerationResult& MeshResults,
+			const TBitArray<>& LayoutFromExtension,
+			const void* ErrorContext);
 
     };
 

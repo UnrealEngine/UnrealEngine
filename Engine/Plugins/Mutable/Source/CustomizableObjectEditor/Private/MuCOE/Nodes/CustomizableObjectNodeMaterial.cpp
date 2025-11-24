@@ -987,9 +987,15 @@ UTexture2D* UCustomizableObjectNodeMaterial::GetImageReferenceTexture(const int3
 UTexture2D* UCustomizableObjectNodeMaterial::GetImageValue(const int32 ImageIndex) const
 {
 	FName TextureName = GetParameterName(EMaterialParameterType::Texture, ImageIndex);
+	int32 LayerIndex = GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
 	
+	FHashedMaterialParameterInfo TextureInfo;
+	TextureInfo.Name = FScriptName(TextureName);
+	TextureInfo.Index = LayerIndex;
+	TextureInfo.Association = LayerIndex == INDEX_NONE ? GlobalParameter : LayerParameter; // TODO: Blend Parameters
+
 	UTexture* Texture;
-	Material->GetTextureParameterValue(TextureName, Texture);
+	Material->GetTextureParameterValue(TextureInfo, Texture);
 
 	return Cast<UTexture2D>(Texture);
 }

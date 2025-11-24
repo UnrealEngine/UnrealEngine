@@ -2311,72 +2311,6 @@ namespace impl
 						TSharedRef<FInstanceUpdateData::FMaterial>& Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
 
 						Material->MaterialId = MaterialId;
-
-						// TODO MATERIAL_PIN Remove
-
-						Material->bGetParameters = false;
-
-						// Vectors
-						Material->FirstVector = OperationData->InstanceUpdateData.Vectors.Num();
-						Material->VectorCount = MutableInstance->GetVectorCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-						for (int32 VectorIndex = 0; VectorIndex < Material->VectorCount; ++VectorIndex)
-						{
-							MUTABLE_CPUPROFILER_SCOPE(GetVector);
-							OperationData->InstanceUpdateData.Vectors.Push({});
-							FInstanceUpdateData::FVector& Vector = OperationData->InstanceUpdateData.Vectors.Last();
-							Vector.Name = MutableInstance->GetVectorName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
-							Vector.Vector = MutableInstance->GetVector(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
-							Vector.MaterialLayer = MutableInstance->GetVectorLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, VectorIndex);
-						}
-
-						// Scalars
-						Material->FirstScalar = OperationData->InstanceUpdateData.Scalars.Num();
-						Material->ScalarCount = MutableInstance->GetScalarCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-						for (int32 ScalarIndex = 0; ScalarIndex < Material->ScalarCount; ++ScalarIndex)
-						{
-							MUTABLE_CPUPROFILER_SCOPE(GetScalar)
-
-							const FName ScalarName = MutableInstance->GetScalarName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-							const float ScalarValue = MutableInstance->GetScalar(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-
-							const int32 MaterialLayer = MutableInstance->GetScalarLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ScalarIndex);
-
-							OperationData->InstanceUpdateData.Scalars.Push({ ScalarName, ScalarValue, MaterialLayer });
-						}
-
-						// Images
-						Material->FirstImage = OperationData->InstanceUpdateData.Images.Num();
-						Material->ImageCount = MutableInstance->GetImageCount(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex);
-						for (int32 ImageIndex = 0; ImageIndex < Material->ImageCount; ++ImageIndex)
-						{
-							MUTABLE_CPUPROFILER_SCOPE(GetImageId);
-							
-							TSharedRef<FInstanceUpdateData::FImage>& Image = OperationData->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
-
-							Image->Name = MutableInstance->GetImageName(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
-							Image->ImageID = MutableInstance->GetImageId(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
-							Image->MaterialLayer = MutableInstance->GetImageLayerIndex(InstanceComponentIndex, MutableLODIndex, InstanceSurfaceIndex, ImageIndex);
-							Image->FullImageSizeX = 0;
-							Image->FullImageSizeY = 0;
-							Image->BaseMip = 0;
-
-							FString KeyName = Image->Name.ToString();
-							int32 ImageKey = FCString::Atoi(*KeyName);
-
-							if (ImageKey >= 0 && ImageKey < ModelResources.ImageProperties.Num())
-							{
-								const FMutableModelImageProperties& Props = ModelResources.ImageProperties[ImageKey];
-
-								Image->ParameterName = FName(Props.TextureParameterName);
-								Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
-								Image->bIsPassThrough = Props.IsPassThrough;
-							}
-							else
-							{
-								// This means the compiled model (maybe coming from derived data) has images that the asset doesn't know about.
-								UE_LOG(LogMutable, Error, TEXT("CustomizableObject derived data out of sync with asset for [%s]. Try recompiling it."), *CustomizableObject->GetName());
-							}
-						}
 					}
 				}
 			}
@@ -2406,54 +2340,51 @@ namespace impl
 			{
 				Material->Material = GetMaterialTask.GetResult();
 
-				if (Material->bGetParameters)
+				// Scalars
+				Material->FirstScalar = Context->InstanceUpdateData.Scalars.Num();
+				Material->ScalarCount = Material->Material->ScalarParameters.Num();
+				for (TTuple<UE::Mutable::Private::FParameterKey, float> ScalarParameter : Material->Material->ScalarParameters)
 				{
-					// Scalars
-					Material->FirstScalar = Context->InstanceUpdateData.Scalars.Num();
-					Material->ScalarCount = Material->Material->ScalarParameters.Num();
-					for (TTuple<FName, float> ScalarParameter : Material->Material->ScalarParameters)
-					{
-						FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars.AddDefaulted_GetRef();
-						Scalar.Name = ScalarParameter.Key;
-						Scalar.Scalar = ScalarParameter.Value;
-						//Scalar.MaterialLayer = ScalarParameter.Key.Layer; // TODO MATERIAL_PIN
-					}
-
-					// Vectors
-					Material->FirstVector = Context->InstanceUpdateData.Vectors.Num();
-					Material->VectorCount = Material->Material->ColorParameters.Num();
-					for (TTuple<FName, UE::Math::TVector4<float>> VectorParameter : Material->Material->ColorParameters)
-					{
-						FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors.AddDefaulted_GetRef();
-						Vector.Name = VectorParameter.Key;
-						Vector.Vector = VectorParameter.Value;
-						//Vector.MaterialLayer =  VectorParameter.Key.Layer; // TODO MATERIAL_PIN
-					}
-
-					// Images
-					Material->FirstImage = Context->InstanceUpdateData.Images.Num();
-					Material->ImageCount = Material->Material->ImageParameters.Num();
-					for (TTuple<FName, TVariant<uint32, TSharedPtr<const UE::Mutable::Private::FImage>>> ImageParameter : Material->Material->ImageParameters)
-					{
-						const UE::Mutable::Private::OP::ADDRESS Address = ImageParameter.Value.Get<UE::Mutable::Private::OP::ADDRESS>();
-						
-						TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
-						Image->ParameterName = ImageParameter.Key;
-						// Image->Name = ImageParameter.Key; // TODO MATERIAL_PIN It should not have a name but is it currently used?
-						Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->ImageIdRegistry, Context->Model, Context->Parameters.Get(), Address);
-						//Image->MaterialLayer = ImageParameter.Key.Layer; // TODO MATERIAL_PIN
-						Image->FullImageSizeX = 0;
-						Image->FullImageSizeY = 0;
-						Image->BaseMip = 0;
-
-						FString KeyName = Image->Name.ToString();
-						int32 ImageKey = FCString::Atoi(*KeyName);
-
-						const FMutableModelImageProperties& Props = ModelResources->ImageProperties[ImageKey];
-						Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
-						Image->bIsPassThrough = Props.IsPassThrough;
-					}
+					FInstanceUpdateData::FScalar& Scalar = Context->InstanceUpdateData.Scalars.AddDefaulted_GetRef();
+					Scalar.Name = ScalarParameter.Key.ParameterName;
+					Scalar.MaterialLayer = ScalarParameter.Key.LayerIndex;
+					Scalar.Scalar = ScalarParameter.Value;
+					
 				}
+
+				// Vectors
+				Material->FirstVector = Context->InstanceUpdateData.Vectors.Num();
+				Material->VectorCount = Material->Material->ColorParameters.Num();
+				for (TTuple<UE::Mutable::Private::FParameterKey, UE::Math::TVector4<float>> VectorParameter : Material->Material->ColorParameters)
+				{
+					FInstanceUpdateData::FVector& Vector = Context->InstanceUpdateData.Vectors.AddDefaulted_GetRef();
+					Vector.Name = VectorParameter.Key.ParameterName;
+					Vector.MaterialLayer = VectorParameter.Key.LayerIndex;
+					Vector.Vector = VectorParameter.Value;
+				}
+
+				// Images
+				Material->FirstImage = Context->InstanceUpdateData.Images.Num();
+				Material->ImageCount = Material->Material->ImageParameters.Num();
+				for (TTuple<UE::Mutable::Private::FParameterKey, UE::Mutable::Private::FMaterial::FImageParameterData> ImageParameter : Material->Material->ImageParameters)
+				{
+					const UE::Mutable::Private::OP::ADDRESS Address = ImageParameter.Value.ImageParameter.Get<UE::Mutable::Private::OP::ADDRESS>();
+					
+					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
+					Image->ParameterName = ImageParameter.Key.ParameterName;
+					Image->MaterialLayer = ImageParameter.Key.LayerIndex;
+					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->ImageIdRegistry, Context->Model, Context->Parameters.Get(), Address);
+					Image->FullImageSizeX = 0;
+					Image->FullImageSizeY = 0;
+					Image->BaseMip = 0;
+					Image->ImagePropertiesIndex = ImageParameter.Value.ImagePropertyIndex;
+
+					check(ModelResources->ImageProperties.IsValidIndex(Image->ImagePropertiesIndex))
+					const FMutableModelImageProperties& Props = ModelResources->ImageProperties[Image->ImagePropertiesIndex];
+					Image->bIsNonProgressive = Props.MipGenSettings == TMGS_NoMipmaps;
+					Image->bIsPassThrough = Props.IsPassThrough;
+				}
+				
 			},
 			GetMaterialTask,
 			LowLevelTasks::ETaskPriority::Inherit);

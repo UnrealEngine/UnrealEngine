@@ -322,7 +322,6 @@ struct FInstanceUpdateData
 {
 	struct FImage
 	{
-		FName Name; // TODO MATERIAL_PIN Remove this hack
 		FName ParameterName; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 		UE::Mutable::Private::FImageId ImageID;
 		
@@ -337,6 +336,8 @@ struct FInstanceUpdateData
 		TSharedPtr<const UE::Mutable::Private::FImage> Image;
 
 		TArray<int32> ConstantImagesNeededToGenerate;
+
+		int32 ImagePropertiesIndex = INDEX_NONE; // TODO MATERIAL_PIN This does not belong to the Image but the Material
 
 		bool bIsPassThrough = false;
 		bool bIsNonProgressive = false;
@@ -373,9 +374,7 @@ struct FInstanceUpdateData
 		/** Range in the Scalar array */
 		uint16 FirstScalar = 0;
 		uint16 ScalarCount = 0;
-		
-		bool bGetParameters = true; // TODO MATERIAL_PIN Remove once the Material Pin is completed. Only used to avid GetImages/Vector/Scalar twice (Material and Surface).
-		
+				
 		UE::Mutable::Private::FMaterialId MaterialId;
 		TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
 	};

@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 			f(c.rangeSize);
 		}
 		
-		for (TPair<FString, ASTChild>& Element : ImageOperations)
+		for (TPair<FParameterKey, ASTChild>& Element : ImageOperations)
 		{
 			f(Element.Value);
 		}
@@ -41,8 +41,8 @@ namespace UE::Mutable::Private
 			return Type == Other->Type &&
 				Parameter == Other->Parameter &&
 				Ranges == Other->Ranges &&
-				ColorParameterNames == Other->ColorParameterNames &&
-				ScalarParameterNames == Other->ScalarParameterNames &&
+				ColorParameterKeys == Other->ColorParameterKeys &&
+				ScalarParameterKeys == Other->ScalarParameterKeys &&
 				ImageOperations == Other->ImageOperations;
 		}
 		return false;
@@ -60,10 +60,10 @@ namespace UE::Mutable::Private
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
 		}
 
-		n->ColorParameterNames = ColorParameterNames;
-		n->ScalarParameterNames = ScalarParameterNames;
+		n->ColorParameterKeys = ColorParameterKeys;
+		n->ScalarParameterKeys = ScalarParameterKeys;
 		
-		for (const TPair<FString, ASTChild>& ImageOperation : ImageOperations)
+		for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 		{
 			n->ImageOperations.Add(ImageOperation.Key, ASTChild(n, MapChild(ImageOperation.Value.child())));
 		}
@@ -117,15 +117,28 @@ namespace UE::Mutable::Private
 				Args.Variable = (OP::ADDRESS)LinkedParameterIndex;
 				
 				// Material Parameters
+				// Scalars
+				TArray<FString> ScalarParameterNames;
+				for (const FParameterKey& ParameterKey : ScalarParameterKeys)
+				{
+					ScalarParameterNames.Add(ParameterKey.ParameterName.ToString());
+				}
 				Args.ScalarParameterNames = Program.AddConstant(ScalarParameterNames);
+
+				// Colors
+				TArray<FString> ColorParameterNames;
+				for (const FParameterKey& ParameterKey : ColorParameterKeys)
+				{
+					ColorParameterNames.Add(ParameterKey.ParameterName.ToString());
+				}
 				Args.ColorParameterNames = Program.AddConstant(ColorParameterNames);
 
+				// Images
 				TArray<FString> ImageParameterNames;
 				TArray<uint32> ImageParameterOperations;
-
-				for (const TPair<FString, ASTChild>& Element : ImageOperations)
+				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
 				{
-					ImageParameterNames.Add(Element.Key);
+					ImageParameterNames.Add(Element.Key.ParameterName.ToString());
 					ImageParameterOperations.Add(Element.Value->linkedAddress);
 				}
 
@@ -142,6 +155,22 @@ namespace UE::Mutable::Private
 				}
 
 				AppendCode(Program.ByteCode, Args);
+
+				// Store layer indexes
+				for (const FParameterKey& ParameterKey : ScalarParameterKeys)
+				{
+					AppendCode(Program.ByteCode, ParameterKey.LayerIndex);
+				}
+
+				for (const FParameterKey& ParameterKey : ColorParameterKeys)
+				{
+					AppendCode(Program.ByteCode, ParameterKey.LayerIndex);
+				}
+
+				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
+				{
+					AppendCode(Program.ByteCode, Element.Key.LayerIndex);
+				}
 			}
 
 			else
@@ -206,12 +235,12 @@ namespace UE::Mutable::Private
 
 		if (Type == EOpType::MI_PARAMETER)
 		{
-			if (TMap<FString, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
+			if (TMap<FParameterKey, ASTChild>::TConstIterator Iterator = ImageOperations.CreateConstIterator())
 			{
 				Result = Iterator.Value()->GetImageDesc();
 			}
 		}
-		
+
 		return Result;
 	}
 

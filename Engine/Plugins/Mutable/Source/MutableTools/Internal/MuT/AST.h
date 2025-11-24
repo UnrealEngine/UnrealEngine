@@ -224,7 +224,7 @@ namespace UE::Mutable::Private
 		FReferencedImageResourceFunc ReferencedImageResourceProvider;
 		FReferencedMeshResourceFunc ReferencedMeshResourceProvider;
 
-        bool bDisableImageGeneration = false;
+        bool bDisableMaterialGeneration = false;
         bool bDisableMeshGeneration = false;
 	};
 

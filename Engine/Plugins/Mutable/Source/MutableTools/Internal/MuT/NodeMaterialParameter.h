@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "HAL/Platform.h"
+#include "MuR/Material.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/NodeRange.h"
@@ -30,9 +31,9 @@ namespace UE::Mutable::Private
 		/** Ranges for the parameter in case it is multidimensional. */
 		TArray<Ptr<NodeRange>> Ranges;
 
-		TArray<FString> ColorParameterNames;
-		TArray<FString> ScalarParameterNames;
-		TMap<FString, Ptr<NodeImage>> ImageParameterNodes;
+		TArray<FParameterKey> ColorParametersToCompile;
+		TArray<FParameterKey> ScalarParametersToCompile;
+		TMap<FParameterKey, Ptr<NodeImage>> ImageParametersToCompile;
 
 	public:
 

@@ -6,6 +6,7 @@
 #include "MuT/AST.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpInstanceAdd.h"
+#include "MuT/ASTOpAddMaterial.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/CodeOptimiser.h"
 #include "MuT/ErrorLog.h"
@@ -108,6 +109,7 @@ namespace UE::Mutable::Private
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// CO_MATERIAL_BREAK
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IM_MATERIAL_BREAK
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IM_PARAMETER_FROM_MATERIAL
+		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// MI_MODIFY
 
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// BO_EQUAL_SC_CONST
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// BO_AND
@@ -182,9 +184,6 @@ namespace UE::Mutable::Private
 		{ true,		{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// ME_SKELETALMESH_BREAK
 
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDMESH
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDIMAGE
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDVECTOR
-		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSCALAR
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSTRING
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDSURFACE
 		{ false,	{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }		},	// IN_ADDCOMPONENT
@@ -324,9 +323,9 @@ namespace UE::Mutable::Private
 		m_pD->OptimisationOptions.ReferencedMeshResourceProvider = Mesh;
 	}
 
-    void CompilerOptions::SetDisableImageGeneration(bool bDisabled)
+    void CompilerOptions::SetDisableMaterialGeneration(bool bDisabled)
     {
-		m_pD->OptimisationOptions.bDisableImageGeneration = bDisabled;
+		m_pD->OptimisationOptions.bDisableMaterialGeneration = bDisabled;
     }
 
     void CompilerOptions::SetDisableMeshGeneration(bool bDisabled)
@@ -370,59 +369,63 @@ namespace UE::Mutable::Private
                 Roots.Add(State.root);
             }
 
-            TArray<Ptr<ASTOpInstanceAdd>> InstanceAddOpsToRemove;
+            TArray<Ptr<ASTOp>> InstanceAddOpsToRemove;
 
             const bool bRemoveMeshes = Options->GetPrivate()->OptimisationOptions.bDisableMeshGeneration;
-            const bool bRemoveImages = Options->GetPrivate()->OptimisationOptions.bDisableImageGeneration;
+            const bool bRemoveMaterial = Options->GetPrivate()->OptimisationOptions.bDisableMaterialGeneration;
 
             // Gather all InstanceAddOps its value needs to be removed.
-            if (bRemoveMeshes || bRemoveImages)
+            if (bRemoveMeshes || bRemoveMaterial)
             {
                 ASTOp::Traverse_TopDown_Unique_Imprecise(Roots, [&](Ptr<ASTOp> Node)
                 //ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Node)
                 {
-			        
                     bool bProcessChildren = GetOpDataType(Node->GetOpType()) == EDataType::Instance;
                     if (!bProcessChildren)
                     {
                         return false;
                     }
 
-                    switch (Node->GetOpType())
-                    {
+					if (Node->GetOpType() == EOpType::IN_ADDMESH)
+					{
+						if (bRemoveMeshes)
+						{
+						    InstanceAddOpsToRemove.Add(Node);
+						}
+					}
+					else if (Node->GetOpType() == EOpType::IN_ADDMATERIAL)
+					{
+						if (bRemoveMaterial)
+						{
+							InstanceAddOpsToRemove.Add(Node);
+						}
+					}
 
-                    case EOpType::IN_ADDMESH:
-                    {
-                        Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
-                        if (bRemoveMeshes && TypedNode)
-                        {
-                            InstanceAddOpsToRemove.Add(TypedNode);
-                        }
-                        break;
-                    }
-                    case EOpType::IN_ADDIMAGE:
-                    {
-                        Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(Node.get());
-                        if (bRemoveImages && TypedNode)
-                        {
-                            InstanceAddOpsToRemove.Add(TypedNode);
-                        }
-                        break;
-                    }
-
-                    default:
-                        break;
-                    }
-
-                    return true;
-                });
-            }
+					return true;
+				});
+			}
 
             // Remove the ops dangling from the InstanceAddOp but keep the InstanceAddOp for simplicity and parity with a full AST.
             // The case of missing value is contemplated in all usages.
-            for (Ptr<ASTOpInstanceAdd>& InstanceAddOp : InstanceAddOpsToRemove)
+            for (Ptr<ASTOp>& InstanceAddOp : InstanceAddOpsToRemove)
             {
-                InstanceAddOp->value = nullptr;
+				switch (InstanceAddOp->GetOpType())
+				{
+					case EOpType::IN_ADDMESH:
+					{
+						Ptr<ASTOpInstanceAdd> TypedNode = static_cast<ASTOpInstanceAdd*>(InstanceAddOp.get());
+						TypedNode->value = nullptr;
+
+						break;
+					}
+
+					case EOpType::IN_ADDMATERIAL:
+					{
+						Ptr<ASTOpAddMaterial> TypedNode = static_cast<ASTOpAddMaterial*>(InstanceAddOp.get());
+						TypedNode->Material = nullptr;
+						break;
+					}
+				}
             }
         }
     }

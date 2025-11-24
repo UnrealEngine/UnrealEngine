@@ -177,11 +177,12 @@ namespace UE::Mutable::Private
 			MaterialParameter,
 			MaterialExternal,
 			MaterialSkeletalMeshBreak,
-
+			MaterialModify,
+			
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
 			ColourMaterialBreak,
-
+			
 			Count
 		};
 

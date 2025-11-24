@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
+#include "MuR/Ptr.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
@@ -138,20 +139,6 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
 	return GuidHash;
 }
-
-
-struct FSourceExternalOptions
-{
-	// GenerateMutableSourceMesh
-	FMutableSourceMeshData MeshOptions;
-	bool bLinkedToExtendMaterial = false;
-	bool bOnlyConnectedLOD = false;
-	
-	// GenerateMutableSourceImage
-	int32 ReferenceTextureSize = 0;
-
-	bool operator==(const FSourceExternalOptions& Other) const = default;
-};
 
 
 enum class EUnrealToMutableConversionError 

@@ -19,8 +19,7 @@ namespace UE::Mutable::Private
     /** Decide what operations are an "add resource" since they are handled differently sometimes. */
     inline bool VisitorIsAddResource(const EOpType& type)
     {
-        return  type == EOpType::IN_ADDIMAGE ||
-                type == EOpType::IN_ADDMESH;
+        return  type == EOpType::IN_ADDMESH || type == EOpType::IN_ADDMATERIAL;
     }
 
 
@@ -420,25 +419,24 @@ namespace UE::Mutable::Private
                 break;
             }
 
+			case EOpType::IN_ADDMATERIAL:
+			{
+				OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Address);
+				bRecurse = false;
+				const uint8* Data = Program.GetOpArgsPointer(Address);
 
-            case EOpType::IN_ADDIMAGE:
-            {
-				OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Address);
+				PARENT::RecurseWithCurrentState(Args.Instance);
+				STATE NewState = PARENT::GetCurrentState();
+				NewState.m_underResourceCount = 1;
+				OP::ADDRESS MaterialAddress = Args.Material;
+				
+				if (MaterialAddress)
+				{
+					PARENT::RecurseWithState(MaterialAddress, NewState);
+				}
 
-                bRecurse = false;
-
-                PARENT::RecurseWithCurrentState(Args.instance);
-
-                STATE NewState = PARENT::GetCurrentState();
-				NewState.m_underResourceCount=1;
-
-                OP::ADDRESS ImageAddress = Args.value;
-                if (ImageAddress)
-                {
-                    PARENT::RecurseWithState(ImageAddress, NewState);
-                }
-                break;
-            }
+				break;
+			}
 
             default:
                 break;

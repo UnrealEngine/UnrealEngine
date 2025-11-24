@@ -2,6 +2,12 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITextureFormat.h"
+#include "Interfaces/ITextureFormatModule.h"
+#include "Interfaces/ITextureFormatManagerModule.h"
+#include "TextureCompressorModule.h"
+
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
@@ -10,7 +16,9 @@
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
+#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
@@ -22,30 +30,35 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
 #include "MuCOE/Nodes/CONodeMaterialConstant.h"
+#include "MuCOE/Nodes/CONodeMaterialModify.h"
 #include "MuCOE/Nodes/CONodeMaterialSwitch.h"
 #include "MuCOE/Nodes/CONodeMaterialVariation.h"
 #include "MuCO/LoadUtils.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageFromMaterialParameter.h"
+#include "MuT/NodeImageMipmap.h"
+#include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageResize.h"
+#include "MuT/NodeImageSwizzle.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialTable.h"
 #include "MuT/NodeMaterialVariation.h"
 #include "MuT/NodeMaterialParameter.h"
-
+#include "MuT/NodeMaterialModify.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstance.h"
 #include "MuCOE/Nodes/CONodeExternalOperation.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
+#include "MuT/UnrealPixelFormatOverride.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FGenerationMaterialOptions& MaterialOptions)
 {
 	check(Pin)
 	RETURN_ON_CYCLE(*Pin, GenerationContext)
@@ -72,8 +85,292 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	bool bCacheNode = true;
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> Result;
+
+	if (UCustomizableObjectNodeMaterialBase* TypedNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(Node))
+	{
+		check(MaterialOptions.SurfaceNode.get());
+
+		//Base Materials are a Material Modify
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialModify> BaseMaterial = new UE::Mutable::Private::NodeMaterialModify();
+		Result = BaseMaterial;
+
+		const UEdGraphPin* ConnectedMaterialAssetPin = nullptr;
+
+		// Generate the Material linked to the Mesh Section first, if any
+		if (const UEdGraphPin* MaterialAssetPin = TypedNodeMaterialBase->GetMaterialAssetPin())
+		{
+			ConnectedMaterialAssetPin = FollowInputPin(*MaterialAssetPin);
+
+			if (ConnectedMaterialAssetPin)
+			{
+				//Check if the pin goes through a macro or tunnel node
+				ConnectedMaterialAssetPin = GraphTraversal::FindIOPinSourceThroughMacroContext(*ConnectedMaterialAssetPin, &GenerationContext.MacroNodesStack);
+
+				GenerationContext.CurrentMaterialParameterId = MaterialAssetPin->PinId.ToString();
+				BaseMaterial->MaterialSource = GenerateMutableSourceMaterial(ConnectedMaterialAssetPin, GenerationContext, MaterialOptions);
+			}
+		}
+
+		if (!BaseMaterial->MaterialSource)
+		{
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
+			MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
+
+			BaseMaterial->MaterialSource = MaterialNode;
+		}
+
+		// Generate images
+		int32 NumImages = TypedNodeMaterialBase->GetNumParameters(EMaterialParameterType::Texture);
+
+		for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
+		{
+			const UEdGraphPin* ImagePin = TypedNodeMaterialBase->GetParameterPin(EMaterialParameterType::Texture, ImageIndex);
+			const FName ImageName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Texture, ImageIndex);
+			const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
+			const bool bIsImagePinLinked = ImagePin && FollowInputPin(*ImagePin);
+
+			if (bIsImagePinLinked && !TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+			{
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
+				{
+					UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
+					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, nullptr, ImageKey, true, GenerationContext);
+
+					// This is a connected pass-through texture that simply has to be passed to the core
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> PassThroughImagePtr = GenerateMutableSourceImage(ConnectedPin, GenerationContext, 0);
+					UE::Mutable::Private::FImageParameterData Image;
+
+					check(Props.ImagePropertiesIndex != INDEX_NONE);
+
+					Image.ImageNode = PassThroughImagePtr;
+					Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
+					Image.LayoutIndex = -1;
+
+					BaseMaterial->ImageParameters.Add(ImageKey, Image);
+				}
+			}
+			else
+			{
+				UE::Mutable::Private::NodeImagePtr GroupProjectionImg;
+				UTexture2D* GroupProjectionReferenceTexture = nullptr;
+				const FNodeMaterialParameterId ImageId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
+
+				FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeMaterialBase, ImageIndex);
+				bool bShareProjectionTexturesBetweenLODs = false;
+				FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
+
+				if (!ProjectorInfo) // No previous LOD of this material generated the image.
+				{
+					bool bIsGroupProjectorImage = false;
+
+					GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
+						TypedNodeMaterialBase, nullptr, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
+						GroupProjectionReferenceTexture);
+
+					if (GroupProjectionImg.get() || TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+					{
+						// Get the reference texture
+						UTexture2D* ReferenceTexture = nullptr;
+						{
+							//TODO(Max) UE-220247: Add support for multilayer materials
+							GenerationContext.CurrentMaterialTableParameter = ImageName.ToString();
+							GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
+
+							ReferenceTexture = GroupProjectionImg.get() ? GroupProjectionReferenceTexture : nullptr;
+
+							if (!ReferenceTexture)
+							{
+								ReferenceTexture = TypedNodeMaterialBase->GetImageReferenceTexture(ImageIndex);
+							}
+
+							// In case of group projector, don't follow the pin to find the reference texture.
+							if (!GroupProjectionImg.get() && !ReferenceTexture && ImagePin)
+							{
+								if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
+								{
+									ReferenceTexture = FindReferenceImage(ConnectedPin, GenerationContext);
+								}
+							}
+
+							if (!ReferenceTexture &&
+								ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
+							{
+								ReferenceTexture = FindReferenceImage(ConnectedMaterialAssetPin, GenerationContext);
+							}
+
+							if (!ReferenceTexture)
+							{
+								ReferenceTexture = TypedNodeMaterialBase->GetImageValue(ImageIndex);
+							}
+						}
+
+						// Generate image key to identify it
+						UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
+						FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, ReferenceTexture, ImageKey, false, GenerationContext);
+
+						// Generate the texture nodes
+						UE::Mutable::Private::NodeImagePtr ImageNode = [&]()
+							{
+								if (TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+								{
+									if (ImagePin)
+									{
+										if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
+										{
+											return GenerateMutableSourceImage(ConnectedPin, GenerationContext, Props.TextureSize);
+										}
+									}
+
+									// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
+									// Then Generate a mutable table column with all these textures.
+									if (ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
+									{
+										return GenerateMutableSourceImage(ConnectedMaterialAssetPin, GenerationContext, Props.TextureSize);
+									}
+
+									// Else
+									{
+										UTexture2D* Texture2D = TypedNodeMaterialBase->GetImageValue(ImageIndex);
+
+										if (Texture2D)
+										{
+											UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstImageNode = new UE::Mutable::Private::NodeImageConstant();
+											ConstImageNode->Image = GenerateImageConstant(Texture2D, GenerationContext, false);
+
+											const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture2D, nullptr, Props.TextureSize);
+											UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> Result = ResizeTextureByNumMips(ConstImageNode, MipsToSkip);
+
+											const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+											const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(Texture2D->LODGroup);
+
+											ConstImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+											ConstImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+											ConstImageNode->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
+
+											const FString TextureName = GetNameSafe(Texture2D).ToLower();
+											ConstImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
+
+											return Result;
+										}
+										else
+										{
+											return UE::Mutable::Private::NodeImagePtr();
+										}
+									}
+								}
+								else
+								{
+									return UE::Mutable::Private::NodeImagePtr();
+								}
+							}();
+
+						if (GroupProjectionImg.get())
+						{
+							ImageNode = GroupProjectionImg;
+						}
+
+						// NOTE: Important step to generate a texture with the correct format and size
+						ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);
+
+						// If we are generating an implicit component (with a passthrough mesh) we don't apply any layout.
+						bool bGeneratingImplicitComponent = GenerationContext.ComponentMeshOverride.get() != nullptr;
+
+						int32 UVLayout = -1;
+						if (!bGeneratingImplicitComponent)
+						{
+							UVLayout = TypedNodeMaterialBase->GetImageUVLayout(ImageIndex);
+						}
+
+						// Generate image data
+						UE::Mutable::Private::FImageParameterData Image;
+						Image.ImageNode = ImageNode;
+						Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
+						Image.LayoutIndex = UVLayout;
+
+						//Store the image inside the current generated material
+						BaseMaterial->ImageParameters.Add(ImageKey, Image);
+
+						if (bShareProjectionTexturesBetweenLODs && bIsGroupProjectorImage)
+						{
+							// Add to the GroupProjectorLODCache to potentially reuse this projection texture in higher LODs
+							ensure(GenerationContext.CurrentLOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
+
+							GenerationContext.GroupProjectorLODCache.Add(MaterialImageId,
+								FGroupProjectorImageInfo(ImageNode, ImageName.ToString(), ImageName.ToString(), TypedNodeMaterialBase, UVLayout, LayerIndex));
+						}
+					}
+				}
+				else
+				{
+					ensure(GenerationContext.CurrentLOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
+
+					UE::Mutable::Private::FParameterKey ImageKey = { FName(ProjectorInfo->TextureName), ProjectorInfo->LayerIndex };
+					UE::Mutable::Private::FImageParameterData Image;
+
+					Image.ImageNode = ProjectorInfo->ImageNode;
+					Image.LayoutIndex = ProjectorInfo->UVLayout;
+
+					BaseMaterial->ImageParameters.Add(ImageKey, Image);
+				}
+			}
+		}
+
+		// Generate color parameters
+		const int32 NumVectors = TypedNodeMaterialBase->GetNumParameters(EMaterialParameterType::Vector);
+		for (int32 VectorIndex = 0; VectorIndex < NumVectors; ++VectorIndex)
+		{
+			const UEdGraphPin* VectorPin = TypedNodeMaterialBase->GetParameterPin(EMaterialParameterType::Vector, VectorIndex);
+			bool bVectorPinConnected = VectorPin && FollowInputPin(*VectorPin);
+
+			if (bVectorPinConnected)
+			{
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VectorPin))
+				{
+					FName VectorName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Vector, VectorIndex);
+					FNodeMaterialParameterId VectorId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Vector, VectorIndex);
+					const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Vector, VectorIndex);
+
+					// Store info to generate colors from the material of a table node
+					GenerationContext.CurrentMaterialTableParameter = VectorName.ToString();
+					GenerationContext.CurrentMaterialParameterId = VectorId.ParameterId.ToString();
+
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode = GenerateMutableSourceColor(ConnectedPin, GenerationContext);
+					UE::Mutable::Private::FParameterKey ColorKey = { VectorName, LayerIndex };
+
+					BaseMaterial->ColorParameters.Add(ColorKey, ColorNode);
+				}
+			}
+		}
+
+		// Generate scalar parameters
+		const int32 NumScalar = TypedNodeMaterialBase->GetNumParameters(EMaterialParameterType::Scalar);
+		for (int32 ScalarIndex = 0; ScalarIndex < NumScalar; ++ScalarIndex)
+		{
+			const UEdGraphPin* ScalarPin = TypedNodeMaterialBase->GetParameterPin(EMaterialParameterType::Scalar, ScalarIndex);
+			bool bScalarPinConnected = ScalarPin && FollowInputPin(*ScalarPin);
+
+			if (bScalarPinConnected)
+			{
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ScalarPin))
+				{
+					FName ScalarName = TypedNodeMaterialBase->GetParameterName(EMaterialParameterType::Scalar, ScalarIndex);
+					FNodeMaterialParameterId ScalarId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Scalar, ScalarIndex);
+					const int32 LayerIndex = TypedNodeMaterialBase->GetParameterLayerIndex(EMaterialParameterType::Scalar, ScalarIndex);
+					
+					// Store info to generate scalars from the material of a table
+					GenerationContext.CurrentMaterialTableParameter = ScalarName.ToString();
+					GenerationContext.CurrentMaterialParameterId = ScalarId.ParameterId.ToString();
+
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+					UE::Mutable::Private::FParameterKey ScalarKey = { ScalarName, LayerIndex };
+
+					BaseMaterial->ScalarParameters.Add(ScalarKey, ScalarNode);
+				}
+			}
+		}
+	}
 	
-	if (const UCONodeMaterialConstant* TypedNodeMaterialConstant = Cast<UCONodeMaterialConstant>(Node))
+	else if (const UCONodeMaterialConstant* TypedNodeMaterialConstant = Cast<UCONodeMaterialConstant>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode;
 		bCacheNode = false; //custom node cache
@@ -94,21 +391,24 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				GenerationContext.MaterialConstantNodesCache.Add(TypedNodeMaterialConstant, MaterialNode);
 			}
 
-			// Store the parameter that needs to be processed
-			if (GenerationContext.CurrentMaterialBreakParameter.ParameterType != EMaterialParameterType::None)
+			// Store parameters that needs to be processed
+			if (!GenerationContext.CurrentMaterialBreakParameter.ParameterType.IsNone())
 			{
+				FHashedMaterialParameterInfo ParameterInfo;
+				ParameterInfo.Name = FScriptName(GenerationContext.CurrentMaterialBreakParameter.ParameterName);
+				ParameterInfo.Index = GenerationContext.CurrentMaterialBreakParameter.LayerIndex;
+				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
 				if (!TypedNodeMaterialConstant->Material)
 				{
 					GenerationContext.Log(LOCTEXT("NoRefernceMaterialToBreak", "Could not find a Reference Material to break."), TypedNodeMaterialConstant);
 				}
 				else
 				{
-					switch (GenerationContext.CurrentMaterialBreakParameter.ParameterType)
-					{
-					case EMaterialParameterType::Texture:
+					if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 					{
 						UTexture* Texture = nullptr;
-						bool bParameterFound = Material->GetTextureParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Texture);
+						bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
 						UTexture2D* BaseTexture = Cast<UTexture2D>(Texture);
 
 						if (bParameterFound && BaseTexture)
@@ -132,34 +432,41 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 							if (FinalNodeImag)
 							{
-								MaterialNode->ImageValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, FinalNodeImag);
+								MaterialNode->ImageValues.Add({ GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, FinalNodeImag);
 							}
 						}
-
-						break;
 					}
-					case EMaterialParameterType::Vector:
+					
+					else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+					{
+						UTexture* Texture = nullptr;
+						bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
+						UTexture2D* BaseTexture = Cast<UTexture2D>(Texture);
+
+						if (bParameterFound && BaseTexture)
+						{
+							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
+							ImageNode->Image = GenerateImageConstant(Texture, GenerationContext, true);
+							MaterialNode->ImageValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, ImageNode);
+						}
+					}
+
+					else if(GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
 					{
 						FLinearColor Color;
-						if (Material->GetVectorParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Color))
+						if (Material->GetVectorParameterValue(ParameterInfo, Color))
 						{
-							MaterialNode->ColorValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Color);
+							MaterialNode->ColorValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, Color);
 						}
-
-						break;
 					}
-					case EMaterialParameterType::Scalar:
+
+					else if(GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
 					{
 						float Scalar;
-						if (Material->GetScalarParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Scalar))
+						if (Material->GetScalarParameterValue(ParameterInfo, Scalar))
 						{
-							MaterialNode->ScalarValues.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Scalar);
+							MaterialNode->ScalarValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, Scalar);
 						}
-
-						break;
-					}
-					default:
-						break;
 					}
 				}
 			}
@@ -213,7 +520,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				{
 					if (const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialSwitch->GetElementPin(SelectorIndex)))
 					{
-						SwitchNode->Options[SelectorIndex] = GenerateMutableSourceMaterial(MaterialPin, GenerationContext);
+						SwitchNode->Options[SelectorIndex] = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, MaterialOptions);
 					}
 					else
 					{
@@ -241,7 +548,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMaterialVariation->DefaultPin()))
 		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> ChildNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> ChildNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, MaterialOptions);
 			if (ChildNode)
 			{
 				MaterialNode->DefaultMaterial = ChildNode;
@@ -262,7 +569,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
 				{
-					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> ChildNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> ChildNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, MaterialOptions);
 					MaterialNode->Variations[VariationIndex].Material = ChildNode;
 				}
 			}
@@ -294,7 +601,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		}
 
 		// Store the parameter that needs to be processed
-		if (GenerationContext.CurrentMaterialBreakParameter.ParameterType != EMaterialParameterType::None)
+		if (!GenerationContext.CurrentMaterialBreakParameter.ParameterType.IsNone())
 		{
 			if (!MaterialParameterNode->ReferenceValue)
 			{
@@ -302,11 +609,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			}
 			else
 			{
-				switch (GenerationContext.CurrentMaterialBreakParameter.ParameterType)
+				// Data to find the parameter value inside the material
+				FHashedMaterialParameterInfo ParameterInfo;
+				ParameterInfo.Name = FScriptName(GenerationContext.CurrentMaterialBreakParameter.ParameterName);
+				ParameterInfo.Index = GenerationContext.CurrentMaterialBreakParameter.LayerIndex;
+				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+				if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
-				case EMaterialParameterType::Texture:
-				{
-					//TODO(Max): Move this to the generatemutablesourceimage:
+					//TODO(Max - GM): Move this to the generatemutablesourceimage?
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFromMaterialParameter> TextureNode = new UE::Mutable::Private::NodeImageFromMaterialParameter();
 					TextureNode->ImageParameterName = GenerationContext.CurrentMaterialBreakParameter.ParameterName;
 
@@ -317,9 +628,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 					UE::Mutable::Private::FImageSize TextureSize(1);
 
-					//Find reference Texture
+					//Find reference Texture from the material parameter
 					UTexture* Texture = nullptr;
-					bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Texture);
+					bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(ParameterInfo, Texture);
 					UTexture2D* ReferenceTexture = Cast<UTexture2D>(Texture);
 
 					if (bParameterFound && ReferenceTexture)
@@ -334,23 +645,33 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 					// Force the same format that the default texture if any.
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFormat> FormatNode = GenerateMutableImageFormat(ResizeNode, ReferenceTexture, GenerationContext, Node);
+					MaterialNode->ImageParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index }, FormatNode);
+				}
 
-					MaterialNode->ImageParameterNodes.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString(), FormatNode);
+				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				{
+					//TODO(Max - GM): Add support for Passthrough texture parameters
+					////Find reference Texture from the material parameter
+					//UTexture* Texture = nullptr;
+					//bool bParameterFound = MaterialParameterNode->ReferenceValue->GetTextureParameterValue(GenerationContext.CurrentMaterialBreakParameter.ParameterName, Texture);
 
-					break;
+					//UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
+					//ImageNode->SetValue(GenerateImageConstant(Texture, GenerationContext, true));
+
+					//MaterialNode->ImageParameterNodes.Add({ FName(ParameterInfo.Name), ParameterInfo.Index });
+
+					FText Message = LOCTEXT("ParameterPassthroughUnsupported", "A Material Parameter node can't be break into passthrough textures right now.");
+					GenerationContext.Log(Message, Node, EMessageSeverity::Error);
 				}
-				case EMaterialParameterType::Vector:
+
+				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
 				{
-					MaterialNode->ColorParameterNames.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString());
-					break;
+					MaterialNode->ColorParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index });
 				}
-				case EMaterialParameterType::Scalar:
+
+				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
 				{
-					MaterialNode->ScalarParameterNames.Add(GenerationContext.CurrentMaterialBreakParameter.ParameterName.ToString());
-					break;
-				}
-				default:
-					break;
+					MaterialNode->ScalarParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index });
 				}
 			}
 		}
@@ -372,6 +693,148 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				MaterialFromSlotNode->SlotName = TargetSlotName;
 
 				Result = MaterialFromSlotNode;
+			}
+		}
+	}
+
+	else if (const UCONodeMaterialModify* TypedNodeMaterialModify = Cast<UCONodeMaterialModify>(Node))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialModify> MaterialModifyNode = new UE::Mutable::Private::NodeMaterialModify();
+		Result = MaterialModifyNode;
+
+		check(TypedNodeMaterialModify->MaterialPinRef.Get())
+		const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialModify->MaterialPinRef.Get());
+
+		if (!MaterialPin)
+		{
+			const FText ErrorMessage = LOCTEXT("ModifyMaterial_MissingMaterialConnection","Missing Material Connection. Modify Material Nodes require a material node.");
+			GenerationContext.Log(ErrorMessage, Node, EMessageSeverity::Error);
+
+			return Result;
+		}
+
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, MaterialOptions);
+
+		if (!MaterialNode)
+		{
+			const FText ErrorMessage = LOCTEXT("ModifyMaterial_FailedMaterialGeneration", "The Generation of the material node has failed.");
+			GenerationContext.Log(ErrorMessage, Node, EMessageSeverity::Error);
+
+			return Result;
+		}
+
+		MaterialModifyNode->MaterialSource = MaterialNode;
+
+		// Generating the material parameters that will be modified
+		//-----------------------------------------------------------------
+		// TODOs: 
+		// - Add support for table node materials. This will be added when the current hack of the tables is removed. UE-314401
+		// - Add support for layout index once the pin viewer has all the needed properties. UE-317590
+		// - Add support for group projectors.
+		// - Remove the material editon part from the mesh section nodes. Talk about this with Gerard since we can lose the capacity to pass an image parameter of the reference material as mutable without linking any texture node.
+		// - Improve the dectection of the reference texture. 
+		//		|_ Find the first material constant (or parameter) node that contains the texture parameter and return it
+		//		|_ Or serach it in the pin data UE-318756
+		//		|_ Or use the reference image of the group projector generated (if any).
+
+		TArray<UEdGraphPin*> InputPins;
+		TypedNodeMaterialModify->GetInputPins(InputPins);
+
+		// Tracking the index of the image. Needed for the FGeneratedImagePropertyKey
+		int32 ImageIndex = 0;
+		
+		for (const UEdGraphPin* InputPin : InputPins)
+		{
+			if (InputPin == TypedNodeMaterialModify->MaterialPinRef)
+			{
+				continue;
+			}
+
+			FName PinType = InputPin->PinType.PinCategory;
+			FName ParameterName = TypedNodeMaterialModify->GetPinParameterName(*InputPin);
+			int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
+
+			UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, LayerIndex };
+
+			if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture)
+			{
+				UE::Mutable::Private::FImageParameterData ImageData;
+
+				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				{
+					UTexture2D* ReferenceTexture = FindReferenceImage(FollowPin, GenerationContext); //TODO(Max - GM) UE - 318756
+					FGeneratedImageProperties Props = GenerateImageProperties(Node, ReferenceTexture, ParameterKey, false, GenerationContext);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode = GenerateMutableSourceImage(FollowPin, GenerationContext, Props.TextureSize);
+
+					// NOTE: Important step to generate a texture with the correct format and size
+					ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);
+
+					// Fill Image Data
+					ImageData.ImageNode = ImageNode;
+					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
+					ImageData.LayoutIndex = -1; // TODO(Max - GM) UE-317590
+				}
+
+				// We do not check Null images since it is possible to not have anything linked
+				MaterialModifyNode->ImageParameters.Add(ParameterKey, ImageData);
+
+				ImageIndex++;
+			}
+
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+			{
+				UE::Mutable::Private::FImageParameterData ImageData;
+
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*InputPin))
+				{
+					UE::Mutable::Private::FParameterKey ImageKey = { ParameterName, LayerIndex };
+					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, nullptr, ImageKey, true, GenerationContext);
+
+					// This is a connected pass-through texture that simply has to be passed to the core
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> PassThroughImagePtr = GenerateMutableSourceImage(ConnectedPin, GenerationContext, 0);
+
+					check(Props.ImagePropertiesIndex != INDEX_NONE);
+
+					ImageData.ImageNode = PassThroughImagePtr;
+					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
+					ImageData.LayoutIndex = -1;
+				}
+
+				// We do not check Null images since it is possible to not have anything linked
+				MaterialModifyNode->ImageParameters.Add(ParameterKey, ImageData);
+
+				ImageIndex++;
+			}
+
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Color)
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> ColorNode;
+
+				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				{
+					ColorNode = GenerateMutableSourceColor(FollowPin, GenerationContext);
+				}
+
+				// We do not check Null images since it is possible to not have anything linked
+				MaterialModifyNode->ColorParameters.Add(ParameterKey, ColorNode);
+			}
+
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Float)
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> ScalarNode;
+
+				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
+				{
+					ScalarNode = GenerateMutableSourceFloat(FollowPin, GenerationContext);
+				}
+
+				// We do not check Null images since it is possible to not have anything linked
+				MaterialModifyNode->ScalarParameters.Add(ParameterKey, ScalarNode);
+			}
+
+			else
+			{
+				unimplemented();
 			}
 		}
 	}
@@ -487,6 +950,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialExternal> MeshExtension = new UE::Mutable::Private::NodeMaterialExternal();
 
 		FSourceExternalOptions Options;
+		Options.SurfaceNode = MaterialOptions.SurfaceNode;
+
 		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
 		
 		Result = MeshExtension;
@@ -496,13 +961,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
 	{
 		bCacheNode = false;
-		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeMaterial>(*Pin, GenerationContext, GenerateMutableSourceMaterial);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeMaterial>(*Pin, GenerationContext, GenerateMutableSourceMaterial, MaterialOptions);
 	}
 
 	else if (const UCustomizableObjectNodeTunnel* TypedNodeTunnel = Cast<UCustomizableObjectNodeTunnel>(Node))
 	{
 		bCacheNode = false;
-		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeMaterial>(*Pin, GenerationContext, GenerateMutableSourceMaterial);
+		Result = GenerateMutableSourceMacro<UE::Mutable::Private::NodeMaterial>(*Pin, GenerationContext, GenerateMutableSourceMaterial, MaterialOptions);
 	}
 
 	else
@@ -522,6 +987,178 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	}
 
 	return Result;
+}
+
+
+FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode* Node, const UTexture2D* ReferenceTexture, const UE::Mutable::Private::FParameterKey& ImageKey, bool bIsPassthrough, FMutableGraphGenerationContext& GenerationContext)
+{
+	// Find or add Image properties
+	const FGeneratedImagePropertiesKey PropsKey(Node, ImageKey);
+	const bool bNewImageProps = !GenerationContext.ImageProperties.Contains(PropsKey);
+
+	FGeneratedImageProperties& Props = GenerationContext.ImageProperties.FindOrAdd(PropsKey);
+
+	if (!bNewImageProps)
+	{
+		return Props;
+	}
+
+	// Store properties for the generated images
+	Props.TextureParameterName = ImageKey.ParameterName.ToString();
+	Props.ImagePropertiesIndex = GenerationContext.ImageProperties.Num() - 1;
+	Props.bIsPassThrough = bIsPassthrough;
+
+	if (bIsPassthrough)
+	{
+		// We don't need more info for passthrough textures.
+		return Props;
+	}
+
+	if (ReferenceTexture)
+	{
+		Props.CompressionSettings = ReferenceTexture->CompressionSettings;
+		Props.Filter = ReferenceTexture->Filter;
+		Props.SRGB = ReferenceTexture->SRGB;
+		Props.LODBias = 0;
+		Props.MipGenSettings = ReferenceTexture->MipGenSettings;
+		Props.LODGroup = ReferenceTexture->LODGroup;
+		Props.AddressX = ReferenceTexture->AddressX;
+		Props.AddressY = ReferenceTexture->AddressY;
+		Props.bFlipGreenChannel = ReferenceTexture->bFlipGreenChannel;
+
+		// MaxTextureSize setting. Based on the ReferenceTexture and Platform settings.
+		const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+		Props.MaxTextureSize = GetMaxTextureSize(*ReferenceTexture, TextureLODSettings);
+
+		// ReferenceTexture source size. Textures contributing to this Image should be equal to or smaller than TextureSize. 
+		// The LOD Bias applied to the root node will be applied on top of it.
+		Props.TextureSize = (int32)FMath::Max3(ReferenceTexture->Source.GetSizeX(), ReferenceTexture->Source.GetSizeY(), 1LL);
+
+		// TODO: MTBL-1081
+		// TextureGroup::TEXTUREGROUP_UI does not support streaming. If we generate a texture that requires streaming and set this group, it will crash when initializing the resource. 
+		// If LODGroup == TEXTUREGROUP_UI, UTexture::IsPossibleToStream() will return false and UE will assume all mips are loaded, when they're not, and crash.
+		if (Props.LODGroup == TEXTUREGROUP_UI)
+		{
+			Props.LODGroup = TextureGroup::TEXTUREGROUP_Character;
+
+			FString msg = FString::Printf(TEXT("The Reference texture [%s] is using TEXTUREGROUP_UI which does not support streaming. Please set a different TEXTURE group."),
+				*ReferenceTexture->GetName(), *ImageKey.ParameterName.ToString());
+			GenerationContext.Log(FText::FromString(msg), Node, EMessageSeverity::Info);
+		}
+	}
+	else
+	{
+		// warning!
+		FString msg = FString::Printf(TEXT("The Reference texture for material image [%s] is not set and it couldn't be found automatically."), *ImageKey.ParameterName.ToString());
+		GenerationContext.Log(FText::FromString(msg), Node);
+	}
+
+	return Props;
+}
+
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndFormatNodes(
+	const UCustomizableObjectNode* Node,
+	FMutableGraphGenerationContext& GenerationContext,
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode,
+	UTexture2D* ReferenceTexture)
+{
+	if (!ReferenceTexture)
+	{
+		return ImageNode;
+	}
+
+	// Apply base LODBias. It will be propagated to most images.
+	const uint32 BaseLODBias = ComputeLODBiasForTexture(GenerationContext, *ReferenceTexture);
+	UE::Mutable::Private::NodeImagePtr LastImage = ResizeTextureByNumMips(ImageNode, BaseLODBias);
+
+	if (ReferenceTexture->MipGenSettings != TextureMipGenSettings::TMGS_NoMipmaps)
+	{
+		UE::Mutable::Private::EMipmapFilterType MipGenerationFilterType = Invoke([&]()
+			{
+				if (ReferenceTexture)
+				{
+					switch (ReferenceTexture->MipGenSettings)
+					{
+					case TextureMipGenSettings::TMGS_SimpleAverage: return UE::Mutable::Private::EMipmapFilterType::SimpleAverage;
+					case TextureMipGenSettings::TMGS_Unfiltered:    return UE::Mutable::Private::EMipmapFilterType::Unfiltered;
+					default: return UE::Mutable::Private::EMipmapFilterType::SimpleAverage;
+					}
+				}
+
+				return UE::Mutable::Private::EMipmapFilterType::SimpleAverage;
+			});
+
+
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageMipmap> MipmapImage = new UE::Mutable::Private::NodeImageMipmap();
+		MipmapImage->Source = LastImage;
+		MipmapImage->Settings.FilterType = MipGenerationFilterType;
+		MipmapImage->Settings.AddressMode = UE::Mutable::Private::EAddressMode::None;
+
+		MipmapImage->SetMessageContext(Node);
+		LastImage = MipmapImage;
+	}
+
+	// Apply composite image. This needs to be computed after mipmaps generation. 	
+	if (ReferenceTexture && ReferenceTexture->GetCompositeTexture() && ReferenceTexture->CompositeTextureMode != CTM_Disabled)
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageNormalComposite> CompositedImage = new UE::Mutable::Private::NodeImageNormalComposite();
+		CompositedImage->Base = LastImage;
+		CompositedImage->Power = ReferenceTexture->CompositePower;
+
+		UE::Mutable::Private::ECompositeImageMode CompositeImageMode = [CompositeTextureMode = ReferenceTexture->CompositeTextureMode]() -> UE::Mutable::Private::ECompositeImageMode
+			{
+				switch (CompositeTextureMode)
+				{
+				case CTM_NormalRoughnessToRed: return UE::Mutable::Private::ECompositeImageMode::CIM_NormalRoughnessToRed;
+				case CTM_NormalRoughnessToGreen: return UE::Mutable::Private::ECompositeImageMode::CIM_NormalRoughnessToGreen;
+				case CTM_NormalRoughnessToBlue: return UE::Mutable::Private::ECompositeImageMode::CIM_NormalRoughnessToBlue;
+				case CTM_NormalRoughnessToAlpha: return UE::Mutable::Private::ECompositeImageMode::CIM_NormalRoughnessToAlpha;
+
+				default: return UE::Mutable::Private::ECompositeImageMode::CIM_Disabled;
+				}
+			}();
+
+		CompositedImage->Mode = CompositeImageMode;
+
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> CompositeNormalImage = new UE::Mutable::Private::NodeImageConstant();
+
+		UTexture2D* ReferenceCompositeNormalTexture = Cast<UTexture2D>(ReferenceTexture->GetCompositeTexture());
+		if (ReferenceCompositeNormalTexture)
+		{
+			// GenerationContext.ArrayTextureUnrealToMutableTask.Add(FTextureUnrealToMutableTask(CompositeNormalImage, ReferenceCompositeNormalTexture, Node, true));
+			// TODO: The normal composite part is not propagated, so it will be unsupported. Create a task that performs the required transforms at mutable image level, and add the right operations here
+			// instead of propagating the flag and doing them on unreal-convert.
+			CompositeNormalImage->Image = GenerateImageConstant(ReferenceCompositeNormalTexture, GenerationContext, false);
+
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageMipmap> NormalCompositeMipmapImage = new UE::Mutable::Private::NodeImageMipmap();
+			const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *ReferenceCompositeNormalTexture, ReferenceTexture);
+			NormalCompositeMipmapImage->Source = ResizeTextureByNumMips(CompositeNormalImage, MipsToSkip);
+			NormalCompositeMipmapImage->Settings.FilterType = UE::Mutable::Private::EMipmapFilterType::SimpleAverage;
+			NormalCompositeMipmapImage->Settings.AddressMode = UE::Mutable::Private::EAddressMode::None;
+
+			CompositedImage->Normal = NormalCompositeMipmapImage;
+
+			CompositeNormalImage->SourceDataDescriptor.OptionalMaxLODSize = 0;
+			if (GenerationContext.CompilationContext->Options.TargetPlatform)
+			{
+				const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+				const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(ReferenceCompositeNormalTexture->LODGroup);
+
+				CompositeNormalImage->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+				CompositeNormalImage->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+				CompositeNormalImage->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
+			}
+
+			const FString TextureName = GetNameSafe(ReferenceCompositeNormalTexture).ToLower();
+			CompositeNormalImage->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
+		}
+
+		LastImage = CompositedImage;
+	}
+
+	LastImage = GenerateMutableImageFormat(LastImage, ReferenceTexture, GenerationContext, Node);
+
+	return LastImage;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -560,6 +560,7 @@ namespace UE::Mutable::Private
 
 		// Set the parameter name that this break node will generate
 		MaterialOp->ParameterName = Typed->ParameterName;
+		MaterialOp->LayerIndex = Typed->LayerIndex;
 
 		// Generate Material Source
 		FMaterialGenerationOptions MaterialSourceOptions;
