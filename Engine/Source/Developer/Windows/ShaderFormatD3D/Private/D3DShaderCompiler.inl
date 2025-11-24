@@ -213,7 +213,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			{
 				// Track just the constant buffer itself.
 				AddShaderValidationUBSize(CBIndex, CBDesc.Size, Output);
-				HandleReflectedUniformBuffer(ConstantBufferName, CBIndex, Output);
+				HandleReflectedUniformBuffer(ConstantBufferName, CBIndex, Output, Input);
 				
 				CompileData.UsedUniformBufferSlots[CBIndex] = true;
 
@@ -238,7 +238,8 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 								MemberName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
-								Output
+								Output,
+								Input
 							);
 						}
 					}

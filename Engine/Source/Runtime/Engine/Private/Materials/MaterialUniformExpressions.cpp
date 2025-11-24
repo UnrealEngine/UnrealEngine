@@ -28,7 +28,7 @@
 #include "MaterialCache/MaterialCacheTagSceneData.h"
 #include "Engine/VirtualTextureCollection.h"
 
-void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, FStringBuilderBase& OutResult)
+void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, const TCHAR* MaterialNamePrefix, FStringBuilderBase& OutResult)
 {
 	static const TCHAR IndexToMask[] = TEXT("xyzw");
 	uint32 RegisterIndex = UniformOffset / 4;
@@ -48,7 +48,7 @@ void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, u
 			bConstructor = true;
 		}
 
-		OutResult.Appendf(TEXT("Material.PreshaderBuffer[%u]"), RegisterIndex);
+		OutResult.Appendf(TEXT("%s.PreshaderBuffer[%u]"), MaterialNamePrefix, RegisterIndex);
 		// Can skip writing mask if we're taking all 4 components from the register
 		if (NumComponentsInRegister < 4u)
 		{
@@ -391,12 +391,190 @@ void FUniformExpressionSet::SetParameterCollections(TConstArrayView<const UMater
 	}
 }
 
-FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
+template <class TMemberType>
+uint32 CountIndividualMembers(const TMemoryImageArray<TMemberType>& ParameterCollection, EShaderFrequencyMask ShaderFrequencyMask, TFunctionRef<bool(const TMemberType&)> Filter)
+{
+	uint32 NumElements = 0;
+	for (const TMemberType& ParameterCollectionMember : ParameterCollection)
+	{
+		if (!Filter(ParameterCollectionMember))
+		{
+			continue;
+		}
+
+		if (!!(ParameterCollectionMember.ShaderFrequencyMask & ShaderFrequencyMask))
+		{
+			++NumElements;
+		}
+	}
+
+	return NumElements;
+}
+
+template<class TMemberType>
+uint32 CountIndividualMembersSimple(const TMemoryImageArray<TMemberType>& ParameterCollection, EShaderFrequencyMask ShaderFrequencyMask)
+{
+	uint32 NumElements = 0;
+	for (const TMemberType& ParameterCollectionMember : ParameterCollection)
+	{
+		if (!!(ParameterCollectionMember.ShaderFrequencyMask & ShaderFrequencyMask))
+		{
+			++NumElements;
+		}
+	}
+
+	return NumElements;
+}
+
+void AddCopySegment(TArray<FCompactionMetaDataSegment>& CopySegments, 
+	const FShaderParametersMetadata::FMember& SrcMember,
+	const FShaderParametersMetadata::FMember& DestMember,
+	uint32 DestMemberSize)
+{
+	FCompactionMetaDataSegment PerFrequencyUniformMetadata;
+	PerFrequencyUniformMetadata.SrcOffset = SrcMember.GetOffset();
+	PerFrequencyUniformMetadata.DestOffset = DestMember.GetOffset();
+	PerFrequencyUniformMetadata.SizeToCopy = DestMemberSize;
+	CopySegments.Add(PerFrequencyUniformMetadata);
+}
+
+static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompactUniformExpressionSet* CompactUniformExpressions,
+	const TCHAR* UniformBufferLayoutInitializerName,
+	const TCHAR* LayoutName, const TCHAR* StructTypeName, const TCHAR* ShaderVariableName,
+	const TArray<FShaderParametersMetadata::FMember>& MembersVS, uint32 StructSize, const TArray<FCompactionMetaDataSegment>& CopySegments)
+{
+	if (CompactUniformExpressions == nullptr)
+	{
+		return nullptr;
+	}
+
+	CompactUniformExpressions->UniformBufferLayoutInitializer = FRHIUniformBufferLayoutInitializer(UniformBufferLayoutInitializerName);
+
+	FShaderParametersMetadata* NewUniformBufferStruct = new FShaderParametersMetadata(
+		FShaderParametersMetadata::EUseCase::DataDrivenUniformBuffer,
+		EUniformBufferBindingFlags::Shader,
+		LayoutName,
+		StructTypeName,
+		ShaderVariableName,
+		nullptr,
+		UE_LOG_SOURCE_FILE(__FILE__),
+		__LINE__,
+		StructSize,
+		MembersVS,
+		false,
+		&CompactUniformExpressions->UniformBufferLayoutInitializer);
+
+	// Sort by SrcOffset because the destination buffer is compact
+	Algo::SortBy(CopySegments, &FCompactionMetaDataSegment::SrcOffset);
+
+	// CopySegments contains the mapping for every member between the canonical UB and the compact one
+	// Try to merge copy sections that are contiguous in the canonical UB
+	FCompactionMetaDataSegment* FinalCompactionMetaData = &CompactUniformExpressions->CompactionSegments.AddZeroed_GetRef();
+	for (const FCompactionMetaDataSegment& CopySegment : CopySegments)
+	{
+		if (FinalCompactionMetaData->SizeToCopy != 0)
+		{
+			uint64 ExpectedSrcOffset = FinalCompactionMetaData->SrcOffset + FinalCompactionMetaData->SizeToCopy;
+			// Check if there's a hole between the current aggregated segment, and the new property
+			if (ExpectedSrcOffset == CopySegment.SrcOffset)
+			{
+				// Since everything is contiguous, we can add the current property to the aggregated segment
+				// Make sure that the destination offsets align. Holes are only supposed to exist in the canonical UB
+				check(CopySegment.DestOffset == FinalCompactionMetaData->DestOffset + FinalCompactionMetaData->SizeToCopy);
+				FinalCompactionMetaData->SizeToCopy += CopySegment.SizeToCopy;
+			}
+			else
+			{
+				// If we have a hole, start a new segment that we will fill below
+				FinalCompactionMetaData = &CompactUniformExpressions->CompactionSegments.AddZeroed_GetRef();
+			}
+		}
+
+		// new segment initialized from the current property's data. Subsequent members will try to merge with it
+		if (FinalCompactionMetaData->SizeToCopy == 0)
+		{
+			FinalCompactionMetaData->SizeToCopy = CopySegment.SizeToCopy;
+			FinalCompactionMetaData->SrcOffset = CopySegment.SrcOffset;
+			FinalCompactionMetaData->DestOffset = CopySegment.DestOffset;
+		}
+	}
+
+	return NewUniformBufferStruct;
+
+}
+
+#if WITH_EDITOR
+static bool IsNumericMember(const FShaderParametersMetadata::FMember& Member)
+{
+	switch (Member.GetBaseType())
+	{
+		case UBMT_INT32:
+		case UBMT_UINT32:
+		case UBMT_FLOAT32:
+			return true;
+		default:
+			return false;
+	}
+
+}
+
+TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs()
 {
 	// Make sure FUniformExpressionSet::CreateDebugLayout() is in sync
 	TArray<FShaderParametersMetadata::FMember> Members;
 	uint32 NextMemberOffset = 0;
+
+	TArray<FShaderParametersMetadata::FMember> MembersVS;
+	uint32 NextMemberOffsetVS = 0;
 	
+	TArray<FCompactionMetaDataSegment> CopySegments;
+
+	EShaderFrequencyMask ShaderFrequencyMaskVS = 1;
+
+	bool bAllowNumericsInCompactVS = true;
+
+	FCompactUniformExpressionSet* CompactUniformsVS = GetCompactUniformsVS();
+	bool bAddVSMembers = (CompactUniformsVS != nullptr);
+
+	auto ExecuteAddToMembersVS =
+	[&Members, &MembersVS, &bAllowNumericsInCompactVS, &NextMemberOffsetVS, &NextMemberOffset, &CopySegments, bAddVSMembers]
+		(uint32 DestNumMembers, uint32 DestCPUSize)
+	{
+		if (!bAddVSMembers)
+		{
+			return;
+		}
+
+		const FShaderParametersMetadata::FMember& SrcMember = Members.Last();
+
+		if (!bAllowNumericsInCompactVS)
+		{
+			check(!IsNumericMember(SrcMember));
+		}
+
+		new(MembersVS) FShaderParametersMetadata::FMember(SrcMember.GetName(), SrcMember.GetShaderType(), SrcMember.GetFileLine(), NextMemberOffsetVS, SrcMember.GetBaseType(), SrcMember.GetPrecision(),  SrcMember.GetNumRows(), SrcMember.GetNumColumns(), DestNumMembers, SrcMember.GetStructMetadata());
+		NextMemberOffsetVS += DestCPUSize;
+			
+		uint32 SrcSize = NextMemberOffset - SrcMember.GetOffset();
+		check(DestCPUSize <= SrcSize);
+		AddCopySegment(CopySegments, SrcMember, MembersVS.Last(), DestCPUSize);	
+	};
+
+	// As soon as one element of the array has the VS frequency, add the whole array: This makes indexing consistent between the 2 UBs, and HLSL generation easier
+	// Preshaders are the exception, since they do change quite a lot and impact VS often. The rest is much rarer
+	auto TryAddToMembersVS =
+	[&Members, &MembersVS, &NextMemberOffsetVS, &NextMemberOffset, ShaderFrequencyMaskVS, &ExecuteAddToMembersVS]
+		<class TMemberType>
+		(const TMemoryImageArray<TMemberType>& Container)
+	{
+		uint32 NumMembers = CountIndividualMembersSimple(Container, ShaderFrequencyMaskVS);
+		if (NumMembers > 0)
+		{
+			uint32 SrcSize = NextMemberOffset - Members.Last().GetOffset();
+			ExecuteAddToMembersVS(Members.Last().GetNumElements(), SrcSize);
+		}
+	};
+
 	if (!UniformTextureCollectionParameters.IsEmpty())
 	{
 		uint32 BindlessCollectionCount = 0;
@@ -408,7 +586,15 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		{
 			static_assert(sizeof(FUintVector4) * UE::HLSL::IndirectVirtualTextureUniformDWord4Count == sizeof(UE::HLSL::FIndirectVirtualTextureUniform), "Unexpected size");
 			new(Members) FShaderParametersMetadata::FMember(TEXT("TextureCollectionPackedUniforms"), TEXT("FIndirectVirtualTextureUniform"), __LINE__, NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, UE::HLSL::IndirectVirtualTextureUniformDWord4Count * VirtualCollectionCount, NULL);
-			NextMemberOffset += sizeof(UE::HLSL::FIndirectVirtualTextureUniform) * UniformTextureCollectionParameters.Num();
+			NextMemberOffset += sizeof(UE::HLSL::FIndirectVirtualTextureUniform) * VirtualCollectionCount;
+
+			TFunctionRef<bool(const FMaterialTextureCollectionParameterInfo &)> AcceptElement([](const auto& A) { return A.bIsVirtualCollection; });
+			uint32 NumMembers = CountIndividualMembers(UniformTextureCollectionParameters, ShaderFrequencyMaskVS, AcceptElement);
+			if (NumMembers > 0)
+			{
+				uint32 SrcSize = NextMemberOffset - Members.Last().GetOffset();
+				ExecuteAddToMembersVS(Members.Last().GetNumElements(), SrcSize);
+			}
 		}
 	}
 	
@@ -417,12 +603,14 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		// 2x uint4 per VTStack
 		new(Members) FShaderParametersMetadata::FMember(TEXT("VTPackedPageTableUniform"),TEXT(""),__LINE__,NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, VTStacks.Num() * 2, NULL);
 		NextMemberOffset += VTStacks.Num() * sizeof(FUintVector4) * 2;
+		TryAddToMembersVS(VTStacks);
 	}
 
 	if (MaterialCacheTagStacks.Num())
 	{
 		new(Members) FShaderParametersMetadata::FMember(TEXT("MaterialCacheTagPageTableUniform"),TEXT(""), __LINE__, NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, MaterialCacheTagStacks.Num(), NULL);
 		NextMemberOffset += MaterialCacheTagStacks.Num() * sizeof(FUintVector4);
+		TryAddToMembersVS(MaterialCacheTagStacks);
 	}
 
 	const int32 NumVirtualTextures = UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num();
@@ -431,6 +619,7 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		// 1x uint4 per Virtual Texture
 		new(Members) FShaderParametersMetadata::FMember(TEXT("VTPackedUniform"), TEXT(""),__LINE__,NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, NumVirtualTextures, NULL);
 		NextMemberOffset += NumVirtualTextures * sizeof(FUintVector4);
+		TryAddToMembersVS(UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual]);
 	}
 
 	const int32 NumSparseVolumeTextures = UniformTextureParameters[(uint32)EMaterialTextureParameterType::SparseVolume].Num();
@@ -439,15 +628,23 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		// 2x uint4 per SVT
 		new(Members) FShaderParametersMetadata::FMember(TEXT("SVTPackedUniform"), TEXT(""), __LINE__, NextMemberOffset, UBMT_UINT32, EShaderPrecisionModifier::Float, 1, 4, NumSparseVolumeTextures * 2, NULL);
 		NextMemberOffset += NumSparseVolumeTextures * sizeof(FUintVector4) * 2;
+		TryAddToMembersVS(UniformTextureParameters[(uint32)EMaterialTextureParameterType::SparseVolume]);
 	}
 
 	if (UniformPreshaderBufferSize > 0u)
 	{
 		new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"),TEXT(""),__LINE__,NextMemberOffset,UBMT_FLOAT32,EShaderPrecisionModifier::Float,1,4, UniformPreshaderBufferSize,NULL);
 		NextMemberOffset += UniformPreshaderBufferSize * sizeof(FVector4f);
+		if (CompactUniformsVS && CompactUniformsVS->UniformPreshaderBufferSize > 0)
+		{
+			ExecuteAddToMembersVS(CompactUniformsVS->UniformPreshaderBufferSize, CompactUniformsVS->UniformPreshaderBufferSize * sizeof(FVector4f));
+		}
 	}
 
+	bAllowNumericsInCompactVS = false;
+
 	check((NextMemberOffset % (2 * SHADER_PARAMETER_POINTER_ALIGNMENT)) == 0);
+	check((NextMemberOffsetVS % (2 * SHADER_PARAMETER_POINTER_ALIGNMENT)) == 0);
 
 	const uint32 MaxUniformExpressions = 128;
 
@@ -528,40 +725,70 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 	check(VTStacks.Num() <= MaxUniformExpressions);
 	check(MaterialCacheTagStacks.Num() <= MaxUniformExpressions);
 
+	auto AddMemberIfNeeded = [&Members, &MembersVS, &NextMemberOffsetVS, &NextMemberOffset, ShaderFrequencyMaskVS, &ExecuteAddToMembersVS]
+		(EShaderFrequencyMask ShaderFrequencyMask)
+	{
+		if (!!(ShaderFrequencyMask & ShaderFrequencyMaskVS))
+		{
+			check(Members.Last().GetNumElements() == 0);
+			ExecuteAddToMembersVS(Members.Last().GetNumElements(), NextMemberOffset - Members.Last().GetOffset());
+		}
+
+	};
+
+	auto AddTextureMember = [this, &Members, &MembersVS, &NextMemberOffsetVS, ShaderFrequencyMaskVS, &AddMemberIfNeeded]
+		(int32 i, EMaterialTextureParameterType MaterialTextureParameterType)
+	{
+		const FMaterialTextureParameterInfo& MaterialTextureParameterInfo = UniformTextureParameters[(uint32)MaterialTextureParameterType][i];
+		AddMemberIfNeeded(MaterialTextureParameterInfo.ShaderFrequencyMask);
+	};
+
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Standard2D].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*Texture2DNames[i],TEXT("Texture2D"),__LINE__,NextMemberOffset,UBMT_TEXTURE,EShaderPrecisionModifier::Float,1,1,0,NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Standard2D);
 		new(Members) FShaderParametersMetadata::FMember(*Texture2DSamplerNames[i],TEXT("SamplerState"),__LINE__,NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Standard2D);
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Cube].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*TextureCubeNames[i],TEXT("TextureCube"),__LINE__,NextMemberOffset,UBMT_TEXTURE,EShaderPrecisionModifier::Float,1,1,0,NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Cube);
 		new(Members) FShaderParametersMetadata::FMember(*TextureCubeSamplerNames[i],TEXT("SamplerState"),__LINE__,NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Cube);
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Array2D].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*Texture2DArrayNames[i], TEXT("Texture2DArray"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Array2D);
 		new(Members) FShaderParametersMetadata::FMember(*Texture2DArraySamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Array2D);
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::ArrayCube].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*TextureCubeArrayNames[i], TEXT("TextureCubeArray"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::ArrayCube);
 		new(Members) FShaderParametersMetadata::FMember(*TextureCubeArraySamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::ArrayCube);
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Volume].Num(); ++i)
@@ -569,10 +796,13 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		const FMaterialTextureParameterInfo& Parameter = UniformTextureParameters[(uint32)EMaterialTextureParameterType::Volume][i];
 		
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*VolumeTextureNames[i], TEXT("Texture3D"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Volume);
 		new(Members) FShaderParametersMetadata::FMember(*VolumeTextureSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Volume);
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::SparseVolume].Num(); ++i)
@@ -581,57 +811,75 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 
 		// Page Table
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*SparseVolumeTexturePageTableNames[i], TEXT("Texture3D<uint>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::SparseVolume);
 		
 		// Physical A
 		check((NextMemberOffset% SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*SparseVolumeTexturePhysicalANames[i], TEXT("Texture3D"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::SparseVolume);
 
 		// Physical B
 		check((NextMemberOffset% SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*SparseVolumeTexturePhysicalBNames[i], TEXT("Texture3D"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::SparseVolume);
 
 		// Sampler
 		check((NextMemberOffset% SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*SparseVolumeTexturePhysicalSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::SparseVolume);
 	}
 
 	for (int32 i = 0; i < UniformExternalTextureParameters.Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*ExternalTextureNames[i], TEXT("TextureExternal"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(UniformExternalTextureParameters[i].ShaderFrequencyMask);
+		
 		new(Members) FShaderParametersMetadata::FMember(*MediaTextureSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(UniformExternalTextureParameters[i].ShaderFrequencyMask);
 	}
 
 	for (int32 i = 0; i < UniformTextureCollectionParameters.Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 
 		// Resource collections are RHI constructs, texture collections are software virtual tables
 		if (!UniformTextureCollectionParameters[i].bIsVirtualCollection)
 		{
 			new(Members) FShaderParametersMetadata::FMember(*TextureCollectionNames[i], TEXT("FResourceCollection"), __LINE__, NextMemberOffset, UBMT_RESOURCE_COLLECTION, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(UniformTextureCollectionParameters[i].ShaderFrequencyMask);
 		}
 		else
 		{
 			new(Members) FShaderParametersMetadata::FMember(*TextureCollectionNames[i], TEXT("FIndirectVirtualTexture"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(UniformTextureCollectionParameters[i].ShaderFrequencyMask);
 			
 			new(Members) FShaderParametersMetadata::FMember(*TextureCollectionPageTableNames[i], TEXT("Texture2D<uint4>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(UniformTextureCollectionParameters[i].ShaderFrequencyMask);
 		
 			new(Members) FShaderParametersMetadata::FMember(*TextureCollectionPhysicalNames[i], TEXT("Texture2D"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(UniformTextureCollectionParameters[i].ShaderFrequencyMask);
 	
 			new(Members) FShaderParametersMetadata::FMember(*TextureCollectionSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(UniformTextureCollectionParameters[i].ShaderFrequencyMask);
 		}
 	}
 
@@ -639,52 +887,79 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 	{
 		const FMaterialVirtualTextureStack& Stack = VTStacks[i];
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 		new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePageTableNames0[i], TEXT("Texture2D<uint4>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(Stack.ShaderFrequencyMask);
 		if (Stack.GetNumLayers() > 4u)
 		{
 			new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePageTableNames1[i], TEXT("Texture2D<uint4>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(Stack.ShaderFrequencyMask);
 		}
 		new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePageTableIndirectionNames[i], TEXT("Texture2D<uint>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(Stack.ShaderFrequencyMask);
 	}
 
 	for (int32 TagIndex = 0; TagIndex < MaterialCacheTagStacks.Num(); ++TagIndex)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
-		
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+
 		new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagBuffer[TagIndex], TEXT("StructuredBuffer<FMaterialCacheTagEntry>"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(MaterialCacheTagStacks[TagIndex].ShaderFrequencyMask);
 		
 		new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagPageTableNames0[TagIndex], TEXT("Texture2D<uint4>"), __LINE__, NextMemberOffset, UBMT_TEXTURE, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddMemberIfNeeded(MaterialCacheTagStacks[TagIndex].ShaderFrequencyMask);
 
 		for (int32 LayerIndex = 0; LayerIndex < MaterialCacheMaxRuntimeLayers; LayerIndex++)
 		{
 			new(Members) FShaderParametersMetadata::FMember(*MaterialCacheTagPhysicalNames[TagIndex * MaterialCacheMaxRuntimeLayers + LayerIndex], TEXT("Texture2D"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 			NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+			AddMemberIfNeeded(MaterialCacheTagStacks[TagIndex].ShaderFrequencyMask);
 		}
 	}
 
 	for (int32 i = 0; i < UniformTextureParameters[(uint32)EMaterialTextureParameterType::Virtual].Num(); ++i)
 	{
 		check((NextMemberOffset % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
+		check((NextMemberOffsetVS % SHADER_PARAMETER_POINTER_ALIGNMENT) == 0);
 
 		// VT physical textures are bound as SRV, allows aliasing the same underlying texture with both sRGB/non-sRGB views
 		new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePhysicalNames[i], TEXT("Texture2D"), __LINE__, NextMemberOffset, UBMT_SRV, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Virtual);
 		new(Members) FShaderParametersMetadata::FMember(*VirtualTexturePhysicalSamplerNames[i], TEXT("SamplerState"), __LINE__, NextMemberOffset, UBMT_SAMPLER, EShaderPrecisionModifier::Float, 1, 1, 0, NULL);
 		NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+		AddTextureMember(i, EMaterialTextureParameterType::Virtual);
 	}
+
+	// Check if we need any texture at the VS level, and include the default samplers if so
+	bool bRequiresWorldGroupSettingsSamplers = false;
+	for (const FShaderParametersMetadata::FMember& MemberVS : MembersVS)
+	{
+		if (!IsNumericMember(MemberVS))
+		{
+			bRequiresWorldGroupSettingsSamplers = true;
+			break;
+		}
+	}
+
+	EShaderFrequencyMask ShaderFrequencyMaskWorldGroupSettings = bRequiresWorldGroupSettingsSamplers ? ShaderFrequencyMaskVS : 0;
 
 	new(Members) FShaderParametersMetadata::FMember(TEXT("Wrap_WorldGroupSettings"),TEXT("SamplerState"), __LINE__, NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
 	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+	AddMemberIfNeeded(ShaderFrequencyMaskWorldGroupSettings);
 
 	new(Members) FShaderParametersMetadata::FMember(TEXT("Clamp_WorldGroupSettings"),TEXT("SamplerState"), __LINE__, NextMemberOffset,UBMT_SAMPLER,EShaderPrecisionModifier::Float,1,1,0,NULL);
 	NextMemberOffset += SHADER_PARAMETER_POINTER_ALIGNMENT;
+	AddMemberIfNeeded(ShaderFrequencyMaskWorldGroupSettings);
 
 	const uint32 StructSize = Align(NextMemberOffset, SHADER_PARAMETER_STRUCT_ALIGNMENT);
+	const uint32 StructSizeVS = Align(NextMemberOffsetVS, SHADER_PARAMETER_STRUCT_ALIGNMENT);
 
 	UniformBufferLayoutInitializer = FRHIUniformBufferLayoutInitializer(TEXT("Material"));
 
@@ -702,8 +977,33 @@ FShaderParametersMetadata* FUniformExpressionSet::CreateBufferStruct()
 		false,
 		&UniformBufferLayoutInitializer);
 
-	return UniformBufferStruct;
+	TArray<FShaderParametersMetadata*> AllUniformBufferStructs;
+	AllUniformBufferStructs.Add(UniformBufferStruct);
+
+	if (StructSizeVS > 0)
+	{
+		check(CompactUniformsVS != nullptr)
+		check(!MembersVS.IsEmpty());
+		check(!CopySegments.IsEmpty());
+
+		FShaderParametersMetadata* ShaderParametersMetadataVS = CreateCompactShaderParametersMetadata(CompactUniformsVS, TEXT("MaterialVS"), TEXT("MaterialVS"), TEXT("MaterialUniformsVS"), TEXT("MaterialVS"), MembersVS, StructSizeVS, CopySegments);
+
+		if (ShaderParametersMetadataVS)
+		{
+			check(CompactUniformsVS->UniformBufferLayoutInitializer.ConstantBufferSize <= UniformBufferLayoutInitializer.ConstantBufferSize);
+			AllUniformBufferStructs.Add(ShaderParametersMetadataVS);
+		}
+	}
+	else
+	{
+		check(MembersVS.IsEmpty());
+		check(CopySegments.IsEmpty());
+		CompactUniformsVSOptional.Empty();
+	}
+
+	return AllUniformBufferStructs;
 }
+#endif
 
 FUniformExpressionSet::FVTPackedStackAndLayerIndex FUniformExpressionSet::GetVTStackAndLayerIndex(int32 UniformExpressionIndex) const
 {
@@ -942,6 +1242,27 @@ void FUniformExpressionSet::GetGameThreadTextureCollectionValue(int32 Index, con
 void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& MaterialRenderContext, const FUniformExpressionCache& UniformExpressionCache, const FRHIUniformBufferLayout* UniformBufferLayout, uint8* TempBuffer, int TempBufferSize) const
 {
 	FillUniformBuffer(MaterialRenderContext, UniformExpressionCache.AllocatedVTs, UniformBufferLayout, TempBuffer, TempBufferSize);
+}
+
+void FUniformExpressionSet::CompactUniformBuffer(uint8* DestBuffer, int32 DestBufferSize, const uint8* SrcBuffer, int32 SrcBufferSize, const FCompactUniformExpressionSet& CompactUniforms)
+{
+	FMemoryView         SrcView = MakeMemoryView(SrcBuffer, SrcBufferSize);
+	FMutableMemoryView  DestView = MakeMemoryView(DestBuffer, DestBufferSize);
+
+	for (const FCompactionMetaDataSegment& CompactionSegment : CompactUniforms.CompactionSegments)
+	{
+		FMemoryView        SrcSegment = SrcView.Mid(CompactionSegment.SrcOffset,  CompactionSegment.SizeToCopy);
+		FMutableMemoryView DestSegment = DestView.Mid(CompactionSegment.DestOffset, CompactionSegment.SizeToCopy);
+
+		// Make sure that we won't stomp memory if compaction metadata is corrupted. TMemoryView::Mid adjusts the size based on the parent's capacity
+		if ( !ensureAlways(SrcSegment.GetSize() == CompactionSegment.SizeToCopy) ||
+			 !ensureAlways(DestSegment.GetSize() == CompactionSegment.SizeToCopy))
+		{
+			continue;
+		}
+
+		DestSegment.CopyFrom(SrcSegment);
+	}
 }
 
 static void CopyValueToUniformBuffer(const UE::Shader::FValue& Value, float* PreshaderBuffer, uint32 BufferOffset)
@@ -1935,6 +2256,9 @@ void FMaterialUniformExpressionTexture::GetTextureParameterInfo(FMaterialTexture
 	OutParameter.TextureIndex = TextureIndex;
 	OutParameter.SamplerSource = SamplerSource;
 	OutParameter.VirtualTextureLayerIndex = TextureLayerIndex;	// VirtualTextureLayerIndex will be 255 if PageTableLayerIndex==INDEX_NONE.
+#if WITH_EDITORONLY_DATA
+	OutParameter.ShaderFrequencyMask = 0;
+#endif
 }
 
 bool FMaterialUniformExpressionTexture::IsIdentical(const FMaterialUniformExpression* OtherExpression) const
@@ -1981,6 +2305,9 @@ void FMaterialUniformExpressionTextureCollection::GetTextureCollectionParameterI
 {
 	OutParameter.TextureCollectionIndex = this->TextureCollectionIndex;
 	OutParameter.bIsVirtualCollection = this->bIsVirtualCollection;
+#if WITH_EDITORONLY_DATA
+	OutParameter.ShaderFrequencyMask = 0;
+#endif
 }
 
 // FMaterialUniformExpressionTextureCollectionParameter
@@ -2050,6 +2377,9 @@ void FMaterialUniformExpressionExternalTexture::GetExternalTextureParameterInfo(
 {
 	OutParameter.ExternalTextureGuid = ExternalTextureGuid;
 	OutParameter.SourceTextureIndex = SourceTextureIndex;
+#if WITH_EDITORONLY_DATA
+	OutParameter.ShaderFrequencyMask = 0;
+#endif
 }
 
 FMaterialUniformExpressionExternalTextureParameter::FMaterialUniformExpressionExternalTextureParameter()
@@ -2064,6 +2394,9 @@ void FMaterialUniformExpressionExternalTextureParameter::GetExternalTextureParam
 {
 	Super::GetExternalTextureParameterInfo(OutParameter);
 	OutParameter.ParameterName = NameToScriptName(ParameterName);
+#if WITH_EDITORONLY_DATA
+	OutParameter.ShaderFrequencyMask = 0;
+#endif
 }
 
 bool FMaterialUniformExpressionExternalTextureParameter::IsIdentical(const FMaterialUniformExpression* OtherExpression) const

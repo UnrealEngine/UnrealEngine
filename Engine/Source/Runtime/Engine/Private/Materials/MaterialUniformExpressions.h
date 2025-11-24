@@ -76,6 +76,8 @@ public:
 
 	/** Index of this uniform in the material translator's list of unique expressions */
 	int32 UniformIndex = INDEX_NONE;
+
+	EShaderFrequencyMask ShaderFrequencyMask = 0;
 };
 
 /**

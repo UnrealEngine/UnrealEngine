@@ -234,6 +234,9 @@ enum class EHLSLMaterialTranslatorResult
 	RetryWithoutDDC,
 };
 
+// Specify which shader frequency an entry appears in
+using FShaderFrequencyMask = uint64;
+
 class FHLSLMaterialTranslator : public FMaterialCompiler
 {
 	friend class FMaterialDerivativeAutogen;
@@ -339,13 +342,22 @@ protected:
 
 	TMap<FName, FMaterialLocalVariableEntry> LocalVariables[SF_NumFrequencies];
 
+	struct FUniformExpressionInPreshader
+	{
+		TRefCountPtr<FMaterialUniformExpression> UniformExpression;
+		EMaterialValueType CodeChunkMaterialValueType = (EMaterialValueType)0;
+	};
+
 	// Uniform expressions used across all material properties
 	TArray<FShaderCodeChunk> UniformExpressions;
 	TArray<TRefCountPtr<FMaterialUniformExpressionTexture> > UniformTextureExpressions[NumMaterialTextureParameterTypes];
 	TArray<TRefCountPtr<FMaterialUniformExpressionTextureCollection>> UniformTextureCollectionExpressions;
 	TArray<TRefCountPtr<FMaterialUniformExpressionExternalTexture>> UniformExternalTextureExpressions;
+	TArray<FUniformExpressionInPreshader> UniformExpressionShaderFrequencies;
+
 	TMap<UE::Shader::FValue, uint32> DefaultUniformValues;
 	uint32 UniformPreshaderOffset = 0u;
+	uint32 UniformPreshaderOffsetVS = 0u;
 	uint32 CurrentBoolUniformOffset = ~0u;
 	uint32 CurrentNumBoolComponents = 32u;
 
@@ -863,6 +875,8 @@ protected:
 	int32 AccessUniformExpression(int32 Index);
 
 	int32 AccessMaterialAttribute(int32 CodeIndex, const FGuid& AttributeID);
+
+	const TCHAR* GetCurrentMaterialUniformBufferName() const;
 
 	// GetParameterType
 	virtual EMaterialValueType GetParameterType(int32 Index) const override;
@@ -1553,6 +1567,10 @@ protected:
 	 * Prepares the Environment Defines array based on compilation results.
 	 */
 	void PrepareEnvironmentDefines();
+
+
+	void GenerateUniformExpressionMacro(FStringBuilderBase& FormattedCode, const FShaderCodeChunk&	CodeChunk);
+	FString GenerateUniformExpressionMacroDefinitions();
 
 	/** The final compilation output. */
 	FMaterialCompilationOutput& MaterialCompilationOutput;

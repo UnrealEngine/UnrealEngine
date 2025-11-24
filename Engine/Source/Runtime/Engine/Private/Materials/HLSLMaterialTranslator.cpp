@@ -893,6 +893,14 @@ void FHLSLMaterialTranslator::GatherCustomVertexInterpolators(const ExpressionsA
 			{
 				CustomVertexInterpolators.AddUnique(Interpolator);
 				NextVertexInterpolatorIndex++;
+
+				for (FShaderCodeChunk& ShaderCodeChunk : CustomExpressionChunks)
+				{
+					if (ShaderCodeChunk.UniformExpression)
+					{
+						ShaderCodeChunk.UniformExpression->ShaderFrequencyMask |= (1 << SF_Vertex);
+					}
+				}
 			}
 
 			// Restore error handling
@@ -1027,7 +1035,19 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 							bCompilingPreviousFrame = PreviousFrameEvaluation != 0;
 							TArray<FShaderCodeChunk> CustomExpressionChunks;
 							AssignTempScope(CustomExpressionChunks);
-							CustomOutput->Compile(this, Index);
+							int32 CodeChunk = CustomOutput->Compile(this, Index);
+
+							if (CodeChunk != INDEX_NONE && ShaderFrequency == SF_Vertex)
+							{
+								for (FShaderCodeChunk& ShaderCodeChunk : CustomExpressionChunks)
+								{
+									if (ShaderCodeChunk.UniformExpression)
+									{
+										ShaderCodeChunk.UniformExpression->ShaderFrequencyMask |= (1 << SF_Vertex);
+									}
+								}
+							}
+
 						}
 					}
 
@@ -1111,6 +1131,17 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 			int32 CodeChunk = Material->CompileCustomAttribute(CustomAttribute.AttributeID, this);
 			if (CodeChunk != INDEX_NONE)
 			{
+				if (ShaderFrequency == SF_Vertex)
+				{
+					for (FShaderCodeChunk& ShaderCodeChunk : CustomExpressionChunks)
+					{
+						if (ShaderCodeChunk.UniformExpression)
+						{
+							ShaderCodeChunk.UniformExpression->ShaderFrequencyMask |= (1 << SF_Vertex);
+						}
+					}
+				}
+
 				CustomOutput(CustomAttribute.AttributeName, HLSLTypeString(GetParameterType(CodeChunk)), CustomAttribute.FunctionName, CustomAttribute.OutputIndex, CodeChunk, EMaterialCustomOutputFlags::None);
 			}
 		}
@@ -1384,6 +1415,32 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 #endif // STATS
 
 	return TranslationResult;
+}
+
+static FString GenerateCombinedCodeChunk(const TCHAR* CommonCodeChunk, const TCHAR* VSCodeChunk)
+{
+	return FString::Printf(
+		"#if VERTEXSHADER" HLSL_LINE_TERMINATOR
+		"%s" HLSL_LINE_TERMINATOR
+		"#else" HLSL_LINE_TERMINATOR
+		"%s" HLSL_LINE_TERMINATOR
+		"#endif" HLSL_LINE_TERMINATOR,
+		VSCodeChunk,
+		CommonCodeChunk);
+}
+
+uint64 HasShaderFrequency(uint64 ShaderFrequencyMask, EShaderFrequency ShaderFrequency)
+{
+	return (ShaderFrequencyMask & (1ULL << ((uint64)ShaderFrequency))) ? 1 : 0;
+}
+
+static inline const TCHAR* GetCurrentMaterialUBNameInternal(EShaderFrequency ShaderFrequency)
+{
+	if (ShaderFrequency == SF_Vertex)
+	{
+		return TEXT("__Material_UB_VS__");
+	}
+	return TEXT("__Material_UB__");
 }
 
 void FHLSLMaterialTranslator::TranslateMaterial()
@@ -2367,8 +2424,64 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		}
 	}
 
+	// Make sure every uniform expression is marked as accessed by the VS. This is needed below to send the information to the uniform expression set to create the compact version of the UB
+	{
+		static_assert(sizeof(EShaderFrequencyMask)*8 >= (1 << SF_NumBits));
+		const EShaderFrequencyMask VSFrequencyMask = (1 << SF_Vertex);
+		for (FShaderCodeChunk& ShaderCodeChunk : SharedPropertyCodeChunks[SF_Vertex])
+		{
+			if (ShaderCodeChunk.UniformExpression)
+			{
+				ShaderCodeChunk.UniformExpression->ShaderFrequencyMask |= VSFrequencyMask;
+				FMaterialUniformExpressionTexture* MaterialUniformExpressionTexture = ShaderCodeChunk.UniformExpression->GetTextureUniformExpression();
+				if (MaterialUniformExpressionTexture)
+				{
+					int32 MaterialCacheTagIndex = MaterialUniformExpressionTexture->GetMaterialCacheTagIndex();
+					if (MaterialCompilationOutput.UniformExpressionSet.MaterialCacheTagStacks.IsValidIndex(MaterialCacheTagIndex))
+					{
+						MaterialCompilationOutput.UniformExpressionSet.MaterialCacheTagStacks[MaterialCacheTagIndex].ShaderFrequencyMask |= VSFrequencyMask;
+					}
+				}
+			}
+		}
+	}
+
+	FString ResourcesStringPrefix = TEXT("#define __Material_UB__ Material" HLSL_LINE_TERMINATOR);
+
+	if (UseMaterialVSUniformBuffer())
+	{
+		ResourcesStringPrefix += GenerateCombinedCodeChunk(TEXT("#define __Material_UB_VS__ Material"), TEXT("#define __Material_UB_VS__ MaterialVS"));
+	}
+	else
+	{
+		// When we want to compile a Nanite compute shader which is also calling SF_Vertex level 
+		// functions, we actually remap __Material_UB_VS__ to the generic Material UB. 
+		// Since the indices are the same for VS-accessed uniforms, we only need to replace the UB name
+		ResourcesStringPrefix += TEXT("#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR);
+	}
+
+	ResourcesStringPrefix += GenerateUniformExpressionMacroDefinitions(); 
+	ResourcesString = ResourcesStringPrefix + ResourcesString;
+
 	// Store the number of float4s
 	MaterialCompilationOutput.UniformExpressionSet.UniformPreshaderBufferSize = (UniformPreshaderOffset + 3u) / 4u;
+
+	FCompactUniformExpressionSet* CompactUniformsVS = nullptr;
+	if (UseMaterialVSUniformBuffer())
+	{
+		CompactUniformsVS = MaterialCompilationOutput.UniformExpressionSet.CreateCompactUniformsVS();
+		check(CompactUniformsVS);
+	}
+	else
+	{
+		MaterialCompilationOutput.UniformExpressionSet.CompactUniformsVSOptional.Empty();
+		check(UniformPreshaderOffsetVS == 0);
+	}
+
+	if (CompactUniformsVS)
+	{
+		CompactUniformsVS->UniformPreshaderBufferSize = (UniformPreshaderOffsetVS + 3u) / 4u;
+	}
 
 	for (uint32 TypeIndex = 0u; TypeIndex < NumMaterialTextureParameterTypes; ++TypeIndex)
 	{
@@ -2376,7 +2489,9 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		for (FMaterialUniformExpressionTexture* TextureExpression : UniformTextureExpressions[TypeIndex])
 		{
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-			TextureExpression->GetTextureParameterInfo(MaterialCompilationOutput.UniformExpressionSet.UniformTextureParameters[TypeIndex].AddDefaulted_GetRef());
+			FMaterialTextureParameterInfo& TextureParameter = MaterialCompilationOutput.UniformExpressionSet.UniformTextureParameters[TypeIndex].AddDefaulted_GetRef();
+			TextureExpression->GetTextureParameterInfo(TextureParameter);
+			TextureParameter.ShaderFrequencyMask = TextureExpression->ShaderFrequencyMask;
 		}
 	}
 
@@ -2384,14 +2499,18 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 	for (FMaterialUniformExpressionExternalTexture* TextureExpression : UniformExternalTextureExpressions)
 	{
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		TextureExpression->GetExternalTextureParameterInfo(MaterialCompilationOutput.UniformExpressionSet.UniformExternalTextureParameters.AddDefaulted_GetRef());
+		FMaterialExternalTextureParameterInfo& TextureParameter = MaterialCompilationOutput.UniformExpressionSet.UniformExternalTextureParameters.AddDefaulted_GetRef();
+		TextureExpression->GetExternalTextureParameterInfo(TextureParameter);
+		TextureParameter.ShaderFrequencyMask = TextureExpression->ShaderFrequencyMask;
 	}
 
 	MaterialCompilationOutput.UniformExpressionSet.UniformTextureCollectionParameters.Empty(UniformTextureCollectionExpressions.Num());
 	for (const FMaterialUniformExpressionTextureCollection* TextureExpression : UniformTextureCollectionExpressions)
 	{
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		TextureExpression->GetTextureCollectionParameterInfo(MaterialCompilationOutput.UniformExpressionSet.UniformTextureCollectionParameters.AddDefaulted_GetRef());
+		FMaterialTextureCollectionParameterInfo& TextureParameter = MaterialCompilationOutput.UniformExpressionSet.UniformTextureCollectionParameters.AddDefaulted_GetRef();
+		TextureExpression->GetTextureCollectionParameterInfo(TextureParameter);
+		TextureParameter.ShaderFrequencyMask = TextureExpression->ShaderFrequencyMask;
 	}
 
 	if (bSubstrateEnabled)
@@ -2695,6 +2814,32 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	MaterialCompilationOutput.UniformExpressionSet.SetParameterCollections(ParameterCollections);
 
+	for (int VTStackIndex = 0; VTStackIndex < MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num(); ++VTStackIndex)
+	{
+		FMaterialVirtualTextureStack& CurrentVTStack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex];
+		const uint32 NumLayers = CurrentVTStack.GetNumLayers();
+		uint32 NumLayersWithVSFrequency = 0;
+		uint32 NumLayersWithUniformExpression = 0;
+
+		for (uint32 LayerIndex = 0u; LayerIndex < NumLayers; ++LayerIndex)
+		{
+			const int32 ParameterIndex = CurrentVTStack.LayerUniformExpressionIndices[LayerIndex];
+			if (ParameterIndex != INDEX_NONE)
+			{
+				const FMaterialTextureParameterInfo& Parameter = MaterialCompilationOutput.UniformExpressionSet.GetTextureParameter(EMaterialTextureParameterType::Virtual, ParameterIndex);
+				++NumLayersWithUniformExpression;
+				if (HasShaderFrequency(Parameter.ShaderFrequencyMask, SF_Vertex))
+				{
+					++NumLayersWithVSFrequency;
+				}
+			}
+		}
+
+		// ensure that all layers share the same frequency
+		check(NumLayersWithVSFrequency == 0 || (NumLayersWithVSFrequency == NumLayersWithUniformExpression));
+		CurrentVTStack.ShaderFrequencyMask = (NumLayersWithVSFrequency > 0) ? (1<<SF_Vertex) : 0;
+	}
+
 	// Store the number of unique VT samples
 	MaterialCompilationOutput.EstimatedNumVirtualTextureLookups = NumVtSamples;
 }
@@ -2723,6 +2868,11 @@ void FHLSLMaterialTranslator::ValidateShadingModelsForFeatureLevel(const FMateri
 		}
 	}
 #endif
+}
+
+const TCHAR* FHLSLMaterialTranslator::GetCurrentMaterialUniformBufferName() const
+{
+	return GetCurrentMaterialUBNameInternal(ShaderFrequency);
 }
 
 void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform, FShaderCompilerEnvironment& OutEnvironment)
@@ -2876,6 +3026,8 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityLocalLightShadow);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityDirectionalLightShadow);
 
+
+	check(MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num() == EnvironmentDefines->VirtualPageTypes.Num());
 	for (int i = 0; i < EnvironmentDefines->VirtualPageTypes.Num(); ++i)
 	{
 		if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::TABLE_MESH_PAINT)
@@ -2898,20 +3050,25 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		}
 		else
 		{
+			FMaterialVirtualTextureStack& CurrentVTStack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[i];
+			EShaderFrequency UniformExpressionVSOnlyFrequency = (HasShaderFrequency(CurrentVTStack.ShaderFrequencyMask, SF_Vertex)) ? SF_Vertex : SF_NumFrequencies;
+
+			const TCHAR* MaterialVSName = GetCurrentMaterialUBNameInternal(UniformExpressionVSOnlyFrequency);
+
 			// Setup page table defines to map each VT stack to either 1 or 2 page table textures, depending on how many layers it uses
-			FString PageTableValue = FString::Printf(TEXT("Material.VirtualTexturePageTable0_%d"), i);
+			FString PageTableValue = FString::Printf(TEXT("%s.VirtualTexturePageTable0_%d"), MaterialVSName, i);
 			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::LOCAL_TABLE1)
 			{
-				PageTableValue += FString::Printf(TEXT(", Material.VirtualTexturePageTable1_%d"), i);
+				PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTable1_%d"), MaterialVSName, i);
 			}
 			if (EnvironmentDefines->VirtualPageTypes[i] & FEnvironmentDefines::LOCAL_ADAPTIVE_INDIRECTION)
 			{
-				PageTableValue += FString::Printf(TEXT(", Material.VirtualTexturePageTableIndirection_%d"), i);
+				PageTableValue += FString::Printf(TEXT(", %s.VirtualTexturePageTableIndirection_%d"), MaterialVSName, i);
 			}
 			OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_%d"), i), *PageTableValue);
 
 			// Setup page table uniform defines.
-			FString PageTableUniformValue = FString::Printf(TEXT("Material.VTPackedPageTableUniform[%d*2], Material.VTPackedPageTableUniform[%d*2+1]"), i, i);
+			FString PageTableUniformValue = FString::Printf(TEXT("%s.VTPackedPageTableUniform[%d*2], %s.VTPackedPageTableUniform[%d*2+1]"), MaterialVSName, i, MaterialVSName, i);
 			OutEnvironment.SetDefine(*FString::Printf(TEXT("VIRTUALTEXTURE_PAGETABLE_UNIFORM_%d"), i), *PageTableUniformValue);
 		}
 	}
@@ -3349,7 +3506,6 @@ FString FHLSLMaterialTranslator::GenerateFunctionCode(uint32 Index, ECompiledPar
 	check(Index < CompiledMP_MAX);
 	return DerivativeVariations[Variation].TranslatedCodeChunkDefinitions[Index] + TEXT("	return ") + DerivativeVariations[Variation].TranslatedCodeChunks[Index] + TEXT(";");
 }
-
 
 const FShaderCodeChunk& FHLSLMaterialTranslator::AtParameterCodeChunk(int32 Index) const
 {
@@ -4285,7 +4441,269 @@ int32 FHLSLMaterialTranslator::AddUniformExpression(FAddUniformExpressionScope& 
 }
 
 // From MaterialUniformExpressions.cpp
-extern void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, FStringBuilderBase& OutResult);
+extern void WriteMaterialUniformAccess(UE::Shader::EValueComponentType ComponentType, uint32 NumComponents, uint32 UniformOffset, const TCHAR* MaterialNamePrefix, FStringBuilderBase& OutResult);
+
+void SetupNumericUniformExpressionOffset(FUniformExpressionSet& UniformExpressionSet, 
+	FMaterialUniformExpression* CodeChunkUniformExpression, 
+	uint32& UniformPreshaderOffset,
+	const uint32 NumComponents,
+	bool bIsLWC,
+	int32 PreshaderGapInterval)
+{
+	if (ensureAlways(CodeChunkUniformExpression->UniformOffset == INDEX_NONE))
+	{
+		const uint32 RegisterOffset = UniformPreshaderOffset % 4;
+		if (!bIsLWC && RegisterOffset + NumComponents > 4u)
+		{
+			// If this uniform would span multiple registers, align offset to the next register to avoid this
+			UniformPreshaderOffset = Align(UniformPreshaderOffset, 4u);
+		}
+
+		// Optionally insert an empty vector element (gap) at the given interval, to work around a platform specific shader compiler bug
+		if (!PreshaderGapInterval)
+		{
+			PreshaderGapInterval = GPreshaderGapInterval;
+		}
+		if (PreshaderGapInterval > 0)
+		{
+			// Set a minimum of 4 (one out of every four elements is padding)
+			PreshaderGapInterval = FMath::Max(PreshaderGapInterval, 4);
+
+			// Check if we are on the vector element that is the end of the gap interval, or we will pass the end of the gap interval if the
+			// preshader is larger than a single vector.  The divides will change value when a modulus gap interval boundary is crossed.
+			uint32 PreshaderGapOffset = FMath::Max(4u, bIsLWC ? NumComponents * 2u : NumComponents);
+			if (UniformPreshaderOffset / (PreshaderGapInterval *4) != (UniformPreshaderOffset + PreshaderGapOffset) / (PreshaderGapInterval *4))
+			{
+				UniformPreshaderOffset += 4u;
+			}
+		}
+
+		const UE::Shader::EValueComponentType ComponentType = bIsLWC ? UE::Shader::EValueComponentType::Double : UE::Shader::EValueComponentType::Float;
+
+		UniformExpressionSet.WriteUniformPreshaderEntry(
+			UniformPreshaderOffset, UE::Shader::MakeValueType(ComponentType, NumComponents),
+			[&CodeChunkUniformExpression](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
+			{
+				CodeChunkUniformExpression->WriteNumberOpcodes(UniformPreshaderData);
+			}
+		);
+
+		CodeChunkUniformExpression->UniformOffset = UniformPreshaderOffset;
+		UniformPreshaderOffset += bIsLWC ? NumComponents * 2u : NumComponents;
+	}
+}
+
+void SetupBooleanUniformExpressionOffset(FUniformExpressionSet& UniformExpressionSet, 
+	FMaterialUniformExpression* CodeChunkUniformExpression, 
+	uint32& UniformPreshaderOffset,
+	uint32& CurrentNumBoolComponents, 
+	uint32& CurrentBoolUniformOffset, 
+	const uint32 NumComponents)
+{
+	if (ensureAlways(CodeChunkUniformExpression->UniformOffset == INDEX_NONE))
+	{
+		// 'Bool' uniforms are packed into bits
+		if (CurrentNumBoolComponents + NumComponents > 32u)
+		{
+			CurrentBoolUniformOffset = UniformPreshaderOffset++;
+			CurrentNumBoolComponents = 0u;
+		}
+
+		int32 UniformOffset = CurrentBoolUniformOffset * 32u + CurrentNumBoolComponents;
+
+		UniformExpressionSet.WriteUniformPreshaderEntry(
+			UniformOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Bool, NumComponents),
+			[&CodeChunkUniformExpression](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
+			{
+				CodeChunkUniformExpression->WriteNumberOpcodes(UniformPreshaderData);
+			}
+		);
+
+		CodeChunkUniformExpression->UniformOffset = UniformOffset;
+		CurrentNumBoolComponents += NumComponents;
+	}
+
+}
+
+static void EmitBoolPreshaderBufferString(FStringBuilderBase& FormattedCode, const FMaterialUniformExpression* CodeChunkUniformExpression, const TCHAR* CurrentMaterialUBName)
+{
+	const uint32 UniformOffset = CodeChunkUniformExpression->UniformOffset / 32u;
+	const uint32 NumBoolComponents = CodeChunkUniformExpression->UniformOffset % 32u;
+
+	const uint32 RegisterIndex = UniformOffset / 4;
+	const uint32 RegisterOffset = UniformOffset % 4;
+	FormattedCode.Appendf(TEXT("UnpackUniform_%s(asuint(%s.PreshaderBuffer[%u][%u]), %u)"),
+		TEXT("bool"),
+		CurrentMaterialUBName,
+		RegisterIndex,
+		RegisterOffset,
+		NumBoolComponents);
+
+}
+
+static void EmitNumericPreshaderBufferString(FStringBuilderBase& FormattedCode, const EMaterialValueType MaterialValueType, const TCHAR* MaterialUBName ,const uint32 UniformOffset)
+{
+	const bool bIsLWC = IsLWCType(MaterialValueType);
+	const uint32 NumComponents = GetNumComponents(MaterialValueType);
+
+	if (bIsLWC)
+	{
+		if (NumComponents == 1)
+		{
+			FormattedCode.Append(TEXT("DFToWS(MakeDFScalar("));
+		}
+		else
+		{
+			FormattedCode.Appendf(TEXT("DFToWS(MakeDFVector%d("), NumComponents);
+		}
+
+		WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset, MaterialUBName, FormattedCode); // High
+		FormattedCode.Append(TEXT(","));
+		WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset + NumComponents, MaterialUBName, FormattedCode); // Low
+		FormattedCode.Append(TEXT("))"));
+	}
+	else
+	{
+		if (IsUIntNumericType(MaterialValueType))
+		{
+			FormattedCode.Append(TEXT("asuint("));
+		}
+
+		WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset, MaterialUBName, FormattedCode);
+
+		if (IsUIntNumericType(MaterialValueType))
+		{
+			FormattedCode.Append(TEXT(")"));
+		}
+	}
+}
+
+static const TCHAR* GetMaterialPreshaderBufferPrefix()
+{
+	return TEXT("__Material_PreshaderBuffer_");
+}
+
+void FHLSLMaterialTranslator::GenerateUniformExpressionMacro(FStringBuilderBase& FormattedCode, const FShaderCodeChunk&	CodeChunk)
+{
+	// We first use UniformOffset as a unique id to emit the __Material_PreshaderBuffer_%u macro below.
+	// Once we're done traversing the graph, FHLSLMaterialTranslator::GenerateUniformExpressionMacroDefinitions 
+	// will set UniformOffset to its final value for runtime use, ie the preshader offset in the UB
+	if (CodeChunk.UniformExpression->UniformOffset == INDEX_NONE)
+	{
+		CodeChunk.UniformExpression->UniformOffset = UniformExpressionShaderFrequencies.Num();
+		UniformExpressionShaderFrequencies.Add(	FUniformExpressionInPreshader{ .UniformExpression = CodeChunk.UniformExpression, .CodeChunkMaterialValueType = CodeChunk.Type });
+	}
+
+	int32 PreshaderBufferWrapperIndex = CodeChunk.UniformExpression->UniformOffset;
+	FUniformExpressionInPreshader& UniformExpressionInPreshader = UniformExpressionShaderFrequencies[PreshaderBufferWrapperIndex];
+	FormattedCode.Appendf(TEXT("%s%u"), GetMaterialPreshaderBufferPrefix(), PreshaderBufferWrapperIndex);
+}
+
+FString FHLSLMaterialTranslator::GenerateUniformExpressionMacroDefinitions()
+{
+	TArray<int32> UniformWrapperIndices;
+	UniformWrapperIndices.Reserve(UniformExpressionShaderFrequencies.Num());
+	for (const FUniformExpressionInPreshader& UniformMetaData : UniformExpressionShaderFrequencies)
+	{
+		check(UniformMetaData.UniformExpression->UniformOffset != INDEX_NONE);
+		UniformWrapperIndices.Add(UniformMetaData.UniformExpression->UniformOffset);
+	}
+
+	for (const FUniformExpressionInPreshader& UniformMetaData : UniformExpressionShaderFrequencies)
+	{
+		UniformMetaData.UniformExpression->UniformOffset = INDEX_NONE;
+	}
+
+	FUniformExpressionSet& MaterialCompilationOutputUniformExpressionSet = MaterialCompilationOutput.UniformExpressionSet;
+
+	auto SetupUniformExpressionInPreshader = [this]
+		(const FUniformExpressionInPreshader& UniformMetaData)
+	{
+		const uint32 NumComponents = GetNumComponents(UniformMetaData.CodeChunkMaterialValueType);
+		const bool bIsLWC = IsLWCType(UniformMetaData.CodeChunkMaterialValueType);
+
+		if (UniformMetaData.CodeChunkMaterialValueType == MCT_Bool)
+		{
+			SetupBooleanUniformExpressionOffset(MaterialCompilationOutput.UniformExpressionSet,
+				UniformMetaData.UniformExpression,
+				UniformPreshaderOffset,
+				CurrentNumBoolComponents,
+				CurrentBoolUniformOffset,
+				NumComponents);
+
+		}
+		else if (IsFloatNumericType(UniformMetaData.CodeChunkMaterialValueType) || IsUIntNumericType(UniformMetaData.CodeChunkMaterialValueType))
+		{
+			SetupNumericUniformExpressionOffset(MaterialCompilationOutput.UniformExpressionSet, 
+				UniformMetaData.UniformExpression, 
+				UniformPreshaderOffset,
+				NumComponents,
+				bIsLWC,
+				Material->GetPreshaderGap());
+		}
+		else
+		{
+			checkNoEntry();
+		}
+	};
+
+	// First process parameters that will be used by the compact version so that we can get a single memcpy when compacting
+	if (UseMaterialVSUniformBuffer())
+	{
+		for (const FUniformExpressionInPreshader& UniformMetaData : UniformExpressionShaderFrequencies)
+		{
+			if (HasShaderFrequency(UniformMetaData.UniformExpression->ShaderFrequencyMask, SF_Vertex))
+			{
+				SetupUniformExpressionInPreshader(UniformMetaData);
+			}
+
+		}
+
+		UniformPreshaderOffsetVS = UniformPreshaderOffset;
+
+		for (const FUniformExpressionInPreshader& UniformMetaData : UniformExpressionShaderFrequencies)
+		{
+			if (!HasShaderFrequency(UniformMetaData.UniformExpression->ShaderFrequencyMask, SF_Vertex))
+			{
+				SetupUniformExpressionInPreshader(UniformMetaData);
+			}
+		}
+	}
+	else
+	{
+		for (const FUniformExpressionInPreshader& UniformMetaData : UniformExpressionShaderFrequencies)
+		{
+			SetupUniformExpressionInPreshader(UniformMetaData);
+		}
+	}
+
+	TStringBuilder<1024> OutResult;
+	check(UniformWrapperIndices.Num() == UniformExpressionShaderFrequencies.Num());
+	for (int32 UniformExpressionIndex = 0; UniformExpressionIndex < UniformExpressionShaderFrequencies.Num(); ++UniformExpressionIndex)
+	{
+		const FUniformExpressionInPreshader& UniformMetaData = UniformExpressionShaderFrequencies[UniformExpressionIndex];
+		EShaderFrequency UniformExpressionVSOnlyFrequency = HasShaderFrequency(UniformMetaData.UniformExpression->ShaderFrequencyMask, SF_Vertex) ? SF_Vertex : SF_NumFrequencies;
+		const TCHAR* MaterialVSName = GetCurrentMaterialUBNameInternal(UniformExpressionVSOnlyFrequency);
+
+		OutResult.Appendf(TEXT("#define %s%u "), GetMaterialPreshaderBufferPrefix(), UniformWrapperIndices[UniformExpressionIndex]);
+		if (UniformMetaData.CodeChunkMaterialValueType == MCT_Bool)
+		{
+			EmitBoolPreshaderBufferString(OutResult, UniformMetaData.UniformExpression, MaterialVSName);
+		}
+		else if (IsFloatNumericType(UniformMetaData.CodeChunkMaterialValueType) || IsUIntNumericType(UniformMetaData.CodeChunkMaterialValueType))
+		{
+			EmitNumericPreshaderBufferString(OutResult, UniformMetaData.CodeChunkMaterialValueType, MaterialVSName, UniformMetaData.UniformExpression->UniformOffset);
+		}
+		else
+		{
+			checkNoEntry();
+		}
+
+		OutResult.Append(TEXT("\n"));
+	}
+
+	return OutResult.ToString();
+}
 
 // AccessUniformExpression - Adds code to access the value of a uniform expression to the Code array and returns its index.
 int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
@@ -4324,123 +4742,13 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 		check(CodeChunk.UniformExpression->GetType() == &FMaterialUniformExpressionStaticBoolParameter::StaticType);
 		FMaterialUniformExpressionStaticBoolParameter* StaticBoolParameter = static_cast<FMaterialUniformExpressionStaticBoolParameter*>(CodeChunk.UniformExpression.GetReference());
 		check(!bIsLWC);
-
-		const uint32 NumComponents = GetNumComponents(CodeChunk.Type);
-
-		if (CodeChunk.UniformExpression->UniformOffset == INDEX_NONE)
-		{
-			// 'Bool' uniforms are packed into bits
-			if (CurrentNumBoolComponents + NumComponents > 32u)
-			{
-				CurrentBoolUniformOffset = UniformPreshaderOffset++;
-				CurrentNumBoolComponents = 0u;
-			}
-
-			int32 UniformOffset = CurrentBoolUniformOffset * 32u + CurrentNumBoolComponents;
-
-			MaterialCompilationOutput.UniformExpressionSet.WriteUniformPreshaderEntry(
-				UniformOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Bool, NumComponents),
-				[&CodeChunk](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
-				{
-					CodeChunk.UniformExpression->WriteNumberOpcodes(UniformPreshaderData);
-				}
-			);
-
-			CodeChunk.UniformExpression->UniformOffset = UniformOffset;
-			CurrentNumBoolComponents += NumComponents;
-		}
-
-		const uint32 UniformOffset = CodeChunk.UniformExpression->UniformOffset / 32u;
-		const uint32 NumBoolComponents = CodeChunk.UniformExpression->UniformOffset % 32u;
-
-		const uint32 RegisterIndex = UniformOffset / 4;
-		const uint32 RegisterOffset = UniformOffset % 4;
-		FormattedCode.Appendf(TEXT("UnpackUniform_%s(asuint(Material.PreshaderBuffer[%u][%u]), %u)"),
-			TEXT("bool"),
-			RegisterIndex,
-			RegisterOffset,
-			NumBoolComponents);
+		GenerateUniformExpressionMacro(FormattedCode, CodeChunk);
 	}
 	else if (IsFloatNumericType(CodeChunk.Type) || IsUIntNumericType(CodeChunk.Type))
 	{
 		check(CodeChunk.DerivativeStatus != EDerivativeStatus::Valid);
-		const uint32 NumComponents = GetNumComponents(CodeChunk.Type);
 
-		if (CodeChunk.UniformExpression->UniformOffset == INDEX_NONE)
-		{
-			const uint32 RegisterOffset = UniformPreshaderOffset % 4;
-			if (!bIsLWC && RegisterOffset + NumComponents > 4u)
-			{
-				// If this uniform would span multiple registers, align offset to the next register to avoid this
-				UniformPreshaderOffset = Align(UniformPreshaderOffset, 4u);
-			}
-
-			// Optionally insert an empty vector element (gap) at the given interval, to work around a platform specific shader compiler bug
-			int32 PreshaderGapInterval = Material->GetPreshaderGap();
-			if (!PreshaderGapInterval)
-			{
-				PreshaderGapInterval = GPreshaderGapInterval;
-			}
-			if (PreshaderGapInterval > 0)
-			{
-				// Set a minimum of 4 (one out of every four elements is padding)
-				PreshaderGapInterval = FMath::Max(PreshaderGapInterval, 4);
-
-				// Check if we are on the vector element that is the end of the gap interval, or we will pass the end of the gap interval if the
-				// preshader is larger than a single vector.  The divides will change value when a modulus gap interval boundary is crossed.
-				uint32 PreshaderGapOffset = FMath::Max(4u, bIsLWC ? NumComponents * 2u : NumComponents);
-				if (UniformPreshaderOffset / (PreshaderGapInterval *4) != (UniformPreshaderOffset + PreshaderGapOffset) / (PreshaderGapInterval *4))
-				{
-					UniformPreshaderOffset += 4u;
-				}
-			}
-
-			const UE::Shader::EValueComponentType ComponentType = bIsLWC ? UE::Shader::EValueComponentType::Double : UE::Shader::EValueComponentType::Float;
-
-			MaterialCompilationOutput.UniformExpressionSet.WriteUniformPreshaderEntry(
-				UniformPreshaderOffset, UE::Shader::MakeValueType(ComponentType, NumComponents),
-				[&CodeChunk](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
-				{
-					CodeChunk.UniformExpression->WriteNumberOpcodes(UniformPreshaderData);
-				}
-			);
-
-			CodeChunk.UniformExpression->UniformOffset = UniformPreshaderOffset;
-			UniformPreshaderOffset += bIsLWC ? NumComponents * 2u : NumComponents;
-		}
-
-		const uint32 UniformOffset = CodeChunk.UniformExpression->UniformOffset;
-		if (bIsLWC)
-		{
-			AddLWCFuncUsage(ELWCFunctionKind::Constructor);
-			if (NumComponents == 1)
-			{
-				FormattedCode.Append(TEXT("DFToWS(MakeDFScalar("));
-			}
-			else
-			{
-				FormattedCode.Appendf(TEXT("DFToWS(MakeDFVector%d("), NumComponents);
-			}
-
-			WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset, FormattedCode); // High
-			FormattedCode.Append(TEXT(","));
-			WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset + NumComponents, FormattedCode); // Low
-			FormattedCode.Append(TEXT("))"));
-		}
-		else
-		{
-			if (IsUIntNumericType(CodeChunk.Type))
-			{
-				FormattedCode.Append(TEXT("asuint("));
-			}
-
-			WriteMaterialUniformAccess(UE::Shader::EValueComponentType::Float, NumComponents, UniformOffset, FormattedCode);
-
-			if (IsUIntNumericType(CodeChunk.Type))
-			{
-				FormattedCode.Append(TEXT(")"));
-			}
-		}
+		GenerateUniformExpressionMacro(FormattedCode, CodeChunk);
 	}
 	else if(CodeChunk.Type & MCT_Texture)
 	{
@@ -4481,13 +4789,13 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 		};
 		if(GenerateCode)
 		{
-			FormattedCode.Appendf(TEXT("Material.%s_%u"), BaseName, TextureInputIndex);
+			FormattedCode.Appendf(TEXT("%s.%s_%u"), GetCurrentMaterialUniformBufferName(), BaseName, TextureInputIndex);
 		}
 	}
 	else if (CodeChunk.Type == MCT_SparseVolumeTexture)
 	{
 		int32 TextureInputIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::SparseVolume].AddUnique(TextureUniformExpression);
-		FormattedCode.Appendf(TEXT("SparseVolumeTextureUnpackUniforms(Material.SVTPackedUniform[%d*2], Material.SVTPackedUniform[%d*2+1])"), TextureInputIndex, TextureInputIndex);
+		FormattedCode.Appendf(TEXT("SparseVolumeTextureUnpackUniforms(%s.SVTPackedUniform[%d*2], %s.SVTPackedUniform[%d*2+1])"), GetCurrentMaterialUniformBufferName(), TextureInputIndex, GetCurrentMaterialUniformBufferName(), TextureInputIndex);
 	}
 	else if (CodeChunk.Type == MCT_TextureCollection)
 	{
@@ -4504,7 +4812,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 		}
 		
 		int32 TextureCollectionInputIndex = UniformTextureCollectionExpressions.AddUnique(TextureCollectionUniformExpression);
-		FormattedCode.Appendf(TEXT("Material.TextureCollection_%u"), TextureCollectionInputIndex);
+		FormattedCode.Appendf(TEXT("%s.TextureCollection_%u"), GetCurrentMaterialUniformBufferName(), TextureCollectionInputIndex);
 	}
 	else
 	{
@@ -7362,6 +7670,20 @@ static bool SamplerDebugSupported(EMaterialValueType TextureType, bool bVirtualT
 	return IsDebugTextureSampleEnabled() && (TextureType == MCT_Texture2D || bVirtualTexture) && !bDecal;
 }
 
+FString GetIndirectVirtualTextureUniformParameters(const TCHAR* MaterialUBName, int32 VirtualTextureIndex)
+{
+	if (!ensure(VirtualTextureIndex != INDEX_NONE))
+	{
+		VirtualTextureIndex = 0;
+	}
+
+	FString Offset = FString::Printf(TEXT("(IndirectVirtualTextureUniformDWord4Count * %i)"), VirtualTextureIndex);
+	return FString::Printf(
+		TEXT("%s.TextureCollectionPackedUniforms[%s + 0], %s.TextureCollectionPackedUniforms[%s + 1]"
+		", %s.TextureCollectionPackedUniforms[%s + 2], %s.TextureCollectionPackedUniforms[%s + 3]"), 
+		MaterialUBName, *Offset, MaterialUBName, *Offset, MaterialUBName, *Offset, MaterialUBName, *Offset);
+}
+
 int32 FHLSLMaterialTranslator::TextureSample(
 	int32 TextureIndex,
 	int32 CoordinateIndex,
@@ -7528,7 +7850,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		SampleInfo.PageTableIndex = AddInternalCodeChunk(
 			MCT_Unexposed, TEXT("Texture2D<uint4>"),
-			*FString::Printf(TEXT("Material.MaterialCacheTagPageTable0_%d"), MaterialCacheTagIndex)
+			*FString::Printf(TEXT("%s.MaterialCacheTagPageTable0_%d"), GetCurrentMaterialUniformBufferName(), MaterialCacheTagIndex)
 		);
 		
 		SampleInfo.PageTableUniformIndex = AddCodeChunkInner(
@@ -7539,8 +7861,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 		// Physical texture indexing assumes TagIndex * Stride + LayerIndex
 		TextureName = FString::Printf(
-			TEXT("Material.MaterialCacheTagPhysical_%d, View.SharedBilinearClampedSampler"),
-			MaterialCacheTagIndex * MaterialCacheMaxRuntimeLayers + TextureUniform->GetTextureLayerIndex()
+			TEXT("%s.MaterialCacheTagPhysical_%d, View.SharedBilinearClampedSampler"),
+			GetCurrentMaterialUniformBufferName(), MaterialCacheTagIndex * MaterialCacheMaxRuntimeLayers + TextureUniform->GetTextureLayerIndex()
 		);
 
 		NumVtSamples++;
@@ -7562,11 +7884,11 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		{
 			const bool   bUseAnisoSampler  = VirtualTextureScalability::IsAnisotropicFilteringEnabled() && MipValueMode != TMVM_MipLevel;
 			const TCHAR* SharedSamplerName = bUseAnisoSampler ? TEXT("View.SharedBilinearAnisoClampedSampler") : TEXT("View.SharedBilinearClampedSampler");
-			TextureName += FString::Printf(TEXT("Material.TextureCollectionPhysical_%d, GetMaterialSharedSampler(Material.TextureCollectionSampler_%d, %s)"), VirtualTextureIndex, VirtualTextureIndex, SharedSamplerName);
+			TextureName += FString::Printf(TEXT("%s.TextureCollectionPhysical_%d, GetMaterialSharedSampler(%s.TextureCollectionSampler_%d, %s)"), GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, SharedSamplerName);
 		}
 		else
 		{
-			TextureName += FString::Printf(TEXT("Material.TextureCollectionPhysical_%d, Material.TextureCollectionSampler_%d"), VirtualTextureIndex, VirtualTextureIndex);
+			TextureName += FString::Printf(TEXT("%s.TextureCollectionPhysical_%d, %s.TextureCollectionSampler_%d"), GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, GetCurrentMaterialUniformBufferName(), VirtualTextureIndex);
 		}
 		
 		NumVtSamples++;
@@ -7596,13 +7918,13 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			// The wrap/clamp/mirror operation is handled in the shader explicitly.
 			const bool bUseAnisoSampler = VirtualTextureScalability::IsAnisotropicFilteringEnabled() && MipValueMode != TMVM_MipLevel;
 			const TCHAR* SharedSamplerName = bUseAnisoSampler ? TEXT("View.SharedBilinearAnisoClampedSampler") : TEXT("View.SharedBilinearClampedSampler");
-			TextureName += FString::Printf(TEXT("Material.VirtualTexturePhysical_%d, GetMaterialSharedSampler(Material.VirtualTexturePhysical_%dSampler, %s)")
-				, VirtualTextureIndex, VirtualTextureIndex, SharedSamplerName);
+			TextureName += FString::Printf(TEXT("%s.VirtualTexturePhysical_%d, GetMaterialSharedSampler(%s.VirtualTexturePhysical_%dSampler, %s)"),
+				GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, SharedSamplerName);
 		}
 		else
 		{
-			TextureName += FString::Printf(TEXT("Material.VirtualTexturePhysical_%d, Material.VirtualTexturePhysical_%dSampler")
-				, VirtualTextureIndex, VirtualTextureIndex);
+			TextureName += FString::Printf(TEXT("%s.VirtualTexturePhysical_%d, %s.VirtualTexturePhysical_%dSampler"),
+				GetCurrentMaterialUniformBufferName(), VirtualTextureIndex, GetCurrentMaterialUniformBufferName(), VirtualTextureIndex);
 		}
 
 		const bool bIsStrictValidation = EnumHasAnyFlags(Material->GetMaterialTranslateValidationFlags(), EMaterialTranslateValidationFlags::Strict_RuntimeVirtualTexture);
@@ -7736,27 +8058,27 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		}
 		else
 		{
-			const TCHAR* SharedSamplerName = nullptr;
+			FString SharedSamplerName;
 
 			if (SamplerSource == SSM_Wrap_WorldGroupSettings)
 			{
 				// Use the shared sampler to save sampler slots
-				SharedSamplerName = AutomaticViewMipBias ? TEXT("View.MaterialTextureBilinearWrapedSampler") : TEXT("Material.Wrap_WorldGroupSettings");
+				SharedSamplerName = AutomaticViewMipBias ? FString(TEXT("View.MaterialTextureBilinearWrapedSampler")) : FString::Printf(TEXT("%s.Wrap_WorldGroupSettings"), GetCurrentMaterialUniformBufferName());
 				RequiresManualViewMipBias = false;
 			}
 			else if (SamplerSource == SSM_Clamp_WorldGroupSettings)
 			{
 				// Use the shared sampler to save sampler slots
-				SharedSamplerName = AutomaticViewMipBias ? TEXT("View.MaterialTextureBilinearClampedSampler") : TEXT("Material.Clamp_WorldGroupSettings");
+				SharedSamplerName = AutomaticViewMipBias ? FString(TEXT("View.MaterialTextureBilinearClampedSampler")) : FString::Printf(TEXT("%s.Clamp_WorldGroupSettings"), GetCurrentMaterialUniformBufferName());
 				RequiresManualViewMipBias = false;
 			}
 			else if (SamplerSource == SSM_TerrainWeightmapGroupSettings)
 			{
-				SharedSamplerName = TEXT("View.LandscapeWeightmapSampler");
+				SharedSamplerName = FString(TEXT("View.LandscapeWeightmapSampler"));
 				RequiresManualViewMipBias = false;
 			}
 
-			if (SharedSamplerName)
+			if (!SharedSamplerName.IsEmpty())
 			{
 				if (bFromCollection)
 				{
@@ -7764,7 +8086,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 				}
 				else
 				{
-					SamplerStateCode = FString::Printf(TEXT("GetMaterialSharedSampler(%sSampler,%s)"), *TextureName, SharedSamplerName);
+					SamplerStateCode = FString::Printf(TEXT("GetMaterialSharedSampler(%sSampler,%s)"), *TextureName, *SharedSamplerName);
 				}
 			}
 		}
@@ -7948,7 +8270,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			}
 
 			FMaterialUniformExpressionTexture* TextureUniform = UniformExpression->GetTextureUniformExpression();
-			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(Material.MaterialCacheTagPageTableUniform[%d])"), TextureUniform->GetMaterialCacheTagIndex());
+			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(%s.MaterialCacheTagPageTableUniform[%d])"), GetCurrentMaterialUniformBufferName(), TextureUniform->GetMaterialCacheTagIndex());
 		}
 		else if (bFromCollection)
 		{
@@ -7956,12 +8278,12 @@ int32 FHLSLMaterialTranslator::TextureSample(
 			
 			SampleInfo.PageTableIndex = AddInternalCodeChunk(
 				MCT_Unexposed, TEXT("Texture2D<uint4>"),
-				*FString::Printf(TEXT("Material.TextureCollectionPageTable_%i"), VirtualTextureIndex)
+				*FString::Printf(TEXT("%s.TextureCollectionPageTable_%i"), GetCurrentMaterialUniformBufferName(), VirtualTextureIndex)
 			);
 
 			FString Uniforms = GetParameterCode(AddInternalCodeChunk(
 				MCT_Unexposed, TEXT("FIndirectVirtualTextureUniform"),
-				*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%i)"), VirtualTextureIndex)
+				*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%s)"), *GetIndirectVirtualTextureUniformParameters(GetCurrentMaterialUniformBufferName(), VirtualTextureIndex))
 			));
 
 			// Manually unpack the page table to redirect the page boundaries
@@ -7981,7 +8303,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		else 
 		{
 			check(VirtualTextureIndex >= 0);
-			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(Material.VTPackedUniform[%d])"), VirtualTextureIndex);
+			VTPackedUniformName = FString::Printf(TEXT("VTUniform_Unpack(%s.VTPackedUniform[%d])"), GetCurrentMaterialUniformBufferName(), VirtualTextureIndex);
 
 			SampleInfo.CoordinateIndex = NonLWCCoordinateIndex;
 
@@ -8211,7 +8533,7 @@ int32 FHLSLMaterialTranslator::TextureFromCollection(int32 TextureCollectionCode
 		
 		FString Uniforms = GetParameterCode(AddInternalCodeChunk(
 			MCT_Unexposed, TEXT("FIndirectVirtualTextureUniform"),
-			*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%i)"), TextureCollectionExpression->GetTextureCollectionTypePrefixIndex())
+			*FString::Printf(TEXT("GetIndirectVirtualTextureUniform(%s)"), *GetIndirectVirtualTextureUniformParameters(GetCurrentMaterialUniformBufferName(), TextureCollectionExpression->GetTextureCollectionTypePrefixIndex()))
 		));
 		
 		return AddInternalCodeChunk(
@@ -8339,6 +8661,7 @@ FHLSLMaterialTranslator::FMaterialCacheTag& FHLSLMaterialTranslator::FindOrAddMa
 	// Add tag stack to expression set
 	FMaterialCacheTagStack& TagStack = MaterialCompilationOutput.UniformExpressionSet.MaterialCacheTagStacks.Emplace_GetRef();
 	TagStack.TagGuid = Layout.Guid;
+	TagStack.ShaderFrequencyMask = 0;
 
 	return Tag;
 }
@@ -8355,8 +8678,8 @@ int32 FHLSLMaterialTranslator::MaterialCacheTextureDescriptor(const FMaterialCac
 	// Though, it'll probably combine the reads anyway.
 	int32 CodeIndex = AddInlinedCodeChunkZeroDeriv(
 		MCT_TextureMaterialCache,
-		TEXT("Material.MaterialCacheTagBuffer_%u[GetMaterialCacheTagOffset(GetPrimitiveData(%s))]"),
-		Tag.StackIndex, *OverloadArgument
+		TEXT("%s.MaterialCacheTagBuffer_%u[GetMaterialCacheTagOffset(GetPrimitiveData(%s))]"),
+		GetCurrentMaterialUniformBufferName(), Tag.StackIndex, *OverloadArgument
 	);
 
 	// Assign allocated stack index through texture uniform
@@ -9037,8 +9360,8 @@ int32 FHLSLMaterialTranslator::TextureCollectionCount(int32 InTextureCollectionC
 
 		return AddCodeChunk(
 			EMaterialValueType(MCT_UInt1),
-			TEXT("GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(%u))"),
-			TextureCollectionExpression->GetTextureCollectionTypePrefixIndex()
+			TEXT("GetIndirectVirtualTextureCount(GetIndirectVirtualTextureUniform(%s))"),
+			*GetIndirectVirtualTextureUniformParameters(GetCurrentMaterialUniformBufferName(), TextureCollectionExpression->GetTextureCollectionTypePrefixIndex())
 		);
 	}
 	
@@ -17330,7 +17653,7 @@ void FHLSLMaterialTranslator::PrepareMaterialSourceStringParameters()
 
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_world_position_offset_raw"), *GenerateFunctionCode(MP_WorldPositionOffset, BaseDerivativeVariation) });
 	MaterialSourceTemplateParams.Add({ TEXT("get_material_previous_world_position_offset_raw"), *GenerateFunctionCode(CompiledMP_PrevWorldPositionOffset, BaseDerivativeVariation) });
-
+	
 	// Print custom texture coordinate assignments, should be fine with regular derivatives
 	FString CustomUVAssignments;
 
@@ -17534,8 +17857,9 @@ int32 FHLSLMaterialTranslator::SparseVolumeTextureSamplePageTable(int32 SparseVo
 
 	AddEstimatedTextureSample();
 	const TCHAR* FunctionPostfix = bIsManualLinearMipMapSecondSample ? TEXT("SecondMipWrapper") : TEXT("");
-	FString SampleCode = FString::Printf(TEXT("SparseVolumeTextureSamplePageTable%s(Material.SparseVolumeTexturePageTable_%d, %s, %s, %s, %s, %s, %s)"),
+	FString SampleCode = FString::Printf(TEXT("SparseVolumeTextureSamplePageTable%s(%s.SparseVolumeTexturePageTable_%d, %s, %s, %s, %s, %s, %s)"),
 		FunctionPostfix,
+		GetCurrentMaterialUniformBufferName(),
 		SVTReferenceIndex, 
 		*GetParameterCode(SparseVolumeTextureIndex), 
 		*GetParameterCode(UVWAsFloat3Index), 
@@ -17581,10 +17905,14 @@ int32 FHLSLMaterialTranslator::SparseVolumeTextureSamplePhysicalTileData(int32 S
 
 	AddEstimatedTextureSample();
 	const TCHAR* FunctionPostfix = bIsManualLinearMipMapSecondSample ? TEXT("SecondMipWrapper") : TEXT("");
-	return AddCodeChunk(MCT_Float4, TEXT("SparseVolumeTextureSamplePhysicalTileData%s(Material.SparseVolumeTexturePhysicalA_%d, Material.SparseVolumeTexturePhysicalB_%d, Material.SparseVolumeTexturePhysical_%dSampler, %s, %s)"),
+	return AddCodeChunk(MCT_Float4, TEXT("SparseVolumeTextureSamplePhysicalTileData%s(%s.SparseVolumeTexturePhysicalA_%d, %s.SparseVolumeTexturePhysicalB_%d, %s.SparseVolumeTexturePhysical_%dSampler, %s, %s)"),
+		GetCurrentMaterialUniformBufferName(),
 		FunctionPostfix,
+		GetCurrentMaterialUniformBufferName(),
 		SVTReferenceIndex,
+		GetCurrentMaterialUniformBufferName(),
 		SVTReferenceIndex,
+		GetCurrentMaterialUniformBufferName(),
 		SVTReferenceIndex,
 		*GetParameterCode(VoxelCoordAsFloat3Index),
 		*GetParameterCode(IndexAsFloatIndex));

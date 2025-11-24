@@ -196,9 +196,10 @@ namespace UE::ShaderCompilerCommon
 
 enum class EUniformBufferMemberReflectionReason
 {
-	None            = 0,
-	NeedsReflection = 1 << 0,
-	Bindless        = 1 << 1,
+	None            	= 0,
+	NeedsReflection 	= 1 << 0,
+	Bindless        	= 1 << 1,
+	MaterialUBBindError = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EUniformBufferMemberReflectionReason);
 
@@ -222,7 +223,8 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBufferConstantBufferM
 	FStringView MemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
-	FShaderCompilerOutput& CompilerOutput
+	FShaderCompilerOutput& CompilerOutput,
+	const FShaderCompilerInput& Input
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedRootConstantBufferMember(
@@ -244,17 +246,18 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBuffer(
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
-	FShaderCompilerOutput& CompilerOutput
+	FShaderCompilerOutput& CompilerOutput,
+	const FShaderCompilerInput& Input
 );
 
-inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput, const FShaderCompilerInput& Input)
 {
-	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, BufferSize, CompilerOutput);
+	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, BufferSize, CompilerOutput, Input);
 }
 
-inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput, const FShaderCompilerInput& Input)
 {
-	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, CompilerOutput);
+	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, CompilerOutput, Input);
 }
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderResource(

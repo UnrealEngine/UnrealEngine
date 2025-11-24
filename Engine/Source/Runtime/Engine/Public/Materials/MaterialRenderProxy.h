@@ -50,6 +50,8 @@ struct FUniformExpressionCache
 {
 	/** Material uniform buffer. */
 	FUniformBufferRHIRef UniformBuffer;
+	/** Material uniform buffer used only by VS */
+	FUniformBufferRHIRef UniformBufferVS;
 	/** Allocated virtual textures, one for each entry in FUniformExpressionSet::VTStacks */
 	TArray<IAllocatedVirtualTexture*> AllocatedVTs;
 	/** Allocated virtual textures that will need destroying during a call to ResetAllocatedVTs() */

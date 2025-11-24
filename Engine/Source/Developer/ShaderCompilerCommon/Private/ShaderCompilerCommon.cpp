@@ -605,7 +605,8 @@ void HandleReflectedUniformBufferConstantBufferMember(
 	FStringView InMemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
-	FShaderCompilerOutput& Output
+	FShaderCompilerOutput& Output,
+	const FShaderCompilerInput& Input
 )
 {
 	FStringView MemberName = InMemberName;
@@ -615,6 +616,21 @@ void HandleReflectedUniformBufferConstantBufferMember(
 	if (EnumHasAnyFlags(Reason, EUniformBufferMemberReflectionReason::Bindless))
 	{
 		bAdd |= (ParameterType != EShaderParameterType::LooseData);
+	}
+
+	if (EnumHasAnyFlags(Reason, EUniformBufferMemberReflectionReason::MaterialUBBindError))
+	{
+#define SVARG(N) N.Len(), N.GetData()
+		FString ErrorMessage = FString::Printf(TEXT("%s: Unauthorized to use %.*s from %.*s at frequency %s"), 
+			*Input.GenerateShaderName(), 
+			SVARG(InMemberName),
+			SVARG(UniformBufferName),
+			GetShaderFrequencyString(Output.Target.GetFrequency()));
+#undef SVARG
+
+		FShaderCompilerError Error(MoveTemp(ErrorMessage));
+		Output.Errors.Add(Error);
+		Output.bSucceeded = false;
 	}
 
 	if (bAdd)
@@ -668,12 +684,25 @@ void HandleReflectedRootConstantBuffer(
 		EShaderParameterType::LooseData);
 }
 
+bool VerifyBoundUniform(const FShaderCompilerInput& Input, FStringView UniformBufferName)
+{
+	EShaderFrequency ShaderFrequency = Input.Target.GetFrequency();
+	const TArray<FString>& DisallowedUniformBufferNames = (ShaderFrequency == SF_Vertex) ? Input.VSDisallowedUniformBufferNames : Input.NonVSDisallowedUniformBufferNames;
+	if (DisallowedUniformBufferNames.Contains(UniformBufferName))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 void HandleReflectedUniformBuffer(
 	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
-	FShaderCompilerOutput& CompilerOutput
+	FShaderCompilerOutput& CompilerOutput,
+	const FShaderCompilerInput& Input
 )
 {
 	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));
@@ -685,6 +714,21 @@ void HandleReflectedUniformBuffer(
 		BufferSize,
 		EShaderParameterType::UniformBuffer
 	);
+
+	if (!VerifyBoundUniform(Input, AdjustedUniformBufferName))
+	{
+#define SVARG(N) N.Len(), N.GetData()
+		FString ErrorMessage = FString::Printf(TEXT("%s: Unauthorized to use from %.*s at frequency %s"), 
+			*Input.GenerateShaderName(),
+			SVARG(AdjustedUniformBufferName),
+			GetShaderFrequencyString(CompilerOutput.Target.GetFrequency()));
+#undef SVARG
+
+		FShaderCompilerError Error(MoveTemp(ErrorMessage));
+		CompilerOutput.Errors.Add(Error);
+		CompilerOutput.bSucceeded = false;
+	}
+
 }
 
 EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FShaderCompilerInput& Input, FStringView UniformBufferName)
@@ -699,6 +743,11 @@ EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FSh
 	if (DoesUniformBufferNeedReflectedMembers(Input.Environment.UniformBufferMap, UniformBufferName))
 	{
 		Reason |= EUniformBufferMemberReflectionReason::NeedsReflection;
+	}
+
+	if (!VerifyBoundUniform(Input, UniformBufferName))
+	{
+		Reason |= EUniformBufferMemberReflectionReason::MaterialUBBindError;
 	}
 
 	return Reason;
