@@ -54,6 +54,7 @@ public:
 private:
 	FPackageBuildDependencyTracker();
 	virtual ~FPackageBuildDependencyTracker();
+	void PostGarbageCollect();
 
 	/** Track object reference reads */
 	static void StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects);
