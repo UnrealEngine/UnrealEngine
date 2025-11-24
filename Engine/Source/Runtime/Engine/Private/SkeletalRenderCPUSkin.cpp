@@ -518,16 +518,23 @@ FDynamicSkelMeshObjectDataCPUSkin::FDynamicSkelMeshObjectDataCPUSkin(
 ,	MorphTargetWeights(InMorphTargetWeights)
 ,	ClothBlendWeight(0.0f)
 {
+	if (InDynamicData.bUseReferenceToLocalMatrices)
+	{
+		ReferenceToLocal = InDynamicData.ReferenceToLocalMatrices;
+	}
+	else
+	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	MeshComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
+		MeshComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
 
-	const bool bCalculateComponentSpaceTransformsFromLeader = MeshComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &MeshComponentSpaceTransforms : nullptr;
+		const bool bCalculateComponentSpaceTransformsFromLeader = MeshComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &MeshComponentSpaceTransforms : nullptr;
 #else
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
 #endif
 
-	UpdateRefToLocalMatrices( ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkelMeshRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms );
+		UpdateRefToLocalMatrices( ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkelMeshRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms );
+	}
 
 	// Update the clothing simulation mesh positions and normals
 	FMatrix LocalToWorld;

@@ -87,42 +87,71 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 	bNeedsBoneTransformsPrevious = true;
 #endif
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	ComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
-
-	const bool bCalculateComponentSpaceTransformsFromLeader = ComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &ComponentSpaceTransforms : nullptr;
-#else
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
-#endif
-
-	if (bNeedsBoneTransformsCurrent || LODIndex == RayTracingLODIndex)
+	if (InDynamicData.bUseReferenceToLocalMatrices)
 	{
-		UpdateRefToLocalMatrices(ReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms);
-
-		if (bNeedsBoneTransformsCurrent)
+		if (bNeedsBoneTransformsCurrent || LODIndex == RayTracingLODIndex)
 		{
-			UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
+			ReferenceToLocal = InDynamicData.ReferenceToLocalMatrices;
 		}
-	}
 
 #if RHI_RAYTRACING
-	if (RayTracingLODIndex != LODIndex)
-	{
-		UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex, nullptr);
-	}
+		if (RayTracingLODIndex != LODIndex)
+		{
+			ReferenceToLocalForRayTracing = InDynamicData.ReferenceToLocalMatrices;
+		}
 #endif
 
-	if (bNeedsBoneTransformsPrevious)
-	{
-		if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+		if (bNeedsBoneTransformsPrevious)
 		{
-			UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
-			UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+			if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+			{
+				PreviousReferenceToLocal = InDynamicData.PreviousReferenceToLocalMatrices;
+			}
+			else if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+			{
+				PreviousReferenceToLocal = ReferenceToLocal;
+			}
 		}
-		else if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+	}
+	else
+	{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		ComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
+
+		const bool bCalculateComponentSpaceTransformsFromLeader = ComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &ComponentSpaceTransforms : nullptr;
+#else
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
+#endif
+
+		if (bNeedsBoneTransformsCurrent || LODIndex == RayTracingLODIndex)
 		{
-			PreviousReferenceToLocal = ReferenceToLocal;
+			UpdateRefToLocalMatrices(ReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms);
+
+			if (bNeedsBoneTransformsCurrent)
+			{
+				UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
+			}
+		}
+
+#if RHI_RAYTRACING
+		if (RayTracingLODIndex != LODIndex)
+		{
+			UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex, nullptr);
+		}
+#endif
+
+		if (bNeedsBoneTransformsPrevious)
+		{
+			if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+			{
+				UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
+				UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+			}
+			else if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+			{
+				PreviousReferenceToLocal = ReferenceToLocal;
+			}
 		}
 	}
 

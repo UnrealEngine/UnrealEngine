@@ -156,6 +156,9 @@ struct FSkinnedMeshSceneProxyDynamicData
 	TArrayView<const int32> LeaderBoneMap{};
 	TArrayView<const ESkinCacheUsage> SkinCacheUsage{};
 
+	TArrayView<const FMatrix44f> ReferenceToLocalMatrices;
+	TArrayView<const FMatrix44f> PreviousReferenceToLocalMatrices;
+
 	FTransform ComponentWorldTransform = FTransform::Identity;
 	uint32 CurrentBoneTransformRevisionNumber = INDEX_NONE;
 	uint32 PreviousBoneTransformRevisionNumber = INDEX_NONE;
@@ -168,6 +171,7 @@ struct FSkinnedMeshSceneProxyDynamicData
 	uint8 bDrawInGame : 1 = true;
 	uint8 bCastsHiddenShadow : 1 = false;
 	uint8 bAffectIndirectLightingWhileHidden : 1 = false;
+	uint8 bUseReferenceToLocalMatrices : 1 = false;
 
 	UE_DEPRECATED(5.7, "IsSkinCacheAllowed is deprecated")
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;

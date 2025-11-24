@@ -809,7 +809,8 @@ void FSkeletalMeshObjectGPUSkin::Update(
 
 	// create the new dynamic data for use by the rendering thread
 	// this data is only deleted when another update is sent
-	FDynamicSkelMeshObjectDataGPUSkin* NewDynamicData = FDynamicSkelMeshObjectDataGPUSkin::Acquire(InDynamicData.ComponentSpaceTransforms.Num());
+	const int32 NumBones = InDynamicData.bUseReferenceToLocalMatrices ? InDynamicData.ReferenceToLocalMatrices.Num() : InDynamicData.ComponentSpaceTransforms.Num();
+	FDynamicSkelMeshObjectDataGPUSkin* NewDynamicData = FDynamicSkelMeshObjectDataGPUSkin::Acquire(NumBones);
 	NewDynamicData->InitDynamicSkelMeshObjectDataGPUSkin(
 		InDynamicData,
 		InSceneProxy,
@@ -2827,14 +2828,7 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 		ExternalMorphSets = InDynamicData.GetExternalMorphSets(InLODIndex);
 	}	
 
-	// Gather any bones referenced by shadow shapes
-	const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = nullptr;
 	const FSkeletalMeshSceneProxy* SkeletalMeshProxy = static_cast<const FSkeletalMeshSceneProxy*>(InSceneProxy);
-	if (SkeletalMeshProxy && !SkeletalMeshProxy->IsNaniteMesh())
-	{
-		// TODO: Nanite-Skinning
-		ExtraRequiredBoneIndices = &SkeletalMeshProxy->GetSortedShadowBoneIndices();
-	}
 
 #if RHI_RAYTRACING
 	int32 RayTracingLODBias = GetRayTracingSkeletalMeshGlobalLODBias();
@@ -2848,51 +2842,101 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 	RayTracingLODIndex = bVisibleInRayTracing ? FMath::Clamp(FMath::Max(LODIndex + RayTracingLODBias, InMeshObject->RayTracingMinLOD), LODIndex, InSkeletalMeshRenderData->LODRenderData.Num() - 1) : -1;
 #endif
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	check(!MeshComponentSpaceTransforms.Num());
-	// append instead of equals to avoid alloc
-	MeshComponentSpaceTransforms.Append(InDynamicData.GetComponentSpaceTransforms());
-
-	const bool bCalculateComponentSpaceTransformsFromLeader = MeshComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &MeshComponentSpaceTransforms : nullptr;
-#else
-	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
-#endif
-
 	// update ReferenceToLocal
-	UpdateRefToLocalMatrices( ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, LeaderBoneMappedMeshComponentSpaceTransforms );
+	if (InDynamicData.bUseReferenceToLocalMatrices)
+	{
+		ReferenceToLocal = InDynamicData.ReferenceToLocalMatrices;
 #if RHI_RAYTRACING
-	if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-	{
-		UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
-	}
+		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+		{
+			ReferenceToLocalForRayTracing = InDynamicData.ReferenceToLocalMatrices;
+		}
 #endif
-	switch(PreviousBoneTransformUpdateMode)
-	{
-	case EPreviousBoneTransformUpdateMode::None:
-		// otherwise, clear it, it will use previous buffer
-		PreviousReferenceToLocal.Reset();
-		PreviousReferenceToLocalForRayTracing.Reset();
-		break;
-	case EPreviousBoneTransformUpdateMode::UpdatePrevious:
-		UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices);
-	#if RHI_RAYTRACING
-		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+
+		switch(PreviousBoneTransformUpdateMode)
 		{
-			UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
+		case EPreviousBoneTransformUpdateMode::None:
+			// otherwise, clear it, it will use previous buffer
+			PreviousReferenceToLocal.Reset();
+			PreviousReferenceToLocalForRayTracing.Reset();
+			break;
+		case EPreviousBoneTransformUpdateMode::UpdatePrevious:
+			PreviousReferenceToLocal = InDynamicData.PreviousReferenceToLocalMatrices;
+#if RHI_RAYTRACING
+			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+			{
+				PreviousReferenceToLocalForRayTracing = InDynamicData.PreviousReferenceToLocalMatrices;
+			}
+#endif
+			break;
+		case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
+			PreviousReferenceToLocal = ReferenceToLocal;
+#if RHI_RAYTRACING
+			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+			{
+				PreviousReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
+			}
+#endif
+			break;
 		}
-	#endif
-		break;
-	case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
-		PreviousReferenceToLocal = ReferenceToLocal;
-	#if RHI_RAYTRACING
-		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-		{
-			PreviousReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
-		}
-	#endif
-		break;
 	}
+	else
+	{
+		// Gather any bones referenced by shadow shapes
+		const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = nullptr;
+		if (SkeletalMeshProxy && !SkeletalMeshProxy->IsNaniteMesh())
+		{
+			// TODO: Nanite-Skinning
+			ExtraRequiredBoneIndices = &SkeletalMeshProxy->GetSortedShadowBoneIndices();
+		}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		check(!MeshComponentSpaceTransforms.Num());
+		// append instead of equals to avoid alloc
+		MeshComponentSpaceTransforms.Append(InDynamicData.GetComponentSpaceTransforms());
+
+		const bool bCalculateComponentSpaceTransformsFromLeader = MeshComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &MeshComponentSpaceTransforms : nullptr;
+#else
+		TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
+#endif
+		
+		UpdateRefToLocalMatrices( ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, LeaderBoneMappedMeshComponentSpaceTransforms );
+#if RHI_RAYTRACING
+		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+		{
+			UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
+		}
+#endif
+
+		switch(PreviousBoneTransformUpdateMode)
+		{
+		case EPreviousBoneTransformUpdateMode::None:
+			// otherwise, clear it, it will use previous buffer
+			PreviousReferenceToLocal.Reset();
+			PreviousReferenceToLocalForRayTracing.Reset();
+			break;
+		case EPreviousBoneTransformUpdateMode::UpdatePrevious:
+			UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices);
+#if RHI_RAYTRACING
+			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+			{
+				UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
+			}
+#endif
+			break;
+		case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
+			PreviousReferenceToLocal = ReferenceToLocal;
+#if RHI_RAYTRACING
+			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
+			{
+				PreviousReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
+			}
+#endif
+			break;
+		}
+	}
+	
 	SectionIdsUseByActiveMorphTargets.Reset();
 
 	// If we have external morph targets, just include all sections.
