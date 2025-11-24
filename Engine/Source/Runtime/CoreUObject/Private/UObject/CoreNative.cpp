@@ -278,8 +278,9 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 							// the value the instancing graph will use during subobject instancing, which gets deferred until PostLoadSubobjects() on load.
 							if (IsLoadingObject()
 								&& CurrentValue == SourceSubobject
-								&& FOverridableManager::Get().IsEnabled(SubobjectOuter)
-								&& SubobjectOuter->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+								&& SubobjectOuter->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint)
+								&& (FOverridableManager::Get().IsEnabled(SubobjectOuter)
+									|| SubobjectOuter->GetClass()->ShouldUseDynamicSubobjectInstancing()))
 							{
 								// Look for an existing instance with the same name at the outer scope. If we find one, we can infer that it's a subobject
 								// that has not been explicitly overridden, but that was serialized on save as a default-instanced subobject. In that case,
