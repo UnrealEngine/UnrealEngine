@@ -259,7 +259,7 @@ protected:
 		}
 		else
 		{
-			return FieldType::Super::StaticClass();
+			return &FieldType::Super::ConstInitClass;
 		}
 	}
 };
