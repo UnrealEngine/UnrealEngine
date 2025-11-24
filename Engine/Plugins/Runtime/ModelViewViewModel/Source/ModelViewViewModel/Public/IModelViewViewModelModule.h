@@ -10,6 +10,6 @@ class FMVVMImplicitConverter;
 class IModelViewViewModelModule : public IModuleInterface
 {
 public:
-	MODELVIEWVIEWMODEL_API virtual void RegisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) = 0;
-	MODELVIEWVIEWMODEL_API virtual void UnregisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) = 0;
+	virtual void RegisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) = 0;
+	virtual void UnregisterImplicitConverter(const TSharedRef<FMVVMImplicitConverter>& Converter) = 0;
 };

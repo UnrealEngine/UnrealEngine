@@ -4,6 +4,8 @@
 
 #include "NiagaraScript.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScriptRuntimeCookedData)
+
 #if WITH_EDITORONLY_DATA
 void FNiagaraScriptRuntimeCookedData::Init(UNiagaraScript& InScript, const FNiagaraScriptRuntimeCompiledData& InScriptRuntimeCompiledData)
 {

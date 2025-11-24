@@ -41,18 +41,18 @@ namespace UE::Mutable
 		
 		FValue& operator=(const FValue& Other) = delete;
 
-		MUTABLERUNTIME_API FValue(FValue&& Other)
+		FValue(FValue&& Other)
 		{
 			Ptr = MoveTemp(Other.Ptr);
 		}
 
-		MUTABLERUNTIME_API FValue& operator=(FValue&& Other)
+		FValue& operator=(FValue&& Other)
 		{
 			Ptr = MoveTemp(Other.Ptr);
 			return *this;
 		}
 
-		MUTABLERUNTIME_API FValue(const UScriptStruct* ScriptStruct)
+		FValue(const UScriptStruct* ScriptStruct)
 		{
 			Ptr = MakeShared<FInstancedStruct>();
 			Ptr->InitializeAs(ScriptStruct);
@@ -98,12 +98,12 @@ namespace UE::Mutable
 		
 		FValueConst& operator=(const FValueConst& Other) = delete;
 
-		MUTABLERUNTIME_API FValueConst(FValueConst&& Other)
+		FValueConst(FValueConst&& Other)
 		{
 			Ptr = MoveTemp(Other.Ptr);
 		}
 
-		MUTABLERUNTIME_API FValueConst& operator=(FValueConst&& Other)
+		FValueConst& operator=(FValueConst&& Other)
 		{
 			Ptr = MoveTemp(Other.Ptr);
 			return *this;

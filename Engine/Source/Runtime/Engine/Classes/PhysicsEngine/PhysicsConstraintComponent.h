@@ -103,7 +103,7 @@ public:
 	ENGINE_API void AddReInitDelegatesToComponents();
 	ENGINE_API void InitComponentConstraintWithoutUpdatingFrames();
 	ENGINE_API void CheckAndUpdateConstraintPT();
-	ENGINE_API bool GetIsBrokenLocal() const { return bIsBrokenLocal; };
+	bool GetIsBrokenLocal() const { return bIsBrokenLocal; };
 #endif
 
 	UFUNCTION()

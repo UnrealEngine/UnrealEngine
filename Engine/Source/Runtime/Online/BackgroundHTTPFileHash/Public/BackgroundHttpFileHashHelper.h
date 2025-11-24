@@ -76,7 +76,7 @@ public:
 	// Removes URL mapping
 	BACKGROUNDHTTPFILEHASH_API void RemoveURLMapping(const FString& URL, const FString& RequestID);
 	UE_DEPRECATED(5.8, "Please use RemoveURLMapping with RequestID argument instead")
-	BACKGROUNDHTTPFILEHASH_API void RemoveURLMapping(const FString& URL) { RemoveURLMapping(URL, {}); }
+	void RemoveURLMapping(const FString& URL) { RemoveURLMapping(URL, {}); }
 
 	// Looks for a URL mapped to the supplied TempFilename. Nullptr returned if one isn't found
 	BACKGROUNDHTTPFILEHASH_API bool FindMappedURLForTempFilename(const FString& TempFilename, FString& OutMappedURL) const;

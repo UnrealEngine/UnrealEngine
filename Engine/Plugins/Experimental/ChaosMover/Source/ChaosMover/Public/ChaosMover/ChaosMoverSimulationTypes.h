@@ -430,7 +430,7 @@ struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	CHAOSMOVER_API FAsyncLocalOnlyInstantMovementEffect() {}
+	FAsyncLocalOnlyInstantMovementEffect() {}
 	virtual ~FAsyncLocalOnlyInstantMovementEffect() = default;
 
 	FName OptionalName;
@@ -450,7 +450,7 @@ struct FDebugTeleportToInstantMovementEffect : public FInstantMovementEffect
 {
 	GENERATED_BODY()
 
-	CHAOSMOVER_API FDebugTeleportToInstantMovementEffect() {}
+	FDebugTeleportToInstantMovementEffect() {}
 	virtual ~FDebugTeleportToInstantMovementEffect() {}
 
 	// A component can be set to MAX_FLT to signify "keep that current component unchanged"

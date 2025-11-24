@@ -6,6 +6,8 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraComponent.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataManager)
+
 
 void UNiagaraDataManager::Init(FNiagaraWorldManager* InWorldManager)
 {
