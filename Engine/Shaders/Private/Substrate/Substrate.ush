@@ -751,6 +751,14 @@ bool   IsSubstrateSlabCompatible_ComplexPath(in FSubstrateBSDF BSDF);
 bool   IsSubstrateSlabCompatible_ComplexSpecialPath(in FSubstrateBSDF BSDF);
 
 ///////////////////////////////////////////////////////////////////////////////
+// Helpers
+
+bool SubstrateIsComplexMaterial(uint InShadingModelID, bool bHasAnisotropy)
+{
+	return bHasAnisotropy || InShadingModelID == SHADINGMODELID_EYE || InShadingModelID == SHADINGMODELID_HAIR || InShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
+}
+
+///////////////////////////////////////////////////////////////////////////////
 // Haziness
 
 #define DEFAULT_CLEAR_COAT_BOTTOM_NORMAL_OCT float2(0.0, 0.0)
