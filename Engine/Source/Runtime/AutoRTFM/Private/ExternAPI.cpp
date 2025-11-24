@@ -22,18 +22,18 @@ namespace
 // crashing due to a nullptr.
 void DefaultLog(const char* File, int Line, [[maybe_unused]] void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
 {
-	static constexpr size_t InlineBufferLength = 256;
+	static constexpr int InlineBufferLength = 256;
 	char InlineBuffer[InlineBufferLength];
 
 	va_list Args2;
 	va_copy(Args2, Args);
 	int Count = vsnprintf(InlineBuffer, InlineBufferLength, Format, Args);
-	auto AllocatedBuffer = (static_cast<size_t>(Count) >= InlineBufferLength) ? std::unique_ptr<char[]>{new char[Count+1]} : nullptr;
+	auto AllocatedBuffer = (Count >= InlineBufferLength) ? std::unique_ptr<char[]>{new char[Count+1]} : nullptr;
 	if (AllocatedBuffer)
 	{
 		vsnprintf(AllocatedBuffer.get(), Count+1, Format, Args2);
-		va_end(Args2);
 	}
+	va_end(Args2);
 
 	char* const Buffer = AllocatedBuffer ? AllocatedBuffer.get() : InlineBuffer;
 
@@ -76,6 +76,7 @@ autortfm_extern_api GExternAPI
 	/* OnMemoryValidationThrottlingChanged */ nullptr,
 	/* OnMemoryValidationWriteIdentifierChanged */ nullptr,
 	/* OnMemoryValidationStatisticsChanged */ nullptr,
+	/* RollbackWrite */ nullptr,
 };
 
 } // namespace AutoRTFM

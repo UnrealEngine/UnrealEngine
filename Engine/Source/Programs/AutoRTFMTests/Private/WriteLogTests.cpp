@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
 #include "WriteLog.h"
 #include "Catch2Includes.h"
 #include <algorithm>
@@ -32,13 +33,13 @@ TEST_CASE("FWriteLog")
 	};
 
 	// Returns a std::vector<size_t> with NumEntries elements with random values
-	// between 1..AutoRTFM::FWriteLogEntry::MaxSize
-	auto RandomSize = [&Rand](size_t NumEntries)
+	// between 1 and MaxSize
+	auto RandomSize = [&Rand](size_t NumEntries, size_t MaxSize)
 	{
 		std::vector<size_t> EntrySizes(NumEntries);
 		for (size_t& EntrySize : EntrySizes)
 		{
-			EntrySize = std::uniform_int_distribution<unsigned int>(1, AutoRTFM::FWriteLog::RecordMaxSize)(Rand);
+			EntrySize = std::uniform_int_distribution<unsigned int>(1, MaxSize)(Rand);
 		}
 		return EntrySizes;
 	};
@@ -99,11 +100,29 @@ TEST_CASE("FWriteLog")
 		std::vector<AutoRTFM::FWriteLogEntry> Entries;
 		for (FDataSpan& DataSpan : DataSpans)
 		{
-			AutoRTFM::FWriteLogEntry Entry;
+			AutoRTFM::FWriteLogEntry Entry{};
 			Entry.Data = &Data[DataSpan.Offset];
 			Entry.Size = DataSpan.Size;
 			Entry.LogicalAddress = reinterpret_cast<std::byte*>(static_cast<uintptr_t>(0x1234000 + DataSpan.Offset));
-			Entry.bNoMemoryValidation = (static_cast<int>(Entry.Data[0]) & 0x10) != 0;
+			if ((Rand() & 3) == 0) // 25% of write log entries can have non-default flags.
+			{
+				if (Rand() & 1)
+				{
+					Entry.Flags = Entry.Flags | AutoRTFM::EWriteFlags::NoValidation;
+				}
+				if (Rand() & 1)
+				{
+					Entry.Flags = Entry.Flags | AutoRTFM::EWriteFlags::CustomRollback;
+					if (Rand() & 1)
+					{
+						Entry.Flags = Entry.Flags | AutoRTFM::EWriteFlags::CustomFlag0;
+					}
+					if (Rand() & 1)
+					{
+						Entry.Flags = Entry.Flags | AutoRTFM::EWriteFlags::CustomFlag1;
+					}
+				}
+			}
 			Entries.push_back(Entry);
 			WriteLog.Push(Entry);
 		}
@@ -126,9 +145,9 @@ TEST_CASE("FWriteLog")
 						Expect = Entries[EntryIndex++];
 					}
 
-					// The actual write log must match the expectation's address and memory-validation.
+					// The actual write log must match the expectation's address and flags.
 					REQUIRE(Got.LogicalAddress == Expect.LogicalAddress);
-					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
+					REQUIRE(Got.Flags == Expect.Flags);
 
 					// Compare the actual contents of the write log with our expectations.
 					const size_t NumBytes = std::min(Got.Size, Expect.Size);
@@ -160,9 +179,9 @@ TEST_CASE("FWriteLog")
 						Expect = Entries[--EntryIndex];
 					}
 
-					// The actual write log must match the expectation's address and memory-validation.
+					// The actual write log must match the expectation's address and flags.
 					REQUIRE(Got.LogicalAddress + Got.Size == Expect.LogicalAddress + Expect.Size);
-					REQUIRE(Got.bNoMemoryValidation == Expect.bNoMemoryValidation);
+					REQUIRE(Got.Flags == Expect.Flags);
 
 					// Compare the actual contents of the write log with our expectations.
 					// Since we are reading the lists in reverse, we check the right edge of the data, and 
@@ -209,12 +228,6 @@ TEST_CASE("FWriteLog")
 		REQUIRE(WriteLog.TotalSize() == 0u);
 	}
 
-
-	SECTION("EntrySize: RecordMaxSize-1, NumEntries: 32")
-	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize - 1, /* NumEntries */ 32));
-	}
-
 	SECTION("EntrySize: 1, NumEntries: 32")
 	{
 		Check(FixedSize(/* EntrySize */ 1, /* NumEntries */ 32));
@@ -230,24 +243,49 @@ TEST_CASE("FWriteLog")
 		Check(FixedSize(/* EntrySize */ 1024, /* NumEntries */ 32));
 	}
 
-	SECTION("EntrySize: RecordMaxSize, NumEntries: 32")
+	SECTION("EntrySize: FRegularRecordLayout::MaxSize-1, NumEntries: 32")
 	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize, /* NumEntries */ 32));
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FRegularRecordLayout::MaxSize - 1, /* NumEntries */ 32));
 	}
 
-	SECTION("EntrySize: RecordMaxSize+1, NumEntries: 32")
+	SECTION("EntrySize: FRegularRecordLayout::MaxSize, NumEntries: 32")
 	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize+1, /* NumEntries */ 32));
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FRegularRecordLayout::MaxSize, /* NumEntries */ 32));
 	}
 
-	SECTION("EntrySize: RecordMaxSize*10, NumEntries: 10")
+	SECTION("EntrySize: FRegularRecordLayout::MaxSize+1, NumEntries: 32")
 	{
-		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::RecordMaxSize * 10, /* NumEntries */ 10));
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FRegularRecordLayout::MaxSize + 1, /* NumEntries */ 32));
+	}
+
+	SECTION("EntrySize: FRegularRecordLayout::MaxSize*10, NumEntries: 10")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FRegularRecordLayout::MaxSize * 10, /* NumEntries */ 10));
+	}
+
+	SECTION("EntrySize: FCustomRollbackRecordLayout::MaxSize-1, NumEntries: 32")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FCustomRollbackRecordLayout::MaxSize - 1, /* NumEntries */ 32));
+	}
+
+	SECTION("EntrySize: FCustomRollbackRecordLayout::MaxSize, NumEntries: 32")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FCustomRollbackRecordLayout::MaxSize, /* NumEntries */ 32));
+	}
+
+	SECTION("EntrySize: FCustomRollbackRecordLayout::MaxSize+1, NumEntries: 32")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FCustomRollbackRecordLayout::MaxSize + 1, /* NumEntries */ 32));
+	}
+
+	SECTION("EntrySize: FCustomRollbackRecordLayout::MaxSize*10, NumEntries: 10")
+	{
+		Check(FixedSize(/* EntrySize */ AutoRTFM::FWriteLog::FCustomRollbackRecordLayout::MaxSize * 10, /* NumEntries */ 10));
 	}
 
 	SECTION("EntrySize: random, NumEntries: 32")
 	{
-		Check(RandomSize(/* NumEntries */ 32));
+		Check(RandomSize(/* NumEntries */ 32, /* MaxSize */ 0x8000));
 	}
 }
 
@@ -291,7 +329,7 @@ TEST_CASE("FWriteLog.Hash")
 				.LogicalAddress = Buffer.Data + Offset,
 				.Data = Buffer.Data + Offset,
 				.Size = WriteSize,
-				.bNoMemoryValidation = false
+				.Flags = AutoRTFM::EWriteFlags::Default
 			});
 
 			Writes.push_back(FMemorySpan{Buffer.Data + Offset, WriteSize});

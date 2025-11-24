@@ -16,9 +16,9 @@ namespace AutoRTFM
 		// The address of the write.
 		uintptr_t Address : 48;
 		// Size of the write.
-		uintptr_t Size : 15;
-		// If set, then the write shouldn't be considered by the memory validator.
-		uintptr_t bNoMemoryValidation : 1;
+		uintptr_t Size : 12;
+		// Flags applied to the write.
+		uintptr_t Flags : 4;
 		
 		UE_AUTORTFM_FORCEINLINE uintptr_t Payload() const
 		{

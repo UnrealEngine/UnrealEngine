@@ -331,7 +331,14 @@ void FTransaction::Undo()
 		// No write records should be within the transaction's stack range.
 		AUTORTFM_ENSURE(!IsOnStack(Entry.LogicalAddress));
 
-		memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
+		if ((Entry.Flags & EWriteFlags::CustomRollback) == EWriteFlags::CustomRollback)
+		{
+			GExternAPI.RollbackWrite(Entry.LogicalAddress, Entry.Data, Entry.Size, static_cast<autortfm_write_flags>(Entry.Flags));
+		}
+		else
+		{
+			memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
+		}
     }
 
 	AUTORTFM_VERBOSE("Undone a transaction!");
@@ -357,7 +364,7 @@ void FTransaction::CommitNested()
 			FHitSetEntry HitSetEntry{};
 			HitSetEntry.Address = reinterpret_cast<uintptr_t>(Write.LogicalAddress);
 			HitSetEntry.Size = static_cast<uint16_t>(Write.Size);
-			HitSetEntry.bNoMemoryValidation = Write.bNoMemoryValidation;
+			HitSetEntry.Flags = static_cast<uintptr_t>(Write.Flags);
 
 			if (Parent->HitSet.FindOrTryInsert(HitSetEntry))
 			{

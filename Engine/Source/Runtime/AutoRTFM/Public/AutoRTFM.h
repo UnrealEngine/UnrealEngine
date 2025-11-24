@@ -28,6 +28,32 @@
 namespace AutoRTFM
 {
 
+enum class EWriteFlags
+{
+	// No flags applied to the write.
+	Default = autortfm_write_default,
+	// The write should not be considered by the memory validator.
+	NoValidation = autortfm_write_no_validation,
+	// The autortfm_extern_api::RollbackWrite will be called to perform
+	// the rollback for this write if the transaction is aborted.
+	CustomRollback = autortfm_write_custom_rollback,
+	// Custom flag bits which can be used by the custom abort callbacks.
+	// Requires CustomRollback for usage.
+	CustomFlag0 = autortfm_write_custom_flag_0,
+	CustomFlag1 = autortfm_write_custom_flag_1,
+};
+
+// Bitwise operator | for EWriteFlags
+inline constexpr EWriteFlags operator | (EWriteFlags LHS, EWriteFlags RHS)
+{
+	return static_cast<EWriteFlags>(static_cast<int>(LHS) | static_cast<int>(RHS));
+}
+// Bitwise operator & for EWriteFlags
+inline constexpr EWriteFlags operator & (EWriteFlags LHS, EWriteFlags RHS)
+{
+	return static_cast<EWriteFlags>(static_cast<int>(LHS) & static_cast<int>(RHS));
+}
+
 // Evaluates to the AutoRTFM mode of the function overload which would be called
 // when calling FuncType with the arguments of type ArgTypes.
 // Warning: This is an experimental API and may be removed in the future.
@@ -671,9 +697,9 @@ UE_AUTORTFM_CRITICAL_INLINE void DidFree(void* Ptr)
 // a possible abort. Normally, tracking memory overwrites should be automatically
 // handled by AutoRTFM, but manual overwrite tracking may be required for third-party
 // libraries or outside compilers (such as ISPC).
-UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size)
+UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write(Ptr, Size);
+	autortfm_record_open_write_with_flags(Ptr, Size, static_cast<autortfm_write_flags>(Flags));
 }
 
 // Informs the runtime that a block of memory is about to be overwritten in the open.
@@ -681,21 +707,21 @@ UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size)
 // a possible abort. Normally, tracking memory overwrites should be automatically
 // handled by AutoRTFM, but manual overwrite tracking may be required for third-party
 // libraries or outside compilers (such as ISPC).
-template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* Ptr)
+template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* Ptr, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write(Ptr, sizeof(Type));
+	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), static_cast<autortfm_write_flags>(Flags));
 }
 
 // Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
 UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemoryValidation(void* Ptr, size_t Size)
 {
-	autortfm_record_open_write_no_memory_validation(Ptr, Size);
+	autortfm_record_open_write_with_flags(Ptr, Size, autortfm_write_no_validation);
 }
 
 // Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
 template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemoryValidation(Type* Ptr)
 {
-	autortfm_record_open_write_no_memory_validation(Ptr, sizeof(Type));
+	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), autortfm_write_no_validation);
 }
 
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths

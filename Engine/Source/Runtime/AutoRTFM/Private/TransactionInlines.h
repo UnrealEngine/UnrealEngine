@@ -62,7 +62,7 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
 }
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
-void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
+void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Flags /* = EWriteFlags::Default */)
 {
 	if (AUTORTFM_UNLIKELY(0 == Size))
 	{
@@ -80,7 +80,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 		FHitSetEntry HitSetEntry{};
 		HitSetEntry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
 		HitSetEntry.Size = static_cast<uint16_t>(Size);
-		HitSetEntry.bNoMemoryValidation = bNoMemoryValidation;
+		HitSetEntry.Flags = static_cast<uintptr_t>(Flags);
 
 		if (HitSet.FindOrTryInsert(HitSetEntry))
 		{
@@ -99,13 +99,30 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	WriteLog.Push(FWriteLogEntry
+	FWriteLogEntry Entry
 	{
 		.LogicalAddress = static_cast<std::byte*>(LogicalAddress),
 		.Data = static_cast<std::byte*>(LogicalAddress),
 		.Size = Size,
-		.bNoMemoryValidation = bNoMemoryValidation
-	});
+		.Flags = Flags
+	};
+
+	switch (Entry.Size)
+	{
+		case 8:
+			WriteLog.PushSmall<8>(Entry.LogicalAddress, Entry.Data, Entry.Flags);
+			break;
+		case 4:
+			WriteLog.PushSmall<4>(Entry.LogicalAddress, Entry.Data, Entry.Flags);
+			break;
+		case 2:
+			WriteLog.PushSmall<2>(Entry.LogicalAddress, Entry.Data, Entry.Flags);
+			break;
+		default:
+			WriteLog.Push(Entry);
+			break;
+	}
+	
 }
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
@@ -161,7 +178,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress));
+	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress), static_cast<std::byte*>(LogicalAddress));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)

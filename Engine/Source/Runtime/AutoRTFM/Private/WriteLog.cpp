@@ -4,6 +4,7 @@
 
 #include "WriteLog.h"
 
+#include "AutoRTFM.h"
 #include "BuildMacros.h"
 #include "Utils.h"
 
@@ -89,7 +90,7 @@ FWriteLog::FHash FWriteLog::Hash(size_t NumWriteEntries) const
 		}
 
 		const FWriteLogEntry& Entry = *Iter;
-		if (AUTORTFM_UNLIKELY(Entry.bNoMemoryValidation))
+		if (AUTORTFM_UNLIKELY((Entry.Flags & EWriteFlags::NoValidation) == EWriteFlags::NoValidation))
 		{
 			continue; // Next write
 		}
@@ -144,7 +145,7 @@ FWriteLog::FHash FWriteLog::HashAVX2(size_t NumWriteEntries) const
 		}
 
 		const FWriteLogEntry& Entry = *Iter;
-		if (AUTORTFM_UNLIKELY(Entry.bNoMemoryValidation))
+		if (AUTORTFM_UNLIKELY((Entry.Flags & EWriteFlags::NoValidation) == EWriteFlags::NoValidation))
 		{
 			continue; // Next write
 		}

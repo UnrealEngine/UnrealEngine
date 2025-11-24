@@ -75,6 +75,22 @@ typedef enum
 	autortfm_log_fatal,
 } autortfm_log_severity;
 
+// Flags that can be passed to autortfm_record_open_write_with_flags().
+typedef enum
+{
+	// No flags applied to the write.
+	autortfm_write_default = 0x0,
+	// The write should not be considered by the memory validator.
+	autortfm_write_no_validation = 0x1,
+	// The autortfm_extern_api::RollbackWrite will be called to perform
+	// the rollback for this write if the transaction is aborted.
+	autortfm_write_custom_rollback = 0x2,
+	// Custom flag bits which can be used by the custom abort callbacks.
+	// Requires autortfm_write_custom_rollback for usage.
+	autortfm_write_custom_flag_0 = 0x4,
+	autortfm_write_custom_flag_1 = 0x8,
+} autortfm_write_flags;
+
 // An opaque unique identifier for a transaction.
 typedef uint64_t autortfm_transaction_id;
 
@@ -145,6 +161,20 @@ typedef struct
 	// ForTheRuntime::GetMemoryValidationStatisticsEnabled() changes.
 	// Can be null.
 	void (*OnMemoryValidationStatisticsChanged)();
+
+	// Custom abort handler for writes that that were added with the
+	// autortfm_write_custom_rollback flag. It is the responsibility of this
+	// function to perform the rollback (copy of Size bytes from Value to
+	// Address).
+	// RollbackWrite may contain multiple writes condensed into a single
+	// contigious block of memory, and the writes may be split into multiple
+	// calls with no defined size or alignment granularity.
+	// Calls are ordered starting with the most recently recorded writes.
+	// Address / Value pointers are ordered starting with the least recently
+	// recorded writes.
+	// Split writes are guaranteed to be "completed" with the next immediate
+	// call(s).
+	void (*RollbackWrite)(void* Address, const void* Value, size_t Size, autortfm_write_flags Flags);
 
 } autortfm_extern_api;
 
@@ -287,12 +317,13 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_record_open_write(void* Ptr, size_t Si
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size) AUTORTFM_NOEXCEPT;
+UE_AUTORTFM_API void autortfm_record_open_write_with_flags(void* Ptr, size_t Size, autortfm_write_flags Flags) AUTORTFM_NOEXCEPT;
 #else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size) AUTORTFM_NOEXCEPT
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_record_open_write_with_flags(void* Ptr, size_t Size, autortfm_write_flags Flags) AUTORTFM_NOEXCEPT
 {
 	UE_AUTORTFM_UNUSED(Ptr);
 	UE_AUTORTFM_UNUSED(Size);
+	UE_AUTORTFM_UNUSED(Flags);
 }
 #endif
 

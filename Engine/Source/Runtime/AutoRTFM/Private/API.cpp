@@ -971,7 +971,7 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size) noexcept
 	}
 }
 
-extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size) noexcept
+extern "C" void autortfm_record_open_write_with_flags(void* Ptr, size_t Size, autortfm_write_flags Flags) noexcept
 {
 	if (autortfm_is_closed())
 	{
@@ -981,7 +981,7 @@ extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_
 	{
 		if (FTransaction* CurrentTransaction = Context->GetCurrentTransaction())
 		{
-			CurrentTransaction->RecordWrite(Ptr, Size, /* bNoMemoryValidation */ true);
+			CurrentTransaction->RecordWrite(Ptr, Size, static_cast<EWriteFlags>(Flags));
 		}
 	}
 }

@@ -27,58 +27,157 @@ namespace AutoRTFM
 		// The size of the write in bytes.
 		size_t Size = 0;
 		
-		// If true, then this write will not be considered by the AutoRTFM
-		// memory validator.
-		bool bNoMemoryValidation = false;
+		// Flags on the write.
+		EWriteFlags Flags = EWriteFlags::Default;
+
+		// Returns a new FWriteLogEntry with the logical address and data
+		// pointers increased by NumBytes, the size decreased by NumBytes, and
+		// the same flags.
+		[[nodiscard]] FWriteLogEntry Advance(size_t NumBytes) const
+		{
+			return {
+				.LogicalAddress = LogicalAddress + NumBytes,
+				.Data = Data + NumBytes,
+				.Size = Size - NumBytes,
+				.Flags = Flags,
+			};
+		}
 	};
 
 	// FWriteLog holds an ordered list of write records which can be iterated
 	// forwards and backwards.
-	// Ensure changes to this class are kept in sync with Unreal.natvis.
+	// Ensure changes to this class are kept in sync with AutoRTFM.natvis.
 	class FWriteLog final
 	{
+		enum EAppendMode
+		{
+			Partial,
+			Whole,
+		};
 	public:
-		// Number of bits used by the FRecord to represent a write's size.
-		static constexpr size_t RecordSizeBits = 15;
+		template<size_t SizeBits, size_t FlagBits, size_t AddressBits>
+		struct FRecordLayout
+		{
+			// Number of bits used by the FRecord to represent a write's address.
+			static constexpr size_t NumAddressBits = AddressBits;
 
-		// The maximum size for a single write log entry.
-		// Writes will be split into multiple entries if the write is too large.
-		static constexpr size_t RecordMaxSize = (1u << RecordSizeBits) - 1;
+			// Number of bits used by the FRecord to represent a write's flags.
+			static constexpr size_t NumFlagsBits = FlagBits;
+
+			// Number of bits used by the FRecord to represent a write's size.
+			// Note a record size must be greater than one byte, so is stored as Size-1.
+			static constexpr size_t NumSizeBits = SizeBits;
+			
+			static_assert(NumAddressBits + NumFlagsBits + NumSizeBits == 64);
+
+			static constexpr size_t AddressShift = 0;
+			static constexpr size_t AddressMask = (static_cast<size_t>(1) << NumAddressBits) - 1;
+			static constexpr size_t FlagsShift = NumAddressBits;
+			static constexpr size_t FlagsMask = (static_cast<size_t>(1) << NumFlagsBits) - 1;
+			static constexpr size_t SizeShift = NumAddressBits + NumFlagsBits;
+			static constexpr size_t SizeMask = (static_cast<size_t>(1) << NumSizeBits) - 1;
+
+			static constexpr size_t MaxAddress = AddressMask;
+			static constexpr size_t MaxSize = SizeMask + 1;
+
+			[[nodiscard]] static uint64_t Pack(std::byte* Address, EWriteFlags Flags, size_t Size)
+			{
+				const size_t SizeM1 = Size - 1;
+				AUTORTFM_ASSERT_DEBUG((static_cast<size_t>(reinterpret_cast<uintptr_t>(Address)) & ~AddressMask) == 0);
+				AUTORTFM_ASSERT_DEBUG((static_cast<size_t>(Flags) & ~FlagsMask) == 0);
+				AUTORTFM_ASSERT_DEBUG((SizeM1 & ~SizeMask) == 0);
+
+				return reinterpret_cast<uint64_t>(Address)
+					| (static_cast<uint64_t>(Flags) << FlagsShift)
+					| (static_cast<uint64_t>(SizeM1) << SizeShift);
+			}
+
+			[[nodiscard]] static uint64_t ReplaceSize(uint64_t Packed, size_t NewSize)
+			{
+				const size_t NewSizeM1 = NewSize - 1;
+				AUTORTFM_ASSERT_DEBUG((NewSizeM1 & ~SizeMask) == 0);
+				constexpr uint64_t Mask = ~(SizeMask << SizeShift);
+				return (Packed & Mask) | (NewSizeM1 << SizeShift);
+			}
+
+			[[nodiscard]] static std::byte* UnpackAddress(uint64_t Packed)
+			{
+				return reinterpret_cast<std::byte*>((Packed >> AddressShift) & AddressMask);
+			}
+
+			[[nodiscard]] static EWriteFlags UnpackFlags(uint64_t Packed)
+			{
+				return static_cast<EWriteFlags>((Packed >> NumAddressBits) & FlagsMask);
+			}
+
+			[[nodiscard]] static size_t UnpackSize(uint64_t Packed)
+			{
+				const size_t SizeM1 = reinterpret_cast<size_t>((Packed >> SizeShift) & SizeMask);
+				return SizeM1 + 1;
+			}
+		};
+
+		//  64           50 48                                              0
+		//  ┌─────────────┬─┬───────────────────────────────────────────────┐
+		//  │    Size     │F│                    Address                    │
+		//  └─────────────┴─┴───────────────────────────────────────────────┘
+		using FRegularRecordLayout = FRecordLayout</* SizeBits */ 14, /* FlagBits */ 2, /* AddressBits */ 48>;
+
+		//  64         52   48                                              0
+		//  ┌───────────┬───┬───────────────────────────────────────────────┐
+		//  │   Size    │ F │                    Address                    │
+		//  └───────────┴───┴───────────────────────────────────────────────┘
+		using FCustomRollbackRecordLayout = FRecordLayout</* SizeBits */ 12, /* FlagBits */ 4, /* AddressBits */ 48>;
 
 	private:
 		struct FRecord
 		{
-			void Set(std::byte* Address, size_t Size, bool bNoMemoryValidation)
+			// Returns true if the record has the EWriteFlags::CustomRollback flag set.
+			// This alters the bit packing layout of the record.
+			bool UsesCustomRollback() const
 			{
-				AUTORTFM_ASSERT_DEBUG((reinterpret_cast<uintptr_t>(Address) & 0xFFFF0000'00000000) == 0);
-				AUTORTFM_ASSERT_DEBUG(Size <= 0x7FFF);
-		
-				Bits = reinterpret_cast<uint64_t>(Address);
-				Bits <<= 1;
-				Bits |= bNoMemoryValidation;
-				Bits <<= 15;
-				Bits |= Size;
+				return (FRegularRecordLayout::UnpackFlags(Bits) & EWriteFlags::CustomRollback) == EWriteFlags::CustomRollback;
 			}
 
-			void Grow(size_t Amount)
+			// Packs the address, flags and size into the record using the provided bit packing layout.
+			template <typename Layout>
+			void Set(std::byte* Address, EWriteFlags Flags, size_t Size)
 			{
-				AUTORTFM_ASSERT_DEBUG(Size() + Amount <= 0x7FFF);
-				Bits += Amount;
+				AUTORTFM_ASSERT_DEBUG(Size > 0);
+				Bits = Layout::Pack(Address, Flags, Size);
 			}
 
+			// Replaces the size field of the record using the provided bit packing layout.
+			template <typename Layout>
+			void SetSize(size_t NewSize)
+			{
+				AUTORTFM_ASSERT_DEBUG(NewSize > 0);
+				Bits = Layout::ReplaceSize(Bits, NewSize);
+			}
+
+			// Returns the unpacked address from the record.
 			std::byte* Address() const
 			{
-				return reinterpret_cast<std::byte*>(Bits >> 16);
+				return UsesCustomRollback() ? FCustomRollbackRecordLayout::UnpackAddress(Bits) : FRegularRecordLayout::UnpackAddress(Bits);
 			}
 
-			bool NoMemoryValidation() const
+			// Returns the unpacked flags from the record.
+			EWriteFlags Flags() const
 			{
-				return Bits & 0x8000;
+				return UsesCustomRollback() ? FCustomRollbackRecordLayout::UnpackFlags(Bits) : FRegularRecordLayout::UnpackFlags(Bits);
 			}
 
+			// Returns the unpacked size from the record.
 			size_t Size() const
 			{
-				return Bits & 0x7FFF;
+				return UsesCustomRollback() ? FCustomRollbackRecordLayout::UnpackSize(Bits) : FRegularRecordLayout::UnpackSize(Bits);
+			}
+
+			// Returns the unpacked size from the record, using the bit packing layout.
+			template <typename Layout>
+			size_t Size() const
+			{
+				return Layout::UnpackSize(Bits);
 			}
 
 			uint64_t Bits;
@@ -152,78 +251,110 @@ namespace AutoRTFM
 				return LastRecord > FirstRecord;
 			}
 
-			// This will return 0 if the passed-in entry can be folded into the previous write, and 1 if a new
-			// write record will be required.
-			UE_AUTORTFM_FORCEINLINE int NumRecordsNeededForWrite(std::byte* LogicalAddress, bool bNoMemoryValidation)
+			// Returns the number of unused bytes in the block between the last
+			// record and end of the data.
+			UE_AUTORTFM_FORCEINLINE size_t SpaceRemaining() const
 			{
-				return static_cast<int>(
-					IsEmpty() ||
-					LogicalAddress != LastRecord->Address() + LastRecord->Size() ||
-					LastRecord->NoMemoryValidation() != bNoMemoryValidation);
+				return reinterpret_cast<std::byte*>(LastRecord) - DataEnd;
 			}
 
-			// This determines the number of bytes that can safely be passed to `Push` below, given the number of
-			// bytes in the write entry (`EntrySize`) and whether or not those bytes can be folded into an existing
-			// record (which can be determined by calling `NumRecordsNeededForWrite` above). This algorithm does
-			// _not_ clamp the input size to RecordMaxSize. Instead, the block allocation logic in `Push` and
-			// `PushSmall` avoids creating an FBlock larger than MaxSize at all. (When very large pushes occur, the
-			// `Push` algorithm _will_ create a large FBlock to satisfy it, but this logic does not call
-			// `CalculatePushBytes`, and will create a new tail block afterwards.)
-			// 
-			// Returns zero if the block is entirely full, `EntrySize` if there's enough space, or a value
-			// somewhere in-between if the entry needs to be split.
-			UE_AUTORTFM_FORCEINLINE size_t CalculatePushBytes(size_t EntrySize, int NumRecordsNeeded)
+			// Appends a new record to the block, returning the number of bytes
+			// copied to the new record from the front of DataIn.
+			//
+			// If AppendMode is Partial, then AppendWithNewRecord() will append
+			// as many bytes that will fit in the remaining available space of
+			// the block, which may be fewer than NumBytes. In this mode
+			// NumBytes may be 0, in which case the function does nothing and
+			// returns 0.
+			//
+			// If AppendMode is Whole, then it is the caller's responsibility
+			// to ensure that there is enough space in the block to hold an
+			// additional NumBytes of data plus the size of an FRecord. In this
+			// mode NumBytes must be greater than zero.
+			//
+			// Layout is the bit-packing layout of a record with the given flags.
+			template<EAppendMode AppendMode, typename Layout>
+			UE_AUTORTFM_FORCEINLINE size_t AppendWithNewRecord(std::byte* LogicalAddress, std::byte* DataIn, size_t NumBytes, EWriteFlags Flags)
 			{
-				std::byte* BlockEdge = reinterpret_cast<std::byte*>(LastRecord - NumRecordsNeeded);
-				constexpr ptrdiff_t MinimumWorthwhileSplitSize = 8;
-
-				if (DataEnd + EntrySize <= BlockEdge)
+				if constexpr (AppendMode == Partial)
 				{
-					// We will fit the entire entry in the block with room to spare.
-					AUTORTFM_ASSERT_DEBUG(EntrySize <= RecordMaxSize);
-					AUTORTFM_ASSERT_DEBUG((NumRecordsNeeded == 1) || (LastRecord->Size() + EntrySize <= ptrdiff_t(RecordMaxSize)));
-					return EntrySize;
-				}
-				else if (ptrdiff_t BlockCapacity = BlockEdge - DataEnd; BlockCapacity >= MinimumWorthwhileSplitSize)
-				{
-					// We have enough data to fill up the entire block. This path will split the data across the end of this
-					// block and the start of the next block. We avoid this path when the block has fewer than eight bytes
-					// left, just as an efficiency measure, since it takes extra time to assemble two FRecords instead of one.
-					AUTORTFM_ASSERT_DEBUG(BlockCapacity <= ptrdiff_t(RecordMaxSize));
-					AUTORTFM_ASSERT_DEBUG((NumRecordsNeeded == 1) || (LastRecord->Size() + BlockCapacity <= ptrdiff_t(RecordMaxSize)));
-					return BlockCapacity;
+					const size_t Space = SpaceRemaining();
+					if (NumBytes == 0 || Space <= sizeof(FRecord))
+					{
+						return 0;
+					}
+					NumBytes = std::min(std::min(NumBytes, Space - sizeof(FRecord)), Layout::MaxSize);
 				}
 				else
 				{
-					// The block is completely full.
+					static_assert(AppendMode == Whole);
+					AUTORTFM_ASSERT_DEBUG(NumBytes > 0);
+				}
+
+				AUTORTFM_ASSERT_DEBUG(SpaceRemaining() >= sizeof(FRecord) + NumBytes);
+
+				LastRecord--;
+				LastRecord->Set<Layout>(LogicalAddress, Flags, NumBytes);
+				memcpy(DataEnd, DataIn, NumBytes);
+				DataEnd += NumBytes;
+				AUTORTFM_ASSERT_DEBUG(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
+
+				return NumBytes;
+			}
+
+			// Appends additional data to the tail record, returning the number
+			// of bytes copied to the end of the record from the front of DataIn.
+			//
+			// Regardless of AppendMode, if the last record cannot be appended
+			// to, either because the logical address does not start at the end
+			// of the last record's logical address or the flags are
+			// incompatible, then the function returns 0.
+			//
+			// If AppendMode is Partial, then AppendWithNewRecord() will append
+			// as many bytes that will fit in the remaining available space of
+			// the block, which may be fewer than NumBytes.
+			//
+			// If AppendMode is Whole, then AppendWithNewRecord() will only
+			// append the full NumBytes if they fit, otherwise the function will
+			// do nothing and return 0.
+			//
+			// Layout is the bit-packing layout of a record with the given flags.
+			template<EAppendMode AppendMode, typename Layout>
+			UE_AUTORTFM_FORCEINLINE size_t AppendToLastRecord(std::byte* LogicalAddress, std::byte* DataIn, size_t NumBytes, EWriteFlags Flags)
+			{
+				if (IsEmpty())
+				{
 					return 0;
 				}
-			}
-
-			// Grows this block by copying `NumBytes` bytes from `DataIn`, representing data originally from `LogicalAddress`. 
-			// Asserts if the block does not have enough capacity to hold `NumBytes`. The caller should determine the available
-			// capacity ahead of time by calling `NumRecordsNeededForWrite` and `CalculatePushBytes`.
-			UE_AUTORTFM_FORCEINLINE void Push(std::byte* LogicalAddress, std::byte* DataIn, size_t NumBytes, bool bNoMemoryValidation, int NumRecordsNeeded)
-			{
-				AUTORTFM_ASSERT_DEBUG(DataEnd + NumBytes <= reinterpret_cast<std::byte*>(LastRecord - NumRecordsNeeded));
-				AUTORTFM_ASSERT_DEBUG(NumBytes <= RecordMaxSize);
-
-				if (NumRecordsNeeded == 1)
+				
+				const size_t LastRecordSize = LastRecord->Size();
+				if (LogicalAddress != LastRecord->Address() + LastRecordSize ||
+					LastRecord->Flags() != Flags)
 				{
-					LastRecord--;
-					LastRecord->Set(LogicalAddress, NumBytes, bNoMemoryValidation);
+					return 0;
+				}
+
+				const size_t RepresentableSizeRemaining = Layout::MaxSize - LastRecordSize;
+				const size_t Available = std::min(RepresentableSizeRemaining, SpaceRemaining());
+
+				if constexpr (AppendMode == Whole)
+				{
+					if (NumBytes > Available)
+					{
+						return 0;
+					}
 				}
 				else
 				{
-					AUTORTFM_ASSERT_DEBUG(NumRecordsNeeded == 0);
-					LastRecord->Grow(NumBytes);
+					static_assert(AppendMode == Partial);
+					NumBytes = std::min(NumBytes, Available);
 				}
 
+				LastRecord->SetSize<Layout>(LastRecordSize + NumBytes);
 				memcpy(DataEnd, DataIn, NumBytes);
-
 				DataEnd += NumBytes;
-
 				AUTORTFM_ASSERT_DEBUG(DataEnd <= reinterpret_cast<std::byte*>(LastRecord));
+				return NumBytes;
 			}
 
 			// The next block in the linked list.
@@ -257,107 +388,29 @@ namespace AutoRTFM
 		// The log will make a copy of the FWriteLogEntry's data.
 		void Push(FWriteLogEntry Entry)
 		{
-			AUTORTFM_ASSERT_DEBUG((reinterpret_cast<uintptr_t>(Entry.LogicalAddress) & 0xffff0000'00000000) == 0);
-
+			if ((Entry.Flags & EWriteFlags::CustomRollback) == EWriteFlags::CustomRollback)
 			{
-				TotalSizeBytes += Entry.Size;
-				int NumRecordsNeeded = TailBlock->NumRecordsNeededForWrite(Entry.LogicalAddress, Entry.bNoMemoryValidation);
-				size_t NumBytes = TailBlock->CalculatePushBytes(Entry.Size, NumRecordsNeeded);
-
-				if (NumBytes == Entry.Size)
-				{
-					// This push fits into our existing block.
-					TailBlock->Push(Entry.LogicalAddress, Entry.Data, NumBytes, Entry.bNoMemoryValidation, NumRecordsNeeded);
-					NumEntries += NumRecordsNeeded;
-					return;
-				}
-
-				// The push doesn't fit into the existing block...
-				if (NumBytes > 0)
-				{
-					// ... but we can still use up the remainder of the block.
-					TailBlock->Push(Entry.LogicalAddress, Entry.Data, NumBytes, Entry.bNoMemoryValidation, NumRecordsNeeded);
-					NumEntries += NumRecordsNeeded;
-
-					// Adjust the entry to point to the remaining unlogged bytes.
-					Entry.Size -= NumBytes;
-					Entry.LogicalAddress += NumBytes;
-					Entry.Data += NumBytes;
-				}
+				Push<FCustomRollbackRecordLayout>(Entry);
 			}
-
-			// Calculate how many maxed-out RecordMaxSize entries we can make.
-			const size_t NumFullRecords = Entry.Size / RecordMaxSize;
-			// Calculate how many bytes will be remaining once we have emitted the full-size entries.
-			const size_t RemainingBytes = Entry.Size - (NumFullRecords * RecordMaxSize);
-			// Calculate the exact required size of the block.
-			const size_t RequiredSize =
-				sizeof(FBlock) +                                                   // FBlock header
-				(NumFullRecords * (RecordMaxSize + sizeof(FRecord))) +             // Bytes needed for full records
-				(LIKELY(RemainingBytes) ? (RemainingBytes + sizeof(FRecord)) : 0); // Bytes needed for trailing partial record, if any
-			// Add padding to the block to account for alignment.
-			const size_t AlignedSize = AlignUp(RequiredSize, sizeof(FRecord));
-
-			// Create a new empty tail block, large enough to hold the remainder of this push in its entirety, and
-			// never smaller than the upcoming block size.
-			const size_t BlockSize = std::max(AlignedSize, NextBlockSize);
-			AllocateNewBlock(BlockSize);
-
-			// Push all of the full records.
-			for (size_t Index = NumFullRecords; Index--; )
+			else
 			{
-				constexpr int NumRecordsNeeded = 1;
-				constexpr size_t NumBytes = RecordMaxSize;
-
-				TailBlock->Push(Entry.LogicalAddress, Entry.Data, NumBytes, Entry.bNoMemoryValidation, NumRecordsNeeded);
-				NumEntries += NumRecordsNeeded;
-
-				Entry.Size -= NumBytes;
-				Entry.LogicalAddress += NumBytes;
-				Entry.Data += NumBytes;
-			}
-
-			// Push the final, partial record.
-			if (LIKELY(RemainingBytes))
-			{
-				constexpr int NumRecordsNeeded = 1;
-
-				TailBlock->Push(Entry.LogicalAddress, Entry.Data, RemainingBytes, Entry.bNoMemoryValidation, NumRecordsNeeded);
-				NumEntries += NumRecordsNeeded;
-			}
-
-			// If we've just created an extra-large block, and alignment has caused it to be less than 100% full,
-			// we preemptively allocate a new block here. This avoids a scenario where a future PushSmall could
-			// accidentally overflow the record size. Normally this would be impossible because BlockMaxSize
-			// isn't large enough to hold more than RecordMaxSize bytes, but in this case we are making an FBlock
-			// which is potentially much larger than normal.
-			if (AlignedSize > BlockMaxSize && AlignedSize > RequiredSize)
-			{
-				AllocateNewBlock(NextBlockSize);
+				Push<FRegularRecordLayout>(Entry);
 			}
 		}
 
 		// Adds the write log entry to the log; assumes a payload small enough that splitting is not beneficial.
 		// If you have large sizes, you should use `Push` instead so that splitting can occur.
-		template <unsigned int SIZE>
-		void PushSmall(std::byte* LogicalAddress)
+		template <unsigned int Size>
+		void PushSmall(std::byte* LogicalAddress, std::byte* Data, EWriteFlags Flags = EWriteFlags::Default)
 		{
-			static_assert(SIZE <= RecordMaxSize);  // This is a hard upper limit.
-			AUTORTFM_ASSERT_DEBUG((reinterpret_cast<uintptr_t>(LogicalAddress) & 0xffff0000'00000000) == 0);
-
-			TotalSizeBytes += SIZE;
-
-			int NumRecordsNeeded = TailBlock->NumRecordsNeededForWrite(LogicalAddress, /*bNoMemoryValidation=*/false);
-			size_t NumBytes = TailBlock->CalculatePushBytes(SIZE, NumRecordsNeeded);
-
-			if (UNLIKELY(NumBytes != SIZE))
+			if ((Flags & EWriteFlags::CustomRollback) == EWriteFlags::CustomRollback)
 			{
-				AllocateNewBlock(NextBlockSize);
-				NumRecordsNeeded = 1;
+				PushSmall<Size, FCustomRollbackRecordLayout>(LogicalAddress, Data, Flags);
 			}
-
-			TailBlock->Push(LogicalAddress, LogicalAddress, SIZE, /*bNoMemoryValidation=*/false, NumRecordsNeeded);
-			NumEntries += NumRecordsNeeded;
+			else
+			{
+				PushSmall<Size, FRegularRecordLayout>(LogicalAddress, Data, Flags);
+			}
 		}
 
 		// Iterator for enumerating the writes of the log.
@@ -389,7 +442,7 @@ namespace AutoRTFM
 					.LogicalAddress = reinterpret_cast<std::byte*>(Record->Address()),
 					.Data = Data,
 					.Size = Record->Size(),
-					.bNoMemoryValidation = Record->NoMemoryValidation(),
+					.Flags = Record->Flags(),
 				};
 			}
 
@@ -519,15 +572,94 @@ namespace AutoRTFM
 		FHash Hash(size_t NumWriteEntries) const;
 
 	private:
+		template<typename Layout>
+		void Push(FWriteLogEntry Entry)
+		{
+			TotalSizeBytes += Entry.Size;
+
+			// Attempt to append to the end of the last record.
+			if (const size_t Appended = TailBlock->AppendToLastRecord<Partial, Layout>(Entry.LogicalAddress, Entry.Data, Entry.Size, Entry.Flags))
+			{
+				Entry = Entry.Advance(Appended);
+			}
+
+			// Append to the current tail block with new records until we've
+			// either filled the block, or run out of data to append.
+			while (const size_t Appended = TailBlock->AppendWithNewRecord<Partial, Layout>(Entry.LogicalAddress, Entry.Data, Entry.Size, Entry.Flags))
+			{
+				NumEntries++;
+				Entry = Entry.Advance(Appended);
+			}
+
+			if (AUTORTFM_LIKELY(Entry.Size == 0))
+			{
+				return;
+			}
+
+			// TailBlock is full, and there's more data to append.
+			// We need to allocate a new block.
+
+			// The maximum number of bytes that can be stored in a single record.
+			const size_t RecordMaxSize = Layout::MaxSize;
+			// Calculate how many records we need to make.
+			const size_t NumRecords = (Entry.Size + RecordMaxSize - 1) / RecordMaxSize;
+			// Calculate the exact required size of the block.
+			const size_t RequiredSize =
+				sizeof(FBlock) +               // FBlock header
+				NumRecords * sizeof(FRecord) + // Bytes needed for the records
+				Entry.Size;                    // Bytes needed for the data
+
+			// Create a new empty tail block, large enough to hold the remainder
+			// of this push in its entirety, and never smaller than the upcoming
+			// block size.
+			AllocateNewBlock(std::max(RequiredSize, NextBlockSize));
+
+			// Append (NumRecords-1) full-records.
+			for (size_t I = 1; I < NumRecords; I++)
+			{
+				TailBlock->AppendWithNewRecord<Whole, Layout>(Entry.LogicalAddress, Entry.Data, RecordMaxSize, Entry.Flags);
+				NumEntries++;
+				Entry = Entry.Advance(RecordMaxSize);
+			}
+
+			// Append last partial record.
+			if (Entry.Size)
+			{
+				TailBlock->AppendWithNewRecord<Whole, Layout>(Entry.LogicalAddress, Entry.Data, Entry.Size, Entry.Flags);
+				NumEntries++;
+			}
+		}
+
+		template <size_t Size, typename Layout>
+		void PushSmall(std::byte* LogicalAddress, std::byte* Data, EWriteFlags Flags)
+		{
+			static_assert(Size <= Layout::MaxSize);
+
+			TotalSizeBytes += Size;
+
+			if (TailBlock->AppendToLastRecord<Whole, Layout>(LogicalAddress, Data, Size, Flags))
+			{
+				return;
+			}
+			
+			if (TailBlock->SpaceRemaining() < sizeof(FRecord) + Size)
+			{
+				AllocateNewBlock(NextBlockSize);
+			}
+			
+			TailBlock->AppendWithNewRecord<Whole, Layout>(LogicalAddress, Data, Size, Flags);
+			NumEntries++;
+		}
+
 		UE_AUTORTFM_FORCEINLINE void AllocateNewBlock(size_t Size)
 		{
-			FBlock* NewBlock = FBlock::Allocate(Size);
+			FBlock* NewBlock = FBlock::Allocate(AlignUp(Size, sizeof(FRecord)));
 			NewBlock->PrevBlock = TailBlock;
 			TailBlock->NextBlock = NewBlock;
 			TailBlock = NewBlock;
 
-			// Increase block sizes by 50% each time, capped at BlockMaxSize.
-			NextBlockSize = std::min<size_t>((NextBlockSize * 3 / 2), BlockMaxSize);
+			// Increase block sizes by 50% each time, capped at MaxBlockSize.
+			NextBlockSize = std::min<size_t>((NextBlockSize * 3 / 2), MaxBlockSize);
 		}
 
 		template <size_t SIZE>
@@ -537,14 +669,13 @@ namespace AutoRTFM
 		// inside the write log.
 		static constexpr size_t HeadBlockSize = 256;
 
-		// The upper bound on heap-allocated block size. We avoid making blocks larger 
-		// than the maximum record size, so we don't need to insert size overflow 
-		// checks throughout the push logic.
-		static constexpr size_t BlockMaxSize = AlignDown(sizeof(FBlock) + sizeof(FRecord) + RecordMaxSize, alignof(FRecord));
+		// The upper bound on heap-allocated block size.
+		static constexpr size_t MaxBlockDataSize = 1024 * 1024 * 16; // Without header, record or alignment.
+		static constexpr size_t MaxBlockSize = AlignUp(sizeof(FBlock) + sizeof(FRecord) + MaxBlockDataSize, alignof(FRecord));
 
 		static_assert(IsAlignedForFRecord<HeadBlockSize>);
 		static_assert(IsAlignedForFRecord<FBlock::DefaultSize>);
-		static_assert(IsAlignedForFRecord<BlockMaxSize>);
+		static_assert(IsAlignedForFRecord<MaxBlockSize>);
 
 		FHash HashAVX2(size_t NumWriteEntries) const;
 
