@@ -572,8 +572,7 @@ FPCGTaskId UPCGComponent::CreateGenerateTask(bool bForce, const TArray<FPCGTaskI
 
 #if WITH_EDITOR
 	// No need for lock since it is not executed in parallel.
-	CurrentExecutionDynamicTracking.Empty();
-	CurrentExecutionDynamicTrackingSettings.Empty();
+	ChangeTracker.ResetCurrentExecution();
 #endif // WITH_EDITOR
 
 	return GetSubsystem()->ScheduleGraph(this, *AllDependencies);
@@ -836,7 +835,7 @@ void UPCGComponent::PostCleanupGraph(bool bRemoveComponents)
 	ClearPerPinGeneratedOutput();
 
 #if WITH_EDITOR
-	DynamicallyTrackedKeysToSettings.Reset();
+	ChangeTracker.DynamicallyTrackedKeysToSettings.Reset();
 
 	// Notify Subsystem first
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
@@ -1834,7 +1833,7 @@ void UPCGComponent::Serialize(FArchive& Ar)
 
 		if (DataVersion >= FPCGCustomVersion::DynamicTrackingKeysSerializedInComponent)
 		{
-			Ar << DynamicallyTrackedKeysToSettings;
+			ChangeTracker.Serialize(Ar);
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
@@ -2113,7 +2112,7 @@ void UPCGComponent::RefreshAfterGraphChanged(UPCGGraphInterface* InGraph, EPCGCh
 			TArray<FPCGSelectionKey> ChangedKeys;
 			if (UpdateTrackingCache(&ChangedKeys))
 			{
-				Subsystem->UpdateComponentTracking(this, /*bInShouldDirtyActors=*/ true, &ChangedKeys);
+				Subsystem->UpdateTracking(this, &ChangedKeys);
 			}
 		}
 
@@ -2286,7 +2285,7 @@ void UPCGComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 			TArray<FPCGSelectionKey> ChangedKeys;
 			if (UpdateTrackingCache(&ChangedKeys))
 			{
-				Subsystem->UpdateComponentTracking(this, /*bInShouldDirtyActors=*/true, &ChangedKeys);
+				Subsystem->UpdateTracking(this, &ChangedKeys);
 			}
 		}
 
@@ -2428,7 +2427,7 @@ void UPCGComponent::PostEditUndo()
 
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{
-		Subsystem->UpdateComponentTracking(this, /*bInShouldDirtyActors=*/ true);
+		Subsystem->UpdateTracking(this);
 	}
 
 	if (bGenerated)
@@ -2452,63 +2451,42 @@ bool UPCGComponent::UpdateTrackingCache(TArray<FPCGSelectionKey>* OptionalChange
 		return false;
 	}
 
-	int32 FoundKeys = 0;
-
 	// Store in a temporary map to detect key changes.
 	FPCGSelectionKeyToSettingsMap NewTrackedKeysToSettings;
 
+	const int32 PreviousKeyCount = ChangeTracker.StaticallyTrackedKeysToSettings.Num();
+	
+	bool bHasChanged = false;
+
 	if (UPCGGraph* PCGGraph = GetGraph())
 	{
-		NewTrackedKeysToSettings = PCGGraph->GetTrackedActorKeysToSettings();
-
+		// @todo_pcg: to remove usage
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Also add a key for the landscape, with settings null and always culled, if we should track the landscape
 		if (ShouldTrackLandscape())
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			FPCGSelectionKey LandscapeKey = FPCGSelectionKey(ALandscapeProxy::StaticClass());
 			NewTrackedKeysToSettings.FindOrAdd(LandscapeKey).Emplace(/*Settings*/nullptr, /*bIsCulled*/true);
 		}
 
-		// A tag should be culled, if only all the settings that track this tag should cull.
-		// Note that is only impact the fact that we track (or not) this tag.
-		// If a setting is marked as "should cull", it will only be dirtied (at least by default), if the actor with the
-		// given tag intersect with the component.
-		for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : NewTrackedKeysToSettings)
-		{
-			const FPCGSelectionKey& Key = It.Key;
-
-			// Should cull only if all the settings requires a cull.
-			const bool bShouldCull = PCGSettings::IsKeyCulled(It.Value);
-			const TArray<FPCGSettingsAndCulling>* OldSettingsAndCulling = StaticallyTrackedKeysToSettings.Find(It.Key);
-			const bool OldCulling = OldSettingsAndCulling && PCGSettings::IsKeyCulled(*OldSettingsAndCulling);
-			const bool bNewKeyOrCullChanged = !OldSettingsAndCulling || (OldCulling != bShouldCull);
-
-			StaticallyTrackedKeysToSettings.Remove(Key);
-
-			if (!bNewKeyOrCullChanged)
-			{
-				++FoundKeys;
-			}
-			else if (OptionalChangedKeys)
-			{
-				OptionalChangedKeys->Add(Key);
-			}
-		}
-
-		// At the end, we also have keys that were tracked but no more, so add them at the list of tracked keys
+		bHasChanged = PCGGraph->UpdateTrackedSelectionKeys(ChangeTracker.StaticallyTrackedKeysToSettings, NewTrackedKeysToSettings, OptionalChangedKeys);
+	}
+	else
+	{
+		// Handle case were we no longer have a graph
+		bHasChanged = ChangeTracker.StaticallyTrackedKeysToSettings.Num() > 0;
 		if (OptionalChangedKeys)
 		{
-			OptionalChangedKeys->Reserve(OptionalChangedKeys->Num() + StaticallyTrackedKeysToSettings.Num());
-
-			for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : StaticallyTrackedKeysToSettings)
+			OptionalChangedKeys->Reserve(ChangeTracker.StaticallyTrackedKeysToSettings.Num());
+			for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : ChangeTracker.StaticallyTrackedKeysToSettings)
 			{
 				OptionalChangedKeys->Add(It.Key);
 			}
 		}
 	}
 
-	bool bHasChanged = NewTrackedKeysToSettings.Num() != FoundKeys;
-
-	StaticallyTrackedKeysToSettings = MoveTemp(NewTrackedKeysToSettings);
+	ChangeTracker.StaticallyTrackedKeysToSettings = MoveTemp(NewTrackedKeysToSettings);
 
 	return bHasChanged;
 }
@@ -2777,6 +2755,7 @@ bool UPCGComponent::ShouldGenerateBPPCGAddedToWorld() const
 	}
 }
 
+// deprecated
 bool UPCGComponent::IsObjectTracked(const UObject* InObject, bool& bOutIsCulled) const
 {
 	check(InObject);
@@ -2794,12 +2773,15 @@ bool UPCGComponent::IsObjectTracked(const UObject* InObject, bool& bOutIsCulled)
 		return true;
 	}
 
+	// @todo_pcg: to remove usage
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// If we track the landscape using legacy methods and it is a landscape, it should be tracked as culled
 	if (InObject && InObject->IsA<ALandscapeProxy>() && ShouldTrackLandscape())
 	{
 		bOutIsCulled = true;
 		return true;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FPCGSelectionKey ObjectKey = FPCGSelectionKey::CreateFromObjectPtr(InObject);
 
@@ -2819,7 +2801,7 @@ bool UPCGComponent::IsObjectTracked(const UObject* InObject, bool& bOutIsCulled)
 		return false;
 	};
 
-	return CheckMap(StaticallyTrackedKeysToSettings) || CheckMap(DynamicallyTrackedKeysToSettings);
+	return CheckMap(ChangeTracker.StaticallyTrackedKeysToSettings) || CheckMap(ChangeTracker.DynamicallyTrackedKeysToSettings);
 }
 
 void UPCGComponent::OnRefresh(bool bForceRefresh)
@@ -3455,66 +3437,20 @@ UPCGSubsystem* UPCGComponent::GetSubsystem() const
 #if WITH_EDITOR
 void UPCGComponent::ApplyToEachSettings(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::ApplyToEachSettings);
-
-	auto FindAndApplyInMap = [&InKey, &InCallback](const FPCGSelectionKeyToSettingsMap& InMap)
-	{
-		if (const TArray<FPCGSettingsAndCulling>* StaticallyTrackedSettings = InMap.Find(InKey))
-		{
-			for (const FPCGSettingsAndCulling& SettingsAndCulling : *StaticallyTrackedSettings)
-			{
-				InCallback(InKey, SettingsAndCulling);
-			}
-		}
-	};
-
-	FindAndApplyInMap(StaticallyTrackedKeysToSettings);
-	FindAndApplyInMap(DynamicallyTrackedKeysToSettings);
+	ChangeTracker.ForEachSettingTrackingKey(InKey, InCallback);
 }
 
 TArray<FPCGSelectionKey> UPCGComponent::GatherTrackingKeys() const
 {
-	TArray<FPCGSelectionKey> Keys;
-	Keys.Reserve(StaticallyTrackedKeysToSettings.Num() + DynamicallyTrackedKeysToSettings.Num());
-	for (const auto& It : StaticallyTrackedKeysToSettings)
-	{
-		Keys.Add(It.Key);
-	}
-
-	for (const auto& It : DynamicallyTrackedKeysToSettings)
-	{
-		Keys.Add(It.Key);
-	}
-
-	return Keys;
+	return ChangeTracker.GatherTrackingKeys();
 }
 
 bool UPCGComponent::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const
 {
-	bool bIsTracked = false;
-
-	bool bStaticallyCulled = true;
-	bool bDynamicallyCulled = true;
-
-	if (auto* It = StaticallyTrackedKeysToSettings.Find(Key))
-	{
-		bIsTracked = true;
-		bStaticallyCulled = PCGSettings::IsKeyCulled(*It);
-	}
-
-	if (auto* It = DynamicallyTrackedKeysToSettings.Find(Key))
-	{
-		bIsTracked = true;
-		bDynamicallyCulled = PCGSettings::IsKeyCulled(*It);
-	}
-
-	// If it is tracked statically and dynamically, we will cull only and only if both are culling.
-	// Otherwise, it means that at least one key requires to always track, so bOutIsCulled needs to be False.
-	bOutIsCulled = bIsTracked && bStaticallyCulled && bDynamicallyCulled;
-
-	return bIsTracked;
+	return ChangeTracker.IsKeyTrackedAndCulled(Key, bOutIsCulled);
 }
 
+// deprecated
 bool UPCGComponent::ShouldTrackLandscape() const
 {
 	const UPCGGraph* PCGGraph = GetGraph();
@@ -3533,176 +3469,17 @@ bool UPCGComponent::ShouldTrackLandscape() const
 
 void UPCGComponent::RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling)
 {
-	if (!InSettings)
-	{
-		return;
-	}
-
-	UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
-	CurrentExecutionDynamicTrackingSettings.Add(InSettings);
-
-	for (const TPair<FPCGSelectionKey, bool>& It : InDynamicKeysAndCulling)
-	{
-		// Make sure to not register null assets
-		if (It.Key.Selection == EPCGActorSelection::ByPath && It.Key.ObjectPath.IsNull())
-		{
-			continue;
-		}
-
-		CurrentExecutionDynamicTracking.FindOrAdd(It.Key).Emplace(InSettings, It.Value);
-	}
+	ChangeTracker.RegisterDynamicTracking(InSettings, InDynamicKeysAndCulling);
 }
 
 void UPCGComponent::RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings)
 {
-	if (InKeysToSettings.IsEmpty())
-	{
-		return;
-	}
-
-	UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
-
-	CurrentExecutionDynamicTracking.Append(InKeysToSettings);
-
-	for (const auto& It : InKeysToSettings)
-	{
-		Algo::Transform(It.Value, CurrentExecutionDynamicTrackingSettings, [](const FPCGSettingsAndCulling& SettingsAndCulling) { return SettingsAndCulling.Key.Get();});
-	}
+	ChangeTracker.RegisterDynamicTracking(InKeysToSettings);
 }
 
 void UPCGComponent::UpdateDynamicTracking()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::UpdateDynamicTracking);
-
-	UPCGSubsystem* Subsystem = GetSubsystem();
-	if (!Subsystem)
-	{
-		return;
-	}
-
-	UPCGComponent* OriginalComponent = GetOriginalComponent();
-	if (!OriginalComponent)
-	{
-		return;
-	}
-
-	const bool bIsLocal = IsLocalComponent();
-	const bool bIsRuntime = IsManagedByRuntimeGenSystem();
-
-	if (bIsRuntime && PCGComponent::CVarDisableDynamicTrackingForRuntimeGen.GetValueOnAnyThread())
-	{
-		return;
-	}
-
-	auto PushToOriginal = [](FPCGSelectionKeyToSettingsMap& LocalDynamicTrackingMap, FPCGSelectionKeyToSettingsMap& OriginalDynamicTrackingMap)
-	{
-		for (auto& It : LocalDynamicTrackingMap)
-		{
-			TArray<FPCGSettingsAndCulling>& OriginalSettingsAndCulling = OriginalDynamicTrackingMap.FindOrAdd(It.Key);
-			for (FPCGSettingsAndCulling& SettingsAndCulling : It.Value)
-			{
-				OriginalSettingsAndCulling.AddUnique(std::move(SettingsAndCulling));
-			}
-		}
-	};
-	
-	// If the component is local, we defer the tracking to the original component.
-	// So move everything to the original (while making sure we are not duplicating keys/settings).
-	// Since it can happen in parallel, we need to lock.
-	if (bIsLocal && !bIsRuntime)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGComponent::UpdateDynamicTracking::LocalComponent);
-		UE::TScopeLock Lock(OriginalComponent->CurrentExecutionDynamicTrackingLock);
-
-		PushToOriginal(CurrentExecutionDynamicTracking, OriginalComponent->CurrentExecutionDynamicTracking);
-		OriginalComponent->CurrentExecutionDynamicTrackingSettings.Append(CurrentExecutionDynamicTrackingSettings);
-
-		CurrentExecutionDynamicTracking.Empty();
-		CurrentExecutionDynamicTrackingSettings.Empty();
-
-		return;
-	}
-
-	TArray<FPCGSelectionKey> ChangedKeys;
-
-	// Locking to make sure we never hit this multiple times.
-	{
-		UE::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
-
-		// Go over all dynamic keys gathered during this execution.
-		// If they are not already tracked, we need to register this key.
-		// Otherwise, we need to gather all the settings that tracked this key that were not executed (because of caching).
-		for (auto& It : CurrentExecutionDynamicTracking)
-		{
-			if (TArray<FPCGSettingsAndCulling>* AllSettingsAndCulling = DynamicallyTrackedKeysToSettings.Find(It.Key))
-			{
-				for (FPCGSettingsAndCulling& SettingsAndCulling : *AllSettingsAndCulling)
-				{
-					if (SettingsAndCulling.Key.Get() && !CurrentExecutionDynamicTrackingSettings.Contains(SettingsAndCulling.Key.Get()))
-					{
-						It.Value.AddUnique(std::move(SettingsAndCulling));
-					}
-				}
-			}
-			else
-			{
-				ChangedKeys.Add(It.Key);
-			}
-		}
-
-		// Go over all already registered dynamic keys
-		// If they are not in the current execution gathered keys, we check if they are associated with settings that 
-		// were executed. If so, we re-add them to the current execution gathered keys.
-		// If not, it means that the key is no longer tracked and should be unregistered.
-		for (auto& It : DynamicallyTrackedKeysToSettings)
-		{
-			if (!CurrentExecutionDynamicTracking.Contains(It.Key))
-			{
-				TArray<FPCGSettingsAndCulling>* AllSettingsAndCulling = nullptr;
-
-				for (FPCGSettingsAndCulling& SettingsAndCulling : It.Value)
-				{
-					if (SettingsAndCulling.Key.Get() && !CurrentExecutionDynamicTrackingSettings.Contains(SettingsAndCulling.Key.Get()))
-					{
-						if (!AllSettingsAndCulling)
-						{
-							AllSettingsAndCulling = &CurrentExecutionDynamicTracking.Add(It.Key);
-						}
-
-						check(AllSettingsAndCulling);
-						// No need for Add Unique since they are already unique in the original map.
-						AllSettingsAndCulling->Add(std::move(SettingsAndCulling));
-					}
-				}
-
-				if (!AllSettingsAndCulling)
-				{
-					ChangedKeys.Add(It.Key);
-				}
-			}
-		}
-
-		DynamicallyTrackedKeysToSettings = std::move(CurrentExecutionDynamicTracking);
-		CurrentExecutionDynamicTracking.Empty();
-		CurrentExecutionDynamicTrackingSettings.Empty();
-	}
-
-	if (!ChangedKeys.IsEmpty())
-	{
-		if (bIsLocal)
-		{
-			OriginalComponent->CurrentExecutionDynamicTrackingLock.Lock();
-
-			PushToOriginal(DynamicallyTrackedKeysToSettings, OriginalComponent->DynamicallyTrackedKeysToSettings);
-		}
-		
-		Subsystem->UpdateComponentTracking(OriginalComponent, /*bShouldDirtyActors=*/false, &ChangedKeys);
-
-		if (bIsLocal)
-		{
-			OriginalComponent->CurrentExecutionDynamicTrackingLock.Unlock();
-		}
-	}
+	ChangeTracker.UpdateDynamicTracking(this);
 }
 
 void UPCGComponent::StartIgnoringChangeOriginDuringGeneration(const UObject* InChangeOriginToIgnore)
@@ -3976,7 +3753,7 @@ FPCGComponentInstanceData::FPCGComponentInstanceData(const UPCGComponent* InSour
 {
 #if WITH_EDITOR
 	// Convert map to array for serialization
-	for (const auto& KeyValuePair : InSourceComponent->DynamicallyTrackedKeysToSettings)
+	for (const auto& KeyValuePair : InSourceComponent->ChangeTracker.DynamicallyTrackedKeysToSettings)
 	{
 		for (const auto& SettingsAndCullingPair : KeyValuePair.Value)
 		{
@@ -4031,7 +3808,7 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 
 		for (const FDynamicTrackedKeyInstanceData& DynamicTrackedKeyInstanceData : DynamicallyTrackedKeysToSettings)
 		{
-			PCGComponent->DynamicallyTrackedKeysToSettings.FindOrAdd(DynamicTrackedKeyInstanceData.SelectionKey).Add({ DynamicTrackedKeyInstanceData.Settings, DynamicTrackedKeyInstanceData.bValue });
+			PCGComponent->ChangeTracker.DynamicallyTrackedKeysToSettings.FindOrAdd(DynamicTrackedKeyInstanceData.SelectionKey).Add({ DynamicTrackedKeyInstanceData.Settings, DynamicTrackedKeyInstanceData.bValue });
 		}
 #endif
 

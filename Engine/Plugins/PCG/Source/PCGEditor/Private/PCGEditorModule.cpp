@@ -33,6 +33,10 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
+#include "ChangeTracking/PCGActorTracker.h"
+#include "ChangeTracking/PCGComponentChangeHandler.h"
+#include "ChangeTracking/PCGLandscapeTracker.h"
+#include "ChangeTracking/PCGMiscTracker.h"
 #include "DataVisualizations/PCGBaseTextureDataVisualization.h"
 #include "DataVisualizations/PCGLandscapeDataVisualization.h"
 #include "DataVisualizations/PCGParamDataVisualization.h"
@@ -103,6 +107,7 @@ void FPCGEditorModule::StartupModule()
 	RegisterSettings();
 	RegisterPCGDataVisualizations();
 	RegisterPinColorAndIcons();
+	RegisterTrackerFactories();
 
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPCGEditorModule::RegisterMenuExtensions));
 
@@ -146,6 +151,7 @@ void FPCGEditorModule::ShutdownModule()
 
 	IPCGEditorModule::SetEditorModule(nullptr);
 
+	UnregisterTrackerFactories();
 	UnregisterPCGDataVisualizations();
 	UnregisterSettings();
 	UnregisterDetailsCustomizations();
@@ -176,14 +182,6 @@ void FPCGEditorModule::ShutdownModule()
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.OnLevelEditorCreated().RemoveAll(this);
-
-		if (!IsEngineExitRequested())
-		{
-			if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
-			{
-				FirstLevelEditor->GetEditorModeManager().OnEditorModeIDChanged().RemoveAll(this);
-			}
-		}
 	}
 
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
@@ -191,8 +189,6 @@ void FPCGEditorModule::ShutdownModule()
 
 void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor)
 {
-	RegisterOnEditorModeChange();
-
 	if (GEditor)
 	{
 		// Factory should be auto-discovered by UEditorEngine::InitEditor
@@ -219,17 +215,6 @@ bool FPCGEditorModule::ShouldDisableCPUThrottling()
 	}
 
 	return false;
-}
-
-void FPCGEditorModule::OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering)
-{
-	if (EditorModeID == FBuiltinEditorModes::EM_Landscape && !bIsEntering)
-	{
-		if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
-		{
-			PCGSubsystem->NotifyLandscapeEditModeExited();
-		}
-	}
 }
 
 void FPCGEditorModule::OnPreExit()
@@ -313,16 +298,6 @@ void FPCGEditorModule::SetPermissionMode(EPCGEditorPermissionMode InPermissionMo
 
 	PermissionMode = InPermissionMode;
 	PermissionModeChangedEvent.Broadcast(PermissionMode);
-}
-
-void FPCGEditorModule::RegisterOnEditorModeChange()
-{
-	// Have a callback that catches changes in the Editor modes, to catch when we exit the landscape edit mode.
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
-	{
-		FirstLevelEditor->GetEditorModeManager().OnEditorModeIDChanged().AddRaw(this, &FPCGEditorModule::OnEditorModeIDChanged);
-	}
 }
 
 void FPCGEditorModule::RegisterDetailsCustomizations()
@@ -873,6 +848,26 @@ void FPCGEditorModule::RegisterPCGDataVisualizations()
 void FPCGEditorModule::UnregisterPCGDataVisualizations()
 {
 	FPCGModule::GetMutablePCGDataVisualizationRegistry().InternalRegistry.Empty();
+}
+
+void FPCGEditorModule::RegisterTrackerFactories()
+{
+	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+	TrackingRegistry.RegisterTrackerFactory(FPCGActorTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGActorTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGLandscapeTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGLandscapeTracker::MakeInstance));
+	TrackingRegistry.RegisterTrackerFactory(FPCGMiscTracker::GetName(), FPCGCreateTrackerInstance::CreateStatic(&FPCGMiscTracker::MakeInstance));
+
+	TrackingRegistry.RegisterHandlerFactory(FPCGComponentChangeHandler::GetName(), FPCGCreateHandlerInstance::CreateStatic(&FPCGComponentChangeHandler::MakeInstance));
+}
+
+void FPCGEditorModule::UnregisterTrackerFactories()
+{
+	FPCGChangeTrackingRegistry& TrackingRegistry = FPCGModule::GetMutableChangeTrackingRegistry();
+	TrackingRegistry.UnregisterTrackerFactory(FPCGActorTracker::GetName());
+	TrackingRegistry.UnregisterTrackerFactory(FPCGLandscapeTracker::GetName());
+	TrackingRegistry.UnregisterTrackerFactory(FPCGMiscTracker::GetName());
+
+	TrackingRegistry.UnregisterHandlerFactory(FPCGComponentChangeHandler::GetName());
 }
 
 void FPCGEditorModule::RegisterPinColorAndIcons()

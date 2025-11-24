@@ -483,8 +483,15 @@ public:
 #endif
 
 #if WITH_EDITOR
-	UE_API FPCGSelectionKeyToSettingsMap GetTrackedActorKeysToSettings() const;
-	UE_API void GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const;
+	UE_API FPCGSelectionKeyToSettingsMap GetTrackedSelectionKeysToSettings() const;
+	UE_API void GetTrackedSelectionKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const;
+	UE_API bool UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExistingKeys, FPCGSelectionKeyToSettingsMap& InOutUpdatedKeys, TArray<FPCGSelectionKey>* OptionalChangedKeys) const;
+
+	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
+	FPCGSelectionKeyToSettingsMap GetTrackedActorKeysToSettings() const { return GetTrackedSelectionKeysToSettings(); }
+
+	UE_DEPRECATED(5.8, "Use GetTrackedSelectionKeysToSettings instead")
+	void GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const { GetTrackedSelectionKeysToSettings(OutKeysToSettings, OutVisitedGraphs); }
 #endif
 
 	/** Size of grid on which this node should be executed. Nodes execute at the minimum of all input grid sizes. */

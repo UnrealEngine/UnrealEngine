@@ -166,7 +166,7 @@ void UPCGBaseSubgraphSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMa
 {
 	if (UPCGGraph* Subgraph = GetSubgraph())
 	{
-		Subgraph->GetTrackedActorKeysToSettings(OutKeysToSettings, VisitedGraphs);
+		Subgraph->GetTrackedSelectionKeysToSettings(OutKeysToSettings, VisitedGraphs);
 	}
 }
 
@@ -751,7 +751,7 @@ bool FPCGSubgraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPCGGraph* Graph = Settings->SubgraphOverride->GetGraph())
 			{
-				InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedActorKeysToSettings());
+				InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedSelectionKeysToSettings());
 			}
 		}
 #endif // WITH_EDITOR

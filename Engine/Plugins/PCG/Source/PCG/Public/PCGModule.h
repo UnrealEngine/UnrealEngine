@@ -4,6 +4,7 @@
 
 #include "PCGDataVisualizationRegistry.h"
 #include "PCGGraphExecutionRegistry.h"
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
 #include "Data/Registry/PCGDataViewRegistry.h"
 #include "Data/Registry/PCGGetDataFunctionRegistry.h"
@@ -66,6 +67,9 @@ public:
 #if WITH_EDITOR
 	static const FPCGObjectHashFactory& GetConstObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
 	static FPCGObjectHashFactory& GetMutableObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
+
+	static const FPCGChangeTrackingRegistry& GetConstChangeTrackingRegistry() { return GetPCGModuleChecked().ChangeTrackingRegistry; }
+	static FPCGChangeTrackingRegistry& GetMutableChangeTrackingRegistry() { return GetPCGModuleChecked().ChangeTrackingRegistry; }
 #endif
 
 	PCG_API static bool IsPCGModuleLoaded();
@@ -91,6 +95,7 @@ private:
 	FPCGDataViewRegistry DataViewRegistry;
 
 #if WITH_EDITOR
+	FPCGChangeTrackingRegistry ChangeTrackingRegistry;
 	FPCGObjectHashFactory ObjectHashFactory;
 #endif
 

@@ -9,6 +9,7 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGNode.h"
 #include "PCGSettings.h"
+#include "ChangeTracking/PCGChangeTracker.h"
 #include "Data/PCGToolData.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGGridDescriptor.h"
@@ -443,6 +444,7 @@ public:
 	/** Did the given node produce one or more data items in the given stack during the last execution. */
 	UE_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
+	UE_DEPRECATED(5.8, "No longer supported")
 	UE_API bool IsObjectTracked(const UObject* InObject, bool& bOutIsCulled) const;
 
 	/** Know if we need to force a generation, in case of BP added to the world in editor */
@@ -552,6 +554,9 @@ public:
 	static UE_API UPCGData* CreateActorPCGData(AActor* Actor, const UPCGComponent* Component, bool bParseActor = true);
 
 #if WITH_EDITOR
+
+	UE_DEPRECATED(all, "Do not use")
+	UE_API bool ShouldTrackLandscape() const;
 
 	UE_DEPRECATED(5.6, "Use FPCGGraphExecutionInspection::IsInspecting() instead")
 	UE_API bool IsInspecting() const;
@@ -708,8 +713,6 @@ private:
 	/** Compare the temp map to the stored map for dynamic tracking and register/unregister accordingly. If it is a local component, it will push the info to the original. */
 	UE_API void UpdateDynamicTracking();
 
-	UE_API bool ShouldTrackLandscape() const;
-
 	UE_API void MarkResourcesAsTransientOnLoad();
 	UE_API bool DeletePreviewResources();
 
@@ -792,17 +795,7 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	FPCGSelectionKeyToSettingsMap StaticallyTrackedKeysToSettings;
-
-	// Temporary storage for dynamic tracking that will be filled during component execution.
-	FPCGSelectionKeyToSettingsMap CurrentExecutionDynamicTracking;
-	// Temporary storage for dynamic tracking that will keep all settings that could have dynamic tracking, in order to detect changes.
-	TSet<const UPCGSettings*> CurrentExecutionDynamicTrackingSettings;
-	mutable FTransactionallySafeCriticalSection CurrentExecutionDynamicTrackingLock;
-
-	// Need to keep a reference to all tracked settings to still react to changes after a map load (since the component won't have been executed).
-	// Serialization will be done in the Serialize function
-	FPCGSelectionKeyToSettingsMap DynamicallyTrackedKeysToSettings;
+	FPCGChangeTracker ChangeTracker;
 #endif
 
 #if WITH_EDITOR

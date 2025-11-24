@@ -62,6 +62,9 @@ public:
 
 	virtual void RegisterDynamicTracking(const UPCGSettings* InSettings, const TArrayView<TPair<FPCGSelectionKey, bool>>& InDynamicKeysAndCulling) override;
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) override;
+	virtual TArray<FPCGSelectionKey> GatherTrackingKeys() const override;
+	virtual bool IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const override;
+	virtual void ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const override;
 	
 	virtual bool IsRefreshInProgress() const override;
 	virtual FPCGDynamicTrackingPriority GetDynamicTrackingPriority() const override;

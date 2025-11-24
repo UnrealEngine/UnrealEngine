@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGGraphExecutionLogging.h"
+#include "Utils/PCGGraphExecutionLogging.h"
 
 #include "PCGCommon.h"
 #include "PCGComponent.h"

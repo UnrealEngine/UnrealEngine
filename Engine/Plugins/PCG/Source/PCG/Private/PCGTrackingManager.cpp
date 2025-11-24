@@ -15,24 +15,18 @@
 #include "Utils/PCGGraphExecutionLogging.h"
 
 #include "Landscape.h"
-#include "LandscapeSubsystem.h"
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #include "Algo/AnyOf.h"
 #include "Algo/ForEach.h"
-#include "Engine/DataTable.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
-#include "PackedLevelActor/PackedLevelActor.h"
-#include "LevelInstance/LevelInstanceEditorInstanceActor.h"
-#include "LevelInstance/LevelInstanceInterface.h"
-#include "LevelInstance/LevelInstanceEditorPivotInterface.h"
-#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Materials/MaterialInterface.h"
 
 #if WITH_EDITOR
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
 #include "Grid/PCGPartitionActorDesc.h"
 #include "UObject/PackageReload.h"
 #include "WorldPartition/WorldPartition.h"
@@ -47,36 +41,6 @@ namespace PCGTrackingManager
 		TEXT("pcg.DisableObjectDependenciesTracking"),
 		false,
 		TEXT("If depencencies are being unstable, disable the tracking, allowing people to continue working while we investigate."));
-
-	static TAutoConsoleVariable<bool> CVarDisableDelayedActorRegistering(
-		TEXT("pcg.DisableDelayedActorRegistering"),
-		false,
-		TEXT("If delayed actor registering when their components aren't registered yet is introducing bad behavior, disables it, allowing people to continue working while we investigate."));
-
-	static TAutoConsoleVariable<bool> CVarLandscapeDisableRefreshTracking(
-		TEXT("pcg.LandscapeDisableRefreshTracking"),
-		false,
-		TEXT("Completely disable landscape refresh when it changes."));
-
-	static TAutoConsoleVariable<bool> CVarLandscapeDisableRefreshTrackingInLandscapeEditingMode(
-		TEXT("pcg.LandscapeDisableRefreshTrackingInLandscapeEditingMode"),
-		false,
-		TEXT("Disable landscape refresh when it changes in landscape editing mode."));
-
-	static TAutoConsoleVariable<int> CVarLandscapeRefreshTimeDelay(
-		TEXT("pcg.LandscapeRefreshTimeDelayMS"),
-		1000,
-		TEXT("Time in MS between a landscape change and PCG refresh. Set it to 0 or negative value to disable the delay."));
-
-	static TAutoConsoleVariable<int> CVarActorModifiedPreviousDataCleanupDelayMS(
-		TEXT("pcg.ActorModifiedPreviousDataCleanupDelayMS"),
-		10000,
-		TEXT("Time in MS between a cached previous data from modified actor and the time we remove it from our cache."));
-
-	static TAutoConsoleVariable<int> CVarActorModifiedPreviousDataCheckDelayMS(
-		TEXT("pcg.ActorModifiedPreviousDataCheckDelayMS"),
-		1000,
-		TEXT("Delay in MS between cleanup checks on previous data from modified actors."));
 
 	static TAutoConsoleVariable<bool> CVarDisablePCGDataInterdependencyOptimization(
 		TEXT("pcg.DisablePCGDataInterdependencyOptimization"),
@@ -123,68 +87,6 @@ namespace PCGTrackingManager
 			return true;
 		}
 	}
-
-#if WITH_EDITOR
-	bool ShouldIgnoreActor(AActor* InActor)
-	{
-		if(!InActor)
-		{
-			return true;
-		}
-				
-		return InActor->bIsEditorPreviewActor || InActor->IsA<ALevelInstanceEditorInstanceActor>() || InActor->IsA<APCGWorldActor>() || InActor->Implements<ULevelInstanceEditorPivotInterface>();
-	}
-
-	void PropagateToLevelInstanceActors(ILevelInstanceInterface* InLevelInstance, TFunctionRef<bool(AActor* LevelActor)> InFunc)
-	{
-		if (InLevelInstance)
-		{
-			if (const ULevelInstanceSubsystem* LevelInstanceSubsystem = InLevelInstance->GetLevelInstanceSubsystem())
-			{
-				LevelInstanceSubsystem->ForEachActorInLevelInstance(InLevelInstance, [InFunc](AActor* LevelActor)
-				{
-					if (!ShouldIgnoreActor(LevelActor))
-					{
-						return InFunc(LevelActor);
-					}
-					return true;
-				});
-			}
-		}
-	}
-	
-	void PropagateToLevelInstanceActors(AActor* InActor, TFunctionRef<bool(AActor* LevelActor)> InFunc)
-	{
-		PropagateToLevelInstanceActors(Cast<ILevelInstanceInterface>(InActor), InFunc);
-	}
-		
-	bool ShouldDiscardLandscapeRefresh(const ALandscapeProxy* InLandscape, bool& bIsInEditingMode, bool bIsExitingEditingMode)
-	{
-		bIsInEditingMode = false;
-		// If it is not a landscape, we should refresh.
-		if (!InLandscape)
-		{
-			return false;
-		}
-
-		// If refresh is globably disabled, never refresh
-		if (PCGTrackingManager::CVarLandscapeDisableRefreshTracking.GetValueOnAnyThread())
-		{
-			return true;
-		}
-
-		// If refresh is not disabled in editing, always refresh
-		if (!PCGTrackingManager::CVarLandscapeDisableRefreshTrackingInLandscapeEditingMode.GetValueOnAnyThread())
-		{
-			return false;
-		}
-
-		// Refresh only if we are not editing.
-		const ALandscape* Landscape = InLandscape->GetLandscapeActor();
-		bIsInEditingMode = Landscape && Landscape->HasLandscapeEdMode() && !bIsExitingEditingMode;
-		return bIsInEditingMode;
-	}
-#endif
 }
 
 FPCGTrackingManager::FPCGTrackingManager(UPCGSubsystem* InPCGSubsystem)
@@ -204,6 +106,9 @@ void FPCGTrackingManager::Initialize()
 #if WITH_EDITOR
 	BuildPartitionActorRecords();
 	RegisterDelegates();
+
+	ChangeTrackers = FPCGModule::GetPCGModuleChecked().GetConstChangeTrackingRegistry().CreateChangeTrackers(this);
+	ChangeHandlers = FPCGModule::GetPCGModuleChecked().GetConstChangeTrackingRegistry().CreateChangeHandlers(this);
 #endif // WITH_EDITOR
 }
 
@@ -211,6 +116,9 @@ void FPCGTrackingManager::Deinitialize()
 {
 #if WITH_EDITOR
 	UnregisterDelegates();
+
+	ChangeTrackers.Empty();
+	ChangeHandlers.Empty();
 #endif
 }
 
@@ -230,36 +138,9 @@ void FPCGTrackingManager::Tick()
 	Algo::ForEach(ComponentsToRegister, [this](UPCGComponent* Component) { RegisterOrUpdateExecutionSource(Component, Component->bGenerated, /*bForce=*/true); });
 	Algo::ForEach(ComponentsToUnregister, [this](UPCGComponent* Component) { UnregisterExecutionSource(Component, /*bForce=*/true); });
 
-	ProcessDelayedEvents();
-
-	const double CurrentTime = FApp::GetCurrentTime();
-
-	if (!DelayedModifiedLandscapes.IsEmpty() && LastLandscapeDirtyTime > 0.0 && ((CurrentTime - LastLandscapeDirtyTime) * 1000.0) > PCGTrackingManager::CVarLandscapeRefreshTimeDelay.GetValueOnAnyThread())
+	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
 	{
-		LastLandscapeDirtyTime = -1.0;
-		for (TObjectKey<ALandscapeProxy> Landscape : DelayedModifiedLandscapes)
-		{
-			ApplyLandscapeChanges(Landscape.ResolveObjectPtr());
-		}
-
-		DelayedModifiedLandscapes.Empty();
-	}
-
-	// Cleaning up previous data gathered by the OnObjectModified function but not consumed.
-	if (LastPreviousActorDataCleanup < 0.0 || ((CurrentTime - LastPreviousActorDataCleanup) * 1000) > PCGTrackingManager::CVarActorModifiedPreviousDataCheckDelayMS.GetValueOnAnyThread())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::Tick::PreviousActorDataCleanupCheck);
-
-		LastPreviousActorDataCleanup = CurrentTime;
-		TArray<TObjectKey<AActor>> Keys;
-		ActorToPreviousDataMap.GetKeys(Keys);
-		for (const TObjectKey<AActor>& Key : Keys)
-		{
-			if (((CurrentTime - ActorToPreviousDataMap[Key].Get<2>()) * 1000) > PCGTrackingManager::CVarActorModifiedPreviousDataCleanupDelayMS.GetValueOnAnyThread())
-			{
-				ActorToPreviousDataMap.Remove(Key);
-			}
-		}
+		ChangeTracker->Tick();
 	}
 
 	if (PCGTrackingManager::CVarDisablePCGDataInterdependencyOptimization.GetValueOnAnyThread() && !ExecutionSourcesToDependencyMap.IsEmpty())
@@ -1120,10 +1001,10 @@ void FPCGTrackingManager::RegisterTracking(IPCGGraphExecutionSource* InExecution
 	// Components owner needs to be always tracked
 	AlwaysTrackedKeysToExecutionSourcesMap.FindOrAdd(FPCGSelectionKey(EPCGActorFilter::Self)).Add(InExecutionSource);
 
-	UpdateTracking(InExecutionSource, /*bInShouldDirtyActors=*/ false);
+	UpdateTracking(InExecutionSource);
 }
 
-void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, bool bInShouldDirtyActors, const TArray<FPCGSelectionKey>* ChangedKeys)
+void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGSelectionKey>* ChangedKeys)
 {
 	if (!PCGTrackingManager::IsValidOriginalExecutionSource(InExecutionSource))
 	{
@@ -1133,18 +1014,11 @@ void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSo
 	UWorld* World = GetWorld();
 	check(World);
 
-	// @todo_pcg: support execution source
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
-	if (!PCGComponent)
-	{
-		return;
-	}
-
 	// If no keys are provided, update all tracking keys.
 	TArray<FPCGSelectionKey> AllKeys;
 	if (ChangedKeys == nullptr)
 	{
-		AllKeys = PCGComponent->GatherTrackingKeys();
+		AllKeys = InExecutionSource->GetExecutionState().GatherTrackingKeys();
 		ChangedKeys = &AllKeys;
 	}
 
@@ -1152,10 +1026,10 @@ void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSo
 
 	auto RemoveFromMap = [InExecutionSource](TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, const FPCGSelectionKey& InKey)
 	{
-		if (TSet<IPCGGraphExecutionSource*>* Components = InMap.Find(InKey))
+		if (TSet<IPCGGraphExecutionSource*>* ExecutionSources = InMap.Find(InKey))
 		{
-			Components->Remove(InExecutionSource);
-			if (Components->IsEmpty())
+			ExecutionSources->Remove(InExecutionSource);
+			if (ExecutionSources->IsEmpty())
 			{
 				InMap.Remove(InKey);
 			}
@@ -1166,7 +1040,7 @@ void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSo
 	{
 		// bShouldBeCulled is modified in IsKeyTrackedAndCulled
 		bool bShouldBeCulled = false;
-		if (!PCGComponent->IsKeyTrackedAndCulled(Key, bShouldBeCulled))
+		if (!InExecutionSource->GetExecutionState().IsKeyTrackedAndCulled(Key, bShouldBeCulled))
 		{
 			// Untrack
 			RemoveFromMap(CulledTrackedKeysToExecutionSourcesMap, Key);
@@ -1175,12 +1049,12 @@ void FPCGTrackingManager::UpdateTracking(IPCGGraphExecutionSource* InExecutionSo
 		else if (bShouldBeCulled)
 		{
 			RemoveFromMap(AlwaysTrackedKeysToExecutionSourcesMap, Key);
-			CulledTrackedKeysToExecutionSourcesMap.FindOrAdd(Key).Add(PCGComponent);
+			CulledTrackedKeysToExecutionSourcesMap.FindOrAdd(Key).Add(InExecutionSource);
 		}
 		else
 		{
 			RemoveFromMap(CulledTrackedKeysToExecutionSourcesMap, Key);
-			AlwaysTrackedKeysToExecutionSourcesMap.FindOrAdd(Key).Add(PCGComponent);
+			AlwaysTrackedKeysToExecutionSourcesMap.FindOrAdd(Key).Add(InExecutionSource);
 		}
 	}
 }
@@ -1287,19 +1161,23 @@ bool FPCGTrackingManager::IsKeyTracked(const FPCGSelectionKey& InKey) const
 	return CulledTrackedKeysToExecutionSourcesMap.Contains(InKey) || AlwaysTrackedKeysToExecutionSourcesMap.Contains(InKey);
 }
 
-bool FPCGTrackingManager::IsActorTracked(const AActor* InActor) const
+void FPCGTrackingManager::ForEachTrackedKey(TFunctionRef<bool(const FPCGSelectionKey&, const TSet<IPCGGraphExecutionSource*>&)> InCallback) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::IsActorTracked);
-
-	TSet<FName> EmptySet;
-
-	const FPCGSelectionKey ActorKey = FPCGSelectionKey::CreateFromObjectPtr(InActor);
-	auto Matching = [&ActorKey, &EmptySet](const TPair<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& It) -> bool
+	for (const auto& KeyValuePair : CulledTrackedKeysToExecutionSourcesMap)
 	{
-		return It.Key.IsMatching(ActorKey, EmptySet, It.Value, nullptr);
-	};
+		if (!InCallback(KeyValuePair.Key, KeyValuePair.Value))
+		{
+			return;
+		}
+	}
 
-	return Algo::AnyOf(CulledTrackedKeysToExecutionSourcesMap, Matching) || Algo::AnyOf(AlwaysTrackedKeysToExecutionSourcesMap, Matching);
+	for (const auto& KeyValuePair : AlwaysTrackedKeysToExecutionSourcesMap)
+	{
+		if (!InCallback(KeyValuePair.Key, KeyValuePair.Value))
+		{
+			return;
+		}
+	}
 }
 
 void FPCGTrackingManager::ResetPartitionActorsMap()
@@ -1308,40 +1186,53 @@ void FPCGTrackingManager::ResetPartitionActorsMap()
 	PartitionActorsMap.Empty();
 }
 
+bool FPCGTrackingManager::RemoveExecutionSourceDependency(const IPCGGraphExecutionSource* InOriginatingExecutionSource, const IPCGGraphExecutionSource* InDependentExecutionSource)
+{
+	const UObject* OriginatingObject = Cast<UObject>(InOriginatingExecutionSource);
+	const UObject* DependentObject = Cast<UObject>(InDependentExecutionSource);
+	if (OriginatingObject && DependentObject)
+	{
+		if (TArray<FObjectKey>* Dependencies = ExecutionSourcesToDependencyMap.Find(DependentObject))
+		{
+			Dependencies->RemoveSwap(OriginatingObject);
+			if (Dependencies->IsEmpty())
+			{
+				ExecutionSourcesToDependencyMap.Remove(DependentObject);
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+bool FPCGTrackingManager::IsTracking() const
+{
+	if (IsRunningCommandlet())
+	{
+		return false;
+	}
+
+	return !CulledTrackedKeysToExecutionSourcesMap.IsEmpty() || !AlwaysTrackedKeysToExecutionSourcesMap.IsEmpty();
+}
+
 void FPCGTrackingManager::RegisterDelegates()
 {
-	GEngine->OnLevelActorAdded().AddRaw(this, &FPCGTrackingManager::OnActorAdded);
-	GEngine->OnLevelActorDeleted().AddRaw(this, &FPCGTrackingManager::OnActorDeleted);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FPCGTrackingManager::OnObjectPropertyChanged);
-	FCoreUObjectDelegates::OnObjectModified.AddRaw(this, &FPCGTrackingManager::OnObjectModified);
-	FCoreUObjectDelegates::OnObjectPreSave.AddRaw(this, &FPCGTrackingManager::OnObjectSaved);
 	FCoreUObjectDelegates::OnPackageReloaded.AddRaw(this, &FPCGTrackingManager::OnPackageReloaded);
 
 	UWorld* World = GetWorld();
 	check(World);
 
-	// Listen to added/removed ActorDescs to keep track of unloaded Partiton Actors
+	// @todo_pcg: move this out when partitioning gets abstracted
 	if (UWorldPartition* WorldPartition = World->GetWorldPartition())
 	{
 		WorldPartition->OnActorDescInstanceAddedEvent.AddRaw(this, &FPCGTrackingManager::OnActorDescInstanceAdded);
 		WorldPartition->OnActorDescInstanceRemovedEvent.AddRaw(this, &FPCGTrackingManager::OnActorDescInstanceRemoved);
-	}
-
-	if (World->PersistentLevel)
-	{
-		World->PersistentLevel->OnLoadedActorAddedToLevelEvent.AddRaw(this, &FPCGTrackingManager::OnActorLoaded);
-		World->PersistentLevel->OnLoadedActorRemovedFromLevelEvent.AddRaw(this, &FPCGTrackingManager::OnActorUnloaded);
-
-		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(World))
-		{
-			LevelInstanceSubsystem->OnLevelInstancesUpdated().AddRaw(this, &FPCGTrackingManager::OnLevelInstancesUpdated);
-			LevelInstanceSubsystem->OnLevelInstanceEditCancelled().AddRaw(this, &FPCGTrackingManager::OnLevelInstanceEditCancelled);
-		}
-	}
-
-	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-	{
-		LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().AddRaw(this, &FPCGTrackingManager::OnLandscapeChanged);
 	}
 }
 
@@ -1351,7 +1242,6 @@ void FPCGTrackingManager::UnregisterDelegates()
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectPreSave.RemoveAll(this);
 	FCoreUObjectDelegates::OnPackageReloaded.RemoveAll(this);
 
 	UWorld* World = GetWorld();
@@ -1362,123 +1252,6 @@ void FPCGTrackingManager::UnregisterDelegates()
 		WorldPartition->OnActorDescInstanceAddedEvent.RemoveAll(this);
 		WorldPartition->OnActorDescInstanceRemovedEvent.RemoveAll(this);
 	}
-
-	if (World->PersistentLevel)
-	{
-		World->PersistentLevel->OnLoadedActorAddedToLevelEvent.RemoveAll(this);
-		World->PersistentLevel->OnLoadedActorRemovedFromLevelEvent.RemoveAll(this);
-
-		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = UWorld::GetSubsystem<ULevelInstanceSubsystem>(World))
-		{
-			LevelInstanceSubsystem->OnLevelInstancesUpdated().RemoveAll(this);
-			LevelInstanceSubsystem->OnLevelInstanceEditCancelled().RemoveAll(this);
-		}
-	}
-
-	if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-	{
-		LandscapeSubsystem->OnLandscapeProxyComponentDataChanged().RemoveAll(this);
-	}
-}
-
-bool FPCGTrackingManager::ShouldDelayActor(AActor* InActor) const
-{
-	const bool bDisableDelayedActorRegistering = PCGTrackingManager::CVarDisableDelayedActorRegistering.GetValueOnAnyThread();
-	if (!InActor->HasActorRegisteredAllComponents() && !bDisableDelayedActorRegistering)
-	{
-		return true;
-	}
-
-	bool bShouldDelay = false;
-
-	// Check that whole Level Instance hierarchy is loaded
-	if (ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(InActor))
-	{
-		// If Level Instance isn't loaded yet it should be delayed
-		if (!LevelInstance->IsLoaded() && !InActor->IsA<APackedLevelActor>())
-		{
-			return true;
-		}
-			
-		PCGTrackingManager::PropagateToLevelInstanceActors(LevelInstance, [this, &bShouldDelay](AActor* InChildActor)
-		{
-			if(ShouldDelayActor(InChildActor))
-			{
-				bShouldDelay = true;
-				return false;
-			}
-			return true;
-		});
-	}
-
-	return bShouldDelay;
-}
-
-void FPCGTrackingManager::ProcessDelayedEvents()
-{
-	// Safeguard, we can't add delayed actors if the subsystem is not initialized
-	if (!PCGSubsystem->IsInitialized() || DelayedChangedActors.IsEmpty())
-	{
-		return;
-	}
-			
-	auto LocalDelayedChangedActors = MoveTemp(DelayedChangedActors);
-
-	for (const auto& ActorToObject : LocalDelayedChangedActors)
-	{
-		AActor* Actor = ActorToObject.Key.ResolveObjectPtr();
-		UObject* Object = ActorToObject.Value.Get<0>().ResolveObjectPtr();
-		const EChangedObjectReason Reason = ActorToObject.Value.Get<1>();
-		
-		if (!Actor)
-		{
-			continue;
-		}
-
-		OnActorChanged_Internal(Actor, Object, Reason);
-	}
-}
-
-void FPCGTrackingManager::OnLevelInstancesUpdated(const TArray<ILevelInstanceInterface*>& InLevelInstances)
-{
-	for(ILevelInstanceInterface* LevelInstance : InLevelInstances)
-	{
-		OnActorAdded(Cast<AActor>(LevelInstance));
-	}
-}
-
-void FPCGTrackingManager::OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance, bool bInHasDiscardedChanges)
-{
-	if (bInHasDiscardedChanges)
-	{
-		OnActorAdded(Cast<AActor>(InLevelInstance));
-	}
-}
-
-void FPCGTrackingManager::OnActorLoaded(AActor& InActor)
-{
-	// We have to make sure to not create a infinite loop
-	if (PCGTrackingManager::ShouldIgnoreActor(&InActor) || InActor.GetWorld() != GetWorld())
-	{
-		return;
-	}
-
-	// Loaded actors should not dirty.
-	OnActorAdded_Internal(&InActor, /*bShouldDirty=*/ false);
-}
-
-void FPCGTrackingManager::OnActorAdded(AActor* InActor)
-{
-	// We have to make sure to not create a infinite loop
-	if (PCGTrackingManager::ShouldIgnoreActor(InActor) || InActor->GetWorld() != GetWorld())
-	{
-		return;
-	}
-			
-	// Implementation note: We delay adding because OnActorAdded fires before an actor's properties are set,
-	// so the actor is not ready for processing until the next tick.
-	// Only dirty if we aren't currently inside a loading path
-	OnActorAdded_Internal(InActor, /*bShouldDirty=*/ !UE::GetIsEditorLoadingPackage());
 }
 
 void FPCGTrackingManager::OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
@@ -1602,197 +1375,25 @@ void FPCGTrackingManager::BuildPartitionActorRecords()
 	}
 }
 
-void FPCGTrackingManager::OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason)
-{
-	check(!DelayedChangedActors.Contains(InActor));
-
-	// Process actors recursively
-	auto OnActorChanged = [this, InOriginatingChangeObject, InChangeReason](AActor* InActor, auto&& OnActorChangedRecursive) -> void
-	{
-		if (InActor)
-		{
-			FActorPreviousData* PreviousData = ActorToPreviousDataMap.Find(InActor);
-			OnObjectChanged(InActor, InChangeReason, PreviousData, InOriginatingChangeObject);
-			if (PreviousData)
-			{
-				ActorToPreviousDataMap.Remove(InActor);
-			}
-		}
-		
-		PCGTrackingManager::PropagateToLevelInstanceActors(InActor, [this, OnActorChangedRecursive](AActor* LevelActor)
-		{
-			OnActorChangedRecursive(LevelActor, OnActorChangedRecursive);
-			return true;
-		});
-	};
-
-	OnActorChanged(InActor, OnActorChanged);
-}
-
-void FPCGTrackingManager::OnActorAdded_Internal(AActor* InActor, bool bShouldDirty)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnActorAdded);
-	check(!PCGTrackingManager::ShouldIgnoreActor(InActor) && InActor->GetWorld() == GetWorld());
-
-
-	if (!bShouldDirty || DelayedChangedActors.Contains(InActor))
-	{
-		// Nothing to do
-		return;
-	}
-
-	// We delay adding because OnActorAdded fires before an actor's properties are set,
-	// so the actor is not ready for processing until the next tick.
-	DelayedChangedActors.Emplace(InActor, {nullptr, EChangedObjectReason::ActorAdded});
-}
-
-void FPCGTrackingManager::OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason)
-{
-	// Currently delayed, return
-	if (DelayedChangedActors.Contains(InActor))
-	{
-		return;
-	}
-
-	// Should still be delayed, add to delayed actors, return
-	if (ShouldDelayActor(InActor))
-	{
-		DelayedChangedActors.Emplace(InActor, {InOriginatingChangeObject, InChangeReason});
-		return;
-	}
-	
-	// Call Recursive method
-	OnActorChanged_Recursive(InActor, InOriginatingChangeObject, InChangeReason);
-}
-
-void FPCGTrackingManager::OnActorUnloaded(AActor& InActor)
-{
-	// Don't dirty on unload (to mirror the behavior in load)
-	OnActorDeleted_Internal(&InActor, /*bShouldDirty=*/false);
-}
-
-void FPCGTrackingManager::OnActorDeleted(AActor* InActor)
-{
-	if (PCGTrackingManager::ShouldIgnoreActor(InActor) || InActor->GetWorld() != GetWorld())
-	{
-		return;
-	}
-
-	// Only dirty if we aren't currently inside a loading path
-	OnActorDeleted_Internal(InActor, /*bShouldDirty=*/ !UE::GetIsEditorLoadingPackage());
-}
-
-void FPCGTrackingManager::OnActorDeleted_Internal(AActor* InActor, bool bShouldDirty)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTrackingManager::OnActorDeleted_Internal);
-	check(InActor && InActor->GetWorld() == GetWorld());
-
-	if (!bShouldDirty)
-	{
-		// Nothing to do
-		return;
-	}
-
-#if WITH_EDITOR
-	PCGTrackingManager::PropagateToLevelInstanceActors(InActor, [this, bShouldDirty](AActor* LevelActor)
-	{
-		OnActorDeleted_Internal(LevelActor, bShouldDirty);
-		return true;
-	});
-#endif // WITH_EDITOR
-
-	// Notify all components that the actor has changed (was removed), but the Refresh will only happen AFTER the actor was actually removed from the world (because of delayed refresh).
-	OnObjectChanged(InActor, EChangedObjectReason::ActorDeleted, /*InPreviousData=*/nullptr, /*InOriginatingObject=*/nullptr);
-}
-
-void FPCGTrackingManager::OnObjectModified(UObject* InObject)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectModified);
-
-	// Nothing to do if we track nothing
-	if (CulledTrackedKeysToExecutionSourcesMap.IsEmpty() && AlwaysTrackedKeysToExecutionSourcesMap.IsEmpty())
-	{
-		return;
-	}
-
-	AActor* Actor = Cast<AActor>(InObject);
-
-	// Otherwise, if it's an actor component, track it as well
-	if (!Actor)
-	{
-		if (UActorComponent* ActorComponent = Cast<UActorComponent>(InObject))
-		{
-			Actor = ActorComponent->GetOwner();
-		}
-	}
-
-	if (!Actor || (Actor->GetWorld() != GetWorld()))
-	{
-		return;
-	}
-
-#if WITH_EDITOR
-	if (PCGTrackingManager::ShouldIgnoreActor(Actor))
-	{
-		return;
-	}
-#endif
-
-	auto StorePreviousData = [this](AActor* InActor, auto&& RecursiveCall) -> void
-	{
-		if (!ActorToPreviousDataMap.Contains(InActor))
-		{
-			if (IsActorTracked(InActor))
-			{
-				FActorPreviousData& PreviousData = ActorToPreviousDataMap.Add(InActor);
-				PreviousData.Get<0>() = PCGHelpers::GetActorBounds(InActor, /*bIgnorePCGCreatedComponents=*/false);
-				PreviousData.Get<1>() = TSet<FName>(InActor->Tags);
-				PreviousData.Get<2>() = FApp::GetCurrentTime();
-			}
-
-			// Also propagate the pre-change to all child actors if it is within a level instance.
-			PCGTrackingManager::PropagateToLevelInstanceActors(InActor, [this, RecursiveCall](AActor* LevelActor)
-			{
-				RecursiveCall(LevelActor, RecursiveCall);
-				return true;
-			});
-		}
-	};
-
-	StorePreviousData(Actor, StorePreviousData);
-}
-
-void FPCGTrackingManager::OnObjectSaved(UObject* InObject, FObjectPreSaveContext InObjectSaveContext)
-{
-	// Nothing to do if we track nothing
-	if (!InObject || (CulledTrackedKeysToExecutionSourcesMap.IsEmpty() && AlwaysTrackedKeysToExecutionSourcesMap.IsEmpty()))
-	{
-		return;
-	}
-
-	// Only trigger a refresh on save for limited data classes.
-	// At this point in time, We only track data tables and PCG data assets because in most cases we probably will catch other changes with OnObjectPropertyChanged.
-	// This is especially important to make sure we don't trigger refresh multiple times (less a problem for PCG assets, but a big problem for data tables).
-	if (!InObjectSaveContext.IsProceduralSave() && (InObject->IsA<UDataTable>() || InObject->IsA<UPCGDataAsset>() || InObject->IsA<UStaticMesh>()))
-	{
-		FPropertyChangedEvent Event{ nullptr };
-		OnObjectChanged(InObject, EChangedObjectReason::ObjectSaved, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
-	}
-}
-
 void FPCGTrackingManager::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectPropertyChanged);
 
 	// Nothing to do if we track nothing
-	if (CulledTrackedKeysToExecutionSourcesMap.IsEmpty() && AlwaysTrackedKeysToExecutionSourcesMap.IsEmpty())
+	if (!IsTracking())
 	{
 		return;
 	}
 
-	const bool bValueNotInteractive = (InEvent.ChangeType != EPropertyChangeType::Interactive);
-	// Special exception for actor tags, as we can't track otherwise an actor "losing" a tag
-	const bool bActorTagChange = (InEvent.Property && InEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(AActor, Tags));
+	// Check if the event is handled by one of our trackers
+	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
+	{
+		if (ChangeTracker->OnObjectPropertyChanged(InObject, InEvent))
+		{
+			return;
+		}
+	}
+
 	// Another special exception for texture/mesh compilation. If the InEvent is empty and the object is a texture/mesh, we ignore it.
 	const bool bEventIsEmpty = (InEvent.Property == nullptr) && (InEvent.ChangeType == EPropertyChangeType::Unspecified);
 	const bool bIsTextureCompilationResult = bEventIsEmpty && InObject && InObject->IsA<UTexture>()
@@ -1802,79 +1403,25 @@ void FPCGTrackingManager::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 	const bool bIsStaticMeshCompilationResult = bEventIsEmpty && InObject && InObject->IsA<UStaticMesh>()
 		&& FStaticMeshCompilingManager::Get().GetNumRemainingMeshes() > 0;
 
-	// First check if it is an actor
-	AActor* Actor = Cast<AActor>(InObject);
-
-	// Otherwise, if it's an actor component, track it as well
-	if (!Actor)
-	{
-		if (UActorComponent* ActorComponent = Cast<UActorComponent>(InObject))
-		{
-			Actor = ActorComponent->GetOwner();
-		}
-	}
-
-	if (Actor && Actor->GetWorld() != GetWorld())
+	if (bIsTextureCompilationResult || bIsStaticMeshCompilationResult)
 	{
 		return;
 	}
 
-	if (Actor && PCGTrackingManager::ShouldIgnoreActor(Actor))
-	{
-		return;
-	}
-
-	const bool bNoOperation = (!bValueNotInteractive && !bActorTagChange)
-		|| bIsTextureCompilationResult
-		|| bIsStaticMeshCompilationResult
-		|| (Actor && (DelayedChangedActors.Contains(Actor)));
-
-	if (bNoOperation)
-	{
-		// Don't remove it as it will be needed when the delay will be called.
-		if (Actor && !(DelayedChangedActors.Contains(Actor)))
-		{
-			auto RemoveAll = [this](AActor* InActor, auto&& RecursiveCall) -> void
-			{
-				ActorToPreviousDataMap.Remove(InActor);
-				PCGTrackingManager::PropagateToLevelInstanceActors(InActor, [this, RecursiveCall](AActor* LevelActor)
-				{
-					RecursiveCall(LevelActor, RecursiveCall);
-					return true;
-				});
-			};
-
-			RemoveAll(Actor, RemoveAll);
-		}
-		
-		return;
-	}
-
-	if (Actor)
-	{
-		OnActorChanged_Internal(Actor, /*InOriginatingChangeObject=*/ InObject, EChangedObjectReason::ActorChanged);
-	}
-	else
-	{
-		OnObjectChanged(InObject, EChangedObjectReason::ObjectChanged, /*InPreviousData=*/nullptr, /*InOriginatingChangeObject=*/ InObject);
-	}
+	OnObjectChanged(InObject, PCGTrackingManager::ObjectChanged, /*InOriginatingChangeObject=*/ InObject);
 }
 
-void FPCGTrackingManager::OnObjectChanged(UObject* InObject, const EChangedObjectReason InChangeReason, const FActorPreviousData* InPreviousData, const UObject* InOriginatingChangeObject)
+void FPCGTrackingManager::OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged);
 
-	// Discard everything related to self for actor added/delete and changes coming from a PCG Component.
-	const bool bNoRefreshOwner = InChangeReason == EChangedObjectReason::ActorAdded
-		|| InChangeReason == EChangedObjectReason::ActorDeleted
-		|| InChangeReason == EChangedObjectReason::PCGComponentGenerated;
-
 	// Nothing to do if we track nothing or there is no object.
-	if (!InObject || (CulledTrackedKeysToExecutionSourcesMap.IsEmpty() && AlwaysTrackedKeysToExecutionSourcesMap.IsEmpty()))
+	if (!InObject || !IsTracking())
 	{
 		return;
 	}
 
+	// @todo_pcg: excluded classes should be done through handler/tracker api
 	// Don't react to what the PCG Component is already reacting to.
 	static const TArray<const UClass*> ExcludedClasses =
 	{
@@ -1886,40 +1433,37 @@ void FPCGTrackingManager::OnObjectChanged(UObject* InObject, const EChangedObjec
 		return;
 	}
 
-	const AActor* Actor = Cast<AActor>(InObject);
-
-	ensure(!Actor || Actor->GetWorld() == GetWorld());
-
-	TSet<FName> RemovedTags;
-	if (Actor && InPreviousData && !InPreviousData->Get<1>().IsEmpty())
-	{
-		RemovedTags = InPreviousData->Get<1>().Difference(TSet<FName>(Actor->Tags));
-	}
+	const bool bNoRefreshOwner = InChangeType == PCGTrackingManager::ExecutionSourceGenerated;
 
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InObject);
-	
-	TArray<FBox, TInlineAllocator<2>> Bounds;
-	const FBox ActorBounds = Actor ? PCGHelpers::GetActorBounds(Actor, /*bIgnorePCGCreatedComponents=*/false) : FBox{ EForceInit::ForceInit };
-	Bounds.Add(ActorBounds);
-	// Also provide previous bounds if we do have previous data
-	if (InPreviousData)
+	OnSelectionKeyChanged(SelectionKey, InOriginatingChangeObject, {}, bNoRefreshOwner, {FBox(EForceInit::ForceInit)});
+}
+
+void FPCGTrackingManager::NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject)
+{
+	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
 	{
-		const FBox& PreviousBounds = InPreviousData->Get<0>();
-		if (PreviousBounds.IsValid && !PreviousBounds.Equals(ActorBounds))
+		if (ChangeTracker->OnNotifyObjectChanged(InObject, InChangeType, InOriginatingChangeObject))
 		{
-			Bounds.Add(PreviousBounds);
+			return;
 		}
 	}
 
-	OnSelectionKeyChanged(SelectionKey, InOriginatingChangeObject, RemovedTags, bNoRefreshOwner, Bounds);
+	OnObjectChanged(InObject, InChangeType, InOriginatingChangeObject);
+}
+
+void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey)
+{
+	const UObject* OriginatingObject = InSelectionKey.GetObjectFromPath();
+	check(OriginatingObject);
+
+	OnSelectionKeyChanged(InSelectionKey, OriginatingObject, {}, /*bInNoRefreshOwner=*/false, { FBox(EForceInit::ForceInit) });
 }
 
 void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds)
 {
 	const UObject* ChangedObject = InSelectionKey.GetObjectFromPath();
 	ensure(ChangedObject);
-
-	const AActor* Actor = Cast<AActor>(ChangedObject);
 
 	OnSelectionKeyChanged(InSelectionKey, InOriginatingChangeObject, {}, /*bInNoRefreshOwner=*/false, InBounds);
 }
@@ -1931,20 +1475,21 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 	/** First gather all the execution sources that are tracking this key */
 	TSet<IPCGGraphExecutionSource*> CulledTrackedExecutionSources;
 	TSet<IPCGGraphExecutionSource*> AlwaysTrackedExecutionSources;
-	TArray<FPCGSelectionKey> MatchedKeys;
-	
-	FPCGSelectionKey InOriginatingSelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InOriginatingChangeObject);
-	
-	const UObject* ChangedObject = InSelectionKey.GetObjectFromPath();
-	ensure(ChangedObject);
 
-	auto Gather = [InSelectionKey, InOriginatingSelectionKey, &InRemovedTags, &MatchedKeys](const TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, TSet<IPCGGraphExecutionSource*>& OutSet)
+	FPCGSelectionKey InOriginatingSelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InOriginatingChangeObject);
+		
+	TSharedRef<IPCGChangeHandler::FPCGChangeHandlerChange> Change = MakeShared<IPCGChangeHandler::FPCGChangeHandlerChange>();
+	Change->ChangedObject = InSelectionKey.GetObjectFromPath();
+	Change->OriginatingChangeObject = InOriginatingChangeObject;
+	Change->bInNoRefreshOwner = bInNoRefreshOwner;
+	
+	auto Gather = [InSelectionKey, InOriginatingSelectionKey, &InRemovedTags, &Change](const TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, TSet<IPCGGraphExecutionSource*>& OutSet)
 	{
 		for (const auto& It : InMap)
 		{
 			if (It.Key.IsMatching(InSelectionKey, InRemovedTags, It.Value, &OutSet) || It.Key.IsMatching(InOriginatingSelectionKey, InRemovedTags, It.Value, &OutSet))
 			{
-				MatchedKeys.Add(It.Key);
+				Change->MatchedKeys.Add(It.Key);
 			}
 		}
 	};
@@ -1958,63 +1503,11 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 		return;
 	}
 
-	TArray<const UObject*, TInlineAllocator<2>> ChangedObjects = { ChangedObject };
-	ChangedObjects.AddUnique(InOriginatingChangeObject);
-
-	TOptional<FPCGDynamicTrackingPriority> ChangedObjectDynamicTrackingPriority;
-	// @todo_pcg: Find a better way to get this info as this doesn't work for managed objects that were spawned under a different outer
-	if (AActor* OuterActor = InOriginatingChangeObject ? InOriginatingChangeObject->GetTypedOuter<AActor>() : nullptr)
+	// Prepare Change handlers
+	for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
 	{
-		TArray<UPCGComponent*> OriginatingComponents;
-		OuterActor->GetComponents<UPCGComponent>(OriginatingComponents);
-		for (UPCGComponent* OriginatingComponent : OriginatingComponents)
-		{
-			if (!OriginatingComponent->IsCleaningUp() && OriginatingComponent->IsAnyObjectManagedByResource(ChangedObjects))
-			{
-				ChangedObjectDynamicTrackingPriority = OriginatingComponent->GetExecutionState().GetDynamicTrackingPriority();
-				break;
-			}
-		}
-	}
-
-	// We discard the component if:
-	//   * It is null.
-	//   * It is one of the objects that changed.
-	//   * We should not refresh the owner and its owner is one of the objects that changed.
-	//   * The objects that changed are managed by it (safe-guard, would probably induce an infinite loop).
-	//   * The objects that changed are managed by a lower tracking priority component. (lower tracking priority value means higher priority)
-	//   * One of the objects that changed is ignored by its original component.
-	auto ShouldDiscardComponent = [&ChangedObjects, &ChangedObjectDynamicTrackingPriority, bInNoRefreshOwner](const UPCGComponent* InComponent)
-	{
-		if (!InComponent
-			|| ChangedObjects.Contains(InComponent)
-			|| (bInNoRefreshOwner && ChangedObjects.Contains(InComponent->GetOwner()))
-			|| InComponent->IsCleaningUp()
-			|| InComponent->IsAnyObjectManagedByResource(ChangedObjects)
-			|| (ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() < ChangedObjectDynamicTrackingPriority.GetValue()))
-		{
-			return true;
-		}
-
-		const UObject* ObjectIgnored = nullptr;
-		const UPCGComponent* OriginalComponent = InComponent->GetConstOriginalComponent();
-		EPCGIgnoreChangeOriginReason Reason;
-
-		if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringAnyChangeOrigins(ChangedObjects, ObjectIgnored, Reason))
-		{
-			PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(ObjectIgnored, InComponent, Reason);
-			return true;
-		}
-
-		return false;
-	};
-
-	TSet<UPCGComponent*> DirtyComponents;
-
-	EPCGComponentDirtyFlag DirtyFlag = EPCGComponentDirtyFlag::Actor;
-	if (ChangedObject->IsA<ALandscapeProxy>())
-	{
-		DirtyFlag = DirtyFlag | EPCGComponentDirtyFlag::Landscape;
+		// Give handler chance to store some information to be used to handle the current change
+		Handler->BeginChangeHandling(Change);
 	}
 
 	{
@@ -2022,30 +1515,9 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 
 		for (IPCGGraphExecutionSource* ExecutionSource : AlwaysTrackedExecutionSources)
 		{
-			UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource);
-			// @todo_pcg: support execution source
-			if (ShouldDiscardComponent(PCGComponent))
+			for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
 			{
-				continue;
-			}
-
-			// Don't mark "Owner changed" if the change originate from a PCG Component. It will be delegated to the ClearCacheForActor.
-			// It is necessary to avoid infine loops when there are multiple PCG components on one actor, and one component was generated.
-			const bool bOwnerChanged = (PCGComponent->GetOwner() == ChangedObject) && (!InOriginatingChangeObject || !InOriginatingChangeObject->IsA<UPCGComponent>());
-			bool bShouldDirty = bOwnerChanged || (PCGComponent->ShouldTrackLandscape() && ChangedObject->IsA<ALandscapeProxy>());
-
-			// Since when we clear the cache for a settings, we clear it all, it's only necessary to do it once on the original component. And we will dirty all the local components (with dirty dispatch)
-			if (!DirtyComponents.Contains(PCGComponent))
-			{
-				// Technically, a key that is always tracked can also be culled tracked, so maybe having an intersection test here to not
-				// dirty components that culled tracked and don't intersect with the component would be more efficient.
-				// In practice, it's mostly relevent for partitioned graphs and we will dirty all the locals anyway.
-				bShouldDirty |= ClearCacheForKeys(MatchedKeys, PCGComponent, /*bIntersect=*/true, InOriginatingChangeObject);
-				if (bShouldDirty)
-				{
-					PCGComponent->DirtyGenerated(DirtyFlag, /*bDispatchToLocalComponents=*/true);
-					DirtyComponents.Add(PCGComponent);
-				}
+				Handler->HandleChange(ExecutionSource);
 			}
 		}
 	}
@@ -2055,78 +1527,35 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 		// Then do an octree find to get all components that intersect with this actor.
 		// If the actor has moved, we also need to find components that intersected with it before
 		// We first do it for non-partitioned, then we do it for partitioned
-		auto UpdateNonPartitioned = [this, &DirtyComponents, ChangedObject, CulledTrackedExecutionSources, &InRemovedTags, DirtyFlag, InOriginatingChangeObject, bInNoRefreshOwner, &MatchedKeys, &ShouldDiscardComponent](const FPCGExecutionSourceRef& ExecutionSourceRef, const FBox& InBounds) -> void
+		auto UpdateNonPartitioned = [this, CulledTrackedExecutionSources, InOriginatingChangeObject](const FPCGExecutionSourceRef& ExecutionSourceRef, const FBox& InBounds) -> void
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged::UpdateNonPartitioned);
 
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSourceRef.ExecutionSource))
+			if (!CulledTrackedExecutionSources.Contains(ExecutionSourceRef.ExecutionSource))
 			{
-				// Don't dirty if the component was already dirtied, not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
-				if (DirtyComponents.Contains(PCGComponent) ||
-					!CulledTrackedExecutionSources.Contains(PCGComponent) ||
-					ShouldDiscardComponent(PCGComponent))
-				{
-					return;
-				}
+				return;
+			}
 
-				bool bShouldDirty = PCGComponent->ShouldTrackLandscape() && ChangedObject->IsA<ALandscapeProxy>();
-				bShouldDirty |= ClearCacheForKeys(MatchedKeys, PCGComponent, /*bIntersect=*/true, InOriginatingChangeObject);
-				if (bShouldDirty)
-				{
-					PCGComponent->DirtyGenerated(DirtyFlag);
-					DirtyComponents.Add(PCGComponent);
-				}
+			for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
+			{
+				Handler->HandleBoundedChange(ExecutionSourceRef.ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
 			}
 		};
 
 		// For partitioned, we first need check if the original component intersect with the bounds, then forward the dirty call only to locals that intersect with the bounds.
 		// Note: CurrentActorBoundsPtr is passed by reference because it will be modified between lambda calls (cf comment above).
-		auto UpdatePartitioned = [this, &DirtyComponents, ChangedObject, CulledTrackedExecutionSources, &InRemovedTags, DirtyFlag, InOriginatingChangeObject, bInNoRefreshOwner, &MatchedKeys, &ShouldDiscardComponent](const FPCGExecutionSourceRef& ExecutionSourceRef, const FBox& InBounds)  -> void
+		auto UpdatePartitioned = [this, CulledTrackedExecutionSources, InOriginatingChangeObject](const FPCGExecutionSourceRef& ExecutionSourceRef, const FBox& InBounds)  -> void
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged::UpdatePartitioned);
 
-			if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSourceRef.ExecutionSource))
+			if (!CulledTrackedExecutionSources.Contains(ExecutionSourceRef.ExecutionSource))
 			{
-				// Don't dirty if the component is not tracked, the origin of the change or its owner is the changed actor and we should not refresh.
-				// We can "re-dirty" it because changes can impact different local components, from the same
-				// original component.
-				if (!CulledTrackedExecutionSources.Contains(PCGComponent) ||
-					ShouldDiscardComponent(PCGComponent))
-				{
-					return;
-				}
+				return;
+			}
 
-				const FBox ComponentBounds = ExecutionSourceRef.Bounds.GetBox();
-				const bool bIntersect = InBounds.Intersect(ComponentBounds);
-				if (!bIntersect)
-				{
-					return;
-				}
-
-				const FBox Overlap = InBounds.Overlap(ComponentBounds);
-				bool bShouldDirty = PCGComponent->ShouldTrackLandscape() && ChangedObject->IsA<ALandscapeProxy>();
-				bShouldDirty |= ClearCacheForKeys(MatchedKeys, PCGComponent, /*bIntersect=*/true, InOriginatingChangeObject);
-				bool bWasDirtied = false;
-
-				// Since when we clear the cache for a settings, we clear it all, it's only necessary to do it once on the original component, then only dirty the local that intersects.
-				if (bShouldDirty)
-				{
-					ForAllIntersectingPartitionActors(Overlap, [ChangedObject, Component = PCGComponent, &bWasDirtied, DirtyFlag, InOriginatingChangeObject](APCGPartitionActor* InPartitionActor) -> void
-						{
-							if (UPCGComponent* LocalComponent = InPartitionActor->GetLocalComponent(Component))
-							{
-								bWasDirtied = true;
-								LocalComponent->DirtyGenerated(DirtyFlag);
-							}
-						});
-				}
-
-				if (bWasDirtied)
-				{
-					// Don't dispatch
-					PCGComponent->DirtyGenerated(DirtyFlag, /*bDispatchToLocalComponents=*/false);
-					DirtyComponents.Add(PCGComponent);
-				}
+			for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
+			{
+				Handler->HandleBoundedChange(ExecutionSourceRef.ExecutionSource, ExecutionSourceRef.Bounds.GetBox(), InBounds);
 			}
 		};
 
@@ -2138,139 +1567,21 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 		}
 	}
 
-	// Finally, dirty all components that always track this actor that are not yet notified.
-
-	// If it is a landscape and we should discard the refresh, early out.
-	bool bIsInEditingMode = false;
-	const ALandscapeProxy* Landscape = Cast<ALandscapeProxy>(ChangedObject);
-	if (PCGTrackingManager::ShouldDiscardLandscapeRefresh(Landscape, bIsInEditingMode, bIsCurrentlyExitingLandscapeEditMode))
+	// Allow trackers to skip refresh
+	bool bSkipRefresh = false;
+	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
 	{
-		// If we are in editing, keep track of all the dirtied landscape to refresh them when we exit.
-		if (bIsInEditingMode)
+		if (ChangeTracker->ShouldSkipRefresh(Change->ChangedObject))
 		{
-			DirtiedLandscapes.AddUnique(Landscape);
-		}
-
-		return;
-	}
-
-	ULevelInstanceSubsystem* LevelInstanceSubsystem = GetWorld()->GetSubsystem<ULevelInstanceSubsystem>();
-	const UPCGComponent* OriginatingComponent = Cast<const UPCGComponent>(InOriginatingChangeObject);
-
-	// And refresh all dirtied components
-	for (UPCGComponent* Component : DirtyComponents)
-	{
-		if (!ensure(Component))
-		{
-			continue;
-		}
-
-		// This part checks if the change originates from a PCG Component. If so, we check the dirty component has no more other PCG dependencies.
-		// In that case we can proceed for the refresh, otherwise early out, this will be woken up by another dependency change.
-		if (OriginatingComponent)
-		{
-			if (TArray<FObjectKey>* Dependencies = ExecutionSourcesToDependencyMap.Find(Component))
-			{
-				Dependencies->RemoveSwap(OriginatingComponent);
-				if (Dependencies->IsEmpty())
-				{
-					ExecutionSourcesToDependencyMap.Remove(Component);
-				}
-				else
-				{
-					continue;
-				}
-			}
-		}
-
-		const bool bOwnerHasChanged = Component->GetOwner() == ChangedObject;
-
-		if ((!bInNoRefreshOwner || !bOwnerHasChanged) && (!Component->bOnlyTrackItself || bOwnerHasChanged))
-		{
-			const AActor* Actor = Cast<AActor>(ChangedObject);
-
-			// When an object changes, we need to make sure that we don't trigger a refresh on PCG components that are "higher" in the
-			// level hierarchy, otherwise we will end up generating in the Level Instance level, which is wrong.
-			// Note that in some instances (e.g. when something happens at the Level Instance level) we need to make sure that the
-			// PCG components higher-up are properly updated, hence the level instance depth
-			if (LevelInstanceSubsystem && Actor)
-			{
-				// Immediate Level Instance Parent (Actor)
-				const ILevelInstanceInterface* ActorLevelInstance = LevelInstanceSubsystem->GetParentLevelInstance(Actor);
-
-				// Immediate Level Instance Parent (PCG Component)
-				const ILevelInstanceInterface* ComponentLevelInstance = LevelInstanceSubsystem->GetParentLevelInstance(Component->GetOwner());
-								
-				// Is the Actor under a Level Instance that is the same or under the Components owning Level Instance
-				bool bActorLevelInstanceInComponentLevelInstanceHierarchy = false;
-
-				// Go up Level Instance hierarchy for Actor and see if we are part of the Component's level instance hierarchy, stop if we find an Editing Level instance as we don't want to impact top level 
-				// Components from an editing level instance
-				if (ComponentLevelInstance)
-				{
-					LevelInstanceSubsystem->ForEachLevelInstanceAncestors(Actor, [ComponentLevelInstance, &bActorLevelInstanceInComponentLevelInstanceHierarchy](const ILevelInstanceInterface* Ancestor)
-					{
-						if (Ancestor == ComponentLevelInstance)
-						{
-							bActorLevelInstanceInComponentLevelInstanceHierarchy = true;
-							return false; // stop iterating
-						}
-
-						return !Ancestor->IsEditing();
-					});
-				}
-				
-				// Actor in same level instance as Component or under the Components Level instance
-				if (bActorLevelInstanceInComponentLevelInstanceHierarchy)
-				{
-					// Allow update if Component is inside Editing level instance or if it is only in preview mode (generates transient data because it is in a non editing Level instance)
-					if (!ComponentLevelInstance->IsEditing() && Component->GetEditingMode() != EPCGEditorDirtyMode::Preview)
-					{
-						continue;
-					}
-				} // Allow update of Component from a Editing Level instance contained actor if the Component being refreshed is in preview mode and not itself in a Level Instance
-				else if (Actor->IsInEditLevelInstanceHierarchy() && (Component->GetEditingMode() != EPCGEditorDirtyMode::Preview || ComponentLevelInstance != nullptr))
-				{
-					continue;
-				}
-				// If ComponentLevelInstance is non-null and Actor Level instance isn't in its hierarchy then skip it
-				else if (ActorLevelInstance && ComponentLevelInstance != nullptr)
-				{
-					continue;
-				}
-			}
-
-			Component->Refresh();
+			bSkipRefresh = true;
+			break;
 		}
 	}
-}
 
-void FPCGTrackingManager::OnLandscapeChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams)
-{
-	if (!InLandscape)
+	for (TUniquePtr<IPCGChangeHandler>& Handler : ChangeHandlers)
 	{
-		return;
+		Handler->EndChangeHandling(bSkipRefresh);
 	}
-
-	if (PCGTrackingManager::CVarLandscapeRefreshTimeDelay.GetValueOnAnyThread() > 0)
-	{
-		LastLandscapeDirtyTime = FApp::GetCurrentTime();
-		DelayedModifiedLandscapes.AddUnique(InLandscape);
-	}
-	else
-	{
-		ApplyLandscapeChanges(InLandscape);
-	}
-}
-
-void FPCGTrackingManager::ApplyLandscapeChanges(ALandscapeProxy* InLandscape)
-{
-	if (!InLandscape)
-	{
-		return;
-	}
-
-	OnObjectChanged(InLandscape, EChangedObjectReason::ActorChanged, /*InPreviousData=*/nullptr, InLandscape);
 }
 
 void FPCGTrackingManager::OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* InExecutionSource)
@@ -2395,23 +1706,16 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 	// @todo_pcg: support execution source
 	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
 	{
-		OnObjectChanged(PCGComponent->GetOwner(), EChangedObjectReason::PCGComponentGenerated, /*InPreviousData=*/nullptr, PCGComponent);
+		OnObjectChanged(PCGComponent->GetOwner(), PCGTrackingManager::ExecutionSourceGenerated, PCGComponent);
 	}
 }
 
-bool FPCGTrackingManager::ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const
+bool FPCGTrackingManager::ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const
 {
 	check(InExecutionSource);
-
-	// @todo_pcg: support execution source
-	const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
-	if (!PCGComponent)
-	{
-		return false;
-	}
-
-	bool bShouldDirty = PCGComponent && PCGComponent->ShouldTrackLandscape() && InOriginatingChange && InOriginatingChange->IsA<ALandscapeProxy>();
 	
+	bool bShouldDirty = false;
+
 	auto ClearCache = [this, InOriginatingChange, bIntersect, &bShouldDirty](const FPCGSelectionKey& Key, const FPCGSettingsAndCulling& SettingsAndCulling)
 	{
 		if (!SettingsAndCulling.Key.IsValid() || (SettingsAndCulling.Value && !bIntersect))
@@ -2419,6 +1723,7 @@ bool FPCGTrackingManager::ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKe
 			return;
 		}
 
+		// todo_pcg: validate if this is needed for all execution source types
 		// Extra care if the change originates from a PCGComponent. Only dirty if we are tracking a PCG component.
 		if (InOriginatingChange && InOriginatingChange->IsA<UPCGComponent>()
 			&& (!Key.OptionalExtraDependency || !Key.OptionalExtraDependency->IsChildOf(UPCGComponent::StaticClass())))
@@ -2433,30 +1738,10 @@ bool FPCGTrackingManager::ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKe
 
 	for (const FPCGSelectionKey& Key : InKeys)
 	{
-		PCGComponent->ApplyToEachSettings(Key, ClearCache);
+		InExecutionSource->GetExecutionState().ForEachSettingTrackingKey(Key, ClearCache);
 	}
 
 	return bShouldDirty;
 }
 
-void FPCGTrackingManager::NotifyLandscapeEditModeExited()
-{
-	bIsCurrentlyExitingLandscapeEditMode = true;
-	// When the landscape edit mode is exited, force the refresh on all modified/dirtied landscapes.
-	for (TObjectKey<ALandscapeProxy> Landscape : DelayedModifiedLandscapes)
-	{
-		DirtiedLandscapes.AddUnique(Landscape);
-	}
-
-	DelayedModifiedLandscapes.Empty();
-
-	for (TObjectKey<ALandscapeProxy> Landscape : DirtiedLandscapes)
-	{
-		ApplyLandscapeChanges(Landscape.ResolveObjectPtr());
-	}
-
-	DirtiedLandscapes.Empty();
-
-	bIsCurrentlyExitingLandscapeEditMode = false;
-}
 #endif // WITH_EDITOR

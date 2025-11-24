@@ -305,7 +305,10 @@ public:
 	PCG_API void DeleteSerializedPartitionActors(bool bOnlyDeleteUnused, bool bOnlyChildren = false);
 
 	/** Update the tracking on a given component. */
-	PCG_API void UpdateComponentTracking(IPCGGraphExecutionSource* InExecutionSource, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
+	PCG_API void UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
+
+	UE_DEPRECATED(5.8, "Use UpdateTracking instead")
+	void UpdateComponentTracking(IPCGGraphExecutionSource* InExecutionSource, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr) { UpdateTracking(InExecutionSource, OptionalChangedKeys); }
 
 	/** Propagates transient state change from an original component to the relevant partition actors */
 	PCG_API void PropagateEditingModeToLocalComponents(UPCGComponent* InOriginalComponent, EPCGEditorDirtyMode EditingMode);
@@ -336,7 +339,8 @@ public:
 	PCG_API void NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
 
 	/** Notify that we exited the Landscape edit mode. */
-	PCG_API void NotifyLandscapeEditModeExited();
+	UE_DEPRECATED(5.8, "No longer used")
+	void NotifyLandscapeEditModeExited() {}
 
 	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
 	

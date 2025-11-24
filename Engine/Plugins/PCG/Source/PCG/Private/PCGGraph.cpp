@@ -1743,18 +1743,18 @@ void UPCGGraph::OnPCGQualityLevelChanged()
 	}
 }
 
-FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedActorKeysToSettings() const
+FPCGSelectionKeyToSettingsMap UPCGGraph::GetTrackedSelectionKeysToSettings() const
 {
 	FPCGSelectionKeyToSettingsMap TagsToSettings;
 	TArray<TObjectPtr<const UPCGGraph>> VisitedGraphs;
 
-	GetTrackedActorKeysToSettings(TagsToSettings, VisitedGraphs);
+	GetTrackedSelectionKeysToSettings(TagsToSettings, VisitedGraphs);
 	return TagsToSettings;
 }
 
-void UPCGGraph::GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& OutTagsToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+void UPCGGraph::GetTrackedSelectionKeysToSettings(FPCGSelectionKeyToSettingsMap& OutTagsToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::GetTrackedActorKeysToSettings);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGGraph::GetTrackedSelectionKeysToSettings);
 	
 	if (OutVisitedGraphs.Contains(this))
 	{
@@ -1787,6 +1787,52 @@ void UPCGGraph::GetTrackedActorKeysToSettings(FPCGSelectionKeyToSettingsMap& Out
 			}
 		}
 	}
+}
+
+bool UPCGGraph::UpdateTrackedSelectionKeys(FPCGSelectionKeyToSettingsMap& InExistingKeys, FPCGSelectionKeyToSettingsMap& InOutUpdatedKeys, TArray<FPCGSelectionKey>* OptionalChangedKeys) const
+{
+	int32 FoundKeys = 0;
+
+	InOutUpdatedKeys.Append(GetTrackedSelectionKeysToSettings());
+
+	// A tag should be culled, if only all the settings that track this tag should cull.
+	// Note that is only impact the fact that we track (or not) this tag.
+	// If a setting is marked as "should cull", it will only be dirtied (at least by default), if the actor with the
+	// given tag intersect with the component.
+	for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : InOutUpdatedKeys)
+	{
+		const FPCGSelectionKey& Key = It.Key;
+
+		// Should cull only if all the settings requires a cull.
+		const bool bShouldCull = PCGSettings::IsKeyCulled(It.Value);
+		const TArray<FPCGSettingsAndCulling>* OldSettingsAndCulling = InExistingKeys.Find(It.Key);
+		const bool OldCulling = OldSettingsAndCulling && PCGSettings::IsKeyCulled(*OldSettingsAndCulling);
+		const bool bNewKeyOrCullChanged = !OldSettingsAndCulling || (OldCulling != bShouldCull);
+
+		InExistingKeys.Remove(Key);
+
+		if (!bNewKeyOrCullChanged)
+		{
+			++FoundKeys;
+		}
+		else if (OptionalChangedKeys)
+		{
+			OptionalChangedKeys->Add(Key);
+		}
+	}
+
+	// At the end, we also have keys that were tracked but no more, so add them at the list of tracked keys
+	if (OptionalChangedKeys)
+	{
+		OptionalChangedKeys->Reserve(OptionalChangedKeys->Num() + InExistingKeys.Num());
+
+		for (const TPair<FPCGSelectionKey, TArray<FPCGSettingsAndCulling>>& It : InExistingKeys)
+		{
+			OptionalChangedKeys->Add(It.Key);
+		}
+	}
+	
+	return InOutUpdatedKeys.Num() != FoundKeys || !InExistingKeys.IsEmpty();
 }
 
 void UPCGGraph::NotifyGraphStructureChanged(EPCGChangeType ChangeType, bool bForce)

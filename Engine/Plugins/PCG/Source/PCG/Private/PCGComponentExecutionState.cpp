@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
 
+#include "LandscapeProxy.h"
 #include "GameFramework/Actor.h"
 
 UPCGData* FPCGComponentExecutionState::GetSelfData() const
@@ -303,6 +304,24 @@ void FPCGComponentExecutionState::RegisterDynamicTracking(const FPCGSelectionKey
 {
 	check(Component);
 	Component->RegisterDynamicTracking(InKeysToSettings);
+}
+
+TArray<FPCGSelectionKey> FPCGComponentExecutionState::GatherTrackingKeys() const
+{
+	check(Component);
+	return Component->GatherTrackingKeys();
+}
+
+bool FPCGComponentExecutionState::IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const
+{
+	check(Component);
+	return Component->IsKeyTrackedAndCulled(Key, bOutIsCulled);
+}
+
+void FPCGComponentExecutionState::ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const
+{
+	check(Component);
+	Component->ApplyToEachSettings(InKey, InCallback);
 }
 
 bool FPCGComponentExecutionState::IsRefreshInProgress() const

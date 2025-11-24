@@ -1797,11 +1797,6 @@ void UPCGSubsystem::NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectio
 	TrackingManager->OnSelectionKeyChanged(InSelectionKey, InOriginatingChangeObject, InChangedBounds);
 }
 
-void UPCGSubsystem::NotifyLandscapeEditModeExited()
-{
-	TrackingManager->NotifyLandscapeEditModeExited();
-}
-
 void UPCGSubsystem::CreateMissingPartitionActors()
 {
 	if (!PCGHelpers::IsRuntimeOrPIE())
@@ -1945,9 +1940,9 @@ void UPCGSubsystem::OnPCGGraphCleaned(IPCGGraphExecutionSource* InExecutionSourc
 	TrackingManager->OnPCGGraphGeneratedOrCleaned(InExecutionSource);
 }
 
-void UPCGSubsystem::UpdateComponentTracking(IPCGGraphExecutionSource* InExecutionSource, bool bShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys)
+void UPCGSubsystem::UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGSelectionKey>* OptionalChangedKeys)
 {
-	TrackingManager->UpdateTracking(InExecutionSource, bShouldDirtyActors, OptionalChangedKeys);
+	TrackingManager->UpdateTracking(InExecutionSource, OptionalChangedKeys);
 }
 
 void UPCGSubsystem::ResetPartitionActorsMap()

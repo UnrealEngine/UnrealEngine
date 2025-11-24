@@ -34,6 +34,14 @@ class FPackageReloadedEvent;
 
 enum class EPackageReloadPhase : uint8;
 
+#if WITH_EDITOR
+namespace PCGTrackingManager
+{
+	static const FPCGTrackingChangeID ObjectChanged(0x8C0A272F, 0xF1854FD0, 0xB821301B, 0x99D38D8D);
+	static const FPCGTrackingChangeID ExecutionSourceGenerated(0xA73B5462, 0x3CB24DB2, 0x9E9CADFE, 0xEE346EB5);
+}
+#endif
+
 /**
 * This class currently serves two purposes:
 * - Keep a mapping between original and local execution sources.
@@ -59,14 +67,29 @@ public:
 	void Tick();
 
 	/** Returns the PCGSubystem's World */
-	UWorld* GetWorld() const;
+	PCG_API UWorld* GetWorld() const;
 
 #if WITH_EDITOR
-	/** Notify that we exited the Landscape edit mode. */
-	void NotifyLandscapeEditModeExited();
+	PCG_API bool IsTracking() const;
+	PCG_API bool IsKeyTracked(const FPCGSelectionKey& InKey) const;
+	PCG_API void ForEachTrackedKey(TFunctionRef<bool(const FPCGSelectionKey&, const TSet<IPCGGraphExecutionSource*>&)> InCallback) const;
+	/** Gather all settings from a given execution source that track the key, and clear the cache for them. Returns true if we should dirty afterwards (aka at least one settings was cleared and/or landscape changed). */
+	PCG_API bool ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const;
+
+	PCG_API void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey);
+	PCG_API void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
+	PCG_API void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, const TSet<FName>& InRemovedTags, bool bInNoRefreshOwner, TArrayView<const FBox> InBounds);
+
+	PCG_API void NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject = nullptr);
 
 	static void BuildPartitionActorRecords(APCGWorldActor* PCGWorldActor, UWorldPartition* WorldPartition, TMap<FPCGGridCellDescriptor, FGuid>& OutPartitionActorRecords, TSet<FGuid>& OutInvalidPartitionActors);
+
+	/** Returns true if originating execution source is null or if dependent execution source has no more dependencies */
+	PCG_API bool RemoveExecutionSourceDependency(const IPCGGraphExecutionSource* InOriginatingExecutionSource, const IPCGGraphExecutionSource* InDependentExecutionSource);
 #endif // WITH_EDITOR
+
+	/** Iterate other all the int coordinates given a box and call a callback. Thread safe */
+	PCG_API void ForAllIntersectingPartitionActors(const FBox& InBounds, TFunctionRef<void(APCGPartitionActor*)> InFunc) const;
 
 	/** Register a new execution source or update it. Returns true if it was added/updated. Thread safe */
 	bool RegisterOrUpdateExecutionSource(IPCGGraphExecutionSource* InExecutionSource, bool bDoPartitionMapping = true);
@@ -103,18 +126,6 @@ public:
 #endif
 private:
 
-	/** Used to track where a change comes from. */
-	enum class EChangedObjectReason
-	{
-		ActorAdded,
-		ActorChanged,
-		ActorDeleted,
-		ObjectChanged,
-		ObjectSaved,
-		PCGComponentGenerated,
-		Undefined
-	};
-
 #if WITH_EDITOR
 	void RegisterDelegates();
 	void UnregisterDelegates();
@@ -123,10 +134,7 @@ private:
 	void ResetPartitionActorsMap();
 
 	void RegisterTracking(IPCGGraphExecutionSource* InExecutionSource);
-	void UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, bool bInShouldDirtyActors, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
-
-	void ProcessDelayedEvents();
-	bool ShouldDelayActor(AActor* InActor) const;
+	void UpdateTracking(IPCGGraphExecutionSource* InExecutionSource, const TArray<FPCGSelectionKey>* OptionalChangedKeys = nullptr);
 #endif
 	bool RegisterOrUpdateExecutionSource(IPCGGraphExecutionSource* InExecutionSource, bool bDoPartitionMapping, bool bForce);
 
@@ -157,9 +165,6 @@ private:
 	/** Gather all the execution sources within some bounds. */
 	TArray<IPCGGraphExecutionSource*> GetAllIntersectingExecutionSources(const FBoxCenterAndExtent& InBounds) const;
 
-	/** Iterate other all the int coordinates given a box and call a callback. Thread safe */
-	void ForAllIntersectingPartitionActors(const FBox& InBounds, TFunctionRef<void(APCGPartitionActor*)> InFunc) const;
-
 	/** Update the current mapping between a PCG component and its PCG Partition actors */
 	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent, bool bInChangeGraphInstances = true);
 
@@ -175,34 +180,11 @@ private:
 	/** Return true if there are any Original or Non-Partitioned execution sources set to GenerateAtRuntime. */
 	bool AnyRuntimeGenExecutionSourcesExist() const;
 
-	// Typedef to store the previous position and previous tags of changed actors.
-	using FActorPreviousData = TTuple<FBox, TSet<FName>, double>;
-
 #if WITH_EDITOR
-	/** Return true if the key is tracked.*/
-	bool IsKeyTracked(const FPCGSelectionKey& InKey) const;
-
-	/** Return true if the actor is tracked.*/
-	bool IsActorTracked(const AActor* InActor) const;
-
 	void OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent);
 	void OnActorDescInstanceAdded(FWorldPartitionActorDescInstance* InActorDescInstance);
 	void OnActorDescInstanceRemoved(FWorldPartitionActorDescInstance* InActorDescInstance);
-	void OnActorAdded(AActor* InActor);
-	void OnActorLoaded(AActor& InActor);
-	void OnActorAdded_Internal(AActor* InActor, bool bShouldDirty);
-	void OnActorChanged_Internal(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason);
-	void OnActorChanged_Recursive(AActor* InActor, UObject* InOriginatingChangeObject, const EChangedObjectReason InChangeReason);
-	void OnActorDeleted(AActor* InActor);
-	void OnActorUnloaded(AActor& InActor);
-	void OnActorDeleted_Internal(AActor* InActor, bool bShouldDirty);
-	void OnLandscapeChanged(ALandscapeProxy* InLandscape, const FLandscapeProxyComponentDataChangedParams& InChangeParams);
-	void OnLevelInstancesUpdated(const TArray<ILevelInstanceInterface*>& InLevelInstances);
-	void OnLevelInstanceEditCancelled(ILevelInstanceInterface* InLevelInstance, bool bInHasDiscardedChanges);
-	void ApplyLandscapeChanges(ALandscapeProxy* InLandscape);
-	void OnObjectModified(UObject* InObject);
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InEvent);
-	void OnObjectSaved(UObject* InObject, FObjectPreSaveContext InObjectSaveContext);
 	void OnPCGGraphStartsGenerating(IPCGGraphExecutionSource* InExecutionSource);
 	void OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource* InExecutionSource);
 	void OnPCGGraphCancelled(IPCGGraphExecutionSource* InExecutionSource);
@@ -216,18 +198,7 @@ private:
 	/** Unregister tracking when a execution source is removed or keys are unregistered */
 	void UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack);
 
-	/** Trigger an update when an object/actor changed.
-	* Can specify previous actor data if it has moved or tags changed to also update components that were at its previous position or tracked previous tags.
-	* Can also specify an optional object, originating the change, to avoid re-dirtying a component if it was the origin.
-	* Another option when an actor is deleted/unload, don't refresh their components.
-	*/
-	void OnObjectChanged(UObject* InObject, const EChangedObjectReason InChangeReason, const FActorPreviousData* InPreviousData = nullptr, const UObject* InOriginatingChangeObject = nullptr);
-
-	void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
-	void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, const TSet<FName>& InRemovedTags, bool bInNoRefreshOwner, TArrayView<const FBox> InBounds);
-
-	/** Gather all settings from a given execution source that track the key, and clear the cache for them. Returns true if we should dirty afterwards (aka at least one settings was cleared and/or landscape changed). */
-	bool ClearCacheForKeys(const TArray<FPCGSelectionKey>& InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const;
+	void OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject = nullptr);
 
 	/** Build initial records for existing partition actors */
 	void BuildPartitionActorRecords();
@@ -256,6 +227,9 @@ private:
 	FPCGExecutionSourceOctreeAndMap NonPartitionedOctree;
 
 #if WITH_EDITOR
+	TArray<TUniquePtr<IPCGChangeTracker>> ChangeTrackers;
+	TArray<TUniquePtr<IPCGChangeHandler>> ChangeHandlers;
+
 	/** Components to be registered/unregistered on the next frame. see RegisterOrUpdatePCGComponent/UnregisterPCGComponent for a better understanding on why it is needed. */
 	mutable PCG::FLock DelayedComponentsRegistrationLock;
 	TSet<UPCGComponent*> DelayedComponentsToUnregister;
@@ -270,27 +244,8 @@ private:
 
 	mutable PCG::FSharedLock TrackedComponentsLock;
 
-	// Keep track of actors that aren't yet ready (or if the subsystem is not yet ready), whether we should dirty them in next tick.
-	TMap<TObjectKey<AActor>, TTuple<TObjectKey<UObject>, EChangedObjectReason>> DelayedChangedActors;
-	
-	/** Transient map of actors and their previous data, it's set in the pre object change to be able to track changes (such as tags or positions) */
-	TMap<TObjectKey<AActor>, FActorPreviousData> ActorToPreviousDataMap;
-
 	/** Transient map that keep track of all execution source that depend on other execution sources component currently generating, to trigger the refresh only once, when all are done. */
 	TMap<FObjectKey, TArray<FObjectKey>> ExecutionSourcesToDependencyMap;
-
-	// Part for the delayed landscape change update
-	double LastLandscapeDirtyTime = -1.0;
-	TArray<TObjectKey<ALandscapeProxy>> DelayedModifiedLandscapes;
-
-	// Keep track of all dirtied landscapes and force a refresh on them when exiting edit mode.
-	TArray<TObjectKey<ALandscapeProxy>> DirtiedLandscapes;
-
-	// Temp boolean to indicate we are currently exiting the landscape edit mode
-	bool bIsCurrentlyExitingLandscapeEditMode = false;
-
-	// Time keeper for cleaning up cached previous actor data
-	double LastPreviousActorDataCleanup = -1.0;
 
 	// Set of existing PCG Partition Actors (for World Partition worlds)
 	TMap<FPCGGridCellDescriptor, FGuid> PartitionActorRecords;

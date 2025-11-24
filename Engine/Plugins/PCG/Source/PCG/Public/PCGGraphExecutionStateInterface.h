@@ -181,9 +181,23 @@ public:
 	/** Register multiple tracking dependencies, so ExecutionState can be updated when they change */
 	virtual void RegisterDynamicTracking(const FPCGSelectionKeyToSettingsMap& InKeysToSettings) = 0;
 
+	/** Returns the tracked keys */
+	virtual TArray<FPCGSelectionKey> GatherTrackingKeys() const { return {}; }
+
+	/** Return true if the key is tracked, and if so, bOutIsCulled will contains if the key is culled or not. */
+	virtual bool IsKeyTrackedAndCulled(const FPCGSelectionKey& Key, bool& bOutIsCulled) const { return false; }
+
+	/** Apply a function to all settings that track a given key. */
+	virtual void ForEachSettingTrackingKey(const FPCGSelectionKey& InKey, const TFunctionRef<void(const FPCGSelectionKey&, const FPCGSettingsAndCulling&)> InCallback) const {}
+
+	/** Add dynamic tracking keys from local source */
+	virtual void AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys) {}
+
+	/** Add current tracking keys from local source */
+	virtual void AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings) {}
+
 	/** Indicates if the current source is waiting for a refresh */
 	virtual bool IsRefreshInProgress() const = 0;
-
 #endif
 
 	/** If this is a local execution source returns the original execution source, otherwise returns self. */

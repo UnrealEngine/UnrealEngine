@@ -65,10 +65,11 @@ protected:
 	void UnregisterPCGDataVisualizations();
 	void RegisterPinColorAndIcons();
 	void UnregisterPinColorAndIcons();
+	void RegisterTrackerFactories();
+	void UnregisterTrackerFactories();
 
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
 	void RegisterOnEditorModeChange();
-	void OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering);
 
 	void OnPreExit();
 

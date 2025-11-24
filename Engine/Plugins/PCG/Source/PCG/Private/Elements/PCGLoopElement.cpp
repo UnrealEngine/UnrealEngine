@@ -201,7 +201,7 @@ bool FPCGLoopElement::ExecuteInternal(FPCGContext* InContext) const
 			{
 				if (const UPCGGraph* Graph = Settings->SubgraphOverride->GetGraph())
 				{
-					InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedActorKeysToSettings());
+					InContext->ExecutionSource->GetExecutionState().RegisterDynamicTracking(Graph->GetTrackedSelectionKeysToSettings());
 				}
 			}
 #endif // WITH_EDITOR
