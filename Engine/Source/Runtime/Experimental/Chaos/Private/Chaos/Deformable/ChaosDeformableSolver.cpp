@@ -183,7 +183,7 @@ namespace Chaos::Softs
 			AllTetAlphaJArray.Reset(new TArray<FSolverReal>());
 			AllCorotatedCodEMeshArray.Reset(new TArray<FSolverReal>());
 			AllSkinEMeshArray.Reset(new TArray<FSolverReal>());
-			GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
+			GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
 			GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicSpringConstraints(GDeformableXPBDWeakConstraintParams));
 			GSSphereRepulsionConstraints.Reset(new FGaussSeidelParticleSphereRepulsionConstraints(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
 			GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), {}, {}));
@@ -2041,7 +2041,7 @@ namespace Chaos::Softs
 		MuscleIndexOffset.Empty();
 		AllUnconstrainedSurfaceElementsCorotatedCod.Reset(new TArray<Chaos::TVec3<int32>>());
 		AllUnconstrainedSurfaceElementsSkin.Reset(new TArray<Chaos::TVec3<int32>>());
-		GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
+		GSWeakConstraints.Reset(new FGaussSeidelSpringConstraints({}, {}, {}, {}, {}, {}, {}, GDeformableXPBDWeakConstraintParams));
 		GSDynamicWeakConstraints.Reset(new FGaussSeidelDynamicSpringConstraints(GDeformableXPBDWeakConstraintParams));
 		GSSphereRepulsionConstraints.Reset(new FGaussSeidelParticleSphereRepulsionConstraints(Property.SphereRepulsionRadius, Property.SphereRepulsionStiffness, Evolution->Particles(), GDeformableXPBDWeakConstraintParams));
 		GSVolumeConstraints.Reset(new FGaussSeidelUnilateralVolumeConstraints(Evolution->Particles(), {}, {}));

@@ -31,7 +31,7 @@ namespace Chaos::Softs
 		typedef typename FGaussSeidelSpringConstraints::FGaussSeidelConstraintHandle GSConstraintHandle;
 
 		FGaussSeidelDynamicSpringConstraints(const FDeformableXPBDWeightedSpringConstraintParams& InParams)
-		: Base({}, {}, {}, {}, {}, InParams)
+			: Base({}, {}, {}, {}, {}, {}, {}, InParams)
 		{
 			ConstraintsData.AddArray(&Handles);
 		}
