@@ -62,7 +62,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 {
 	unsigned Orderer = 0;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnAbort([&]
@@ -106,7 +106,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 
 TEST_CASE("Abort.TransactionInOnCommit")
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::OnCommit([&]
 		{
@@ -586,7 +586,7 @@ TEST_CASE("Abort.PushOnAbortHandler_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value](){ Value = 77; });
@@ -631,7 +631,7 @@ TEST_CASE("Abort.PushOnAbortHandler_WithPop_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]() { Value = 77; });
@@ -647,7 +647,7 @@ TEST_CASE("Abort.PushOnAbortHandler_WithPopAll_NoAbort")
 {
 	int Value = 55;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		Value = 66;
 		AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value](){ Value = 77; });
@@ -819,7 +819,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 				});
 
 				// Make a child transaction.
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]()
 					{
@@ -871,7 +871,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 				AutoRTFM::OnAbort([&Value] { REQUIRE(40 == Value); Value += 1; });
 
 				// Make a child transaction.
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value]()
 					{
@@ -899,7 +899,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			int Value = 99;
 
 			AutoRTFM::ETransactionResult Result = AutoRTFM::ETransactionResult::Committed;
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				AutoRTFM::OnCommit([&Value] { REQUIRE(37 == Value); Value += 1; });
 
@@ -932,7 +932,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); });
+				AutoRTFM::Testing::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); });
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -970,7 +970,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&] { AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); }); });
+				AutoRTFM::Testing::Commit([&] { AutoRTFM::Testing::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); }); });
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -984,7 +984,7 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
-				AutoRTFM::Commit([&]
+				AutoRTFM::Testing::Commit([&]
 				{
 					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 13; });
 					AutoRTFM::PopAllOnAbortHandlers(&SAbortKey);
@@ -1025,7 +1025,7 @@ TEST_CASE("Abort.OnAbortTiming")
 	bool bOnPreAbortRan = false;
 	bool bOnAbortRan = false;
 	int Memory = 666;
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnPreAbort([&]
@@ -1230,7 +1230,7 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 			AutoRTFM::OnAbort([&] { REQUIRE(14 == Orderer++); });
 
 			// This commits which will add the on abort handlers to the parent scope.
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				AutoRTFM::OnAbort([&] { REQUIRE(13 == Orderer++); });
 				AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(12 == Orderer++); });

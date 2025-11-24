@@ -272,22 +272,6 @@ UE_AUTORTFM_CRITICAL_INLINE ETransactionResult TransactThenOpen(const FunctorTyp
 	return Result;
 }
 
-// Run the callback in a transaction like Transact, but abort program
-// execution if the result is anything other than autortfm_committed.
-// Useful for testing.
-template<typename FunctorType>
-UE_AUTORTFM_CRITICAL_INLINE void Commit(AUTORTFM_IMPLICIT_ENABLE const FunctorType& Functor)
-{
-#if UE_AUTORTFM_ENABLED
-	static constexpr autortfm_mode FunctorAutoRTFMMode = CallMode<FunctorType>;
-	static_assert(FunctorAutoRTFMMode == autortfm_mode_enable, "AutoRTFM mode of functor passed to AutoRTFM::Commit() is not autortfm_mode_enable");
-#endif
-	autortfm_commit(
-		&AutoRTFMFunctorInvoker<FunctorType>,
-		AutoRTFMLookupInstrumentedFunctorInvoker<FunctorType>(Functor),
-		const_cast<void*>(static_cast<const void*>(&Functor)));
-}
-
 // Ends a transaction while in the closed, discarding all effects.
 // Sends control to the end of the transaction immediately.
 UE_AUTORTFM_CRITICAL_INLINE void AbortTransaction()

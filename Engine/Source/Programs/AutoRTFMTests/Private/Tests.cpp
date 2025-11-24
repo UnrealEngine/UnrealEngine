@@ -31,7 +31,7 @@ TEST_CASE("Tests.WriteInt")
 
 TEST_CASE("Tests.UE_LOG")
 {
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		UE_LOG(LogAutoRTFMTests, Display, TEXT("Testing this works!"));
 	});
@@ -336,7 +336,7 @@ TEST_CASE("Tests.RetryNonNested")
 
 	unsigned Count = 0;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		AutoRTFM::Open([&]
 		{
@@ -468,7 +468,7 @@ TEST_CASE("Tests.__local_stdio_printf_options")
 	unsigned __int64* NonTransactional = __local_stdio_printf_options();
 	unsigned __int64* Transactional = nullptr;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Transactional = __local_stdio_printf_options();
 		});
@@ -481,7 +481,7 @@ TEST_CASE("Tests.__local_stdio_scanf_options")
 	unsigned __int64* NonTransactional = __local_stdio_scanf_options();
 	unsigned __int64* Transactional = nullptr;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Transactional = __local_stdio_scanf_options();
 		});

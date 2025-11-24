@@ -496,12 +496,6 @@ AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*Uninst
 	return TransactThenOpenImpl(UninstrumentedWork, Arg, ReturnAddress);
 }
 
-AUTORTFM_INTERNAL void RTFM_autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
-{
-	autortfm_result Result = autortfm_transact(UninstrumentedWork, InstrumentedWork, Arg);
-	AUTORTFM_FATAL_IF(Result != autortfm_committed, "Unexpected transaction result: %u", Result);
-}
-
 AUTORTFM_INTERNAL void RTFM_autortfm_abort()
 {
 	FContext* Context = FContext::Get();
@@ -868,17 +862,6 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 	}
 
 	return TransactThenOpenImpl(UninstrumentedWork, Arg, __builtin_return_address(0));
-}
-
-extern "C" void autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
-{
-	if (autortfm_is_closed())
-	{
-		return RTFM_autortfm_commit(UninstrumentedWork, InstrumentedWork, Arg);
-	}
-
-    autortfm_result Result = autortfm_transact(UninstrumentedWork, InstrumentedWork, Arg);
-	AUTORTFM_FATAL_IF(Result != autortfm_committed, "Unexpected transaction result: %u", Result);
 }
 
 extern "C" void autortfm_abort() noexcept

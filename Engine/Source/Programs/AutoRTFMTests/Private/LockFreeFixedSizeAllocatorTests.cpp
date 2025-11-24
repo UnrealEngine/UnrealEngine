@@ -226,7 +226,7 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 		ALockFreeFixedSizeAllocator Allocator;
 		IntegerType NumFree = 0;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			NumFree = Allocator.GetNumFree();
 		});
@@ -236,7 +236,7 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 		void* const Blob = Allocator.Allocate();
 		Allocator.Free(Blob);
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			NumFree = Allocator.GetNumFree();
 		});
@@ -249,7 +249,7 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 		ALockFreeFixedSizeAllocator Allocator;
 		IntegerType NumUsed = 0;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			NumUsed = Allocator.GetNumUsed();
 		});
@@ -258,7 +258,7 @@ TEMPLATE_TEST_CASE("LockFreeFixedSizeAllocator", "", FThreadSafeCounter, FThread
 
 		void* const Blob = Allocator.Allocate();
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			NumUsed = Allocator.GetNumUsed();
 		});

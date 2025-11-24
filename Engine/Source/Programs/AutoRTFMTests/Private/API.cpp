@@ -14,7 +14,7 @@ TEST_CASE("API.autortfm_is_transactional")
     bool bInTransaction = false;
     bool bInOpenNest = false;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         bInTransaction = autortfm_is_transactional();
 
@@ -37,7 +37,7 @@ TEST_CASE("API.autortfm_is_closed")
     bool bInOpenNest = true;
     bool bInClosedNestInOpenNest = false;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         bInTransaction = autortfm_is_closed();
 
@@ -63,7 +63,7 @@ TEST_CASE("API.autortfm_abort_transaction")
     bool bInNest = false;
     bool bAfterNest = false;
     
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         bBeforeNest = true;
 
@@ -129,7 +129,7 @@ TEST_CASE("API.autortfm_register_open_to_closed_functions")
 
     int I = -42;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         I = NoAutoRTFM::DoSomethingC(I);
     });
@@ -144,7 +144,7 @@ TEST_CASE("API.autortfm_on_commit")
     bool bInnerTransactionWithAbort = false;
     bool bInnerOpenNest = false;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         autortfm_on_commit([](void* const Arg)
         {
@@ -157,7 +157,7 @@ TEST_CASE("API.autortfm_on_commit")
             AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Commit([&]
+        AutoRTFM::Testing::Commit([&]
         {
             autortfm_on_commit([](void* const Arg)
             {
@@ -245,7 +245,7 @@ TEST_CASE("API.autortfm_on_abort")
             AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Commit([&]
+        AutoRTFM::Testing::Commit([&]
         {
             autortfm_on_abort([](void* const Arg)
             {
@@ -304,7 +304,7 @@ TEST_CASE("API.autortfm_did_allocate")
     unsigned BumpAllocator[Size];
     unsigned NextBump = 0;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnAbort([&]
@@ -673,7 +673,7 @@ TEST_CASE("API.Commit")
 {
     int Answer = 6 * 9;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         Answer = 42;
     });
@@ -687,7 +687,7 @@ TEST_CASE("API.Abort")
     bool bInNest = false;
     bool bAfterNest = false;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
         bBeforeNest = true;
 
@@ -819,7 +819,7 @@ TEST_CASE("API.OnCommit")
             AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Commit([&]
+        AutoRTFM::Testing::Commit([&]
         {
             AutoRTFM::OnCommit([&]
             {
@@ -1084,7 +1084,7 @@ TEST_CASE("API.OnAbort")
 			AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Commit([&]
+        AutoRTFM::Testing::Commit([&]
         {
             AutoRTFM::OnAbort([&]
             {
@@ -1172,7 +1172,7 @@ TEST_CASE("API.OnPreAbort")
 			AutoRTFM::AbortTransaction();
         }
 
-        AutoRTFM::Commit([&]
+        AutoRTFM::Testing::Commit([&]
         {
             AutoRTFM::OnPreAbort([&]
             {
@@ -1335,7 +1335,7 @@ TEST_CASE("API.DidAllocate")
     unsigned BumpAllocator[Size];
     unsigned NextBump = 0;
 
-    AutoRTFM::Commit([&]
+    AutoRTFM::Testing::Commit([&]
     {
 		// If we are retrying transactions, need to reset the test state.
 		AutoRTFM::OnAbort([&]
@@ -1374,7 +1374,7 @@ TEST_CASE("API.IsOnCurrentTransactionStack")
 		delete OnHeapNotInTransaction;
 	}
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		int OnStackInTransaction = 3;
 		REQUIRE(AutoRTFM::IsOnCurrentTransactionStack(&OnStackInTransaction));
@@ -1383,7 +1383,7 @@ TEST_CASE("API.IsOnCurrentTransactionStack")
 		REQUIRE(!AutoRTFM::IsOnCurrentTransactionStack(OnHeapInTransaction));
 		delete OnHeapInTransaction;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			// `OnStackInTransaction` is no longer in the innermost scope.
 			REQUIRE(!AutoRTFM::IsOnCurrentTransactionStack(&OnStackInTransaction));

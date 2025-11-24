@@ -77,7 +77,7 @@ void CheckWCharFunction(FUNCTION&& Function, wchar_t WChar)
 		int Got = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Got = Function(WChar); });
+		AutoRTFM::Testing::Commit([&] { Got = Function(WChar); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(Expect == Got);
@@ -120,7 +120,7 @@ void CheckStringToNumberFunction(RESULT Function(const CHAR*, CHAR**, ADDITIONAL
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				GotValue = Function(String, &GotEndPtr, AdditionalArgs...);
 			});
@@ -149,7 +149,7 @@ void CheckStringToNumberFunction(RESULT Function(const CHAR*, CHAR**, ADDITIONAL
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { GotValue = Function(String, nullptr, AdditionalArgs...); });
+			AutoRTFM::Testing::Commit([&] { GotValue = Function(String, nullptr, AdditionalArgs...); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE(ExpectValue == GotValue);
@@ -233,7 +233,7 @@ TEST_CASE("CString.memcpy")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { memcpy(To, From, 6); });
+			AutoRTFM::Testing::Commit([&] { memcpy(To, From, 6); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Kittie says woof" == std::string_view(To));
@@ -262,7 +262,7 @@ TEST_CASE("CString.memcpy")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Fn(To, From, 6); });
+			AutoRTFM::Testing::Commit([&] { Fn(To, From, 6); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Kittie says woof" == std::string_view(To));
@@ -293,7 +293,7 @@ TEST_CASE("CString.memmove")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { memmove(To + 7, To, 5); });
+			AutoRTFM::Testing::Commit([&] { memmove(To + 7, To, 5); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Hello, Hello!" == std::string_view(To));
@@ -322,7 +322,7 @@ TEST_CASE("CString.memmove")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Fn(To + 7, To, 5); });
+			AutoRTFM::Testing::Commit([&] { Fn(To + 7, To, 5); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Hello, Hello!" == std::string_view(To));
@@ -353,7 +353,7 @@ TEST_CASE("CString.memset")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { memset(To + 7, 'X', 5); });
+			AutoRTFM::Testing::Commit([&] { memset(To + 7, 'X', 5); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Hello, XXXXX!" == std::string_view(To));
@@ -382,7 +382,7 @@ TEST_CASE("CString.memset")
 		SECTION("With Commit")
 		{
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Fn(To + 7, 'X', 5); });
+			AutoRTFM::Testing::Commit([&] { Fn(To + 7, 'X', 5); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE("Hello, XXXXX!" == std::string_view(To));
@@ -415,7 +415,7 @@ TEST_CASE("CString.strcpy")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { strcpy(To, From); });
+		AutoRTFM::Testing::Commit([&] { strcpy(To, From); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE("Kittie says meow" == std::string_view(To));
@@ -448,7 +448,7 @@ TEST_CASE("CString.strncpy")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { strncpy(To, From, 6); });
+		AutoRTFM::Testing::Commit([&] { strncpy(To, From, 6); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE("Kittie says woof" == std::string_view(To));
@@ -481,7 +481,7 @@ TEST_CASE("CString.strcat")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { strcat(To, ", world!"); });
+		AutoRTFM::Testing::Commit([&] { strcat(To, ", world!"); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE("Hello, world!" == std::string_view(To));
@@ -514,7 +514,7 @@ TEST_CASE("CString.strncat")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { strncat(To, ", world! Not this!", 8); });
+		AutoRTFM::Testing::Commit([&] { strncat(To, ", world! Not this!", 8); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE("Hello, world!" == std::string_view(To));
@@ -549,7 +549,7 @@ TEST_CASE("CString.memcmp")
 		int Compare = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Compare = memcmp(A, "That", 4); });
+		AutoRTFM::Testing::Commit([&] { Compare = memcmp(A, "That", 4); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(0 < Compare);
@@ -581,7 +581,7 @@ TEST_CASE("CString.strcmp")
 		int Compare = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Compare = strcmp(A, "That"); });
+		AutoRTFM::Testing::Commit([&] { Compare = strcmp(A, "That"); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(0 < Compare);
@@ -613,7 +613,7 @@ TEST_CASE("CString.strncmp")
 		int Compare = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Compare = strncmp(A, "That", 3); });
+		AutoRTFM::Testing::Commit([&] { Compare = strncmp(A, "That", 3); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(0 < Compare);
@@ -645,7 +645,7 @@ TEST_CASE("CString.strchr")
 		const char* Value = nullptr;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Value = strchr(A, 'i'); });
+		AutoRTFM::Testing::Commit([&] { Value = strchr(A, 'i'); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE((A + 2) == Value);
@@ -677,7 +677,7 @@ TEST_CASE("CString.strrchr")
 		const char* Value = nullptr;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Value = strrchr(A, 'i'); });
+		AutoRTFM::Testing::Commit([&] { Value = strrchr(A, 'i'); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE((A + 5) == Value);
@@ -709,7 +709,7 @@ TEST_CASE("CString.strstr")
 		const char* Value = nullptr;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Value = strstr(A, "is"); });
+		AutoRTFM::Testing::Commit([&] { Value = strstr(A, "is"); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE((A + 2) == Value);
@@ -741,7 +741,7 @@ TEST_CASE("CString.strlen")
 		size_t Value = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Value = strlen(A); });
+		AutoRTFM::Testing::Commit([&] { Value = strlen(A); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(4 == Value);
@@ -773,7 +773,7 @@ TEST_CASE("CString.wcscpy")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { wcscpy(To, From); });
+		AutoRTFM::Testing::Commit([&] { wcscpy(To, From); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(std::wstring_view(L"Kittie says meow") == std::wstring_view(To));
@@ -806,7 +806,7 @@ TEST_CASE("CString.wcsncpy")
 	SECTION("With Commit")
 	{
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { wcsncpy(To, From, 6); });
+		AutoRTFM::Testing::Commit([&] { wcsncpy(To, From, 6); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(std::wstring_view(L"Kittie says woof") == std::wstring_view(To));
@@ -840,7 +840,7 @@ TEST_CASE("CString.wcsncmp")
 		int Compare = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Compare = wcsncmp(A, L"That", 3); });
+		AutoRTFM::Testing::Commit([&] { Compare = wcsncmp(A, L"That", 3); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(0 < Compare);
@@ -874,7 +874,7 @@ TEST_CASE("CString.wcschr")
 			const wchar_t* Value = nullptr;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Value = wcschr(A, L'i'); });
+			AutoRTFM::Testing::Commit([&] { Value = wcschr(A, L'i'); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE((A + 2) == Value);
@@ -906,7 +906,7 @@ TEST_CASE("CString.wcschr")
 			wchar_t* Value = nullptr;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Value = wcschr(A, L'i'); });
+			AutoRTFM::Testing::Commit([&] { Value = wcschr(A, L'i'); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE((A + 2) == Value);
@@ -941,7 +941,7 @@ TEST_CASE("CString.wcsstr")
 			const wchar_t* Value = nullptr;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Value = wcsstr(A, L"ink"); });
+			AutoRTFM::Testing::Commit([&] { Value = wcsstr(A, L"ink"); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE((A + 2) == Value);
@@ -973,7 +973,7 @@ TEST_CASE("CString.wcsstr")
 			wchar_t* Value = nullptr;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&] { Value = wcsstr(A, L"ink"); });
+			AutoRTFM::Testing::Commit([&] { Value = wcsstr(A, L"ink"); });
 			CLANG_END_DISABLE_OPTIMIZATIONS
 
 			REQUIRE((A + 2) == Value);
@@ -1005,7 +1005,7 @@ TEST_CASE("CString.wcsrchr")
 		const wchar_t* Return = nullptr;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Return = wcsrchr(A, 'h'); });
+		AutoRTFM::Testing::Commit([&] { Return = wcsrchr(A, 'h'); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(nullptr != Return);
@@ -1038,7 +1038,7 @@ TEST_CASE("CString.wcscmp")
 		int Compare = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Compare = wcscmp(A, L"That"); });
+		AutoRTFM::Testing::Commit([&] { Compare = wcscmp(A, L"That"); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(0 < Compare);
@@ -1070,7 +1070,7 @@ TEST_CASE("CString.wcslen")
 		size_t Value = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { Value = wcslen(A); });
+		AutoRTFM::Testing::Commit([&] { Value = wcslen(A); });
 		CLANG_END_DISABLE_OPTIMIZATIONS
 
 		REQUIRE(4 == Value);
@@ -1309,7 +1309,7 @@ TEST_CASE("CString.snprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = snprintf(Buffer, BufferSize, "cat says '%s'!", "meow");
 			});
@@ -1346,7 +1346,7 @@ TEST_CASE("CString.snprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = snprintf(Buffer, 8, "cat says '%s'!", "meow");
 			});
@@ -1382,7 +1382,7 @@ TEST_CASE("CString.snprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = snprintf(nullptr, 0, "cat says '%s'!", "meow");
 			});
@@ -1435,7 +1435,7 @@ TEST_CASE("CString.snprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = snprintf(Buffer, 8, "%%n");
 			});
@@ -1476,7 +1476,7 @@ TEST_CASE("CString.swprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = swprintf(Buffer, BufferSize, L"cat says '%ls'!", L"meow");
 			});
@@ -1513,7 +1513,7 @@ TEST_CASE("CString.swprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = swprintf(Buffer, 8, L"cat says '%ls'!", L"meow");
 			});
@@ -1549,7 +1549,7 @@ TEST_CASE("CString.swprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = swprintf(nullptr, 0, L"cat says '%ls'!", L"meow");
 			});
@@ -1602,7 +1602,7 @@ TEST_CASE("CString.swprintf")
 			int Count = 0;
 
 			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Count = swprintf(Buffer, 8, L"%%n");
 			});
@@ -1637,7 +1637,7 @@ TEST_CASE("CString.printf")
 		int Count = 0;
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			Count = printf("AutoRTFM printf test: %%n\n");
 		});

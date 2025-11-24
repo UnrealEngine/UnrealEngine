@@ -137,7 +137,7 @@ TEST_CASE("Open.FunctionPtrFromAlwaysOpenFunction")
 
 	SECTION("Commit")
 	{
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			Func(&Value);
 			REQUIRE(Value == 42);

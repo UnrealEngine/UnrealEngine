@@ -229,7 +229,7 @@ TEST_CASE("Graph")
 	{
 		FGraph<unsigned> Graph;
 
-		AutoRTFM::Commit([&]() { Graph.AddNode(42); });
+		AutoRTFM::Testing::Commit([&]() { Graph.AddNode(42); });
 
 		auto& Nodes = Graph.GetNodes();
 
@@ -240,7 +240,7 @@ TEST_CASE("Graph")
 	{
 		FGraph<unsigned> Graph;
 
-		AutoRTFM::Commit([&]() { Graph.AddRoot(Graph.AddNode(42)); });
+		AutoRTFM::Testing::Commit([&]() { Graph.AddRoot(Graph.AddNode(42)); });
 
 		auto& Roots = Graph.GetRoots();
 
@@ -269,7 +269,7 @@ TEST_CASE("Graph")
 			unsigned Result;
 			ResetXorshift();
 			FGraph<unsigned> Graph;
-			AutoRTFM::Commit([&]() { Graph = BuildGraph(Total); });
+			AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(Total); });
 			Result = WalkGraph(Graph);
 			CheckResult(Result, Total);
 		}
@@ -278,7 +278,7 @@ TEST_CASE("Graph")
 			unsigned Result;
 			ResetXorshift();
 			FGraph<unsigned> Graph = BuildGraph(Total);
-			AutoRTFM::Commit([&]() { Result = WalkGraph(Graph); });
+			AutoRTFM::Testing::Commit([&]() { Result = WalkGraph(Graph); });
 			CheckResult(Result, Total);
 		}
 
@@ -286,8 +286,8 @@ TEST_CASE("Graph")
 			unsigned Result;
 			ResetXorshift();
 			FGraph<unsigned> Graph;
-			AutoRTFM::Commit([&]() { Graph = BuildGraph(Total); });
-			AutoRTFM::Commit([&]() { Result = WalkGraph(Graph); });
+			AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(Total); });
+			AutoRTFM::Testing::Commit([&]() { Result = WalkGraph(Graph); });
 			CheckResult(Result, Total);
 		}
 
@@ -295,7 +295,7 @@ TEST_CASE("Graph")
 			unsigned Result;
 			ResetXorshift();
 			FGraph<unsigned> Graph;
-			AutoRTFM::Commit([&]() { Graph = BuildGraph(Total); Result = WalkGraph(Graph); });
+			AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(Total); Result = WalkGraph(Graph); });
 			CheckResult(Result, Total);
 		}
 	}
@@ -311,7 +311,7 @@ TEST_CASE("Graph")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph;
-		AutoRTFM::Commit([&]() { Graph = BuildGraph(); });
+		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); });
 		WalkGraph(Graph);
 	};
 
@@ -319,22 +319,22 @@ TEST_CASE("Graph")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph = BuildGraph();
-		AutoRTFM::Commit([&]() { WalkGraph(Graph); });
+		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
 	};
 
 	BENCHMARK("build transactional / walk transactional")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph;
-		AutoRTFM::Commit([&]() { Graph = BuildGraph(); });
-		AutoRTFM::Commit([&]() { WalkGraph(Graph); });
+		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); });
+		AutoRTFM::Testing::Commit([&]() { WalkGraph(Graph); });
 	};
 
 	BENCHMARK("build + walk transactional")
 	{
 		ResetXorshift();
 		FGraph<unsigned> Graph;
-		AutoRTFM::Commit([&]() { Graph = BuildGraph(); WalkGraph(Graph); });
+		AutoRTFM::Testing::Commit([&]() { Graph = BuildGraph(); WalkGraph(Graph); });
 	};
 }
 

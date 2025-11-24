@@ -179,7 +179,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 
 	bool bWasRegistered = false;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->RegisterComponent();
 			bWasRegistered = Component->IsRegistered();
@@ -197,7 +197,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestTrueExpr(Component->IsRegistered());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});
@@ -223,7 +223,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponentWithWorld)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsRegistered());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->RegisterComponentWithWorld(World);
 		});
@@ -263,7 +263,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(Component->IsWelded());
 	TestTrueExpr(&SomeInstance == Component->BodyInstance.WeldParent);
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->WeldTo(Parent0);
 		});
@@ -280,7 +280,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsWelded());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->WeldTo(Parent1);
 		});
@@ -296,7 +296,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Component->IsWelded());
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnWeldFromParent();
 		});
@@ -325,7 +325,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(FSparseDelegate)
 	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	TestFalseExpr(Object->bHitOnComponentPhysicsStateChanged);
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});

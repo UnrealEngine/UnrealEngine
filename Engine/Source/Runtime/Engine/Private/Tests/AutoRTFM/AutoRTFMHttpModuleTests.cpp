@@ -4,6 +4,7 @@
 #include "HttpManager.h"
 #include "HttpModule.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Containers/Array.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -119,7 +120,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 		AutoRTFM::AbortTransaction();
 	});
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		TSharedRef<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetVerb(TEXT("GET"));
@@ -137,7 +138,7 @@ bool FAutoRTFMHttpModuleNetworking::RunTest(const FString& Parameters)
 	TestTrue("HTTP requests are abandoned on abort", Module.NumActiveRequests() == 1);
 
 	// Verify that HttpModule can issue a request from within AutoRTFM transaction that is committed.
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		IssueHttpRequest(Module);
 		TestTrue("HTTP requests are deferred inside a transaction", Module.NumActiveRequests() == 1);
@@ -176,7 +177,7 @@ bool FAutoRTFMHttpRequestPreservesSettings::RunTest(const FString& Parameters)
 		// Test that changes are reflected both before and after a transactional commit.
 		{
 			TSharedPtr<IHttpRequest> Request;
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				Request = Module.CreateRequest();
 				SetterFn(*Request);  // Sets data on a FClosedHttpRequest
@@ -436,7 +437,7 @@ bool FAutoRTFMHttpRequestSafeToDelete::RunTest(const FString& Parameters)
 	FHttpTestModule Module;
 
 	// Verify that it is safe for an HTTP request to be deleted inside a transaction before it is committed.
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		TSharedPtr<IHttpRequest> HttpRequest = Module.CreateRequest();
 		HttpRequest->SetURL(TEXT("https://www.unrealengine.com/"));
@@ -455,7 +456,7 @@ bool FAutoRTFMHttpRequestSafeToDelete::RunTest(const FString& Parameters)
 	// Verify that it is safe for an HTTP request to be created inside a successful transaction, and then deleted
 	// in the open.
 	TSharedPtr<IHttpRequest> OuterRequest;
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 	{
 		OuterRequest = Module.CreateRequest();
 		OuterRequest->SetURL(TEXT("https://www.unrealengine.com/"));

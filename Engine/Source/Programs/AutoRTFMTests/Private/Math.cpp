@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <math.h>
@@ -38,7 +39,7 @@ void Check(AUTORTFM_IMPLICIT_ENABLE FUNC&& Function)
 	{
 		T Got = Zero;
 
-		AutoRTFM::Commit([&] { Got = Function(); });
+		AutoRTFM::Testing::Commit([&] { Got = Function(); });
 
 		REQUIRE(Expected == Got);
 	}
@@ -318,6 +319,6 @@ TEST_CASE("Math.rand")
 
 	SECTION("With Commit")
 	{
-		AutoRTFM::Commit([&] { rand(); });
+		AutoRTFM::Testing::Commit([&] { rand(); });
 	}
 }

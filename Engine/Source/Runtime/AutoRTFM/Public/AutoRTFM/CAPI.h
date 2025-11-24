@@ -230,16 +230,6 @@ UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_transact_then_open(void (*U
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_API void autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg);
-#else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_commit(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
-{
-	UE_AUTORTFM_UNUSED(InstrumentedWork);
-	UninstrumentedWork(Arg);
-}
-#endif
-
-#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API void autortfm_abort_transaction() AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_abort_transaction() AUTORTFM_NOEXCEPT {}

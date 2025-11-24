@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <inttypes.h>
@@ -18,7 +19,7 @@ TEST_CASE("PackedPointer")
     Foo foo;
     foo.a = 1;
     foo.b = 2;
-    AutoRTFM::Commit([&] ()
+    AutoRTFM::Testing::Commit([&] ()
     {
         foo.a++;
         foo.b++;

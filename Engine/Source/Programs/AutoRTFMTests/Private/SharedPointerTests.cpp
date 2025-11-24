@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "HAL/UnrealMemory.h"
 #include "Templates/SharedPointer.h"
@@ -9,7 +10,7 @@ TEST_CASE("SharedPointer.PreviouslyAllocated")
 {
 	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			// Make a copy to bump the reference count.
 			TSharedPtr<int, ESPMode::ThreadSafe> Copy = Foo;
@@ -43,7 +44,7 @@ TEST_CASE("SharedPointer.NewlyAllocated")
 {
 	int Copy = 42;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(13));
 
@@ -72,9 +73,9 @@ TEST_CASE("SharedPointer.NestedTransactionWithPreviouslyAllocated")
 {
 	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 				{
 					// Make a copy to bump the reference count.
 					TSharedPtr<int, ESPMode::ThreadSafe> Copy = Foo;
@@ -91,7 +92,7 @@ TEST_CASE("SharedPointer.AbortNestedTransactionWithPreviouslyAllocated")
 {
 	TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(42));
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 				{
@@ -112,9 +113,9 @@ TEST_CASE("SharedPointer.NestedTransactionWithNewlyAllocated")
 {
 	int Result = 42;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 				{
 					TSharedPtr<int, ESPMode::ThreadSafe> Foo(new int(13));
 					TSharedPtr<int, ESPMode::ThreadSafe> Copy = Foo;
@@ -129,7 +130,7 @@ TEST_CASE("SharedPointer.AbortNestedTransactionWithNewlyAllocated")
 {
 	int Result = 42;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 				{
@@ -152,9 +153,9 @@ TEST_CASE("SharedPointer.NestedTransactionWithPlacementNewlyAllocated")
 {
 	int Result = 42;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
-			AutoRTFM::Commit([&]
+			AutoRTFM::Testing::Commit([&]
 				{
 					using Ptr = TSharedPtr<int, ESPMode::ThreadSafe>;
 					void* const Memory = MakeMemoryForT<Ptr>();
@@ -173,7 +174,7 @@ TEST_CASE("SharedPointer.AbortNestedTransactionWithPlacementNewlyAllocated")
 {
 	int Result = 42;
 
-	AutoRTFM::Commit([&]
+	AutoRTFM::Testing::Commit([&]
 		{
 			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
 				{

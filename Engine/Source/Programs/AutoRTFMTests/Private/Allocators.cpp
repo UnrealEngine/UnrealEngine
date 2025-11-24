@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <new>
@@ -42,7 +43,7 @@ TEST_CASE("Allocators.New")
 	SECTION("With Commit")
 	{
 		int* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int(42);
 			});
@@ -75,7 +76,7 @@ TEST_CASE("Allocators.Delete")
 	{
 		int* Data = new int(42);
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete Data;
 			});
@@ -101,7 +102,7 @@ TEST_CASE("Allocators.ArrayNew")
 	SECTION("With Commit")
 	{
 		int* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int[42]();
 				Data[2] = 42;
@@ -136,7 +137,7 @@ TEST_CASE("Allocators.ArrayDelete")
 	{
 		int* Data = new int[42]();
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete[] Data;
 			});
@@ -169,7 +170,7 @@ TEST_CASE("Allocators.NewNoOpts")
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = new int(42);
 			});
@@ -209,7 +210,7 @@ TEST_CASE("Allocators.DeleteNoOpts")
 
 		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				delete Data;
 			});
@@ -243,7 +244,7 @@ TEST_CASE("Allocators.Free")
 	{
 		void* Data = malloc(32);
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				free(Data);
 			});
@@ -273,7 +274,7 @@ TEST_CASE("Allocators.Malloc")
 	SECTION("With Commit")
 	{
 		void* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = malloc(32);
 				*reinterpret_cast<int*>(Data) = 42;
@@ -309,7 +310,7 @@ TEST_CASE("Allocators.Calloc")
 	SECTION("With Commit")
 	{
 		void* Data = nullptr;
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Data = calloc(5, sizeof(int));
 				*reinterpret_cast<int*>(Data) = 42;
@@ -354,7 +355,7 @@ TEST_CASE("Allocators.Realloc")
 		void* Realloc = nullptr;
 		*reinterpret_cast<int*>(Alloc) = 42;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Realloc = realloc(Alloc, 64);
 			});

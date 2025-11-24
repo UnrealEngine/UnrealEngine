@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 
 #include <unordered_set>
@@ -11,7 +12,7 @@ TEST_CASE("UnorderedSet")
 {
     constexpr unsigned Count = 100;
     unordered_set<unsigned> MySet;
-    AutoRTFM::Commit([&] ()
+    AutoRTFM::Testing::Commit([&] ()
     {
         unordered_set<unsigned> MySetInner;
         for (unsigned Index = Count; Index--;)
