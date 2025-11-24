@@ -64,7 +64,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="DynamicMesh")
 	PCG_API void SetMaterials(const TArray<UMaterialInterface*>& InMaterials);
-	
+
+	PCG_API void SetMaterials(TArray<UMaterialInterface*>&& InMaterials);
+
 	TArray<TObjectPtr<UMaterialInterface>>& GetMutableMaterials() { return Materials; }
 	const TArray<TObjectPtr<UMaterialInterface>>& GetMaterials() const { return Materials; }
 

@@ -227,8 +227,12 @@ const UPCGPointData* UPCGDynamicMeshData::ToPointData(FPCGContext* Context, cons
 
 void UPCGDynamicMeshData::SetMaterials(const TArray<UMaterialInterface*>& InMaterials)
 {
-	Materials.Reset(InMaterials.Num());
-	Materials.Append(InMaterials);
+	Materials = InMaterials;
+}
+
+void UPCGDynamicMeshData::SetMaterials(TArray<UMaterialInterface*>&& InMaterials)
+{
+	Materials = MoveTemp(InMaterials);
 }
 
 void UPCGDynamicMeshData::InitializeDynamicMeshComponentFromData(UDynamicMeshComponent* InComponent) const

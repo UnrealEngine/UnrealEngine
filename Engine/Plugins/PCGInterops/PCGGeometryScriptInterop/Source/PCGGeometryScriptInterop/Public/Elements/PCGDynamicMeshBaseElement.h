@@ -43,3 +43,9 @@ public:
 	PCGGEOMETRYSCRIPTINTEROP_API static UPCGDynamicMeshData* CopyOrSteal(const FPCGTaggedData& InTaggedData, FPCGContext* InContext);
 };
 
+template <typename ContextType> requires std::is_base_of_v<FPCGContext, ContextType>
+class IPCGDynamicMeshBaseElementWithCustomContext : public IPCGDynamicMeshBaseElement
+{
+protected:
+	virtual FPCGContext* CreateContext() override { return new ContextType{}; }
+};
