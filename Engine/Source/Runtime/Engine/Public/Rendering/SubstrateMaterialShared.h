@@ -175,6 +175,7 @@ public:
 #define SUBSTRATE_MATERIAL_TYPE_UI					9
 #define SUBSTRATE_MATERIAL_TYPE_DECAL				10
 #define SUBSTRATE_MATERIAL_TYPE_TOON				11
+#define SUBSTRATE_MATERIAL_TYPE_MULTIPLEBSDFS		12
 
 struct FSubstrateMaterialCompilationOutput
 {
