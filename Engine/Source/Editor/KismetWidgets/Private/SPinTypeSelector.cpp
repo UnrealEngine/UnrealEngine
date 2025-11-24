@@ -1007,6 +1007,8 @@ void SPinTypeSelector::OnSelectPinType(FPinTypeTreeItem InItem, FName InPinCateg
 	{
 		NewTargetPinType.ContainerType = EPinContainerType::None;
 	}
+	
+	SearchText = FText::GetEmpty();
 
 	OnTypeChanged.ExecuteIfBound(NewTargetPinType);
 }
@@ -1083,6 +1085,7 @@ TSharedRef<SWidget>	SPinTypeSelector::GetMenuContent(bool bForSecondaryType)
 			.OnGetChildren(this, &SPinTypeSelector::GetTypeChildren);
 
 		SAssignNew(FilterTextBox, SSearchBox)
+			.InitialText(SearchText)
 			.OnTextChanged( this, &SPinTypeSelector::OnFilterTextChanged )
 			.OnTextCommitted( this, &SPinTypeSelector::OnFilterTextCommitted );
 
