@@ -912,7 +912,7 @@ UObject* GetDefaultAnimationCompressionSettings(const TCHAR* IniValueName, bool 
 	}
 
 	const FString& CompressionSettingsName = Value->GetValue();
-	UObject* DefaultCompressionSettings = LoadObject<UObject>(nullptr, *CompressionSettingsName);
+	UObject* DefaultCompressionSettings = LoadObject<UObject>(nullptr, *CompressionSettingsName, {}, LOAD_NoWarn);
 
 	if (DefaultCompressionSettings == nullptr)
 	{
