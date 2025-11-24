@@ -158,35 +158,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// We adjust the MotionMatchingInteractionState time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
 			// dynamic playback rate adjustment and as such the MotionMatchingInteractionState does not update by itself
-			const FTimelineState TimelineState = TimelineTrait.GetState(Context);
-			const float TimelineRealTime = TimelineState.GetPosition();
-			float TimelineNormalizedTime = TimelineRealTime;
-
-			// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
-			if (Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()))
+			float TimelineNormalizedTime = 0.0f;
+			FTimelineState TimelineState;
+			if (TimelineTrait.GetState(Context, TimelineState))
 			{
-				// Convert to normalized time.
-				const float TimelineDuration = TimelineState.GetDuration();
-				if (TimelineDuration > 0.0f)
+				const float TimelineRealTime = TimelineState.GetPosition();
+				TimelineNormalizedTime = TimelineRealTime;
+
+				// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
+				if (Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()))
 				{
-					// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
-					TimelineNormalizedTime = TimelineRealTime / TimelineDuration;
+					// Convert to normalized time.
+					const float TimelineDuration = TimelineState.GetDuration();
+					if (TimelineDuration > 0.0f)
+					{
+						// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
+						TimelineNormalizedTime = TimelineRealTime / TimelineDuration;
+					}
 				}
-			}
 
 #if ENABLE_VISUAL_LOG
-			if (FVisualLogger::IsRecording())
-			{
-				const FName AnimName = TimelineState.GetDebugName();
-				const float Duration = TimelineState.GetDuration();
-				static const TCHAR* LogName = TEXT("FMotionMatchingTrait");
-				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineRealTime: %f"), TimelineRealTime);
-				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineNormalizedTime: %f"), TimelineNormalizedTime);
-				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AnimName: %s"), *AnimName.ToString());
-				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("Duration: %f"), Duration);
-			}
+				if (FVisualLogger::IsRecording())
+				{
+					const FName AnimName = TimelineState.GetDebugName();
+					const float Duration = TimelineState.GetDuration();
+					static const TCHAR* LogName = TEXT("FMotionMatchingTrait");
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineRealTime: %f"), TimelineRealTime);
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineNormalizedTime: %f"), TimelineNormalizedTime);
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AnimName: %s"), *AnimName.ToString());
+					UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("Duration: %f"), Duration);
+				}
 #endif
-
+			}
 			// @todo: ask blendstack what it's playing instead of relying on the previous MotionMatchingState.SearchResult
 			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
@@ -220,7 +223,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				FChooserEvaluationContext ChooserEvaluationContext(const_cast<UObject*>(AnimContext));
 				const FUAFAssetInstance& Instance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-                ChooserEvaluationContext.AddStructViewParam(FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
+				ChooserEvaluationContext.AddStructViewParam(FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
 				SearchContext.AddRole(GetCommonDefaultRole(DatabasesToSearch), &ChooserEvaluationContext, PoseHistory);
 
 				// If we can't advance or enough time has elapsed since the last pose jump then search
@@ -251,7 +254,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					SearchResult = SearchContext.GetContinuingPoseSearchResult();
 					SearchResult.bIsContinuingPoseSearch = true;
 
-			#if UE_POSE_SEARCH_TRACE_ENABLED
+#if UE_POSE_SEARCH_TRACE_ENABLED
 					// in case we skipped the search, we still have to track we would have requested to evaluate DatabasesToSearch and SearchResult.Database
 					for (const TObjectPtr<const UPoseSearchDatabase>& DatabaseToSearch : DatabasesToSearch)
 					{
@@ -259,7 +262,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 
 					SearchContext.Track(SearchResult.Database.Get());
-			#endif // UE_POSE_SEARCH_TRACE_ENABLED
+#endif // UE_POSE_SEARCH_TRACE_ENABLED
 				}
 
 				const float WantedPlayRate = CalculateWantedPlayRate(SearchResult, SearchContext, PoseSearchPlayRate, PoseHistory ? PoseHistory->GetTrajectorySpeedMultiplier() : 1.f, EventToSearch);

@@ -68,9 +68,10 @@ namespace UE::UAF
 		// Get Current Anim Asset Time
 		{
 			TTraitBinding<ITimeline> TimelineTrait;
-			if (Binding.GetStackInterface(TimelineTrait))
+			FTimelineState TimelineState;
+			if (Binding.GetStackInterface(TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
 			{
-				InstanceData->CurrentAnimAssetTime = TimelineTrait.GetState(Context).GetPosition();
+				InstanceData->CurrentAnimAssetTime = TimelineState.GetPosition();
 			}
 			else
 			{

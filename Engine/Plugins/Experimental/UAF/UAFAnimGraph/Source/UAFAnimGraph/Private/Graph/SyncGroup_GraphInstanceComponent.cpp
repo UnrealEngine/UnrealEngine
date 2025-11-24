@@ -1311,7 +1311,8 @@ namespace UE::UAF
 			ensure(LeaderTraitStack.GetInterface(GroupSyncTrait));
 
 			// Cache our starting timeline state
-			FTimelineState LeaderStartTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+			FTimelineState LeaderStartTimelineState;
+			ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderStartTimelineState));
 
 			const float PlayRate = LeaderStartTimelineState.GetPlayRate() != 0.0f ? LeaderStartTimelineState.GetPlayRate() : 1.0f;
 
@@ -1328,7 +1329,7 @@ namespace UE::UAF
 				GroupSyncTrait.AdvanceBy(Context, DeltaTime, false);
 
 				// Update our cached state
-				LeaderStartTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+				ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderStartTimelineState));
 			}
 
 			// Record where the leader started from, followers that join the group will start there
@@ -1339,7 +1340,8 @@ namespace UE::UAF
 			GroupSyncTrait.AdvanceBy(Context, DeltaTime, true);
 
 			// Get our new state
-			const FTimelineState LeaderEndTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+			FTimelineState LeaderEndTimelineState;
+			ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderEndTimelineState));
 
 			GroupContext.LeaderTimelineState = LeaderEndTimelineState;
 			GroupContext.bIsLeaderPlayingForward = (DeltaTime * PlayRate) >= 0.0f;
@@ -1519,7 +1521,8 @@ namespace UE::UAF
 			ensure(LeaderTraitStack.GetInterface(GroupSyncTrait));
 
 			// Cache our starting timeline state
-			FTimelineState LeaderStartTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+			FTimelineState LeaderStartTimelineState;
+			ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderStartTimelineState));
 
 			const float PlayRate = LeaderStartTimelineState.GetPlayRate() != 0.0f ? LeaderStartTimelineState.GetPlayRate() : 1.0f;
 
@@ -1574,7 +1577,7 @@ namespace UE::UAF
 					GroupSyncTrait.AdvanceBy(Context, DeltaTime, false);
 
 					// Update our cached state
-					LeaderStartTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+					ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderStartTimelineState));
 				}
 				else
 				{
@@ -1606,7 +1609,8 @@ namespace UE::UAF
 			GroupSyncTrait.AdvanceBy(Context, DeltaTime, true);
 
 			// Compute our new timeline state
-			const FTimelineState LeaderEndTimelineState = GroupLeaderContext.TimelineTrait.GetState(Context);
+			FTimelineState LeaderEndTimelineState;
+			ensure(GroupLeaderContext.TimelineTrait.GetState(Context, LeaderEndTimelineState));
 
 			GroupContext.LeaderTimelineState = LeaderEndTimelineState;
 			GroupContext.bIsLeaderPlayingForward = (DeltaTime * PlayRate) >= 0.0f;
@@ -1736,7 +1740,8 @@ namespace UE::UAF
 			ensure(MemberTraitStack.GetInterface(GroupSyncTrait));
 
 			// Cache our starting timeline state
-			FTimelineState FollowerStartTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+			FTimelineState FollowerStartTimelineState;
+			ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerStartTimelineState));
 
 			const bool bIsPlayingForward = GroupContext.bIsLeaderPlayingForward;
 			const float PlayRate = FollowerStartTimelineState.GetPlayRate() != 0.0f ? FollowerStartTimelineState.GetPlayRate() : 1.0f;
@@ -1753,7 +1758,7 @@ namespace UE::UAF
 				GroupSyncTrait.AdvanceBy(Context, DeltaTime, false);
 
 				// Update our cached state
-				FollowerStartTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerStartTimelineState));
 			}
 
 #if UE_DEBUG_SYNC_GROUPS
@@ -1800,7 +1805,8 @@ namespace UE::UAF
 					GroupContext.bIsLeaderPlayingForward ? TEXT("+") : TEXT("-"),
 					DeltaTime * FMath::Abs(PlayRate));
 
-				const FTimelineState FollowerEndTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+				FTimelineState FollowerEndTimelineState;
+				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerEndTimelineState));
 
 				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
 					TEXT("[%s] [%p] Follow [Time] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] Playing [%s]%s"),
@@ -1829,7 +1835,8 @@ namespace UE::UAF
 			ensure(MemberTraitStack.GetInterface(GroupSyncTrait));
 
 			// Cache our starting timeline state
-			FTimelineState FollowerStartTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+			FTimelineState FollowerStartTimelineState;
+			ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerStartTimelineState));
 
 			const bool bIsPlayingForward = GroupContext.bIsLeaderPlayingForward;
 			const float PlayRate = FollowerStartTimelineState.GetPlayRate() != 0.0f ? FollowerStartTimelineState.GetPlayRate() : 1.0f;
@@ -1931,7 +1938,7 @@ namespace UE::UAF
 				GroupSyncTrait.AdvanceBy(Context, DeltaTime, false);
 
 				// Update our cached state
-				FollowerStartTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerStartTimelineState));
 			}
 
 			const float CurrentTime = FollowerStartTimelineState.GetPosition();
@@ -1972,7 +1979,8 @@ namespace UE::UAF
 					GroupContext.bIsLeaderPlayingForward ? TEXT("+") : TEXT("-"),
 					DeltaTime * FMath::Abs(PlayRate));
 
-				const FTimelineState FollowerEndTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+				FTimelineState FollowerEndTimelineState;
+				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerEndTimelineState));
 
 				const bool bLooped = GroupContext.bIsLeaderPlayingForward ?
 					(FollowerEndTimelineState.GetPosition() < FollowerStartTimelineState.GetPosition()) :
@@ -2040,7 +2048,8 @@ namespace UE::UAF
 			ensure(MemberTraitStack.GetInterface(GroupSyncTrait));
 
 #if UE_DEBUG_SYNC_GROUPS
-			const FTimelineState FollowerStartTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+			FTimelineState FollowerStartTimelineState;
+			ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerStartTimelineState));
 #endif
 
 			const float DeltaTime = GroupMember.TraitState.GetDeltaTime();
@@ -2053,7 +2062,8 @@ namespace UE::UAF
 					GroupContext.bIsLeaderPlayingForward ? TEXT("+") : TEXT("-"),
 					DeltaTime * FMath::Abs(FollowerStartTimelineState.GetPlayRate()));
 
-				const FTimelineState FollowerEndTimelineState = GroupMemberContext.TimelineTrait.GetState(Context);
+				FTimelineState FollowerEndTimelineState;
+				ensure(GroupMemberContext.TimelineTrait.GetState(Context, FollowerEndTimelineState));
 
 				UE_VLOG_UELOG(Context.GetHostObject(), LogAnimMarkerSync, Verbose,
 					TEXT("[%s] [%p] Follow [Solo] [%0.2f %s -> %0.2f / %0.2f (%3.2f%%)] Playing [%s]"),

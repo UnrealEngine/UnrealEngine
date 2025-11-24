@@ -83,22 +83,25 @@ namespace UE::UAF
 			if (bHasValidActiveGraph)
 			{
 				CurrentAnim = ActiveGraphRequest->FactoryObject;
-				const FTimelineState TimelineState = TimelineTrait.GetState(Context);
-				float TimelinePosition = TimelineState.GetPosition();
-
-				const bool bCurrentAnimIsBlendSpace = CurrentAnim->IsA<UBlendSpace>();
-				if (bCurrentAnimIsBlendSpace)
+				FTimelineState TimelineState;
+				if(TimelineTrait.GetState(Context, TimelineState))
 				{
-					// Convert to normalized time.
-					const float TimelineDuration = TimelineState.GetDuration();
-					if (TimelineDuration > 0.0f)
-					{
-						// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
-						TimelinePosition /= TimelineState.GetDuration();
-					}
-				}
+					float TimelinePosition = TimelineState.GetPosition();
 
-				TimeDelta = FMath::Abs(TimelinePosition - SelectedTime);
+					const bool bCurrentAnimIsBlendSpace = CurrentAnim->IsA<UBlendSpace>();
+					if (bCurrentAnimIsBlendSpace)
+					{
+						// Convert to normalized time.
+						const float TimelineDuration = TimelineState.GetDuration();
+						if (TimelineDuration > 0.0f)
+						{
+							// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
+							TimelinePosition /= TimelineState.GetDuration();
+						}
+					}
+
+					TimeDelta = FMath::Abs(TimelinePosition - SelectedTime);
+				}
 			}
 
 			const float MaxTimeDeltaAllowed = SharedData->GetMaxTimeDeltaAllowed(Binding);

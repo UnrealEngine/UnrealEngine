@@ -42,7 +42,9 @@ namespace UE::UAF
 		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
 		// Get current state from the stack, advance time, then get the delta state
-		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
+		FTimelineState PreAdvanceState;
+		ensure(TimelineTrait.GetState(Context, PreAdvanceState));
+
 		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
 		if (!bDispatchEvents)
@@ -53,7 +55,8 @@ namespace UE::UAF
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
-		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
+		FTimelineDelta Delta;
+		ensure(TimelineTrait.GetDelta(Context, Delta));
 
 		// Query for notifies
 		TArray<FAnimNotifyEventReference> Notifies;

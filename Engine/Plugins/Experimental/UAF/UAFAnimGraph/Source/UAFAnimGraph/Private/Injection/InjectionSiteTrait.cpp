@@ -264,7 +264,8 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> TimelineTrait;
 			if (Binding.GetStackInterface(TimelineTrait))
 			{
-				const FTimelineState ChildState = TimelineTrait.GetState(Context);
+				FTimelineState ChildState;
+				ensure(TimelineTrait.GetState(Context, ChildState));
 
 				// Compute how much time is left before the timeline ends (can be negative if we overshoot)
 				// Note when looping/infinite we dont have a 'time left', so we leave it at FLT_MAX

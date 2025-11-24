@@ -521,10 +521,11 @@ namespace UE::UAF
 		}
 	}
 
-	FTimelineState FMontageTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FMontageTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		return InstanceData->bReturnPreUpdateState ? InstanceData->PreMontageUpdateState : InstanceData->PostMontageUpdateState;
+		OutTimelineState = InstanceData->bReturnPreUpdateState ? InstanceData->PreMontageUpdateState : InstanceData->PostMontageUpdateState;
+		return true;
 	}
 
 	void FMontageTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime, bool bDispatchEvents) const

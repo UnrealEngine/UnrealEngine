@@ -352,7 +352,7 @@ namespace UE::UAF
 		return FOnExtractRootMotionAttribute();
 	}
 
-	FTimelineState FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -367,15 +367,16 @@ namespace UE::UAF
 			FTraitStackBinding StackBinding;
 			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, ChildTraitStack, StackBinding, Timeline))
 			{
-				return Timeline.GetState(Context);
+				return Timeline.GetState(Context, OutTimelineState);
 			}
 			else
 			{
-				return FTimelineState(ActiveGraph.Lifetime, std::numeric_limits<float>::infinity(), 1.0f, false);
+				OutTimelineState = FTimelineState(ActiveGraph.Lifetime, std::numeric_limits<float>::infinity(), 1.0f, false);
+				return true;
 			}
 		}
 
-		return FTimelineState();
+		return false;
 	}
 
 	void FBlendStackCoreTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

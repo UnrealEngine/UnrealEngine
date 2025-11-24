@@ -276,7 +276,7 @@ namespace UE::UAF
 		}
 	}
 
-	FTimelineState FBlendSpacePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FBlendSpacePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
@@ -301,11 +301,11 @@ namespace UE::UAF
 				UE::UAF::TTraitBinding<UE::UAF::ITimeline> Timeline;
 				if (ChildTraitStack.GetInterface<UE::UAF::ITimeline>(Timeline))
 				{
-					return Timeline.GetState(Context);
+					return Timeline.GetState(Context, OutTimelineState);
 				}
 			}
 		}
-		return FTimelineState();
+		return false;
 	}
 
 	void FBlendSpacePlayerTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

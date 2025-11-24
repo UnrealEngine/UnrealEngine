@@ -42,7 +42,8 @@ namespace UE::UAF
 		ensure(Binding.GetStackInterfaceSuper(TimelinePlayerTrait));
 
 		// Get current state from the stack, advance time, then get the delta state
-		const FTimelineState PreAdvanceState = TimelineTrait.GetState(Context);
+		FTimelineState PreAdvanceState;
+		ensure(TimelineTrait.GetState(Context, PreAdvanceState));
 		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
 		if (!bDispatchEvents)
@@ -58,25 +59,27 @@ namespace UE::UAF
 		TTraitBinding<INotifySource> NotifySourceTrait;
 		ensure(Binding.GetStackInterfaceSuper(NotifySourceTrait));
 
-		const FTimelineDelta Delta = TimelineTrait.GetDelta(Context);
-
-		// Query for notifies
-		TArray<FAnimNotifyEventReference> Notifies;
-		NotifySourceTrait.GetNotifies(Context, PreAdvanceState.GetPosition(), Delta.GetDeltaTime(), PreAdvanceState.IsLooping(), Notifies);
-
-		// Dispatch if we found any
-		if(Notifies.Num() > 0)
+		FTimelineDelta Delta;
+		if (ensure(TimelineTrait.GetDelta(Context, Delta)))
 		{
-			// Ensure we have a handler component on the module
-			if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
-			{
-				(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
-			}
+			// Query for notifies
+			TArray<FAnimNotifyEventReference> Notifies;
+			NotifySourceTrait.GetNotifies(Context, PreAdvanceState.GetPosition(), Delta.GetDeltaTime(), PreAdvanceState.IsLooping(), Notifies);
 
-			auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
-			NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
-			NotifyDispatchEvent->Weight = 1.0f;
-			Context.RaiseOutputTraitEvent(NotifyDispatchEvent);
+			// Dispatch if we found any
+			if(Notifies.Num() > 0)
+			{
+				// Ensure we have a handler component on the module
+				if(FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+				{
+					(void)ModuleInstance->GetComponent<FAnimNextNotifyDispatcherComponent>();
+				}
+
+				auto NotifyDispatchEvent = MakeTraitEvent<FNotifyDispatchEvent>();
+				NotifyDispatchEvent->Notifies = MoveTemp(Notifies);
+				NotifyDispatchEvent->Weight = 1.0f;
+				Context.RaiseOutputTraitEvent(NotifyDispatchEvent);
+			}
 		}
 	}
 

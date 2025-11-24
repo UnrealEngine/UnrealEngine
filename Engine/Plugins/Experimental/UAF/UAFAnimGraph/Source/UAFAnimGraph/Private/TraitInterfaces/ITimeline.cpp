@@ -30,25 +30,25 @@ namespace UE::UAF
 		}
 	}
 
-	FTimelineState ITimeline::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool ITimeline::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		TTraitBinding<ITimeline> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			return SuperBinding.GetState(Context);
+			return SuperBinding.GetState(Context, OutTimelineState);
 		}
 
-		return FTimelineState();
+		return false;
 	}
 
-	FTimelineDelta ITimeline::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool ITimeline::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineDelta& OutTimelineDelta) const
 	{
 		TTraitBinding<ITimeline> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			return SuperBinding.GetDelta(Context);
+			return SuperBinding.GetDelta(Context, OutTimelineDelta);
 		}
 
-		return FTimelineDelta();
+		return false;
 	}
 }

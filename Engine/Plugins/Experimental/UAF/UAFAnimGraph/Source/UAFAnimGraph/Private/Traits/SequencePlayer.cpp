@@ -66,7 +66,9 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> TimelineTrait;
 			Binding.GetStackInterface(TimelineTrait);
 
-			const FTimelineState State = TimelineTrait.GetState(Context);
+			FTimelineState State;
+			ensure(TimelineTrait.GetState(Context, State));
+
 			const float PlayRate = State.GetPlayRate();
 			const bool bIsLooping = State.IsLooping();
 
@@ -83,7 +85,7 @@ namespace UE::UAF
 
 				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && bIsLooping));
 			};
-
+			
 			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
 		}
 
@@ -104,34 +106,36 @@ namespace UE::UAF
 		}
 	}
 
-	FTimelineState FSequencePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FSequencePlayerTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
 			const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-			return FTimelineState(
+			OutTimelineState = FTimelineState(
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
 				SharedData->GetPlayRate(Binding) * AnimSeq->RateScale,
 				IsSequenceLoopingHelper(AnimSeq, SharedData->GetLoopMode(Binding))).WithDebugName(AnimSeq->GetFName());
+			return true;
 		}
 
-		return FTimelineState();
+		return false;
 	}
 
-	FTimelineDelta FSequencePlayerTrait::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	bool FSequencePlayerTrait::GetDelta(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineDelta& OutTimelineDelta) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
-			return FTimelineDelta(
+			OutTimelineDelta = FTimelineDelta(
 				InstanceData->DeltaTimeRecord.Delta,
 				InstanceData->LastAdvanceType);
+			return true;
 		}
 
-		return FTimelineDelta();
+		return false;
 	}
 
 	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimelinePlayer>& Binding, float DeltaTime, bool bDispatchEvents) const
@@ -144,7 +148,8 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> TimelineTrait;
 			Binding.GetStackInterface(TimelineTrait);
 
-			const FTimelineState State = TimelineTrait.GetState(Context);
+			FTimelineState State;
+			ensure(TimelineTrait.GetState(Context, State));
 
 			const float PlayRate = State.GetPlayRate();
 			const bool bIsLooping = State.IsLooping();

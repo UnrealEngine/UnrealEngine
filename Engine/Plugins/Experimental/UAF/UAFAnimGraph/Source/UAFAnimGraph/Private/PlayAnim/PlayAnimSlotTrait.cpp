@@ -229,7 +229,8 @@ namespace UE::UAF
 			TTraitBinding<ITimeline> ChildTimelineTrait;
 			ensure(ChildStack.GetInterface(ChildTimelineTrait));
 
-			const FTimelineState ChildState = ChildTimelineTrait.GetState(Context);
+			FTimelineState ChildState;
+			ensure(ChildTimelineTrait.GetState(Context, ChildState));
 
 			if (InstanceData->CurrentlyActiveRequestIndex == RequestIndex)
 			{
