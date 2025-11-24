@@ -13,6 +13,12 @@
 
 #include "Utils/MetaHumanCalibrationUtils.h"
 
+#include "Misc/ScopedSlowTask.h"
+#include "Tasks/Task.h"
+#include "Async/Fundamental/Task.h"
+
+#define LOCTEXT_NAMESPACE "UMetaHumanCalibrationAutoFrameSelector"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationAutoFrameSelector, Log, All);
 
 TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureData* InCaptureData,
@@ -131,50 +137,89 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	TMap<int32, FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrames;
 
+	FScopedSlowTask AutoFrameSelectionTask(FilteredFrameIndices.Num(), LOCTEXT("AutoFrameSelection_TaskMessage", "Running automatic frame selection process"));
+	AutoFrameSelectionTask.MakeDialog(true);
+
+	using FDetectedFrame = FMetaHumanCalibrationPatternDetector::FDetectedFrame;
+
 	for (int32 FrameNumber : FilteredFrameIndices)
 	{
-		TPair<FString, FString> FramePath;
-		FramePath.Key = CameraPaths.Key[FrameNumber];
-		FramePath.Value = CameraPaths.Value[FrameNumber];
-
-		TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame = 
-			PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
-
-		if (!DetectedFrame.IsSet())
+		if (AutoFrameSelectionTask.ShouldCancel())
 		{
-			for (int32 TryAttempt = 1; TryAttempt <= 5; ++TryAttempt)
+			return TArray<int32>();
+		}
+
+		TPromise<TOptional<FDetectedFrame>> Promise;
+		TFuture<TOptional<FDetectedFrame>> Future = Promise.GetFuture();
+
+		// Safe to capture this pointer because the Automatic Frame Selection process is a blocking process
+		// Note: Only 1 task in the queue because we are waiting for it to finish before kicking of the next one
+		auto Task = [this, &Promise, &PatternDetector, InOptions, CameraPair, FrameNumber, CameraPaths, FilteredFrameIndices]()
 			{
-				int32 FrameNumberToTry = FrameNumber + TryAttempt;
+				TPair<FString, FString> FramePath;
+				FramePath.Key = CameraPaths.Key[FrameNumber];
+				FramePath.Value = CameraPaths.Value[FrameNumber];
 
-				// Invalid index, nothing to retry
-				if (!CameraPaths.Key.IsValidIndex(FrameNumberToTry) ||
-					!CameraPaths.Value.IsValidIndex(FrameNumberToTry))
-				{
-					break;
-				}
-
-				// Valid index, but frame is already selected for a check
-				if (FilteredFrameIndices.Contains(FrameNumberToTry))
-				{
-					break;
-				}
-
-				FramePath.Key = CameraPaths.Key[FrameNumberToTry];
-				FramePath.Value = CameraPaths.Value[FrameNumberToTry];
-
-				DetectedFrame = PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
+				TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame =
+					PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
 
 				if (DetectedFrame.IsSet())
 				{
-					break;
+					for (int32 TryAttempt = 1; TryAttempt < 5; ++TryAttempt)
+					{
+						int32 NewFrameIndex = FrameNumber + TryAttempt;
+
+						if (!CameraPaths.Key.IsValidIndex(NewFrameIndex) ||
+							!CameraPaths.Value.IsValidIndex(NewFrameIndex))
+						{
+							break;
+						}
+
+						if (FilteredFrameIndices.Contains(NewFrameIndex))
+						{
+							break;
+						}
+
+						TPair<FString, FString> NewFramePair;
+						NewFramePair.Key = CameraPaths.Key[NewFrameIndex];
+						NewFramePair.Value = CameraPaths.Value[NewFrameIndex];
+
+						DetectedFrame = PatternDetector->DetectPattern(CameraPair, NewFramePair, InOptions->SharpnessThreshold);
+
+						if (!DetectedFrame.IsSet())
+						{
+							break;
+						}
+					}
 				}
+
+				Promise.SetValue(MoveTemp(DetectedFrame));
+			};
+
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+
+		bool bCanceled = false;
+		while (!Future.WaitFor(FTimespan::FromMilliseconds(50)))
+		{
+			if (AutoFrameSelectionTask.ShouldCancel())
+			{
+				bCanceled = true;
+				break;
 			}
 		}
 
+		TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame = Future.Get();
 		if (DetectedFrame.IsSet())
 		{
 			DetectedFrames.Add(FrameNumber, MoveTemp(DetectedFrame.GetValue()));
 		}
+
+		if (bCanceled)
+		{
+			return TArray<int32>();
+		}
+
+		AutoFrameSelectionTask.EnterProgressFrame();
 	}
 
 	TPair<FBox2D, FBox2D> AreaOfInterestPair;
@@ -191,3 +236,5 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	return FrameSelector.RunSelection(PatternInfo, DetectedFrames);
 }
+
+#undef LOCTEXT_NAMESPACE
