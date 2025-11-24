@@ -32,8 +32,10 @@ struct FChooserPlayerTrait : FAdditiveTrait, IUpdate
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		TObjectPtr<UObject> CurrentSelection = nullptr;
+		float CachedTimeLeft = 0;
 	};
 
+	void EvaluateChooser(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const;
 	// IUpdate impl
 	virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 	virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;

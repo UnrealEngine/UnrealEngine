@@ -5,7 +5,9 @@
 #include "Factory/AnimGraphFactory.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
+#include "TraitInterfaces/ITimeline.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "TraitInterfaces/IHierarchy.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FChooserPlayerTrait
@@ -34,22 +36,16 @@ namespace UE::UAF
 	{
 		FTrait::FInstanceData::Destruct(Context, Binding);
 	}
-	
-	void FChooserPlayerTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
-	{
-		IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
-	}
-	
-	void FChooserPlayerTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
-	{
-		IUpdate::PreUpdate(Context, Binding, TraitState);
 
+	void FChooserPlayerTrait::EvaluateChooser(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		check(SharedData);
-		
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		check(InstanceData);
-		
+        check(SharedData);
+        
+       	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+       	check(InstanceData);
+        	
 		if (SharedData->Chooser)
 		{
 			FChooserEvaluationContext ChooserContext;
@@ -96,7 +92,68 @@ namespace UE::UAF
 				
 				InstanceData->CurrentSelection = Result;
 			}
+		}
+	}
+	
+	void FChooserPlayerTrait::OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		IUpdate::OnBecomeRelevant(Context, Binding, TraitState);
+		
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+        check(SharedData);
 			
+		if (SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant)
+		{
+			EvaluateChooser(Context, Binding, TraitState);
+		}
+	}
+	
+	void FChooserPlayerTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		IUpdate::PreUpdate(Context, Binding, TraitState);
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		check(SharedData);
+        
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		check(InstanceData);
+	
+		if (InstanceData->CurrentSelection == nullptr || SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
+		{
+			EvaluateChooser(Context, Binding, TraitState);
+		}
+		else if (SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
+		{
+			TTraitBinding<IBlendStack> BlendStackTrait;
+         	Binding.GetStackInterface(BlendStackTrait);
+
+			FAnimNextGraphInstance* ChildInstance;
+			BlendStackTrait.GetActiveGraphInstance(Context, ChildInstance);
+			if (ChildInstance)
+			{
+				FTraitStackBinding ChildTraitStack;
+				FWeakTraitPtr RootTrait = ChildInstance->GetGraphRootPtr();
+				Context.GetStack(RootTrait, ChildTraitStack);
+
+				TTraitBinding<ITimeline> Timeline;
+				FTraitStackBinding StackBinding;
+				if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, ChildTraitStack, StackBinding, Timeline))
+				{
+					FTimelineState ChildState;
+					if (Timeline.GetState(Context, ChildState))
+					{
+
+						const float ChildTimeLeft = ChildState.GetTimeLeft();
+
+						if (ChildTimeLeft > InstanceData->CachedTimeLeft)
+						{
+							EvaluateChooser(Context, Binding, TraitState);
+						}
+
+						InstanceData->CachedTimeLeft = ChildTimeLeft;
+					}
+				}
+				
+			}
 		}
 	}
 
