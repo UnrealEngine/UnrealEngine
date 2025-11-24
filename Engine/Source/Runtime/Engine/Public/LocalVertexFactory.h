@@ -46,10 +46,10 @@ extern ENGINE_API TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> 
 	);
 
 extern ENGINE_API void AddStaticMeshTextureCoordinateElements(
-	uint8 TexCoordStreamIndex, 
 	int32 BaseTexCoordAttribute, 
 	const TArrayView<FVertexStreamComponent>& TextureCoordinates, 
-	FVertexDeclarationElementList& Elements);
+	FVertexDeclarationElementList& Elements,
+	FVertexFactory::FVertexStreamList& InOutStreams);
 
 /**
  * A vertex factory which simply transforms explicit vertex attributes from local to world space.

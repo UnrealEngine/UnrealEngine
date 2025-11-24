@@ -231,8 +231,7 @@ void FGeometryCacheVertexVertexFactory::GetVertexElements(
 	if (StreamComponentData.TextureCoordinates.Num())
 	{
 		const int32 BaseTexCoordAttribute = 5;	
-		uint8 TexCoordStreamIndex = AddVertexStream(StreamComponentData.TextureCoordinates[0], InOutStreams);
-		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, StreamComponentData.TextureCoordinates, OutElements);
+		AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, StreamComponentData.TextureCoordinates, OutElements, InOutStreams);
 	}
 }
 

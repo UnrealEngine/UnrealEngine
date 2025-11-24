@@ -507,48 +507,27 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 }
 
 void AddStaticMeshTextureCoordinateElements(
-	uint8 TexCoordStreamIndex, 
 	int32 BaseTexCoordAttribute, 
 	const TArrayView<FVertexStreamComponent>& TextureCoordinates, 
-	FVertexDeclarationElementList& Elements)
+	FVertexDeclarationElementList& Elements,
+	FVertexFactory::FVertexStreamList& InOutStreams)
 {
-	if (TextureCoordinates.IsEmpty())
+	for (int32 CoordinateIndex = 0; CoordinateIndex < TextureCoordinates.Num(); ++CoordinateIndex)
 	{
-		return; 
+		Elements.Add(FVertexFactory::AccessStreamComponent(
+			TextureCoordinates[CoordinateIndex],
+			BaseTexCoordAttribute + CoordinateIndex,
+			InOutStreams
+		));
 	}
 
-	// Validate all texture coordinates share the same stream data
-	for (int32 TextureCoordIndex = 1; TextureCoordIndex < TextureCoordinates.Num(); ++TextureCoordIndex)
+	for (int32 CoordinateIndex = TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
 	{
-		check(TextureCoordinates[0].VertexBuffer == TextureCoordinates[TextureCoordIndex].VertexBuffer);
-		check(TextureCoordinates[0].Stride == TextureCoordinates[TextureCoordIndex].Stride);
-		check(TextureCoordinates[0].StreamOffset == TextureCoordinates[TextureCoordIndex].StreamOffset);
-		check(TextureCoordinates[0].VertexStreamUsage == TextureCoordinates[TextureCoordIndex].VertexStreamUsage);
-	}
-
-	EVertexElementType FirstElementType = TextureCoordinates[0].Type;
-			
-	EVertexElementType UVDoubleWideVertexElementType = VET_None;
-	uint32 DoubleUVSizeInBytes = 0;
-	if (FirstElementType == VET_Float2 || FirstElementType == VET_Float4)
-	{
-		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT) * 2;
-		UVDoubleWideVertexElementType = VET_Float4;
-	}
-	else
-	{
-		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT) * 2;
-		UVDoubleWideVertexElementType = VET_Half4;
-	}
-			
-	for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
-	{
-		Elements.Add(FVertexElement(
-			TexCoordStreamIndex, 
-			DoubleUVSizeInBytes * CoordinateIndex, 
-			UVDoubleWideVertexElementType, 
-			BaseTexCoordAttribute + CoordinateIndex, 
-			TextureCoordinates[0].Stride));
+		Elements.Add(FVertexFactory::AccessStreamComponent(
+			TextureCoordinates[TextureCoordinates.Num() - 1],
+			BaseTexCoordAttribute + CoordinateIndex,
+			InOutStreams
+		));
 	}
 }
 
@@ -608,8 +587,7 @@ void FLocalVertexFactory::GetVertexElements(
 		if (Data.TextureCoordinates.Num())
 		{
 			const int32 BaseTexCoordAttribute = 4;
-			uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], InOutStreams);
-			AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
+			AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, Data.TextureCoordinates, Elements, InOutStreams);
 		}
 
 		// TODO: should also check if VFType supports 'SupportsGPUSkinPassThrough'

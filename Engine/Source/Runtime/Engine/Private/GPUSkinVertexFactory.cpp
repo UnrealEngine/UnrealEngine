@@ -915,8 +915,7 @@ void TGPUSkinVertexFactory<BoneInfluenceType>::GetVertexElements(ERHIFeatureLeve
 	if (GPUSkinData.TextureCoordinates.Num())
 	{
 		const uint8 BaseTexCoordAttribute = 5;				
-		uint8 TexCoordStreamIndex = AddVertexStream(GPUSkinData.TextureCoordinates[0], InOutStreams);
-		AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, GPUSkinData.TextureCoordinates, OutElements);
+		AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, GPUSkinData.TextureCoordinates, OutElements, InOutStreams);
 	}
 
 	if (GPUSkinData.ColorComponentsSRV == nullptr)

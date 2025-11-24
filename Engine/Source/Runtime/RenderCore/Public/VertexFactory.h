@@ -779,6 +779,14 @@ protected:
 	RENDERCORE_API FVertexElement AccessStreamComponent(const FVertexStreamComponent& Component, uint8 AttributeIndex, EVertexInputStreamType InputStreamType);
 	
 	/**
+	* Initializes the vertex declaration.
+	* @param Elements - The elements of the vertex declaration.
+		*/
+	RENDERCORE_API void InitDeclaration(const FVertexDeclarationElementList& Elements, EVertexInputStreamType StreamType = EVertexInputStreamType::Default);
+
+public:
+
+	/**
 	 * Creates a vertex element for a vertex stream components.  Adds a unique stream index for the vertex buffer used by the component.
 	 * @param Component - The vertex stream component.
 	 * @param AttributeIndex - The attribute index to which the stream component is bound.
@@ -804,12 +812,6 @@ protected:
 	}
 
 	/**
-	 * Initializes the vertex declaration.
-	 * @param Elements - The elements of the vertex declaration.
-	 */
-	RENDERCORE_API void InitDeclaration(const FVertexDeclarationElementList& Elements, EVertexInputStreamType StreamType = EVertexInputStreamType::Default);
-
-	/**
 	 * Information needed to set a vertex stream.
 	 */
 	struct FVertexStream
@@ -832,6 +834,8 @@ protected:
 
 	typedef TArray<FVertexStream, TInlineAllocator<8> > FVertexStreamList;
 	
+protected:
+
 	/** The vertex streams used to render the factory. */
 	FVertexStreamList Streams;
 	

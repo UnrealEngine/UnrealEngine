@@ -854,8 +854,7 @@ void FInstancedStaticMeshVertexFactory::GetVertexElements(
 		if (Data.TextureCoordinates.Num())
 		{
 			const int32 BaseTexCoordAttribute = 4;				
-			uint8 TexCoordStreamIndex = AddVertexStream(Data.TextureCoordinates[0], Streams);
-			AddStaticMeshTextureCoordinateElements(TexCoordStreamIndex, BaseTexCoordAttribute, Data.TextureCoordinates, Elements);
+			AddStaticMeshTextureCoordinateElements(BaseTexCoordAttribute, Data.TextureCoordinates, Elements, Streams);
 		}
 
 		// PreSkinPosition attribute is only used for GPUSkinPassthrough variation of local vertex factory.
