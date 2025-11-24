@@ -39,7 +39,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 
 				ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 				
-				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(TEXT("ActorComponent"));
+				FHierarchyHandle HierarchyHandle = DataStorageInterface->FindHierarchyByName(TEXT("ObjectComponent"));
 
 				if (DataStorageInterface->IsValidHierarchyHandle(HierarchyHandle))
 				{

@@ -10,3 +10,10 @@ struct FActorComponentTypeTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+// Tag added onto component rows when their parent changes. Removed at the end of the frame
+USTRUCT(meta = (DisplayName = "Component Hierarchy Change"))
+struct FComponentHierarchySyncTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};

@@ -54,7 +54,8 @@ namespace UE::Editor::DataStorage
 		
 				const FHierarchyRegistrationParams HierarchyParams
 				{
-					.Name = TEXT("ActorComponent"),
+					.Name = TEXT("ObjectComponent"),
+					.ParentChangedColumn = FComponentHierarchySyncTag::StaticStruct()
 				};
 
 				CoreProvider->RegisterHierarchy(HierarchyParams);
@@ -170,7 +171,7 @@ namespace UE::Editor::DataStorage
 								}
 							}
 						})
-						.AccessesHierarchy(TEXT("ActorComponent"))
+						.AccessesHierarchy(TEXT("ObjectComponent"))
 						.Where()
 							.All<FActorComponentTypeTag, FTypedElementSyncFromWorldTag>()
 						.Compile());
