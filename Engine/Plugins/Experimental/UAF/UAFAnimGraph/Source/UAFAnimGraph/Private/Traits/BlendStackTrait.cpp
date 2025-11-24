@@ -339,14 +339,16 @@ namespace UE::UAF
 				}
 			});
 
-			auto ExtractRootMotionAttribute = [AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
+			if (AnimSequence)
 			{
-				// We do not check for lifetimes, assume the sequence is alive during pose list execution.
-				check(AnimSequence->IsValidLowLevel());
-				return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
-			};
-				
-			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
+				auto ExtractRootMotionAttribute = [AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
+					{
+						// We do not check for lifetimes, assume the sequence is alive during pose list execution.
+						check(AnimSequence->IsValidLowLevel());
+						return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
+					};
+				return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
+			}
 		}
 
 		return FOnExtractRootMotionAttribute();
@@ -460,6 +462,21 @@ namespace UE::UAF
 		{
 			FGraphState& GraphState = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
 			OutGraphRequest = &GraphState.Request;
+			return CurrentlyActiveGraphIndex;
+		}
+
+		return INDEX_NONE;
+	}
+
+	int32 FBlendStackCoreTrait::GetActiveGraphInstance(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding,
+		FAnimNextGraphInstance*& OutGraphInstance) const
+	{
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
+		if (CurrentlyActiveGraphIndex != INDEX_NONE)
+		{
+			FGraphState& GraphState = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
+			OutGraphInstance = GraphState.Instance.Get();
 			return CurrentlyActiveGraphIndex;
 		}
 
