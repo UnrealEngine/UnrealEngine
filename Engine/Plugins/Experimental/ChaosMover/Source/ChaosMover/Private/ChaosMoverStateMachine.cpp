@@ -532,7 +532,7 @@ namespace UE::ChaosMover
 						for (TWeakObjectPtr<UBaseMovementModeTransition> TransitionWeakPtr : GlobalTransitions)
 						{
 							TStrongObjectPtr<UBaseMovementModeTransition> Transition = TransitionWeakPtr.Pin();
-							if (Transition)
+							if (Transition && ((SubStepCount == 0) || !Transition->bFirstSubStepOnly))
 							{
 								EvalResult = Transition->Evaluate(WorkingSimTickParams);
 
