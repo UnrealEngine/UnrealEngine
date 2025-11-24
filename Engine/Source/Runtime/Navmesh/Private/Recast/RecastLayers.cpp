@@ -978,7 +978,7 @@ bool rcBuildHeightfieldLayersChunky(rcContext* ctx, rcCompactHeightfield& chf,
 }
 
 /// helper function from RecastRegion.cpp, requires distance data in compact height field
-bool rcGatherRegionsNoFilter(rcContext* ctx, rcCompactHeightfield& chf, const rcBorderSize borderSize, unsigned short* spanBuf4);	//@UE
+bool rcGatherRegionsNoFilter(rcContext* ctx, rcCompactHeightfield& chf, const rcBorderSize borderSize, unsigned short* spanBuf4, unsigned short*& resultBufPtr);	//@UE
 
 struct rcLayerRegion
 {
@@ -1126,7 +1126,8 @@ bool rcBuildHeightfieldLayers(rcContext* ctx, rcCompactHeightfield& chf,
 	ctx->startTimer(RC_TIMER_BUILD_REGIONS_WATERSHED);
 
 	unsigned short* srcReg = spanBuf4;
-	if (!rcGatherRegionsNoFilter(ctx, chf, borderSize, spanBuf4))
+	// srcReg might be updated and point at a different location.
+	if (!rcGatherRegionsNoFilter(ctx, chf, borderSize, spanBuf4, srcReg))	//@UE
 		return false;
 
 	ctx->stopTimer(RC_TIMER_BUILD_REGIONS_WATERSHED);
