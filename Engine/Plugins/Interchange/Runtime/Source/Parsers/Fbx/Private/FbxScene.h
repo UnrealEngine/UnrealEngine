@@ -38,7 +38,8 @@ namespace UE
 
 				struct FRootJointInfo
 				{
-					bool bValidBindPose = false;
+					FRootJointInfo(bool InValue) : bValidBindPose(InValue) {}
+					const bool bValidBindPose;
 				};
 
 			protected:
@@ -50,7 +51,7 @@ namespace UE
 					, FbxScene* SDKScene
 					, UInterchangeBaseNodeContainer& NodeContainer
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts
-					, TArray<FbxNode*>& ForceJointNodes
+					, const TArray<FbxNode*>& ForceJointNodes
 					, bool& bBadBindPoseMessageDisplay
 					, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator);
 
@@ -61,23 +62,21 @@ namespace UE
 					, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode, bool SkeletalAnimationAddedToContainer
 					, const FString& RootSceneNodeUid, const TSet<FString>& SkeletonRootNodeUids
 					, const int32& AnimationIndex
-					, TArray<FbxNode*>& ForceJointNodes);
+					, const TArray<FbxNode*>& ForceJointNodes);
 
 			private:
 				void AddRigidAnimation(FbxNode* Node
-					, UInterchangeSceneNode* UnrealNode
+					, const UInterchangeSceneNode* UnrealNode
 					, UInterchangeBaseNodeContainer& NodeContainer
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
+				
+				void FillCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes);
 
-				FbxNode* Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link);
-				void FindCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes);
-
-				void FindForceJointNode(FbxScene* SDKScene, TArray<FbxNode*>& ForceJointNodes);
-
-				bool IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint) const;
+				static FbxNode* Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link, bool IsBlenderArmatureBone);
+				static TArray<FbxNode*> FindForceJointNode(FbxScene* SDKScene);
+				static bool IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint);
 
 				TMap<FbxNode*, FRootJointInfo> CommonJointRootNodes;
-
 				FFbxParser& Parser;
 			};
 		}//ns Private

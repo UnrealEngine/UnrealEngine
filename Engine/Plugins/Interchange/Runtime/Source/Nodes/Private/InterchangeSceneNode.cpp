@@ -22,12 +22,6 @@ namespace UE
 			static FAttributeKey MaterialDependencyUids_BaseKey(TEXT("__MaterialDependencyUidsBaseKey__"));
 			return MaterialDependencyUids_BaseKey;
 		}
-		
-		const FString& FSceneNodeStaticData::GetTransformSpecializeTypeString()
-		{
-			static FString TransformSpecializeTypeString(TEXT("Transform"));
-			return TransformSpecializeTypeString;
-		}
 
 		const FString& FSceneNodeStaticData::GetJointSpecializeTypeString()
 		{

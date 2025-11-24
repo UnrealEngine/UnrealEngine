@@ -140,7 +140,7 @@ namespace UE
 				, FbxScene* SDKScene
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts
-				, TArray<FbxNode*>& ForceJointNodes
+				, const TArray<FbxNode*>& ForceJointNodes
 				, bool& bBadBindPoseMessageDisplay
 				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator)
 			{
@@ -330,7 +330,8 @@ namespace UE
 							//Unsupported attribute
 							break;
 
-						case FbxNodeAttribute::eShape: //We do not add a dependency for shape on the scene node since shapes are a MeshNode dependency.
+						case FbxNodeAttribute::eShape:
+							//We do not add a dependency for shape on the scene node since shapes are a MeshNode dependency.
 							break;
 
 						case FbxNodeAttribute::eNull:
@@ -340,7 +341,6 @@ namespace UE
 								//eNull node not in a hierarchy containing any joint will not be set has joint
 								break;
 							}
-							UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetTransformSpecializeTypeString());
 						}
 						//No break since the eNull act has a skeleton if possible
 						case FbxNodeAttribute::eSkeleton:
@@ -405,15 +405,9 @@ namespace UE
 				if (!bIsNodeContainJointAttribute)
 				{
 					//Make sure to treat the node like a joint if it's in the ForcejointNodes array
-					if (ForceJointNodes.Contains(Node))
+					//Or if it's a regular scene node with a joint ancestor
+					if (ForceJointNodes.Contains(Node) || (!bIsRootNode && IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes)))
 					{
-						UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetTransformSpecializeTypeString());
-						ApplySkeletonAttribute(false);
-					}
-					else if (!bIsRootNode && IsNodeUnderCommonJointRootNode(Node, CommonJointRootNodes))
-					{
-						FString Name = Node->GetName();
-						UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetTransformSpecializeTypeString());
 						ApplySkeletonAttribute(false);
 					}
 					else
@@ -439,7 +433,6 @@ namespace UE
 						}
 					}
 				}
-
 				
 				auto AddAnimationTrackNode = [&](EInterchangePropertyTracks PropertyTrack, const FString& CurveNodeName, const FString& PayloadKey, EInterchangeAnimationPayLoadType PayloadType)
 				{
@@ -551,13 +544,8 @@ namespace UE
 				return TransformNode;
 			}
 			
-			bool FFbxScene::IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint) const
+			bool FFbxScene::IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint)
 			{
-				if (CommonJointRootNodes.IsEmpty())
-				{
-					return false;
-				}
-
 				int32 PoseCount = SDKScene->GetPoseCount();
 				if (PoseCount == 0)
 				{
@@ -650,16 +638,10 @@ namespace UE
 
 				//Some fbx file have node without attribute that are link in cluster,
 				//We must consider those node has joint
-				TArray<FbxNode*> ForceJointNodes;
-				FindForceJointNode(SDKScene, ForceJointNodes);
+				TArray<FbxNode*> ForceJointNodes = FindForceJointNode(SDKScene);
 
 				//Cache the common root joint
-				FindCommonJointRootNode(SDKScene, ForceJointNodes);
-
-				for (TPair<FbxNode*, FRootJointInfo>& RootJointInfo : CommonJointRootNodes)
-				{
-					RootJointInfo.Value.bValidBindPose = IsValidBindPose(SDKScene, RootJointInfo.Key);
-				}
+				FillCommonJointRootNode(SDKScene, ForceJointNodes);
 
 				FFbxJointMeshBindPoseGenerator FbxJointMeshBindPoseGenerator(SDKScene, Parser, Parser.GetUseFbxClustersForBindPoseMatrices());
 
@@ -683,7 +665,7 @@ namespace UE
 			}
 
 			void FFbxScene::AddRigidAnimation(FbxNode* Node
-				, UInterchangeSceneNode* UnrealNode
+				, const UInterchangeSceneNode* UnrealNode
 				, UInterchangeBaseNodeContainer& NodeContainer
 				, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts)
 			{
@@ -765,7 +747,7 @@ namespace UE
 				}
 			}
 
-			FbxNode* FFbxScene::Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link)
+			FbxNode* FFbxScene::Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link, bool bIsCreatorBlender)
 			{
 				FbxNode* RootBone = Link;
 
@@ -774,7 +756,7 @@ namespace UE
 				while (RootBone && RootBone->GetParent())
 				{
 					bool bIsBlenderArmatureBone = false;
-					if (Parser.IsCreatorBlender())
+					if (bIsCreatorBlender)
 					{
 						//Hack to support armature dummy node from blender
 						//Users do not want the null attribute node named armature which is the parent of the real root bone in blender fbx file
@@ -813,7 +795,7 @@ namespace UE
 				return RootBone;
 			}
 
-			void FFbxScene::FindCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes)
+			void FFbxScene::FillCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes)
 			{
 				//Process the ForceJointNodes and any skeleton joint node
 				int32 NodeCount = SDKScene->GetNodeCount();
@@ -836,17 +818,22 @@ namespace UE
 						}
 						if (bProcessNode)
 						{
-							if (FbxNode* Root = Internal_GetRootSkeleton(SDKScene, Node))
+							if (FbxNode* Root = Internal_GetRootSkeleton(SDKScene, Node, Parser.IsCreatorBlender()))
 							{
-								CommonJointRootNodes.FindOrAdd(Root);
+								if (!CommonJointRootNodes.Contains(Root))
+								{
+									CommonJointRootNodes.Add(Root, FFbxScene::FRootJointInfo(IsValidBindPose(SDKScene, Root)));
+								}
 							}
 						}
 					}
 				}
 			}
 
-			void FFbxScene::FindForceJointNode(FbxScene* SDKScene, TArray<FbxNode*>& ForceJointNodes)
+			TArray<FbxNode*> FFbxScene::FindForceJointNode(FbxScene* SDKScene)
 			{
+				TArray<FbxNode*> ForceJointNodes;
+
 				int32 GeometryCount = SDKScene->GetGeometryCount();
 				for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 				{
@@ -855,7 +842,7 @@ namespace UE
 					{
 						continue;
 					}
-					FbxMesh* Mesh = static_cast<FbxMesh*>(Geometry);
+					const FbxMesh* Mesh = static_cast<FbxMesh*>(Geometry);
 					if (!Mesh)
 					{
 						continue;
@@ -883,6 +870,8 @@ namespace UE
 						}
 					}
 				}
+
+				return ForceJointNodes;
 			}
 
 			void FFbxScene::AddAnimationRecursively(FbxNode* Node
@@ -892,7 +881,7 @@ namespace UE
 				, UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode, bool SkeletalAnimationAddedToContainer
 				, const FString& RootSceneNodeUid, const TSet<FString>& SkeletonRootNodeUids
 				, const int32& AnimationIndex
-				, TArray<FbxNode*>& ForceJointNodes)
+				, const TArray<FbxNode*>& ForceJointNodes)
 			{
 				FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
@@ -999,7 +988,7 @@ namespace UE
 					if (!HasSkeletonAttribute)
 					{
 						//in case the joint node "hierarchy finished" then the SkeletalAnimationTrackNode should be reset:
-						//as on the next occurance of a Joint node a New skeleton will start:
+						//as on the next occurrence of a Joint node a New skeleton will start:
 						SkeletalAnimationTrackNode = nullptr;
 
 						SkeletalAnimationAddedToContainer = false;
@@ -1038,8 +1027,7 @@ namespace UE
 
 				//Some fbx file have node without attribute that are link in cluster,
 				//We must consider those node has joint
-				TArray<FbxNode*> ForceJointNodes;
-				FindForceJointNode(SDKScene, ForceJointNodes);
+				TArray<FbxNode*> ForceJointNodes = FindForceJointNode(SDKScene);
 
 				//acquire Skeletal Node Uids from Meshes (via the skeletondependencies: )
 				TSet<FString> SkeletonRootNodeUids;

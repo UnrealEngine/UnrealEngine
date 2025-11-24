@@ -17,12 +17,10 @@ namespace UE
 {
 	namespace Interchange
 	{
-
 		struct FSceneNodeStaticData : public FBaseNodeStaticData
 		{
 			static UE_API const FAttributeKey& GetNodeSpecializeTypeBaseKey();
 			static UE_API const FAttributeKey& GetMaterialDependencyUidsBaseKey();
-			static UE_API const FString& GetTransformSpecializeTypeString();
 			static UE_API const FString& GetJointSpecializeTypeString();
 			static UE_API const FString& GetLodGroupSpecializeTypeString();
 			static UE_API const FString& GetMeshToGlobalBindPoseReferencesString();

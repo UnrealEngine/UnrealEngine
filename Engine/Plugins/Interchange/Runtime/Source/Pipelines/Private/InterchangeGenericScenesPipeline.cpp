@@ -75,52 +75,24 @@ if(AttributeType AttributeName; TranslatedNode->GetCustom##AttributeName(Attribu
 
 namespace UE::Interchange::Private
 {
-	//Either a (TransformSpecialized || !JointSpecialized || RootJoint) can be a parent (only those get FactoryNodes) :
+	//Either a (!Joint || RootJoint) can be a parent (only those get FactoryNodes) :
 	FString FindFactoryParentSceneNodeUid(UInterchangeBaseNodeContainer* BaseNodeContainer, TArray<FString>& ActiveSkeletonUids, const UInterchangeSceneNode* SceneNode)
 	{
 		FString ParentUid = SceneNode->GetParentUid();
-		if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
+
+		if (!ActiveSkeletonUids.Contains(ParentUid))
 		{
-			if (!ActiveSkeletonUids.Contains(ParentUid) || ParentSceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetTransformSpecializeTypeString()))
-			{
-				return ParentUid;
-			}
-			else
-			{
-
-				bool bParentIsJoint = ParentSceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
-				if (bParentIsJoint)
-				{
-					FString GreatParentUid = ParentSceneNode->GetParentUid();
-					if (const UInterchangeSceneNode* GreatParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(GreatParentUid)))
-					{
-						return FindFactoryParentSceneNodeUid(BaseNodeContainer, ActiveSkeletonUids, ParentSceneNode);
-					}
-
-					// #interchange_skeletal_revisit: Code above reflects actual behavior of code below 
-					//FString GreatParentUid = ParentSceneNode->GetParentUid();
-					//if (const UInterchangeSceneNode* GreatParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(GreatParentUid)))
-					//{
-					//  Should we call ParentSceneNode or GreatParentSceneNode below?
-					//	bool bGreatParentIsJoint = (ParentSceneNode or GreatParentSceneNode?)->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
-					//	if (bGreatParentIsJoint)
-					//	{
-					//		return FindFactoryParentSceneNodeUid(BaseNodeContainer, ActiveSkeletonUids, ParentSceneNode);
-					//	}
-					//	else
-					//	{
-					//		return ParentUid;
-					//	}
-					//}
-				}
-				else
-				{
-					return ParentUid;
-				}
-			}
+			return ParentUid;
 		}
 
-		return UInterchangeBaseNode::InvalidNodeUid();
+		const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
+		if (!ParentSceneNode)
+		{
+			//Should never happen in theory since we always have the RootNode that cannot be a Joint and will never be in ActiveSkeletonUids
+			return UInterchangeBaseNode::InvalidNodeUid();
+		}
+
+		return FindFactoryParentSceneNodeUid(BaseNodeContainer, ActiveSkeletonUids, ParentSceneNode);
 	}
 
 #if WITH_EDITOR
@@ -395,40 +367,37 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 
 			if (SpecializeTypes.Num() > 0)
 			{
-				if (!SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetTransformSpecializeTypeString()))
+				bool bSkipNode = true;
+				if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 				{
-					bool bSkipNode = true;
-					if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+					if (!Cached_ActiveJointUids.Contains(SceneNode->GetUniqueID()))
 					{
-						if(!Cached_ActiveJointUids.Contains(SceneNode->GetUniqueID()))
+						bSkipNode = false;
+					}
+					else
+					{
+						//check if its the root joint (we want to create an actor for the root joint)
+						FString CurrentNodesParentUid = SceneNode->GetParentUid();
+						const UInterchangeBaseNode* ParentNode = BaseNodeContainer->GetNode(CurrentNodesParentUid);
+						if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(ParentNode))
 						{
-							bSkipNode = false;
-						}
-						else
-						{
-							//check if its the root joint (we want to create an actor for the root joint)
-							FString CurrentNodesParentUid = SceneNode->GetParentUid();
-							const UInterchangeBaseNode* ParentNode = BaseNodeContainer->GetNode(CurrentNodesParentUid);
-							if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(ParentNode))
+							if (!ParentSceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 							{
-								if (!ParentSceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
-								{
-									bSkipNode = false;
-								}
+								bSkipNode = false;
 							}
 						}
 					}
-					else if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString()))
-					{
-						//Do not skip lod group, we always treat it has a mesh (import LODs option control if we import all lod or only the first)
-						bSkipNode = false;
-					}
+				}
+				else if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString()))
+				{
+					//Do not skip lod group, we always treat it has a mesh (import LODs option control if we import all lod or only the first)
+					bSkipNode = false;
+				}
 
-					if (bSkipNode)
-					{
-						//Skip any scene node that have specialized types but not the "Transform" type.
-						continue;
-					}
+				if (bSkipNode)
+				{
+					//Skip any scene node that have specialized types but not the "Transform" type.
+					continue;
 				}
 			}
 
@@ -1774,9 +1743,7 @@ void UInterchangeGenericLevelPipeline::CacheActiveJointUids()
 					{
 						if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
 						{
-							TArray<FString> SpecializeTypes;
-							SceneNode->GetSpecializedTypes(SpecializeTypes);
-							if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+							if (SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
 							{
 								Cached_ActiveJointUids.Add(Node->GetUniqueID());
 							}
