@@ -23,7 +23,7 @@ public class SettingsEditor : ModuleRules
 				"Analytics",
                 "CoreUObject",
 				"DesktopPlatform",
-                
+				"DeveloperSettings",
 				"Engine",
                 "InputCore",
 				"PropertyEditor",
@@ -31,7 +31,7 @@ public class SettingsEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"SourceControl",
-				"DeveloperSettings"
+				"ToolMenus"
             }
         );
 	}
