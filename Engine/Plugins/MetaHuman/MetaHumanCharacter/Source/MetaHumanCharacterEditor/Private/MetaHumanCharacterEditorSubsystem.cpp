@@ -4276,16 +4276,29 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHum
 
 	if (InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman)
 	{
-		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-		FaceArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
-		if (FaceArchetypeMesh)
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		// Create cached archetype mesh if it doesn't exist yet
+		if (!Subsystem->MetaHumanFaceArchetypeMesh)
 		{
-			const bool bIsFace = true;
-			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(FaceArchetypeMesh, ArchetypeDnaReader, bIsFace);
+			TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+			USkeletalMesh* NewArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Face, ArchetypeDnaReader);
+			if (NewArchetypeMesh)
+			{
+				const bool bIsFace = true;
+				FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(NewArchetypeMesh, ArchetypeDnaReader, bIsFace);
+
+				Subsystem->MetaHumanFaceArchetypeMesh = NewArchetypeMesh;
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the face archetype DNA file from plugin content");
+			}
 		}
-		else
+
+		if (Subsystem->MetaHumanFaceArchetypeMesh)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the face archetype DNA file from plugin content");
+			FaceArchetypeMesh = DuplicateObject(Subsystem->MetaHumanFaceArchetypeMesh, GetTransientPackageAsObject());
 		}
 	}
 
@@ -4296,17 +4309,30 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 {
 	USkeletalMesh* BodyArchetypeMesh = nullptr;
 
-	if (ensureAlways(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
+	if (ensure(InTemplateType == EMetaHumanCharacterTemplateType::MetaHuman))
 	{
-		TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
-		BodyArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
-		if (BodyArchetypeMesh)
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		// Create cached archetype mesh if it doesn't exist yet
+		if (!Subsystem->MetaHumanBodyArchetypeMesh)
 		{
-			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+			TSharedPtr<IDNAReader> ArchetypeDnaReader = nullptr;
+			USkeletalMesh* NewArchetypeMesh = FMetaHumanCharacterSkelMeshUtils::CreateArchetypeSkelMeshFromDNA(EMetaHumanImportDNAType::Body, ArchetypeDnaReader);
+			if (NewArchetypeMesh)
+			{
+				FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(NewArchetypeMesh, ArchetypeDnaReader, false /*bIsFace*/);
+
+				Subsystem->MetaHumanBodyArchetypeMesh = NewArchetypeMesh;
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the body archetype DNA file from plugin content");
+			}
 		}
-		else
+		
+		if (Subsystem->MetaHumanBodyArchetypeMesh)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to load the body archetype DNA file from plugin content");
+			BodyArchetypeMesh = DuplicateObject(Subsystem->MetaHumanBodyArchetypeMesh, GetTransientPackageAsObject());
 		}
 	}
 

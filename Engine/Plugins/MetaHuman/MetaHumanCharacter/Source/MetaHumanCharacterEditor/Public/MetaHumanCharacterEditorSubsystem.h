@@ -1809,6 +1809,12 @@ private:
 	// Delegate handle for character instance update
 	FDelegateHandle CharacterInstanceUpdatedDelegateHandle;
 
+	// Cached archetype meshes imported from DNA
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> MetaHumanFaceArchetypeMesh;
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> MetaHumanBodyArchetypeMesh;
+
 	// True if TryAddObjectToEdit is running
 	bool bIsAddingObjectToEdit = false;
 
