@@ -16,6 +16,7 @@ public class SubmitToolCore : ModuleRules
 				"AppFramework",
 				"Core",
 				"CoreUObject",
+				"Json",
 				"OutputLog"
 			}
 		);
