@@ -12,7 +12,7 @@
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 
 #include "ProjectEditorRecords.h"
 
@@ -180,7 +180,7 @@ void FEditorCommandletValidator::SortFilesByProjects(const TArray<FSCFileRef>& I
 {
 	for (const FSCFileRef& File : InFiles)
 	{
-		if (FSubmitToolUtils::IsFileInHierarchy(TEXT("*.uefnproject"), File->GetFilename()) || FSubmitToolUtils::IsFileInHierarchy(TEXT("*.uproject"), File->GetFilename()))
+		if (FSubmitToolCoreUtils::IsFileInHierarchy(TEXT("*.uefnproject"), File->GetFilename()) || FSubmitToolCoreUtils::IsFileInHierarchy(TEXT("*.uproject"), File->GetFilename()))
 		{
 			FString CurrentDir = FPaths::GetPath(File->GetFilename());
 			while (!CurrentDir.IsEmpty())

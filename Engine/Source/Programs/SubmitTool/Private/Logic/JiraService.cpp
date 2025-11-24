@@ -4,7 +4,7 @@
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Logic/DialogFactory.h"
 #include "Logging/SubmitToolLog.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Logic/TagService.h"
 #include "Logic/PreflightService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
@@ -304,7 +304,7 @@ void FJiraService::LoadJiraIssues()
 
 const FString FJiraService::GetJiraIssuesFilepath() const
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("jira.issues.dat"));
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("jira.issues.dat"));
 }
 
 void FJiraService::GetuserInfo()

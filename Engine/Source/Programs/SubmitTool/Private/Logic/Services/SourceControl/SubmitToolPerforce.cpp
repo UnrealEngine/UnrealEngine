@@ -4,7 +4,7 @@
 #include "SourceControlInitSettings.h"
 #include "ISourceControlModule.h"
 #include "Logic/ProcessWrapper.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/CredentialsService.h"
@@ -444,7 +444,7 @@ void FSubmitToolPerforce::AddRecentUser(TSharedPtr<FUserData>& User)
 
 const FString FSubmitToolPerforce::GetRecentUsersFilepath() const
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_users.dat"));
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_users.dat"));
 }
 
 void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
@@ -732,7 +732,7 @@ void FSubmitToolPerforce::AddRecentGroup(TSharedPtr<FString>& Group)
 
 const FString FSubmitToolPerforce::GetRecentGroupsFilepath() const
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("recent_groups.dat"));
 }
 
 UE::Tasks::TTask<bool> FSubmitToolPerforce::DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers)

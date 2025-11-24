@@ -56,6 +56,12 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0044
 
 		/// <summary>
+		/// Specific modules to be selected as the only test bearers, as a comma separated string
+		/// </summary>
+		[CommandLine("-SelectModules")]
+		string SelectModules = String.Empty;
+
+		/// <summary>
 		/// Main entry point
 		/// </summary>
 		/// <param name="Arguments">Command-line arguments</param>
@@ -103,17 +109,24 @@ namespace UnrealBuildTool
 
 			TargetDescriptor TestTargetDescriptor = TargetDescriptors.First();
 
+			// Analyzing dependency graph before any build commands to automatically set compilation flags.
+			AnalyzeDependencyGraph(TestTargetDescriptor, BuildConfiguration, Logger);
+
+			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
+			List<string> AdditionalArgs = [.. TestTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"];
+			if (!String.IsNullOrWhiteSpace(SelectModules))
+			{
+				AdditionalArgs.Add($"-SelectModules={SelectModules}");
+			}
+			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
+			
+
 			if (bImplicit)
 			{
 				TestTargetDescriptor.Name += "Tests";
 				TestTargetDescriptor.IsTestsTarget = true;
 			}
 
-			// Analyzing dependency graph before any build commands to automatically set compilation flags.
-			AnalyzeDependencyGraph(TestTargetDescriptor, BuildConfiguration, Logger);
-
-			// Reset arguments and add a dummy argument that will invalidate the makefile if a build had been done outside of test mode
-			TestTargetDescriptor.AdditionalArguments = new([.. TestTargetDescriptor.AdditionalArguments.AsEnumerable(), "-TestMode"]);
 
 			using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
 			{

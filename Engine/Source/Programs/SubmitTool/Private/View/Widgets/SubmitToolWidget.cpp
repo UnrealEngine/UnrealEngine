@@ -40,7 +40,7 @@
 #include "Framework/Application/SlateApplication.h"
 
 #include "CommandLine/CmdLineParameters.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
 
 #define LOCTEXT_NAMESPACE "SubmitToolWidget"
@@ -951,7 +951,7 @@ FReply SubmitToolWidget::CopyAllLogsClicked()
 		}
 	}
 
-	FSubmitToolUtils::CopyDiagnosticFilesToClipboard(Files);
+	FSubmitToolCoreUtils::CopyDiagnosticFilesToClipboard(Files);
 
 	UE_LOG(LogSubmitTool,Display, TEXT("Log files have been copied to the clipboard"));
 	return FReply::Handled();

@@ -3,6 +3,7 @@
 #include "CredentialsService.h"
 
 #include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Logging/LogMacros.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/ProcessWrapper.h"
@@ -143,12 +144,12 @@ void FCredentialsService::GenerateKey()
 
 const FString FCredentialsService::GetKeyFilepath()
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT(".cache"));
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT(".cache"));
 }
 
 const FString FCredentialsService::GetCredentialsFilepath() const
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("jira.dat"));
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("jira.dat"));
 }
 
 void FCredentialsService::GetOIDCToken()

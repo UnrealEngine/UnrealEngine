@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
-using System.Collections.Generic;
 public class SubmitTool : ModuleRules
 {
 	public SubmitTool(ReadOnlyTargetRules Target) : base(Target)
@@ -17,6 +16,7 @@ public class SubmitTool : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"SubmitToolCore",
 				"AppFramework",
 				"Core",
 				"CoreUObject",

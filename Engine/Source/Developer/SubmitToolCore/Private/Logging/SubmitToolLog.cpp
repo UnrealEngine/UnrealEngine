@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SubmitToolLog.h"
+#include "Logging/SubmitToolLog.h"
 
 DEFINE_LOG_CATEGORY(LogValidators);
 DEFINE_LOG_CATEGORY(LogValidatorsResult);

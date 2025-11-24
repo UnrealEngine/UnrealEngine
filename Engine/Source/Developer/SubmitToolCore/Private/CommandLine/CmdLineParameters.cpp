@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CmdLineParameters.h"
+#include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"

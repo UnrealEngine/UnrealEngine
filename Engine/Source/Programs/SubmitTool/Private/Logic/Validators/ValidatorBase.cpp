@@ -14,7 +14,7 @@
 #include "Logic/PreflightService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 
 FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	ValidatorNameID(InNameId),
@@ -630,7 +630,7 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 			{
 				if (!Definition->RequireFileInHierarchy.IsEmpty())
 				{
-					if (!FSubmitToolUtils::IsFileInHierarchy(Definition->RequireFileInHierarchy, Filename))
+					if (!FSubmitToolCoreUtils::IsFileInHierarchy(Definition->RequireFileInHierarchy, Filename))
 					{
 						bIncluded = false;
 					}
@@ -638,7 +638,7 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 
 				if (!Definition->ExcludeWhenFileInHierarchy.IsEmpty())
 				{
-					if (FSubmitToolUtils::IsFileInHierarchy(Definition->ExcludeWhenFileInHierarchy, Filename))
+					if (FSubmitToolCoreUtils::IsFileInHierarchy(Definition->ExcludeWhenFileInHierarchy, Filename))
 					{
 						bIncluded = false;
 					}

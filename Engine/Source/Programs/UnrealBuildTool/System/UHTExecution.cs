@@ -167,6 +167,11 @@ namespace UnrealBuildTool
 		public required bool bIsReadOnly;
 
 		/// <summary>
+		/// Whether to exclude the Tests/ folder from UHT generation
+		/// </summary>
+		public bool bShouldExcludeTestsFolder;
+
+		/// <summary>
 		/// Path of the verse generated types 
 		/// </summary>
 		public required string VersePath;
@@ -431,6 +436,42 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Find all the headers under the given base directory, excluding any other platform folders with the option to exclude particular test folders.
+		/// </summary>
+		/// <param name="ModuleBaseDirectory">Base module directory</param>
+		/// <param name="BaseDirectory">Base directory to search</param>
+		/// <param name="ExcludeFolders">Array of folders to exclude</param>
+		/// <param name="Headers">Receives the list of headers that was found</param>
+		/// <param name="bShouldExcludeTestsFolder">Whether to exclude the Tests/ folder from the module's generated files</param>
+		static void FindHeadersTest(DirectoryItem ModuleBaseDirectory, DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludeFolders, List<FileItem> Headers, bool bShouldExcludeTestsFolder = false)
+		{
+			if (BaseDirectory.TryGetFile(".ubtignore", out FileItem? OutIgnoreFile))
+			{
+				return;
+			}
+
+			if (bShouldExcludeTestsFolder)
+			{
+				// Skip the <Module Base Directory>/Tests folder
+				if (BaseDirectory.Location.Equals(DirectoryReference.Combine(ModuleBaseDirectory.Location, "Tests")))
+				{
+					return;
+				}
+			}
+
+			// Check for all the headers in this folder
+			Headers.AddRange(BaseDirectory.EnumerateFiles().Where((fi) => fi.HasExtension(".h")));
+
+			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			{
+				if (!ExcludeFolders.Contains(SubDirectory.Name))
+				{
+					FindHeadersTest(ModuleBaseDirectory, SubDirectory, ExcludeFolders, Headers, bShouldExcludeTestsFolder);
+				}
+			}
+		}
+
+		/// <summary>
 		/// Find all the headers under the given base directory, excluding any other platform folders.
 		/// </summary>
 		/// <param name="BaseDirectory">Base directory to search</param>
@@ -551,7 +592,15 @@ namespace UnrealBuildTool
 					};
 					ModuleInfoArray[Idx] = Info;
 
-					Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue));
+					if (Module.Rules.Target.IsTestTarget)
+					{
+						Info.bShouldExcludeTestsFolder = Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name);
+						Queue.Enqueue(() => SetupUObjectModuleTest(Info, ExcludedFolders, MetadataCache, Queue));
+					}
+					else
+					{
+						Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue));
+					}
 				}
 				Queue.Drain();
 			}
@@ -617,7 +666,14 @@ namespace UnrealBuildTool
 						foreach (DirectoryItem ModuleDirectoryItem in Module.ModuleDirectories)
 						{
 							List<FileItem> HeaderFiles = [];
-							FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
+							if (Module.Rules.Target.IsTestTarget)
+							{
+								FindHeadersTest(DirectoryItem.GetItemByDirectoryReference(Module.ModuleDirectory), ModuleDirectoryItem, ExcludedFolders, HeaderFiles, Module.Rules.Target.SelectedTestModuleNames.Count > 0 && !Module.Rules.Target.SelectedTestModuleNames.Contains(Module.Name));
+							}
+							else
+							{
+								FindHeaders(ModuleDirectoryItem, ExcludedFolders, HeaderFiles);
+							}
 
 							if (HeaderFiles.Any(x => MetadataCache.ContainsReflectionMarkup(x)))
 							{
@@ -711,6 +767,20 @@ namespace UnrealBuildTool
 				if (Module.PrivateIncludePathModules != null)
 				{
 					CollectModulesOnlyIncluded(HandledModules, Module.PrivateIncludePathModules, OutList);
+				}
+			}
+		}
+
+		static void SetupUObjectModuleTest(UHTModuleInfo ModuleInfo, IReadOnlySet<string> ExcludedFolders, SourceFileMetadataCache MetadataCache, ParallelQueue Queue)
+		{
+			foreach (DirectoryItem ModuleDirectory in ModuleInfo.ModuleDirectories)
+			{
+				List<FileItem> HeaderFiles = [];
+				FindHeadersTest(ModuleInfo.ModuleDirectories[0], ModuleDirectory, ExcludedFolders, HeaderFiles, ModuleInfo.bShouldExcludeTestsFolder);
+
+				foreach (FileItem HeaderFile in HeaderFiles)
+				{
+					Queue.Enqueue(() => SetupUObjectModuleHeader(ModuleInfo, HeaderFile, MetadataCache));
 				}
 			}
 		}

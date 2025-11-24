@@ -2,7 +2,7 @@
 
 #include "SubmitToolParametersBuilder.h"
 
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
 
 #include "CoreGlobals.h"
@@ -67,7 +67,7 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 	}
 		
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
-	FString* UserIni = new FString(FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
+	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
 }
 

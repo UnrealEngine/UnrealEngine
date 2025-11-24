@@ -2,7 +2,7 @@
 
 #include "SubmitToolApp.h"
 #include "CoreMinimal.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Models/SubmitToolUserPrefs.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
@@ -259,7 +259,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 FString GetUserPrefsPath()
 {
-	return FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitToolPrefs.ini");
+	return FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitToolPrefs.ini");
 }
 //Test comment for submit tool testing (remove if needed) x6
 #undef LOCTEXT_NAMESPACE

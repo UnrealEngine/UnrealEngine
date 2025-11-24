@@ -12,7 +12,7 @@
 #include "Models/SCFile.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "ISourceControlState.h"
-#include "ValidatorDefinition.h"
+#include "Logic/Validators/ValidatorDefinition.h"
 #include "ValidatorOptionsProvider.h"
 
 #include "ValidatorBase.generated.h"

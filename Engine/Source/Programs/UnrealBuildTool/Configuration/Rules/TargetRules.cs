@@ -630,6 +630,12 @@ namespace UnrealBuildTool
 		protected bool bIsTestTargetOverride { get; set; }
 
 		/// <summary>
+		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
+		/// </summary>
+		[RequiresUniqueBuildEnvironment] 
+		public List<string> SelectedTestModuleNames { get; protected set; } = [];
+
+		/// <summary>
 		/// Whether this is a test target explicitly defined.
 		/// Explicitley defined test targets always inherit from TestTargetRules and define their own tests.
 		/// Implicit test targets are created from existing targets when building with -Mode=Test and they include tests from all dependencies.

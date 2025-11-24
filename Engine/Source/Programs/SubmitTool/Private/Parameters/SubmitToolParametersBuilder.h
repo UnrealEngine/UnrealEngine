@@ -4,7 +4,7 @@
 #include "CoreMinimal.h"
 
 #include "Misc/ConfigCacheIni.h"
-#include "SubmitToolParameters.h"
+#include "Parameters/SubmitToolParameters.h"
 
 class FSubmitToolParametersBuilder
 {

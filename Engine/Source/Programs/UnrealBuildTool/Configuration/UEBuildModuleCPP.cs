@@ -583,7 +583,16 @@ namespace UnrealBuildTool
 
 			// Find all the input files
 			Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles = new Dictionary<DirectoryItem, FileItem[]>();
-			InputFileCollection InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger);
+			InputFileCollection InputFiles;
+
+			if (Rules.Target.IsTestTarget)
+			{
+				InputFiles = FindInputFilesTests(Target.Platform, DirectoryToSourceFiles, Logger);
+			}
+			else
+			{
+				InputFiles = FindInputFiles(Target.Platform, DirectoryToSourceFiles, Logger);
+			}
 
 			{
 				Dictionary<string, List<FileItem>> nameToPath = new();
@@ -2876,6 +2885,28 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Similar with FindInputFiles but for test targets.
+		/// If SelectedTestModuleNames is non-empty it will include tests exclusively from this list.
+		/// </summary>
+		/// <param name="Platform">The platform the module is being built for</param>
+		/// <param name="DirectoryToSourceFiles">Map of directory to source files inside it</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <returns>Set of source files that should be built for a test target.</returns>
+		public InputFileCollection FindInputFilesTests(UnrealTargetPlatform Platform, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, ILogger Logger)
+		{
+			IReadOnlySet<string> ExcludedNames = UEBuildPlatform.GetBuildPlatform(Platform).GetExcludedFolderNames();
+			InputFileCollection InputFiles = new InputFileCollection();
+
+			SourceDirectories = new HashSet<DirectoryReference>();
+			foreach (DirectoryItem Dir in ModuleDirectories)
+			{
+				FindInputFilesFromDirectoryRecursiveTests(Dir, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+			}
+
+			return InputFiles;
+		}
+
+		/// <summary>
 		/// Finds all the source files that should be built for this module
 		/// </summary>
 		/// <param name="Platform">The platform the module is being built for</param>
@@ -2895,6 +2926,66 @@ namespace UnrealBuildTool
 			}
 
 			return InputFiles;
+		}
+
+		/// <summary>
+		/// Finds all the source files that should be built for this module when using test mode
+		/// </summary>
+		/// <param name="BaseDirectory">Directory to search from</param>
+		/// <param name="ExcludedNames">Set of excluded directory names (eg. other platforms)</param>
+		/// <param name="SourceDirectories">Set of all non-empty source directories.</param>
+		/// <param name="DirectoryToSourceFiles">Map from directory to source files inside it</param>
+		/// <param name="InputFiles">Collection of source files, categorized by type</param>
+		/// <param name="Logger">Logger for output</param>
+		public void FindInputFilesFromDirectoryRecursiveTests(DirectoryItem BaseDirectory, IReadOnlySet<string> ExcludedNames, HashSet<DirectoryReference> SourceDirectories, Dictionary<DirectoryItem, FileItem[]> DirectoryToSourceFiles, InputFileCollection InputFiles, ILogger Logger)
+		{
+			bool bIgnoreFileFound;
+			FileItem[] SourceFiles = FindInputFilesFromDirectory(BaseDirectory, InputFiles, out bIgnoreFileFound, Logger);
+
+			if (bIgnoreFileFound)
+			{
+				return;
+			}
+
+			foreach (DirectoryItem SubDirectory in BaseDirectory.EnumerateDirectories())
+			{
+				if (ExcludedNames.Contains(SubDirectory.Name))
+				{
+					continue;
+				}
+
+				if (SubDirectory.Name == "Tests" && Rules.Target.SelectedTestModuleNames.Count > 0 && IsModuleDirectory(SubDirectory.GetParentDirectoryItem()))
+				{
+					// If it's one of the selected test module names, make sure to include them exclusively
+					if (!Rules.Target.SelectedTestModuleNames.Any(STM => SubDirectory.FullName.EndsWith($"{Path.DirectorySeparatorChar}{STM}{Path.DirectorySeparatorChar}Tests")))
+					{
+						continue;
+					}
+					else
+					{
+						FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+					}
+				}
+				else
+				{
+					FindInputFilesFromDirectoryRecursiveTests(SubDirectory, ExcludedNames, SourceDirectories, DirectoryToSourceFiles, InputFiles, Logger);
+				}
+			}
+
+			if (SourceFiles.Length > 0)
+			{
+				SourceDirectories.Add(BaseDirectory.Location);
+			}
+			DirectoryToSourceFiles.Add(BaseDirectory, SourceFiles);
+		}
+
+		private bool IsModuleDirectory(DirectoryItem? InDirectory)
+		{
+			if (InDirectory == null)
+			{
+				return false;
+			}
+			return Directory.GetFiles(InDirectory.FullName, "*.Build.cs").Length > 0;
 		}
 
 		/// <summary>

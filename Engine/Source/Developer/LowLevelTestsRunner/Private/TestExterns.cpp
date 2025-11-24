@@ -12,10 +12,6 @@ TCHAR GInternalProjectName[64] = TEXT( UE_STRINGIZE(UE_PROJECT_NAME) );
 #endif 
 IMPLEMENT_FOREIGN_ENGINE_DIR()
 
-#if !EXPLICIT_TESTS_TARGET
-bool GIsGameAgnosticExe = false;
-#endif
-
 // Typical defined by TargetRules but LowLevelTestRunner is not setup correctly
 // Should revist this in the future
 #ifndef IMPLEMENT_ENCRYPTION_KEY_REGISTRATION

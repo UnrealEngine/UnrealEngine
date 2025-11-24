@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelInterface.h"
-#include "SubmitToolUserPrefs.h"
+#include "Models/SubmitToolUserPrefs.h"
 #include "Logic/JiraService.h"
 #include "Logic/PreflightService.h"
 #include "Framework/Application/SlateApplication.h"

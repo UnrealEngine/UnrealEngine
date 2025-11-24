@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Configuration.h"
+#include "Configuration/Configuration.h"
 
 #include "Logging/SubmitToolLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "Serialization/JsonSerializer.h"
 #include "CommandLine/CmdLineParameters.h"
 
@@ -65,7 +65,7 @@ void FConfiguration::Init()
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
 	Configuration.Values.Add(TEXT("$(CLIENT)"), PerforceClientName);
 
-	Configuration.Values.Add(TEXT("$(localappdata)"), *FSubmitToolUtils::GetLocalAppDataPath());
+	Configuration.Values.Add(TEXT("$(localappdata)"), *FSubmitToolCoreUtils::GetLocalAppDataPath());
 
 	Configuration.Values.Add(TEXT("$(SubmitToolSavedDir)"), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
 

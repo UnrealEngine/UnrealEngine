@@ -7,7 +7,7 @@
 #include "Logic/ChangelistService.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Serialization/JsonSerializer.h"
-#include "SubmitToolUtils.h"
+#include "SubmitToolCoreUtils.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 
@@ -207,7 +207,7 @@ bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile(const TSet<FSt
 	bValid = true;
 	if (!InUEFNProjects.IsEmpty())
 	{
-		const FString GenericUncontrolledCLPath = FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
+		const FString GenericUncontrolledCLPath = FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), TEXT("UncontrolledChangelists.json"));
 		TMap<FString, TArray<FString>> GenericUncontrolledCls = LoadUncontrolledCLs(GenericUncontrolledCLPath);
 
 		for (const TPair<FString, TArray<FString>>& Pair : GenericUncontrolledCls)
@@ -230,7 +230,7 @@ bool FCrossChangelistValidator::CheckForFilesInUncontrolledCLFile(const TSet<FSt
 	for (const FString& UEFNProject : InUEFNProjects)
 	{
 		const FString UncontrolledCLProjectFilename = FString::Printf(TEXT("UncontrolledChangelists_%s.json"), *FPaths::GetPathLeaf(FPaths::GetPath(UEFNProject)));
-		const FString ProjectUncontrolledCLPath = FPaths::Combine(FSubmitToolUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), UncontrolledCLProjectFilename);
+		const FString ProjectUncontrolledCLPath = FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("UnrealEditorFortnite"), TEXT("SourceControl"), UncontrolledCLProjectFilename);
 		TMap<FString, TArray<FString>> ProjectUncontrolledCls = LoadUncontrolledCLs(ProjectUncontrolledCLPath);
 
 		for (const TPair<FString, TArray<FString>>& Pair : ProjectUncontrolledCls)

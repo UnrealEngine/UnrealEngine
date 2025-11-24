@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using System;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using EpicGames.Core;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool
@@ -224,6 +224,7 @@ namespace UnrealBuildTool
 			try
 			{
 				constructor.Invoke(testRules, new object[] { rules, targetInfo });
+				CppCompileWarnings.ApplyTargetDefaults(testRules.CppCompileWarningSettings);
 			}
 			catch (Exception ex)
 			{
@@ -371,6 +372,15 @@ namespace UnrealBuildTool
 			else if (target.Platform == UnrealTargetPlatform.IOS)
 			{
 				bIsBuildingConsoleApplication = false;
+			}
+
+			if (target.Arguments != null)
+			{
+				string? SelectedModules = null;
+				if (target.Arguments.TryGetValue("-SelectModules=", out SelectedModules))
+				{
+					SelectedTestModuleNames = [.. SelectedModules.Split(',')];
+				}
 			}
 		}
 

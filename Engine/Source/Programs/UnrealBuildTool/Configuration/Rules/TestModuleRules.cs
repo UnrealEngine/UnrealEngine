@@ -84,7 +84,10 @@ namespace UnrealBuildTool
 			PrivateDependencyModuleNames.AddRange(TestedModule.PrivateDependencyModuleNames);
 			PublicDependencyModuleNames.AddRange(TestedModule.PublicDependencyModuleNames);
 
-			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>();
+			DirectoriesForModuleSubClasses = new Dictionary<Type, DirectoryReference>
+			{
+				{ typeof(TestModuleRules), Directory }
+			};
 
 			// Tests can refer to tested module's Public and Private paths
 			string ModulePublicDir = Path.Combine(TestedModule.ModuleDirectory, "Public");
