@@ -27,7 +27,7 @@ public:
 	/** Returns whether we can begin recording. */
 	virtual bool CanRecord(FText* OutErrorMessage = nullptr) const = 0;
 	/** Directly provide the recording and save it. */
-	virtual void SaveFromExistingRecording(const ULiveLinkRecording* InRecording, const FString& InFilePath) = 0;
+	virtual void SaveFromExistingRecording(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace) = 0;
 	/** Creates a unique asset name and prompts the user for the recording name. */
 	virtual bool GetSavePresetPackageName(FString& OutName, const FString& InDefaultName, bool bAlwaysOpenSaveAsDialog = false) const = 0;
 };

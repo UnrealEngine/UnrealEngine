@@ -79,9 +79,9 @@ void FLiveLinkHubRecordingController::RecordFrameData(const FLiveLinkSubjectKey&
 	RecorderImplementation->RecordFrameData(SubjectKey, FrameData);
 }
 
-void FLiveLinkHubRecordingController::RecordFromExistingAndSave(const ULiveLinkUAssetRecording* InRecording, const FString& InFilePath)
+void FLiveLinkHubRecordingController::RecordFromExistingAndSave(ULiveLinkRecording* InRecording, const FString& InFilePath, bool bUpgradeInPlace)
 {
-	RecorderImplementation->SaveFromExistingRecording(InRecording, InFilePath);
+	RecorderImplementation->SaveFromExistingRecording(InRecording, InFilePath, bUpgradeInPlace);
 }
 
 bool FLiveLinkHubRecordingController::OpenSaveAsPrompt(FString& OutName, const FString& InInitialName) const

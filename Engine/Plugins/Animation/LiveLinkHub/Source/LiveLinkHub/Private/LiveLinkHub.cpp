@@ -581,12 +581,12 @@ void FLiveLinkHub::OnPlaybackReadyForUpgrade(bool bUpgradeInPlace)
 	ULiveLinkUAssetRecording* CurrentRecording = CastChecked<ULiveLinkUAssetRecording>(PlaybackController->GetRecording().Get());
 		
 	TWeakObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingWeakPtr(CurrentRecording);
-	CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath]()
+	CurrentRecording->GetOnRecordingFullyLoaded().BindLambda([this, CurrentRecordingWeakPtr, RecordingPath, bUpgradeInPlace]()
 	{
 		const TStrongObjectPtr<ULiveLinkUAssetRecording> CurrentRecordingPin = CurrentRecordingWeakPtr.Pin();
 		if (CurrentRecordingPin.IsValid() && RecordingController)
 		{
-			RecordingController->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath);
+			RecordingController->RecordFromExistingAndSave(CurrentRecordingPin.Get(), RecordingPath, bUpgradeInPlace);
 		}
 	});
 
