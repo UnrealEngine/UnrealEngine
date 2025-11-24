@@ -7,8 +7,6 @@ public class CaptureDataConverter : ModuleRules
 {
 	public CaptureDataConverter(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

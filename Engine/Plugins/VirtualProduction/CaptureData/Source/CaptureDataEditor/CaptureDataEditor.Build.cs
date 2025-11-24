@@ -7,8 +7,6 @@ public class CaptureDataEditor : ModuleRules
 {
 	public CaptureDataEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			
