@@ -57,8 +57,8 @@ struct FModuleEventTickFunction : public FTickFunction
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
 	// Tasks queued to execute once per event
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
+	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
+	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
 
 	// Tasks queued to execute on the game thread after the current tick completes
 	TArray<TUniqueFunction<void()>> PostExecuteGameThreadTaskList;

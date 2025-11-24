@@ -15,6 +15,7 @@
 #include "Module/ModuleTaskContext.h"
 #include "Module/SystemDependency.h"
 #include "Module/UAFWeakSystemReference.h"
+#include "Containers/MpscQueue.h"
 
 namespace UE::UAF::Private
 {
@@ -27,20 +28,17 @@ namespace UE::UAF::Private
 		FRWLock SystemInstancesLock;
 
 		// Actions to perform once world tick is completed each frame
-		TSpscQueue<TUniqueFunction<void()>> PendingActions;
+		TMpscQueue<TUniqueFunction<void()>> PendingActions;
 
 		// Deferred cleanup of handles that are released this frame
 		void FlushPendingActions()
 		{
 			using namespace UE::UAF;
 
-			while (!PendingActions.IsEmpty())
+			TUniqueFunction<void()> PendingAction;
+			while (PendingActions.Dequeue(PendingAction))
 			{
-				TUniqueFunction<void()> PendingAction;
-				if (PendingActions.Dequeue(PendingAction))
-				{
-					PendingAction();
-				}
+				PendingAction();
 			}
 		}
 

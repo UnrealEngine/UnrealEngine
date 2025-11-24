@@ -643,7 +643,7 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 		}
 	}
 
-	TSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
+	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
 	if (FoundTickFunction)
 	{
 		switch (InLocation)

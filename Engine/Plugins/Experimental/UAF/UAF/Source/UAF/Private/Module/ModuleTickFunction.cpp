@@ -189,11 +189,12 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 	SCOPED_NAMED_EVENT(UAF_Module_EventTick, FColor::Orange);
 	UAF_CRASH_REPORTER_SCOPE(ModuleInstance->GetObject(), ModuleInstance->GetSystem(), Run);
 	
-	while (!PreExecuteTasks.IsEmpty())
 	{
-		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
-		check(Function.IsSet());
-		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
+		TUniqueFunction<void(const FModuleTaskContext&)> Function;
+		while (PreExecuteTasks.Dequeue(Function))
+		{
+			Function(FModuleTaskContext(*ModuleInstance));
+		}
 	}
 
 	if (bFirstUserEvent)
@@ -221,11 +222,12 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
-	while (!PostExecuteTasks.IsEmpty())
 	{
-		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PostExecuteTasks.Dequeue();
-		check(Function.IsSet());
-		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
+		TUniqueFunction<void(const FModuleTaskContext&)> Function;
+		while (PostExecuteTasks.Dequeue(Function))
+		{
+			Function(FModuleTaskContext(*ModuleInstance));
+		}
 	}
 
 	if (bLastUserEvent)
