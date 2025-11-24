@@ -108,14 +108,13 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 		Registry.FinishConstructingObjects();
 		Registry.CreateClassDefaultObjects(InModuleName);
 	}
-	Registry.EmptyObjects();
-
-	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
-
 	if (!GIsInitialLoad)
 	{
 		Registry.AssembleReferenceTokenStream();
 	}
+	Registry.EmptyObjects();
+
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
 }
 
 
