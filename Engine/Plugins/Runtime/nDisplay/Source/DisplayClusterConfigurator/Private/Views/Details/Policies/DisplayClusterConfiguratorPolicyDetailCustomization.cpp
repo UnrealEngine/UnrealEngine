@@ -634,11 +634,17 @@ void FDisplayClusterConfiguratorProjectionCustomization::CreateEasyBlendPolicy(U
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateReferencePolicy(UDisplayClusterBlueprint* Blueprint)
 {
-	CustomPolicyParameters.Add(MakeShared<FPolicyParameterInfoText>(
+	TSharedPtr<FPolicyParameterInfoViewportCombo> ViewportCombo = MakeShared<FPolicyParameterInfoViewportCombo>(
 		"Source Viewport",
 		DisplayClusterProjectionStrings::cfg::reference::ViewportId,
 		Blueprint,
-		ConfigurationViewports));
+		ConfigurationViewports);
+
+	ViewportCombo->SetParameterTooltip(LOCTEXT("ReferencePolicySourceViewportTooltip",
+		"The viewport to reference for this projection. Only viewports within the same cluster node can be referenced. "
+		"This option is disabled when editing viewports from different cluster nodes."));
+
+	CustomPolicyParameters.Add(ViewportCombo);
 }
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateManualPolicy(UDisplayClusterBlueprint* Blueprint)

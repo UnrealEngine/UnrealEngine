@@ -173,6 +173,30 @@ private:
 };
 
 /**
+ * Policy info for combo box picker for viewports (for Reference projection policy).
+ */
+class FPolicyParameterInfoViewportCombo final : public FPolicyParameterInfoCombo
+{
+public:
+	FPolicyParameterInfoViewportCombo(
+		const FString& InDisplayName,
+		const FString& InKey,
+		UDisplayClusterBlueprint* InBlueprint,
+		const TArray<TWeakObjectPtr<UDisplayClusterConfigurationViewport>>& InConfigurationViewports);
+
+	// FPolicyParameterInfo
+	virtual void CreateCustomRowWidget(IDetailChildrenBuilder& InDetailWidgetRow) override;
+	// ~FPolicyParameterInfo
+
+	/** Populate CustomParameterOptions with all viewports except the currently edited ones. */
+	void CreateParameterValues();
+
+private:
+	/** Check if all edited viewports belong to the same cluster node. */
+	bool AreAllViewportsInSameClusterNode() const;
+};
+
+/**
  * Policy info for number value.
  */
 template<typename T>
