@@ -1703,6 +1703,7 @@ public:
 		bRewindDataOptimization = InRewindDataOptimization;
 		LatestTargetFrame = 0;
 		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
+		ResimClampedFrames = Managers.Capacity();
 
 		RegisterEvolutionCallbacks();
 	}
@@ -1714,6 +1715,7 @@ public:
 		LatestFrame = InCurrentFrame;
 		LatestTargetFrame = 0;
 		Managers = TCircularBuffer<FFrameManagerInfo>(NumFrames + 1);
+		ResimClampedFrames = Managers.Capacity();
 
 		RegisterEvolutionCallbacks();
 	}
@@ -1743,7 +1745,7 @@ public:
 		DirtyJoints.Remove(Joint, AllowShrinking);
 	}
 
-	int32 GetEarliestFrame_Internal() const { return CurFrame - FramesSaved; }
+	int32 CHAOS_API GetEarliestFrame_Internal() const;
 
 	/* Extend the current history size to be sure to include the given frame */
 	void CHAOS_API ExtendHistoryWithFrame(const int32 Frame);
@@ -1940,12 +1942,13 @@ public:
 	/** Get and set the frame we resimulate from */
 	const int32 GetResimFrame() const { return ResimFrame; }
 	void SetResimFrame(int32 Frame) { ResimFrame = Frame; }
+	const bool IsResimCooldown() const { return (LatestFrame < ResimCooldownUntilFrame); }
 
 	/** Called at the end of resim */
 	void EndResim();
 
-	/** Check if a frame number is within the current rewind history */
-	bool IsFrameWithinRewindHistory(int32 Frame) { return Frame < CurrentFrame() && Frame >= GetEarliestFrame_Internal(); }
+	/** Check if a frame number is within the currently allowed rewind span */
+	bool IsFrameWithinRewindHistory(int32 Frame) { return Frame < LatestFrame && Frame >= GetEarliestFrame_Internal(); }
 
 	/** Request a resimulation by setting a requested frame to rewind to
 	* @param Particle can be used to mark a specific particle as the one triggering the resimulation */
@@ -2155,7 +2158,7 @@ private:
 	auto GetPastStateAtFrameImp(const TDirtyObjs& DirtyObjs, const TObj& Handle, int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase) const
 	{
 		ensure(!IsResim());
-		ensure(Frame >= GetEarliestFrame_Internal());	//can't get state from before the frame we rewound to
+		ensure(Frame >= LatestFrame - FramesSaved);
 
 		const auto* Info = DirtyObjs.Find(&Handle);
 		const auto* State = Info ? &Info->GetHistory() : nullptr;
@@ -2203,6 +2206,8 @@ private:
 	bool bNeedsSave;	//Indicates that some data is pointing at head and requires saving before a rewind
 	bool bRewindDataOptimization;
 	int32 ResimFrame = INDEX_NONE;
+	int32 ResimCooldownUntilFrame = INDEX_NONE;
+	int32 ResimClampedFrames = INDEX_NONE;
 	int32 LatestTargetFrame;
 
 	// Used to block rewinding past a physics change we currently don't handle

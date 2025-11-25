@@ -205,6 +205,7 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, bool InRew
 	, bRewindDataOptimization(InRewindDataOptimization)
 	, LatestTargetFrame(0)
 {
+	ResimClampedFrames = Managers.Capacity();
 	RegisterEvolutionCallbacks();
 }
 
@@ -219,6 +220,7 @@ FRewindData::FRewindData(FPBDRigidsSolver* InSolver, int32 NumFrames, int32 InCu
 	, bRewindDataOptimization(bCVarRewindDataOptimization)
 	, LatestTargetFrame(0)
 {
+	ResimClampedFrames = Managers.Capacity();
 	RegisterEvolutionCallbacks();
 }
 
@@ -793,6 +795,9 @@ FAutoConsoleVariableRef CVarResimAllowRewindToResimulatedFrames(TEXT("p.Resim.Al
 CHAOS_API float ResimAllowRewindToResimulatedFramesOverlapPercent = 1.0f;
 FAutoConsoleVariableRef CVarResimAllowRewindToResimulatedFramesOverlapPercent(TEXT("p.Resim.AllowRewindToResimulatedFrames.OverlapPercent"), ResimAllowRewindToResimulatedFramesOverlapPercent, TEXT("Value in percent as a multiplier, 0.3 = 30%. When p.Resim.AllowRewindToResimulatedFrames is true, this sets how many frames of overlap we allow when rewinding back past a previous resimulation. If a resimulation is performed between frame 100-110 (10 frames), 30% overlap would allow 3 frames to get resimulated again, i.e. we would be allowed to rewind back to frame 107 again if we need to."));
 
+int32 ResimCooldownFrames = 0;
+FAutoConsoleVariableRef CVarResimCooldownFrames(TEXT("p.Resim.CooldownFrames"), ResimCooldownFrames, TEXT("Number of frames that needs to pass between each resimulation."));
+
 void FRewindData::RewindToFrame(int32 RewindFrame)
 {
 	FPBDRigidsEvolution* Evolution = Solver ? Solver->GetEvolution() : nullptr;
@@ -828,6 +833,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	}
 
 	SetResimFrame(RewindFrame);
+	ResimCooldownUntilFrame = LatestFrame + FMath::Max(ResimCooldownFrames, 0);
+
 	CurFrame = RewindFrame;
 	bNeedsSave = false;
 
@@ -1259,7 +1266,7 @@ void FRewindData::FinishFrame()
 void FRewindData::DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename)
 {
 	FStringOutputDevice Out;
-	const int32 EarliestFrame = GetEarliestFrame_Internal();
+	const int32 EarliestFrame = LatestFrame - FramesSaved;
 	for(int32 Frame = EarliestFrame; Frame < CurFrame; ++Frame)
 	{
 		for (int32 Phase = 0; Phase < FFrameAndPhase::EParticleHistoryPhase::NumPhases; ++Phase)
@@ -2555,6 +2562,11 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
 {
+	if (IsResim() || LatestFrame < ResimCooldownUntilFrame)
+	{
+		return;
+	}
+
 	// Update ResimFrame but don't allow to set a newer frame than already set
 	SetResimFrame((ResimFrame == INDEX_NONE) ? Frame : FMath::Min(ResimFrame, Frame));
 
@@ -2570,6 +2582,17 @@ void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandl
 			Evolution->GetIslandManager().SetParticleResimFrame(Particle, ResimFrame);
 		}
 	}
+}
+
+int32 ResimClampedFramesOverride = 0;
+FAutoConsoleVariableRef CVarResimClampedFramesOverride(TEXT("p.Resim.ClampedFramesOverride"), ResimClampedFramesOverride, TEXT("Override how far behind current frame is considered the earliest available resim frame. Gets clamped between 0 and number of frames cached in history."));
+
+int32 FRewindData::GetEarliestFrame_Internal() const
+{
+	checkf(ResimClampedFrames > INDEX_NONE, TEXT("FRewindData not initialized correctly, ensure use of proper constructor or Init() function calls"));
+
+	const int32 EffectiveResimClamp = FMath::Min((ResimClampedFramesOverride > 0) ? ResimClampedFramesOverride : ResimClampedFrames, FramesSaved);
+	return LatestFrame - EffectiveResimClamp;
 }
 
 void FRewindData::BlockResim()
