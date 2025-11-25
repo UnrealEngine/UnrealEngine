@@ -12,6 +12,7 @@ uint ToonProfileIndex;
 RWTexture2DArray<float4> ToonProfileTexture;
 
 Buffer<float4> DiffuseRampBufferSRV;
+Buffer<float4> SpecularRampBufferSRV;
 
 [numthreads(8, 8, 1)]
 void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -21,9 +22,13 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	{
 		const float2 TexCoord = float2(PixelPos + 0.5f) / float2(ToonProfileTextureResolution);
 
-		if (PixelPos.y == 0)
+		if (PixelPos.y == TOON_PROFILE_DIFFUSE_RAMP_Y)
 		{
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DiffuseRampBufferSRV[PixelPos.x];
+		}
+		else if (PixelPos.y == TOON_PROFILE_SPECULAR_RAMP_Y)
+		{
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = SpecularRampBufferSRV[PixelPos.x];
 		}
 		else
 		{

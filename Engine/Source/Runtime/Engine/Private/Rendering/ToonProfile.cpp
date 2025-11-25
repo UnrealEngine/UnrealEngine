@@ -62,6 +62,7 @@ public:
 		SHADER_PARAMETER(uint32, ToonProfileIndex)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ToonProfileTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetThreadGroupSize()
@@ -348,6 +349,9 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			FRDGBufferRef DiffuseRampBuffer = CreateBufferFRomCurve(Data.DiffuseRamp);
 			PassParameters->DiffuseRampBufferSRV = GraphBuilder.CreateSRV(DiffuseRampBuffer, Format);
 
+			FRDGBufferRef SpecularRampBuffer = CreateBufferFRomCurve(Data.SpecularRamp);
+			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
+
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
 			FComputeShaderUtils::AddPass(GraphBuilder, 
@@ -412,6 +416,11 @@ FToonProfileStruct::FToonProfileStruct()
 	AddPointToCurve(DiffuseRamp, 0.76, 0.75);
 	AddPointToCurve(DiffuseRamp, 0.99, 0.75);
 	AddPointToCurve(DiffuseRamp, 1.00, 1.00);
+
+	AddPointToCurve(SpecularRamp, 0.00, 0.0);
+	AddPointToCurve(SpecularRamp, 0.50, 0.0);
+	AddPointToCurve(SpecularRamp, 0.51, 1.0);
+	AddPointToCurve(SpecularRamp, 1.00, 1.0);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

@@ -1308,17 +1308,38 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 		{
 			const float3 DiffuseColor		= TOON_DIFFUSEALBEDO(BSDFContext.BSDF);
 			const float3 SpecularColor		= TOON_SPECULARCOLOR(BSDFContext.BSDF);
+			const float  Roughness			= TOON_ROUGHNESS(BSDFContext.BSDF);
+			const float  Anisotropy			= TOON_ANISOTROPY(BSDFContext.BSDF);
 
 			const float ToonProfileId		= TOON_PROFILEID(BSDFContext.BSDF);
 
-			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfile(ToonProfileId, BSDFContext.Context.NoL); // AreaLight.NoL to handle capsule shape?
-
-			// TOON_TODO Hardcoded Toon Lambert diffuse before we implement the profile.
+			// Diffuse
+			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL); // AreaLight.NoL to handle capsule shape?
 			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
 			Sample.IntegratedDiffuseValue	= ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
+			
+			const float RoughnessExponent	= saturate(1.0 - Roughness);
+			const float RoughnessExponent2 = RoughnessExponent * RoughnessExponent; // Arbitrary: this is so that the roughness control appears smooth and linear without big jumps due to 8bit encoding.
 
-			Sample.DiffusePDF				= BSDFContext.SatNoL / PI;
-			Sample.bPostProcessSubsurface	= false;
+			const float MaxSpecularExponent = 64.0f;
+			const float SpecularExponentScale = MaxSpecularExponent - 1.0f;
+		#if 0
+			const float Specular = pow(saturate(dot(AreaLight.SpecularL, BSDFContext.R)), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));	// NoR based is also interesting visually.
+		#else
+			const float Specular = pow(saturate(BSDFContext.Context.NoH), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));					// NoH based
+		#endif
+			// TOON_TODO add anisotropy support
+			// TOON_TODO energy conservation
+			// TOON_TODO experiment with GGX alike lob that is normalize according to peak lobe?
+			// TOON_TODO Area light, the roughness expand trick here does not make sense to use. MRP?
+
+			const float3 SpecularRamp = EvaluateToonProfileSpecularRamp(ToonProfileId, Specular);
+			Sample.SpecularPathValue = SpecularRamp;
+			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
+
+			// Others
+			Sample.DiffusePDF = BSDFContext.SatNoL / PI;
+			Sample.bPostProcessSubsurface = false;
 
 			Sample.EmissivePathValue		= BSDF_GETEMISSIVE(BSDFContext.BSDF);
 

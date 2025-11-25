@@ -3575,7 +3575,7 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 
 			TOON_DIFFUSEALBEDO(this) = SanitizeDiffuseAlbedo(TOON_DIFFUSEALBEDO(this));
 			TOON_SPECULARCOLOR(this) = SanitizeF0(TOON_SPECULARCOLOR(this));
-			TOON_ROUGHNESS(this) = SanitizeRoughness(TOON_ROUGHNESS(this));
+			TOON_ROUGHNESS(this) = clamp(TOON_ROUGHNESS(this), 0.0, 1.0);	// We do not use SanitizeRoughness which clamps to View.MinRoughness that is higher than 0.
 			TOON_ANISOTROPY(this) = SanitizeAnisotropy(TOON_ANISOTROPY(this));
 			break;
 		}

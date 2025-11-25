@@ -2,13 +2,26 @@
 
 #pragma once
 
+#define TOON_PROFILE_DIFFUSE_RAMP_Y    0
+#define TOON_PROFILE_SPECULAR_RAMP_Y   1
 
-float3 EvaluateToonProfile(in float ToonProfileId, float NoL)
+float3 EvaluateToonProfileRamp(in float ToonProfileId, in float NoL, in float TOON_PROFILE_RAMP)
 {
 	const float3 ToonProfileCoord = float3(
-		NoL * 0.5f + 0.5f,									// The toon ramp is applied over NoL in [-1, 1]
-		0.5f * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the first row of texel
-		ToonProfileId										// Slice index
+		NoL,																	// The toon ramp is applied over NoL in [-1, 1]
+		(TOON_PROFILE_RAMP + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the first row of texel
+		ToonProfileId																		// Slice index
 	);
 	return View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyz;
 }
+
+float3 EvaluateToonProfileDiffuseRamp(in float ToonProfileId, in float NoL)
+{
+	return EvaluateToonProfileRamp(ToonProfileId, NoL * 0.5f + 0.5f, TOON_PROFILE_DIFFUSE_RAMP_Y);
+}
+
+float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular)
+{
+	return EvaluateToonProfileRamp(ToonProfileId, Specular, TOON_PROFILE_SPECULAR_RAMP_Y);
+}
+

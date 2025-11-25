@@ -24,10 +24,16 @@ struct FToonProfileStruct
 	GENERATED_USTRUCT_BODY()
 
 	/**
-	* Define the diffuse ramp
+	* Define the diffuse ramp.
 	*/
 	UPROPERTY(Category = "Procedural", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
 	FRuntimeCurveLinearColor DiffuseRamp;
+
+	/**
+	* Define the specular ramp.
+	*/
+	UPROPERTY(Category = "Procedural", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
+	FRuntimeCurveLinearColor SpecularRamp;
 
 	FToonProfileStruct();
 
