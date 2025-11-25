@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <nls/geometry/WrapDeformer.h>
-#include <trio/Stream.h>
-#include <terse/archives/binary/InputArchive.h>
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -463,96 +461,5 @@ template bool ToBinaryFile(FILE* pFile, const WrapDeformer<double>& wrapDeformer
 template bool FromBinaryFile(FILE* pFile, WrapDeformer<float>& wrapDeformer);
 template bool FromBinaryFile(FILE* pFile, WrapDeformer<double>& wrapDeformer);
 
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformerParams<T>& params)
-{
-    if (!stream)
-    {
-        return false;
-    }
-
-    bool success = true;
-    int32_t version;
-    
-    success &= io::FromBinaryFile(stream, version);
-    
-    if (success && version == 2)
-    {
-        success &= io::FromBinaryFile(stream, params.bExclusiveBind);
-        int falloffType;
-        success &= io::FromBinaryFile(stream, falloffType);
-        params.falloffType = static_cast<typename WrapDeformerParams<T>::FalloffType>(falloffType);
-        success &= io::FromBinaryFile(stream, params.maxDistance);
-        success &= io::FromBinaryFile(stream, params.weightThreshold);
-        success &= io::FromBinaryFile(stream, params.bAutoWeightThreshold);
-        success &= io::FromBinaryFile(stream, params.normalOffset);
-        success &= io::FromBinaryFile(stream, params.wrappedMeshVertexIndicesToApplyTo);
-    }
-    else if (success && version == 1)
-    {
-        success &= io::FromBinaryFile(stream, params.bExclusiveBind);
-        int falloffType;
-        success &= io::FromBinaryFile(stream, falloffType);
-        params.falloffType = static_cast<typename WrapDeformerParams<T>::FalloffType>(falloffType);
-        success &= io::FromBinaryFile(stream, params.maxDistance);
-        success &= io::FromBinaryFile(stream, params.weightThreshold);
-        success &= io::FromBinaryFile(stream, params.bAutoWeightThreshold);
-        params.normalOffset = 0;
-        params.wrappedMeshVertexIndicesToApplyTo = Eigen::VectorXi();
-    }
-    else
-    {
-        success = false;
-    }
-    
-    return success;
-}
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformer<T>& wrapDeformer)
-{
-    if (!stream)
-    {
-        return false;
-    }
-
-    bool success = true;
-    int32_t version;
-
-    success &= io::FromBinaryFile(stream, version);
-
-    if (success && version == 2)
-    {
-        std::shared_ptr<Mesh<T>> driverMesh, wrappedMesh;
-        success &= io::FromBinaryFile(stream, driverMesh);
-        success &= io::FromBinaryFile(stream, wrappedMesh);
-        wrapDeformer.SetMeshes(driverMesh, wrappedMesh);
-        success &= io::FromBinaryFile(stream, wrapDeformer.m_driverMeshCorrespondenceClosestPointData);
-        success &= FromBinaryFile(stream, wrapDeformer.m_wrappingParams);
-    }
-    else if (success && version == 1)
-    {
-        std::shared_ptr<Mesh<T>> driverMesh = std::make_shared<Mesh<T>>();
-        success &= io::FromBinaryFile(stream, *driverMesh);
-        wrapDeformer.m_driverMesh = driverMesh;
-        std::shared_ptr<Mesh<T>> wrappedMesh = std::make_shared<Mesh<T>>();
-        success &= io::FromBinaryFile(stream, *wrappedMesh);
-        wrapDeformer.m_wrappedMesh = wrappedMesh;
-        success &= io::FromBinaryFile(stream, wrapDeformer.m_driverMeshCorrespondenceClosestPointData);
-        success &= FromBinaryFile(stream, wrapDeformer.m_wrappingParams);
-    }
-    else
-    {
-        success = false;
-    }
-
-    return success;
-}
-
-template bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformerParams<float>& params);
-template bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformerParams<double>& params);
-template bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformer<float>& wrapDeformer);
-template bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformer<double>& wrapDeformer);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

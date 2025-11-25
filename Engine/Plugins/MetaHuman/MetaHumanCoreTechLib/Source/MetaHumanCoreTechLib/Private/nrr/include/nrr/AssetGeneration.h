@@ -14,8 +14,6 @@
 #include <nrr/EyeAssetGenerator.h>
 #include <filesystem>
 
-namespace trio { class BoundedIOStream; }
-
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 // forward declarations
@@ -41,8 +39,7 @@ public:
     friend bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<U>& config);
     template <class U>
     friend bool FromBinaryFile(FILE* pFile, AssetGenerationConfiguration<U>& config);
-    template <class U>
-    friend bool FromBinaryFile(trio::BoundedIOStream* stream, AssetGenerationConfiguration<U>& config);
+
 
 private:
     bool LoadJson(const std::string& jsonString, const std::string& baseDir);
@@ -78,9 +75,6 @@ bool ToBinaryFile(FILE* pFile, const AssetGenerationConfiguration<T>& config);
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, AssetGenerationConfiguration<T>& config);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, AssetGenerationConfiguration<T>& config);
 
 
 /**

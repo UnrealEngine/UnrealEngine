@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCreatorBodyAPI.h"
-#include "resourceloader/MetaHumanFileResourceLoader.h"
-#include "resourceloader/MetaHumanResourceLoaderHub.h"
 #include <Common.h>
 
 #include <bodyshapeeditor/BodyShapeEditor.h>
@@ -16,7 +14,6 @@
 #include <carbon/io/Utils.h>
 #include <carbon/utils/StringUtils.h>
 #include <trio/Stream.h>
-#include "trio/streams/MemoryStream.h"
 
 #include <algorithm>
 #include <memory>
@@ -45,11 +42,14 @@ struct MetaHumanCreatorBodyAPI::Private
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
 };
 
-static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVolumeDefinitions(const JsonElement& bodiesJson, const JsonElement& physicsVertexMasksJson, int topologyNumVertices)
+static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVolumeDefinitions(const std::string& physicsVolumeDefinitionsJsonPath, const std::string& physicsVertexMasksJsonPath, int topologyNumVertices)
 {
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsVolumeDefinitions;
-    std::map<std::string, VertexWeights<float>> physicsVertexMasks = VertexWeights<float>::LoadAllVertexWeights(physicsVertexMasksJson, topologyNumVertices);
-	
+
+    const JsonElement bodiesJson = ReadJson(ReadFile(physicsVolumeDefinitionsJsonPath));
+    std::map<std::string, VertexWeights<float>> physicsVertexMasks = VertexWeights<float>::LoadAllVertexWeights(physicsVertexMasksJsonPath, topologyNumVertices);
+
+
     if (bodiesJson.Contains("physics_body_volumes"))
     {
         for (const JsonElement& bodyDef : bodiesJson["physics_body_volumes"].Array())
@@ -104,8 +104,9 @@ static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmar
     return vertexIndices;
 }
 
-bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJson, const std::string& maskName, int numVertices)
+bool LoadJsonMask(VertexWeights<float>& output, const std::string& filepath, const std::string& maskName, int numVertices)
 {
+    const JsonElement masksJson = ReadJson(ReadFile(filepath));
     if (masksJson.Contains(maskName))
     {
         output.Load(masksJson, maskName, numVertices);
@@ -167,7 +168,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         }
         APIInstance->m->ptr.SetThreadPool(APIInstance->m->threadPool);
         std::shared_ptr<LodGeneration<float>> CombinedLodGenerationData;
-        if (FMetaHumanFileResourceLoader::ResourceExists(CombinedLodGenerationConfigPath))
+        if (std::filesystem::exists(Utf8Path(CombinedLodGenerationConfigPath)))
         {
             CombinedLodGenerationData = std::make_shared<LodGeneration<float>>();
             if (!CombinedLodGenerationData->LoadModelBinary(CombinedLodGenerationConfigPath))
@@ -184,7 +185,8 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         CombinedLodGenerationData->SetThreadPool(APIInstance->m->threadPool);
 
         // load in the configuration which defines which how joint weights are distributed to higher lods
-        JsonElement json = FMetaHumanFileResourceLoader::GetJsonElementForFile(CombinedSkinningWeightGenerationConfigPath);
+        JsonElement json;
+        json = ReadJson(ReadFile(CombinedSkinningWeightGenerationConfigPath));
         CombinedBodyJointLodMapping<float> jointMapping;
         bool bLoadMapping = jointMapping.ReadJson(json);
         if (!bLoadMapping)
@@ -195,23 +197,18 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
 
         const std::vector<int> MaxSkinWeightsPerLod = { 12, 8, 8, 4 };
 
-        auto skinModelMemoryStream = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(SkinModelPath);
-        auto RBFModelMemoryStream = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(RBFModelPath);
-    	
-        skinModelMemoryStream->open();
-        RBFModelMemoryStream->open();
-        APIInstance->m->ptr.Init(PCABodyModel, RBFModelMemoryStream.get(), skinModelMemoryStream.get(), InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
-        skinModelMemoryStream.release();
-        RBFModelMemoryStream.release();
-
-    	const JsonElement PhysicsBodiesConfigJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(PhysicsBodiesConfigPath);
-    	const JsonElement physicsVertexMasksJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyMasksPath);
-    	
-        APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigJson, physicsVertexMasksJson, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
+        auto skinModelStream = trio::makeScoped<trio::FileStream>(SkinModelPath.c_str(), trio::AccessMode::Read, trio::OpenMode::Binary);
+        auto rbfModelStream = trio::makeScoped<trio::FileStream>(RBFModelPath.c_str(), trio::AccessMode::Read, trio::OpenMode::Binary);
+        skinModelStream->open();
+        rbfModelStream->open();
+        APIInstance->m->ptr.Init(PCABodyModel, rbfModelStream.get(), skinModelStream.get(), InCombinedBodyArchetypeDnaReader, jointMapping.GetJointMapping(), MaxSkinWeightsPerLod, CombinedLodGenerationData);
+        skinModelStream.release();
+        rbfModelStream.release();
+        APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigPath, BodyMasksPath, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
         APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
 
         VertexWeights<float> weights;
-        if (!LoadJsonMask(weights, physicsVertexMasksJson, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+        if (!LoadJsonMask(weights, BodyMasksPath, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
         {
             weights = VertexWeights<float>(Eigen::VectorXf::Ones(InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)));
         }
@@ -221,7 +218,7 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         std::vector<std::vector<int>> neckSeamLoops;
         for (int i = 0; i < neckSeamLoopsCount; ++i)
         {
-            if (LoadJsonMask(weights, physicsVertexMasksJson, "neck_seam_" + std::to_string(i), InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
+            if (LoadJsonMask(weights, BodyMasksPath, "neck_seam_" + std::to_string(i), InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))
             {
                 neckSeamLoops.push_back(weights.NonzeroVertices());
             }

@@ -6,11 +6,6 @@
 #include <nls/geometry/Mesh.h>
 #include <carbon/io/JsonIO.h>
 
-namespace trio
-{
-    class BoundedIOStream;
-}
-
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 /*
@@ -52,8 +47,6 @@ public:
     friend bool ToBinaryFile(FILE* pFile, const EyelashesGenerator<U>& eyelashesGenerator);
     template <class U>
     friend bool FromBinaryFile(FILE* pFile, EyelashesGenerator<U>& eyelashesGenerator);
-    template <class U>
-    friend bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGenerator<U>& eyelashesGenerator);
 
 private:
     static constexpr int32_t m_version = 1;
@@ -73,12 +66,5 @@ bool ToBinaryFile(FILE* pFile, const EyelashesGenerator<T>& eyelashesGenerator);
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, EyelashesGenerator<T>& eyelashesGenerator);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGeneratorParams<T>& params);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, EyelashesGenerator<T>& eyelashesGenerator);
-
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

@@ -92,20 +92,18 @@ struct VolumetricJointTraits
     int start_vID = -1;
 };
 
-struct BindPoseJointsCalculation::Private
+bool LoadVolumetricJointsJson(const std::string& filepath, std::vector<VolumetricJointTraits>& jointsToCalculate)
 {
-    std::vector<VolumetricJointTraits> jointsToCalculate;
-    std::map<std::string, int> surfaceJointsMapping;
-};
+    jointsToCalculate.clear();
+    const bool isValidFile = std::filesystem::exists(filepath);
+    std::string jsonString;
+    if (!isValidFile)
+    {
+        return false;
+    }
+    jsonString = TITAN_NAMESPACE::ReadFile(filepath);
 
-BindPoseJointsCalculation::BindPoseJointsCalculation() : m(new Private) {}
-BindPoseJointsCalculation::~BindPoseJointsCalculation() = default;
-BindPoseJointsCalculation::BindPoseJointsCalculation(BindPoseJointsCalculation&& other) = default;
-BindPoseJointsCalculation& BindPoseJointsCalculation::operator=(BindPoseJointsCalculation&& other) = default;
-
-bool BindPoseJointsCalculation::LoadVolumetricJointsJson(const JsonElement& json)
-{
-    m->jointsToCalculate.clear();
+    const TITAN_NAMESPACE::JsonElement json = TITAN_NAMESPACE::ReadJson(jsonString);
 
     if (json.Contains("joint_correspondence"))
     {
@@ -205,59 +203,52 @@ bool BindPoseJointsCalculation::LoadVolumetricJointsJson(const JsonElement& json
             {
                 volJointData.distance = jointData["distance"].Get<float>();
             }
-            m->jointsToCalculate.push_back(volJointData);
+            jointsToCalculate.push_back(volJointData);
         }
     }
 
     return true;
 }
 
-bool BindPoseJointsCalculation::LoadVolumetricConfig(const std::string& filepath)
+bool LoadSurfaceJointsMapFromJson(const std::string& filepath, std::map<std::string, int>& jointToVtxId)
 {
-	const bool isValidFile = std::filesystem::exists(filepath);
-	std::string jsonString;
-	if (!isValidFile)
-	{
-		return false;
-	}
-	jsonString = TITAN_NAMESPACE::ReadFile(filepath);
-	const TITAN_NAMESPACE::JsonElement json = TITAN_NAMESPACE::ReadJson(jsonString);
-	
-	return LoadVolumetricJointsJson(json);
+    if (std::filesystem::exists(filepath))
+    {
+        jointToVtxId.clear();
+        const TITAN_NAMESPACE::JsonElement json = TITAN_NAMESPACE::ReadJson(TITAN_NAMESPACE::ReadFile(filepath));
+        if (json.Contains("joint_correspondence"))
+        {
+            for (const auto& element : json["joint_correspondence"].Array())
+            {
+                const std::string jointName = element["joint_name"].String();
+                const int vID = element["vID"].Get<int>();
+                jointToVtxId[jointName] = vID;
+            }
+        }
+    }
+    else
+    {
+        LOG_ERROR("File {} does not exist.", filepath);
+        return false;
+    }
+
+    return true;
 }
 
-bool BindPoseJointsCalculation::LoadSurfaceConfig(const std::string& filepath)
+struct BindPoseJointsCalculation::Private
 {
-	if (std::filesystem::exists(filepath))
-	{
-		const TITAN_NAMESPACE::JsonElement json = TITAN_NAMESPACE::ReadJson(TITAN_NAMESPACE::ReadFile(filepath));
-		return LoadSurfaceJointsMapFromJson(json);
-	}
-	else
-	{
-		LOG_ERROR("File {} does not exist.", filepath);
-		return false;
-	}
+    std::vector<VolumetricJointTraits> jointsToCalculate;
+    std::map<std::string, int> surfaceJointsMapping;
+};
 
-	return true;
-}
+BindPoseJointsCalculation::BindPoseJointsCalculation() : m(new Private) {}
+BindPoseJointsCalculation::~BindPoseJointsCalculation() = default;
+BindPoseJointsCalculation::BindPoseJointsCalculation(BindPoseJointsCalculation&& other) = default;
+BindPoseJointsCalculation& BindPoseJointsCalculation::operator=(BindPoseJointsCalculation&& other) = default;
 
-bool BindPoseJointsCalculation::LoadSurfaceJointsMapFromJson(const JsonElement& json)
-{
-	m->surfaceJointsMapping.clear();
-	
-	if (json.Contains("joint_correspondence"))
-	{
-		for (const auto& element : json["joint_correspondence"].Array())
-		{
-			const std::string jointName = element["joint_name"].String();
-			const int vID = element["vID"].Get<int>();
-			m->surfaceJointsMapping[jointName] = vID;
-		}
-	}
-	
-	return true;
-}
+bool BindPoseJointsCalculation::LoadVolumetricConfig(const std::string& filepath) { return LoadVolumetricJointsJson(filepath, m->jointsToCalculate); }
+
+bool BindPoseJointsCalculation::LoadSurfaceConfig(const std::string& filepath) { return LoadSurfaceJointsMapFromJson(filepath, m->surfaceJointsMapping); }
 
 bool BindPoseJointsCalculation::Load(const std::string& surfaceFilepath, const std::string& volumetricFilepath)
 {

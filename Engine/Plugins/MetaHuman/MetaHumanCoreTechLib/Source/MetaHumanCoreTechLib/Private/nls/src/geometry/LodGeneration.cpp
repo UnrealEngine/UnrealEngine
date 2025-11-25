@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include <nls/geometry/LodGeneration.h>
-#include "carbon/utils/StringUtils.h"
-#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -533,53 +531,51 @@ bool LodGeneration<T>::SaveModelBinary(const std::string& lodGenerationModelFile
 template <class T>
 bool LodGeneration<T>::LoadModelBinary(const std::string& lodGenerationModelFile)
 {
-    auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(lodGenerationModelFile);
-
-    if (!ModelData)
-    {
-        return false;
-    }
-    
-    ModelData->open();
+    FILE* pFile = OpenUtf8File(lodGenerationModelFile, "rb");
     bool bSuccess = true;
-    int32_t version = -1;
-    bSuccess &= io::FromBinaryFile(ModelData.get(), version);
-
-    if (bSuccess && version == 2)
+    if (pFile)
     {
-        bSuccess &= io::FromBinaryFile(ModelData.get(), m_baseMeshes);
-        bSuccess &= io::FromBinaryFile(ModelData.get(), m_driverMeshNames);
-        bSuccess &= io::FromBinaryFile(ModelData.get(), m_wrapDeformers);
-        bSuccess &= io::FromBinaryFile(ModelData.get(), m_snapConfigs);
-        bSuccess &= io::FromBinaryFile(ModelData.get(), m_meshLods);
-        std::map<std::string, std::shared_ptr<Mesh<T>>> allMeshes;
-        bSuccess &= io::FromBinaryFile(ModelData.get(), allMeshes);
-        m_allMeshes.clear();
-        for (const auto& [key, value] : allMeshes)
+        int32_t version;
+        bSuccess &= io::FromBinaryFile(pFile, version);
+        if (bSuccess && version == 2)
         {
-            m_allMeshes[key] = std::static_pointer_cast<const Mesh<T>>(value);
+            bSuccess &= io::FromBinaryFile(pFile, m_baseMeshes);
+            bSuccess &= io::FromBinaryFile(pFile, m_driverMeshNames);
+            bSuccess &= io::FromBinaryFile(pFile, m_wrapDeformers);
+            bSuccess &= io::FromBinaryFile(pFile, m_snapConfigs);
+            bSuccess &= io::FromBinaryFile(pFile, m_meshLods);
+            std::map<std::string, std::shared_ptr<Mesh<T>>> allMeshes;
+            bSuccess &= io::FromBinaryFile(pFile, allMeshes); 
+            m_allMeshes.clear();
+            for (const auto& [key, value] : allMeshes)
+            {
+                m_allMeshes[key] = std::static_pointer_cast<const Mesh<T>>(value);
+            }
+ 
+            // set the meshes in the wrapDeformers
+            for (auto& deformer : m_wrapDeformers)
+            {
+                std::shared_ptr<const Mesh<T>> driverMesh = m_allMeshes[m_driverMeshNames.at(deformer.first)];
+                std::shared_ptr<const Mesh<T>> wrappedMesh = m_allMeshes[deformer.first];
+                deformer.second.SetMeshes(driverMesh, wrappedMesh);
+            }
         }
-
-        // set the meshes in the wrapDeformers
-        for (auto& deformer : m_wrapDeformers)
+        else if (bSuccess && version == 1)
         {
-            std::shared_ptr<const Mesh<T>> driverMesh = m_allMeshes[m_driverMeshNames.at(deformer.first)];
-            std::shared_ptr<const Mesh<T>> wrappedMesh = m_allMeshes[deformer.first];
-            deformer.second.SetMeshes(driverMesh, wrappedMesh);
+            bSuccess = false;
+            LOG_ERROR("not supporting back-compatible IO for version 1 of LodGeneration object as not released to end users");
         }
-    }
-    else if (version == 1)
-    {
-        bSuccess = false;
-        LOG_ERROR("not supporting back-compatible IO for version 1 of LodGeneration object as not released to end users");
+        else
+        {
+            bSuccess = false;
+        }
+        fclose(pFile);
     }
     else
     {
         bSuccess = false;
     }
 
-    ModelData.release();
-    
     return bSuccess;
 }
 

@@ -78,24 +78,4 @@ bool FromBinaryFile(FILE* pFile, Affine<T, R, C>& mat)
     return success;
 }
 
-//! Deserializes an affine matrix from binary format
-template <class T, int R, int C>
-bool FromBinaryFile(trio::BoundedIOStream* stream, Affine<T, R, C>& mat)
-{
-    bool success = true;
-    Eigen::Vector<T, R> trans;
-    Eigen::Matrix<T, R, C> linear;
-
-    success &= io::FromBinaryFile(stream, trans);
-    success &= io::FromBinaryFile(stream, linear);
-
-    if (success == true)
-    {
-        mat.SetTranslation(trans);
-        mat.SetLinear(linear);
-    }
-
-    return success;
-}
-
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

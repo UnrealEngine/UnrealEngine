@@ -11,8 +11,6 @@
 #include <nls/geometry/Mesh.h>
 #include <memory>
 
-namespace trio { class BoundedIOStream; }
-
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 
@@ -84,10 +82,6 @@ public:
     template <class U>
     friend bool FromBinaryFile(FILE* pFile, WrapDeformer<U>& wrapDeformer);
 
-    template <class U>
-    friend bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformer<U>& wrapDeformer);
-
-
 private:
     static constexpr int32_t m_version = 2;
     std::shared_ptr<const Mesh<T>> m_driverMesh;
@@ -107,11 +101,5 @@ bool ToBinaryFile(FILE* pFile, const WrapDeformer<T>& wrapDeformer);
 
 template <class T>
 bool FromBinaryFile(FILE* pFile, WrapDeformer<T>& wrapDeformer);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformerParams<T>& params);
-
-template <class T>
-bool FromBinaryFile(trio::BoundedIOStream* stream, WrapDeformer<T>& wrapDeformer);
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE)

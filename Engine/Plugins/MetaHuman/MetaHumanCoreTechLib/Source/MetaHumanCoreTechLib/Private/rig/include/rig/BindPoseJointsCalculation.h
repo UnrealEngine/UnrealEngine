@@ -7,8 +7,6 @@
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
-class JsonElement;
-
 class BindPoseJointsCalculation
 {
 public:
@@ -20,10 +18,7 @@ public:
     BindPoseJointsCalculation& operator=(const BindPoseJointsCalculation& o) = delete;
 
     bool LoadVolumetricConfig(const std::string& filepath);
-	bool LoadVolumetricJointsJson(const JsonElement& json);
-	
     bool LoadSurfaceConfig(const std::string& filepath);
-	bool LoadSurfaceJointsMapFromJson(const JsonElement& jsonData);
 
     bool Load(const std::string& surfaceJointsConfig, const std::string& volumetricJointsConfig);
 
