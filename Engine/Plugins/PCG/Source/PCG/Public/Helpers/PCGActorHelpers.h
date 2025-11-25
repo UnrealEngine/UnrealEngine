@@ -261,6 +261,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Returns all isolated actors that originate from the given actor. */
 	static TArray<APCGIsolatedActor*> GetIsolatedActorsOriginatingFrom(const AActor* InActor);
+	
+	/** Extracts (like Clear PCG Link) content from the target actor, assuming it has a PCG component, into a PCG Isolated Actor. */
+	static UE_API AActor* IsolateFromActor(AActor* Actor, const TArray<FName>& RequiredTags);
 };
 
 #undef UE_API

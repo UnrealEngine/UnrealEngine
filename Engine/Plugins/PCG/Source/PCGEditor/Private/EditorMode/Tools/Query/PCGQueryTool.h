@@ -16,18 +16,13 @@ class HHitProxy;
 class UActorComponent;
 class USingleClickInputBehavior;
 
-namespace PCGIsolateTool
-{
-	/** Extracts (like Clear PCG Link) content from the target actor, assuming it has a PCG component, into a PCG Isolated Actor. */
-	AActor* Isolate(AActor* Actor, const TArray<FName>& RequiredTags);
-}
 
 /**
 * Simple editor tool to gather information from a picked object in the world. 
 * By default logs visited hierarchy tags (from touched component, to actor, ...) but can be reimplemented in a derived class.
 */
 UCLASS()
-class UPCGQueryTool : public UPCGInteractiveTool, public IClickBehaviorTarget
+class UPCGBaseQueryTool : public UPCGInteractiveTool, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -35,9 +30,6 @@ public:
 	//~Begin UInteractiveTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
-	virtual bool HasCancel() const override { return false; }
-	virtual bool HasAccept() const override { return false; }
-	virtual bool CanAccept() const override { return false; }
 	//~End UInteractiveTool interface
 
 	//~Begin UPCGInteractiveTool interface
@@ -49,19 +41,50 @@ public:
 	virtual void OnClicked(const FInputDeviceRay& ClickPosition) override;
 	//~End IClickBehaviorTarget interface
 
-	static FName StaticGetToolTag();
-
 protected:
 	HHitProxy* GetHitProxy(const FInputDeviceRay& ClickPosition) const;
 	UActorComponent* GetHitComponent(HHitProxy* HitProxy) const;
 	UActorComponent* GetHitComponent(const FInputDeviceRay& ClickPosition) const;
-	virtual void OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponent, int InstanceIndex);
+	virtual void OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponent, int InstanceIndex) {}
 	void VisitHierarchy(UActorComponent* HitComponent, int32 InstanceIndex, TFunctionRef<void(UActorComponent*, AActor*, int32)> Func);
 
 private:
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickInputBehavior> ClickBehavior = nullptr;
 };
+/**
+* Simple editor tool to gather information from a picked object in the world. 
+* By default logs visited hierarchy tags (from touched component, to actor, ...) but can be reimplemented in a derived class.
+*/
+UCLASS()
+class UPCGQueryTool : public UPCGBaseQueryTool
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UInteractiveTool interface
+	virtual bool HasCancel() const override { return true; }
+	virtual bool HasAccept() const override { return true; }
+	virtual bool CanAccept() const override { return !SelectedTags.IsEmpty(); }
+	//~End UInteractiveTool interface
+
+	//~Begin UPCGInteractiveTool interface
+	virtual bool RequiresSettings() const override { return false; }
+	//~End UPCGInteractiveTool interface
+
+	static FName StaticGetToolTag();
+	
+	UPROPERTY()
+	TArray<FString> SelectedTags;
+
+	UPROPERTY()
+	FString FoundActorLabel;
+
+protected:
+	virtual void OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponent, int InstanceIndex);
+};
+
+
 
 UCLASS(Transient)
 class UPCGQueryToolBuilder : public UPCGInteractiveToolBuilder
@@ -72,11 +95,11 @@ public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
-	void SetToolClass(TSubclassOf<UPCGQueryTool> InClass);
+	void SetToolClass(TSubclassOf<UPCGBaseQueryTool> InClass);
 
 private:
 	UPROPERTY()
-	TSubclassOf<UPCGQueryTool> ToolClass = nullptr;
+	TSubclassOf<UPCGBaseQueryTool> ToolClass = nullptr;
 };
 
 UCLASS()
@@ -108,7 +131,7 @@ public:
 * Tags are gathered through picking (from the Query tool), and listed so the user can choose a combination.
 */
 UCLASS()
-class UPCGIsolateTool : public UPCGQueryTool
+class UPCGIsolateTool : public UPCGBaseQueryTool
 {
 	GENERATED_BODY()
 

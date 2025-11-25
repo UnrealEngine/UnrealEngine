@@ -127,7 +127,7 @@ namespace PCGEditorMode
 				Tags.Add(FName(Args[ArgIndex]));
 			}
 			
-			PCGIsolateTool::Isolate(Actor, Tags);
+			UPCGActorHelpers::IsolateFromActor(Actor, Tags);
 		}));
 }
 

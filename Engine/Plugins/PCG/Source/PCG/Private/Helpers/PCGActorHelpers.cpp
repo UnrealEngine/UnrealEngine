@@ -893,3 +893,54 @@ TArray<APCGIsolatedActor*> UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(co
 
 	return IsolatedActors;
 }
+
+AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& RequiredTags)
+{
+	UPCGComponent* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponent>() : nullptr;
+
+	if (!PCGComponent)
+	{
+		return nullptr;
+	}
+
+	// Will store data temporarily (output from the ClearPCGLink) until we move it to the created actor
+	FPCGDataCollection TempCollection;
+
+	FPCGMoveResourceParams Params
+	{
+		.TemplateTargetClass = APCGIsolatedActor::StaticClass(),
+		.RequiredTags = RequiredTags,
+		.TargetDataCollection = &TempCollection,
+	};
+
+	AActor* IsolatedActor = PCGComponent->ClearPCGLink(Params);
+
+	if (IsolatedActor)
+	{
+		// @todo_pcg: Push tags onto actor?
+		// Remove all PCG Generated tags, so we don't ignore those elsewhere
+		IsolatedActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [](UActorComponent* Component)
+		{
+			Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
+		});
+
+		if (APCGIsolatedActor* IsolatedPCGActor = Cast<APCGIsolatedActor>(IsolatedActor))
+		{
+			IsolatedPCGActor->Origin = Actor;
+
+			// Move collection to isolated actor
+			IsolatedPCGActor->Data = MoveTemp(TempCollection);
+
+			// Re-outer data
+			for (FPCGTaggedData& TaggedData : IsolatedPCGActor->Data.TaggedData)
+			{
+				TaggedData.Data->VisitDataNetwork([IsolatedPCGActor](const UPCGData* InData)
+				{
+					const_cast<UPCGData*>(InData)->Rename(nullptr, IsolatedPCGActor, REN_DontCreateRedirectors);
+				});
+			}
+		}
+	}
+
+	return IsolatedActor;
+}
