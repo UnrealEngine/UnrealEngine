@@ -11,6 +11,8 @@
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Syntax/VstNode.h"
 
+#include <errno.h>
+
 namespace uLang
 {
 namespace
