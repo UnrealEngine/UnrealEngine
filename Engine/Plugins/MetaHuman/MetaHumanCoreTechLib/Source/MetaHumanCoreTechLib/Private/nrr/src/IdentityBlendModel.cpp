@@ -4,14 +4,18 @@
 
 #include <carbon/io/Utils.h>
 #include <carbon/io/JsonIO.h>
+#include "carbon/utils/StringUtils.h"
+#include <carbon/utils/Timer.h>
+
 #include <nls/math/Math.h>
 #include <nls/geometry/Mesh.h>
 #include <nls/serialization/BinarySerialization.h>
 #include <nls/serialization/EigenSerialization.h>
 
-#include <carbon/io/JsonIO.h>
-#include <carbon/utils/Timer.h>
 #include <type_traits>
+
+#include "resourceloader/MetaHumanResourceLoaderHub.h"
+#include "resourceloader/MetaHumanFileResourceLoader.h"
 
 CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
@@ -227,61 +231,70 @@ void IdentityBlendModel<T, D>::UpdateBlendModelMatrix()
 }
 
 template <class T, int D>
-void IdentityBlendModel<T, D>::LoadModelJson(const std::string& identityModelFile) { LoadModelJson(ReadJson(ReadFile(identityModelFile))); }
+void IdentityBlendModel<T, D>::LoadModelJson(const std::string& identityModelFile)
+{
+	LoadModelJson(FMetaHumanFileResourceLoader::GetJsonElementForFile(identityModelFile));
+}
 
 template <class T, int D>
 bool IdentityBlendModel<T, D>::LoadModelBinary(const std::string& identityModelFile)
 {
     try
     {
-        auto pFile = OpenUtf8File(identityModelFile, "rb");
-        if (pFile)
+        auto ModelData = FMetaHumanFileResourceLoader::GetBoundedIOStreamFromFile(identityModelFile);
+
+        if (!ModelData)
         {
-            bool success = true;
-            int readNumOfRegions = 0;
-
-            const bool hasVersion = io::ReadAndCheckOrRevertFromBinaryFile(pFile, IdentityBlendModelMagicNumber);
-            int32_t currVersion = -1;
-            if (hasVersion)
-            {
-                success = success && io::FromBinaryFile<int32_t>(pFile, currVersion);
-                if (currVersion != IdentityBlendModelVersion)
-                {
-                    CARBON_CRITICAL("Version not supported {}", currVersion);
-                }
-            }
-            if (!io::FromBinaryFile<int>(pFile, readNumOfRegions))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            Eigen::Matrix<T, D, -1> mean;
-            if (!io::FromBinaryFile(pFile, mean))
-            {
-                CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
-            }
-            std::vector<RegionData> regionsData(readNumOfRegions);
-            for (int i = 0; i < readNumOfRegions; i++)
-            {
-                RegionData regionData;
-                success &= io::FromBinaryFile(pFile, regionData.regionName);
-                success &= io::FromBinaryFile(pFile, regionData.modes);
-                success &= io::FromBinaryFile(pFile, regionData.vertexIDs);
-                success &= io::FromBinaryFile(pFile, regionData.weights);
-                if (currVersion >= 1)
-                {
-                    io::FromBinaryFile(pFile, regionData.modeNames);
-                }
-
-                if (!success)
-                {
-                    CARBON_CRITICAL("Failed to load {}", identityModelFile);
-                }
-                regionsData[i] = std::move(regionData);
-            }
-            SetModel(std::move(mean), std::move(regionsData));
-            fclose(pFile);
-            return success;
+            return false;
         }
+
+        ModelData->open();
+        bool success = true;
+        int readNumOfRegions = 0;
+        int32_t currVersion = -1;
+
+        bool hasVersion = io::ReadAndCheckOrRevertFromBoundedIOStream(ModelData.get(), IdentityBlendModelMagicNumber);
+        if (hasVersion)
+        {
+            success &= io::FromBinaryFile(ModelData.get(), currVersion);
+            if (currVersion != IdentityBlendModelVersion)
+            {
+                CARBON_CRITICAL("Version not supported {}", currVersion);
+            }
+        }
+        if (!io::FromBinaryFile(ModelData.get(), readNumOfRegions))
+        {
+            CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
+        }
+        Eigen::Matrix<T, D, -1> mean;
+        if (!io::FromBinaryFile(ModelData.get(), mean))
+        {
+            CARBON_CRITICAL("Failed to read binary file {}", identityModelFile);
+        }
+        std::vector<RegionData> regionsData(readNumOfRegions);
+        for (int i = 0; i < readNumOfRegions; i++)
+        {
+            RegionData regionData;
+            success &= io::FromBinaryFile(ModelData.get(), regionData.regionName);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.modes);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.vertexIDs);
+            success &= io::FromBinaryFile(ModelData.get(), regionData.weights);
+            if (currVersion >= 1)
+            {
+                io::FromBinaryFile(ModelData.get(), regionData.modeNames);
+            }
+
+            if (!success)
+            {
+                CARBON_CRITICAL("Failed to load {}", identityModelFile);
+            }
+            regionsData[i] = std::move(regionData);
+        }
+
+        SetModel(std::move(mean), std::move(regionsData));
+        ModelData.release();
+
+        return success;
     }
     catch (const std::exception&)
     {}
