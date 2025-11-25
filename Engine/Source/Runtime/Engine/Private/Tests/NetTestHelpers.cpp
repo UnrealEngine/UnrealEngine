@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "Engine/NetworkObjectList.h"
 #include "Engine/NetConnection.h"
+#include "Engine/NetDriver.h"
 #include "Engine/ChildConnection.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -29,10 +30,36 @@
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
-#if WITH_EDITOR
-
 namespace UE::Net
 {
+
+FScopedNetEmulationOverride::FScopedNetEmulationOverride(UNetDriver* InNetDriver, const FPacketSimulationSettings& InSettings)
+	: WeakNetDriver(InNetDriver)
+#if DO_ENABLE_NET_TEST
+	, SavedSettings(InNetDriver->PacketSimulationSettings)
+#endif
+{
+#if DO_ENABLE_NET_TEST
+	InNetDriver->PacketSimulationSettings = InSettings;
+	InNetDriver->OnPacketSimulationSettingsChanged();
+#else
+	ensureMsgf(false, TEXT("FScopedNetEmulationOverride will have no effect since DO_ENABLE_NET_TEST is not defined."));
+#endif
+}
+
+FScopedNetEmulationOverride::~FScopedNetEmulationOverride()
+{
+#if DO_ENABLE_NET_TEST
+	UNetDriver* NetDriver = WeakNetDriver.Get();
+	if (ensureMsgf(NetDriver, TEXT("~FScopedNetEmulationOverride: WeakNetDriver is invalid.")))
+	{
+		NetDriver->PacketSimulationSettings = SavedSettings;
+		NetDriver->OnPacketSimulationSettingsChanged();
+	}
+#endif
+}
+
+#if WITH_EDITOR
 
 bool IsClientConnected(FTestWorldInstance& Instance)
 {
@@ -730,6 +757,6 @@ FScopedNetTestPIERestoration::~FScopedNetTestPIERestoration()
 	GIsPlayInEditorWorld = OldGIsPlayInEditorWorld;
 }
 
-} // end namespace UE::Net
-
 #endif // WITH_EDITOR
+
+} // end namespace UE::Net

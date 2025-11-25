@@ -16,10 +16,26 @@ class UObjectReplicationBridge;
 
 struct FGameInstancePIEParameters;
 
-#if WITH_EDITOR
-
 namespace UE::Net
 {
+
+/**
+ * Temporarily overrides network emulation settings for a specific NetDriver while in scope.
+ * Only works when DO_ENABLE_NET_TEST is true.
+ */
+class [[nodiscard]] FScopedNetEmulationOverride
+{
+public:
+	ENGINE_API FScopedNetEmulationOverride(UNetDriver* InNetDriver, const FPacketSimulationSettings& InSettings);
+	ENGINE_API ~FScopedNetEmulationOverride();
+
+private:
+	TWeakObjectPtr<UNetDriver> WeakNetDriver;
+	FPacketSimulationSettings SavedSettings;
+};
+
+
+#if WITH_EDITOR
 
 template<class T>
 int32 NumActors(UWorld* World)
@@ -354,6 +370,6 @@ inline bool FTestWorlds::TickUntil(const PredicateT& Predicate, int32 MaxTicks)
 ENGINE_API bool IsClientConnected(FTestWorldInstance& Instance);
 ENGINE_API bool IsServerConnected(FTestWorldInstance& Instance);
 
-} // end namespace UE::Net
-
 #endif //WITH_EDITOR
+
+} // end namespace UE::Net
