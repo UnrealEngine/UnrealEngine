@@ -539,16 +539,8 @@ namespace Metasound
 				bDidEdit |= FRebuildPresetRootGraph(ReferenceBuilder).Transform(InOutBuilderToTransform);
 				if (bDidEdit)
 				{
-					FMetasoundFrontendClassMetadata PresetMetadata = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph.Metadata;
-					PresetMetadata.SetType(EMetasoundFrontendClassType::External);
-					const FNodeRegistryKey RegistryKey(PresetMetadata);
-					FMetasoundAssetBase* PresetMetaSoundAsset = IMetaSoundAssetManager::GetChecked().TryLoadAssetFromKey(RegistryKey);
-					if (ensure(PresetMetaSoundAsset))
-					{
-						TScriptInterface<IMetaSoundDocumentInterface> PresetInterface = PresetMetaSoundAsset->GetOwningAsset();
-						check(PresetInterface);
-						PresetInterface->ConformObjectToDocument();
-					}
+					TScriptInterface<IMetaSoundDocumentInterface> PresetInterface(&InOutBuilderToTransform.CastDocumentObjectChecked<UObject>());
+					PresetInterface->ConformObjectToDocument();
 
 					InOutBuilderToTransform.RemoveUnusedDependencies();
 					InOutBuilderToTransform.SynchronizeDependencyMetadata();

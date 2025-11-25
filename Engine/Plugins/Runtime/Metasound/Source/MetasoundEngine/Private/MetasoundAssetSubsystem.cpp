@@ -1231,7 +1231,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FMetasoundAssetBase* FMetaSoundAssetManager::TryLoadAsset(const FSoftObjectPath& InObjectPath) const
 	{
-		return Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(InObjectPath.TryLoad());
+		UObject* MetaSoundObject = InObjectPath.ResolveObject();
+		if (!MetaSoundObject)
+		{
+			MetaSoundObject = InObjectPath.TryLoad();
+		}
+		return Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(MetaSoundObject);
 	}
 
 	bool FMetaSoundAssetManager::TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
