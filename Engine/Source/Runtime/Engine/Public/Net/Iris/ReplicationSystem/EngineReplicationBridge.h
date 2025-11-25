@@ -129,7 +129,11 @@ public:
 	ENGINE_API virtual void SendErrorWithNetRefHandle(UE::Net::ENetRefHandleError ErrorType, FNetRefHandle RefHandle, uint32 ConnectionId, TConstArrayView<const FNetRefHandle> ExtraNetRefHandle = {}) override;
 
 	/** Add the rootobject to the level's filter group so it will only be relevant if the connection has that level streamed in. */
+	UE_DEPRECATED(5.8, "Call AddRootObjectToContainerGroup instead.")
 	ENGINE_API void AddRootObjectToLevelGroup(const UObject* RootObject, const ULevel* Level);
+
+	/** Add the root object to the container's filter group so it will only be relevant if the connection has that container streamed in. */
+	ENGINE_API void AddRootObjectToContainerGroup(const UObject* RootObject, const UObject* Container);
 	
 	/** Updates the level group for an actor that changed levels */
 	void ActorChangedLevel(const AActor* Actor, const ULevel* PreviousLevel);
@@ -164,7 +168,7 @@ protected:
 	virtual void Deinitialize() override;
 	virtual void GetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const override;
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const override;
-	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const override;
+	virtual bool ObjectContainerHasFinishedLoading(UObject* Object) const override;
 	virtual void OnProtocolMismatchDetected(FNetRefHandle ObjectHandle) override;
 	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) override;
 	virtual bool CanCreateDestructionInfo() const override;

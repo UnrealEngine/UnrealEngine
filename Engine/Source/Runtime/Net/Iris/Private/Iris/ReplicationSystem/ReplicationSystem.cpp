@@ -1158,7 +1158,7 @@ void UReplicationSystem::CollectGarbage()
 
 void UReplicationSystem::NotifyStreamingLevelUnload(const UObject* Level)
 {
-	Impl->ReplicationSystemInternal.GetReplicationBridge()->NotifyStreamingLevelUnload(Level);
+	Impl->ReplicationSystemInternal.GetReplicationBridge()->NotifyStreamingContainerUnload(Level);
 }
 
 void UReplicationSystem::PreSeamlessTravelGarbageCollect()

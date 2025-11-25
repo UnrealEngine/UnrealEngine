@@ -491,6 +491,14 @@ bool APlayerController::ServerUpdateLevelVisibility_Validate(const FUpdateLevelV
 	return true;
 }
 
+void APlayerController::ServerUpdateContainerVisibility_Implementation(UObject* Container, bool bVisible)
+{
+	if (UNetConnection* Connection = Cast<UNetConnection>(Player))
+	{
+		Connection->UpdateContainerVisibility(Container, bVisible);
+	}
+}
+
 void APlayerController::ServerUpdateMultipleLevelsVisibility_Implementation( const TArray<FUpdateLevelVisibilityLevelInfo>& LevelVisibilities )
 {
 	for(const FUpdateLevelVisibilityLevelInfo& LevelVisibility : LevelVisibilities)

@@ -87,8 +87,8 @@ namespace UE::Net
 	{
 		/** The location of the object. Used for distance based prioritization. */
 		FVector Location;
-		/** The level the object is placed in. */
-		const UObject* Level = nullptr;
+		/** The container the object is placed in. */
+		const UObject* Container = nullptr;
 		/** Whether to use distance based priority for the destruction of the object. */
 		bool bUseDistanceBasedPrioritization = false;
 		/** The NetFactory that the replicated object would be assigned to. */
@@ -138,11 +138,11 @@ public:
 	/** Returns true if the handle is replicated. */
 	IRISCORE_API bool IsReplicatedHandle(FNetRefHandle Handle) const;
 
-	/** Get the group associated with the level in order to control connection filtering for it. */
-	IRISCORE_API UE::Net::FNetObjectGroupHandle GetLevelGroup(const UObject* Level) const;
+	/** Get the group associated with the container in order to control connection filtering for it. */
+	IRISCORE_API UE::Net::FNetObjectGroupHandle GetContainerGroup(const UObject* Container) const;
 
-	/** Get all level groups. The object key is to a ULevel. The TMap must be processed immediately or copied- DO NOT CACHE. */
-	IRISCORE_API const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& GetAllLevelGroups() const;
+	/** Get all container groups. The object key is to a UObject. The TMap must be processed immediately or copied- DO NOT CACHE. */
+	IRISCORE_API const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& GetAllContainerGroups() const;
 
 	/** Returns true when we are in the middle of processing incoming data. */
 	bool IsInReceiveUpdate() const { return bInReceiveUpdate; }
@@ -232,11 +232,11 @@ protected:
 	/** Return the NetFactoryId assigned to a replicated object. */
 	IRISCORE_API UE::Net::FNetObjectFactoryId GetNetObjectFactoryId(FNetRefHandle RefHandle) const;
 
-	/** Creates a group for a level for object filtering purposes. */
-	IRISCORE_API UE::Net::FNetObjectGroupHandle CreateLevelGroup(const UObject* Level, FName PackageName);
+	/** Creates a group for a container for object filtering purposes. */
+	IRISCORE_API UE::Net::FNetObjectGroupHandle CreateContainerGroup(const UObject* Container, FName PackageName);
 
-	/** Destroys the group associated with the level. */
-	IRISCORE_API void DestroyLevelGroup(const UObject* Level);
+	/** Destroys the group associated with the container. */
+	IRISCORE_API void DestroyContainerGroup(const UObject* Container);
 
 	/** Called when a remote connection detected a protocol mismatch when trying to instantiate the NetRefHandle replicated object. */
 	virtual void OnProtocolMismatchReported(FNetRefHandle RefHandle, uint32 ConnectionId) {}
@@ -293,10 +293,10 @@ private:
 	void InternalDestroySubObjects(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
 
 	/**
-	 * Called from ReplicationSystem when a streaming level is about to unload.
-	 * Will remove the group associated with the level and remove destruction infos.
+	 * Called from ReplicationSystem when a streaming container is about to unload.
+	 * Will remove the group associated with the container and remove destruction infos.
 	 */
-	void NotifyStreamingLevelUnload(const UObject* Level);
+	void NotifyStreamingContainerUnload(const UObject* Container);
 
 	void DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags Flags);
 
@@ -325,7 +325,7 @@ private:
 	UE::Net::Private::FObjectReferenceCache* ObjectReferenceCache;
 	UE::Net::Private::FNetObjectGroups* Groups;
 
-	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> LevelGroups;
+	TMap<FObjectKey, UE::Net::FNetObjectGroupHandle> ContainerGroups;
 
 	/** Tracks if we are in the middle of processing incoming data */
 	bool bInReceiveUpdate = false;

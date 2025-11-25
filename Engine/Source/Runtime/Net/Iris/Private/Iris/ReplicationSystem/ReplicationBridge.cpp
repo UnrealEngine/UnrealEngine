@@ -795,29 +795,29 @@ void UReplicationBridge::ClearNetPushIdOnFragments(const TArrayView<const UE::Ne
 #endif
 }
 
-void UReplicationBridge::NotifyStreamingLevelUnload(const UObject* Level)
+void UReplicationBridge::NotifyStreamingContainerUnload(const UObject* Container)
 {
-	// Destroy group associated with level
-	UE::Net::FNetObjectGroupHandle LevelGroupHandle;
-	if (LevelGroups.RemoveAndCopyValue(FObjectKey(Level), LevelGroupHandle))
+	// Destroy group associated with container
+	UE::Net::FNetObjectGroupHandle ContainerGroupHandle;
+	if (ContainerGroups.RemoveAndCopyValue(FObjectKey(Container), ContainerGroupHandle))
 	{
-		RemoveDestructionInfosForGroup(LevelGroupHandle);
-		ReplicationSystem->DestroyGroup(LevelGroupHandle);
+		RemoveDestructionInfosForGroup(ContainerGroupHandle);
+		ReplicationSystem->DestroyGroup(ContainerGroupHandle);
 	}
 }
 
-UE::Net::FNetObjectGroupHandle UReplicationBridge::CreateLevelGroup(const UObject* Level, FName PackageName)
+UE::Net::FNetObjectGroupHandle UReplicationBridge::CreateContainerGroup(const UObject* Container, FName PackageName)
 {
 	using namespace UE::Net;
 
-	FNetObjectGroupHandle LevelGroupHandle = ReplicationSystem->CreateGroup(PackageName);
-	if (ensure(LevelGroupHandle.IsValid()))
+	FNetObjectGroupHandle ContainerGroupHandle = ReplicationSystem->CreateGroup(PackageName);
+	if (ensure(ContainerGroupHandle.IsValid()))
 	{
-		ReplicationSystem->AddExclusionFilterGroup(LevelGroupHandle);
-		LevelGroups.Emplace(FObjectKey(Level), LevelGroupHandle);
+		ReplicationSystem->AddExclusionFilterGroup(ContainerGroupHandle);
+		ContainerGroups.Emplace(FObjectKey(Container), ContainerGroupHandle);
 	}
 
-	return LevelGroupHandle;
+	return ContainerGroupHandle;
 }
 
 UE::Net::FNetObjectFactoryId UReplicationBridge::GetNetObjectFactoryId(FNetRefHandle RefHandle) const
@@ -825,15 +825,15 @@ UE::Net::FNetObjectFactoryId UReplicationBridge::GetNetObjectFactoryId(FNetRefHa
 	return NetRefHandleManager->GetReplicatedObjectData(NetRefHandleManager->GetInternalIndex(RefHandle)).NetFactoryId;
 }
 
-UE::Net::FNetObjectGroupHandle UReplicationBridge::GetLevelGroup(const UObject* Level) const
+UE::Net::FNetObjectGroupHandle UReplicationBridge::GetContainerGroup(const UObject* Container) const
 {
-	const UE::Net::FNetObjectGroupHandle* LevelGroupHandle = LevelGroups.Find(FObjectKey(Level));
-	return (LevelGroupHandle != nullptr ? *LevelGroupHandle : UE::Net::FNetObjectGroupHandle());
+	const UE::Net::FNetObjectGroupHandle* ContainerGroupHandle = ContainerGroups.Find(FObjectKey(Container));
+	return (ContainerGroupHandle != nullptr ? *ContainerGroupHandle : UE::Net::FNetObjectGroupHandle());
 }
 
-const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& UReplicationBridge::GetAllLevelGroups() const
+const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& UReplicationBridge::GetAllContainerGroups() const
 {
-	return LevelGroups;
+	return ContainerGroups;
 }
 
 void UReplicationBridge::DestroyGlobalNetHandle(UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex)
@@ -875,11 +875,11 @@ void UReplicationBridge::PreSeamlessTravelGarbageCollect()
 {
 	RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle());
 
-	for (const TPair<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelAndGroup : LevelGroups)
+	for (const TPair<FObjectKey, UE::Net::FNetObjectGroupHandle>& ContainerAndGroup : ContainerGroups)
 	{
-		ReplicationSystem->DestroyGroup(LevelAndGroup.Value);
+		ReplicationSystem->DestroyGroup(ContainerAndGroup.Value);
 	}
-	LevelGroups.Empty();
+	ContainerGroups.Empty();
 
 	OnPreSeamlessTravelGarbageCollect();
 }

@@ -1077,9 +1077,9 @@ UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHand
 	//}
 
 	UObjectReplicationBridge* ReplicationBridge = ResolveContext.ReplicationSystem->GetReplicationBridgeAs<UObjectReplicationBridge>();
-	if (Object && !ReplicationBridge->ObjectLevelHasFinishedLoading(Object))
+	if (Object && !ReplicationBridge->ObjectContainerHasFinishedLoading(Object))
 	{
-		UE_LOG_REFERENCECACHE(Verbose, TEXT("GetObjectFromRefHandle: Forcing object to NULL since level is not loaded yet. Object: %s" ), *Object->GetFullName());
+		UE_LOG_REFERENCECACHE(Verbose, TEXT("GetObjectFromRefHandle: Forcing object to NULL since container is not loaded yet. Object: %s" ), *Object->GetFullName());
 
 		return nullptr;
 	}

@@ -207,7 +207,7 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 		bIsReplicating = true;
 
 		// Setup level filtering
-		Bridge->AddRootObjectToLevelGroup(ReplicatedObject, Level);
+		Bridge->AddRootObjectToContainerGroup(ReplicatedObject, Level);
 
 		//TODO: Support a subobject list in the adapter ?
 	});

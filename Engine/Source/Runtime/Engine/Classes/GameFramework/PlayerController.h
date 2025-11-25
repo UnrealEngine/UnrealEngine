@@ -1539,6 +1539,9 @@ public:
 	UFUNCTION(reliable, server, WithValidation, SealedEvent)
 	ENGINE_API void ServerUpdateMultipleLevelsVisibility( const TArray<FUpdateLevelVisibilityLevelInfo>& LevelVisibilities );
 
+	UFUNCTION(Reliable, Server, SealedEvent)
+	ENGINE_API void ServerUpdateContainerVisibility(UObject* Container, bool bVisible);
+
 	/** Used by client to request server to confirm current viewtarget (server will respond with ClientSetViewTarget() ). */
 	UFUNCTION(reliable, server, WithValidation)
 	ENGINE_API void ServerVerifyViewTarget();

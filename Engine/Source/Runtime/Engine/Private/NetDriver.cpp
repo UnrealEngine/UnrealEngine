@@ -4351,7 +4351,7 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel, 
 						const UE::Net::FDestructionParameters Params
 						{ 
 							.Location = ThisActor->GetActorLocation(), 
-							.Level = ThisActor->GetLevel(), 
+							.Container = ThisActor->GetLevel(), 
 							.bUseDistanceBasedPrioritization = true,
 							.NetFactoryId = Bridge->GetActorFactoryId()
 						};
@@ -6860,7 +6860,7 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 			const UE::Net::FDestructionParameters Params
 			{
 				.Location = Info.DestroyedPosition,
-				.Level = Level,				
+				.Container = Level,				
 				.bUseDistanceBasedPrioritization = true,
 				.NetFactoryId = Bridge->GetActorFactoryId()
 			};
@@ -7351,10 +7351,10 @@ void UNetDriver::DisallowReplicationOfAllLevelGroupsForConnection(UE::Net::FConn
 	}
 
 	const uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
-	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
-	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& ContainerGroups = Bridge->GetAllContainerGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& ContaineAndGroups : ContainerGroups)
 	{
-		ReplicationSystem->SetGroupFilterStatus(LevelAndGroup.Value, ConnectionId, UE::Net::ENetFilterStatus::Disallow);
+		ReplicationSystem->SetGroupFilterStatus(ContaineAndGroups.Value, ConnectionId, UE::Net::ENetFilterStatus::Disallow);
 	}
 }
 
@@ -7385,13 +7385,13 @@ void UNetDriver::UpdateGroupFilterStatusForAllLevelsForConnection(UE::Net::FConn
 	}
 
 	const uint32 ConnectionId = ConnectionHandle.GetParentConnectionId();
-	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
-	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& ContainerGroups = Bridge->GetAllContainerGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& ContainerAndGroup : ContainerGroups)
 	{
-		if (const ULevel* Level = Cast<ULevel>(LevelAndGroup.Key.ResolveObjectPtr()))
+		if (const ULevel* Level = Cast<ULevel>(ContainerAndGroup.Key.ResolveObjectPtr()))
 		{
 			const bool bIsVisible = (Level->IsPersistentLevel() || Connection->ClientVisibleLevelNames.Contains(Level->GetOutermost()->GetFName()));
-			ReplicationSystem->SetGroupFilterStatus(LevelAndGroup.Value, ConnectionId, bIsVisible ? UE::Net::ENetFilterStatus::Allow : UE::Net::ENetFilterStatus::Disallow);
+			ReplicationSystem->SetGroupFilterStatus(ContainerAndGroup.Value, ConnectionId, bIsVisible ? UE::Net::ENetFilterStatus::Allow : UE::Net::ENetFilterStatus::Disallow);
 		}
 	}
 }
@@ -7411,12 +7411,12 @@ void UNetDriver::UpdateGroupFilterStatusForAllLevelsForAllConnections()
 		return;
 	}
 
-	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& LevelGroups = Bridge->GetAllLevelGroups();
-	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& LevelAndGroup : LevelGroups)
+	const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>& ContainerGroups = Bridge->GetAllContainerGroups();
+	for (const TMap<FObjectKey, UE::Net::FNetObjectGroupHandle>::ElementType& ContainerAndGroup : ContainerGroups)
 	{
-		if (const ULevel* Level = Cast<ULevel>(LevelAndGroup.Key.ResolveObjectPtr()))
+		if (const ULevel* Level = Cast<ULevel>(ContainerAndGroup.Key.ResolveObjectPtr()))
 		{
-			UpdateGroupFilterStatusForLevel(Level, LevelAndGroup.Value);
+			UpdateGroupFilterStatusForLevel(Level, ContainerAndGroup.Value);
 		}
 	}
 }

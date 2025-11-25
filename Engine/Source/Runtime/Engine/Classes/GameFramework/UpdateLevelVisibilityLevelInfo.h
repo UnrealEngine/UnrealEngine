@@ -63,11 +63,11 @@ struct FUpdateLevelVisibilityLevelInfo
 	}
 
 	/**
-	 * @param Level				Level to pull PackageName and FileName from.
+	 * @param Container			Container to pull PackageName and FileName from.
 	 * @param bInIsVisible		Default value for bIsVisible.
 	 * @param bInTryMakeVisible	Whether the level is trying to be made visible or not.
 	 */
-	ENGINE_API FUpdateLevelVisibilityLevelInfo(const class ULevel* const Level, const bool bInIsVisible, const bool bInTryMakeVisible = false);
+	ENGINE_API FUpdateLevelVisibilityLevelInfo(const class UObject* const Container, const bool bInIsVisible, const bool bInTryMakeVisible = false);
 
 	/** The name of the package for the level whose status changed. */
 	UPROPERTY()

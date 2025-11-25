@@ -56,8 +56,8 @@ struct FStaticDestructionInfo
 	/** The reference to the static object that is considered destroyed */
 	UE::Net::FNetObjectReference StaticRef;
 	
-	/** The level the object was a part of */
-	UE::Net::FNetObjectGroupHandle LevelGroupHandle;
+	/** The container the object was a part of */
+	UE::Net::FNetObjectGroupHandle ContainerGroupHandle;
 	
 	/** The NetFactory assigned to this object */
 	UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
@@ -174,7 +174,11 @@ public:
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const { return false; }
 
 	/** Returns true of the level that the Object belongs to has finished loading. */
-	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const { return true; }
+	UE_DEPRECATED(5.8, "Call ObjectContainerHasFinishedLoading instead.")
+	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const { return ObjectContainerHasFinishedLoading(Object); }
+
+	/** Returns true of the container that the Object belongs to has finished loading. */
+	virtual bool ObjectContainerHasFinishedLoading(UObject* Object) const { return true; }
 
 	/**
 	 * Adds a dependent object. A dependent object can replicate separately or if a parent replicates.
@@ -638,7 +642,7 @@ private:
 	// When we flush objects, we might need to defer sending creation info.
 	TMap<FNetRefHandle, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
 
-	// Track the static objects that are destroyed so clients can be told to delete them after loading the level
+	// Track the static objects that are destroyed so clients can be told to delete them after loading the container
 	TMap<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo> StaticObjectsPendingDestroy;
 
 	// Objects which has object references and could be affected by garbage collection.

@@ -378,12 +378,12 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 	};
 
 	// Create handle for DestructionInfo to be able to scope destruction infos
-	const FNetObjectGroupHandle LevelGroupHandle = GetLevelGroup(Parameters.Level);
+	const FNetObjectGroupHandle ContainerGroupHandle = GetContainerGroup(Parameters.Container);
 	FNetRefHandle DestructionInfoHandle = NetRefHandleManager->CreateHandleForDestructionInfo(Handle, CreateNetObjectParams);
 
-	if (LevelGroupHandle.IsValid())
+	if (ContainerGroupHandle.IsValid())
 	{
-		GetReplicationSystem()->AddToGroup(LevelGroupHandle, DestructionInfoHandle);
+		GetReplicationSystem()->AddToGroup(ContainerGroupHandle, DestructionInfoHandle);
 	}
 
 	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(DestructionInfoHandle);
@@ -392,7 +392,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 	FStaticDestructionInfo PersistentDestructionInfo
 	{
 		.StaticRef = FObjectReferenceCache::MakeNetObjectReference(Handle),
-		.LevelGroupHandle = LevelGroupHandle,
+		.ContainerGroupHandle = ContainerGroupHandle,
 		.NetFactoryId = Parameters.NetFactoryId,
 		.InternalReplicationIndex = InternalReplicationIndex
 	};
@@ -416,7 +416,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StoreDestructionInfo(FNetRefHan
 		GetReplicationSystem()->SetPrioritizer(DestructionInfoHandle, DefaultSpatialNetObjectPrioritizerHandle);
 	}
 
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StoreDestructionInfo %s (InternalIndex: %u ) for %s GroupIndex: %u"), *DestructionInfoHandle.ToString(), InternalReplicationIndex,  *PrintObjectFromNetRefHandle(Handle), LevelGroupHandle.GetGroupIndex());
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StoreDestructionInfo %s (InternalIndex: %u ) for %s GroupIndex: %u"), *DestructionInfoHandle.ToString(), InternalReplicationIndex,  *PrintObjectFromNetRefHandle(Handle), ContainerGroupHandle.GetGroupIndex());
 	
 	return DestructionInfoHandle;
 }

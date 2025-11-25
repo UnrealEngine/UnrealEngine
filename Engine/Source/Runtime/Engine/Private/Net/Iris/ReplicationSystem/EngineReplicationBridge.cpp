@@ -485,7 +485,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 	}
 
 	// Setup Level filtering
-	AddRootObjectToLevelGroup(Actor, Actor->GetLevel());
+	AddRootObjectToContainerGroup(Actor, Actor->GetLevel());
 
 	// If we have registered sub objects we replicate them as well
 	const FSubObjectRegistry& ActorSubObjects = FSubObjectRegistryGetter::GetSubObjects(Actor);
@@ -623,7 +623,7 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopRe
 		const UE::Net::FDestructionParameters DestructionParameters
 		{
 			.Location = Actor->GetActorLocation(),
-			.Level = Actor->GetLevel(),
+			.Container = Actor->GetLevel(),
 			.bUseDistanceBasedPrioritization = (Actor->bAlwaysRelevant == false),
 			.NetFactoryId = ActorFactoryId,
 		};
@@ -775,8 +775,9 @@ void UEngineReplicationBridge::SetNetDriver(UNetDriver* const InNetDriver)
 
 			checkf(bRequiredChannelIsConfigured, TEXT("ObjectReplication needs the netdriver channel %s to work. Add this channel to the netdriver channel definitions config"), *RequiredChannelName.ToString());
 
-		bAllowExecutePreReplication = InNetDriver->IsPreReplicationEnabled();
-		bAllowReplicationOfActorsWithAnyRole = InNetDriver->IsReplicationOfActorsWithAnyRoleEnabled();}
+			bAllowExecutePreReplication = InNetDriver->IsPreReplicationEnabled();
+			bAllowReplicationOfActorsWithAnyRole = InNetDriver->IsReplicationOfActorsWithAnyRoleEnabled();
+		}
 	}
 }
 
@@ -801,7 +802,7 @@ bool UEngineReplicationBridge::RemapPathForPIE(uint32 ConnectionId, FString& Str
 	}
 }
 
-bool UEngineReplicationBridge::ObjectLevelHasFinishedLoading(UObject* Object) const
+bool UEngineReplicationBridge::ObjectContainerHasFinishedLoading(UObject* Object) const
 {
 	const UWorld* DriverWorld = Object && NetDriver ? NetDriver->GetWorld() : nullptr;
 	if (DriverWorld)
@@ -967,19 +968,19 @@ void UEngineReplicationBridge::ActorChangedLevel(const AActor* Actor, const ULev
 		const FName PreviousLevelPackageName = PreviousLevelPackage->GetFName();
 
 		const UE::Net::FNetRefHandle ActorRefHandle = GetReplicatedRefHandle(Actor);
-		UE::Net::FNetObjectGroupHandle PreviousLevelGroup = GetLevelGroup(PreviousLevel);
-		if (GetReplicationSystem()->IsInGroup(PreviousLevelGroup, ActorRefHandle))
+		UE::Net::FNetObjectGroupHandle PreviousContainerGroup = GetContainerGroup(PreviousLevel);
+		if (GetReplicationSystem()->IsInGroup(PreviousContainerGroup, ActorRefHandle))
 		{
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("ActorChangedLevel: removing %s from GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousLevelGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
-			GetReplicationSystem()->RemoveFromGroup(PreviousLevelGroup, ActorRefHandle);
+			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("ActorChangedLevel: removing %s from GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
+			GetReplicationSystem()->RemoveFromGroup(PreviousContainerGroup, ActorRefHandle);
 		}
-		else if (PreviousLevelGroup.IsValid())
+		else if (PreviousContainerGroup.IsValid())
 		{
-			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("ActorChangedLevel: %s not found in GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousLevelGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
+			UE_LOG_BRIDGEID(LogIris, Warning, TEXT("ActorChangedLevel: %s not found in GroupIndex: %u PreviousLevel: %s"), *ActorRefHandle.ToString(), PreviousContainerGroup.GetGroupIndex(), ToCStr(PreviousLevelPackageName.ToString()));
 		}
 	}
 
-	AddRootObjectToLevelGroup(Actor, Actor->GetLevel());
+	AddRootObjectToContainerGroup(Actor, Actor->GetLevel());
 }
 
 void UEngineReplicationBridge::OnNetUpdateFrequencyChanged(const AActor* Actor)
@@ -995,7 +996,14 @@ void UEngineReplicationBridge::OnNetUpdateFrequencyChanged(const AActor* Actor)
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UEngineReplicationBridge::AddRootObjectToLevelGroup(const UObject* RootObject, const ULevel* Level)
+{
+	AddRootObjectToContainerGroup(RootObject, Level);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UEngineReplicationBridge::AddRootObjectToContainerGroup(const UObject* RootObject, const UObject* Container)
 {
 	if (!UE::Net::Private::ShouldIncludeRootObjectInLevelGroups(RootObject))
 	{
@@ -1003,38 +1011,63 @@ void UEngineReplicationBridge::AddRootObjectToLevelGroup(const UObject* RootObje
 	}
 	
 	// For seamless travel we need to maintain a level group for all kinds of levels, including persistent ones.
-	if (Level && (UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels || !Level->IsPersistentLevel() || (Level != NetDriver->GetWorld()->PersistentLevel)))
+	if (const ULevel* Level = Cast<ULevel>(Container))
 	{
-		const UPackage* const LevelPackage = Level->GetOutermost();
-		const FString PackageName = LevelPackage->GetName();
-
-		UE::Net::FNetObjectGroupHandle LevelGroup = GetLevelGroup(Level);
-		if (!LevelGroup.IsValid())
+		if (UE::Net::Private::bAlwaysCreateLevelFilteringGroupsForPersistentLevels || !Level->IsPersistentLevel() || (Level != NetDriver->GetWorld()->PersistentLevel))
 		{
-			// When a level is unloaded and reloaded immediately and when LevelStreaming.ShouldReuseUnloadedButStillAroundLevels is false, 
-			// we can end up with 2 different sets of level pointers that are have the same original package name.
-			// Make the package name unique so a new group gets assigned to it.
-			FString LevelGroupPackageUniqueName = PackageName;
-			int32 Index = 0;
-			while (GetReplicationSystem()->FindGroup(*LevelGroupPackageUniqueName).IsValid())
+			const UPackage* const LevelPackage = Level->GetOutermost();
+			const FString PackageName = LevelPackage->GetName();
+
+			UE::Net::FNetObjectGroupHandle LevelGroup = GetContainerGroup(Level);
+			if (!LevelGroup.IsValid())
 			{
-				++Index;
-				LevelGroupPackageUniqueName = FString::Printf(TEXT("%s_%d"), *PackageName, Index);
+				// When a level is unloaded and reloaded immediately and when LevelStreaming.ShouldReuseUnloadedButStillAroundLevels is false, 
+				// we can end up with 2 different sets of level pointers that are have the same original package name.
+				// Make the package name unique so a new group gets assigned to it.
+				FString LevelGroupPackageUniqueName = PackageName;
+				int32 Index = 0;
+				while (GetReplicationSystem()->FindGroup(*LevelGroupPackageUniqueName).IsValid())
+				{
+					++Index;
+					LevelGroupPackageUniqueName = FString::Printf(TEXT("%s_%d"), *PackageName, Index);
+				}
+
+				LevelGroup = CreateContainerGroup(Level, *LevelGroupPackageUniqueName);
+
+				UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Created new GroupIndex: %u for Level: %s using Package Unique Name: %s"), LevelGroup.GetGroupIndex(), ToCStr(PackageName), ToCStr(LevelGroupPackageUniqueName));
+
+				// Update the filtering status of the group based on current level visibility for all connections
+				NetDriver->UpdateGroupFilterStatusForLevel(Level, LevelGroup);
 			}
 
-			LevelGroup = CreateLevelGroup(Level, *LevelGroupPackageUniqueName);
+			const UE::Net::FNetRefHandle RootObjectRefHandle = GetReplicatedRefHandle(RootObject);
 
-			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Created new GroupIndex: %u for Level: %s using Package Unique Name: %s"), LevelGroup.GetGroupIndex(), ToCStr(PackageName), ToCStr(LevelGroupPackageUniqueName));
+			// Add object to group
+			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Added %s to GroupIndex: %u Level: %s"), *RootObjectRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName));
+			GetReplicationSystem()->AddToGroup(LevelGroup, RootObjectRefHandle);
+		}
+	}
+	else if (const UPackage* Package = Cast<UPackage>(Container))
+	{
+		UE::Net::FNetObjectGroupHandle ContainerGroup = GetContainerGroup(Package);
 
-			// Update the filtering status of the group based on current level visibility for all connections
-			NetDriver->UpdateGroupFilterStatusForLevel(Level, LevelGroup);
+		if (!ContainerGroup.IsValid())
+		{
+			const FName ContainerName = Package->GetFName();
+			ContainerGroup = CreateContainerGroup(Package, ContainerName);
+
+			UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Created new GroupIndex: %u for Level: %s using Package Unique Name: %s"), ContainerGroup.GetGroupIndex(), ToCStr(ContainerName.ToString()), ToCStr(ContainerName.ToString()));
 		}
 
 		const UE::Net::FNetRefHandle RootObjectRefHandle = GetReplicatedRefHandle(RootObject);
 
 		// Add object to group
-		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Added %s to GroupIndex: %u Level: %s"), *RootObjectRefHandle.ToString(), LevelGroup.GetGroupIndex(), ToCStr(PackageName));
-		GetReplicationSystem()->AddToGroup(LevelGroup, RootObjectRefHandle);
+		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("Added %s to GroupIndex: %u Container: %s"), *RootObjectRefHandle.ToString(), ContainerGroup.GetGroupIndex(), ToCStr(Package->GetPackage()->GetName()));
+		GetReplicationSystem()->AddToGroup(ContainerGroup, RootObjectRefHandle);
+	}
+	else
+	{
+		ensureMsgf(false, TEXT("Iris requires replicated container group to be a ULevel or a UPackage, Container: %s"), ToCStr(GetFullNameSafe(Container)));
 	}
 }
 

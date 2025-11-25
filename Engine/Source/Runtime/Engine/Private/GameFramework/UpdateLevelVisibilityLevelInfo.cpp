@@ -17,7 +17,7 @@ namespace PlayerControllerCVars
 	);
 }
 
-FUpdateLevelVisibilityLevelInfo::FUpdateLevelVisibilityLevelInfo(const ULevel* const Level, const bool bInIsVisible, const bool bInTryMakeVisible)
+FUpdateLevelVisibilityLevelInfo::FUpdateLevelVisibilityLevelInfo(const UObject* const Container, const bool bInIsVisible, const bool bInTryMakeVisible)
 	: CookPackageName(NAME_None)
 	, bIsVisible(bInIsVisible)
 	, bTryMakeVisible(bInTryMakeVisible)
@@ -26,15 +26,18 @@ FUpdateLevelVisibilityLevelInfo::FUpdateLevelVisibilityLevelInfo(const ULevel* c
 	// For backward compatibility, bTryMakeVisible was added instead of converting bIsVisible to an enum.
 	// Make sure we don't receive the invalid state (bIsVisible == true) && (bTryMakeVisible == true)
 	check(!bTryMakeVisible || (bIsVisible != bTryMakeVisible));
-	const UPackage* const LevelPackage = Level->GetOutermost();
-	PackageName = LevelPackage->GetFName();
+	const UPackage* const ContainerPackage = Container->GetOutermost();
+	PackageName = ContainerPackage->GetFName();
 #if WITH_EDITOR
-	CookPackageName = Level->GetCookPackageName();
+	if (const ULevel* Level = Cast<ULevel>(Container))
+	{
+		CookPackageName = Level->GetCookPackageName();
+	}
 #endif
 
 	// When packages are duplicated for PIE, they may not have a FileName.
 	// For now, just revert to the old behavior.
-	FName LoadedPathName = LevelPackage->GetLoadedPath().GetPackageFName();
+	FName LoadedPathName = ContainerPackage->GetLoadedPath().GetPackageFName();
 	FileName = (LoadedPathName.IsNone()) ? PackageName : LoadedPathName;
 }
 

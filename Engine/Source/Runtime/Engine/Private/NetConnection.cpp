@@ -1733,7 +1733,7 @@ FNetLevelVisibilityTransactionId UNetConnection::UpdateLevelStreamStatusChangedT
 			if (const ULevel* Level = LevelObject->GetLoadedLevel())
 			{
 				const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
-				if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
+				if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetContainerGroup(Level); GroupHandle.IsValid())
 				{
 					ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Disallow);
 				}
@@ -1887,7 +1887,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 				if (Level)
 				{
 					const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
-					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
+					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetContainerGroup(Level); GroupHandle.IsValid())
 					{
 						ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Allow);
 					}
@@ -1983,7 +1983,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 					// The reason for this is that the client currently destroys the instances rather then managing this through the replication system
 					// If we implement a way to re-instantiate instances on the client we might be able to persist the state
 					const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
-					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetLevelGroup(Level); GroupHandle.IsValid())
+					if (UE::Net::FNetObjectGroupHandle GroupHandle = ReplicationBridge->GetContainerGroup(Level); GroupHandle.IsValid())
 					{
 						ReplicationSystem->SetGroupFilterStatus(GroupHandle, GetConnectionHandle().GetParentConnectionId(), UE::Net::ENetFilterStatus::Disallow);
 					}
@@ -2028,6 +2028,24 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 		}
 
 		UpdateCachedLevelVisibility(LevelVisibility.PackageName);
+	}
+}
+
+void UNetConnection::UpdateContainerVisibility(UObject* Container, bool bVisible)
+{
+	UpdateContainerVisibilityInternal(Container, bVisible);
+}
+
+void UNetConnection::UpdateContainerVisibilityInternal(UObject* Container, bool bVisible)
+{
+	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
+	{
+		const UObjectReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridge();
+		UE::Net::FNetObjectGroupHandle ContainerGroupHandle = ReplicationBridge->GetContainerGroup(Container);
+		if (ContainerGroupHandle.IsValid())
+		{
+			ReplicationSystem->SetGroupFilterStatus(ContainerGroupHandle, GetConnectionHandle().GetParentConnectionId(), bVisible ? UE::Net::ENetFilterStatus::Allow : UE::Net::ENetFilterStatus::Disallow);
+		}
 	}
 }
 

@@ -882,6 +882,9 @@ public:
 	/** Called by PlayerController to tell connection about client level visibility change */
 	ENGINE_API void UpdateLevelVisibility(const struct FUpdateLevelVisibilityLevelInfo& LevelVisibility);
 
+	/** Called by PlayerController to tell connection about client container visibility change */
+	ENGINE_API void UpdateContainerVisibility(UObject* Container, bool bVisible);
+
 	const TSet<FName>& GetClientMakingVisibleLevelNames() const { return ClientMakingVisibleLevelNames; }
 	
 #if DO_ENABLE_NET_TEST
@@ -1719,6 +1722,9 @@ private:
 
 	/** Called by PlayerController to tell connection about client level visibility change */
 	void UpdateLevelVisibilityInternal(const struct FUpdateLevelVisibilityLevelInfo& LevelVisibility);
+
+	/** Called by PlayerController to tell connection about client container visibility change */
+	void UpdateContainerVisibilityInternal(UObject* Container, bool bVisible);
 
 	/** Called internally to update cached acceleration map */
 	bool UpdateCachedLevelVisibility(const FName& PackageName) const;
