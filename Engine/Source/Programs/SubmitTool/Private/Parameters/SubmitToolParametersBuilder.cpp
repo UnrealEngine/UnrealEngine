@@ -32,6 +32,12 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 
 	if(!RootDir.IsEmpty())
 	{
+		FString* EngineBase = new FString(FPaths::Combine(RootDir, TEXT("/Engine/Restricted/NotForLicensees/Config/{TYPE}.ini")));
+		ConfigHierarchy.Add({ TEXT("EngineBase"), **EngineBase, EConfigLayerFlags::NoExpand });
+
+		FString* EnginePlatform = new FString(FPaths::Combine(RootDir, TEXT("Engine/Restricted/NotForLicensees/Config/{PLATFORM}/{PLATFORM}{TYPE}.ini")));
+		ConfigHierarchy.Add({ TEXT("EnginePlatform"), **EnginePlatform });
+
 		IFileManager::Get().IterateDirectory(*FConfiguration::Substitute(TEXT("$(root)")),
 			[this](const TCHAR* FileOrDir, bool bIsDir) -> bool
 			{
