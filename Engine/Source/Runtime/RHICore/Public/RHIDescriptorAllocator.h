@@ -41,6 +41,7 @@ public:
 	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
 
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
+	RHICORE_API void Free(TConstArrayView<FRHIDescriptorHandle> InHandles);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	// Get the range of allocated descriptors. Useful for determining the smallest range to copy between heaps.
@@ -51,6 +52,7 @@ public:
 private:
 
 	RHICORE_API TOptional<FRHIDescriptorAllocation> AllocateInternal(uint32 NumDescriptors);
+	RHICORE_API void FreeInternal(FRHIDescriptorAllocation Allocation);
 
 	void RecordAlloc(uint32 Count)
 	{
@@ -90,6 +92,7 @@ public:
 	RHICORE_API FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask InTypeMask, uint32 InDescriptorCount, TConstArrayView<TStatId> InStats);
 
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
+	RHICORE_API void Free(TConstArrayView<FRHIDescriptorHandle> InHandles);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
 	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);

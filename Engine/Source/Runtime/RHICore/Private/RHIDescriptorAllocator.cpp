@@ -71,6 +71,15 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::Allocate(uint32 Num
 	return AllocateInternal(NumDescriptors);
 }
 
+FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
+{
+	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(1))
+	{
+		return FRHIDescriptorHandle(InType, Allocation->StartIndex);
+	}
+	return FRHIDescriptorHandle();
+}
+
 TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(uint32 NumDescriptors)
 {
 	if (const uint32 NumRanges = Ranges.Num(); NumRanges > 0)
@@ -104,7 +113,7 @@ TOptional<FRHIDescriptorAllocation> FRHIDescriptorAllocator::AllocateInternal(ui
 	return TOptional<FRHIDescriptorAllocation>();
 }
 
-void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
+void FRHIDescriptorAllocator::FreeInternal(FRHIDescriptorAllocation Allocation)
 {
 	const uint32 Offset = Allocation.StartIndex;
 	const uint32 NumDescriptors = Allocation.Count;
@@ -113,8 +122,6 @@ void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 	{
 		return;
 	}
-
-	FScopeLock Lock(&CriticalSection);
 
 	const uint32 End = Offset + NumDescriptors;
 	// Binary search of the range list
@@ -210,20 +217,35 @@ void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 	}
 }
 
-FRHIDescriptorHandle FRHIDescriptorAllocator::Allocate(ERHIDescriptorType InType)
+void FRHIDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
 {
-	if (TOptional<FRHIDescriptorAllocation> Allocation = Allocate(1))
+	FScopeLock Lock(&CriticalSection);
+	FreeInternal(Allocation);
+}
+
+void FRHIDescriptorAllocator::Free(TConstArrayView<FRHIDescriptorHandle> InHandles)
+{
+	if (InHandles.Num() == 0)
 	{
-		return FRHIDescriptorHandle(InType, Allocation->StartIndex);
+		return;
 	}
-	return FRHIDescriptorHandle();
+
+	FScopeLock Lock(&CriticalSection);
+	for (FRHIDescriptorHandle Handle : InHandles)
+	{
+		if (Handle.IsValid())
+		{
+			FreeInternal(FRHIDescriptorAllocation(Handle.GetIndex(), 1));
+		}
+	}
 }
 
 void FRHIDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
 {
 	if (InHandle.IsValid())
 	{
-		Free(FRHIDescriptorAllocation(InHandle.GetIndex(), 1));
+		FScopeLock Lock(&CriticalSection);
+		FreeInternal(FRHIDescriptorAllocation(InHandle.GetIndex(), 1));
 	}
 }
 
@@ -276,6 +298,21 @@ FRHIHeapDescriptorAllocator::FRHIHeapDescriptorAllocator(ERHIDescriptorTypeMask 
 FRHIDescriptorHandle FRHIHeapDescriptorAllocator::Allocate(ERHIDescriptorType InType)
 {
 	return FRHIDescriptorAllocator::Allocate(InType);
+}
+
+void FRHIHeapDescriptorAllocator::Free(TConstArrayView<FRHIDescriptorHandle> InHandles)
+{
+	if (InHandles.Num() > 0)
+	{
+#if DO_GUARD_SLOW
+		for (const FRHIDescriptorHandle& Handle : InHandles)
+		{
+			checkSlow(HandlesAllocation(Handle.GetType()));
+		}
+#endif
+
+		FRHIDescriptorAllocator::Free(InHandles);
+	}
 }
 
 void FRHIHeapDescriptorAllocator::Free(FRHIDescriptorHandle InHandle)
