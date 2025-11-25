@@ -1030,11 +1030,7 @@ void LightScatteringCS(
 			if (VolumetricScatteringIntensity > 0)
 			{
 				const bool bSoftFadeEnabled = VolumetricFog.LightSoftFading > 0;
-#if SHADING_PATH_MOBILE
-				const FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
-#else
 				const FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
-#endif
 
 				float3 L = 0;
 				float3 ToLight = 0;

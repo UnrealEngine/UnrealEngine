@@ -320,7 +320,7 @@ RENDERCORE_API bool MobileForwardEnableClusteredReflections(const FStaticShaderP
 
 RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Platform);
 
-RENDERCORE_API bool MobileUsesExtenedGBuffer(const FStaticShaderPlatform Platform);
+RENDERCORE_API bool MobileUsesExtendedGBuffer(const FStaticShaderPlatform Platform);
 
 RENDERCORE_API bool MobileUsesGBufferCustomData(const FStaticShaderPlatform Platform);
 

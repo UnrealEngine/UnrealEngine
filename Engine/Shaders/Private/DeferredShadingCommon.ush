@@ -567,11 +567,15 @@ void MobileEncodeGBuffer(
 	}
 	else
 	{
-		OutGBufferA.rg = UnitVectorToOctahedron( normalize(GBuffer.WorldNormal) ) * 0.5f + 0.5f;
-#if ALLOW_STATIC_LIGHTING
-		OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
+#if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING
+		OutGBufferA.rgb = EncodeNormal(GBuffer.WorldNormal);
 #else
-		OutGBufferA.b = 1;
+		OutGBufferA.rg = UnitVectorToOctahedron(normalize(GBuffer.WorldNormal)) * 0.5 + 0.5;
+		#if ALLOW_STATIC_LIGHTING
+			OutGBufferA.b = EncodeIndirectIrradiance(GBuffer.IndirectIrradiance);
+		#else
+			OutGBufferA.b = 1;
+		#endif
 #endif
 		OutGBufferA.a = GBuffer.PerObjectGBufferData;		
 
@@ -665,11 +669,16 @@ void MobileEncodeGBuffer(
 FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBufferC, half4 InGBufferD)
 {
 	FGBufferData GBuffer = (FGBufferData)0;
-	GBuffer.WorldNormal = OctahedronToUnitVector(InGBufferA.xy * 2.0f - 1.0f);
-#if ALLOW_STATIC_LIGHTING
-	GBuffer.IndirectIrradiance = DecodeIndirectIrradiance(InGBufferA.z);
+
+#if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING		
+	GBuffer.WorldNormal = DecodeNormal(InGBufferA.rgb);
 #else
-	GBuffer.IndirectIrradiance = 1;
+	GBuffer.WorldNormal = OctahedronToUnitVector(InGBufferA.rg * 2.0 - 1.0);
+	#if ALLOW_STATIC_LIGHTING
+		GBuffer.IndirectIrradiance = DecodeIndirectIrradiance(InGBufferA.b);
+	#else
+		GBuffer.IndirectIrradiance = 1;
+	#endif
 #endif
 	GBuffer.PerObjectGBufferData = InGBufferA.a;
 

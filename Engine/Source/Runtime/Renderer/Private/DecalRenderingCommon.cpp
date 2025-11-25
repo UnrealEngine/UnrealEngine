@@ -29,6 +29,7 @@ namespace DecalRendering
 		const bool bIsMobileDeferredPlatform = bIsMobilePlatform && IsMobileDeferredShadingEnabled(Platform);
 		const bool bIsDBufferPlatform = IsUsingDBuffers(Platform);
 		const bool bIsDBufferMaskPlatform = bIsDBufferPlatform && FDataDrivenShaderPlatformInfo::GetSupportsPerPixelDBufferMask(Platform);
+		const bool bIsMobileNormalBlendable = bIsDBufferPlatform || (bIsMobileDeferredPlatform && MobileUsesExtendedGBuffer(Platform) && !IsStaticLightingAllowed());
 
 		Desc.bWriteDBufferMask = bIsDBufferMaskPlatform;
 
@@ -47,7 +48,7 @@ namespace DecalRendering
 		{
 			Desc.bWriteRoughnessSpecularMetallic = false;
 		}
-		if (bIsMobilePlatform && !bIsDBufferPlatform)
+		if (bIsMobilePlatform && !bIsMobileNormalBlendable)
 		{
 			// Note that we disable writing normals for mobile AND mobile deferred.
 			// Mobile deferred has octahedral encoding for normals and so doesn't support decal normal blending.

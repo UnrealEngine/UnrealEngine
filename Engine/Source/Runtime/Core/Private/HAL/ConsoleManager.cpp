@@ -3804,6 +3804,13 @@ static TAutoConsoleVariable<int32> CVarMobileShadingPath(
 		 "1: Deferred shading (Mobile HDR is required for Deferred) (default)"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarMobileExtendedGBuffer(
+	TEXT("r.Mobile.ExtendedGBuffer"),
+	0,
+	TEXT("0: 128bit GBuffer (default)\n"
+		 "1: Enable the 160-bit GBuffer, which supports ClearCoat bottom normals and improved normal encoding with decal normal blending (requires static lighting to be disabled)."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
 static TAutoConsoleVariable<int32> CVarMobileAllowDeferredShadingOpenGL(
 	TEXT("r.Mobile.AllowDeferredShadingOpenGL"),
 	1,

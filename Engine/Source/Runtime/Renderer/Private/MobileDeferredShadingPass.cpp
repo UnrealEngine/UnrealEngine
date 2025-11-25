@@ -63,6 +63,12 @@ static FAutoConsoleVariableRef CVarMobileIgnoreDeferredShadingSkyLightChannels(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMobileAllowCapsuleLights(
+	TEXT("r.Mobile.AllowCapsuleLights"),
+	1,
+	TEXT("Allow capsule lights in a mobile deferred shading (default)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 BEGIN_SHADER_PARAMETER_STRUCT(FMobileDeferredPassParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FMobileSceneTextureUniformParameters, MobileSceneTextures)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -212,8 +218,9 @@ public:
 	class FRadialLightTypeDim		: SHADER_PERMUTATION_RANGE_INT("RADIAL_LIGHT_TYPE", LIGHT_TYPE_POINT, LIGHT_TYPE_RECT);
 	class FIESProfileDim			: SHADER_PERMUTATION_BOOL("USE_IES_PROFILE");
 	class FSpotLightShadowDim		: SHADER_PERMUTATION_BOOL("SUPPORT_SPOTLIGHTS_SHADOW");
+	class FCapsuleLightDim			: SHADER_PERMUTATION_BOOL("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT");
 	class FSimpleLightDim			: SHADER_PERMUTATION_BOOL("SIMPLE_LIGHT");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSpotLightShadowDim, FSimpleLightDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSpotLightShadowDim, FCapsuleLightDim, FSimpleLightDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
@@ -264,6 +271,12 @@ public:
 			PermutationVector.Set<FRadialLightTypeDim>(LIGHT_TYPE_POINT);
 			PermutationVector.Set<FIESProfileDim>(false);
 			PermutationVector.Set<FSpotLightShadowDim>(false);
+			PermutationVector.Set<FCapsuleLightDim>(false);
+		}
+
+		if (PermutationVector.Get<FRadialLightTypeDim>() == LIGHT_TYPE_RECT)
+		{
+			PermutationVector.Set<FCapsuleLightDim>(false);
 		}
 
 		return PermutationVector;
@@ -280,9 +293,6 @@ public:
 
 		const bool bMobileForceDepthRead = MobileUsesFullDepthPrepass(Parameters.Platform);
 		OutEnvironment.SetDefine(TEXT("FORCE_DEPTH_TEXTURE_READS"), bMobileForceDepthRead ? 1u : 0u);
-
-		const bool bSupportCapsule = MobileSupportsSM5MaterialNodes(Parameters.Platform);
-		OutEnvironment.SetDefine(TEXT("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT"), bSupportCapsule ? 1u : 0u);
 	}
 
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* Proxy, const FMaterial& Material)
@@ -922,6 +932,9 @@ static void RenderLocalLight(
 	const FMatrix WorldToLight = LightSceneInfo.Proxy->GetWorldToLight() * FScaleMatrix(FVector(InverseScale));
 	PassParameters.MobileDeferredCommonParameters.TranslatedWorldToLight = FMatrix44f(FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation()) * WorldToLight);
 	PassParameters.MobileDeferredCommonParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, LightSceneInfo);
+
+	const bool bCapsuleLight = CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0 && !bIsRectLight &&
+								(PassParameters.Light.SourceRadius != 0	|| PassParameters.Light.SoftSourceRadius != 0 || PassParameters.Light.SourceLength != 0);
 	
 	// Do two passes, first masking DefautLit, second masking all other shading models
 	const bool bOnlyDefaultLitInView = IsOnlyDefaultLitShadingModel(View.ShadingModelMaskInView);
@@ -937,6 +950,7 @@ static void RenderLocalLight(
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FSpotLightShadowDim>(bShouldCastShadow);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 		FCachedLightMaterial LightMaterial;
 		TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
 		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
@@ -1287,7 +1301,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 	}
 
 	auto AddPSOInitializer =
-		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry)
+		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight)
 		{
 			const bool bEnableShadingModelSupport = (PassIndex > 0);
 			const bool bShouldCastShadow = false;
@@ -1299,6 +1313,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FSpotLightShadowDim>(bShouldCastShadow);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileRadialLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
@@ -1378,15 +1393,28 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 		};
 
+	bool bAllowCapsuleLights = (CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0);
+
 	// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false);
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false);
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true);
-	AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false);
-	AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false);
+	AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false);
+	AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false);
+	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false);
+	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false);
+	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false);
+	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false);
+	AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false);
+	AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false);
+
+	if (bAllowCapsuleLights)
+	{
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true);
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true);
+		
+		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true);
+		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true);
+	}
 }
 
 IPSOCollector* CreateDeferredMobileLightMaterialPSOCollector(ERHIFeatureLevel::Type FeatureLevel)

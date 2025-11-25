@@ -567,7 +567,7 @@ FGBufferInfo RENDERCORE_API FetchMobileGBufferInfo(const FGBufferParams& Params)
 	else
 	{
 		Info.NumTargets = 4;
-		if (MobileUsesExtenedGBuffer(Params.ShaderPlatform))
+		if (MobileUsesExtendedGBuffer(Params.ShaderPlatform))
 		{
 			Info.NumTargets++;
 		}

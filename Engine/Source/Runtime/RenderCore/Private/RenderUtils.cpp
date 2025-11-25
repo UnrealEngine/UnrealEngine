@@ -629,21 +629,23 @@ RENDERCORE_API bool MobileUsesShadowMaskTexture(const FStaticShaderPlatform Plat
 }
 
 // Whether to support more than 4 color attachments for GBuffer 
-RENDERCORE_API bool MobileUsesExtenedGBuffer(FStaticShaderPlatform ShaderPlatform)
+RENDERCORE_API bool MobileUsesExtendedGBuffer(FStaticShaderPlatform ShaderPlatform)
 {
+	// For a single pass deferred shading (r.Mobile.AllowFramebufferFetch = 1)
 	// Android GLES: uses PLS for deferred shading and limited to 128 bits
 	// Vulkan requires:
 		// maxDescriptorSetInputAttachments > 4
 		// maxColorAttachments > 4
 	// iOS: A8+
-	return (ShaderPlatform != SP_OPENGL_ES3_1_ANDROID) && MobileSupportsSM5MaterialNodes(ShaderPlatform);
+	static FShaderPlatformCachedIniValue<int32> MobileExtendedGBufferIniValue(TEXT("r.Mobile.ExtendedGBuffer"));
+	return MobileExtendedGBufferIniValue.Get(ShaderPlatform) != 0;
 }
 
 // Required for shading models with a custom data
 RENDERCORE_API bool MobileUsesGBufferCustomData(FStaticShaderPlatform ShaderPlatform)
 {
 	// we can pack CustomData into static lighting related space
-	return MobileUsesExtenedGBuffer(ShaderPlatform) || !IsStaticLightingAllowed();
+	return MobileUsesExtendedGBuffer(ShaderPlatform) || !IsStaticLightingAllowed();
 }
 
 RENDERCORE_API bool MobileBasePassAlwaysUsesCSM(const FStaticShaderPlatform Platform)

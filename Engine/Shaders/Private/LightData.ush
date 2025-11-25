@@ -588,6 +588,27 @@ FDeferredLightData ConvertToDeferredLight(
 	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked);
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
 	OutLightingChannelMask			= UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
+
+#if	SHADING_PATH_MOBILE
+	#if RECT_LIGHT_AS_SPOTLIGHT
+		// Render RectLight approximately as SpotLight
+		Out.bSpotLight = Out.bSpotLight || Out.bRectLight;
+		Out.bRectLight = false;
+	#endif
+	// Override values for performance on mobile
+	#if !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+		Out.SourceRadius = 0;
+		Out.SourceLength = 0;
+		Out.SoftSourceRadius = 0;
+		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
+		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
+		if (!Out.bRectLight)
+		{
+			Out.Tangent = 0;
+		}
+	#endif
+#endif
+
 	return Out;
 }
 
@@ -616,41 +637,6 @@ FDeferredLightData ConvertToDeferredLight(const FLocalLightData In)
 	half4 OutPreviewShadowMapChannelMask = 0;
 	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
 	return ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);
-}
-
-FDeferredLightData ConvertToDeferredLight_Mobile(const FLocalLightData In)
-{
-	half4 OutPreviewShadowMapChannelMask = 0;
-	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
-	FDeferredLightData Out = ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);	
-
-#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-	if (!Out.bRectLight)
-	{
-		return ConvertToDeferredLight(In);
-	}
-#endif
-
-	// Override value for performance on mobile
-	Out.SoftSourceRadius= 0;
-	Out.SpecularScale = 1.0f; // If enabled -> UnpackLightSpecularScale(In);
-	Out.DiffuseScale  = 1.0f; // If enabled -> UnpackLightDiffuseScale(In);
-
-#if RECT_LIGHT_AS_SPOTLIGHT
-	// Render RectLight approximately as SpotLight
-	Out.bSpotLight	= Out.bSpotLight || Out.bRectLight;
-	Out.bRectLight	= false;
-#endif
-
-	BRANCH
-	if (!Out.bRectLight)
-	{
-		Out.SourceRadius = 0;
-		Out.SourceLength = 0;
-		Out.Tangent = 0;
-	}
-
-	return Out;
 }
 
 FLightShaderParameters ConvertToLightShaderParameters(FDeferredLightData In)

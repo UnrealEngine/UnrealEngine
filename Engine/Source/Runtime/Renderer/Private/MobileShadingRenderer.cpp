@@ -2228,7 +2228,7 @@ FColorTargets FMobileSceneRenderer::GetColorTargets_Deferred(FSceneTextures& Sce
 		ColorTargets.Add(SceneTextures.GBufferB);
 		ColorTargets.Add(SceneTextures.GBufferC);
 		
-		if (MobileUsesExtenedGBuffer(ShaderPlatform))
+		if (MobileUsesExtendedGBuffer(ShaderPlatform))
 		{
 			ColorTargets.Add(SceneTextures.GBufferD);
 		}

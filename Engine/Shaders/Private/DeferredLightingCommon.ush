@@ -258,9 +258,9 @@ float GetLocalLightAttenuation(
 	if (LightData.bInverseSquared)
 	{
 		LightMask = Square( saturate( 1 - Square( DistanceSqr * Square(LightData.InvRadius) ) ) );
-		// This extra attenuation has been added for supporting existing 'legacy' shading model on mobile. 
+		// This extra attenuation has been added for supporting existing 'legacy' shading model on mobile. Not needed for capsule lights
 		// This is not needed for Substrate which unifies all lighting paths
-		#if SHADING_PATH_MOBILE && (!SUBSTRATE_ENABLED || ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION)
+		#if SHADING_PATH_MOBILE && !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT && (!SUBSTRATE_ENABLED || ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION)
 		if (!LightData.bRectLight)
 		{ 
 			LightMask *= 1.0f / (DistanceSqr + 1.0f);
@@ -361,7 +361,7 @@ FLightAccumulator AccumulateDynamicLighting(
 		
 		FDirectLighting Lighting = (FDirectLighting)0;
 
-		half NoL = max(0, dot(GBuffer.WorldNormal, L));
+		half NoL = saturate(dot(N, L));
 	#if TRANSLUCENCY_NON_DIRECTIONAL
 		NoL = 1.0f;
 	#endif

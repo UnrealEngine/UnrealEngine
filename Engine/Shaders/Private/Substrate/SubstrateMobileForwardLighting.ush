@@ -431,7 +431,7 @@ float3 SubstrateMobileForwardLighting(
 						half4 PreviewShadowMapChannelMask = 1;
 						half4 DynamicShadowFactors = 1;
 						uint  LocalLightChannelMask = LIGHTING_CHANNEL_MASK;
-						FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
+						FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
 					
 						// Rect light optionally supported in forward.
 						// * This is not done explicitely in the legacy path (resulting in no lighting) but we do it for Substrate in order to avoid visual artefact.

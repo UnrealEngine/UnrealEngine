@@ -632,7 +632,7 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 		}
 #endif
 
-		FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
+		FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
 
 		if (LightType == LIGHT_TYPE_SPOT || LightType == LIGHT_TYPE_POINT)
 		{
@@ -689,7 +689,7 @@ void MergeLocalLights(const FCulledLightsGridHeader InLightGridHeader
 			continue;
 		}
 
-		FDeferredLightData LightData = ConvertToDeferredLight_Mobile(LocalLight);
+		FDeferredLightData LightData = ConvertToDeferredLight(LocalLight);
 		LightData.SpecularScale	= UnpackLightSpecularScale(LocalLight);
 		LightData.DiffuseScale	= UnpackLightDiffuseScale(LocalLight);
 
