@@ -14,6 +14,11 @@ class UMeshEntityComponentImpl_Skinned;
 class FEntitySkeletalAnimationModule;
 struct FUAFOutputPoseComponent;
 
+namespace UE::UAF
+{
+class IPoseAdapter;
+}
+
 // Module component used to identify output poses
 USTRUCT()
 struct FUAFOutputPoseComponent : public FUAFModuleInstanceComponent
@@ -28,32 +33,38 @@ struct FUAFOutputPoseComponent : public FUAFModuleInstanceComponent
 		return RefPose;
 	}
 
+	// Get the LOD we are currently outputting as
+	int32 GetLOD() const
+	{
+		return LOD;
+	}
+
+	// Function used to callback into 
+	using FGenerateRenderDataFunc = TFunctionRef<void(uint32 InSerialNumber, const FAnimNextGraphLODPose& InPose, const FAnimNextGraphReferencePose& InRefPose)>;
+
 private:
+	// FUAFModuleInstanceComponent interface
+	virtual void OnBeginExecution(float InDeltaTime) override;
+
 	// Write the pose
 	// @param    InPose    The pose to write
 	void WritePose(const FAnimNextGraphLODPose& InPose);
 
 	// Generate the pose etc. for rendering by a mesh.
-	// If the serial numbers differ, a read occurs, otherwise the read is skipped.
-	// If the supplied serial number matches the one held in this component, then the pose is assumed to have not been written, so no copy needs to occur
-	// If the serial number supplied is zero, then the read will always succeed
+	// If the serial numbers differ, a callback to the InFunction occurs, otherwise the call is skipped.
+	// If the supplied serial number matches the one held in this component, then the pose is assumed to have not been written, so no work needs to occur
+	// If the serial number supplied is zero, then the GenerateRenderData call will always be made
+	// InFunction can also be skipped if other invariants are not satisfied (e.g. null or mismatched mesh)
 	// @param    InSerialNumber    The current serial number that the reader holds
-	// @param    InMeshLOD         The pose LOD to generate
-	// @param    InLocalToWorld    The local to world transform used to generate bounds
-	// @param    InFunction        The function to call on read
+	// @param    InFunction        Function that will be called if conditions are met
 	// @return true if the read was successful (i.e. the serial numbers were mismatched)
-	UE_API bool GenerateMeshRenderData(uint32 InSerialNumber, int32 InMeshLOD, const FTransform& InLocalToWorld, TFunctionRef<void(TConstArrayView<FMatrix44f> InReferenceToLocalMatrices, const FBoxSphereBounds& InWorldBounds, const FBoxSphereBounds& InLocalBounds, uint32 InSerialNumber)> InReadFunction) const;
+	UE_API bool GenerateRenderData(uint32 InSerialNumber, FGenerateRenderDataFunc InFunction) const;
 
-	// Helper function used to calculate animated mesh bounds.
-	// Note: Adapted from USkinnedMeshComponent::CalcMeshBound
-	void CalcMeshBound(TConstArrayView<FTransform> InComponentTransforms, const FTransform& InLocalToWorld, FBoxSphereBounds& OutWorldBounds, FBoxSphereBounds& OutLocalBounds) const;
+	// Called to bind this component to a specific pose adapter (e.g. mesh component)
+	UE_API void Bind(UE::UAF::IPoseAdapter& InPoseAdapter);
 
-	// Helper function used to calculate physics-asset defined bounds.
-	// Note: Adapted from UPhysicsAsset::CalcAABB
-	void CalcBoundsFromPhysicsAsset(const UPhysicsAsset* InPhysicAsset, TConstArrayView<FTransform> InComponentTransforms, const FTransform& InLocalToWorld, FBox& OutWorldBounds, FBox& OutLocalBounds) const;
-
-	// Called to bind this component to a specific mesh host
-	UE_API void BindToHost(USkeletalMesh* InMesh, TFunction<void(void)>&& InSignalFunction);
+	// Unbinds from any pose adapter we are currently bound to
+	UE_API void Unbind();
 
 private:
 	friend FRigUnit_UAFWriteOutputPose;
@@ -71,8 +82,11 @@ private:
 	UPROPERTY(Transient)
 	FAnimNextGraphReferencePose RefPose;
 
-	// Function to call when a pose is written (on the GT)
-	TFunction<void(void)> SignalFunction;
+	// Pose adapter to use for output
+	UE::UAF::IPoseAdapter* PoseAdapter = nullptr;
+
+	// The LOD that our system is running at this tick
+	int32 LOD = 0;
 
 	// Serial number updated each time we write the pose
 	uint32 SerialNumber = 0;

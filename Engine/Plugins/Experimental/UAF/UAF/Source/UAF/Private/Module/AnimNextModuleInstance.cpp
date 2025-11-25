@@ -486,6 +486,20 @@ const UE::UAF::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFuncti
 	return nullptr;
 }
 
+void FAnimNextModuleInstance::BeginExecution(float InDeltaTime)
+{
+	// Give each component a chance to begin execution
+	for(TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
+	{
+		FUAFModuleInstanceComponent* Component = InstancedStruct.GetMutablePtr<FUAFModuleInstanceComponent>();
+		if (Component == nullptr)
+		{
+			continue;
+		}
+		Component->OnBeginExecution(InDeltaTime);
+	}
+}
+
 void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
 {
 	// Give the module a chance to handle events

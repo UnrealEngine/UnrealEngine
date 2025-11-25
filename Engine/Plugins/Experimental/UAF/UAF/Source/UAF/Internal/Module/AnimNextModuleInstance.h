@@ -160,6 +160,9 @@ private:
 	void OnCompileJobFinished();
 #endif
 
+	// Call module components' OnBeginExecution extension point
+	void BeginExecution(float InDeltaTime);
+
 	// Give the module components a chance to handle events and call their OnEndExecution extension point
 	void EndExecution(float InDeltaTime);
 

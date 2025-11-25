@@ -212,6 +212,9 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 			Initialize(InDeltaTime);
 			ModuleInstance->TransitionToInitState(FAnimNextModuleInstance::EInitState::FirstUpdate);
 		}
+
+		// Call module component's extension points
+		ModuleInstance->BeginExecution(InDeltaTime);
 	}
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->InputEventList);

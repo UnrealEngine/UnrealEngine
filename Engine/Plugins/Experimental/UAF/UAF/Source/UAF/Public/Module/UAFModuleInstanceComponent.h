@@ -38,6 +38,9 @@ struct FUAFModuleInstanceComponent : public FUAFAssetInstanceComponent
 	// Called during system execution for any events to be handled
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) {}
 
+	// Called at start of system execution each frame (this runs during the first user event - prior events, e.g. bindings will run before this)
+	virtual void OnBeginExecution(float InDeltaTime) {}
+
 	// Called at end of system execution each frame
 	virtual void OnEndExecution(float InDeltaTime) {}
 

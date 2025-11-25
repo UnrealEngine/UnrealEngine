@@ -11,6 +11,7 @@ struct FUAFAssetInstanceComponent;
 struct FAnimNextModuleInstance;
 struct FInstancedPropertyBag;
 struct FAnimNextModuleInjectionComponent;
+struct FUAFOutputPoseComponent;
 
 namespace UE::UAF
 {
@@ -29,6 +30,10 @@ public:
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
 	UAF_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event) const;
+
+	// Queues an output trait event
+	// Output events will be processed at the end of the schedule tick
+	UAF_API void QueueOutputTraitEvent(FAnimNextTraitEventPtr Event) const;
 
 	// Access a module instance component of the specified type. If the component exists, then InFunction will be called
 	UAF_API void TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const;
@@ -52,6 +57,7 @@ private:
 
 	friend UE::UAF::FModuleEventTickFunction;
 	friend ::FAnimNextModuleInjectionComponent;
+	friend ::FUAFOutputPoseComponent;
 };
 
 }

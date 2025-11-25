@@ -18,6 +18,11 @@ void FModuleTaskContext::QueueInputTraitEvent(FAnimNextTraitEventPtr Event) cons
 	ModuleInstance.QueueInputTraitEvent(MoveTemp(Event));
 }
 
+void FModuleTaskContext::QueueOutputTraitEvent(FAnimNextTraitEventPtr Event) const
+{
+	ModuleInstance.QueueOutputTraitEvent(MoveTemp(Event));
+}
+
 void FModuleTaskContext::TryAccessComponent(UScriptStruct* InComponentType, TFunctionRef<void(FUAFAssetInstanceComponent&)> InFunction) const
 {
 	FUAFAssetInstanceComponent* Component = static_cast<FUAFAssetInstanceComponent*>(ModuleInstance.TryGetComponent(InComponentType));
