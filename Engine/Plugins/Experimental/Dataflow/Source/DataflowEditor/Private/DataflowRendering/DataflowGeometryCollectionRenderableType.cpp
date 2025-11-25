@@ -67,7 +67,7 @@ namespace UE::Dataflow::Private
 							DynamicMeshes[Index] = CachedDynamicMeshes[Index];
 						});
 				}
-				else
+				if (DynamicMeshes.Num() != TransformAttribute->Num())
 				{
 					// TODO(dataflow) : need a version of ConvertGeometryCollectionToDynamicMesh that only takes a managed array collection
 					if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>()))
