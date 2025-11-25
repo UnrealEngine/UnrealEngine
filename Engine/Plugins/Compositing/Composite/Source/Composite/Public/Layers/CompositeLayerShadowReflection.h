@@ -18,7 +18,7 @@ class USceneCaptureComponent2D;
 
 /** Automatic primitive configuration mode for registered primitives. */
 UENUM(BlueprintType)
-enum class ECompositeHiddenInSceneCaptureConfiguration : uint8
+enum class UE_DEPRECATED(5.8, "ECompositeHiddenInSceneCaptureConfiguration is now deprecated.") ECompositeHiddenInSceneCaptureConfiguration : uint8
 {
 	None UMETA(ToolTip = "No primitive properties are updated"),
 	Visible UMETA(ToolTip = "The following properties are set to false: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
@@ -44,6 +44,7 @@ public:
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) override;
 
 	//~ Begin UObject Interface
+	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
@@ -68,22 +69,23 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetActors(TArray<TSoftObjectPtr<AActor>> InActors);
 
-	/**
-	 * Depending on the configuration mode, we automatically enable or disable the following (primitive component) properties:
-	 * 
-	 * * bHiddenInSceneCapture
-	 * * bAffectIndirectLightingWhileHidden
-	 * * bCastHiddenShadow
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (DisplayAfter = "Actors", DisplayName = "Auto-Configure Actors"))
-	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors;
+	/** Set the enabled state. */
+	UE_API virtual void SetEnabled(bool bInEnabled) override;
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "AutoConfigureActors is now deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "AutoConfigureActors is now deprecated."))
+	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
 
 private:
 	/** Update scene capture visibility on registered mesh actors primitives. */
 	void UpdatePrimitiveVisibilityState(bool bInHiddenInSceneCapture, bool bInAffectIndirectLightingWhileHidden, bool bInCastHiddenShadow) const;
 
-	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState() const;
+	/** Set primitive visibility state and console variables required for hidden in scene capture. */
+	void SetHiddenPrimitiveState(bool bInHiddenInSceneCapture) const;
 
 	/** Find or create scene captures with CG and without CG. */
 	TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const;
