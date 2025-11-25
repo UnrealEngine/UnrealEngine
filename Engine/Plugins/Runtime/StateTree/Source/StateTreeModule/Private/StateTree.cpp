@@ -28,6 +28,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTree)
 
+#define LOCTEXT_NAMESPACE "StateTree"
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FGuid FStateTreeCustomVersion::GUID(0x28E21331, 0x501F4723, 0x8110FA64, 0xEA10DA1E);
 namespace UE::StateTree::Private
@@ -343,20 +345,17 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 	// Don't warn user that the tree they just saved is not compiled. Only for submit or manual validation
 	if (Context.GetValidationUsecase() != EDataValidationUsecase::Save)
 	{
-		if (UE::StateTree::Delegates::OnRequestEditorHash.IsBound())
+		const_cast<UStateTree*>(this)->CompileIfChanged();
+		if (CompileStatus != ECompileStatus::Executable)
 		{
-			const uint32 CurrentHash = UE::StateTree::Delegates::OnRequestEditorHash.Execute(*this);
-			if (CurrentHash != LastCompiledEditorDataHash)
-			{
-				Context.AddWarning(FText::FromString(FString::Printf(TEXT("%s is not compiled. Please recompile the State Tree."), *GetPathName())));
-				return EDataValidationResult::Invalid;
-			}
+			Context.AddWarning(FText::Format(LOCTEXT("ValidateFailedCompile", "{0} failed to compiled.Please recompile the State Tree for more details errors."), FText::FromString(GetPathName())));
+			return EDataValidationResult::Invalid;
 		}
 	}
 
 	if (!const_cast<UStateTree*>(this)->Link())
 	{
-		Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
+		Context.AddError(FText::Format(LOCTEXT("ValidateFailedLink", "{0} failed to link. Please recompile the State Tree for more details errors."), FText::FromString(GetPathName())));
 		return EDataValidationResult::Invalid;
 	}
 
@@ -1828,3 +1827,5 @@ void UStateTree::HandleRuntimeValidationPostGC()
 	GCObjectDatas.Reset();
 }
 #endif
+
+#undef LOCTEXT_NAMESPACE
