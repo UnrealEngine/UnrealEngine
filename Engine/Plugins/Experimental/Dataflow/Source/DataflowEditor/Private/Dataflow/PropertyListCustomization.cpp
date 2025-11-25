@@ -7,6 +7,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 
 namespace UE::Dataflow
@@ -155,8 +156,11 @@ namespace UE::Dataflow
 		if (Item)
 		{
 			return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+				.Padding(4)
 			[
-				SNew(STextBlock).Text(*Item)
+				SNew(STextBlock)
+				.Text(*Item)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
 			];
 		}
 		else
