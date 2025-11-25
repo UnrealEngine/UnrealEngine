@@ -170,13 +170,13 @@ struct FChaosMoverRequestedMoveInputs : public FMoverDataStructBase
 
 public:
 	// Requested velocity in cm/s
-	UPROPERTY(BlueprintReadWrite, Category = "Chaos Mover")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Chaos Mover")
 	FVector RequestedVelocity = FVector::ZeroVector;
 
-	UPROPERTY(BlueprintReadWrite, Category = "Chaos Mover")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Chaos Mover")
 	bool bForceMaxSpeed = false;
 
-	UPROPERTY(BlueprintReadWrite, Category = "Chaos Mover")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Chaos Mover")
 	bool bUseAcceleration = true;
 
 	virtual UScriptStruct* GetScriptStruct() const override
