@@ -22,7 +22,7 @@ static TAutoConsoleVariable<int32> CVarControlRigDisableExecutionAnimNext(TEXT("
 DEFINE_STAT(STAT_AnimNext_Task_ControlRig);
 
 
-void FAnimNextControlRigTask::InitializeControlRig(const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings)
+void FAnimNextControlRigTask::Initialize(bool bInitControlRig, const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings)
 {
 	if (Params.ControlRig)
 	{
@@ -43,8 +43,11 @@ void FAnimNextControlRigTask::InitializeControlRig(const FControlRigVariableMapp
 			}
 		}
 
-		Params.ControlRig->Initialize(true);
-		Params.ControlRig->RequestInit();
+		if (bInitControlRig)
+		{
+			Params.ControlRig->Initialize(true);
+			Params.ControlRig->RequestInit();
+		}
 
 		Params.ControlRigHierarchyMappings.ResetRefPoseSetterHash();
 		Params.ControlRigVariableMappings.ResetCurvesInputToControlCache();

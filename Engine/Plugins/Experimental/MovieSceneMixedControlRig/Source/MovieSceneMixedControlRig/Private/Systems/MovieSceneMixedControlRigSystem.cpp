@@ -117,6 +117,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 
 						if (ControlRig)
 						{
+							bool bNeedsInit = false;
 							if (!ControlRig->GetObjectBinding())
 							{
 								ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
@@ -125,6 +126,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 							if (ControlRig->GetObjectBinding()->GetBoundObject() != FControlRigObjectBinding::GetBindableObject(BoundObject))
 							{
 								ControlRig->GetObjectBinding()->BindToObject(BoundObject);
+								bNeedsInit = true;
 							}
 
 							FAnimNextControlRigTaskParams Params;
@@ -135,27 +137,30 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 							if (TSharedPtr<FAnimNextControlRigTask> ControlRigTask = StaticCastSharedPtr<FAnimNextControlRigTask>(OutTasks[Index]))
 							{
 								TArray<FName> SelectedControls = ControlRig->CurrentControlSelection();
-								
-								ControlRigTask->InitializeControlRig();
 
-								if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject)))
-								{
-									ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, false);
-									ControlRig->Evaluate_AnyThread();
-								}
+								ControlRigTask->Initialize(bNeedsInit);
 
-								if (GameWorld == nullptr && ControlRig->IsA<UFKControlRig>())// mz only in editor replace Fk Control rig, will look post 29.20 to see if this really needed but want to unblock folks
+								if (bNeedsInit)
 								{
-									ControlRigSource.Track->ReplaceControlRig(ControlRig, true);
-								}
-
-								TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
-								if (SelectedControls != NewSelectedControls)
-								{
-									ControlRig->ClearControlSelection();
-									for (const FName& Name : SelectedControls)
+									if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject)))
 									{
-										ControlRig->SelectControl(Name, true);
+										ControlRig->SetBoneInitialTransformsFromSkeletalMeshComponent(SkeletalMeshComponent, false);
+										ControlRig->Evaluate_AnyThread();
+									}
+
+									if (GameWorld == nullptr && ControlRig->IsA<UFKControlRig>())// mz only in editor replace Fk Control rig, will look post 29.20 to see if this really needed but want to unblock folks
+									{
+										ControlRigSource.Track->ReplaceControlRig(ControlRig, true);
+									}
+
+									TArray<FName> NewSelectedControls = ControlRig->CurrentControlSelection();
+									if (SelectedControls != NewSelectedControls)
+									{
+										ControlRig->ClearControlSelection();
+										for (const FName& Name : SelectedControls)
+										{
+											ControlRig->SelectControl(Name, true);
+										}
 									}
 								}
 							}

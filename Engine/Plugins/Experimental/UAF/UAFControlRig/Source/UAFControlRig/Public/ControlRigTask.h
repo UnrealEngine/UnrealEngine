@@ -89,7 +89,7 @@ public:
 	const FAnimNextControlRigTaskParams& GetParams() const { return Params; }
 
 	// Initializes the control rig
-	void InitializeControlRig(const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr);
+	void Initialize(bool bInitControlRig, const FControlRigVariableMappings::FCustomPropertyMappings* PropertyMappings = nullptr);
 
 	// Marks the control rig as needing initialization on the next execute
 	void RequestInit();

@@ -255,7 +255,7 @@ void FControlRigTrait::FInstanceData::InitializeControlRig(const FExecutionConte
 	check(EvaluationTask);
 	if (ControlRig)
 	{
-		EvaluationTask->InitializeControlRig(&PropertyMappings);
+		EvaluationTask->Initialize(true, &PropertyMappings);
 
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
 		OnInitializedHandle = ControlRig->OnInitialized_AnyThread().AddRaw(this, &FControlRigTrait::FInstanceData::HandleOnInitialized_AnyThread);
