@@ -20,8 +20,13 @@ public class BackgroundHTTP : ModuleRules
                 "ApplicationCore",
                 "Engine",
                 "HTTP",
-                "BackgroundHTTPFileHash",
+                "BackgroundHTTPFileHash"
             }
         );
+
+ 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.IOS))
+		{
+			PublicDependencyModuleNames.Add("BackgroundHttpIOS");
+		}
     }
 }

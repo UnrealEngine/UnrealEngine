@@ -2,7 +2,7 @@
 
 #ifndef UE_DNLD_SANDBOX
 
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -10,8 +10,6 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-
-#include "IOS/IOSAppDelegate.h"
 
 #include "BuildSettings.h"
 

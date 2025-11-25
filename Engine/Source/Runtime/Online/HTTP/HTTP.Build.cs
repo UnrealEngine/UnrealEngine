@@ -90,7 +90,7 @@ public class HTTP : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"ApplicationCore",
+					"BackgroundHttpIOS",
 					"BackgroundHTTPFileHash",
 				}
 			);

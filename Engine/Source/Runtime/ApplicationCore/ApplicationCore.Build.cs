@@ -84,6 +84,7 @@ public class ApplicationCore : ModuleRules
 			PrivateDependencyModuleNames.Add("BackgroundHTTPFileHash");
 			PrivateDependencyModuleNames.Add("CoreUObject");
 			PrivateDependencyModuleNames.Add("BuildSettings");
+			PrivateDependencyModuleNames.Add("BackgroundHttpIOS");
 			PublicIncludePathModuleNames.Add("BackgroundHTTP");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)

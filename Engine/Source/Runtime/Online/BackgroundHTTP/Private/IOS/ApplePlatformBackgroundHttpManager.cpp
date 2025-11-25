@@ -14,7 +14,7 @@
 
 #include "Stats/Stats.h"
 
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 
 #include "PlatformBackgroundHttp.h"
 

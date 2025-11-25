@@ -3,7 +3,7 @@
 #include "IOS/ApplePlatformBackgroundHttpRequest.h"
 #include "IOS/ApplePlatformBackgroundHttpManager.h"
 #include "IOS/ApplePlatformBackgroundHttp.h"
-#include "IOS/IOSBackgroundURLSessionHandler.h"
+#include "BackgroundURLSessionHandler.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
