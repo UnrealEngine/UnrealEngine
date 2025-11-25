@@ -951,18 +951,6 @@ void CLogicalScope::AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefiniti
     _Definitions.Emplace(NewDefinition);
 }
 
-bool CLogicalScope::HasVar() const
-{
-    for (const uLang::TSRef<uLang::CDataDefinition>& DataMember : GetDefinitionsOfKind<uLang::CDataDefinition>())
-    {
-        if (DataMember->IsVar())
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void CLogicalScope::InstantiateMembers(
     CLogicalScope& InstantiatedPositiveScope,
     CLogicalScope& InstantiatedNegativeScope,

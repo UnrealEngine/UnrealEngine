@@ -237,7 +237,7 @@ namespace EffectSets
     // Contextual defaults
     constexpr SEffectSet ClassAndInterfaceDefault = Transacts;
     constexpr SEffectSet FunctionDefault    = Transacts | EEffect::no_rollback;
-    constexpr SEffectSet ModuleDefault      = EEffect::allocates | EEffect::dictates | EEffect::diverges;
+    constexpr SEffectSet ModuleDefault      = EEffect::diverges;
 }
 
 }

@@ -319,8 +319,6 @@ public:
 
     void AddDefinitionToLogicalScope(TSRef<CDefinition>&& NewDefinition);
 
-    UE_API bool HasVar() const;
-
     UE_API void InstantiateMembers(
         CLogicalScope& InstantiatedPositiveScope,
         CLogicalScope& InstantiatedNegativeScope,

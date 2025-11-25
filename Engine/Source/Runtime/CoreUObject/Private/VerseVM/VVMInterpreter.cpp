@@ -3681,16 +3681,6 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
 		}
 
-		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation)
-			&& Op.bCheckIfVariableAllocationIsAllowed)
-		{
-			RAISE_RUNTIME_ERROR_FORMAT(Context,
-				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
-				TEXT("Can't allocate mutable var field %s while initializing module."),
-				*FieldName.AsString());
-			return {FOpResult::Error};
-		}
-
 		// Note: For VNativeRef's we are unifying after we set the value as
 		// we have no way to split-up setting the VNativeRef and Unifying its value atm
 		auto UnifyFieldPlaceholder = [this, &Wrapper, &FieldName]() -> VValue {
@@ -4740,23 +4730,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(NewRef)
 	{
-		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation))
-		{
-			RAISE_RUNTIME_ERROR_FORMAT(Context,
-				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
-				TEXT("Can't create a var at module scope."));
-			return FOpResult::Error;
-		}
-
 		DEF(Op.Dest, VRef::New(Context));
 	}
 	END_OP_CASE(NewRef)
-	BEGIN_OP_CASE(NewPersistentOrSessionWeakMapRef)
-	{
-		DEF(Op.Dest, VRef::New(Context));
-	}
-	END_OP_CASE(NewPersistentOrSessionWeakMapRef)
-
 	OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet, AwaitPC)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, AwaitPC, BatchedRefs, {})
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSetLive, RefSetImpl, AwaitPC, BatchedRefs, GetOperand(Op.Task))

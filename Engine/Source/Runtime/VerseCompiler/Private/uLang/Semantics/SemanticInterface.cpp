@@ -180,29 +180,6 @@ bool CInterface::IsUnique() const
     return false;
 }
 
-bool CInterface::HasOrInheritsVar(VisitStampType VisitStamp) const
-{
-    if (!TryMarkVisited(VisitStamp))
-    {
-        return false;
-    }
-    if (VerseFN::UploadedAtFNVersion::DisallowGlobalInstancesOfInterfaceVars(GetPackage()->_UploadedAtFNVersion))
-    {
-        if (CLogicalScope::HasVar())
-        {
-            return true;
-        }
-    }
-    for (CInterface* SuperInterface : _SuperInterfaces)
-    {
-        if (SuperInterface->HasOrInheritsVar(VisitStamp))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool CInterface::HasCastableAttribute() const
 {
     return _EffectAttributable.HasAttributeClass(GetProgram()._castableClass, GetProgram());
