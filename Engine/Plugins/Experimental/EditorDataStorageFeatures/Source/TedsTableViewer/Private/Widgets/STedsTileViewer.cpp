@@ -179,6 +179,11 @@ namespace UE::Editor::DataStorage
 	{
 		return IsSelected(InRow) && TileView->GetNumItemsSelected() == 1;
 	}
+
+	void STedsTileViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
+	{
+		// Do nothing, a name identifier is not needed for the Tile Viewer at the moment
+	}
 	
 	void STedsTileViewer::SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack)
 	{
@@ -258,7 +263,7 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());
 
 				// Columns we are going to bind to attributes on SListView
-				DataStorage->AddColumns<FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+				DataStorage->AddColumns<FTableViewerTag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
 					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
 				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 

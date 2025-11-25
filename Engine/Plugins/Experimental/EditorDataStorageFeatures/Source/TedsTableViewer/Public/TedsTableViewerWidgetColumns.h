@@ -9,6 +9,11 @@
 
 #include "TedsTableViewerWidgetColumns.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	inline static const FName TableViewerUIRowMappingDomain = TEXT("TableViewerUIRow");
+}
+
 /**
 * Column added to a widget row when an external widget manages exclusive selection for the widget referenced by the row,
  * such as an owning SListView or STreeView
@@ -25,6 +30,15 @@ struct FExternalWidgetExclusiveSelectionColumn : public FEditorDataStorageColumn
 	 * @see SInlineEditableTextBlock::IsSelected
 	 */
 	FIsSelected IsSelectedExclusively;
+};
+
+/**
+ * Tag on a UI row representing a table viewer (or hierarchy viewer) 
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer Widget Tag"))
+struct FTedsTableViewerTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
 };
 
 /**
@@ -99,12 +113,23 @@ struct FTedsHierarchyViewerRootColumn : public FEditorDataStorageColumn
 	UE::Editor::DataStorage::RowHandle Root;
 };
 
+/**
+ * Tag on a UI row representing a row in a table viewer (or hierarchy viewer) 
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer Row Widget Tag"))
+struct FTedsTableViewerRowTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 namespace UE::Editor::DataStorage
 {
+	using FTableViewerTag = FTedsTableViewerTag;
 	using FTableViewerReferenceColumn = FTedsTableViewerReferenceColumn;
 	using FTableViewerDropInfoColumn = FTedsTableViewerDropInfoColumn;
 	using FTableViewerSelectionChangedColumn = FTedsTableViewerSelectionChangedColumn;
 	using FTableViewerRenameSelectionColumn = FTedsTableViewerRenameSelectionColumn;
 	using FHierarchyViewerDataColumn = FTedsHierarchyViewerDataColumn;
 	using FHierarchyViewerRootColumn = FTedsHierarchyViewerRootColumn;
+	using FTableViewerRowTag = FTedsTableViewerRowTag;
 }

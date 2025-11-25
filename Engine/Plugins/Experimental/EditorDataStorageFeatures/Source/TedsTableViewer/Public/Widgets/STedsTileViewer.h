@@ -101,6 +101,9 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 		
+		// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
+        TEDSTABLEVIEWER_API virtual void SetTableViewerIdentifier(const FName& NewIdentifier) override;
+		
 		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
         TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
 

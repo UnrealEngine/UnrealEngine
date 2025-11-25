@@ -23,6 +23,7 @@ namespace UE::Editor::DataStorage
 			.HeaderRow(InArgs._HeaderRow)
 			.TreeItemsSource( InArgs._TopLevelRowsSource)
 			.OnGenerateRow(InArgs._OnGenerateRow)
+			.OnExpansionChanged(InArgs._OnExpansionChanged)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
 			.SelectionMode(InArgs._SelectionMode)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))

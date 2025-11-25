@@ -74,6 +74,9 @@ namespace UE::Editor::DataStorage
 
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) override;
+		
+		// Sets the TableViewer/Hierarchy Identifier (Can be used in case data is dynamic and created post widget init)
+		TEDSTABLEVIEWER_API void SetTableViewerIdentifier(const FName& NewIdentifier);
 
 		// Add a custom per-row widget to the table viewer (that doesn't necessarily map to a TEDS column)
 		// This means a new column for the table viewer
