@@ -375,8 +375,10 @@ void FD3D12ContextCommon::CloseCommandList()
 
 void FD3D12CommandContext::CloseCommandList()
 {
-	StateCache.GetDescriptorCache()->CloseCommandList();
+	// FD3D12ContextCommon::CloseCommandList call FlushResourceBarriers that might actually Open the command list
 	FD3D12ContextCommon::CloseCommandList();
+
+	StateCache.GetDescriptorCache()->CloseCommandList();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	// Always call the Bindless Manager CloseCommandList, it will determine when it needs to do anything.
