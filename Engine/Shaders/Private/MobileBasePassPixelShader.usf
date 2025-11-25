@@ -663,22 +663,7 @@ void Main(
 
 
 	#if SUBSTRATE_INLINE_SHADING
-	// We must normalize each normal and tangent to avoid non normalised vectors due to per vertex interpolation or texture filtering,
-	// for the deferred (our packing relies on normalized normal) and forward (normals are going to be used as-is from registers) paths.
-	#if SUBSTRATE_FORCE_SINGLE_BSDF
-	uint i = 0;
-	if (SubstratePixelHeader.SharedLocalBases.Count > 0)
-	#else
-	UNROLL
-	for (uint i = 0; i < SubstratePixelHeader.SharedLocalBases.Count; ++i)
-	#endif // SUBSTRATE_FORCE_SINGLE_BSDF
-	{
-		SubstratePixelHeader.SharedLocalBases.Normals[i] = normalize(SubstratePixelHeader.SharedLocalBases.Normals[i]);
-		if (SubstrateGetSharedLocalBasisType(SubstratePixelHeader.SharedLocalBases.Types, i) == SUBSTRATE_BASIS_TYPE_TANGENT)
-		{
-			SubstratePixelHeader.SharedLocalBases.Tangents[i] = normalize(SubstratePixelHeader.SharedLocalBases.Tangents[i]);
-		}
-	}
+	SanitizeAndNormalizeSharedLocalBases(SubstratePixelHeader.SharedLocalBases, MaterialParameters.TangentToWorld);
 	#endif // SUBSTRATE_INLINE_SHADING
 
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;

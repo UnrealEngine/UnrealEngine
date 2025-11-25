@@ -3429,6 +3429,50 @@ float SanitizeAnisotropy(float Anisotropy)
 	return clamp(Anisotropy, -1.f, 1.f);
 }
 
+#define SUBSTRATE_IS_VALID_DIRECTION(Direction) (!all(Direction == 0) && all(IsFinite(Direction)))
+
+void SanitizeAndNormalizeSharedLocalBases(inout FSharedLocalBases SharedLocalBases, in float3x3 TangentToWorld)
+{
+	// We must sanitize each normal to make sure nans are not stored which can expanlater to fire flies in the image.
+	// We must normalize each normal and tangent to avoid non normalised vectors due to per vertex interpolation or texture filtering,
+	// for the deferred (our oct packing relies on normalized normal) and forward (normals are going to be used as-is from registers) paths.
+	uint i = 0;
+#if SUBSTRATE_CLAMPED_CLOSURE_COUNT == 1
+	if(SharedLocalBases.Count > 0) // Equivalent to Count==1
+#else
+	UNROLL
+	for (; i < SharedLocalBases.Count; ++i)
+#endif
+	{
+		const float3 InputNormal = SharedLocalBases.Normals[i];
+		if(!SUBSTRATE_IS_VALID_DIRECTION(InputNormal))
+		{
+			const float3 FallbackNormal = TangentToWorld[2];
+		#if IS_NANITE_PASS // With nanite we do more check in case the TangentToWorld is wrong. (noticed in some material but we have not been able to catch the bug yet)
+			SharedLocalBases.Normals[i] = SUBSTRATE_IS_VALID_DIRECTION(FallbackNormal) ? FallbackNormal : float3(0, 0, 1);
+		#else
+			SharedLocalBases.Normals[i] = FallbackNormal;
+		#endif
+		}
+		SharedLocalBases.Normals[i] = normalize(SharedLocalBases.Normals[i]);
+
+		if (SubstrateGetSharedLocalBasisType(SharedLocalBases.Types, i) == SUBSTRATE_BASIS_TYPE_TANGENT)
+		{
+			const float3 InputTangent = SharedLocalBases.Tangents[i];
+			if (!SUBSTRATE_IS_VALID_DIRECTION(InputTangent))
+			{
+				const float3 FallbackTangent = TangentToWorld[0];
+			#if IS_NANITE_PASS
+				SharedLocalBases.Tangents[i] = SUBSTRATE_IS_VALID_DIRECTION(FallbackTangent) ? FallbackTangent : float3(1, 0, 0);
+			#else
+				SharedLocalBases.Normals[i] = FallbackTangent;
+			#endif
+			}
+			SharedLocalBases.Tangents[i] = normalize(SharedLocalBases.Tangents[i]);
+		}
+	}
+}
+
 void FSubstrateBSDF::SubstrateSanitizeBSDF()
 {
 	switch (BSDF_GETTYPE(this))

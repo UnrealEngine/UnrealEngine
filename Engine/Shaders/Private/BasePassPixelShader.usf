@@ -1734,17 +1734,7 @@ void FPixelShaderInOut_MainPS(
 #if SUBSTRATE_ENABLED && !SUBSTRATE_OPTIMIZED_UNLIT
 
 #if SUBSTRATE_INLINE_SHADING
-	// We must normalize each normal and tangent to avoid non normalised vectors due to per vertex interpolation or texture filtering,
-	// for the deferred (our packing relies on normalized normal) and forward (normals are going to be used as-is from registers) paths.
-	UNROLL
-	for (uint i = 0; i < SubstratePixelHeader.SharedLocalBases.Count; ++i)
-	{
-		SubstratePixelHeader.SharedLocalBases.Normals[i] = normalize(SubstratePixelHeader.SharedLocalBases.Normals[i]);
-		if (SubstrateGetSharedLocalBasisType(SubstratePixelHeader.SharedLocalBases.Types, i) == SUBSTRATE_BASIS_TYPE_TANGENT)
-		{
-			SubstratePixelHeader.SharedLocalBases.Tangents[i] = normalize(SubstratePixelHeader.SharedLocalBases.Tangents[i]);
-		}
-	}
+	SanitizeAndNormalizeSharedLocalBases(SubstratePixelHeader.SharedLocalBases, MaterialParameters.TangentToWorld);
 #endif
 
 	// Export non-unlit materials (opaque or translucent)
