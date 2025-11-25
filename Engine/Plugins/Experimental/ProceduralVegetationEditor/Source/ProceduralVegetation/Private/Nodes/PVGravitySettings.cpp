@@ -61,6 +61,10 @@ bool FPVGravityElement::ExecuteInternal(FPCGContext* InContext) const
 			FManagedArrayCollection OutCollection = InputData->GetCollection();
 		
 			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+
+#if WITH_EDITORONLY_DATA
+			PVE_LOOP_DEBUG_INIT(Settings, LoopDebugStepper, OutManagedArrayCollectionData);
+#endif
 			
 			if (Settings->GravitySettings.Gravity != 0.0f)
 			{
@@ -69,6 +73,8 @@ bool FPVGravityElement::ExecuteInternal(FPCGContext* InContext) const
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+
+			PVE_LOOP_DEBUG_END();
 		}
 		else
 		{

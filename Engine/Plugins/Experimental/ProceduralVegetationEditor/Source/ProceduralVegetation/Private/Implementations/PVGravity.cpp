@@ -87,6 +87,8 @@ void FPVGravity::ApplyGravity(
 	FVector3f PivotPosition
 )
 {
+	PVE_LOOP_DEBUG_CHECK(return);
+	
 	const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
 	                                          const FPVGravityParams& InGravityParams,
 	                                          const TArray<FVector3f>& InPhototropicDirections) -> FQuat4f
@@ -186,6 +188,14 @@ void FPVGravity::ApplyGravity(
 		const FQuat4f DownForce = CalculateDownForce(Tangent, PointIndex, PointFacade.GetPointScaleGradient(PointIndex), GravitySettings,
 			PhototropicDirections);
 		TotalDownForce = DownForce * TotalDownForce;
+
+		PVE_LOOP_DEBUG_PARAMS_START()
+			PVE_LOOP_DEBUG_DIRECTION_PARAM("Tangent", Position, Tangent);
+			PVE_LOOP_DEBUG_TEXT_PARAM("Length from Root", Position, FText::FromString(FString::Printf(TEXT("%.2f"), LengthFromRoot)));
+			PVE_LOOP_DEBUG_VECTOR_PARAM("Offset", Position, PivotPosition + DownForce * RelativeDirection);
+		PVE_LOOP_DEBUG_PARAMS_END()
+
+		PVE_LOOP_DEBUG_STEP(return);
 
 		// Update attachment points for all foliage elements for current branch between the current and previous point 
 		TArray<int32> FoliageEntryIds = FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex);

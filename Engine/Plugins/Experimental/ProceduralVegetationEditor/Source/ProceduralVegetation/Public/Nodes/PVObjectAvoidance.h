@@ -67,6 +67,11 @@ protected:
 public:
 	UPROPERTY(EditAnywhere, Category = "Object Avoidance", meta = (ShowOnlyInnerProperties))
 	FPVObjectAvoidanceParams ObjectAvoidanceSettings;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Loop Debug", meta=(EditCondition = "bDebug", EditConditionHides))
+	FLoopDebugStepper LoopDebugStepper;
+#endif
 };
 
 class FPVObjectAvoidanceElement : public FPVBaseElement

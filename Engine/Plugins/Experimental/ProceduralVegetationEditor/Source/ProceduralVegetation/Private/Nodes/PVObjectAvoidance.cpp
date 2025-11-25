@@ -16,6 +16,8 @@
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVPointFacade.h"
 
+#include "Helpers/PVUtilities.h"
+
 FPCGDataTypeIdentifier UPVObjectAvoidanceSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{FPVDataTypeInfoGrowth::AsId()};
@@ -66,6 +68,12 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
 			FManagedArrayCollection SkeletonCollection = InputData->GetCollection();
+			UPVData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+
+#if WITH_EDITORONLY_DATA
+			PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepper, OutManagedArrayCollectionData);
+#endif
+
 			for (const auto& [MeshPath, Transform] : InputSettings->ObjectAvoidanceSettings.Colliders)
 			{
 				const UStaticMesh* ColliderMesh = MeshPath.LoadSynchronous();
@@ -124,6 +132,8 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 
 				for (int32 BranchIndex : BranchIndices)
 				{
+					PVE_LOOP_DEBUG_CHECK(break);
+					
 					const TArray<int32> BranchPoints = BranchFacade.GetPoints(BranchIndex);
 					for (int32 BranchPointIndex = 1; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 					{
@@ -169,6 +179,17 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 
 							const FVector OffsetPosition = PointPosition + AvoidanceDirection * FVector::Distance(PointPosition, NextPointPosition);
 							const FVector3f Offset = FVector3f(OffsetPosition - NextPointPosition);
+
+							PVE_LOOP_DEBUG_PARAMS_START()
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Ray", Ray.Origin, MaxLengthVector);
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Hit Normal", HitPoint, HitNormal);
+								PVE_LOOP_DEBUG_POINT_PARAM("Hit Point", HitPoint);
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Avoidance Direction", HitPoint, AvoidanceDirection);
+								PVE_LOOP_DEBUG_VECTOR_PARAM("Offset Vector", NextPointPosition, OffsetPosition);
+								PVE_LOOP_DEBUG_TEXT_PARAM("Hit Distance", (PointPosition + HitPoint) / 2.0f, FText::FromString(FString::Printf(TEXT("%.2f units"), DistanceToHit)));
+							PVE_LOOP_DEBUG_PARAMS_END()
+
+							PVE_LOOP_DEBUG_STEP(break);
 
 							const int32 StartIndex = FMath::Max(1, BranchPointIndex - InputSettings->ObjectAvoidanceSettings.Smoothness);
 							FVector3f PreviousSiblingPosition;
@@ -277,9 +298,10 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 #endif
 			}
 
-			UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 			OutManagedArrayCollectionData->Initialize(MoveTemp(SkeletonCollection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
+
+			PVE_LOOP_DEBUG_END();
 		}
 	}
 

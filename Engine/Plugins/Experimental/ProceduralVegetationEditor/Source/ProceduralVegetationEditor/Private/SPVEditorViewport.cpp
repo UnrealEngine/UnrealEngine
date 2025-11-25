@@ -262,7 +262,7 @@ void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
 				.Padding(0, 0, 0, 4)
 				[
 					SNew(SRichTextBlock)
-					.Text(FText::FromString(TEXT("<TextBlock.ShadowedText>Foliage Legend</>")))
+					.Text(FText::FromString(TEXT("<TextBlock.ShadowedText>Legend</>")))
 					.Justification(ETextJustify::Center)
 					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>( "BoldFont" ))
 				]

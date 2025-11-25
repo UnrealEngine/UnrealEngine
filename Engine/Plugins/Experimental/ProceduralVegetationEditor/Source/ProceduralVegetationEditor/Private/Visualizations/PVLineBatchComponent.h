@@ -72,6 +72,7 @@ public:
 	UPVLineBatchComponent();
 
 	void InitBounds();
+	
 	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White,
 				const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World,
 				const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);

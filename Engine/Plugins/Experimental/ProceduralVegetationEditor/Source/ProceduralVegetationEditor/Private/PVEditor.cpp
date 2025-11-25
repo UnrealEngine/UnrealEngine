@@ -334,6 +334,25 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 
 	UPCGEditorGraphNodeBase* EdNode = nullptr;
 
+	if (UPCGNode* OldSelectedNode = GetSelectedNode() ? GetSelectedNode()->GetPCGNode() : nullptr)
+	{
+		if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(OldSelectedNode->GetSettings()))
+		{
+			for (FStructProperty* Property : TFieldRange<FStructProperty>(Settings->GetClass(), EFieldIterationFlags::None))
+			{
+				if (Property->Struct == FLoopDebugStepper::StaticStruct())
+				{
+					FLoopDebugStepper* const LoopDebugStepper = Property->ContainerPtrToValuePtr<FLoopDebugStepper>(Settings);
+					if (LoopDebugStepper->bDebug)
+					{
+						LoopDebugStepper->bDebug = false;
+						FPropertyChangedEvent PropertyChangedEvent = FPropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+						Settings->PostEditChangeProperty(PropertyChangedEvent);
+					}
+				}
+			}
+		}
+	}
 	SelectedNodes.Empty();
 
 	for(UObject* Selection: InNewSelection)

@@ -82,9 +82,10 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		InOutParams.Scene->SetFloorVisibility(true);
 		InOutParams.Scene->SetFloorOffset(1.0f);
 
+		InOutParams.EditorViewportClient->OverrideNearClipPlane(0.001f);
+
 		// Reapply view mode settings as for some reason SetFloorVisibility changes EngineFlags
 		InOutParams.EditorViewportClient->SetViewMode(InOutParams.EditorViewportClient->GetViewMode());
-			
 		InOutParams.EditorViewportClient->SetRealtime(true);
 		if (!InOutParams.Scene->IsGridEnabled())
 		{
@@ -119,6 +120,17 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 				StaticMeshComponent->SetStaticMesh(Mesh.LoadSynchronous());
 				StaticMeshComponent->UpdateBounds();
+				if (WeakData->GetDebugSettings().LoopDebugVisualizationSettings.Num())
+				{
+					const int32 NumMaterials = StaticMeshComponent->GetNumMaterials();
+					for (int32 Index = 0; Index < NumMaterials; Index++)
+					{
+						StaticMeshComponent->SetMaterial(
+							Index,
+							LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/WireframeMaterial.WireframeMaterial"))
+						);
+					}
+				}
 
 				InOutParams.ManagedResources.Add(StaticMeshComponent);
 				InOutParams.Scene->AddComponent(StaticMeshComponent, Transform);
@@ -127,9 +139,13 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 
 		if (PV::Utilities::DebugModeEnabled())
 		{
-			if (WeakSettings.IsValid() && WeakSettings->bDebug)
+			if (WeakSettings.IsValid())
 			{
-				FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
+				if (WeakSettings->bDebug)
+				{
+					FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
+					FPVDebugVisualizer::DrawLoopDebug(WeakData.Get(), InOutParams);
+				}
 			}
 		}
 
@@ -400,24 +416,11 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCo
 	SphereInstancer->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/FoliageAttachmentPointMaterial.FoliageAttachmentPointMaterial")));
 	SphereInstancer->SetNumCustomDataFloats(3);
 
-	const auto GetUniqueColor = [](float Alpha)
-	{
-		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
-		const float HueDeg = 240.f * Alpha;
-		FMath::SRandInit(Alpha * 255);
-		const float V = FMath::GetMappedRangeValueUnclamped(
-			FVector2f{0.0f, 1.0f},
-			FVector2f{0.25f, 1.0f},
-			FMath::SRand()
-		);
-		return FLinearColor(HueDeg, 0.9, V).HSVToLinearRGB();
-	};
-
 	TArray<TPair<FColor, FText>> LegendItems;
 	const TArray<FString> FoliageNames = FoliageFacade.GetFoliageNames();
 	for (int32 FoliageIndex = 0; FoliageIndex < FoliageNames.Num(); FoliageIndex++)
 	{
-		const FLinearColor Color = GetUniqueColor(static_cast<float>(FoliageIndex) / static_cast<float>(FoliageNames.Num()));
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageIndex) / static_cast<float>(FoliageNames.Num()));
 		LegendItems.Add({Color.ToFColorSRGB(), FText::FromString(FSoftObjectPath(FoliageNames[FoliageIndex]).GetAssetName())});
 	}
 
@@ -427,7 +430,7 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCo
 		const PV::Facades::FFoliageEntryData FoliageData = FoliageFacade.GetFoliageEntry(PointIndex);
 
 		Bounds += static_cast<FVector>(FoliageData.PivotPoint);
-		const FLinearColor Color = GetUniqueColor(static_cast<float>(FoliageData.NameId) / static_cast<float>(FoliageNames.Num()));
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(static_cast<float>(FoliageData.NameId) / static_cast<float>(FoliageNames.Num()));
 		LineBatchComponent->AddLine(
 			static_cast<FVector>(FoliageData.PivotPoint),
 			static_cast<FVector>(FoliageData.PivotPoint + FoliageData.UpVector * 5.0f),

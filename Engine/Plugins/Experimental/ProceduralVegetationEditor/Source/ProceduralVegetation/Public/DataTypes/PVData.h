@@ -3,9 +3,11 @@
 #pragma once
 
 #include "PCGContext.h"
+
 #include "Data/PCGSpatialData.h"
+
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PVUtilities.h"
+
 #include "PVData.generated.h"
 
 struct FPCGContext;
@@ -41,8 +43,9 @@ enum class EPVDebugValueVisualizationMode
 {
 	Text,
 	Direction,
-	Point,
-	Sphere
+	Sphere,
+	Vector,
+	Point
 };
 
 USTRUCT()
@@ -107,12 +110,47 @@ struct FPVVisualizationSettings
 };
 
 USTRUCT()
+struct FLoopDebugData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = DebugData)
+	FVector Pivot;
+
+	UPROPERTY(EditAnywhere, Category = DebugData)
+	TOptional<FVector> Direction;
+
+	UPROPERTY(EditAnywhere, Category = DebugData)
+	TOptional<FText> TextData;
+};
+
+USTRUCT()
+struct FPVLoopDebugSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = LoopDebugSettings)
+	EPVDebugValueVisualizationMode VisualizationMode = EPVDebugValueVisualizationMode::Text;
+
+	UPROPERTY(EditAnywhere, Category = LoopDebugSettings)
+	FText ParamName;
+
+	UPROPERTY(EditAnywhere, Category = LoopDebugSettings)
+	FLoopDebugData Data;
+};
+
+USTRUCT()
 struct FPVDebugSettings
 {
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	TArray<FPVVisualizationSettings> VisualizationSettings;
+
+	UPROPERTY()
+	TArray<FPVLoopDebugSettings> LoopDebugVisualizationSettings;
+
+	bool bAutoFocusLoopDebug = false;
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
@@ -139,8 +177,9 @@ public:
 	const FManagedArrayCollection& GetCollection() const { return Collection; }
 	FManagedArrayCollection& GetCollection() { return Collection; }
 	
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
+	void SetDebugSettings(FPVDebugSettings&& InSettings) const { DebugSettings = MoveTemp(InSettings); }
 	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
 #endif
 	

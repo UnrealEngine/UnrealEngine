@@ -30,6 +30,11 @@ protected:
 public:
 	UPROPERTY(EditAnywhere, Category="Gravity", meta=(ShowOnlyInnerProperties))
 	FPVGravityParams GravitySettings;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Loop Debug", meta=(EditCondition = "bDebug", EditConditionHides))
+	FLoopDebugStepper LoopDebugStepper;
+#endif
 };
 
 class FPVGravityElement : public FPVBaseElement

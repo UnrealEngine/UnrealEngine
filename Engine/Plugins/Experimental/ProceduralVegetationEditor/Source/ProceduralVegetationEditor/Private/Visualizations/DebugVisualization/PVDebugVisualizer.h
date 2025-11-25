@@ -5,6 +5,8 @@
 
 #include "PVDebugVisualizationBase.h"
 
+#include "DataTypes/PVData.h"
+
 struct FManagedArrayCollection;
 struct FPVVisualizationSettings;
 class FPVDebugVisualizationBase;
@@ -23,6 +25,16 @@ class FPVDebugVisualizer
 {
 public:
 	static void Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
+	static void DrawLoopDebug(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
+
 private:
+	static void VisualizeLoopDebuggerParam(
+		FPCGSceneSetupParams& InOutParams,
+		const FPVLoopDebugSettings& Settings,
+		UPVLineBatchComponent* LineBatcher,
+		FLinearColor Color,
+		FBox& BoundingBox
+	);
+
 	static FPVDebugVisualizationPtr CreateVisualizer(const FPVVisualizationSettings& InSettings);
 };

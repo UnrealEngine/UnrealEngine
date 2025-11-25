@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+
+#include "Helpers/PVUtilities.h"
+
 #include "PVGravity.generated.h"
 
 namespace PV::Facades

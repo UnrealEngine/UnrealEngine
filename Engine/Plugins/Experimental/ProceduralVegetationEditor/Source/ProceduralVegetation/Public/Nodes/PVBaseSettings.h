@@ -25,6 +25,8 @@ public:
 	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
 	
 	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
+
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
@@ -36,10 +38,6 @@ protected:
 	virtual FPCGDataTypeIdentifier GetInputPinTypeIdentifier() const;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const;
 
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-	
 private:
 	
 #if WITH_EDITORONLY_DATA
