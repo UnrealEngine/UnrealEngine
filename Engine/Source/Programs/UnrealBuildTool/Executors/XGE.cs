@@ -44,38 +44,38 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// When set to false, XGE will not be enabled when running connected to the coordinator over VPN. Configure VPN-assigned subnets via the VpnSubnets parameter.
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bAllowOverVpn = true;
 
 		/// <summary>
 		/// List of subnets containing IP addresses assigned by VPN
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static string[]? VpnSubnets = null;
 
 		/// <summary>
 		/// Whether to allow remote linking
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bAllowRemoteLinking = false;
 
 		/// <summary>
 		/// Whether to enable the VCCompiler=true setting. This requires an additional license for VC tools. 
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bUseVCCompilerMode = false;
 
 		/// <summary>
 		/// Minimum number of actions to use XGE execution.
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		public static int MinActions = 2;
 
 		/// <summary>
 		/// Check for a concurrent XGE build and treat the XGE executor as unavailable if it's in use.
 		/// This will allow UBT to fall back to another executor such as the parallel executor. 
 		/// </summary>
-		[XmlConfigFile(Category = "XGE")]
+		[XmlConfigFile(Category = ExecutorName)]
 		static bool bUnavailableIfInUse = false;
 #pragma warning restore IDE0044
 
@@ -99,7 +99,9 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(this);
 		}
 
-		public override string Name => "XGE";
+		internal const string ExecutorName = "XGE";
+
+		public override string Name => ExecutorName;
 
 		public static bool TryGetXgConsoleExecutable([NotNullWhen(true)] out string? OutXgConsoleExe)
 		{
