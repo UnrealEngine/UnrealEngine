@@ -124,7 +124,7 @@ struct FRigVMFunction_ControlFlowTimer : public FRigVMFunction_ControlFlowBase
 	FRigVMFunction_ControlFlowTimer()
 	{
 		BlockToRun = NAME_None;
-		Reset = Repeats = bJustStarted = bIsRunning = bJustFinished = bIsInitialized = bIsRunning = false;
+		Reset = Repeats = bJustStarted = bIsRunning = bJustFinished = bIsInitialized = false;
 		Speed = Duration = 1.f;
 		Time = Ratio = AccumulatedValue = 0.f;
 	}
