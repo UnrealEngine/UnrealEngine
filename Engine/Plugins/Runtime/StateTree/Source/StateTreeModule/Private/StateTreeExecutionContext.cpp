@@ -2662,9 +2662,14 @@ FStateTreeDataView FStateTreeExecutionContext::GetDataView(const FStateTreeExecu
 		{
 			if (EvaluationScopeInstanceCaches[Index].StateTree == CurrentFrame.StateTree)
 			{
-				if (FStateTreeDataView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
+				if (FStructView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
 				{
-					return *Result;
+					if (Handle.IsObjectSource())
+					{
+						const FStateTreeInstanceObjectWrapper& Wrapper = Result->Get<FStateTreeInstanceObjectWrapper>();
+						return FStateTreeDataView(Wrapper.InstanceObject);
+					};
+					return FStateTreeDataView(*Result);
 				}
 			}
 		}
@@ -3011,7 +3016,7 @@ bool FStateTreeExecutionContext::IsHandleSourceValid(const FStateTreeExecutionFr
 		{
 			if (EvaluationScopeInstanceCaches[Index].StateTree == CurrentFrame.StateTree)
 			{
-				if (FStateTreeDataView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
+				if (const FStructView* Result = EvaluationScopeInstanceCaches[Index].Container->GetDataViewPtr(Handle))
 				{
 					return true;
 				}
