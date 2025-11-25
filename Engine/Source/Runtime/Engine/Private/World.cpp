@@ -1967,12 +1967,18 @@ UMaterialParameterCollectionInstance* UWorld::CreateParameterCollectionInstance(
 
 void UWorld::OnPostGC()
 {
+	bool bRemovedSomething = false;
 	for (int32 InstanceIndex = ParameterCollectionInstances.Num()-1; InstanceIndex >= 0; InstanceIndex--)
 	{
 		if (!ParameterCollectionInstances[InstanceIndex]->IsCollectionValid())
 		{
 			ParameterCollectionInstances.RemoveAt(InstanceIndex);
+			bRemovedSomething = true;
 		}
+	}
+	if (bRemovedSomething)
+	{
+		UpdateParameterCollectionInstances(false, false);
 	}
 }
 
