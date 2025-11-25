@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Conditions/StateTreeCommonConditions.h"
+
+#include "Conditions/StateTreeConditionHelpers.h"
 #include "StateTreeExecutionContext.h"
 #include "UObject/EnumProperty.h"
 #include "StateTreeNodeDescriptionHelpers.h"
@@ -8,42 +10,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeCommonConditions)
 
 #define LOCTEXT_NAMESPACE "StateTree"
-
-namespace UE::StateTree::Conditions
-{
-
-template<typename T>
-bool CompareNumbers(const T Left, const T Right, const EGenericAICheck Operator)
-{
-	switch (Operator)
-	{
-	case EGenericAICheck::Equal:
-		return Left == Right;
-		break;
-	case EGenericAICheck::NotEqual:
-		return Left != Right;
-		break;
-	case EGenericAICheck::Less:
-		return Left < Right;
-		break;
-	case EGenericAICheck::LessOrEqual:
-		return Left <= Right;
-		break;
-	case EGenericAICheck::Greater:
-		return Left > Right;
-		break;
-	case EGenericAICheck::GreaterOrEqual:
-		return Left >= Right;
-		break;
-	default:
-		ensureMsgf(false, TEXT("Unhandled operator %d"), Operator);
-		return false;
-		break;
-	}
-}
-
-} // UE::StateTree::Conditions
-
 
 //----------------------------------------------------------------------//
 //  FStateTreeCompareIntCondition
