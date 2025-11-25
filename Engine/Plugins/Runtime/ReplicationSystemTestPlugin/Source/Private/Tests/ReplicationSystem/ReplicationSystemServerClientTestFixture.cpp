@@ -554,6 +554,11 @@ bool FReplicationSystemTestServer::SendTo(FReplicationSystemTestClient* Client, 
 void FReplicationSystemTestServer::DeliverTo(FReplicationSystemTestClient* Client, bool bDeliver)
 {
 	FReplicationSystemTestNode::DeliverTo(*Client, Client->ConnectionIdOnServer, Client->LocalConnectionId, bDeliver);
+	if (bUpdateClientOnDelivery)
+	{
+		Client->NetUpdate();
+		Client->PostSendUpdate();
+	}
 }
 
 bool FReplicationSystemTestServer::UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver /*= true*/, const TCHAR* Desc)

@@ -133,6 +133,33 @@ public:
 	}
 
 	template<typename T>
+	T* CreateStablyNamedObject(const TCHAR* ObjectName)
+	{
+		check(ReplicationSystem);
+		if (!ReplicationSystem)
+		{
+			return nullptr;
+		}
+
+		T* CreatedObject = NewObject<T>(ReplicationSystem->GetReplicationBridge(), *FString::Printf(TEXT("%s"), ObjectName));
+
+		if (UReplicatedTestObject* ReplicatedTestObject = Cast<UReplicatedTestObject>(CreatedObject))
+		{
+			ReplicatedTestObject->bForceStablyNamed = true;
+			CreatedObjects.Add(TStrongObjectPtr<UObject>(CreatedObject));
+
+			if (ReplicationSystem && ReplicationSystem->IsServer())
+			{
+				// Add it to the bridge for replication
+				ReplicationBridge->BeginReplication(CreatedObject);
+			}
+	
+			return CreatedObject;
+		}
+		return nullptr;
+	}
+
+	template<typename T>
 	T* CreateObjectWithParams(const UObjectReplicationBridge::FRootObjectReplicationParams& Params)
 	{
 		T* CreatedObject = NewObject<T>();
@@ -258,6 +285,9 @@ public:
 
 	// Tick and send packets to one or all clients
 	bool UpdateAndSend(const TArrayView<FReplicationSystemTestClient*const>& Clients, bool bDeliver=true, const TCHAR* Desc = nullptr);
+
+	// If set, automatically call NetUpdate and PostSendUpdate after each deliverd packet to simulate a client tick.
+	bool bUpdateClientOnDelivery = true;
 };
 
 class FReplicationSystemServerClientTestFixture : public FNetworkAutomationTestSuiteFixture

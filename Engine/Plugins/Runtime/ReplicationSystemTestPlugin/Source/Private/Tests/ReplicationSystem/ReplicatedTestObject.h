@@ -35,6 +35,8 @@ public:
 	// Register the fragments for this object
 	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override {}
 	virtual bool IsSupportedForNetworking() const override { return true; }
+	virtual bool IsNameStableForNetworking() const override { return Super::IsNameStableForNetworking() || bForceStablyNamed; }
+	virtual bool IsFullNameStableForNetworking() const override { return Super::IsFullNameStableForNetworking() || bForceStablyNamed; }
 
 	virtual void OnSubObjectCreated(UObject* SubObject) {}
 	virtual void OnSubObjectDestroyed(UObject* SubObject) {}
@@ -47,6 +49,9 @@ public:
 
 	// To determine if this object is a root object or a subobject
 	bool bIsSubObject = false;
+
+	// Force the object to be treated as stably named
+	bool bForceStablyNamed = false;
 };
 
 USTRUCT()

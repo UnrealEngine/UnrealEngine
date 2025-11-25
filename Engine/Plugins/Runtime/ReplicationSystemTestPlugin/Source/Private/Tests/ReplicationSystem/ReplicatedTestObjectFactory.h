@@ -12,13 +12,15 @@ namespace UE::Net
 class FReplicationTestCreationHeader : public FNetObjectCreationHeader
 {
 public:
-	FString ArchetypeName;
+	FString ArchetypeOrStableName;
 	uint32 NumComponentsToSpawn = 0;
 	uint32 NumIrisComponentsToSpawn = 0;
 	uint32 NumDynamicComponentsToSpawn = 0;
 	uint32 NumConnectionFilteredComponentsToSpawn = 0;
 	uint32 NumObjectReferenceComponentsToSpawn = 0;
+
 	bool bForceFailCreateRemoteInstance = false;
+	bool bIsStable = false;
 
 	virtual FString ToString() const override;
 

@@ -6,7 +6,7 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
-
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 
 namespace UE::Net
 {
@@ -17,36 +17,51 @@ namespace UE::Net
 
 FString FReplicationTestCreationHeader::ToString() const
 {
-	return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
-								"ArchetypeName=%s"
-								"NumComponentsToSpawn=%u"
-								"NumIrisComponentsToSpawn=%u"
-								"NumDynamicComponentsToSpawn=%u"
-								"NumConnectionFilteredComponentsToSpawn=%u"
-								"NumObjectReferenceComponentsToSpawn=%u"
-								"bForceFailCreationRemoteInstance=%u"),
-						   		GetProtocolId(),
-						   		*ArchetypeName,
-						   		NumComponentsToSpawn,
-						   		NumIrisComponentsToSpawn,
-						   		NumDynamicComponentsToSpawn,
-						   		NumConnectionFilteredComponentsToSpawn,
-						   		NumObjectReferenceComponentsToSpawn,
-						   		bForceFailCreateRemoteInstance);
+	if (bIsStable)
+	{
+		return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
+									"StableName=%s"
+									"bForceFailCreationRemoteInstance=%u"),
+						   			GetProtocolId(),
+						   			*ArchetypeOrStableName,
+						   			bForceFailCreateRemoteInstance);	
+	}
+	else
+	{
+		return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
+									"ArchetypeName=%s"
+									"NumComponentsToSpawn=%u"
+									"NumIrisComponentsToSpawn=%u"
+									"NumDynamicComponentsToSpawn=%u"
+									"NumConnectionFilteredComponentsToSpawn=%u"
+									"NumObjectReferenceComponentsToSpawn=%u"
+									"bForceFailCreationRemoteInstance=%u"),
+						   			GetProtocolId(),
+						   			*ArchetypeOrStableName,
+						   			NumComponentsToSpawn,
+						   			NumIrisComponentsToSpawn,
+						   			NumDynamicComponentsToSpawn,
+						   			NumConnectionFilteredComponentsToSpawn,
+						   			NumObjectReferenceComponentsToSpawn,
+						   			bForceFailCreateRemoteInstance);
+	}
 }
 
 bool FReplicationTestCreationHeader::Serialize(const FCreationHeaderContext& Context) const
 {
 	FNetBitStreamWriter& Writer = *Context.Serialization.GetBitStreamWriter();
 
-	WriteString(&Writer, ArchetypeName);
-	Writer.WriteBits(NumComponentsToSpawn, 16);
-	Writer.WriteBits(NumIrisComponentsToSpawn, 16);
-	Writer.WriteBits(NumDynamicComponentsToSpawn, 16);
-	Writer.WriteBits(NumConnectionFilteredComponentsToSpawn, 16);
-	Writer.WriteBits(NumObjectReferenceComponentsToSpawn, 16);
+	WriteString(&Writer, ArchetypeOrStableName);
 	Writer.WriteBool(bForceFailCreateRemoteInstance);
-
+	if (!Writer.WriteBool(bIsStable))
+	{
+		Writer.WriteBits(NumComponentsToSpawn, 16);
+		Writer.WriteBits(NumIrisComponentsToSpawn, 16);
+		Writer.WriteBits(NumDynamicComponentsToSpawn, 16);
+		Writer.WriteBits(NumConnectionFilteredComponentsToSpawn, 16);
+		Writer.WriteBits(NumObjectReferenceComponentsToSpawn, 16);
+	}
+	
 	return !Writer.IsOverflown();
 }
 
@@ -54,14 +69,17 @@ bool FReplicationTestCreationHeader::Deserialize(const FCreationHeaderContext& C
 {
 	FNetBitStreamReader& Reader = *Context.Serialization.GetBitStreamReader();
 
-	ReadString(&Reader, this->ArchetypeName);
-
-	this->NumComponentsToSpawn = Reader.ReadBits(16);
-	this->NumIrisComponentsToSpawn = Reader.ReadBits(16);
-	this->NumDynamicComponentsToSpawn = Reader.ReadBits(16);
-	this->NumConnectionFilteredComponentsToSpawn = Reader.ReadBits(16);
-	this->NumObjectReferenceComponentsToSpawn = Reader.ReadBits(16);
+	ReadString(&Reader, this->ArchetypeOrStableName);
 	this->bForceFailCreateRemoteInstance = Reader.ReadBool();
+	this->bIsStable = Reader.ReadBool();
+	if (!this->bIsStable)
+	{
+		this->NumComponentsToSpawn = Reader.ReadBits(16);
+		this->NumIrisComponentsToSpawn = Reader.ReadBits(16);
+		this->NumDynamicComponentsToSpawn = Reader.ReadBits(16);
+		this->NumConnectionFilteredComponentsToSpawn = Reader.ReadBits(16);
+		this->NumObjectReferenceComponentsToSpawn = Reader.ReadBits(16);
+	}
 
 	return !Reader.IsOverflown();
 }
@@ -88,6 +106,23 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 		return nullptr;
 	}
 
+	if (const bool bIsStable = Handle.IsStatic())
+	{
+		TUniquePtr<FReplicationTestCreationHeader> HeaderRef(new FReplicationTestCreationHeader);
+		FReplicationTestCreationHeader* Header = HeaderRef.Get();
+
+		Header->bIsStable = true;
+
+		Header->ArchetypeOrStableName = Object->GetPathName(Bridge);
+
+		if (const UReplicatedTestObject* ReplicatedTestObject = Cast<UReplicatedTestObject>(Object))
+		{
+			Header->bForceFailCreateRemoteInstance = ReplicatedTestObject->bForceFailToInstantiateOnRemote;
+		}
+
+		return HeaderRef;
+	}
+
 	UObject* Archetype = Object->GetArchetype();
 	if (!Archetype)
 	{
@@ -112,7 +147,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 		Header->NumObjectReferenceComponentsToSpawn = IntCastChecked<uint16>(TestReplicatedIrisObject->ObjectReferenceComponents.Num());
 	}
 
-	Header->ArchetypeName = Archetype->GetPathName();
+	Header->ArchetypeOrStableName = Archetype->GetPathName();
 
 	return HeaderRef;
 }
@@ -142,49 +177,73 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		return FInstantiateResult();
 	}
 
-	UObject* ArcheType = StaticFindObject(UObject::StaticClass(), nullptr, *Header->ArchetypeName, EFindObjectFlags::None);
-	check(ArcheType);
-
-	FStaticConstructObjectParameters ConstructObjectParameters(ArcheType->GetClass());
-	UObject* CreatedObject = StaticConstructObject_Internal(ConstructObjectParameters);
-
-	const bool bIsSubObject = Context.RootObjectOfSubObject.IsValid();
-
-	if (UReplicatedTestObject* BaseTestObject = Cast<UReplicatedTestObject>(CreatedObject))
+	if (Header->bIsStable)
 	{
-		BaseTestObject->bIsSubObject = bIsSubObject;
+		UObject* Object = FindObjectFast<UReplicatedTestObject>(Bridge, FName(Header->ArchetypeOrStableName));
+
+		const bool bIsSubObject = Context.RootObjectOfSubObject.IsValid();
+		if (UReplicatedTestObject* BaseTestObject = Cast<UReplicatedTestObject>(Object))
+		{
+			BaseTestObject->bIsSubObject = bIsSubObject;
+		}
+
+		FInstantiateResult InstantiateResult;
+		InstantiateResult.Instance = Object;
+
+		//TBD: allow for now
+		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::BindStaticObjectInReferenceCache;
+		if (bIsSubObject)
+		{
+			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
+		}
+		return InstantiateResult;
 	}
+	else
+	{
+		UObject* ArcheType = StaticFindObject(UObject::StaticClass(), nullptr, *Header->ArchetypeOrStableName, EFindObjectFlags::None);
+		check(ArcheType);
+
+		FStaticConstructObjectParameters ConstructObjectParameters(ArcheType->GetClass());
+		UObject* CreatedObject = StaticConstructObject_Internal(ConstructObjectParameters);
+
+		const bool bIsSubObject = Context.RootObjectOfSubObject.IsValid();
+
+		if (UReplicatedTestObject* BaseTestObject = Cast<UReplicatedTestObject>(CreatedObject))
+		{
+			BaseTestObject->bIsSubObject = bIsSubObject;
+		}
 	
-	if (UTestReplicatedIrisObject* CreatedTestObject = Cast<UTestReplicatedIrisObject>(CreatedObject))
-	{
-		UTestReplicatedIrisObject::FComponents Components;
-		Components.PropertyComponentCount = Header->NumComponentsToSpawn;
-		Components.IrisComponentCount = Header->NumIrisComponentsToSpawn;
-		Components.DynamicStateComponentCount = Header->NumDynamicComponentsToSpawn;
-		Components.ConnectionFilteredComponentCount = Header->NumConnectionFilteredComponentsToSpawn;
-		Components.ObjectReferenceComponentCount = Header->NumObjectReferenceComponentsToSpawn;
+		if (UTestReplicatedIrisObject* CreatedTestObject = Cast<UTestReplicatedIrisObject>(CreatedObject))
+		{
+			UTestReplicatedIrisObject::FComponents Components;
+			Components.PropertyComponentCount = Header->NumComponentsToSpawn;
+			Components.IrisComponentCount = Header->NumIrisComponentsToSpawn;
+			Components.DynamicStateComponentCount = Header->NumDynamicComponentsToSpawn;
+			Components.ConnectionFilteredComponentCount = Header->NumConnectionFilteredComponentsToSpawn;
+			Components.ObjectReferenceComponentCount = Header->NumObjectReferenceComponentsToSpawn;
 
-		CreatedTestObject->AddComponents(Components);
-	}
+			CreatedTestObject->AddComponents(Components);
+		}
 
-	UReplicatedTestObjectBridge* TestBridge = Cast<UReplicatedTestObjectBridge>(Bridge);
+		UReplicatedTestObjectBridge* TestBridge = Cast<UReplicatedTestObjectBridge>(Bridge);
 
-	// Store the object so that we can find detached/torn off instances from tests
-	if (CreatedObjectsOnNode)
-	{
-		CreatedObjectsOnNode->Add(TStrongObjectPtr<UObject>(CreatedObject));
-	}
+		// Store the object so that we can find detached/torn off instances from tests
+		if (CreatedObjectsOnNode)
+		{
+			CreatedObjectsOnNode->Add(TStrongObjectPtr<UObject>(CreatedObject));
+		}
 	
-	FInstantiateResult InstantiateResult;
-	InstantiateResult.Instance = CreatedObject;
-	InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
+		FInstantiateResult InstantiateResult;
+		InstantiateResult.Instance = CreatedObject;
+		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 
-	if (bIsSubObject)
-	{
-		InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
+		if (bIsSubObject)
+		{
+			InstantiateResult.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
+		}
+		return InstantiateResult;
 	}
-
-	return InstantiateResult;
 }
 
 void UReplicatedTestObjectFactory::PostInit(const FPostInitContext& Context)
