@@ -8500,7 +8500,7 @@ private:
                 else
                 {
                     // Don't allow the converges effect on non-native functions.
-                    if (!Effects[EEffect::diverges])
+                    if (!Effects[EEffect::diverges] && Function->GetBodyAst())
                     {
                         AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
                     }
