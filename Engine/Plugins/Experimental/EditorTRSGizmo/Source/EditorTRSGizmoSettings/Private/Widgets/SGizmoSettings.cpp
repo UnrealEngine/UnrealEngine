@@ -253,6 +253,7 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 			SNew(SVerticalBox)
 
 			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Left)
 			.Padding(0.0f, 8.0f)
 			[
 				TogglePropertyViewWidget
