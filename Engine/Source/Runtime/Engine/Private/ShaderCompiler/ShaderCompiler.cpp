@@ -1282,12 +1282,12 @@ void FShaderCompilingManager::CalculateNumberOfCompilingThreads(int32 NumberOfCo
 				}
 				else
 				{
-					UE_LOG(LogShaderCompilers, Warning, TEXT("Machine has %d GBs of RAM, cooker might take %f GBs, but not enough memory left for the OS! (Requested %f GBs for the OS)"), PhysicalGBRam, CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB);
+					UE_LOG(LogShaderCompilers, Display, TEXT("Machine has %d GBs of RAM, cooker might take %f GBs, but not enough memory left for the OS! (Requested %f GBs for the OS)"), PhysicalGBRam, CookerMemoryUsedInGB, MemoryToLeaveForTheOSInGB);
 				}
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Warning, TEXT("Machine has %d GBs of RAM, but cooker might take %f GBs!"), PhysicalGBRam, CookerMemoryUsedInGB);
+				UE_LOG(LogShaderCompilers, Display, TEXT("Machine has %d GBs of RAM, but cooker might take %f GBs!"), PhysicalGBRam, CookerMemoryUsedInGB);
 			}
 			if (MemoryUsedPerSCWProcessInGB > 0.0f)
 			{
