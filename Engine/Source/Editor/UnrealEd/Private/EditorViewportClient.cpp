@@ -3873,6 +3873,7 @@ void FEditorViewportClient::StopTracking()
 	}
 
 	bHasMouseMovedSinceClick = false;
+	bDraggingByHandle = false;
 }
 
 void FEditorViewportClient::AbortTracking()
