@@ -49,9 +49,6 @@ namespace UE::Editor::DataStorage
 
     	// Clear the current list of columns being displayed and set it to the given list
     	virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) = 0;
-    	
-    	// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
-        virtual void SetTableViewerIdentifier(const FName& NewIdentifier) = 0;
    
     	virtual ~ITableViewer() = default;
     };

@@ -106,7 +106,6 @@ namespace UE::Editor::DataStorage
 		HierarchyViewerArgs.AllNodeProvider(QueryStackNode);
 		SAssignNew(HierarchyViewer, SHierarchyViewer, MoveTemp(InHierarchyInterface))
 			.AllNodeProvider(HierarchyViewerArgs._AllNodeProvider)
-			.TableViewerIdentifier(HierarchyViewerArgs._TableViewerIdentifier)
 			.Columns(HierarchyViewerArgs._Columns)
 			.EmptyRowsMessage(HierarchyViewerArgs._EmptyRowsMessage)
 			.CellWidgetPurpose(HierarchyViewerArgs._CellWidgetPurpose)
@@ -136,11 +135,6 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyViewer->SetColumns(InColumns);
 	}
-	
-	void STedsCompositeHierarchyViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
-    {
-		HierarchyViewer->SetTableViewerIdentifier(NewIdentifier);
-    }
 
 	void STedsCompositeHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{

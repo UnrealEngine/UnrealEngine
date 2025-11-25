@@ -10,7 +10,6 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
-#include "TedsTableViewerWidgetColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsTableViewerUtils)
 
@@ -18,7 +17,6 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 {
 	static FName TableViewerWidgetTableName("Editor_TableViewerWidgetTable");
 	static FName TableViewerWidgetHierarchyName("TableViewerWidgetHierarchy");
-	static FName TableViewerRowWidgetTableName("Editor_TableViewerRowWidgetTable");
 
 	FName GetWidgetTableName()
 	{
@@ -28,11 +26,6 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	FName GetWidgetHierarchyName()
 	{
 		return TableViewerWidgetHierarchyName;
-	}
-
-	FName GetRowWidgetTableName()
-	{
-		return TableViewerRowWidgetTableName;
 	}
 	
 	// TEDS UI TODO: Maybe the widget can specify a user facing name derived from the matched columns instead of trying to find the longest matching name
@@ -181,28 +174,8 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 		
 		// Fallback to the regular actor icon if we haven't found any specific icon
-		return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetOptionalIcon();
+		return FSlateIconFinder::FindIconForClass(AActor::StaticClass()).GetOptionalIcon();;
 
-	}
-
-	FString CreateRowMappingKey(const FName& HierarchyIdentifier, const TableViewerItemPtr Item)
-	{
-		return FString::Printf(TEXT("%s.%llu"), *HierarchyIdentifier.ToString(), Item.RowHandle);
-	}
-	
-	RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)
-	{
-		const FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(GetWidgetHierarchyName());
-		RowHandle ParentRow = ChildWidgetRow;
-		while (ParentRow != InvalidRowHandle)
-		{
-			ParentRow = DataStorage->GetParentRow(WidgetHierarchy, ParentRow);
-			if (DataStorage->HasColumns<FTableViewerTag>(ParentRow))
-			{
-				break;
-			}
-		}
-		return ParentRow;
 	}
 }
 
@@ -218,11 +191,6 @@ void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 				FTypedElementRowReferenceColumn::StaticStruct()
 			}, TableViewerUtils::TableViewerWidgetTableName);
 	}
-	
-	DataStorage.RegisterTable(
-		{
-			FTableViewerRowTag::StaticStruct()
-		}, TableViewerUtils::TableViewerRowWidgetTableName);
 }
 
 void UTedsTableViewerFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)

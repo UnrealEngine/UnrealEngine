@@ -4,12 +4,10 @@
 
 #include "TableViewerWidgetDropHandler.h"
 #include "TedsTableViewerColumn.h"
-#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
-#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "QueryStack/TopLevelRowsNode.h"
@@ -22,11 +20,6 @@
 
 namespace UE::Editor::DataStorage
 {
-	SHierarchyViewer::~SHierarchyViewer()
-	{
-		RemoveAllTableViewerUIRows();
-	}
-	
 	void SHierarchyViewer::Construct(
 		const FArguments& InArgs,
 		TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface)
@@ -70,8 +63,6 @@ namespace UE::Editor::DataStorage
 
 		ExecutorInstanceName = FName("TableViewerModel", InstanceCounter++);
 		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(ExecutorInstanceName, TopLevelRowsNode);
-
-		SetTableViewerIdentifier(InArgs._TableViewerIdentifier);
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
@@ -90,7 +81,6 @@ namespace UE::Editor::DataStorage
 			.TopLevelRowsSource(&TopLevelRows)
 			.RowsSource(&Model->GetItems())
 			.OnGenerateRow(this, &SHierarchyViewer::MakeTableRowWidget)
-			.OnExpansionChanged(this, &SHierarchyViewer::OnExpansionChanged)
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
 			.SelectionMode(InArgs._ListSelectionMode);
 
@@ -201,7 +191,7 @@ namespace UE::Editor::DataStorage
 			{
 				// FHideRowFromUITag - The table viewer should not show up as a row in a table viewer because that will cause all sorts of recursion issues
 				// The others are Columns we are going to bind to attributes on STreeView
-				DataStorage->AddColumns<FTableViewerTag, FHideRowFromUITag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+				DataStorage->AddColumns<FHideRowFromUITag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
 					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
 				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 				DataStorage->AddColumn(WidgetRowHandle, FHierarchyViewerDataColumn{.HierarchyData = HierarchyInterface});
@@ -272,25 +262,6 @@ namespace UE::Editor::DataStorage
 		CreateInternalWidget();
 	}
 
-	void SHierarchyViewer::OnExpansionChanged(TableViewerItemPtr Item, bool bExpanded) const
-	{
-		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
-		{
-			const FString TableRowId = TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, Item);
-			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(TableRowId)); Storage->IsRowAvailable(UIRow))
-			{
-				if (bExpanded)
-				{
-					Storage->AddColumns<FExpandedInUITag>(UIRow);
-				}
-				else
-				{
-					Storage->RemoveColumns<FExpandedInUITag>(UIRow);
-				}
-			}
-		}
-	}
-
 	void SHierarchyViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
 	{
 		if(OnSelectionChanged.IsBound())
@@ -319,15 +290,6 @@ namespace UE::Editor::DataStorage
 	{
 		Model->SetColumns(InColumns);
 		RefreshColumnWidgets();
-	}
-
-	void SHierarchyViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
-	{
-		// This will remove any pre-existing row info with the previous name
-		RemoveAllTableViewerUIRows();
-		TableViewerIdentifier = NewIdentifier.IsNone() ?
-			FName("TEDSHierarchyViewerID", InstanceCounter) :
-			NewIdentifier;
 	}
 
 	void SHierarchyViewer::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
@@ -423,74 +385,11 @@ namespace UE::Editor::DataStorage
 		return TreeView->IsItemVisible(InItem);
 	}
 
-	RowHandle SHierarchyViewer::AddOrFindTableViewerUIRow(TableViewerItemPtr InItem) const
-	{
-		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
-		{
-			const FString MappingKey = TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
-			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
-			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
-			{
-				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow))
-				{
-					TreeView->SetItemExpansion(InItem, true);
-				}
-				return ExistingRow;
-			}
-			else
-			{
-				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
-				
-				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
-				Storage->MapRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey), AddedRow);
-
-				if (!TreeView->IsItemExpanded(InItem))
-				{
-					// Default to expanded if not already
-					TreeView->SetItemExpansion(InItem, true);
-				}
-				else
-				{
-					Storage->AddColumns<FExpandedInUITag>(AddedRow);
-				}
-
-				return AddedRow;
-			}
-		}
-
-		return InvalidRowHandle;
-	}
-
-	void SHierarchyViewer::RemoveAllTableViewerUIRows() const
-	{
-		if(TedsWidget.IsValid() && Model.IsValid())
-		{
-			// Remove any rows attached to this table and the dynamic table
-			if (ICoreProvider* Storage = Model->GetDataStorageInterface())
-			{
-				TArray<RowHandle> ChildUIRows;
-				
-				Storage->WalkDepthFirst(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), TedsWidget->GetRowHandle(),
-				[&ChildUIRows](const ICoreProvider& Context, RowHandle, const RowHandle Target)
-				{
-					if (Context.HasColumns<FTedsTableViewerRowTag>(Target))
-					{
-						ChildUIRows.Add(Target);
-					}
-				});
-				Storage->BatchRemoveRows(ChildUIRows);
-			}
-		}
-	}
-
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		const RowHandle TableViewerRowUIRow = AddOrFindTableViewerUIRow(InItem);
-		
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.Padding(FMargin(0))
-				.WidgetRowHandle(TableViewerRowUIRow == InvalidRowHandle ? GetWidgetRowHandle() : TableViewerRowUIRow)
-				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
+				.ParentWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

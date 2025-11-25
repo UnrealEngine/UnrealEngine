@@ -30,9 +30,6 @@ namespace UE::Editor::DataStorage
 
 			/** Delegate fired on selection change */
 			SLATE_EVENT( FOnSelectionChanged, OnSelectionChanged )
-			
-			/** Delegate fired on expansion change */
-			SLATE_EVENT( FOnExpansionChanged, OnExpansionChanged )
 
 			/** Delegate that determines the selection mode */
 			SLATE_ATTRIBUTE( ESelectionMode::Type, SelectionMode )

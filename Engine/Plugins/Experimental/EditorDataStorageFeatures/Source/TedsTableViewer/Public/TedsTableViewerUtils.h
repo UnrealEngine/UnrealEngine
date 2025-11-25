@@ -5,7 +5,6 @@
 #include "DataStorage/Handles.h"
 #include "Containers/ArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
-#include "TedsTableViewerModel.h"
 #include "UObject/Class.h"
 
 #include "TedsTableViewerUtils.generated.h"
@@ -28,8 +27,6 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	// Get the name of the widget hierarchy for table viewer widgets
 	// This hierarchy currently contains the relationship between the row containing the table viewer itself and individual cell widgets in that table viewer
 	TEDSTABLEVIEWER_API FName GetWidgetHierarchyName();
-
-	TEDSTABLEVIEWER_API FName GetRowWidgetTableName();
 	
 	// Find the longest matching common column name given a list of columns
 	TEDSTABLEVIEWER_API FName FindLongestMatchingName(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, int32 DefaultNameIndex);
@@ -43,12 +40,6 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	
 	// Scans the row for columns and tries to find the best matching icon.
 	TEDSTABLEVIEWER_API const FSlateBrush* GetIconForRow(ICoreProvider* DataStorage, RowHandle Row);
-
-	// Creates the Row Map Key for the Table Row UI Rows
-	TEDSTABLEVIEWER_API FString CreateRowMappingKey(const FName& HierarchyIdentifier, const TableViewerItemPtr Item);
-
-	// Walks up the UI Widget Hierarchy until finding the row with the FTableViewerTag
-	TEDSTABLEVIEWER_API RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow);
 } // namespace UE::Editor::DataStorage::TableViewerUtils
 
 UCLASS()

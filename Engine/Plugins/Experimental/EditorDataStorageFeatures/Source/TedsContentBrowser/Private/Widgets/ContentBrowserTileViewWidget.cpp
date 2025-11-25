@@ -80,7 +80,8 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 		FAttributeBinder RowBinder(TargetRow, DataStorage);
 
-		const RowHandle ParentWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+		RowHandle ParentWidgetRowHandle = DataStorage->GetParentRow(WidgetHierarchy, WidgetRow);
 		
 		FAttributeBinder ParentWidgetRowBinder(ParentWidgetRowHandle, DataStorage);
 

@@ -78,8 +78,10 @@ namespace UE::Editor::Outliner::TextWidget::Private
 				})
 			});
 
-			// The table viewer, if present, is the grandparent widget of our widget row (Table -> Row -> Cell)
-			const DataStorage::RowHandle ParentRow = DataStorage::TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+			// The table viewer, if present, is the parent widget of our widget row
+
+			DataStorage::FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(DataStorage::TableViewerUtils::GetWidgetHierarchyName());
+			DataStorage::RowHandle ParentRow = DataStorage->GetParentRow(WidgetHierarchy, WidgetRow);
 
 			if (DataStorage->IsRowAvailable(ParentRow))
 			{

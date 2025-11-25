@@ -21,8 +21,7 @@ namespace UE::Editor::DataStorage
 		Item = InArgs._Item;
 		TableViewerModel = MoveTemp(InTableViewerModel);
 		WeakTableViewer = MoveTemp(InTableViewer);
-		WidgetRowHandle = InArgs._WidgetRowHandle;
-		TableViewerWidgetRowHandle = InArgs._TableViewerWidgetRowHandle;
+		ParentWidgetRowHandle = InArgs._ParentWidgetRowHandle;
 		ItemHeight = InArgs._ItemHeight;
 
 		const auto Args = FSuperRowType::FArguments()
@@ -63,7 +62,7 @@ namespace UE::Editor::DataStorage
 	void STedsTableViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 	{
 		const FHierarchyHandle WidgetHierarchy = InStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
-		InStorage.SetParentRow(WidgetHierarchy, InUIRowHandle, WidgetRowHandle);
+		InStorage.SetParentRow(WidgetHierarchy, InUIRowHandle, ParentWidgetRowHandle);
 
 		// Currently only this column is needed (not FExternalWidgetExclusiveSelectionColumn) since the double-click action will automatically
 		// deselect all and select only the desired row. 
@@ -84,7 +83,7 @@ namespace UE::Editor::DataStorage
 				// Add a column noting that a drop event is currently in progress
 				if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 				{
-					Storage->AddColumn(TableViewerWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = InvalidRowHandle});
+					Storage->AddColumn(ParentWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = InvalidRowHandle});
 				}
 
 				FRowHandleArray Rows;
@@ -108,7 +107,7 @@ namespace UE::Editor::DataStorage
 		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 		{
-			Storage->AddColumn(TableViewerWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = Item});
+			Storage->AddColumn(ParentWidgetRowHandle, FTableViewerDropInfoColumn{.DropTarget = Item});
 		}
 	}
 
@@ -118,7 +117,7 @@ namespace UE::Editor::DataStorage
 		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
 		{
-			if (FTableViewerDropInfoColumn* DropInfoColumn = Storage->GetColumn<FTableViewerDropInfoColumn>(TableViewerWidgetRowHandle))
+			if (FTableViewerDropInfoColumn* DropInfoColumn = Storage->GetColumn<FTableViewerDropInfoColumn>(ParentWidgetRowHandle))
 			{
 				DropInfoColumn->DropTarget = InvalidRowHandle;
 			}
@@ -161,8 +160,8 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 	{
-		// Forward hierarchy data from parent widget (row) to cell widget for convenient access
-		if (const FHierarchyViewerDataColumn* Data = InStorage.GetColumn<FHierarchyViewerDataColumn>(WidgetRowHandle))
+		// Forward hierarchy data from parent widget (hierarchy viewer) to cell widget for convinient access
+		if (const FHierarchyViewerDataColumn* Data = InStorage.GetColumn<FHierarchyViewerDataColumn>(ParentWidgetRowHandle))
 		{
 			InStorage.AddColumn(InUIRowHandle, FHierarchyViewerDataColumn{.HierarchyData = Data->HierarchyData });
 		}

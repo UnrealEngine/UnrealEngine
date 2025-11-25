@@ -51,8 +51,6 @@ namespace UE::Editor::DataStorage
 			
 		}
 		
-		// Unique Name of this Table
-		SLATE_ARGUMENT(FName, TableViewerIdentifier)
 
 		// Query Stack that will supply the rows to be displayed
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack)
@@ -91,12 +89,8 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 
 	public:
-		TEDSTABLEVIEWER_API virtual ~STedsTableViewer() override;
 		
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
-
-		// Sets the Table Identifier (Can be used in case data is dynamic and created post widget init)
-		TEDSTABLEVIEWER_API virtual void SetTableViewerIdentifier(const FName& NewIdentifier) override;
 
 		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
 		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
@@ -135,10 +129,6 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 
 	protected:
-
-		RowHandle AddOrFindTableViewerUIRow(TableViewerItemPtr InItem) const;
-
-		void RemoveAllTableViewerUIRows() const;
 		
 		TSharedRef<ITableRow> MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const;
 
@@ -153,9 +143,6 @@ namespace UE::Editor::DataStorage
 		void AddWidgetColumns();
 
 	private:
-		// Unique identifier for this TableViewer
-		FName TableViewerIdentifier;
-		
 		// The actual height of each item
 		TAttribute<float> ItemHeight;
 
@@ -170,9 +157,6 @@ namespace UE::Editor::DataStorage
 
 		// Our model class
 		TSharedPtr<FTedsTableViewerModel> Model;
-
-		// Store the Instance count and the created name for use by the identifier
-		inline static int InstanceCounter = 0;
 
 		// Delegate fired when the selection changes
 		FOnSelectionChanged OnSelectionChanged;
