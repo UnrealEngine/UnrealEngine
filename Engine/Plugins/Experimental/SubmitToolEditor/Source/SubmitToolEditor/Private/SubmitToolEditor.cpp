@@ -233,7 +233,7 @@ FSubmitOverrideReply FSubmitToolEditorModule::InvokeSubmitTool(ISourceControlPro
 	FString Identifier;
 	if (CreateChangelist(InProvider, InDescription, InFiles, Identifier))
 	{
-		return InvokeSubmitTool(InProvider, InPath, InArgs, Identifier);
+		return InvokeSubmitTool(InProvider, InPath, InArgs, InDescription, Identifier);
 	}
 
 	return FSubmitOverrideReply::Error;
