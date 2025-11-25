@@ -119,6 +119,13 @@ TAutoConsoleVariable<int32> CVarTSR16BitVALUOnNvidia(
 
 #endif // PLATFORM_DESKTOP
 
+TAutoConsoleVariable<int32> CVarTSRShadingRejectionMode(
+	TEXT("r.TSR.ShadingRejection.Mode"), 0,
+	TEXT(".\n")
+	TEXT("  0: More responsiveness and less ghosting but tends to have more blocky artifacts.(Default)\n")
+	TEXT("  1: Better stability and shading rejection control but tends to have ghosting.\n"),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<float> CVarTSRHistoryRejectionSampleCount(
 	TEXT("r.TSR.ShadingRejection.SampleCount"), 2.0f,
 	TEXT("Maximum number of sample in each output pixel of the history after total shading rejection.\n")
@@ -959,6 +966,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER(int32, bEnableFlickeringHeuristic)
 		SHADER_PARAMETER(int32, bPassthroughAlpha)
 		SHADER_PARAMETER(float, ExposureOffsetFactor)
+		SHADER_PARAMETER(int32, RejectShadingMode)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputMoireLumaTexture)
@@ -2947,6 +2955,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->bEnableResurrection = bCanResurrectHistory;
 		PassParameters->bEnableFlickeringHeuristic = FlickeringFramePeriod > 0.0f;
 		PassParameters->bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(View);
+		PassParameters->RejectShadingMode = CVarTSRShadingRejectionMode.GetValueOnRenderThread();
 
 		PassParameters->InputTexture = PassInputs.SceneColor.Texture;
 		if (PassInputs.FlickeringInputTexture.IsValid() && FlickeringFramePeriod > 0.0f)

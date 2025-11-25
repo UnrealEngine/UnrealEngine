@@ -15,6 +15,9 @@
 #define CONFIG_THIN_GEOMETRY_DETECTION 0
 #endif
 
+#define REJECT_SHADING_RESPONSIVE	0
+#define REJECT_SHADING_STABILITY	1
+
 //------------------------------------------------------- CONSTANTS
 
 static const float kHistoryGuidePreceptionAdd = 1.0;
@@ -26,6 +29,7 @@ static const tsr_half FilteringWeight = rcp(tsr_half(1.0 + 4 * 0.5 + 4 * 0.25));
 float ExposureOffsetFactor;
 float FlickeringFramePeriod;
 uint bPassthroughAlpha;
+uint RejectShadingMode;
 
 //------------------------------------------------------- COMPOSE SEPARATE TRANSLUCENCY
 
@@ -298,12 +302,18 @@ void ComputeMoireError(
 		// Compute the clamp error
 		tsr_tensor_half ClampError;
 		{
-			tsr_tensor_half TotalVarInputDiffC0C2;
-			tsr_tensor_half TotalVarInputC2;
-			Deconcatenate(abs(TotalVariation3x3(Concatenate(abs(InputC0 - InputC2), InputC2))), /* out */ TotalVarInputDiffC0C2, /* out */ TotalVarInputC2);
 		
 			ClampError = BackbufferQuantizationErrorVector;
-			ClampError = max(ClampError, Blur3x3(min(TotalVarInputDiffC0C2, TotalVarInputC2)));
+			
+			BRANCH
+			if (RejectShadingMode == REJECT_SHADING_RESPONSIVE)
+			{
+				tsr_tensor_half TotalVarInputDiffC0C2;
+				tsr_tensor_half TotalVarInputC2;
+				Deconcatenate(abs(TotalVariation3x3(Concatenate(abs(InputC0 - InputC2), InputC2))), /* out */ TotalVarInputDiffC0C2, /* out */ TotalVarInputC2);
+				ClampError = max(ClampError, Blur3x3(min(TotalVarInputDiffC0C2, TotalVarInputC2)));
+			}	
+
 			ClampError = max(ClampError, InputC2BoxSize * tsr_half(FilteringWeight * 0.25));
 			ClampError = ClampError + BackbufferQuantizationErrorVector;
 		}
