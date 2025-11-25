@@ -3398,7 +3398,7 @@ bool FMaterial::Translate_Legacy(const FMaterialShaderMapId& ShaderMapId,
 {
 	FString MaterialTranslationDDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FMaterialShaderParameters(this), GetShaderPlatform(), false);
 	
-	FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MoveTemp(MaterialTranslationDDCKeyString));
+	FHLSLMaterialTranslator MaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
 	EHLSLMaterialTranslatorResult Result = MaterialTranslator.Translate(false);
 
 	// If the DDC result was invalid we need to invoke translation again turning the DDC off.
@@ -3407,8 +3407,9 @@ bool FMaterial::Translate_Legacy(const FMaterialShaderMapId& ShaderMapId,
 		// FHLSLMaterialTranslator is designed as single use. After a call to Translate() no other calls are allowed.
 		// Destruct the current instance and create a new one before translating the material again, forcing the translator
 		// to translate the material instead of accessing the DDC cache.
+		OutCompilationOutput = {};
 		MaterialTranslator.~FHLSLMaterialTranslator();
-		new (&MaterialTranslator) FHLSLMaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MoveTemp(MaterialTranslationDDCKeyString));
+		new (&MaterialTranslator) FHLSLMaterialTranslator(this, OutCompilationOutput, InStaticParameters, GetShaderPlatform(), GetQualityLevel(), ShaderMapId.FeatureLevel, InTargetPlatform, &ShaderMapId.SubstrateCompilationConfig, MaterialTranslationDDCKeyString);
 		Result = MaterialTranslator.Translate(true);
 	}
 

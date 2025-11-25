@@ -670,7 +670,7 @@ public:
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const ITargetPlatform* InTargetPlatform = nullptr,
 		const FSubstrateCompilationConfig* InSubstrateCompilationConfig = nullptr,
-		FString MaterialTranslationDDCKeyString = {});
+		const FString& MaterialTranslationDDCKeyString = {});
 
 	~FHLSLMaterialTranslator();
 
