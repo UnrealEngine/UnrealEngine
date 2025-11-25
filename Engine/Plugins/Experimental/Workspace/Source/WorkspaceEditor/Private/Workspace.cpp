@@ -268,6 +268,8 @@ UWorkspaceState* UWorkspace::GetState() const
 
 void UWorkspace::BroadcastModified()
 {
+	EntriesAssetData.Reset();
+	
 	if(!bSuspendNotifications)
 	{
 		ModifiedDelegate.Broadcast(this);
@@ -284,16 +286,26 @@ void UWorkspace::GetAssets(TArray<TObjectPtr<UObject>>& OutAssets) const
 			{
 				OutAssets.Add(Asset);
 			}
-		}	
+		}
 	}
 }
 
-void UWorkspace::GetAssetDataEntries(TArray<FAssetData>& OutAssetDataEntries) const
+TConstArrayView<FAssetData> UWorkspace::GetAssetDataEntriesView(bool bRefresh) const
 {
-	FARFilter Filter;
-	Algo::Transform(AssetEntries, Filter.SoftObjectPaths, [](const UWorkspaceAssetEntry* AssetEntry) { return AssetEntry != nullptr ? AssetEntry->Asset.ToSoftObjectPath() : nullptr; });
-	const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
-	AssetRegistry.GetAssets(Filter, OutAssetDataEntries);
+	if (EntriesAssetData.Num() == 0 || bRefresh)
+	{
+		EntriesAssetData.Reset();
+		const IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+		for (const UWorkspaceAssetEntry* AssetEntry : AssetEntries)
+		{
+			if (AssetEntry != nullptr)
+			{
+				EntriesAssetData.Add(AssetRegistry.GetAssetByObjectPath(AssetEntry->Asset.ToSoftObjectPath()));
+			}
+		}
+	}
+	
+	return EntriesAssetData;
 }
 
 bool UWorkspace::HasValidEntries() const
@@ -329,6 +341,8 @@ void UWorkspace::PostLoadExternalPackages()
 		check(IsValid(InLoadedEntry));
 		AssetEntries.Add(InLoadedEntry);
 	});
+
+	EntriesAssetData.Reset();
 }
 
 void UWorkspace::Serialize(FArchive& Ar)

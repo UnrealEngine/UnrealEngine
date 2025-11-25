@@ -94,17 +94,15 @@ public:
 				AddAssetButton->SetIsMenuOpen(false, false);
 			});
 
-			TArray<FAssetData> WorkspaceAssetDataEntries;
-			Workspace->GetAssetDataEntries(WorkspaceAssetDataEntries);
-	
-			AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([this, WorkspaceAssetDataEntries, Workspace](const FAssetData& InAssetData)
+			TArray<FAssetData> AssetDataEntries(Workspace->GetAssetDataEntriesView());
+			AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([AssetDataEntries, Workspace=WeakWorkspace](const FAssetData& InAssetData)
 			{
-				if (WorkspaceAssetDataEntries.Contains(InAssetData))
+				if (AssetDataEntries.Contains(InAssetData))
 				{
 					return true;
 				}
 	
-				return !Workspace->IsAssetSupported(InAssetData);
+				return Workspace.Get() ? !Workspace.Get()->IsAssetSupported(InAssetData) : false;
 			});
 
 			return ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig);

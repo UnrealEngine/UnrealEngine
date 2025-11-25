@@ -131,7 +131,7 @@ class UWorkspace : public UObject
 	// Returns all contained Asset objects
 	void GetAssets(TArray<TObjectPtr<UObject>>& OutAssets) const;
 	// Returns all contained AssetData entries
-	void GetAssetDataEntries(TArray<FAssetData>& OutAssetDataEntries) const;
+	TConstArrayView<FAssetData> GetAssetDataEntriesView(bool bRefresh = false) const;
 
 	// Returns whether or not the workspace contains _any_ valid UWorkspaceAssetEntry
 	bool HasValidEntries() const;
@@ -154,6 +154,8 @@ class UWorkspace : public UObject
 	// All of the assets in-directly referenced by this workspace
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UWorkspaceAssetEntry>> AssetEntries;
+	
+	mutable TArray<FAssetData> EntriesAssetData;
 
 	// Schema for this workspace
 	UPROPERTY(AssetRegistrySearchable)
