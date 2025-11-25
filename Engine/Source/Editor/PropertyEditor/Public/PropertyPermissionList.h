@@ -26,7 +26,7 @@ DECLARE_DELEGATE_RetVal_OneParam(TOptional<bool>, FCustomDetailTreeNodePermissio
  * 
  * For example, if you have:
  * class A - (UseExistingPermissionList "MyProp")						PermissionList = "MyProp"
- * class B : public class A - (AllowListListAllProperties)				PermissionList = "MyProp","PropA1","PropA2"
+ * class B : public class A - (AllowListAllProperties)					PermissionList = "MyProp","PropA1","PropA2"
  * class C : public class B - (UseExistingPermissionList "AnotherProp")	PermissionList = "MyProp","PropA1","PropA2","AnotherProp"
  * class D : public class B - (UseExistingPermissionList)				PermissionList = "MyProp","PropA1","PropA2","PropD1","PropD2"
  * Note that because class C manually defines a PermissionList, it does not inherit the AllowListAllProperties rule from class B, while
@@ -88,13 +88,17 @@ public:
 	FSimpleMulticastDelegate PermissionListEnabledDelegate;
 
 	/** Controls whether DoesPropertyPassFilter always returns true or performs property-based filtering. */
-	bool IsEnabled() const { return bEnablePermissionList; }
+	bool IsEnabled() const { return EnablePermissionList.IsBound() && EnablePermissionList.Execute(); }
 	/** 
 	 * Turn on or off the property PermissionList. DoesPropertyPassFilter will always return true if disabled.
 	 * Optionally the change can be announced through a broadcast, which is typically recommended, but may not be needed
 	 * if the permission list is only temporary enabled, e.g. during saving.
+	 * 
+	 * Under the hood, it will be a delegate that will always return bEnabled. If a delegate is passed in instead, that
+	 * delegate is called to return dynamically whether the filter is enabled or not.
 	 */
 	UE_API void SetEnabled(bool bEnable, bool bAnnounce = true);
+	UE_API void SetEnabled(const FDelegateEnablePathFilter& bEnable, bool bAnnounce = true);
 
 	/** Checks if the provided struct has any entries in the allow, deny and deny all lists and returns true in that case. */
 	UE_API bool HasFiltering(const UStruct* ObjectStruct) const;
@@ -125,6 +129,8 @@ public:
 	/** If true, PermissionListUpdatedDelegate will not broadcast when modifying the permission lists */
 	bool bSuppressUpdateDelegate = false;
 
+	const FDelegateEnablePathFilter& DelegateEnablePathFilter() { return EnablePermissionList; }
+
 protected:
 	UE_API FPropertyPermissionList();
 	UE_API ~FPropertyPermissionList();
@@ -134,8 +140,8 @@ private:
 	UE_API void RegisterOnBlueprintCompiled();
 	UE_API void ClearCacheAndBroadcast(TSoftObjectPtr<const UStruct> ObjectStruct = nullptr, FName OwnerName = NAME_None);
 
-	/** Whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
-	bool bEnablePermissionList = false;
+	/** Delegate to return whether DoesPropertyPassFilter should perform its PermissionList check or always return true */
+	FDelegateEnablePathFilter EnablePermissionList;
 
 	/** Stores assigned PermissionLists from AddPermissionList(), which are later flattened and stored in CachedPropertyPermissionList. */
 	TMap<TSoftObjectPtr<const UStruct>, FPropertyPermissionListEntry> RawPropertyPermissionList;

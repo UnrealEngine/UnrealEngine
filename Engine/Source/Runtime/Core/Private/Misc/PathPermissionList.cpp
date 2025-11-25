@@ -43,12 +43,54 @@ bool FPathPermissionList::PassesFilter(const FStringView Item) const
 	{
 		if (!AllowTree.IsEmpty() && !AllowTree.Contains(Item))
 		{
-			return false;
+			// If the allow tree doesn't include the item, and
+			// no delegates exist that could disable any
+			// filters, then the item doesn't pass the filter.
+			if (EnablePathFilterDelegates.IsEmpty())
+			{
+				return false;
+			}
+
+			// Check to make sure at least one filter is still enabled
+			for (const TTuple<FName, FDelegateEnablePathFilter>& Entry : EnablePathFilterDelegates)
+			{
+				// If there is a filter that enables this permission list, and is keeping
+				// it enabled, then the item doesn't pass the filter. But if a filter is
+				// disabled, we can check the others.
+				if (Entry.Value.IsBound() && Entry.Value.Execute())
+				{
+					return false;
+				}
+			}
 		}
 
-		if (DenyTree.Contains(Item))
+		// It's possible that the allow tree is empty or the filters are all disabled, so
+		// see if this is an item we are explicitly denying.
+		if (const FPermissionListOwners* Owners = DenyTree.Find(Item))
 		{
-			return false;
+			// If the deny tree includes the item, and  no delegates exist that would disable
+			// this list, then the item doesn't pass the filter.
+			if (EnablePathFilterDelegates.IsEmpty())
+			{
+				return false;
+			}
+
+			// At this point there are some delegates that could disable this list, so make sure
+			// at least one wants to keep it on.
+			for (FName Owner : *Owners)
+			{
+				if (const FDelegateEnablePathFilter* Filter = EnablePathFilterDelegates.Find(Owner))
+				{
+					// If the filter is enabled that excludes this item, then it doesn't pass the filter.
+					if (Filter->IsBound() && Filter->Execute())
+					{
+						return false;
+					}
+				}
+			}
+
+			// Here, we found no enabled filters that would deny the item even though it's in the deny list.
+			// At that point, we should allow the item despite it being in the deny list.
 		}
 	}
 
@@ -245,7 +287,7 @@ bool FPathPermissionList::AddAllowListItem(const FName OwnerName, const FStringV
 {
 	VerifyItemMatchesListType(Item);
 	bool bExisted = false;
-	AllowTree.FindOrAdd(Item).AddUnique(OwnerName);
+	AllowTree.FindOrAdd(Item, &bExisted).AddUnique(OwnerName);
 	bool bFilterChanged = !bExisted;
 	if (bFilterChanged && !bSuppressOnFilterChanged)
 	{
@@ -321,9 +363,12 @@ TArray<FName> FPathPermissionList::GetOwnerNames() const
 	DenyTree.TryGetChildren({}, Entries, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent);
 	for (const FString& DenyEntry : Entries)
 	{
-		for (FName OwnerName : *DenyTree.Find(DenyEntry))
+		if (const FPermissionListOwners* Owners = DenyTree.Find(DenyEntry))
 		{
-			OwnerNames.AddUnique(OwnerName);
+			for (FName OwnerName : *Owners)
+			{
+				OwnerNames.AddUnique(OwnerName);
+			}
 		}
 	}
 
@@ -353,12 +398,14 @@ bool FPathPermissionList::UnregisterOwner(const FName OwnerName)
 	DenyTree.TryGetChildren({}, Entries, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent);
 	for (const FString& DenyEntry : Entries)
 	{
-		FPermissionListOwners* Owners = DenyTree.Find(DenyEntry);
-		Owners->Remove(OwnerName);
-		if (Owners->Num() == 0)
+		if (FPermissionListOwners* Owners = DenyTree.Find(DenyEntry))
 		{
-			DenyTree.Remove(DenyEntry);
-			bFilterChanged = true;
+			Owners->Remove(OwnerName);
+			if (Owners->Num() == 0)
+			{
+				DenyTree.Remove(DenyEntry);
+				bFilterChanged = true;
+			}
 		}
 	}
 
@@ -366,16 +413,23 @@ bool FPathPermissionList::UnregisterOwner(const FName OwnerName)
 	AllowTree.TryGetChildren({}, Entries, EDirectoryTreeGetFlags::Recursive | EDirectoryTreeGetFlags::ImpliedParent);
 	for (const FString& AllowEntry : Entries)
 	{
-		FPermissionListOwners* Owners = AllowTree.Find(AllowEntry);
-		Owners->Remove(OwnerName);
-		if (Owners->Num() == 0)
+		if (FPermissionListOwners* Owners = AllowTree.Find(AllowEntry))
 		{
-			AllowTree.Remove(AllowEntry);
-			bFilterChanged = true;
+			Owners->Remove(OwnerName);
+			if (Owners->Num() == 0)
+			{
+				AllowTree.Remove(AllowEntry);
+				bFilterChanged = true;
+			}
 		}
 	}
 
 	bFilterChanged |= (DenyListAll.Remove(OwnerName) > 0);
+
+	{
+		TGuardValue<bool> Guard(bSuppressOnFilterChanged, true);
+		bFilterChanged |= RemoveEnablePathFilterDelegate(OwnerName);
+	}
 
 	if (bFilterChanged && !bSuppressOnFilterChanged)
 	{
@@ -597,7 +651,11 @@ FString FPathPermissionList::ToString() const
 			StringBuilder.Append(Path);
 			StringBuilder.AppendChar(TCHAR('"'));
 			StringBuilder.AppendChar(TCHAR(' '));
-			SortAndAppendOwners(*Tree.Find(Path));
+
+			if (const FPermissionListOwners* List = Tree.Find(Path))
+			{
+				SortAndAppendOwners(*List);
+			}
 			StringBuilder.AppendChar(TCHAR('\n'));
 		}
 	};
@@ -615,4 +673,26 @@ FString FPathPermissionList::ToString() const
 	}
 
 	return FString(StringBuilder);
+}
+
+void FPathPermissionList::AddEnablePathFilterDelegate(FName Owner, FDelegateEnablePathFilter Delegate)
+{
+	EnablePathFilterDelegates.Add(Owner, Delegate);
+
+	if (!bSuppressOnFilterChanged)
+	{
+		OnFilterChanged().Broadcast();
+	}
+}
+
+bool FPathPermissionList::RemoveEnablePathFilterDelegate(FName Owner)
+{
+	bool bRemovedDelegate = EnablePathFilterDelegates.Remove(Owner) > 0;
+
+	if (bRemovedDelegate && !bSuppressOnFilterChanged)
+	{
+		OnFilterChanged().Broadcast();
+	}
+
+	return bRemovedDelegate;
 }

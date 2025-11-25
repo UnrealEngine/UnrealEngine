@@ -145,6 +145,8 @@ enum class EPathPermissionPrefixResult
 	PassRecursive,
 };
 
+DECLARE_DELEGATE_RetVal(bool, FDelegateEnablePathFilter);
+
 /**
  * Set of paths that are allowd and/or denied for certain use cases.
  * A permission list may contain
@@ -379,6 +381,9 @@ public:
 	/** Triggered when filter changes */
 	FSimpleMulticastDelegate& OnFilterChanged() { return OnFilterChangedDelegate; }
 
+	CORE_API void AddEnablePathFilterDelegate(FName Owner, FDelegateEnablePathFilter Delegate);
+	CORE_API bool RemoveEnablePathFilterDelegate(FName Owner);
+
 	/** Dumps the path permission list details into a multi-line string */
 	CORE_API FString ToString() const;
 
@@ -402,9 +407,13 @@ protected:
 	/** Triggered when filter changes */
 	FSimpleMulticastDelegate OnFilterChangedDelegate;
 
+	FDelegateEnablePathFilter OnEnablePathFilterDelegate;
+
 	/** Temporarily prevent delegate from being triggered */
 	bool bSuppressOnFilterChanged = false;
 
 	/** Type of paths this list represent */
 	EPathPermissionListType ListType;
+
+	TMap<FName, FDelegateEnablePathFilter> EnablePathFilterDelegates;
 };

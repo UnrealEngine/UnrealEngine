@@ -56,6 +56,7 @@ FPropertyPermissionList::FPropertyPermissionList()
 FPropertyPermissionList::~FPropertyPermissionList()
 {
 	FTSTicker::RemoveTicker(OnTickHandle);
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 	if (GEditor)
 	{
 		GEditor->OnBlueprintCompiled().RemoveAll(this);
@@ -233,13 +234,24 @@ void FPropertyPermissionList::UnregisterCustomDetailsTreeNodePermissionDelegate(
 
 void FPropertyPermissionList::SetEnabled(bool bEnable, bool bAnnounce)
 {
-	if (bEnablePermissionList != bEnable)
-	{
-		bEnablePermissionList = bEnable;
-		if (bAnnounce)
+	EnablePermissionList = FDelegateEnablePathFilter::CreateLambda([bEnable]()
 		{
-			PermissionListEnabledDelegate.Broadcast();
-		}
+			return bEnable;
+		});
+
+	if (bAnnounce)
+	{
+		PermissionListEnabledDelegate.Broadcast();
+	}
+}
+
+void FPropertyPermissionList::SetEnabled(const FDelegateEnablePathFilter& bEnable, bool bAnnounce)
+{
+	EnablePermissionList = bEnable;
+
+	if (bAnnounce)
+	{
+		PermissionListEnabledDelegate.Broadcast();
 	}
 }
 
@@ -255,7 +267,7 @@ bool FPropertyPermissionList::HasFiltering(const UStruct* ObjectStruct) const
 
 bool FPropertyPermissionList::DoesPropertyPassFilter(const UStruct* ObjectStruct, FName PropertyName) const
 {
-	if (bEnablePermissionList && ObjectStruct)
+	if (ObjectStruct && IsEnabled())
 	{
 		return GetCachedPermissionListForStruct(ObjectStruct).PassesFilter(PropertyName);
 	}
@@ -264,7 +276,7 @@ bool FPropertyPermissionList::DoesPropertyPassFilter(const UStruct* ObjectStruct
 
 bool FPropertyPermissionList::DoesDetailTreeNodePassFilter(const UStruct* ObjectStruct, TSharedRef<FDetailTreeNode> DetailTreeNode)
 {
-	if (bEnablePermissionList && ObjectStruct)
+	if (ObjectStruct && IsEnabled())
 	{
 		if(CustomDetailTreeNodePermissionDelegates.Contains(ObjectStruct) && CustomDetailTreeNodePermissionDelegates[ObjectStruct].IsBound())
 		{
