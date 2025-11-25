@@ -2898,6 +2898,83 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, AlreadyCreatedObjectAddedAsDependency
 	UE_NET_ASSERT_FALSE(ClientArray[1]->IsValidNetRefHandle(ServerDependentObject2->NetRefHandle));
 }
 
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectWithHysteresisAddedToExclusionGroupObjectIsNotInScope)
+{
+	FReplicationSystemTestClient* ClientArray[] = { CreateClient(), CreateClient() };
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject();
+
+	Server->UpdateAndSend(ClientArray);
+
+	UE_NET_ASSERT_TRUE(ClientArray[0]->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientArray[1]->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
+
+	UReplicatedTestObject* ServerDependentObject = Server->CreateObject();
+	Server->ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle, /* .FilterConfigProfile */ "VeryManyFrames");
+
+	Server->ReplicationBridge->AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	Server->UpdateAndSend(ClientArray);
+
+	FNetObjectGroupHandle GroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+	Server->ReplicationSystem->AddToGroup(GroupHandle, ServerDependentObject->NetRefHandle);
+	Server->ReplicationSystem->AddExclusionFilterGroup(GroupHandle);
+
+	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, ENetFilterStatus::Allow);
+	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, ClientArray[1]->ConnectionIdOnServer, ENetFilterStatus::Disallow);
+
+	Server->UpdateAndSend(ClientArray);
+
+	UE_NET_ASSERT_TRUE(ClientArray[0]->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(ClientArray[1]->IsValidNetRefHandle(ServerDependentObject->NetRefHandle));
+}
+
+UE_NET_TEST_FIXTURE(FTestFilteringFixture, DependentObjectWithHysteresisAddedToExclusionGroupThenAllowedIsNotFilteredOutByHysteresis)
+{
+	FReplicationSystemTestClient* ClientArray[] = { CreateClient(), CreateClient() };
+
+	UReplicatedTestObject* ServerObject = Server->CreateObject();
+
+	Server->UpdateAndSend(ClientArray);
+
+	UE_NET_ASSERT_TRUE(ClientArray[0]->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientArray[1]->IsResolvableNetRefHandle(ServerObject->NetRefHandle));
+
+	UReplicatedTestObject* ServerDependentObject = Server->CreateObject();
+	Server->ReplicationSystem->SetFilter(ServerDependentObject->NetRefHandle, NotRoutedFilterHandle, /* .FilterConfigProfile */ "FiveFrames");
+
+	Server->ReplicationBridge->AddDependentObject(ServerObject->NetRefHandle, ServerDependentObject->NetRefHandle);
+
+	Server->UpdateAndSend(ClientArray);
+
+	FNetObjectGroupHandle GroupHandle = Server->ReplicationSystem->CreateGroup(NAME_None);
+	Server->ReplicationSystem->AddToGroup(GroupHandle, ServerDependentObject->NetRefHandle);
+	Server->ReplicationSystem->AddExclusionFilterGroup(GroupHandle);
+
+	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, ENetFilterStatus::Allow);
+	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, ClientArray[1]->ConnectionIdOnServer, ENetFilterStatus::Disallow);
+
+	Server->UpdateAndSend(ClientArray);
+
+	UE_NET_ASSERT_TRUE(ClientArray[0]->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(ClientArray[1]->IsValidNetRefHandle(ServerDependentObject->NetRefHandle));
+
+	// Allow dependent object again
+	Server->ReplicationSystem->SetGroupFilterStatus(GroupHandle, ClientArray[1]->ConnectionIdOnServer, ENetFilterStatus::Allow);
+
+	Server->UpdateAndSend(ClientArray);
+
+	// Dependent object should now have been replicated again
+	UE_NET_ASSERT_TRUE(ClientArray[1]->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+
+	// Update for the expected hysteresis duration and make sure the dependent object never goes out of scope.
+	for (unsigned FrameIt = 0; FrameIt < 6U; ++FrameIt)
+	{
+		Server->UpdateAndSend(ClientArray);
+		UE_NET_ASSERT_TRUE(ClientArray[1]->IsResolvableNetRefHandle(ServerDependentObject->NetRefHandle));
+	}
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteringFixture, OwningConnectionIsSetProperly)
 {
 	FReplicationSystemTestClient* Client = CreateClient();

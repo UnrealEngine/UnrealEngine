@@ -1636,7 +1636,7 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 				else
 				{
 					// Start/continue hysteresis or time to prevent replication?
-					bool bIsFilteredOut = DynamicFilteredOutObjectsHysteresisAdjusted.GetBit(DependentObjectIndex);
+					bool bIsFilteredOut = DynamicFilteredOutObjectsHysteresisAdjusted.GetBit(DependentObjectIndex) || !ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetBit(DependentObjectIndex);
 					if (!bIsFilteredOut)
 					{
 						// If we're updated by hysteresis at this point we should not start again, but if other conditions allow it we should start!
@@ -1655,10 +1655,11 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 								bIsFilteredOut = true;
 							}
 						}
-						// Else let hysteresis updating continue. Once fully processed the DynamicFilteredOutObjectsHysteresisAdjusted bitarray will be adjsuted accordingly and filter out the object.
+						// Else let hysteresis updating continue. Once fully processed the DynamicFilteredOutObjectsHysteresisAdjusted bitarray will be adjusted accordingly and filter out the object.
 
 						// Explicitly enable dependent object and its subobjects.
 						ConnectionInfo.ObjectsInScope.SetBitValue(DependentObjectIndex, !bIsFilteredOut);
+						DynamicFilteredOutObjectsHysteresisAdjusted.SetBitValue(DependentObjectIndex, bIsFilteredOut);
 						for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(DependentObjectIndex))
 						{
 							DynamicFilteredOutObjectsHysteresisAdjusted.SetBitValue(SubObjectIndex, bIsFilteredOut);
