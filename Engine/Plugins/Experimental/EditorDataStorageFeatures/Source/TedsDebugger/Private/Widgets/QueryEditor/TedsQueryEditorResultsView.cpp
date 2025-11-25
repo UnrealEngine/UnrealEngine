@@ -35,8 +35,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 		if (CountQueryHandle != InvalidQueryHandle)
 		{
-			ICoreProvider& TedsInterface = Model->GetTedsInterface();
-			TedsInterface.UnregisterQuery(CountQueryHandle);
+			if (ICoreProvider* TedsInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			{
+				TedsInterface->UnregisterQuery(CountQueryHandle);
+			}
 			CountQueryHandle = InvalidQueryHandle;
 		}
 	}
