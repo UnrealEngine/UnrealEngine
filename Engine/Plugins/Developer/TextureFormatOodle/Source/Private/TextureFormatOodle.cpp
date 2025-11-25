@@ -160,6 +160,14 @@ LLM_DEFINE_TAG(OodleTexture);
 * 
 ********************/
 
+// ---- BEGIN TEMP HACK  so we can revert Oodle version to before 2.9.14 if we want to
+#if OODLE2TEX_VERSION_MAJOR < 9 || OODLE2TEX_VERSION_MINOR < 14
+OODEFFUNC typedef OO_BOOL (OODLE_CALLBACK t_fp_OodleTex_Plugin_CancelRequested)(void * user_ptr);
+
+#define OodleTex_Err_Canceled ((OodleTex_Err) -27)
+#endif
+// ---- END TEMP HACK
+
 OODEFFUNC typedef OodleTex_Err (OOEXPLINK t_fp_OodleTex_EncodeBCN_RDO_Ex)(
     OodleTex_BC to_bcn,void * to_bcn_blocks,OO_SINTa num_blocks,
     const OodleTex_Surface * from_surfaces,OO_SINTa num_from_surfaces,OodleTex_PixelFormat from_format,
@@ -186,6 +194,8 @@ OODEFFUNC typedef void (OOEXPLINK t_fp_OodleTex_Plugins_SetJobSystemAndCount)(
 OODEFFUNC typedef t_fp_OodleTex_Plugin_Printf * (OOEXPLINK t_fp_OodleTex_Plugins_SetPrintf)(t_fp_OodleTex_Plugin_Printf * fp_rrRawPrintf);
 
 OODEFFUNC typedef t_fp_OodleTex_Plugin_DisplayAssertion * (OOEXPLINK t_fp_OodleTex_Plugins_SetAssertion)(t_fp_OodleTex_Plugin_DisplayAssertion * fp_rrDisplayAssertion);
+
+OODEFFUNC typedef void (OOEXPLINK t_fp_OodleTex_Plugins_SetCancelRequested)(t_fp_OodleTex_Plugin_CancelRequested * fp_CancelRequested);
 
 OODEFFUNC typedef const char * (OOEXPLINK t_fp_OodleTex_Err_GetName)(OodleTex_Err error);
 
@@ -244,6 +254,7 @@ struct FOodleTextureVTable
 	t_fp_OodleTex_Plugins_SetJobSystemAndCount * fp_OodleTex_Plugins_SetJobSystemAndCount = nullptr;
 	t_fp_OodleTex_Plugins_SetPrintf * fp_OodleTex_Plugins_SetPrintf = nullptr;
 	t_fp_OodleTex_Plugins_SetAssertion * fp_OodleTex_Plugins_SetAssertion = nullptr;
+	t_fp_OodleTex_Plugins_SetCancelRequested * fp_OodleTex_Plugins_SetCancelRequested = nullptr;
 	
 	t_fp_OodleTex_Err_GetName * fp_OodleTex_Err_GetName = nullptr;
 	t_fp_OodleTex_PixelFormat_GetName * fp_OodleTex_PixelFormat_GetName = nullptr;
@@ -355,6 +366,9 @@ struct FOodleTextureVTable
 				
 		fp_OodleTex_Plugins_SetAssertion = (t_fp_OodleTex_Plugins_SetAssertion *) FPlatformProcess::GetDllExport( DynamicLib, TEXT("OodleTex_Plugins_SetAssertion") );
 		check( fp_OodleTex_Plugins_SetAssertion != nullptr );
+
+		fp_OodleTex_Plugins_SetCancelRequested = (t_fp_OodleTex_Plugins_SetCancelRequested *) FPlatformProcess::GetDllExport( DynamicLib, TEXT("OodleTex_Plugins_SetCancelRequested") );
+		// no check for non-nullptr, we support versions that don't have this
 		
 		fp_OodleTex_PixelFormat_GetName = (t_fp_OodleTex_PixelFormat_GetName *) FPlatformProcess::GetDllExport( DynamicLib, TEXT("OodleTex_PixelFormat_GetName") );
 		check( fp_OodleTex_PixelFormat_GetName != nullptr );
@@ -1707,7 +1721,6 @@ public:
 			//   parallelism at the VT tile level only works better
 			// disable our own internal threading for VT tiles :
 			CurJobifyNumThreads = OODLETEX_JOBS_DISABLE;
-			CurJobifyUserPointer = nullptr;
 		}
 		else
 		{
@@ -1762,9 +1775,20 @@ public:
 
 					if (OodleErr != OodleTex_Err_OK)
 					{
-						const char * OodleErrStr = (VTable->fp_OodleTex_Err_GetName)(OodleErr);
-						UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture encode failed!? %d=%s"), (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
-						bCompressionSucceeded = false;
+						// First to fail logs the error
+						if (bCompressionSucceeded.exchange(false) == true)
+						{
+							if (OodleErr == OodleTex_Err_Canceled)
+							{
+								// Cancelations are not real errors and don't belong in the "Warning" category.
+								UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle Texture encode cancelled by user request."));
+							}
+							else
+							{
+								const char * OodleErrStr = (VTable->fp_OodleTex_Err_GetName)(OodleErr);
+								UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture encode failed!? %d=%s"), (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
+							}
+						}
 						return;
 					}
 				}
@@ -1819,12 +1843,16 @@ static OO_U64 OODLE_CALLBACK TFO_RunJob(t_fp_Oodle_Job* JobFunction, void* JobDa
 	// DebugInfo to inspect:
 	const FOodleJobDebugInfo * DebugInfo = (FOodleJobDebugInfo *)UserPtr;
 
+	// We want our tasks to inherit our cancellation token
+	FCancellationToken* CancellationToken = UE::Tasks::FCancellationTokenScope::GetCurrentCancellationToken();
+
 	FTask* Task = new FTask;
 	Task->Launch(
 		TEXT("TFOodle.EncodeBCN_Task"),
-		[JobFunction, JobData]
+		[JobFunction, JobData, CancellationToken]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(TFOodle.EncodeBCN_Task);
+			UE::Tasks::FCancellationTokenScope CancelScope(CancellationToken);
 			JobFunction(JobData);
 		},
 		TArrayView<FTask*>{ reinterpret_cast<FTask**>(Dependencies), NumDependencies },
@@ -1886,6 +1914,13 @@ static void OODLE_CALLBACK TFO_OodleFree(void* ptr)
 	FMemory::Free(ptr);
 }
 
+static OO_BOOL OODLE_CALLBACK TFO_OodleCancelRequested(void* UserPtr)
+{
+	// DebugInfo to inspect:
+	FOodleJobDebugInfo* DebugInfo = (FOodleJobDebugInfo*) UserPtr;
+	return UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled();
+}
+
 // Init is only done once for all versions
 static void TFO_Plugins_Init()
 {
@@ -1921,6 +1956,13 @@ static void TFO_Plugins_Install(const FOodleTextureVTable * VTable)
 	else
 	{
 		(VTable->fp_OodleTex_Plugins_SetJobSystemAndCount)(TFO_RunJob, TFO_WaitJob, OodleJobifyNumThreads);
+
+		// Cancellation support hangs of task graph cancellation tokens, not supported in
+		// ExampleJobify mode
+		if (VTable->fp_OodleTex_Plugins_SetCancelRequested)
+		{
+			(VTable->fp_OodleTex_Plugins_SetCancelRequested)(TFO_OodleCancelRequested);
+		}
 	}
 
 	(VTable->fp_OodleTex_Plugins_SetAssertion)(TFO_OodleAssert);
