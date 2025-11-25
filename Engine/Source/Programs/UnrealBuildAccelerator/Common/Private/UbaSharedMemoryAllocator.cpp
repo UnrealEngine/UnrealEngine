@@ -511,13 +511,14 @@ namespace uba
 			ReleaseHandle(handle);
 			return;
 		}
-		u64 pos = 0;
-		u32 res; (void)res;
 
 		{
 			auto& kernelStats = KernelStats::GetCurrent();
 
 			#if PLATFORM_WINDOWS
+			u64 pos = 0;
+			u32 res; (void)res;
+
 			for (Slice slice : h.slices)
 			{
 				TimerScope ts(kernelStats.unmapViewOfFile2);
@@ -539,7 +540,8 @@ namespace uba
 			u64 committed = 0;
 			for (Slice slice : h.slices)
 				committed += slice.size;
-			munmap(memory, committed);
+			int res = munmap(memory, committed);
+			UBA_ASSERT(res == 0);(void)res;
 			#endif
 		}
 		ReleaseHandle(handle);

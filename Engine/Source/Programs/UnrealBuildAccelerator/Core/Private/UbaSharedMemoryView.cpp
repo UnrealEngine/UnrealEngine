@@ -58,7 +58,6 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		bool res; (void)res;
-
 		if (m_mappedSize)
 		{
 			auto& kernelStats = KernelStats::GetCurrent();
@@ -89,7 +88,8 @@ namespace uba
 		res = VirtualFree(m_memory, 0, MEM_RELEASE);
 		UBA_ASSERTF(res, TC("VirtualFree failed (%u)"), GetLastError());
 		#else
-		munmap(m_memory, m_capacity); 
+		int res = munmap(m_memory, m_capacity);
+		UBA_ASSERT(res == 0); (void)res;
 		#endif
 
 		m_memory = nullptr;

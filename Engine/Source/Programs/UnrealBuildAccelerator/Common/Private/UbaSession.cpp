@@ -2990,6 +2990,7 @@ namespace uba
 				bool canBeFreed = canBeCompressed;
 				if (GetOrCreateMemoryMapFromFile(map, fileNameKey, fileName.data, false, alignment, TC("CreateFile"), &process, canBeFreed))
 				{
+					UBA_ASSERT(!map.name.IsEmpty());
 					out.size = map.size;
 					out.fileName.Append(map.name);
 				}
