@@ -23,7 +23,8 @@ namespace UE::Editor::DataStorage
 	public:
 
 		SLATE_BEGIN_ARGS( STedsTableViewerRow )
-			: _ParentWidgetRowHandle(InvalidRowHandle)
+			: _WidgetRowHandle(InvalidRowHandle)
+			, _TableViewerWidgetRowHandle(InvalidRowHandle)
 			, _Padding(FMargin(0.f, 4.f))
 			, _ItemHeight()
 		{}
@@ -31,7 +32,10 @@ namespace UE::Editor::DataStorage
 		/** The list item for this row */
 		SLATE_ARGUMENT( TableViewerItemPtr, Item )
 
-		SLATE_ARGUMENT( RowHandle, ParentWidgetRowHandle )
+			/** Row Handle of the parent of this */
+		SLATE_ARGUMENT( RowHandle, WidgetRowHandle )
+
+		SLATE_ARGUMENT( RowHandle, TableViewerWidgetRowHandle )
 
 		SLATE_ATTRIBUTE( FMargin, Padding )
 			
@@ -62,7 +66,8 @@ namespace UE::Editor::DataStorage
 
 	protected:
 		TAttribute<float> ItemHeight;
-		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
+		RowHandle WidgetRowHandle = InvalidRowHandle;
+		RowHandle TableViewerWidgetRowHandle = InvalidRowHandle;
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
 		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
