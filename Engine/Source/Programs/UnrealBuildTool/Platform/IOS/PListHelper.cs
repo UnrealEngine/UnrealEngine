@@ -160,6 +160,11 @@ namespace UnrealBuildTool
 				ValueElement = Doc.CreateElement("real");
 				ValueElement.InnerText = vdouble.ToString();
 			}
+			else if (Value is long vlong)
+			{
+				ValueElement = Doc.CreateElement("integer");
+				ValueElement.InnerText = vlong.ToString();
+			}
 			else if (Value is int vint)
 			{
 				ValueElement = Doc.CreateElement("integer");
