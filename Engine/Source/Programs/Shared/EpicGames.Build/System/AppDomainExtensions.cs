@@ -7,7 +7,6 @@ using System.Reflection;
 
 namespace UnrealBuildBase
 {
-
 	/// <summary>
 	/// Extensions to AppDomain
 	/// </summary>
