@@ -1358,12 +1358,10 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 	IndirectClickDragBehavior->OnStateUpdatedFunc = [this, GetAxis, GetHitPart](const FInputDeviceState& Input)
 	{
-		// Check if releasing a mouse button from Ctrl+LMB+RMB, so we can properly update gizmo state
-		if ((Input.Mouse.Left.bReleased || Input.Mouse.Right.bReleased)
-			&& (Input.Mouse.Left.bDown || Input.Mouse.Right.bDown))
+		if (bIndirectManipulation)
 		{
-			UpdateInteractingState(false, LastHitPart);
-			EndDeltas();
+			// Since state changed, make sure to properly end ongoing interaction (e.g. transactions)
+			EndTransformEditSequence();
 		}
 
 		// Disable indirect if the current axis is none
@@ -1376,34 +1374,19 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 		bIndirectManipulation = true;
 
-		const ETransformGizmoPartIdentifier HitPart = GetHitPart(Axis);
+		// Switch to uniform scaling based on preferences (bUniformIndirectScale) or LMB + RMB being down
+		const bool bUniformScaling = CurrentMode == EGizmoTransformMode::Scale
+								  && (bUniformIndirectScale || (Input.Mouse.Left.bDown && Input.Mouse.Right.bDown));
+
+		// If "forcing" uniform scaling, we swap the actual axis with ScaleUniform
+		const ETransformGizmoPartIdentifier HitPart = bUniformScaling ? ETransformGizmoPartIdentifier::ScaleUniform
+																	  : GetHitPart(Axis);
+
 		if (HitPart != GetCurrentModeLastHitPart())
 		{
-			UpdateInteractingState(false, GetCurrentModeLastHitPart(), true);
-
-			UpdateSelectedState(true, HitPart, true);
-			UpdateInteractingState(true, HitPart, true);
-
-			// Reinitialize OnClickPress data
+			OnClickRelease(Input, true);
 			LastHitPart = HitPart;
-			const uint8 HitPartIndex = static_cast<uint8>(LastHitPart);
-			if (OnClickPressFunctions.IsValidIndex(HitPartIndex) && OnClickPressFunctions[HitPartIndex])
-			{
-				Invoke(OnClickPressFunctions[HitPartIndex], this, IndirectClickDragBehavior->GetDeviceRay(Input));
-			}
-		}
-
-		if (!bUniformIndirectScale)
-		{
-			// Ctrl + LMB + RMB triggers uniform scaling
-			if (Input.Mouse.Left.bDown && Input.Mouse.Right.bDown)
-			{
-				if (CurrentMode == EGizmoTransformMode::Scale && LastHitPart != ETransformGizmoPartIdentifier::ScaleUniform)
-				{
-					LastHitPart = ETransformGizmoPartIdentifier::ScaleUniform;
-					OnClickPress(Input);
-				}
-			}
+			OnClickPress(Input);
 		}
 	};
 	AddInputBehavior(IndirectClickDragBehavior);
