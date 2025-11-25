@@ -9,6 +9,7 @@
 #include "MetaHumanPinnedSlotSelection.h"
 
 #include "Algo/Find.h"
+#include "Algo/Transform.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Package.h"
 
@@ -42,7 +43,29 @@ void UMetaHumanCharacterInstance::Assemble(
 
 	// All selections are propagated to real slots, so the pipeline doesn't have to deal with any
 	// virtual slots.
-	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelections = Collection->PropagateVirtualSlotSelections(SlotSelections);
+	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = Collection->PropagateVirtualSlotSelections(SlotSelections);
+
+	// Copy the selections from RealSlotSelectionData into RealSlotSelections
+	TArray<FMetaHumanPipelineSlotSelection> RealSlotSelections;
+	{
+		RealSlotSelections.Reserve(RealSlotSelectionData.Num());
+		Algo::Transform(RealSlotSelectionData, RealSlotSelections, [](const FMetaHumanPipelineSlotSelectionData& Data) { return Data.Selection; });
+	}
+
+	FText DisallowedReason;
+	if (!Collection->GetPipeline()->AreSlotSelectionsAllowed(
+		Collection,
+		Quality,
+		RealSlotSelections,
+		DisallowedReason))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to assemble Instance {Instance} as its slot selections are not allowed by the pipeline. Reason: {Reason}",
+			GetPathName(), DisallowedReason.ToString());
+
+		OnAssembled.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		OnAssembledNative.ExecuteIfBound(EMetaHumanCharacterAssemblyResult::Failed);
+		return;
+	}
 
 	// Not used yet
 	const FInstancedStruct AssemblyInput;
@@ -57,7 +80,7 @@ void UMetaHumanCharacterInstance::Assemble(
 	Collection->GetPipeline()->AssembleCollection(
 		Collection,
 		Quality,
-		RealSlotSelections,
+		RealSlotSelectionData,
 		FInstancedStruct(),
 		OuterForGeneratedObjects,
 		UMetaHumanCollectionPipeline::FOnAssemblyComplete::CreateWeakLambda(
@@ -193,7 +216,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(const FMetaHumanPalette
 }
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+	TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
 	FName SlotName, 
 	FMetaHumanPaletteItemKey& OutItemKey)
 {
@@ -201,7 +224,7 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 }
 
 bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
-	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+	TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
 	const FMetaHumanPaletteItemPath& ParentItemPath, 
 	FName SlotName, 
 	FMetaHumanPaletteItemKey& OutItemKey)
@@ -221,6 +244,38 @@ bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
 	}
 
 	OutItemKey = Selection->Selection.SelectedItem;
+	return true;
+}
+
+bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+	TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
+	FName SlotName, 
+	FMetaHumanPaletteItemKey& OutItemKey)
+{
+	return TryGetAnySlotSelection(SlotSelections, FMetaHumanPaletteItemPath(), SlotName, OutItemKey);
+}
+
+bool UMetaHumanCharacterInstance::TryGetAnySlotSelection(
+	TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
+	const FMetaHumanPaletteItemPath& ParentItemPath, 
+	FName SlotName, 
+	FMetaHumanPaletteItemKey& OutItemKey)
+{
+	const FMetaHumanPipelineSlotSelection* Selection = Algo::FindByPredicate(SlotSelections,
+		[&ParentItemPath, SlotName](const FMetaHumanPipelineSlotSelection& Element)
+		{
+			return Element.ParentItemPath == ParentItemPath
+				&& Element.SlotName == SlotName;
+		});
+
+	if (!Selection)
+	{
+		// Initialize this to the null item in case the caller tries to read it
+		OutItemKey = FMetaHumanPaletteItemKey();
+		return false;
+	}
+
+	OutItemKey = Selection->SelectedItem;
 	return true;
 }
 

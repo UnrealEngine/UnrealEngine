@@ -143,7 +143,7 @@ public:
 	 * Removes a single item from the palette for the given key. Returns boolean indicating
 	 * success or failure of the operation.
 	 */
-	[[nodiscard]] bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey);
+	[[nodiscard]] virtual bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey);
 
 	/** 
 	 * Replace an existing item with a new item.

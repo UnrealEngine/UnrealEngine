@@ -260,6 +260,38 @@ const UMetaHumanCharacterEditorPipeline* UMetaHumanCollection::GetPaletteEditorP
 	return GetEditorPipeline();
 }
 
+bool UMetaHumanCollection::TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey)
+{
+	if (!Super::TryRemoveItem(ExistingKey))
+	{
+		return false;
+	}
+
+	// Remove any slot selections that rely on this item from the Default Instance.
+	//
+	// Note that there could still be other Instances that will now have "dangling" selections of 
+	// this item. These will still need to be handled gracefully, but at least the Default Instance
+	// will be in a clean state.
+
+	const FMetaHumanPaletteItemPath ExistingItemPath(ExistingKey);
+
+	TArray<FMetaHumanPipelineSlotSelection> SelectionsToRemove;
+	for (const FMetaHumanPipelineSlotSelectionData& SelectionData : DefaultInstance->GetSlotSelectionData())
+	{
+		if (SelectionData.Selection.GetSelectedItemPath().IsEqualOrChildPathOf(ExistingItemPath))
+		{
+			SelectionsToRemove.Add(SelectionData.Selection);
+		}
+	}
+
+	for (const FMetaHumanPipelineSlotSelection& Selection : SelectionsToRemove)
+	{
+		DefaultInstance->TryRemoveSlotSelection(Selection);
+	}
+
+	return true;
+}
+
 #endif // WITH_EDITOR
 
 UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()

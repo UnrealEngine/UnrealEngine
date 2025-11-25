@@ -6,6 +6,8 @@
 
 #include "MetaHumanItemPipeline.generated.h"
 
+#define UE_API METAHUMANCHARACTERPALETTE_API
+
 struct FMetaHumanPaletteBuiltData;
 class UMetaHumanItemEditorPipeline;
 
@@ -39,11 +41,35 @@ public:
 		const FOnAssemblyComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanItemPipeline::AssembleItem,);
 
-	METAHUMANCHARACTERPALETTE_API virtual void AssembleItemSynchronous(
+	UE_API virtual void AssembleItemSynchronous(
 		const FMetaHumanPaletteItemPath& BaseItemPath,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FMetaHumanPaletteBuiltData& ItemBuiltData,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		FMetaHumanAssemblyOutput& OutAssemblyOutput) const;
+
+	/**
+	 * Returns true if the given slot selections are a permitted combination.
+	 * 
+	 * This allows the pipeline to restrict Instances to selecting items that are compatible with
+	 * each other using any arbitary logic.
+	 * 
+	 * As with AssembleItem, SlotSelections and ItemBuiltData will only contain entries relating to
+	 * this item and its sub-items.
+	 * 
+	 * If AreSlotSelectionsAllowed returns false, the text assigned to OutDisallowedReason may be 
+	 * shown to the user to explain why this combination is not allowed.
+	 * 
+	 * The order of elements in SlotSelections must not affect the return value of this function.
+	 * It may affect OutDisallowedReason, for example if there are multiple reasons why the 
+	 * selection is not allowed.
+	 */
+	UE_API virtual bool AreSlotSelectionsAllowed(
+		const FMetaHumanPaletteItemPath& BaseItemPath,
+		TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
+		const FMetaHumanPaletteBuiltData& ItemBuiltData,
+		FText& OutDisallowedReason) const;
 };
+
+#undef UE_API

@@ -30,3 +30,14 @@ void UMetaHumanItemPipeline::AssembleItemSynchronous(
 
 	Event->Wait();
 }
+
+bool UMetaHumanItemPipeline::AreSlotSelectionsAllowed(
+	const FMetaHumanPaletteItemPath& BaseItemPath,
+	TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
+	const FMetaHumanPaletteBuiltData& ItemBuiltData,
+	FText& OutDisallowedReason) const
+{
+	// By default all selections are allowed
+	OutDisallowedReason = FText();
+	return true;
+}

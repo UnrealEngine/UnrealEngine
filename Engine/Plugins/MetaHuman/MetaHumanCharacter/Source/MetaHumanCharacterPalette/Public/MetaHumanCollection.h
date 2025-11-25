@@ -129,6 +129,8 @@ public:
 	const UMetaHumanCollectionEditorPipeline* GetEditorPipeline() const;
 		
 	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const override;
+
+	[[nodiscard]] virtual bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey) override;
 #endif
 
 	/**

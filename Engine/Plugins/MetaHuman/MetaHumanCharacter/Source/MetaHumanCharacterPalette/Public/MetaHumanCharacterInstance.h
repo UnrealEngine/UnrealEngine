@@ -124,12 +124,23 @@ public:
 	[[nodiscard]] bool TryGetAnySlotSelection(const FMetaHumanPaletteItemPath& ParentItemPath, FName SlotName, FMetaHumanPaletteItemKey& OutItemKey) const;
 
 	[[nodiscard]] static bool TryGetAnySlotSelection(
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+		TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
 		FName SlotName, 
 		FMetaHumanPaletteItemKey& OutItemKey);
 
 	[[nodiscard]] static bool TryGetAnySlotSelection(
-		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections, 
+		TConstArrayView<FMetaHumanPipelineSlotSelectionData> SlotSelections, 
+		const FMetaHumanPaletteItemPath& ParentItemPath, 
+		FName SlotName, 
+		FMetaHumanPaletteItemKey& OutItemKey);
+
+	[[nodiscard]] static bool TryGetAnySlotSelection(
+		TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
+		FName SlotName, 
+		FMetaHumanPaletteItemKey& OutItemKey);
+
+	[[nodiscard]] static bool TryGetAnySlotSelection(
+		TConstArrayView<FMetaHumanPipelineSlotSelection> SlotSelections, 
 		const FMetaHumanPaletteItemPath& ParentItemPath, 
 		FName SlotName, 
 		FMetaHumanPaletteItemKey& OutItemKey);
