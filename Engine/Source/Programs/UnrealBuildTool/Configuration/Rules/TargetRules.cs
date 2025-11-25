@@ -629,11 +629,13 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected bool bIsTestTargetOverride { get; set; }
 
+#pragma warning disable CA2227
 		/// <summary>
 		/// The selection of test modules to be exclusively included in compilation (no other modules tests will be included). 
 		/// </summary>
-		[RequiresUniqueBuildEnvironment] 
+		[RequiresUniqueBuildEnvironment]
 		public List<string> SelectedTestModuleNames { get; protected set; } = [];
+#pragma warning restore CA2227
 
 		/// <summary>
 		/// Whether this is a test target explicitly defined.

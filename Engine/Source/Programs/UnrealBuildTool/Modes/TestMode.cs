@@ -53,13 +53,13 @@ namespace UnrealBuildTool
         /// </summary>
         [CommandLine("-Project")]
         FileReference? ProjectFile = null;
-#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Specific modules to be selected as the only test bearers, as a comma separated string
 		/// </summary>
 		[CommandLine("-SelectModules")]
 		string SelectModules = String.Empty;
+#pragma warning restore IDE0044
 
 		/// <summary>
 		/// Main entry point
@@ -126,7 +126,6 @@ namespace UnrealBuildTool
 				TestTargetDescriptor.Name += "Tests";
 				TestTargetDescriptor.IsTestsTarget = true;
 			}
-
 
 			using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, new HashSet<DirectoryReference>(), Logger))
 			{

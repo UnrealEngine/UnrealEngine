@@ -376,10 +376,10 @@ namespace UnrealBuildTool
 
 			if (target.Arguments != null)
 			{
-				string? SelectedModules = null;
-				if (target.Arguments.TryGetValue("-SelectModules=", out SelectedModules))
+				string? selectedModules;
+				if (target.Arguments.TryGetValue("-SelectModules=", out selectedModules))
 				{
-					SelectedTestModuleNames = [.. SelectedModules.Split(',')];
+					SelectedTestModuleNames = [.. selectedModules.Split(',')];
 				}
 			}
 		}

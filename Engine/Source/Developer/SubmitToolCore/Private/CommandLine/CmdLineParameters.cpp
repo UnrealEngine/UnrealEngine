@@ -259,12 +259,12 @@ bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 	{
 		if(Tokens[i].Equals(InKey, ESearchCase::IgnoreCase) && i + 1 < Tokens.Num())
 		{
-			OutValue = (*Definition)->bIsFlag ? TEXT("true") : Tokens[i + 1];
-			if(Definition)
+			if (Definition != nullptr)
 			{
+				OutValue = (*Definition)->bIsFlag ? TEXT("true") : Tokens[i + 1];
 				(*Definition)->CustomParse(OutValue);
+				return true;
 			}
-			return true;
 		}
 	}
 
