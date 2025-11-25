@@ -84,6 +84,8 @@ class FOnDemandIoStoreFactory final
 public:
 	virtual IOnDemandIoStore* CreateInstance() override
 	{
+		check(IoStore == nullptr);
+
 		IoStore = MakeShared<FOnDemandIoStore>();
 		return IoStore.Get();
 	}
