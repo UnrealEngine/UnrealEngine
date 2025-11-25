@@ -93,8 +93,7 @@ namespace UnrealGameSync
 			SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
 
 			SetPresetData(WorkspaceControl.PresetComboBox, _roleName, _roles.Keys);
-
-			WorkspaceControl.BaseContentPaths = baseContentPaths;
+			
 			WorkspaceControl.PresetComboBox.SelectedValueChanged += PresetComboBox_SelectedValueChanged;
 			
 			WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
@@ -114,14 +113,29 @@ namespace UnrealGameSync
 			WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
 			WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
 
+			WorkspaceControl.BaseContentPaths.Clear();
 			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
-				WorkspaceControl.SyncBaseContentCheckBox.Enabled = true;
-				WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
-				WorkspaceControl.SyncBaseContentCheckBox.Checked = _userWorkspaceSettings.SyncBaseContent;
-				WorkspaceControl.SyncBaseContentCheckBox.CheckStateChanged += SyncBaseContentCheckBox_CheckStateChanged;
+				if (baseContentPaths.Any())
+				{
+					WorkspaceControl.SyncBaseContentCheckBox.Checked = _userWorkspaceSettings.SyncBaseContent;
+					WorkspaceControl.SyncBaseContentCheckBox.CheckStateChanged += SyncBaseContentCheckBox_CheckStateChanged;
 
-				SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+					SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+
+					foreach (string path in baseContentPaths)
+					{
+						WorkspaceControl.BaseContentPaths.Add(path);
+					}
+
+					WorkspaceControl.SyncBaseContentCheckBox.Enabled = true;
+					WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
+				}
+			}
+			else
+			{
+				WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
+				WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
 			}
 		}
 

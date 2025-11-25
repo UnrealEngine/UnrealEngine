@@ -27,9 +27,9 @@ namespace UnrealGameSync.Controls
 
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
 
-#pragma warning disable CA2227 // Collection properties should be read only
-		public ISet<string> BaseContentPaths { get; set; } = new HashSet<string>();
-#pragma warning restore CA2227
+		private readonly ISet<string> _baseContentPaths = new HashSet<string>();
+
+		public ISet<string> BaseContentPaths => _baseContentPaths;
 
 		public WorkspaceSyncFilterControl()
 		{
