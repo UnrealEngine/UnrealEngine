@@ -461,7 +461,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 			double FloorOffsetZMin = Settings.DistHalfPointLambda*Settings.FloorThreshold-TargetPropCompZMin.Z;
 			FVector TargetOffsetZMin = SourcePropCompZMin - TargetPropCompZMin;
 			FVector TargetOffsetZMax = SourcePropCompZMax - TargetPropCompZMax;
-			double Weight = SourceWeight*SourceWeight + (1-SourceWeight)*TargetWeight;
+			double Weight = Settings.FloorConstraintScaler*(SourceWeight*SourceWeight + (1-SourceWeight)*TargetWeight);
 
 			FrameBoneConstraints[2*OutPairIdx].ConstraintType = ERelativeIKFrameBoneConstraintType::Z;
 			FrameBoneConstraints[2*OutPairIdx+1].ConstraintType = ERelativeIKFrameBoneConstraintType::Z;
