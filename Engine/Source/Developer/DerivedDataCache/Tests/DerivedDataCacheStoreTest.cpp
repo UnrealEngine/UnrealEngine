@@ -4,7 +4,9 @@
 
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataPrivate.h"
 #include "HAL/FileManager.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
@@ -997,6 +999,20 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 			CacheStoreTest::TestCacheRecords(*Cache);
 			CacheStoreTest::TestPartialCacheRecords(*Cache);
 			CacheStoreTest::TestCacheDeterminism(*Cache);
+		}
+	}
+
+	SECTION("Cloud")
+	{
+		FStringView Config = TEXTVIEW("(Cloud)");
+		if (TUniquePtr<ICache> Cache{CreateCache(Config)})
+		{
+			CacheStoreTest::TestCacheValues(*Cache);
+			CacheStoreTest::TestCacheRecords(*Cache);
+		}
+		else
+		{
+			UE_LOGFMT(LogDerivedDataCache, Display, "Skipping test of Cloud cache store because it could not be created.");
 		}
 	}
 }
