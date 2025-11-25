@@ -22,9 +22,12 @@ public:
 	 *
 	 * @param Archive - The archive to serialize from.
 	 */
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
 	FLauncherProfileLaunchRole( FArchive& Archive )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Serialize(Archive);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FLauncherProfileLaunchRole(const FJsonObject& Object)
@@ -97,6 +100,7 @@ public:
 		Writer.WriteObjectEnd();
 	}
 
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
 	virtual void Serialize( FArchive& Archive ) override final
 	{
 		Archive << AssignedDevice

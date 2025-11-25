@@ -262,7 +262,9 @@ ILauncherProfilePtr FLauncherProfileManager::LoadProfile( FArchive& Archive )
 {
 	FLauncherProfile* Profile = new FLauncherProfile(AsShared());
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Profile->Serialize(Archive))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(Profile->GetDeployedDeviceGroupId());
 		if (!DeviceGroup.IsValid())
@@ -368,7 +370,9 @@ bool FLauncherProfileManager::SaveProfile(const ILauncherProfileRef& Profile)
 
 		if (ProfileFileWriter != nullptr)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Profile->Serialize(*ProfileFileWriter);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			delete ProfileFileWriter;
 
@@ -537,6 +541,7 @@ void FLauncherProfileManager::LoadProfiles( )
 
 			if (ProfileFileReader != nullptr)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
 				delete ProfileFileReader;
 
@@ -545,6 +550,7 @@ void FLauncherProfileManager::LoadProfiles( )
 				{
 					SaveProfile(LoadedProfile.ToSharedRef());
 				}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				//delete legacy profile.
 				IFileManager::Get().Delete(*ProfileFilePath);				
@@ -564,8 +570,10 @@ void FLauncherProfileManager::LoadProfiles( )
 
 			if (ProfileFileReader != nullptr)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				ILauncherProfilePtr LoadedProfile = LoadProfile(*ProfileFileReader);
 				delete ProfileFileReader;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				//re-save profile to the new format
 				if (LoadedProfile.IsValid())

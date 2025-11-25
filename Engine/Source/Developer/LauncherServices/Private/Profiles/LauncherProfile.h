@@ -155,6 +155,7 @@ public:
 		CookMode = InMode;
 	}
 
+	UE_DEPRECATED(5.8, "this will be removed. there is no alternative implementation : ILauncherSimpleProfile is designed to be transient")
 	virtual bool Serialize(FArchive& Archive) override
 	{
 		int32 Version = LAUNCHERSERVICES_SIMPLEPROFILEVERSION;
@@ -1024,6 +1025,7 @@ public:
 		Validate();
 	}
 
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API instead")
 	virtual bool Serialize( FArchive& Archive ) override
 	{
 		int32 Version = LAUNCHERSERVICES_FINAL;
@@ -1242,6 +1244,7 @@ public:
 			Archive << NumAutomatedTests;
 			for( int32 TestIndex = 0; TestIndex < NumAutomatedTests; TestIndex++)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (Archive.IsLoading())
 				{
 					AutomatedTests.Add(MakeShared<FLauncherProfileAutomatedTest>(Archive));
@@ -1251,6 +1254,7 @@ public:
 					AutomatedTests[TestIndex]->Serialize(Archive);
 				}
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			Archive << AutomatedTestBuildPath;
 			Archive << bWantAutomatedTestBuild;
@@ -1267,7 +1271,9 @@ public:
 			Archive << AdditionalTargetCommandLineParameters;
 		}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		DefaultLaunchRole->Serialize(Archive);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// serialize launch roles
 		if (Archive.IsLoading())
@@ -1282,6 +1288,7 @@ public:
 
 		for (int32 RoleIndex = 0; RoleIndex < NumLaunchRoles; ++RoleIndex)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (Archive.IsLoading())
 			{
 				LaunchRoles.Add(MakeShareable(new FLauncherProfileLaunchRole(Archive)));				
@@ -1290,6 +1297,7 @@ public:
 			{
 				LaunchRoles[RoleIndex]->Serialize(Archive);
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (Archive.IsLoading())

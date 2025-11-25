@@ -19,9 +19,12 @@ public:
 		Load(Object);
 	}
 
+	//UE_DEPRECATED(5.8, "please use the Json Save/Load API") - confuses linux build which thinks the entire class is deprecated
 	FLauncherProfileAutomatedTest( FArchive& Archive )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Serialize(Archive);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	virtual void SetUATCommand( const TCHAR* InUATCommand ) override
@@ -97,6 +100,7 @@ public:
 		Writer.WriteObjectEnd();
 	}
 
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API")
 	virtual void Serialize( FArchive& Archive ) override final
 	{
 		Archive << InternalName

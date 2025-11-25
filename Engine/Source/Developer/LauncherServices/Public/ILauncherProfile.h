@@ -365,6 +365,7 @@ public:
 	 * @param Archive The archive to serialize from or into.
 	 * @return true if the profile was serialized, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "this will be removed. there is no alternative implementation : ILauncherSimpleProfile is designed to be transient")
 	virtual bool Serialize(FArchive& Archive) = 0;
 
 	/** Sets all profile settings to their defaults. */
@@ -579,6 +580,7 @@ public:
 	 * @param Archive The archive to serialize from or into.
 	 * @return true if the profile was serialized, false otherwise.
 	 */
+	UE_DEPRECATED(5.8, "please use the Json Save/Load API instead")
 	virtual bool Serialize( FArchive& Archive ) = 0;
 
 	/**

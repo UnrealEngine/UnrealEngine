@@ -11,8 +11,8 @@
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceProxyManager.h"
 #include "ITargetDeviceServicesModule.h"
-#include "Serialization/BufferArchive.h"
-#include "Serialization/MemoryReader.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Modules/ModuleManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Experimental/ZenServerInterface.h"
@@ -631,32 +631,37 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ILauncherProfilePtr FModel::CloneCustomProfile(const ILauncherProfileRef& Profile)
 	{
-		ILauncherProfilePtr NewProfile;
+		// capture the current profile
+		FString ExistingProfileJson;
+		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ExistingProfileJson);
+		Profile->Save(JsonWriter.Get());
+		JsonWriter->Close();
 
-		FBufferArchive Writer;
-		if (Profile->Serialize(Writer))
+		// create a new json object
+		TSharedPtr<FJsonObject> ProfileJsonObject;
+		TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(ExistingProfileJson);
+		if (FJsonSerializer::Deserialize(JsonReader, ProfileJsonObject) && ProfileJsonObject.IsValid())
 		{
-			NewProfile = CreateCustomProfile(TEXT("Cloned"));
-			if (NewProfile.IsValid())
+			// create the cloned profile & load the json
+			ILauncherProfilePtr NewProfile = CreateCustomProfile(TEXT("Cloned"));
+			if (NewProfile.IsValid() && NewProfile->Load(*ProfileJsonObject.Get()))
 			{
-				FMemoryReader Reader(Writer);
-				NewProfile->Serialize(Reader);
-				NewProfile->AssignId(true); // need to give it a new Id - don't use the cloned one!
+				// need to give it a new Id - don't use the cloned one!
+				NewProfile->AssignId(true);
 
-				// @todo: add these to FLauncherProfile's Serialize() function & update the internal version. Waiting for all Zen properties to be decided (zen workspace etc)
-				NewProfile->SetUseZenStore(Profile->IsUsingZenStore());
-				// ...
-
+				// create a new device group because these are not serialized
 				ILauncherDeviceGroupRef DeployDeviceGroup = ProfileManager->AddNewDeviceGroup();
 				NewProfile->SetDeployedDeviceGroup(DeployDeviceGroup);
 				for (const FString& DeviceID : Profile->GetDeployedDeviceGroup()->GetDeviceIDs())
 				{
 					DeployDeviceGroup->AddDevice(DeviceID);
 				}
+
+				return NewProfile;
 			}
 		}
 
-		return NewProfile;
+		return nullptr;
 	}
 
 			

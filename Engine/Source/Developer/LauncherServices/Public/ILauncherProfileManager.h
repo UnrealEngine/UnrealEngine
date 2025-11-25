@@ -241,6 +241,7 @@ public:
 	 * @return The loaded profile, or nullptr if loading failed.
 	 * @see AddProfile, SaveProfile
 	 */
+	UE_DEPRECATED(5.8, "Please use LoadJSONProfile")
 	virtual ILauncherProfilePtr LoadProfile( FArchive& Archive ) = 0;
 
 	/**
@@ -268,6 +269,7 @@ public:
 	 * @param Archive The archive to save to.
 	 * @see LoadProfile
 	 */
+	UE_DEPRECATED(5.8, "Please use SaveJSONProfile")
 	virtual bool SaveProfile(const ILauncherProfileRef& Profile) = 0;
 
 	/**

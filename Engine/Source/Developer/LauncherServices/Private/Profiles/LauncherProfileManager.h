@@ -54,6 +54,7 @@ public:
 
 	virtual ILauncherProfilePtr GetProfile( const FGuid& ProfileId ) const override;
 
+	UE_DEPRECATED(5.8, "Please use LoadJSONProfile")
 	virtual ILauncherProfilePtr LoadProfile( FArchive& Archive ) override;
 
 	virtual ILauncherProfilePtr LoadJSONProfile(FString ProfileFile) override;
@@ -103,6 +104,7 @@ public:
 
 	virtual void RemoveProfile( const ILauncherProfileRef& Profile ) override;
 
+	UE_DEPRECATED(5.8, "Please use SaveJSONProfile")
 	virtual bool SaveProfile( const ILauncherProfileRef& Profile) override;
 
 	virtual bool SaveJSONProfile(const ILauncherProfileRef& Profile) override;

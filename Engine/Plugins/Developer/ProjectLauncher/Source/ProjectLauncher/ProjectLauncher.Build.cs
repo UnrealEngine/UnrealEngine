@@ -20,6 +20,7 @@ public class ProjectLauncher : ModuleRules
 			"Projects",
 			"DeveloperToolSettings",
 			"Zen",
+			"Json",
 		]);
 
 		PublicDependencyModuleNames.AddRange(
