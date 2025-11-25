@@ -425,12 +425,21 @@ public:
 
 	using FHierarchyIterationCallback = TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)>;
 	
+	enum class ETraversalOrder : uint8
+	{
+		/** Specifies that a pre-order traversal should be performed. In a pre-order traversal, rows are visited before their children. */
+		PreOrder,
+		/** Specifies that a post-order traversal should be performed. In a post-order traversal, rows are visited after their children. */
+		PostOrder,
+	};
+
 	// Iterates depth first from the passed in Row, calling the VisitFn on each row
 	// The Row passed in will have VisitFn called on it
 	virtual void WalkDepthFirst(
 		FHierarchyHandle InHierarchyHandle,
 		RowHandle Row,
-		FHierarchyIterationCallback VisitFn) const = 0;
+		FHierarchyIterationCallback VisitFn,
+		ETraversalOrder TraversalOrder = ETraversalOrder::PreOrder) const = 0;
 	
 	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.

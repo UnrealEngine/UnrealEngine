@@ -1192,11 +1192,12 @@ bool UEditorDataStorage::HasChildren(UE::Editor::DataStorage::FHierarchyHandle I
 void UEditorDataStorage::WalkDepthFirst(
 	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
 	UE::Editor::DataStorage::RowHandle Row,
-	FHierarchyIterationCallback VisitFn) const
+	FHierarchyIterationCallback VisitFn,
+	ETraversalOrder TraversalOrder) const
 {
 	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
 	{
-		return AccessInterface->WalkDepthFirst(*this, Row, MoveTemp(VisitFn));
+		return AccessInterface->WalkDepthFirst(*this, Row, MoveTemp(VisitFn), TraversalOrder);
 	}
 }
 

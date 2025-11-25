@@ -21,7 +21,9 @@ namespace UE::Editor::DataStorage
 		
 		UE_API virtual ~IHierarchyViewerDataInterface() = default;
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const = 0;
-		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const = 0;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const = 0;
+		
 		UE_API FOnParentChanged& OnHierarchyChangedEvent()
 		{
 			return ParentChangedEvent;
@@ -38,7 +40,8 @@ namespace UE::Editor::DataStorage
 		UE_API explicit FHierarchyViewerData(ICoreProvider& Storage, FHierarchyHandle InHierarchyHandle);
 		UE_API virtual ~FHierarchyViewerData() override;
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
-		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const override;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
 
 	protected:
 		void RegisterQueries(ICoreProvider& Storage);
@@ -58,7 +61,8 @@ namespace UE::Editor::DataStorage
 		// Returns the first parent it finds among the list of hierarchies
 		UE_API virtual RowHandle GetParent(const ICoreProvider& Storage, RowHandle InRow) const override;
 		// Does a DFS of each hierarchy one-by-one. If a child is encountered multiple times in different hierarchies, it is only reported in the first instance
-		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const override;
+		UE_API virtual void WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const override;
 		
 	protected:
 		TArray<TSharedPtr<FHierarchyViewerData>> Hierarchies;

@@ -379,31 +379,49 @@ namespace UE::Editor::DataStorage
 	void FTedsHierarchyAccessInterface::WalkDepthFirst(
 		const ICoreProvider& Context,
 		RowHandle Row,
-		TFunction<void(const ICoreProvider& Context, RowHandle Owner,RowHandle Target)> OnVisitedFn) const
+		TFunction<void(const ICoreProvider& Context, RowHandle Owner,RowHandle Target)> OnVisitedFn,
+		ICoreProvider::ETraversalOrder TraversalOrder) const
 	{
 		if (!Context.IsRowAvailable(Row))
 		{
 			return;
 		}
 		// Recursively walk depth first to visit each child
-		auto WalkDepthFirstImpl = [this](const ICoreProvider& Context_, RowHandle Row, decltype(OnVisitedFn)& OnVisitedFn_, auto& WalkDepthFirstImplRef) -> void
+		auto WalkDepthFirstImpl = [this, TraversalOrder](const ICoreProvider& Context_, RowHandle Row, decltype(OnVisitedFn)& OnVisitedFn_, auto& WalkDepthFirstImplRef) -> void
 		{
 			const FEditorDataHierarchyData_Template* HierarchyData = static_cast<const FEditorDataHierarchyData_Template*>(Context_.GetColumnData(Row, HierarchyDataColumnType));
 			if (HierarchyData)
 			{
 				for (RowHandle ChildRow : HierarchyData->Children)
-				{					
-					OnVisitedFn_(Context_, Row, ChildRow);
+				{
+					if (TraversalOrder == ICoreProvider::ETraversalOrder::PreOrder)
+					{
+						OnVisitedFn_(Context_, Row, ChildRow);
+					}
 					
 					WalkDepthFirstImplRef(Context_, ChildRow, OnVisitedFn_, WalkDepthFirstImplRef);
+
+					if (TraversalOrder == ICoreProvider::ETraversalOrder::PostOrder)
+					{
+						OnVisitedFn_(Context_, Row, ChildRow);
+					}
 				}
 			}
 		};
 
-		// Call the top level object
-		OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
+		if (TraversalOrder == ICoreProvider::ETraversalOrder::PreOrder)
+		{
+			// Call the top level object
+			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
+		}
 
 		WalkDepthFirstImpl(Context, Row, OnVisitedFn, WalkDepthFirstImpl);
+
+		if (TraversalOrder == ICoreProvider::ETraversalOrder::PostOrder)
+		{
+			// Call the top level object
+			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
+		}
 	}
 
 	void FTedsHierarchyAccessInterface::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const

@@ -26,9 +26,10 @@ namespace UE::Editor::DataStorage
 		return Storage.GetParentRow(HierarchyHandle, InRow);
 	}
 
-	void FHierarchyViewerData::WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn) const
+	void FHierarchyViewerData::WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow, ICoreProvider::FHierarchyIterationCallback VisitFn,
+		ICoreProvider::ETraversalOrder TraversalOrder) const
 	{
-		Storage.WalkDepthFirst(HierarchyHandle, InRow, VisitFn);
+		Storage.WalkDepthFirst(HierarchyHandle, InRow, VisitFn, TraversalOrder);
 	}
 
 	void FHierarchyViewerData::RegisterQueries(ICoreProvider& Storage)
@@ -97,7 +98,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	void FHierarchyViewerMultiData::WalkDepthFirst(const ICoreProvider& Storage, RowHandle InRow,
-		ICoreProvider::FHierarchyIterationCallback VisitFn) const
+		ICoreProvider::FHierarchyIterationCallback VisitFn, ICoreProvider::ETraversalOrder TraversalOrder) const
 	{
 		TSet<RowHandle> Visited;
 		
@@ -110,7 +111,7 @@ namespace UE::Editor::DataStorage
 					VisitFn(Context, Owner, Target);
 					Visited.Add(Target);
 				}
-			});
+			}, TraversalOrder);
 		}
 	}
 }
