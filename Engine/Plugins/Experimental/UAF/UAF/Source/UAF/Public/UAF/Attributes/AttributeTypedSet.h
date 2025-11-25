@@ -16,6 +16,7 @@ namespace UE::UAF
 	class FAttributeBindingData;
 	class FAttributeNamedSet;
 
+	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
 	using FAttributeTypedSetPtr = TRefCountPtr<const class FAttributeTypedSet>;
 
@@ -26,6 +27,9 @@ namespace UE::UAF
 
 		// Returns the named set this typed set is part of
 		[[nodiscard]] UE_API FAttributeNamedSetPtr GetNamedSet() const;
+
+		// Returns the owning binding data this typed set is part of
+		[[nodiscard]] UE_API FAttributeBindingDataPtr GetBindingData() const;
 
 		// Returns the type of attributes held in this set, O(1)
 		[[nodiscard]] UE_API UScriptStruct* GetType() const;

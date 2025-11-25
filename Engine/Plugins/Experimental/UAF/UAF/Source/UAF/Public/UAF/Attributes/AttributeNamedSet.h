@@ -12,6 +12,7 @@ namespace UE::UAF
 {
 	class FAttributeBindingData;
 
+	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 	using FAttributeCollectionPtr = TSharedPtr<class FAttributeCollection, ESPMode::ThreadSafe>;
 	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
 
@@ -62,6 +63,9 @@ namespace UE::UAF
 		private:
 			TypedSetMapType::TConstIterator Iterator;
 		};
+
+		// Returns the owning binding data this named set is part of
+		[[nodiscard]] UE_API FAttributeBindingDataPtr GetBindingData() const;
 
 		// Returns the name of this set, O(1)
 		[[nodiscard]] UE_API FName GetName() const;

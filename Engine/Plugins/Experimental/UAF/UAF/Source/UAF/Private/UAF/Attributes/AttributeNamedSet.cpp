@@ -7,6 +7,11 @@ namespace UE::UAF
 {
 	FAttributeNamedSet::FAttributeNamedSet() = default;
 
+	FAttributeBindingDataPtr FAttributeNamedSet::GetBindingData() const
+	{
+		return FAttributeBindingDataPtr(Owner, true);
+	}
+
 	FName FAttributeNamedSet::GetName() const
 	{
 		return Name;

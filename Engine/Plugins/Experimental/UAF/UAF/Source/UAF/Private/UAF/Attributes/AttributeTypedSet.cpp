@@ -14,6 +14,11 @@ namespace UE::UAF
 		return FAttributeNamedSetPtr(NamedSet, true);
 	}
 
+	FAttributeBindingDataPtr FAttributeTypedSet::GetBindingData() const
+	{
+		return FAttributeBindingDataPtr(Owner, true);
+	}
+
 	UScriptStruct* FAttributeTypedSet::GetType() const
 	{
 		return Type;
