@@ -14,6 +14,7 @@ public:
 	static void AddOrUpdateEntry(const FString& Key, const FString& NewValue);
 
 private:
+	static FString GetLastSyncedCLFromUGS(const FString& InRootDir);
 	static TSharedPtr<FConfiguration> Instance;
 	TMap<FString, FString> Values;
 };
