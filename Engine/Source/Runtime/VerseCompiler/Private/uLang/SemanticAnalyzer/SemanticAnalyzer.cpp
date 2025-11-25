@@ -8500,7 +8500,7 @@ private:
                 else
                 {
                     // Don't allow the converges effect on non-native functions.
-                    if (!Effects[EEffect::diverges] && Function->GetBodyAst())
+                    if (!Effects[EEffect::diverges])
                     {
                         AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
                     }
@@ -17882,7 +17882,7 @@ private:
         {
             return nullptr;
         }
-        if (!Class->IsModuleScopedVarWeakMapKey())
+        if (!Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_moduleScopedVarWeakMapKeyClass, *_Program))
         {
             return nullptr;
         }

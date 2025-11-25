@@ -138,8 +138,6 @@ public:
 
     UE_API bool IsUnique() const;
 
-    UE_API bool HasOrInheritsVar(VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const;
-
     /// Does this interface hold a castable attribute?
     UE_API bool HasCastableAttribute() const;
 

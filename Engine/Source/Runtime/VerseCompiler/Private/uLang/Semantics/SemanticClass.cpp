@@ -94,11 +94,6 @@ bool CClass::IsPersistent() const
     return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._persistentClass, GetProgram());
 }
 
-bool CClass::IsModuleScopedVarWeakMapKey() const
-{
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._moduleScopedVarWeakMapKeyClass, GetProgram());
-}
-
 // Only callable Phase > Deferred_Attributes
 bool CClass::IsUnique() const
 {
@@ -121,30 +116,6 @@ bool CClass::IsUnique() const
         }
     }
 
-    return false;
-}
-
-bool CClass::HasOrInheritsVar(VisitStampType VisitStamp) const
-{
-    if (!TryMarkVisited(VisitStamp))
-    {
-        return false;
-    }
-    if (CLogicalScope::HasVar())
-    {
-        return true;
-    }
-    if (_Superclass && _Superclass->HasOrInheritsVar(VisitStamp))
-    {
-        return true;
-    }
-    for (CInterface* SuperInterface : _SuperInterfaces)
-    {
-        if (SuperInterface->HasOrInheritsVar(VisitStamp))
-        {
-            return true;
-        }
-    }
     return false;
 }
 
