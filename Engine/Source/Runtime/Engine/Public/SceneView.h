@@ -2764,3 +2764,5 @@ ENGINE_API void SetupViewRectUniformBufferParameters(FViewUniformShaderParameter
 	const FViewMatrices& InViewMatrices,
 	const FViewMatrices& InPrevViewMatrice,
 	const FSetupViewUniformParametersInputs& Inputs);
+
+ENGINE_API FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix);

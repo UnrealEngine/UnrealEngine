@@ -45,38 +45,6 @@ namespace UE
 {
 	namespace CompositeCore
 	{
-		/**
-		* Utility function to create the inverse depth projection transform to be used by the shader system.
-		* Copied from SceneView.cpp.
-		*/
-		FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
-		{
-			float DepthMul = (float)ProjMatrix.M[2][2];
-			float DepthAdd = (float)ProjMatrix.M[3][2];
-
-			if (DepthAdd == 0.f)
-			{
-				// Avoid dividing by 0 in this case
-				DepthAdd = 0.00000001f;
-			}
-
-			bool bIsPerspectiveProjection = ProjMatrix.M[3][3] < 1.0f;
-			if (bIsPerspectiveProjection)
-			{
-				float SubtractValue = DepthMul / DepthAdd;
-
-				// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
-				// This fixes fog not being applied to the black background in the editor.
-				SubtractValue -= 0.00000001f;
-
-				return FVector4f( 0.0f, 0.0f, 1.0f / DepthAdd, SubtractValue );
-			}
-			else
-			{
-				return FVector4f((float)(1.0f / ProjMatrix.M[2][2]), (float)(-ProjMatrix.M[3][2] / ProjMatrix.M[2][2] + 1.0f), 0.0f, 1.0f);
-			}
-		}
-
 		class FCompositeSingleLightShadowProxy : public FCompositeCorePassProxy
 		{
 		public:
@@ -398,7 +366,7 @@ void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2
 	
 	//TODO: Max subject depth logic will need to be updated once support perspective projection.
 	float MaxSubjectDepth = 1.0f;
-	float InvMaxSubjectDepth = 1.0f / MaxSubjectDepth;
+	float InvMaxSubjectDepth = 1.0f / MaxSubjectDepth; 
 	const float ShadowResolutionFractionX = 0.5f;
 	const float ShadowResolutionFractionY = 0.5f;
 
@@ -412,7 +380,7 @@ void UCompositeLayerSingleLightShadow::GetShadowMatrices(UCompositeSceneCapture2
 		);
 
 	OutShadowMatrix = FMatrix44f(WorldToShadowMatrix);
-	OutShadowInvDeviceZToWorldZ = UE::CompositeCore::CreateInvDeviceZToWorldZTransform(ShadowProjectionMatrix);
+	OutShadowInvDeviceZToWorldZ = CreateInvDeviceZToWorldZTransform(ShadowProjectionMatrix);
 }
 
 

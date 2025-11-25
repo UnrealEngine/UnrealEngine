@@ -1358,6 +1358,7 @@ float IsOrthoProjectionFloat()
 // inverse operation of ConvertFromDeviceZ()
 // @param SceneDepth (linear in world units, W)
 // @return DeviceZ (Z/W)
+// WARNING: InvDeviceZToWorldZTransform has a tiny fudge factor added to the projection matrix in order to prevent divide by zero and will cause mismatches with real DeviceZ very far away from camera
 float ConvertToDeviceZ(float SceneDepth)
 {
 	FLATTEN
@@ -1376,6 +1377,7 @@ float ConvertToDeviceZ(float SceneDepth)
 // also see ConvertToDeviceZ()
 // @param DeviceZ value that is stored in the depth buffer (Z/W)
 // @return SceneDepth (linear in world units, W)
+// WARNING: InvDeviceZToWorldZTransform has a tiny fudge factor added to the projection matrix in order to prevent divide by zero and will cause mismatches with real SceneDepth very far away from camera
 float ConvertFromDeviceZ(float DeviceZ)
 {
 	// Supports ortho and perspective, see CreateInvDeviceZToWorldZTransform()

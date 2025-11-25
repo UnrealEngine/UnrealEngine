@@ -537,7 +537,7 @@ FVector4f CreateInvDeviceZToWorldZTransform(const FMatrix& ProjMatrix)
 
 		// Subtract a tiny number to avoid divide by 0 errors in the shader when a very far distance is decided from the depth buffer.
 		// This fixes fog not being applied to the black background in the editor.
-		SubtractValue -= 0.00000001f;
+		SubtractValue -= 1e-16;
 
 		return FVector4f(
 			0.0f,
