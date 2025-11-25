@@ -1093,7 +1093,8 @@ namespace uba
 
 				firstStore = &tempStore;
 
-				*(u64*)mappedView.memory = fileSize;
+				//*(u64*)mappedView.memory = fileSize; // This code cause sigbus on mac. don't know why because address is always aligned.
+				memcpy(mappedView.memory, &fileSize, sizeof(u64)); 
 
 				firstStore->casEntry  = &casEntry;
 				firstStore->fileSize = fileSize;
