@@ -852,7 +852,7 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 				UPCGProxyForGPUData::FReadbackResult Readback = ProxyData->GetCPUData(InContext);
 				FPCGTaggedData TaggedData = Readback.TaggedData;
 				TaggedData.Pin = DataToInspect.PinLabel;
-				TaggedData.Tags.Append(DataToInspect.Tags);
+				TaggedData.Tags.Append(DataToInspect.AdditionalTags);
 				DataCollection.TaggedData.Add(TaggedData);
 			}
 			else if (const UPCGTextureData* TextureData = Cast<UPCGTextureData>(DataToInspect.Data.Get()))
@@ -862,7 +862,7 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 				FPCGTaggedData TaggedData;
 				TaggedData.Data = bReadbackTextureDataOnInspect ? DataToInspect.DataPendingInit : DataToInspect.Data;
 				TaggedData.Pin = DataToInspect.PinLabel;
-				TaggedData.Tags = DataToInspect.Tags;
+				TaggedData.Tags = DataToInspect.AdditionalTags;
 				DataCollection.TaggedData.Add(TaggedData);
 			}
 		}

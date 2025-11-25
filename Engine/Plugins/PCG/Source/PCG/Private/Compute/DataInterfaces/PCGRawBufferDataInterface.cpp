@@ -189,19 +189,16 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 
 	ensure(ReadbackState);
 
-	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
-	ensure(PinDesc);
-
-	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel=GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr=TWeakObjectPtr<UPCGDataBinding>(GetDataBinding()), PinDesc](const void* InData, int InNumBytes)
+	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel = GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr = TWeakObjectPtr<UPCGDataBinding>(GetDataBinding())](const void* InData, int InNumBytes)
 	{
-		if (!InData || !ReadbackState || !PinDesc || PinDesc->GetDataDescriptions().IsEmpty())
+		if (!InData || !ReadbackState)
 		{
 			return;
 		}
 
 		ReadbackState->Data.Append(static_cast<const uint32*>(InData), InNumBytes / sizeof(uint32));
 
-		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr, PinDesc]()
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr]()
 		{
 			UPCGDataBinding* Binding = BindingWeakPtr.Get();
 			if (!Binding)
@@ -225,7 +222,7 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 			UPCGRawBufferData* RawBufferData = NewObject<UPCGRawBufferData>();
 			RawBufferData->SetData(MoveTemp(ReadbackState->Data));
 
-			Binding->ReceiveDataFromGPU_GameThread(RawBufferData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[0]);
+			Binding->ReceiveDataFromGPU_GameThread(RawBufferData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
 
 			DataProvider->OnDataExported_GameThread().Broadcast();
 		});

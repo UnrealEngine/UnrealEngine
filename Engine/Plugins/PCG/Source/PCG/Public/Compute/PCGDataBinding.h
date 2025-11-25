@@ -60,10 +60,8 @@ struct FPCGDataToDebug
 	UPROPERTY()
 	FName PinLabelAlias;
 
-	UPROPERTY()
-	TSet<FString> Tags;
-
-	UE_DEPRECATED(5.8, "Use Tags field instead")
+	// @todo_pcg: This is a big hack to support tags on texture data proxies. Should be replaced with a proper abstraction.
+	/** Allow appending additional tags to the CPU tagged data. */
 	UPROPERTY()
 	TSet<FString> AdditionalTags;
 };
@@ -107,7 +105,8 @@ public:
 	PCG_API TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
 	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const FPCGDataDesc& InDataDesc);
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 
 	using FSourceBufferAndAttributeIndex = TPair<TSharedPtr<const FPCGProxyForGPUDataCollection>, /*Source Metadata Attribute Index*/int32>;
 	using FGraphAttributeIndexAndSourceBuffer = TPair</*Graph Metadata Attribute Index*/int32, TRefCountPtr<FRDGPooledBuffer>>;
@@ -232,11 +231,4 @@ private:
 
 	/** Cache of overridden settings/values per-kernel, built during compute graph execution. */
 	FPCGKernelParamsCache KernelParamsCache;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
-	UE_DEPRECATED(5.8, "Use the version that takes a data description instead.")
-	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 };

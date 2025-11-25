@@ -478,6 +478,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 					// Readback done, replace the proxy with the result data.
 					ensure(Result.TaggedData.Data);
 					TaggedData.Data = Result.TaggedData.Data;
+					TaggedData.Tags.Append(Result.TaggedData.Tags);
 
 					// Will update referenced data objects.
 					Context->bInputDataModified = true;
