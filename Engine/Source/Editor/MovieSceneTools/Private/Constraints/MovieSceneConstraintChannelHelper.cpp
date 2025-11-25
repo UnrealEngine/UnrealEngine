@@ -2,6 +2,7 @@
 
 #include "Constraints/MovieSceneConstraintChannelHelper.inl"
 
+#include "ConstraintsEvaluation.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 
 #include "LevelSequence.h"
@@ -12,7 +13,6 @@
 #include "Transform/TransformConstraintUtil.h"
 #include "Algo/Copy.h"
 
-#include "ScopedTransaction.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "LevelEditorViewport.h"
@@ -116,7 +116,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	
 	// get all constraints to evaluate
 	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(InWorld);
-	static constexpr bool bSorted = true, bTickHandles = true;
+	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> AllConstraints = Controller.GetAllConstraints(bSorted);
 
 	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
@@ -152,13 +152,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 			}
 			
 			// evaluate constraints
-			for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-			{
-				if (InConstraint.IsValid())
-				{
-					InConstraint->Evaluate(bTickHandles);
-				}
-			}
+			UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 			BakingWrapper.PostEvaluate(FrameNumber);
 		}
@@ -372,13 +366,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 			// evaluate constraints
 			{
 				const UE::Anim::FEvaluationForCachingScope CachingScope(DeltaTime);
-				for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-				{
-					if (InConstraint.IsValid())
-					{
-						InConstraint->Evaluate(true);
-					}
-				}
+				UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 			}
 
 			BakingWrapper.PostEvaluate(FrameNumber);
@@ -459,7 +447,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		{
 			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 			TOptional<FTransform> Relative =
-				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocal, ChildGlobal);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 			if (Relative)
 			{
 				ChildLocal = *Relative;
@@ -511,13 +499,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 		// evaluate constraints
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 		BakingWrapper.PostEvaluate(FrameNumber);
 		
@@ -534,7 +516,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 		{
 			SpaceGlobal = LastConstraint->GetParentGlobalTransform();
 			TOptional<FTransform> Relative =
-				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(Constraints, ChildLocal, ChildGlobal);
+				UE::TransformConstraintUtil::GetConstraintsRelativeTransform(ConstraintsMinusThis, ChildLocal, ChildGlobal);
 			if(Relative)
 			{
 				ChildLocal = *Relative;
@@ -600,13 +582,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 			
 		InSequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context0);
 
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 
 		BakingWrapper.PostEvaluate(InFrame);
 
@@ -701,13 +677,7 @@ void FCompensationEvaluator::CacheTransforms(UWorld* InWorld, const FEvalParamet
 		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(Context);
 
 		// evaluate constraints
-		for (const TWeakObjectPtr<UTickableConstraint>& InConstraint : AllConstraints)
-		{
-			if (InConstraint.IsValid())
-			{
-				InConstraint->Evaluate(true);
-			}
-		}
+		UE::Anim::Constraints::EvaluateConstraints(AllConstraints);
 		
 		BakingWrapper.PostEvaluate(InFrame);
 	};

@@ -67,7 +67,8 @@ void FConstraintsEvaluationGraph::FlushPendingEvaluations()
 	}
 
 	State = Flushing;
-	
+
+	TGuardValue<FSequentialConstraintsEvaluator> SequentialEvaluatorGuard(SequentialEvaluator, nullptr);
 	for (FConstraintNode& Node: Nodes)
 	{
 		if (Node.bMarkedForEvaluation)
@@ -88,6 +89,7 @@ void FConstraintsEvaluationGraph::FlushPendingEvaluations()
 void FConstraintsEvaluationGraph::Rebuild()
 {
 	Nodes.Empty();
+	SequentialEvaluator = FSequentialConstraintsEvaluator(nullptr);
 	
 	if (!ensure(ConstraintsInWorld.World.Get()))
 	{
@@ -149,24 +151,6 @@ bool FConstraintsEvaluationGraph::IsPendingEvaluation() const
 	return State == PendingEvaluation;
 }
 
-void FConstraintsEvaluationGraph::Evaluate(const TWeakObjectPtr<UTickableConstraint>& InConstraint)
-{
-	if (State == InvalidData)
-	{
-		Rebuild();
-	}
-
-	if (Nodes.IsEmpty())
-	{
-		return;
-	}
-	
-	if (FConstraintNode* Node = FindNode(InConstraint))
-	{
-		Evaluate(Node);
-	}
-}
-
 void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 {
 	const TArray<TWeakObjectPtr<UTickableConstraint>>& Constraints = ConstraintsInWorld.Constraints;
@@ -188,10 +172,16 @@ void FConstraintsEvaluationGraph::Evaluate(FConstraintNode* InNode)
 	
 	// evaluate
 	TGuardValue<bool> ReentrantGuard(InNode->bEvaluating, true);
-	
-	if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
+	if (UE::Anim::Constraints::UseFastEvaluation())
 	{
-		Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
+		SequentialEvaluator.DoEvaluate(Constraint.Get(), InNode->ConstraintTick);
+	}
+	else 
+	{
+		if (Constraint->IsFullyActive() && InNode->ConstraintTick->IsTickFunctionRegistered() && InNode->ConstraintTick->IsTickFunctionEnabled())
+		{
+			Constraint->Evaluate(TransformableHandleUtils::SkipTicking());
+		}
 	}
 	InNode->bMarkedForEvaluation = false;
 
@@ -209,6 +199,7 @@ void FConstraintsEvaluationGraph::InvalidateData()
 {
 	State = InvalidData;
 	Nodes.Empty();
+	SequentialEvaluator = FSequentialConstraintsEvaluator(nullptr);
 }
 
 void FConstraintsEvaluationGraph::MarkForEvaluation(const TWeakObjectPtr<UTickableConstraint>& InConstraint)

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ConstraintsEvaluation.h"
 #include "UObject/Object.h"
 #include "Engine/EngineBaseTypes.h"
 
@@ -88,9 +89,6 @@ private:
 	/* Returns the node wrapping that constraint if any. */
 	FConstraintNode* FindNode(const TWeakObjectPtr<UTickableConstraint>& InConstraint);
 
-	/* Evaluates InConstraint ensuring there's a corresponding node. */
-	void Evaluate(const TWeakObjectPtr<UTickableConstraint>& InConstraint);
-
 	/* Evaluates InNode if its tick function is enabled + evaluates its children recursively. */
 	void Evaluate(FConstraintNode* InNode);
 
@@ -105,6 +103,9 @@ private:
 	
 	/* Current graph state. */
 	EGraphState	State = InvalidData;
+
+	/* Constraints sequential evaluator used if the fast evaluation scheme is enabled. */
+	FSequentialConstraintsEvaluator SequentialEvaluator;
 };
 
 namespace UE::Constraints::Graph

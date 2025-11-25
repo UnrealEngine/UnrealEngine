@@ -952,15 +952,14 @@ void FConstraintsManagerController::EvaluateAllConstraints() const
 {
 	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
 
-	static constexpr bool bSorted = true, bTickHandles = true;
+	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> Constraints = GetAllConstraints(bSorted);
-	for (const ConstraintPtr& Constraint : Constraints)
+	if (Constraints.IsEmpty())
 	{
-		if (Constraint.IsValid())
-		{
-			Constraint->Evaluate(bTickHandles);
-		}
+		return;
 	}
+
+	UE::Anim::Constraints::EvaluateConstraints(Constraints);
 }
 
 FConstraintsManagerController::FOnSceneComponentConstrained& FConstraintsManagerController::OnSceneComponentConstrained()
