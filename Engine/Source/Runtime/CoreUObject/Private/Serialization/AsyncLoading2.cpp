@@ -10063,6 +10063,7 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_PostLoad(FAsyncLoadingThread
 				break;
 			}
 
+			Package->ExportBundleEntryIndex = 0;
 			Package->ProcessedExportBundlesCount++;
 		}
 
@@ -10196,7 +10197,8 @@ EEventLoadNodeExecutionResult FAsyncPackage2::Event_DeferredPostLoad(FAsyncLoadi
 				break;
 			}
 
-			++Package->ProcessedExportBundlesCount;
+			Package->ExportBundleEntryIndex = 0;
+			Package->ProcessedExportBundlesCount++;
 		}
 	}
 	else
