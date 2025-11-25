@@ -5,11 +5,22 @@
 #include "RigVMFunctions/Simulation/RigVMFunction_SimBase.h"
 #include "RigVMFunction_Timeline.generated.h"
 
+/*
+ * The base class for all time nodes
+ */
+USTRUCT(meta=(Abstract, Category="Simulation|Time"))
+struct FRigVMFunction_TimeBase : public FRigVMFunction_SimBase
+{
+	GENERATED_BODY()
+
+	virtual void Execute() {}
+};
+
 /**
  * Simulates a time value - can act as a timeline playing back
  */
-USTRUCT(meta=(DisplayName="Accumulated Time", Category = "Simulation|Accumulate", Keywords="Playback,Pause,Timeline"))
-struct FRigVMFunction_Timeline : public FRigVMFunction_SimBase
+USTRUCT(meta=(DisplayName="Accumulated Time", Keywords="Playback,Pause,Timeline"))
+struct FRigVMFunction_Timeline : public FRigVMFunction_TimeBase
 {
 	GENERATED_BODY()
 	
@@ -43,8 +54,8 @@ struct FRigVMFunction_Timeline : public FRigVMFunction_SimBase
 /**
  * Simulates a time value - and outputs loop information
  */
-USTRUCT(meta=(DisplayName="Time Loop", Category = "Simulation|Accumulate", Keywords="Playback,Pause,Timeline"))
-struct FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
+USTRUCT(meta=(DisplayName="Time Loop", Keywords="Playback,Pause,Timeline"))
+struct FRigVMFunction_TimeLoop : public FRigVMFunction_TimeBase
 {
 	GENERATED_BODY()
 	
@@ -103,6 +114,69 @@ struct FRigVMFunction_TimeLoop : public FRigVMFunction_SimBase
 
 	UPROPERTY()
 	int32 NumIterations;
+
+	UPROPERTY()
+	bool bIsInitialized;
+};
+
+/**
+ * Starts a timer and provides access to the time simulation
+ */
+USTRUCT(meta=(DisplayName="Timer Value", Keywords="Playback,Pause,Timeline"))
+struct FRigVMFunction_TimerValue : public FRigVMFunction_TimeBase
+{
+	GENERATED_BODY()
+	
+	FRigVMFunction_TimerValue()
+	{
+		Reset = Repeats = JustStarted = IsRunning = JustFinished = bIsInitialized = false;
+		Speed = Duration = 1.f;
+		Time = Ratio = AccumulatedValue = 0.f;
+	}
+
+	virtual void Initialize() override { bIsInitialized = false; }
+
+	RIGVM_METHOD()
+	RIGVM_API virtual void Execute() override;
+
+	// A flag to reset / restart the timer
+	UPROPERTY(meta = (Input))
+	bool Reset;
+
+	// The speed to apply to the played back time
+	UPROPERTY(meta = (Input))
+	float Speed;
+
+	// The duration in seconds the timer will take to complete
+	UPROPERTY(meta = (Input))
+	float Duration;
+
+	// A flag indicating if the timer is a one-shot or if it should repeat / loop
+	UPROPERTY(meta = (Input))
+	bool Repeats;
+
+	// True if the timer has just started
+	UPROPERTY(meta=(Output))
+	bool JustStarted;
+
+	// True if the timer is running
+	UPROPERTY(meta=(Output))
+	bool IsRunning;
+
+	// True if the timer has just finished
+	UPROPERTY(meta=(Output))
+	bool JustFinished;
+
+	// The played back / accumulated time in seconds
+	UPROPERTY(meta=(Output))
+	float Time;
+
+	// The played back / accumulated time as a ratio of time / duration (0.0 - 1.0)
+	UPROPERTY(meta=(Output))
+	float Ratio;
+
+	UPROPERTY()
+	float AccumulatedValue;
 
 	UPROPERTY()
 	bool bIsInitialized;
