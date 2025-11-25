@@ -853,6 +853,11 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 		Builder.InstanceDrawDistance(InstanceDrawDistanceMinMax);
 	}
 
+	// Note, always set the value to useful defaults (InstancingFadeOutParams.y == 0.0f means it works out to fully visible)
+	FVector2f InstancingFadeOutParams = FVector2f::ZeroVector;
+	GetInstancingFadeOutParams(InstancingFadeOutParams);
+	Builder.InstancingFadeOutParams(InstancingFadeOutParams);
+
 	float WPODisableDistance;
 	if (GetInstanceWorldPositionOffsetDisableDistance(WPODisableDistance))
 	{

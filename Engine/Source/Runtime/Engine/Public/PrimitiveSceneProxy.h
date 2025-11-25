@@ -1039,6 +1039,14 @@ public:
 		OutDistanceMinMax = FVector2f(0.0f);
 		return false;
 	}
+	
+	/**
+	 * Note: should not modify the OutInstancingFadeOutParams output unless it actually has a valid output - the default is initialized.
+	 */
+	virtual bool GetInstancingFadeOutParams(FVector2f& OutInstancingFadeOutParams) const
+	{
+		return false;
+	}
 
 	/**
 	 * Retrieves the per-instance world position offset disable distance

@@ -101,10 +101,11 @@ TAutoConsoleVariable<int32> CVarMinLOD(
 	TEXT("Used to discard the top LODs for performance evaluation. -1: Disable all effects of this cvar."),
 	ECVF_Scalability | ECVF_Default);
 
+static FAutoConsoleVariableDeprecated CVarCullAllInVertexShader_Deprecated(TEXT("foliage.CullAllInVertexShader"), TEXT("foliage.CullAllInVertexShader_Unused"), TEXT("5.8"));
 static TAutoConsoleVariable<int32> CVarCullAllInVertexShader(
-	TEXT("foliage.CullAllInVertexShader"),
+	TEXT("foliage.CullAllInVertexShader_Unused"),
 	0,
-	TEXT("Debugging, if this is greater than 0, cull all instances in the vertex shader."));
+	TEXT("This cvar is no longer implemented as the support would add overhead and complexity."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingRenderInstances(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"),
@@ -696,12 +697,15 @@ void FStaticMeshInstanceData::Serialize(FArchive& Ar)
  */
 bool FInstancedStaticMeshVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	return (Parameters.MaterialParameters.bIsUsedWithInstancedStaticMeshes || Parameters.MaterialParameters.bIsSpecialEngineMaterial)
+	return DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform)
+			&& (Parameters.MaterialParameters.bIsUsedWithInstancedStaticMeshes || Parameters.MaterialParameters.bIsSpecialEngineMaterial)
 			&& FLocalVertexFactory::ShouldCompilePermutation(Parameters);
 }
 
 void FInstancedStaticMeshVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 {
+	OutEnvironment.SetDefine(TEXT("IS_INSTANCED_STATIC_MESH_VF"), TEXT("1"));
+
 	if (RHISupportsManualVertexFetch(Parameters.Platform))
 	{
 		OutEnvironment.SetDefineIfUnset(TEXT("MANUAL_VERTEX_FETCH"), TEXT("1"));
@@ -715,16 +719,6 @@ void FInstancedStaticMeshVertexFactory::ModifyCompilationEnvironment(const FVert
 	else
 	{
 		OutEnvironment.SetDefine(TEXT("USE_INSTANCING"), TEXT("1"));
-	}
-
-	if (IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5))
-	{
-		OutEnvironment.SetDefine(TEXT("USE_DITHERED_LOD_TRANSITION_FOR_INSTANCED"), true);
-	}
-	else
-	{
-		// On mobile dithered LOD transition has to be explicitly enabled in material and project settings
-		OutEnvironment.SetDefine(TEXT("USE_DITHERED_LOD_TRANSITION_FOR_INSTANCED"), static_cast<bool>(Parameters.MaterialParameters.bIsDitheredLODTransition));
 	}
 
 	FLocalVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -1104,7 +1098,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const F
 				const int32 LODIndex = FMath::Max(GetLOD(View), FirstLODIndex);
 				const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 
-				FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, &UserData_AllInstances, /*InstancedLODRange=*/0, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+				FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, /*InstancedLODRange=*/0, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
 
 				for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 				{
@@ -1181,11 +1175,11 @@ static uint32 GetTypeHash(const FInstancedStaticMeshVFLooseUniformShaderParamete
 {
 	uint32 HashParameters = 0;
 	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingFadeOutParams));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingTranslatedWorldViewOriginOne));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingTranslatedWorldViewOriginZero));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingViewZCompareOne));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingViewZCompareZero));
-	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstancingViewZConstant));
+	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstanceDitherParameters.InstancingTranslatedWorldViewOriginOne));
+	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstanceDitherParameters.InstancingTranslatedWorldViewOriginZero));
+	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstanceDitherParameters.InstancingViewZCompareOne));
+	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstanceDitherParameters.InstancingViewZCompareZero));
+	HashParameters = HashCombine(HashParameters, GetTypeHash(Params.InstanceDitherParameters.InstancingViewZConstant));
 	return HashParameters;
 }
 
@@ -1194,11 +1188,11 @@ static bool operator== (const FInstancedStaticMeshVFLooseUniformShaderParameters
 	static_assert(sizeof(FInstancedStaticMeshVFLooseUniformShaderParameters) == 96, "FInstancedStaticMeshVFLooseUniformShaderParameters size has changed, make sure operator== is updated");
 	
 	return A.InstancingFadeOutParams == B.InstancingFadeOutParams
-		&& A.InstancingTranslatedWorldViewOriginOne == B.InstancingTranslatedWorldViewOriginOne
-		&& A.InstancingTranslatedWorldViewOriginZero == B.InstancingTranslatedWorldViewOriginZero
-		&& A.InstancingViewZCompareOne == B.InstancingViewZCompareOne
-		&& A.InstancingViewZCompareZero == B.InstancingViewZCompareZero
-		&& A.InstancingViewZConstant == B.InstancingViewZConstant;
+		&& A.InstanceDitherParameters.InstancingTranslatedWorldViewOriginOne == B.InstanceDitherParameters.InstancingTranslatedWorldViewOriginOne
+		&& A.InstanceDitherParameters.InstancingTranslatedWorldViewOriginZero == B.InstanceDitherParameters.InstancingTranslatedWorldViewOriginZero
+		&& A.InstanceDitherParameters.InstancingViewZCompareOne == B.InstanceDitherParameters.InstancingViewZCompareOne
+		&& A.InstanceDitherParameters.InstancingViewZCompareZero == B.InstanceDitherParameters.InstancingViewZCompareZero
+		&& A.InstanceDitherParameters.InstancingViewZConstant == B.InstanceDitherParameters.InstancingViewZConstant;
 }
 
 // For deduplicating FInstancedStaticMeshVFLooseUniformShaderParameters UBs
@@ -1242,10 +1236,12 @@ public:
 
 static TGlobalResource<FInstancedStaticMeshVFUniformsCache> GInstancedStaticMeshVFUniformsCache;
 
-FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneProxy::CreateLooseUniformBuffer(const FSceneView* View, const FInstancingUserData* InstancingUserData, uint32 InstancedLODRange, uint32 InstancedLODIndex, EUniformBufferUsage UniformBufferUsage) const
+FLocalVertexFactoryInstanceDitherParameters FInstancedStaticMeshSceneProxy::GetInstanceDitherParameters(const FSceneView* View, uint32 InstancedLODRange, uint32 InstancedLODIndex) const
 {
-	FInstancedStaticMeshVFLooseUniformShaderParameters LooseParameters;
+	FLocalVertexFactoryInstanceDitherParameters Result = MakeNullLocalVertexFactoryInstanceDitherParameters();
 
+	// InstancedLODRange is only set for HierarchicalInstancedStaticMeshes
+	if (InstancedLODRange)
 	{
 		FVector4f InstancingViewZCompareZero(MIN_flt, MIN_flt, MAX_flt, 1.0f);
 		FVector4f InstancingViewZCompareOne(MIN_flt, MIN_flt, MAX_flt, 0.0f);
@@ -1254,142 +1250,131 @@ FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneP
 		FVector4f InstancingTranslatedWorldViewOriginOne(ForceInit);
 		InstancingTranslatedWorldViewOriginOne.W = 1.0f;
 
-		// InstancedLODRange is only set for HierarchicalInstancedStaticMeshes
-		if (InstancingUserData && InstancedLODRange)
-		{
-			check(View);
-			int32 FirstLOD = InstancingUserData->MinLOD;
+		check(View);
+		int32 FirstLOD = UserData_AllInstances.MinLOD;
 
-			int32 DebugMin = FMath::Min(CVarMinLOD.GetValueOnRenderThread(), InstancingUserData->MeshRenderData->LODResources.Num() - 1);
-			if (DebugMin >= 0)
+		int32 DebugMin = FMath::Min(CVarMinLOD.GetValueOnRenderThread(), UserData_AllInstances.MeshRenderData->LODResources.Num() - 1);
+		if (DebugMin >= 0)
+		{
+			FirstLOD = FMath::Max(FirstLOD, DebugMin);
+		}
+
+		FBoxSphereBounds ScaledBounds = UserData_AllInstances.MeshRenderData->Bounds.TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, UserData_AllInstances.AverageInstancesScale));
+		float SphereRadius = ScaledBounds.SphereRadius;
+		float MinSize = View->ViewMatrices.IsPerspectiveProjection() ? CVarFoliageMinimumScreenSize.GetValueOnRenderThread() : 0.0f;
+		float LODScale = UserData_AllInstances.LODDistanceScale;
+		float LODRandom = CVarRandomLODRange.GetValueOnRenderThread();
+		float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
+
+		if (InstancedLODIndex)
+		{
+			InstancingViewZConstant.X = -1.0f;
+		}
+		else
+		{
+			// this is the first LOD, so we don't have a fade-in region
+			InstancingViewZConstant.X = 0.0f;
+		}
+		InstancingViewZConstant.Y = 0.0f;
+		InstancingViewZConstant.Z = 1.0f;
+
+		// now we subtract off the lower segments, since they will be incorporated 
+		InstancingViewZConstant.Y -= InstancingViewZConstant.X;
+		InstancingViewZConstant.Z -= InstancingViewZConstant.X + InstancingViewZConstant.Y;
+		//not using W InstancingViewZConstant.W -= InstancingViewZConstant.X + InstancingViewZConstant.Y + InstancingViewZConstant.Z;
+
+		for (int32 SampleIndex = 0; SampleIndex < 2; SampleIndex++)
+		{
+			FVector4f& InstancingViewZCompare(SampleIndex ? InstancingViewZCompareOne : InstancingViewZCompareZero);
+
+			float FinalCull = MAX_flt;
+			if (MinSize > 0.0)
 			{
-				FirstLOD = FMath::Max(FirstLOD, DebugMin);
+				FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+			}
+			if (UserData_AllInstances.EndCullDistance > 0.0f)
+			{
+				FinalCull = FMath::Min(FinalCull, UserData_AllInstances.EndCullDistance * MaxDrawDistanceScale);
 			}
 
-			FBoxSphereBounds ScaledBounds = InstancingUserData->MeshRenderData->Bounds.TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, InstancingUserData->AverageInstancesScale));
-			float SphereRadius = ScaledBounds.SphereRadius;
-			float MinSize = View->ViewMatrices.IsPerspectiveProjection() ? CVarFoliageMinimumScreenSize.GetValueOnRenderThread() : 0.0f;
-			float LODScale = InstancingUserData->LODDistanceScale;
-			float LODRandom = CVarRandomLODRange.GetValueOnRenderThread();
-			float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
-
-			if (InstancedLODIndex)
+			InstancingViewZCompare.Z = FinalCull;
+			if (int(InstancedLODIndex) < UserData_AllInstances.MeshRenderData->LODResources.Num() - 1)
 			{
-				InstancingViewZConstant.X = -1.0f;
+				float NextCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex + 1].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+				InstancingViewZCompare.Z = FMath::Min(NextCut, FinalCull);
+			}
+
+			InstancingViewZCompare.X = MIN_flt;
+			if (int(InstancedLODIndex) > FirstLOD)
+			{
+				float CurCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+				if (CurCut < FinalCull)
+				{
+					InstancingViewZCompare.Y = CurCut;
+				}
+				else
+				{
+					// this LOD is completely removed by one of the other two factors
+					InstancingViewZCompare.Y = MIN_flt;
+					InstancingViewZCompare.Z = MIN_flt;
+				}
 			}
 			else
 			{
 				// this is the first LOD, so we don't have a fade-in region
-				InstancingViewZConstant.X = 0.0f;
+				InstancingViewZCompare.Y = MIN_flt;
 			}
-			InstancingViewZConstant.Y = 0.0f;
-			InstancingViewZConstant.Z = 1.0f;
-
-			// now we subtract off the lower segments, since they will be incorporated 
-			InstancingViewZConstant.Y -= InstancingViewZConstant.X;
-			InstancingViewZConstant.Z -= InstancingViewZConstant.X + InstancingViewZConstant.Y;
-			//not using W InstancingViewZConstant.W -= InstancingViewZConstant.X + InstancingViewZConstant.Y + InstancingViewZConstant.Z;
-
-			for (int32 SampleIndex = 0; SampleIndex < 2; SampleIndex++)
-			{
-				FVector4f& InstancingViewZCompare(SampleIndex ? InstancingViewZCompareOne : InstancingViewZCompareZero);
-
-				float FinalCull = MAX_flt;
-				if (MinSize > 0.0)
-				{
-					FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
-				}
-				if (InstancingUserData->EndCullDistance > 0.0f)
-				{
-					FinalCull = FMath::Min(FinalCull, InstancingUserData->EndCullDistance * MaxDrawDistanceScale);
-				}
-
-				InstancingViewZCompare.Z = FinalCull;
-				if (int(InstancedLODIndex) < InstancingUserData->MeshRenderData->LODResources.Num() - 1)
-				{
-					float NextCut = ComputeBoundsDrawDistance(InstancingUserData->MeshRenderData->ScreenSize[InstancedLODIndex + 1].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
-					InstancingViewZCompare.Z = FMath::Min(NextCut, FinalCull);
-				}
-
-				InstancingViewZCompare.X = MIN_flt;
-				if (int(InstancedLODIndex) > FirstLOD)
-				{
-					float CurCut = ComputeBoundsDrawDistance(InstancingUserData->MeshRenderData->ScreenSize[InstancedLODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
-					if (CurCut < FinalCull)
-					{
-						InstancingViewZCompare.Y = CurCut;
-					}
-					else
-					{
-						// this LOD is completely removed by one of the other two factors
-						InstancingViewZCompare.Y = MIN_flt;
-						InstancingViewZCompare.Z = MIN_flt;
-					}
-				}
-				else
-				{
-					// this is the first LOD, so we don't have a fade-in region
-					InstancingViewZCompare.Y = MIN_flt;
-				}
-			}
-
-			const FVector PreViewTranslation = View->ViewMatrices.GetPreViewTranslation();
-			InstancingTranslatedWorldViewOriginZero = (FVector3f)(View->GetTemporalLODOrigin(0) + PreViewTranslation); // LWC_TODO: precision loss
-			InstancingTranslatedWorldViewOriginOne = (FVector3f)(View->GetTemporalLODOrigin(1) + PreViewTranslation); // LWC_TODO: precision loss
-
-			float Alpha = View->GetTemporalLODTransition();
-			InstancingTranslatedWorldViewOriginZero.W = 1.0f - Alpha;
-			InstancingTranslatedWorldViewOriginOne.W = Alpha;
-
-			InstancingViewZCompareZero.W = LODRandom;
 		}
 
-		LooseParameters.InstancingViewZCompareZero = InstancingViewZCompareZero;
-		LooseParameters.InstancingViewZCompareOne = InstancingViewZCompareOne;
-		LooseParameters.InstancingViewZConstant = InstancingViewZConstant;
-		LooseParameters.InstancingTranslatedWorldViewOriginZero = InstancingTranslatedWorldViewOriginZero;
-		LooseParameters.InstancingTranslatedWorldViewOriginOne = InstancingTranslatedWorldViewOriginOne;
+		const FVector PreViewTranslation = View->ViewMatrices.GetPreViewTranslation();
+		InstancingTranslatedWorldViewOriginZero = (FVector3f)(View->GetTemporalLODOrigin(0) + PreViewTranslation); // LWC_TODO: precision loss
+		InstancingTranslatedWorldViewOriginOne = (FVector3f)(View->GetTemporalLODOrigin(1) + PreViewTranslation); // LWC_TODO: precision loss
+
+		float Alpha = View->GetTemporalLODTransition();
+		InstancingTranslatedWorldViewOriginZero.W = 1.0f - Alpha;
+		InstancingTranslatedWorldViewOriginOne.W = Alpha;
+
+		InstancingViewZCompareZero.W = LODRandom;
+
+		Result.InstancingViewZCompareZero = InstancingViewZCompareZero;
+		Result.InstancingViewZCompareOne = InstancingViewZCompareOne;
+		Result.InstancingViewZCompareOne.W = 1.0f;
+		Result.InstancingViewZConstant = InstancingViewZConstant;
+		Result.InstancingTranslatedWorldViewOriginZero = InstancingTranslatedWorldViewOriginZero;
+		Result.InstancingTranslatedWorldViewOriginOne = InstancingTranslatedWorldViewOriginOne;
 	}
 
+	return Result;
+}
+
+FVector2f FInstancedStaticMeshSceneProxy::CalcInstancingFadeOutParams() const
+{
+	const float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
+	const float StartDistance = UserData_AllInstances.StartCullDistance * MaxDrawDistanceScale;
+	const float EndDistance = UserData_AllInstances.EndCullDistance * MaxDrawDistanceScale;
+
+	FVector2f Result = FVector2f(StartDistance, 0.f);
+	if (EndDistance > 0.0f)
 	{
-		FVector4f InstancingFadeOutParams(MAX_flt, 0.f, 1.f, 1.f);
-		if (InstancingUserData)
+		if (EndDistance > StartDistance)
 		{
-			const float MaxDrawDistanceScale = GetCachedScalabilityCVars().ViewDistanceScale;
-			const float StartDistance = InstancingUserData->StartCullDistance * MaxDrawDistanceScale;
-			const float EndDistance = InstancingUserData->EndCullDistance * MaxDrawDistanceScale;
-
-			InstancingFadeOutParams.X = StartDistance;
-			if (EndDistance > 0)
-			{
-				if (EndDistance > StartDistance)
-				{
-					InstancingFadeOutParams.Y = 1.f / (float)(EndDistance - StartDistance);
-				}
-				else
-				{
-					InstancingFadeOutParams.Y = 1.f;
-				}
-			}
-			else
-			{
-				InstancingFadeOutParams.Y = 0.f;
-			}
-			if (CVarCullAllInVertexShader.GetValueOnRenderThread() > 0)
-			{
-				InstancingFadeOutParams.Z = 0.0f;
-				InstancingFadeOutParams.W = 0.0f;
-			}
-			else
-			{
-				InstancingFadeOutParams.Z = InstancingUserData->bRenderSelected ? 1.f : 0.f;
-				InstancingFadeOutParams.W = InstancingUserData->bRenderUnselected ? 1.f : 0.f;
-			}
+			Result.Y = 1.f / (float)(EndDistance - StartDistance);
 		}
-
-		LooseParameters.InstancingFadeOutParams = InstancingFadeOutParams;
-
+		else
+		{
+			Result.Y = 1.f;
+		}
 	}
+	return Result;
+}
+
+FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneProxy::CreateLooseUniformBuffer(const FSceneView* View, uint32 InstancedLODRange, uint32 InstancedLODIndex, EUniformBufferUsage UniformBufferUsage) const
+{
+	FInstancedStaticMeshVFLooseUniformShaderParameters LooseParameters;
+
+	LooseParameters.InstanceDitherParameters = GetInstanceDitherParameters(View, InstancedLODRange, InstancedLODIndex);
+	const FVector2f InstancingFadeOutParams = CalcInstancingFadeOutParams();
+	LooseParameters.InstancingFadeOutParams = FVector4f(InstancingFadeOutParams.X, InstancingFadeOutParams.Y, 1.0f, 1.0f);
 
 	if (IsInRenderingThread())
 	{
@@ -1435,7 +1420,6 @@ FInstancedStaticMeshSceneProxy::FInstancedStaticMeshSceneProxy(UInstancedStaticM
 FInstancedStaticMeshSceneProxy::FInstancedStaticMeshSceneProxy(const FInstancedStaticMeshSceneProxyDesc& InProxyDesc, ERHIFeatureLevel::Type InFeatureLevel)
 	:	FStaticMeshSceneProxy(InProxyDesc, true)
 	,	StaticMesh(InProxyDesc.GetStaticMesh())
-	,	InstancedRenderData(&InProxyDesc, InFeatureLevel)
 #if WITH_EDITOR
 	,	bHasSelectedInstances(false)
 #endif
@@ -1449,7 +1433,10 @@ FInstancedStaticMeshSceneProxy::FInstancedStaticMeshSceneProxy(const FInstancedS
 #if WITH_EDITOR
 	bHasSelectedInstances = InProxyDesc.bHasSelectedInstances;
 #endif
-
+	if (DoesPlatformUseInstancedStaticMeshVertexFactory(GetScene().GetShaderPlatform()))
+	{
+		InstancedRenderData = MakeUnique<FInstancedStaticMeshRenderData>(&InProxyDesc, InFeatureLevel);
+	}
 	SetupProxy(InProxyDesc);
 }
 
@@ -1528,8 +1515,6 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 	UserData_AllInstances.LODDistanceScale = 1.0f;
 	UserData_AllInstances.InstancingOffset = InProxyDesc.GetStaticMesh()->GetBoundingBox().GetCenter();
 	UserData_AllInstances.MinLOD = ClampedMinLOD;
-	UserData_AllInstances.bRenderSelected = true;
-	UserData_AllInstances.bRenderUnselected = true;
 	UserData_AllInstances.RenderData = nullptr;
 
 	// Only used by HISM, and thus set in the descendant ctor
@@ -1556,14 +1541,25 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 
 bool FInstancedStaticMeshSceneProxy::CanSetupInstancedMeshBatch(int32 LODIndex) const
 {
-	// TODO: If this fires somehow our LODLooseUniformBuffers created in CreateRenderThreadResources is empty, a full dmp should be investigated
-	check(LODLooseUniformBuffers.Num() == InstancedRenderData.VertexFactories.Num());
-	return LODLooseUniformBuffers.Contains(LODIndex) && LODIndex < InstancedRenderData.VertexFactories.Num();
+	if (InstancedRenderData)
+	{
+		// TODO: If this fires somehow our LODLooseUniformBuffers created in CreateRenderThreadResources is empty, a full dmp should be investigated
+		check(LODLooseUniformBuffers.Num() == GetNumRenderDataVertexFactories());
+		return LODLooseUniformBuffers.Contains(LODIndex) && LODIndex < GetNumRenderDataVertexFactories();
+	}
+	return LODIndex < GetNumRenderDataVertexFactories();
 }
 
 bool FInstancedStaticMeshSceneProxy::CanSetupRayTracingInstancedMeshBatch(int32 LODIndex) const
 {
-	return LODIndex < InstancedRenderData.RayTracingProxyVertexFactories.Num();
+	if (InstancedRenderData)
+	{
+		return LODIndex < InstancedRenderData->RayTracingProxyVertexFactories.Num();
+	}
+	else
+	{
+		return LODIndex < RenderData->RayTracingProxy->LODVertexFactories->Num();
+	}
 }
 
 void FInstancedStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
@@ -1571,22 +1567,26 @@ void FInstancedStaticMeshSceneProxy::CreateRenderThreadResources(FRHICommandList
 	check(InstanceDataSceneProxy);
 	FStaticMeshSceneProxy::CreateRenderThreadResources(RHICmdList);
 
-	InstancedRenderData.BindBuffersToVertexFactories(RHICmdList, InstanceDataSceneProxy->GetLegacyInstanceBuffer());
-	
-	for (int32 i = 0; i < LODs.Num(); ++i)
+	if (InstancedRenderData)
 	{
-		FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(nullptr, &UserData_AllInstances, 0, i, EUniformBufferUsage::UniformBuffer_MultiFrame);
-		LODLooseUniformBuffers.Add(i, LooseUniformBuffer);
-	}
-	
+		InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, InstanceDataSceneProxy->GetLegacyInstanceBuffer());
+		for (int32 i = 0; i < LODs.Num(); ++i)
+		{
+			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(nullptr, 0, i, EUniformBufferUsage::UniformBuffer_MultiFrame);
+			LODLooseUniformBuffers.Add(i, LooseUniformBuffer);
+		}
+	}	
 	// currently we setup loose uniform buffer for ray tracing based on InstancedLODIndex = 0
 	// since currently non of the uniforms depend on the LOD index when InstancedLODRange = 0
-	RayTracingLooseUniformBuffer = CreateLooseUniformBuffer(nullptr, &UserData_AllInstances, /*InstancedLODRange*/ 0, /*InstancedLODIndex*/ 0, EUniformBufferUsage::UniformBuffer_MultiFrame);
+	RayTracingLooseUniformBuffer = CreateLooseUniformBuffer(nullptr, /*InstancedLODRange*/ 0, /*InstancedLODIndex*/ 0, EUniformBufferUsage::UniformBuffer_MultiFrame);
 }
 
 void FInstancedStaticMeshSceneProxy::DestroyRenderThreadResources()
 {
-	InstancedRenderData.ReleaseResources(&GetScene(), StaticMesh);
+	if (InstancedRenderData)
+	{
+		InstancedRenderData->ReleaseResources(&GetScene(), StaticMesh);
+	}
 	FStaticMeshSceneProxy::DestroyRenderThreadResources();
 
 #if RHI_RAYTRACING
@@ -1596,25 +1596,29 @@ void FInstancedStaticMeshSceneProxy::DestroyRenderThreadResources()
 
 void FInstancedStaticMeshSceneProxy::UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds)
 {
-	if (FStaticMeshInstanceBuffer *LegacyInstanceBuffer = InstanceDataSceneProxy->GetLegacyInstanceBuffer())
+	if (InstancedRenderData)
 	{
-		InstancedRenderData.BindBuffersToVertexFactories(RHICmdList, LegacyInstanceBuffer);
+		if (FStaticMeshInstanceBuffer *LegacyInstanceBuffer = InstanceDataSceneProxy->GetLegacyInstanceBuffer())
+		{
+			InstancedRenderData->BindBuffersToVertexFactories(RHICmdList, LegacyInstanceBuffer);
+		}
 	}
-
 	return FPrimitiveSceneProxy::UpdateInstances_RenderThread(RHICmdList, InBounds, InLocalBounds);
 }
 
 void FInstancedStaticMeshSceneProxy::SetupInstancedMeshBatch(int32 LODIndex, int32 BatchIndex, FMeshBatch& OutMeshBatch) const
 {
-	OutMeshBatch.VertexFactory = &InstancedRenderData.VertexFactories[LODIndex];
-
 	FMeshBatchElement& BatchElement0 = OutMeshBatch.Elements[0];
+	if (InstancedRenderData)
+	{
+		OutMeshBatch.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
+		BatchElement0.LooseParametersUniformBuffer = LODLooseUniformBuffers[LODIndex];
+	}
 	BatchElement0.UserData = (void*)&UserData_AllInstances;
 	BatchElement0.bUserDataIsColorVertexBuffer = false;
 	BatchElement0.InstancedLODIndex = LODIndex;
 	BatchElement0.UserIndex = 0;
 	BatchElement0.PrimitiveUniformBuffer = GetUniformBuffer();
-	BatchElement0.LooseParametersUniformBuffer = LODLooseUniformBuffers[LODIndex];
 	BatchElement0.bForceInstanceCulling = true; // force ISM through Generic path even for a single instance cases
 	
 	if (OutMeshBatch.MaterialRenderProxy)
@@ -1636,8 +1640,10 @@ void FInstancedStaticMeshSceneProxy::SetupInstancedMeshBatch(int32 LODIndex, int
 
 void FInstancedStaticMeshSceneProxy::SetupRayTracingInstancedMeshBatch(int32 LODIndex, int32 BatchIndex, FMeshBatch& OutMeshBatch) const
 {
-	OutMeshBatch.VertexFactory = &InstancedRenderData.RayTracingProxyVertexFactories[LODIndex];
-
+	if (InstancedRenderData)
+	{
+		OutMeshBatch.VertexFactory = &InstancedRenderData->RayTracingProxyVertexFactories[LODIndex];
+	}
 	FMeshBatchElement& BatchElement0 = OutMeshBatch.Elements[0];
 	BatchElement0.UserData = (void*)&UserData_AllInstances;
 	BatchElement0.bUserDataIsColorVertexBuffer = false;
@@ -1750,6 +1756,16 @@ bool FInstancedStaticMeshSceneProxy::GetInstanceDrawDistanceMinMax(FVector2f& Ou
 	}
 }
 
+bool FInstancedStaticMeshSceneProxy::GetInstancingFadeOutParams(FVector2f& OutInstancingFadeOutParams) const
+{
+	if (UserData_AllInstances.StartCullDistance > 0)
+	{
+		OutInstancingFadeOutParams = CalcInstancingFadeOutParams();;
+		return true;
+	}
+	return false;
+}
+
 float FInstancedStaticMeshSceneProxy::GetLodScreenSizeScale() const
 {
 	return InstanceLODDistanceScale > 0.f ? 1.f / InstanceLODDistanceScale : 1.f;
@@ -1786,6 +1802,18 @@ void FInstancedStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(
 
 	GetScene().UpdateCachedRayTracingState(this);
 #endif // RHI_RAYTRACING
+}
+
+int32 FInstancedStaticMeshSceneProxy::GetNumRenderDataVertexFactories() const
+{
+	if (InstancedRenderData)
+	{
+		return InstancedRenderData->VertexFactories.Num();
+	}
+	else
+	{
+		return RenderData->LODVertexFactories.Num();
+	}
 }
 
 #if RHI_RAYTRACING
@@ -1878,7 +1906,15 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	TArray<FMeshBatch> RayTracingMeshBatches;
 
 	{
-		int32 SectionCount = (*InstancedRenderData.RayTracingProxyLODs)[LODIndex].Sections->Num();
+		int32 SectionCount = 0;
+		if (InstancedRenderData)
+		{
+			SectionCount = (*InstancedRenderData->RayTracingProxyLODs)[LODIndex].Sections->Num();
+		}
+		else
+		{
+			SectionCount = RenderData->RayTracingProxy->LODs[LODIndex].Sections->Num();
+		}
 
 		for (int32 SectionIdx = 0; SectionIdx < SectionCount; ++SectionIdx)
 		{
@@ -1898,13 +1934,15 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 
 			if (bResult)
 			{
-				if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+				if (InstancedRenderData)
 				{
-					check(MeshBatch.VertexFactory == &InstancedRenderData.VertexFactories[LODIndex]);
+					auto VF = RenderData->RayTracingProxy->bUsingRenderingLODs ? &InstancedRenderData->VertexFactories[LODIndex] : &InstancedRenderData->RayTracingProxyVertexFactories[LODIndex];
+					check(MeshBatch.VertexFactory == VF);
 				}
 				else
 				{
-					check(MeshBatch.VertexFactory == &InstancedRenderData.RayTracingProxyVertexFactories[LODIndex]);
+					auto VF = RenderData->RayTracingProxy->bUsingRenderingLODs ? &RenderData->LODVertexFactories[LODIndex].VertexFactory : &(*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory;
+					check(MeshBatch.VertexFactory == VF);
 				}
 
 				MeshBatch.ReverseCulling = bReverseCulling;
@@ -2100,7 +2138,10 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		FMatrix InstanceToWorld = InstanceSceneDataBuffers->GetInstanceToWorld(InstanceIndex);
 		const uint32 DynamicInstanceIdx = InstanceIndex % SimulatedInstances;
 
-		if (bDynamicRayTracingGeometry && InstancedRenderData.RayTracingProxyVertexFactories[LODIndex].GetType()->SupportsRayTracingDynamicGeometry())
+		const bool bSupportsRayTracingDynamicGeometry = InstancedRenderData 
+			? InstancedRenderData->RayTracingProxyVertexFactories[LODIndex].GetType()->SupportsRayTracingDynamicGeometry()
+			: (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry();
+		if (bDynamicRayTracingGeometry && bSupportsRayTracingDynamicGeometry)
 		{
 			FRayTracingInstance* DynamicInstance = nullptr;
 
@@ -2177,7 +2218,6 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		}
 	}
 }
-
 
 void FInstancedStaticMeshSceneProxy::SetupRayTracingDynamicInstances(FRHICommandListBase& RHICmdList, int32 NumDynamicInstances, int32 LODIndex)
 {
@@ -2263,15 +2303,17 @@ void FInstancedStaticMeshSceneProxy::SetInstanceCullDistance_RenderThread(float 
 	UserData_AllInstances.StartCullDistance = StartCullDistance;
 	UserData_AllInstances.EndCullDistance = EndCullDistance;
 
-	for (int32 i = 0; i < LODs.Num(); ++i)
+	if (InstancedRenderData)
 	{
-		FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(nullptr, &UserData_AllInstances, 0, i, EUniformBufferUsage::UniformBuffer_MultiFrame);
-		LODLooseUniformBuffers.Add(i, LooseUniformBuffer);
+		for (int32 i = 0; i < LODs.Num(); ++i)
+		{
+			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(nullptr, 0, i, EUniformBufferUsage::UniformBuffer_MultiFrame);
+			LODLooseUniformBuffers.Add(i, LooseUniformBuffer);
+		}
 	}
-
 	// currently we setup loose uniform buffer for ray tracing based on InstancedLODIndex = 0
 	// since currently non of the uniforms depend on the LOD index when InstancedLODRange = 0
-	RayTracingLooseUniformBuffer = CreateLooseUniformBuffer(nullptr, &UserData_AllInstances, /*InstancedLODRange*/ 0, /*InstancedLODIndex*/ 0, EUniformBufferUsage::UniformBuffer_MultiFrame);
+	RayTracingLooseUniformBuffer = CreateLooseUniformBuffer(nullptr, /*InstancedLODRange*/ 0, /*InstancedLODIndex*/ 0, EUniformBufferUsage::UniformBuffer_MultiFrame);
 }
 
 void FInstancedStaticMeshSceneProxy::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const

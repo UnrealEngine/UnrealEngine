@@ -52,17 +52,7 @@
 	#define VF_USE_PRIMITIVE_SCENE_DATA 0
 #endif
 
-#ifndef USE_DITHERED_LOD_TRANSITION
-	#if USE_INSTANCING || USE_INSTANCE_CULLING
-		#ifdef USE_DITHERED_LOD_TRANSITION_FOR_INSTANCED
-			#define USE_DITHERED_LOD_TRANSITION USE_DITHERED_LOD_TRANSITION_FOR_INSTANCED
-		#endif	
-	#else
-		#ifdef USE_DITHERED_LOD_TRANSITION_FROM_MATERIAL
-			#define USE_DITHERED_LOD_TRANSITION USE_DITHERED_LOD_TRANSITION_FROM_MATERIAL
-		#endif
-	#endif
-#endif
+#define USE_DITHERED_LOD_TRANSITION USE_DITHERED_LOD_TRANSITION_FROM_MATERIAL
 
 #define INVALID_INSTANCE_PAYLOAD_OFFSET (0xFFFFFFFFu)
 
@@ -133,6 +123,7 @@ struct FPrimitiveSceneData
 	uint        MaterialCacheDescriptor;
 	float4		CustomPrimitiveData[NUM_CUSTOM_PRIMITIVE_DATA]; // TODO: Move to associated array to shrink primitive data and pack cachelines more effectively
 	float		AnimationMinScreenSize;
+	float2		InstancingFadeOutParams;
 };
 
 float3 UnpackColorRGB24(float PackedColorFloat)
@@ -210,8 +201,9 @@ FPrimitiveSceneData GetPrimitiveDataFromUniformBuffer()
 	PrimitiveData.PixelProgrammableDistanceSquared	= Primitive.PixelProgrammableDistanceSquared;
 	PrimitiveData.MaterialDisplacementFadeOutSize	= Primitive.MaterialDisplacementFadeOutSize;
 	PrimitiveData.MeshPaintTextureDescriptor		= Primitive.MeshPaintTextureDescriptor;
-	PrimitiveData.MaterialCacheDescriptor            = Primitive.MaterialCacheDescriptor;
+	PrimitiveData.MaterialCacheDescriptor			= Primitive.MaterialCacheDescriptor;
 	PrimitiveData.AnimationMinScreenSize			= Primitive.AnimationMinScreenSize;
+	PrimitiveData.InstancingFadeOutParams			= Primitive.InstancingFadeOutParams;
 	
 	UNROLL
 	for (uint DataIndex = 0; DataIndex < NUM_CUSTOM_PRIMITIVE_DATA; ++DataIndex)
@@ -478,8 +470,9 @@ FPrimitiveSceneData GetPrimitiveData(uint PrimitiveId)
 	PrimitiveData.MeshPaintTextureDescriptor			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 33).xy);
 	PrimitiveData.NaniteAssemblyTransformOffset			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 33).z);
 	PrimitiveData.NaniteAssemblyTransformCount			= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 33).w);
-	PrimitiveData.MaterialCacheDescriptor                = asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 34).x);
+	PrimitiveData.MaterialCacheDescriptor				= asuint(LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 34).x);
 	PrimitiveData.AnimationMinScreenSize				= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 34).y;
+	PrimitiveData.InstancingFadeOutParams				= LoadPrimitivePrimitiveSceneDataElement(PrimitiveIndex, 34).zw;
 	// NOTE: Please make sure GetPrimitiveDataFromUniformBuffer() gets updated as well when adding new members here
 
 	// TODO: Move to associated array (and editor data) to shrink primitive data and better pack cachelines

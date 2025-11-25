@@ -501,6 +501,8 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 }
 
 #if USE_INSTANCING
+#define VF_IMPLEMENTED_GET_INSTANCE_HIT_PROXY_ID
+
 float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates) { return 0; }
 #endif
 

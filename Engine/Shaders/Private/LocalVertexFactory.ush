@@ -315,13 +315,13 @@ struct FVertexFactoryIntermediates
 
 #if USE_INSTANCE_CULLING
 	float4 HitProxyId;
-	float IsSelected;
 #endif
 
 	float IsVisible;
-
-#if USE_INSTANCING || USE_INSTANCE_CULLING
+#if USE_INSTANCING
 	float4 InstanceLightMapAndShadowMapUVBias;
+#endif
+#if USE_INSTANCING || USE_INSTANCE_CULLING
 	// x = per-instance fade out amount, y = hide/show flag, z dither fade cutoff, w - CustomData index
 	float4 PerInstanceParams;
 #endif
@@ -493,24 +493,6 @@ float3 GetInstanceOrigin(FVertexFactoryIntermediates Intermediates)
 
 #endif	// USE_INSTANCING
 
-#if USE_INSTANCE_CULLING
-
-float2 GetInstanceShadowMapBias(FVertexFactoryIntermediates Intermediates)
-{
-	// GPUCULL_TODO: This data is not yet pushed to GPU-Scene for non-nanite instances.
-	//return GetInstanceData(Intermediates).InstanceLightMapAndShadowMapUVBias.zw;
-	return Intermediates.InstanceLightMapAndShadowMapUVBias.zw;
-}
-
-float2 GetInstanceLightMapBias(FVertexFactoryIntermediates Intermediates)
-{
-	// GPUCULL_TODO: This data is not yet pushed to GPU-Scene for non-nanite instances.
-	//return GetInstanceData(Intermediates).InstanceLightMapAndShadowMapUVBias.xy;
-	return Intermediates.InstanceLightMapAndShadowMapUVBias.xy;
-}
-
-#endif	// USE_INSTANCE_CULLING
-
 /** Converts from vertex factory specific interpolants to a FMaterialPixelParameters, which is used by material inputs. */
 FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVSToPS Interpolants, float4 SvPosition)
 {
@@ -564,22 +546,43 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 #endif	// LIGHTMAP_UV_ACCESS
 
 	Result.TwoSidedSign = 1;
-	Result.PrimitiveId = GetPrimitiveId(Interpolants);
 
-#if USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA
+#if VF_USE_PRIMITIVE_SCENE_DATA
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	Result.PrimitiveId = InstanceData.PrimitiveId;
+
+#if USES_PER_INSTANCE_CUSTOM_DATA
+	Result.CustomDataOffset = InstanceData.CustomDataOffset;
+	Result.CustomDataCount  = InstanceData.CustomDataCount;
+#endif
+	Result.PerInstanceRandom = InstanceData.RandomID;
+#else
+	Result.PrimitiveId = 0;
+#endif
+
+#if LOCAL_VF_INTERPOLATE_CUSTOM_DATA_OFFSET
 	Result.CustomDataOffset = Interpolants.CustomDataOffset;
 	Result.CustomDataCount  = Interpolants.CustomDataCount;
 #endif
 
-#if NEEDS_PER_INSTANCE_RANDOM_PS
+#if LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM
 	Result.PerInstanceRandom = Interpolants.PerInstanceRandom;
 #endif
 
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS
 #if HAS_INSTANCE_LOCAL_TO_WORLD_PS
 	Result.InstanceLocalToWorld = GetInstanceLocalToWorld(Interpolants);
 #endif
 #if HAS_INSTANCE_WORLD_TO_LOCAL_PS
 	Result.InstanceWorldToLocal = GetInstanceWorldToLocal(Interpolants);
+#endif
+#else
+#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
+	Result.InstanceLocalToWorld = InstanceData.LocalToWorld;
+#endif
+#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
+	Result.InstanceWorldToLocal = InstanceData.WorldToLocal;
+#endif
 #endif
 
 #if NEEDS_PARTICLE_LOCAL_TO_WORLD || NEEDS_PARTICLE_WORLD_TO_LOCAL
@@ -905,40 +908,42 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	Intermediates.PrimitiveLocalInstanceIndex = Intermediates.Common.SceneData.InstanceId - PrimitiveData.InstanceSceneDataOffset;
 
 #if USE_INSTANCE_CULLING
-	Intermediates.InstanceLightMapAndShadowMapUVBias = InstanceData.LightMapAndShadowMapUVBias;
 
 #if USE_EDITOR_SHADERS
-	Intermediates.IsSelected = InstanceData.EditorData.bIsSelected ? 1.0f : 0.0f;
 	Intermediates.HitProxyId = float4(InstanceData.EditorData.HitProxyId, 0.0f);
 #else // !USE_EDITOR_SHADERS
-	Intermediates.IsSelected = 0.0f;
 	Intermediates.HitProxyId = float4(0.0f, 0.0f, 0.0f, 0.0f);
 #endif // USE_EDITOR_SHADERS
-
+	
+	Intermediates.PerInstanceParams = float4(1.0f, Intermediates.IsVisible, 0.0f, 0.0f);
 #if NEEDS_PER_INSTANCE_PARAMS
 	{
-		// This repackaging is stupid-seeming but these params are propably packed off to some interpolator or something
-		
+		float3 InstanceTranslatedLocation = TransformLocalToTranslatedWorld(InstanceData.LocalBoundsCenter, InstanceData.LocalToWorld).xyz;
+#if USES_PER_INSTANCE_FADE_AMOUNT
+#if IS_INSTANCED_STATIC_MESH_VF
 		// PerInstanceParams.x: per-instance fade out amount
-		float3 InstanceTranslatedLocation = TransformLocalToTranslatedWorld(GetInstanceData(Intermediates).LocalBoundsCenter, GetInstanceData(Intermediates).LocalToWorld).xyz;
 		Intermediates.PerInstanceParams.x = 1.0 - saturate((length(InstanceTranslatedLocation) - InstancedVFLooseParameters.InstancingFadeOutParams.x) * InstancedVFLooseParameters.InstancingFadeOutParams.y);
-		
-		// InstancingFadeOutParams.z,w are RenderSelected and RenderDeselected respectively.
-
-		// PerInstanceParams.y = hide / show flag, 
-		Intermediates.IsVisible = lerp(InstancedVFLooseParameters.InstancingFadeOutParams.w, InstancedVFLooseParameters.InstancingFadeOutParams.z, Intermediates.IsSelected);
-		Intermediates.PerInstanceParams.y = Intermediates.IsVisible;
-
-		// PerInstanceParams.z dither fade cutoff
+#else
+		Intermediates.PerInstanceParams.x = 1.0 - saturate((length(InstanceTranslatedLocation) - PrimitiveData.InstancingFadeOutParams.x) * PrimitiveData.InstancingFadeOutParams.y);
+#endif
+#endif
 	#if USE_DITHERED_LOD_TRANSITION
-		float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID; 
-		float ViewZZero = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.xyz) + RandomLOD;
-		float ViewZOne = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.xyz) + RandomLOD;
-		Intermediates.PerInstanceParams.z =
-			dot(float3(ViewZZero.xxx > InstancedVFLooseParameters.InstancingViewZCompareZero.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.w +
-			dot(float3(ViewZOne.xxx > InstancedVFLooseParameters.InstancingViewZCompareOne.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.w;
-		Intermediates.PerInstanceParams.y *= abs(Intermediates.PerInstanceParams.z) < .999;
-		Intermediates.IsVisible = Intermediates.PerInstanceParams.y;
+
+#if !IS_INSTANCED_STATIC_MESH_VF
+		// Note: in the old path (with a separate VF) we fetch the parameters from InstancedVFLooseParameters, but that is not possible with the shared VF
+#define InstancedVFLooseParameters LocalVF
+#endif
+		if (InstancedVFLooseParameters.InstancingViewZCompareOne.w != 0.0f)
+		{
+			float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID; 
+			float ViewZZero = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.xyz) + RandomLOD;
+			float ViewZOne = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.xyz) + RandomLOD;
+			Intermediates.PerInstanceParams.z =
+				dot(float3(ViewZZero.xxx > InstancedVFLooseParameters.InstancingViewZCompareZero.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.w +
+				dot(float3(ViewZOne.xxx > InstancedVFLooseParameters.InstancingViewZCompareOne.xyz), InstancedVFLooseParameters.InstancingViewZConstant.xyz) * InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginOne.w;
+			Intermediates.PerInstanceParams.y *= abs(Intermediates.PerInstanceParams.z) < .999;
+			Intermediates.IsVisible = Intermediates.PerInstanceParams.y;
+		}
 	#else
 		Intermediates.PerInstanceParams.z = 0;
 	#endif
@@ -949,8 +954,6 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 			Intermediates.bEvaluateWorldPositionOffset = false;
 		}
 	}
-#else
-	Intermediates.PerInstanceParams = float4(0.f,Intermediates.IsVisible,0.f,0.f);
 #endif // NEEDS_PER_INSTANCE_PARAMS
 
 #endif // USE_INSTANCE_CULLING
@@ -981,10 +984,8 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	#if	NEEDS_PER_INSTANCE_PARAMS	
 		// x = per-instance fade out factor, y = zero or one depending of if it is shown at all, z is dither cutoff 
 		// PerInstanceParams.y stores a hide/show flag for this instance
-		float SelectedValue = GetInstanceSelected(Intermediates);
 		Intermediates.PerInstanceParams.x = 1.0 - saturate((InstanceViewDistance - InstancedVFLooseParameters.InstancingFadeOutParams.x) * InstancedVFLooseParameters.InstancingFadeOutParams.y);
 		// InstancingFadeOutParams.z,w are RenderSelected and RenderDeselected respectively.
-		Intermediates.PerInstanceParams.y = InstancedVFLooseParameters.InstancingFadeOutParams.z * SelectedValue + InstancedVFLooseParameters.InstancingFadeOutParams.w * (1-SelectedValue);
 		#if USE_DITHERED_LOD_TRANSITION
 			float RandomLOD = InstancedVFLooseParameters.InstancingViewZCompareZero.w * InstanceData.RandomID;
 			float ViewZZero = length(InstanceTranslatedLocation - InstancedVFLooseParameters.InstancingTranslatedWorldViewOriginZero.xyz) + RandomLOD;
@@ -1130,11 +1131,15 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(Intermediates);
 
+	const bool bHasPerInstanceCoordinateScaleBias = (InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_LIGHTSHADOW_UV_BIAS);
+
 	uint LightmapDataIndex = PrimitiveData.LightmapDataIndex + LocalVF.LODLightmapDataIndex;
 	uint LightmapUVIndex = PrimitiveData.LightmapUVIndex;
 	float4 LightMapCoordinateScaleBias = VF_GPUSCENE_GET_LIGHTMAP_UV_SCALE_BIAS(Input, LightmapDataIndex);
-
-	#if USE_INSTANCING || USE_INSTANCE_CULLING
+	#if USE_INSTANCE_CULLING
+		const float2 InstanceLightMapScaleBias = CondMask(bHasPerInstanceCoordinateScaleBias, InstanceData.LightMapAndShadowMapUVBias.xy, LightMapCoordinateScaleBias.zw);
+		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + InstanceLightMapScaleBias;
+	#elif USE_INSTANCING
 		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + GetInstanceLightMapBias(Intermediates);
 	#else
 		LightMapCoordinate = LightMapCoordinateInput * LightMapCoordinateScaleBias.xy + LightMapCoordinateScaleBias.zw;
@@ -1142,7 +1147,10 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#if STATICLIGHTING_TEXTUREMASK
 		float4 ShadowMapCoordinateScaleBias = VF_GPUSCENE_GET_SHADOWMAP_UV_SCALE_BIAS(Input, LightmapDataIndex);
 
-		#if USE_INSTANCING || USE_INSTANCE_CULLING
+		#if USE_INSTANCE_CULLING
+			const float2 InstanceShadowMapScaleBias = CondMask(bHasPerInstanceCoordinateScaleBias, InstanceData.LightMapAndShadowMapUVBias.zw, ShadowMapCoordinateScaleBias.zw);
+			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + InstanceShadowMapScaleBias;
+		#elif USE_INSTANCING
 			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + GetInstanceShadowMapBias(Intermediates);
 		#else
 			ShadowMapCoordinate = LightMapCoordinateInput * ShadowMapCoordinateScaleBias.xy + ShadowMapCoordinateScaleBias.zw;
@@ -1160,12 +1168,12 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	Interpolants.PerInstanceParams = Intermediates.PerInstanceParams;
 #endif
 
-#if USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA
+#if LOCAL_VF_INTERPOLATE_CUSTOM_DATA_OFFSET
 	Interpolants.CustomDataOffset = InstanceData.CustomDataOffset;
 	Interpolants.CustomDataCount  = InstanceData.CustomDataCount;
 #endif
 
-#if NEEDS_PER_INSTANCE_RANDOM_PS
+#if LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM
 	#if USE_INSTANCING
 		Interpolants.PerInstanceRandom = GetInstanceRandom(Intermediates);
 	#else
@@ -1173,15 +1181,15 @@ FVertexFactoryInterpolantsVSToPS VertexFactoryGetInterpolantsVSToPS(FVertexFacto
 	#endif
 #endif
 
-	SetPrimitiveId(Interpolants, Intermediates.Common.SceneData.PrimitiveId);
-
+	SetSceneData(Interpolants, Intermediates.Common.SceneData);
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS
 #if HAS_INSTANCE_LOCAL_TO_WORLD_PS
 	SetInstanceLocalToWorld(Interpolants, VertexParameters.InstanceLocalToWorld);
 #endif
 #if HAS_INSTANCE_WORLD_TO_LOCAL_PS
 	SetInstanceWorldToLocal(Interpolants, VertexParameters.InstanceWorldToLocal);
 #endif
-
+#endif
 	return Interpolants;
 }
 
@@ -1308,27 +1316,30 @@ float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexF
 		FVertexFactoryRayTracingInterpolants O = (FVertexFactoryRayTracingInterpolants)0;
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-		O.InterpolantsVSToPS.PrimitiveId = a.InterpolantsVSToPS.PrimitiveId;
-    #if NEEDS_LIGHTMAP_COORDINATE
-        O.InterpolantsVSToPS.LightmapDataIndex = a.InterpolantsVSToPS.LightmapDataIndex;
-    #endif
+		O.InterpolantsVSToPS.InstanceId = a.InterpolantsVSToPS.InstanceId;
 #endif	
 
-#if USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA
+#if LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX
+		O.InterpolantsVSToPS.LightmapDataIndex = a.InterpolantsVSToPS.LightmapDataIndex;
+#endif
+
+#if LOCAL_VF_INTERPOLATE_CUSTOM_DATA_OFFSET
 		O.InterpolantsVSToPS.CustomDataOffset = a.InterpolantsVSToPS.CustomDataOffset;
 		O.InterpolantsVSToPS.CustomDataCount  = a.InterpolantsVSToPS.CustomDataCount;
 #endif
 
-#if NEEDS_PER_INSTANCE_RANDOM_PS
+#if LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM
 		O.InterpolantsVSToPS.PerInstanceRandom = a.InterpolantsVSToPS.PerInstanceRandom;
 #endif
 
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS
 #if HAS_INSTANCE_LOCAL_TO_WORLD_PS
 		O.InterpolantsVSToPS.InstanceLocalToWorld = a.InterpolantsVSToPS.InstanceLocalToWorld;
 #endif
 
 #if HAS_INSTANCE_WORLD_TO_LOCAL_PS
 		O.InterpolantsVSToPS.InstanceWorldToLocal = a.InterpolantsVSToPS.InstanceWorldToLocal;
+#endif
 #endif
 
 
@@ -1361,24 +1372,6 @@ float4 VertexFactoryGetPreviousWorldPosition(FVertexFactoryInput Input, FVertexF
 		return O;
 	}
 #endif // #if NEEDS_VERTEX_FACTORY_INTERPOLATION
-
-#if USE_INSTANCE_CULLING
-float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
-{
-	return Intermediates.HitProxyId;
-}
-#endif
-
-#if USE_INSTANCING
-float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
-{
-		float R = Intermediates.Common.InstanceInput.Transform1.w - 256.0 * GetInstanceSelected(Intermediates);
-		float G = Intermediates.Common.InstanceInput.Transform2.w;
-		float B = Intermediates.Common.InstanceInput.Transform3.w;
-
-	return float4(R/255.0, G/255.0, B/255.0, 0);
-}
-#endif	// USE_INSTANCING
 
 float4 VertexFactoryGetTranslatedPrimitiveVolumeBounds(FVertexFactoryInterpolantsVSToPS Interpolants)
 {

@@ -69,6 +69,17 @@ void FLocalVertexFactoryShaderParametersBase::Bind(const FShaderParameterMap& Pa
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters, "LocalVF");
 
+FLocalVertexFactoryInstanceDitherParameters MakeNullLocalVertexFactoryInstanceDitherParameters()
+{
+	FLocalVertexFactoryInstanceDitherParameters InstanceDitherParameters;
+	InstanceDitherParameters.InstancingViewZCompareZero = 				FVector4f(MIN_flt, MIN_flt, MAX_flt, 1.0f);
+	InstanceDitherParameters.InstancingViewZCompareOne = 				FVector4f(MIN_flt, MIN_flt, MAX_flt, 0.0f);
+	InstanceDitherParameters.InstancingViewZConstant = 					FVector4f(ForceInit);
+	InstanceDitherParameters.InstancingTranslatedWorldViewOriginZero =	FVector4f(ForceInit);
+	InstanceDitherParameters.InstancingTranslatedWorldViewOriginOne = 	FVector4f(0.0f, 0.0f, 0.0f, 1.0f);
+	return InstanceDitherParameters;
+}
+
 void GetLocalVFUniformShaderParameters(
 	FLocalVertexFactoryUniformShaderParameters& UniformParameters,
 	const FLocalVertexFactory* LocalVertexFactory, 
@@ -121,6 +132,7 @@ void GetLocalVFUniformShaderParameters(
 	UniformParameters.VertexFetch_Parameters = {ColorIndexMask, NumTexCoords, LightMapCoordinateIndex, EffectiveBaseVertexIndex};
 	UniformParameters.PreSkinBaseVertexIndex = EffectivePreSkinBaseVertexIndex;
 	UniformParameters.bIsGPUSkinPassThrough = LocalVertexFactory->IsGPUSkinPassThrough() ? 1 : 0;
+	UniformParameters.InstanceDitherParameters = MakeNullLocalVertexFactoryInstanceDitherParameters();
 }
 
 TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> CreateLocalVFUniformBuffer(
@@ -128,12 +140,18 @@ TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> CreateLocalVFUnifo
 	uint32 LODLightmapDataIndex, 
 	FColorVertexBuffer* OverrideColorVertexBuffer, 
 	int32 BaseVertexIndex,
-	int32 PreSkinBaseVertexIndex
+	int32 PreSkinBaseVertexIndex,
+	const FLocalVertexFactoryInstanceDitherParameters* OptionalInstanceDitherParameters,
+	EUniformBufferUsage UniformBufferUsage 
 	)
 {
 	FLocalVertexFactoryUniformShaderParameters UniformParameters;
 	GetLocalVFUniformShaderParameters(UniformParameters, LocalVertexFactory, LODLightmapDataIndex, OverrideColorVertexBuffer, BaseVertexIndex, PreSkinBaseVertexIndex);
-	return TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_MultiFrame);
+	if (OptionalInstanceDitherParameters)
+	{
+		UniformParameters.InstanceDitherParameters = *OptionalInstanceDitherParameters;
+	}
+	return TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBufferUsage);
 }
 
 void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
@@ -269,6 +287,22 @@ FLocalVertexFactory::FLocalVertexFactory(ERHIFeatureLevel::Type InFeatureLevel, 
 
 FLocalVertexFactory::~FLocalVertexFactory() = default;
 
+static bool GUseInstancedStaticMeshVertexFactory = false;
+FAutoConsoleVariableRef CVarUseInstancedStaticMeshVertexFactory(
+	TEXT("r.InstancedStaticMeshes.UseInstancedStaticMeshVertexFactory"),
+	GUseInstancedStaticMeshVertexFactory,
+	TEXT("If enabled (default is off), all platforms use a separate vertex factory for the instanced static meshes which increases the number of shader permutations significantly.\n")
+	TEXT("  When disabled some platforms - notably those without full GPU scene - will still enable the separate ISM VF."),
+	ECVF_ReadOnly);
+
+bool DoesPlatformUseInstancedStaticMeshVertexFactory(const FStaticShaderPlatform ShaderPlatform)
+{
+	const bool bPlatformSupportsFullGPUScene = UseGPUScene(ShaderPlatform) && !PlatformGPUSceneUsesUniformBufferView(ShaderPlatform);
+	// If the platform doesn't support full GPU-Scene it must use the separate ISM VF
+	return GUseInstancedStaticMeshVertexFactory
+		|| !bPlatformSupportsFullGPUScene;
+}
+
 /**
  * Should we cache the material's shadertype on this platform with this vertex factory? 
  */
@@ -305,6 +339,13 @@ void FLocalVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShade
 
 	const bool bVFSupportsPrimtiveSceneData = Parameters.VertexFactoryType->SupportsPrimitiveIdStream() && UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), bVFSupportsPrimtiveSceneData);
+
+	if (!DoesPlatformUseInstancedStaticMeshVertexFactory(Parameters.Platform))
+	{
+		OutEnvironment.SetDefine(TEXT("USE_INSTANCE_CULLING"), TEXT("1"));
+		// Note: is defaulted off, but set explicitly here anyway for clarity
+		OutEnvironment.SetDefine(TEXT("IS_INSTANCED_STATIC_MESH_VF"), TEXT("0"));
+	}
 
 	// When combining ray tracing and WPO, leave the mesh in local space for consistency with how shading normals are calculated.
 	// See UE-139634 for the case that lead to this.

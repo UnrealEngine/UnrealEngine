@@ -1226,9 +1226,11 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 	SCOPE_CYCLE_COUNTER(STAT_FoliageBatchTime);
 	int64 TotalTriangles = 0;
 
-	int32 OnlyLOD = FMath::Min<int32>(CVarOnlyLOD.GetValueOnRenderThread(),InstancedRenderData.VertexFactories.Num() - 1);
+	const int32 NumVertexFactories = GetNumRenderDataVertexFactories();
+
+	int32 OnlyLOD = FMath::Min<int32>(CVarOnlyLOD.GetValueOnRenderThread(), NumVertexFactories - 1);
 	int32 FirstLOD = FMath::Max((OnlyLOD < 0) ? 0 : OnlyLOD, static_cast<int32>(this->GetCurrentFirstLODIdx_Internal()));
-	int32 LastLODPlusOne = (OnlyLOD < 0) ? InstancedRenderData.VertexFactories.Num() : (OnlyLOD+1);
+	int32 LastLODPlusOne = (OnlyLOD < 0) ? NumVertexFactories : (OnlyLOD+1);
 
 	const bool bUseGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), GetScene().GetFeatureLevel());
 
@@ -1249,7 +1251,11 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 		const int32 TotalNumSections = LODModel.Sections.Num();
 
 		{
-			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer = CreateLooseUniformBuffer(View, ElementParams.PassUserData, InstancedLODRange, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+			FInstancedStaticMeshVFLooseUniformShaderParametersRef LooseUniformBuffer;
+			if (InstancedRenderData)
+			{
+				LooseUniformBuffer = CreateLooseUniformBuffer(View, InstancedLODRange, LODIndex, EUniformBufferUsage::UniformBuffer_SingleFrame);
+			}
 
 			for (int32 SectionIndex = 0; SectionIndex < TotalNumSections; SectionIndex++)
 			{
@@ -1276,9 +1282,19 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 					MeshBatch.bUseSelectionOutline = ElementParams.bBatchRenderSelection;
 					MeshBatch.bUseWireframeSelectionColoring = ElementParams.bBatchRenderSelection;
 					MeshBatch.bUseAsOccluder = ShouldUseAsOccluder();
-					MeshBatch.VertexFactory = &InstancedRenderData.VertexFactories[LODIndex];
-
 					FMeshBatchElement& MeshBatchElement = MeshBatch.Elements[0];
+					if (InstancedRenderData)
+					{
+						MeshBatch.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
+					}
+					// For dither LOD to work we need to override the VF UB with per-view dynamic data
+					else if (bDitherLODEnabled)
+					{
+						const FLocalVertexFactory* VF = static_cast<const FLocalVertexFactory*>(MeshBatch.VertexFactory);
+						FLocalVertexFactoryInstanceDitherParameters InstanceDitherParameters = GetInstanceDitherParameters(View, InstancedLODRange, LODIndex);
+						MeshBatchElement.VertexFactoryUserData = CreateLocalVFUniformBuffer(VF, VF->GetLightMapCoordinateIndex(), nullptr, 0, 0, &InstanceDitherParameters, EUniformBufferUsage::UniformBuffer_SingleFrame);
+					}
+
 					MeshBatchElement.UserData = ElementParams.PassUserData;
 					MeshBatchElement.bUserDataIsColorVertexBuffer = false;
 					MeshBatchElement.MaxScreenSize = 1.0;
@@ -1299,7 +1315,7 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 							if (ElementParams.FinalCullDistance > 9.9E8)
 							{
 								UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %s %s"),
-									LODIndex, InstancedRenderData.VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
+									LODIndex, NumVertexFactories, SectionIndex, TotalNumSections, RunArray.Num() / 2,
 									TotalInstances, Tris, (int)MeshBatch.CastShadow, ElementParams.ShadowFrustum,
 									*StaticMesh->GetPathName(),
 									*MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1307,7 +1323,7 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 							else
 							{
 								UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %s %s"),
-									LODIndex, InstancedRenderData.VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
+									LODIndex, NumVertexFactories, SectionIndex, TotalNumSections, RunArray.Num() / 2,
 									TotalInstances, Tris, (int)MeshBatch.CastShadow, ElementParams.FinalCullDistance, ElementParams.ShadowFrustum,
 									*StaticMesh->GetPathName(),
 									*MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1346,8 +1362,9 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						}
 					}
 				}
-				else
+				else if (ensure(InstancedRenderData))
 				{
+					ensure(DoesPlatformUseInstancedStaticMeshVertexFactory(GetScene().GetShaderPlatform()));
 					int32 NumBatches = 1;
 					int32 CurrentRun = 0;
 					int32 CurrentInstance = 0;
@@ -1374,7 +1391,7 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 						}
 						checkSlow(MeshElement.GetNumPrimitives() > 0);
 
-						MeshElement.VertexFactory = &InstancedRenderData.VertexFactories[LODIndex];
+						MeshElement.VertexFactory = &InstancedRenderData->VertexFactories[LODIndex];
 						FMeshBatchElement& BatchElement0 = MeshElement.Elements[0];
 
 						BatchElement0.UserData = ElementParams.PassUserData;
@@ -1401,7 +1418,7 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 								if (ElementParams.FinalCullDistance > 9.9E8)
 								{
 									UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:-NONE!!-   shadow:%1d     %s %s"),
-										LODIndex, InstancedRenderData.VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
+										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
 										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.ShadowFrustum,
 										*StaticMesh->GetPathName(),
 										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1409,7 +1426,7 @@ void FHierarchicalStaticMeshSceneProxy::FillDynamicMeshElements(const FSceneView
 								else
 								{
 									UE_LOG(LogStaticMesh, Display, TEXT("lod:%1d/%1d   section:%1d/%1d   runs:%4d   inst:%8d   tris:%9lld   cast shadow:%1d   cull:%8.0f   shadow:%1d     %s %s"),
-										LODIndex, InstancedRenderData.VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
+										LODIndex, InstancedRenderData->VertexFactories.Num(), SectionIndex, TotalNumSections, RunArray.Num() / 2,
 										RemainingInstances, Tris, (int)MeshElement.CastShadow, ElementParams.FinalCullDistance, ElementParams.ShadowFrustum,
 										*StaticMesh->GetPathName(),
 										*MeshElement.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ElementParams.FeatureLevel).GetFriendlyName());
@@ -1526,7 +1543,7 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 			ElementParams.bIsWireframe = ViewFamily.EngineShowFlags.Wireframe;
 			ElementParams.bUseHoveredMaterial = IsHovered();
 			ElementParams.bUseInstanceRuns = (CVarFoliageUseInstanceRuns.GetValueOnRenderThread() > 0);
-			ElementParams.FeatureLevel = InstancedRenderData.FeatureLevel;
+			ElementParams.FeatureLevel = GetScene().GetFeatureLevel();
 			ElementParams.ViewIndex = ViewIndex;
 			ElementParams.View = View;
 

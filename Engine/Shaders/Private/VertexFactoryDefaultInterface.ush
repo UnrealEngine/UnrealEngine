@@ -66,3 +66,17 @@ uint VertexFactoryGetInstanceIdLoadIndex(FPositionAndNormalOnlyVertexFactoryInpu
 #endif // POSITION_ONLY
 
 #endif // VF_IMPLEMENTED_GET_VIEW_INDEX
+
+#ifndef VF_IMPLEMENTED_GET_INSTANCE_HIT_PROXY_ID
+#define VF_IMPLEMENTED_GET_INSTANCE_HIT_PROXY_ID
+
+float4 VertexFactoryGetInstanceHitProxyId(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+{
+#if USE_EDITOR_SHADERS
+	return float4(GetSceneDataIntermediates(Intermediates).InstanceData.EditorData.HitProxyId, 0.0f);
+#else
+	return float4(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
+}
+
+#endif // VF_IMPLEMENTED_GET_INSTANCE_HIT_PROXY_ID

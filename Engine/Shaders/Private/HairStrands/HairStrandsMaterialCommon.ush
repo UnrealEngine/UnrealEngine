@@ -155,7 +155,7 @@ FEvaluateOutput Evaluate(
 		Interpolants.TangentToWorld2 = normalize(Interpolants.TangentToWorld2);
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-		Interpolants.PrimitiveId	 = PrimitiveId;
+		Interpolants.InstanceId	 = GetPrimitiveData(PrimitiveId).InstanceSceneDataOffset;
 #endif // VF_USE_PRIMITIVE_SCENE_DATA
 		Interpolants.HairControlPointId = HairControlPointId0;
 		Interpolants.HairPrimitiveUV = float2(SegmentU, SegmentV);

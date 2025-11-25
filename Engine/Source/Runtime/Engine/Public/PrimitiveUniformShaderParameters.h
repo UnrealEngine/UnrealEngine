@@ -62,6 +62,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FPrimitiveUniformShaderParameters,ENGINE_AP
 	SHADER_PARAMETER(float,			PixelProgrammableDistanceSquared)
 	SHADER_PARAMETER(float,			MaterialDisplacementFadeOutSize)
 	SHADER_PARAMETER(float,			AnimationMinScreenSize)
+	SHADER_PARAMETER(FVector2f,		InstancingFadeOutParams)
 	SHADER_PARAMETER(FUintVector2,	MeshPaintTextureDescriptor)
 	SHADER_PARAMETER(uint32,        MaterialCacheDescriptor)
 	SHADER_PARAMETER(uint32,		NaniteRayTracingDataOffset)

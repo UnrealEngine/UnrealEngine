@@ -48,11 +48,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVertexFactoryUniformSha
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FInstancedStaticMeshVFLooseUniformShaderParameters, ENGINE_API)
-	SHADER_PARAMETER(FVector4f, InstancingViewZCompareZero)
-	SHADER_PARAMETER(FVector4f, InstancingViewZCompareOne)
-	SHADER_PARAMETER(FVector4f, InstancingViewZConstant)
-	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginZero)
-	SHADER_PARAMETER(FVector4f, InstancingTranslatedWorldViewOriginOne)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLocalVertexFactoryInstanceDitherParameters, InstanceDitherParameters)
 	SHADER_PARAMETER(FVector4f, InstancingFadeOutParams)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -230,8 +226,6 @@ struct FInstancingUserData
 
 	int32 MinLOD;
 
-	bool bRenderSelected;
-	bool bRenderUnselected;
 	FVector AverageInstancesScale;
 	FVector InstancingOffset;
 };
@@ -515,6 +509,7 @@ public:
 	ENGINE_API virtual HHitProxy* CreateHitProxies(UPrimitiveComponent* Component,TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
 
 	ENGINE_API virtual bool GetInstanceDrawDistanceMinMax(FVector2f& OutDistanceMinMax) const override;
+	ENGINE_API virtual bool GetInstancingFadeOutParams(FVector2f& OutInstancingFadeOutParams) const override;
 
 	ENGINE_API virtual float GetLodScreenSizeScale() const override;
 	ENGINE_API virtual float GetGpuLodInstanceRadius() const override;
@@ -527,13 +522,18 @@ public:
 	ENGINE_API virtual void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const override;
 
 protected:
-	ENGINE_API FInstancedStaticMeshVFLooseUniformShaderParametersRef CreateLooseUniformBuffer(const FSceneView* View, const FInstancingUserData* InstancingUserData, uint32 InstancedLODRange, uint32 InstancedLODIndex, EUniformBufferUsage UniformBufferUsage) const;
+	ENGINE_API FLocalVertexFactoryInstanceDitherParameters GetInstanceDitherParameters(const FSceneView* View, uint32 InstancedLODRange, uint32 InstancedLODIndex) const;
+	ENGINE_API FVector2f CalcInstancingFadeOutParams() const;
+	ENGINE_API FInstancedStaticMeshVFLooseUniformShaderParametersRef CreateLooseUniformBuffer(const FSceneView* View, uint32 InstancedLODRange, uint32 InstancedLODIndex, EUniformBufferUsage UniformBufferUsage) const;
 
 	/** Cache of the StaticMesh asset, needed to release SpeedTree resources*/
 	UStaticMesh* StaticMesh;
 
 	/** Per component render data */
-	FInstancedStaticMeshRenderData InstancedRenderData;
+	TUniquePtr<FInstancedStaticMeshRenderData> InstancedRenderData;
+
+	/** Helper function to get the number of VFs in the render data */
+	int32 GetNumRenderDataVertexFactories() const;
 
 #if WITH_EDITOR
 	/* If we we have any selected instances */

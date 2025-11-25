@@ -4,7 +4,17 @@
 	LocalVertexFactoryCommon.usf: Local vertex factory common functionality
 =============================================================================*/
 
+#ifndef IS_INSTANCED_STATIC_MESH_VF
+	#define IS_INSTANCED_STATIC_MESH_VF 0
+#endif
+
 #define NEEDS_PER_INSTANCE_PARAMS ((USE_INSTANCING || USE_INSTANCE_CULLING) && (USES_PER_INSTANCE_FADE_AMOUNT || USES_SPEEDTREE || USE_DITHERED_LOD_TRANSITION || (!VF_USE_PRIMITIVE_SCENE_DATA && USES_PER_INSTANCE_CUSTOM_DATA)))
+
+// Preserve behavior with separate ISM VF (primarily for mobile GPU-Scene platforms)
+#define LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS (IS_INSTANCED_STATIC_MESH_VF || !(VF_USE_PRIMITIVE_SCENE_DATA))
+#define LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM (IS_INSTANCED_STATIC_MESH_VF && NEEDS_PER_INSTANCE_RANDOM_PS)
+#define LOCAL_VF_INTERPOLATE_CUSTOM_DATA_OFFSET  (IS_INSTANCED_STATIC_MESH_VF && USES_PER_INSTANCE_CUSTOM_DATA && VF_USE_PRIMITIVE_SCENE_DATA)
+#define LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX (NEEDS_LIGHTMAP_COORDINATE && VF_USE_PRIMITIVE_SCENE_DATA)
 
 struct FVertexFactoryInterpolantsVSToPS
 {
@@ -30,16 +40,18 @@ struct FVertexFactoryInterpolantsVSToPS
 #endif
 
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	nointerpolation uint PrimitiveId : PRIMITIVE_ID;
-	#if NEEDS_LIGHTMAP_COORDINATE
-		nointerpolation uint LightmapDataIndex : LIGHTMAP_ID;
-	#endif
-	#if USES_PER_INSTANCE_CUSTOM_DATA
-		nointerpolation uint CustomDataOffset : CUSTOM_DATA_OFFSET;
-		nointerpolation uint CustomDataCount : CUSTOM_DATA_COUNT;
-	#endif
+	nointerpolation uint InstanceId : INSTANCE_ID;
 #endif
-#if NEEDS_PER_INSTANCE_RANDOM_PS
+
+#if LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX
+	nointerpolation uint LightmapDataIndex : LIGHTMAP_ID;
+#endif
+
+#if LOCAL_VF_INTERPOLATE_CUSTOM_DATA_OFFSET
+	nointerpolation uint CustomDataOffset : CUSTOM_DATA_OFFSET;
+	nointerpolation uint CustomDataCount : CUSTOM_DATA_COUNT;
+#endif
+#if LOCAL_VF_INTERPOLATE_PER_INSTANCE_RANDOM
 	nointerpolation float PerInstanceRandom : PER_INSTANCE_RANDOM;
 #endif
 
@@ -55,11 +67,13 @@ struct FVertexFactoryInterpolantsVSToPS
 	nointerpolation float HairPrimitiveGroupIndex	: HAIR_PRIMITIVE_GROUPINDEX;
 #endif
 
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS
 #if HAS_INSTANCE_LOCAL_TO_WORLD_PS
 	nointerpolation float3x4 InstanceLocalToWorld : INSTANCE_LOCAL_TO_WORLD;
 #endif
 #if HAS_INSTANCE_WORLD_TO_LOCAL_PS
 	nointerpolation float3x4 InstanceWorldToLocal : INSTANCE_WORLD_TO_LOCAL;
+#endif
 #endif
 };
 
@@ -106,7 +120,7 @@ void GetLightMapCoordinates(FVertexFactoryInterpolantsVSToPS Interpolants, out f
 	LightmapUV0 = Interpolants.LightMapCoordinate.xy * float2( 1, 0.5 );
 	LightmapUV1 = LightmapUV0 + float2( 0, 0.5 );
 
-#if VF_USE_PRIMITIVE_SCENE_DATA && NEEDS_LIGHTMAP_COORDINATE
+#if LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX
 	LightmapDataIndex = Interpolants.LightmapDataIndex;
 #else
 	LightmapDataIndex = 0;
@@ -115,7 +129,7 @@ void GetLightMapCoordinates(FVertexFactoryInterpolantsVSToPS Interpolants, out f
 
 void GetShadowMapCoordinate(FVertexFactoryInterpolantsVSToPS Interpolants, out float2 ShadowMapCoordinate, out uint LightmapDataIndex)
 {
-#if VF_USE_PRIMITIVE_SCENE_DATA && NEEDS_LIGHTMAP_COORDINATE
+#if LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX
 	LightmapDataIndex = Interpolants.LightmapDataIndex;
 #else
 	LightmapDataIndex = 0;
@@ -152,27 +166,38 @@ void SetTangents(inout FVertexFactoryInterpolantsVSToPS Interpolants, float3 InT
 uint GetPrimitiveId(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	return Interpolants.PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through InstanceId
+	return Interpolants.InstanceId;
+#else
+	FInstanceSceneData InstanceData = GetInstanceSceneData(Interpolants.InstanceId);
+	return InstanceData.PrimitiveId;
+#endif
 #else
 	return 0;
 #endif
 }
 
-void SetPrimitiveId(inout FVertexFactoryInterpolantsVSToPS Interpolants, uint PrimitiveId)
+void SetSceneData(inout FVertexFactoryInterpolantsVSToPS Interpolants, FSceneDataIntermediates SceneData)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
-	Interpolants.PrimitiveId = PrimitiveId;
+#if SHADER_USES_PRIMITIVE_UBO
+	// Note: SHADER_USES_PRIMITIVE_UBO pushes the DrawInstanceId through SceneData.PrimitiveId
+	Interpolants.InstanceId = SceneData.PrimitiveId;
+#else
+	Interpolants.InstanceId = SceneData.InstanceId;
+#endif
 #endif
 }
 
 void SetLightmapDataIndex(inout FVertexFactoryInterpolantsVSToPS Interpolants, uint LightmapDataIndex)
 {
-#if VF_USE_PRIMITIVE_SCENE_DATA && NEEDS_LIGHTMAP_COORDINATE
+#if LOCAL_VF_INTERPOLATE_LIGHTMAP_DATA_INDEX
 	Interpolants.LightmapDataIndex = LightmapDataIndex;
 #endif
 }
 
-#if HAS_INSTANCE_LOCAL_TO_WORLD_PS
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS && HAS_INSTANCE_LOCAL_TO_WORLD_PS
 void SetInstanceLocalToWorld(inout FVertexFactoryInterpolantsVSToPS Interpolants, FDFMatrix InstanceLocalToWorld)
 {
 	float4x4 InstanceLocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceLocalToWorld, ResolvedView.PrevPreViewTranslation);
@@ -189,7 +214,7 @@ FDFMatrix GetInstanceLocalToWorld(FVertexFactoryInterpolantsVSToPS Interpolants)
 }
 #endif
 
-#if HAS_INSTANCE_WORLD_TO_LOCAL_PS
+#if LOCAL_VF_INTERPOLATE_INSTANCE_TRANSFORMS && HAS_INSTANCE_WORLD_TO_LOCAL_PS
 
 void SetInstanceWorldToLocal(inout FVertexFactoryInterpolantsVSToPS Interpolants, FDFInverseMatrix InstanceWorldToLocal)
 {
