@@ -5,14 +5,20 @@
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void UE::D3D12Descriptors::CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorIndex DstIndex, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle)
+{
+	const D3D12_CPU_DESCRIPTOR_HANDLE DestCpuHandle = TargetHeap->GetCPUSlotHandle(DstIndex);
+	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
+
+	Device->GetDevice()->CopyDescriptorsSimple(1, DestCpuHandle, SrcCpuHandle, D3DHeapType);
+}
+
 void UE::D3D12Descriptors::CopyDescriptor(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FRHIDescriptorHandle DstHandle, D3D12_CPU_DESCRIPTOR_HANDLE SrcCpuHandle)
 {
 	if (DstHandle.IsValid())
 	{
-		const D3D12_CPU_DESCRIPTOR_HANDLE DestCpuHandle = TargetHeap->GetCPUSlotHandle(DstHandle.GetIndex());
-		const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(DstHandle.GetType());
-
-		Device->GetDevice()->CopyDescriptorsSimple(1, DestCpuHandle, SrcCpuHandle, D3DHeapType);
+		checkSlow(Translate(TargetHeap->GetType()) == Translate(DstHandle.GetType()));
+		CopyDescriptor(Device, TargetHeap, DstHandle.GetIndex(), SrcCpuHandle);
 	}
 }
 
@@ -34,13 +40,13 @@ void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12Descripto
 	);
 }
 
-void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FRHIDescriptorHandle> Handles)
+void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, FD3D12DescriptorHeap* SourceHeap, TConstArrayView<FD3D12DescriptorIndex> Indices)
 {
 	// Use regular CPU Profile without dynamic value - almost same overhead for string formatting as actual Copy
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("CopyDescriptors HeapToHeap Scattered");
-	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors HeapToHeap Scattered (%d)"), FColor::Turquoise, Handles.Num());
+	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors HeapToHeap Scattered (%d)"), FColor::Turquoise, Indices.Num());
 
-	const int32 NumDescriptors = Handles.Num();
+	const int32 NumDescriptors = Indices.Num();
 	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
 
 	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> DstDescriptors;
@@ -53,41 +59,8 @@ void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12Descripto
 
 	for (int32 Index = 0; Index < NumDescriptors; Index++)
 	{
-		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(Handles[Index].GetIndex());
-		SrcDescriptors[Index] = SourceHeap->GetCPUSlotHandle(Handles[Index].GetIndex());
-		CopyCounts[Index] = 1;
-	}
-
-	Device->GetDevice()->CopyDescriptors(
-		NumDescriptors, DstDescriptors.GetData(), CopyCounts.GetData(),
-		NumDescriptors, SrcDescriptors.GetData(), CopyCounts.GetData(),
-		D3DHeapType
-	);
-}
-
-void UE::D3D12Descriptors::CopyDescriptors(FD3D12Device* Device, FD3D12DescriptorHeap* TargetHeap, TConstArrayView<FRHIDescriptorHandle> DstHandles, TConstArrayView<FD3D12OfflineDescriptor> SrcOfflineDescriptors)
-{
-	// Use regular CPU Profile without dynamic value - almost same overhead for string formatting as actual Copy
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("CopyDescriptors Scattered");
-	//SCOPED_NAMED_EVENT_F(TEXT("CopyDescriptors Scattered (%d)"), FColor::Turquoise, DstHandles.Num());
-
-	check(DstHandles.Num() == SrcOfflineDescriptors.Num());
-
-	const int32 NumDescriptors = DstHandles.Num();
-	const D3D12_DESCRIPTOR_HEAP_TYPE D3DHeapType = Translate(TargetHeap->GetType());
-
-	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> DstDescriptors;
-	TArray<D3D12_CPU_DESCRIPTOR_HANDLE> SrcDescriptors;
-	TArray<UINT> CopyCounts;
-
-	DstDescriptors.SetNumUninitialized(NumDescriptors);
-	SrcDescriptors.SetNumUninitialized(NumDescriptors);
-	CopyCounts.SetNumUninitialized(NumDescriptors);
-
-	for (int32 Index = 0; Index < NumDescriptors; Index++)
-	{
-		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(DstHandles[Index].GetIndex());
-		SrcDescriptors[Index] = SrcOfflineDescriptors[Index];
+		DstDescriptors[Index] = TargetHeap->GetCPUSlotHandle(Indices[Index]);
+		SrcDescriptors[Index] = SourceHeap->GetCPUSlotHandle(Indices[Index]);
 		CopyCounts[Index] = 1;
 	}
 

@@ -78,7 +78,7 @@ void FD3D12BindlessSamplerManager::CleanupResources()
 	GpuHeap = nullptr;
 }
 
-void FD3D12BindlessSamplerManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState)
+void FD3D12BindlessSamplerManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState)
 {
 	check(DstHandle.GetType() == ERHIDescriptorType::Sampler);
 
@@ -415,7 +415,7 @@ void FD3D12BindlessResourceManager::GarbageCollect()
 				FGpuHeapData& GpuHeap = ActiveGpuHeaps[HeapIndex];
 				if (!GpuHeap.bInUse)
 				{
-					GpuHeap.UpdatedHandles.Empty();
+					GpuHeap.UpdatedIndices.Empty();
 					GpuHeap.LastUsedGarbageCollectCycle = GarbageCollectCycle;
 
 					PooledGpuHeaps.Add(GpuHeap);
@@ -483,7 +483,7 @@ void FD3D12BindlessResourceManager::Recycle(FD3D12DescriptorHeap* DescriptorHeap
 	}
 }
 
-void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (DstHandle.IsValid())
 	{
@@ -499,14 +499,14 @@ void FD3D12BindlessResourceManager::InitializeDescriptor(FRHIDescriptorHandle Ds
 		if (ActiveGpuHeapIndex >= 0 && !bCPUHeapResized)
 		{
 			UE::D3D12Descriptors::CopyDescriptor(GetParentDevice(), ActiveGpuHeaps[ActiveGpuHeapIndex].GpuHeap, DstHandle, OfflineCpuHandle);
-			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles.Add(DstHandle);
+			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices.Add(DstHandle.GetIndex());
 		}
 
 		INC_DWORD_STAT(STAT_D3D12BindlessResourceDescriptorsInitialized);
 	}
 }
 
-void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (DstHandle.IsValid())
 	{
@@ -533,7 +533,7 @@ void FD3D12BindlessResourceManager::UpdateDescriptor(FD3D12ContextArray const& C
 			}
 
 			bRequestNewActiveGpuHeap = true;
-			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles.Add(DstHandle);
+			ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices.Add(DstHandle.GetIndex());
 		}
 
 		INC_DWORD_STAT(STAT_D3D12BindlessResourceDescriptorsUpdated);
@@ -706,7 +706,7 @@ void FD3D12BindlessResourceManager::CheckRequestNewActiveGPUHeap()
 		{
 			if (GpuHeapIndex != ActiveGpuHeapIndex)
 			{
-				ActiveGpuHeaps[GpuHeapIndex].UpdatedHandles.Append(ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedHandles);
+				ActiveGpuHeaps[GpuHeapIndex].UpdatedIndices.Append(ActiveGpuHeaps[ActiveGpuHeapIndex].UpdatedIndices);
 			}
 		}
 
@@ -731,10 +731,10 @@ void FD3D12BindlessResourceManager::CheckRequestNewActiveGPUHeap()
 		//		 CitySample there is about 2 to 4 times duplication but still faster to copy all then deduplication
 
 		FGpuHeapData& GpuHeapData = ActiveGpuHeaps[NewActiveGpuHeapIndex];
-		INC_DWORD_STAT_BY(STAT_D3D12BindlessResourceGPUDescriptorsCopied, GpuHeapData.UpdatedHandles.Num());
+		INC_DWORD_STAT_BY(STAT_D3D12BindlessResourceGPUDescriptorsCopied, GpuHeapData.UpdatedIndices.Num());
 
-		UE::D3D12Descriptors::CopyDescriptors(GetParentDevice(), GpuHeapData.GpuHeap, CpuHeap, GpuHeapData.UpdatedHandles);
-		GpuHeapData.UpdatedHandles.Reset();
+		UE::D3D12Descriptors::CopyDescriptors(GetParentDevice(), GpuHeapData.GpuHeap, CpuHeap, GpuHeapData.UpdatedIndices);
+		GpuHeapData.UpdatedIndices.Reset();
 
 		// Mark in use by GPU again
 		GpuHeapData.bInUse = true;
@@ -820,7 +820,7 @@ void FD3D12BindlessDescriptorManager::DeferredFreeFromDestructor(FRHIDescriptorH
 	}
 }
 
-void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12SamplerState* SamplerState)
+void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12SamplerState* SamplerState)
 {
 	if (SamplerManager)
 	{
@@ -832,7 +832,7 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 	checkNoEntry();
 }
 
-void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (ResourceManager && ResourceManager->HandlesAllocation(DstHandle.GetType()))
 	{
@@ -844,7 +844,7 @@ void FD3D12BindlessDescriptorManager::InitializeDescriptor(FRHIDescriptorHandle 
 	checkNoEntry();
 }
 
-void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, FD3D12View* View)
+void FD3D12BindlessDescriptorManager::UpdateDescriptor(FD3D12ContextArray const& Contexts, FRHIDescriptorHandle DstHandle, const FD3D12View* View)
 {
 	if (ResourceManager)
 	{
