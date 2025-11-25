@@ -768,16 +768,17 @@ void UEngineReplicationBridge::SetNetDriver(UNetDriver* const InNetDriver)
 		
 		if (!RequiredChannelName.IsNone())
 		{
-			const bool bRequiredChannelIsConfigured = InNetDriver->ChannelDefinitions.FindByPredicate([RequiredChannelName](const FChannelDefinition& rhs)
+			const bool bRequiredChannelIsConfigured = InNetDriver->ChannelDefinitions.FindByPredicate(
+				[RequiredChannelName](const FChannelDefinition& rhs)
 				{
 					return rhs.ClassName == RequiredChannelName;
 				}) != nullptr;
 
 			checkf(bRequiredChannelIsConfigured, TEXT("ObjectReplication needs the netdriver channel %s to work. Add this channel to the netdriver channel definitions config"), *RequiredChannelName.ToString());
-
-			bAllowExecutePreReplication = InNetDriver->IsPreReplicationEnabled();
-			bAllowReplicationOfActorsWithAnyRole = InNetDriver->IsReplicationOfActorsWithAnyRoleEnabled();
 		}
+
+		bAllowExecutePreReplication = InNetDriver->IsPreReplicationEnabled();
+		bAllowReplicationOfActorsWithAnyRole = InNetDriver->IsReplicationOfActorsWithAnyRoleEnabled();
 	}
 }
 
