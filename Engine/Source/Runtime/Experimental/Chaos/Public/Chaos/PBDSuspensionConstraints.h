@@ -10,7 +10,6 @@
 #include "Chaos/Particle/ParticleUtilities.h"
 #include "Chaos/Utilities.h"
 
-//PRAGMA_DISABLE_OPTIMIZATION
 
 namespace Chaos
 {
@@ -39,6 +38,16 @@ namespace Chaos
 
 		CHAOS_API virtual FParticlePair GetConstrainedParticles() const override final;
 
+		FGeometryParticleHandle* GetVehicleParticle() const { return GetConstrainedParticles()[0]; }
+		FGeometryParticleHandle* GetGroundParticle() const { return GetConstrainedParticles()[1]; }
+
+		void SetGroundParticleChanged() { bGroundParticleChanged = true; }
+		void ClearGroundParticleChanged() { bGroundParticleChanged = false; }
+		bool HasGroundParticleChanged() const
+		{
+			return bGroundParticleChanged;
+		}
+
 		static const FConstraintHandleTypeID& StaticType()
 		{
 			static FConstraintHandleTypeID STypeID(TEXT("FSuspensionConstraintHandle"), &FIndexedConstraintHandle::StaticType());
@@ -47,6 +56,8 @@ namespace Chaos
 	protected:
 		using Base::ConstraintIndex;
 		using Base::ConcreteContainer;
+
+		bool bGroundParticleChanged = false;
 	};
 
 	class FPBDSuspensionConstraints : public TPBDIndexedConstraintContainer<FPBDSuspensionConstraints>
@@ -56,6 +67,7 @@ namespace Chaos
 		using FConstraintContainerHandle = FPBDSuspensionConstraintHandle;
 		using FConstraintHandleAllocator = TConstraintHandleAllocator<FPBDSuspensionConstraints>;
 		using FHandles = TArray<FConstraintContainerHandle*>;
+		using FConstraints = TArrayView<FPBDSuspensionConstraintHandle* const>;
 
 		FPBDSuspensionConstraints(const FPBDSuspensionSolverSettings& InSolverSettings = FPBDSuspensionSolverSettings())
 			: TPBDIndexedConstraintContainer<FPBDSuspensionConstraints>(FConstraintContainerHandle::StaticType())
@@ -100,6 +112,7 @@ namespace Chaos
 		 */
 		CHAOS_API void RemoveConstraint(int ConstraintIndex);
 
+		FConstraints GetConstraints() { return MakeArrayView(Handles); }
 
 		/*
 		* Disconnect the constraints from the attached input particles.
@@ -109,53 +122,14 @@ namespace Chaos
 		* The constraint is unuseable at this point and pending deletion.
 		*/
 
-		void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles)
-		{
-			for (FGeometryParticleHandle* RemovedParticle : RemovedParticles)
-			{
-				for (FConstraintHandle* ConstraintHandle : RemovedParticle->ParticleConstraints())
-				{
-					if (FPBDSuspensionConstraintHandle* SuspensionHandle = ConstraintHandle->As<FPBDSuspensionConstraintHandle>())
-					{
-						SuspensionHandle->SetEnabled(false); // constraint lifespan is managed by the proxy
-
-						int ConstraintIndex = SuspensionHandle->GetConstraintIndex();
-						if (ConstraintIndex != INDEX_NONE)
-						{
-							if (ConstrainedParticles[ConstraintIndex] == RemovedParticle)
-							{
-								ConstrainedParticles[ConstraintIndex] = nullptr;
-							}
-						}
-					}
-				}
-			}
-		}
+		void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles);
 
 		bool IsConstraintEnabled(int32 ConstraintIndex) const
 		{
 			return ConstraintEnabledStates[ConstraintIndex];
 		}
 
-		void SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled)
-		{
-			const FGenericParticleHandle Particle = FGenericParticleHandle(ConstrainedParticles[ConstraintIndex]);
-
-			if (bEnabled)
-			{
-				// only enable constraint if the particle is valid and not disabled
-				if (Particle->Handle() != nullptr && !Particle->Disabled())
-				{
-					ConstraintEnabledStates[ConstraintIndex] = true;
-				}
-			}
-			else
-			{
-				// desirable to allow disabling no matter what state the endpoint
-				ConstraintEnabledStates[ConstraintIndex] = false;
-			}
-
-		}
+		void SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled);
 
 		//
 		// Constraint API
@@ -179,6 +153,8 @@ namespace Chaos
 		{
 			ConstraintSettings[ConstraintIndex].Target = TargetPos;
 		}
+
+		void SetGroundParticle(int32 ConstraintIndex, Chaos::FGeometryParticleHandle* InGroundParticle);
 
 		const FPBDSuspensionResults& GetResults(int32 ConstraintIndex) const
 		{
@@ -209,7 +185,11 @@ namespace Chaos
 		 */
 		TVec2<TGeometryParticleHandle<FReal, 3>*> GetConstrainedParticles(int32 ConstraintIndex) const
 		{
-			return { ConstrainedParticles[ConstraintIndex], nullptr };
+			check(ConstraintIndex < ConstrainedParticles.Num());
+			check(ConstraintIndex < GroundParticles.Num());
+			check(ConstrainedParticles.Num() == GroundParticles.Num());
+
+			return { ConstrainedParticles[ConstraintIndex], GroundParticles[ConstraintIndex] };
 		}
 
 		/**
@@ -270,20 +250,18 @@ namespace Chaos
 		FPBDSuspensionSolverSettings SolverSettings;
 
 		TArray<FGeometryParticleHandle*> ConstrainedParticles;
+		TArray<FGeometryParticleHandle*> GroundParticles;
 		TArray<FVec3> SuspensionLocalOffset;
 		TArray<FPBDSuspensionSettings> ConstraintSettings;
 		TArray<FPBDSuspensionResults> ConstraintResults;
 		TArray<bool> ConstraintEnabledStates;
 
-		TArray<FSolverBody*> ConstraintSolverBodies;
+		TArray<FSolverBodyPtrPair> ConstraintSolverBodies;
 
 		FHandles Handles;
 		FConstraintHandleAllocator HandleAllocator;
 
 		TArray<Private::FPBDCollisionSolver> CollisionSolvers;
 		TArray<Private::FPBDCollisionSolverManifoldPoint> CollisionSolverManifoldPoints;
-		TArray<FSolverBody> StaticCollisionBodies;
 	};
 }
-
-//PRAGMA_ENABLE_OPTIMIZATION

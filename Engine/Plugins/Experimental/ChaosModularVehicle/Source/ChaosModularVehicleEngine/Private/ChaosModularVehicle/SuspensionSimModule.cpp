@@ -171,8 +171,9 @@ using namespace Chaos;
 					Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 					const FVector& CurrentTargetPosition = GetTargetPosition();
 					const FVector& CurrentImpactNormal = GetImpactNormal();
+					const IPhysicsProxyBase* GroundProxy = GetHitProxy();
 					const bool bCurrentWheelInContact = IsWheelInContact();
-					Solver->SetSuspensionTarget(Constraint, CurrentTargetPosition, CurrentImpactNormal, bCurrentWheelInContact);
+					Solver->SetSuspensionTarget(Constraint, CurrentTargetPosition, CurrentImpactNormal, bCurrentWheelInContact, GroundProxy);
 				}
 			}
 		}

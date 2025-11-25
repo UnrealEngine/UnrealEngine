@@ -65,13 +65,14 @@ namespace Chaos
 	{
 		int32 NewIndex = ConstrainedParticles.Num();
 		ConstrainedParticles.Add(Particle);
+		GroundParticles.Add(nullptr);
 		SuspensionLocalOffset.Add(InSuspensionLocalOffset);
 		ConstraintSettings.Add(InConstraintSettings);
 		ConstraintResults.AddDefaulted();
 		ConstraintEnabledStates.Add(true); // Note: assumes always enabled on creation
-		ConstraintSolverBodies.Add(nullptr);
-		StaticCollisionBodies.Add(FSolverBody::MakeInitialized());
+		ConstraintSolverBodies.Add({ nullptr, nullptr });
 		CollisionSolvers.Add(Private::FPBDCollisionSolver());
+		CollisionSolvers[CollisionSolvers.Num() - 1].MakeInitialized();
 		CollisionSolverManifoldPoints.Add(Private::FPBDCollisionSolverManifoldPoint());
 
 		Handles.Add(HandleAllocator.AllocHandle(this, NewIndex));
@@ -96,6 +97,7 @@ namespace Chaos
 
 		// Swap the last constraint into the gap to keep the array packed
 		ConstrainedParticles.RemoveAtSwap(ConstraintIndex);
+		GroundParticles.RemoveAtSwap(ConstraintIndex);
 		SuspensionLocalOffset.RemoveAtSwap(ConstraintIndex);
 		ConstraintSettings.RemoveAtSwap(ConstraintIndex);
 		ConstraintResults.RemoveAtSwap(ConstraintIndex);
@@ -103,7 +105,6 @@ namespace Chaos
 		ConstraintSolverBodies.RemoveAtSwap(ConstraintIndex);
 		CollisionSolvers.RemoveAtSwap(ConstraintIndex);
 		CollisionSolverManifoldPoints.RemoveAtSwap(ConstraintIndex);
-		StaticCollisionBodies.RemoveAtSwap(ConstraintIndex);
 
 		Handles.RemoveAtSwap(ConstraintIndex);
 
@@ -114,9 +115,91 @@ namespace Chaos
 		}
 	}
 
+	void FPBDSuspensionConstraints::DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>& RemovedParticles)
+	{
+		for (FGeometryParticleHandle* RemovedParticle : RemovedParticles)
+		{
+			for (FConstraintHandle* ConstraintHandle : RemovedParticle->ParticleConstraints())
+			{
+				if (FPBDSuspensionConstraintHandle* SuspensionHandle = ConstraintHandle->As<FPBDSuspensionConstraintHandle>())
+				{
+					SuspensionHandle->SetEnabled(false); // constraint lifespan is managed by the proxy
+
+					int ConstraintIndex = SuspensionHandle->GetConstraintIndex();
+					if (ConstraintIndex != INDEX_NONE)
+					{
+						if (ConstrainedParticles[ConstraintIndex] == RemovedParticle)
+						{
+							ConstrainedParticles[ConstraintIndex] = nullptr;
+							GroundParticles[ConstraintIndex] = nullptr;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	void FPBDSuspensionConstraints::SetConstraintEnabled(int32 ConstraintIndex, bool bEnabled)
+	{
+		if (ConstraintIndex < ConstrainedParticles.Num())
+		{
+			const FGenericParticleHandle Particle = FGenericParticleHandle(ConstrainedParticles[ConstraintIndex]);
+
+			if (bEnabled)
+			{
+				// only enable constraint if the particle is valid and not disabled
+				if (Particle->Handle() != nullptr && !Particle->Disabled())
+				{
+					ConstraintEnabledStates[ConstraintIndex] = true;
+				}
+			}
+			else
+			{
+				// desirable to allow disabling no matter what state the endpoint
+				ConstraintEnabledStates[ConstraintIndex] = false;
+			}
+		}
+	}
+
+	void FPBDSuspensionConstraints::SetGroundParticle(int32 ConstraintIndex, Chaos::FGeometryParticleHandle* InGroundParticle)
+	{
+		if (GroundParticles.IsValidIndex(ConstraintIndex))
+		{
+			if (GroundParticles[ConstraintIndex] != InGroundParticle)
+			{
+				if (FConstraintContainerHandle* Constraint = GetConstraintHandle(ConstraintIndex))
+				{
+					Constraint->SetGroundParticleChanged();
+				}
+			}
+
+			GroundParticles[ConstraintIndex] = InGroundParticle;
+		}
+	}
+
 	void FPBDSuspensionConstraints::AddConstraintsToGraph(Private::FPBDIslandManager& IslandManager)
 	{
-		IslandManager.AddContainerConstraints(*this);
+		for (FPBDSuspensionConstraintHandle* Constraint : GetConstraints())
+		{
+			const bool bIsInGraph = Constraint->IsInConstraintGraph();
+			const bool bShouldBeInGraph = Constraint->IsEnabled();
+			const bool bShouldUpdateGraph = Constraint->HasGroundParticleChanged();
+
+			if (bShouldBeInGraph && !bIsInGraph)
+			{
+				IslandManager.AddConstraint(ContainerId, Constraint, Constraint->GetConstrainedParticles());
+			}
+			else if (bIsInGraph && !bShouldBeInGraph)
+			{
+				IslandManager.RemoveConstraint(Constraint);
+			}
+			else if (bIsInGraph && bShouldUpdateGraph)
+			{
+				IslandManager.RemoveConstraint(Constraint);
+				IslandManager.AddConstraint(ContainerId, Constraint, Constraint->GetConstrainedParticles());
+				Constraint->ClearGroundParticleChanged();
+			}
+		}
 	}
 
 	void FPBDSuspensionConstraints::AddBodies(FSolverBodyContainer& SolverBodyContainer)
@@ -201,7 +284,26 @@ namespace Chaos
 
 	void FPBDSuspensionConstraints::AddBodies(const int32 ConstraintIndex, FSolverBodyContainer& SolverBodyContainer)
 	{
-		ConstraintSolverBodies[ConstraintIndex] = SolverBodyContainer.FindOrAdd(ConstrainedParticles[ConstraintIndex]);
+		// FindOrAdd expects a valid pointer
+		if (ConstrainedParticles[ConstraintIndex])
+		{
+			if (GroundParticles[ConstraintIndex])
+			{
+				ConstraintSolverBodies[ConstraintIndex] =
+				{
+					SolverBodyContainer.FindOrAdd(ConstrainedParticles[ConstraintIndex]),
+					SolverBodyContainer.FindOrAdd(GroundParticles[ConstraintIndex])
+				};
+			}
+			else
+			{
+				ConstraintSolverBodies[ConstraintIndex] =
+				{
+					SolverBodyContainer.FindOrAdd(ConstrainedParticles[ConstraintIndex]),
+					nullptr
+				};
+			}
+		}
 	}
 
 	void FPBDSuspensionConstraints::GatherInput(const int32 ConstraintIndex, const FReal Dt)
@@ -212,19 +314,29 @@ namespace Chaos
 
 		// Hard-stop Collision Manifold Generation
 		{
-			check(ConstraintSolverBodies[ConstraintIndex] != nullptr);
 
 			FPBDCollisionSolver* Solver = &CollisionSolvers[ConstraintIndex];
 			Solver->Reset(&CollisionSolverManifoldPoints[ConstraintIndex], 1);
 			Solver->SetStiffness(1);
 			Solver->SetHardContact();
 
-			FSolverBody* Body0 = ConstraintSolverBodies[ConstraintIndex];	// vehicle chassis			
-			FSolverBody* Body1 = &StaticCollisionBodies[ConstraintIndex];	// Spoofed terrain
+			// this is the case if the raycast has not found a body to hit - can we disable constraint in that instance rather than running
+			if (ConstraintSolverBodies[ConstraintIndex][1] == nullptr)
+			{
+				return;
+			}
+
+			check(ConstraintSolverBodies[ConstraintIndex][0] != nullptr);
+			check(ConstraintSolverBodies[ConstraintIndex][1] != nullptr);
+
+			FSolverBody* Body0 = ConstraintSolverBodies[ConstraintIndex][0];	// vehicle chassis			
+			FSolverBody* Body1 = ConstraintSolverBodies[ConstraintIndex][1];	// body that the wheel is touching
+
+			bool bHitSelf = (Body0 == Body1);
 
 			const FPBDSuspensionSettings& Setting = ConstraintSettings[ConstraintIndex];
 
-			if (Body0->IsDynamic() && Setting.Enabled)
+			if (Body0->IsDynamic() && !bHitSelf && Setting.Enabled)
 			{
 				const FVec3& T = Setting.Target;
 
@@ -241,19 +353,14 @@ namespace Chaos
 				FVec3 AxisWorld = BodyQ.RotateVector(SuspensionCoMAxis);
 				FReal Distance = FVec3::DotProduct(WorldSpaceX - T, AxisWorld);
 
-				const FVec3 WorldArm = BodyQ.RotateVector(SuspensionCoMOffset);
+				const FVec3 WorldArm0 = BodyQ.RotateVector(SuspensionCoMOffset);
+				const FVec3 WorldArm1 = WorldSpaceX - Body1->CorrectedP();
 
 				// The hard-stop can only apply correction perpendicular to the surface
 				const FVec3& WorldContactNormal = Setting.Normal;
 
 				const FReal HardStopDistance = Setting.MinLength - Distance;
 				const FReal WorldContactDeltaNormal = FVec3::DotProduct(HardStopDistance * AxisWorld, WorldContactNormal);
-
-				// position the spoofed terrain at the same position at body0
-				FVec3 PosBody1 = T + Distance*AxisWorld;
-				Body1->SetP(PosBody1);
-				Body1->SetX(PosBody1);
-				check(Body1->InvM() == 0);
 
 				Solver->SetSolverBodies(*Body0, *Body1);
 				Solver->SolverBody0().Init();
@@ -263,11 +370,9 @@ namespace Chaos
 #if CHAOS_DEBUG_DRAW
 				if (bChaos_Suspension_DebugDraw_Hardstop)
 				{
-					FVec3 Body0Center = WorldArm + BodyP;
-					FVec3 Body1Center = PosBody1;
+					FVec3 Body0Center = WorldSpaceX;
 					FReal Radius = 30;
 					FDebugDrawQueue::GetInstance().DrawDebugCircle(Body0Center, Radius, 60, FColor::Yellow, false, -1.0f, 0, 3, FVector(1, 0, 0), FVector(0, 1, 0), false);
-					FDebugDrawQueue::GetInstance().DrawDebugCircle(Body1Center, Radius, 60, FColor::Green, false, -1.0f, 0, 3, FVector(1, 0, 0), FVector(0, 1, 0), false);
 					FString TextOut = FString::Format(TEXT("{0}"), { WorldContactDeltaNormal });
 					FDebugDrawQueue::GetInstance().DrawDebugString(Body0Center + FVec3(0, 50, 50), TextOut, nullptr, FColor::White, -1.f, true, 1.0f);
 				}
@@ -278,8 +383,8 @@ namespace Chaos
 				Solver->InitManifoldPoint(
 					0,										// ManifoldIndex
 					FSolverReal(Dt),						// Delta Time
-					FSolverVec3(WorldArm),					// RelativeContactPosition0,
-					FSolverVec3(0, 0, 0),					// RelativeContactPosition1,
+					FSolverVec3(WorldArm0),					// RelativeContactPosition0,
+					FSolverVec3(WorldArm1),					// RelativeContactPosition1,
 					FSolverVec3(WorldContactNormal),		// WorldContactNormal
 					FSolverVec3(0, 0, 0),					// WorldContactTangentU,
 					FSolverVec3(0, 0, 0),					// WorldContactTangentV,
@@ -305,7 +410,12 @@ namespace Chaos
 			ConstraintResults[ConstraintIndex].HardStopNetImpulse = ManifoldPoint.NetImpulseNormal * ManifoldPoint.ContactNormal;
 		}
 
-		ConstraintSolverBodies[ConstraintIndex] = nullptr;
+		ConstraintSolverBodies[ConstraintIndex] =
+		{
+			nullptr,
+			nullptr
+		};
+
 		CollisionSolvers[ConstraintIndex].Reset(nullptr, 0);
 	}
 
@@ -356,12 +466,23 @@ namespace Chaos
 
 	void FPBDSuspensionConstraints::ApplySingle(int32 ConstraintIndex, const FReal Dt)
 	{
-		check(ConstraintSolverBodies[ConstraintIndex] != nullptr);
-		FSolverBody& Body = *ConstraintSolverBodies[ConstraintIndex];
+		// this is the case if the raycast has not found a body to hit - can we disable constraint in that instance rather than running
+  		if (ConstraintSolverBodies[ConstraintIndex][1] == nullptr)
+		{
+			return;
+		}
+
+		check(ConstraintSolverBodies[ConstraintIndex][0] != nullptr);
+		check(ConstraintSolverBodies[ConstraintIndex][1] != nullptr);
+		FSolverBody& Body0 = *ConstraintSolverBodies[ConstraintIndex][0];
+		FSolverBody& Body1 = *ConstraintSolverBodies[ConstraintIndex][1];
+
+		bool bHitSelf = (ConstraintSolverBodies[ConstraintIndex][0] == ConstraintSolverBodies[ConstraintIndex][1]);
+
 		const FPBDSuspensionSettings& Setting = ConstraintSettings[ConstraintIndex];
 		FPBDSuspensionResults& Results = ConstraintResults[ConstraintIndex];
 
-		if (Body.IsDynamic() && Setting.Enabled)
+		if (Body0.IsDynamic() && !bHitSelf && Setting.Enabled)
 		{
 			const FVec3& T = Setting.Target;
 
@@ -373,9 +494,11 @@ namespace Chaos
 			const FVec3 SuspensionCoMAxis = Particle->RotationOfMass().UnrotateVector(Setting.Axis);
 
 			// @todo(chaos): use linearized error calculation
-			const FRotation3 BodyQ = Body.CorrectedQ();
-			const FVec3 BodyP = Body.CorrectedP();
+			const FRotation3 BodyQ = Body0.CorrectedQ();
+			const FVec3 BodyP = Body0.CorrectedP();
 			const FVec3 WorldSpaceX = BodyQ.RotateVector(SuspensionCoMOffset) + BodyP;
+			const FRotation3 BodyQ2 = Body1.CorrectedQ();
+			const FVec3 BodyP2 = Body1.CorrectedP();
 
 			FVec3 AxisWorld = BodyQ.RotateVector(SuspensionCoMAxis);
 
@@ -388,13 +511,13 @@ namespace Chaos
 			// Ingeniously blends the surface normal at low speeds to stop vehicles sliding slowly down steep slopes
 			if (SurfaceNormal.Z > Chaos_Suspension_SlopeThreshold)
 			{
-				if (Body.V().SquaredLength() < (SpeedThreshold * SpeedThreshold))
+				if (Body0.V().SquaredLength() < (SpeedThreshold * SpeedThreshold))
 				{
 					SurfaceNormal = FVec3(0.f, 0.f, 1.f);
 				}
 				else
 				{
-					const FReal Speed = FMath::Abs(Body.V().Length());
+					const FReal Speed = FMath::Abs(Body0.V().Length());
 					if (Speed < SpeedBlendThreshold)
 					{
 						SurfaceNormal = FMath::Lerp(FVec3(0.f, 0.f, 1.f), SurfaceNormal, Speed / SpeedBlendThreshold);
@@ -417,8 +540,8 @@ namespace Chaos
 			// velocity in the damping calculation
 			// @todo(chaos): consider moving the damping term to the velocity solve phase
 			const FVec3 Diff = WorldSpaceX - BodyP;
-			const FVec3 V = FVec3::CalculateVelocity(Body.X(), BodyP, Dt);
-			const FVec3 W = FRotation3::CalculateAngularVelocity(Body.R(), BodyQ, Dt);
+			const FVec3 V = FVec3::CalculateVelocity(Body0.X(), BodyP, Dt);
+			const FVec3 W = FRotation3::CalculateAngularVelocity(Body0.R(), BodyQ, Dt);
 			FVec3 ArmVelocity = V - FVec3::CrossProduct(Diff, W);
 
 
@@ -451,7 +574,7 @@ namespace Chaos
 
 					// @todo(chaos): this is not using the correct effective mass
 					const bool bAccelerationMode = false;
-					const FReal SpringMassScale = (bAccelerationMode) ? FReal(1) / Body.InvM() : FReal(1);
+					const FReal SpringMassScale = (bAccelerationMode) ? FReal(1) / Body0.InvM() : FReal(1);
 					const FReal S = SpringMassScale * Setting.SpringStiffness * Dt * Dt;
 					const FReal D = SpringMassScale * Setting.SpringDamping * Dt;
 					
@@ -470,10 +593,19 @@ namespace Chaos
 
 			const FVec3 Arm = WorldSpaceX - BodyP;
 
-			const FVec3 DP = Body.InvM() * DX;
-			const FVec3 DR = Body.InvI() * FVec3::CrossProduct(Arm, DX);
-			Body.ApplyTransformDelta(DP, DR);
-			Body.UpdateRotationDependentState();
+			const FVec3 DP = Body0.InvM() * DX;
+			const FVec3 DR = Body0.InvI() * FVec3::CrossProduct(Arm, DX);
+			Body0.ApplyTransformDelta(DP, DR);
+			Body0.UpdateRotationDependentState();
+
+			if (Body1.IsDynamic())
+			{
+				const FVec3 Arm2 = WorldSpaceX - BodyP2;
+				const FVec3 DP2 = Body1.InvM() * -DX;
+				const FVec3 DR2 = Body1.InvI() * FVec3::CrossProduct(Arm2, -DX);
+				Body1.ApplyTransformDelta(DP2, DR2);
+				Body1.UpdateRotationDependentState();
+			}
 
 			Results.NetPushOut += DX;
 			Results.Length = Distance;

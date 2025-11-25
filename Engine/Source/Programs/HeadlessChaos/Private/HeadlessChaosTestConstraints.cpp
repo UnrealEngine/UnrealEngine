@@ -161,11 +161,14 @@ namespace ChaosTest {
 			Evolution.GetGravityForces().SetAcceleration(FVec3(0, 0, 0), 0);
 
 			// chassis particle
-			auto* DynamicParticle = Evolution.CreateDynamicParticles(1)[0];
+			TPBDRigidParticleHandle<FReal, 3>* DynamicParticle = Evolution.CreateDynamicParticles(1)[0];
 			DynamicParticle->SetX(FVec3(0, 10, 10));
 			//	DynamicParticle->R() = FRotation3::FromAxisAngle(FVec3(0,1,0), PI); // upside down
 			DynamicParticle->I() = TVec3<FRealSingle>(100.0f);
 			DynamicParticle->InvI() = TVec3<FRealSingle>(1.0f / 100.0f);
+
+			TGeometryParticleHandle<FReal, 3>* GroundParticle = Evolution.CreateStaticParticles(1)[0];
+			GroundParticle->SetX(FVec3(0, 10, 10));
 
 			FPBDSuspensionConstraints SuspensionConstraints;
 			FVec3 SuspensionLocalLocationA(FVec3(0, 0, 0));
@@ -174,6 +177,7 @@ namespace ChaosTest {
 
 			// hard-stop will activate because 9 breaks the min suspension limit, anything greater than 8 will do this
 			SuspensionConstraints.AddConstraint(DynamicParticle, SuspensionLocalLocationA, SuspensionSettings);
+			SuspensionConstraints.SetGroundParticle(0, GroundParticle);
 
 			Evolution.AddConstraintContainer(SuspensionConstraints);
 			Evolution.EnableParticle(DynamicParticle);
@@ -214,6 +218,9 @@ namespace ChaosTest {
 			DynamicParticle->I() = TVec3<FRealSingle>(100000.0f);
 			DynamicParticle->InvI() = TVec3<FRealSingle>(1.0f / 100000.0f);
 
+			TGeometryParticleHandle<FReal, 3>* GroundParticle = Evolution.CreateStaticParticles(1)[0];
+			GroundParticle->SetX(FVec3(0, 10, 10));
+
 			FPBDSuspensionConstraints SuspensionConstraints;
 
 			// local offset from particle origin
@@ -225,6 +232,8 @@ namespace ChaosTest {
 			SuspensionConstraints.AddConstraint(DynamicParticle, SuspensionLocalLocationA, SuspensionSettings);
 			SuspensionSettings.Target = FVec3(45, 10, 9);
 			SuspensionConstraints.AddConstraint(DynamicParticle, SuspensionLocalLocationB, SuspensionSettings);
+			SuspensionConstraints.SetGroundParticle(0, GroundParticle);
+			SuspensionConstraints.SetGroundParticle(1, GroundParticle);
 
 			Evolution.AddConstraintContainer(SuspensionConstraints);
 			Evolution.EnableParticle(DynamicParticle);
@@ -277,6 +286,9 @@ namespace ChaosTest {
 		DynamicParticle->I() = TVec3<FRealSingle>(100000.0f);
 		DynamicParticle->InvI() = TVec3<FRealSingle>(1.0f / 100000.0f);
 
+		TGeometryParticleHandle<FReal, 3>* GroundParticle = Evolution.CreateStaticParticles(1)[0];
+		GroundParticle->SetX(FVec3(0, 10, 10));
+
 		// Suspension setup
 		FPBDSuspensionSettings SuspensionSettings;
 		SuspensionSettings.Enabled = true;
@@ -295,8 +307,6 @@ namespace ChaosTest {
 
 		FPBDSuspensionConstraints SuspensionConstraints;
 
-		// spring will activate because 6 is between 3 and 8
-
 		for (int SusIndex=0; SusIndex < SusLocalOffset.Num(); SusIndex++)
 		{
 			FVec3 WorldTarget = FVec3(0, 0, 9);
@@ -304,6 +314,7 @@ namespace ChaosTest {
 		}
 
 		Evolution.AddConstraintContainer(SuspensionConstraints);
+		SuspensionConstraints.SetGroundParticle(0, GroundParticle);
 		Evolution.EnableParticle(DynamicParticle);
 
 		const FVec3& Pos = Evolution.GetParticleHandles().Handle(0)->GetX();
@@ -319,7 +330,7 @@ namespace ChaosTest {
 			Evolution.EndFrame(DeltaTime);
 
 			//UE_LOG(LogChaos, Warning, TEXT("Pos %s"), *Pos.ToString());
-			EXPECT_GT(Pos.Z, 12.f - PositionTolerance); // should never go past hard-stop
+ 			EXPECT_GT(Pos.Z, 12.f - PositionTolerance); // should never go past hard-stop
 		}
 
 		EXPECT_GT(Pos.Z, 12.f - PositionTolerance);	// suspension min limit

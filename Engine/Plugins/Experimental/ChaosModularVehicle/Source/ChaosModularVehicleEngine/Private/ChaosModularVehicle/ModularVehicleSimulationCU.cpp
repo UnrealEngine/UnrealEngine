@@ -4,6 +4,7 @@
 #include "ChaosModularVehicle/ModularVehicleDefaultAsyncInput.h"
 #include "SimModule/SimModulesInclude.h"
 #include "SimModule/ModuleInput.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -20,8 +21,9 @@ DEFINE_LOG_CATEGORY(LogModularVehicleSim);
 bool bModularVehicle_DumpModuleTreeStructure_Enabled = false;
 FAutoConsoleVariableRef CVarModularVehicleDumpModuleTreeStructureEnabled2(TEXT("p.ModularVehicle.DumpModuleTreeStructure.Enabled"), bModularVehicle_DumpModuleTreeStructure_Enabled, TEXT("Enable/Disable logging of module tree structure every time there is a change."));
 
-#if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarChaosModularVehiclesRaycastsEnabled(TEXT("p.ModularVehicle.SuspensionRaycastsEnabled"), GModularVehicleDebugParams.SuspensionRaycastsEnabled, TEXT("Enable/Disable Suspension Raycasts."));
+
+#if CHAOS_DEBUG_DRAW
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowRaycasts(TEXT("p.ModularVehicle.ShowSuspensionRaycasts"), GModularVehicleDebugParams.ShowSuspensionRaycasts, TEXT("Enable/Disable Suspension Raycast Visualisation."));
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowWheelData(TEXT("p.ModularVehicle.ShowWheelData"), GModularVehicleDebugParams.ShowWheelData, TEXT("Enable/Disable Displaying Wheel Simulation Data."));
 FAutoConsoleVariableRef CVarChaosModularVehiclesShowRaycastMaterial(TEXT("p.ModularVehicle.ShowRaycastMaterial"), GModularVehicleDebugParams.ShowRaycastMaterial, TEXT("Enable/Disable Raycast Material Hit Visualisation."));
@@ -303,7 +305,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 							const Chaos::FSimModuleTree::FSimModuleNode& WheelNode = ModuleArray[Suspension->GetWheelSimTreeIndex()];
 
 							Chaos::FWheelBaseInterface* Wheel = static_cast<Chaos::FWheelBaseInterface*>(WheelNode.SimModule);
-							if (Wheel && HitResult.PhysMaterial.IsValid())
+							if (Wheel)
 							{
 								if (GModularVehicleDebugParams.FrictionOverride > 0)
 								{
@@ -311,7 +313,28 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 								}
 								else
 								{
-									Wheel->SetSurfaceFriction(HitResult.PhysMaterial->Friction);
+									if (HitResult.PhysMaterial.IsValid())
+									{
+										Wheel->SetSurfaceFriction(HitResult.PhysMaterial->Friction);
+									}
+								}
+
+								IPhysicsProxyBase* HitProxy = nullptr;
+								if (InWorld)
+								{
+									if (Chaos::FPhysicsObjectHandle PhysicsObject = HitResult.PhysicsObject)
+									{
+										HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 });
+									}
+
+									if (HitProxy && HitProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+									{
+										if (FSingleParticlePhysicsProxy* ParticleProxy = static_cast<FSingleParticlePhysicsProxy*>(HitProxy))
+										{
+											Chaos::FPBDRigidParticleHandle* GroundParticle = ParticleProxy->GetHandle_LowLevel() ? ParticleProxy->GetHandle_LowLevel()->CastToRigidParticle() : nullptr;
+											Wheel->SetGroundInteraction(GroundParticle, HitResult.ImpactPoint, HitResult.ImpactNormal);
+										}
+									}
 								}
 							}
 						}
@@ -407,6 +430,12 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 						HitDistance = HitResult.Distance - WheelRadius;
 					}
 
+					IPhysicsProxyBase* HitProxy = nullptr;
+					if (Chaos::FPhysicsObjectHandle PhysicsObject = HitResult.PhysicsObject)
+					{
+						HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 });
+					}
+
 					const TEnumAsByte<EPhysicalSurface> DefaultSurfaceType = EPhysicalSurface::SurfaceType_Default;
 					FSuspensionTargetPoint TargetPoint(
 						HitPoint
@@ -414,6 +443,7 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 						, HitDistance
 						, HitResult.bBlockingHit
 						, HitResult.PhysMaterial.IsValid() ? HitResult.PhysMaterial->SurfaceType : DefaultSurfaceType
+						, HitProxy
 					);
 
 					Suspension->SetTargetPoint(TargetPoint);

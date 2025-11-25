@@ -24,6 +24,7 @@
 #include "Chaos/PBDSuspensionConstraintData.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 
 #include "PhysicsProxy/SuspensionConstraintProxy.h"
 #include "PBDRigidsSolver.h"
@@ -620,7 +621,14 @@ void UChaosWheeledVehicleSimulation::ApplySuspensionForces(float DeltaTime, TArr
 
 							Chaos::FPhysicsSolver* Solver = Proxy->GetSolver<Chaos::FPhysicsSolver>();
 
-							Solver->SetSuspensionTarget(Constraint, TargetPos, HitResult.Normal, PWheel.InContact());
+							IPhysicsProxyBase* HitProxy = nullptr;
+
+							if (Chaos::FPhysicsObjectHandle PhysicsObject = HitResult.PhysicsObject)
+							{
+								HitProxy = Chaos::FPhysicsObjectInterface::GetProxy({ &PhysicsObject, 1 });
+							}
+
+							Solver->SetSuspensionTarget(Constraint, TargetPos, HitResult.Normal, PWheel.InContact(), HitProxy);
 						}
 					}
 				}

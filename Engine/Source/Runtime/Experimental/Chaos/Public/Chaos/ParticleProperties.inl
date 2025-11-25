@@ -25,6 +25,8 @@ CHAOS_PROPERTY(SuspensionSettings, FPBDSuspensionSettings, EPhysicsProxyType::Su
 CHAOS_PROPERTY(SuspensionParticleProxy, FParticleProxyProperty, EPhysicsProxyType::SuspensionConstraintType)
 CHAOS_PROPERTY(SuspensionLocation, FSuspensionLocation, EPhysicsProxyType::SuspensionConstraintType)
 CHAOS_PROPERTY(SuspensionPhysicsObject, FPhysicsObjectProperty, EPhysicsProxyType::SuspensionConstraintType)
+CHAOS_PROPERTY(GroundPhysicsObject, FPhysicsObjectProperty, EPhysicsProxyType::SuspensionConstraintType)
+
 
 CHAOS_PROPERTY(CharacterGroundConstraintSettings, FCharacterGroundConstraintSettings, EPhysicsProxyType::CharacterGroundConstraintType)
 CHAOS_PROPERTY(CharacterGroundConstraintDynamicData, FCharacterGroundConstraintDynamicData, EPhysicsProxyType::CharacterGroundConstraintType)

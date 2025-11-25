@@ -39,6 +39,7 @@ namespace Chaos
 
 		CHAOS_API void SetParticleProxy(IPhysicsProxyBase* InParticleProxy);
 		CHAOS_API void SetPhysicsBody(FPhysicsObjectHandle& InBody);
+		CHAOS_API void SetGroundBody(FPhysicsObjectHandle& InBody);
 
 		const FPBDSuspensionSettings& GetSuspensionSettings() const { return SuspensionSettings.Read(); }
 
@@ -53,6 +54,7 @@ namespace Chaos
 		TChaosProperty<FSuspensionLocation, EChaosProperty::SuspensionLocation> SuspensionLocation; // location = spring local offset
 		TChaosProperty<FProxyBaseProperty, EChaosProperty::SuspensionParticleProxy> SuspensionProxy;
 		TChaosProperty<FPhysicsObjectProperty, EChaosProperty::SuspensionPhysicsObject> SuspensionBody;
+		TChaosProperty<FPhysicsObjectProperty, EChaosProperty::GroundPhysicsObject> GroundBody;
 
 		virtual void SyncRemoteDataImp(FDirtyPropertiesManager& Manager, int32 DataIdx, FDirtyChaosProperties& RemoteData) override
 		{
@@ -60,6 +62,7 @@ namespace Chaos
 			SuspensionLocation.SyncRemote(Manager, DataIdx, RemoteData);
 			SuspensionProxy.SyncRemote(Manager, DataIdx, RemoteData);
 			SuspensionBody.SyncRemote(Manager, DataIdx, RemoteData);
+			GroundBody.SyncRemote(Manager, DataIdx, RemoteData);
 		}
 	};
 

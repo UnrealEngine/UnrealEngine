@@ -137,13 +137,25 @@ namespace Chaos
 		void SetForceIntoSurface(float ForceIntoSurfaceIn) { ForceIntoSurface = ForceIntoSurfaceIn; }
 		float GetForceIntoSurface() const { return ForceIntoSurface; }
 		float GetSurfaceFriction() const { return SurfaceFriction; }
+		void SetGroundInteraction(Chaos::FPBDRigidParticleHandle* GroundParticleIn, const FVector& ImpactPointIn, const FVector& ImpactNormalIn)
+		{ 
+			GroundBody = GroundParticleIn; 
+			ImpactPoint = ImpactPointIn;
+			ImpactNormal = ImpactNormalIn;
+		}
 
+		Chaos::FPBDRigidParticleHandle* GetGroundBody() const { return GroundBody; }
+		FVector GetImpactPoint() const { return ImpactPoint; }
+		FVector GetImpactNormal() const { return ImpactNormal; }
 		virtual float GetWheelRadius() const = 0;
 
 	protected:
 		int SuspensionSimTreeIndex;
 		float SurfaceFriction;
 		float ForceIntoSurface;
+		Chaos::FPBDRigidParticleHandle* GroundBody = nullptr;
+		FVector ImpactPoint = FVector::ZeroVector;
+		FVector ImpactNormal = FVector(0,0,1);
 
 	};
 
