@@ -5,20 +5,22 @@
 #include "PCGCommon.h"
 #include "Data/Registry/PCGDataTypeIdentifier.h"
 
+#include "Engine/TextureRenderTarget2D.h"
+
 #include "PCGComputeCommon.generated.h"
 
+class FRHIShaderResourceView;
+class UObject;
 class UPCGComputeDataInterface;
 class UPCGComputeKernel;
 class UPCGData;
 class UPCGDataBinding;
 class UPCGNode;
-class UObject;
 class UPCGSettings;
-struct FPCGGPUCompilationContext;
+enum EPixelFormat : uint8;
 struct FPCGContext;
+struct FPCGGPUCompilationContext;
 struct FPCGPinProperties;
-
-class FRHIShaderResourceView;
 
 #define PCG_KERNEL_LOGGING_ENABLED (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING)
 
@@ -53,6 +55,38 @@ enum class EPCGElementDimension : uint8
 	Two,
 	Three,
 	Four
+};
+
+/** Mirror of ETextureRenderTargetFormat that exposes only formats supported in PCG data descriptions. */
+UENUM()
+enum class EPCGRenderTargetFormat : uint8
+{
+	/** R channel, 8 bit per channel fixed point, range [0, 1]. */
+	R8 = RTF_R8,
+
+	/** RG channels, 8 bit per channel fixed point, range [0, 1]. */
+	RG8 = ETextureRenderTargetFormat::RTF_RG8,
+
+	/** RGBA channels, 8 bit per channel fixed point, range [0, 1]. */
+	RGBA8 = ETextureRenderTargetFormat::RTF_RGBA8,
+
+	/** R channel, 16 bit per channel floating point, range [-65504, 65504]. */
+	R16f = ETextureRenderTargetFormat::RTF_R16f,
+
+	/** RG channels, 16 bit per channel floating point, range [-65504, 65504]. */
+	RG16f = ETextureRenderTargetFormat::RTF_RG16f,
+
+	/** RGBA channels, 16 bit per channel floating point, range [-65504, 65504]. */
+	RGBA16f = ETextureRenderTargetFormat::RTF_RGBA16f,
+
+	/** R channel, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	R32f = ETextureRenderTargetFormat::RTF_R32f,
+
+	/** RG channels, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	RG32f = ETextureRenderTargetFormat::RTF_RG32f,
+
+	/** RGBA channels, 32 bit per channel floating point, range [-3.402823 x 10^38, 3.402823 x 10^38]. */
+	RGBA32f = ETextureRenderTargetFormat::RTF_RGBA32f,
 };
 
 namespace PCGComputeConstants
@@ -107,6 +141,9 @@ namespace PCGComputeHelpers
 
 	/** Produces the data interface name of a data label resolver. */
 	FString GetDataLabelResolverName(FName InPinLabel);
+
+	EPixelFormat GetPixelFormatFromPCGRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat);
+	EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat);
 
 #if WITH_EDITOR
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath);

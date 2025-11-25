@@ -5,6 +5,7 @@
 #include "PCGCommon.h"
 #include "PCGData.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Data/PCGTextureData.h"
 
 #include "PCGDataDescription.generated.h"
 
@@ -195,6 +196,12 @@ public:
 	void SetTagStringKeys(TConstArrayView<int32> InTagStringKeys) { TagStringKeys = InTagStringKeys; }
 	void AddUniqueTagStringKey(int32 InTagStringKey) { TagStringKeys.AddUnique(InTagStringKey); }
 
+	EPCGRenderTargetFormat GetRenderTargetFormat() const { return RenderTargetFormat; }
+	void SetRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat) { RenderTargetFormat = InRenderTargetFormat; }
+
+	EPCGTextureFilter GetTextureFilter() const { return TextureFilter; }
+	void SetTextureFilter(EPCGTextureFilter InTextureFilter) { TextureFilter = InTextureFilter; }
+
 private:
 	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
 
@@ -208,6 +215,11 @@ private:
 	EPCGPointNativeProperties AllocatedPointProperties = EPCGPointNativeProperties::None;
 
 	TArray<int32, TInlineAllocator<4>> TagStringKeys;
+
+	// Texture settings
+	/** Texture format used to create a render target UAV from this data. If this description represents a CPU texture data, then this format will be a narrowed conversion from its EPixelFormat. */
+	EPCGRenderTargetFormat RenderTargetFormat = EPCGRenderTargetFormat::RGBA16f;
+	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
 };
 
 /** Data description for a data collection (FPCGDataCollection). */
@@ -245,6 +257,10 @@ struct FPCGDataCollectionDesc
 	PCG_API void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 
 	PCG_API int GetNumStringKeyValues(int32 InAttributeId) const;
+
+	PCG_API void SetRenderTargetFormatForAllData(EPCGRenderTargetFormat InRenderTargetFormat);
+
+	PCG_API void SetTextureFilterForAllData(EPCGTextureFilter InTextureFilter);
 
 private:
 	FPCGDataCollectionDesc() = default;

@@ -37,8 +37,8 @@ struct FPCGTextureBindingInfo
 	TRefCountPtr<IPooledRenderTarget> ExportedTexture = nullptr;
 	FIntPoint Size = FIntPoint::ZeroValue;
 	ETextureDimension Dimension = ETextureDimension::Texture2D;
-	bool bPointSample = false;
-
+	EPixelFormat Format = EPixelFormat::PF_Unknown;
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 	FTransform Transform = FTransform::Identity;
 };
 

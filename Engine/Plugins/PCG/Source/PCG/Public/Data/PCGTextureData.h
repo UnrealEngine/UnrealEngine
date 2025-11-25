@@ -4,6 +4,7 @@
 
 #include "Data/PCGSurfaceData.h"
 
+#include "PixelFormat.h"
 #include "RendererInterface.h"
 #include "RHI.h"
 
@@ -117,6 +118,7 @@ public:
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return nullptr; }
 	virtual int GetTextureSlice() const { return 0; }
 	virtual FIntPoint GetTextureSize() const { return FIntPoint(Width, Height); }
+	EPixelFormat GetTextureFormat() const { return Format; }
 
 protected:
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
@@ -184,6 +186,10 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
+
+	/** Format of the underlying texture resource. Note that for render targets this is distinct from the render target format. */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
+	TEnumAsByte<EPixelFormat> Format = EPixelFormat::PF_Unknown;
 
 	UPROPERTY()
 	bool bSkipReadbackToCPU = false;

@@ -81,13 +81,14 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InText
 	Texture = InTextureData->GetTextureRHI();
 	ExportedTexture = InTextureData->GetRefCountedTexture();
 	Transform = InTextureData->GetTransform();
-	bPointSample = InTextureData->Filter == EPCGTextureFilter::Point;
+	Filter = InTextureData->Filter;
 
 	if (Texture.IsValid())
 	{
 		const FRHITextureDesc& Desc = Texture->GetDesc();
 		Size = Desc.Extent;
 		Dimension = Desc.Dimension;
+		Format = Desc.Format;
 	}
 	else
 	{
@@ -99,6 +100,8 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, c
 {
 	// @todo_pcg: Need to support other information here too, like format, slice index, resource type, etc.
 	Size = FIntPoint(FMath::Max(InDataDesc.GetElementCount().X, 1), FMath::Max(InDataDesc.GetElementCount().Y, 1));
+	Format = PCGComputeHelpers::GetPixelFormatFromPCGRenderTargetFormat(InDataDesc.GetRenderTargetFormat());
+	Filter = InDataDesc.GetTextureFilter();
 	Transform = InTransform;
 }
 
@@ -109,7 +112,8 @@ bool FPCGTextureBindingInfo::operator==(const FPCGTextureBindingInfo& Other) con
 		&& ExportedTexture == Other.ExportedTexture
 		&& Size == Other.Size
 		&& Dimension == Other.Dimension
-		&& bPointSample == Other.bPointSample
+		&& Format == Other.Format
+		&& Filter == Other.Filter
 		&& Transform.Equals(Other.Transform);
 }
 
@@ -524,11 +528,10 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 		}
 		else if (BindingIndex < PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS)
 		{
-			// @todo_pcg: Expose options like size, format, dimensions (e.g. Tex2D vs TexArray), etc.
 			Texture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(
 					BindingInfos[BindingIndex].Size,
-					EPixelFormat::PF_FloatRGBA,
+					BindingInfos[BindingIndex].Format,
 					FClearValueBinding::Black,
 					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV),
 				TEXT("PCGTextureDI_UAV"));
@@ -689,7 +692,7 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 			const float TexelWorldSizeX = BindingInfo.Size.X != 0 ? (TextureWorldScale.X * 2.0) / BindingInfo.Size.X : 0.0f;
 			const float TexelWorldSizeY = BindingInfo.Size.Y != 0 ? (TextureWorldScale.Y * 2.0) / BindingInfo.Size.Y : 0.0f;
 
-			TextureInfosPackedData[TextureInfoIndex * 2 + 0] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, static_cast<uint32>(BindingInfo.Dimension), BindingInfo.bPointSample);
+			TextureInfosPackedData[TextureInfoIndex * 2 + 0] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, static_cast<uint32>(BindingInfo.Dimension), BindingInfo.Filter == EPCGTextureFilter::Point);
 			TextureInfosPackedData[TextureInfoIndex * 2 + 1] = FUintVector4(BindingInfo.Size.X, BindingInfo.Size.Y, FMath::AsUInt(TexelWorldSizeX), FMath::AsUInt(TexelWorldSizeY));
 		}
 

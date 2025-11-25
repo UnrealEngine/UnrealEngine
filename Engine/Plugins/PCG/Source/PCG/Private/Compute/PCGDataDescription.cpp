@@ -259,6 +259,12 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
 	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
+	if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InTaggedData.Data))
+	{
+		SetTextureFilter(TextureData->Filter);
+		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(TextureData->GetTextureFormat()));
+	}
+
 	TagStringKeys.Reserve(InTaggedData.Tags.Num());
 
 	for (const FString& Tag : InTaggedData.Tags)
@@ -767,6 +773,22 @@ int FPCGDataCollectionDesc::GetNumStringKeyValues(int32 InAttributeId) const
 	GetUniqueStringKeyValues(InAttributeId, UniqueStringKeys);
 
 	return UniqueStringKeys.Num();
+}
+
+void FPCGDataCollectionDesc::SetRenderTargetFormatForAllData(EPCGRenderTargetFormat InRenderTargetFormat)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetRenderTargetFormat(InRenderTargetFormat);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureFilterForAllData(EPCGTextureFilter InTextureFilter)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureFilter(InTextureFilter);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

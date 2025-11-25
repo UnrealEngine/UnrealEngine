@@ -241,6 +241,86 @@ namespace PCGComputeHelpers
 		return FString::Format(TEXT("{0}_DataResolver"), { *InPinLabel.ToString() });
 	}
 
+	EPixelFormat GetPixelFormatFromPCGRenderTargetFormat(EPCGRenderTargetFormat InRenderTargetFormat)
+	{
+		switch (InRenderTargetFormat)
+		{
+		// 8 bit
+		case EPCGRenderTargetFormat::R8:      return PF_G8;
+		case EPCGRenderTargetFormat::RG8:     return PF_R8G8;
+		case EPCGRenderTargetFormat::RGBA8:   return PF_B8G8R8A8;
+
+		// 16 bit
+		case EPCGRenderTargetFormat::R16f:    return PF_R16F;
+		case EPCGRenderTargetFormat::RG16f:   return PF_G16R16F;
+		case EPCGRenderTargetFormat::RGBA16f: return PF_FloatRGBA;
+
+		// 32 bit
+		case EPCGRenderTargetFormat::R32f:    return PF_R32_FLOAT;
+		case EPCGRenderTargetFormat::RG32f:   return PF_G32R32F;
+		case EPCGRenderTargetFormat::RGBA32f: return PF_A32B32G32R32F;
+		}
+
+		UE_LOG(LogPCG, Verbose, TEXT("No mapping from EPCGRenderTargetFormat to EPixelFormat is possible for entry %u, falling back to EPixelFormat::FloatRGBA."), (uint32)InRenderTargetFormat);
+
+		// Default to FloatRGBA as it is a safe value that won't crash the renderer.
+		return PF_FloatRGBA;
+	}
+
+	EPCGRenderTargetFormat GetPCGRenderTargetFormatFromPixelFormat(EPixelFormat InPixelFormat)
+	{
+		switch (InPixelFormat)
+		{
+		// 8 bit
+		case EPixelFormat::PF_R8:             // fallthrough
+		case EPixelFormat::PF_G8:             return EPCGRenderTargetFormat::R8;
+		case EPixelFormat::PF_R8G8:           return EPCGRenderTargetFormat::RG8;
+		case EPixelFormat::PF_B8G8R8A8:       // fallthrough
+		case EPixelFormat::PF_R8G8B8A8:       return EPCGRenderTargetFormat::RGBA8;
+
+		// 16 bit
+		case EPixelFormat::PF_R16F:           // fallthrough
+		case EPixelFormat::PF_G16:            return EPCGRenderTargetFormat::R16f;
+		case EPixelFormat::PF_G16R16F:        return EPCGRenderTargetFormat::RG16f;
+		case EPixelFormat::PF_FloatRGBA:      // fallthrough
+		case EPixelFormat::PF_FloatRGB:       // fallthrough
+		case EPixelFormat::PF_FloatR11G11B10: return EPCGRenderTargetFormat::RGBA16f;
+
+		// 32 bit
+		case EPixelFormat::PF_R32_FLOAT:      return EPCGRenderTargetFormat::R32f;
+		case EPixelFormat::PF_G32R32F:        return EPCGRenderTargetFormat::RG32f;
+		case EPixelFormat::PF_A32B32G32R32F:  // fallthrough
+		case EPixelFormat::PF_R32G32B32F:     return EPCGRenderTargetFormat::RGBA32f;
+		}
+
+		const FPixelFormatInfo& FormatInfo = GPixelFormats[InPixelFormat];
+
+		if (IsFloatFormat(InPixelFormat) || IsHDR(InPixelFormat))
+		{
+			switch (FormatInfo.NumComponents)
+			{
+			case 1: return EPCGRenderTargetFormat::R16f;
+			case 2: return EPCGRenderTargetFormat::RG16f;
+			case 3: // fallthrough
+			case 4: return EPCGRenderTargetFormat::RGBA16f;
+			}
+		}
+		else
+		{
+			switch (FormatInfo.NumComponents)
+			{
+			case 1: return EPCGRenderTargetFormat::R8;
+			case 2: return EPCGRenderTargetFormat::RG8;
+			case 3: // fallthrough
+			case 4: return EPCGRenderTargetFormat::RGBA8;
+			}
+		}
+
+		UE_LOG(LogPCG, Verbose, TEXT("No mapping from EPixelFormat to EPCGRenderTargetFormat is possible for %s, falling back to EPCGRenderTargetFormat::RGBA16f."), *UEnum::GetValueAsString<EPixelFormat>(InPixelFormat));
+
+		return EPCGRenderTargetFormat::RGBA16f;
+	}
+
 #if WITH_EDITOR
 	void ConvertObjectPathToShaderFilePath(FString& InOutPath)
 	{

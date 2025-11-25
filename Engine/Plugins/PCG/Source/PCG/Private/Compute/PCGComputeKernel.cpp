@@ -522,6 +522,30 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			Desc.ScaleElementCount(Multiplier);
 		}
+
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture))
+		{
+			// This code assumes texture output pins are single data.
+			const FPCGDataDesc* InputDesc = (!InputDescs.IsEmpty() && InputDescs[0] && !InputDescs[0]->GetDataDescriptions().IsEmpty()) ? &InputDescs[0]->GetDataDescriptions()[0] : nullptr;
+
+			if (OutputPinProps.PropertiesGPU.TextureFormatInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetRenderTargetFormatForAllData(InputDesc->GetRenderTargetFormat());
+			}
+			else
+			{
+				OutPinDesc->SetRenderTargetFormatForAllData(OutputPinProps.PropertiesGPU.TextureFormat);
+			}
+
+			if (OutputPinProps.PropertiesGPU.TextureFilterInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureFilterForAllData(InputDesc->GetTextureFilter());
+			}
+			else
+			{
+				OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
+			}
+		}
 	}
 	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
 	{
@@ -542,7 +566,12 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				// Not supported yet.
 				checkNoEntry();
 			}
+		}
 
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture))
+		{
+			OutPinDesc->SetRenderTargetFormatForAllData(OutputPinProps.PropertiesGPU.TextureFormat);
+			OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
 		}
 	}
 	else

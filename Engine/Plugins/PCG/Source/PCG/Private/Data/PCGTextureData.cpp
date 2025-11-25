@@ -492,6 +492,7 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 	Width = 0;
 	Height = 0;
 	bSkipReadbackToCPU = bInSkipReadbackToCPU;
+	Format = GetTextureRHI() ? GetTextureRHI()->GetDesc().Format : PF_Unknown;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
@@ -645,6 +646,7 @@ bool UPCGTextureData::Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHand
 	TextureIndex = InTextureIndex;
 	Transform = InTransform;
 	bSkipReadbackToCPU = bInSkipReadbackToCPU;
+	Format = InTextureHandle.IsValid() ? InTextureHandle->GetDesc().Format : PF_Unknown;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
