@@ -3751,7 +3751,8 @@ bool URigHierarchyController::AddParent(FRigBaseElement* InChild, FRigBaseElemen
 		if(ChildControlElement->IsAnimationChannel())
 		{
 			bMaintainGlobalTransform = false;
-			InWeight = 0.f;
+			InWeight = 1.f;
+			bRemoveAllParents = true;
 		}
 
 		if(ChildControlElement->Settings.bRestrictSpaceSwitching)
