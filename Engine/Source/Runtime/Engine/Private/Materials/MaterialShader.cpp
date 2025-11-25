@@ -1672,6 +1672,8 @@ void FMaterialShaderMapId::AppendKeyString(FString& KeyString, bool bIncludeSour
 	const_cast<FMaterialShaderMapId&>(*this).RecordAndEmit(Context);
 }
 
+extern bool GAllowSkipAlphaComputationForMaterialBlend;
+
 void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 {
 	check(Context.IsLoading() || IsContentValid());
@@ -1796,6 +1798,22 @@ void FMaterialShaderMapId::RecordAndEmit(FMaterialKeyGeneratorContext& Context)
 	{
 		FShaderKeyGenerator& KeyGen = Context.GetKeyGenIfEmittingChecked();
 		SubstrateCompilationConfig.Append(KeyGen);
+	}
+
+	// Changing these CVar should trigger a re-translate operation
+	{
+		uint32 MiscFlags = 0;
+		if (UseMaterialVSUniformBuffer())
+		{
+			MiscFlags |= 1 << 0;
+		}
+
+		if (GAllowSkipAlphaComputationForMaterialBlend)
+		{
+			MiscFlags |= 1 << 1;
+		}
+
+		Context.Emit(MiscFlags);
 	}
 }
 
@@ -4098,9 +4116,16 @@ void FMaterialShaderMap::InitalizeForODSC(EShaderPlatform TargetShaderPlatform, 
 void FMaterialShaderMap::PostFinalizeContent()
 {
 	UniformBufferLayout.SafeRelease();
+	UniformBufferLayoutVS.SafeRelease();
+
 	if (GetContent())
 	{
 		UniformBufferLayout = RHICreateUniformBufferLayout(GetUniformExpressionSet().GetUniformBufferLayoutInitializer());
+		const FCompactUniformExpressionSet* CompactUniformsVS = GetUniformExpressionSet().GetCompactUniformsVS();
+		if (CompactUniformsVS)
+		{
+			UniformBufferLayoutVS = RHICreateUniformBufferLayout(CompactUniformsVS->UniformBufferLayoutInitializer);
+		}
 	}
 }
 

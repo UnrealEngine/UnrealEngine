@@ -112,6 +112,7 @@ FMaterialShader::FMaterialShader(const FMaterialShaderType::CompiledShaderInitia
 
 	// Bind the material uniform buffer parameter.
 	MaterialUniformBuffer.Bind(Initializer.ParameterMap,TEXT("Material"));
+	MaterialUniformBufferVS.Bind(Initializer.ParameterMap,TEXT("MaterialVS"));
 
 	for (int32 CollectionIndex = 0; CollectionIndex < Initializer.UniformExpressionSet.ParameterCollections.Num(); CollectionIndex++)
 	{
@@ -285,6 +286,10 @@ void FMaterialShader::SetParameters(
 #endif
 
 	SetUniformBufferParameter(BatchedParameters, MaterialUniformBuffer, UniformExpressionCache->UniformBuffer);
+	if (UniformExpressionCache->UniformBufferVS)
+	{
+		SetUniformBufferParameter(BatchedParameters, MaterialUniformBufferVS, UniformExpressionCache->UniformBufferVS);
+	}
 
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING || !WITH_EDITOR)
 	VerifyExpressionAndShaderMaps(MaterialRenderProxy, Material, UniformExpressionCache);
@@ -349,6 +354,10 @@ void FMaterialShader::GetShaderBindings(
 #endif
 
 	ShaderBindings.Add(MaterialUniformBuffer, UniformExpressionCache.UniformBuffer);
+	if (UniformExpressionCache.UniformBufferVS)
+	{
+		ShaderBindings.Add(MaterialUniformBufferVS, UniformExpressionCache.UniformBufferVS);
+	}
 
 	{
 		const TArray<FGuid>& ParameterCollections = UniformExpressionCache.ParameterCollections;

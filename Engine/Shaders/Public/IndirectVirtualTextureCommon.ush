@@ -13,18 +13,15 @@ struct FIndirectVirtualTextureInfo
 	uint BlockHeight;
 };
 
-FIndirectVirtualTextureUniform GetIndirectVirtualTextureUniform(uint Index)
+FIndirectVirtualTextureUniform GetIndirectVirtualTextureUniform(uint4 MaterialTextureCollectionPackedUniforms0, uint4 MaterialTextureCollectionPackedUniforms1
+																		  , uint4 MaterialTextureCollectionPackedUniforms2, uint4 MaterialTextureCollectionPackedUniforms3)
 {
-	// Uniform layouts with struct's doesn't appear supported, so, load
-	// it manually for now. When it's supported, this can be removed.
-	uint Offset = IndirectVirtualTextureUniformDWord4Count * Index;
-	
 	FIndirectVirtualTextureUniform Out = (FIndirectVirtualTextureUniform)0;
 #if TEXTURE_COLLECTION_PACKED_UNIFORMS
-	Out.UniformCountSub1          = Material.TextureCollectionPackedUniforms[Offset + 0].w;
-	Out.PackedPageTableUniform[0] = Material.TextureCollectionPackedUniforms[Offset + 1];
-	Out.PackedPageTableUniform[1] = Material.TextureCollectionPackedUniforms[Offset + 2];
-	Out.PackedUniform             = Material.TextureCollectionPackedUniforms[Offset + 3];
+	Out.UniformCountSub1          = MaterialTextureCollectionPackedUniforms0.w;
+	Out.PackedPageTableUniform[0] = MaterialTextureCollectionPackedUniforms1;
+	Out.PackedPageTableUniform[1] = MaterialTextureCollectionPackedUniforms2;
+	Out.PackedUniform             = MaterialTextureCollectionPackedUniforms3;
 #endif // TEXTURE_COLLECTION_PACKED_UNIFORMS
 	return Out;
 }
