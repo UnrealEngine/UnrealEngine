@@ -37,6 +37,7 @@ namespace Verse
 	v(UnrecoverableError, ErrRuntime_InvalidLeaderboard, "Leaderboard failed to compile and cannot be instantiated.")                                                                                                             \
 	v(UnrecoverableError, ErrRuntime_FailedToRegisterLeaderboard, "Leaderboard could not be registered with the back end.")                                                                                                       \
 	v(UnrecoverableError, ErrRuntime_UnregisteredLeaderboard, "Trying to interact with an unregistered Leaderboard.")                                                                                                             \
+	v(UnrecoverableError, ErrRuntime_UnimplementedGlobalVariable, "Allocating a global var is not yet implemented.")                                                                                                              \
 	v(UnrecoverableError, ErrRuntime_InvalidRef, "A ref was invalidated and then read.")
 
 enum class ERuntimeDiagnostic : uint16_t

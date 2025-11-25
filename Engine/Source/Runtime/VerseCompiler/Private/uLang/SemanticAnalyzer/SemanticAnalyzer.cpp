@@ -17882,7 +17882,7 @@ private:
         {
             return nullptr;
         }
-        if (!Class->_Definition->_EffectAttributable.HasAttributeClass(_Program->_moduleScopedVarWeakMapKeyClass, *_Program))
+        if (!Class->IsModuleScopedVarWeakMapKey())
         {
             return nullptr;
         }

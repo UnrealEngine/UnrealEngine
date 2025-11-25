@@ -1017,6 +1017,8 @@ namespace UnrealBuildTool
 
 			Inst("NewRef")
 				.Arg("Dest", Role.UnifyDef);
+			Inst("NewPersistentOrSessionWeakMapRef")
+				.Arg("Dest", Role.UnifyDef);
 
 			Inst("RefGet")
 				.Arg("Dest", Role.UnifyDef)
@@ -1247,6 +1249,7 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
+				.Const("bCheckIfVariableAllocationIsAllowed", "bool")
 				.CapturesEffectTokens()
 				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
