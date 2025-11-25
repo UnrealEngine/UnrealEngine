@@ -78,10 +78,21 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	// Try to use the floor as the basis for the intended move direction (i.e. try to walk along slopes, rather than into them)
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
 	FFloorCheckResult LastFloorResult;
+	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 	FVector MovementNormal = UpDirection;
-	if (!bMaintainHorizontalGroundVelocity && SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && LastFloorResult.IsWalkableFloor())
+	bool bWalkableFloor = false;
+
+	if (SimBlackboard)
 	{
-		MovementNormal = LastFloorResult.HitResult.ImpactNormal;
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult);
+		SimBlackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+
+		bWalkableFloor = LastFloorResult.IsWalkableFloor();
+
+		if (!bMaintainHorizontalGroundVelocity && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && bWalkableFloor)
+		{
+			MovementNormal = LastFloorResult.HitResult.ImpactNormal;
+		}
 	}
 
 	FRotator IntendedOrientation_WorldSpace;
@@ -97,7 +108,7 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 
 	const FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, DefaultSimInputs->UpDir);
 	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, WorldToGravityTransform, bShouldCharacterRemainUpright);
-	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace();
+	const FVector CurrentVelocity = StartingSyncState->GetVelocity_WorldSpace() - GroundDynamicsInfo.LinearVelocity;
 
 	const FChaosMoverRequestedMoveInputs* RequestedMove = StartState.InputCmd.InputCollection.FindDataByType<FChaosMoverRequestedMoveInputs>();
 	if (RequestedMove)
@@ -127,10 +138,7 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		if (CharacterInputs)
 		{
 			Params.MoveInputType = CharacterInputs->GetMoveInputType();
-
-			const bool bMaintainInputMagnitude = true;
 			Params.MoveInput = CharacterInputs->GetMoveInput_WorldSpace();
-			//Params.MoveInput = UPlanarConstraintUtils::ConstrainDirectionToPlane(MoverComp->GetPlanarConstraint(), CharacterInputs->GetMoveInput_WorldSpace(), bMaintainInputMagnitude);
 		}
 		else
 		{
@@ -165,29 +173,27 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		OutProposedMove = UGroundMovementUtils::ComputeControlledGroundMove(Params);
 	}
 
-	if (SimBlackboard)
+	if (bMaintainHorizontalGroundVelocity && bWalkableFloor)
 	{
-		// Update the floor result and check the proposed move to prevent movement onto unwalkable surfaces
-		FVector OutDeltaPos = FVector::ZeroVector;
-		FFloorCheckResult FloorResult;
-		FWaterCheckResult WaterResult;
-		GetFloorAndCheckMovement(*StartingSyncState, OutProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, OutDeltaPos);
-
-		OutProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (OutDeltaPos / DeltaSeconds) : FVector::ZeroVector;
-
-		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-
-		if (bMaintainHorizontalGroundVelocity)
+		// So far have assumed we are on level ground, so now add velocity up the slope
+		const double CosAngleBetweenUpAndNormal = UpDirection.Dot(LastFloorResult.HitResult.ImpactNormal);
+		if (CosAngleBetweenUpAndNormal > UE_SMALL_NUMBER)
 		{
-			// So far have assumed we are on level ground, so now add velocity up the slope
-			const double CosAngleBetweenUpAndNormal = UpDirection.Dot(FloorResult.HitResult.ImpactNormal);
-			if (CosAngleBetweenUpAndNormal > UE_SMALL_NUMBER)
-			{
-				OutProposedMove.LinearVelocity -= UpDirection * OutProposedMove.LinearVelocity.Dot(FloorResult.HitResult.ImpactNormal) / CosAngleBetweenUpAndNormal;
-			}
+			OutProposedMove.LinearVelocity -= UpDirection * OutProposedMove.LinearVelocity.Dot(LastFloorResult.HitResult.ImpactNormal) / CosAngleBetweenUpAndNormal;
 		}
-	};
+	}
+
+	// Special case for standing on a rotating platform. Since the relative ground velocity is not quite right
+	// in this case just set the propose move to zero if there is no input and the proposed move is small enough
+	if ((GroundDynamicsInfo.AngularVelocityDegrees.Dot(DefaultSimInputs->UpDir) > 1.0f) && CharacterInputs->GetMoveInput_WorldSpace().IsNearlyZero())
+	{
+		const float ErrorLimit = GetMaxSpeed() * 0.1f;
+		if (OutProposedMove.LinearVelocity.SizeSquared() < ErrorLimit * ErrorLimit)
+		{
+			OutProposedMove.LinearVelocity = FVector::ZeroVector;
+		}
+
+	}
 }
 
 void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
@@ -215,20 +221,31 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	OutputSyncState = *StartingSyncState;
 
+	// Update the ground based on the proposed move
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-	const FVector UpDirection = DefaultSimInputs->UpDir;
-
-	FVector GroundNormal = UpDirection;
-	const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard();
+	FVector DeltaPos;
 	FFloorCheckResult FloorResult;
-	if (SimBlackboard)
+	FWaterCheckResult WaterResult;
+	GetFloorAndCheckMovement(OutputSyncState, ProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, DeltaPos);
+
+	ProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (DeltaPos / DeltaSeconds) : FVector::ZeroVector;
+
+	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo(FloorResult);
+
+	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
 	{
-		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
-		GroundNormal = FloorResult.HitResult.ImpactNormal;
-	};
+		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+	}
+
+	const FVector UpDirection = DefaultSimInputs->UpDir;
+	FVector GroundNormal = UpDirection;
 
 	if (FloorResult.IsWalkableFloor())
 	{
+		GroundNormal = FloorResult.HitResult.ImpactNormal;
+
 		FVector TargetPosition = StartingSyncState->GetLocation_WorldSpace();
 
 		// The base movement mode does not apply gravity in walking mode so apply here.
@@ -261,22 +278,21 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 			TargetPosition += ProposedMovePlaneVelocity * DeltaSeconds;
 		}
 
-		FVector ProjectedGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-		const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
-		if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
+		FVector ProjectedGroundVelocity = GroundDynamicsInfo.LinearVelocity;
+		if (GroundDynamicsInfo.bIsGravityEnabled)
 		{
 			// This might not be correct if different physics objects have different gravity but is saves having to go
 			// to the component to get the gravity on the physics volume.
 			ProjectedGroundVelocity += DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;
 		}
-		const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
+
 		const FVector ProjectedRelativeVelocity = TargetVelocity - ProjectedGroundVelocity;
 		const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(TargetVelocity - ProjectedGroundVelocity);
 		const float ProjectedRelativeVerticalVelocity = GroundNormal.Dot(TargetVelocity - ProjectedGroundVelocity);
 		const float VerticalVelocityLimit = bNormalVelocityIntent ? 2.0f / DeltaSeconds : FMath::Abs(GroundNormal.Dot(DefaultSimInputs->Gravity) * DeltaSeconds);
 
 		bool bIsLiftingOffSurface = false;
-		if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
+		if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && GroundDynamicsInfo.bIsMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
 		{
 			bIsLiftingOffSurface = true;
 		}
@@ -297,7 +313,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		}
 
 		// Put the target position on the floor at the target height
-		if (!bIsGroundMoving)
+		if (!GroundDynamicsInfo.bIsMoving)
 		{
 			TargetPosition -= UpDirection * InitialHeightAboveFloor;
 		}
@@ -306,15 +322,16 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 		// This is always applied regardless of whether the character is supported
 		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
-		OutputSyncState.SetTransforms_WorldSpace(TargetPosition,
+		OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
+		OutputSyncState.SetTransforms_WorldSpace(
+			TargetPosition,
 			TargetOrientation,
 			TargetVelocity,
-			ProposedMove.AngularVelocityDegrees);
+			StartingSyncState->GetAngularVelocityDegrees_WorldSpace());
 	}
 	
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
-	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 }
 
 bool UChaosWalkingMode::CanStepUpOnHitSurface(const FFloorCheckResult& FloorResult, const FVector& CharacterVelocity) const
@@ -509,7 +526,7 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	const float StepDistance = FMath::Abs(GetTargetHeight() - FloorResult.FloorDist);
 	if (StepDistance >= UE_KINDA_SMALL_NUMBER)
 	{
-		MinContactHeightStepUps = CharacterHeight - GetTargetHeight() + SharedSettings->MaxStepHeight;
+		MinContactHeightStepUps = CharacterHeight - GetTargetHeight() + (1.0f + GroundDamping) * SharedSettings->MaxStepHeight;
 	}
 
 	for (Chaos::FContactPairModifier& PairModifier : Modifier.GetContacts(UpdatedParticle))

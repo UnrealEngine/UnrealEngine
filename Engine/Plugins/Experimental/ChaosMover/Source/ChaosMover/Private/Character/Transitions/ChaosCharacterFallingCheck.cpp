@@ -3,6 +3,7 @@
 #include "ChaosMover/Character/Transitions/ChaosCharacterFallingCheck.h"
 
 #include "Chaos/ParticleHandle.h"
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
@@ -57,7 +58,8 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 		check(Blackboard);
 
 		FFloorCheckResult FloorResult;
-		if (!Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+		if (!(Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo)))
 		{
 			return EvalResult;
 		}
@@ -73,10 +75,8 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 			if (const IChaosCharacterMovementModeInterface* Mode = Cast<IChaosCharacterMovementModeInterface>(BaseMode.Get()))
 			{
 				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-				const FVector LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
-
 				const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + SimInputs->Gravity * DeltaSeconds;
-				FVector ProjectedGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
+				FVector ProjectedGroundVelocity = GroundDynamicsInfo.LinearVelocity;
 				const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
 				if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
 				{
@@ -84,11 +84,11 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 					// to the component to get the gravity on the physics volume.
 					ProjectedGroundVelocity += SimInputs->PhysicsObjectGravity * SimInputs->UpDir * DeltaSeconds;
 				}
-				const bool bIsGroundMoving = ProjectedGroundVelocity.SizeSquared() > UE_KINDA_SMALL_NUMBER;
+				const bool bIsGroundMoving = FMath::Abs(ProjectedGroundVelocity.Dot(SimInputs->UpDir)) > UE_KINDA_SMALL_NUMBER;
 				const FVector ProjectedRelativeVelocity = ProjectedVelocity - ProjectedGroundVelocity;
 				const float ProjectedRelativeNormalVelocity = FloorResult.HitResult.ImpactNormal.Dot(ProjectedVelocity - ProjectedGroundVelocity);
 				const float ProjectedRelativeVerticalVelocity = SimInputs->UpDir.Dot(ProjectedVelocity - ProjectedGroundVelocity);
-				const float VerticalVelocityLimit = 2.0f / DeltaSeconds;
+				const float VerticalVelocityLimit = UE::ChaosMover::CVars::FallingCheckRelativeSpeedLimit;
 				bool bIsLiftingOffSurface = false;
 				if ((ProjectedRelativeNormalVelocity > VerticalVelocityLimit) && bIsGroundMoving && (ProjectedRelativeVerticalVelocity > VerticalVelocityLimit))
 				{

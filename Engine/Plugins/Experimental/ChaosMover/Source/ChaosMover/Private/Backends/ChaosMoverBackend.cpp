@@ -640,16 +640,14 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 	FMoverDefaultSyncState& TransformSyncState = InterpolatedOutput.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	if (Chaos::FPBDRigidParticle* Particle = GetControlledParticle())
 	{
-		TransformSyncState.SetTransforms_WorldSpace(Particle->GetX(),
+		TransformSyncState.SetTransforms_WorldSpace(
+			Particle->GetX(),
 			FRotator(Particle->GetR()),
 			Particle->GetV(),
 			FMath::RadiansToDegrees(Particle->GetW()),
 			TransformSyncState.GetMovementBase(),
 			TransformSyncState.GetMovementBaseBoneName());
 
-		// Make sure the move direction intent is in base space (the base quat is identity if there's no base, effectively making this a no-op)
-		TransformSyncState.MoveDirectionIntent = TransformSyncState.GetCapturedMovementBaseQuat().UnrotateVector(TransformSyncState.MoveDirectionIntent);
-	
 		check(Chaos::FVec3::IsNearlyEqual(Chaos::FVec3(TransformSyncState.GetLocation_WorldSpace()), Particle->GetX(), UE_KINDA_SMALL_NUMBER));
 	}
 

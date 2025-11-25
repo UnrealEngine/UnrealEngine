@@ -72,6 +72,9 @@ public:
 	CHAOSMOVER_API virtual void OverrideAcceleration(float Value) override;
 	CHAOSMOVER_API virtual void ClearAccelerationOverride() override;
 
+	// Updates the floor result in the blackboard
+	CHAOSMOVER_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
+
 protected:
 	CHAOSMOVER_API void SetTargetHeightOverride(float InTargetHeight);
 	CHAOSMOVER_API void ClearTargetHeightOverride();

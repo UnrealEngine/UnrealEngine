@@ -1,12 +1,54 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
+
+#include "Chaos/PhysicsObjectInternalInterface.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
+#include "MoveLibrary/BasedMovementUtils.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSimulationTypes)
+
+namespace UE::ChaosMover
+{
+	namespace Blackboard
+	{
+		const FName GroundDynamicsInfo = TEXT("GroundDynamicsInfo");
+	}
+
+	FGroundDynamicsInfo::FGroundDynamicsInfo()
+		: LinearVelocity(FVector::ZeroVector)
+		, AngularVelocityDegrees(FVector::ZeroVector)
+		, bIsMoving(0)
+		, bIsDynamic(0)
+		, bIsGravityEnabled(0)
+	{
+	}
+
+	FGroundDynamicsInfo::FGroundDynamicsInfo(const FFloorCheckResult& InFloorResult)
+		: FGroundDynamicsInfo()
+	{
+		if (Chaos::FPhysicsObjectHandle PhysicsObject = InFloorResult.HitResult.PhysicsObject)
+		{
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = Interface.GetRigidParticle(PhysicsObject))
+			{
+				bIsDynamic = ParticleHandle->IsDynamic();
+
+				FVector Offset = InFloorResult.HitResult.ImpactPoint - ParticleHandle->GetTransformXRCom().GetLocation();
+				Offset = FVector::VectorPlaneProject(Offset, InFloorResult.HitResult.ImpactNormal);
+
+				LinearVelocity = ParticleHandle->GetV() + ParticleHandle->GetW().Cross(Offset);
+				AngularVelocityDegrees = FMath::RadiansToDegrees(ParticleHandle->GetW());
+
+				bIsMoving = (LinearVelocity.SizeSquared() > UE_SMALL_NUMBER) || (AngularVelocityDegrees.SizeSquared() > UE_SMALL_NUMBER);
+				bIsGravityEnabled = ParticleHandle->GravityEnabled();
+			}
+		}
+	}
+}
 
 void FChaosMoverSimulationDefaultInputs::Reset()
 {

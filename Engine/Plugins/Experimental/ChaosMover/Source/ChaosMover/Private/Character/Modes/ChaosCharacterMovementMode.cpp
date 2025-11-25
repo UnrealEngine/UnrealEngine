@@ -8,10 +8,14 @@
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "ChaosMover/Utilities/ChaosMoverQueryUtils.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Math/UnitConversion.h"
+#include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MovementUtils.h"
+#include "MoveLibrary/WaterMovementUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosCharacterMovementMode)
 
@@ -214,5 +218,60 @@ void UChaosCharacterMovementMode::ModifyContacts(const FMoverTimeStep& TimeStep,
 			PairModifier.ModifyStaticFriction(0.0f);
 			PairModifier.ModifyDynamicFriction(0.0f);
 		}
+	}
+}
+
+void UChaosCharacterMovementMode::UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const
+{
+	check(Simulation);
+
+	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
+	if (!SimBlackboard)
+	{
+		return;
+	}
+
+	bool bFloorCheckSucceeded = false;
+
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		if (const Chaos::FPBDRigidParticleHandle* UpdatedParticle = ReadInterface.GetRigidParticle(SimInputs->PhysicsObject))
+		{
+			FFloorCheckResult FloorResult;
+			FWaterCheckResult WaterResult;
+
+			const float DeltaSeconds = TimeStep.StepMs * 0.001f;
+			const FVector VelocityWithGravity = UpdatedParticle->GetV() + UMovementUtils::ComputeVelocityFromGravity(SimInputs->Gravity, DeltaSeconds);
+
+			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+				.ResponseParams = SimInputs->CollisionResponseParams,
+				.QueryParams = SimInputs->CollisionQueryParams,
+				.Location = UpdatedParticle->GetX(),
+				.DeltaPos = VelocityWithGravity * DeltaSeconds,
+				.UpDir = SimInputs->UpDir,
+				.World = SimInputs->World,
+				.QueryDistance = 1.5f * GetTargetHeight(),
+				.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(SimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+				.TargetHeight = GetTargetHeight(),
+				.CollisionChannel = SimInputs->CollisionChannel
+			};
+
+			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+
+			bFloorCheckSucceeded = true;
+		}
+	}
+
+	if (!bFloorCheckSucceeded)
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
+		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
 	}
 }

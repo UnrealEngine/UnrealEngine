@@ -61,7 +61,7 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 		break;
 	}
 
-	OutputSyncState.SetTransforms_WorldSpace(Position,Orientation,Velocity,FVector::ZeroVector);
+	OutputSyncState.SetTransforms_WorldSpace(Position, Orientation, Velocity, CurrentSyncState->GetAngularVelocityDegrees_WorldSpace());
 
 	return true;
 }

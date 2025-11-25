@@ -69,15 +69,15 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 
 		// Add on the local ground velocity to make the jump velocity relative to the ground
 		FFloorCheckResult FloorResult;
+		UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
 		const UMoverBlackboard* Blackboard = Simulation->GetBlackboard();
-		if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+		if (Blackboard && Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult) && Blackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo))
 		{
 			if (Chaos::FPhysicsObjectHandle GroundObject = FloorResult.HitResult.PhysicsObject)
 			{
 				if (StartingSyncState)
 				{
-					const FVector LocalGroundVelocity = UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(StartingSyncState->GetLocation_WorldSpace(), FloorResult);
-					JumpVelocity += LocalGroundVelocity.Dot(SimInputs->UpDir) * SimInputs->UpDir;
+					JumpVelocity += GroundDynamicsInfo.LinearVelocity.Dot(SimInputs->UpDir) * SimInputs->UpDir;
 				}
 			}
 		}

@@ -7,6 +7,8 @@
 #include "Chaos/PhysicsObject.h"
 #include "CollisionQueryParams.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
+#include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverSimulationTypes.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -51,6 +53,22 @@ namespace UE::ChaosMover
 	// Util function to be able to get the debug sim data collection from a UChaosMoverSimulation from another plugin,
 	// without including ChaosMoverSimulation.h
 	CHAOSMOVER_API FMoverDataCollection& GetDebugSimData(UChaosMoverSimulation* Simulation);
+
+	namespace Blackboard
+	{
+		extern CHAOSMOVER_API const FName GroundDynamicsInfo;
+	}
+
+	struct FGroundDynamicsInfo
+	{
+		CHAOSMOVER_API FGroundDynamicsInfo();
+		CHAOSMOVER_API FGroundDynamicsInfo(const FFloorCheckResult& InFloorResult);
+		FVector LinearVelocity;
+		FVector AngularVelocityDegrees;
+		uint32 bIsMoving : 1;
+		uint32 bIsDynamic : 1;
+		uint32 bIsGravityEnabled : 1;
+	};
 
 } // namespace UE::ChaosMover
 
@@ -241,6 +259,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = ChaosMover)
 	virtual void ClearAccelerationOverride() = 0;
+
+	UFUNCTION(BlueprintCallable, Category = ChaosMover)
+	virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const = 0;
 };
 
 // Interface for mover modes moving on ground like characters, using a character ground constraint

@@ -378,36 +378,8 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 		}
 	}
 
-	// The state machine works in local space relative to the ground, so if we're on
-	// the ground make the state relative to the ground
-	// TODO - Can we use the local space in the sync state rather than subtracting and
-	//        re-adding ground velocity to the world space velocity?
-	FVector LocalGroundVelocity = FVector::ZeroVector;
-	const UBaseMovementMode* Mode = StateMachine.FindMovementMode(CurrentSyncState.MovementMode).Get();
-	if (Mode && Mode->HasGameplayTag(Mover_IsOnGround, true))
-	{
-		FMoverDefaultSyncState& PreSimDefaultSyncState = CurrentSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
-
-		FFloorCheckResult LastFloorResult;
-		if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult))
-		{
-			LocalGroundVelocity = FVector::VectorPlaneProject(
-				UChaosGroundMovementUtils::ComputeLocalGroundVelocity_Internal(PreSimDefaultSyncState.GetLocation_WorldSpace(), LastFloorResult),
-				LastFloorResult.HitResult.ImpactNormal);
-			
-			if (!LocalGroundVelocity.IsNearlyZero())
-			{
-				PreSimDefaultSyncState.SetTransforms_WorldSpace(
-					PreSimDefaultSyncState.GetLocation_WorldSpace(),
-					PreSimDefaultSyncState.GetOrientation_WorldSpace(),
-					PreSimDefaultSyncState.GetVelocity_WorldSpace() - LocalGroundVelocity,
-					PreSimDefaultSyncState.GetAngularVelocityDegrees_WorldSpace());
-			}
-		}
-	}
-
-	FChaosMoverGroundSimState& GroundSimState = InternalSimData.FindOrAddMutableDataByType<FChaosMoverGroundSimState>();
-	GroundSimState.LocalVelocity = LocalGroundVelocity;
+	// Update the floor before we run any update.
+	CharacterMode.UpdateCurrentFloor(TimeStep);
 }
 
 void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState)
@@ -482,17 +454,9 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
-		// Linear motion
+		// Constraint target
 		CharacterSimState.TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
 
-		FVector LocalGroundVelocity = FVector::ZeroVector;
-		if (const FChaosMoverGroundSimState* GroundSimState = InternalSimData.FindDataByType<FChaosMoverGroundSimState>())
-		{
-			LocalGroundVelocity = GroundSimState->LocalVelocity;
-		}
-		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace() + LocalGroundVelocity);
-
-		// Angular motion
 		FQuat TgtQuat = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion();
 		TgtQuat.EnforceShortestArcWith(ParticleHandle->GetR());
 		FQuat QuatRotation = TgtQuat * ParticleHandle->GetR().Inverse();
@@ -505,14 +469,9 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 		}
 		CharacterSimState.TargetDeltaFacing = AngularDisplacement.Dot(UpDir);
 
-		if (CharacterMode.ShouldCharacterRemainUpright())
-		{
-			const float DeltaTimeSeconds = TimeStep.StepMs * 0.001f;
-			if (DeltaTimeSeconds > UE_SMALL_NUMBER)
-			{
-				ParticleHandle->SetW(AngularDisplacement / DeltaTimeSeconds);
-			}
-		}
+		// Velocity
+		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
+		ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
 	}
 	else
 	{
@@ -520,14 +479,24 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 		CharacterSimState.TargetDeltaFacing = 0.0f;
 	}
 
-	// Update the movement base
+	// Update the floor result
 	check(Blackboard.Get());
 	FFloorCheckResult FloorResult;
 	bool FoundLastFloorResult = Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
-	bool FoundFloor = FoundLastFloorResult && FloorResult.bBlockingHit;
-	// Note: We want to record the movement base but we don't record the transform
-	// so don't use this to get a relative transform for the sync state
-	PostSimDefaultSyncState->SetMovementBase(FoundFloor ? FloorResult.HitResult.GetComponent() : nullptr);
+	if (FoundLastFloorResult && FloorResult.bBlockingHit)
+	{
+		const FVector WorldSpaceDirectionIntent = PostSimDefaultSyncState->GetIntent_WorldSpace();
+		PostSimDefaultSyncState->SetTransforms_WorldSpace(
+			PostSimDefaultSyncState->GetLocation_WorldSpace(),
+			PostSimDefaultSyncState->GetOrientation_WorldSpace(),
+			PostSimDefaultSyncState->GetVelocity_WorldSpace(),
+			PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace(),
+			FloorResult.HitResult.GetComponent(),
+			FloorResult.HitResult.BoneName);
+
+		// Make sure the move direction intent is in base space (the base quat is identity if there's no base, effectively making this a no-op)
+		PostSimDefaultSyncState->MoveDirectionIntent = PostSimDefaultSyncState->GetCapturedMovementBaseQuat().UnrotateVector(PostSimDefaultSyncState->MoveDirectionIntent);
+	}
 
 	FFloorResultData& FloorData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
 	FloorData.FloorResult = FloorResult;

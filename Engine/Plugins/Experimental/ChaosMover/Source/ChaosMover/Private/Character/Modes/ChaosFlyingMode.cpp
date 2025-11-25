@@ -139,3 +139,19 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 		TargetVel,
 		ProposedMove.AngularVelocityDegrees);
 }
+
+void UChaosFlyingMode::UpdateCurrentFloor(const FMoverTimeStep&) const
+{
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));
+		return;
+	}
+
+	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
+		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
+	}
+}

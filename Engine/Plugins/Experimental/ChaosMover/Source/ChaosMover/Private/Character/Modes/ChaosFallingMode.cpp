@@ -21,6 +21,7 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 	, AirControlPercentage(0.4f)
 	, FallingDeceleration(200.0f)
 	, FallingLateralFriction(0.0f)
+	, FallingAngularFriction(0.1f)
 	, OverTerminalSpeedFallingDeceleration(800.0f)
 	, TerminalMovementPlaneSpeed(1500.0f)
 	, bShouldClampTerminalVerticalSpeed(true)
@@ -90,14 +91,33 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, DefaultSimInputs->UpDir);
 
 	FRotator IntendedOrientation_WorldSpace;
-	// If there's no intent from input to change orientation, use the current orientation
+
+	// If there's no intent from input to change orientation, use the current orientation integrated with the current angular velocity
 	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero())
 	{
 		IntendedOrientation_WorldSpace = StartingSyncState->GetOrientation_WorldSpace();
+
+		if (ShouldCharacterRemainUpright())
+		{
+			IntendedOrientation_WorldSpace = FRotator(FQuat::FindBetweenVectors(IntendedOrientation_WorldSpace.RotateVector(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir) * IntendedOrientation_WorldSpace.Quaternion());
+		}
+
+		const float AngularFrictionFactor = FMath::Clamp(1.0f - FallingAngularFriction * DeltaSeconds, 0.0f, 1.0f);
+		FVector AngularVelocityToApply = AngularFrictionFactor * StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+		if (ShouldCharacterRemainUpright())
+		{
+			AngularVelocityToApply = AngularVelocityToApply.ProjectOnToNormal(DefaultSimInputs->UpDir);
+		}
+		IntendedOrientation_WorldSpace = FRotator(UMovementUtils::ApplyAngularVelocityToQuat(IntendedOrientation_WorldSpace.Quaternion(), AngularVelocityToApply, DeltaSeconds));
 	}
 	else
 	{
 		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
+
+		if (ShouldCharacterRemainUpright())
+		{
+			IntendedOrientation_WorldSpace = FRotator(FQuat::FindBetweenVectors(IntendedOrientation_WorldSpace.RotateVector(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir) * IntendedOrientation_WorldSpace.Quaternion());
+		}
 	}
 
 	FQuat WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, DefaultSimInputs->UpDir);
@@ -147,32 +167,6 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	{
 		UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, VelocityWithGravity.Dot(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir);
 	}
-
-	FFloorCheckResult FloorResult;
-	FWaterCheckResult WaterResult;
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (SimBlackboard)
-	{
-		// Update the floor
-		UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-			.ResponseParams = DefaultSimInputs->CollisionResponseParams,
-			.QueryParams = DefaultSimInputs->CollisionQueryParams,
-			.Location = StartingSyncState->GetLocation_WorldSpace(),
-			.DeltaPos = OutProposedMove.LinearVelocity * TimeStep.StepMs * 0.001f,
-			.UpDir = DefaultSimInputs->UpDir,
-			.World = DefaultSimInputs->World,
-			.QueryDistance = 1.5f * GetTargetHeight(),
-			.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-			.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-			.TargetHeight = GetTargetHeight(),
-			.CollisionChannel = DefaultSimInputs->CollisionChannel
-		};
-
-		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
-
-		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-	}
 }
 
 void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
@@ -208,6 +202,7 @@ void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
+	
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,

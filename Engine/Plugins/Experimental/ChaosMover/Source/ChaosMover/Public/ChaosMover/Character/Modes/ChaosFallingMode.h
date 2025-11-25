@@ -53,6 +53,14 @@ public:
 	float FallingLateralFriction;
 
 	/**
+	 * Friction to apply to rotational air movement.
+	 * Angular velocity is scaled each tick by a factor (1-Friction * TimeStep) so friction
+	 * values greater than 1/TimeStep will result in all angular velocity being removed.
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "0"))
+	float FallingAngularFriction;
+
+	/**
 	 * Deceleration to apply to air movement when falling faster than terminal velocity
 	 * Note: This is NOT applied to vertical velocity, only movement plane velocity
 	 */

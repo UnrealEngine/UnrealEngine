@@ -6,8 +6,6 @@
 
 #include "ChaosFlyingMode.generated.h"
 
-#define UE_API CHAOSMOVER_API
-
 /**
  * Chaos character flying mode
  */
@@ -17,10 +15,10 @@ class UChaosFlyingMode : public UChaosCharacterMovementMode
 	GENERATED_BODY()
 
 public:
-	UE_API UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
+	CHAOSMOVER_API UChaosFlyingMode(const FObjectInitializer& ObjectInitializer);
 
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
-	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+	CHAOSMOVER_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	CHAOSMOVER_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
+
+	CHAOSMOVER_API virtual void UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const override;
 };
-
-#undef UE_API
