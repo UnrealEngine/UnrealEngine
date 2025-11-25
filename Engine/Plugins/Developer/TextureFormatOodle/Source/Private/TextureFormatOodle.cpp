@@ -160,13 +160,13 @@ LLM_DEFINE_TAG(OodleTexture);
 * 
 ********************/
 
-// ---- BEGIN TEMP HACK  so we can revert Oodle version to before 2.9.14 if we want to
+// ---- BEGIN TEMP CHANGE so we can revert Oodle version to before 2.9.14 if we want to
 #if OODLE2TEX_VERSION_MAJOR < 9 || OODLE2TEX_VERSION_MINOR < 14
 OODEFFUNC typedef OO_BOOL (OODLE_CALLBACK t_fp_OodleTex_Plugin_CancelRequested)(void * user_ptr);
 
 #define OodleTex_Err_Canceled ((OodleTex_Err) -27)
 #endif
-// ---- END TEMP HACK
+// ---- END TEMP CHANGE
 
 OODEFFUNC typedef OodleTex_Err (OOEXPLINK t_fp_OodleTex_EncodeBCN_RDO_Ex)(
     OodleTex_BC to_bcn,void * to_bcn_blocks,OO_SINTa num_blocks,
