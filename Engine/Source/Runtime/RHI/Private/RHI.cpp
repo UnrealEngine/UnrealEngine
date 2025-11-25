@@ -671,6 +671,7 @@ namespace RHIInternal
 		bool bDS = false;
 		bool bUAV = false;
 		bool bRTAS = false;
+		bool bReserved = false;
 		bool bHasFlags = false;
 
 		FString GetString()
@@ -715,6 +716,11 @@ namespace RHIInternal
 			if (bRTAS)
 			{
 				FlagsString += bHasFlag ? " | RTAS" : "RTAS";
+				bHasFlag = true;
+			}
+			if (bReserved)
+			{
+				FlagsString += bHasFlag ? " | Reserved" : "Reserved";
 				bHasFlag = true;
 			}
 			return FlagsString;
@@ -814,15 +820,17 @@ namespace RHIInternal
 			Flags.bDS = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_DepthStencilTargetable);
 			Flags.bUAV = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_UAV);
 			Flags.bStreaming = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_Streamable);
+			Flags.bReserved = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_ReservedResource);
 		}
 		else if (Resource.ResourceInfo.Type == RRT_Buffer)
 		{
 			FRHIBuffer* Buffer = (FRHIBuffer*)Resource.Resource;
 			Flags.bUAV = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_UnorderedAccess);
 			Flags.bRTAS = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_AccelerationStructure);
+			Flags.bReserved = EnumHasAnyFlags((EBufferUsageFlags)Buffer->GetUsage(), BUF_ReservedResource);
 		}
 
-		Flags.bHasFlags = Flags.bResident || Flags.bMarkedForDelete || Flags.bTransient || Flags.bStreaming || Flags.bRT || Flags.bDS || Flags.bUAV || Flags.bRTAS;
+		Flags.bHasFlags = Flags.bResident || Flags.bMarkedForDelete || Flags.bTransient || Flags.bStreaming || Flags.bRT || Flags.bDS || Flags.bUAV || Flags.bRTAS || Flags.bReserved;
 		return Flags;
 	}
 }

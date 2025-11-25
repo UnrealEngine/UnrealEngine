@@ -467,7 +467,7 @@ struct FRHIGlobals
 		/** Whether or not the RHI supports serializing acceleration structures to a file */
 		bool SupportsSerializeAccelerationStructure = false;
 		
-		/** Whether or not the RHI supports a seperate hit group buffer when building the acceleration structure */
+		/** Whether or not the RHI supports a separate hit group buffer when building the acceleration structure */
 		bool RequiresSeparateHitGroupContributionsBuffer = false;
 
 		/** Required alignment for ray tracing acceleration structures. */
@@ -704,6 +704,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		* Guaranteed to be the same value on all platforms, regardless of the native virtual memory page size.
 		*/
 		static constexpr int32 TileSizeInBytes = 65536;
+
+		/** Current size of the virtual address space allocated for all reserved buffers and textures */
+		volatile int64 VirtualSize = 0;
 
 	} ReservedResources;
 
