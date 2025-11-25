@@ -46,6 +46,8 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "RigVMEditorModule.h"
 #include "ScopedTransaction.h"
+#include "UnrealEdGlobals.h"
+#include "IPackageAutoSaver.h"
 #if !WITH_RIGVMLEGACYEDITOR
 #include "RigVMEditor/Private/Editor/Kismet/RigVMBlueprintCompilationManager.h"
 #endif
@@ -1466,6 +1468,26 @@ void IRigVMEditorAssetInterface::SerializeImpl(FArchive& Ar)
 	}
 
 	PostSerialize(Ar);
+
+#if WITH_EDITOR
+	if (GUnrealEd && GUnrealEd->GetPackageAutoSaver().IsAutoSaving())
+	{
+		TWeakObjectPtr<UObject> WeakThis(GetObject());
+
+		ExecuteOnGameThread(UE_SOURCE_LOCATION,
+			[WeakThis]()
+			{
+				if (UObject* Object = WeakThis.Get())
+				{
+					if (FRigVMAssetInterfacePtr Asset = Object)
+					{
+						Asset->RecompileVM();
+					}
+				}
+			}
+		);
+	}
+#endif
 }
 
 void IRigVMEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext)
