@@ -324,7 +324,22 @@ void UMeshComponent::SetOverlayMaterial(UMaterialInterface* NewOverlayMaterial, 
 
 	if (bSetMaterialSlot)
 	{
-		if (MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex))
+		if (SlotIndex < 0)
+		{
+			return;
+		}
+
+		bool bValid = MaterialSlotsOverlayMaterial.IsValidIndex(SlotIndex);
+		if (!bValid)
+		{
+			if (SlotIndex < GetNumMaterials())
+			{
+				MaterialSlotsOverlayMaterial.SetNum(SlotIndex + 1);
+				bValid = true;
+			}
+		}
+
+		if (bValid)
 		{
 			OverrideOverlaySlot = &MaterialSlotsOverlayMaterial[SlotIndex];
 		}
