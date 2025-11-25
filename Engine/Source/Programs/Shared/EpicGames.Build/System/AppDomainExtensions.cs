@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace UnrealBuildBase
@@ -21,33 +22,19 @@ namespace UnrealBuildBase
 		/// <param name="baseClass">Base class to use</param>
 		public static IEnumerable<Type> EnumerateSubclasses(this AppDomain domain, Type baseClass)
 		{
-			Assembly baseAsm = baseClass.Assembly;
-			AssemblyName baseAsmName = baseAsm.GetName();
+			Assembly baseAssembly = baseClass.Assembly;
+			AssemblyName baseAssemblyName = baseAssembly.GetName();
 
 			// Only search in assemblies that are either baseClass's assembly or assemblies depending on it
-			foreach (Assembly asm in domain.GetAssemblies())
+			foreach (Assembly assembly in domain.GetAssemblies().Where(x => !x.IsDynamic))
 			{
-				if (asm.IsDynamic)
-				{
-					continue;
-				}
-
-				if (!ReferenceEquals(asm, baseAsm))
+				if (!ReferenceEquals(assembly, baseAssembly))
 				{
 					try
 					{
-						AssemblyName[] refs = asm.GetReferencedAssemblies();
-
-						bool referencesBase = false;
-						for (int i = 0; i < refs.Length; i++)
-						{
-							if (AssemblyName.ReferenceMatchesDefinition(refs[i], baseAsmName))
-							{
-								referencesBase = true;
-								break;
-							}
-						}
-						if (!referencesBase)
+						if (!assembly
+							.GetReferencedAssemblies()
+							.Any(x => AssemblyName.ReferenceMatchesDefinition(x, baseAssemblyName)))
 						{
 							continue;
 						}
@@ -58,15 +45,10 @@ namespace UnrealBuildBase
 					}
 				}
 
-				Type[] types = asm.SafeGetLoadedTypes();
-
-				for (int i = 0; i < types.Length; i++)
+				Type[] types = assembly.SafeGetLoadedTypes();
+				foreach (Type t in types.Where(t => t.IsClass && !t.IsAbstract && t.IsSubclassOf(baseClass)))
 				{
-					Type t = types[i];
-					if (t != null && t.IsClass && !t.IsAbstract && t.IsSubclassOf(baseClass))
-					{
-						yield return t;
-					}
+					yield return t;
 				}
 			}
 		}
