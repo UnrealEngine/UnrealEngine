@@ -35,6 +35,9 @@ enum class EMaterialAggregateAttributeType
 	// Attribute is of type MaterialAttributes aggregate.
 	MaterialAttributes,
 
+	// Attribute is of type SubstrateData aggregate.
+	SubstrateData,
+
 	// Attribute is of specified user aggregate type.
 	Aggregate,
 };

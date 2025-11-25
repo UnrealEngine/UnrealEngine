@@ -502,6 +502,7 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 		case EMaterialAggregateAttributeType::Float3: return FType::MakeVector(EScalarKind::Float, 3);
 		case EMaterialAggregateAttributeType::Float4: return FType::MakeVector(EScalarKind::Float, 4);
 		case EMaterialAggregateAttributeType::MaterialAttributes: return FType::MakeAggregate(UMaterialAggregate::GetMaterialAttributes());
+		case EMaterialAggregateAttributeType::SubstrateData: return FType::MakeSubstrateData();
 		case EMaterialAggregateAttributeType::Aggregate: return FType::MakeAggregate(Aggregate->Attributes[AttributeIndex].Aggregate.Get());
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -1362,7 +1363,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 
 	// Avoid work if some error occurred.
-	if (CurrentExpressionHasErrors())
+	if (CurrentExpressionHasErrors() || IsAnyNotValid(Args))
 	{
 		return;
 	}
@@ -1588,6 +1589,7 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterial* M
 		case EMaterialAggregateAttributeType::Float4: return Emitter.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
 		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ConstantInt((TInteger)Material->GetShadingModels().GetFirstShadingModel());
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
+		case EMaterialAggregateAttributeType::SubstrateData: return Emitter.PromoteSubstrateParameter();	// is that really a default value ???
 		case EMaterialAggregateAttributeType::Aggregate: return Emitter.Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();
 	}

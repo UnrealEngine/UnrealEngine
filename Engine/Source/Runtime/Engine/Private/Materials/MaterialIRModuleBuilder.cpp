@@ -742,7 +742,15 @@ struct FMaterialIRModuleBuilderImpl
 		
 		// Run a final material compilation output validation and report any error reported.
 		TArray<FString> ValidationErrors;
-		UE::MaterialTranslatorUtils::FinalCompileValidation(ValueAnalyzer.Material, CompilationOutput, Module->GetCompiledShadingModels(), Module->GetBlendMode(), Module->IsMaterialPropertyUsed(MP_FrontMaterial), Module->GetShaderPlatform(), ValidationErrors);
+		UE::MaterialTranslatorUtils::FinalCompileValidation(
+			ValueAnalyzer.Material,
+			CompilationOutput,
+			Module->GetCompiledShadingModels(),
+			Module->GetBlendMode(),
+			Module->IsMaterialPropertyUsed(MP_FrontMaterial),
+			Module->GetShaderPlatform(),
+			ValidationErrors);
+
 		for (const FString& ValidationError : ValidationErrors)
 		{
 			Module->AddError(nullptr, *ValidationError);

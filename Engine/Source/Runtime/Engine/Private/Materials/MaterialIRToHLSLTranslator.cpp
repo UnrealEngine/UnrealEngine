@@ -939,9 +939,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 			switch (Argument.MaterialProperty)
 			{
-				case MP_Normal: LowerValue(SubstrateParameter->WorldSpaceTangentsAndNormals[0]); break;
-				case MP_Tangent: LowerValue(SubstrateParameter->WorldSpaceTangentsAndNormals[1]); break;
-				
+				case MP_Normal: Printer << TEXTVIEW("float3(0,0,1)") << NewLine; break;
+				case MP_Tangent:  Printer << TEXTVIEW("float3(1,0,0)") << NewLine; break;
+
 				default:
 					if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
 					{
@@ -2230,7 +2230,13 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				const EMaterialValueType PropertyType = FMaterialAttributeDefinitionMap::GetValueType(AttributeID);
 				Printer << MIR::FType::FromMaterialValueType(PropertyType) << TEXT(' ') << *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID) << EndOfStatement;
 			}
-			Printer << CloseBlock << L';';
+			Printer << CloseBlock << TEXT(";\n");
+
+			// temporary placeholder support for Substrate
+			Printer << TEXTVIEW("#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1") << NewLine;
+			Printer << GetHLSLTypeString(FMaterialAttributeDefinitionMap::GetValueType(MP_FrontMaterial)) << TEXTVIEW(" FullySimplifiedFrontMaterial") << EndOfStatement;
+			Printer << TEXTVIEW("#endif") << NewLine;
+
 			OutputShaderTemplateParams.Add(TEXT("material_declarations"), MoveTemp(Printer.Buffer));
 		}
 

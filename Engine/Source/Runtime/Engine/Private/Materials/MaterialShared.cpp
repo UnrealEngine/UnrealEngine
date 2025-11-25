@@ -3543,8 +3543,8 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId,
 		Interface->MaterialInsight.Reset(new FMaterialInsights);
 	}
 
-	// Use the new translator if the shader map uses it. Note: the new translator does not support Substrate yet, so if Substrate is on, fallback to the old translator.
-	if (InShaderMapId.bUsingNewHLSLGenerator && !Substrate::IsSubstrateEnabled())
+	// Use the new translator if the shader map uses it.
+	if (InShaderMapId.bUsingNewHLSLGenerator)
 	{
 		return Translate_New(InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
 	}

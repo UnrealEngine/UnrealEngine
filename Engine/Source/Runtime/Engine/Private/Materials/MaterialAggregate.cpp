@@ -38,6 +38,7 @@ EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeTyp
 
 		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
 		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
+		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
 
 		default:
 			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
@@ -66,6 +67,8 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		
 		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
 		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
+		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
+
 		case EMaterialAggregateAttributeType::Aggregate:
 			return Aggregate.Get() == UMaterialAggregate::GetMaterialAttributes() ? MCT_MaterialAttributes : MCT_Unknown;
 		
@@ -139,7 +142,7 @@ static FMaterialAggregateAttribute MakeAttributeFromMaterialProperty(EMaterialPr
 	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
 	
 	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
-	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property);
+	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?
 	
 	return Attribute;
 }
