@@ -393,6 +393,12 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void PushFreeObjectBank(FSyncObjectBank* SyncObjectBank)
 	{
+		RACEDETECTOR_CHECK(SyncObjectBank->GetRefCount() == 1);
+
+		// Cleanup all non-aligned objects, those are unlikely to be needed when the
+		// sync bank is reused for a different atomic address.
+		SyncObjectBank->Reset();
+
 		while (true)
 		{
 			FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)FreeObjectBankHead;
@@ -467,7 +473,9 @@ namespace UE::Sanitizer::RaceDetector {
 				LocalBank = OldObjectBank;
 
 				// Should not happen very often, and at most once per thread taking part of the race
-				int32 Result = NewObjectBank->Release();
+				// Put it back in the list, freeing it now could cause a crash since that is fresh out a linked-list
+				// that another thread might still try to dereference.
+				PushFreeObjectBank(NewObjectBank);
 				RACEDETECTOR_CHECK(Result == 0);
 			}
 

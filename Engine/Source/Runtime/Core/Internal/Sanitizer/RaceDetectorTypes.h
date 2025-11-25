@@ -912,14 +912,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FSyncObjectBank()
 		{
-			for (int32 Index = 0; Index < 7; ++Index)
-			{
-				if (SyncObjects[Index])
-				{
-					delete SyncObjects[Index];
-				}
-			}
-
+			Reset();
 			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
 		}
 
@@ -969,6 +962,18 @@ namespace UE::Sanitizer::RaceDetector {
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetRefCount() const
 		{
 			return RefCount;
+		}
+
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void Reset()
+		{
+			for (int32 Index = 0; Index < 7; ++Index)
+			{
+				if (SyncObjects[Index])
+				{
+					delete SyncObjects[Index];
+					SyncObjects[Index] = nullptr;
+				}
+			}
 		}
 
 		static volatile int64 ObjectCount;
