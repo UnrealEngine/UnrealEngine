@@ -185,6 +185,17 @@ public:
 	// CreateClassVariablesFromBlueprint:
 	bool bAssignDelegateSignatureFunction;
 
+private:
+	/**
+	* Set to true when there is an input event the graph and we want to automatically set up input component binding.
+	*/
+	bool bAutomaticallyRegisterInputEvents;
+
+public:
+
+	UE_API void SetAutomaticallyRegisterInputEvents(const bool bVal);
+	UE_API bool GetAutomaticallyRegisterInputEvents() const;
+	
 	struct FDelegateInfo
 	{
 		FName ProxyFunctionName;

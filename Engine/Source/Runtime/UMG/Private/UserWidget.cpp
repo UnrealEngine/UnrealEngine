@@ -1948,13 +1948,17 @@ void UUserWidget::CreateInputComponent()
 		return;
 	}
 	
-	// The widget tree may be constructed from instanced subobjects so we need to set this value
-	// based on this widget's actual CDO.
+	// Just an editor-time sanity check for this behavior.
+	// bAutomaticallyRegisterInputOnConstruction should be true if this widget or any of its
+	// BP parent classes have input nodes in their graphs which we want to set up
+	// automatic bindings for.
+#if WITH_EDITOR
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		const UUserWidget* DefaultWidget = CastChecked<UUserWidget>(GetClass()->GetDefaultObject());
-		bAutomaticallyRegisterInputOnConstruction = DefaultWidget->bAutomaticallyRegisterInputOnConstruction;
+		ensure(bAutomaticallyRegisterInputOnConstruction == DefaultWidget->bAutomaticallyRegisterInputOnConstruction);
 	}
+#endif	// #if WITH_EDITOR
 
 	// If bAutomaticallyRegisterInputOnConstruction is false, then there are no input delegates in this widget
 	// that need to be processed. There is no need to create an input component

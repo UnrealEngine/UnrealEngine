@@ -401,11 +401,7 @@ void UK2Node_EnhancedInputAction::ExpandNode(FKismetCompilerContext& CompilerCon
 	// Widget blueprints require the bAutomaticallyRegisterInputOnConstruction to be set to true in order to receive callbacks
 	if (GetBlueprint()->IsA<UWidgetBlueprint>())
 	{
-		CompilerContext.AddPostCDOCompiledStep([](const UObject::FPostCDOCompiledContext& Context, UObject* NewCDO)
-		{
-			UUserWidget* Widget = CastChecked<UUserWidget>(NewCDO);
-			Widget->bAutomaticallyRegisterInputOnConstruction = true;
-		});	
+		CompilerContext.SetAutomaticallyRegisterInputEvents(true);
 	}
 
 	// Create temporary variables to copy ActionValue and ElapsedSeconds into

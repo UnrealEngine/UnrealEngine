@@ -1508,7 +1508,15 @@ static bool HasLatentActions(UEdGraph* Graph)
 	return false;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick)
+{
+	bool bDummyFlag = false;
+	UpdateTickabilityStatsAndInputRegistration(OutHasLatentActions, OutHasAnimations, OutClassRequiresNativeTick, bDummyFlag);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UWidgetBlueprint::UpdateTickabilityStatsAndInputRegistration(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick, bool& OutClassRequiresInputReg)
 {
 	if (GeneratedClass && GeneratedClass->ClassConstructor)
 	{
@@ -1521,12 +1529,20 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 		bool bHasLatentActions = false;
 		bool bHasAnimations = false;
 		const bool bHasScriptImplementedTick = DefaultWidget->bHasScriptImplementedTick;
+		bool bParentsRequireInputReg = false;
 
 		for (UBlueprint* Blueprint : BlueprintParents)
 		{
 			UWidgetBlueprint* WidgetBP = Cast<UWidgetBlueprint>(Blueprint);
 			if (WidgetBP)
 			{
+				// Check this blueprint parent for if it requires input registration
+				UWidgetBlueprintGeneratedClass* GenClass = CastChecked<UWidgetBlueprintGeneratedClass>(WidgetBP->GeneratedClass);
+				if (const UUserWidget* WidgetBPCDO = GenClass->GetDefaultObject<UUserWidget>())
+				{
+					bParentsRequireInputReg |= WidgetBPCDO->bAutomaticallyRegisterInputOnConstruction;
+				}                           		                   	
+            	
 				bHasAnimations |= WidgetBP->Animations.Num() > 0;
 
 				if (!bHasLatentActions)
@@ -1538,8 +1554,7 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 					{
 						if (HasLatentActions(Graph))
 						{
-							bHasLatentActions = true;
-							break;
+							bHasLatentActions = true;						
 						}
 					}
 				}
@@ -1607,6 +1622,7 @@ void UWidgetBlueprint::UpdateTickabilityStats(bool& OutHasLatentActions, bool& O
 		OutHasLatentActions = bHasLatentActions;
 		OutHasAnimations = bHasAnimations;
 		OutClassRequiresNativeTick = bClassRequiresNativeTick;
+		OutClassRequiresInputReg = bParentsRequireInputReg;
 	}
 }
 

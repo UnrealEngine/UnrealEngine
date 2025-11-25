@@ -553,6 +553,7 @@ FKismetCompilerContext::FKismetCompilerContext(UBlueprint* SourceSketch, FCompil
 	, OldLinker(nullptr)
 	, TargetClass(nullptr)
 	, bAssignDelegateSignatureFunction(false)
+	, bAutomaticallyRegisterInputEvents(false)
 {
 	MacroRowMaxHeight = 0;
 
@@ -5442,6 +5443,16 @@ void FKismetCompilerContext::PostCDOCompiled(const UObject::FPostCDOCompiledCont
 void FKismetCompilerContext::AddPostCDOCompiledStep(TFunction<void(const UObject::FPostCDOCompiledContext&, UObject*)>&& StepFunction)
 {
 	PostCDOCompileSteps.Emplace(StepFunction);
+}
+
+void FKismetCompilerContext::SetAutomaticallyRegisterInputEvents(const bool bVal)
+{
+	bAutomaticallyRegisterInputEvents = bVal;
+}
+
+bool FKismetCompilerContext::GetAutomaticallyRegisterInputEvents() const
+{
+	return bAutomaticallyRegisterInputEvents;
 }
 
 void FKismetCompilerContext::Compile()

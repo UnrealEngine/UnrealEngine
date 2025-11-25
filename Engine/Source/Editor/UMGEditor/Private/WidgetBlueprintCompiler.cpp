@@ -654,6 +654,8 @@ void FWidgetBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObject* D
 	UUserWidget* DefaultWidget = CastChecked<UUserWidget>(DefaultObject);
 	UWidgetBlueprintGeneratedClass* WidgetClass = CastChecked<UWidgetBlueprintGeneratedClass>(DefaultObject->GetClass());
 
+	const bool bRequiresInputEvents = GetAutomaticallyRegisterInputEvents();
+
 	if ( DefaultWidget )
 	{
 		//TODO Once we handle multiple derived blueprint classes, we need to check parent versions of the class.
@@ -676,20 +678,21 @@ void FWidgetBlueprintCompilerContext::CopyTermDefaultsToDefaultObject(UObject* D
 		{
 			DefaultWidget->bHasScriptImplementedPaint = false;
 		}
-
-		// Reset the value of this flag, which is set on PostCDOCompiled if there are any input nodes
-		// in the widget graphs.
-		DefaultWidget->bAutomaticallyRegisterInputOnConstruction = false;
+		
+		// This "bAutomaticallyRegisterInputEvents" is set to true on node expansion of an input event. 
+		DefaultWidget->bAutomaticallyRegisterInputOnConstruction = bRequiresInputEvents;
 	}
-
 
 	bool bClassOrParentsHaveLatentActions = false;
 	bool bClassOrParentsHaveAnimations = false;
 	bool bClassRequiresNativeTick = false;
+	bool bParentRequiresInputReg = false;
 
-
-	WidgetBP->UpdateTickabilityStats(bClassOrParentsHaveLatentActions, bClassOrParentsHaveAnimations, bClassRequiresNativeTick);
+	WidgetBP->UpdateTickabilityStatsAndInputRegistration(bClassOrParentsHaveLatentActions, bClassOrParentsHaveAnimations, bClassRequiresNativeTick, bParentRequiresInputReg);
 	WidgetClass->SetClassRequiresNativeTick(bClassRequiresNativeTick);
+	
+	// If either this BP or any of its parents require the input registration then we want to use it
+	DefaultWidget->bAutomaticallyRegisterInputOnConstruction = bRequiresInputEvents || bParentRequiresInputReg;	
 
 	// If the widget is not tickable, warn the user that widgets with animations or implemented ticks will most likely not work
 	if (DefaultWidget->GetDesiredTickFrequency() == EWidgetTickFrequency::Never)

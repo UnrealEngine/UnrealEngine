@@ -28,7 +28,6 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectVersion.h"
-#include "Blueprint/UserWidget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(K2Node_InputAxisEvent)
 
@@ -264,13 +263,7 @@ void UK2Node_InputAxisEvent::ExpandNode(FKismetCompilerContext& CompilerContext,
 	Super::ExpandNode(CompilerContext, SourceGraph);
 
 	// Widget blueprints require the bAutomaticallyRegisterInputOnConstruction to be set to true in order to receive callbacks
-	CompilerContext.AddPostCDOCompiledStep([](const UObject::FPostCDOCompiledContext& Context, UObject* NewCDO)
-		{
-			if (UUserWidget* Widget = Cast<UUserWidget>(NewCDO))
-			{
-				Widget->bAutomaticallyRegisterInputOnConstruction = true;
-			}
-		});
+	CompilerContext.SetAutomaticallyRegisterInputEvents(true);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -320,7 +320,11 @@ public:
 	
 	static UE_API TSharedPtr<FKismetCompilerContext> GetCompilerForWidgetBP(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions);
 
+	UE_DEPRECATED(5.8, "Use UpdateTickabilityStatsAndInputRegistration instead.")
 	UE_API void UpdateTickabilityStats(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick);
+	
+	/** Queries the parent widget chain to determine which features we can enable/disable based on what is needed. */
+	UE_API void UpdateTickabilityStatsAndInputRegistration(bool& OutHasLatentActions, bool& OutHasAnimations, bool& OutClassRequiresNativeTick, bool& OutClassRequiresInputReg);
 
 	UE_API bool ArePropertyBindingsAllowed() const;
 
