@@ -357,7 +357,7 @@ TArray<FMetaHumanPipelineSlotSelectionData> UMetaHumanCollection::PropagateVirtu
 		}
 
 		if (!Item.WardrobeItem
-			|| !Item.WardrobeItem->PrincipalAsset)
+			|| Item.WardrobeItem->PrincipalAsset.IsNull())
 		{
 			// Drop the selection if the item isn't valid
 			continue;
