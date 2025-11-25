@@ -13,6 +13,8 @@
 #include "GraphEditAction.h"
 #include "UObject/UObjectGlobals.h"
 
+#define LOCTEXT_NAMESPACE "DataflowSubGraphNodes"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSubGraphNodes)
 
 namespace UE::Dataflow::SubGraphNodes::Private
@@ -59,6 +61,25 @@ namespace UE::Dataflow::SubGraphNodes::Private
 			return DataStore.IsEmpty();
 		}
 
+		virtual void BroadCastLog(EMessageSeverity::Type Severity, const FText& InMessage, const FDataflowNode* InNode, const FDataflowOutput* InOutput) override
+		{
+			// make sure to forward to the parent context
+			if (Severity == EMessageSeverity::Error)
+			{
+				ParentContext.Error(InMessage, InNode, InOutput);
+			}
+			else if (Severity == EMessageSeverity::Warning)
+			{
+				ParentContext.Warning(InMessage, InNode, InOutput);
+			}
+			else
+			{
+				ParentContext.Info(InMessage, InNode, InOutput);
+			}
+
+			FEngineContext::BroadCastLog(Severity, InMessage, InNode, InOutput);
+		}
+
 		virtual void Evaluate(const FDataflowNode* Node, const FDataflowOutput* Output) override
 		{
 			BeginContextEvaluation(Node, Output);
@@ -78,25 +99,6 @@ namespace UE::Dataflow::SubGraphNodes::Private
 				return false;
 			}
 
-			auto OnInfo = [this](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info)
-				{
-					ParentContext.Info(Info, Node, Output);
-				};
-
-			bool bHasWarning = false;
-			auto OnWarning = [this, &bHasWarning](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning)
-				{
-					ParentContext.Warning(Warning, Node, Output);
-					bHasWarning = true;
-				};
-
-			bool bHasError = false;
-			auto OnError = [this, &bHasError](const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error)
-				{
-					ParentContext.Error(Error, Node, Output);
-					bHasError = true;
-				};
-
 			bool bEvaluationSuccess = false;
 			if (const FDataflowInput* InputToPull = SubGraphOutputNode.FindInput(CallerOutput.GetName()))
 			{
@@ -105,10 +107,6 @@ namespace UE::Dataflow::SubGraphNodes::Private
 					// we need to make sure the graph output and caller output are of compatible type
 					if (UE::Dataflow::AreTypesCompatible(OutputToEvaluate->GetType(), CallerOutput.GetType()))
 					{
-						const FDelegateHandle OnInfoHandle = OnContextHasInfo.AddLambda(OnInfo);
-						const FDelegateHandle OnWarningHandle = OnContextHasWarning.AddLambda(OnWarning);
-						const FDelegateHandle OnErrorHandle = OnContextHasError.AddLambda(OnError);
-
 						if (Evaluate(*OutputToEvaluate))
 						{
 							// copy the cache value from this cachestore to the parent one 
@@ -117,20 +115,16 @@ namespace UE::Dataflow::SubGraphNodes::Private
 							);
 						}
 
-						if (bHasError)
+						if (GetNumErrors() > 0)
 						{
-							const FString ErrorMessage = "Subgraph call evaluation returned errors : see the details above";
+							const FText ErrorMessage(LOCTEXT("SubgraphContext_EvaluationError", "Evaluation of SubGraph returned errors : see the details above"));
 							ParentContext.Error(ErrorMessage, &CallerNode, &CallerOutput);
 						}
-						if (bHasWarning)
+						if (GetNumWarnings() > 0)
 						{
-							const FString ErrorMessage = "Subgraph call evaluation returned warning errors : see the details above";
-							ParentContext.Warning(ErrorMessage, &CallerNode, &CallerOutput);
+							const FText WarningMessage(LOCTEXT("SubgraphContext_EvaluationWarning", "Evaluation of SubGraph returned warnings: see the details above"));
+							ParentContext.Warning(WarningMessage, &CallerNode, &CallerOutput);
 						}
-
-						OnContextHasInfo.Remove(OnInfoHandle);
-						OnContextHasWarning.Remove(OnWarningHandle);
-						OnContextHasError.Remove(OnErrorHandle);
 					}
 				}
 			}
@@ -684,3 +678,4 @@ void FDataflowCallSubGraphNode::Evaluate(UE::Dataflow::FContext& Context, const 
 	}
 }
 
+#undef LOCTEXT_NAMESPACE

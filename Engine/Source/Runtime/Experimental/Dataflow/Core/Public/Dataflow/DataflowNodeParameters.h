@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Logging/TokenizedMessage.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/UnrealType.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
 #include "HAL/CriticalSection.h"
 #include "Dataflow/DataflowContextCache.h"
 #include "Dataflow/DataflowContextAssetStore.h"
@@ -145,8 +147,11 @@ namespace UE::Dataflow
 		FContextEvaluator AsyncEvaluator;
 
 	public:
-		FContext() : AsyncEvaluator(*this) {}
+		DATAFLOWCORE_API FContext();
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		virtual ~FContext() = default;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		static FName StaticType() { return FName("FContext"); }
 
@@ -313,16 +318,23 @@ namespace UE::Dataflow
 
 		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
 
+		DATAFLOWCORE_API void Info(const FText& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Info(const FString& InInfo, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API int32 GetNumInfo() const;
+		
+		DATAFLOWCORE_API void Warning(const FText& InWarning, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Warning(const FString& InWarning, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API int32 GetNumWarnings() const;
+
+		DATAFLOWCORE_API void Error(const FText& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API void Error(const FString& InError, const FDataflowNode* InNode = nullptr, const FDataflowOutput* InOutput = nullptr);
 		DATAFLOWCORE_API int32 GetNumErrors() const;
 
-		bool NodeHasWarning(const FDataflowNode* InNode) { return NodesWithWarning.Contains(InNode); };
-		bool NodeHasError(const FDataflowNode* InNode) { return NodesWithError.Contains(InNode); };
-		bool NodeFailed(const FDataflowNode* InNode) { return NodesFailed.Contains(InNode); };
+		DATAFLOWCORE_API bool NodeHasWarning(const FDataflowNode* InNode) const;
+		DATAFLOWCORE_API bool NodeHasError(const FDataflowNode* InNode) const;
+		
+		UE_DEPRECATED(5.8, "Deprecated state of a node, only Errors and Warnings are now reported")
+		bool NodeFailed(const FDataflowNode* InNode) const { return false; }
 
 		DATAFLOWCORE_API void ClearNodesData();
 		DATAFLOWCORE_API void ClearNodeData(const FDataflowNode* InNode);
@@ -334,20 +346,42 @@ namespace UE::Dataflow
 		FOnNodeFinishEvaluateMulticast OnNodeFinishEvaluateMulticast;
 
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasInfoMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		UE_DEPRECATED(5.8, "Use OnContextLogMulticast instead.")
 		FOnContextHasInfoMulticast OnContextHasInfo;
 
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasWarningMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		UE_DEPRECATED(5.8, "Use OnContextLogMulticast instead.")
 		FOnContextHasWarningMulticast OnContextHasWarning;
 
 		DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnContextHasErrorMulticast, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
+		UE_DEPRECATED(5.8, "Use OnContextLogMulticast instead.")
 		FOnContextHasErrorMulticast OnContextHasError;
+
+		struct FLogMessage
+		{
+			EMessageSeverity::Type Severity = EMessageSeverity::Info;
+			TWeakPtr<const FDataflowNode> Node;
+			FGuid OutputGuid;
+			FText Text;
+		};
+
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnContextLogMulticast, const FLogMessage& Message);
+		FOnContextLogMulticast& GetOnContextLogMulticast() { return Delegates->OnContextLog; }
 
 	protected:
 		DATAFLOWCORE_API void BeginContextEvaluation(const FDataflowNode* Node, const FDataflowOutput* Output);
 
 		DATAFLOWCORE_API const FContextPerfData& GetPerfData() const;
 
+		DATAFLOWCORE_API virtual void BroadCastLog(EMessageSeverity::Type Severity, const FText& InMessage, const FDataflowNode* InNode, const FDataflowOutput* InOutput);
+
 	private:
+		// have the delegate in a shared ref so we can keep a weakpointer on them when scheduling on the gamethread from another thread 
+		struct FDelegates
+		{
+			FOnContextLogMulticast OnContextLog;
+		};
+		TSharedRef<FDelegates> Delegates;
 
 		void CheckIntrinsicInputs(const FDataflowOutput& Connection);
 
@@ -355,10 +389,10 @@ namespace UE::Dataflow
 		FContextCallstack Callstack;
 		FContextPerfData PerfData;
 #endif
-		TSet<const FDataflowNode*> NodesWithInfo;
-		TSet<const FDataflowNode*> NodesWithWarning;
-		TSet<const FDataflowNode*> NodesWithError;
-		TSet<const FDataflowNode*> NodesFailed;
+		mutable FCriticalSection NodeTrackingLock;
+		TSet<FGuid> NodesWithInfo;
+		TSet<FGuid> NodesWithWarning;
+		TSet<FGuid> NodesWithError;
 
 		/** used to store the dependent asset created during the evaluation of the graph */
 		FContextAssetStore AssetStore;

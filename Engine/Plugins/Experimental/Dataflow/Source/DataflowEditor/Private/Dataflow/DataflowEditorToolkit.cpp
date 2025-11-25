@@ -132,7 +132,7 @@ namespace UE::Dataflow::Private
 				}
 				else
 				{
-					DebugDrawComponent = NewObject<UDataflowDebugDrawComponent>(RootActor, FName(LOCTEXT("DataflowDebugDrawComponent", "Dataflow Debug Draw Component").ToString(), RF_Transient));
+					DebugDrawComponent = NewObject<UDataflowDebugDrawComponent>(RootActor, FName(LOCTEXT("DataflowDebugDrawComponent", "Dataflow Debug Draw Component").ToString()), RF_Transient);
 					DebugDrawComponent->RegisterComponentWithWorld(DataflowScene->GetWorld());
 				}
 			}
@@ -557,9 +557,7 @@ void FDataflowEditorToolkit::RegisterContextHandlers()
 		OnNodeBeginEvaluateMulticastDelegateHandle = DataflowContext->OnNodeBeginEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeBeginEvaluate);
 		OnNodeFinishEvaluateMulticastDelegateHandle = DataflowContext->OnNodeFinishEvaluateMulticast.AddSP(this, &FDataflowEditorToolkit::OnNodeFinishEvaluate);
 
-		OnContextHasInfoDelegateHandle = DataflowContext->OnContextHasInfo.AddSP(this, &FDataflowEditorToolkit::OnContextHasInfo);
-		OnContextHasWarningDelegateHandle = DataflowContext->OnContextHasWarning.AddSP(this, &FDataflowEditorToolkit::OnContextHasWarning);
-		OnContextHasErrorDelegateHandle = DataflowContext->OnContextHasError.AddSP(this, &FDataflowEditorToolkit::OnContextHasError);
+		OnContextLogDelegateHandle = DataflowContext->GetOnContextLogMulticast().AddSP(this, &FDataflowEditorToolkit::OnContextLog);
 	}
 
 	FDataflowAssetDelegates::OnNodeInvalidated.AddSP(this, &FDataflowEditorToolkit::OnNodeInvalidated);
@@ -585,9 +583,7 @@ void FDataflowEditorToolkit::UnregisterContextHandlers()
 		DataflowContext->OnNodeBeginEvaluateMulticast.Remove(OnNodeBeginEvaluateMulticastDelegateHandle);
 		DataflowContext->OnNodeFinishEvaluateMulticast.Remove(OnNodeFinishEvaluateMulticastDelegateHandle);
 
-		DataflowContext->OnContextHasInfo.Remove(OnContextHasInfoDelegateHandle);
-		DataflowContext->OnContextHasWarning.Remove(OnContextHasWarningDelegateHandle);
-		DataflowContext->OnContextHasError.Remove(OnContextHasErrorDelegateHandle);	
+		DataflowContext->GetOnContextLogMulticast().Remove(OnContextLogDelegateHandle);
 	}
 
 	FDataflowAssetDelegates::OnNodeInvalidated.RemoveAll(this);
@@ -2070,6 +2066,12 @@ void FDataflowEditorToolkit::SetDataflowPathFromNodeAndOutput(const FDataflowNod
 
 void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const
 {
+	FText TextMessage = FText::FromString(Message);
+	LogMessage(Severity, Node, Output, TextMessage);
+}
+
+void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FText& Message) const
+{
 	if (DataflowOutputLog)
 	{
 		FDataflowPath Path;
@@ -2078,22 +2080,13 @@ void FDataflowEditorToolkit::LogMessage(const EMessageSeverity::Type Severity, c
 	}
 }
 
-void FDataflowEditorToolkit::OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info)
+void FDataflowEditorToolkit::OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage)
 {
-	LogMessage(EMessageSeverity::Info, Node, Output, Info);
-}
-
-void FDataflowEditorToolkit::OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning)
-{
-	LogMessage(EMessageSeverity::Warning, Node, Output, Warning);
-}
-
-void FDataflowEditorToolkit::OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error)
-{
-	LogMessage(EMessageSeverity::Error, Node, Output, Error);
-	if (TSharedPtr<SDockTab> OutputLogDockTab = WeakOutputLogDockTab.Pin())
+	if (DataflowOutputLog)
 	{
-		OutputLogDockTab->DrawAttention();
+		TSharedPtr<const FDataflowNode> Node = InLogMessage.Node.Pin();
+		const FDataflowOutput* Output = Node ? Node->FindOutput(InLogMessage.OutputGuid) : nullptr;
+		LogMessage(InLogMessage.Severity, Node.Get(), Output, InLogMessage.Text);
 	}
 }
 

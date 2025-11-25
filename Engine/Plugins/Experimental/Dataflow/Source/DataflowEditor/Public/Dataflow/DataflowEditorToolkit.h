@@ -75,6 +75,7 @@ public:
 	UE_API bool IsSimulationDataflowAsset() const;
 	UE_API FName GetGraphLogName() const;
 	UE_API void LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Message) const;
+	UE_API void LogMessage(const EMessageSeverity::Type Severity, const FDataflowNode* Node, const FDataflowOutput* Output, const FText& Message) const;
 
 	/** Editor dataflow content accessors */
 	UE_API const TObjectPtr<UDataflowBaseContent>& GetEditorContent() const;
@@ -183,9 +184,7 @@ protected:
 	UE_API void OnBeginEvaluate();
 	UE_API void OnFinishEvaluate();
 	UE_API void OnOutputLogMessageTokenClicked(const FString TokenString);
-	UE_API void OnContextHasInfo(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Info);
-	UE_API void OnContextHasWarning(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Warning);
-	UE_API void OnContextHasError(const FDataflowNode* Node, const FDataflowOutput* Output, const FString& Error);
+	UE_API void OnContextLog(const UE::Dataflow::FContext::FLogMessage& InLogMessage);
 
 private:
 	
@@ -368,9 +367,7 @@ private:
 	FDelegateHandle OnNodeFinishEvaluateMulticastDelegateHandle;
 	FDelegateHandle OnOutputLogMessageTokenClickedDelegateHandle;
 
-	FDelegateHandle OnContextHasInfoDelegateHandle;
-	FDelegateHandle OnContextHasWarningDelegateHandle;
-	FDelegateHandle OnContextHasErrorDelegateHandle;
+	FDelegateHandle OnContextLogDelegateHandle;
 
 	// The currently selected set of dataflow nodes. 
 	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;

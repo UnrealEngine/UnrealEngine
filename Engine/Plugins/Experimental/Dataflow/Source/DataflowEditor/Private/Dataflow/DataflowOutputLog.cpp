@@ -67,7 +67,7 @@ void FDataflowOutputLog::ClearMessageLog()
 
 namespace UE::Dataflow::Private
 {
-	TSharedRef<FTokenizedMessage> BuildTokenizedMessage(const EMessageSeverity::Type InSeverity, const FString& InMessage, const FDataflowPath& InPath)
+	TSharedRef<FTokenizedMessage> BuildTokenizedMessage(const EMessageSeverity::Type InSeverity, const FText& InMessage, const FDataflowPath& InPath)
 	{
 		// Token0 - Severity
 		// Token1 - Time code
@@ -83,7 +83,7 @@ namespace UE::Dataflow::Private
 		TSharedRef<IMessageToken> TokenPath = FTextToken::Create(FText::FromString("[" + InPath.ToString() + "]"));
 		TokenizedMessage->AddToken(TokenPath);
 		TokenizedMessage->SetMessageLink(TokenPath);
-		TSharedRef<IMessageToken> TokenMessage = FTextToken::Create(FText::FromString(InMessage));
+		TSharedRef<IMessageToken> TokenMessage = FTextToken::Create(InMessage);
 		TokenizedMessage->AddToken(TokenMessage);
 
 		return TokenizedMessage;
@@ -102,14 +102,18 @@ namespace UE::Dataflow::Private
 
 void FDataflowOutputLog::AddMessage(const EMessageSeverity::Type InSeverity, const FString& InMessage, const FDataflowPath& InPath)
 {
-	TSharedRef<FTokenizedMessage> TokenizedMessage = UE::Dataflow::Private::BuildTokenizedMessage(InSeverity, InMessage, InPath);
+	const FText TextMessage = FText::FromString(InMessage);
+	AddMessage(InSeverity, TextMessage, InPath);
+}
 
+void FDataflowOutputLog::AddMessage(const EMessageSeverity::Type InSeverity, const FText& InMessage, const FDataflowPath& InPath)
+{
 	if (MessageLogListing.IsValid())
 	{
+		TSharedRef<FTokenizedMessage> TokenizedMessage = UE::Dataflow::Private::BuildTokenizedMessage(InSeverity, InMessage, InPath);
 		MessageLogListing->AddMessage(TokenizedMessage, false);
 	}
-
-	UE_LOG(LogDataflowContextOutput, Verbose, TEXT("[%s][%s]"), *InPath.ToString(), *InMessage);
+	UE_LOG(LogDataflowContextOutput, Verbose, TEXT("[%s][%s]"), *InPath.ToString(), *InMessage.ToString());
 }
 
 void FDataflowOutputLog::CreateMessageLogWidget()

@@ -229,9 +229,12 @@ const FDataflowInput* FDataflowOutput::GetPassthroughInput() const
 
 void FDataflowOutput::Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp)
 {
-	for (FDataflowConnection* Con : GetConnections())
+	for (FDataflowConnection* Connection : GetConnections())
 	{
-		Con->Invalidate(ModifiedTimestamp);
+		if (Connection)
+		{
+			Connection->Invalidate(ModifiedTimestamp);
+		}
 	}
 }
 
@@ -295,7 +298,7 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 		OwningNode->Evaluate(Context, this);
 		
 		// Validation
-		if (!Context.NodeHasError(OwningNode) && !Context.NodeFailed(OwningNode))
+		if (!Context.NodeHasError(OwningNode))
 		{
 			if (!Context.HasData(CacheKey()))
 			{
@@ -462,5 +465,5 @@ void* FDataflowArrayOutput::RealAddress() const
 
 bool FDataflowOutput::HasNodeFailedOrErrored(UE::Dataflow::FContext& Context) const
 {
-	return Context.NodeHasError(GetOwningNode()) || Context.NodeFailed(GetOwningNode());
+	return Context.NodeHasError(GetOwningNode());
 }

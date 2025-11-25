@@ -27,7 +27,11 @@ public:
 
 	TSharedRef<IMessageLogListing> GetMessageLog() const;
 	void ClearMessageLog();
+	
+	UE_DEPRECATED(5.8, "AddMessage with a FString parameter is now deprecated, use the FText version")
 	void AddMessage(const EMessageSeverity::Type InSeverity, const FString& InMessage, const FDataflowPath& InPath);
+	
+	void AddMessage(const EMessageSeverity::Type InSeverity, const FText& InMessage, const FDataflowPath& InPath);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnOutputLogMessageTokenClicked, const FString);
 	FOnOutputLogMessageTokenClicked& GetOnOutputLogMessageTokenClickedDelegate() { return OnOutputLogMessageTokenClickedDelegate; }

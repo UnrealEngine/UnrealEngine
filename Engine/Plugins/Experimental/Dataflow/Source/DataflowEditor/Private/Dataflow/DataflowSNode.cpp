@@ -125,21 +125,24 @@ TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 			{
 				if (FDataflowOutput* Output = DataflowNode->FindOutput(Pin->GetFName()))
 				{
-					if (const TSharedPtr<UE::Dataflow::FContext> DataflowContext = DataflowInterface->GetDataflowContext())
+					if (DataflowInterface)
 					{
-						TSet<UE::Dataflow::FContextCacheKey> CacheKeys;
-						const int32 NumKeys = DataflowContext->GetKeys(CacheKeys);
+						if (const TSharedPtr<UE::Dataflow::FContext> DataflowContext = DataflowInterface->GetDataflowContext())
+						{
+							TSet<UE::Dataflow::FContextCacheKey> CacheKeys;
+							const int32 NumKeys = DataflowContext->GetKeys(CacheKeys);
 
-						//
-						// DataStore is empty or 
-						// CacheKey is not in DataStore or
-						// Node's Timestamp is invalid or
-						// Node's Timestamp is greater than CacheKey's Timestamp -> Pin is invalid
-						//
-						bIsOutputInvalid = !NumKeys ||
-							!CacheKeys.Contains(Output->CacheKey()) ||
-							DataflowNode->GetTimestamp().IsInvalid() ||
-							!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->GetTimestamp());
+							//
+							// DataStore is empty or 
+							// CacheKey is not in DataStore or
+							// Node's Timestamp is invalid or
+							// Node's Timestamp is greater than CacheKey's Timestamp -> Pin is invalid
+							//
+							bIsOutputInvalid = !NumKeys ||
+								!CacheKeys.Contains(Output->CacheKey()) ||
+								DataflowNode->GetTimestamp().IsInvalid() ||
+								!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->GetTimestamp());
+						}
 					}
 				}
 			}
@@ -181,7 +184,7 @@ TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 			})
 		.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
 			{
-				if (DataflowGraphNode)
+				if (DataflowGraphNode && DataflowInterface)
 				{
 					const bool bShouldWireframeRenderNode = (NewState == ECheckBoxState::Checked);
 					DataflowGraphNode->SetShouldWireframeRenderNode(bShouldWireframeRenderNode);
@@ -207,6 +210,7 @@ TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
 	const TSharedPtr<const FDataflowNode> DataflowNode = DataflowGraphNode ? DataflowGraphNode->GetDataflowNode() : TSharedPtr<const FDataflowNode>();
 
 	const bool bHasRenderingCheckBox = (
+		DataflowInterface &&
 		DataflowInterface->NodesHaveToggleWidget() &&
 		DataflowNode && 
 		(DataflowNode->NumOutputs() > 0 || DataflowNode->CanDebugDraw())
@@ -228,7 +232,7 @@ TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, co
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
-	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
+	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode() && DataflowInterface)
 	{
 		if (DataflowInterface->NodesHaveFreezeWidget())
 		{
@@ -332,7 +336,6 @@ void SDataflowEdNode::UpdateErrorInfo()
 	// Priority should be:
 	// 1. Error
 	// 2. Warning
-	// 3. Failed
 	// 4. Deprecated
 	// 5. Experimental
 
@@ -355,12 +358,6 @@ void SDataflowEdNode::UpdateErrorInfo()
 					{
 						ErrorMsg = FString(TEXT("WARNING"));
 						ErrorColor = FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor");
-						return;
-					}
-					else if (Context->NodeFailed(DataflowNode.Get()))
-					{
-						ErrorMsg = FString(TEXT("FAILED"));
-						ErrorColor = CFailedColor;
 						return;
 					}
 				}
