@@ -923,6 +923,10 @@ protected:
 		return WheelTrackDimensions;
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 	private:
 
 
@@ -951,6 +955,11 @@ protected:
 	TArray<FWheelStatus> WheelStatus; /** Wheel output status */
 	TArray<FCachedState> CachedState;
 	Chaos::FPerformanceMeasure PerformanceMeasure;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool bAreWheelsMigrated = false;
+#endif
+
 };
 
 #if VEHICLE_DEBUGGING_ENABLED
