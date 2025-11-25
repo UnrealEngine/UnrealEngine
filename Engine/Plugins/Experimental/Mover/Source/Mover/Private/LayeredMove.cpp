@@ -137,10 +137,14 @@ void FLayeredMoveGroup::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> Move)
 
 void FLayeredMoveGroup::CancelMovesByTag(FGameplayTag Tag, bool bRequireExactMatch)
 {
+	// Queued moves can be removed now before they become active
+	QueuedLayeredMoves.RemoveAll([Tag, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& Move)
+		{
+			return (Move.IsValid() && Move->HasGameplayTag(Tag, bRequireExactMatch));
+		});
 
-	// Schedule a tag cancellation request, to be handled during simulation
+	// Schedule a tag cancellation request, to catch any active moves during simulation
 	TagCancellationRequests.Add(TPair<FGameplayTag, bool>(Tag, bRequireExactMatch));
-
 }
 
 TArray<TSharedPtr<FLayeredMoveBase>> FLayeredMoveGroup::GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
@@ -392,11 +396,7 @@ void FLayeredMoveGroup::FlushMoveArrays(const UMoverComponent* MoverComp, UMover
 			const FGameplayTag TagToMatch = CancelRequest.Key;
 			const bool bRequireExactMatch = CancelRequest.Value;
 
-			QueuedLayeredMoves.RemoveAll([TagToMatch, bRequireExactMatch](const TSharedPtr<FLayeredMoveBase>& Move)
-				{
-					return (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch));
-				});
-
+			// Only removing active ones because queued ones were cancelled at the time the request was added
 			ActiveLayeredMoves.RemoveAll([MoverComp, SimBlackboard, CurrentSimTimeMs, &bResidualVelocityOverridden, &bClampVelocityOverridden, bIsAsync, TagToMatch, bRequireExactMatch, this] (const TSharedPtr<FLayeredMoveBase>& Move)
 				{
 					if (Move.IsValid() && Move->HasGameplayTag(TagToMatch, bRequireExactMatch))
