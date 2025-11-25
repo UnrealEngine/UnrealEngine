@@ -782,9 +782,8 @@ namespace UnrealBuildTool
 
 				Writer.WriteLine("  <PropertyGroup>");
 				Writer.WriteLine($"    <TargetFramework>{TargetFramework}</TargetFramework>");
-				Writer.WriteLine("    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>"); // Shorten intermediate filepath slightly
-				Writer.WriteLine("    <Configurations>Debug;Release;Development;Analyze</Configurations>"); // VCSharpProject requires at least Debug & Development configurations
 				Writer.WriteLine($"    <DefineConstants>$(DefineConstants);{String.Join(';', RulesAssembly.PreprocessorDefines!)}</DefineConstants>");
+				Writer.WriteLine($"    <NoWarn>$(NoWarn);CS1587;CS1591</NoWarn>");
 				Writer.WriteLine("  </PropertyGroup>");
 
 				Writer.WriteLine("  <ItemGroup>");
