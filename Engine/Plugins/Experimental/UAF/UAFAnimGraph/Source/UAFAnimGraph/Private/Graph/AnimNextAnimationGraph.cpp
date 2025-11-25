@@ -56,6 +56,13 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 	{
 		return nullptr;
 	}
+	
+#if WITH_EDITOR
+	if (CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
+	{
+		return nullptr;
+	}
+#endif
 
 	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
 	InstanceImpl->Asset = this;
