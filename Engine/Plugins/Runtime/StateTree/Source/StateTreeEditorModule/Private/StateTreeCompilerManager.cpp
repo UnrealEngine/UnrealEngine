@@ -43,8 +43,7 @@ FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
 	TEXT("Any new asset will be compile synchronously event is async was requested.")
 );
 
-// Run 2 compilations per frame until all queued state tree assets are compiled.
-int32 NumberOfQueuedCompilationPerBatch = 2;
+int32 NumberOfQueuedCompilationPerBatch = 1;
 FAutoConsoleVariableRef CVarNumberOfQueuedCompilationPerBatch(
 	TEXT("StateTree.Compiler.NumberOfQueuedCompilationPerBatch"),
 	NumberOfQueuedCompilationPerBatch,
@@ -591,9 +590,6 @@ void FCompilerManagerImpl::UpdateBindingsInstanceStructsIfNeeded(TSet<const UStr
 
 void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTree)
 {
-	// We do not use CompileIfNeededSynchronously here.
-	//CompileIfNeededSynchronously has extra logic to prevent multiple compilations for the same asset.
-	//We always want to compile when cooking.
 	switch (StateTree->CompileStatus)
 	{
 		case UStateTree::ECompileStatus::PublicDirty:
