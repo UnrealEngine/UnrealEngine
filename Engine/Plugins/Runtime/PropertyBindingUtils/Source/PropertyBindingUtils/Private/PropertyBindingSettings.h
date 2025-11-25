@@ -14,7 +14,7 @@ public:
 	UPropertyBindingSettings();
 
 	/**
-	 * Meta-data that are not in the MetaDataToKeepWhenPromotingToParameter are removed when a property if promoted.
+	 * Meta-data that are not in the MetaDataToKeepWhenPromotingToParameter are removed when a property is promoted.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Property Binding")
 	TArray<FName> MetaDataToKeepWhenPromotingToParameter;
