@@ -114,6 +114,7 @@ protected:
 		FIntVector GetGridCoords() const { return GridCoords; }
 
 		UPCGComponent* GetOriginalComponent() const { return OriginalComponent.ResolveObjectPtr(); }
+		UPCGComponent* GetOriginalComponentEvenIfGarbage() const { return OriginalComponent.ResolveObjectPtrEvenIfGarbage(); }
 		void SetOriginalComponent(UPCGComponent* InComponent) { OriginalComponent = InComponent; }
 
 		IPCGGraphExecutionSource* GetCachedLocalComponent() const { return CachedLocalComponent.Get(); }

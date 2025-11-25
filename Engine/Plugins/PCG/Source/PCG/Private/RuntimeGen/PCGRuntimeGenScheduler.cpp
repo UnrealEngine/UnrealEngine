@@ -1500,7 +1500,7 @@ void FPCGRuntimeGenScheduler::OnObjectsReplaced(const TMap<UObject*, UObject*>& 
 		{
 			for (FGridGenerationKey& GenerationKey : GeneratedComponents)
 			{
-				if (GenerationKey.GetOriginalComponent() == OldComponent)
+				if (GenerationKey.GetOriginalComponentEvenIfGarbage() == OldComponent)
 				{
 					GenerationKey.SetOriginalComponent(NewComponent);
 				}
