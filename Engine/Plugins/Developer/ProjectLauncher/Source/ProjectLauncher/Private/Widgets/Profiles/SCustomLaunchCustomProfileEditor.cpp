@@ -347,6 +347,7 @@ public:
 					SNew(SBox)
 					.Padding( FMargin(8, 1, 1, 1))
 					.VAlign(VAlign_Center)
+					.IsEnabled_Lambda( [TreeNode]() { return TreeNode->Callbacks.IsEnabled ? TreeNode->Callbacks.IsEnabled() : true; } )
 					[
 						TreeNode->Widget.ToSharedRef()
 					]
@@ -512,7 +513,6 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeN
 		.SplitterValue_Lambda( [this]() { return SplitterPos; } )
 		.OnSplitterResized_Lambda( [this](float NewPos) { SplitterPos = FMath::Clamp(NewPos, 0.0f, 1.0f); } )
 		.Visibility_Lambda( [IsVisible]() { return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed; } )
-		.IsEnabled_Lambda( [TreeNode]() { return TreeNode->Callbacks.IsEnabled ? TreeNode->Callbacks.IsEnabled() : true; } )
 		;
 	}
 	else
