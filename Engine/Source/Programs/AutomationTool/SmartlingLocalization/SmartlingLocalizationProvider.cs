@@ -121,7 +121,14 @@ namespace EpicGames.SmartlingLocalization
 			{
 				foreach (string Log in Logs)
 				{
-					Logger.LogInformation(Log);
+					if (Log.StartsWith("[FAILED]"))
+					{
+						Logger.LogWarning(Log);
+					}
+					else
+					{
+						Logger.LogInformation(Log);
+					}
 				}
 			}
 		}
@@ -313,7 +320,15 @@ namespace EpicGames.SmartlingLocalization
 			{
 				foreach (string Log in Logs)
 				{
-					Logger.LogInformation(Log);
+					if (Log.StartsWith("[FAILED]"))
+					{
+						Logger.LogWarning(Log);
+					}
+					else
+					{
+						Logger.LogInformation(Log);
+					}
+					
 				}
 			}
 
