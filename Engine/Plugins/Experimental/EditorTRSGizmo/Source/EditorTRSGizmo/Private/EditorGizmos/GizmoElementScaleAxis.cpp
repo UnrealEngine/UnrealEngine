@@ -49,6 +49,8 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 		return;
 	}
 
+	const double DPIScale = FMath::Max(UE_DOUBLE_KINDA_SMALL_NUMBER, RenderAPI->GetCameraState().DPIScale);
+
 	// To subtract from the regular line element - calculated here to account for PixelToWorldScale
 	float DeltaLineLength = 0.0f;
 
@@ -71,7 +73,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 			DeltaLineLength = GetDeltaAxisLength(DeltaRenderState.LocalToWorldTransform);
 
 			// Adjust so that the delta line only appears for positive scale - for negative scale, it only appears when the handle is on the opposing side of the axis.
-			const float DeltaLineLengthChop = CurrentState.AxisSign < 0 ? GetTotalAxisLength() : 0.0f;
+			const float DeltaLineLengthChop = CurrentState.AxisSign < 0 ? GetTotalAxisLength() * DPIScale : 0.0f;
 			const float DeltaLineLengthMultiplier = (CurrentState.DeltaSign == 1 || (CurrentState.DeltaSign == -1 && CurrentState.AxisSign == -1)) ? 1.0f : 0.0f;
 			const float AppliedDeltaLineLength = FMath::Abs((DeltaLineLength - DeltaLineLengthChop) * DeltaLineLengthMultiplier);
 
@@ -92,7 +94,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 				// We only care about negative lengths, then invert to subtract from the body length
 				const float DeltaLineLengthToSubtract =
 					FMath::Abs(
-						FMath::Min(0.0f, DeltaLineLength * CurrentState.DeltaSign));
+						FMath::Min(0.0f, (DeltaLineLength / DPIScale) * CurrentState.DeltaSign));
 
 				ArrowBodyElement->SetHeight(FMath::Max(0.0f, GetAxisLength() - DeltaLineLengthToSubtract));	
 			}
@@ -105,7 +107,7 @@ void UGizmoElementScaleAxis::Render(IToolsContextRenderAPI* RenderAPI, const FRe
 
 		if (ArrowHeadElement)
 		{
-			ArrowHeadElement->SetCenter(GetHeadCenter());
+			ArrowHeadElement->SetCenter(GetHeadCenter(DPIScale));
 
 			ArrowHeadElement->Render(RenderAPI, CurrentRenderState);
 		}
@@ -498,9 +500,8 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		}
 		else
 		{
-			const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
-			const FVector BaseLocation = NormalDirection * Style.AxisOffsetFromCenter * SizeCoefficient;
-			DeltaLineElement->SetBase(BaseLocation + NormalDirection * GetAxisLength());
+			const double DPIScale = GizmoViewContext->GetDPIScale();
+			DeltaLineElement->SetBase(NormalDirection * GetTotalAxisLength() * DPIScale);
 		}
 
 		DeltaLineElement->SetDirection(GetSignedDeltaDirection());
@@ -557,8 +558,8 @@ void UGizmoElementScaleAxis::FState::Initialize(const FDeltaParameters& InParame
 	Transform = InParameters.Transform;
 	TransformLocation2D = InParameters.TransformLocation2D;
 	DeltaRadius = FMath::Abs(InParameters.Scale);
-	DeltaSign = InParameters.Scale > 0 ? 1 : -1;
-	AxisSign = InParameters.Scale > -1 ? 1 : -1;
+	DeltaSign = InParameters.Scale >= 0.0 ? 1 : -1;
+	AxisSign = InParameters.Scale > -1.0 ? 1 : -1;
 	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(InParameters.AxisList);
 	PlaneIntersectionPoint = InParameters.PlaneIntersectionPoint;
 }
