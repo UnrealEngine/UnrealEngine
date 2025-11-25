@@ -598,23 +598,23 @@ const FBacktracer::FFunction* FBacktracer::LookupFunction(UPTRINT Address, FLook
 	}
 
 	const FFunction* Function = Module->Functions + (Index - 1);
+	if (FuncId >= Function->End)
+	{
+		// The lookup fell outside of functions with stack frames so we will return
+		// a generic result that gives a stack frame size of 0 (+1 for return addr).
+		static FFunction NoFrameFunction = {
+			.RspBias = 1,
+		};
+		return &NoFrameFunction;
+	}
+
 #if BACKTRACE_DBGLVL >= 2
-	if ((FuncId - Function->Id) >= Function->Size)
+	if ((FuncId - Function->Id) >= Function->End - Function->Id)
 	{
 		PLATFORM_BREAK();
 		return nullptr;
 	}
 #endif
-
-	if (FuncId >= Function->End)
-	{
-		// The lookup fell outside of functions with stack frames so we will return
-		// a generic result that gives a stack frame size of 0.
-		static FFunction NoFrameFunction = {
-			.RspBias = 0,
-		};
-		return &NoFrameFunction;
-	}
 
 	return Function;
 }
