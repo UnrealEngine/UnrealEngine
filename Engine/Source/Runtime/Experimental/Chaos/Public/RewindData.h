@@ -1760,6 +1760,8 @@ public:
 	void CHAOS_API SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase,
 		const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity, const bool bShouldSleep);
 
+	int32 CHAOS_API GetLatestReceivedTargetStateFrame(FGeometryParticleHandle& Handle) const;
+
 	/** Extract some history information before cleaning/pushing state*/
 	void ExtractHistoryState(FGeometryParticleHandle& Handle, int32& PositionValidCount, int32& VelocityValidCount, int32& PositionNextIterator, int32& VelocityNextIterator)
 	{
@@ -2120,12 +2122,28 @@ private:
 		return DirtyObjs.Find(&Handle);
 	}
 
+	template <typename TDirtyObjs, typename TObj>
+	const auto* FindDirtyObjImp(const TDirtyObjs& DirtyObjs, TObj& Handle) const
+	{
+		return DirtyObjs.Find(&Handle);
+	}
+
 	FDirtyParticleInfo* FindDirtyObj(const FGeometryParticleHandle& Handle)
 	{
 		return FindDirtyObjImp(DirtyParticles, Handle);
 	}
 
 	FDirtyJointInfo* FindDirtyObj(const FPBDJointConstraintHandle& Handle)
+	{
+		return FindDirtyObjImp(DirtyJoints, Handle);
+	}
+
+	const FDirtyParticleInfo* FindDirtyObj(const FGeometryParticleHandle& Handle) const
+	{
+		return FindDirtyObjImp(DirtyParticles, Handle);
+	}
+
+	const FDirtyJointInfo* FindDirtyObj(const FPBDJointConstraintHandle& Handle) const
 	{
 		return FindDirtyObjImp(DirtyJoints, Handle);
 	}

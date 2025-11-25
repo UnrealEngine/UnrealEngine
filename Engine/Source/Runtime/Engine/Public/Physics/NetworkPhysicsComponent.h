@@ -1974,9 +1974,15 @@ private:
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	UE_DEPRECATED(5.8, "Use function that doesn't take a parameter, the decay curve will be based on the current frame number compared with the latest input frame number available")
 	const float GetCurrentInputDecay(const FNetworkPhysicsPayload* PhysicsData) { return GetCurrentInputDecay(); }
-	
+
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	const float GetCurrentInputDecay() const;
+
+	/** Returns the current amount of input decay for sim proxies during simulation as a magnitude from 0.0 to 1.0. */
+	const float GetCurrentSimProxyInputDecayAtRuntime() const;
+
+	/** Returns the input lag (in seconds) as measured based on the difference between the frame associated with the last received target and the frame at which it was received */
+	const float GetInputLagFromLastReceivedTargetState() const;
 
 	/** Populate input data in AsyncOutput to send over the network */
 	void SendInputData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);

@@ -2560,6 +2560,19 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 		Position, Quaternion, LinVelocity, AngVelocity, bShouldSleep);
 }
 
+int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHandle& Handle) const
+{
+	if (const FDirtyParticleInfo* DirtyParticleInfo = FindDirtyObj(Handle))
+	{
+		FFrameAndPhase FrameAndPhase;
+		if (DirtyParticleInfo->GetHistory().TargetPositions.GetHeadFrameAndPhase(FrameAndPhase))
+		{
+			return FrameAndPhase.Frame;
+		}
+	}
+	return LatestFrame;
+}
+
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)
 {
 	if (IsResim() || LatestFrame < ResimCooldownUntilFrame)

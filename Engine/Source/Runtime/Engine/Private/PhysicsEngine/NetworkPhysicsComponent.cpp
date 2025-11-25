@@ -96,10 +96,16 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarApplyInputDecayOverSetTime(TEXT("np2.Resim.ApplyInputDecayOverSetTime"), bApplyInputDecayOverSetTime, TEXT("When true, apply the Input Decay Curve over a set amount of time instead of over the start of input prediction and end of resim which is variable each resimulation"));
 		float InputDecaySetTime = 0.15f;
 		static FAutoConsoleVariableRef CVarInputDecaySetTime(TEXT("np2.Resim.InputDecaySetTime"), InputDecaySetTime, TEXT("Applied when np2.Resim.ApplyInputDecayOverSetTime is true, read there for more info. Set time to apply Input Decay Curve over while predicting inputs during resimulation"));
+		bool bEnableLagScaledInputDecay = false;
+		static FAutoConsoleVariableRef CVarEnableLagScaledInputDecay(TEXT("np2.Resim.EnableLagScaledInputDecay"), bEnableLagScaledInputDecay, TEXT("If true, scales input decay as a proportion of measured input lag compared to the reference input lag (np2.Resim.InputDecayReferenceLagMs)"));
+		float InputDecayReferenceLagMs = 100.0f;
+		static FAutoConsoleVariableRef CVarInputDecayReferenceLagMs(TEXT("np2.Resim.InputDecayReferenceLagMs"), InputDecayReferenceLagMs, TEXT("The reference input lag in milliseconds used to scale input decay. Only applies if np2.Resim.EnableLagScaledInputDecay is true"));
 		bool bApplyInputDecaySimProxyInputAtRuntime = false;
 		static FAutoConsoleVariableRef CVarApplyInputDecaySimProxyInputAtRuntime(TEXT("np2.Resim.ApplyInputDecaySimProxyInputAtRuntime"), bApplyInputDecaySimProxyInputAtRuntime, TEXT("When true, apply input decay on inputs applied on simulated proxies at runtime (outside of resimulation)"));
 		float InputDecaySimProxyInputAtRuntime = 0.25f;
 		static FAutoConsoleVariableRef CVarInputDecaySimProxyInputAtRuntime(TEXT("np2.Resim.InputDecaySimProxyInputAtRuntime"), InputDecaySimProxyInputAtRuntime, TEXT("The amount of input decay to apply on simulated proxy inputs at runtime (outside of resim), if np2.Resim.ApplyInputDecaySimProxyInputAtRuntime is true"));
+		bool bEnableLagScalingSimProxyRuntimeInputDecay = false;
+		static FAutoConsoleVariableRef CVarEnableLagScalingSimProxyRuntimeInputDecay(TEXT("np2.Resim.EnableLagScalingSimProxyRuntimeInputDecay"), bEnableLagScalingSimProxyRuntimeInputDecay, TEXT("When true, scale 'runtime' simulated proxy input decay with measured lag, just like resim input decay"));
 
 		bool bSimulationDecayEnable = false;
 		static FAutoConsoleVariableRef CVarEnableSimulationDecay(TEXT("np2.Resim.SimulationDecay.Enable"), bSimulationDecayEnable, TEXT("When enabled, apply simulation decay on simulated proxies by essentially multiplying their physics step by a time scale value. Effectively forward predicting sim-proxies less, which can make desync less during forward prediction."));
@@ -2276,7 +2282,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 								// Perform input decay on sim-proxy runtime (non-resim) input
 								if (bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
 								{
-									PhysicsData->DecayData(ComponentSettings.GetInputDecaySimProxyInputAtRuntime());
+									const float RuntimeInputDecay = GetCurrentSimProxyInputDecayAtRuntime();
+									PhysicsData->DecayData(RuntimeInputDecay);
 								}
 
 								if (bIsUsingLegacyData)
@@ -2319,7 +2326,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				// Perform input decay on sim-proxy runtime (non-resim) input
 				if (PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && !bIsSolverResim && bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
 				{
-					PhysicsData->DecayData(ComponentSettings.GetInputDecaySimProxyInputAtRuntime());
+					const float RuntimeInputDecay = GetCurrentSimProxyInputDecayAtRuntime();
+					PhysicsData->DecayData(RuntimeInputDecay);
 				}
 
 				if (bIsUsingLegacyData)
@@ -2765,9 +2773,51 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay() const
 	const float PredictionAlpha = MaxPredictedInputs > 0 ? FMath::Clamp(NumPredictedInputs / MaxPredictedInputs, 0.0f, 1.0f) : 0.0f;
 
 	// Get decay from curve
-	const float InputDecay = InputDecayCurve.GetRichCurveConst()->Eval(PredictionAlpha);
+	float InputDecay = InputDecayCurve.GetRichCurveConst()->Eval(PredictionAlpha);
 
-	return InputDecay;
+	// If enabled, scale input decay as a function of measured lag
+	if (ComponentSettings.GetEnableLerpInputDecayWithLag())
+	{
+		const float MeasuredInputDelaySeconds = GetInputLagFromLastReceivedTargetState();
+		const float ReferenceInputDelaySeconds = ComponentSettings.GetInputDecayReferenceLagMs() * 0.001f;
+		// We do not clamp this lerp value to 1.0; if the measured delay is greater than the reference one, we apply a greater decay
+		const float LerpValue = (ReferenceInputDelaySeconds >= UE_SMALL_NUMBER) ? (MeasuredInputDelaySeconds / ReferenceInputDelaySeconds) : 1.0f;
+		InputDecay *= LerpValue;
+	}
+
+	return FMath::Clamp(InputDecay, 0.0f, 1.0f);
+}
+
+const float FAsyncNetworkPhysicsComponent::GetCurrentSimProxyInputDecayAtRuntime() const
+{
+	const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
+	float SimProxyRuntimeInputDecay = ComponentSettings.GetInputDecaySimProxyInputAtRuntime();
+	if (ComponentSettings.GetEnableLagScalingSimProxyRuntimeInputDecay())
+	{
+		const float MeasuredInputDelaySeconds = GetInputLagFromLastReceivedTargetState();
+		const float ReferenceInputDelaySeconds = ComponentSettings.GetInputDecayReferenceLagMs() * 0.001f;
+		// We do not clamp this lerp value to 1.0; if the measured delay is greater than the reference one, we apply a greater decay
+		float LerpValue = (ReferenceInputDelaySeconds >= UE_SMALL_NUMBER) ? (MeasuredInputDelaySeconds / ReferenceInputDelaySeconds) : 1.0f;
+		SimProxyRuntimeInputDecay *= LerpValue;
+	}
+	return FMath::Clamp(SimProxyRuntimeInputDecay, 0.0f, 1.0f);
+}
+
+const float FAsyncNetworkPhysicsComponent::GetInputLagFromLastReceivedTargetState() const
+{
+	const Chaos::FPhysicsSolverBase* BaseSolver = GetSolver();
+	if (const Chaos::FRewindData* RewindData = BaseSolver ? BaseSolver->GetRewindData() : nullptr)
+	{
+		// Todo: we should not have to get a read lock to get this information bu instead measure the latest lag upon reception
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		if (Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject))
+		{
+			const int32 MeasuredInputDelayFrames = RewindData->CurrentFrame() - RewindData->GetLatestReceivedTargetStateFrame(*Particle);
+			const float MeasuredInputDelaySeconds = FMath::Max(MeasuredInputDelayFrames, 0.0f) * BaseSolver->GetAsyncDeltaTime();
+			return MeasuredInputDelaySeconds;
+		}
+	}
+	return 0.0f;
 }
 
 void FAsyncNetworkPhysicsComponent::UpdateDynamicInputReplicationScaling()
