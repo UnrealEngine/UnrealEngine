@@ -125,6 +125,12 @@ public:
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> EditTimeInnerObject;
 
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientEditTimeInnerObject;
+
+	UPROPERTY(DuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> DuplicateTransientEditTimeInnerObject;
+
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> LocalOnlyInnerObject;
 
@@ -134,8 +140,17 @@ public:
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectUsingNew;
 
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientInnerObjectUsingNew;
+
+	UPROPERTY(DuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> DuplicateTransientInnerObjectUsingNew;
+
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectPostInit;
+
+	UPROPERTY(Transient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> TransientInnerObjectPostInit;
 
 	UPROPERTY(Instanced)
 	TArray<TObjectPtr<USubobjectInstancingTestObject>> InnerObjectArray;
