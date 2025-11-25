@@ -1007,7 +1007,7 @@ void FIKRetargetRelativeIKOp::UpdatePropPinTransform(
 	const FTransform& InTargetBonePose)
 {
 	// Disable prop bone changes if debug drawing and dry run are on
-	if (!Settings.bDebugDraw || !Settings.bDryRun)
+	if (Settings.bDebugDraw && Settings.bDryRun)
 	{
 		return;
 	}
