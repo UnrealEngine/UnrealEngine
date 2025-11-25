@@ -58,9 +58,13 @@ struct RELATIVEBODYANIMUTILS_API FPropBodyAnimModifierOptions : public FRelative
 {
 	GENERATED_BODY()
 
-	// Settings for eash prop static mesh attachment to bake
+	// Settings for each prop static mesh attachment to bake
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
 	TArray<FPropMeshSettings> PropMeshSettings;
+	
+	// Include floor constraint info in prop bake
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
+	bool bPropsFloorInfoBaking = false;
 	
 	// Prop Notify subclass to create
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")

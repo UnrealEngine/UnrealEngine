@@ -132,6 +132,7 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref
 			UpdateModifierInst->PropsAttachBones.Add(PropSettings.AttachBoneName);
 			UpdateModifierInst->PropsOffsetTransforms.Add(PropSettings.AttachTransform);
 		}
+		UpdateModifierInst->bPropsFloorInfoBaking = Options.bPropsFloorInfoBaking;
 		UpdateModifierInst->PropsNotifyClass = Options.PropNotifyClass;
 		
 		// Always set these
