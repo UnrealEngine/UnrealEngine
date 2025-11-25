@@ -155,8 +155,8 @@ private:
 	{
 		uint32				Id;
 		int32				RspBias;
+		uint32				End;
 #if BACKTRACE_DBGLVL >= 2
-		uint32				Size;
 		const FUnwindInfo*	UnwindInfo;
 #endif
 	};
@@ -467,8 +467,8 @@ void FBacktracer::AddModule(UPTRINT ModuleBase, const TCHAR* Name)
 		*OutTableCursor = {
 			.Id = FunctionTable->BeginAddress,
 			.RspBias = RspBias,
+			.End = FunctionTable->EndAddress,
 #if BACKTRACE_DBGLVL >= 2
-			.Size = FunctionTable->EndAddress - FunctionTable->BeginAddress,
 			.UnwindInfo = UnwindInfo,
 #endif
 		};
@@ -605,6 +605,17 @@ const FBacktracer::FFunction* FBacktracer::LookupFunction(UPTRINT Address, FLook
 		return nullptr;
 	}
 #endif
+
+	if (FuncId >= Function->End)
+	{
+		// The lookup fell outside of functions with stack frames so we will return
+		// a generic result that gives a stack frame size of 0.
+		static FFunction NoFrameFunction = {
+			.RspBias = 0,
+		};
+		return &NoFrameFunction;
+	}
+
 	return Function;
 }
 
