@@ -71,6 +71,8 @@ private:
 	TSharedPtr<FAnimNextGraphPanelPinFactoryEditor> GraphPanelPinFactory;
 	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
 
+	FTopLevelAssetPath SharedVariablesTopLevelAssetPath;
+
 	friend class FLocatorContext;
 };
 

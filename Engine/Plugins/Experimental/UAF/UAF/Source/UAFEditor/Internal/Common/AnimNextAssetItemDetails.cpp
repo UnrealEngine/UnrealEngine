@@ -84,7 +84,7 @@ bool FAnimNextAssetItemDetails::HandleDoubleClick(const FToolMenuContext& ToolMe
 				const TSharedRef<SVariablesView> VariablesView = StaticCastSharedRef<SVariablesView>(VariableDockTab->GetContent());
 				VariablesView->SetExportDirectly(SharedVariablesExport);
 
-				return true;
+				return false;
 			}
 		}
 	}
