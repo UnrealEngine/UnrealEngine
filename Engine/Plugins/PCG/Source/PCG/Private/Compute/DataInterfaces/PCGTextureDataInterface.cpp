@@ -193,8 +193,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGTextureDataInterfaceParameters,)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2D, Texture, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_RDG_TEXTURE_SRV_ARRAY(Texture2DArray, TextureArray, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D<float4>, TextureUAV, [PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS])
-	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Linear)
-	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler_Point)
+	SHADER_PARAMETER_SAMPLER(SamplerState, Sampler)
 	SHADER_PARAMETER_ARRAY(FMatrix44f, TextureInverseTransforms, [PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS])
 	SHADER_PARAMETER(uint32, NumTextureInfos)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FUintVector4>, TextureInfos)
@@ -288,6 +287,20 @@ bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBi
 	else
 	{
 		BuildInfosFromDataDescription(InBinding);
+	}
+
+	// Validate that all binding infos have the same sampler - otherwise warn that only the first will be used.
+	if (!BindingInfos.IsEmpty())
+	{
+		const EPCGTextureFilter Filter = BindingInfos[0].Filter;
+
+		for (int BindingIndex = 1; BindingIndex < BindingInfos.Num(); ++BindingIndex)
+		{
+			if (BindingInfos[BindingIndex].Filter != Filter)
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Encountered multiple unique texture filters on texture data interface: '%s'. Only the first will be used."), *GetOutputPinLabel().ToString());
+			}
+		}
 	}
 
 	return true;
@@ -447,8 +460,9 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
 
-		Parameters.Sampler_Linear = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		Parameters.Sampler_Point = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		Parameters.Sampler = (!BindingInfos.IsEmpty() && BindingInfos[0].Filter == EPCGTextureFilter::Point)
+			? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+			: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters.NumTextureInfos = TextureInfos.Num();
 		Parameters.TextureInfos = TextureInfosBufferSRV;
 
@@ -665,7 +679,7 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 	//   - uint32 - BindingIndex
 	//   - uint32 - SliceIndex (aka TextureIndex if bound to a TextureArray, 0 otherwise.)
 	//   - uint32 - Dimension
-	//   - uint32 - Sampler
+	//   - uint32 - UNUSED
 	//   - uint32 - ResolutionX
 	//   - uint32 - ResolutionY
 	//   - float  - TexelSizeWorldX (cm)
@@ -692,7 +706,7 @@ void FPCGTextureDataProviderProxy::PackTextureInfos(FRDGBuilder& GraphBuilder)
 			const float TexelWorldSizeX = BindingInfo.Size.X != 0 ? (TextureWorldScale.X * 2.0) / BindingInfo.Size.X : 0.0f;
 			const float TexelWorldSizeY = BindingInfo.Size.Y != 0 ? (TextureWorldScale.Y * 2.0) / BindingInfo.Size.Y : 0.0f;
 
-			TextureInfosPackedData[TextureInfoIndex * 2 + 0] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, static_cast<uint32>(BindingInfo.Dimension), BindingInfo.Filter == EPCGTextureFilter::Point);
+			TextureInfosPackedData[TextureInfoIndex * 2 + 0] = FUintVector4(TextureInfo.BindingIndex, TextureInfo.SliceIndex, static_cast<uint32>(BindingInfo.Dimension), /*UNUSEd*/0u);
 			TextureInfosPackedData[TextureInfoIndex * 2 + 1] = FUintVector4(BindingInfo.Size.X, BindingInfo.Size.Y, FMath::AsUInt(TexelWorldSizeX), FMath::AsUInt(TexelWorldSizeY));
 		}
 
