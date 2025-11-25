@@ -1,0 +1,96 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	ShaderLibraryInstance.h: 
+=============================================================================*/
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "HAL/CriticalSection.h"
+#include "RHIFwd.h"
+#include "RHIShaderPlatform.h"
+#include "Serialization/Archive.h"
+#include "Shader.h"
+#include "ShaderLibrary/ShaderMapResourceSharedCode.h"
+
+
+class FShaderLibraryInstance
+{
+public:
+	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName);
+
+	~FShaderLibraryInstance();
+
+	FORCEINLINE EShaderPlatform GetPlatform() const { return Library->GetPlatform(); }
+	FORCEINLINE const int32 GetNumResources() const { return Resources.Num(); }
+	FORCEINLINE const int32 GetNumShaders() const { return Library->GetNumShaders(); }
+
+	uint32 GetSizeBytes();
+
+	uint32 GetShaderMapsSizeBytes();
+
+	int32 GetNumShadersForShaderMap(int32 ShaderMapIndex) const;
+
+	void PreloadShader(int32 ShaderIndex, FArchive* Ar);
+
+	void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents);
+
+	void ReleasePreloadedShader(int32 ShaderIndex);
+
+	TRefCountPtr<FShaderMapResource_SharedCode> GetResource(int32 ShaderMapIndex);
+
+	TRefCountPtr<FShaderMapResource_SharedCode> AddResource(int32 ShaderMapIndex, FArchive* Ar);
+
+	bool TryRemoveResource(FShaderMapResource_SharedCode* Resource);
+
+	TRefCountPtr<FRHIShader> GetOrCreateShader(int32 ShaderIndex, bool bRequired = true);
+
+	void ReleaseShader(int32 ShaderIndex);
+
+	void ReleasePreloadedShaderIfNecessary(int32 ShaderIndex);
+
+	void PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
+
+	void ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex);
+
+	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName);
+
+public:
+	FRHIShaderLibraryRef Library;
+
+private:
+	static const int32 NumShaderLocks = 32;
+
+	FShaderLibraryInstance();
+
+	bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
+
+	enum class EPreloadingState : uint8
+	{
+		NotPreloaded = 0, // Not preloaded.
+		Preloaded = 1, // Preloaded but RHI shader not yet created (preloaded memory is still allocated).
+		PreloadedAndCreated = 2, // Preloaded and RHI shader created (preloaded memory has been freed).
+		CannotPreload = 3 // Not preloaded and cannot preload because the RHI shader is now being created.
+	};
+
+	struct FCachedRHIShader
+	{
+		EPreloadingState PreloadingState = EPreloadingState::NotPreloaded;
+		TRefCountPtr<FRHIShader> RHIShader;
+	};
+
+	/** Number of shaders can be pretty large (several hundred thousands). Do not allocate memory for them upfront, but instead store them in a map.
+		There's number of maps to reduce the lock contention. */
+	TMap<int32, FCachedRHIShader> RHIShaders[NumShaderLocks];
+
+	TArray<FShaderMapResource_SharedCode*> Resources;
+
+	/** Locks that guard access to particular shader buckets. */
+	FRWLock ShaderLocks[NumShaderLocks];
+	FRWLock ResourceLock;
+
+	/** Folder the library was created from (doesn't matter for IoStore-based libraries) */
+	FString ShaderCodeDirectory;
+};
