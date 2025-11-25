@@ -6136,8 +6136,7 @@ bool FConfigCacheIni::InitializeKnownConfigFiles(FConfigContext& Context)
 {
 	// check for scalability platform override.
 	FConfigContext* ScalabilityPlatformOverrideContext = nullptr;
-#if !UE_BUILD_SHIPPING && WITH_EDITOR
-	if (Context.ConfigSystem == GConfig)
+#if WITH_EDITOR || IS_PROGRAM
 	{
 		FString ScalabilityPlatformOverrideCommandLine;
 		FParse::Value(FCommandLine::Get(), TEXT("ScalabilityIniPlatformOverride="), ScalabilityPlatformOverrideCommandLine);
@@ -6285,6 +6284,34 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 	// get the already loaded file
 	int64 Size;
 	void* PreloadedData = GPreLoadConfigBin.TakeOwnershipOfLoadedData(&Size);
+
+	FString BinaryConfigScalabilityOverride;
+	FParse::Value(FCommandLine::Get(), TEXT("BinaryConfigScalabilityOverride="), BinaryConfigScalabilityOverride);
+	bool bIsConfigScalabilityOverride = !BinaryConfigScalabilityOverride.IsEmpty();
+	TArray<uint8> FileContent;
+	if (bIsConfigScalabilityOverride)
+	{
+		FString BinaryConfig = FString::Printf(TEXT("%sBinaryConfig%s.ini"), *FPaths::ProjectConfigDir(), *BinaryConfigScalabilityOverride);
+		if (FFileHelper::LoadFileToArray(FileContent, *BinaryConfig, FILEREAD_Silent))
+		{
+			// Free immediately the default Binary Config preloaded Data
+			if (PreloadedData != nullptr)
+			{
+				FMemory::Free(PreloadedData);
+			}
+
+			// Set the Preload Data to the Override Scalability Binary Config file
+			PreloadedData = FileContent.GetData();
+			Size = FileContent.Num();
+		}
+		else
+		{
+			UE_LOG(LogConfig, Log, TEXT("BinaryConfigScalabilityOverride was set to %s but BinaryConfig %s could not be loaded. Reverting to default BinaryConfig.ini file."),
+				*BinaryConfigScalabilityOverride, *BinaryConfig);
+			bIsConfigScalabilityOverride = false;
+		}
+	}
+
 	if (PreloadedData == nullptr)
 	{
 		return false;
@@ -6325,8 +6352,10 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 	// It must be done after GConfig has been allocated and ready to use to ensure IFileHandle log wont be a 
 	// FManagedStorageFileWriteHandle (which might cause dead lock on some platforms when reporting a crash)
 	UE_LOG(LogInit, Display, TEXT("Loaded binary GConfig from %lld bytes of data..."), Size);
-
-	FMemory::Free(PreloadedData);
+	if (!bIsConfigScalabilityOverride)
+	{
+		FMemory::Free(PreloadedData);
+	}
 	return true;
 }
 

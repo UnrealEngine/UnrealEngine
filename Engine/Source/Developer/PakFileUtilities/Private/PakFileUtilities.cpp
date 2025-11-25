@@ -5539,6 +5539,19 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 	// building the binary config, but aren't staged, and shouldn't be in the binary)
 	LoadIniCache(Config, PluginAndConfigsList, true);
 
+	FString ScalabilityPlatformOverride;
+	FParse::Value(FCommandLine::Get(), TEXT("ScalabilityIniPlatformOverride="), ScalabilityPlatformOverride);
+	if (!ScalabilityPlatformOverride.IsEmpty())
+	{
+		FString EngineConfigPlatformOverride = FString::Format(TEXT("{0}{1}/{1}Scalability.ini"), { *Context.EngineConfigDir, *ScalabilityPlatformOverride });
+		FString ProjectConfigPlatformOverride = FString::Format(TEXT("{0}{1}/{1}Scalability.ini"), { *Context.ProjectConfigDir, *ScalabilityPlatformOverride });
+		if (Config.StagedGlobalConfigCache == nullptr)
+		{
+			Config.StagedGlobalConfigCache = new TSet<FString>();
+		}
+		Config.StagedGlobalConfigCache->Add(EngineConfigPlatformOverride);
+		Config.StagedGlobalConfigCache->Add(ProjectConfigPlatformOverride);
+	}
 	Config.InitializeKnownConfigFiles(Context);
 
 	// then we need to save out with staged paths so that runtime can know what files exist in the cache

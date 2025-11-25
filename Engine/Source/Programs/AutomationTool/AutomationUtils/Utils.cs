@@ -477,7 +477,9 @@ namespace AutomationTool
 					bool bSkipSizeCheck = false;
 					// BinaryConfig.ini is a special case with binary data, but with same extension to handle all ini 
 					// file chunking/packaging/etc rules
-					if ((IniKeyDenyList != null || IniSectionDenyList != null || IniSectionAllowList != null) && Path.GetExtension(SourceName) == ".ini" && Path.GetFileName(SourceName) != "BinaryConfig.ini")
+					string FileName = Path.GetFileName(SourceName);
+					bool bIsNotBinaryConfigIni = string.Equals(Path.GetExtension(SourceName), ".ini", StringComparison.OrdinalIgnoreCase) && Path.GetFileName(SourceName).IndexOf("BinaryConfig", StringComparison.OrdinalIgnoreCase) == -1;
+					if ((IniKeyDenyList != null || IniSectionDenyList != null || IniSectionAllowList != null) && bIsNotBinaryConfigIni)
 					{
 						FilterIniFile(SourceName, TargetName, IniKeyDenyList, IniSectionDenyList, IniSectionAllowList);
 						// ini files may change size, don't check

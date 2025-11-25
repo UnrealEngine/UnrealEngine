@@ -2138,6 +2138,26 @@ namespace AutomationScripts
 						RunUnrealPak(Params.RawProjectPath, UnrealPakParams, "MakeBinaryConfig");
 
 						SC.StageFile(StagedFileType.UFS, OutputFile, StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Config", OutputFile.GetFileName()));
+
+						if (PlatformGameConfig.TryGetValues("/Script/UnrealEd.ProjectPackagingSettings", "ExtraBinaryConfigWithScalabilityOverride", out IReadOnlyList<string> ScalabilityOverrideValues))
+						{
+							foreach (string ScalabilityOverride in ScalabilityOverrideValues)
+							{
+								if(!string.IsNullOrEmpty(ScalabilityOverride))
+								{
+									FileReference OutputExtraBinary = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Config", TargetPlatformName, String.Format("BinaryConfig{0}.ini", ScalabilityOverride));
+									String UnrealPakParamsExtraBinary = String.Format("MakeBinaryConfig -Project=\"{0}\" -Platform={1} -OutputFile=\"{2}\" -StagedPluginsFile=\"{3}\" -ScalabilityIniPlatformOverride={4}",
+										SC.RawProjectPath, ConfigHierarchy.GetIniPlatformName(ThisPlatform.IniPlatformType), OutputExtraBinary.FullName, ConfigCacheInputFile.FullName, ScalabilityOverride);
+									if (!string.IsNullOrEmpty(SC.CustomConfig))
+									{
+										UnrealPakParamsExtraBinary += $" -CustomConfig={SC.CustomConfig}";
+									}
+
+									RunUnrealPak(Params.RawProjectPath, UnrealPakParamsExtraBinary, "MakeBinaryConfig");
+									SC.StageFile(StagedFileType.UFS, OutputExtraBinary, StagedFileReference.Combine(SC.RelativeProjectRootForStage, "Config", OutputExtraBinary.GetFileName()));
+								}
+							}
+						}
 					}
 
 					bCreatePluginManifest = true;

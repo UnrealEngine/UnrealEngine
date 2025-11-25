@@ -355,7 +355,7 @@ public class ModifyStageContext
 			AddUFSFilesToList(NonUFSFilesToStage, ".uplugin", SC);
 			AddUFSFilesToList(NonUFSFilesToStage, ".ini", SC);
 			AddUFSFilesToList(NonUFSFilesToStage, "SDK.json", SC);
-			NonUFSFilesToStage = NonUFSFilesToStage.Where(x => x.GetFileName() != "BinaryConfig.ini").ToList();
+			NonUFSFilesToStage = NonUFSFilesToStage.Where(x => x.GetFileName().IndexOf("BinaryConfig", StringComparison.OrdinalIgnoreCase) == -1).ToList();
 		}
 	}
 
