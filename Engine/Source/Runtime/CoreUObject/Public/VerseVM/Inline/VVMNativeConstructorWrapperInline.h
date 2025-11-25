@@ -63,30 +63,30 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 
 inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase)
 {
-	if (VNativeStruct* NativeStruct = WrappedObject().template DynamicCast<VNativeStruct>())
+	if (VNativeStruct* NativeStruct = WrappedObject().DynamicCast<VNativeStruct>())
 	{
 		if (VShape* Shape = NativeStruct->GetEmergentType()->Shape.Get())
 		{
-			FSetElementId FieldIndex = Shape->Fields.FindId({Context, FieldName});
-			const VShape::VEntry& Field = Shape->Fields.Get(FieldIndex).Value;
+			int32 FieldIndex = Shape->GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape->GetField(FieldIndex);
 			if (Field.IsProperty() || Field.IsAccessor())
 			{
-				if (IsFieldCreated(FieldIndex.AsInteger()))
+				if (IsFieldCreated(FieldIndex))
 				{
 					if (OutCacheCase)
 					{
 						OutCacheCase->Kind = FCreateFieldCacheCase::EKind::NativeStruct;
-						OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+						OutCacheCase->FieldIndex = FieldIndex;
 						OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
 					}
 					return false;
 				}
-				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger());
+				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex);
 				SetEmergentType(Context, NewType);
 				if (OutCacheCase)
 				{
 					OutCacheCase->Kind = FCreateFieldCacheCase::EKind::NativeStruct;
-					OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+					OutCacheCase->FieldIndex = FieldIndex;
 					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
 				}
 
@@ -103,31 +103,31 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 			}
 		}
 	}
-	else if (UObject* UEObject = WrappedObject().ExtractUObject(); UEObject)
+	else if (UObject* UEObject = WrappedObject().ExtractUObject())
 	{
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
 		{
 			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			FSetElementId FieldIndex = Shape.Fields.FindId({Context, FieldName});
-			const VShape::VEntry& Field = Shape.Fields.Get(FieldIndex).Value;
+			int32 FieldIndex = Shape.GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape.GetField(FieldIndex);
 			if (Field.IsProperty() || Field.IsAccessor())
 			{
-				if (IsFieldCreated(FieldIndex.AsInteger()))
+				if (IsFieldCreated(FieldIndex))
 				{
 					if (OutCacheCase)
 					{
 						OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
-						OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+						OutCacheCase->FieldIndex = FieldIndex;
 						OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(GetEmergentType());
 					}
 					return false;
 				}
-				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex.AsInteger());
+				VEmergentType* NewType = GetEmergentType()->MarkFieldAsCreated(Context, FieldIndex);
 				SetEmergentType(Context, NewType);
 				if (OutCacheCase)
 				{
 					OutCacheCase->Kind = FCreateFieldCacheCase::EKind::UObject;
-					OutCacheCase->FieldIndex = FieldIndex.AsInteger();
+					OutCacheCase->FieldIndex = FieldIndex;
 					OutCacheCase->NextEmergentTypeOffset = FHeap::EmergentTypePtrToOffset(NewType);
 				}
 
@@ -145,35 +145,6 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 	}
 	V_DIE("Could not create field for imported class/struct!");
 	return false;
-}
-
-inline int32 VNativeConstructorWrapper::GetFieldIndex(FAllocationContext Context, VUniqueString& FieldName)
-{
-	if (VNativeStruct* NativeStruct = WrappedObject().DynamicCast<VNativeStruct>())
-	{
-		VEmergentType* EmergentType = NativeStruct->GetEmergentType();
-		if (VShape* Shape = EmergentType->Shape.Get())
-		{
-			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			if (Field->IsProperty() || Field->IsAccessor())
-			{
-				return Shape->GetFieldIndex(Context, FieldName);
-			}
-		}
-	}
-	else if (UObject* UEObject = WrappedObject().ExtractUObject(); UEObject)
-	{
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject->GetClass()))
-		{
-			VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			const VShape::VEntry* Field = Shape.GetField(FieldName);
-			if (Field->IsProperty() || Field->IsAccessor())
-			{
-				return Shape.GetFieldIndex(Context, FieldName);
-			}
-		}
-	}
-	return -1;
 }
 
 inline VValue VNativeConstructorWrapper::WrappedObject() const

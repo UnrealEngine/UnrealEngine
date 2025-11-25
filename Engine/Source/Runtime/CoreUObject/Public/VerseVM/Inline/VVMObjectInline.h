@@ -38,10 +38,10 @@ bool VObject::AllFields(FAllocationContext Context, TBinaryFunction F)
 	return true;
 }
 
-inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, FLoadFieldCacheCase* OutCacheCase)
+inline FOpResult VObject::LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self, FLoadFieldCacheCase* OutCacheCase)
 {
 	VEmergentType* EmergentType = GetEmergentType();
-	return LoadField(Context, *EmergentType, EmergentType->Shape->GetField(Name), OutCacheCase);
+	return LoadField(Context, *EmergentType, EmergentType->Shape->GetField(Name), Self, OutCacheCase);
 }
 
 inline FOpResult VObject::SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value)

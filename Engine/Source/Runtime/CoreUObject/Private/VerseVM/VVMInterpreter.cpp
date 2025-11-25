@@ -2530,26 +2530,18 @@ class AUTORTFM_DISABLE FInterpreter
 		FOp* CurrentAwaitPC,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
-		VValue ObjectOperand = AccessChain.Self.Get();
-		VValue Self = ObjectOperand;
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			ObjectOperand = Wrapper->WrappedObject();
-			Self = Wrapper->SelfPlaceholder.Get(Context);
-		}
-
-		// we are going to perform a `CallWithSelf` on our accessor func. So we suspend just as that opcode does if SELF is not concrete
+		VValue Self = AccessChain.Self.Follow();
 		REQUIRE_CONCRETE(Self);
 
 		VValue Callee;
-		if (VValueObject* Object = ObjectOperand.DynamicCast<VValueObject>())
+		if (VValueObject* Object = Self.DynamicCast<VValueObject>())
 		{
 			VEmergentType* EmergentType = Object->GetEmergentType();
 			const VShape::VEntry* Field = EmergentType->Shape->GetField(FieldName);
 			V_DIE_UNLESS(Field && Field->Type == EFieldType::Constant);
 			Callee = Field->Value.Get();
 		}
-		else if (UObject* UEObject = ObjectOperand.ExtractUObject())
+		else if (UObject* UEObject = Self.ExtractUObject())
 		{
 			UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
 			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
@@ -3132,7 +3124,7 @@ class AUTORTFM_DISABLE FInterpreter
 						VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
 						for (auto It = Shape->CreateFieldsIterator(); It; ++It)
 						{
-							if (It->Value.IsProperty() && ObjectWrapper->IsFieldCreated(Shape->GetFieldIndex(It->Key)))
+							if (It->Value.IsProperty() && ObjectWrapper->IsFieldCreated(It.GetId().AsInteger()))
 							{
 								VerseClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
 							}
@@ -3275,17 +3267,18 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
 
-		VNativeConstructorWrapper* Wrapper = nullptr;
-		if (ObjectOperand.IsCell())
+		// clang-format off
+		if constexpr (
+			std::is_same_v<OpType, FOpLoadFieldICOffset> ||
+			std::is_same_v<OpType, FOpLoadFieldICConstant> ||
+			std::is_same_v<OpType, FOpLoadFieldICFunction> ||
+			std::is_same_v<OpType, FOpLoadFieldICNativeFunction> ||
+			std::is_same_v<OpType, FOpLoadFieldICAccessor>)
+		// clang-format on
 		{
-			VCell& Cell = ObjectOperand.AsCell();
-			if constexpr (
-				std::is_same_v<OpType, FOpLoadFieldICOffset>
-				|| std::is_same_v<OpType, FOpLoadFieldICConstant>
-				|| std::is_same_v<OpType, FOpLoadFieldICFunction>
-				|| std::is_same_v<OpType, FOpLoadFieldICNativeFunction>
-				|| std::is_same_v<OpType, FOpLoadFieldICAccessor>)
+			if (ObjectOperand.IsCell())
 			{
+				VCell& Cell = ObjectOperand.AsCell();
 				if (Cell.EmergentTypeOffset == Op.EmergentTypeOffset)
 				{
 					VValue Result;
@@ -3319,102 +3312,119 @@ class AUTORTFM_DISABLE FInterpreter
 					return {FOpResult::Return};
 				}
 			}
+		}
 
-			// NOTE: (yiliang.siew) We handle both the case where the native operand may be wrapped or not.
-			// It would be wrapped if we tried to load a field during construction. (i.e. in a `block` of a constructor.)
-			Wrapper = Cell.DynamicCast<VNativeConstructorWrapper>();
+		VValue Self = ObjectOperand;
+		VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>();
+		if (Wrapper)
+		{
+			ObjectOperand = Wrapper->WrappedObject();
+			Self = Wrapper->SelfPlaceholder.Get(Context);
+		}
+
+		if (VAccessChain* AccessChain = ObjectOperand.DynamicCast<VAccessChain>())
+		{
+			// for deep mutability accessors (such as an array of structs)
+			//   SetAS(:accessor, J:int, Member:string, K:int, Value:int)<transacts><decides>:void
+			//   set T.AS[0].AI[0] = 666 <-- we are grabbing `accessor, 0, '<verse_path_to>AI', 0, 666`
+			// we must trim the verse-path from our field name
+			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
+			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
+			DEF(Op.Dest, NewAccessChain);
+			return {FOpResult::Return};
+		}
+		else if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
+		{
+			FOpResult Result = NativeRef->LoadField(Context, FieldName);
+			OP_RESULT_HELPER(Result);
+			DEF(Op.Dest, Result.Value);
+			return {FOpResult::Return};
+		}
+		else if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
+		{
+			VEmergentType* EmergentType = Object->GetEmergentType();
+			VShape& Shape = *EmergentType->Shape;
+			int32 FieldIndex = Shape.GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape.GetField(FieldIndex);
 			if (Wrapper)
 			{
-				ObjectOperand = Wrapper->WrappedObject();
-				V_DIE_UNLESS(ObjectOperand.IsUObject() || ObjectOperand.IsCellOfType<VNativeStruct>());
-				if (VValue Placeholder = Wrapper->LoadFieldPlaceholder(Context, FieldName))
+				if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
 				{
 					DEF(Op.Dest, Placeholder);
 					return {FOpResult::Return};
 				}
 			}
 
-			if (VAccessChain* AccessChain = ObjectOperand.DynamicCast<VAccessChain>())
+			FLoadFieldCacheCase CacheCase;
+			FOpResult FieldResult = Object->LoadField(Context, *EmergentType, &Field, Self, &CacheCase);
+			if (!FieldResult.IsReturn())
 			{
-				// for deep mutability accessors (such as an array of structs)
-				//   SetAS(:accessor, J:int, Member:string, K:int, Value:int)<transacts><decides>:void
-				//   set T.AS[0].AI[0] = 666 <-- we are grabbing `accessor, 0, '<verse_path_to>AI', 0, 666`
-				// we must trim the verse-path from our field name
-				VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
-				VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
-				DEF(Op.Dest, NewAccessChain);
-				return {FOpResult::Return};
+				V_DIE_UNLESS(FieldResult.IsError());
+				return {FOpResult::Error};
 			}
 
-			if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
+			if constexpr (std::is_same_v<OpType, FOpLoadField>)
 			{
-				FOpResult Result = NativeRef->LoadField(Context, FieldName);
-				OP_RESULT_HELPER(Result);
-				DEF(Op.Dest, Result.Value);
-				return {FOpResult::Return};
-			}
-
-			if (VObject* Object = Cell.DynamicCast<VObject>())
-			{
-				FLoadFieldCacheCase CacheCase;
-				FOpResult FieldResult = Object->LoadField(Context, FieldName, &CacheCase);
-				if (!FieldResult.IsReturn())
+				if (CacheCase)
 				{
-					V_DIE_UNLESS(FieldResult.IsError());
-					return {FOpResult::Error};
-				}
-
-				if constexpr (std::is_same_v<OpType, FOpLoadField>)
-				{
-					if (CacheCase)
+					Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
+					EOpcode NewOpcode;
+					switch (CacheCase.Kind)
 					{
-						Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
-						EOpcode NewOpcode;
-						switch (CacheCase.Kind)
-						{
-							case FLoadFieldCacheCase::EKind::Offset:
-								Op.ICPayload = CacheCase.U.Offset;
-								NewOpcode = EOpcode::LoadFieldICOffset;
-								break;
-							case FLoadFieldCacheCase::EKind::ConstantValue:
-								Op.ICPayload = CacheCase.U.Value.Encode();
-								NewOpcode = EOpcode::LoadFieldICConstant;
-								break;
-							case FLoadFieldCacheCase::EKind::ConstantFunction:
-								Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
-								NewOpcode = EOpcode::LoadFieldICFunction;
-								break;
-							case FLoadFieldCacheCase::EKind::ConstantNativeFunction:
-								Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
-								NewOpcode = EOpcode::LoadFieldICNativeFunction;
-								break;
-							case FLoadFieldCacheCase::EKind::Accessor:
-								Op.ICPayload = BitCast<uint64>(CacheCase.U.Accessor);
-								NewOpcode = EOpcode::LoadFieldICAccessor;
-								break;
-							default:
-								VERSE_UNREACHABLE();
-						}
-						StoreStoreFence();
-						Op.Opcode = NewOpcode;
+						case FLoadFieldCacheCase::EKind::Offset:
+							Op.ICPayload = CacheCase.U.Offset;
+							NewOpcode = EOpcode::LoadFieldICOffset;
+							break;
+						case FLoadFieldCacheCase::EKind::ConstantValue:
+							Op.ICPayload = CacheCase.U.Value.Encode();
+							NewOpcode = EOpcode::LoadFieldICConstant;
+							break;
+						case FLoadFieldCacheCase::EKind::ConstantFunction:
+							Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
+							NewOpcode = EOpcode::LoadFieldICFunction;
+							break;
+						case FLoadFieldCacheCase::EKind::ConstantNativeFunction:
+							Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
+							NewOpcode = EOpcode::LoadFieldICNativeFunction;
+							break;
+						case FLoadFieldCacheCase::EKind::Accessor:
+							Op.ICPayload = BitCast<uint64>(CacheCase.U.Accessor);
+							NewOpcode = EOpcode::LoadFieldICAccessor;
+							break;
+						default:
+							VERSE_UNREACHABLE();
+					}
+					StoreStoreFence();
+					Op.Opcode = NewOpcode;
+				}
+			}
+
+			VValue Result = UnwrapTransparentRef(
+				Context,
+				FieldResult.Value,
+				CurrentTask,
+				CurrentAwaitPC,
+				[&](VValue Value) { Object->SetField(Context, FieldName, Value); });
+
+			DEF(Op.Dest, Result);
+			return {FOpResult::Return};
+		}
+		else if (UObject* NativeObject = ObjectOperand.ExtractUObject())
+		{
+			if (Wrapper)
+			{
+				if (UVerseClass* VerseClass = Cast<UVerseClass>(NativeObject->GetClass()))
+				{
+					int32 FieldIndex = VerseClass->Shape.Get(Context).StaticCast<VShape>().GetFieldIndex(FieldName);
+					if (VValue Placeholder = Wrapper->LoadField(Context, FieldIndex))
+					{
+						DEF(Op.Dest, Placeholder);
+						return {FOpResult::Return};
 					}
 				}
-
-				VValue Result = UnwrapTransparentRef(
-					Context,
-					FieldResult.Value,
-					CurrentTask,
-					CurrentAwaitPC,
-					[&](VValue Value) { Object->SetField(Context, FieldName, Value); });
-
-				DEF(Op.Dest, Result);
-				return {FOpResult::Return};
 			}
-		}
 
-		if (UObject* UEObject = ObjectOperand.ExtractUObject())
-		{
-			FOpResult FieldResult = UVerseClass::LoadField(Context, UEObject, FieldName, Wrapper);
+			FOpResult FieldResult = UVerseClass::LoadField(Context, NativeObject, FieldName, Self);
 			if (FieldResult.IsReturn())
 			{
 				DEF(Op.Dest, FieldResult.Value);
@@ -3524,51 +3534,50 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult UnifyFieldImpl(OpType& Op)
 	{
-		const VValue ObjectOperand = GetOperand(Op.Object);
+		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
 		VValue ValueOperand = GetOperand(Op.Value);
 
-		VValue UnwrappedObject = ObjectOperand;
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>(); Wrapper)
+		VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>();
+		if (Wrapper)
 		{
-			UnwrappedObject = Wrapper->WrappedObject();
-			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
-			if (VValue Placeholder = Wrapper->UnifyFieldPlaceholder(Context, FieldName))
-			{
-				// Unify the field placeholder with the ValueOperand we are going to set ourselves to
-				DEF(Placeholder, ValueOperand);
-			}
+			ObjectOperand = Wrapper->WrappedObject();
 		}
 
-		bool bSucceeded = false;
-		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
+		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
 		{
 			const VEmergentType* EmergentType = Object->GetEmergentType();
 			VShape* Shape = EmergentType->Shape.Get();
-			V_DIE_UNLESS(Shape != nullptr);
-			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			V_DIE_UNLESS(Field != nullptr);
-			switch (Field->Type)
+			int32 FieldIndex = Shape->GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape->GetField(FieldIndex);
+			switch (Field.Type)
 			{
 				case EFieldType::Offset:
 					checkSlow(Object->IsA<VValueObject>());
-					bSucceeded = Def(Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index], ValueOperand);
+					DEF(Object->GetFieldData(*EmergentType->CppClassInfo)[Field.Index], ValueOperand);
 					break;
 
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					checkSlow(Object->IsA<VNativeStruct>());
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand);
+					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, ValueOperand);
+					}
 					break;
 				}
 
 				case EFieldType::FVerseProperty:
-					checkSlow(Object->IsA<VNativeStruct>());
-					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), ValueOperand);
+					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
+					DEF(*Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), ValueOperand);
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, ValueOperand);
+					}
 					break;
 
 				case EFieldType::FPropertyVar:
@@ -3577,35 +3586,41 @@ class AUTORTFM_DISABLE FInterpreter
 					break;
 			}
 		}
-		else if (UObject* NativeObject = UnwrappedObject.ExtractUObject())
+		else if (UObject* NativeObject = ObjectOperand.ExtractUObject())
 		{
 			UVerseClass* Class = CastChecked<UVerseClass>(NativeObject->GetClass());
 			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
-			const VShape::VEntry* Field = Shape.GetField(FieldName);
-			V_DIE_UNLESS(Field);
-			switch (Field->Type)
+			int32 FieldIndex = Shape.GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape.GetField(FieldIndex);
+			switch (Field.Type)
 			{
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field->UProperty, ValueOperand);
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, ValueOperand);
+					}
 					break;
 				}
 
 				case EFieldType::FVerseProperty:
 				{
-					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
+					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
 					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						ValueOperand.AsCell().AddRef(Context);
 						Slot.Set(Context, ValueOperand);
-						bSucceeded = true;
 					}
 					else
 					{
-						bSucceeded = Def(Slot, ValueOperand);
+						DEF(Slot, ValueOperand);
+					}
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, ValueOperand);
 					}
 					break;
 				}
@@ -3623,38 +3638,6 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		DEF(Op.Dest, GlobalFalse());
-		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
-	}
-
-	template <typename OpType>
-	FOpResult InitializeAccessorImpl(OpType& Op)
-	{
-		VValue ObjectOperand = GetOperand(Op.Object);
-		REQUIRE_CONCRETE(ObjectOperand);
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			VUniqueString& FieldName = *Op.Name.Get();
-			if (VValue Placeholder = Wrapper->UnifyFieldPlaceholder(Context, FieldName))
-			{
-				const VShape::VEntry* Field = nullptr;
-				VValue Self = Wrapper->WrappedObject();
-				if (VObject* Object = Self.DynamicCast<VObject>()) // Handles both `VValueObject`s and `VNativeStruct`s.
-				{
-					VEmergentType* EmergentType = Object->GetEmergentType();
-					Field = EmergentType->Shape->GetField(FieldName);
-				}
-				else if (UObject* UEObject = Self.ExtractUObject())
-				{
-					UVerseClass* Class = CastChecked<UVerseClass>(UEObject->GetClass());
-					VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
-					Field = Shape.GetField(FieldName);
-				}
-				V_DIE_IF(Field == nullptr);
-				V_DIE_IF(Field->Type != EFieldType::Constant);
-
-				DEF(Placeholder, VAccessChain::New(Context, &Field->Value.Get().StaticCast<VAccessor>(), *Wrapper));
-			}
-		}
 		return {FOpResult::Return};
 	}
 
@@ -3673,108 +3656,87 @@ class AUTORTFM_DISABLE FInterpreter
 		VUniqueString& FieldName = *Op.Name.Get();
 		VValue ValueOperand = GetOperand(Op.Value);
 
-		VValue UnwrappedObject = ObjectOperand;
+		VValue Self = ObjectOperand;
 		VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>();
 		if (Wrapper)
 		{
-			UnwrappedObject = Wrapper->WrappedObject();
-			V_DIE_UNLESS(UnwrappedObject.IsUObject() || UnwrappedObject.IsCellOfType<VNativeStruct>());
+			ObjectOperand = Wrapper->WrappedObject();
+			Self = Wrapper->SelfPlaceholder.Get(Context);
 		}
-
-		// Note: For VNativeRef's we are unifying after we set the value as
-		// we have no way to split-up setting the VNativeRef and Unifying its value atm
-		auto UnifyFieldPlaceholder = [this, &Wrapper, &FieldName]() -> VValue {
-			return Wrapper ? Wrapper->UnifyFieldPlaceholder(Context, FieldName) : VValue();
-		};
 
 		// Lookup the value for Op.Dest early, as CallSetter() may change
 		// the frame, resulting in an incorrect register lookup.
 		auto& DestValue = ValueForOp(Op.Dest);
 
-		bool bSucceeded = false;
-		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
+		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
 		{
 			const VEmergentType* EmergentType = Object->GetEmergentType();
 			VShape* Shape = EmergentType->Shape.Get();
-			V_DIE_UNLESS(Shape != nullptr);
-			const VShape::VEntry* Field = Shape->GetField(FieldName);
-			V_DIE_UNLESS(Field != nullptr);
-			switch (Field->Type)
+			int32 FieldIndex = Shape->GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape->GetField(FieldIndex);
+			switch (Field.Type)
 			{
 				case EFieldType::Offset:
 				{
 					checkSlow(Object->IsA<VValueObject>());
 					VRef& Var = VRef::New(Context);
 					Var.SetNonTransactionally(Context, ValueOperand);
-					bSucceeded = Def(Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index], Var);
-					break;
-				}
-
-				// NOTE: VNativeRef::Set only makes sense here because InitializeVar is only used for initialization.
-				case EFieldType::FPropertyVar:
-				{
-					checkSlow(Object->IsA<VNativeStruct>());
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field->UProperty, ValueOperand);
-					OP_RESULT_HELPER(Result);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
-					{
-						DEF(Placeholder, VNativeRef::New(Context, &Object->StaticCast<VNativeStruct>(), Field->UProperty));
-					}
-					bSucceeded = true;
+					DEF(Object->GetFieldData(*EmergentType->CppClassInfo)[Field.Index], Var);
 					break;
 				}
 
 				case EFieldType::FVerseProperty:
 				{
-					checkSlow(Object->IsA<VNativeStruct>());
+					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					VRef& Var = VRef::New(Context);
 					Var.SetNonTransactionally(Context, ValueOperand);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
+					DEF(*Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
 						DEF(Placeholder, Var);
 					}
-					bSucceeded = Def(*Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
 					break;
 				}
 
 				case EFieldType::Constant:
 				{
-					VAccessor* Accessor = Field->Value.Get().DynamicCast<VAccessor>();
+					VAccessor* Accessor = Field.Value.Get().DynamicCast<VAccessor>();
 					V_DIE_UNLESS(Accessor != nullptr);
-					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Wrapper ? *Wrapper : UnwrappedObject);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
-					{
-						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
-						DEF(Placeholder, NewAccessChain);
-					}
+					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
 					FOpResult Result = CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
+					if (Wrapper)
+					{
+						if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+						{
+							DEF(Placeholder, NewAccessChain);
+						}
+					}
 					break;
 				}
 
 				case EFieldType::FProperty:
+				case EFieldType::FPropertyVar:
 					V_DIE("Field %s has an unsupported type; cannot initialize!", *FieldName.AsString());
 					break;
 			}
 		}
-		else if (UObject* NativeObject = UnwrappedObject.ExtractUObject())
+		else if (UObject* NativeObject = ObjectOperand.ExtractUObject())
 		{
 			UVerseClass* Class = CastChecked<UVerseClass>(NativeObject->GetClass());
 			VShape& Shape = Class->Shape.Get(Context).StaticCast<VShape>();
-			const VShape::VEntry* Field = Shape.GetField(FieldName);
-			V_DIE_UNLESS(Field);
-			switch (Field->Type)
+			int32 FieldIndex = Shape.GetFieldIndex(FieldName);
+			const VShape::VEntry& Field = Shape.GetField(FieldIndex);
+			switch (Field.Type)
 			{
 				case EFieldType::FPropertyVar:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field->UProperty, ValueOperand);
+					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
-						DEF(Placeholder, VNativeRef::New(Context, NativeObject, Field->UProperty));
+						DEF(Placeholder, VNativeRef::New(Context, NativeObject, Field.UProperty));
 					}
-					bSucceeded = true;
 					break;
 				}
 
@@ -3782,35 +3744,28 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					VRef& Var = VRef::New(Context);
 					Var.SetNonTransactionally(Context, ValueOperand);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
-					{
-						DEF(Placeholder, Var);
-					}
-
-					VRestValue& Slot = *Field->UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
+					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
 					if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						Var.AddRef(Context);
 						Slot.Set(Context, Var);
-						bSucceeded = true;
 					}
 					else
 					{
-						bSucceeded = Def(Slot, Var);
+						DEF(Slot, Var);
+					}
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, Var);
 					}
 					break;
 				}
 
 				case EFieldType::Constant:
 				{
-					VAccessor* Accessor = Field->Value.Get().DynamicCast<VAccessor>();
+					VAccessor* Accessor = Field.Value.Get().DynamicCast<VAccessor>();
 					V_DIE_UNLESS(Accessor != nullptr);
-					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Wrapper ? *Wrapper : UnwrappedObject);
-					if (VValue Placeholder = UnifyFieldPlaceholder())
-					{
-						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
-						DEF(Placeholder, NewAccessChain);
-					}
+					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
 					FOpResult Result = CallSetter(
 						NewAccessChain,
 						ValueOperand,
@@ -3821,7 +3776,10 @@ class AUTORTFM_DISABLE FInterpreter
 						CurrentAwaitPC,
 						CurrentBatchedRefs);
 					OP_RESULT_HELPER(Result);
-					bSucceeded = true;
+					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
+					{
+						DEF(Placeholder, NewAccessChain);
+					}
 					break;
 				}
 
@@ -3843,7 +3801,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// Op.Dest to run before the setter has complete. We need only define
 		// Op.Dest once the setter has complete.
 		DEF(DestValue, GlobalFalse());
-		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
+		return {FOpResult::Return};
 	}
 
 	template <typename OpType, typename GetFailureContextType>
@@ -3865,10 +3823,6 @@ class AUTORTFM_DISABLE FInterpreter
 		// This is only used for setting into a deeply mutable struct.
 		// However, this code should just work for setting fields var
 		// fields in a class when we stop boxing those fields in a VRef.
-		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
-		{
-			ObjectOperand = Wrapper->WrappedObject();
-		}
 		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object)
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
@@ -4030,11 +3984,14 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE("Unsupported object operand to a `CreateField` operation!");
 		}
 
-		if constexpr (std::is_same_v<OpType, FOpCreateField>
-					  || std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
-					  || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>
-					  || std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
-					  || std::is_same_v<OpType, FOpCreateFieldICUObject>)
+		// clang-format off
+		if constexpr (
+			std::is_same_v<OpType, FOpCreateField> ||
+			std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
+			std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
+			std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
+			std::is_same_v<OpType, FOpCreateFieldICUObject>)
+		// clang-format on
 		{
 			EOpcode NewOpcode;
 			switch (CacheCase.Kind)
@@ -4081,6 +4038,10 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
+			for (int32 FieldIndex = 0; FieldIndex < Wrapper->NumFields; ++FieldIndex)
+			{
+				REQUIRE_CONCRETE(Wrapper->Fields[FieldIndex].Get(Context));
+			}
 			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
 		}
 		return {FOpResult::Return};
@@ -4674,6 +4635,10 @@ class AUTORTFM_DISABLE FInterpreter
 	}                               \
 	if (!UnwindIfNeeded())          \
 	{                               \
+		if constexpr (bPrintTrace)  \
+		{                           \
+			EndTrace(false, true);  \
+		}                           \
 		return FOpResult::Fail;     \
 	}                               \
 	NextPC = State.PC;              \
@@ -4762,11 +4727,11 @@ class AUTORTFM_DISABLE FInterpreter
 	// This is currently the case because CallWithSelf requires a concrete Self.
 	BEGIN_OP_CASE(BeginDefaultConstructor)
 	{
-		VValue SelfOperand = GetOperand(Op.Object);
-		V_DIE_IF(SelfOperand.IsPlaceholder());
-		if (VNativeConstructorWrapper* SelfWrapper = SelfOperand.DynamicCast<VNativeConstructorWrapper>())
+		VValue ObjectOperand = GetOperand(Op.Object);
+		V_DIE_IF(ObjectOperand.IsPlaceholder());
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			if (UObject* Object = SelfWrapper->WrappedObject().ExtractUObject())
+			if (UObject* Object = Wrapper->WrappedObject().ExtractUObject())
 			{
 				if (Object->HasAnyFlags(RF_ClassDefaultObject))
 				{
@@ -4809,7 +4774,6 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC)
 	OP(UnifyField)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, AwaitPC, BatchedRefs)
-	OP(InitializeAccessor)
 	OP(UnifyNativeObject)
 	OP(UnwrapNativeConstructorWrapper)
 
@@ -5600,7 +5564,6 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.AwaitPC, Op.BatchedRefs.Get())
-						OP(InitializeAccessor)
 						OP(UnifyNativeObject)
 						OP(UnwrapNativeConstructorWrapper)
 

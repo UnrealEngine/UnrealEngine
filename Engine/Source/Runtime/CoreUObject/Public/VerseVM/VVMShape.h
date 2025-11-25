@@ -104,13 +104,9 @@ struct VShape : VCell
 
 	const VEntry* GetField(const VUniqueString& Name) const;
 	const VEntry& GetField(int32 FieldIndex) const;
-	const int32 GetFieldIndex(FAllocationContext Context, VUniqueString& Name) const
+	const int32 GetFieldIndex(VUniqueString& Name) const
 	{
-		return Fields.FindId({Context, Name}).AsInteger();
-	}
-	const int32 GetFieldIndex(TWriteBarrier<VUniqueString>& Name) const
-	{
-		return Fields.FindId(Name).AsInteger();
+		return Fields.FindIdByHash(GetTypeHash(Name), Name).AsInteger();
 	}
 	const int32 GetMaxFieldIndex() const
 	{

@@ -8,9 +8,11 @@
 #include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMMap.h"
+#include "VerseVM/VVMRestValue.h"
 
 namespace Verse
 {
+struct VClass;
 struct VUniqueString;
 struct VNativeStruct;
 
@@ -36,11 +38,10 @@ struct VNativeStruct;
 struct VNativeConstructorWrapper : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
-	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VNativeStruct& ObjectToWrap);
-	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, UObject& ObjectToWrap);
+	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
+	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
 	bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
@@ -50,36 +51,18 @@ struct VNativeConstructorWrapper : VCell
 		return GetEmergentType()->IsFieldCreated(FieldIndex);
 	}
 
-	VValue UnifyFieldPlaceholder(FAllocationContext Context, VUniqueString& FieldName)
+	/// If the field is uninitialized, return a placeholder for it.
+	VValue LoadField(FAllocationContext Context, uint32 FieldIndex)
 	{
-		if (!FieldPlaceholders)
-		{
-			return VValue();
-		}
-		VValue Placeholder = FieldPlaceholders->Find(Context, VInt(GetFieldIndex(Context, FieldName)));
-		return Placeholder.Follow().IsPlaceholder() ? Placeholder : VValue();
+		return Fields[FieldIndex].Get(Context);
 	}
 
-	// If `FieldName` is that of an uncreated field, returns an existing/new placeholder for it
-	VValue LoadFieldPlaceholder(FAllocationContext Context, VUniqueString& FieldName)
+	/// Mark a field as initialized. If it was previously loaded, return its placeholder to be unified.
+	VValue UnifyField(FAllocationContext Context, uint32 FieldIndex)
 	{
-		int32 FieldIndex = GetFieldIndex(Context, FieldName);
-		if (FieldIndex == -1 || IsFieldCreated(FieldIndex))
-		{
-			return VValue();
-		}
-
-		if (!FieldPlaceholders)
-		{
-			FieldPlaceholders.Set(Context, VMapBase::New<VMap>(Context, 1));
-		}
-
-		VValue Placeholder = FieldPlaceholders->Find(Context, VInt(FieldIndex));
-		if (!Placeholder)
-		{
-			Placeholder = VValue::Placeholder(VPlaceholder::New(Context, 0));
-			FieldPlaceholders->Add(Context, VInt(FieldIndex), Placeholder);
-		}
+		VRestValue& Field = Fields[FieldIndex];
+		VValue Placeholder = !Field.CanDefQuickly() ? Field.Get(Context) : VValue();
+		Field.SetNonCellNorPlaceholder(VValue());
 		return Placeholder;
 	}
 
@@ -89,22 +72,19 @@ struct VNativeConstructorWrapper : VCell
 	VRestValue SelfPlaceholder;
 
 private:
-	// returns:
-	//  the index of the field if its created
-	//  -1 if its not a field
-	//  -2 if its an uncreated field
-	int32 GetFieldIndex(FAllocationContext Context, VUniqueString& FieldName);
+	friend class FInterpreter;
 
-	VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct);
-	VNativeConstructorWrapper(FAllocationContext Context, UObject& UEObject);
+	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields);
+	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields);
 
 	/// This should either be a `VNativeStruct`/`UObject` wrapped in a `VValue`.
 	TWriteBarrier<VValue> NativeObject;
 
-	/// A map of indexes to placeholders tracking lenient uses of our wrapped object
-	TWriteBarrier<VMapBase> FieldPlaceholders;
+	int32 NumFields;
 
-	friend class FInterpreter;
+	/// These are placeholders until the corresponding native field is initialized, and then they become VValue().
+	// TODO: Consider a scheme that only allocates enough entries in Fields for non-Constants.
+	VRestValue Fields[];
 };
 
 } // namespace Verse

@@ -20,7 +20,7 @@ struct VObject : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
-	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, FLoadFieldCacheCase* OutCacheCase = nullptr);
+	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); }
@@ -44,7 +44,7 @@ protected:
 
 	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
-	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FLoadFieldCacheCase* OutCacheCase = nullptr);
+	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
 	static FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
 

@@ -194,7 +194,7 @@ inline uint32 GetTypeHash(const VPlaceholder& Placeholder)
 
 inline uint32 GetTypeHash(VRestValue RestValue)
 {
-	return GetTypeHash(RestValue.Value.Get());
+	return GetTypeHash(RestValue.Value.Follow());
 }
 
 inline VValue VValue::Melt(FAllocationContext Context, VValue Value)

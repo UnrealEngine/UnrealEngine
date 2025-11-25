@@ -201,6 +201,7 @@ struct VClass : VNamedType
 
 	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
+	VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context);
 	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
 
 	/**
@@ -286,7 +287,7 @@ private:
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	void ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
-	static FOpResult MarkSuperFieldsCreated(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
+	static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;
 	EFlags Flags;
@@ -306,6 +307,7 @@ private:
 	/// This is a cache that allows for fast vending of emergent types based on the fields being overridden.
 	/// When this is made weak, `VProcedure::VisitReferencesImpl` must be updated to keep OpNewObjectICArchetype's cached emergent type alive.
 	TMap<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, FDefaultSetAllocator, FEmergentTypesCacheKeyFuncs> EmergentTypesCache;
+	TWriteBarrier<VEmergentType> NativeConstructorEmergentType;
 
 	/// The in-order list of superclasses that this class inherits from.
 	TWriteBarrier<VClass> Inherited[];

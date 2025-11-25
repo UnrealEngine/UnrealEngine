@@ -13,7 +13,7 @@
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMVerseClass.h"
 
-inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VNativeConstructorWrapper* Wrapper)
+inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self)
 {
 	using namespace Verse;
 
@@ -63,29 +63,27 @@ inline Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context
 		case EFieldType::Constant:
 		{
 			VValue FieldValue = Field->Value.Get();
-			V_DIE_IF(FieldValue.IsCellOfType<VProcedure>());
-			// TODO: Bind to Wrapper?
+
+			// Self is passed in as a separate parameter because it may be a placeholder for a partially-constructed
+			// native object.
+			if (Self.IsUninitialized())
+			{
+				Self = Object;
+			}
+
+			// Bind methods and accessors to Self- they are stored without it to enable more shape sharing.
+			// Ignore function which are already bound, which are just fields of function type.
 			if (VFunction* Function = FieldValue.DynamicCast<VFunction>(); Function && !Function->HasSelf())
 			{
-				// NOTE: (yiliang.siew) Update the function-without-`Self` to point to the current object instance.
-				// We only do this if the function doesn't already have a `Self` bound - in the case of fields that
-				// are pointing to functions, we don't want to overwrite that `Self` which was already previously-bound.
-				V_RETURN(Function->Bind(Context, Object));
+				V_RETURN(Function->Bind(Context, Self));
 			}
 			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
 			{
-				V_RETURN(NativeFunction->Bind(Context, Object));
+				V_RETURN(NativeFunction->Bind(Context, Self));
 			}
 			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
-				if (Wrapper)
-				{
-					V_RETURN(VAccessChain::New(Context, Accessor, *Wrapper));
-				}
-				else
-				{
-					V_RETURN(VAccessChain::New(Context, Accessor, Object));
-				}
+				V_RETURN(VAccessChain::New(Context, Accessor, Self));
 			}
 			V_RETURN(FieldValue);
 		}

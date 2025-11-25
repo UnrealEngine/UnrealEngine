@@ -155,6 +155,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(NativeConstructorEmergentType, TEXT("NativeConstructorEmergentType"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
 	FCellUniqueLock Lock(Mutex);
@@ -297,7 +298,7 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 		NewObject.Misc2 |= VCell::ArchetypeTag;
 	}
 
-	return VNativeConstructorWrapper::New(Context, NewObject);
+	return VNativeConstructorWrapper::New(Context, *this, NewObject);
 }
 
 VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
@@ -322,6 +323,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 	FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::DisableInstancing);
 
 	// However, do initialize CDO subobjects. This is for BPVM compatibility.
+	VShape* Shape = nullptr;
 	if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
 	{
 		Options |= EObjectInitializerOptions::InitializeProperties;
@@ -330,7 +332,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 		// TODO: Do this for imported UClasses?
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
 		{
-			VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
+			Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
 			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 			{
 				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
@@ -351,7 +353,26 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 		Environment->InitPredictsState(Object);
 	}
 
-	return VNativeConstructorWrapper::New(Context, *Object);
+	VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
+	if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject) && Shape)
+	{
+		VEmergentType* EmergentType = Wrapper.GetEmergentType();
+		for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+		{
+			if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
+			{
+				int32 FieldIndex = It.GetId().AsInteger();
+				if (!EmergentType->IsFieldCreated(FieldIndex))
+				{
+					EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+					VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+					V_DIE_IF(Placeholder);
+				}
+			}
+		}
+		Wrapper.SetEmergentType(Context, EmergentType);
+	}
+	return Wrapper;
 }
 
 // Iterate over the fields in a VArchetype chain, in the order they are visited by constructor bytecode.
@@ -537,6 +558,32 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 	// Keep alive in cache for future requests
 	EmergentTypesCache.AddByHash(SingleHash, {Context, nullptr}, {Context, NewEmergentType});
 
+	return *NewEmergentType;
+}
+
+VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context)
+{
+	if (NativeConstructorEmergentType)
+	{
+		return *NativeConstructorEmergentType;
+	}
+
+	UStruct* Struct = GetUETypeChecked<UStruct>();
+
+	VShape* Shape = nullptr;
+	if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+	{
+		Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
+	}
+	else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
+	{
+		Shape = &VerseStruct->Shape.Get(Context).StaticCast<VShape>();
+	}
+
+	VEmergentType* NewEmergentType = VEmergentType::New(Context, VTrivialType::Singleton.Get(), &VNativeConstructorWrapper::StaticCppClassInfo);
+	NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
+
+	NativeConstructorEmergentType.Set(Context, NewEmergentType);
 	return *NewEmergentType;
 }
 
@@ -1076,11 +1123,11 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
-		VNativeFunction& Function = VNativeFunction::New(Context, 1, MarkSuperFieldsCreated, VUniqueString::New(Context, "InitSuperDefaultObject"), VValue());
+		VNativeFunction& Function = VNativeFunction::New(Context, 1, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"), VValue());
 		MarkSuperFieldsCreatedFunction.Set(Context, &Function);
 	}
 
-	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *CDO);
+	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *this, CDO);
 	VFunction::Args Arguments{
 		/*CreateFieldToken = */ VValue::CreateFieldMarker(),
 		/*OutConstructedToken = */ VValue::Placeholder(VPlaceholder::New(Context, 0)),
@@ -1091,7 +1138,7 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 	V_DIE_UNLESS(Result.IsReturn());
 }
 
-FOpResult VClass::MarkSuperFieldsCreated(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments)
+FOpResult VClass::InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments)
 {
 	checkSlow(Arguments.Num() == 1);
 	V_REQUIRE_CONCRETE(Arguments[0]);
@@ -1102,12 +1149,14 @@ FOpResult VClass::MarkSuperFieldsCreated(FRunningContext Context, VValue Self, T
 		VEmergentType* EmergentType = Wrapper.GetEmergentType();
 		for (auto It = SuperVerseClass->Shape.Get(Context).StaticCast<VShape>().CreateFieldsIterator(); It; ++It)
 		{
-			if (It.Value().IsProperty() || It.Value().IsAccessor())
+			if (It.Value().IsProperty())
 			{
 				int32 FieldIndex = It.GetId().AsInteger();
 				if (!EmergentType->IsFieldCreated(FieldIndex))
 				{
 					EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+					VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+					V_DIE_IF(Placeholder);
 				}
 			}
 		}
@@ -1254,7 +1303,7 @@ static bool Construct(
 				return false;
 			}
 		}
-		else if (!EmergentType->IsFieldCreated(Shape->GetFieldIndex(Field.Key)))
+		else if (!EmergentType->IsFieldCreated(Shape->GetFieldIndex(*Field.Key)))
 		{
 			// a field was not created... invalid
 			return false;

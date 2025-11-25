@@ -13,58 +13,80 @@
 namespace Verse
 {
 DEFINE_DERIVED_VCPPCLASSINFO(VNativeConstructorWrapper);
-TGlobalTrivialEmergentTypePtr<&VNativeConstructorWrapper::StaticCppClassInfo> VNativeConstructorWrapper::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
 void VNativeConstructorWrapper::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(NativeObject, TEXT("NativeObject"));
 	Visitor.Visit(SelfPlaceholder, TEXT("SelfPlaceholder"));
-	Visitor.Visit(FieldPlaceholders, TEXT("FieldPlaceholders"));
+	Visitor.Visit(Fields, NumFields, TEXT("Fields"));
 }
 
-void VNativeConstructorWrapper::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct)
 {
-	if (IsCellFormat(Format))
+	VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get();
+	int32 NumFields = Shape ? Shape->GetMaxFieldIndex() : 0;
+	return *new (Context.AllocateFastCell(offsetof(VNativeConstructorWrapper, Fields) + sizeof(VRestValue) * NumFields)) VNativeConstructorWrapper(Context, Class, NativeStruct, Shape, NumFields);
+}
+
+VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VClass& Class, UObject* NativeObject)
+{
+	VShape* Shape = nullptr;
+	if (UVerseClass* VerseClass = Cast<UVerseClass>(NativeObject->GetClass()))
 	{
-		Builder << UTF8TEXT("Wrapped object(Value: %s");
-		WrappedObject().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
-		Builder << UTF8TEXT(")");
+		Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
 	}
+	int32 NumFields = Shape ? Shape->GetMaxFieldIndex() : 0;
+	return *new (Context.AllocateFastCell(offsetof(VNativeConstructorWrapper, Fields) + sizeof(VRestValue) * NumFields)) VNativeConstructorWrapper(Context, Class, NativeObject, Shape, NumFields);
 }
 
-VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, VNativeStruct& ObjectToWrap)
-{
-	return *new (Context.AllocateFastCell(sizeof(VNativeConstructorWrapper))) VNativeConstructorWrapper(Context, ObjectToWrap);
-}
-
-VNativeConstructorWrapper& VNativeConstructorWrapper::New(FAllocationContext Context, UObject& ObjectToWrap)
-{
-	return *new (Context.AllocateFastCell(sizeof(VNativeConstructorWrapper))) VNativeConstructorWrapper(Context, ObjectToWrap);
-}
-
-VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VNativeStruct& NativeStruct)
-	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields)
+	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context))
 	, SelfPlaceholder(0)
 	, NativeObject(Context, NativeStruct)
+	, NumFields(NumFields)
 {
-	if (VShape* Shape = NativeStruct.GetEmergentType()->Shape.Get())
+	for (int32 FieldIndex = 0; FieldIndex < NumFields; ++FieldIndex)
 	{
-		VBitMap BitMap(Context, Shape->GetMaxFieldIndex());
-		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
+		// TODO SOL-4222: Pipe through proper split depth here.
+		new (&Fields[FieldIndex]) VRestValue(0);
+	}
+
+	if (Shape)
+	{
+		for (auto It = Shape->Fields.CreateIterator(); It; ++It)
+		{
+			if (!It->Value.IsProperty())
+			{
+				int32 FieldIndex = It.GetId().AsInteger();
+				Fields[FieldIndex].SetNonCellNorPlaceholder(VValue());
+			}
+		}
 	}
 }
 
-VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, UObject& UEObject)
-	: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+VNativeConstructorWrapper::VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields)
+	: VCell(Context, &Class.GetOrCreateEmergentTypeForNativeConstructorWrapper(Context))
 	, SelfPlaceholder(0)
-	, NativeObject(Context, &UEObject)
+	, NativeObject(Context, NativeObject)
+	, NumFields(NumFields)
 {
-	if (UVerseClass* VerseClass = Cast<UVerseClass>(UEObject.GetClass()))
+	for (int32 FieldIndex = 0; FieldIndex < NumFields; ++FieldIndex)
 	{
-		VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-		VBitMap BitMap(Context, Shape.GetMaxFieldIndex());
-		SetEmergentType(Context, VEmergentType::New(Context, GetEmergentType(), &BitMap));
+		// TODO SOL-4222: Pipe through proper split depth here.
+		new (&Fields[FieldIndex]) VRestValue(0);
+	}
+
+	if (Shape)
+	{
+		for (auto It = Shape->Fields.CreateIterator(); It; ++It)
+		{
+			if (!It->Value.IsProperty())
+			{
+				int32 FieldIndex = It.GetId().AsInteger();
+				Fields[FieldIndex].SetNonCellNorPlaceholder(VValue());
+			}
+		}
 	}
 }
 } // namespace Verse

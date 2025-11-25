@@ -13,6 +13,7 @@
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMNativeConstructorWrapper.h"
 #include "VerseVM/VVMNativeString.h"
 #include "VerseVM/VVMObject.h"
 #include "VerseVM/VVMValue.h"
@@ -99,6 +100,45 @@ void AppendToString(FUtf8StringBuilderBase& Builder, UObject* Object, EValueStri
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+AUTORTFM_DISABLE void AppendFieldToString(FAllocationContext Context, void* Data, VShape::VEntry* Field, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+{
+	switch (Field->Type)
+	{
+		case EFieldType::Offset:
+		{
+			VRestValue& Value = static_cast<VRestValue*>(Data)[Field->Index];
+			Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			break;
+		}
+		case EFieldType::FProperty:
+		{
+			FOpResult FieldResult = VNativeRef::Get(Context, Data, Field->UProperty);
+			if (FieldResult.IsReturn())
+			{
+				FieldResult.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			}
+			else
+			{
+				// TODO: This doesn't work anymore, because LoadField actively runtime errors.
+				Builder << "\"(error)\"";
+			}
+			break;
+		}
+		case EFieldType::FVerseProperty:
+		{
+			VRestValue* Value = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Data);
+			Value->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			break;
+		}
+		case EFieldType::Constant:
+		{
+			VValue Value = Field->Value.Get();
+			Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			break;
+		}
+	}
+}
+
 void VObject::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	if (Format == EValueStringFormat::CellsWithAddresses && VisitedObjects.Contains(this))
@@ -110,15 +150,14 @@ void VObject::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderB
 
 	VEmergentType* EmergentType = GetEmergentType();
 
-	if (!IsCellFormat(Format))
-	{
-		EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
-		Builder << UTF8TEXT("{");
-	}
+	EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
+	Builder << UTF8TEXT("{");
 
 	// VNativeStructs have no shape
 	if (EmergentType->Shape)
 	{
+		const VCppClassInfo& CppClassInfo = *EmergentType->CppClassInfo;
+
 		// Print the fields of the object.
 		FUtf8StringView Separator = UTF8TEXT("");
 		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
@@ -130,22 +169,11 @@ void VObject::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderB
 			Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
 			Builder << UTF8TEXT(" := ");
 
-			FOpResult FieldResult = LoadField(Context, *FieldName);
-			if (FieldResult.IsReturn())
-			{
-				FieldResult.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
-			}
-			else
-			{
-				Builder << "\"(error)\"";
-			}
+			AppendFieldToString(Context, GetData(CppClassInfo), &It->Value, Builder, Format, VisitedObjects, RecursionDepth);
 		}
 	}
 
-	if (!IsCellFormat(Format))
-	{
-		Builder << UTF8TEXT('}');
-	}
+	Builder << UTF8TEXT('}');
 }
 
 TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
@@ -189,6 +217,62 @@ TSharedPtr<FJsonValue> VObject::ToJSONImpl(FRunningContext Context, EValueJSONFo
 		JsonObject->SetField(Format == EValueJSONFormat::Persistence ? ShortNameToFieldName(UnqualifiedName) : FString(UnqualifiedName), ::MoveTemp(FieldJsonValue));
 	}
 	return MakeShared<FJsonValueObject>(::MoveTemp(JsonObject));
+}
+
+void VNativeConstructorWrapper::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+{
+	if (Format == EValueStringFormat::CellsWithAddresses && VisitedObjects.Contains(this))
+	{
+		// we already printed the address in `VCell::AppendToString`
+		return;
+	}
+	VisitedObjects.Add(this);
+
+	VShape* Shape = nullptr;
+	void* Data = nullptr;
+	if (VObject* Struct = NativeObject.Get().DynamicCast<VObject>())
+	{
+		const VEmergentType* EmergentType = Struct->GetEmergentType();
+		EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
+		Shape = EmergentType->Shape.Get();
+		Data = Struct->GetData(*EmergentType->CppClassInfo);
+	}
+	else if (UObject* Object = NativeObject.Get().ExtractUObject())
+	{
+		Builder << GetFullNameSafe(Object);
+		if (UVerseClass* Class = Cast<UVerseClass>(Object->GetClass()))
+		{
+			Shape = &Class->Shape.Get(Context).StaticCast<Verse::VShape>();
+			Data = Object;
+		}
+	}
+	Builder << UTF8TEXT("{");
+
+	if (Shape)
+	{
+		FUtf8StringView Separator = UTF8TEXT("");
+		for (auto It = Shape->Fields.CreateIterator(); It; ++It)
+		{
+			Builder << Separator;
+			Separator = UTF8TEXT(", ");
+
+			VUniqueString* FieldName = It->Key.Get();
+			Builder << Verse::Names::RemoveQualifier(FieldName->AsStringView());
+			Builder << UTF8TEXT(" := ");
+
+			int32 FieldIndex = It.GetId().AsInteger();
+			if (Fields[FieldIndex].IsUninitialized())
+			{
+				AppendFieldToString(Context, Data, &It->Value, Builder, Format, VisitedObjects, RecursionDepth);
+			}
+			else
+			{
+				Fields[FieldIndex].AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			}
+		}
+	}
+
+	Builder << UTF8TEXT("}");
 }
 #endif
 

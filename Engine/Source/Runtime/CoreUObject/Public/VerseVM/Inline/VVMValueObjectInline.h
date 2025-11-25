@@ -71,9 +71,9 @@ inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString&
 	V_DIE_UNLESS(EmergentType);
 	const VShape* Shape = EmergentType->Shape.Get();
 	V_DIE_UNLESS(Shape);
-	FSetElementId Index = Shape->Fields.FindId({Context, Name});
-	V_DIE_UNLESS(Index.IsValidId());
-	const VShape::VEntry& Field = Shape->Fields.Get(Index).Value;
+	int32 FieldIndex = Shape->GetFieldIndex(Name);
+	V_DIE_UNLESS(FieldIndex != INDEX_NONE);
+	const VShape::VEntry& Field = Shape->GetField(FieldIndex);
 	// TODO: (yiliang.siew) We shouldn't be able to hit this today, but in the future when we allow adding fields dynamically
 	// to objects, we should just return `false` if we don't have the field yet.
 	V_DIE_IF_MSG(Field.IsProperty(), "`VValueObject::CreateField` was called for a native property: %s! This should be done through `VNativeConstructorWrapper::CreateField` instead!", *Name.AsString());
@@ -83,7 +83,6 @@ inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString&
 		V_DIE_IF(Field.Value.Get().IsUninitialized());
 		if (Field.Value.Get().IsCellOfType<VAccessor>())
 		{
-			int32 FieldIndex = Index.AsInteger();
 			// proxy vars are stored as constants but still need to be marked like normal vars
 			if (!EmergentType->IsFieldCreated(FieldIndex))
 			{
@@ -107,7 +106,6 @@ inline bool VValueObject::CreateField(FAllocationContext Context, VUniqueString&
 
 	if (Field.Type == EFieldType::Offset) // Field data lives in the object
 	{
-		int32 FieldIndex = Index.AsInteger();
 		if (EmergentType->IsFieldCreated(FieldIndex))
 		{
 			if (OutCacheCase)

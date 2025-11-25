@@ -816,24 +816,30 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 	AutoRTFM::Open([&] {
 		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 		Context.EnterVM([&] {
-			Verse::VNativeConstructorWrapper& WrappedObject = Verse::VNativeConstructorWrapper::New(Context, *InObj);
-			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
-			Verse::VBitMap CreatedFields(Context, ClassShape.Fields.GetMaxIndex());
-			for (auto It = ClassShape.CreateFieldsIterator(); It; ++It)
+			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, InObj);
+			Verse::VEmergentType* EmergentType = Wrapper.GetEmergentType();
+			for (auto It = Shape.Get(Context).StaticCast<Verse::VShape>().CreateFieldsIterator(); It; ++It)
 			{
 				if (It->Value.IsProperty())
 				{
-					CreatedFields.SetBit(Context, ClassShape.GetFieldIndex(It->Key));
+					int32 FieldIndex = It.GetId().AsInteger();
+					if (!EmergentType->IsFieldCreated(FieldIndex))
+					{
+						EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+						Verse::VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+						V_DIE_IF(Placeholder);
+					}
 				}
 			}
-			WrappedObject.SetEmergentType(Context, Verse::VEmergentType::New(Context, WrappedObject.GetEmergentType(), &CreatedFields));
+			Wrapper.SetEmergentType(Context, EmergentType);
+
 			Verse::VFunction::Args Arguments{
 				/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
 				/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
 				/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
 				/*SkipBlocks = */ {},
 				/*InitSuper = */ {}};
-			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Verse::VValue(WrappedObject), MoveTemp(Arguments));
+			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Wrapper, MoveTemp(Arguments));
 		});
 	});
 	ensure(OpResult.IsReturn());
