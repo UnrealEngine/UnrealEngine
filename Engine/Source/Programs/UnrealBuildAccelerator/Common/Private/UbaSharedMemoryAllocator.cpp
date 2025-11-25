@@ -10,7 +10,7 @@
 #else
 #define ZeroMemory(mem, size) memset(mem, 0, size)
 #define DiscardVirtualMemory(...)
-#define PAGE_WRITECOPY 0x08
+#define PAGE_WRITECOPY PROT_NONE
 #endif
 
 #define UBA_DEBUG_HINTS (UBA_DEBUG || UBA_TRACK_SHARED_MEMORY_ALLOCATIONS)
@@ -489,7 +489,7 @@ namespace uba
 			void* viewA = mmap(targetAddress, slice.size, protect, MAP_SHARED | MAP_FIXED, m_fileMapping.shmFd, slice.offset);
 			#endif
 
-			UBA_ASSERTF(viewA, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
+			UBA_ASSERTF(viewA == targetAddress, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
 			pos += slice.size;
 		}
 

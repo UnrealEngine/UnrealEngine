@@ -207,7 +207,7 @@ namespace uba
 		void* viewA = mmap(targetAddress, size, protect, MAP_SHARED | MAP_FIXED, handle.shmFd, offset);
 		#endif
 
-		UBA_ASSERTF(viewA, TC("MapViewOfFile3 failed - %s (%s)"), LastErrorToText().data, hint);
+		UBA_ASSERTF(viewA == targetAddress, TC("MapViewOfFile3 failed - %s (%s)"), LastErrorToText().data, hint);
 		if (!viewA)
 			return false;
 

@@ -602,6 +602,7 @@ namespace uba
 		//#endif
 		//SIGABRT,
 		//SIGFPE,
+		SIGBUS,
 		SIGILL,
 		//SIGINT,
 		SIGSEGV,

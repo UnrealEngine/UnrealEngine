@@ -185,7 +185,7 @@ namespace uba
 	#define UBA_NOINLINE __attribute__((noinline))
     #define ERROR_SUCCESS 0
 	#define DUPLICATE_SAME_ACCESS 0
-	inline constexpr u32 PAGE_READONLY = 0x02;
+	inline constexpr u32 PAGE_READONLY = PROT_READ;
 
 	struct FileMappingHandle
 	{

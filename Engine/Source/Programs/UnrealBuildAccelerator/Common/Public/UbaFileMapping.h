@@ -20,7 +20,7 @@ namespace uba
 	inline constexpr u32 FILE_MAP_READ = 0x0004;
 	inline constexpr u32 FILE_MAP_ALL_ACCESS = FILE_MAP_WRITE | FILE_MAP_READ;
 	inline constexpr u32 SEC_RESERVE = 0x04000000;
-	inline constexpr u32 PAGE_READWRITE = 0x04;
+	inline constexpr u32 PAGE_READWRITE = PROT_READ | PROT_WRITE;
 
 	#if PLATFORM_MAC
 	inline constexpr u32 SHM_MAX_FILENAME = PSHMNAMLEN;
