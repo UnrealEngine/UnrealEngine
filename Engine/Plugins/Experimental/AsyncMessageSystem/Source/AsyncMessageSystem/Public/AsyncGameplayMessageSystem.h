@@ -5,6 +5,7 @@
 #include "Async/TaskGraphFwd.h"			// FGraphEventRef
 #include "AsyncMessageSystemBase.h"
 #include "Engine/EngineBaseTypes.h"		// For ELevelTick
+#include "TaskSyncManager.h"
 
 #define UE_API ASYNCMESSAGESYSTEM_API
 
@@ -24,20 +25,20 @@ public:
 
 private:
 	//~ Begin FAsyncMessageSystemBase interface
-	UE_API virtual void Startup_Impl() override;
-	UE_API virtual void Shutdown_Impl() override;
-	UE_API virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
+	virtual void Startup_Impl() override;
+	virtual void Shutdown_Impl() override;
+	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
 	//~ End FAsyncMessageSystemBase interface
 
 	/**
 	 * Creates and registers tick functions for this message system to the outer world.
 	 */
-	UE_API void CreateTickFunctions();
+	void CreateTickFunctions();
 
 	/**
 	 * Destroy any registered tick functions on this message system
 	 */
-	UE_API void DestroyTickFunctions();
+	void DestroyTickFunctions();
 
 	/**
 	 * Starts an async task to process the messages with listeners that have the given binding options.
@@ -45,17 +46,31 @@ private:
 	 * 
 	 * @param Options The options of which to start async processing for.
 	 */
-	UE_API void StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options);
+	void StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options);
+
+	/**
+	 * Called when a message is queued with listeners who have bindings options set to use a Tick Group.
+	 *
+	 * This will request a tick function to execute once via the TaskSyncManager to process the message queue for the given group.
+	 * 
+	 * @param Options The binding options that we want to enable the tick function for to process its listeners
+	 */
+	void EnableExecutionForTickGroupBinding(const FAsyncMessageBindingOptions& Options);
+
+	/**
+	 * Get or create the work handle required to request work from the task sync manager.
+	 * 
+	 * @param Group The tick group to get the sync work handle for
+	 * @return Pointer to the work handle which can then be used to request work. Nullptr if the work handle cannot be created. 
+	 */
+	UE::Tick::FActiveSyncWorkHandle* GetOrCreateWorkHandleForTickGroup(const ETickingGroup Group);
 	
 	/**
-	 * Executes a single tick of this message system for a given group 
+	 * Processes all pending messages in the queue for the given tick group. This is meant to be called from a FTickFunction.
+	 *
+	 * This will just create the necessary FAsyncMessageBindingOptions args to call the FAsyncMessageSystemBase::ProcessMessageQueueForBinding.
 	 */
-	UE_API void ExecuteTick(
-		float DeltaTime,
-		ELevelTick TickType,
-		ENamedThreads::Type CurrentThread,
-		const FGraphEventRef& MyCompletionGraphEvent,
-		ETickingGroup TickGroup);
+	void ProcessMessagesForTickGroup(const ETickingGroup TickGroup);
 
 	/**
 	 * The world in which this message system belongs to. The tick functions of this message system will
@@ -68,7 +83,14 @@ private:
 	 * for each tick group that this message system supports and they will depend on one another
 	 * to keep a deterministic ordering of ticking on this message system.
 	 */
-	TArray<TSharedPtr<FTickFunction>> TickFunctions;
+	TMap<ETickingGroup, TSharedPtr<FTickFunction>> TickFunctions;
+
+	/**
+	 * Handles that we can use to request work (in our case, process messages for a specific tick group)
+	 *
+	 * These handles need to be accessed behind the WorkHandleCreationCS
+	 */
+	TMap<ETickingGroup, UE::Tick::FActiveSyncWorkHandle> WorkHandles;
 
 	/***
 	 * The tick group earliest in the frame which this message system supports.
@@ -85,6 +107,9 @@ private:
 	 */
 	ETickingGroup CurrentTickGroup = EarliestSupportedTickGroup;
 	ETickingGroup LastTickedGroup = LatestSupportedTickGroup;
+	
+	/**  */
+	FCriticalSection WorkHandleCreationCS;
 };
 
 #undef UE_API

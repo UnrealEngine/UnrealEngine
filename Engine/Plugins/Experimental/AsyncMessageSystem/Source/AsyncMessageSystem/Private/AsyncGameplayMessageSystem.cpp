@@ -6,6 +6,7 @@
 #include "AsyncMessageSystemLogs.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Tasks/TaskPrivate.h"
 
 namespace UE::Private
@@ -16,6 +17,24 @@ namespace UE::Private
 		static UEnum* TGEnum = StaticEnum<ETickingGroup>();
 		
 		return TGEnum ? TGEnum->GetDisplayNameTextByValue(Group).ToString() : Invalid;
+	};
+
+	static bool bUseTaskSyncManager = false;
+	static FAutoConsoleVariableRef CVarUseTaskSyncManager(TEXT("AsyncMessageSystem.UseTaskSyncManager"),
+		bUseTaskSyncManager,
+		TEXT("If true, the TaskSyncManager will be used to control when tick group messages will be processed."));
+
+	/** The description to use when creating sync points with the task sync manager */
+	static const FName AsyncMessageSyncPointDesc = TEXT("AsyncGameplayMessageSystem_SyncPointDesc");
+
+	static const TMap<ETickingGroup, FName> SyncPointTickGroupNames =
+	{
+		{ TG_PrePhysics, 		"TG_PrePhysics" 	},
+		{ TG_StartPhysics, 		"TG_StartPhysics" 	},
+		{ TG_DuringPhysics, 	"TG_DuringPhysics"	},
+		{ TG_EndPhysics, 		"TG_EndPhysics" 	},
+		{ TG_PostPhysics, 		"TG_PostPhysics" 	},
+		{ TG_PostUpdateWork, 	"TG_PostUpdateWork" },
 	};
 }
 
@@ -31,7 +50,7 @@ struct FMessageSystemTickFunction final : public FTickFunction
 		, WeakMessageSys(InWeakMessageSystem)
 	{
 		bCanEverTick = true;
-		bStartWithTickEnabled = true;
+		bStartWithTickEnabled = !UE::Private::bUseTaskSyncManager;
 		bAllowTickBatching = true;
 
 		// Only run this tick function on the game thread, because our message system is our "sync point"
@@ -49,7 +68,7 @@ struct FMessageSystemTickFunction final : public FTickFunction
 		// Each tick function can simply call the message system and let it know that the next tick group has started.
 		if (TSharedPtr<FAsyncGameplayMessageSystem> MessageSys = WeakMessageSys.Pin())
 		{
-			MessageSys->ExecuteTick(DeltaTime, TickType, CurrentThread, MyCompletionGraphEvent, TickGroup);
+			MessageSys->ProcessMessagesForTickGroup(TickGroup);
 		}
 	}
 	
@@ -92,14 +111,16 @@ void FAsyncGameplayMessageSystem::PostQueueMessage(const FAsyncMessageId Message
 	// async task to process their message queue. 
 	for (const FAsyncMessageBindingOptions& BindingOpts : OptionsBoundTo)
 	{
-		if (BindingOpts.GetType() == FAsyncMessageBindingOptions::EBindingType::UseNamedThreads || BindingOpts.GetType() == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities)
+		switch (BindingOpts.GetType())
 		{
+		case FAsyncMessageBindingOptions::EBindingType::UseTickGroup:
+			EnableExecutionForTickGroupBinding(BindingOpts);
+			break;
+		case FAsyncMessageBindingOptions::EBindingType::UseNamedThreads:
+		case FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities:
 			StartAsyncProcessForBinding(BindingOpts);
+			break;
 		}
-
-		// TODO: We could potentially use this to conditionally control when the tick groups need to run as well, reducing the amount that they are called.
-		// That way, the tick functions only execute if there are currently messages in their queue. We could possibly do this by registering/unregistering the
-		// tick functions as needed for the tick groups as they run. For now though, just let them tick
 	}
 }
 
@@ -112,6 +133,8 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 		return;
 	}
 
+	FScopeLock WorkHandleLock(&WorkHandleCreationCS);
+
 	// We will be binding to some owning world's persistent level to create our tick functions
 	ULevel* TickLevel = OuterWorld->PersistentLevel;
 
@@ -123,6 +146,9 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 	const int StartingGroup = static_cast<int>(EarliestSupportedTickGroup);
 	const int LastGroup = static_cast<int>(LatestSupportedTickGroup);
 
+	using namespace UE::Tick;
+	FTaskSyncManager* SyncMan = UE::Private::bUseTaskSyncManager ? FTaskSyncManager::Get() : nullptr;
+
 	// Spawn a tick function for every tick group that we can actually do any work in
 	for (int i = StartingGroup; i <= LastGroup; ++i)
 	{
@@ -130,32 +156,69 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 
 		TSharedPtr<FTickFunction> Func = MakeShared<FMessageSystemTickFunction>(Group, WeakThisPtr);
 
-		Func->RegisterTickFunction(TickLevel);
-
-		// We always want the previous tick function to wait until the next one to start processing
-		if (PreviousTickFunction.IsValid())
+		if (!SyncMan)
 		{
-			Func->AddPrerequisite(TickLevel, *PreviousTickFunction);
+			// Fall back to the "normal" tick functoin process of ticking every frame
+			// if we are not using the TaskSyncManager
+			Func->RegisterTickFunction(TickLevel);
+
+			// We always want the previous tick function to wait until the next one to start processing
+			if (PreviousTickFunction.IsValid())
+			{
+				Func->AddPrerequisite(TickLevel, *PreviousTickFunction);
+			}	
+		}
+		else
+		{
+			const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Group);
+			check(GroupSyncPointName);
+			
+			FSyncPointDescription Desc = {};
+			Desc.FirstPossibleTickGroup = Group;
+			Desc.LastPossibleTickGroup = Group;
+			Desc.EventType = ESyncPointEventType::GameThreadTask;
+			Desc.ActivationRules = ESyncPointActivationRules::WaitForAllWork;
+			Desc.SourceName = UE::Private::AsyncMessageSyncPointDesc;
+			Desc.RegisteredName = *GroupSyncPointName;
+			
+			ensure(SyncMan->RegisterNewSyncPoint(Desc));
 		}
 
 		PreviousTickFunction = Func;
 
 		// Keep track of the tick functions we have created so that we can properly unregister them later
-		TickFunctions.Emplace(MoveTemp(Func));
+		TickFunctions.Add(Group, MoveTemp(Func));
 	}
 }
 
 void FAsyncGameplayMessageSystem::DestroyTickFunctions()
 {
-	for (TSharedPtr<FTickFunction> Func : TickFunctions)
+	using namespace UE::Tick;
+
+	FScopeLock WorkHandleLock(&WorkHandleCreationCS);
+	
+	FTaskSyncManager* SyncMan = UE::Private::bUseTaskSyncManager ? FTaskSyncManager::Get() : nullptr;
+	
+	for (TPair<ETickingGroup, TSharedPtr<FTickFunction>>& Pair : TickFunctions)
 	{
-		if (Func.IsValid())
+		if (Pair.Value.IsValid())
 		{
-			Func->UnRegisterTickFunction();
+			Pair.Value->UnRegisterTickFunction();
+		}
+		
+		if (SyncMan)
+		{
+			const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Pair.Key);
+			check(GroupSyncPointName);
+			
+			ensure(SyncMan->UnregisterSyncPoint(*GroupSyncPointName, UE::Private::AsyncMessageSyncPointDesc));
 		}
 	}
 
 	TickFunctions.Empty();
+
+	// The work handle will abandon work if necessary here in its destructor, so we can just empty the map.
+	WorkHandles.Empty();
 }
 
 void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessageBindingOptions& Options)
@@ -190,28 +253,97 @@ void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessag
     },
     TaskPri,
     ExtendedTaskPri);
-	
-	// The above UE::Tasks::Launch is the same thing as this older Task Graph syntax:
-	// AsyncTask(ThreadToProcessOn, [WeakThisPtr, Options]()
-	// {
-	// 	if (TSharedPtr<FAsyncGameplayMessageSystem> This = WeakThisPtr.Pin())
-	// 	{
-	// 		This->ProcessMessageQueueForBinding(Options);
-	// 	}
-	// });
-	//
-	// We utilize the UE::Tasks system here and translate the ENamedThread because the UE::Tasks system
-	// should have less overhead and better scheduling capabilities in most scenarios
 }
 
-void FAsyncGameplayMessageSystem::ExecuteTick(
-	float DeltaTime,
-	ELevelTick TickType,
-	ENamedThreads::Type CurrentThread,
-	const FGraphEventRef& MyCompletionGraphEvent,
-	ETickingGroup TickGroup)
+void FAsyncGameplayMessageSystem::EnableExecutionForTickGroupBinding(const FAsyncMessageBindingOptions& Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMessageSystem::ExecuteTick);
+	check(Options.GetType() == FAsyncMessageBindingOptions::EBindingType::UseTickGroup);
+
+	if (!UE::Private::bUseTaskSyncManager)
+	{
+		return;
+	}
+
+	FScopeLock WorkHandleLock(&WorkHandleCreationCS);
+
+	const ETickingGroup Group = Options.GetTickGroup();
+	
+	UE::Tick::FActiveSyncWorkHandle* WorkHandle = GetOrCreateWorkHandleForTickGroup(Group);
+	if (!WorkHandle)
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a work handle for group '%s'. Messages will not be processed."),
+			*UE::Private::LexToString(Options.GetTickGroup()));
+		return;
+	}
+
+	TSharedPtr<FTickFunction>* TickFunc = TickFunctions.Find(Group);
+	if (!ensure(TickFunc))
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a tick function '%s'. Messages will not be processed."),
+			*UE::Private::LexToString(Options.GetTickGroup()));
+		return;
+	}
+	
+	const bool bSuccess = WorkHandle->RequestWork(TickFunc->Get(), UE::Tick::ESyncWorkRepetition::Once);
+
+	UE_CLOG(!bSuccess, LogAsyncMessageSystem, Error, TEXT("Failed to request work for group '%s'. Messages will not be processed."),
+		*UE::Private::LexToString(Options.GetTickGroup()));
+}
+
+UE::Tick::FActiveSyncWorkHandle* FAsyncGameplayMessageSystem::GetOrCreateWorkHandleForTickGroup(const ETickingGroup Group)
+{
+	if (!ensure(UE::Private::bUseTaskSyncManager))
+	{
+		return nullptr;
+	}
+	
+	//FScopeLock WorkHandleLock(&WorkHandleCreationCS);
+
+	// First, check if we have a handle already.
+	if (UE::Tick::FActiveSyncWorkHandle* ExistingHandle = WorkHandles.Find(Group))
+	{
+		return ExistingHandle;
+	}
+
+	UWorld* World = OuterWorld.Get();
+	if (!World)
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Invalid world, cannot create work handles."));
+		return nullptr;
+	}
+	
+	using namespace UE::Tick;
+	FTaskSyncManager* SyncMan = FTaskSyncManager::Get();
+	if (!SyncMan)
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Unable to get a valid FTaskSyncManager. Messages may not be processed."));
+		return nullptr;
+	}
+	const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Group);
+	check(GroupSyncPointName);
+	
+	FSyncPointId SyncPoint = SyncMan->FindSyncPoint(World, *GroupSyncPointName);
+	if (!SyncPoint.IsValid())
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a sync point for group '%s'. Messages will not be processed."),
+			*UE::Private::LexToString(Group));
+		return nullptr;
+	}
+
+	FActiveSyncWorkHandle WorkHandle;
+	FTaskSyncResult Res = SyncMan->RegisterWorkHandle(SyncPoint, WorkHandle);
+	if (!ensure(Res.WasSuccessful()))
+	{
+		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to register work handle for group '%s'. Messages will not be processed."),
+			*UE::Private::LexToString(Group));
+	}
+
+	return &WorkHandles.Add(Group, MoveTemp(WorkHandle));
+}
+
+void FAsyncGameplayMessageSystem::ProcessMessagesForTickGroup(const ETickingGroup TickGroup)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMessageSystem::ProcessMessagesForTickGroup);
 
 	if (!OuterWorld.IsValid())
 	{
@@ -221,18 +353,6 @@ void FAsyncGameplayMessageSystem::ExecuteTick(
 	}
 	
 	CurrentTickGroup = TickGroup;
-
-	// TODO: Right now the message system uses GFrameCounter as a quick and easy way to determine when messages are sent
-	// We should get away from that, and instead use an atomic in in the message system itself and increment it once per frame
-	
-	// If we are in the last tick group of the frame, then increment the frame counter of the message system that it is using.
-	//const bool bIsLastGroupOfFrame = (CurrentTickGroup == LatestSupportedTickGroup);
-	const uint64 CurrentFrame = GFrameCounter;
-	
-	UE_LOG(LogAsyncMessageSystem, VeryVerbose, TEXT("Frame %llu Exectute tick %s :: Last tick group was %s"),
-		CurrentFrame,
-		*UE::Private::LexToString(CurrentTickGroup),
-		*UE::Private::LexToString(LastTickedGroup));
 
 	ensure(CurrentTickGroup >= EarliestSupportedTickGroup || CurrentTickGroup <= LatestSupportedTickGroup);	
 

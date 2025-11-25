@@ -162,7 +162,7 @@ namespace UE::AsyncMessageSystem
 			DestroyAllTestActors();
 
 			// Store how many actors we are using
-			ActorCount = ActorCountOverride > 0 ? ActorCountOverride : CVarAsyncMessageSystemTestTickCount.GetValueOnAnyThread();
+			ActorCount = ActorCountOverride > 0 ? ActorCountOverride : CVarAsyncMessageSystemTestActorCount.GetValueOnAnyThread();
 
 			// Create the test actors
 			bSuccess &= CreateTestActors(ActorCount, AASyncMessagePerfTest::StaticClass());
@@ -192,7 +192,15 @@ namespace UE::AsyncMessageSystem
 			}
 
 			// Lastly, begin play in the test world
-			bSuccess &= BeginPlayInTestWorld();			
+			bSuccess &= BeginPlayInTestWorld();
+
+			// and tick the world once without any tests running
+			// Tick the world once before the test ticks to give any underlying systems a chance to finish initaliziating, like the task sync manager.
+			if (true)
+			{
+				TickTestWorld(SimulatedDeltaTime);
+				TickCount++;
+			}
 
 			return bSuccess;
 		}
