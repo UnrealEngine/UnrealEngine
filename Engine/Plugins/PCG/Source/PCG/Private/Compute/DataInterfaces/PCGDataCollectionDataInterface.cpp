@@ -831,7 +831,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 						Proxy->Initialize(DataCollectionOnGPU, DataIndex);
 
 						// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
-						Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias);
+						Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[DataIndex]);
 					}
 
 					DataProvider->OnDataExported_GameThread().Broadcast();

@@ -453,14 +453,14 @@ bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedDa
 					}
 				}
 			}
+		}
 
-			// Remap tag string keys.
-			for (int32& TagStringKey : OutDescription.GetTagStringKeysMutable())
+		for (const FString& Tag : InTaggedData.Tags)
+		{
+			const int32 Key = InBinding->GetStringTable().IndexOfByKey(Tag);
+			if (ensure(Key != INDEX_NONE))
 			{
-				if (const int32* GraphStringKey = InBinding->GetSourceBufferToGraphStringKey().Find({ DataGPU->GetBuffer(), TagStringKey }))
-				{
-					TagStringKey = *GraphStringKey;
-				}
+				OutDescription.AddUniqueTagStringKey(Key);
 			}
 		}
 	}

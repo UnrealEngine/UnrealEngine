@@ -174,6 +174,9 @@ private:
 	void OnTick();
 	TSharedRef<SHeaderRow> CreateHeaderRowWidget() const;
 
+	/** Read back any GPU data in the inspection data. Returns true when read backs complete. */
+	bool ReadbackGPUData() const;
+
 	void OnInspectedStackChanged(const FPCGStack& InPCGStack);
 
 	void ResizeColumnToMaxWidth(FName InColumnId);
@@ -333,6 +336,8 @@ private:
 
 	bool bNeedsRefresh : 1 = false;
 	bool bViewportNeedsRefresh : 1 = false;
+
+	bool bKeepDataComboBoxSelection = true;
 
 	/** True if this property view is currently locked (i.e. The objects being observed are not changed automatically due to user selection)*/
 	bool bIsLocked : 1 = false;
