@@ -641,11 +641,15 @@ public:
 protected:
 
 	virtual void SetOnRebuildChildren( FSimpleDelegate InOnRebuildChildren  ) override { OnRebuildChildren = InOnRebuildChildren; } 
-
+	
 	void OnNumChildrenChanged()
 	{
 		OnRebuildChildren.ExecuteIfBound();
 	}
+
+	bool GetShouldGenerateHeader() const {return bGenerateHeader;}
+	bool GetShouldDisplayResetToDefault() const {return bDisplayResetToDefault;}
+	bool GetShouldDisplayElementNum() const {return bDisplayElementNum;}
 
 private:
 
