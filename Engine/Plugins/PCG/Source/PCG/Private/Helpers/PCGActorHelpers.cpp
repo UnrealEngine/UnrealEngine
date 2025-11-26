@@ -21,6 +21,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGActorHelpers)
 
 #if WITH_EDITOR
+#include "ChangeTracking/PCGChangeTrackingRegistry.h"
+
 #include "Editor.h"
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
@@ -943,4 +945,46 @@ AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& R
 	}
 
 	return IsolatedActor;
+}
+
+TArray<IPCGGraphExecutionSource*> UPCGActorHelpers::GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams)
+{
+	const AActor* InActor = Cast<const AActor>(InParams.SelectionKey.GetObjectFromPath());
+
+	if (!InActor)
+	{
+		return TArray<IPCGGraphExecutionSource*>();
+	}
+
+	TArray<UActorComponent*, TInlineAllocator<64>> ActorComponents;
+
+	if (InParams.ActorFilter == EPCGActorFilter::Self || InParams.ActorFilter == EPCGActorFilter::Original)
+	{
+		InActor->GetComponents(UPCGComponent::StaticClass(), ActorComponents);
+	}
+	else if (InParams.ActorFilter == EPCGActorFilter::Parent || (InParams.ActorFilter == EPCGActorFilter::Root && !InActor->GetParentActor()))
+	{
+		TArray<AActor*> ActorsToCheck;
+		InActor->GetAllChildActors(ActorsToCheck, /*bIncludeDescendants=*/InParams.ActorFilter == EPCGActorFilter::Root);
+		ActorsToCheck.Add(const_cast<AActor*>(InActor));
+		TArray<UActorComponent*, TInlineAllocator<64>> TempActorComponents;
+		for (AActor* Current : ActorsToCheck)
+		{
+			// TempActorComponents is reset in GetComponents
+			Current->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
+			ActorComponents.Append(TempActorComponents);
+		}
+	}
+
+	TArray<IPCGGraphExecutionSource*> FoundExecutionSources;
+	FoundExecutionSources.Reserve(ActorComponents.Num());
+	for (UActorComponent* ActorComponent : ActorComponents)
+	{
+		if (IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(ActorComponent))
+		{
+			FoundExecutionSources.Add(ExecutionSource);
+		}
+	}
+
+	return FoundExecutionSources;
 }

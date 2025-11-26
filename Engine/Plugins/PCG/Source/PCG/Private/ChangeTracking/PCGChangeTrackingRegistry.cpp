@@ -51,3 +51,37 @@ TArray<TUniquePtr<IPCGChangeHandler>> FPCGChangeTrackingRegistry::CreateChangeHa
 }
 
 #endif // WITH_EDITOR
+
+TArray<IPCGGraphExecutionSource*> FPCGChangeTrackingRegistry::GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams) const
+{
+	const UObject* SelectedObject = InParams.SelectionKey.GetObjectFromPath();
+	if (SelectedObject)
+	{
+		UClass* ObjectClass = SelectedObject->GetClass();
+		while (ObjectClass)
+		{
+			if (const FPCGGetExecutionSourcesFromSelectionKey* Found = GetExecutionSourcesFromSelectionKeyEntries.Find(ObjectClass))
+			{
+				if (ensure(Found->IsBound()))
+				{
+					return Found->Execute(InParams);
+				}
+			}
+
+			ObjectClass = ObjectClass->GetSuperClass();
+		}
+	}
+
+	return {};
+}
+
+void FPCGChangeTrackingRegistry::RegisterGetExecutionSourcesFromSelectionKey(UClass* InSelectedObjectClass, FPCGGetExecutionSourcesFromSelectionKey InGetExecutionSourcesFromKey)
+{
+	check(!GetExecutionSourcesFromSelectionKeyEntries.Contains(InSelectedObjectClass));
+	GetExecutionSourcesFromSelectionKeyEntries.Add(InSelectedObjectClass, MoveTemp(InGetExecutionSourcesFromKey));
+}
+
+void FPCGChangeTrackingRegistry::UnregisterGetExecutionSourcesFromSelectionKey(UClass* InSelectedObjectClass)
+{
+	GetExecutionSourcesFromSelectionKeyEntries.Remove(InSelectedObjectClass);
+}

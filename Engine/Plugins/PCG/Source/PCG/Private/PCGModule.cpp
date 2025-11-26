@@ -17,6 +17,7 @@
 #include "Data/DataView/PCGDataViewInterface.h"
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
+#include "Helpers/PCGActorHelpers.h"
 
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
@@ -189,6 +190,8 @@ void FPCGModule::StartupModule()
 	DataViewRegistry.RegisterConverter(UPCGParamData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
 	DataViewRegistry.RegisterConverter(UPCGSpatialData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
 
+	ChangeTrackingRegistry.RegisterGetExecutionSourcesFromSelectionKey(AActor::StaticClass(), FPCGGetExecutionSourcesFromSelectionKey::CreateStatic(&UPCGActorHelpers::GetExecutionSourcesFromSelectionKey));
+	
 #if WITH_EDITOR
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGGraphInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGGraphHashContext::MakeInstance));
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGSettingsInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGSettingsHashContext::MakeInstance));
@@ -231,6 +234,8 @@ void FPCGModule::PreExit()
 	DataTypeRegistry.Shutdown();
 
 	GraphExecutionRegistry.Shutdown();
+
+	ChangeTrackingRegistry.UnregisterGetExecutionSourcesFromSelectionKey(AActor::StaticClass());
 
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();

@@ -117,12 +117,13 @@ namespace PCGActorSelector
 		return {};
 	}
 
-	TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	TArray<AActor*> FindActors(const FPCGActorSelectorSettings& Settings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PCGActorSelector::FindActor);
 
-		UWorld* World = InComponent ? InComponent->GetWorld() : nullptr;
-		AActor* Self = InComponent ? InComponent->GetOwner() : nullptr;
+		UWorld* World = InExecutionSource ? InExecutionSource->GetExecutionState().GetWorld() : nullptr;
+		const UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource);
+		AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
 
 		TArray<AActor*> FoundActors;
 
@@ -207,7 +208,7 @@ namespace PCGActorSelector
 		case EPCGActorFilter::Original:
 		{
 			APCGPartitionActor* PartitionActor = Cast<APCGPartitionActor>(Self);
-			UPCGComponent* OriginalComponent = (PartitionActor && InComponent) ? PartitionActor->GetOriginalComponent(InComponent) : nullptr;
+			UPCGComponent* OriginalComponent = (PartitionActor && PCGComponent) ? PartitionActor->GetOriginalComponent(PCGComponent) : nullptr;
 			AActor* OriginalActor = OriginalComponent ? OriginalComponent->GetOwner() : nullptr;
 			if (OriginalActor)
 			{
@@ -217,6 +218,8 @@ namespace PCGActorSelector
 			{
 				ActorsToCheck.Add(Self);
 			}
+
+			break;
 		}
 
 		case EPCGActorFilter::FromInput:
@@ -303,12 +306,12 @@ namespace PCGActorSelector
 		return FilteredActors;
 	}
 
-	TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	TArray<AActor*> FindActors(const FPCGActorSelectorSettings* ActorSettings, const FPCGComponentSelectorSettings* ComponentSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		TArray<AActor*> FoundActors;
 		if (ActorSettings)
 		{
-			FoundActors = FindActors(*ActorSettings, InComponent, BoundsCheck, SelfIgnoreCheck, InputActors);
+			FoundActors = FindActors(*ActorSettings, InExecutionSource, BoundsCheck, SelfIgnoreCheck, InputActors);
 		}
 		else
 		{
@@ -323,13 +326,13 @@ namespace PCGActorSelector
 		return FoundActors;
 	}
 
-	AActor* FindActor(const FPCGActorSelectorSettings& InSettings, UPCGComponent* InComponent, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
+	AActor* FindActor(const FPCGActorSelectorSettings& InSettings, const IPCGGraphExecutionSource* InExecutionSource, const TFunction<bool(const AActor*)>& BoundsCheck, const TFunction<bool(const AActor*)>& SelfIgnoreCheck, TArrayView<AActor*> InputActors)
 	{
 		// In order to make sure we don't try to select multiple, we'll do a copy of the settings here.
 		FPCGActorSelectorSettings Settings = InSettings;
 		Settings.bSelectMultiple = false;
 
-		TArray<AActor*> Actors = FindActors(Settings, InComponent, BoundsCheck, SelfIgnoreCheck, InputActors);
+		TArray<AActor*> Actors = FindActors(Settings, InExecutionSource, BoundsCheck, SelfIgnoreCheck, InputActors);
 		return Actors.IsEmpty() ? nullptr : Actors[0];
 	}
 }
@@ -532,50 +535,23 @@ bool FPCGSelectionKey::IsMatching(const FPCGSelectionKey& InSelectionKey, const 
 	// Since we can have a lot of components in InComponents, we go the other way around (Actor to component)
 	if (ActorFilter != EPCGActorFilter::AllWorldActors)
 	{
+		FPCGGetExecutionSourcesFromSelectionKeyParams Params(InSelectionKey, ActorFilter);
+		TArray<IPCGGraphExecutionSource*> FoundExecutionSources = FPCGModule::GetPCGModuleChecked().GetConstChangeTrackingRegistry().GetExecutionSourcesFromSelectionKey(Params);
+		
 		bool bFoundMatch = false;
 
-		const AActor* InActor = Cast<const AActor>(SelectionObject);
-
-		if (!InActor)
+		for (IPCGGraphExecutionSource* FoundExecutionSource : FoundExecutionSources)
 		{
-			return false;
-		}
-
-		TArray<UActorComponent*, TInlineAllocator<64>> ActorComponents;
-
-		if (ActorFilter == EPCGActorFilter::Self || ActorFilter == EPCGActorFilter::Original)
-		{
-			InActor->GetComponents(UPCGComponent::StaticClass(), ActorComponents);
-		}
-		else if (ActorFilter == EPCGActorFilter::Parent || (ActorFilter == EPCGActorFilter::Root && !InActor->GetParentActor()))
-		{
-			TArray<AActor*> ActorsToCheck;
-			InActor->GetAllChildActors(ActorsToCheck, /*bIncludeDescendants=*/ActorFilter == EPCGActorFilter::Root);
-			ActorsToCheck.Add(const_cast<AActor*>(InActor));
-			TArray<UActorComponent*, TInlineAllocator<64>> TempActorComponents;
-			for (AActor* Current : ActorsToCheck)
+			if (InExecutionSources.Contains(FoundExecutionSource))
 			{
-				// TempActorComponents is reset in GetComponents
-				Current->GetComponents(UPCGComponent::StaticClass(), TempActorComponents);
-				ActorComponents.Append(TempActorComponents);
-			}
-		}
-
-		for (UActorComponent* Component : ActorComponents)
-		{
-			if (IPCGGraphExecutionSource* ExecutionSource = Cast<IPCGGraphExecutionSource>(Component))
-			{
-				if (InExecutionSources.Contains(ExecutionSource))
+				bFoundMatch = true;
+				if (OptionalMatchedExecutionSources)
 				{
-					bFoundMatch = true;
-					if (OptionalMatchedExecutionSources)
-					{
-						OptionalMatchedExecutionSources->Add(ExecutionSource);
-					}
-					else
-					{
-						break;
-					}
+					OptionalMatchedExecutionSources->Add(FoundExecutionSource);
+				}
+				else
+				{
+					break;
 				}
 			}
 		}

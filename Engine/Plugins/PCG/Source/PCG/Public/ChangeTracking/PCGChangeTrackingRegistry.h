@@ -2,13 +2,13 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "PCGCommon.h"
 #include "Delegates/Delegate.h"
 #include "Elements/PCGActorSelector.h"
 
 class FPCGTrackingManager;
+
+#if WITH_EDITOR
 
 // Unique change types
 using FPCGTrackingChangeID = FGuid;
@@ -78,9 +78,30 @@ protected:
 DECLARE_DELEGATE_RetVal_OneParam(TUniquePtr<IPCGChangeTracker>, FPCGCreateTrackerInstance, FPCGTrackingManager*);
 DECLARE_DELEGATE_RetVal_OneParam(TUniquePtr<IPCGChangeHandler>, FPCGCreateHandlerInstance, FPCGTrackingManager*);
 
+#endif // WITH_EDITOR
+
+// FPCGGetExecutionSourcesFromSelectionKey params
+struct FPCGGetExecutionSourcesFromSelectionKeyParams
+{
+	FPCGGetExecutionSourcesFromSelectionKeyParams() = delete;
+	FPCGGetExecutionSourcesFromSelectionKeyParams(const FPCGSelectionKey& InSelectionKey, EPCGActorFilter InActorFilter)
+		: SelectionKey(InSelectionKey)
+		, ActorFilter(InActorFilter)
+	{
+
+	}
+
+	const FPCGSelectionKey& SelectionKey;
+	EPCGActorFilter ActorFilter;
+};
+
+DECLARE_DELEGATE_RetVal_OneParam(TArray<IPCGGraphExecutionSource*>, FPCGGetExecutionSourcesFromSelectionKey, const FPCGGetExecutionSourcesFromSelectionKeyParams&);
+
 class FPCGChangeTrackingRegistry
 {
 public:
+
+#if WITH_EDITOR
 	// Creates the tracker instances for the FPCGTrackingManager
 	TArray<TUniquePtr<IPCGChangeTracker>> CreateChangeTrackers(FPCGTrackingManager* InManager) const;
 	TArray<TUniquePtr<IPCGChangeHandler>> CreateChangeHandlers(FPCGTrackingManager* InManager) const;
@@ -92,10 +113,20 @@ public:
 	// Register/unregister custom handler factories (allows other modules to register new handlers)
 	PCG_API void RegisterHandlerFactory(FName InName, FPCGCreateHandlerInstance InHandlerFactory);
 	PCG_API void UnregisterHandlerFactory(FName InName);
+#endif
+
+	TArray<IPCGGraphExecutionSource*> GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams) const;
+
+	// Register/unregister execution source resolving
+	PCG_API void RegisterGetExecutionSourcesFromSelectionKey(UClass* InSelectedObjectClass, FPCGGetExecutionSourcesFromSelectionKey InGetExecutionSourcesFromKey);
+	PCG_API void UnregisterGetExecutionSourcesFromSelectionKey(UClass* InSelectedObjectClass);
 
 private:
+
+#if WITH_EDITOR
 	TMap<FName, FPCGCreateTrackerInstance> TrackerFactories;
 	TMap<FName, FPCGCreateHandlerInstance> HandlerFactories;
-};
+#endif
 
-#endif // WITH_EDITOR
+	TMap<UClass*, FPCGGetExecutionSourcesFromSelectionKey> GetExecutionSourcesFromSelectionKeyEntries;
+};

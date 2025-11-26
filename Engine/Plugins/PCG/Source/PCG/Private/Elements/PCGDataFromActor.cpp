@@ -360,27 +360,33 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGDataFromActorSettings* Settings = Context->GetInputSettings<UPCGDataFromActorSettings>();
 	check(Settings);
 
-	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
+	{
+		return true;
+	}
+
+	UPCGComponent* PCGComponent = Cast<UPCGComponent>(ExecutionSource);
+	AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
 
 	if (!Context->bPerformedQuery)
 	{
 		Context->ComponentSelector = Settings->ComponentSelector;
 
 		TFunction<bool(const AActor*)> BoundsCheck = [](const AActor*) -> bool { return true; };
-		const AActor* Self = PCGComponent ? PCGComponent->GetOwner() : nullptr;
-		if (Self && Settings->ActorSelector.bMustOverlapSelf)
+		if (Settings->ActorSelector.bMustOverlapSelf)
 		{
-			// Capture ActorBounds by value because it goes out of scope
-			FBox ActorBounds = PCGHelpers::GetGridBounds(Self, PCGComponent);
-			BoundsCheck = [Settings, ActorBounds, PCGComponent](const AActor* OtherActor) -> bool
+			// Capture Bounds by value because it goes out of scope
+			FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
+			BoundsCheck = [Settings, Bounds, ExecutionSource](const AActor* OtherActor) -> bool
 			{
-				const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, PCGComponent) : FBox(EForceInit::ForceInit);
-				return ActorBounds.Intersect(OtherActorBounds);
+				const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, Cast<UPCGComponent>(ExecutionSource)) : FBox(EForceInit::ForceInit);
+				return Bounds.Intersect(OtherActorBounds);
 			};
 		}
 
 		TFunction<bool(const AActor*)> SelfIgnoreCheck = [](const AActor*) -> bool { return true; };
-		if (Self && Settings->ActorSelector.bIgnoreSelfAndChildren)
+		if (Settings->ActorSelector.bIgnoreSelfAndChildren)
 		{
 			SelfIgnoreCheck = [Self](const AActor* OtherActor) -> bool
 			{
@@ -416,8 +422,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 		// or just gather all registered components (which is way faster than going through all actors in the world).
 		if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent && Settings->ActorSelector.ActorFilter == EPCGActorFilter::AllWorldActors)
 		{
-			UPCGSubsystem* Subsystem = PCGComponent ? PCGComponent->GetSubsystem() : nullptr;
-			if (Subsystem)
+			if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem()))
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataFromActorElement::Execute::FindPCGComponents);
 
@@ -426,10 +431,10 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				// TODO: Perhaps move the logic into the selector.
 				if (Settings->ActorSelector.bMustOverlapSelf)
 				{
-					FBox ActorBounds = PCGHelpers::GetGridBounds(Self, PCGComponent);
-					for (IPCGGraphExecutionSource* ExecutionSource : Subsystem->GetAllIntersectingExecutionSources(ActorBounds))
+					const FBox Bounds = ExecutionSource->GetExecutionState().GetBounds();
+					for (IPCGGraphExecutionSource* CurrentExecutionSource : Subsystem->GetAllIntersectingExecutionSources(Bounds))
 					{
-						if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+						if (UPCGComponent* Component = Cast<UPCGComponent>(CurrentExecutionSource))
 						{
 							if (AActor* Actor = Component->GetOwner())
 							{
@@ -443,9 +448,9 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 				else
 				{
-					for (IPCGGraphExecutionSource* ExecutionSource : Subsystem->GetAllRegisteredExecutionSources())
+					for (IPCGGraphExecutionSource* CurrentExecutionSource : Subsystem->GetAllRegisteredExecutionSources())
 					{
-						if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+						if (UPCGComponent* Component = Cast<UPCGComponent>(CurrentExecutionSource))
 						{
 							if (AActor* Actor = Component->GetOwner())
 							{
@@ -487,7 +492,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 
 			Context->ComponentSelector.ComponentList = std::move(ComponentsFromInput);
 
-			Context->FoundActors = PCGActorSelector::FindActors(&Settings->ActorSelector, &Context->ComponentSelector, PCGComponent, BoundsCheck, SelfIgnoreCheck, ActorsFromInput);
+			Context->FoundActors = PCGActorSelector::FindActors(&Settings->ActorSelector, &Context->ComponentSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck, ActorsFromInput);
 			Context->bPerformedQuery = true;
 
 #if WITH_EDITOR
@@ -593,7 +598,7 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 #if WITH_EDITOR
 		// Remove ignored change origins now that we've completed the wait tasks.
 		UPCGComponent* OriginalComponent = PCGComponent ? PCGComponent->GetOriginalComponent() : nullptr;
-		if (ensure(OriginalComponent))
+		if (OriginalComponent)
 		{
 			for (TObjectKey<UObject>& IgnoredChangeOriginKey : Context->IgnoredChangeOrigins)
 			{
@@ -905,7 +910,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 	FPCGDataFromActorContext* Context = static_cast<FPCGDataFromActorContext*>(InContext);
 	check(Settings);
 
-	UPCGComponent* SourceComponent = CastChecked<UPCGComponent>(Context->ExecutionSource.Get());
+	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	const UPCGComponent* SourceOriginalComponent = SourceComponent ? SourceComponent->GetOriginalComponent() : nullptr;
 
 	if (!FoundActor || !IsValid(FoundActor) || !SourceOriginalComponent)
