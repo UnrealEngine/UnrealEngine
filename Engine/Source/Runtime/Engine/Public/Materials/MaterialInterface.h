@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/RecursiveMutex.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
 #include "Materials/MaterialParameters.h"
@@ -412,6 +413,11 @@ protected:
 private:
 	/** Feature levels to force to compile. */
 	uint32 FeatureLevelsToForceCompile;
+
+#if WITH_EDITOR
+	/** Used for multithread access of TextureStreamingData in SortTextureStreamingData in editor (called by GetTextureDensity). */
+	mutable UE::FRecursiveMutex TextureStreamingDataMutex;
+#endif
 
 public:
 
