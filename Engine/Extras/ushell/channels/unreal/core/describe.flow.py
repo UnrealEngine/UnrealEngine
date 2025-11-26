@@ -201,6 +201,10 @@ sln_10x = flow.describe.Command()
 sln_10x.source("cmds/sln.py", "Open10x")
 sln_10x.invoke("sln", "open", "10x")
 
+sln_vscode = flow.describe.Command()
+sln_vscode.source("cmds/sln.py", "OpenVSCode")
+sln_vscode.invoke("sln", "open", "code")
+
 sln_tiny = flow.describe.Command()
 sln_tiny.source("cmds/sln.py", "Tiny")
 sln_tiny.invoke("sln", "open", "tiny")
