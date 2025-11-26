@@ -412,6 +412,14 @@ namespace UnrealBuildTool
 		public bool bShowCPUUtilization { get; set; } = Unreal.IsBuildMachine();
 
 		/// <summary>
+		/// Whether to cleanup the UBA executor's resources on dispose. This will result in resources being freed sooner,
+		/// rather than waiting until process shutdown, at the expense of taking longer before the UBA process terminates.
+		/// Unless you know your UBT process will significantly outlive the UBA executor and need to free up resources now,
+		/// it's suggested you leave this as false.
+		/// </summary>
+		public bool bCleanupOnDispose { get; set; } = false;
+
+		/// <summary>
 		/// Whether UBA can retry actions natively if they fail when detoured locally
 		/// </summary>
 		public bool CanRetryNatively { get; set; } = true;
