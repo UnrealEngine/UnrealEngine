@@ -77,7 +77,7 @@ namespace UnrealGameSync.Controls
 				}
 				else
 				{
-					currentToolTip = "Base Content is disabled for this project."
+					currentToolTip = "Base Content is disabled for this project.";
 				}
 			}
 
