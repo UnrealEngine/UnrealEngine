@@ -32,23 +32,26 @@ namespace UE::UAF::Transformers
 	//////////////////////////////////////////////////////////////////////////
 	// Engine built-in value type specializations
 
-	struct FOverwrite_BoneTransformAttribute
+	namespace Private
 	{
-		using TransformerType = FOverwrite;
-		using ValueType = FBoneTransformAnimationAttribute;
+		struct FOverwrite_BoneTransformAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FBoneTransformAnimationAttribute;
 
-		static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
-	};
+			static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+			static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		};
 
-	struct FOverwrite_FloatAttribute
-	{
-		using TransformerType = FOverwrite;
-		using ValueType = FFloatAnimationAttribute;
+		struct FOverwrite_FloatAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FFloatAnimationAttribute;
 
-		static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
-	};
+			static void TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+			static void TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		};
+	}
 }
 
 #undef UE_API

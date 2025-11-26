@@ -115,6 +115,9 @@ namespace UE::UAF
 		using NamePtrType = typename std::conditional<bIsContainerConst, const FName*, FName*>::type;
 		using ValuePtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::ValueType*, typename ContainerType::ValueType*>::type;
 
+		// Creates an empty iterator
+		[[nodiscard]] TAttributeMapIterator() = default;
+
 		// Creates an iterator over the name/value map entries within the specified attribute map
 		[[nodiscard]] TAttributeMapIterator(ContainerType& Map);
 
@@ -196,12 +199,12 @@ namespace UE::UAF
 		void SetUnsorted(int32 NumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate);
 
 		// Iterators
-		using TIterator = TAttributeMapIterator<TAttributeMap<InValueType>>;
-		using TConstIterator = TAttributeMapIterator<const TAttributeMap<InValueType>>;
+		using FIterator = TAttributeMapIterator<TAttributeMap<InValueType>>;
+		using FConstIterator = TAttributeMapIterator<const TAttributeMap<InValueType>>;
 
 		// Returns an iterator over all name/value pairs contained within, sorted by their name
-		[[nodiscard]] TIterator CreateIterator();
-		[[nodiscard]] TConstIterator CreateConstIterator() const;
+		[[nodiscard]] FIterator CreateIterator();
+		[[nodiscard]] FConstIterator CreateConstIterator() const;
 
 	protected:
 		static const int32 ValueTypeAlignment = sizeof(InValueType) >= 16 ? 16 : 8;
@@ -220,12 +223,11 @@ namespace UE::UAF
 
 		template<class T>
 		friend TAttributeMap<T>* MakeAttributeMap(FReallocFun ReallocFun);
-		friend TIterator;
-		friend TConstIterator;
+		friend FIterator;
+		friend FConstIterator;
 	};
 
 	// An operator structure to join attribute maps using InnerJoin/OuterJoin/etc
-	template<class ValueType>
 	struct FAttributeMapJoinOp
 	{
 		// We generally want the key in our predicate since the values by themselves have little meaning
@@ -237,13 +239,13 @@ namespace UE::UAF
 		}
 
 		// Special dummy FName that is larger than all other FNames in fast sorted order
-		FName GetLargestKey() const { return FName(FNameEntryId::FromUnstableInt(~0), FNameEntryId::FromUnstableInt(~0), 0x7fffffff); }
+		FName GetLargestKey() const { return FName(FNameEntryId::FromUnstableInt(MAX_int32), FNameEntryId::FromUnstableInt(MAX_int32), MAX_int32); }
 
-		FName GetKey(const typename TAttributeMap<ValueType>::TIterator& It) const { return It.GetName(); }
-		FName GetKey(const typename TAttributeMap<ValueType>::TConstIterator& It) const { return It.GetName(); }
+		template<typename IteratorType>
+		FName GetKey(const IteratorType& It) const { return It.GetName(); }
 
-		ValueType* GetValue(const typename TAttributeMap<ValueType>::TIterator& It) const { return It.GetValue(); }
-		const ValueType* GetValue(const typename TAttributeMap<ValueType>::TConstIterator& It) const { return It.GetValue(); }
+		template<typename IteratorType>
+		typename IteratorType::ValuePtrType GetValue(const IteratorType& It) const { return It.GetValue(); }
 	};
 
 	// Allocates and constructs a new attribute map for the specified value type
@@ -684,15 +686,15 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline typename TAttributeMap<InValueType>::TIterator TAttributeMap<InValueType>::CreateIterator()
+	inline typename TAttributeMap<InValueType>::FIterator TAttributeMap<InValueType>::CreateIterator()
 	{
-		return TIterator(*this);
+		return FIterator(*this);
 	}
 
 	template<class InValueType>
-	inline typename TAttributeMap<InValueType>::TConstIterator TAttributeMap<InValueType>::CreateConstIterator() const
+	inline typename TAttributeMap<InValueType>::FConstIterator TAttributeMap<InValueType>::CreateConstIterator() const
 	{
-		return TConstIterator(*this);
+		return FConstIterator(*this);
 	}
 
 	template<class InValueType>
@@ -722,8 +724,8 @@ namespace UE::UAF
 		InValueType* NewValues = reinterpret_cast<InValueType*>(NewDataPtr + NewValuesOffset);
 
 		// Relocate our name/value pairs
-		RelocateConstructItems<FName>(NewNames, OldNames, MaxValues);
-		RelocateConstructItems<InValueType>(NewValues, OldValues, MaxValues);
+		RelocateConstructItems<FName>(NewNames, OldNames, NumValues);
+		RelocateConstructItems<InValueType>(NewValues, OldValues, NumValues);
 
 		// Deallocate our old buffer
 		(*ReallocFun)(DataPtr, OldSize, 0);
@@ -767,7 +769,7 @@ namespace UE::UAF
 	template<class ContainerType>
 	inline TAttributeMapIterator<ContainerType>::operator bool() const
 	{
-		return NamePtr < NameEndPtr;
+		return NamePtr != NameEndPtr;
 	}
 
 	template<class ContainerType>

@@ -26,6 +26,9 @@ namespace UE::UAF
 		using EntryPtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::FSetMapEntry*, typename ContainerType::FSetMapEntry*>::type;
 		using SetMapType = typename std::conditional<bIsContainerConst, const FAttributeSetMap*, FAttributeSetMap*>::type;
 
+		// Creates an empty iterator
+		[[nodiscard]] TAttributeCollectionSetMapIterator() = default;
+
 		// Creates an iterator over the set map entries within the specified collection
 		[[nodiscard]] TAttributeCollectionSetMapIterator(ContainerType& Collection);
 
@@ -64,6 +67,9 @@ namespace UE::UAF
 
 		using EntryPtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::FMapEntry*, typename ContainerType::FMapEntry*>::type;
 		using MapType = typename std::conditional<bIsContainerConst, const FAttributeMap*, FAttributeMap*>::type;
+
+		// Creates an empty iterator
+		[[nodiscard]] TAttributeCollectionMapIterator() = default;
 
 		// Creates an iterator over the name/value map entries within the specified collection
 		[[nodiscard]] TAttributeCollectionMapIterator(ContainerType& Collection);
@@ -189,12 +195,12 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FAttributeSetMap* FindOrAddSetMap(const FAttributeMappingKey& MappingKey);
 
 		// Iterators
-		using TSetMapIterator = TAttributeCollectionSetMapIterator<FAttributeCollection>;
-		using TConstSetMapIterator = TAttributeCollectionSetMapIterator<const FAttributeCollection>;
+		using FSetMapIterator = TAttributeCollectionSetMapIterator<FAttributeCollection>;
+		using FConstSetMapIterator = TAttributeCollectionSetMapIterator<const FAttributeCollection>;
 
 		// Returns an iterator over all set maps contained within, sorted by their key (value type first, then attribute type)
-		[[nodiscard]] TSetMapIterator CreateSetMapIterator();
-		[[nodiscard]] TConstSetMapIterator CreateConstSetMapIterator() const;
+		[[nodiscard]] FSetMapIterator CreateSetMapIterator();
+		[[nodiscard]] FConstSetMapIterator CreateConstSetMapIterator() const;
 
 		// Returns the number of name/value maps contained within
 		[[nodiscard]] UE_API int32 NumMaps() const;
@@ -248,12 +254,12 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FAttributeMap* FindOrAddMap(UScriptStruct* ValueType);
 
 		// Iterators
-		using TMapIterator = TAttributeCollectionMapIterator<FAttributeCollection>;
-		using TConstMapIterator = TAttributeCollectionMapIterator<const FAttributeCollection>;
+		using FMapIterator = TAttributeCollectionMapIterator<FAttributeCollection>;
+		using FConstMapIterator = TAttributeCollectionMapIterator<const FAttributeCollection>;
 
 		// Returns an iterator over all name/value maps contained within, sorted by their key (value type)
-		[[nodiscard]] TMapIterator CreateMapIterator();
-		[[nodiscard]] TConstMapIterator CreateConstMapIterator() const;
+		[[nodiscard]] FMapIterator CreateMapIterator();
+		[[nodiscard]] FConstMapIterator CreateConstMapIterator() const;
 
 	private:
 		UE_API FAttributeSetMap** AddSetMapImpl(const FAttributeSetMap::FConstructArgs& Args, bool bConstructSetMap);
@@ -283,10 +289,10 @@ namespace UE::UAF
 		// The indirect allocator function pointer
 		FReallocFun ReallocFun = nullptr;
 
-		friend TSetMapIterator;
-		friend TConstSetMapIterator;
-		friend TMapIterator;
-		friend TConstMapIterator;
+		friend FSetMapIterator;
+		friend FConstSetMapIterator;
+		friend FMapIterator;
+		friend FConstMapIterator;
 	};
 
 	// A heap allocated attribute collection
@@ -298,6 +304,8 @@ namespace UE::UAF
 
 		// Constructs an empty collection based on the specified named set
 		explicit FAttributeCollectionHeap(const FAttributeNamedSetPtr& NamedSet);
+
+		using FAttributeCollection::operator=;
 	};
 
 	// A Mem-Stack allocated attribute collection
@@ -309,6 +317,8 @@ namespace UE::UAF
 
 		// Constructs an empty collection based on the specified named set
 		explicit FAttributeCollectionStack(const FAttributeNamedSetPtr& NamedSet);
+
+		using FAttributeCollection::operator=;
 	};
 
 	using FAttributeCollectionPtr = TSharedPtr<FAttributeCollection, ESPMode::ThreadSafe>;
@@ -318,11 +328,11 @@ namespace UE::UAF
 	{
 		const FAttributeMappingKey& GetLargestKey() const { return FAttributeMappingKey::LARGEST_VALUE; }
 
-		const FAttributeMappingKey& GetKey(const FAttributeCollection::TSetMapIterator& It) const { return It.GetKey(); }
-		const FAttributeMappingKey& GetKey(const FAttributeCollection::TConstSetMapIterator& It) const { return It.GetKey(); }
+		const FAttributeMappingKey& GetKey(const FAttributeCollection::FSetMapIterator& It) const { return It.GetKey(); }
+		const FAttributeMappingKey& GetKey(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetKey(); }
 
-		FAttributeSetMap* GetValue(const FAttributeCollection::TSetMapIterator& It) const { return It.GetMap(); }
-		const FAttributeSetMap* GetValue(const FAttributeCollection::TConstSetMapIterator& It) const { return It.GetMap(); }
+		FAttributeSetMap* GetValue(const FAttributeCollection::FSetMapIterator& It) const { return It.GetMap(); }
+		const FAttributeSetMap* GetValue(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetMap(); }
 	};
 
 	// An operator structure to join attribute collections using InnerJoin/OuterJoin/etc
@@ -333,11 +343,11 @@ namespace UE::UAF
 
 		UScriptStruct* GetLargestKey() const { return reinterpret_cast<UScriptStruct*>(LARGEST_KEY_VALUE); }
 
-		UScriptStruct* GetKey(const FAttributeCollection::TMapIterator& It) const { return It.GetValueType(); }
-		UScriptStruct* GetKey(const FAttributeCollection::TConstMapIterator& It) const { return It.GetValueType(); }
+		UScriptStruct* GetKey(const FAttributeCollection::FMapIterator& It) const { return It.GetValueType(); }
+		UScriptStruct* GetKey(const FAttributeCollection::FConstMapIterator& It) const { return It.GetValueType(); }
 
-		FAttributeMap* GetValue(const FAttributeCollection::TMapIterator& It) const { return It.GetMap(); }
-		const FAttributeMap* GetValue(const FAttributeCollection::TConstMapIterator& It) const { return It.GetMap(); }
+		FAttributeMap* GetValue(const FAttributeCollection::FMapIterator& It) const { return It.GetMap(); }
+		const FAttributeMap* GetValue(const FAttributeCollection::FConstMapIterator& It) const { return It.GetMap(); }
 	};
 }
 
@@ -447,14 +457,14 @@ namespace UE::UAF
 		return AddSetMap<ValueType>(MappingKey, Args...);
 	}
 
-	inline typename FAttributeCollection::TSetMapIterator FAttributeCollection::CreateSetMapIterator()
+	inline typename FAttributeCollection::FSetMapIterator FAttributeCollection::CreateSetMapIterator()
 	{
-		return TSetMapIterator(*this);
+		return FSetMapIterator(*this);
 	}
 
-	inline typename FAttributeCollection::TConstSetMapIterator FAttributeCollection::CreateConstSetMapIterator() const
+	inline typename FAttributeCollection::FConstSetMapIterator FAttributeCollection::CreateConstSetMapIterator() const
 	{
-		return TConstSetMapIterator(*this);
+		return FConstSetMapIterator(*this);
 	}
 
 	template <class ValueType>
@@ -508,14 +518,14 @@ namespace UE::UAF
 		return AddMap<ValueType>();
 	}
 
-	inline typename FAttributeCollection::TMapIterator FAttributeCollection::CreateMapIterator()
+	inline typename FAttributeCollection::FMapIterator FAttributeCollection::CreateMapIterator()
 	{
-		return TMapIterator(*this);
+		return FMapIterator(*this);
 	}
 
-	inline typename FAttributeCollection::TConstMapIterator FAttributeCollection::CreateConstMapIterator() const
+	inline typename FAttributeCollection::FConstMapIterator FAttributeCollection::CreateConstMapIterator() const
 	{
-		return TConstMapIterator(*this);
+		return FConstMapIterator(*this);
 	}
 
 	inline FAttributeCollectionHeap::FAttributeCollectionHeap()
@@ -555,7 +565,7 @@ namespace UE::UAF
 	template<class ContainerType>
 	inline TAttributeCollectionSetMapIterator<ContainerType>::operator bool() const
 	{
-		return EntryPtr < EntryEndPtr;
+		return EntryPtr != EntryEndPtr;
 	}
 
 	template<class ContainerType>
@@ -599,7 +609,7 @@ namespace UE::UAF
 	template<class ContainerType>
 	inline TAttributeCollectionMapIterator<ContainerType>::operator bool() const
 	{
-		return EntryPtr < EntryEndPtr;
+		return EntryPtr != EntryEndPtr;
 	}
 
 	template<class ContainerType>

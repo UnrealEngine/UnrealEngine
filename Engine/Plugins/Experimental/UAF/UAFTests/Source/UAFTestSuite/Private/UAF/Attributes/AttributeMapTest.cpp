@@ -274,10 +274,10 @@ namespace UE::UAF::Tests
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::TIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::TConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::TIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::TConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FFloatAnimationAttribute& LHS, const FFloatAnimationAttribute& RHS) { return LHS.Value == RHS.Value; };
 
 				AddErrorIfFalse(IteratorSize(FloatMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -568,10 +568,10 @@ namespace UE::UAF::Tests
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::TIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::TConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::TIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::TConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FBoneTransformAnimationAttribute& LHS, const FBoneTransformAnimationAttribute& RHS) { return LHS.Value.Equals(RHS.Value); };
 
 				AddErrorIfFalse(IteratorSize(BoneTransformMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -863,10 +863,10 @@ namespace UE::UAF::Tests
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::TIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::TConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::TIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::TConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FStringAnimationAttribute& LHS, const FStringAnimationAttribute& RHS) { return LHS.Value == RHS.Value; };
 
 				AddErrorIfFalse(IteratorSize(StringMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));

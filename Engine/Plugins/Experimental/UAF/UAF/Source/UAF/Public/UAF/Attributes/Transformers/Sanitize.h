@@ -31,27 +31,30 @@ namespace UE::UAF::Transformers
 	//////////////////////////////////////////////////////////////////////////
 	// Engine built-in value type specializations
 
-	// Sanitize bone transforms (normalize rotation, ensure finite)
-	struct FSanitize_BoneTransformAttribute
+	namespace Private
 	{
-		using TransformerType = FSanitize;
-		using ValueType = FBoneTransformAnimationAttribute;
+		// Sanitize bone transforms (normalize rotation, ensure finite)
+		struct FSanitize_BoneTransformAttribute
+		{
+			using TransformerType = FSanitize;
+			using ValueType = FBoneTransformAnimationAttribute;
 
-		static void TransformSetMap(FAttributeSetMap* SetMap);
-		static void TransformMap(FAttributeMap* Map);
-	};
+			static void TransformSetMap(FAttributeSetMap* SetMap);
+			static void TransformMap(FAttributeMap* Map);
+		};
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-	// Ensure values are not NaN (but Inf is valid)
-	struct FSanitize_FloatAttribute
-	{
-		using TransformerType = FSanitize;
-		using ValueType = FFloatAnimationAttribute;
+		// Ensure values are not NaN (but Inf is valid)
+		struct FSanitize_FloatAttribute
+		{
+			using TransformerType = FSanitize;
+			using ValueType = FFloatAnimationAttribute;
 
-		static void TransformSetMap(FAttributeSetMap* SetMap);
-		static void TransformMap(FAttributeMap* Map);
-	};
+			static void TransformSetMap(FAttributeSetMap* SetMap);
+			static void TransformMap(FAttributeMap* Map);
+		};
 #endif
+	}
 }
 
 #undef UE_API

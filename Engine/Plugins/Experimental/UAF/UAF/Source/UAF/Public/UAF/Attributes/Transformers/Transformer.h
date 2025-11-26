@@ -145,11 +145,11 @@ namespace UE::UAF
 		FRawTransformerFunc GetValue(const FAttributeValueTransformerListIterator& It) const { return It.GetTransformerFunc(); }
 
 		// Normal FAttributeCollectionSetMapJoinOp
-		FAttributeMappingKey GetKey(const FAttributeCollection::TSetMapIterator& It) const { return It.GetKey(); }
-		FAttributeMappingKey GetKey(const FAttributeCollection::TConstSetMapIterator& It) const { return It.GetKey(); }
+		FAttributeMappingKey GetKey(const FAttributeCollection::FSetMapIterator& It) const { return It.GetKey(); }
+		FAttributeMappingKey GetKey(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetKey(); }
 
-		FAttributeSetMap* GetValue(const FAttributeCollection::TSetMapIterator& It) const { return It.GetMap(); }
-		const FAttributeSetMap* GetValue(const FAttributeCollection::TConstSetMapIterator& It) const { return It.GetMap(); }
+		FAttributeSetMap* GetValue(const FAttributeCollection::FSetMapIterator& It) const { return It.GetMap(); }
+		const FAttributeSetMap* GetValue(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetMap(); }
 	};
 
 	// An operator structure to join attribute value transformer lists and attribute collections using InnerJoin/OuterJoin/etc
@@ -166,11 +166,11 @@ namespace UE::UAF
 		FRawTransformerFunc GetValue(const FAttributeValueTransformerListIterator& It) const { return It.GetTransformerFunc(); }
 
 		// Normal FAttributeCollectionMapJoinOp
-		UScriptStruct* GetKey(const FAttributeCollection::TMapIterator& It) const { return It.GetValueType(); }
-		UScriptStruct* GetKey(const FAttributeCollection::TConstMapIterator& It) const { return It.GetValueType(); }
+		UScriptStruct* GetKey(const FAttributeCollection::FMapIterator& It) const { return It.GetValueType(); }
+		UScriptStruct* GetKey(const FAttributeCollection::FConstMapIterator& It) const { return It.GetValueType(); }
 
-		FAttributeMap* GetValue(const FAttributeCollection::TMapIterator& It) const { return It.GetMap(); }
-		const FAttributeMap* GetValue(const FAttributeCollection::TConstMapIterator& It) const { return It.GetMap(); }
+		FAttributeMap* GetValue(const FAttributeCollection::FMapIterator& It) const { return It.GetMap(); }
+		const FAttributeMap* GetValue(const FAttributeCollection::FConstMapIterator& It) const { return It.GetMap(); }
 	};
 
 	//////////////////////////////////////////////////////////////////////////

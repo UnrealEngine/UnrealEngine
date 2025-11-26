@@ -10,9 +10,6 @@ namespace UE::UAF::Transformers
 
 	void FOverwrite::Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& SourceCollection, float Alpha, FAttributeCollection& OutputCollection)
 	{
-		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(SourceCollection.GetNamedSet() == OutputCollection.GetNamedSet());
-
 		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
@@ -96,7 +93,7 @@ namespace UE::UAF::Transformers
 		else
 		{
 			// Our output collection isn't either of our inputs, reset it
-			OutputCollection.Reset(OutputCollection.GetNamedSet());
+			OutputCollection.Reset(SourceCollection.GetNamedSet());
 
 			// Set maps
 			OuterJoinBy(
@@ -168,122 +165,125 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FOverwrite_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
+	namespace Private
 	{
-		if (OutputSetMap == nullptr)
+		void FOverwrite_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
 		{
-			const FAttributeSetMap::FConstructArgs Args(SetMap->GetTypedSet(), SetMap->GetValueType(), OutputAllocator);
-			OutputSetMap = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
-		}
-
-		check(SetMap->GetTypedSet() == OutputSetMap->GetTypedSet());
-		check(SetMap->Num() == OutputSetMap->Num());
-
-		const TAttributeSetMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(SetMap);
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputSetMap);
-
-		const FBoneTransformAnimationAttribute* InputTransformPtr = InputBoneTransforms->GetData();
-		FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-		const FBoneTransformAnimationAttribute* InputTransformPtrEnd = InputTransformPtr + InputBoneTransforms->Num();
-
-		const ScalarRegister VAlpha(Alpha);
-
-		while (InputTransformPtr < InputTransformPtrEnd)
-		{
-			OutputTransformPtr->Value = InputTransformPtr->Value * VAlpha;
-
-			InputTransformPtr++;
-			OutputTransformPtr++;
-		}
-	}
-
-	void FOverwrite_BoneTransformAttribute::TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
-	{
-		const bool bAllocateOutput = OutputMap == nullptr;
-		if (bAllocateOutput)
-		{
-			OutputMap = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
-		}
-
-		const TAttributeMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
-		TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
-
-		const ScalarRegister VAlpha(Alpha);
-
-		if (bAllocateOutput)
-		{
-			// We allocated a new output, append to it
-			for (auto It = InputBoneTransforms->CreateConstIterator(); It; ++It)
+			if (OutputSetMap == nullptr)
 			{
-				FBoneTransformAnimationAttribute Output{ It.GetValue()->Value * VAlpha };
-				OutputBoneTransforms->Append(It.GetName(), Output);
+				const FAttributeSetMap::FConstructArgs Args(SetMap->GetTypedSet(), SetMap->GetValueType(), OutputAllocator);
+				OutputSetMap = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
+			}
+
+			check(SetMap->GetTypedSet() == OutputSetMap->GetTypedSet());
+			check(SetMap->Num() == OutputSetMap->Num());
+
+			const TAttributeSetMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(SetMap);
+			TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputSetMap);
+
+			const FBoneTransformAnimationAttribute* InputTransformPtr = InputBoneTransforms->GetData();
+			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
+			const FBoneTransformAnimationAttribute* InputTransformPtrEnd = InputTransformPtr + InputBoneTransforms->Num();
+
+			const ScalarRegister VAlpha(Alpha);
+
+			while (InputTransformPtr < InputTransformPtrEnd)
+			{
+				OutputTransformPtr->Value = InputTransformPtr->Value * VAlpha;
+
+				InputTransformPtr++;
+				OutputTransformPtr++;
 			}
 		}
-		else
+
+		void FOverwrite_BoneTransformAttribute::TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			// We overwrite in place
-			check(InputBoneTransforms == OutputBoneTransforms);
-			for (auto It = OutputBoneTransforms->CreateIterator(); It; ++It)
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
 			{
-				It.GetValue()->Value *= VAlpha;
+				OutputMap = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
+			}
+
+			const TAttributeMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
+			TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
+
+			const ScalarRegister VAlpha(Alpha);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				for (auto It = InputBoneTransforms->CreateConstIterator(); It; ++It)
+				{
+					FBoneTransformAnimationAttribute Output{ It.GetValue()->Value * VAlpha };
+					OutputBoneTransforms->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputBoneTransforms == OutputBoneTransforms);
+				for (auto It = OutputBoneTransforms->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value *= VAlpha;
+				}
 			}
 		}
-	}
 
-	void FOverwrite_FloatAttribute::TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
-	{
-		if (OutputSetMap == nullptr)
+		void FOverwrite_FloatAttribute::TransformSetMap(const FAttributeSetMap* SetMap, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
 		{
-			const FAttributeSetMap::FConstructArgs Args(SetMap->GetTypedSet(), SetMap->GetValueType(), OutputAllocator);
-			OutputSetMap = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
-		}
-
-		check(SetMap->GetTypedSet() == OutputSetMap->GetTypedSet());
-		check(SetMap->Num() == OutputSetMap->Num());
-
-		const TAttributeSetMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(SetMap);
-		TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputSetMap);
-
-		const FFloatAnimationAttribute* FloatsPtr = InputFloats->GetData();
-		FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
-		const FFloatAnimationAttribute* FloatsPtrEnd = FloatsPtr + InputFloats->Num();
-
-		while (FloatsPtr < FloatsPtrEnd)
-		{
-			OutputFloatsPtr->Value = FloatsPtr->Value * Alpha;
-
-			FloatsPtr++;
-			OutputFloatsPtr++;
-		}
-	}
-
-	void FOverwrite_FloatAttribute::TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
-	{
-		const bool bAllocateOutput = OutputMap == nullptr;
-		if (bAllocateOutput)
-		{
-			OutputMap = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
-		}
-
-		const TAttributeMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Map);
-		TAttributeMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputMap);
-
-		if (bAllocateOutput)
-		{
-			// We allocated a new output, append to it
-			for (auto It = InputFloats->CreateConstIterator(); It; ++It)
+			if (OutputSetMap == nullptr)
 			{
-				FFloatAnimationAttribute Output{ It.GetValue()->Value * Alpha };
-				OutputFloats->Append(It.GetName(), Output);
+				const FAttributeSetMap::FConstructArgs Args(SetMap->GetTypedSet(), SetMap->GetValueType(), OutputAllocator);
+				OutputSetMap = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
+			}
+
+			check(SetMap->GetTypedSet() == OutputSetMap->GetTypedSet());
+			check(SetMap->Num() == OutputSetMap->Num());
+
+			const TAttributeSetMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(SetMap);
+			TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputSetMap);
+
+			const FFloatAnimationAttribute* FloatsPtr = InputFloats->GetData();
+			FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
+			const FFloatAnimationAttribute* FloatsPtrEnd = FloatsPtr + InputFloats->Num();
+
+			while (FloatsPtr < FloatsPtrEnd)
+			{
+				OutputFloatsPtr->Value = FloatsPtr->Value * Alpha;
+
+				FloatsPtr++;
+				OutputFloatsPtr++;
 			}
 		}
-		else
+
+		void FOverwrite_FloatAttribute::TransformMap(const FAttributeMap* Map, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			// We overwrite in place
-			check(InputFloats == OutputFloats);
-			for (auto It = OutputFloats->CreateIterator(); It; ++It)
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
 			{
-				It.GetValue()->Value *= Alpha;
+				OutputMap = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
+			}
+
+			const TAttributeMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Map);
+			TAttributeMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputMap);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				for (auto It = InputFloats->CreateConstIterator(); It; ++It)
+				{
+					FFloatAnimationAttribute Output{ It.GetValue()->Value * Alpha };
+					OutputFloats->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputFloats == OutputFloats);
+				for (auto It = OutputFloats->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value *= Alpha;
+				}
 			}
 		}
 	}

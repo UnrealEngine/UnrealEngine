@@ -30,23 +30,26 @@ namespace UE::UAF::Transformers
 	//////////////////////////////////////////////////////////////////////////
 	// Engine built-in value type specializations
 
-	struct FInterpolate_BoneTransformAttribute
+	namespace Private
 	{
-		using TransformerType = FInterpolate;
-		using ValueType = FBoneTransformAnimationAttribute;
+		struct FInterpolate_BoneTransformAttribute
+		{
+			using TransformerType = FInterpolate;
+			using ValueType = FBoneTransformAnimationAttribute;
 
-		static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
-	};
+			static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+			static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		};
 
-	struct FInterpolate_FloatAttribute
-	{
-		using TransformerType = FInterpolate;
-		using ValueType = FFloatAnimationAttribute;
+		struct FInterpolate_FloatAttribute
+		{
+			using TransformerType = FInterpolate;
+			using ValueType = FFloatAnimationAttribute;
 
-		static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
-	};
+			static void TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
+			static void TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		};
+	}
 }
 
 #undef UE_API

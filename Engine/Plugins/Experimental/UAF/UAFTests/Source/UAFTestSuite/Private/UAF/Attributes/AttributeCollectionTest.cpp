@@ -434,12 +434,12 @@ namespace UE::UAF::Tests
 
 			// Iterators (set map)
 			{
-				const auto GetSetMapKeyProjection = [](const typename FAttributeCollection::TSetMapIterator& It) { return It.GetKey(); };
-				const auto GetSetMapKeyProjectionConst = [](const typename FAttributeCollection::TConstSetMapIterator& It) { return It.GetKey(); };
-				const auto GetSetMapAttributeTypeProjection = [](const typename FAttributeCollection::TSetMapIterator& It) { return It.GetAttributeType(); };
-				const auto GetSetMapAttributeTypeProjectionConst = [](const typename FAttributeCollection::TConstSetMapIterator& It) { return It.GetAttributeType(); };
-				const auto GetSetMapProjection = [](const typename FAttributeCollection::TSetMapIterator& It) { return It.GetMap(); };
-				const auto GetSetMapProjectionConst = [](const typename FAttributeCollection::TConstSetMapIterator& It) { return It.GetMap(); };
+				const auto GetSetMapKeyProjection = [](const typename FAttributeCollection::FSetMapIterator& It) { return It.GetKey(); };
+				const auto GetSetMapKeyProjectionConst = [](const typename FAttributeCollection::FConstSetMapIterator& It) { return It.GetKey(); };
+				const auto GetSetMapAttributeTypeProjection = [](const typename FAttributeCollection::FSetMapIterator& It) { return It.GetAttributeType(); };
+				const auto GetSetMapAttributeTypeProjectionConst = [](const typename FAttributeCollection::FConstSetMapIterator& It) { return It.GetAttributeType(); };
+				const auto GetSetMapProjection = [](const typename FAttributeCollection::FSetMapIterator& It) { return It.GetMap(); };
+				const auto GetSetMapProjectionConst = [](const typename FAttributeCollection::FConstSetMapIterator& It) { return It.GetMap(); };
 
 				AddErrorIfFalse(IteratorSize(Collection.CreateSetMapIterator()) == 5, TEXT("Iterator did not have expected size"));
 				AddErrorIfFalse(IteratorSize(Collection.CreateConstSetMapIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -474,10 +474,10 @@ namespace UE::UAF::Tests
 
 			// Iterators (name/value map)
 			{
-				const auto GetMapValueTypeProjection = [](const typename FAttributeCollection::TMapIterator& It) { return It.GetValueType(); };
-				const auto GetMapValueTypeProjectionConst = [](const typename FAttributeCollection::TConstMapIterator& It) { return It.GetValueType(); };
-				const auto GetMapProjection = [](const typename FAttributeCollection::TMapIterator& It) { return It.GetMap(); };
-				const auto GetMapProjectionConst = [](const typename FAttributeCollection::TConstMapIterator& It) { return It.GetMap(); };
+				const auto GetMapValueTypeProjection = [](const typename FAttributeCollection::FMapIterator& It) { return It.GetValueType(); };
+				const auto GetMapValueTypeProjectionConst = [](const typename FAttributeCollection::FConstMapIterator& It) { return It.GetValueType(); };
+				const auto GetMapProjection = [](const typename FAttributeCollection::FMapIterator& It) { return It.GetMap(); };
+				const auto GetMapProjectionConst = [](const typename FAttributeCollection::FConstMapIterator& It) { return It.GetMap(); };
 
 				AddErrorIfFalse(IteratorSize(Collection.CreateMapIterator()) == 2, TEXT("Iterator did not have expected size"));
 				AddErrorIfFalse(IteratorSize(Collection.CreateConstMapIterator()) == 2, TEXT("Iterator did not have expected size"));

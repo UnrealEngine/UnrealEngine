@@ -24,16 +24,16 @@ namespace UE::UAF
 		RuntimeRegistry.RegisterMapInitializer<FStringAnimationAttribute>();
 		RuntimeRegistry.RegisterMapInitializer<FBoneTransformAnimationAttribute>();
 
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FAccumulate_BoneTransformAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FAccumulate_FloatAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FInterpolate_BoneTransformAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FInterpolate_FloatAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FOverwrite_BoneTransformAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FOverwrite_FloatAttribute>();
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FSanitize_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FAccumulate_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FAccumulate_FloatAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FInterpolate_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FInterpolate_FloatAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FOverwrite_BoneTransformAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FOverwrite_FloatAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FSanitize_BoneTransformAttribute>();
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::FSanitize_FloatAttribute>();
+		RuntimeRegistry.RegisterAttributeValueTransformer<Transformers::Private::FSanitize_FloatAttribute>();
 #endif
 	}
 }

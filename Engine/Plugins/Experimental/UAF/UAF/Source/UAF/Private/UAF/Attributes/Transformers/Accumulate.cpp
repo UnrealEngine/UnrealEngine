@@ -11,7 +11,7 @@ namespace UE::UAF::Transformers
 	void FAccumulate::Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& CollectionA, const FAttributeCollection& CollectionB, float Alpha, FAttributeCollection& OutputCollection)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
-		check(CollectionA.GetNamedSet() == CollectionB.GetNamedSet());
+		checkf(CollectionA.GetNamedSet() == CollectionB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
 
 		const bool bIsOutputA = &CollectionA == &OutputCollection;
 		if (bIsOutputA && !FAnimWeight::IsRelevant(Alpha))
@@ -246,10 +246,8 @@ namespace UE::UAF::Transformers
 		}
 		else
 		{
-			check(CollectionA.GetNamedSet() == OutputCollection.GetNamedSet());
-
 			// Our output collection isn't either of our inputs, reset it
-			OutputCollection.Reset(OutputCollection.GetNamedSet());
+			OutputCollection.Reset(CollectionA.GetNamedSet());
 
 			// Set maps
 			OuterJoinBy(
@@ -376,128 +374,131 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FAccumulate_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
+	namespace Private
 	{
-		check(SetMapA->GetTypedSet() == SetMapB->GetTypedSet());
-		check(SetMapA->Num() == SetMapB->Num());
-
-		if (OutputSetMap == nullptr)
+		void FAccumulate_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
 		{
-			const FAttributeSetMap::FConstructArgs Args(SetMapA->GetTypedSet(), SetMapA->GetValueType(), OutputAllocator);
-			OutputSetMap = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
-		}
+			check(SetMapA->GetTypedSet() == SetMapB->GetTypedSet());
+			check(SetMapA->Num() == SetMapB->Num());
 
-		check(SetMapA->GetTypedSet() == OutputSetMap->GetTypedSet());
-		check(SetMapA->Num() == OutputSetMap->Num());
-
-		const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(SetMapA);
-		const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(SetMapB);
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputSetMap);
-
-		const FBoneTransformAnimationAttribute* TransformPtrA = BoneTransformsA->GetData();
-		const FBoneTransformAnimationAttribute* TransformPtrB = BoneTransformsB->GetData();
-		FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
-		const FBoneTransformAnimationAttribute* TransformPtrAEnd = TransformPtrA + BoneTransformsA->Num();
-
-		const ScalarRegister VAlpha(Alpha);
-
-		while (TransformPtrA < TransformPtrAEnd)
-		{
-			OutputTransformPtr->Value = TransformPtrA->Value;
-			OutputTransformPtr->Value.AccumulateWithShortestRotation(TransformPtrB->Value, VAlpha);
-
-			TransformPtrA++;
-			TransformPtrB++;
-			OutputTransformPtr++;
-		}
-	}
-
-	void FAccumulate_BoneTransformAttribute::TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
-	{
-		check(OutputMap == nullptr);
-
-		const TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(MapA);
-		const TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(MapB);
-		TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
-
-		const ScalarRegister VAlpha(Alpha);
-
-		OuterJoinBy(
-			FAttributeMapJoinOp<FBoneTransformAnimationAttribute>(),
-			[&VAlpha, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* A, const FBoneTransformAnimationAttribute* B)
+			if (OutputSetMap == nullptr)
 			{
-				// Missing values are set to the identity
-				const FTransform ValueA = A != nullptr ? A->Value : FTransform::Identity;
-				const FTransform ValueB = B != nullptr ? B->Value : FTransform::Identity;
+				const FAttributeSetMap::FConstructArgs Args(SetMapA->GetTypedSet(), SetMapA->GetValueType(), OutputAllocator);
+				OutputSetMap = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
+			}
 
-				FBoneTransformAnimationAttribute Output{ ValueA };
-				Output.Value.AccumulateWithShortestRotation(ValueB, VAlpha);
+			check(SetMapA->GetTypedSet() == OutputSetMap->GetTypedSet());
+			check(SetMapA->Num() == OutputSetMap->Num());
 
-				OutputBoneTransforms->Append(Name, Output);
-			},
-			BoneTransformsA->CreateConstIterator(),
-			BoneTransformsB->CreateConstIterator());
+			const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(SetMapA);
+			const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(SetMapB);
+			TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputSetMap);
 
-		OutputMap = OutputBoneTransforms;
-	}
+			const FBoneTransformAnimationAttribute* TransformPtrA = BoneTransformsA->GetData();
+			const FBoneTransformAnimationAttribute* TransformPtrB = BoneTransformsB->GetData();
+			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
+			const FBoneTransformAnimationAttribute* TransformPtrAEnd = TransformPtrA + BoneTransformsA->Num();
 
-	void FAccumulate_FloatAttribute::TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
-	{
-		check(SetMapA->GetTypedSet() == SetMapB->GetTypedSet());
-		check(SetMapA->Num() == SetMapB->Num());
+			const ScalarRegister VAlpha(Alpha);
 
-		if (OutputSetMap == nullptr)
-		{
-			const FAttributeSetMap::FConstructArgs Args(SetMapA->GetTypedSet(), SetMapA->GetValueType(), OutputAllocator);
-			OutputSetMap = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
-		}
-
-		check(SetMapA->GetTypedSet() == OutputSetMap->GetTypedSet());
-		check(SetMapA->Num() == OutputSetMap->Num());
-
-		const TAttributeSetMap<FFloatAnimationAttribute>* FloatsA = CastChecked<FFloatAnimationAttribute>(SetMapA);
-		const TAttributeSetMap<FFloatAnimationAttribute>* FloatsB = CastChecked<FFloatAnimationAttribute>(SetMapB);
-		TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputSetMap);
-
-		const FFloatAnimationAttribute* FloatsPtrA = FloatsA->GetData();
-		const FFloatAnimationAttribute* FloatsPtrB = FloatsB->GetData();
-		FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
-		const FFloatAnimationAttribute* FloatsPtrAEnd = FloatsPtrA + FloatsA->Num();
-
-		while (FloatsPtrA < FloatsPtrAEnd)
-		{
-			OutputFloatsPtr->Value = FloatsPtrA->Value + (FloatsPtrB->Value * Alpha);
-
-			FloatsPtrA++;
-			FloatsPtrB++;
-			OutputFloatsPtr++;
-		}
-	}
-
-	void FAccumulate_FloatAttribute::TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
-	{
-		check(OutputMap == nullptr);
-
-		const TAttributeMap<FFloatAnimationAttribute>* FloatsA = CastChecked<FFloatAnimationAttribute>(MapA);
-		const TAttributeMap<FFloatAnimationAttribute>* FloatsB = CastChecked<FFloatAnimationAttribute>(MapB);
-		TAttributeMap<FFloatAnimationAttribute>* OutputFloats = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
-
-		OuterJoinBy(
-			FAttributeMapJoinOp<FFloatAnimationAttribute>(),
-			[&Alpha, OutputFloats](FName Name, const FFloatAnimationAttribute* A, const FFloatAnimationAttribute* B)
+			while (TransformPtrA < TransformPtrAEnd)
 			{
-				// Missing values are set to 0.0
-				const float ValueA = A != nullptr ? A->Value : 0.0f;
-				const float ValueB = B != nullptr ? B->Value : 0.0f;
+				OutputTransformPtr->Value = TransformPtrA->Value;
+				OutputTransformPtr->Value.AccumulateWithShortestRotation(TransformPtrB->Value, VAlpha);
 
-				FFloatAnimationAttribute Output;
-				Output.Value = ValueA + (ValueB * Alpha);
+				TransformPtrA++;
+				TransformPtrB++;
+				OutputTransformPtr++;
+			}
+		}
 
-				OutputFloats->Append(Name, Output);
-			},
-			FloatsA->CreateConstIterator(),
-			FloatsB->CreateConstIterator());
+		void FAccumulate_BoneTransformAttribute::TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
 
-		OutputMap = OutputFloats;
+			const TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransformsA = CastChecked<FBoneTransformAnimationAttribute>(MapA);
+			const TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransformsB = CastChecked<FBoneTransformAnimationAttribute>(MapB);
+			TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
+
+			const ScalarRegister VAlpha(Alpha);
+
+			OuterJoinBy(
+				FAttributeMapJoinOp(),
+				[&VAlpha, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* A, const FBoneTransformAnimationAttribute* B)
+				{
+					// Missing values are set to the identity
+					const FTransform& ValueA = A != nullptr ? A->Value : FTransform::Identity;
+					const FTransform& ValueB = B != nullptr ? B->Value : FTransform::Identity;
+
+					FBoneTransformAnimationAttribute Output{ ValueA };
+					Output.Value.AccumulateWithShortestRotation(ValueB, VAlpha);
+
+					OutputBoneTransforms->Append(Name, Output);
+				},
+				BoneTransformsA->CreateConstIterator(),
+				BoneTransformsB->CreateConstIterator());
+
+			OutputMap = OutputBoneTransforms;
+		}
+
+		void FAccumulate_FloatAttribute::TransformSetMap(const FAttributeSetMap* SetMapA, const FAttributeSetMap* SetMapB, float Alpha, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
+		{
+			check(SetMapA->GetTypedSet() == SetMapB->GetTypedSet());
+			check(SetMapA->Num() == SetMapB->Num());
+
+			if (OutputSetMap == nullptr)
+			{
+				const FAttributeSetMap::FConstructArgs Args(SetMapA->GetTypedSet(), SetMapA->GetValueType(), OutputAllocator);
+				OutputSetMap = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
+			}
+
+			check(SetMapA->GetTypedSet() == OutputSetMap->GetTypedSet());
+			check(SetMapA->Num() == OutputSetMap->Num());
+
+			const TAttributeSetMap<FFloatAnimationAttribute>* FloatsA = CastChecked<FFloatAnimationAttribute>(SetMapA);
+			const TAttributeSetMap<FFloatAnimationAttribute>* FloatsB = CastChecked<FFloatAnimationAttribute>(SetMapB);
+			TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputSetMap);
+
+			const FFloatAnimationAttribute* FloatsPtrA = FloatsA->GetData();
+			const FFloatAnimationAttribute* FloatsPtrB = FloatsB->GetData();
+			FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
+			const FFloatAnimationAttribute* FloatsPtrAEnd = FloatsPtrA + FloatsA->Num();
+
+			while (FloatsPtrA < FloatsPtrAEnd)
+			{
+				OutputFloatsPtr->Value = FloatsPtrA->Value + (FloatsPtrB->Value * Alpha);
+
+				FloatsPtrA++;
+				FloatsPtrB++;
+				OutputFloatsPtr++;
+			}
+		}
+
+		void FAccumulate_FloatAttribute::TransformMap(const FAttributeMap* MapA, const FAttributeMap* MapB, float Alpha, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TAttributeMap<FFloatAnimationAttribute>* FloatsA = CastChecked<FFloatAnimationAttribute>(MapA);
+			const TAttributeMap<FFloatAnimationAttribute>* FloatsB = CastChecked<FFloatAnimationAttribute>(MapB);
+			TAttributeMap<FFloatAnimationAttribute>* OutputFloats = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FAttributeMapJoinOp(),
+				[&Alpha, OutputFloats](FName Name, const FFloatAnimationAttribute* A, const FFloatAnimationAttribute* B)
+				{
+					// Missing values are set to 0.0
+					const float ValueA = A != nullptr ? A->Value : 0.0f;
+					const float ValueB = B != nullptr ? B->Value : 0.0f;
+
+					FFloatAnimationAttribute Output;
+					Output.Value = ValueA + (ValueB * Alpha);
+
+					OutputFloats->Append(Name, Output);
+				},
+				FloatsA->CreateConstIterator(),
+				FloatsB->CreateConstIterator());
+
+			OutputMap = OutputFloats;
+		}
 	}
 }
