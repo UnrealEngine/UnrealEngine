@@ -30,33 +30,19 @@ static FAutoConsoleVariableRef CVarD3DUseAllowTearing(
 
 uint32 FD3D11Viewport::GSwapChainFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
-FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat):
-	D3DRHI(InD3DRHI),
-	LastFlipTime(0),
-	LastFrameComplete(0),
-	LastCompleteTime(0),
-	SyncCounter(0),
-	bSyncedLastFrame(false),
-	WindowHandle(InWindowHandle),
-	MaximumFrameLatency(3),
-	SizeX(InSizeX),
-	SizeY(InSizeY),
-	PresentFailCount(0),
-	ValidState(0),
-	PixelFormat(InPreferredPixelFormat),
-	DisplayColorGamut(EDisplayColorGamut::sRGB_D65),
-	DisplayOutputFormat(EDisplayOutputFormat::SDR_sRGB),
-	bIsFullscreen(bInIsFullscreen),
-	bAllowTearing(false),
-	FrameSyncEvent(InD3DRHI)
+FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat)
+	: D3DRHI       (InD3DRHI)
+	, WindowHandle (InWindowHandle)
+	, PixelFormat  (InD3DRHI->GetDisplayFormat(InPreferredPixelFormat))
+	, SizeX        (InSizeX)
+	, SizeY        (InSizeY)
+	, bIsFullscreen(bInIsFullscreen)
 {
 	check(IsInGameThread());
 	D3DRHI->Viewports.Add(this);
 
 	// Ensure that the D3D device has been created.
 	D3DRHI->InitD3DDevice();
-
-	PixelFormat = InD3DRHI->GetDisplayFormat(InPreferredPixelFormat);
 
 	TArray<IDXGISwapchainProvider*> DXGISwapchainProviderModules = IModularFeatures::Get().GetModularFeatureImplementations<IDXGISwapchainProvider>(IDXGISwapchainProvider::GetModularFeatureName());
 	IDXGISwapchainProvider* DXGISwapchainProvider = nullptr;
@@ -291,13 +277,6 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI,HWND InWindowHandle,ui
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW( WindowHandle, WM_PAINT, 0, 0 );
-
-	ENQUEUE_RENDER_COMMAND(FD3D11Viewport)(
-		[this](FRHICommandListImmediate& RHICmdList)
-	{
-		// Initialize the query by issuing an initial event.
-		FrameSyncEvent.IssueEvent();
-	});	
 }
 
 static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)

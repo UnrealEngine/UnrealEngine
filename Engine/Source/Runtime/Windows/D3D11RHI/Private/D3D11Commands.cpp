@@ -1398,7 +1398,7 @@ void FD3D11DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
 	// Attempt to readback completed queries and fences
 	PollQueryResults();
-	FD3D11GPUFence::PollFences();
+	FD3D11Sync::PollSyncs();
 
 #if WITH_RHI_BREADCRUMBS
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
@@ -1643,48 +1643,25 @@ void FD3D11DynamicRHI::RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBufferRH
 }
 
 
-TQueue<FD3D11GPUFence::FD3D11Sync, EQueueMode::SingleThreaded> FD3D11GPUFence::ActiveSyncs;
+TSpscQueue<FD3D11Sync> FD3D11Sync::ActiveSyncs;
 
-FD3D11GPUFence::FD3D11GPUFence(FName InName)
-	: FRHIGPUFence(InName)
+void FD3D11Sync::EnqueueSync(FGraphEventRef Event)
 {
+	FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
+
+	// Insert an event query on the device context
+	D3D11_QUERY_DESC Desc{};
+	Desc.Query = D3D11_QUERY_EVENT;
+
+	TRefCountPtr<ID3D11Query> Query;
+	VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
+	RHI.GetDeviceContext()->End(Query);
+
+	// Store the query in the list of queries to poll
+	ActiveSyncs.Enqueue(FD3D11Sync(MoveTemp(Event), MoveTemp(Query)));
 }
 
-void FD3D11GPUFence::Clear()
-{
-	Event = nullptr;
-}
-
-bool FD3D11GPUFence::Poll() const
-{
-	return Event && Event->IsComplete();
-}
-
-void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
-{
-	if (Event && !Event->IsComplete())
-	{
-		//
-		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
-		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
-		//
-		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
-		// the RHI thread is done with all prior commands.
-		//
-		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
-		{
-			if (!Event->IsComplete())
-			{
-				PollFencesUntil(Event);
-			}
-		});
-		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-
-		Event->Wait();
-	}
-}
-
-void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
+void FD3D11Sync::PollSyncsUntil(FGraphEvent* Target)
 {
 	FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
 
@@ -1718,7 +1695,7 @@ void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
 
 		// The fence has completed. Signal the graph event and remove the node.
 		Sync->Event->DispatchSubsequents();
-		ActiveSyncs.Pop();
+		ActiveSyncs.Dequeue();
 
 		if (bFoundTarget)
 		{
@@ -1727,7 +1704,46 @@ void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
 		}
 	}
 
-	UE_CLOG(Target, LogD3D11RHI, Fatal, TEXT("FD3D11GPUFence::PollFencesUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue."), Target);
+	UE_CLOG(Target, LogD3D11RHI, Fatal, TEXT("FD3D11Sync::PollSyncsUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue."), Target);
+}
+
+FD3D11GPUFence::FD3D11GPUFence(FName InName)
+	: FRHIGPUFence(InName)
+{
+}
+
+void FD3D11GPUFence::Clear()
+{
+	Event = nullptr;
+}
+
+bool FD3D11GPUFence::Poll() const
+{
+	return Event && Event->IsComplete();
+}
+
+void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+{
+	if (Event && !Event->IsComplete())
+	{
+		//
+		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
+		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
+		//
+		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
+		// the RHI thread is done with all prior commands.
+		//
+		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
+		{
+			if (!Event->IsComplete())
+			{
+				FD3D11Sync::PollSyncsUntil(Event);
+			}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+		Event->Wait();
+	}
 }
 
 void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
@@ -1736,18 +1752,7 @@ void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
 
 	RHICmdList.EnqueueLambda([Event = Event](FRHICommandListBase&) mutable
 	{
-		FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
-
-		// Insert an event query on the device context
-		D3D11_QUERY_DESC Desc {};
-		Desc.Query = D3D11_QUERY_EVENT;
-
-		TRefCountPtr<ID3D11Query> Query;
-		VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
-		RHI.GetDeviceContext()->End(Query);
-
-		// Store the query in the list of queries to poll
-		ActiveSyncs.Enqueue(FD3D11Sync(MoveTemp(Event), MoveTemp(Query)));
+		FD3D11Sync::EnqueueSync(Event);
 	});
 }
 

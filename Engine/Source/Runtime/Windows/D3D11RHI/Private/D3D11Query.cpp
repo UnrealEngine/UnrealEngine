@@ -185,7 +185,7 @@ bool FD3D11RenderQuery::CacheResult(FD3D11DynamicRHI& RHI, bool bWait)
 
 	// Attempt to read the result from the GPU.
 	uint64 Temp;
-	if (!RHI.GetQueryData(Resource, &Temp, sizeof(Temp), Type == EType::Timestamp, /*bWait = */ bWait, /*bStallRHIThread = */ false))
+	if (!RHI.GetQueryData(Resource, &Temp, sizeof(Temp), Type == EType::Timestamp, /*bWait = */ bWait))
 	{
 		return false;
 	}
@@ -328,17 +328,10 @@ bool FD3D11DynamicRHI::PollQueryResultsForEndFrame(FD3D11RenderQuery* Query)
 	}
 }
 
-bool FD3D11DynamicRHI::GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataSize, bool bTimestamp, bool bWait, bool bStallRHIThread)
+bool FD3D11DynamicRHI::GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataSize, bool bTimestamp, bool bWait)
 {
 	// Request the data from the query.
-	HRESULT Result;
-
-	auto SafeGetQueryData = [&]()
-	{
-		FScopedD3D11RHIThreadStaller StallRHIThread(bStallRHIThread);
-		Result = Direct3DDeviceIMContext->GetData(Query, Data, DataSize, 0);
-	};
-	SafeGetQueryData();
+	HRESULT Result = Direct3DDeviceIMContext->GetData(Query, Data, DataSize, 0);
 
 	// Isn't the query finished yet, and can we wait for it?
 	if (Result == S_FALSE && bWait)
@@ -353,7 +346,7 @@ bool FD3D11DynamicRHI::GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataS
 
 		do
 		{
-			SafeGetQueryData();
+			Result = Direct3DDeviceIMContext->GetData(Query, Data, DataSize, 0);
 
 			if (Result == S_OK)
 			{
@@ -392,42 +385,6 @@ bool FD3D11DynamicRHI::GetQueryData(ID3D11Query* Query, void* Data, SIZE_T DataS
 		return false;
 	}
 }
-
-void FD3D11EventQuery::IssueEvent()
-{
-	if (ShouldNotEnqueueRHICommand())
-	{
-		D3DRHI->GetDeviceContext()->End(Query);
-	}
-	else
-	{
-		RunOnRHIThread(
-			[InQuery = Query]()
-		{
-			D3D11RHI_IMMEDIATE_CONTEXT->End(InQuery);
-		});
-	}
-}
-
-void FD3D11EventQuery::WaitForCompletion()
-{
-	BOOL bRenderingIsFinished = false;
-	while(
-		D3DRHI->GetQueryData(Query, &bRenderingIsFinished, sizeof(bRenderingIsFinished), false, true, true) &&
-		!bRenderingIsFinished
-		)
-	{};
-}
-
-FD3D11EventQuery::FD3D11EventQuery(class FD3D11DynamicRHI* InD3DRHI):
-	D3DRHI(InD3DRHI)
-{
-	D3D11_QUERY_DESC QueryDesc;
-	QueryDesc.Query = D3D11_QUERY_EVENT;
-	QueryDesc.MiscFlags = 0;
-	VERIFYD3D11RESULT_EX(D3DRHI->GetDevice()->CreateQuery(&QueryDesc,Query.GetInitReference()), D3DRHI->GetDevice());
-}
-
 
 TOptional<FD3D11DynamicRHI::FTimestampCalibration> FD3D11DynamicRHI::CalibrateTimers()
 {

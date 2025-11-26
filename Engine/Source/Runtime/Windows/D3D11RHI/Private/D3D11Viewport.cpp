@@ -700,6 +700,21 @@ void* FD3D11Viewport::GetNativeBackBufferRT() const
 	return GetBackBuffer()->GetRenderTargetView(0, 0);
 }
 
+void FD3D11Viewport::WaitForFrameEventCompletion()
+{
+	if (FrameSyncEvent.IsValid() && !FrameSyncEvent->IsComplete())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForFrameEventCompletion);
+		FD3D11Sync::PollSyncsUntil(FrameSyncEvent);
+	}
+}
+
+void FD3D11Viewport::IssueFrameEvent()
+{
+	FrameSyncEvent = FGraphEvent::CreateGraphEvent();
+	FD3D11Sync::EnqueueSync(FrameSyncEvent);
+}
+
 /*=============================================================================
  *	The following RHI functions must be called from the main thread.
  *=============================================================================*/

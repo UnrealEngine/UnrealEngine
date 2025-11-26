@@ -13,25 +13,6 @@
 #include "Windows/D3D11ThirdParty.h"
 #include "DXGIUtilities.h"
 
-/** A D3D event query resource. */
-class FD3D11EventQuery
-{
-public:
-
-	/** Initialization constructor. */
-	D3D11RHI_API FD3D11EventQuery(class FD3D11DynamicRHI* InD3DRHI);
-
-	/** Issues an event for the query to poll. */
-	D3D11RHI_API void IssueEvent();
-
-	/** Waits for the event query to finish. */
-	D3D11RHI_API void WaitForCompletion();
-
-private:
-	FD3D11DynamicRHI* D3DRHI;
-	TRefCountPtr<ID3D11Query> Query;
-};
-
 class FD3D11Viewport : public FRHIViewport
 {
 public:
@@ -42,7 +23,6 @@ public:
 
 	};
 
-	FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI) : D3DRHI(InD3DRHI), PresentFailCount(0), ValidState (0), FrameSyncEvent(InD3DRHI) {}
 	D3D11RHI_API FD3D11Viewport(class FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat);
 	D3D11RHI_API ~FD3D11Viewport();
 
@@ -70,15 +50,8 @@ public:
 	FIntPoint GetSizeXY() const { return FIntPoint(SizeX, SizeY); }
 	FD3D11Texture* GetBackBuffer() const { return BackBuffer; }
 
-	virtual void WaitForFrameEventCompletion() override
-	{
-		FrameSyncEvent.WaitForCompletion();
-	}
-
-	virtual void IssueFrameEvent() override
-	{
-		FrameSyncEvent.IssueEvent();
-	}
+	virtual void WaitForFrameEventCompletion() override;
+	virtual void IssueFrameEvent() override;
 
 	IDXGISwapChain* GetSwapChain() const { return SwapChain; }
 
@@ -123,24 +96,26 @@ protected:
 	void ShutdownHDR();
 
 
-	FD3D11DynamicRHI* D3DRHI;
-	uint64 LastFlipTime;
-	uint64 LastFrameComplete;
-	uint64 LastCompleteTime;
-	int32 SyncCounter;
-	bool bSyncedLastFrame;
-	HWND WindowHandle;
-	uint32 MaximumFrameLatency;
+	FD3D11DynamicRHI* const D3DRHI;
+	HWND const WindowHandle;
+
+	EPixelFormat PixelFormat;
 	uint32 SizeX;
 	uint32 SizeY;
-	uint32 BackBufferCount;
-	uint32 PresentFailCount;
-	TAtomic<uint32> ValidState;
-	EPixelFormat PixelFormat;
-	EDisplayColorGamut DisplayColorGamut;
-	EDisplayOutputFormat DisplayOutputFormat;
 	bool bIsFullscreen;
-	bool bAllowTearing;
+
+	uint64 LastFlipTime = 0;
+	uint64 LastFrameComplete = 0;
+	uint64 LastCompleteTime = 0;
+	int32 SyncCounter = 0;
+	bool bSyncedLastFrame = false;
+	uint32 MaximumFrameLatency = 3;
+	uint32 BackBufferCount = 0;
+	uint32 PresentFailCount = 0;
+	TAtomic<uint32> ValidState = 0;
+	EDisplayColorGamut DisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
+	bool bAllowTearing = false;
 
 	static D3D11RHI_API uint32 GSwapChainFlags;
 
@@ -157,7 +132,7 @@ protected:
 	bool						bNeedSwapChain;
 
 	/** An event used to track the GPU's progress. */
-	FD3D11EventQuery FrameSyncEvent;
+	FGraphEventRef FrameSyncEvent;
 
 	FCustomPresentRHIRef CustomPresent;
 

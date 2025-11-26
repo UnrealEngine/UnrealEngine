@@ -283,11 +283,3 @@ inline bool ShouldNotEnqueueRHICommand()
 	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
 	return RHICmdList.Bypass() || (IsRunningRHIInSeparateThread() && IsInRHIThread()) || (!IsRunningRHIInSeparateThread() && IsInRenderingThread());
 }
-
-struct FScopedD3D11RHIThreadStaller : public FScopedRHIThreadStaller
-{
-	FScopedD3D11RHIThreadStaller(bool bDoStall = true)
-		: FScopedRHIThreadStaller(FRHICommandListExecutor::GetImmediateCommandList(), bDoStall && IsInRenderingThread() && GRHICommandList.AreRHITasksActive())
-	{
-	}
-};
