@@ -112,8 +112,13 @@ enum class EISMEditorToolActions
 {
 	NoAction,
 	ClearSelection,
+	ContractLast,
+	ExpandLast,
+	ExpandAll,
 	Delete,
 	Duplicate,
+	DuplicateToNew,
+	ExtractToNew,
 	Replace
 };
 
@@ -141,12 +146,30 @@ public:
 	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 0))
 	void ClearSelection() { PostAction(EISMEditorToolActions::ClearSelection); }
 
-	/** Delete the selected instances */
+	/**
+	 * Take the last selected element and contract the selection to exclude any instances of that static mesh and materials.
+	 */
 	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 1))
+	void ContractLast() { PostAction(EISMEditorToolActions::ContractLast); }
+
+	/**
+	 * Take the last selected element and expand the selection to include any other instances of the same static mesh and materials.
+	 */
+	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 2))
+	void ExpandLast() { PostAction(EISMEditorToolActions::ExpandLast); }
+
+	/**
+	 * Expand the selection to include any other instances of the same static mesh(es) and materials as selected.
+	 */
+	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 3))
+	void ExpandAll() { PostAction(EISMEditorToolActions::ExpandAll); }
+
+	/** Delete the selected instances */
+	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 4))
 	void Delete() { PostAction(EISMEditorToolActions::Delete); }
 
 	/** Duplicate the selected instances */
-	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 2))
+	UFUNCTION(CallInEditor, Category = SelectionEdits, meta = (DisplayPriority = 5))
 	void Duplicate() { PostAction(EISMEditorToolActions::Duplicate); }
 };
 
@@ -163,6 +186,28 @@ public:
 	/** Clear the active instance selection */
 	UFUNCTION(CallInEditor, Category = Replace, meta = (DisplayPriority = 0))
 	void Replace() { PostAction(EISMEditorToolActions::Replace); }
+};
+
+UCLASS(MinimalAPI)
+class UISMEditorToolExtractPropertySet : public UISMEditorToolActionPropertySetBase
+{
+	GENERATED_BODY()
+public:
+	/** Name to use when duplicating or extracting to a new actor. */
+	UPROPERTY(EditAnywhere, Category = Extract)
+	FString ActorName;
+
+	/** When true, the components created when extracting to a new actor are HISM's instead of ISM's. */
+	UPROPERTY(EditAnywhere, Category = Extract)
+	bool bCreateHISMs = false;
+
+	/** Duplicate the selected instances into a new actor. */
+	UFUNCTION(CallInEditor, Category = Extract)
+	void DuplicateToNew() { PostAction(EISMEditorToolActions::DuplicateToNew); }
+
+	/** Duplicate the selected instances into a new actor and delete them from the current actor(s). */
+	UFUNCTION(CallInEditor, Category = Extract)
+	void ExtractToNew() { PostAction(EISMEditorToolActions::ExtractToNew); }
 };
 
 
@@ -232,6 +277,10 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UPreviewGeometry> PreviewGeometry;
 
+private:
+	UPROPERTY()
+	TObjectPtr<UISMEditorToolExtractPropertySet> ExtractActions;
+protected:
 
 	TSharedPtr<UE::Geometry::FMeshSceneAdapter> MeshScene;
 	TArray<UE::Geometry::FAxisAlignedBox3d> AllMeshBoundingBoxes;
@@ -269,7 +318,16 @@ protected:
 	UE_API virtual void OnDeleteSelection();
 	UE_API virtual void OnDuplicateSelection();
 	UE_API virtual void OnReplaceSelection();
+private:
+	void OnContractLastSelection();
+	void OnExpandLastSelection();
+	void OnExpandAllSelection();
+	void OnDuplicateToNew();
+	void OnExtractToNew();
 
+	void DuplicateToNew(bool bDeleteFromCurrent);
+
+protected:
 	UE_API void UpdatePreviewGeometry();
 
 
