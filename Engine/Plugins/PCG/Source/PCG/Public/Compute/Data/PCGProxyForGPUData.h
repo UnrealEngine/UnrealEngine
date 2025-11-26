@@ -49,6 +49,8 @@ public:
 	PCG_API virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const override;
 	//~End UPCGData interface
 
+	PCG_API virtual FIntVector4 GetNumElements() const;
+
 	/** Returns the GPU info. Returns null if the buffer has been discarded. */
 	TSharedPtr<const FPCGProxyForGPUDataCollection> GetInputDataCollectionInfo() const;
 

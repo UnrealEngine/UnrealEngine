@@ -63,6 +63,22 @@ FPCGDataTypeBaseId UPCGProxyForGPUData::GetUnderlyingDataTypeId() const
 	return FPCGDataTypeBaseId{};
 }
 
+FIntVector4 UPCGProxyForGPUData::GetNumElements() const
+{
+	if (TSharedPtr<const FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfo())
+	{
+		if (TSharedPtr<const FPCGDataCollectionDesc> Desc = DataCollectionGPU->GetDescription())
+		{
+			if (Desc->GetDataDescriptions().IsValidIndex(DataIndexInCollection))
+			{
+				return Desc->GetDataDescriptions()[DataIndexInCollection].GetElementCount();
+			}
+		}
+	}
+
+	return FIntVector4::ZeroValue;
+}
+
 TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDataCollectionInfo() const
 {
 	return DataCollectionOnGPU;
