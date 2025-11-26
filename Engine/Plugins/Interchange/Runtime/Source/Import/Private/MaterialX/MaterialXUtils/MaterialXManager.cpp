@@ -287,6 +287,7 @@ FMaterialXManager::FMaterialXManager()
 	, CategoriesToSkip {
 		mx::Category::ACEScgToLinRec709,
 		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::Blur,
 		mx::Category::Checkerboard,
 		mx::Category::ChiangHairAbsorptionFromColor,
 		mx::Category::ChiangHairRoughness,
