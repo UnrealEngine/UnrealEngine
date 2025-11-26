@@ -113,6 +113,9 @@ public:
 	CONSTRAINTS_API FConstraintTickFunction& GetTickFunction(const UWorld* InWorld);
 	CONSTRAINTS_API const FConstraintTickFunction& GetTickFunction(const UWorld* InWorld) const;
 
+	/** Returns the tick function registrered in the world's current level if any (assuming both world and current leve are valid) */
+	FConstraintTickFunction* FindTickFunction(const UWorld* InWorld) const;
+
 	// UObject interface
 	CONSTRAINTS_API virtual void PostLoad() override;
 	CONSTRAINTS_API virtual void PostDuplicate(bool bDuplicateForPIE) override;

@@ -121,6 +121,16 @@ const FConstraintTickFunction& UTickableConstraint::GetTickFunction(const UWorld
 	return *NewFunction.Get();
 }
 
+FConstraintTickFunction* UTickableConstraint::FindTickFunction(const UWorld* InWorld) const
+{
+	if (!ensure(InWorld && InWorld->GetCurrentLevel()))
+	{
+		return nullptr;
+	}
+	const TUniquePtr<FConstraintTickFunction>* Found = ConstraintTicks.Find(InWorld->GetCurrentLevel());
+	return Found && Found->IsValid() ? Found->Get() : nullptr;
+}
+
 void UTickableConstraint::SetActive(const bool bIsActive)
 {
 	Active = bIsActive;
