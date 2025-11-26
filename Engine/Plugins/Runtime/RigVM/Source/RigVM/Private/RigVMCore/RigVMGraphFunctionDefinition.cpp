@@ -23,19 +23,16 @@ TArray<FRigVMPropertyDescription> FRigVMFunctionCompilationPropertyDescription::
 	return Result;
 }
 
-FRigVMExternalVariable FRigVMGraphFunctionArgument::GetExternalVariable() const
+FRigVMGraphFunctionArgument::FRigVMGraphFunctionArgument(const FRigVMExternalVariable& InExternalVariable)
+: Name(InExternalVariable.GetName())
+, DisplayName(InExternalVariable.GetName())
+, CPPType(InExternalVariable.GetExtendedCPPType())
+, CPPTypeObject(const_cast<UObject*>(InExternalVariable.GetCPPTypeObject()))
+, bIsArray(InExternalVariable.IsArray())
+, Direction(ERigVMPinDirection::Input)
+, bIsConst(false)
+, bIsInputVariable(true)
 {
-	FRigVMExternalVariable Variable;
-	Variable.Name = Name;
-	Variable.bIsArray = bIsArray;
-	Variable.TypeName = CPPType;
-
-	if(IsCPPTypeObjectValid())
-	{
-		Variable.TypeObject = CPPTypeObject.Get();
-	}
-
-	return Variable;
 }
 
 bool FRigVMGraphFunctionArgument::IsValid() const
@@ -67,6 +64,40 @@ bool FRigVMGraphFunctionArgument::IsExecuteContext() const
 		}
 	}
 	return false;
+}
+
+void FRigVMGraphFunctionArgument::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
+			
+	Ar << Name;
+	Ar << DisplayName;
+	Ar << CPPType;
+	Ar << CPPTypeObject;
+	Ar << bIsArray;
+	Ar << Direction;
+	Ar << DefaultValue;
+	Ar << bIsConst;
+	Ar << PathToTooltip;
+
+	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::FunctionArgumentCanRepresentInputVariable)
+	{
+		bIsInputVariable = false;
+	}
+	else
+	{
+		Ar << bIsInputVariable;
+	}
+}
+
+FRigVMExternalVariable FRigVMGraphFunctionArgument::ToExternalVariable() const
+{
+	UObject* TypeObject = nullptr;
+	if(IsCPPTypeObjectValid())
+	{
+		TypeObject = CPPTypeObject.Get();
+	}
+	return FRigVMExternalVariable::Make(Name, CPPType.ToString(), TypeObject, true, false);
 }
 
 FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
@@ -428,6 +459,23 @@ FRigVMGraphFunctionHeader FRigVMGraphFunctionHeader::FindGraphFunctionHeader(con
 	return FRigVMGraphFunctionHeader(); 
 }
 
+TArray<FRigVMExternalVariable> FRigVMGraphFunctionHeader::GetExternalVariables() const
+{
+	TArray<FRigVMExternalVariable> Result;
+	Result.Append(ExternalVariables);
+
+	for(const FRigVMGraphFunctionArgument& Argument : Arguments)
+	{
+		if (!Argument.bIsInputVariable)
+		{
+			continue;
+		}
+		FRigVMExternalVariable::MergeExternalVariable(Result, Argument.ToExternalVariable());
+	}
+
+	return Result;
+}
+
 FName FRigVMGraphFunctionHeader::GetFunctionNameFromObjectPath(const FString& InObjectPath, const FName& InOptionalFunctionName)
 {
 	FName FunctionName = InOptionalFunctionName;
@@ -453,6 +501,32 @@ TFunction<IRigVMGraphFunctionHost*(UObject*)> FRigVMGraphFunctionData::GetFuncti
 bool FRigVMGraphFunctionData::IsMutable() const
 {
 	return Header.IsMutable();
+}
+
+bool FRigVMGraphFunctionData::IsPublic() const
+{
+	IRigVMGraphFunctionHost* FunctionHost = nullptr;
+	if (UObject* FunctionHostObj = Header.LibraryPointer.HostObject.TryLoad())
+	{
+		FunctionHost = Cast<IRigVMGraphFunctionHost>(FunctionHostObj);									
+	}
+	else
+	{
+		return false;
+	}
+
+	if (!FunctionHost)
+	{
+		return false;
+	}
+
+	FRigVMGraphFunctionStore* FunctionStore = FunctionHost->GetRigVMGraphFunctionStore();
+	if (!FunctionStore)
+	{
+		return false;
+	}
+
+	return FunctionStore->IsFunctionPublic(Header.LibraryPointer);
 }
 
 FRigVMGraphFunctionData* FRigVMGraphFunctionData::FindFunctionData(const FSoftObjectPath& InHostObjectPath, const FName& InFunctionName, bool* bOutIsPublic, FString* OutErrorMessage)
@@ -797,6 +871,28 @@ bool FRigVMGraphFunctionData::PatchSharedArgumentOperandsIfRequired()
 		// step 6: add copy operations at the end of the byte code
 		CompilationData.ByteCode.AddCopyOp(SourceOperand, TargetOperand);
 	}
+	
+	return true;
+}
+
+bool FRigVMGraphFunctionData::PatchExternalVariablesToArguments()
+{
+	if (Header.ExternalVariables.IsEmpty())
+	{
+		return false;
+	}
+
+	if (!IsPublic())
+	{
+		return false;
+	}
+	
+	for (const FRigVMExternalVariable& ExternalVariable : Header.ExternalVariables)
+	{
+		// convert to external variable
+		Header.Arguments.Emplace(ExternalVariable);
+	}
+	Header.ExternalVariables.Reset();
 	
 	return true;
 }

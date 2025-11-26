@@ -311,14 +311,6 @@ URigVMEdGraphNode* URigVMEdGraphFunctionRefNodeSpawner::SpawnNode(UEdGraph* Pare
 				{
 					continue;
 				}
-
-				for(TPair<FName, FName> MappedVariablePair : ExistingFunctionReferenceNode->GetVariableMap())
-				{
-					if(!MappedVariablePair.Value.IsNone())
-					{
-						Controller->SetRemappedVariable(ModelNode, MappedVariablePair.Key, MappedVariablePair.Value, true);
-					}
-				}
 			}
 
 			Controller->CloseUndoBracket();

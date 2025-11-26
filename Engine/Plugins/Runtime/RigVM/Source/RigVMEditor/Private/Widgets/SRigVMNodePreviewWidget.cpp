@@ -9,6 +9,8 @@ void SRigVMNodePreviewWidget::Construct(const FArguments& InArgs)
 	Environment = InArgs._Environment;
 	check(Environment);
 	Environment->OnChanged().BindSP(this, &SRigVMNodePreviewWidget::UpdateNodeWidget);
+	NodeEnabledAttribute = InArgs._NodeEnabled;
+	PinDragAndDropEnabledAttribute = InArgs._PinDragAndDropEnabled;
 	
 	ChildSlot
 	.Padding(InArgs._Padding);
@@ -30,6 +32,8 @@ void SRigVMNodePreviewWidget::UpdateNodeWidget()
 	{
 		ChildSlot.AttachWidget(SNew(SRigVMGraphNode)
 			.GraphNodeObj(EdGraphNode)
+			.Enabled(NodeEnabledAttribute)
+			.PinDragDropEnabled(PinDragAndDropEnabledAttribute)
 		);
 	}
 }

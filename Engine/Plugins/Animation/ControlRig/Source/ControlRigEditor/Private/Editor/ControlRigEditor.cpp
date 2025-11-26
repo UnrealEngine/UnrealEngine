@@ -1524,7 +1524,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 							const TArray<FRigVMExternalVariable> Variables = InModuleRig->GetPublicVariables();
 							for(const FRigVMExternalVariable& Variable : Variables)
 							{
-								const FString PropertyPath = Variable.Name.ToString();
+								const FString PropertyPath = Variable.GetName().ToString();
 								const FControlRigOverrideValue Value(PropertyPath, InModuleRig.GetObject());
 								RigBlueprint->GetModularRigController()->SetConfigValueInModule(InModuleRig->GetFName(), Value);
 							}
@@ -1629,7 +1629,7 @@ void FControlRigBaseEditor::SetDetailViewForRigModules(const TArray<FName> InMod
 								const TArray<FRigVMExternalVariable> Variables = InModuleRig->GetPublicVariables();
 								for(const FRigVMExternalVariable& Variable : Variables)
 								{
-									if(FProperty* Property = InModuleRig->GetClass()->FindPropertyByName(Variable.Name))
+									if(FProperty* Property = InModuleRig->GetClass()->FindPropertyByName(Variable.GetName()))
 									{
 										PropertyPathsToCheck.Add(FPropertyPath::Create(TWeakFieldPtr<FProperty>(Property)));
 									}

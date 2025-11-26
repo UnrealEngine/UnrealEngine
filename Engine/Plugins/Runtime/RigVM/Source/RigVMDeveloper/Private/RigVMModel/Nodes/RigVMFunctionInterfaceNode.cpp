@@ -97,6 +97,12 @@ bool URigVMFunctionInterfaceNode::IsInterfacePinUsed(const FName& InInterfacePin
 				continue;
 			}
 
+			// we found a variable node that sets the interface pin value
+			if (!VariableNode->IsGetter())
+			{
+				return true;
+			}
+
 			// we found a variable node that's bound to our input pin
 			if (VariableNode->GetValuePin()->IsLinked(true))
 			{

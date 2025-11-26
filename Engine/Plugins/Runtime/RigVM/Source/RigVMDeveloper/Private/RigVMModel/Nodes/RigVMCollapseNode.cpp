@@ -26,6 +26,27 @@ URigVMFunctionLibrary* URigVMCollapseNode::GetLibrary() const
 	return Cast<URigVMFunctionLibrary>(GetOuter());
 }
 
+TArray<FRigVMExternalVariable> URigVMCollapseNode::GetExternalVariables() const
+{
+	TArray<FRigVMExternalVariable> ExternalVariables;
+	if (IsGraphFunctionDefinition())
+	{
+		for (const URigVMPin* Pin : GetPins())
+		{
+			if (Pin->IsDefinedAsInputVariable())
+			{
+				FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, Pin->GetInputVariableDescription().ToExternalVariable());
+			}
+		}
+	}
+	const TArray<FRigVMExternalVariable> SuperExternalVariables = Super::GetExternalVariables();
+	for (const FRigVMExternalVariable& SuperExternalVariable : SuperExternalVariables)
+	{
+		FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, SuperExternalVariable);
+	}
+	return ExternalVariables;
+}
+
 FString URigVMCollapseNode::GetEditorSubGraphName() const
 {
 	return FString::Printf(TEXT("%s_SubGraph"), *GetName());

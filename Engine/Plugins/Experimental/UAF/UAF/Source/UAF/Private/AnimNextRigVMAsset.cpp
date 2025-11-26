@@ -150,7 +150,7 @@ void UAnimNextRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, 
 		{
 			const FPropertyBagPropertyDesc& Desc = Descs[ArgIndex];
 			const int32 ExternalVariableIndex = Function.ArgIndices[ArgIndex];
-			check(VM->GetExternalVariableDefs()[ExternalVariableIndex].Property->GetClass() == Desc.CachedProperty->GetClass());
+			check(VM->GetExternalVariableDefs()[ExternalVariableIndex].GetProperty()->GetClass() == Desc.CachedProperty->GetClass());
 			void* DestPtr = InContext.ExternalVariableRuntimeData[ExternalVariableIndex].Memory;
 			void* SrcPtr = Desc.CachedProperty->ContainerPtrToValuePtr<void>(ContainerPtr);
 			Desc.CachedProperty->CopyCompleteValue(DestPtr, SrcPtr);

@@ -54,7 +54,7 @@ FRigVMExternalVariable FRigVMUnitNodeCreatedContext::FindVariable(FName InVariab
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.Name == InVariableName)
+		if (ExternalVariable.GetName() == InVariableName)
 		{
 			return ExternalVariable;
 		}
@@ -67,9 +67,9 @@ FName FRigVMUnitNodeCreatedContext::FindFirstVariableOfType(FName InCPPTypeName)
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.TypeName == InCPPTypeName)
+		if (ExternalVariable.GetExtendedCPPType() == InCPPTypeName)
 		{
-			return ExternalVariable.Name;
+			return ExternalVariable.GetName();
 		}
 	}
 	return NAME_None;
@@ -80,9 +80,9 @@ FName FRigVMUnitNodeCreatedContext::FindFirstVariableOfType(UObject* InCPPTypeOb
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (FRigVMExternalVariable ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.TypeObject == InCPPTypeObject)
+		if (ExternalVariable.GetCPPTypeObject() == InCPPTypeObject)
 		{
-			return ExternalVariable.Name;
+			return ExternalVariable.GetName();
 		}
 	}
 	return NAME_None;

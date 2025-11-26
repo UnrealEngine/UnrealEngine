@@ -1098,7 +1098,7 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 		for (const FRigVMExternalVariable& Variable : Variables)
 		{
 			FText ErrorMessage;
-			const FString VariableName = Variable.Name.ToString();
+			const FString VariableName = Variable.GetName().ToString();
 			if (CanBindModuleVariable(InModuleName, InVariableName, VariableName, ErrorMessage))
 			{
 				PossibleBindings.Add(VariableName);
@@ -1122,7 +1122,7 @@ TArray<FString> UModularRigController::GetPossibleBindings(const FName& InModule
 			   for (const FRigVMExternalVariable& Variable : Variables)
 			   {
 				   FText ErrorMessage;
-				   const FRigHierarchyModulePath SourceVariablePath(CurModuleName, Variable.Name);
+				   const FRigHierarchyModulePath SourceVariablePath(CurModuleName, Variable.GetName());
 				   if (CanBindModuleVariable(InModuleName, InVariableName, SourceVariablePath, ErrorMessage))
 				   {
 					   PossibleBindings.Add(SourceVariablePath);

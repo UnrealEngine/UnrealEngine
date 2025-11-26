@@ -180,7 +180,7 @@ void FControlRigIOMapping::SetIOMapping(bool bInput, const FName& SourceProperty
 			TMap<FName, FName>& MappingData = (bInput) ? InputMapping : OutputMapping;
 
 			// if it's valid as of now, we add it
-			bool bIsReadOnly = CDO->GetPublicVariableByName(SourceProperty).bIsReadOnly;
+			bool bIsReadOnly = CDO->GetPublicVariableByName(SourceProperty).IsReadOnly();
 			if (!bInput || !bIsReadOnly)
 			{
 				if (TargetCurve == NAME_None)
@@ -229,7 +229,7 @@ bool FControlRigIOMapping::IsAvailableToMapToCurve(const FName& PropertyName, bo
 	const FRigVMExternalVariable* Variable = (bInput) ? InputVariables.Find(PropertyName) : OutputVariables.Find(PropertyName);
 	if (Variable)
 	{
-		return Variable->TypeName == TEXT("float");
+		return Variable->GetExtendedCPPType() == TEXT("float");
 	}
 
 	if (const FControlsInfo* ControlInfo = FindControlElement(PropertyName))
@@ -361,13 +361,13 @@ void FControlRigIOMapping::GetVariables(const UClass* TargetClass, bool bInput, 
 				const TArray<FRigVMExternalVariable>& PublicVariables = ControlRig->GetPublicVariables();
 				for (const FRigVMExternalVariable& PublicVariable : PublicVariables)
 				{
-					if (!bInput || !PublicVariable.bIsReadOnly)
+					if (!bInput || !PublicVariable.IsReadOnly())
 					{
-						if (bIgnoreVariablesWithNoMemory && PublicVariable.Memory == nullptr)
+						if (bIgnoreVariablesWithNoMemory && PublicVariable.GetMemory() == nullptr)
 						{
 							continue;
 						}
-						OutVariables.Add(PublicVariable.Name, PublicVariable);
+						OutVariables.Add(PublicVariable.GetName(), PublicVariable);
 					}
 				}
 			}

@@ -566,8 +566,8 @@ uint32 URigVM::ComputeVMHash() const
 
 	for(const FRigVMExternalVariableDef& ExternalVariable : ExternalVariables)
 	{
-		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.Name.ToString()));
-		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.TypeName.ToString()));
+		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.GetName().ToString()));
+		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.GetExtendedCPPType().ToString()));
 	}
 
 	Hash = HashCombine(Hash, LiteralMemoryStorage.GetMemoryHash());
@@ -2450,7 +2450,7 @@ FRigVMExternalVariableDef URigVM::GetExternalVariableDefByName(const FName& InEx
 {
 	for (const FRigVMExternalVariableDef& ExternalVariable : ExternalVariables)
 	{
-		if (ExternalVariable.Name == InExternalVariableName)
+		if (ExternalVariable.GetName() == InExternalVariableName)
 		{
 			return ExternalVariable;
 		}
@@ -2464,7 +2464,7 @@ FRigVMExternalVariable URigVM::GetExternalVariableByName(const FRigVMExtendedExe
 	for (int i=0; i<NumExternalVariables; ++i)
 	{
 		const FRigVMExternalVariableDef& ExternalVariableDef = ExternalVariables[i];
-		if (ExternalVariableDef.Name == InExternalVariableName)
+		if (ExternalVariableDef.GetName() == InExternalVariableName)
 		{
 			const FRigVMExternalVariableRuntimeData& ExternalVariableData = Context.ExternalVariableRuntimeData[i];
 			return FRigVMExternalVariable(ExternalVariableDef, ExternalVariableData.Memory);;
@@ -2624,7 +2624,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve external variable '%d'."), *GetPathName(), Operand.GetRegisterIndex());
 							return ResetLocalizedRegistry();
 						}
-						Property = ExternalVariables[Operand.GetRegisterIndex()].Property;
+						Property = ExternalVariables[Operand.GetRegisterIndex()].GetProperty();
 					}
 					break;
 				}
@@ -3092,7 +3092,7 @@ FString URigVM::GetOperandLabel(FRigVMExtendedExecuteContext& Context, const FRi
 	if (InOperand.GetMemoryType() == ERigVMMemoryType::External)
 	{
 		const FRigVMExternalVariableDef& ExternalVariable = ExternalVariables[InOperand.GetRegisterIndex()];
-		RegisterName = FString::Printf(TEXT("Variable::%s"), *ExternalVariable.Name.ToString());
+		RegisterName = FString::Printf(TEXT("Variable::%s"), *ExternalVariable.GetName().ToString());
 		if (InOperand.GetRegisterOffset() != INDEX_NONE)
 		{
 			if(ensure(ExternalPropertyPaths.IsValidIndex(InOperand.GetRegisterOffset())))
@@ -3183,7 +3183,7 @@ void URigVM::PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, 
 		check(ExternalVariable.IsValid());
 
 		// External variables store the ExternalVariableIndex as the memory offset, as it is needed to generate the final memory address
-		PreCachedMemoryHandles[InHandleIndex] = { (uint8*)((PTRINT)ExternalVariableIndex), ExternalVariable.Property, PropertyPath };
+		PreCachedMemoryHandles[InHandleIndex] = { (uint8*)((PTRINT)ExternalVariableIndex), ExternalVariable.GetProperty(), PropertyPath };
 		PreCachedMemoryHandlesMemoryType[InHandleIndex] = ERigVMMemoryType::External;
 		return;
 	}
@@ -3325,7 +3325,7 @@ void URigVM::CopyOperandForDebuggingImpl(FRigVMExtendedExecuteContext& Context, 
 		{
 			const int32 ExternalVariableIndex = InArg.GetRegisterIndex();
 			FRigVMExternalVariableDef& ExternalVariable = ExternalVariables[ExternalVariableIndex];
-			const FProperty* SourceProperty = ExternalVariable.Property;
+			const FProperty* SourceProperty = ExternalVariable.GetProperty();
 			FRigVMExternalVariableRuntimeData& ExternalVariableRuntimeData = Context.ExternalVariableRuntimeData[ExternalVariableIndex];
 			const uint8* SourcePtr = ExternalVariableRuntimeData.Memory;
 			FRigVMMemoryStorageStruct::CopyProperty(TargetProperty, TargetPtr, SourceProperty, SourcePtr);
@@ -3363,10 +3363,10 @@ void URigVM::RefreshExternalPropertyPaths()
 		const int32 PropertyIndex = ExternalPropertyPathDescriptions[PropertyPathIndex].PropertyIndex;
 		if(ExternalVariables.IsValidIndex(PropertyIndex))
 		{
-			check(ExternalVariables[PropertyIndex].Property);
+			check(ExternalVariables[PropertyIndex].GetProperty());
 			
 			ExternalPropertyPaths[PropertyPathIndex] = FRigVMPropertyPath(
-				ExternalVariables[PropertyIndex].Property,
+				ExternalVariables[PropertyIndex].GetProperty(),
 				ExternalPropertyPathDescriptions[PropertyPathIndex].SegmentPath);
 		}
 	}

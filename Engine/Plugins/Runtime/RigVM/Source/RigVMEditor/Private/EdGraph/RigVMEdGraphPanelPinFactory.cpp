@@ -88,7 +88,8 @@ TSharedPtr<SGraphPin> FRigVMEdGraphPanelPinFactory::CreatePin_Internal(UEdGraphP
 			URigVMPin* ModelPin = RigNode->GetModelPinFromPinPath(InPin->GetName());
 			if (ModelPin)
 			{
-				if (ModelPin->IsBoundToVariable())
+				if ((ModelPin->GetDirection() == ERigVMPinDirection::Input || ModelPin->GetDirection() == ERigVMPinDirection::Visible) && 
+					(ModelPin->IsBoundToVariable() || ModelPin->IsDefinedAsInputVariable()))
 				{
 					if (FRigVMEditorAssetInterfacePtr Blueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(RigGraph))
 					{

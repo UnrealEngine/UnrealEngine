@@ -397,11 +397,12 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToVariable::PerformAction(UEdGrap
 			}
 		}
 
-		FRigVMExternalVariable ExternalVariable;
-		ExternalVariable.Name = FromPin->GetFName();
-		ExternalVariable.bIsArray = ModelPin->IsArray();
-		ExternalVariable.TypeName = ModelPin->IsArray() ? *ModelPin->GetArrayElementCppType() : *ModelPin->GetCPPType();
-		ExternalVariable.TypeObject = ModelPin->GetCPPTypeObject();
+		FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(
+			FromPin->GetFName(),
+			ModelPin->GetCPPType(),
+			ModelPin->GetCPPTypeObject(),
+			false,
+			false);
 		
 		VariableName = Blueprint->AddHostMemberVariableFromExternal(
 			ExternalVariable,
@@ -1851,17 +1852,13 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 						if (URigVMController* Controller = RigBlueprint->GetController(Model))
 						{
 							FName SourcePinName = InSourcePinName; 
-							FString TypeName = ExternalVar.TypeName.ToString();
-							if (ExternalVar.bIsArray)
-							{
-								TypeName = RigVMTypeUtils::ArrayTypeFromBaseType(*TypeName);
-							}
+							FString TypeName = ExternalVar.GetExtendedCPPType().ToString();
 							FName TypeObjectPathName = NAME_None;
-							if (ExternalVar.TypeObject)
+							if (ExternalVar.GetCPPTypeObject())
 							{
-								TypeObjectPathName = *ExternalVar.TypeObject->GetPathName();
+								TypeObjectPathName = *ExternalVar.GetCPPTypeObject()->GetPathName();
 
-								if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(ExternalVar.TypeObject))
+								if(const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(ExternalVar.GetCPPTypeObject()))
 								{
 									if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 									{
@@ -1872,6 +1869,7 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 							}
 
 							FString DefaultValue;
+							bool bIsDefinedAsInputVariable = false;
 							if (PinBeingDropped)
 							{
 								if (const URigVMEdGraphNode* SourceNode = Cast<URigVMEdGraphNode>(PinBeingDropped->GetOwningNode()))
@@ -1879,6 +1877,7 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 									if (const URigVMPin* SourcePin = SourceNode->GetModelPinFromPinPath(PinBeingDropped->GetName()))
 									{
 										DefaultValue = SourcePin->GetDefaultValue();
+										bIsDefinedAsInputVariable = SourcePin->IsDefinedAsInputVariable();
 									}
 								}
 							}
@@ -1896,6 +1895,7 @@ UEdGraphPin* URigVMEdGraphSchema::DropPinOnNode(UEdGraphNode* InTargetNode, cons
 							if (!ExposedPinName.IsNone())
 							{
 								NewPinName = ExposedPinName.ToString();
+								Controller->MarkExposedPinAsInputVariable(ExposedPinName, bIsDefinedAsInputVariable);
 							}
 						}
 					}
@@ -2260,12 +2260,12 @@ bool URigVMEdGraphSchema::RequestVariableDropOnPin(UEdGraph* InGraph, const FRig
 					const FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
 					if (KeyState.IsAltDown())
 					{
-						return Graph->GetController()->BindPinToVariable(ModelPin->GetPinPath(), InVariableToDrop.Name.ToString(), true, true);
+						return Graph->GetController()->BindPinToVariable(ModelPin->GetPinPath(), InVariableToDrop.GetName().ToString(), true, true);
 					}
 					else
 					{
 						Graph->GetController()->OpenUndoBracket(TEXT("Bind Variable to Pin"));
-						if (const URigVMVariableNode* VariableNode = Graph->GetController()->AddVariableNode(InVariableToDrop.Name, InVariableToDrop.TypeName.ToString(), InVariableToDrop.TypeObject, true, FString(), InDropPosition + FVector2D(0.f, -34.f)))
+						if (const URigVMVariableNode* VariableNode = Graph->GetController()->AddVariableNode(InVariableToDrop.GetName(), InVariableToDrop.GetExtendedCPPType().ToString(), const_cast<UObject*>(InVariableToDrop.GetCPPTypeObject()), true, FString(), InDropPosition + FVector2D(0.f, -34.f)))
 						{
 							Graph->GetController()->AddLink(VariableNode->FindPin(TEXT("Value"))->GetPinPath(), ModelPin->GetPinPath(), true);
 						}

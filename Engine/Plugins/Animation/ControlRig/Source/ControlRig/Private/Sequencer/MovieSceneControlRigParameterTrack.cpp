@@ -1041,12 +1041,12 @@ void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides(UCont
 		FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			uint8* TargetAddress = Variable.Property->ContainerPtrToValuePtr<uint8>(InControlRig);
+			uint8* TargetAddress = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(InControlRig);
 			const uint8* SourceAddress = ControlRigSettingsOverrides.GetValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
 			FRigVMMemoryStorageStruct::CopyProperty(
 				PropertyDesc.CachedProperty,
 				TargetAddress,
-				Variable.Property,
+				Variable.GetProperty(),
 				SourceAddress
 				);
 		}

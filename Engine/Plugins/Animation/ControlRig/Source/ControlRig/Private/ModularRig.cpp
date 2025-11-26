@@ -1090,13 +1090,13 @@ bool UModularRig::SetModuleVariableBindings(const FName& InModuleName, const TMa
 				SourceVariable = SourceModule->GetRig()->GetPublicVariableByName(*SourceVariableName);
 			}
 
-			if(SourceVariable.Property == nullptr)
+			if(SourceVariable.GetProperty() == nullptr)
 			{
 				// todo: report error
 				return false;
 			}
 			
-			SourceVariable.Name = *Pair.Value; // Adapt the name of the variable to contain the full path
+			SourceVariable.SetName(*Pair.Value); // Adapt the name of the variable to contain the full path
 			Module->VariableBindings.Add(Pair.Key, SourceVariable);
 		}
 		return true;
@@ -1110,12 +1110,12 @@ void UModularRig::UpdateModuleVariables(const FRigModuleInstance* InModule)
 	{
 		for (const TPair<FName, FRigVMExternalVariable>& Pair : InModule->VariableBindings)
 		{
-			const FRigVMExternalVariable TargetVariable = ModuleRig->GetPublicVariableByName(Pair.Key);
-			if(ensure(TargetVariable.Property))
+			FRigVMExternalVariable TargetVariable = ModuleRig->GetPublicVariableByName(Pair.Key);
+			if(ensure(TargetVariable.GetProperty()))
 			{
-				if (RigVMTypeUtils::AreCompatible(Pair.Value.Property, TargetVariable.Property))
+				if (RigVMTypeUtils::AreCompatible(Pair.Value.GetProperty(), TargetVariable.GetProperty()))
 				{
-					Pair.Value.Property->CopyCompleteValue(TargetVariable.Memory, Pair.Value.Memory);
+					Pair.Value.GetProperty()->CopyCompleteValue(TargetVariable.GetMemory(), Pair.Value.GetMemory());
 				}
 			}
 		}

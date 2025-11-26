@@ -50,16 +50,12 @@
 
 FEdGraphPinType FRigVMOldPublicFunctionArg::GetPinType() const
 {
-	FRigVMExternalVariable Variable;
-	Variable.Name = Name;
-	Variable.bIsArray = bIsArray;
-	Variable.TypeName = CPPType;
-	
+	UObject* CPPTypeObject = nullptr;
 	if(CPPTypeObjectPath.IsValid())
 	{
-		Variable.TypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(CPPTypeObjectPath.ToString());
+		CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath(CPPTypeObjectPath.ToString());
 	}
-
+	FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(Name, CPPType.ToString(), CPPTypeObject, false, false);
 	return RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 }
 
@@ -1032,67 +1028,14 @@ bool URigVMBlueprint::ChangeMemberVariableType(const FName& InName, const FStrin
 		return false;
 	}
 
-	FRigVMExternalVariable Variable;
-	Variable.Name = InName;
-	Variable.bIsPublic = bIsPublic;
-	Variable.bIsReadOnly = bIsReadOnly;
-
-	FString CPPType = InCPPType;
-	if (CPPType.StartsWith(TEXT("TMap<")))
+	FString BaseCPPType = InCPPType;
+	if (RigVMTypeUtils::IsArrayType(BaseCPPType))
 	{
-		UE_LOG(LogRigVMDeveloper, Warning, TEXT("TMap Variables are not supported."));
-		return false;
+		BaseCPPType = RigVMTypeUtils::BaseTypeFromArrayType(BaseCPPType);
 	}
 
-	Variable.bIsArray = RigVMTypeUtils::IsArrayType(CPPType);
-	if (Variable.bIsArray)
-	{
-		CPPType = RigVMTypeUtils::BaseTypeFromArrayType(CPPType);
-	}
-
-	if (CPPType == TEXT("bool"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(bool);
-	}
-	else if (CPPType == TEXT("float"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(float);
-	}
-	else if (CPPType == TEXT("double"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(double);
-	}
-	else if (CPPType == TEXT("int32"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(int32);
-	}
-	else if (CPPType == TEXT("FString"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(FString);
-	}
-	else if (CPPType == TEXT("FName"))
-	{
-		Variable.TypeName = *CPPType;
-		Variable.Size = sizeof(FName);
-	}
-	else if(UScriptStruct* ScriptStruct = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(CPPType))
-	{
-		Variable.TypeName = *RigVMTypeUtils::GetUniqueStructTypeName(ScriptStruct);
-		Variable.TypeObject = ScriptStruct;
-		Variable.Size = ScriptStruct->GetStructureSize();
-	}
-	else if (UEnum* Enum= RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UEnum>(CPPType))
-	{
-		Variable.TypeName = *RigVMTypeUtils::CPPTypeFromEnum(Enum);
-		Variable.TypeObject = Enum;
-		Variable.Size = static_cast<int32>(Enum->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal));
-	}
-
+	UObject* CPPTypeObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UScriptStruct>(BaseCPPType);
+	const FRigVMExternalVariable Variable = FRigVMExternalVariable::Make(InName, InCPPType, CPPTypeObject, bIsPublic, bIsReadOnly);
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(Variable);
 	if (!PinType.PinCategory.IsValid())
 	{
@@ -1196,8 +1139,8 @@ FName URigVMBlueprint::AddHostMemberVariableFromExternal(FRigVMExternalVariable 
 	Modify();
 
 	TSharedPtr<FKismetNameValidator> NameValidator = MakeShareable(new FKismetNameValidator(this, NAME_None, nullptr));
-	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.Name.ToString());
-	int32 VariableIndex = AddHostMemberVariable(this, VarName, PinType, InVariableToCreate.bIsPublic, InVariableToCreate.bIsReadOnly, InDefaultValue);
+	FName VarName = FindHostMemberVariableUniqueName(NameValidator, InVariableToCreate.GetName().ToString());
+	int32 VariableIndex = AddHostMemberVariable(this, VarName, PinType, InVariableToCreate.IsPublic(), InVariableToCreate.IsReadOnly(), InDefaultValue);
 	if (VariableIndex != INDEX_NONE)
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(this);

@@ -289,7 +289,7 @@ bool FControlRigTraitSharedDataCustomization::IsVariableProperty(FControlRigTrai
 
 			const FRigVMExternalVariable* PublicVar = PublicVariables.FindByPredicate([&PropertyName](const FRigVMExternalVariable& In)
 				{
-					return In.Name == PropertyName;
+					return In.GetName() == PropertyName;
 				});
 
 			return PublicVar != nullptr;
@@ -331,7 +331,7 @@ void FControlRigTraitSharedDataCustomization::OnObjectsReinstanced(const TMap<UO
 									const FName& PropertyName = PinProperty.PropertyName;
 									const FRigVMExternalVariable* PublicVar = PublicVariables.FindByPredicate([&PropertyName](const FRigVMExternalVariable& In)
 										{
-											return In.Name == PropertyName;
+											return In.GetName() == PropertyName;
 										});
 							
 									if (PublicVar != nullptr) // found a public var with the same name of the exposed pin
@@ -346,7 +346,7 @@ void FControlRigTraitSharedDataCustomization::OnObjectsReinstanced(const TMap<UO
 												}))
 											{
 												const URigVMPin* Pin = (*PinPtr);
-												if (Pin->GetCPPType() != PublicVar->TypeName)
+												if (Pin->GetCPPType() != PublicVar->GetExtendedCPPType())
 												{
 													bRequiresPinRefresh = true;
 													break;

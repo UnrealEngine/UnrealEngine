@@ -294,7 +294,7 @@ bool URigVMSchema::SupportsExternalVariable_NoLock(URigVMController* InControlle
 
 	if(InExternalVariable)
 	{
-		TRigVMTypeIndex Type = InRegistry->GetTypeIndex_NoLock(InExternalVariable->GetExtendedCPPType(), InExternalVariable->TypeObject);
+		TRigVMTypeIndex Type = InRegistry->GetTypeIndex_NoLock(InExternalVariable->GetExtendedCPPType(), const_cast<UObject*>(InExternalVariable->GetCPPTypeObject()));
 		if(Type == INDEX_NONE)
 		{
 			return false;
@@ -460,7 +460,7 @@ bool URigVMSchema::CanAddNode(URigVMController* InController, const URigVMNode* 
 				TArray<FRigVMExternalVariable> AllVariables = InController->GetAllVariables(true);
 				for(const FRigVMExternalVariable& Variable : AllVariables)
 				{
-					if(Variable.Name.IsEqual(VarName, ENameCase::CaseSensitive))
+					if(Variable.GetName().IsEqual(VarName, ENameCase::CaseSensitive))
 					{
 						return true;
 					}
@@ -745,6 +745,10 @@ bool URigVMSchema::CanUnfoldPin(URigVMController* InController, const URigVMPin*
 {
 	RIGVMSCHEMA_DEFAULT_FUNCTION_BODY
 
+	if (InPinToUnfold->ShouldHideSubPins())
+	{
+		return false;
+	}
 	if (InPinToUnfold->IsStruct())
 	{
 		return ShouldUnfoldStruct(InController, InPinToUnfold->GetScriptStruct());

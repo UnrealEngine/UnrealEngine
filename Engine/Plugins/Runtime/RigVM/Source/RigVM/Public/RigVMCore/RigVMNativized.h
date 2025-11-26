@@ -198,11 +198,11 @@ protected:
 	{
 		for(const FRigVMExternalVariable& ExternalVariable : GetExternalVariables(Context))
 		{
-			if(ExternalVariable.Name == InExternalVariableName && ExternalVariable.GetExtendedCPPType() == InExpectedType)
+			if(ExternalVariable.GetName() == InExternalVariableName && ExternalVariable.GetExtendedCPPType() == InExpectedType)
 			{
 				if(ExternalVariable.IsValid(false))
 				{
-					return *(T*)ExternalVariable.Memory;
+					return *(T*)ExternalVariable.GetMemory();
 				}
 			}
 		}

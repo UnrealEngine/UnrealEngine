@@ -73,11 +73,11 @@ void URigVMRuntimeAsset::GenerateRequiredPluginsData(FRigVMExtendedExecuteContex
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		if (!ExternalVariable.TypeObject)
+		if (!ExternalVariable.GetCPPTypeObject())
 		{
 			continue;
 		}
-		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.TypeObject, AllPluginPrefixes);
+		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject(), AllPluginPrefixes);
 		if (!PluginName.IsEmpty())
 		{
 			RequiredPlugins.AddUnique(PluginName);
@@ -121,10 +121,10 @@ TArray<FRigVMExternalVariable> URigVMRuntimeAsset::GetExternalVariables()
 
 	for (FRigVMExternalVariable& Variable : ExternalVariables)
 	{
-		if (const FProperty* Property = FindGeneratedPropertyByName(Variable.Name))
+		if (const FProperty* Property = FindGeneratedPropertyByName(Variable.GetName()))
 		{
-			Variable.Property = Property;
-			Variable.Memory = Variables.GetDataByName<uint8>(Property->GetFName());
+			Variable.SetProperty(Property);
+			Variable.SetMemory(Variables.GetDataByName<uint8>(Property->GetFName()));
 		}
 	}
 	return ExternalVariables;
@@ -387,16 +387,16 @@ bool URigVMRuntimeAsset::SetVariablePublic(const FName& InName, const bool bIsPu
 
 FName URigVMRuntimeAsset::AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue)
 {
-	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.Name);
+	FRigVMAssetVariablesChangeScope VariablesChangeScope(this, InVariableToCreate.GetName());
 	Modify();
 	
 	FString CPPType;
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromExternalVariable(InVariableToCreate, CPPType, &CPPTypeObject);
 
-	FRigVMPropertyDescription Description(InVariableToCreate.Name, CPPType, CPPTypeObject, InDefaultValue, true);
+	FRigVMPropertyDescription Description(InVariableToCreate.GetName(), CPPType, CPPTypeObject, InDefaultValue, true);
 	Description.PropertyFlags = CPF_Edit | CPF_BlueprintVisible | CPF_DisableEditOnInstance | CPF_Interp;
-	if (InVariableToCreate.bIsPublic)
+	if (InVariableToCreate.IsPublic())
 	{
 		Description.PropertyFlags &= ~CPF_DisableEditOnInstance;
 	}

@@ -41,7 +41,7 @@ bool URigVMVariableNode::IsGetter() const
 
 bool URigVMVariableNode::IsExternalVariable() const
 {
-	return !IsLocalVariable() && !IsInputArgument();
+	return !IsLocalVariable() && !IsInputArgument() && !IsInputVariable();
 }
 
 bool URigVMVariableNode::IsLocalVariable() const
@@ -70,12 +70,26 @@ bool URigVMVariableNode::IsInputArgument() const
 	{
 		if (URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode())
 		{
-			for (const URigVMPin* Pin : EntryNode->GetPins())
+			if (const URigVMPin* Pin = EntryNode->FindRootPinByName(CurrentVariableName))
 			{
-				if(Pin->GetFName() == CurrentVariableName)
-				{
-					return true;
-				}
+				return !Pin->IsDefinedAsInputVariable();
+			}
+		}
+	}
+	return false;
+}
+
+bool URigVMVariableNode::IsInputVariable() const
+{
+	const FName CurrentVariableName = GetVariableName();
+	
+	if(URigVMGraph* Graph = GetGraph())
+	{
+		if (URigVMFunctionEntryNode* EntryNode = Graph->GetEntryNode())
+		{
+			if (const URigVMPin* Pin = EntryNode->FindRootPinByName(CurrentVariableName))
+			{
+				return Pin->IsDefinedAsInputVariable();
 			}
 		}
 	}
@@ -157,6 +171,10 @@ FString URigVMVariableNode::GetNodeSubTitle() const
 	else if (IsInputArgument())
 	{
 		SubTitle = TEXT("Input parameter");
+	}
+	else if (IsInputVariable())
+	{
+		SubTitle = TEXT("Input Variable");
 	}
 
 	return SubTitle;

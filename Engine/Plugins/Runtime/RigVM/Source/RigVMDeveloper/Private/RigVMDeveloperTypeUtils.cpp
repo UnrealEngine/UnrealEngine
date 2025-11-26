@@ -91,49 +91,49 @@ FEdGraphPinType RigVMTypeUtils::PinTypeFromExternalVariable(const FRigVMExternal
 	PinType.ResetToDefaults();
 	PinType.PinCategory = NAME_None;
 
-	if (InExternalVariable.TypeName == BoolTypeName)
+	if (InExternalVariable.GetBaseCPPType() == BoolTypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
 	}
-	else if (InExternalVariable.TypeName == Int32TypeName)
+	else if (InExternalVariable.GetBaseCPPType() == Int32TypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
 	}
-	else if (InExternalVariable.TypeName == FloatTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FloatTypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Float;
 	}
-	else if (InExternalVariable.TypeName == DoubleTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == DoubleTypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
 		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
 	}
-	else if (InExternalVariable.TypeName == FNameTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FNameTypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
 	}
-	else if (InExternalVariable.TypeName == FStringTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FStringTypeName)
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
 	}
-	else if (Cast<UScriptStruct>(InExternalVariable.TypeObject))
+	else if (Cast<UScriptStruct>(InExternalVariable.GetCPPTypeObject()))
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = InExternalVariable.TypeObject;
+		PinType.PinSubCategoryObject = const_cast<UObject*>(InExternalVariable.GetCPPTypeObject());
 	}
-	else if (Cast<UEnum>(InExternalVariable.TypeObject))
+	else if (Cast<UEnum>(InExternalVariable.GetCPPTypeObject()))
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
-		PinType.PinSubCategoryObject = InExternalVariable.TypeObject;
+		PinType.PinSubCategoryObject = const_cast<UObject*>(InExternalVariable.GetCPPTypeObject());
 	}
-	else if (Cast<UClass>(InExternalVariable.TypeObject))
+	else if (Cast<UClass>(InExternalVariable.GetCPPTypeObject()))
 	{
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-		PinType.PinSubCategoryObject = InExternalVariable.TypeObject;
+		PinType.PinSubCategoryObject = const_cast<UObject*>(InExternalVariable.GetCPPTypeObject());
 	}
 
-	if (InExternalVariable.bIsArray)
+	if (InExternalVariable.IsArray())
 	{
 		PinType.ContainerType = EPinContainerType::Array;
 	}

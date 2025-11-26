@@ -327,7 +327,7 @@ int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::UAF::FT
 
 					const FRigVMExternalVariable* Variable = PublicVariables.FindByPredicate([&LatentPropertyName](const FRigVMExternalVariable& In)
 						{
-							return In.Name == LatentPropertyName;
+							return In.GetName() == LatentPropertyName;
 						});
 
 					if (Variable != nullptr)
@@ -346,7 +346,7 @@ int32 FControlRigTrait::FInstanceData::GetExposedVariablesData(const UE::UAF::FT
 							if (LatentPropertyHandle.IsOffsetValid())
 							{
 								const uint8* LatentPropertyMemory = const_cast<uint8*>(Binding.GetLatentProperty<uint8>(LatentPropertyHandle));
-								OutMappings.AddVariable(Variable->Name, Variable->Memory, Variable->Property, LatentPropertyMemory);
+								OutMappings.AddVariable(Variable->GetName(), const_cast<uint8*>(Variable->GetMemory()), Variable->GetProperty(), LatentPropertyMemory);
 							}
 						}
 					}
@@ -483,7 +483,7 @@ void FControlRigTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitShar
 
 					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						if (!ControlRigSharedData.ExposedPropertyVariableNames.Contains(Variable.Name))	// Only process exposed public variables
+						if (!ControlRigSharedData.ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
 						{
 							continue;
 						}
@@ -495,7 +495,7 @@ void FControlRigTrait::SerializeTraitSharedData(FArchive& Ar, FAnimNextTraitShar
 							check(PropertyAlignment < MAX_uint16);
 							check(PropertySize < MAX_uint16);
 
-							ControlRigSharedData.LatentProperties.Add(Variable.Name);
+							ControlRigSharedData.LatentProperties.Add(Variable.GetName());
 							ControlRigSharedData.LatentPropertyMemoryLayouts.Add((PropertySize << 16) | PropertyAlignment);
 						}
 					}
@@ -729,28 +729,28 @@ void FControlRigTrait::GetProgrammaticPins(FAnimNextTraitSharedData* InSharedDat
 
 					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.Name))	// Only process exposed public variables
+						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
 						{
 							continue;
 						}
 
-						if (Variable.Memory == nullptr) // if we make a variable public but don't recompile, we have to skip, as it comes without memory
+						if (Variable.GetMemory() == nullptr) // if we make a variable public but don't recompile, we have to skip, as it comes without memory
 						{
 							continue;
 						}
 
-						if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.Name.ToString()))
+						if (const URigVMPin* SubPin = InTraitPin->FindSubPin(Variable.GetName().ToString()))
 						{
 							const FString PinDefaultValue = SubPin->GetDefaultValue();
-							FRigVMMemoryStorageStruct StorageDefaultValue(ERigVMMemoryType::External, {FRigVMPropertyDescription(Variable.Property, PinDefaultValue, Variable.Name)});
+							FRigVMMemoryStorageStruct StorageDefaultValue(ERigVMMemoryType::External, {FRigVMPropertyDescription(Variable.GetProperty(), PinDefaultValue, Variable.GetName())});
 
-							const uint8* DefaultMemory = StorageDefaultValue.GetDataByName<const uint8>(Variable.Name);
+							const uint8* DefaultMemory = StorageDefaultValue.GetDataByName<const uint8>(Variable.GetName());
 							
-							OutPinArray.AddPin(const_cast<FProperty*>(Variable.Property), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, DefaultMemory, true);
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, DefaultMemory, true);
 						}
 						else
 						{
-							OutPinArray.AddPin(const_cast<FProperty*>(Variable.Property), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.Memory, true);
+							OutPinArray.AddPin(const_cast<FProperty*>(Variable.GetProperty()), InController, ERigVMPinDirection::Input, InParentPinIndex, ERigVMPinDefaultValueType::AutoDetect, Variable.GetMemory(), true);
 						}
 					}
 				}
@@ -832,12 +832,12 @@ uint32 FControlRigTrait::GetLatentPropertyHandles(
 
 					for (const FRigVMExternalVariable& Variable : PublicVariables)
 					{
-						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.Name))	// Only process exposed public variables
+						if (!SharedData->ExposedPropertyVariableNames.Contains(Variable.GetName()))	// Only process exposed public variables
 						{
 							continue;
 						}
 
-						const FProperty* Property = Variable.Property;
+						const FProperty* Property = Variable.GetProperty();
 
 						FLatentPropertyMetadata Metadata;
 						Metadata.Name = Property->GetFName();
@@ -892,21 +892,21 @@ bool FControlRigTrait::GetVariableSizeAndAlignment(const FRigVMExternalVariable&
 {
 	bool bValidType = false;
 
-	if (Variable.TypeObject != nullptr)
+	if (Variable.GetCPPTypeObject() != nullptr)
 	{
-		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Variable.TypeObject))
+		if (const UScriptStruct* Struct = Cast<UScriptStruct>(Variable.GetCPPTypeObject()))
 		{
 			PropertySize = Struct->GetStructureSize();
 			PropertyAlignment = Struct->GetMinAlignment();
 			bValidType = true;
 		}
-		else if (const UEnum* Enum = Cast<UEnum>(Variable.TypeObject))
+		else if (const UEnum* Enum = Cast<UEnum>(Variable.GetCPPTypeObject()))
 		{
-			PropertySize = Variable.Property->GetSize();
-			PropertyAlignment = Variable.Property->GetMinAlignment();
+			PropertySize = Variable.GetProperty()->GetSize();
+			PropertyAlignment = Variable.GetProperty()->GetMinAlignment();
 			bValidType = true;
 		}
-		else if (const UClass* Class = Cast<UClass>(Variable.TypeObject))
+		else if (const UClass* Class = Cast<UClass>(Variable.GetCPPTypeObject()))
 		{
 			PropertySize = Class->GetStructureSize();
 			PropertyAlignment = Class->GetMinAlignment();
@@ -914,15 +914,15 @@ bool FControlRigTrait::GetVariableSizeAndAlignment(const FRigVMExternalVariable&
 		}
 		else
 		{
-			ensureMsgf(false, TEXT("Unsupported ControlRig public variable type: %s"), *Variable.TypeName.ToString());
-			PropertySize = Variable.Property->GetSize();
-			PropertyAlignment = Variable.Property->GetMinAlignment();
+			ensureMsgf(false, TEXT("Unsupported ControlRig public variable type: %s"), *Variable.GetExtendedCPPType().ToString());
+			PropertySize = Variable.GetProperty()->GetSize();
+			PropertyAlignment = Variable.GetProperty()->GetMinAlignment();
 		}
 	}
 	else
 	{
-		PropertySize = Variable.Property->GetSize();
-		PropertyAlignment = Variable.Property->GetMinAlignment();
+		PropertySize = Variable.GetProperty()->GetSize();
+		PropertyAlignment = Variable.GetProperty()->GetMinAlignment();
 		bValidType = true;
 	}
 

@@ -61,26 +61,7 @@ public:
 	// Returns nullptr external variable matching this description
 	FRigVMExternalVariable ToExternalVariable() const
 	{
-		FRigVMExternalVariable ExternalVariable;
-		ExternalVariable.Name = Name;
-
-		if (RigVMTypeUtils::IsArrayType(CPPType))
-		{
-			ExternalVariable.bIsArray = true;
-			ExternalVariable.TypeName = *CPPType.Mid(7, CPPType.Len() - 8);
-			ExternalVariable.TypeObject = CPPTypeObject;
-		}
-		else
-		{
-			ExternalVariable.bIsArray = false;
-			ExternalVariable.TypeName = *CPPType;
-			ExternalVariable.TypeObject = CPPTypeObject;
-		}
-
-		ExternalVariable.bIsPublic = false;
-		ExternalVariable.bIsReadOnly = false;
-		ExternalVariable.Memory = nullptr;
-		return ExternalVariable;
+		return FRigVMExternalVariable::Make(Name, CPPType, CPPTypeObject, false, false);
 	}
 };
 

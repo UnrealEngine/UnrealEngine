@@ -23,7 +23,6 @@ class FRigVMInlineFunctionExprAST;
 class FRigVMNoOpExprAST;
 class FRigVMVarExprAST;
 class FRigVMLiteralExprAST;
-class FRigVMExternalVarExprAST;
 class FRigVMAssignExprAST;
 class FRigVMCopyExprAST;
 class FRigVMCachedValueExprAST;
@@ -90,7 +89,6 @@ public:
 		NoOp,
 		Var,
 		Literal,
-		ExternalVar,
 		Assign,
 		Copy,
 		CachedValue,
@@ -460,17 +458,6 @@ inline const FRigVMLiteralExprAST* FRigVMExprAST::To() const
 {
 	ensure(IsA(EType::Literal));
 	return (const FRigVMLiteralExprAST*)this;
-}
-
-// specialized cast for type checking
-// for a External Variable / FRigVMExternalVarExprAST expression
-// will raise if types are not compatible
-// @return this expression cast to FRigVMExternalVarExprAST
-template<>
-inline const FRigVMExternalVarExprAST* FRigVMExprAST::To() const
-{
-	ensure(IsA(EType::ExternalVar));
-	return (const FRigVMExternalVarExprAST*)this;
 }
 
 // specialized cast for type checking
@@ -875,6 +862,12 @@ public:
 	// returns true if this variable allows links to be "soft", so without a cache / computed value.
 	UE_API bool SupportsSoftLinks() const;
 
+	// Returns the clone this variable expression is using.
+	const FRigVMVarExprAST* GetVariableCloneExpr() const
+	{
+		return ClonedVarExpr;
+	}
+
 protected:
 
 	// default constructor (protected so that only parser can access it)
@@ -887,6 +880,7 @@ protected:
 private:
 
 	FRigVMASTProxy Proxy;
+	const FRigVMVarExprAST* ClonedVarExpr = nullptr;
 
 	friend class FRigVMParserAST;
 	friend class URigVMCompiler;
@@ -928,42 +922,6 @@ protected:
 	// default constructor (protected so that only parser can access it)
 	FRigVMLiteralExprAST(const FRigVMASTProxy& InPinProxy)
 		: FRigVMVarExprAST(EType::Literal, InPinProxy)
-	{}
-
-private:
-
-	friend class FRigVMParserAST;
-};
-
-/*
- * An abstract syntax tree external variable expression represents the reference 
- * of unowned / external memory.
- */
-class FRigVMExternalVarExprAST : public FRigVMVarExprAST
-{
-public:
-
-	// virtual destructor
-	virtual ~FRigVMExternalVarExprAST() = default;
-
-	// disable copy constructor
-	FRigVMExternalVarExprAST(const FRigVMExternalVarExprAST&) = delete;
-
-	// overload of the type checking mechanism
-	virtual bool IsA(EType InType) const override
-	{
-		if (FRigVMVarExprAST::IsA(InType))
-		{
-			return true;
-		}
-		return InType == EType::ExternalVar;
-	};
-
-protected:
-
-	// default constructor (protected so that only parser can access it)
-	FRigVMExternalVarExprAST(const FRigVMASTProxy& InPinProxy)
-		: FRigVMVarExprAST(EType::ExternalVar, InPinProxy)
 	{}
 
 private:
@@ -1437,6 +1395,8 @@ private:
 
 	// traverse a single link (constructs assign + copy expressions)
 	UE_API FRigVMExprAST* TraverseLink(int32 InLinkIndex, FRigVMExprAST* InParentExpr);
+
+	UE_API bool TraverseNodeExpressionForRequiredVariableClone(FRigVMNodeExprAST* InNodeExpr);
 
 	UE_API bool ShouldLinkBeSkipped(const FRigVMASTLinkDescription& InLink) const;
 

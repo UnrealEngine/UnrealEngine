@@ -433,6 +433,7 @@ FRigVMPinInfo::FRigVMPinInfo()
 	, DefaultValueType(ERigVMPinDefaultValueType::AutoDetect)
 	, bIsExpanded(false)
 	, bIsConstant(false)
+	, bIsInputVariable(false)
 	, bIsDynamicArray(false)
 	, bIsTrait(false)
 	, bIsLazy(false)
@@ -449,6 +450,7 @@ FRigVMPinInfo::FRigVMPinInfo(const URigVMPin* InPin, int32 InParentIndex, ERigVM
 	, DefaultValueType(InDefaultValueType)
 	, bIsExpanded(InPin->IsExpanded())
 	, bIsConstant(InPin->IsDefinedAsConstant())
+	, bIsInputVariable(InPin->IsDefinedAsInputVariable())
 	, bIsDynamicArray(InPin->IsDynamicArray())
 	, bIsTrait(InPin->IsTraitPin() && InPin->IsRootPin())
 	, bIsLazy(InPin->IsLazy() && InPin->IsRootPin())
@@ -493,6 +495,7 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 	, DefaultValueType(InDefaultValueType)
 	, bIsExpanded(false)
 	, bIsConstant(false)
+	, bIsInputVariable(false)
 	, bIsDynamicArray(false)
 	, bIsTrait(false)
 	, bIsLazy(false)
@@ -521,6 +524,7 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 	}
 	
 	bIsConstant = InProperty->HasMetaData(TEXT("Constant"));
+	bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
 	CustomWidgetName = InProperty->GetMetaData(TEXT("CustomWidget"));
 	if (InProperty->HasMetaData(FRigVMStruct::ExpandPinByDefaultMetaName))
 	{
@@ -629,6 +633,7 @@ uint32 GetTypeHash(const FRigVMPinInfo& InPin)
 	Hash = HashCombine(Hash, GetTypeHash((int32)InPin.TypeIndex));
 	Hash = HashCombine(Hash, GetTypeHash(InPin.bIsArray));
 	Hash = HashCombine(Hash, GetTypeHash(InPin.bIsTrait));
+	Hash = HashCombine(Hash, GetTypeHash(InPin.bIsInputVariable));
 	// we are not hashing the parent index,  pinpath, default value or the property since
 	// it doesn't matter for the structure validity of the node
 	return Hash;
@@ -650,18 +655,20 @@ int32 FRigVMPinInfoArray::AddPin(const URigVMPin* InPin, int32 InParentIndex, ER
 {
 	// this method adds all pins as currently represented in the model.
 	const int32 Index = Pins.Emplace(InPin, InParentIndex, InDirection, InDefaultValueType);
-	for(const URigVMPin* SubPin : InPin->GetSubPins())
+	if (!Pins[Index].ShouldHideSubPins())
 	{
-		const int32 SubPinIndex = AddPin(SubPin, Index, InDirection, InDefaultValueType);
-		Pins[Index].SubPins.Add(SubPinIndex);
+		for(const URigVMPin* SubPin : InPin->GetSubPins())
+		{
+			const int32 SubPinIndex = AddPin(SubPin, Index, InDirection, InDefaultValueType);
+			Pins[Index].SubPins.Add(SubPinIndex);
+		}
 	}
+	Pins[Index].bIsInputVariable = InPin->IsDefinedAsInputVariable();
 	return Index;
 }
 
 FRigVMPinInfoArray::FRigVMPinInfoArray(const URigVMNode* InNode, URigVMController* InController, const FRigVMPinInfoArray* InPreviousPinInfos)
 {
-	const bool bAddSubPins = !InNode->IsA<URigVMRerouteNode>();
-	
 	// this method adds pins as needed based on the property structure
 	for(const URigVMPin* Pin : InNode->GetPins())
 	{
@@ -671,11 +678,13 @@ FRigVMPinInfoArray::FRigVMPinInfoArray(const URigVMNode* InNode, URigVMControlle
 		{
 			InController->ReportErrorf( TEXT("Invalid pin type %s for %s in %s"), *Pin->GetCPPType(), *Pin->GetPathName(), *InNode->GetPackage()->GetPathName());
 		}
+		const bool bAddSubPins = !InNode->IsA<URigVMRerouteNode>() && !Pin->ShouldHideSubPins();
 		int32 Index = AddPin(InController, INDEX_NONE, Pin->GetFName(), Pin->GetDirection(), Pin->GetTypeIndex(), DefaultValue, DefaultValueType, nullptr, InPreviousPinInfos, bAddSubPins);
 		if (InNode->IsA<URigVMLibraryNode>())
 		{
 			Pins[Index].bIsDynamicArray = Pins[Index].bIsArray;
 		}
+		Pins[Index].bIsInputVariable = Pin->IsDefinedAsInputVariable();
 	}
 }
 
@@ -697,8 +706,10 @@ FRigVMPinInfoArray::FRigVMPinInfoArray(const FRigVMGraphFunctionHeader& Function
 		{
 			DefaultValueType = PinInfo->DefaultValueType;
 		}
-		int32 Index = AddPin(InController, INDEX_NONE, FunctionArgument.Name, FunctionArgument.Direction, TypeIndex, FunctionArgument.DefaultValue, DefaultValueType, nullptr, InPreviousPinInfos, true);
+		const bool bAddSubPins = !(FunctionArgument.bIsInputVariable && FunctionArgument.Direction == ERigVMPinDirection::Input);
+		int32 Index = AddPin(InController, INDEX_NONE, FunctionArgument.Name, FunctionArgument.Direction, TypeIndex, FunctionArgument.DefaultValue, DefaultValueType, nullptr, InPreviousPinInfos, bAddSubPins);
 		Pins[Index].bIsDynamicArray = Pins[Index].bIsArray;
+		Pins[Index].bIsInputVariable = FunctionArgument.bIsInputVariable;
 	}
 }
 
@@ -713,6 +724,14 @@ int32 FRigVMPinInfoArray::AddPin(FProperty* InProperty, URigVMController* InCont
 	if(InParentIndex != INDEX_NONE)
 	{
 		Pins[InParentIndex].SubPins.Add(Index);
+	}
+
+#if WITH_EDITOR
+	Pins[Index].bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
+#endif
+	if (Pins[Index].ShouldHideSubPins())
+	{
+		bAddSubPins = false;
 	}
 
 	if(bAddSubPins)
@@ -839,6 +858,10 @@ void FRigVMPinInfoArray::AddPins(UScriptStruct* InScriptStruct, URigVMController
 		StructOnScope = MakeShareable(new FStructOnScope(InScriptStruct));
 		RigVMStructInstance = reinterpret_cast<FRigVMStruct*>(StructOnScope->GetStructMemory()); 
 	}
+	else if (InDefaultValueMemory == nullptr)
+	{
+		StructOnScope = MakeShareable(new FStructOnScope(InScriptStruct));
+	}
 
 	if (InController->GetSchema()->ShouldUnfoldStruct(InController, InScriptStruct))
 	{
@@ -862,6 +885,10 @@ void FRigVMPinInfoArray::AddPins(UScriptStruct* InScriptStruct, URigVMController
 				if(InDefaultValueMemory)
 				{
 					DefaultValueMemory = It->ContainerPtrToValuePtr<uint8>(InDefaultValueMemory);
+				}
+				else
+				{
+					DefaultValueMemory = It->ContainerPtrToValuePtr<uint8>(StructOnScope->GetStructMemory());
 				}
 
 				bool bAddSubPinsForProperty = bAddSubPins;
@@ -1007,7 +1034,6 @@ void URigVMController::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URi
 		}
 		case ERigVMGraphNotifType::VariableAdded:
 		case ERigVMGraphNotifType::VariableRemoved:
-		case ERigVMGraphNotifType::VariableRemappingChanged:
 		{
 			URigVMGraph* RootGraph = InGraph->GetRootGraph();
 			if(URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(RootGraph->GetRootGraph()))
@@ -1024,20 +1050,6 @@ void URigVMController::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URi
 						{
 							bIsLocal = true;
 						}
-					}
-				}
-
-				if (!bIsLocal)
-				{
-					if(const URigVMLibraryNode* Function = FunctionLibrary->FindFunctionForNode(Node))
-					{
-						FunctionLibrary->ForEachReference(Function->GetFName(), [this](URigVMFunctionReferenceNode* Reference)
-                    	{
-							if(const URigVMController* ReferenceController = GetControllerForGraph(Reference->GetGraph()))
-							{
-								ReferenceController->Notify(ERigVMGraphNotifType::VariableRemappingChanged, Reference);
-							}
-                    	});
 					}
 				}
 			}
@@ -1929,12 +1941,24 @@ URigVMVariableNode* URigVMController::AddVariableNode(const FName& InVariableNam
 
 				if (!bFoundLocalVariable)
 				{
+					for (FRigVMGraphVariableDescription& InputVariable : OuterFunction->GetContainedGraph()->GetInputVariables())
+					{
+						if (InputVariable.Name == InVariableName)
+						{
+							bFoundLocalVariable = true;
+							break;
+						}
+					}
+				}
+				
+				if (!bFoundLocalVariable)
+				{
 					// Make sure there is no external variable with that name
 					TArray<FRigVMExternalVariable> ExternalVariables = OuterFunction->GetContainedGraph()->GetExternalVariables();
 					bool bFoundExternalVariable = false;
 					for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 					{
-						if(ExternalVariable.Name == InVariableName)
+						if(ExternalVariable.GetName() == InVariableName)
 						{
 							bFoundExternalVariable = true;
 							break;
@@ -2002,18 +2026,13 @@ URigVMVariableNode* URigVMController::AddVariableNode(const FName& InVariableNam
 	AddNodePin(Node, VariablePin);
 
 	URigVMPin* ValuePin = NewObject<URigVMPin>(Node, URigVMVariableNode::ValueName);
-	ValuePin->CPPType = ExternalVariable.TypeName.ToString();
-	ValuePin->CPPTypeObject = ExternalVariable.TypeObject;
+	ValuePin->CPPType = ExternalVariable.GetExtendedCPPType().ToString();
+	ValuePin->CPPTypeObject = ExternalVariable.GetCPPTypeObject();
 	if (ValuePin->CPPTypeObject)
 	{
 		ValuePin->CPPTypeObjectPath = *ValuePin->CPPTypeObject->GetPathName();
 	}
-	ValuePin->bIsDynamicArray = ExternalVariable.bIsArray;
-
-	if(ValuePin->bIsDynamicArray && !RigVMTypeUtils::IsArrayType(ValuePin->CPPType))
-	{
-		ValuePin->CPPType = RigVMTypeUtils::ArrayTypeFromBaseType(*ValuePin->CPPType);
-	}
+	ValuePin->bIsDynamicArray = ExternalVariable.IsArray();
 
 	ValuePin->Direction = bIsGetter ? ERigVMPinDirection::Output : ERigVMPinDirection::Input;
 	AddNodePin(Node, ValuePin);
@@ -2235,37 +2254,7 @@ void URigVMController::OnExternalVariableRemoved(const FName& InVarName, bool bS
 				// call this function for the contained graph recursively 
 				CollapseController->OnExternalVariableRemoved(InVarName, bSetupUndoRedo);
 			}
-			
-			// if we are a function we need to notify all references!
-			if(const URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph))
-			{
-				FunctionLibrary->ForEachReference(CollapseNode->GetFName(), [this, InVarName](URigVMFunctionReferenceNode* Reference)
-				{
-					if(Reference->VariableMap.Contains(InVarName))
-					{
-						Reference->Modify();
-						Reference->VariableMap.Remove(InVarName);
-
-						if(URigVMController* ReferenceController = GetControllerForGraph(Reference->GetGraph()))
-						{
-							FRigVMControllerCompileBracketScope ReferenceCompileScope(ReferenceController);
-							ReferenceController->Notify(ERigVMGraphNotifType::VariableRemappingChanged, Reference);
-						}
-					}
-				});
-			}
-		}
-		else if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
-		{
-			TMap<FName, FName> VariableMap = FunctionReferenceNode->GetVariableMap();
-			for(const TPair<FName, FName>& VariablePair : VariableMap)
-			{
-				if(VariablePair.Value == InVarName)
-				{
-					SetRemappedVariable(FunctionReferenceNode, VariablePair.Key, NAME_None, bSetupUndoRedo);
-				}
-			}
-		}
+		}			
 	}
 
 	if (bSetupUndoRedo)
@@ -2331,39 +2320,6 @@ bool URigVMController::OnExternalVariableRenamed(const FName& InOldVarName, cons
 				FRigVMControllerCompileBracketScope CollapseCompileScope(CollapseController);
 				TGuardValue<bool> GuardEditGraph(CollapseNode->ContainedGraph->bEditable, true);
 				CollapseController->OnExternalVariableRenamed(InOldVarName, InNewVarName, bSetupUndoRedo);
-			}
-
-			// if we are a function we need to notify all references!
-			if(const URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph))
-			{
-				FunctionLibrary->ForEachReference(CollapseNode->GetFName(), [this, InOldVarName, InNewVarName](URigVMFunctionReferenceNode* Reference)
-                {
-					if(Reference->VariableMap.Contains(InOldVarName))
-					{
-						Reference->Modify();
-
-						const FName MappedVariable = Reference->VariableMap.FindChecked(InOldVarName);
-						Reference->VariableMap.Remove(InOldVarName);
-						Reference->VariableMap.FindOrAdd(InNewVarName) = MappedVariable; 
-
-						if(URigVMController* ReferenceController = GetControllerForGraph(Reference->GetGraph()))
-						{
-							FRigVMControllerCompileBracketScope ReferenceCompileScope(ReferenceController);
-							ReferenceController->Notify(ERigVMGraphNotifType::VariableRemappingChanged, Reference);
-						}
-                    }
-                });
-			}
-		}
-		else if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
-		{
-			TMap<FName, FName> VariableMap = FunctionReferenceNode->GetVariableMap();
-			for(const TPair<FName, FName>& VariablePair : VariableMap)
-			{
-				if(VariablePair.Value == InOldVarName)
-				{
-					SetRemappedVariable(FunctionReferenceNode, VariablePair.Key, InNewVarName, bSetupUndoRedo);
-				}
 			}
 		}
 	}
@@ -2433,36 +2389,6 @@ void URigVMController::OnExternalVariableTypeChanged(const FName& InVarName, con
 				FRigVMControllerCompileBracketScope CollapseCompileScope(CollapseController);
 				TGuardValue<bool> GuardEditGraph(CollapseNode->ContainedGraph->bEditable, true);
 				CollapseController->OnExternalVariableTypeChanged(InVarName, InCPPType, InCPPTypeObject, bSetupUndoRedo);
-			}
-
-			// if we are a function we need to notify all references!
-			if(const URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph))
-			{
-				FunctionLibrary->ForEachReference(CollapseNode->GetFName(), [this, InVarName](URigVMFunctionReferenceNode* Reference)
-                {
-                    if(Reference->VariableMap.Contains(InVarName))
-                    {
-                        Reference->Modify();
-                        Reference->VariableMap.Remove(InVarName); 
-
-                    	if(URigVMController* ReferenceController = GetControllerForGraph(Reference->GetGraph()))
-                    	{
-                    		FRigVMControllerCompileBracketScope ReferenceCompileScope(ReferenceController);
-							ReferenceController->Notify(ERigVMGraphNotifType::VariableRemappingChanged, Reference);
-						}
-                    }
-                });
-			}
-		}
-		else if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
-		{
-			TMap<FName, FName> VariableMap = FunctionReferenceNode->GetVariableMap();
-			for(const TPair<FName, FName>& VariablePair : VariableMap)
-			{
-				if(VariablePair.Value == InVarName)
-				{
-					SetRemappedVariable(FunctionReferenceNode, VariablePair.Key, NAME_None, bSetupUndoRedo);
-				}
 			}
 		}
 
@@ -5981,11 +5907,9 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 						FRigVMExternalVariable LocalVariableExternalType = LocalVariable.ToExternalVariable();
 						for (FRigVMExternalVariable& CurrentVariable : CurrentVariables)
 						{						
-							if (CurrentVariable.Name == LocalVariable.Name)
+							if (CurrentVariable.GetName() == LocalVariable.Name)
 							{
-								if (CurrentVariable.TypeName != LocalVariableExternalType.TypeName ||
-									CurrentVariable.TypeObject != LocalVariableExternalType.TypeObject ||
-									CurrentVariable.bIsArray != LocalVariableExternalType.bIsArray)
+								if (!CurrentVariable.IsSameType(LocalVariableExternalType))
 								{
 									bVariableIncompatible = true;	
 								}
@@ -6832,11 +6756,9 @@ URigVMCollapseNode* URigVMController::PromoteFunctionReferenceNodeToCollapseNode
 					FRigVMExternalVariable LocalVariableExternalType = LocalVariable.ToExternalVariable();
 					for (FRigVMExternalVariable& CurrentVariable : CurrentVariables)
 					{						
-						if (CurrentVariable.Name == LocalVariable.Name)
+						if (CurrentVariable.GetName() == LocalVariable.Name)
 						{
-							if (CurrentVariable.TypeName != LocalVariableExternalType.TypeName ||
-								CurrentVariable.TypeObject != LocalVariableExternalType.TypeObject ||
-								CurrentVariable.bIsArray != LocalVariableExternalType.bIsArray)
+							if (!CurrentVariable.IsSameType(LocalVariableExternalType))
 							{
 								bVariableIncompatible = true;	
 							}
@@ -7077,7 +6999,7 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 						{
 							const FName VariableToRemove = VariableNode->GetVariableName();
 							bool bIsLocalVariable = false;
-							for (FRigVMGraphVariableDescription VariableDescription : OuterFunction->GetContainedGraph()->GetLocalVariables(true))
+							for (const FRigVMGraphVariableDescription& VariableDescription : OuterFunction->GetContainedGraph()->GetLocalVariables(true))
 							{
 								if (VariableDescription.Name == VariableToRemove)
 								{
@@ -7098,10 +7020,22 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 								bool bFoundExternalVariable = false;
 								for(const FRigVMExternalVariable& ExternalVariable : ExternalVariablesWithoutVariableNode)
 								{
-									if(ExternalVariable.Name == VariableToRemove)
+									if(ExternalVariable.GetName() == VariableToRemove)
 									{
 										bFoundExternalVariable = true;
 										break;
+									}
+								}
+
+								if(!bFoundExternalVariable)
+								{
+									for (const FRigVMGraphVariableDescription& VariableDescription : OuterFunction->GetContainedGraph()->GetInputVariables())
+									{
+										if (VariableDescription.Name == VariableToRemove)
+										{
+											bFoundExternalVariable = true;
+											break;
+										}
 									}
 								}
 
@@ -12339,13 +12273,20 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 	InNewBoundVariablePath.Split(TEXT("."), &VariableName, &SegmentPath);
 
 	FRigVMExternalVariable Variable;
-	for (const FRigVMExternalVariable& VariableDescription : GetAllVariables(true))
+	const TArray<FRigVMExternalVariable> AllVariables = GetAllVariables(true);
+	for (const FRigVMExternalVariable& VariableDescription : AllVariables)
 	{
-		if (VariableDescription.Name.ToString() == VariableName)
+		if (VariableDescription.GetName().ToString().Equals(VariableName, ESearchCase::IgnoreCase))
 		{
 			Variable = VariableDescription;
 			break;
 		}
+	}
+
+	if (!Variable.IsValid(true))
+	{
+		ReportErrorf(TEXT("Cannot find variable '%s' in this graph."), *VariableName);
+		return false;
 	}
 
 	if(!GetSchema()->CanBindVariable(this, InPin, &Variable, InNewBoundVariablePath))
@@ -12353,16 +12294,9 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 		return false;
 	}
 
-	if (!Variable.Name.IsValid())
-	{
-		ReportError(TEXT("Cannot find variable in this graph."));
-		return false;
-	}
-
-	
 	if (!RigVMTypeUtils::AreCompatible(Variable, InPin->ToExternalVariable(), SegmentPath))
 	{
-		ReportError(TEXT("Cannot find variable in this graph."));
+		ReportErrorf(TEXT("Pin '%s' is not compatible with Variable '%s'"), *InPin->GetPinPath(), *Variable.GetName().ToString());
 		return false;
 	}
 	
@@ -12439,6 +12373,16 @@ bool URigVMController::BindPinToVariable(URigVMPin* InPin, const FString& InNewB
 		return false;
 	}
 	
+	// remove the mapping from the variable map since it may still be in there.
+	// we also need to remove it here since the bound variable now acts as the variable mapping instead.
+	if (InPin->IsDefinedAsInputVariable())
+	{
+		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InPin->GetNode()))
+		{
+			FunctionReferenceNode->VariableMap_DEPRECATED.Remove(InPin->GetFName());
+		}
+	}
+	
 	if (bSetupUndoRedo)
 	{
 		GetActionStack()->EndAction(Action);
@@ -12509,6 +12453,21 @@ bool URigVMController::UnbindPinFromVariable(URigVMPin* InPin, bool bSetupUndoRe
 	}
 
 	RemoveInjectedNode(InPin->GetPinPath(), true, bSetupUndoRedo);
+
+	TArray<URigVMPin*> SourcePins = InPin->GetLinkedSourcePins();
+	if(SourcePins.Num() == 1)
+	{
+		BreakLink(SourcePins[0], InPin, bSetupUndoRedo);
+	}
+	
+	// remove the mapping from the variable map
+	if (InPin->IsDefinedAsInputVariable())
+	{
+		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InPin->GetNode()))
+		{
+			FunctionReferenceNode->VariableMap_DEPRECATED.Remove(InPin->GetFName());
+		}
+	}
 
 	if (bSetupUndoRedo)
 	{
@@ -12698,9 +12657,9 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateVariab
 		VariableForPin = GetVariableByName(*InPin->GetBoundVariableName());
 		check(VariableForPin.IsValid(true /* allow nullptr */));
 		SegmentPath = InPin->GetBoundVariablePath();
-		if (SegmentPath.StartsWith(VariableForPin.Name.ToString() + TEXT(".")))
+		if (SegmentPath.StartsWith(VariableForPin.GetName().ToString() + TEXT(".")))
 		{
-			SegmentPath = SegmentPath.RightChop(VariableForPin.Name.ToString().Len());
+			SegmentPath = SegmentPath.RightChop(VariableForPin.GetName().ToString().Len());
 		}
 		else
 		{
@@ -12732,9 +12691,9 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateVariab
 	{
 		FRigVMControllerCompileBracketScope CompileScope(this);
 		if (URigVMVariableNode* VariableNode = AddVariableNode(
-			VariableForPin.Name,
-			VariableForPin.TypeName.ToString(),
-			VariableForPin.TypeObject,
+			VariableForPin.GetName(),
+			VariableForPin.GetExtendedCPPType().ToString(),
+			const_cast<UObject*>(VariableForPin.GetCPPTypeObject()),
 			true,
 			FString(),
 			InNodePosition,
@@ -12750,7 +12709,7 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateVariab
 	else
 	{
 		FRigVMControllerCompileBracketScope CompileScope(this);
-		return BindPinToVariable(InPin, VariableForPin.Name.ToString(), bSetupUndoRedo);
+		return BindPinToVariable(InPin, VariableForPin.GetName().ToString(), bSetupUndoRedo);
 	}
 
 	return false;
@@ -13513,7 +13472,7 @@ bool URigVMController::BreakAllLinksRecursive(URigVMPin* Pin, bool bAsInput, boo
 	return bBrokenLinks;
 }
 
-FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
+FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bIsInputVariable)
 {
 	if (!IsValidGraph())
 	{
@@ -13622,6 +13581,8 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 	Pin->CPPType = CPPType;
 	Pin->CPPTypeObjectPath = InCPPTypeObjectPath;
 	Pin->bIsConstant = false;
+	Pin->bIsInputVariable = bIsInputVariable;
+
 	Pin->Direction = InDirection;
 	Pin->bIsDynamicArray = RigVMTypeUtils::IsArrayType(CPPType);
 	AddNodePin(LibraryNode, Pin);
@@ -13700,7 +13661,7 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 		//AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 
 		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
-		static constexpr TCHAR AddExposedPinFormat[] = TEXT("blueprint.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s')");
+		static constexpr TCHAR AddExposedPinFormat[] = TEXT("blueprint.get_controller_by_name('%s').add_exposed_pin('%s', %s, '%s', '%s', '%s', %s, %s, %s)");
 		
 		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
 			FString::Printf(AddExposedPinFormat,
@@ -13709,7 +13670,11 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 				*RigVMPythonUtils::EnumValueToPythonString<ERigVMPinDirection>((int64)InDirection),
 				*InCPPType,
 				*InCPPTypeObjectPath.ToString(),
-				*InDefaultValue));
+				*InDefaultValue,
+				bSetupUndoRedo ? TEXT("True") : TEXT("False"),
+				bPrintPythonCommand ? TEXT("True") : TEXT("False"),
+				bIsInputVariable ? TEXT("True") : TEXT("False")
+			));
 	}
 	
 	return PinName;
@@ -14376,6 +14341,114 @@ bool URigVMController::SetExposedPinIndex(const FName& InPinName, int32 InNewInd
 	return true;
 }
 
+bool URigVMController::MarkExposedPinAsInputVariable(const FName& InPinName, bool bDefinedAsExternalVariable, bool bSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	FString PinPath = InPinName.ToString();
+	if (PinPath.Contains(TEXT(".")))
+	{
+		ReportError(TEXT("Cannot change pin index for pins on nodes for now - only within collapse nodes."));
+		return false;
+	}
+
+	URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
+	if (LibraryNode == nullptr)
+	{
+		ReportError(TEXT("Graph is not under a Collapse Node"));
+		return false;
+	}
+
+	if (!Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
+	{
+		ReportError(TEXT("Input Variables can only be used on functions - not on normal collapse nodes."));
+		return false;
+	}
+
+	URigVMPin* Pin = LibraryNode->FindPin(PinPath);
+	if (Pin == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find exposed pin '%s'."), *PinPath);
+		return false;
+	}
+
+	if (Pin->IsDefinedAsInputVariable() == bDefinedAsExternalVariable)
+	{
+		return true; // Nothing to do, do not fail
+	}
+
+	if (Pin->IsExecuteContext())
+	{
+		ReportErrorf(TEXT("Pin '%s' is an execute context. Only non-execute pins can be marked as external variable."), *PinPath);
+		return false;
+	}
+
+	if (Pin->GetDirection() != ERigVMPinDirection::Input)
+	{
+		ReportErrorf(TEXT("Pin '%s' is not an input pin."), *PinPath);
+		return false;
+	}
+
+	FRigVMControllerCompileBracketScope CompileBracketScope(this);
+
+	FRigVMMarkExposedPinAsInputVariableAction PinExternalVariableAction(this, Pin, bDefinedAsExternalVariable);
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->BeginAction(PinExternalVariableAction);
+	}
+	
+	{
+		Pin->Modify();
+		Pin->bIsInputVariable = bDefinedAsExternalVariable;
+		Pin->IncrementVersion();
+		Notify(ERigVMGraphNotifType::PinTypeChanged, Pin);
+
+		if(URigVMController* LibraryController = GetControllerForGraph(LibraryNode->GetGraph()))
+		{
+			// if we are marking an input variable as a normal argument
+			// we need to run the code below to clean up obsolete variable nodes (like SetVariable)
+			if (!bDefinedAsExternalVariable)
+			{
+				LibraryController->OnExternalVariableRemoved(Pin->GetFName(), bSetupUndoRedo);
+			}
+		}
+	}
+
+	RefreshFunctionPins(LibraryNode->GetEntryNode());
+	RefreshFunctionPins(LibraryNode->GetReturnNode());
+	RefreshFunctionReferences(LibraryNode, false, false);
+	
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->EndAction(PinExternalVariableAction);
+	}
+	
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()), 
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').mark_exposed_pin_as_input_variable('%s', %s)"),
+				*GraphName,
+				*GetSchema()->GetSanitizedPinName(InPinName.ToString()),
+				(bDefinedAsExternalVariable) ? TEXT("True") : TEXT("False")));
+	}
+
+	return true;
+}
+
 FRigVMGraphFunctionHeader URigVMController::FindGraphFunctionHeaderByName(FString InHostPath, FName InFunctionName) const
 {
 	FString ErrorMessage;
@@ -14487,36 +14560,6 @@ bool URigVMController::SwapFunctionReference(URigVMFunctionReferenceNode* InFunc
 	if (GetExternalVariablesDelegate.IsBound())
 	{
 		ExternalVariables.Append(GetExternalVariablesDelegate.Execute(GetGraph()));
-	}
-
-	TArray<FName> MappedVariablesToRemove;
-	for(const TPair<FName, FName>& Pair : InFunctionReferenceNode->VariableMap)
-	{
-		const FRigVMExternalVariable* OuterExternalVariable = ExternalVariables.FindByPredicate([Pair](const FRigVMExternalVariable& ExternalVariable) -> bool
-		{
-			return ExternalVariable.Name == Pair.Key;
-		});
-
-		const FRigVMExternalVariable* InnerExternalVariable = InFunctionReferenceNode->ReferencedFunctionHeader.ExternalVariables.FindByPredicate([Pair](const FRigVMExternalVariable& ExternalVariable) -> bool
-		{
-			return ExternalVariable.Name == Pair.Value;
-		});
-
-		if(OuterExternalVariable && InnerExternalVariable)
-		{
-			const TRigVMTypeIndex OuterTypeIndex = OuterExternalVariable->GetTypeIndex();
-			const TRigVMTypeIndex InnerTypeIndex = InnerExternalVariable->GetTypeIndex();
-			if(FRigVMRegistry::Get().CanMatchTypes(OuterTypeIndex, InnerTypeIndex, true))
-			{
-				continue;
-			}
-		}
-
-		MappedVariablesToRemove.Add(Pair.Key);
-	}
-	for(const FName& MappedVariableToRemove : MappedVariablesToRemove)
-	{
-		InFunctionReferenceNode->VariableMap.Remove(MappedVariableToRemove);
 	}
 
 	Notify(ERigVMGraphNotifType::NodeReferenceChanged, InFunctionReferenceNode);
@@ -14802,100 +14845,11 @@ URigVMFunctionReferenceNode* URigVMController::AddExternalFunctionReferenceNode(
 bool URigVMController::SetRemappedVariable(URigVMFunctionReferenceNode* InFunctionRefNode,
 	const FName& InInnerVariableName, const FName& InOuterVariableName, bool bSetupUndoRedo)
 {
-	if(!InFunctionRefNode)
+	if (!InFunctionRefNode)
 	{
 		return false;
 	}
-
-	if (!IsValidGraph())
-	{
-		return false;
-	}
-
-	if (!bIsTransacting && !IsGraphEditable())
-	{
-		return false;
-	}
-
-	if(InInnerVariableName.IsNone())
-	{
-		return false;
-	}
-
-	const FName OldOuterVariableName = InFunctionRefNode->GetOuterVariableName(InInnerVariableName);
-	if(OldOuterVariableName == InOuterVariableName)
-	{
-		return false;
-	}
-
-	if(!InFunctionRefNode->RequiresVariableRemapping())
-	{
-		return false;
-	}
-	
-	URigVMGraph* Graph = GetGraph();
-	check(Graph);
-
-	FRigVMExternalVariable InnerExternalVariable;
-	{
-		TArray<FRigVMExternalVariable> Variables = InFunctionRefNode->GetExternalVariables(false);
-		if (FRigVMExternalVariable* Variable = Variables.FindByPredicate([InInnerVariableName](const FRigVMExternalVariable& Variable)
-		{
-			return Variable.Name == InInnerVariableName;
-		}))
-		{
-			InnerExternalVariable = *Variable;
-		}
-	}
-
-	if(!InnerExternalVariable.IsValid(true))
-	{
-		ReportErrorf(TEXT("External variable '%s' cannot be found."), *InInnerVariableName.ToString());
-		return false;
-	}
-
-	ensure(InnerExternalVariable.Name == InInnerVariableName);
-
-	if(InOuterVariableName.IsNone())
-	{
-		InFunctionRefNode->Modify();
-		InFunctionRefNode->VariableMap.Remove(InInnerVariableName);
-	}
-	else
-	{
-		const FRigVMExternalVariable OuterExternalVariable = GetVariableByName(InOuterVariableName);
-		if(!OuterExternalVariable.IsValid(true))
-		{
-			ReportErrorf(TEXT("External variable '%s' cannot be found."), *InOuterVariableName.ToString());
-			return false;
-		}
-
-		ensure(OuterExternalVariable.Name == InOuterVariableName);
-
-		if((InnerExternalVariable.TypeObject != nullptr) && (InnerExternalVariable.TypeObject != OuterExternalVariable.TypeObject))
-		{
-			ReportErrorf(TEXT("Inner and Outer External variables '%s' and '%s' are not compatible."), *InInnerVariableName.ToString(), *InOuterVariableName.ToString());
-			return false;
-		}
-		if((InnerExternalVariable.TypeObject == nullptr) && (InnerExternalVariable.TypeName != OuterExternalVariable.TypeName))
-		{
-			ReportErrorf(TEXT("Inner and Outer External variables '%s' and '%s' are not compatible."), *InInnerVariableName.ToString(), *InOuterVariableName.ToString());
-			return false;
-		}
-
-		InFunctionRefNode->Modify();
-		InFunctionRefNode->VariableMap.FindOrAdd(InInnerVariableName) = InOuterVariableName;
-	}
-
-	Notify(ERigVMGraphNotifType::VariableRemappingChanged, InFunctionRefNode);
-
-	FRigVMControllerCompileBracketScope CompileScope(this);
-	if(bSetupUndoRedo)
-	{
-		GetActionStack()->AddAction(FRigVMSetRemappedVariableAction(this, InFunctionRefNode, InInnerVariableName, OldOuterVariableName, InOuterVariableName));
-	}
-	
-	return true;
+	return BindPinToVariable(InFunctionRefNode->FindRootPinByName(InInnerVariableName), InOuterVariableName.ToString(), bSetupUndoRedo);
 }
 
 URigVMLibraryNode* URigVMController::AddFunctionToLibrary(const FName& InFunctionName, bool bMutable, const FVector2D& InNodePosition, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -15860,7 +15814,7 @@ bool URigVMController::RemoveLocalVariable(const FName& InVariableName, bool bSe
 
 			for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 			{
-				if (ExternalVariable.Name == InVariableName)
+				if (ExternalVariable.GetName() == InVariableName)
 				{
 					bSwitchToMemberVariable = true;
 					ExternalVariableToSwitch = ExternalVariable;
@@ -15898,7 +15852,7 @@ bool URigVMController::RemoveLocalVariable(const FName& InVariableName, bool bSe
 					{
 						if (VariablePin->GetDefaultValue() == VarNameStr)
 						{
-							RefreshVariableNode(VariableNode->GetFName(), ExternalVariableToSwitch.Name, ExternalVariableToSwitch.TypeName.ToString(), ExternalVariableToSwitch.TypeObject, bSetupUndoRedo, false);
+							RefreshVariableNode(VariableNode->GetFName(), ExternalVariableToSwitch.GetName(), ExternalVariableToSwitch.GetExtendedCPPType().ToString(), ExternalVariableToSwitch.GetCPPTypeObject(), bSetupUndoRedo, false);
 							continue;
 						}
 					}
@@ -15909,7 +15863,7 @@ bool URigVMController::RemoveLocalVariable(const FName& InVariableName, bool bSe
 				{
 					if (Pin->GetBoundVariableName() == InVariableName.ToString())
 					{
-						if (Pin->GetCPPType() != ExternalVariableToSwitch.TypeName.ToString() || Pin->GetCPPTypeObject() == ExternalVariableToSwitch.TypeObject)
+						if (Pin->GetCPPType() != ExternalVariableToSwitch.GetExtendedCPPType().ToString() || Pin->GetCPPTypeObject() == ExternalVariableToSwitch.GetCPPTypeObject())
 						{
 							UnbindPinFromVariable(Pin, bSetupUndoRedo);
 						}
@@ -16538,7 +16492,7 @@ bool URigVMController::SetVariableName(URigVMVariableNode* InVariableNode, const
 	TMap<FName, int32> NameToIndex;
 	for (int32 VariableIndex = 0; VariableIndex < Descriptions.Num(); VariableIndex++)
 	{
-		NameToIndex.Add(Descriptions[VariableIndex].Name, VariableIndex);
+		NameToIndex.Add(Descriptions[VariableIndex].GetName(), VariableIndex);
 	}
 
 	const FRigVMExternalVariable VariableType = RigVMTypeUtils::ExternalVariableFromCPPType(InVariableName, InVariableNode->GetCPPType(), InVariableNode->GetCPPTypeObject());
@@ -16548,9 +16502,7 @@ bool URigVMController::SetVariableName(URigVMVariableNode* InVariableNode, const
 		{
 			return true;
 		}
-		return VariableType.TypeName == Descriptions[*FoundIndex].TypeName &&
-				VariableType.TypeObject == Descriptions[*FoundIndex].TypeObject &&
-				VariableType.bIsArray == Descriptions[*FoundIndex].bIsArray;
+		return VariableType.IsSameType(Descriptions[*FoundIndex]);
 	}, false, true);
 
 	int32 NodesSharingName = 0;
@@ -18413,6 +18365,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 	}
 	
 	InOutPin->bIsConstant = InProperty->HasMetaData(TEXT("Constant"));
+	InOutPin->bIsInputVariable = InProperty->HasMetaData(TEXT("ExternalVariable"));
 	FString CustomWidgetName = InProperty->GetMetaData(TEXT("CustomWidget"));
 	InOutPin->CustomWidgetName = CustomWidgetName.IsEmpty() ? FName(NAME_None) : FName(*CustomWidgetName);
 
@@ -18547,6 +18500,7 @@ void URigVMController::ConfigurePinFromPin(URigVMPin* InOutPin, const URigVMPin*
 	InOutPin->DefaultValue = InPin->DefaultValue;
 	InOutPin->bIsDynamicArray = InPin->bIsDynamicArray;
 	InOutPin->bIsLazy = InPin->bIsLazy;
+	InOutPin->bIsInputVariable = InPin->bIsInputVariable;
 	if(bCopyDisplayName)
 	{
 		InOutPin->SetDisplayName(InPin->GetDisplayName());
@@ -18564,6 +18518,7 @@ void URigVMController::ConfigurePinFromArgument(URigVMPin* InOutPin, const FRigV
 	// things that defines the state of the pin is copied during GetPinState()
 	// though addmittedly these two functions have overlaps currently
 	InOutPin->bIsConstant = InArgument.bIsConst;
+	InOutPin->bIsInputVariable = InArgument.bIsInputVariable;
 	InOutPin->Direction = InArgument.Direction;
 	InOutPin->CPPType = InArgument.CPPType.ToString();
 	InOutPin->CPPTypeObjectPath = *InArgument.CPPTypeObject.ToSoftObjectPath().ToString();
@@ -18857,7 +18812,7 @@ void URigVMController::GenerateRepopulatePinsNodeData(TArray<FRepopulatePinsNode
 	URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InNode);
 	if (CollapseNode)
 	{
-		if (CollapseNode->GetOuter()->IsA<URigVMFunctionLibrary>())
+		if (CollapseNode->IsGraphFunctionDefinition())
 		{
 			NodeData.bSetupOrphanPinsForThisNode = false;
 		}
@@ -19183,7 +19138,7 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 			{
 				for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 				{
-					if (ExternalVariable.Name == CurrentExternalVariable.Name)
+					if (ExternalVariable.GetName() == CurrentExternalVariable.GetName())
 					{
 						Variable = ExternalVariable;
 						break;
@@ -19193,23 +19148,21 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 
 			if (Variable.IsValid(true))
 			{
-				if (Variable.TypeName != CurrentExternalVariable.TypeName ||
-					Variable.TypeObject != CurrentExternalVariable.TypeObject ||
-					Variable.bIsArray != CurrentExternalVariable.bIsArray)
+				if (!Variable.IsSameType(CurrentExternalVariable))
 				{
 					FString CPPType;
 					UObject* CPPTypeObject;
 
 					if (RigVMTypeUtils::CPPTypeFromExternalVariable(Variable, CPPType, &CPPTypeObject))
 					{
-						RefreshVariableNode(VariableNode->GetFName(), Variable.Name, CPPType, Variable.TypeObject, false, bSetupOrphanPinsForThisNode);
+						RefreshVariableNode(VariableNode->GetFName(), Variable.GetName(), CPPType, Variable.GetCPPTypeObject(), false, bSetupOrphanPinsForThisNode);
 					}
 					else
 					{
 						ReportAndNotifyErrorf(
 							TEXT("Control Rig '%s', Type of Variable '%s' cannot be resolved."),
 							*InNode->GetOutermost()->GetPathName(),
-							*Variable.Name.ToString()
+							*Variable.GetName().ToString()
 						);
 					}
 				}
@@ -19219,7 +19172,7 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 				ReportWarningf(
 					TEXT("Control Rig '%s', Variable '%s' not found."),
 					*InNode->GetOutermost()->GetPathName(),
-					*CurrentExternalVariable.Name.ToString()
+					*CurrentExternalVariable.GetName().ToString()
 				);
 			}
 		}
@@ -19272,7 +19225,13 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 				}
 
 				ERigVMPinDirection Direction = bIsEntryNode ? ERigVMPinDirection::Output : ERigVMPinDirection::Input;
-				(void)NewPinInfos.AddPin(LibraryPin, INDEX_NONE, Direction, LibraryPin->GetDefaultValueType());
+				const int32 NewPinIndex = NewPinInfos.AddPin(LibraryPin, INDEX_NONE, Direction, LibraryPin->GetDefaultValueType());
+
+				if (LibraryPin->IsRootPin() && LibraryPin->GetSubPins().IsEmpty() && LibraryPin->IsDefinedAsInputVariable() &&
+					LibraryPin->IsStruct() && !NewPinInfos[NewPinIndex].ShouldHideSubPins())
+				{
+					NewPinInfos.AddPins(Cast<UScriptStruct>(LibraryPin->GetCPPTypeObject()), this, Direction, NewPinIndex, nullptr, nullptr, true);
+				}
 			}
 		}
 		else
@@ -19311,7 +19270,8 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 		const FRigVMPinInfo& PreviousPin = PreviousPinInfos[Index];
 		if (PreviousPin.bIsTrait)
 		{
-			const int32 NewPinIndex = NewPinInfos.AddPin(this, INDEX_NONE, PreviousPin.Name, PreviousPin.Direction, PreviousPin.TypeIndex, PreviousPin.DefaultValue, PreviousPin.DefaultValueType, nullptr, &PreviousPinInfos, true);
+			const bool bAddSubPins = !PreviousPin.ShouldHideSubPins();
+			const int32 NewPinIndex = NewPinInfos.AddPin(this, INDEX_NONE, PreviousPin.Name, PreviousPin.Direction, PreviousPin.TypeIndex, PreviousPin.DefaultValue, PreviousPin.DefaultValueType, nullptr, &PreviousPinInfos, bAddSubPins);
 			NewPinInfos[NewPinIndex].bIsTrait = true;
 
 			if (URigVMPin* Pin = InNode->FindPin(PreviousPin.PinPath))
@@ -19388,6 +19348,10 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 		{
 			const bool bTypesDiffer = !Registry.CanMatchTypes(NodeData.PreviousPinInfos[Index].TypeIndex, NodeData.NewPinInfos[NewIndex].TypeIndex, true);
 			if (NodeData.PreviousPinInfos[Index].Direction != NodeData.NewPinInfos[NewIndex].Direction)
+			{
+				NodeData.bRequireRecreateLinks = true;
+			}
+			else if (NodeData.PreviousPinInfos[Index].bIsInputVariable != NodeData.NewPinInfos[NewIndex].bIsInputVariable)
 			{
 				NodeData.bRequireRecreateLinks = true;
 			}
@@ -19645,6 +19609,14 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 				check(Pin->CPPTypeObject == nullptr);
 				Pin->CPPTypeObjectPath = NAME_None;
 				Pin->LastKnownTypeIndex = NewPinInfo->TypeIndex;
+				Pin->bIsInputVariable = NewPinInfo->bIsInputVariable;
+				Pin->IncrementVersion();
+
+				Notify(ERigVMGraphNotifType::PinTypeChanged, Pin);
+			}
+			else if (Pin->bIsInputVariable != NewPinInfo->bIsInputVariable)
+			{
+				Pin->bIsInputVariable = NewPinInfo->bIsInputVariable;
 				Pin->IncrementVersion();
 
 				Notify(ERigVMGraphNotifType::PinTypeChanged, Pin);
@@ -19730,7 +19702,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	}
 	else if (CollapseNode)
 	{
-		if (!CollapseNode->GetOuter()->IsA<URigVMFunctionLibrary>())
+		if (!CollapseNode->IsGraphFunctionDefinition())
 		{
 			// no need to notify since the function library graph is invisible anyway
 			RemoveUnusedOrphanedPins(CollapseNode);
@@ -20228,6 +20200,7 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 		Pin->Direction = InPinInfo.Direction;
 		Pin->DisplayName = InPinInfo.DisplayName.IsEmpty() ? NAME_None : FName(*InPinInfo.DisplayName);
 		Pin->bIsConstant = InPinInfo.bIsConstant;
+		Pin->bIsInputVariable = InPinInfo.bIsInputVariable;
 		Pin->bIsDynamicArray = InPinInfo.bIsDynamicArray;
 		Pin->bIsLazy = InPinInfo.bIsLazy;
 		Pin->CustomWidgetName = InPinInfo.CustomWidgetName.IsEmpty() ? NAME_None : FName(*InPinInfo.CustomWidgetName);
@@ -20262,6 +20235,18 @@ URigVMPin* URigVMController::CreatePinFromPinInfo(const FRigVMRegistry& InRegist
 	}
 
 	Notify(ERigVMGraphNotifType::PinAdded, Pin);
+
+	if (Pin->IsDefinedAsInputVariable())
+	{
+		if (const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Pin->GetNode()))
+		{
+			const FString MappedVariablePath = FunctionReferenceNode->GetOuterVariablePath(Pin->GetFName());
+			if (!MappedVariablePath.IsEmpty())
+			{
+				(void)BindPinToVariable(Pin, MappedVariablePath, false);
+			}
+		}
+	}
 
 	return Pin;
 }
@@ -22350,7 +22335,7 @@ FRigVMExternalVariable URigVMController::GetVariableByName(const FName& InExtern
 	TArray<FRigVMExternalVariable> Variables = GetAllVariables(bIncludeInputArguments);
 	for (const FRigVMExternalVariable& Variable : Variables)
 	{
-		if (Variable.Name == InExternalVariableName)
+		if (Variable.GetName() == InExternalVariableName)
 		{
 			return Variable;
 		}
@@ -22367,13 +22352,21 @@ TArray<FRigVMExternalVariable> URigVMController::GetAllVariables(const bool bInc
 	{
 		for (FRigVMGraphVariableDescription LocalVariable : Graph->GetLocalVariables(bIncludeInputArguments))
 		{
-			ExternalVariables.Add(LocalVariable.ToExternalVariable());
+			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, LocalVariable.ToExternalVariable());
+		}
+		for (FRigVMGraphVariableDescription InputVariable : Graph->GetInputVariables())
+		{
+			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, InputVariable.ToExternalVariable());
 		}
 	}
 	
 	if (GetExternalVariablesDelegate.IsBound())
 	{
-		ExternalVariables.Append(GetExternalVariablesDelegate.Execute(GetGraph()));
+		const TArray<FRigVMExternalVariable> ExternalVariablesFromDelegate = GetExternalVariablesDelegate.Execute(GetGraph());
+		for (const FRigVMExternalVariable& ExternalVariableFromDelegate : ExternalVariablesFromDelegate)
+		{
+			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, ExternalVariableFromDelegate);
+		}
 	}
 
 	return ExternalVariables;
@@ -24438,6 +24431,77 @@ FRigVMClientPatchResult URigVMController::PatchLocalVariableTypes()
 		if (EnsureLocalVariableValidity())
 		{
 			Result.bChangedContent = true;
+		}
+	}
+	return Result;
+}
+
+FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments()
+{
+	FRigVMClientPatchResult Result;
+	if (const URigVMGraph* Graph = GetGraph())
+	{
+		if (const URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph->GetParentGraph()))
+		{
+			if (const URigVMLibraryNode* CollapseNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+			{
+				// if this function isn't public - don't bother
+				if (!FunctionLibrary->PublicFunctionNames.Contains(CollapseNode->GetFName()))
+				{
+					return Result;
+				}
+				
+				const TArray<FRigVMExternalVariable> ExternalVariables = Graph->GetExternalVariables();
+				const TArray<FRigVMGraphVariableDescription> LocalVariables = Graph->GetLocalVariables(false);
+				for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+				{
+					if (CollapseNode->FindRootPinByName(ExternalVariable.GetName()))
+					{
+						continue;
+					}
+					if (LocalVariables.ContainsByPredicate([&ExternalVariable](const FRigVMGraphVariableDescription& LocalVariable) -> bool
+						{
+							return ExternalVariable.GetName() == LocalVariable.Name;
+						}))
+					{
+						continue;
+					}
+
+					const FString TypeName = ExternalVariable.GetExtendedCPPType().ToString();
+					const FName PinName = AddExposedPin(ExternalVariable.GetName(), ERigVMPinDirection::Input, TypeName, *ExternalVariable.GetCPPTypeObjectPathName(), FString(), false, false, true);
+					Result.bSucceeded = !PinName.IsNone();
+					if (Result.bSucceeded)
+					{
+						Result.bChangedContent = true;
+					}
+				}
+			}
+		}
+		else
+		{
+			for (const URigVMNode* Node : Graph->GetNodes())
+			{
+				const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node);
+				if (!FunctionReferenceNode)
+				{
+					continue;
+				}
+				for (URigVMPin* Pin : Node->GetPins())
+				{
+					if (Pin->IsDefinedAsInputVariable())
+					{
+						const FString MappedVariablePath = FunctionReferenceNode->GetOuterVariablePath(Pin->GetFName());
+						if (MappedVariablePath.IsEmpty())
+						{
+							continue;
+						}
+						if (BindPinToVariable(Pin, MappedVariablePath, false))
+						{
+							Result.bChangedContent = true;
+						}
+					}
+				}
+			}
 		}
 	}
 	return Result;

@@ -3835,18 +3835,18 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	}
 
 	FMenuBuilder MenuBuilder(true, NULL);
-	const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *ExternalVariable.Name.ToString()));
+	const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *ExternalVariable.GetName().ToString()));
 
 	MenuBuilder.BeginSection("VariableDropped", SectionText);
 
 	MenuBuilder.AddMenuEntry(
-		FText::FromString(FString::Printf(TEXT("Get %s"), *ExternalVariable.Name.ToString())),
-		FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *ExternalVariable.Name.ToString())),
+		FText::FromString(FString::Printf(TEXT("Get %s"), *ExternalVariable.GetName().ToString())),
+		FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *ExternalVariable.GetName().ToString())),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([ExternalVariable, Controller, InDropPosition] {
 
-				Controller->AddVariableNode(ExternalVariable.Name, ExternalVariable.TypeName.ToString(), ExternalVariable.TypeObject, true, FString(), InDropPosition, FString(), true, true);
+				Controller->AddVariableNode(ExternalVariable.GetName(), ExternalVariable.GetExtendedCPPType().ToString(), const_cast<UObject*>(ExternalVariable.GetCPPTypeObject()), true, FString(), InDropPosition, FString(), true, true);
 
 			}),
 			FCanExecuteAction()
@@ -3854,13 +3854,13 @@ void FRigVMEditorBase::HandleVariableDroppedFromBlueprint(UObject* InSubject, FP
 	);
 
 	MenuBuilder.AddMenuEntry(
-		FText::FromString(FString::Printf(TEXT("Set %s"), *ExternalVariable.Name.ToString())),
-		FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *ExternalVariable.Name.ToString())),
+		FText::FromString(FString::Printf(TEXT("Set %s"), *ExternalVariable.GetName().ToString())),
+		FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *ExternalVariable.GetName().ToString())),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda([ExternalVariable, Controller, InDropPosition] {
 
-				Controller->AddVariableNode(ExternalVariable.Name, ExternalVariable.TypeName.ToString(), ExternalVariable.TypeObject, false, FString(), InDropPosition, FString(), true, true);
+				Controller->AddVariableNode(ExternalVariable.GetName(), ExternalVariable.GetExtendedCPPType().ToString(), const_cast<UObject*>(ExternalVariable.GetCPPTypeObject()), false, FString(), InDropPosition, FString(), true, true);
 
 			}),
 			FCanExecuteAction()

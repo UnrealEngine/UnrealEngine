@@ -1345,6 +1345,7 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 			Result.Merge(Controller->PatchExecutePins());
 			Result.Merge(Controller->PatchLazyPins());
 			Result.Merge(Controller->PatchUserDefinedStructPinNames());
+			Result.Merge(Controller->PatchExternalVariablesToArguments());
 		
 			if (URigVMCollapseNode* CollapseNode = Model->GetTypedOuter<URigVMCollapseNode>())
 			{
@@ -1634,9 +1635,9 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		}
 		case ERigVMGraphNotifType::NodeRemoved: // A node has been removed from the graph (Subject == URigVMNode)
 		{		
-			if(InSubject->GetOuter()->IsA<URigVMFunctionLibrary>())
+			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 			{
-				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
+				if(CollapseNode->IsGraphFunctionDefinition())
 				{
 					if (GetOuter()->Implements<URigVMClientHost>())
 					{
@@ -1647,7 +1648,7 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					}
 				}
 			}
-			// A node was added into the contained graph of a function
+			// A node was removed from the contained graph of a function
 			else if(URigVMLibraryNode* LibraryNode = Cast<URigVMNode>(InSubject)->FindFunctionForNode())
 			{
 				DirtyGraphFunctionCompilationData(LibraryNode);
@@ -1674,7 +1675,6 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		case ERigVMGraphNotifType::VariableAdded: // A variable has been added (Subject == URigVMVariableNode)
 		case ERigVMGraphNotifType::VariableRemoved: // A variable has been removed (Subject == URigVMVariableNode)
 		case ERigVMGraphNotifType::VariableRenamed: // A variable has been renamed (Subject == URigVMVariableNode)
-		case ERigVMGraphNotifType::VariableRemappingChanged: // A function reference node's remapping has changed (Subject == URigVMFunctionReferenceNode)
 		{
 			if(URigVMLibraryNode* LibraryNode = Cast<URigVMNode>(InSubject)->FindFunctionForNode())
 			{
@@ -1685,9 +1685,9 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		}
 		case ERigVMGraphNotifType::FunctionRenamed: // A node has been renamed in the graph (Subject == URigVMNode)
 		{
-			if(InSubject->GetOuter()->IsA<URigVMFunctionLibrary>())
+			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 			{
-				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
+				if (CollapseNode->IsGraphFunctionDefinition())
 				{
 					URigVMBuildData* BuildData = URigVMBuildData::Get();
 					if (IRigVMGraphFunctionHost* Host = Cast<IRigVMGraphFunctionHost>(CollapseNode->GetFunctionIdentifier().HostObject.ResolveObject()))
@@ -1736,9 +1736,9 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		case ERigVMGraphNotifType::NodeTitleChanged: // A node's title has changed (Subject == URigVMNode)
 		case ERigVMGraphNotifType::VariantTagsChanged: // The tags in the header of this function variant have changed (Subject == URigVMLibraryNode)
 		{
-			if(InSubject->GetOuter()->IsA<URigVMFunctionLibrary>())
+			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 			{
-				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
+				if(CollapseNode->IsGraphFunctionDefinition())
 				{
 					UpdateGraphFunctionData(CollapseNode);
 				}
@@ -1771,11 +1771,12 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 				{
 					DirtyGraphFunctionCompilationData(LibraryNode);
 				}
-				if(Node->GetOuter()->IsA<URigVMFunctionLibrary>())
+				if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
 				{
-					if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+					if(CollapseNode->IsGraphFunctionDefinition())
 					{
 						UpdateGraphFunctionData(CollapseNode);
+						UpdateExternalVariablesForFunction(CollapseNode);
 					}
 				}
 			}
@@ -1783,14 +1784,11 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 		}
 		case ERigVMGraphNotifType::PinCategoriesChanged: // A node's category list has changed (Subject == URigVMNode)
 		{
-			if (URigVMNode* Node = Cast<URigVMNode>(InSubject))
+			if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 			{
-				if(Node->GetOuter()->IsA<URigVMFunctionLibrary>())
+				if(CollapseNode->IsGraphFunctionDefinition())
 				{
-					if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
-					{
-						UpdateGraphFunctionData(CollapseNode);
-					}
+					UpdateGraphFunctionData(CollapseNode);
 				}
 			}
 			break;

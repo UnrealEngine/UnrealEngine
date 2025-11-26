@@ -583,9 +583,9 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 					TArray<FRigVMExternalVariable> ExternalVariables = InHost->GetExternalVariables();
 					if(ExternalVariables.IsValidIndex(Operand.GetRegisterIndex()))
 					{
-						const FRigVMExternalVariable& ExternalVariable = ExternalVariables[Operand.GetRegisterIndex()];
-						HostMemory = ExternalVariable.Memory; 
-						HostProperty = ExternalVariable.Property;
+						FRigVMExternalVariable& ExternalVariable = ExternalVariables[Operand.GetRegisterIndex()];
+						HostMemory = ExternalVariable.GetMemory(); 
+						HostProperty = ExternalVariable.GetProperty();
 					}
 					break;
 				}

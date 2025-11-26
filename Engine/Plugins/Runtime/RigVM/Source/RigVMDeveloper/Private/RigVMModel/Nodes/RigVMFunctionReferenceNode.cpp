@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "RigVMEditorAsset.h"
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
+#include "Widgets/SRigVMEditorGraphExplorerTreeView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunctionReferenceNode)
 
@@ -108,109 +110,142 @@ FString URigVMFunctionReferenceNode::GetNodeKeywords() const
 	return ReferencedFunctionHeader.Keywords;
 }
 
-bool URigVMFunctionReferenceNode::RequiresVariableRemapping() const
+bool URigVMFunctionReferenceNode::ReferencesFunctionInSamePackage() const
 {
-	TArray<FRigVMExternalVariable> InnerVariables;
-	return RequiresVariableRemappingInternal(InnerVariables);
-}
-
-bool URigVMFunctionReferenceNode::RequiresVariableRemappingInternal(TArray<FRigVMExternalVariable>& InnerVariables) const
-{
-	bool bHostedInDifferencePackage = false;
-	
-	FString ThisPacakgePath = GetPackage()->GetPathName();
+	const FString ThisPackagePath = GetPackage()->GetPathName();
 	
 	// avoid function reference related validation for temp assets, a temp asset may get generated during
 	// certain content validation process. It is usually just a simple file-level copy of the source asset
 	// so these references are usually not fixed-up properly. Thus, it is meaningless to validate them.
-	if (ThisPacakgePath.StartsWith(TEXT("/Temp/")))
+	if (ThisPackagePath.StartsWith(TEXT("/Temp/")))
 	{
 		return false;
 	}
 	
-	FRigVMGraphFunctionIdentifier LibraryPointer = ReferencedFunctionHeader.LibraryPointer;
+	const FRigVMGraphFunctionIdentifier& LibraryPointer = ReferencedFunctionHeader.LibraryPointer;
 	const FString& LibraryPackagePath = LibraryPointer.GetNodeSoftPath().GetLongPackageName();
-	bHostedInDifferencePackage = LibraryPackagePath != ThisPacakgePath;
-	if(bHostedInDifferencePackage)
-	{
-		InnerVariables = GetExternalVariables(false);
-		if(InnerVariables.Num() == 0)
-		{
-			return false;
-		}
-	}
+	return LibraryPackagePath == ThisPackagePath;
+}
 
-	return bHostedInDifferencePackage;
+bool URigVMFunctionReferenceNode::RequiresVariableRemapping() const
+{
+	if (GetPins().ContainsByPredicate([](const URigVMPin* Pin) -> bool
+	{
+		return Pin->IsDefinedAsInputVariable();
+	}))
+	{
+		return true;
+	}
+	if (ReferencesFunctionInSamePackage())
+	{
+		return false;
+	}
+	return !GetExternalVariables().IsEmpty();
 }
 
 bool URigVMFunctionReferenceNode::IsFullyRemapped() const
 {
-	TArray<FRigVMExternalVariable> InnerVariables;
-	if(!RequiresVariableRemappingInternal(InnerVariables))
+	for (const URigVMPin* Pin : GetPins())
 	{
-		return true;
-	}
-
-	for(const FRigVMExternalVariable& InnerVariable : InnerVariables)
-	{
-		const FName InnerVariableName = InnerVariable.Name;
-		const FName* OuterVariableName = VariableMap.Find(InnerVariableName);
-		if(OuterVariableName == nullptr)
+		if (Pin->IsDefinedAsInputVariable())
 		{
-			return false;
+			if (GetOuterVariableName(Pin->GetFName()).IsNone())
+			{
+				return false;
+			}
 		}
-		check(!OuterVariableName->IsNone());
 	}
 
+	if (!ReferencesFunctionInSamePackage())
+	{
+		TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
+		for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+		{
+			if (GetOuterVariableName(ExternalVariable.GetName()).IsNone())
+			{
+				return false;
+			}
+		}
+	}
 	return true;
 }
 
 TArray<FRigVMExternalVariable> URigVMFunctionReferenceNode::GetExternalVariables() const
 {
-	return GetExternalVariables(true);
+	if (const FRigVMGraphFunctionData* FunctionData = GetReferencedFunctionData())
+	{
+		return FunctionData->Header.ExternalVariables;
+	}
+	return Super::GetExternalVariables();
 }
 
-TArray<FRigVMExternalVariable> URigVMFunctionReferenceNode::GetExternalVariables(bool bRemapped) const
+const TMap<FName, FName> URigVMFunctionReferenceNode::GetVariableMap() const
 {
-	TArray<FRigVMExternalVariable> Variables;
-	
-	if(!bRemapped)
+	TMap<FName, FName> Result =  VariableMap_DEPRECATED;
+	for (const URigVMPin* InterfacePin : GetPins())
 	{
-		if (const FRigVMGraphFunctionData* FunctionData = GetReferencedFunctionData(false))
+		if (!InterfacePin->IsDefinedAsInputVariable())
 		{
-			Variables = FunctionData->Header.ExternalVariables;
+			continue;
+		}
+		const FString BoundVariable = InterfacePin->GetBoundVariableName();
+		if (BoundVariable.IsEmpty())
+		{
+			Result.FindOrAdd(InterfacePin->GetFName(), NAME_None);
 		}
 		else
 		{
-			Variables = GetReferencedFunctionHeader().ExternalVariables;
+			Result.FindOrAdd(InterfacePin->GetFName(), *BoundVariable);
 		}
 	}
-	else
-	{
-		if(RequiresVariableRemappingInternal(Variables))
-		{
-			for(FRigVMExternalVariable& Variable : Variables)
-			{
-				const FName* OuterVariableName = VariableMap.Find(Variable.Name);
-				if(OuterVariableName != nullptr)
-				{
-					check(!OuterVariableName->IsNone());
-					Variable.Name = *OuterVariableName;
-				}
-			}
-		}
-	}
-	
-	return Variables; 
+	return Result;
 }
 
 FName URigVMFunctionReferenceNode::GetOuterVariableName(const FName& InInnerVariableName) const
 {
-	if(const FName* OuterVariableName = VariableMap.Find(InInnerVariableName))
+	FString VariablePath = GetOuterVariablePath(InInnerVariableName);
+	if (VariablePath.IsEmpty())
 	{
-		return *OuterVariableName;
+		return NAME_None;
 	}
-	return NAME_None;
+	FString VariableName = VariablePath, VariableSubPath;
+	(void)VariablePath.Split(TEXT("."), &VariableName, &VariableSubPath);
+	return *VariableName;
+}
+
+FString URigVMFunctionReferenceNode::GetOuterVariablePath(const FName& InInnerVariableName) const
+{
+	if (const URigVMPin* InterfacePin = FindRootPinByName(InInnerVariableName))
+	{
+		if (InterfacePin->IsDefinedAsInputVariable())
+		{
+			const FString BoundVariablePath = InterfacePin->GetBoundVariablePath();
+			if (!BoundVariablePath.IsEmpty())
+			{
+				return BoundVariablePath;
+			}
+		}
+	}
+	if(const FName* OuterVariableName = VariableMap_DEPRECATED.Find(InInnerVariableName))
+	{
+		return OuterVariableName->ToString();
+	}
+	
+	// we may be on a function reference within the same asset.
+	// in that case we allow to reference asset wide variables.
+	if (ReferencesFunctionInSamePackage())
+	{
+		const TArray<FRigVMExternalVariable> AssetVariables = GetAssetExternalVariables();
+		if (AssetVariables.ContainsByPredicate(
+		[InInnerVariableName](const FRigVMExternalVariable& Variable) -> bool
+			{
+				return Variable.GetName() == InInnerVariableName;
+			}))
+		{
+			return InInnerVariableName.ToString();
+		}
+	}
+	return FString();
 }
 
 uint32 URigVMFunctionReferenceNode::GetStructureHash() const
@@ -239,10 +274,11 @@ uint32 URigVMFunctionReferenceNode::GetStructureHash() const
 		}
 	}
 
-	for(const FRigVMExternalVariable& ExternalVariable : ReferencedFunctionHeader.ExternalVariables)
+	const TArray<FRigVMExternalVariable> ExternalVariables = ReferencedFunctionHeader.GetExternalVariables();
+	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.Name.ToString()));
-		const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType_NoLock(ExternalVariable.TypeName.ToString());
+		Hash = HashCombine(Hash, GetTypeHash(ExternalVariable.GetName().ToString()));
+		const TRigVMTypeIndex TypeIndex = Registry->GetTypeIndexFromCPPType_NoLock(ExternalVariable.GetExtendedCPPType().ToString());
 		Hash = HashCombine(Hash, Registry->GetHashForType_NoLock(TypeIndex));
 	}
 
@@ -253,6 +289,8 @@ void URigVMFunctionReferenceNode::UpdateFunctionHeaderFromHost()
 {
 	if (const FRigVMGraphFunctionData* Data = GetReferencedFunctionData())
 	{
+		const_cast<FRigVMGraphFunctionData*>(Data)->PatchExternalVariablesToArguments();
+		
 		ReferencedFunctionHeader = Data->Header;
 		InvalidateCache();
 	}
@@ -297,6 +335,34 @@ FString URigVMFunctionReferenceNode::GetOriginalDefaultValueForRootPin(const URi
 		}
 	}
 	return Super::GetOriginalDefaultValueForRootPin(InRootPin);
+}
+
+TArray<FRigVMExternalVariable> URigVMFunctionReferenceNode::GetAssetExternalVariables() const
+{
+	if (const IRigVMAssetInterface* Asset = GetImplementingOuter<IRigVMAssetInterface>())
+	{
+		const TArray<FRigVMGraphVariableDescription> VariableDescriptions = Asset->GetAssetVariables();
+		TArray<FRigVMExternalVariable> ExternalVariables;
+		for (const FRigVMGraphVariableDescription& VariableDescription : VariableDescriptions)
+		{
+			FRigVMExternalVariable::MergeExternalVariable(ExternalVariables, VariableDescription.ToExternalVariable());
+		}
+		return ExternalVariables;
+	}
+	if (IRigVMClientHost* ClientHost = GetImplementingOuter<IRigVMClientHost>())
+	{
+		if (FRigVMClient* Client = ClientHost->GetRigVMClient())
+		{
+			if (const URigVMController* Controller = Client->GetOrCreateController(GetGraph()))
+			{
+				if (Controller->GetExternalVariablesDelegate.IsBound())
+				{
+					return Controller->GetExternalVariablesDelegate.Execute(GetGraph());
+				}
+			}
+		}
+	}
+	return {};
 }
 
 FText URigVMFunctionReferenceNode::GetToolTipTextForPin(const URigVMPin* InPin) const

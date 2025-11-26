@@ -790,14 +790,16 @@ bool URigVMEdGraphNode::CreateGraphPinFromModelPin(const URigVMPin* InModelPin, 
 		// check if we already have a pin like this in the last pins arrays
 		const FString PinPath = InModelPin->GetPinPath();
 		const FEdGraphPinType PinType = GetPinTypeForModelPin(InModelPin);
+		const bool bShouldDisplayAsMutableRef = InModelPin->IsWildCard() || InModelPin->IsDefinedAsInputVariable();
 
 		UEdGraphPin* GraphPin = nullptr;
-		UEdGraphPin** ExistingEdGraphPinPtr = LastEdGraphPins.FindByPredicate([PinPath, InDirection, PinType](const UEdGraphPin* ExistingPin) -> bool
+		UEdGraphPin** ExistingEdGraphPinPtr = LastEdGraphPins.FindByPredicate([PinPath, InDirection, PinType, bShouldDisplayAsMutableRef](const UEdGraphPin* ExistingPin) -> bool
 		{
 			return !ExistingPin->bWasTrashed &&
 				ExistingPin->GetName() == PinPath &&
 				ExistingPin->Direction == InDirection &&
-				ExistingPin->PinType == PinType;
+				ExistingPin->PinType == PinType &&
+				ExistingPin->bDisplayAsMutableRef == bShouldDisplayAsMutableRef;
 		});
 		if(ExistingEdGraphPinPtr)
 		{
@@ -1656,7 +1658,7 @@ void URigVMEdGraphNode::AllocateDefaultPins()
 	{
 		if(FunctionReferenceNode->RequiresVariableRemapping())
 		{
-			TArray<FRigVMExternalVariable> CurrentExternalVariables = FunctionReferenceNode->GetExternalVariables(false);
+			TArray<FRigVMExternalVariable> CurrentExternalVariables = FunctionReferenceNode->GetExternalVariables();
 			for(const FRigVMExternalVariable& CurrentExternalVariable : CurrentExternalVariables)
 			{
 				ExternalVariables.Add(MakeShared<FRigVMExternalVariable>(CurrentExternalVariable));
@@ -2259,6 +2261,7 @@ FEdGraphPinType URigVMEdGraphNode::GetPinTypeForModelPin(const URigVMPin* InMode
 {
 	FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(*InModelPin->GetCPPType(), InModelPin->GetCPPTypeObject());
 	PinType.bIsConst = InModelPin->IsDefinedAsConstant();
+	PinType.bIsReference = InModelPin->IsDefinedAsInputVariable();
 	return PinType;
 }
 
@@ -2289,7 +2292,23 @@ void URigVMEdGraphNode::ConfigurePin(UEdGraphPin* EdGraphPin, const URigVMPin* M
 	EdGraphPin->PinFriendlyName = FText::FromName(ModelPin->GetDisplayName());
 	EdGraphPin->bNotConnectable = !bConnectable  || ModelPin->IsFixedSizeArray();
 	EdGraphPin->bOrphanedPin = ModelPin->IsOrphanPin() ? 1 : 0; 
-	EdGraphPin->bDisplayAsMutableRef = ModelPin->IsWildCard();
+	EdGraphPin->bDisplayAsMutableRef = ModelPin->IsWildCard() || ModelPin->IsDefinedAsInputVariable();
+	if (!EdGraphPin->bDisplayAsMutableRef)
+	{
+		if(ModelPin->GetDirection() == ERigVMPinDirection::Output && ModelPin->IsRootPin())
+		{
+			if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ModelPin->GetNode()))
+			{
+				if (!VariableNode->IsInputArgument())
+				{
+					if (VariableNode->GetValuePin() == ModelPin)
+					{
+						EdGraphPin->bDisplayAsMutableRef = true;
+					}
+				}
+			}
+		}
+	}
 }
 
 TArray<URigVMPin*>& URigVMEdGraphNode::PinListForPin(const URigVMPin* InModelPin)

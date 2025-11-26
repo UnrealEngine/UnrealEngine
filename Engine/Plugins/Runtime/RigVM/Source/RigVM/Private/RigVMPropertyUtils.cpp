@@ -77,14 +77,14 @@ void RigVMPropertyUtils::GetTypeFromProperty(const FProperty* InProperty, FName&
 	}
 	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
 	{
-		OutTypeName = EnumProperty->GetEnum()->GetFName();
+		OutTypeName = *RigVMTypeUtils::CPPTypeFromEnum(EnumProperty->GetEnum());
 		OutTypeObject = EnumProperty->GetEnum();
 	}
 	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
 	{
 		if (UEnum* BytePropertyEnum = ByteProperty->Enum)
 		{
-			OutTypeName = BytePropertyEnum->GetFName();
+			OutTypeName = *RigVMTypeUtils::CPPTypeFromEnum(BytePropertyEnum);
 			OutTypeObject = BytePropertyEnum;
 		}
 		else

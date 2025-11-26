@@ -47,11 +47,12 @@ public:
 	UE_API URigVMLibraryNode* LoadReferencedNode() const;
 
 	// Variable remapping
+	UE_API bool ReferencesFunctionInSamePackage() const;
 	UE_API bool RequiresVariableRemapping() const;
 	UE_API bool IsFullyRemapped() const;
-	UE_API TArray<FRigVMExternalVariable> GetExternalVariables(bool bRemapped) const;
-	const TMap<FName, FName>& GetVariableMap() const { return VariableMap; }
+	UE_API const TMap<FName, FName> GetVariableMap() const;
 	UE_API FName GetOuterVariableName(const FName& InInnerVariableName) const;
+	UE_API FString GetOuterVariablePath(const FName& InInnerVariableName) const;
 	// end Variable remapping
 
 	UE_API virtual uint32 GetStructureHash() const override;
@@ -70,10 +71,10 @@ public:
 protected:
 
 	UE_API virtual FString GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const override;
+	UE_API TArray<FRigVMExternalVariable> GetAssetExternalVariables() const;
 	
 private:
 
-	UE_API bool RequiresVariableRemappingInternal(TArray<FRigVMExternalVariable>& InnerVariables) const;
 	UE_API virtual TArray<int32> GetInstructionsForVMImpl(const FRigVMExtendedExecuteContext& Context, URigVM* InVM, const FRigVMASTProxy& InProxy = FRigVMASTProxy()) const override;
 	UE_API const URigVMPin* FindReferencedPin(const URigVMPin* InPin) const;
 	UE_API const URigVMPin* FindReferencedPin(const FString& InPinPath) const;
@@ -87,7 +88,7 @@ private:
 	TSoftObjectPtr<URigVMLibraryNode> ReferencedNodePtr_DEPRECATED;
 
 	UPROPERTY()
-	TMap<FName, FName> VariableMap;
+	TMap<FName, FName> VariableMap_DEPRECATED;
 
 	friend class URigVMController;
 	friend class FRigVMParserAST;

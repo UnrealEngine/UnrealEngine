@@ -26,31 +26,22 @@ bool FRigVMGraphVariableDescription::ChangeType(const FString& InCPPType, UObjec
 
 FRigVMExternalVariable RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(const FRigVMGraphVariableDescription& InVariableDescription)
 {
-	FRigVMExternalVariable ExternalVariable;
-	ExternalVariable.Name = InVariableDescription.Name;
-
-	if (RigVMTypeUtils::IsArrayType(InVariableDescription.CPPType))
+	FString CPPTypeName = InVariableDescription.CPPType;
+	if (UEnum* Enum = Cast<UEnum>(InVariableDescription.CPPTypeObject))
 	{
-		ExternalVariable.bIsArray = true;
-		ExternalVariable.TypeName = *InVariableDescription.CPPType.Mid(7, InVariableDescription.CPPType.Len() - 8);
-		ExternalVariable.TypeObject = InVariableDescription.CPPTypeObject;
-	}
-	else
-	{
-		ExternalVariable.bIsArray = false;
-		ExternalVariable.TypeName = *InVariableDescription.CPPType;
-		ExternalVariable.TypeObject = InVariableDescription.CPPTypeObject;
-	}
-
-	if (UEnum* Enum = Cast<UEnum>(ExternalVariable.TypeObject))
-	{
-		ExternalVariable.TypeName = Enum->GetFName();
+		CPPTypeName = Enum->GetName();
+		if (RigVMTypeUtils::IsArrayType(InVariableDescription.CPPType))
+		{
+			CPPTypeName = RigVMTypeUtils::ArrayTypeFromBaseType(CPPTypeName);
+		}
 	}	
-
-	ExternalVariable.bIsPublic = InVariableDescription.bPublic;
-	ExternalVariable.bIsReadOnly = false;
-	ExternalVariable.Memory = nullptr;
-	return ExternalVariable;
+	
+	return FRigVMExternalVariable::Make(
+		InVariableDescription.Name,
+		CPPTypeName,
+		InVariableDescription.CPPTypeObject,
+		InVariableDescription.bPublic,
+		false);
 }
 
 FRigVMGraphVariableDescription RigVMVariableUtils::VariableDescriptionFromPropertyDesc(const FPropertyBagPropertyDesc& InPropertyDesc)

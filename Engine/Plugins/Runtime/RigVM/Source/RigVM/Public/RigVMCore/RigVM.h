@@ -817,21 +817,21 @@ public:
 			FRigVMExternalVariableDef& ExternalVariableDef = ExternalVariables[i];
 
 			// Only check name and property, to allow the case where an UUserStruct is deleted while used inside a Rig
-			check(ExternalVariableDef.Name == InExternalVariable.Name);
-			check(ExternalVariableDef.Property == InExternalVariable.Property);
-			check(bAllowNullMemory || InExternalVariable.Memory != nullptr);
+			check(ExternalVariableDef.GetName() == InExternalVariable.GetName());
+			check(ExternalVariableDef.GetProperty() == InExternalVariable.GetProperty());
+			check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
 			
-			Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(InExternalVariable.Memory));
+			Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
 		}
 	}
 
 	// Adds a new external / unowned variable to the VM
 	FRigVMOperand AddExternalVariable(FRigVMExtendedExecuteContext& Context, const FRigVMExternalVariable& InExternalVariable, bool bAllowNullMemory = false)
 	{
-		check(bAllowNullMemory || InExternalVariable.Memory != nullptr);
+		check(bAllowNullMemory || InExternalVariable.GetMemory() != nullptr);
 
 		const int32 VariableIndex = ExternalVariables.Add(InExternalVariable);
-		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(InExternalVariable.Memory));
+		Context.ExternalVariableRuntimeData.Add(FRigVMExternalVariableRuntimeData(const_cast<uint8*>(InExternalVariable.GetMemory())));
 
 		return FRigVMOperand(ERigVMMemoryType::External, VariableIndex);
 	}

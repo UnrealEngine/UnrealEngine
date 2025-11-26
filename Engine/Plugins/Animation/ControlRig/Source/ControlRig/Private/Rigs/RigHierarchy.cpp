@@ -8963,7 +8963,7 @@ FString URigHierarchy::GetMessageFromDependencyChain(const FRigHierarchyDependen
 						const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
 						if (ExternalVariableDefs.IsValidIndex(InRecord.Index))
 						{
-							Label += FString::Printf(TEXT("(%s)"), *ExternalVariableDefs[InRecord.Index].Name.ToString());
+							Label += FString::Printf(TEXT("(%s)"), *ExternalVariableDefs[InRecord.Index].GetName().ToString());
 						}
 					}
 					else

@@ -2034,56 +2034,42 @@ bool FRigVMSetPinIndexAction::Redo()
 	return FRigVMBaseAction::Redo();
 }
 
-FRigVMSetRemappedVariableAction::FRigVMSetRemappedVariableAction()
+FRigVMMarkExposedPinAsInputVariableAction::FRigVMMarkExposedPinAsInputVariableAction()
 : FRigVMBaseAction(nullptr)
-, InnerVariableName(NAME_None)
-, OldOuterVariableName(NAME_None)
-, NewOuterVariableName(NAME_None)
+, PinPath()
+, OldState(false)
+, NewState(false)
 {
 }
 
-FRigVMSetRemappedVariableAction::FRigVMSetRemappedVariableAction(
-	URigVMController* InController,
-	URigVMFunctionReferenceNode* InFunctionRefNode,
-	const FName& InInnerVariableName,
-	const FName& InOldOuterVariableName,
-	const FName& InNewOuterVariableName)
+FRigVMMarkExposedPinAsInputVariableAction::FRigVMMarkExposedPinAsInputVariableAction(URigVMController* InController, URigVMPin* InPin, bool bNewDefinedAsExternalVariableState)
 : FRigVMBaseAction(InController)
-, NodePath()
-, InnerVariableName(InInnerVariableName)
-, OldOuterVariableName(InOldOuterVariableName)
-, NewOuterVariableName(InNewOuterVariableName)
+, PinPath(InPin->GetName())
+, OldState(InPin->IsDefinedAsInputVariable())
+, NewState(bNewDefinedAsExternalVariableState)
 {
-	if(InFunctionRefNode)
-	{
-		NodePath = InFunctionRefNode->GetName();
-	}
 }
 
-bool FRigVMSetRemappedVariableAction::Undo()
+bool FRigVMMarkExposedPinAsInputVariableAction::Undo()
 {
 	if (!FRigVMBaseAction::Undo())
 	{
 		return false;
 	}
-	if (URigVMFunctionReferenceNode* Node = Cast<URigVMFunctionReferenceNode>(GetController()->GetGraph()->FindNode(NodePath)))
-	{
-		return GetController()->SetRemappedVariable(Node, InnerVariableName, OldOuterVariableName, false);
-	}
-	return false;
+	return GetController()->MarkExposedPinAsInputVariable(*PinPath, OldState, false);
 }
 
-bool FRigVMSetRemappedVariableAction::Redo()
+bool FRigVMMarkExposedPinAsInputVariableAction::Redo()
 {
 	if(!CanUndoRedo())
 	{
 		return false;
 	}
-	if (URigVMFunctionReferenceNode* Node = Cast<URigVMFunctionReferenceNode>(GetController()->GetGraph()->FindNode(NodePath)))
+	if (!GetController()->MarkExposedPinAsInputVariable(*PinPath, NewState, false))
 	{
-		return GetController()->SetRemappedVariable(Node, InnerVariableName, NewOuterVariableName, false);
+		return false;
 	}
-	return false;
+	return FRigVMBaseAction::Redo();
 }
 
 FRigVMAddLocalVariableAction::FRigVMAddLocalVariableAction()

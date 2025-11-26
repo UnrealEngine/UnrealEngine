@@ -151,6 +151,10 @@ public:
     UFUNCTION(BlueprintCallable, Category = RigVMGraph)
     UE_API TArray<FRigVMGraphVariableDescription> GetOutputArguments() const;
 
+	// Returns the input variables of this function
+	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
+	UE_API TArray<FRigVMGraphVariableDescription> GetInputVariables() const;
+
 	// Returns the schema used by this graph
 	UFUNCTION(BlueprintCallable, Category = RigVMGraph)
 	UE_API URigVMSchema* GetSchema() const;
@@ -261,6 +265,7 @@ private:
 	friend class FRigVMFunctionArgumentLayout;
 	friend class FRigVMFunctionArgumentReorderDragDropHandler;
 	friend class FRigVMGraphDetailCustomizationImpl;
+	friend class URigVMLibraryNode;
 };
 
 #undef UE_API

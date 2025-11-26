@@ -3416,33 +3416,33 @@ const TArray<UAssetUserData*>* UControlRig::GetAssetUserDataArray() const
 	TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariablesImpl(false);
 	for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		if(ExternalVariable.Memory != nullptr)
+		if(ExternalVariable.GetMemory() != nullptr)
 		{
-			if(const UClass* Class = Cast<UClass>(ExternalVariable.TypeObject))
+			if(const UClass* Class = Cast<UClass>(ExternalVariable.GetCPPTypeObject()))
 			{
 				if(Class->IsChildOf(UDataAsset::StaticClass()))
 				{
-					TObjectPtr<UDataAsset>& DataAsset = *(TObjectPtr<UDataAsset>*)ExternalVariable.Memory;
+					TObjectPtr<UDataAsset>& DataAsset = *(TObjectPtr<UDataAsset>*)ExternalVariable.GetMemory();
 					if(IsValid(DataAsset) && !DataAsset->GetFName().IsNone())
 					{
 						if(const TObjectPtr<UDataAssetLink>* ExistingDataAssetLink =
-							ExternalVariableDataAssetLinks.Find(ExternalVariable.Name))
+							ExternalVariableDataAssetLinks.Find(ExternalVariable.GetName()))
 						{
 							if(!IsValid(*ExistingDataAssetLink) ||
 								(*ExistingDataAssetLink)->HasAnyFlags(EObjectFlags::RF_BeginDestroyed))
 							{
-								ExternalVariableDataAssetLinks.Remove(ExternalVariable.Name);
+								ExternalVariableDataAssetLinks.Remove(ExternalVariable.GetName());
 							}
 						}
-						if(!ExternalVariableDataAssetLinks.Contains(ExternalVariable.Name))
+						if(!ExternalVariableDataAssetLinks.Contains(ExternalVariable.GetName()))
 						{
 							ExternalVariableDataAssetLinks.Add(
-								ExternalVariable.Name,
+								ExternalVariable.GetName(),
 								NewObject<UDataAssetLink>(GetTransientPackage(), UDataAssetLink::StaticClass(), NAME_None, RF_Transient));
 						}
 
-						TObjectPtr<UDataAssetLink>& DataAssetLink = ExternalVariableDataAssetLinks.FindChecked(ExternalVariable.Name);
-						DataAssetLink->NameSpace = ExternalVariable.Name.ToString();
+						TObjectPtr<UDataAssetLink>& DataAssetLink = ExternalVariableDataAssetLinks.FindChecked(ExternalVariable.GetName());
+						DataAssetLink->NameSpace = ExternalVariable.GetName().ToString();
 						DataAssetLink->SetDataAsset(DataAsset);
 						CombinedAssetUserData.Add(DataAssetLink);
 					}

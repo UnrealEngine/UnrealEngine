@@ -865,7 +865,7 @@ void IRigVMEditorAssetInterface::HandleConfigureRigVMController(const FRigVMClie
 				TArray<FRigVMExternalVariable> ExternalVariables = BaseAsset->GetExternalVariables(true);
 				for (FRigVMExternalVariable& ExistingVariable : ExternalVariables)
 				{
-					if (ExistingVariable.Name == InVariable.Name)
+					if (ExistingVariable.GetName() == InVariable.Name)
 					{
 						return FName();
 					}
@@ -873,7 +873,7 @@ void IRigVMEditorAssetInterface::HandleConfigureRigVMController(const FRigVMClie
 
 				FRigVMExternalVariable ExternalVariable = InVariable.ToExternalVariable();
 				return BaseAsset->AddMemberVariable(InVariable.Name,
-					ExternalVariable.TypeObject ? ExternalVariable.TypeObject->GetPathName() : ExternalVariable.TypeName.ToString(),
+					ExternalVariable.GetCPPTypeObject() ? ExternalVariable.GetCPPTypeObject()->GetPathName() : ExternalVariable.GetExtendedCPPType().ToString(),
 					bInIsPublic,
 					bInIsReadOnly,
 					InVariable.DefaultValue);
@@ -2410,7 +2410,7 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands(const FString
 		RigVMTypeUtils::CPPTypeFromExternalVariable(ExternalVariable, CPPType, &CPPTypeObject);
 		if (CPPTypeObject)
 		{
-			if (ExternalVariable.bIsArray)
+			if (ExternalVariable.IsArray())
 			{
 				CPPType = RigVMTypeUtils::ArrayTypeFromBaseType(CPPTypeObject->GetPathName());
 			}
@@ -2421,10 +2421,10 @@ TArray<FString> IRigVMEditorAssetInterface::GeneratePythonCommands(const FString
 		}
 		// FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT(""));
 		InternalCommands.Add(FString::Printf(TEXT("blueprint.add_member_variable('%s', '%s', %s, %s)"),
-					*ExternalVariable.Name.ToString(),
+					*ExternalVariable.GetName().ToString(),
 					*CPPType,
-					ExternalVariable.bIsPublic ? TEXT("True") : TEXT("False"),
-					ExternalVariable.bIsReadOnly ? TEXT("True") : TEXT("False")));	
+					ExternalVariable.IsPublic() ? TEXT("True") : TEXT("False"),
+					ExternalVariable.IsReadOnly() ? TEXT("True") : TEXT("False")));	
 	}
 	
 	// Create graphs
@@ -2683,7 +2683,7 @@ void IRigVMEditorAssetInterface::AddVariableSearchMetaDataInfo(const FName InVar
 {
 	for (const FRigVMExternalVariable& Variable : GetExternalVariables(true))
 	{
-		if (Variable.Name.IsEqual(InVariableName))
+		if (Variable.GetName().IsEqual(InVariableName))
 		{
 			OutTaggedMetaData.Emplace(FRigVMSearchTags::FiB_Name, FText::FromName(InVariableName));
 
@@ -3612,7 +3612,6 @@ void IRigVMEditorAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNoti
 				break;
 			}
 			case ERigVMGraphNotifType::PinBoundVariableChanged:
-			case ERigVMGraphNotifType::VariableRemappingChanged:
 			{
 				RequestAutoVMRecompilation();
 				(void)GetObject()->MarkPackageDirty();
@@ -3691,7 +3690,7 @@ void IRigVMEditorAssetInterface::CreateMemberVariablesOnLoad()
 	TArray<FRigVMExternalVariable> Variables = GetExternalVariables(true);
 	for (int32 VariableIndex = 0; VariableIndex < Variables.Num(); VariableIndex++)
 	{
-		AddedMemberVariableMap.Add(Variables[VariableIndex].Name, VariableIndex);
+		AddedMemberVariableMap.Add(Variables[VariableIndex].GetName(), VariableIndex);
 	}
 
 	if (GetRigVMClient()->Num() == 0)
@@ -3961,7 +3960,7 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
     RigVMTypeUtils::CPPTypeFromExternalVariable(ExternalVariable, CPPType, &CPPTypeObject);
 	if (CPPTypeObject)
 	{
-		if (ExternalVariable.bIsArray)
+		if (ExternalVariable.IsArray())
 		{
 			CPPType = RigVMTypeUtils::ArrayTypeFromBaseType(CPPTypeObject->GetPathName());
 		}
@@ -3978,8 +3977,8 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 		FString::Printf(TEXT("blueprint.add_member_variable('%s', '%s', %s, %s, '%s')"),
 			*InVarName.ToString(),
 			*CPPType,
-			(ExternalVariable.bIsPublic) ? TEXT("False") : TEXT("True"), 
-			(ExternalVariable.bIsReadOnly) ? TEXT("True") : TEXT("False"), 
+			(ExternalVariable.IsPublic()) ? TEXT("False") : TEXT("True"), 
+			(ExternalVariable.IsReadOnly()) ? TEXT("True") : TEXT("False"), 
 			*Variable.DefaultValue)); 
 	
 	BroadcastExternalVariablesChangedEvent();
@@ -4763,8 +4762,8 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 		{
 			FScopedTransaction Transaction(FText::Format(LOCTEXT("PasteVariable", "Paste Variable: {0}"), FText::FromName(NewVar.Name)));
 
+			NewVar.Name = FRigVMBlueprintUtils::FindUniqueVariableName(this, NewVar.Name.ToString());
 			FRigVMExternalVariable ExternalVariable = RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(NewVar);
-			ExternalVariable.Name = FRigVMBlueprintUtils::FindUniqueVariableName(this, ExternalVariable.Name.ToString());
 			FName Result = RuntimeAsset->AddHostMemberVariableFromExternal(ExternalVariable, NewVar.DefaultValue);
 
 			return !Result.IsNone();

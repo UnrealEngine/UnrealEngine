@@ -160,7 +160,7 @@ FString FRigVMCodeGenerator::DumpExternalVariables(const FRigVMExtendedExecuteCo
 		}
 		else
 		{
-			Lines.Add(Format(RigVM_UpdateExternalVariableFormat, *OperandName, *ExternalVarCPPType, *ExternalVariable.Name.ToString(), *ExternalVarCPPType));
+			Lines.Add(Format(RigVM_UpdateExternalVariableFormat, *OperandName, *ExternalVarCPPType, *ExternalVariable.GetName().ToString(), *ExternalVarCPPType));
 		}
 	}
 
@@ -1999,7 +1999,7 @@ FRigVMPropertyDescription FRigVMCodeGenerator::GetPropertyDescForOperand(const F
 	{
 		const TArray<FRigVMExternalVariableDef> ExternalVariables = VM->GetExternalVariableDefs();
 		const FRigVMExternalVariableDef& ExternalVariable = ExternalVariables[InOperand.GetRegisterIndex()];
-		Property = ExternalVariable.Property;
+		Property = ExternalVariable.GetProperty();
 	}
 	else
 	{
@@ -2023,8 +2023,8 @@ FRigVMPropertyDescription FRigVMCodeGenerator::GetPropertyForOperand(const FRigV
 	{
 		const TArray<FRigVMExternalVariable> ExternalVariables = VM->GetExternalVariables(Context);
 		const FRigVMExternalVariable& ExternalVariable = ExternalVariables[InOperand.GetRegisterIndex()];
-		Property = ExternalVariable.Property;
-		Memory = ExternalVariable.Memory;
+		Property = ExternalVariable.GetProperty();
+		Memory = ExternalVariable.GetMemory();
 	}
 	else
 	{

@@ -90,7 +90,7 @@ void FControlRigVariableMappings::InitializeProperties(const UClass* InSourceCla
 				else
 				{
 					const FRigVMExternalVariable Variable = TargetControlRig->GetPublicVariableByName(DestPropertyName);
-					if (Variable.IsValid() && !Variable.bIsReadOnly)
+					if (Variable.IsValid() && !Variable.IsReadOnly())
 					{
 						AddVariableFunction(Variable, SourceProperty);
 					}
@@ -124,7 +124,7 @@ void FControlRigVariableMappings::InitializeCustomProperties(UControlRig* Target
 				case FCustomPropertyData::ECustomPropertyType::Variable:
 				{
 					const FRigVMExternalVariable Variable = TargetControlRig->GetPublicVariableByName(Mapping.TargetName);
-					if (Variable.IsValid() && !Variable.bIsReadOnly)
+					if (Variable.IsValid() && !Variable.IsReadOnly())
 					{
 						AddCustomVariableFunction(Variable, Mapping.Property, Mapping.SourceMemory);
 					}
@@ -220,7 +220,7 @@ void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, c
 			[&InControlRig](const FControlRigCurveMapping& InBulkElement, float InValue)
 			{
 				FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(InBulkElement.SourceName);
-				if (!Variable.bIsReadOnly && Variable.TypeName == TEXT("float"))
+				if (!Variable.IsReadOnly() && Variable.GetExtendedCPPType() == TEXT("float"))
 				{
 					Variable.SetValue<float>(InValue);
 				}
@@ -242,7 +242,7 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 			[&InControlRig](const FControlRigCurveMapping& InBulkElement) -> float
 			{
 				FRigVMExternalVariable Variable = InControlRig->GetPublicVariableByName(InBulkElement.SourceName);
-				if (Variable.TypeName == TEXT("float"))
+				if (Variable.GetExtendedCPPType() == TEXT("float"))
 				{
 					return Variable.GetValue<float>();
 				}
@@ -401,22 +401,22 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 		FRigVMExternalVariable Variable = InTargetControlRig->GetPublicVariableByName(InDestPropertyNames[PropIdx]);
 		if (Variable.IsValid())
 		{
-			if (Variable.bIsReadOnly)
+			if (Variable.IsReadOnly())
 			{
 				continue;
 			}
 
 			const uint8* SrcPtr = CallerProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
 
-			if (CastField<FBoolProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::BoolTypeName)
+			if (CastField<FBoolProperty>(CallerProperty) != nullptr && Variable.GetExtendedCPPType() == RigVMTypeUtils::BoolTypeName)
 			{
 				const bool Value = *(const bool*)SrcPtr;
 				Variable.SetValue<bool>(Value);
 			}
-			else if (CastField<FFloatProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::FloatTypeName || Variable.TypeName == RigVMTypeUtils::DoubleTypeName))
+			else if (CastField<FFloatProperty>(CallerProperty) != nullptr && (Variable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || Variable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 			{
 				const float Value = *(const float*)SrcPtr;
-				if (Variable.TypeName == RigVMTypeUtils::FloatTypeName)
+				if (Variable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 				{
 					Variable.SetValue<float>(Value);
 				}
@@ -425,10 +425,10 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 					Variable.SetValue<double>(Value);
 				}
 			}
-			else if (CastField<FDoubleProperty>(CallerProperty) != nullptr && (Variable.TypeName == RigVMTypeUtils::FloatTypeName || Variable.TypeName == RigVMTypeUtils::DoubleTypeName))
+			else if (CastField<FDoubleProperty>(CallerProperty) != nullptr && (Variable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || Variable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 			{
 				const double Value = *(const double*)SrcPtr;
-				if (Variable.TypeName == RigVMTypeUtils::FloatTypeName)
+				if (Variable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 				{
 					Variable.SetValue<float>((float)Value);
 				}
@@ -437,54 +437,54 @@ void FControlRigVariableMappings::PropagateInputPropertiesNoCache(const UObject*
 					Variable.SetValue<double>(Value);
 				}
 			}
-			else if (CastField<FIntProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::Int32TypeName)
+			else if (CastField<FIntProperty>(CallerProperty) != nullptr && Variable.GetExtendedCPPType() == RigVMTypeUtils::Int32TypeName)
 			{
 				const int32 Value = *(const int32*)SrcPtr;
 				Variable.SetValue<int32>(Value);
 			}
-			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::FNameTypeName)
+			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.GetExtendedCPPType() == RigVMTypeUtils::FNameTypeName)
 			{
 				const FName Value = *(const FName*)SrcPtr;
 				Variable.SetValue<FName>(Value);
 			}
-			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.TypeName == RigVMTypeUtils::FStringTypeName)
+			else if (CastField<FNameProperty>(CallerProperty) != nullptr && Variable.GetExtendedCPPType() == RigVMTypeUtils::FStringTypeName)
 			{
 				const FString Value = *(const FString*)SrcPtr;
 				Variable.SetValue<FString>(Value);
 			}
 			else if (FStructProperty* StructProperty = CastField<FStructProperty>(CallerProperty))
 			{
-				if (StructProperty->Struct == Variable.TypeObject)
+				if (StructProperty->Struct == Variable.GetCPPTypeObject())
 				{
-					StructProperty->Struct->CopyScriptStruct(Variable.Memory, SrcPtr, 1);
+					StructProperty->Struct->CopyScriptStruct(Variable.GetMemory(), SrcPtr, 1);
 				}
 			}
 			else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CallerProperty))
 			{
-				if (ensure(ArrayProperty->SameType(Variable.Property)))
+				if (ensure(ArrayProperty->SameType(Variable.GetProperty())))
 				{
-					ArrayProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
+					ArrayProperty->CopyCompleteValue(Variable.GetMemory(), SrcPtr);
 				}
 			}
 			else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(CallerProperty))
 			{
-				if (ensure(ObjectProperty->SameType(Variable.Property)))
+				if (ensure(ObjectProperty->SameType(Variable.GetProperty())))
 				{
-					ObjectProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
+					ObjectProperty->CopyCompleteValue(Variable.GetMemory(), SrcPtr);
 				}
 			}
 			else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(CallerProperty))
 			{
-				if (ensure(EnumProperty->SameType(Variable.Property)))
+				if (ensure(EnumProperty->SameType(Variable.GetProperty())))
 				{
-					EnumProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
+					EnumProperty->CopyCompleteValue(Variable.GetMemory(), SrcPtr);
 				}
 			}
 			else if (FByteProperty* ByteProperty = CastField<FByteProperty>(CallerProperty))
 			{
-				if (ensure(ByteProperty->SameType(Variable.Property)))
+				if (ensure(ByteProperty->SameType(Variable.GetProperty())))
 				{
-					ByteProperty->CopyCompleteValue(Variable.Memory, SrcPtr);
+					ByteProperty->CopyCompleteValue(Variable.GetMemory(), SrcPtr);
 				}
 			}
 			else
@@ -705,16 +705,16 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 	
 	const int32 VariableIndex = Variables.Add(InVariable);
 	
-	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::BoolTypeName)
+	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::BoolTypeName)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 		{
 			SetVariableValue<bool>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || InVariable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 	{
-		if(InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if(InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 		{
 			return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 			{
@@ -729,9 +729,9 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 			});
 		}
 	}
-	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || InVariable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 	{
-		if(InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if(InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 		{
 			return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 			{
@@ -746,21 +746,21 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 			});
 		}
 	}
-	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::Int32TypeName)
+	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::Int32TypeName)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 		{
 			SetVariableValue<int32>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FNameTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::FNameTypeName)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 		{
 			SetVariableValue<FName>(Variables[VariableIndex], InSourceProperty, InSourceInstance);
 		});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FStringTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::FStringTypeName)
 	{
 		return AddUpdateFunction([InSourceProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 		{
@@ -772,50 +772,50 @@ void FControlRigVariableMappings::AddVariableFunction(const FRigVMExternalVariab
 		return AddUpdateFunction([StructProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 		{
 			const uint8* SrcPtr = StructProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-			StructProperty->Struct->CopyScriptStruct(Variables[VariableIndex].Memory, SrcPtr, 1);
+			StructProperty->Struct->CopyScriptStruct(Variables[VariableIndex].GetMemory(), SrcPtr, 1);
 		});
 	}
 	else if(FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 	{
-		if(ensure(ArrayProperty->SameType(InVariable.Property)))
+		if(ensure(ArrayProperty->SameType(InVariable.GetProperty())))
 		{
 			return AddUpdateFunction([ArrayProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 			{
 				const uint8* SrcPtr = ArrayProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-				ArrayProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
+				ArrayProperty->CopyCompleteValue(Variables[VariableIndex].GetMemory(), SrcPtr);
 			});
 		}
 	}
 	else if(FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InSourceProperty))
 	{
-		if(ensure(ObjectProperty->SameType(InVariable.Property)))
+		if(ensure(ObjectProperty->SameType(InVariable.GetProperty())))
 		{
 			return AddUpdateFunction([ObjectProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 			{
 				const uint8* SrcPtr = ObjectProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-				ObjectProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
+				ObjectProperty->CopyCompleteValue(Variables[VariableIndex].GetMemory(), SrcPtr);
 			});
 		}
 	}
 	else if(FEnumProperty* EnumProperty = CastField<FEnumProperty>(InSourceProperty))
 	{
-		if(ensure(EnumProperty->SameType(InVariable.Property)))
+		if(ensure(EnumProperty->SameType(InVariable.GetProperty())))
 		{
 			return AddUpdateFunction([EnumProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 			{
 				const uint8* SrcPtr = EnumProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-				EnumProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
+				EnumProperty->CopyCompleteValue(Variables[VariableIndex].GetMemory(), SrcPtr);
 			});
 		}
 	}
 	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
 	{
-		if (ensure(ByteProperty->SameType(InVariable.Property)))
+		if (ensure(ByteProperty->SameType(InVariable.GetProperty())))
 		{
 			return AddUpdateFunction([ByteProperty, this, VariableIndex](URigHierarchy* InTargetHierarchy, const UObject* InSourceInstance)
 				{
 					const uint8* SrcPtr = ByteProperty->ContainerPtrToValuePtr<uint8>(InSourceInstance);
-					ByteProperty->CopyCompleteValue(Variables[VariableIndex].Memory, SrcPtr);
+					ByteProperty->CopyCompleteValue(Variables[VariableIndex].GetMemory(), SrcPtr);
 				});
 		}
 	}
@@ -918,16 +918,16 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 {
 	using namespace AnimNodeLocals;
 
-	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::BoolTypeName)
+	if (CastField<FBoolProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::BoolTypeName)
 	{
 		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 			{
 				SetVariableValue<bool>(Variable, InSourcePropertyMemory);
 			});
 	}
-	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FFloatProperty>(InSourceProperty) && (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || InVariable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 	{
-		if (InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 		{
 			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 				{
@@ -942,9 +942,9 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 				});
 		}
 	}
-	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.TypeName == RigVMTypeUtils::FloatTypeName || InVariable.TypeName == RigVMTypeUtils::DoubleTypeName))
+	else if (CastField<FDoubleProperty>(InSourceProperty) && (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName || InVariable.GetExtendedCPPType() == RigVMTypeUtils::DoubleTypeName))
 	{
-		if (InVariable.TypeName == RigVMTypeUtils::FloatTypeName)
+		if (InVariable.GetExtendedCPPType() == RigVMTypeUtils::FloatTypeName)
 		{
 			AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 				{
@@ -959,21 +959,21 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 				});
 		}
 	}
-	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::Int32TypeName)
+	else if (CastField<FIntProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::Int32TypeName)
 	{
 		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 			{
 				SetVariableValue<int32>(Variable, InSourcePropertyMemory);
 			});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FNameTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::FNameTypeName)
 	{
 		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 			{
 				SetVariableValue<FName>(Variable, InSourcePropertyMemory);
 			});
 	}
-	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.TypeName == RigVMTypeUtils::FStringTypeName)
+	else if (CastField<FNameProperty>(InSourceProperty) && InVariable.GetExtendedCPPType() == RigVMTypeUtils::FStringTypeName)
 	{
 		AddCustomUpdateFunction([InSourcePropertyMemory, Variable = InVariable]() mutable
 			{
@@ -984,46 +984,46 @@ void FControlRigVariableMappings::AddCustomVariableFunction(const FRigVMExternal
 	{
 		AddCustomUpdateFunction([StructProperty, InSourcePropertyMemory, Variable = InVariable]()
 			{
-				StructProperty->Struct->CopyScriptStruct(Variable.Memory, InSourcePropertyMemory, 1);
+				StructProperty->Struct->CopyScriptStruct(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory, 1);
 			});
 	}
 	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InSourceProperty))
 	{
-		if (ensure(ArrayProperty->SameType(InVariable.Property)))
+		if (ensure(ArrayProperty->SameType(InVariable.GetProperty())))
 		{
 			AddCustomUpdateFunction([ArrayProperty, InSourcePropertyMemory, Variable = InVariable]()
 				{
-					ArrayProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+					ArrayProperty->CopyCompleteValue(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory);
 				});
 		}
 	}
 	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InSourceProperty))
 	{
-		if (ensure(ObjectProperty->SameType(InVariable.Property)))
+		if (ensure(ObjectProperty->SameType(InVariable.GetProperty())))
 		{
 			AddCustomUpdateFunction([ObjectProperty, InSourcePropertyMemory, Variable = InVariable]()
 				{
-					ObjectProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+					ObjectProperty->CopyCompleteValue(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory);
 				});
 		}
 	}
 	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InSourceProperty))
 	{
-		if (ensure(EnumProperty->SameType(InVariable.Property)))
+		if (ensure(EnumProperty->SameType(InVariable.GetProperty())))
 		{
 			AddCustomUpdateFunction([EnumProperty, InSourcePropertyMemory, Variable = InVariable]()
 				{
-					EnumProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+					EnumProperty->CopyCompleteValue(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory);
 				});
 		}
 	}
 	else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(InSourceProperty))
 	{
-		if (ensure(ByteProperty->SameType(InVariable.Property)))
+		if (ensure(ByteProperty->SameType(InVariable.GetProperty())))
 		{
 			AddCustomUpdateFunction([ByteProperty, InSourcePropertyMemory, Variable = InVariable]()
 				{
-					ByteProperty->CopyCompleteValue(Variable.Memory, InSourcePropertyMemory);
+					ByteProperty->CopyCompleteValue(const_cast<uint8*>(Variable.GetMemory()), InSourcePropertyMemory);
 				});
 		}
 	}

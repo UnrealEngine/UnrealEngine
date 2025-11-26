@@ -94,7 +94,7 @@ void FRigVMTrace::TraceRigVMEvaluation(const FRigVMExtendedExecuteContext& InCon
 						TArray<FRigVMExternalVariable> FilteredExternalVariables;
 						for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 						{
-							if (ExternalVariable.Property && ExternalVariable.Memory)
+							if (ExternalVariable.GetProperty() && ExternalVariable.GetMemory())
 							{
 								FilteredExternalVariables.Add(ExternalVariable);
 							}
@@ -104,10 +104,10 @@ void FRigVMTrace::TraceRigVMEvaluation(const FRigVMExtendedExecuteContext& InCon
 						ExternalMemoryWriter << NumFilteredExternalVariables;
 						for (FRigVMExternalVariable& FilteredExternalVariable : FilteredExternalVariables)
 						{
-							check (FilteredExternalVariable.Property && FilteredExternalVariable.Memory)
+							check (FilteredExternalVariable.GetProperty() && FilteredExternalVariable.GetMemory())
 
-							FStructuredArchiveSlot PropertyField = RootRecord.EnterField(*FilteredExternalVariable.Property->GetName());
-							FilteredExternalVariable.Property->SerializeItem(PropertyField, FilteredExternalVariable.Memory);
+							FStructuredArchiveSlot PropertyField = RootRecord.EnterField(*FilteredExternalVariable.GetProperty()->GetName());
+							FilteredExternalVariable.GetProperty()->SerializeItem(PropertyField, FilteredExternalVariable.GetMemory());
 						}
 					}
 				}

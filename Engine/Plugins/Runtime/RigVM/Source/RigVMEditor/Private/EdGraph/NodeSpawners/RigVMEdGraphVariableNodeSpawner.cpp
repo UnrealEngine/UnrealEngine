@@ -87,7 +87,7 @@ bool URigVMEdGraphVariableNodeSpawner::IsTemplateNodeFilteredOut(TArray<UObject*
 
 FString URigVMEdGraphVariableNodeSpawner::GetSpawnerSignature() const
 {
-	return FString("ExternalVariable=" + ExternalVariable.Name.ToString());
+	return FString("ExternalVariable=" + ExternalVariable.GetName().ToString());
 }
 
 URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* ParentGraph, FVector2D const Location) const
@@ -112,16 +112,12 @@ URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* Paren
 #endif
 
 	FString ObjectPath;
-	if (ExternalVariable.TypeObject)
+	if (ExternalVariable.GetCPPTypeObject())
 	{
-		ObjectPath = ExternalVariable.TypeObject->GetPathName();
+		ObjectPath = ExternalVariable.GetCPPTypeObject()->GetPathName();
 	}
 
-	FString TypeName = ExternalVariable.TypeName.ToString();
-	if (ExternalVariable.bIsArray)
-	{
-		TypeName = FString::Printf(TEXT("TArray<%s>"), *TypeName);
-	}
+	const FString TypeName = ExternalVariable.GetExtendedCPPType().ToString();
 
 	FString NodeName;
 	if(bIsTemplateNode)
@@ -133,7 +129,7 @@ URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* Paren
 		static constexpr TCHAR VariableNodeNameFormat[] = TEXT("VariableNode_%s_%s");
 		static const FString GetterPrefix = TEXT("Getter");
 		static const FString SetterPrefix = TEXT("Setter");
-		NodeName = FString::Printf(VariableNodeNameFormat, bIsGetter ? *GetterPrefix : *SetterPrefix, *ExternalVariable.Name.ToString());
+		NodeName = FString::Printf(VariableNodeNameFormat, bIsGetter ? *GetterPrefix : *SetterPrefix, *ExternalVariable.GetName().ToString());
 
 		TArray<FPinInfo> Pins;
 
@@ -147,8 +143,8 @@ URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* Paren
 		Pins.Emplace(
 			URigVMVariableNode::ValueName,
 			bIsGetter ? ERigVMPinDirection::Output : ERigVMPinDirection::Input,
-			ExternalVariable.TypeName,
-			ExternalVariable.TypeObject);
+			ExternalVariable.GetExtendedCPPType(),
+			const_cast<UObject*>(ExternalVariable.GetCPPTypeObject()));
 		
 		return SpawnTemplateNode(ParentGraph, Pins, *NodeName);
 	}
@@ -156,7 +152,7 @@ URigVMEdGraphNode* URigVMEdGraphVariableNodeSpawner::Invoke(URigVMEdGraph* Paren
 	URigVMController* Controller = RigBlueprint->GetController(ParentGraph);
 	Controller->OpenUndoBracket(TEXT("Add Variable"));
 
-	if (URigVMNode* ModelNode = Controller->AddVariableNodeFromObjectPath(ExternalVariable.Name, TypeName, ObjectPath, bIsGetter, FString(), Location, NodeName, true, true))
+	if (URigVMNode* ModelNode = Controller->AddVariableNodeFromObjectPath(ExternalVariable.GetName(), TypeName, ObjectPath, bIsGetter, FString(), Location, NodeName, true, true))
 	{
 		for (UEdGraphNode* Node : ParentGraph->Nodes)
 		{

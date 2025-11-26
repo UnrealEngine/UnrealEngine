@@ -15,7 +15,7 @@
 class FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment>
 {
 public:
-	UE_API FRigVMMinimalEnvironment(const UClass* InRigVMBlueprintClass = nullptr);
+	UE_API FRigVMMinimalEnvironment(const IRigVMAssetInterface* InAssetInterface = nullptr);
 
 	UE_API URigVMGraph* GetModel() const;
 	UE_API URigVMController* GetController() const;
@@ -23,7 +23,7 @@ public:
 	UE_API URigVMEdGraph* GetEdGraph() const;
 	UE_API URigVMEdGraphNode* GetEdGraphNode() const;
 
-	UE_API void SetSchemata(const UClass* InRigVMBlueprintClass);
+	UE_API void SetSchemata(const IRigVMAssetInterface* InAssetInterface);
 	UE_API void SetNode(URigVMNode* InModelNode);
 	UE_API void SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier);
 	

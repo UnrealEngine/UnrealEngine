@@ -108,7 +108,7 @@ void URigDependencyGraphNode::SetupRigDependencyNode(const FNodeId& InNodeId)
 		{
 			if (const FRigVMExternalVariableDef* Variable = GetExternalVariable())
 			{
-				NodeTitle = FText::FromString(Variable->Name.ToString());
+				NodeTitle = FText::FromString(Variable->GetName().ToString());
 			}
 			NodeBodyColor = FControlRigEditorStyle::Get().GetColor(TEXT("ControlRig.DependencyGraph.Colors.Variable"));
 			NodeTooltip = NodeTitle;

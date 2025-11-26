@@ -12,6 +12,7 @@
 #include "UObject/StructOnScope.h"
 #include <RigVMCore/RigVMTrait.h>
 #include "RigVMModelCachedValue.h"
+#include "RigVMCore/RigVMVariableDescription.h"
 #include "RigVMPin.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -210,6 +211,13 @@ public:
 	// Returns true if the pin is defined as a constant value / literal
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API bool IsDefinedAsConstant() const;
+
+	// Returns true if the pin is defined as an input variable
+	UFUNCTION(BlueprintCallable, Category = RigVMPin)
+	UE_API bool IsDefinedAsInputVariable() const;
+
+	// Returns the description of the input variable
+	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const; 
 
 	// Returns true if the pin should be watched
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
@@ -569,6 +577,9 @@ private:
 
 	UPROPERTY()
 	bool bIsConstant;
+
+	UPROPERTY()
+	bool bIsInputVariable;
 
 	UPROPERTY(transient)
 	bool bRequiresWatch;

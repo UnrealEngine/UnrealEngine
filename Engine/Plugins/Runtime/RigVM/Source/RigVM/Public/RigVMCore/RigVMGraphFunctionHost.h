@@ -62,7 +62,7 @@ public:
 
 	UE_API bool UpdateDependencies(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TMap<FRigVMGraphFunctionIdentifier, uint32>& Dependencies);
 
-	UE_API bool UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> ExternalVariables);
+	UE_API bool UpdateExternalVariables(const FRigVMGraphFunctionIdentifier& InLibraryPointer, TArray<FRigVMExternalVariable> InExternalVariables);
 
 	UE_API bool UpdateFunctionCompilationData(const FRigVMGraphFunctionIdentifier& InLibraryPointer, const FRigVMFunctionCompilationData& CompilationData);
 
@@ -93,6 +93,7 @@ public:
 		for(FRigVMGraphFunctionData& Function: PublicFunctions)
 		{
 			Function.PatchSharedArgumentOperandsIfRequired();
+			Function.PatchExternalVariablesToArguments();
 		}
 	}
 

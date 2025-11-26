@@ -24,6 +24,7 @@
 #include "RigVMModel/Nodes/RigVMFunctionReturnNode.h"
 #include "RigVMModel/Nodes/RigVMInvokeEntryNode.h"
 #include "RigVMModel/Nodes/RigVMSelectNode.h"
+#include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "RigVMStringUtils.h"
 #include "RigVMDeveloperTypeUtils.h"
 
@@ -114,6 +115,7 @@ URigVMPin::URigVMPin()
 	: Direction(ERigVMPinDirection::Invalid)
 	, bIsExpanded(false)
 	, bIsConstant(false)
+	, bIsInputVariable(false)
 	, bRequiresWatch(false)
 	, bIsDynamicArray(false)
 	, bIsLazy(false)
@@ -502,6 +504,35 @@ bool URigVMPin::IsDefinedAsConstant() const
 	return bIsConstant;
 }
 
+bool URigVMPin::IsDefinedAsInputVariable() const
+{
+	if (!IsRootPin())
+	{
+		return false;
+	}
+	if (IsDefinedAsConstant())
+	{
+		return false;
+	}
+	return bIsInputVariable;
+}
+
+FRigVMGraphVariableDescription URigVMPin::GetInputVariableDescription() const
+{
+	FRigVMGraphVariableDescription Description;
+	if (IsDefinedAsInputVariable())
+	{
+		Description.Name = GetFName();
+		Description.CPPType = GetCPPType();
+		Description.CPPTypeObject = GetCPPTypeObject();
+		if (Description.CPPTypeObject)
+		{
+			Description.CPPTypeObjectPath = *Description.CPPTypeObject->GetPathName();
+		}
+	}
+	return Description;
+}
+
 bool URigVMPin::RequiresWatch(const bool bCheckExposedPinChain) const
 {
 	if (!bRequiresWatch && bCheckExposedPinChain)
@@ -851,6 +882,10 @@ bool URigVMPin::ShouldHideSubPins() const
 					return Factory->HasArgumentMetaData(GetFName(), FRigVMStruct::HideSubPinsMetaName);
 				}
 			}
+		}
+		if (IsDefinedAsInputVariable() && GetDirection() == ERigVMPinDirection::Input)
+		{
+			return true;
 		}
 	}
 #endif
@@ -1538,6 +1573,22 @@ URigVMVariableNode* URigVMPin::GetBoundVariableNode() const
 			return VariableNode;
 		}
 	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+				{
+					if (VariableNode->GetValuePin() == SourcePin->GetRootPin())
+					{
+						return VariableNode;
+					}
+				}
+			}
+		}
+	}
 	
 	return nullptr;
 }
@@ -1560,13 +1611,42 @@ const FString URigVMPin::GetBoundVariablePath(const URigVMPin::FPinOverride& InO
 	{
 		if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(InjectionInfo->Node))
 		{
-			FString SegmentPath = InjectionInfo->OutputPin->GetSegmentPath(false);
+			FString SegmentPath = InjectionInfo->GetPin()->GetSegmentPath(false);
 			if (SegmentPath.IsEmpty())
 			{
 				return VariableNode->GetVariableName().ToString();
 			}
-			
 			return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
+		}
+	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+				{
+					if (VariableNode->GetValuePin() == SourcePin->GetRootPin())
+					{
+						const FString SegmentPath = SourcePin->GetSegmentPath(false);
+						if (SegmentPath.IsEmpty())
+						{
+							return VariableNode->GetVariableName().ToString();
+						}
+						return VariableNode->GetVariableName().ToString() + TEXT(".") + SegmentPath;
+					}
+				}
+				if (SourcePin->IsDefinedAsInputVariable() && Cast<URigVMFunctionEntryNode>(SourcePin->GetNode()))
+				{
+					const FString SegmentPath = SourcePin->GetSegmentPath(false);
+					if (SegmentPath.IsEmpty())
+					{
+						return SourcePin->GetName();
+					}
+					return SourcePin->GetName() + TEXT(".") + SegmentPath;
+				}
+			}
 		}
 	}
 	
@@ -1579,6 +1659,19 @@ FString URigVMPin::GetBoundVariableName() const
 	if (URigVMVariableNode* VariableNode = GetBoundVariableNode())
 	{
 		return VariableNode->GetVariableName().ToString();
+	}
+	if (IsDefinedAsInputVariable() && Links.Num() == 1)
+	{
+		if (Links[0]->GetTargetPin() == this)
+		{
+			if (const URigVMPin* SourcePin = Links[0]->GetSourcePin())
+			{
+				if (SourcePin->IsDefinedAsInputVariable() && Cast<URigVMFunctionEntryNode>(SourcePin->GetNode()))
+				{
+					return SourcePin->GetName();
+				}
+			}
+		}
 	}
 
 	return FString();
@@ -1646,9 +1739,9 @@ bool URigVMPin::IsBoundToInputArgument() const
 
 	if (URigVMFunctionEntryNode* EntryNode = GetGraph()->GetEntryNode())
 	{
-		if (EntryNode->FindPin(VariableName))
+		if (const URigVMPin* InterfacePin = EntryNode->FindPin(VariableName))
 		{
-			return true;
+			return !InterfacePin->IsDefinedAsInputVariable();
 		}
 	}
 	
@@ -1667,6 +1760,11 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 		return false;
 	}
 
+	if (bIsInputVariable && InExternalVariable.IsReadOnly())
+	{
+		return false;
+	}
+
 	// only allow to bind variables to input pins for now
 	if (Direction == ERigVMPinDirection::Output)
 	{
@@ -1679,19 +1777,19 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 	{
 		return false;
 	}
-	if (IsArray() != InExternalVariable.bIsArray)
+	if (IsArray() != InExternalVariable.IsArray())
 	{
 		return false;
 	}
 
-	FName ExternalCPPType = InExternalVariable.TypeName;
-	UObject* ExternalCPPTypeObject = InExternalVariable.TypeObject;
+	FName ExternalCPPType = InExternalVariable.GetExtendedCPPType();
+	UObject* ExternalCPPTypeObject = const_cast<UObject*>(InExternalVariable.GetCPPTypeObject());
 
 	if(!InSegmentPath.IsEmpty())
 	{
-		check(InExternalVariable.Property);
+		check(InExternalVariable.GetProperty());
 
-		const FProperty* Property = InExternalVariable.Property;
+		const FProperty* Property = InExternalVariable.GetProperty();
 		const FRigVMPropertyPath PropertyPath(Property, InSegmentPath);
 		Property = PropertyPath.GetTailProperty();
 
@@ -1699,7 +1797,7 @@ bool URigVMPin::CanBeBoundToVariable(const FRigVMExternalVariable& InExternalVar
 	}
 
 	const FString CPPBaseType = IsArray() ? GetArrayElementCppType() : GetCPPType();
-	return RigVMTypeUtils::AreCompatible(*CPPBaseType, GetCPPTypeObject(), ExternalCPPType, ExternalCPPTypeObject);
+	return RigVMTypeUtils::AreCompatible(ExternalCPPType, ExternalCPPTypeObject, *CPPBaseType, GetCPPTypeObject());
 }
 
 bool URigVMPin::ShowInDetailsPanelOnly() const
@@ -2506,6 +2604,49 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 			*OutFailureReason = TEXT("Node doesn't allow links on this pin.");
 		}
 		return false;
+	}
+
+	if (InTargetPin->IsDefinedAsInputVariable())
+	{
+		if (!InSourcePin->IsDefinedAsInputVariable())
+		{
+			if (!InSourcePin->IsRootPin())
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			const URigVMVariableNode* SourceVariableNode = Cast<URigVMVariableNode>(SourceNode);
+			if (!SourceVariableNode)
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			if (SourceVariableNode->GetValuePin() != InSourcePin)
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins can only be connected to other root variable pins.");
+				}
+				return false;
+			}
+
+			if (SourceVariableNode->IsInputArgument())
+			{
+				if (OutFailureReason)
+				{
+					*OutFailureReason = TEXT("Variable / Ref pins cannot be connected to input arguments.");
+				}
+				return false;
+			}
+		}
 	}
 
 	if (!bInAllowNonArgumentPins)

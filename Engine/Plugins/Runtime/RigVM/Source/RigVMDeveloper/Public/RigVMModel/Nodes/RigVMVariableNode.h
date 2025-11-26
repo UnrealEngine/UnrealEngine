@@ -48,6 +48,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
 	UE_API bool IsInputArgument() const;
 
+	// Returns true if this variable is related to an input variable
+	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
+	UE_API bool IsInputVariable() const;
+
 	// Returns the C++ data type of the variable
 	UFUNCTION(BlueprintCallable, Category = RigVMVariableNode)
 	UE_API FString GetCPPType() const;

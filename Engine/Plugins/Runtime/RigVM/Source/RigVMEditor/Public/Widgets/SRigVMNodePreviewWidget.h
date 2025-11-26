@@ -14,9 +14,13 @@ public:
 	
 	SLATE_BEGIN_ARGS(SRigVMNodePreviewWidget)
 		: _Padding(16.f)
+		, _NodeEnabled(false)
+		, _PinDragAndDropEnabled(false)
 	{}
 	SLATE_ATTRIBUTE(FMargin, Padding)
 	SLATE_ARGUMENT(TSharedPtr<FRigVMMinimalEnvironment>, Environment)
+	SLATE_ATTRIBUTE(bool, NodeEnabled)
+	SLATE_ATTRIBUTE(bool, PinDragAndDropEnabled)
 	SLATE_END_ARGS()
 	
 	UE_API void Construct(const FArguments& InArgs);
@@ -27,6 +31,8 @@ private:
 	UE_API void UpdateNodeWidget();
 	
 	TSharedPtr<FRigVMMinimalEnvironment> Environment;
+	TAttribute<bool> NodeEnabledAttribute;
+	TAttribute<bool> PinDragAndDropEnabledAttribute;
 };
 
 #undef UE_API

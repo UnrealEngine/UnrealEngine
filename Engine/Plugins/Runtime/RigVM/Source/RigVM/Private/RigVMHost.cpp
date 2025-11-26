@@ -381,7 +381,7 @@ TArray<FRigVMExternalVariable> URigVMHost::GetPublicVariables() const
 {
 	return GetExternalVariables().FilterByPredicate([] (const FRigVMExternalVariable& Variable) -> bool
 	{
-		return Variable.bIsPublic;
+		return Variable.IsPublic();
 	});
 }
 
@@ -400,7 +400,7 @@ TArray<FName> URigVMHost::GetScriptAccessibleVariables() const
 	TArray<FName> Names;
 	for (const FRigVMExternalVariable& PublicVariable : PublicVariables)
 	{
-		Names.Add(PublicVariable.Name);
+		Names.Add(PublicVariable.GetName());
 	}
 	return Names;
 }
@@ -410,7 +410,7 @@ FName URigVMHost::GetVariableType(const FName& InVariableName) const
 	const FRigVMExternalVariable PublicVariable = GetPublicVariableByName(InVariableName);
 	if (PublicVariable.IsValid(true /* allow nullptr */))
 	{
-		return PublicVariable.TypeName;
+		return PublicVariable.GetExtendedCPPType();
 	}
 	return NAME_None;
 }
@@ -1189,11 +1189,11 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InCon
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
 	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		if (!ExternalVariable.TypeObject)
+		if (!ExternalVariable.GetCPPTypeObject())
 		{
 			continue;
 		}
-		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.TypeObject, AllPluginPrefixes);
+		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject(), AllPluginPrefixes);
 		if (!PluginName.IsEmpty())
 		{
 			RequiredPlugins.AddUnique(PluginName);
@@ -1219,7 +1219,7 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 		ExternalVariables = GeneratedBy->GetExternalVariables();
 		for (FRigVMExternalVariable& Variable : ExternalVariables)
 		{
-			Variable.Memory = MutableVariables.GetDataByName<uint8>(Variable.Name);
+			Variable.SetMemory(MutableVariables.GetDataByName<uint8>(Variable.GetName()));
 		}
 	}
 	else
@@ -1255,12 +1255,12 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 				for (const FBPVariableDescription& VariableDescription : Blueprint->NewVariables)
 				{
 					FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(VariableDescription, (UObject*)this);
-					if (ExternalVariable.TypeName.IsNone())
+					if (ExternalVariable.GetBaseCPPType().IsNone())
 					{
 						continue;
 					}
 
-					ExternalVariable.Memory = nullptr;
+					ExternalVariable.SetMemory(nullptr);
 					BlueprintVariables.Add(ExternalVariable);
 				}
 
@@ -1272,22 +1272,20 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 				TMap<FName, int32> NameMap;
 				for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
 				{
-					NameMap.Add(ExternalVariables[Index].Name, Index);
+					NameMap.Add(ExternalVariables[Index].GetName(), Index);
 				}
 
 				for (FRigVMExternalVariable BlueprintVariable : BlueprintVariables)
 				{
-					const int32* Index = NameMap.Find(BlueprintVariable.Name);
+					const int32* Index = NameMap.Find(BlueprintVariable.GetName());
 					if (Index == nullptr)
 					{
 						return BlueprintVariables;
 					}
 
 					FRigVMExternalVariable ExternalVariable = ExternalVariables[*Index];
-					if (ExternalVariable.bIsArray != BlueprintVariable.bIsArray ||
-						ExternalVariable.bIsPublic != BlueprintVariable.bIsPublic ||
-						ExternalVariable.TypeName != BlueprintVariable.TypeName ||
-						ExternalVariable.TypeObject != BlueprintVariable.TypeObject)
+					if (!ExternalVariable.IsSameType(BlueprintVariable) ||
+						ExternalVariable.IsPublic() != BlueprintVariable.IsPublic())
 					{
 						return BlueprintVariables;
 					}
@@ -1363,7 +1361,7 @@ void URigVMHost::CopyExternalVariableDefaultValuesFromCDO()
 			{
 				FRigVMExternalVariable& Variable = CurrentVariables[i];
 				FRigVMExternalVariable& CDOVariable = CDOVariables[i];
-				Variable.Property->CopyCompleteValue(Variable.Memory, CDOVariable.Memory);
+				Variable.GetProperty()->CopyCompleteValue(Variable.GetMemory(), CDOVariable.GetMemory());
 			}
 		}
 	}

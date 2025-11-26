@@ -19,6 +19,7 @@
 #include "SAdvancedTransformInputBox.h"
 #include "Widgets/SRigVMGraphPinNameListValueWidget.h"
 #include "Widgets/SRigVMLogWidget.h"
+#include "Widgets/SRigVMNodePreviewWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailDragDropHandler.h"
 
@@ -133,6 +134,8 @@ private:
 
 private:
 
+	typedef TTuple<EPinContainerType, bool, FText, FText, const FSlateBrush*> TContainerType;
+
 	/** Determines if this pin should not be editable */
 	UE_API bool ShouldPinBeReadOnly(bool bIsEditingPinType = false) const;
 
@@ -151,6 +154,13 @@ private:
 	UE_API void PinInfoChanged(const FEdGraphPinType& PinType);
 	UE_API void OnPrePinInfoChange(const FEdGraphPinType& PinType);
 
+	UE_API const TArray<TSharedPtr<TContainerType>> GetContainerTypes() const;
+	UE_API bool CanChangeContainerType() const;
+	UE_API TSharedRef<SWidget> GetContainerTypeMenuContent();
+	UE_API const FSlateBrush* GetContainerTypeIconImage() const;
+	UE_API FSlateColor GetContainerTypeIconColor() const;
+	UE_API void OnContainerTypeSelectionChanged(TSharedPtr<TContainerType> InContainerType);
+
 private:
 
 	/** The argument pin that this layout reflects */
@@ -158,6 +168,9 @@ private:
 	
 	/** The target graph that this argument is on */
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
+
+	/** The ed graph schema that this is using */
+	mutable TWeakObjectPtr<URigVMEdGraphSchema> EdGraphSchemaPtr;
 
 	/** The asset host we are editing */
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
@@ -170,6 +183,9 @@ private:
 
 	/** The validator to check if a name for an argument is valid */
 	FRigVMLocalVariableNameValidator NameValidator;
+
+	const FSlateBrush* CachedImg_Pin_Disconnected = nullptr;
+	const FSlateBrush* CachedImg_RefPin_Disconnected = nullptr;
 };
 
 class FRigVMFunctionArgumentDefaultNode : public IDetailCustomNodeBuilder, public TSharedFromThis<FRigVMFunctionArgumentDefaultNode>
@@ -200,7 +216,7 @@ private:
 	TWeakObjectPtr<URigVMEdGraph> EdGraphOuterPtr;
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	FSimpleDelegate OnRebuildChildren;
-	TSharedPtr<SRigVMGraphNode> OwnedNodeWidget;
+	TSharedPtr<SRigVMNodePreviewWidget> PreviewWidget;
 	FDelegateHandle GraphChangedDelegateHandle;
 };
 

@@ -23,8 +23,6 @@ static const FText RigVMGraphVariableBindingMultipleValues = LOCTEXT("MultipleVa
 void SRigVMGraphVariableBinding::Construct(const FArguments& InArgs)
 {
 	this->ModelPins = InArgs._ModelPins;
-	this->FunctionReferenceNode = InArgs._FunctionReferenceNode;
-	this->InnerVariableName = InArgs._InnerVariableName;
 	this->Blueprint = InArgs._Asset;
 	this->bCanRemoveBinding = InArgs._CanRemoveBinding;
 
@@ -93,14 +91,6 @@ FText SRigVMGraphVariableBinding::GetBindingText() const
 		}
 		return FirstText;
 	}
-	else if(FunctionReferenceNode && !InnerVariableName.IsNone())
-	{
-		const FName BoundVariable = FunctionReferenceNode->GetOuterVariableName(InnerVariableName);
-		if(!BoundVariable.IsNone())
-		{
-			return FText::FromName(BoundVariable);
-		}
-	}
 	return FText();
 }
 
@@ -130,14 +120,6 @@ FLinearColor SRigVMGraphVariableBinding::GetBindingColor() const
 		{
 			BoundVariable = *ModelPins[0]->GetBoundVariableName();
 		}
-		else if(FunctionReferenceNode && !InnerVariableName.IsNone())
-		{
-			BoundVariable = FunctionReferenceNode->GetOuterVariableName(InnerVariableName);
-			if(BoundVariable.IsNone())
-			{
-				return FLinearColor::Red;
-			}
-		}
 
 		for (const FRigVMGraphVariableDescription& VariableDescription : Blueprint->GetAssetVariables())
 		{
@@ -155,6 +137,10 @@ FLinearColor SRigVMGraphVariableBinding::GetBindingColor() const
 			{
 				return  FLinearColor::Red;
 			}
+			if (BoundVariable.IsNone() && ModelPins[0]->IsDefinedAsInputVariable())
+			{
+				return FLinearColor::Red;
+			}
 
 			const TArray<FRigVMGraphVariableDescription>& LocalVariables =  Model->GetLocalVariables(true);
 			for(const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
@@ -165,7 +151,23 @@ FLinearColor SRigVMGraphVariableBinding::GetBindingColor() const
 					continue;
 				}
 
-				if (ExternalVariable.Name == BoundVariable)
+				if (ExternalVariable.GetName() == BoundVariable)
+				{
+					const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(ExternalVariable);
+					return Schema->GetPinTypeColor(PinType);
+				}
+			}
+
+			const TArray<FRigVMGraphVariableDescription>& InputVariables =  Model->GetInputVariables();
+			for(const FRigVMGraphVariableDescription& InputVariable : InputVariables)
+			{
+				const FRigVMExternalVariable ExternalVariable = InputVariable.ToExternalVariable();
+				if(!ExternalVariable.IsValid(true))
+				{
+					continue;
+				}
+
+				if (ExternalVariable.GetName() == BoundVariable)
 				{
 					const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(ExternalVariable);
 					return Schema->GetPinTypeColor(PinType);
@@ -189,33 +191,6 @@ bool SRigVMGraphVariableBinding::OnCanBindProperty(FProperty* InProperty) const
 		if(ModelPins.Num() > 0)
 		{
 			return ModelPins[0]->CanBeBoundToVariable(ExternalVariable);
-		}
-		else if(FunctionReferenceNode && !InnerVariableName.IsNone())
-		{
-			TArray<FRigVMExternalVariable> InnerVariables = FunctionReferenceNode->GetExternalVariables(false);
-			for(const FRigVMExternalVariable& InnerVariable : InnerVariables)
-			{
-				if(InnerVariable.Name == InnerVariableName)
-				{
-					if(!InnerVariable.bIsReadOnly && ExternalVariable.bIsReadOnly)
-					{
-						return false;
-					}
-					if(InnerVariable.bIsArray != ExternalVariable.bIsArray)
-					{
-						return false;
-					}
-					if(InnerVariable.TypeObject && InnerVariable.TypeObject != ExternalVariable.TypeObject)
-					{
-						return false;
-					}
-					else if(InnerVariable.TypeName != ExternalVariable.TypeName)
-					{
-						return false;
-					}
-					return true;
-				}
-			}
 		}
 	}
 
@@ -252,11 +227,6 @@ void SRigVMGraphVariableBinding::OnAddBinding(FName InPropertyName, const TArray
 				Blueprint->GetController(ModelPin->GetGraph())->BindPinToVariable(ModelPin->GetPinPath(), FString::Join(Parts, TEXT(".")), true /* undo */, true /* python */);
 			}
 		}
-		else if(FunctionReferenceNode && !InnerVariableName.IsNone())
-		{
-			const FName BoundVariableName = *FString::Join(Parts, TEXT("."));
-			Blueprint->GetController(FunctionReferenceNode->GetGraph())->SetRemappedVariable(FunctionReferenceNode, InnerVariableName, BoundVariableName);
-		}
 	}
 }
 
@@ -276,10 +246,6 @@ void SRigVMGraphVariableBinding::OnRemoveBinding(FName InPropertyName)
 				Blueprint->GetController(ModelPin->GetGraph())->UnbindPinFromVariable(ModelPin->GetPinPath(), true /* undo */, true /* python */);
 			}
 		}
-		else if(FunctionReferenceNode && !InnerVariableName.IsNone())
-		{
-			Blueprint->GetController(FunctionReferenceNode->GetGraph())->SetRemappedVariable(FunctionReferenceNode, InnerVariableName, NAME_None);
-		}
 	}
 }
 
@@ -296,8 +262,11 @@ void SRigVMGraphVariableBinding::FillLocalVariableMenu(FMenuBuilder& MenuBuilder
 		return;
 	}
 
-	int32 ValidLocalVariables = 0;
-	const TArray<FRigVMGraphVariableDescription>& LocalVariables =  Model->GetLocalVariables(true);
+	const bool bAllowInputArguments = !ModelPins[0]->IsDefinedAsInputVariable();
+	constexpr bool bAllowInputVariables = true;
+
+	TArray<FRigVMGraphVariableDescription> ValidVariables;
+	const TArray<FRigVMGraphVariableDescription>& LocalVariables = Model->GetLocalVariables(bAllowInputArguments);
 	for(const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
 	{
 		const FRigVMExternalVariable ExternalVariable = LocalVariable.ToExternalVariable();
@@ -305,42 +274,44 @@ void SRigVMGraphVariableBinding::FillLocalVariableMenu(FMenuBuilder& MenuBuilder
 		{
 			continue;
 		}
-
 		if(!ModelPins[0]->CanBeBoundToVariable(ExternalVariable))
 		{
 			continue;
 		}
-
-		ValidLocalVariables++;
+		ValidVariables.Add(LocalVariable);
+	}
+	const TArray<FRigVMGraphVariableDescription>& InputVariables = Model->GetInputVariables();
+	for(const FRigVMGraphVariableDescription& InputVariable : InputVariables)
+	{
+		const FRigVMExternalVariable ExternalVariable = InputVariable.ToExternalVariable();
+		if(!ExternalVariable.IsValid(true))
+		{
+			continue;
+		}
+		if(!ModelPins[0]->CanBeBoundToVariable(ExternalVariable))
+		{
+			continue;
+		}
+		ValidVariables.Add(InputVariable);
 	}
 
-	if(ValidLocalVariables == 0)
+	if(ValidVariables.IsEmpty())
 	{
 		return;
 	}
 	
-	MenuBuilder.BeginSection("LocalVariables", LOCTEXT("LocalVariables", "Local Variables"));
+	MenuBuilder.BeginSection("Variables", LOCTEXT("Variables", "Variables"));
 	{
 		static const FLazyName PropertyIcon(TEXT("Kismet.VariableList.TypeIcon"));
 		const URigVMEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 
-		for(const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
+		for(const FRigVMGraphVariableDescription& ValidVariable : ValidVariables)
 		{
-			const FRigVMExternalVariable ExternalVariable = LocalVariable.ToExternalVariable();
-			if(!ExternalVariable.IsValid(true))
-			{
-				continue;
-			}
-
-			if(!ModelPins[0]->CanBeBoundToVariable(ExternalVariable))
-			{
-				continue;
-			}
-			
+			const FRigVMExternalVariable ExternalVariable = ValidVariable.ToExternalVariable();
 			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromExternalVariable(ExternalVariable);
 
 			MenuBuilder.AddMenuEntry(
-				FUIAction(FExecuteAction::CreateSP(this, &SRigVMGraphVariableBinding::HandleBindToLocalVariable, LocalVariable)),
+				FUIAction(FExecuteAction::CreateSP(this, &SRigVMGraphVariableBinding::HandleBindToLocalVariable, ValidVariable)),
 				SNew(SHorizontalBox)
 					+SHorizontalBox::Slot()
 					.AutoWidth()
@@ -363,7 +334,7 @@ void SRigVMGraphVariableBinding::FillLocalVariableMenu(FMenuBuilder& MenuBuilder
 					.Padding(4.0f, 0.0f)
 					[
 						SNew(STextBlock)
-						.Text(FText::FromName(LocalVariable.Name))
+						.Text(FText::FromName(ValidVariable.Name))
 					]);
 		}
 	}

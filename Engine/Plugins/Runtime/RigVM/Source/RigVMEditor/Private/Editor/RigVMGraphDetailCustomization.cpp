@@ -300,6 +300,17 @@ void FRigVMFunctionArgumentGroupLayout::HandleModifiedEvent(ERigVMGraphNotifType
 	URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
 	if (LibraryNode == nullptr)
 	{
+		if (URigVMNode* Node = Cast<URigVMNode>(InSubject))
+		{
+			LibraryNode = Cast<URigVMLibraryNode>(Node);
+		}
+		if (URigVMPin* Pin = Cast<URigVMPin>(InSubject))
+		{
+			LibraryNode = Cast<URigVMLibraryNode>(Pin->GetNode());
+		}
+	}
+	if (LibraryNode == nullptr)
+	{
 		return;
 	}
 
@@ -392,6 +403,8 @@ private:
 
 void FRigVMFunctionArgumentLayout::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
 {
+	CachedImg_Pin_Disconnected = FAppStyle::GetBrush(TEXT("Graph.Pin.Disconnected"));
+	CachedImg_RefPin_Disconnected = FAppStyle::GetBrush(TEXT("Graph.RefPin.Disconnected"));
 	const UEdGraphSchema* Schema = GetDefault<URigVMEdGraphSchema>();
 
 	ETypeTreeFilter TypeTreeFilter = ETypeTreeFilter::None;
@@ -410,7 +423,6 @@ void FRigVMFunctionArgumentLayout::GenerateHeaderRowContent(FDetailWidgetRow& No
 		.HAlign(HAlign_Fill)
 		[
 			SNew(SHorizontalBox)
-			
 			+ SHorizontalBox::Slot()
 			.FillWidth(1)
 			.HAlign(HAlign_Fill)
@@ -457,10 +469,29 @@ void FRigVMFunctionArgumentLayout::GenerateHeaderRowContent(FDetailWidgetRow& No
 				.OnPinTypeChanged(this, &FRigVMFunctionArgumentLayout::PinInfoChanged)
 				.Schema(Schema)
 				.TypeTreeFilter(TypeTreeFilter)
-				.bAllowArrays(!ShouldPinBeReadOnly())
+				.bAllowArrays(false)
 				.IsEnabled(!ShouldPinBeReadOnly(true))
 				.CustomFilters(CustomPinTypeFilters)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+			.AutoWidth()
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(),"BlueprintEditor.CompactVariableTypeSelector")
+				.MenuPlacement(EMenuPlacement::MenuPlacement_ComboBoxRight)
+				.OnGetMenuContent(this, &FRigVMFunctionArgumentLayout::GetContainerTypeMenuContent)
+				.ContentPadding(0.0f)
+				.IsEnabled(CanChangeContainerType())
+				.Visibility(EVisibility::Visible)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(this, &FRigVMFunctionArgumentLayout::GetContainerTypeIconImage)
+					.ColorAndOpacity(this, &FRigVMFunctionArgumentLayout::GetContainerTypeIconColor)
+				]
 			]
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Right)
@@ -612,6 +643,179 @@ void FRigVMFunctionArgumentLayout::OnPrePinInfoChange(const FEdGraphPinType& Pin
 	// not needed for rig vm
 }
 
+const TArray<TSharedPtr<FRigVMFunctionArgumentLayout::TContainerType>> FRigVMFunctionArgumentLayout::GetContainerTypes() const
+{
+		
+	static TArray<TSharedPtr<TContainerType>> ContainerTypes;
+	if (ContainerTypes.IsEmpty())
+	{
+		ContainerTypes.Add(MakeShared<TContainerType>(
+			EPinContainerType::None,
+			false, 
+			LOCTEXT("ContainerTypeSingleNoRef", "Single"), 
+			LOCTEXT("ContainerTypeSingleNoRefTooltip", "Single Value, Copied into the function"),
+			FAppStyle::Get().GetBrush(TEXT("Kismet.VariableList.TypeIcon"))
+		));
+		ContainerTypes.Add(MakeShared<TContainerType>(
+			EPinContainerType::Array,
+			false, 
+			LOCTEXT("ContainerTypeArrayNoRef", "Array"), 
+			LOCTEXT("ContainerTypeArrayNoRefTooltip", "Array Value, Copied into the function"),
+			FAppStyle::Get().GetBrush(TEXT("Kismet.VariableList.ArrayTypeIcon"))
+		));
+		ContainerTypes.Add(MakeShared<TContainerType>(
+			EPinContainerType::None,
+			true, 
+			LOCTEXT("ContainerTypeSingleRef", "Variable"), 
+			LOCTEXT("ContainerTypeSingleRefTooltip", "Single Variable, Referenced into the function"),
+			FAppStyle::Get().GetBrush(TEXT("GraphEditor.RefPinIcon"))
+		));
+		ContainerTypes.Add(MakeShared<TContainerType>(
+			EPinContainerType::Array,
+			true, 
+			LOCTEXT("ContainerTypeArrayRef", "Array Variable"), 
+			LOCTEXT("ContainerTypeArrayRefTooltip", "Array Variable, Referenced into the function"),
+			FAppStyle::Get().GetBrush(TEXT("Kismet.VariableList.ArrayTypeIcon"))
+		));
+	}
+
+	return ContainerTypes;
+}
+
+bool FRigVMFunctionArgumentLayout::CanChangeContainerType() const
+{
+	if (const URigVMPin* Pin = PinPtr.Get())
+	{
+		return !Pin->IsExecuteContext();
+	}
+	return false;
+}
+
+TSharedRef<SWidget> FRigVMFunctionArgumentLayout::GetContainerTypeMenuContent()
+{
+	FMenuBuilder MenuBuilder(true, nullptr, nullptr, /*bCloseSelfOnly*/true);
+
+	bool bRefsEnabled = true;
+	if (const URigVMPin* Pin = PinPtr.Get())
+	{
+		if (Pin->IsExecuteContext())
+		{
+			bRefsEnabled = false;
+		}
+		else if (Pin->GetDirection() != ERigVMPinDirection::Input)
+		{
+			bRefsEnabled = false;
+		}
+		else if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Pin->GetNode()))
+		{
+			if (!Cast<URigVMFunctionLibrary>(LibraryNode->GetGraph()))
+			{
+				bRefsEnabled = false;
+			}
+		}
+	}
+
+	const TArray<TSharedPtr<TContainerType>>& ContainerTypes = GetContainerTypes();
+	for (auto& Type : ContainerTypes)
+	{
+		check(Type);
+
+		if (Type->Get<1>() && !bRefsEnabled)
+		{
+			continue;
+		}
+		
+		FUIAction Action;
+		Action.ExecuteAction.BindSP(this, &FRigVMFunctionArgumentLayout::OnContainerTypeSelectionChanged, Type);
+
+		TSharedRef<SWidget> Widget =
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				SNew(SImage)
+				.Image(Type->Get<4>())
+				.ToolTipText(Type->Get<3>())
+				.ColorAndOpacity(this, &FRigVMFunctionArgumentLayout::GetContainerTypeIconColor)
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(4.0f, 2.0f)
+			[
+				SNew(STextBlock)
+				.Text(Type->Get<2>())
+				.ToolTipText(Type->Get<3>())
+			];
+
+		MenuBuilder.AddMenuEntry(Action, Widget);
+	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+const FSlateBrush* FRigVMFunctionArgumentLayout::GetContainerTypeIconImage() const
+{
+	if (const URigVMPin* Pin = PinPtr.Get())
+	{
+		if (!Pin->IsDefinedAsInputVariable())
+		{
+			if(!Pin->IsArray())
+			{
+				return GetContainerTypes()[0]->Get<4>();
+			}
+			return GetContainerTypes()[1]->Get<4>();
+		}
+		if(!Pin->IsArray())
+		{
+			return GetContainerTypes()[2]->Get<4>();
+		}
+		return GetContainerTypes()[3]->Get<4>();
+	}
+	return GetContainerTypes()[0]->Get<4>();
+}
+
+FSlateColor FRigVMFunctionArgumentLayout::GetContainerTypeIconColor() const
+{
+	if (const URigVMPin* Pin = PinPtr.Get())
+	{
+		if (!EdGraphSchemaPtr.IsValid())
+		{
+			if (const URigVMGraph* Graph = Pin->GetGraph())
+			{
+				if (UClass* EdGraphSchemaClass = Graph->GetSchema()->GetEdGraphSchemaClass())
+				{
+					EdGraphSchemaPtr = EdGraphSchemaClass->GetDefaultObject<URigVMEdGraphSchema>();
+				}
+			}
+		}
+
+		if (const URigVMEdGraphSchema* EdGraphSchema = EdGraphSchemaPtr.Get())
+		{
+			const FEdGraphPinType PinType = RigVMTypeUtils::PinTypeFromCPPType(*Pin->GetCPPType(), Pin->GetCPPTypeObject());
+			return EdGraphSchema->GetPinTypeColor(PinType);
+		}
+	}
+	return FSlateColor::UseForeground();
+}
+
+void FRigVMFunctionArgumentLayout::OnContainerTypeSelectionChanged(TSharedPtr<TContainerType> InContainerType)
+{
+	check(InContainerType);
+	
+	if (PinPtr.IsValid() && WeakRigVMClientHost.IsValid())
+	{
+		URigVMPin* Pin = PinPtr.Get();
+		IRigVMClientHost* RigVMClientHost = WeakRigVMClientHost.Get();
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Pin->GetNode()))
+		{
+			if (URigVMController* Controller = RigVMClientHost->GetController(LibraryNode->GetContainedGraph()))
+			{
+				(void)Controller->MarkExposedPinAsInputVariable(Pin->GetFName(), InContainerType->Get<1>());
+			}
+		}
+	}
+}
+
 FRigVMFunctionArgumentDefaultNode::FRigVMFunctionArgumentDefaultNode(
 	const TWeakObjectPtr<URigVMGraph>& InGraph,
 	const TWeakInterfacePtr<IRigVMClientHost>& InClientHost
@@ -663,35 +867,24 @@ void FRigVMFunctionArgumentDefaultNode::GenerateChildContent(IDetailChildrenBuil
 
 	IRigVMClientHost* RigVMClientHost = WeakRigVMClientHost.Get();
 	URigVMGraph* Graph = GraphPtr.Get();
-	URigVMEdGraphNode* RigVMEdGraphNode = nullptr;
-	if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
-	{
-		if (URigVMEdGraph* RigGraph = Cast<URigVMEdGraph>(RigVMClientHost->GetEditorObjectForRigVMGraph(LibraryNode->GetGraph())))
-		{
-			RigVMEdGraphNode = Cast<URigVMEdGraphNode>(RigGraph->FindNodeForModelNodeName(LibraryNode->GetFName()));
-		}
-	}
-
-	if (RigVMEdGraphNode == nullptr)
+	URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter());
+	if (LibraryNode == nullptr)
 	{
 		return;
 	}
+
+	TSharedPtr<FRigVMMinimalEnvironment> Environment = MakeShared<FRigVMMinimalEnvironment>(LibraryNode->GetImplementingOuter<IRigVMAssetInterface>());
+	URigVMNode* FuncRefNode = Environment->GetController()->AddFunctionReferenceNode(LibraryNode);
+	Environment->SetNode(FuncRefNode);
 
 	ChildrenBuilder.AddCustomRow(FText::GetEmpty())
 	.WholeRowContent()
 	.MaxDesiredWidth(980.f)
 	[
-		SAssignNew(OwnedNodeWidget, SRigVMGraphNode).GraphNodeObj(RigVMEdGraphNode)
+		SAssignNew(PreviewWidget, SRigVMNodePreviewWidget)
+		.Environment(Environment)
+		.NodeEnabled(true)
 	];
-
-	OwnedNodeWidget->SetIsEditable(true);
-	TArray< TSharedRef<SWidget> > Pins;
-	OwnedNodeWidget->GetPins(Pins);
-	for (TSharedRef<SWidget> Pin : Pins)
-	{
-		TSharedRef<SGraphPin> SPin = StaticCastSharedRef<SGraphPin>(Pin);
-		SPin->EnableDragAndDrop(false);
-	}
 }
 
 void FRigVMFunctionArgumentDefaultNode::OnGraphChanged(const FEdGraphEditAction& InAction)

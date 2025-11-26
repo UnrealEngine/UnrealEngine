@@ -1401,34 +1401,30 @@ public:
 };
 
 /**
-* An action to remap a variable inside of a function reference node renaming a node in the graph.
-*/
+ * An action to mark an exposed pin as an input variable
+ */
 USTRUCT()
-struct FRigVMSetRemappedVariableAction : public FRigVMBaseAction
+struct FRigVMMarkExposedPinAsInputVariableAction : public FRigVMBaseAction
 {
 	GENERATED_BODY()
 
 public:
 
-	FRigVMSetRemappedVariableAction();
-	FRigVMSetRemappedVariableAction(URigVMController* InController, URigVMFunctionReferenceNode* InFunctionRefNode, const FName& InInnerVariableName,
-		const FName& InOldOuterVariableName, const FName& InNewOuterVariableName);
-	virtual ~FRigVMSetRemappedVariableAction() = default;
-	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMSetRemappedVariableAction::StaticStruct(); }
+	FRigVMMarkExposedPinAsInputVariableAction();
+	FRigVMMarkExposedPinAsInputVariableAction(URigVMController* InController, URigVMPin* InPin, bool bNewDefinedAsExternalVariableState);
+	virtual ~FRigVMMarkExposedPinAsInputVariableAction() = default;
+	virtual UScriptStruct* GetScriptStruct() const override { return FRigVMMarkExposedPinAsInputVariableAction::StaticStruct(); }
 	virtual bool Undo() override;
 	virtual bool Redo() override;
 
 	UPROPERTY()
-	FString NodePath;
+	FString PinPath;
 
 	UPROPERTY()
-	FName InnerVariableName;
+	bool OldState;
 
 	UPROPERTY()
-	FName OldOuterVariableName;
-
-	UPROPERTY()
-	FName NewOuterVariableName;
+	bool NewState;
 };
 
 /**

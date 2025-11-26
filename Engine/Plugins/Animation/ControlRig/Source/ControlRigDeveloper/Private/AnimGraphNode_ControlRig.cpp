@@ -187,7 +187,7 @@ void UAnimGraphNode_ControlRig::CreateCustomPins(TArray<UEdGraphPin*>* OldPins)
 							
 							// The format the graph pins editor use is different of what property exporter produces, so we use BlueprintEditorUtils to generate the default string
 							// Variable.Memory here points to the corresponding property in the Control Rig BP CDO, it was initialized in UAnimGraphNode_ControlRig::RebuildExposedProperties 
-							FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, Variable.Memory, DefaultValue, this);
+							FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, Variable.GetMemory(), DefaultValue, this);
 
 							if (!DefaultValue.IsEmpty())
 							{
@@ -474,7 +474,7 @@ void UAnimGraphNode_ControlRig::PostReconstructNode()
 									{
 										// The format the graph pins editor use is different of what property exporter produces, so we use BlueprintEditorUtils to generate the default string
 										// Variable.Memory here points to the corresponding property in the Control Rig BP CDO, it was initialized in UAnimGraphNode_ControlRig::RebuildExposedProperties 
-										FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, RigVMExternalVariable->Memory, DefaultValue, this);
+										FBlueprintEditorUtils::PropertyValueToString_Direct(*PropertyIt, RigVMExternalVariable->GetMemory(), DefaultValue, this);
 										break;
 									}
 								}

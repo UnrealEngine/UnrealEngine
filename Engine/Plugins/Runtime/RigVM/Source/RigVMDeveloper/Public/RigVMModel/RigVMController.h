@@ -192,12 +192,18 @@ struct FRigVMPinInfo
 	FString CustomWidgetName;
 	bool bIsExpanded;
 	bool bIsConstant;
+	bool bIsInputVariable;
 	bool bIsDynamicArray;
 	bool bIsTrait;
 	bool bIsLazy;
 	TArray<int32> SubPins;
 
 	friend uint32 GetTypeHash(const FRigVMPinInfo& InPin);
+
+	bool ShouldHideSubPins() const
+	{
+		return bIsInputVariable && Direction == ERigVMPinDirection::Input;
+	}
 };
 
 struct FRigVMPinInfoArray
@@ -1033,7 +1039,7 @@ public:
 
 	// Adds an exposed pin to the graph controlled by this
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
-	UE_API FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+	UE_API FName AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false, bool bIsInputVariable = false);
 
 	// Removes an exposed pin from the graph controlled by this
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
@@ -1051,6 +1057,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	UE_API bool SetExposedPinIndex(const FName& InPinName, int32 InNewIndex, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
+	// Marks an exposed pin as defined as an input variable
+	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UE_API bool MarkExposedPinAsInputVariable(const FName& InPinName, bool bDefinedAsExternalVariable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
+	
 	UFUNCTION(BlueprintPure, Category = RigVMController)
 	UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeaderByName(FString InHostPath, FName InFunctionName) const;
 
@@ -1080,7 +1090,8 @@ public:
 	UE_API bool SwapAllFunctionReferences(const FRigVMGraphFunctionIdentifier& InOldFunctionIdentifier, const FRigVMGraphFunctionIdentifier& InNewFunctionIdentifier, bool bSetupOrphanPins, bool bSetupUndoRedo = true, bool bPrintPythonCommand = false);
 
 	// Sets the remapped variable on a function reference node
-	UFUNCTION(BlueprintCallable, Category = RigVMController)
+	UE_DEPRECATED(5.8, "Please use BindPinToVariable instead.")
+	UFUNCTION(BlueprintCallable, Category = RigVMController, meta=(DeprecatedFunction, DeprecationMessage="Function has been deprecated, please use BindPinToVariable instead."))
     UE_API bool SetRemappedVariable(URigVMFunctionReferenceNode* InFunctionRefNode, const FName& InInnerVariableName, const FName& InOuterVariableName, bool bSetupUndoRedo = true);
 
 	// Adds a function definition to a function library graph
@@ -1560,6 +1571,7 @@ protected:
 	UE_API FRigVMClientPatchResult PatchPinDefaultValues();
 	UE_API FRigVMClientPatchResult PatchUserDefinedStructPinNames();
 	UE_API FRigVMClientPatchResult PatchLocalVariableTypes();
+	UE_API FRigVMClientPatchResult PatchExternalVariablesToArguments();
 
 	UE_API ERigVMPinDefaultValueType GetDefaultValueType(const URigVMPin* InPin, const FString& InDefaultValue) const;
 

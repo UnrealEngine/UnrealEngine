@@ -679,53 +679,53 @@ bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& I
 {
 	FString Prefix = "";
 	FString Suffix = "";
-	if (InExternalVariable.bIsArray)
+	if (InExternalVariable.IsArray())
 	{
 		Prefix = TEXT("TArray<");
 		Suffix = TEXT(">");
 	}
 
 	*OutCPPTypeObject = nullptr;
-	if (InExternalVariable.TypeName == BoolTypeName)
+	if (InExternalVariable.GetBaseCPPType() == BoolTypeName)
 	{
 		OutCPPType = Prefix + BoolType + Suffix;
 	}
-	else if (InExternalVariable.TypeName == Int32TypeName)
+	else if (InExternalVariable.GetBaseCPPType() == Int32TypeName)
 	{
 		OutCPPType = Prefix + Int32Type + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FloatTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FloatTypeName)
 	{
 		OutCPPType = Prefix + FloatType + Suffix;
 	}
-	else if (InExternalVariable.TypeName == DoubleTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == DoubleTypeName)
 	{
 		OutCPPType = Prefix + DoubleType + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FNameTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FNameTypeName)
 	{
 		OutCPPType = Prefix + FNameType + Suffix;
 	}
-	else if (InExternalVariable.TypeName == FStringTypeName)
+	else if (InExternalVariable.GetBaseCPPType() == FStringTypeName)
 	{
 		OutCPPType = Prefix + FStringType + Suffix;
 	}
-	else if (UScriptStruct* Struct = Cast<UScriptStruct>(InExternalVariable.TypeObject))
+	else if (const UScriptStruct* Struct = Cast<UScriptStruct>(InExternalVariable.GetCPPTypeObject()))
 	{
 		OutCPPType = Prefix + *GetUniqueStructTypeName(Struct) + Suffix;
-		*OutCPPTypeObject = Struct;	
+		*OutCPPTypeObject = const_cast<UScriptStruct*>(Struct);	
 	}
-	else if (UEnum* Enum = Cast<UEnum>(InExternalVariable.TypeObject))
+	else if (const UEnum* Enum = Cast<UEnum>(InExternalVariable.GetCPPTypeObject()))
 	{
 		OutCPPType = Prefix + Enum->GetFName().ToString() + Suffix;
-		*OutCPPTypeObject = Enum;
+		*OutCPPTypeObject = const_cast<UEnum*>(Enum);
 	}
-	else if (UClass* Class = Cast<UClass>(InExternalVariable.TypeObject))
+	else if (const UClass* Class = Cast<UClass>(InExternalVariable.GetCPPTypeObject()))
 	{
 		Prefix += TEXT("TObjectPtr<U");
 		Suffix += TEXT(">");
 		OutCPPType = Prefix + Class->GetFName().ToString() + Suffix;
-		*OutCPPTypeObject = Class;
+		*OutCPPTypeObject = const_cast<UClass*>(Class);
 	}
 	else
 	{

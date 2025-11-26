@@ -233,7 +233,10 @@ struct FRigVMGraphFunctionArgument
 	, bIsArray(false)
 	, Direction(ERigVMPinDirection::Input)
 	, bIsConst(false)
+	, bIsInputVariable(false)
 	{}
+
+	UE_API FRigVMGraphFunctionArgument(const FRigVMExternalVariable& InExternalVariable);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
 	FName Name;
@@ -258,11 +261,12 @@ struct FRigVMGraphFunctionArgument
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
 	bool bIsConst;
-	
+
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category=FunctionArgument)
+	bool bIsInputVariable;
+
 	UPROPERTY()
 	TMap<FString, FText> PathToTooltip;
-
-	UE_API FRigVMExternalVariable GetExternalVariable() const;
 
 	// True if CPP Type or obj type is valid. May potentially load the CPP Type Object
 	UE_API bool IsValid() const;
@@ -282,6 +286,7 @@ struct FRigVMGraphFunctionArgument
 		Hash = HashCombine(Hash, GetTypeHash(Argument.Direction));
 		Hash = HashCombine(Hash, GetTypeHash(Argument.DefaultValue));
 		Hash = HashCombine(Hash, GetTypeHash(Argument.bIsConst));
+		Hash = HashCombine(Hash, GetTypeHash(Argument.bIsInputVariable));
 		for (const TPair<FString, FText>& Pair : Argument.PathToTooltip)
 		{
 			Hash = HashCombine(Hash, GetTypeHash(Pair.Key));
@@ -295,19 +300,15 @@ struct FRigVMGraphFunctionArgument
 		return true;
 	}
 
+	UE_API void Serialize(FArchive& Ar);
+
 	friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionArgument& Data)
 	{
-		Ar << Data.Name;
-		Ar << Data.DisplayName;
-		Ar << Data.CPPType;
-		Ar << Data.CPPTypeObject;
-		Ar << Data.bIsArray;
-		Ar << Data.Direction;
-		Ar << Data.DefaultValue;
-		Ar << Data.bIsConst;
-		Ar << Data.PathToTooltip;
+		Data.Serialize(Ar);
 		return Ar;
 	}
+
+	UE_API FRigVMExternalVariable ToExternalVariable() const;
 };
 
 USTRUCT(BlueprintType)
@@ -494,6 +495,8 @@ struct FRigVMGraphFunctionHeader
 
 	static UE_API FRigVMGraphFunctionHeader FindGraphFunctionHeader(const FRigVMGraphFunctionIdentifier& InIdentifier, bool* bOutIsPublic = nullptr, FString* OutErrorMessage = nullptr);
 
+	RIGVM_API TArray<FRigVMExternalVariable> GetExternalVariables() const;
+
 protected:
 
 	static UE_API FName GetFunctionNameFromObjectPath(const FString& InObjectPath, const FName& InOptionalFunctionName = NAME_None);
@@ -537,6 +540,8 @@ struct FRigVMGraphFunctionData
 
 	RIGVM_API bool IsMutable() const;
 
+	RIGVM_API bool IsPublic() const;
+
 	bool operator==(const FRigVMGraphFunctionData& Other) const
 	{
 		return Header == Other.Header;
@@ -557,6 +562,7 @@ struct FRigVMGraphFunctionData
 	RIGVM_API bool IsAnyOperandSharedAcrossArguments() const;
 
 	RIGVM_API bool PatchSharedArgumentOperandsIfRequired();
+	RIGVM_API bool PatchExternalVariablesToArguments();
 
 	static const inline TCHAR* EntryString = TEXT("Entry");
 	static const inline TCHAR* ReturnString = TEXT("Return");

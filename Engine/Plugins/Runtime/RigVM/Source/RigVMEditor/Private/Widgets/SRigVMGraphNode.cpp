@@ -297,6 +297,9 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 	this->GraphNode = InArgs._GraphNodeObj;
 	this->SetCursor( EMouseCursor::CardinalCross );
 
+	SetEnabled(InArgs._Enabled);
+	PinDragDropEnabledAttribute = InArgs._PinDragDropEnabled;
+
  	URigVMEdGraphNode* EdGraphNode = InArgs._GraphNodeObj;
 	ModelNode = EdGraphNode->GetModelNode();
 	if (!ModelNode.IsValid())
@@ -316,7 +319,7 @@ void SRigVMGraphNode::Construct( const FArguments& InArgs )
 
 	bPreviewHereIndicatorHovered = false;
 	
-	SetIsEditable(false);
+	SetIsEditable(IsEnabled());
 
 	Controller->OnModified().AddSP(this, &SRigVMGraphNode::HandleModifiedEvent);
 
@@ -565,7 +568,8 @@ TOptional<FSlateColor> SRigVMGraphNode::GetPinTextColor(const SGraphPin* InGraph
 	}
 
 	const URigVMFunctionInterfaceNode* FunctionInterfaceNode = Cast<URigVMFunctionInterfaceNode>(ModelNode);
-	if (!FunctionInterfaceNode)
+	const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode);
+	if (!FunctionInterfaceNode && !FunctionReferenceNode)
 	{
 		return Result;
 	}
@@ -578,12 +582,20 @@ TOptional<FSlateColor> SRigVMGraphNode::GetPinTextColor(const SGraphPin* InGraph
 
 	if (const URigVMPin* ModelPin = ModelNode->FindPin(PinPath))
 	{
-		if (!ModelPin->IsLinked() &&
+		if (FunctionInterfaceNode && !ModelPin->IsLinked() &&
 			!FunctionInterfaceNode->IsInterfacePinUsed(ModelPin->GetRootPin()->GetFName()))
 		{
 			// we are other an output argument without any links to it
 			// or an input argument without links and without being bound within the graph
 			return FSlateColor::UseSubduedForeground();
+		}
+
+		if (FunctionReferenceNode && 
+			ModelPin->GetDirection() == ERigVMPinDirection::Input &&
+			ModelPin->IsDefinedAsInputVariable() &&
+			ModelPin->GetBoundVariableName().IsEmpty())
+		{
+			return FSlateColor(FLinearColor::Red);
 		}
 	}
 
@@ -905,6 +917,9 @@ void SRigVMGraphNode::AddPin(const TSharedRef<SGraphPin>& PinToAdd)
 		{
 			OutputPins.Add(PinToAdd);
 		}
+
+		const bool bPinDragDropEnabled = PinDragDropEnabledAttribute.Get(true);
+		PinToAdd->EnableDragAndDrop(bPinDragDropEnabled);
 	}
 }
 
@@ -912,6 +927,7 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 {
 	bool bShowPin = true;
 	bool bIsFixedArray = false;
+	bool bIsInputVariable = false;
 	FString CPPType;
 	FString BoundVariableName;
 	if(const URigVMEdGraphNode* RigGraphNode = Cast<URigVMEdGraphNode>(GraphNode))
@@ -927,6 +943,7 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 			CPPType = ModelPin->GetCPPType();
 			BoundVariableName = ModelPin->GetBoundVariableName();
 			bIsFixedArray = ModelPin->IsFixedSizeArray();
+			bIsInputVariable = ModelPin->IsDefinedAsInputVariable();
 		}
 	}
 	
@@ -942,7 +959,8 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 			if(PinInfoMetaData.IsValid())
 			{
 				if(PinInfoMetaData->CPPType == CPPType &&
-					PinInfoMetaData->BoundVariableName == BoundVariableName)
+					PinInfoMetaData->BoundVariableName == BoundVariableName &&
+					PinInfoMetaData->bIsInputVariable == bIsInputVariable)
 				{
 					NewPin = RecycledPin;
 				}
@@ -956,7 +974,7 @@ void SRigVMGraphNode::CreateStandardPinWidget(UEdGraphPin* CurPin)
 				(*RecycledPinPtr)->InvalidateGraphData();
 			}
 			NewPin = CreatePinWidget(CurPin);
-			NewPin->AddMetadata(MakeShared<FPinInfoMetaData>(CPPType, BoundVariableName));
+			NewPin->AddMetadata(MakeShared<FPinInfoMetaData>(CPPType, BoundVariableName, bIsInputVariable));
 			check(NewPin.IsValid());
 			PinsToKeep.Remove(CurPin);
 
@@ -1037,6 +1055,10 @@ EVisibility SRigVMGraphNode::GetArrayPlusButtonVisibility(URigVMPin* InModelPin)
 {
 	if(InModelPin)
 	{
+		if (InModelPin->IsDefinedAsInputVariable())
+		{
+			return EVisibility::Hidden;
+		}
 		if (Cast<URigVMFunctionReturnNode>(InModelPin->GetNode()))
 		{
 			return EVisibility::Hidden;
@@ -2256,6 +2278,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 		{
 			PinInfo.bHasChildren = InModelPin->GetSubPins().Num() > 0;
 			PinInfo.bIsContainer = InModelPin->IsArray();
+			PinInfo.bIsInputVariable = InModelPin->IsDefinedAsInputVariable();
 			PinInfo.bExpanded = InModelPin->IsExpanded();
 			PinInfo.Identifier = InModelPin->GetPinPath();
 			PinInfo.bShowOnlySubPins = InModelPin->ShouldOnlyShowSubPins();
@@ -2274,6 +2297,7 @@ void SRigVMGraphNode::UpdatePinTreeView()
 				}
 			}
 			PinInfo.bIsContainer = false;
+			PinInfo.bIsInputVariable = false;
 			PinInfo.bExpanded = CurrentModelNode->IsPinCategoryExpanded(InCategory);
 			PinInfo.Identifier = InCategory;
 			PinInfo.bShowOnlySubPins = false;
@@ -2291,8 +2315,8 @@ void SRigVMGraphNode::UpdatePinTreeView()
 		if(bIsModelPin)
 		{
 			const bool bAskSchemaForEdition = RigSchema && InModelPin->IsStruct() && !InModelPin->IsBoundToVariable();
-			PinInfo.bHideInputWidget = (!InModelPin->IsBoundToVariable()) && PinInfo.bIsContainer;
-			if (!PinInfo.bHideInputWidget)
+			PinInfo.bHideInputWidget = (!InModelPin->IsBoundToVariable()) && PinInfo.bIsContainer && !PinInfo.bIsInputVariable;
+			if (!PinInfo.bHideInputWidget && !PinInfo.bIsInputVariable)
 			{
 				if (bAskSchemaForEdition && !PinInfo.bHasChildren)
 				{
@@ -2891,50 +2915,6 @@ void SRigVMGraphNode::UpdatePinTreeView()
 				.CanReorder(this, &SRigVMGraphNode::CanReorderExposedPin)
 				.OnReorder(this, &SRigVMGraphNode::OnReorderExposedPin)
 				.WeakClientHost(Host)
-			];
-		}
-	}
-
-	if(URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
-	{
-		TWeakObjectPtr<URigVMFunctionReferenceNode> WeakFunctionReferenceNode = FunctionReferenceNode;
-		TWeakInterfacePtr<IRigVMEditorAssetInterface> WeakRigVMBlueprint = Blueprint;
-
-		// add the entries for the variable remapping
-		for(const TSharedPtr<FRigVMExternalVariable>& ExternalVariable : RigGraphNode->ExternalVariables)
-		{
-			LeftNodeBox->AddSlot()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
-			.AutoHeight()
-			.MaxHeight(MaxHeight)
-			[
-				SNew(SHorizontalBox)
-	            
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.Padding(PinWidgetSidePadding, TopPadding, PinWidgetSidePadding, 0.f)
-				[
-					SNew(STextBlock)
-					.Text(FText::FromName(ExternalVariable->Name))
-					.TextStyle(FAppStyle::Get(), NAME_DefaultPinLabelStyle)
-					.ColorAndOpacity(this, &SRigVMGraphNode::GetVariableLabelTextColor, WeakFunctionReferenceNode, ExternalVariable->Name)
-					.ToolTipText(this, &SRigVMGraphNode::GetVariableLabelTooltipText, WeakRigVMBlueprint, ExternalVariable->Name)
-				]
-
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.Padding(PinWidgetSidePadding, TopPadding, PinWidgetSidePadding, 0.f)
-				[
-					SNew(SRigVMGraphVariableBinding)
-					.Asset(Blueprint.GetObject())
-					.FunctionReferenceNode(FunctionReferenceNode)
-					.InnerVariableName(ExternalVariable->Name)
-				]
 			];
 		}
 	}

@@ -1575,10 +1575,10 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::Start(const TSharedR
 	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
 	for (const FRigVMExternalVariable& Variable : PublicVariables)
 	{
-		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.Name);
+		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.GetName());
 		SourceProperties.Add(SourceProperty);
 		
-		BagProperties.Add(FPropertyBagPropertyDesc(Variable.Name , SourceProperty));
+		BagProperties.Add(FPropertyBagPropertyDesc(Variable.GetName() , SourceProperty));
 	}
 
 	if (BagProperties.Num() == 0)
@@ -1691,12 +1691,12 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::RefreshSettingsFromC
 		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
 		if (Variable.IsValid())
 		{
-			const uint8* SourceAddress  = Variable.Property->ContainerPtrToValuePtr<uint8>(ControlRig);
+			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig);
 			uint8* TargetAddress = SettingsForNewControlRig.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
 			FRigVMMemoryStorageStruct::CopyProperty(
 				PropertyDesc.CachedProperty,
 				TargetAddress,
-				Variable.Property,	
+				Variable.GetProperty(),	
 				SourceAddress
 				);
 		}

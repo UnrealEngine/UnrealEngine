@@ -248,7 +248,7 @@ const FProperty* FRigVMCompilerWorkData::GetPropertyForOperand(const FRigVMOpera
 		}
 	case ERigVMMemoryType::External:
 		{
-			Property = VM->GetExternalVariableDefs()[InOperand.GetRegisterIndex()].Property;
+			Property = VM->GetExternalVariableDefs()[InOperand.GetRegisterIndex()].GetProperty();
 			if(InOperand.GetRegisterOffset() != INDEX_NONE)
 			{
 				if(!VM->ExternalPropertyPaths.IsValidIndex(InOperand.GetRegisterOffset()))
@@ -489,13 +489,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			if (FunctionLibrary)
 			{
 				TArray<URigVMLibraryNode*> Functions = FunctionLibrary->GetFunctions();
-				for (URigVMLibraryNode* Function : Functions)
+				for (URigVMLibraryNode* LibraryNode : Functions)
 				{
-					if (FunctionLibrary->IsFunctionPublic(Function->GetFName()))
+					if (FunctionLibrary->IsFunctionPublic(LibraryNode->GetFName()))
 					{
-						if (FRigVMGraphFunctionData* FunctionData = Function->GetFunctionHeader().GetFunctionData())
+						if (FRigVMGraphFunctionData* FunctionData = LibraryNode->GetFunctionHeader().GetFunctionData())
 						{
-							CompileFunction(WorkData.Settings, Function, InController, InExternalVariables, &FunctionData->CompilationData, OutVMContext);
+							TArray<FRigVMExternalVariable> FunctionVariables = LibraryNode->GetExternalVariables();
+							CompileFunction(WorkData.Settings, LibraryNode, InController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
 						}
 					}
 				}
@@ -557,45 +558,40 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 									IRigVMClientHost* ClientHost = LibraryNode->GetImplementingOuter<IRigVMClientHost>();
 									URigVMController* FunctionController = ClientHost->GetRigVMClient()->GetOrCreateController(LibraryNode->GetLibrary());
 									
-									TArray<FRigVMExternalVariable> FunctionExternalVariables = InExternalVariables;
+									TArray<FRigVMExternalVariable> FunctionVariables = LibraryNode->GetExternalVariables();
 									if(ReferenceNode->RequiresVariableRemapping())
 									{
-										if(FunctionController->GetExternalVariablesDelegate.IsBound())
+										for(FRigVMExternalVariable& FunctionExternalVariable : FunctionVariables)
 										{
-											FunctionExternalVariables = FunctionController->GetExternalVariablesDelegate.Execute(LibraryNode->GetContainedGraph());
-
-											for(FRigVMExternalVariable& FunctionExternalVariable : FunctionExternalVariables)
+											const FName OuterVariableName = ReferenceNode->GetOuterVariableName(FunctionExternalVariable.GetName());
+											if(OuterVariableName.IsNone())
 											{
-												const FName OuterVariableName = ReferenceNode->GetOuterVariableName(FunctionExternalVariable.Name);
-												if(OuterVariableName.IsNone())
-												{
-													const FString VariableRemappingErrorMessage =
-														FString::Printf(TEXT("The function's variable '%s' is not remapped on function reference @@."),
-														*FunctionExternalVariable.Name.ToString());
-													Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, VariableRemappingErrorMessage);
-													bEncounteredGraphError = true;
-												}
-												else
-												{
-													const FRigVMExternalVariable* OuterExternalVariable = InExternalVariables.FindByPredicate(
-														[OuterVariableName](const FRigVMExternalVariable& ExternalVariable) -> bool
-														{
-															return ExternalVariable.Name.IsEqual(OuterVariableName, ENameCase::CaseSensitive);
-														}
-													);
-
-													if(OuterExternalVariable)
+												const FString VariableRemappingErrorMessage =
+													FString::Printf(TEXT("The function's variable '%s' is not remapped on function reference @@."),
+													*FunctionExternalVariable.GetName().ToString());
+												Settings.ASTSettings.Report(EMessageSeverity::Error, ReferenceNode, VariableRemappingErrorMessage);
+												bEncounteredGraphError = true;
+											}
+											else
+											{
+												const FRigVMExternalVariable* OuterExternalVariable = InExternalVariables.FindByPredicate(
+													[OuterVariableName](const FRigVMExternalVariable& ExternalVariable) -> bool
 													{
-														check(FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true));
-														FunctionExternalVariable.Property = OuterExternalVariable->Property;
-														FunctionExternalVariable.Memory = OuterExternalVariable->Memory;
+														return ExternalVariable.GetName().IsEqual(OuterVariableName, ENameCase::CaseSensitive);
 													}
+												);
+
+												if(OuterExternalVariable)
+												{
+													check(FRigVMRegistry::Get().CanMatchTypes(OuterExternalVariable->GetTypeIndex(), FunctionExternalVariable.GetTypeIndex(), true));
+													FunctionExternalVariable.SetProperty(OuterExternalVariable->GetProperty());
+													FunctionExternalVariable.SetMemory(const_cast<uint8*>(OuterExternalVariable->GetMemory()));
 												}
 											}
 										}
 									}
-									
-									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionExternalVariables, &FunctionData->CompilationData, OutVMContext);
+
+									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
 								}
 								else
 								{
@@ -781,6 +777,42 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					FString FunctionHash = FunctionReferenceNode->GetReferencedFunctionHeader().GetHash();
 					if (const FRigVMFunctionCompilationData** CompilationData = CompiledFunctions.Find(FunctionHash))
 					{
+						// todo: this should go into a helper function
+						TArray<FRigVMExternalVariable> AvailableExternalVariables;
+						for (const FRigVMGraphVariableDescription& LocalVariable : VisitedGraph->LocalVariables)
+						{
+							FRigVMExternalVariable::MergeExternalVariable(AvailableExternalVariables, LocalVariable.ToExternalVariable());
+						}
+						const TArray<FRigVMGraphVariableDescription> InputVariables = VisitedGraph->GetInputVariables();
+						for (const FRigVMGraphVariableDescription& InputVariable : InputVariables)
+						{
+							FRigVMExternalVariable::MergeExternalVariable(AvailableExternalVariables, InputVariable.ToExternalVariable());
+						}
+						for (const FRigVMExternalVariable& InExternalVariable : InExternalVariables)
+						{
+							FRigVMExternalVariable::MergeExternalVariable(AvailableExternalVariables, InExternalVariable);
+						}
+						if (CurrentCompilationFunction)
+						{
+							if (const FRigVMGraphFunctionData* FunctionData = CurrentCompilationFunction->GetFunctionHeader().GetFunctionData())
+							{
+								// private functions are allowed to access all external variables
+								if (!FunctionData->IsPublic())
+								{
+									if(URigVMController* LibraryController = InController->GetControllerForGraph(VisitedGraph))
+									{
+										if (LibraryController->GetExternalVariablesDelegate.IsBound())
+										{
+											const TArray<FRigVMExternalVariable> ExternalVariablesFromDelegate = LibraryController->GetExternalVariablesDelegate.Execute(VisitedGraph);
+											for (const FRigVMExternalVariable& ExternalVariableFromDelegate : ExternalVariablesFromDelegate)
+											{
+												FRigVMExternalVariable::MergeExternalVariable(AvailableExternalVariables, ExternalVariableFromDelegate);
+											}
+										}
+									}
+								}
+							}
+						}
 						for (const TPair<int32, FName>& Pair : (*CompilationData)->ExternalRegisterIndexToVariable)
 						{
 							FName OuterName = FunctionReferenceNode->GetOuterVariableName(Pair.Value);
@@ -788,10 +820,10 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 							{
 								OuterName = Pair.Value;
 							}
-						
-							if (!InExternalVariables.ContainsByPredicate([OuterName](const FRigVMExternalVariable& ExternalVariable)
+
+							if (!AvailableExternalVariables.ContainsByPredicate([OuterName](const FRigVMExternalVariable& ExternalVariable)
 								{
-									return ExternalVariable.Name == OuterName;								
+									return ExternalVariable.GetName() == OuterName;								
 								}))
 							{
 								static const FString UnmappedMessage = TEXT("Function referenced in @@ using external variable not found in current rig.");
@@ -840,6 +872,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 				const FRigVMGraphVariableDescription VariableDescription = VariableNode->GetVariableDescription();
 				const TArray<FRigVMGraphVariableDescription> LocalVariables = VisitedGraph->GetLocalVariables(true);
+				const TArray<FRigVMGraphVariableDescription> InputVariables = VisitedGraph->GetInputVariables();
 
 				bool bFoundVariable = false;
 				for(const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
@@ -857,19 +890,35 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 					}
 				}
 
+				if (!bFoundVariable)
+				{
+					for(const FRigVMGraphVariableDescription& InputVariable : InputVariables)
+					{
+						if(InputVariable.Name == VariableDescription.Name)
+						{
+							bFoundVariable = true;
+						
+							if(InputVariable.CPPType != VariableDescription.CPPType ||
+								InputVariable.CPPTypeObject != VariableDescription.CPPTypeObject)
+							{
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, IllFormedVariableNodeMessage);
+								bEncounteredGraphError = true;
+							}
+						}
+					}
+				}
+
 				// if the variable is not a local variable, let's test against the external variables.
 				if(!bFoundVariable)
 				{
 					const FRigVMExternalVariable ExternalVariable = VariableDescription.ToExternalVariable();
 					for(const FRigVMExternalVariable& InExternalVariable : InExternalVariables)
 					{
-						if(InExternalVariable.Name == ExternalVariable.Name)
+						if(InExternalVariable.GetName() == ExternalVariable.GetName())
 						{
 							bFoundVariable = true;
 							
-							if(InExternalVariable.TypeName != ExternalVariable.TypeName ||
-								InExternalVariable.TypeObject != ExternalVariable.TypeObject ||
-								InExternalVariable.bIsArray != ExternalVariable.bIsArray)
+							if(!InExternalVariable.IsSameType(ExternalVariable))
 							{
 								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, IllFormedVariableNodeMessage);
 								bEncounteredGraphError = true;
@@ -1171,8 +1220,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	
 	for (const FRigVMExternalVariable& ExternalVariable : InExternalVariables)
 	{
+		if (CurrentCompilationFunction && CurrentCompilationFunction->ContainsLocalVariable(ExternalVariable.GetName()))
+		{
+			continue;
+		}
 		FRigVMOperand Operand = OutVM->AddExternalVariable(OutVMContext, ExternalVariable, CurrentCompilationFunction != nullptr);
-		FString Hash = FString::Printf(TEXT("Variable::%s"), *ExternalVariable.Name.ToString());
+		FString Hash = FString::Printf(TEXT("Variable::%s"), *ExternalVariable.GetName().ToString());
 		OutOperands->Add(Hash, Operand);
 	}
 
@@ -1562,14 +1615,20 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 		for (const TPair<FString, FRigVMOperand>& Pair : (*WorkData.PinPathToOperand))
 		{
-			static const FString VariablePrefix = TEXT("Variable::");
-			if (Pair.Key.StartsWith(VariablePrefix))
+			if(Pair.Value.GetMemoryType() == ERigVMMemoryType::External)
 			{
-				ensure(Pair.Value.GetMemoryType() == ERigVMMemoryType::External);
-				if (UsedExternalVariableRegisters.Contains(Pair.Value.GetRegisterIndex()))
+				static const FString VariablePrefix = TEXT("Variable::");
+				if (Pair.Key.StartsWith(VariablePrefix))
 				{
-					FString VariableName = Pair.Key.RightChop(VariablePrefix.Len());
-					OutFunctionCompilationData->ExternalRegisterIndexToVariable.Add(Pair.Value.GetRegisterIndex(), *VariableName);
+					if (UsedExternalVariableRegisters.Contains(Pair.Value.GetRegisterIndex()))
+					{
+						FString VariableName = Pair.Key.RightChop(VariablePrefix.Len());
+						if (CurrentCompilationFunction && CurrentCompilationFunction->ContainsLocalVariable(*VariableName))
+						{
+							continue;
+						}
+						OutFunctionCompilationData->ExternalRegisterIndexToVariable.Add(Pair.Value.GetRegisterIndex(), *VariableName);
+					}
 				}
 			}
 		}
@@ -1630,15 +1689,35 @@ bool URigVMCompiler::CompileFunction(const FRigVMCompileSettings& InSettings, co
 	OutFunctionCompilationData->Hash = 0;
 	OutFunctionCompilationData->ByteCode.Reset();
 
-	TArray<FRigVMExternalVariable> ExternalVariables = InExternalVariables;
-	if (InExternalVariables.IsEmpty() && LibraryController->GetExternalVariablesDelegate.IsBound())
-	{
-		ExternalVariables = LibraryController->GetExternalVariablesDelegate.Execute(InLibraryNode->GetContainedGraph());
-	}
+	TArray<FRigVMExternalVariable> FunctionExternalVariables = InExternalVariables;
 	TMap<FString, FRigVMOperand> Operands;
 
+	// let's create a property bag for the external variables so they can be backed up with properties and memory
+	TArray<FRigVMPropertyDescription> FunctionVariableDescriptions;
+	for (int32 FunctionVariableIndex = 0; FunctionVariableIndex < FunctionExternalVariables.Num(); FunctionVariableIndex++)
+	{
+		const FRigVMExternalVariable& FunctionVariable = FunctionExternalVariables[FunctionVariableIndex];
+		static const FName PropertyNamePrefix = TEXT("Property");
+		const FName PropertyName(PropertyNamePrefix, FunctionVariableIndex + 1);
+		FunctionVariableDescriptions.Emplace(PropertyName, FunctionVariable.GetExtendedCPPType().ToString(), const_cast<UObject*>(FunctionVariable.GetCPPTypeObject()), FString());
+	}
+	FRigVMMemoryStorageStruct FunctionVariablesPropertyPag;
+	FunctionVariablesPropertyPag.AddProperties(FunctionVariableDescriptions, {});
+	const UStruct* FunctionVariablesStruct = FunctionVariablesPropertyPag.GetStruct();
+	FStructOnScope FunctionVariablesInstance(FunctionVariablesStruct);
+	
+	for (int32 FunctionVariableIndex = 0; FunctionVariableIndex < FunctionExternalVariables.Num(); FunctionVariableIndex++)
+	{
+		const FName PropertyName = FunctionVariableDescriptions[FunctionVariableIndex].Name;
+		FRigVMExternalVariable& FunctionVariable = FunctionExternalVariables[FunctionVariableIndex];
+		FunctionVariable.SetProperty(FunctionVariablesStruct->FindPropertyByName(PropertyName));
+		check(FunctionVariable.GetProperty());
+		FunctionVariable.SetMemory(FunctionVariable.GetProperty()->ContainerPtrToValuePtr<uint8>(FunctionVariablesInstance.GetStructMemory()));
+		check(FunctionVariable.GetMemory());
+	}
+
 	URigVM* TempVM = NewObject<URigVM>(InLibraryNode->GetContainedGraph(), TEXT("CompilerTemp_VM"));
-	const bool bSuccess = Compile(InSettings, {InLibraryNode->GetContainedGraph()}, LibraryController, TempVM, OutVMContext, ExternalVariables, &Operands, nullptr, OutFunctionCompilationData);
+	const bool bSuccess = Compile(InSettings, {InLibraryNode->GetContainedGraph()}, LibraryController, TempVM, OutVMContext, FunctionExternalVariables, &Operands, nullptr, OutFunctionCompilationData);
 	TempVM->ClearMemory(OutVMContext);
 	TempVM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	TempVM->MarkAsGarbage();
@@ -1808,10 +1887,6 @@ bool URigVMCompiler::TraverseExpression(const FRigVMExprAST* InExpr, FRigVMCompi
 		case FRigVMExprAST::EType::Literal:
 		{
 			return TraverseLiteral(InExpr->To<FRigVMLiteralExprAST>(), WorkData);
-		}
-		case FRigVMExprAST::EType::ExternalVar:
-		{
-			return TraverseExternalVar(InExpr->To<FRigVMExternalVarExprAST>(), WorkData);
 		}
 		case FRigVMExprAST::EType::Assign:
 		{
@@ -3028,7 +3103,6 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			const FRigVMOperandArray FunctionOperandArray = FunctionByteCode.GetOperandsForOp(FunctionInstructions[FunctionInstructionIndex]);
 			check(FunctionOperandArray.Num() == OperandArray.Num());
 			
-			int32 OperandsIndex = ByteCode.GetFirstOperandByteIndex(Instruction);
 			for (int32 j=0; j<OperandArray.Num(); ++j)
 			{
 				FRigVMOperand* Operand = const_cast<FRigVMOperand*>(&OperandArray[j]);
@@ -3042,10 +3116,11 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				if (Operand->GetMemoryType() == ERigVMMemoryType::External)
 				{
 					const FName& InnerVariableName = FunctionCompilationData->ExternalRegisterIndexToVariable[Operand->GetRegisterIndex()];
-					FName OuterVariableName = InnerVariableName;
-					if (const FName* VariableRemapped = FunctionReferenceNode->GetVariableMap().Find(InnerVariableName))
+					FString OuterVariablePath = InnerVariableName.ToString();
+					const FString VariableRemapped = FunctionReferenceNode->GetOuterVariablePath(InnerVariableName);
+					if (!VariableRemapped.IsEmpty())
 					{
-						OuterVariableName = *VariableRemapped;
+						OuterVariablePath = VariableRemapped;
 					}
 					else
 					{
@@ -3058,8 +3133,24 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 							*GetPackage()->GetPathName(),
 							*LibraryPackagePath);
 					}
-					const FRigVMOperand& OuterOperand = WorkData.PinPathToOperand->FindChecked(FString::Printf(TEXT("Variable::%s"), *OuterVariableName.ToString()));
-					Operand->RegisterIndex = OuterOperand.RegisterIndex;
+
+					// for now variable paths are not supported for mapping.
+					if (OuterVariablePath.Contains(TEXT(".")))
+					{
+						UE_LOG(
+							LogRigVMDeveloper,
+							Error,
+							TEXT("Variable '%s' on function '%s' is mapped to path '%s'. Property paths on variable mappings are not yet supported."),
+							*InnerVariableName.ToString(),
+							*FunctionReferenceNode->GetReferencedFunctionHeader().Name.ToString(),
+							*OuterVariablePath);
+					}
+					else
+					{
+						const FRigVMOperand& OuterOperand = WorkData.PinPathToOperand->FindChecked(FString::Printf(TEXT("Variable::%s"), *OuterVariablePath));
+						Operand->MemoryType = OuterOperand.MemoryType;
+						Operand->RegisterIndex = OuterOperand.RegisterIndex;
+					}
 				}
 				// If Operand is an interface pin: replace the index and memory type
 				else if (const int32 FunctionInterfaceParameterIndex = GetOperandFunctionInterfaceParameterIndex(OperandsPinNames, FunctionCompilationData, *Operand); FunctionInterfaceParameterIndex != INDEX_NONE)
@@ -3403,11 +3494,6 @@ bool URigVMCompiler::TraverseLiteral(const FRigVMVarExprAST* InExpr, FRigVMCompi
 	return TraverseVar(InExpr, WorkData);
 }
 
-bool URigVMCompiler::TraverseExternalVar(const FRigVMExternalVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
-{
-	return TraverseVar(InExpr, WorkData);
-}
-
 bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCompilerWorkData& WorkData)
 {
 	if (!TraverseChildren(InExpr, WorkData))
@@ -3428,7 +3514,8 @@ bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCom
 	{
 		SourceExpr = ChildExpr->To<FRigVMCachedValueExprAST>()->GetVarExpr();
 	}
-	else if (ChildExpr->GetType() == FRigVMExprAST::EType::NoOp)
+	else if (ChildExpr->GetType() == FRigVMExprAST::EType::NoOp ||
+		ChildExpr->GetType() == FRigVMExprAST::EType::Entry)
 	{
 		ensure(ChildExpr->NumChildren() > 0);
 
@@ -3437,11 +3524,34 @@ bool URigVMCompiler::TraverseAssign(const FRigVMAssignExprAST* InExpr, FRigVMCom
 			if (GrandChild->IsA(FRigVMExprAST::EType::Var))
 			{
 				const FRigVMVarExprAST* VarExpr = GrandChild->To<FRigVMVarExprAST>();
-				if (VarExpr->GetPin()->GetName() == TEXT("Value") ||
-					VarExpr->GetPin()->GetName() == TEXT("EnumIndex"))
+				const URigVMPin* Pin = VarExpr->GetPin();
+				if (!Pin)
+				{
+					continue;
+				}
+				const URigVMNode* Node = Pin->GetNode();
+				if (!Node)
+				{
+					continue;
+				}
+				if (Node->IsA<URigVMVariableNode>() && Pin->GetFName() == URigVMVariableNode::ValueName)
 				{
 					SourceExpr = VarExpr;
 					break;
+				}
+				if (Node->IsA<URigVMEnumNode>() && Pin->GetFName() == URigVMEnumNode::EnumIndexName)
+				{
+					SourceExpr = VarExpr;
+					break;
+				}
+				if (Node->IsA<URigVMFunctionEntryNode>() && Pin->GetRootPin()->IsDefinedAsInputVariable())
+				{
+					// the expression on the link equals the pin on the entry node or is a sub-pin thereof
+					if (InExpr->GetSourcePin() == VarExpr->GetPin() || InExpr->GetSourcePin()->IsInOuter(VarExpr->GetPin()))
+					{
+						SourceExpr = VarExpr;
+						break;
+					}
 				}
 			}
 		}
@@ -3775,6 +3885,11 @@ void URigVMCompiler::AddCopyOperator(
 
 FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue, const URigVMLibraryNode* FunctionCompiling, const FRigVMASTProxy& InPinProxy)
 {
+	if (!InPin)
+	{
+		return FString();
+	}
+
 	FString Prefix = bIsDebugValue ? TEXT("DebugWatch:") : TEXT("");
 	FString Suffix;
 
@@ -3792,13 +3907,6 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 
 	if (InVarExpr != nullptr && !bIsDebugValue)
 	{
-		if (InVarExpr->IsA(FRigVMExprAST::ExternalVar))
-		{
-			URigVMPin::FPinOverride PinOverride(InVarExpr->GetProxy(), InVarExpr->GetParser()->GetPinOverrides());
-			FString VariablePath = InPin->GetBoundVariablePath(PinOverride);
-			return FString::Printf(TEXT("%sVariable::%s%s"), *Prefix, *VariablePath, *Suffix);
-		}
-
 		// for IO array pins we'll walk left and use that pin hash instead
 		if(const FRigVMVarExprAST* SourceVarExpr = GetSourceVarExpr(InVarExpr))
 		{
@@ -3811,7 +3919,7 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 		bIsExecutePin = InPin->IsExecuteContext();
 		bIsLiteral = InVarExpr->GetType() == FRigVMExprAST::EType::Literal;
 
-		bIsVariable = Cast<URigVMVariableNode>(Node) != nullptr || InVarExpr->IsA(FRigVMExprAST::ExternalVar);
+		bIsVariable = Cast<URigVMVariableNode>(Node) != nullptr;
 		bIsFunctionInterfacePin = (Cast<URigVMFunctionEntryNode>(Node) || Cast<URigVMFunctionReturnNode>(Node)) &&
 			Node->GetTypedOuter<URigVMLibraryNode>() == FunctionCompiling;
 
@@ -3920,6 +4028,11 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 	}
 	else
 	{
+		if (InVarExpr && InPin->IsDefinedAsInputVariable() && !bIsVariableClone)
+		{
+			const FString VariableName = InPin->IsBoundToVariable() ? InPin->GetBoundVariableName() : InPin->GetName();
+			return FString::Printf(TEXT("%sVariable::%s%s"), *Prefix, *VariableName, *Suffix);
+		}
 		if (InVarExpr && !bIsDebugValue)
 		{
 			const FRigVMASTProxy NodeProxy = InVarExpr->GetProxy().GetSibling(Node);
@@ -4298,12 +4411,12 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 		InVarExpr->GetPin()->GetNode()->IsA<URigVMVariableNode>();
 
 	// external variables don't require to add any register.
-	if(bIsVariable && !bIsDebugValue)
+	if((bIsVariable || Pin->IsDefinedAsInputVariable()) && !bIsDebugValue)
 	{
 		const TArray<FRigVMExternalVariableDef>& VMExternalVariableDefs = WorkData.VM->GetExternalVariableDefs();
 		for(int32 ExternalVariableIndex = 0; ExternalVariableIndex < VMExternalVariableDefs.Num(); ExternalVariableIndex++)
 		{
-			const FName& ExternalVariableName = VMExternalVariableDefs[ExternalVariableIndex].Name;
+			const FName& ExternalVariableName = VMExternalVariableDefs[ExternalVariableIndex].GetName();
 			const FString ExternalVariableHash = FString::Printf(TEXT("Variable::%s"), *ExternalVariableName.ToString());
 			if(ExternalVariableHash == Hash)
 			{

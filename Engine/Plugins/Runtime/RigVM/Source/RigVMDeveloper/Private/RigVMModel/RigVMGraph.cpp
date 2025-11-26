@@ -34,6 +34,9 @@ void URigVMGraph::PostLoad()
 {
 	Super::PostLoad();
 
+	Nodes.Remove(nullptr);
+	Links.Remove(nullptr);
+
 	// update the bookkeeping on the links
 	for(URigVMLink* Link : Links)
 	{
@@ -355,17 +358,25 @@ TArray<FRigVMExternalVariable> URigVMGraph::GetExternalVariables() const
 {
 	TArray<FRigVMExternalVariable> Variables;
 	
-	for(URigVMNode* Node : GetNodes())
+	for(const URigVMNode* Node : GetNodes())
 	{
-		if(URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Node))
+		if(const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 		{
-			TArray<FRigVMExternalVariable> LibraryVariables = LibraryNode->GetExternalVariables();
-			for(const FRigVMExternalVariable& LibraryVariable : LibraryVariables)
+			const TArray<FRigVMExternalVariable> FuncRefVariables = FunctionReferenceNode->GetExternalVariables();
+			for(const FRigVMExternalVariable& FuncRefVariable : FuncRefVariables)
 			{
-				FRigVMExternalVariable::MergeExternalVariable(Variables, LibraryVariable);
+				FRigVMExternalVariable::MergeExternalVariable(Variables, FuncRefVariable);
 			}
 		}
-		else if(URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+		else if(const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
+		{
+			const TArray<FRigVMExternalVariable> ContainedVariables = CollapseNode->GetExternalVariables();
+			for(const FRigVMExternalVariable& ContainedVariable : ContainedVariables)
+			{
+				FRigVMExternalVariable::MergeExternalVariable(Variables, ContainedVariable);
+			}
+		}
+		else if(const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
 		{
 			// Make sure it is not a local variable or input argument
 			if (VariableNode->IsExternalVariable())
@@ -399,6 +410,10 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputArguments() const
 		for (URigVMPin* Pin : EntryNode->GetPins())
 		{
 			if(Pin->IsExecuteContext())
+			{
+				continue;
+			}
+			if (Pin->IsDefinedAsInputVariable())
 			{
 				continue;
 			}
@@ -439,6 +454,23 @@ TArray<FRigVMGraphVariableDescription> URigVMGraph::GetOutputArguments() const
 		}
 	}
 	return Outputs;
+}
+
+TArray<FRigVMGraphVariableDescription> URigVMGraph::GetInputVariables() const
+{
+	TArray<FRigVMGraphVariableDescription> InputVariables;
+	if (URigVMFunctionEntryNode* EntryNode = GetEntryNode())
+	{
+		for (URigVMPin* Pin : EntryNode->GetPins())
+		{
+			if (!Pin->IsDefinedAsInputVariable())
+			{
+				continue;
+			}
+			InputVariables.Add(Pin->GetInputVariableDescription());
+		}
+	}
+	return InputVariables;
 }
 
 URigVMSchema* URigVMGraph::GetSchema() const

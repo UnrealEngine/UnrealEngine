@@ -65,10 +65,6 @@ FName FRigVMExprAST::GetTypeName() const
 		{
 			return TEXT("[Literal]");
 		}
-		case EType::ExternalVar:
-		{
-			return TEXT("[ExtVar.]");
-		}
 		case EType::Assign:
 		{
 			return TEXT("[.Assign]");
@@ -1220,6 +1216,10 @@ FRigVMExprAST* FRigVMParserAST::TraverseMutableNode(const FRigVMASTProxy& InNode
 		}
 
 		TraversePins(InNodeProxy, NodeExpr);
+		if (NodeExpr->IsNode())
+		{
+			TraverseNodeExpressionForRequiredVariableClone(NodeExpr->To<FRigVMNodeExprAST>());
+		}
 
 		TArray<URigVMPin*> SourcePins = Node->GetPins().FilterByPredicate([](const URigVMPin* InPin) -> bool
 		{
@@ -1363,71 +1363,9 @@ FRigVMExprAST* FRigVMParserAST::TraverseNode(const FRigVMASTProxy& InNodeProxy, 
 	if (NodeExpr)
 	{
 		TraversePins(InNodeProxy, NodeExpr);
-
-		if (const URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
+		if (NodeExpr->IsNode())
 		{
-			bool bRequiresCloningVariableValue = false;
-			if (VariableNode->IsGetter())
-			{
-				URigVMPin* VariableValuePin = VariableNode->GetValuePin();
-				FRigVMASTProxy VariableValuePinProxy = NodeExpr->GetProxy().GetSibling(VariableValuePin);
-
-				// for variable nodes we need to deal with a specific case where a sub pin
-				// of the value pin is wired to a variable setter node with the same variable
-				// on a different sub pin. so for example Get MyVector.X -> Set MyVector.Y.
-				// In that case we need to inject a clone of the variable in the getter.
-				// Since arrays don't have sub pins on the getter this can only happen to non-arrays.
-				const TArray<int32>& LinkIndices = GetTargetLinkIndices(VariableValuePinProxy, true);
-				for(const int32 LinkIndex : LinkIndices)
-				{
-					const FRigVMASTLinkDescription& Link = Links[LinkIndex];
-					const URigVMPin* SourcePin = Link.SourceProxy.GetSubjectChecked<URigVMPin>();
-					const URigVMPin* TargetPin = Link.TargetProxy.GetSubjectChecked<URigVMPin>();
-					if (TargetPin && !Link.SegmentPath.IsEmpty())
-					{
-						TargetPin = TargetPin->FindSubPin(Link.SegmentPath);
-					}
-					if (!SourcePin || !TargetPin)
-					{
-						continue;
-					}
-					if (TargetPin->IsRootPin())
-					{
-						continue;
-					}
-					const URigVMVariableNode* TargetVariableNode = Cast<URigVMVariableNode>(TargetPin->GetNode());
-					if (!TargetVariableNode)
-					{
-						continue;
-					}
-					if (VariableNode->GetVariableName() != TargetVariableNode->GetVariableName())
-					{
-						continue;
-					}
-
-					if (SourcePin->GetSegmentPath() != TargetPin->GetSegmentPath())
-					{
-						bRequiresCloningVariableValue = true;
-						break;
-					}
-				}
-			}
-
-			if (bRequiresCloningVariableValue && NodeExpr->IsNode())
-			{
-				FRigVMNodeExprAST* VariableNodeExpr = NodeExpr->To<FRigVMNodeExprAST>();
-				const FRigVMVarExprAST* ConstVariableVarExpr = VariableNodeExpr->FindVarWithPinName(URigVMVariableNode::ValueName);
-				FRigVMVarExprAST* VariableVarExpr = const_cast<FRigVMVarExprAST*>(ConstVariableVarExpr);
-				
-				FRigVMASTProxy PinProxy = VariableVarExpr->GetProxy();
-				FRigVMExprAST* ClonedVariableVarExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, PinProxy);
-				ClonedVariableVarExpr->Name = *FString::Printf(TEXT("%s::Clone"), *VariableVarExpr->Name.ToString());
-				const FRigVMASTLinkDescription CloneLink(PinProxy, PinProxy, FString());
-				FRigVMExprAST* PinCopyExpr = MakeExpr<FRigVMCopyExprAST>(CloneLink);
-				PinCopyExpr->AddParent(ClonedVariableVarExpr);
-				VariableVarExpr->AddParent(PinCopyExpr);
-				VariableNodeExpr->ReplaceChild(VariableVarExpr, ClonedVariableVarExpr);
-			}
+			TraverseNodeExpressionForRequiredVariableClone(NodeExpr->To<FRigVMNodeExprAST>());
 		}
 	}
 
@@ -1439,6 +1377,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 	URigVMNode* Node = InNodeProxy.GetSubjectChecked<URigVMNode>();
 
 	bool bIsEntry = Node->IsEvent();
+	FName NodeName = Node->GetEventName();
 	if (LibraryNodeBeingCompiled)
 	{
 		if (Node->GetTypedOuter<URigVMLibraryNode>() == LibraryNodeBeingCompiled)
@@ -1448,6 +1387,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 				if (EntryNode->IsMutable())
 				{
 					bIsEntry = true;
+					NodeName = TEXT("Function Entry");
 				}
 			}
 			if (URigVMFunctionReturnNode* ReturnNode = Cast<URigVMFunctionReturnNode>(Node))
@@ -1455,6 +1395,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 				if (!ReturnNode->IsMutable())
 				{
 					bIsEntry = true;
+					NodeName = TEXT("Function Return");
 				}
 			}
 		}
@@ -1464,7 +1405,7 @@ FRigVMExprAST* FRigVMParserAST::CreateExpressionForNode(const FRigVMASTProxy& In
 	if (bIsEntry)
 	{
 		NodeExpr = MakeExpr<FRigVMEntryExprAST>(InNodeProxy);
-		NodeExpr->Name = Node->GetEventName();
+		NodeExpr->Name = NodeName;
 	}
 	else
 	{
@@ -1642,7 +1583,11 @@ FRigVMExprAST* FRigVMParserAST::TraversePin(const FRigVMASTProxy& InPinProxy, FR
 		}
 	}
 
-	if(Pin->IsTraitPin())
+	if (Pin->IsDefinedAsInputVariable())
+	{
+		PinExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, InPinProxy);
+	}
+	else if(Pin->IsTraitPin())
 	{
 		PinExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, InPinProxy);
 
@@ -1705,11 +1650,6 @@ FRigVMExprAST* FRigVMParserAST::TraversePin(const FRigVMASTProxy& InPinProxy, FR
 	SubjectToExpression.Add(InPinProxy, PinExpr);
 
 	if (Pin->IsExecuteContext())
-	{
-		return PinExpr;
-	}
-
-	if (PinExpr->IsA(FRigVMExprAST::ExternalVar))
 	{
 		return PinExpr;
 	}
@@ -1944,13 +1884,137 @@ FRigVMExprAST* FRigVMParserAST::TraverseLink(int32 InLinkIndex, FRigVMExprAST* I
 			{
 				SourceRootProxy = FRigVMASTProxy::MakeFromUObject(SourceRootPin);
 			}
-			FRigVMVarExprAST* SourcePinExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, SourceRootProxy);
+			
+			FRigVMVarExprAST* SourcePinExpr = nullptr;
+			if (NodeExpr->IsNode())
+			{
+				SourcePinExpr = const_cast<FRigVMVarExprAST*>(NodeExpr->To<FRigVMNodeExprAST>()->FindVarWithPinName(SourceRootPin->GetFName()));
+
+				if (SourcePinExpr)
+				{
+					if (const FRigVMVarExprAST* ClonedSourcePinExpr = SourcePinExpr->GetVariableCloneExpr())
+					{
+						SourcePinExpr = const_cast<FRigVMVarExprAST*>(ClonedSourcePinExpr);
+					}
+				}
+			}
+
+			if (!SourcePinExpr)
+			{
+				SourcePinExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, SourceRootProxy);
+			}
+
 			AssignExpr->ReplaceChild(NodeExpr, SourcePinExpr);
 			return AssignExpr;
 		}			
 	}
 
 	return AssignExpr;
+}
+
+bool FRigVMParserAST::TraverseNodeExpressionForRequiredVariableClone(FRigVMNodeExprAST* InNodeExpr)
+{
+	const URigVMNode* Node = InNodeExpr->GetNode();
+	if (!Node)
+	{
+		return false;
+	}
+	
+	const URigVMVariableNode* SourceVariableNode = Cast<URigVMVariableNode>(Node);
+	const URigVMFunctionEntryNode* SourceEntryNode = Cast<URigVMFunctionEntryNode>(Node);
+	if (SourceVariableNode || SourceEntryNode)
+	{
+		TArray<TTuple<URigVMPin*, FName>> PinsToCheck;
+		if (SourceVariableNode && SourceVariableNode->IsGetter())
+		{
+			PinsToCheck.Emplace(SourceVariableNode->GetValuePin(), SourceVariableNode->GetVariableName());
+		}
+		else if (SourceEntryNode)
+		{
+			for (URigVMPin* Pin : SourceEntryNode->GetPins())
+			{
+				if (Pin->GetDirection() != ERigVMPinDirection::Output)
+				{
+					continue;
+				}
+				if (!Pin->IsDefinedAsInputVariable())
+				{
+					continue;
+				}
+				PinsToCheck.Emplace(Pin, Pin->GetFName());
+			}
+		}
+
+		for (int32 PinToCheckIndex = 0; PinToCheckIndex < PinsToCheck.Num(); PinToCheckIndex++)
+		{
+			URigVMPin* PinToCheck = PinsToCheck[PinToCheckIndex].Get<0>();
+			const FName& VariableName = PinsToCheck[PinToCheckIndex].Get<1>();
+
+			bool bRequiresCloningVariableValue = false;
+			FRigVMASTProxy PinProxyToCheck = InNodeExpr->GetProxy().GetSibling(PinToCheck);
+
+			// for variable / entry nodes we need to deal with a specific case where a sub pin
+			// of the pin is wired to a variable setter node with the same variable
+			// on a different sub pin. so for example Get MyVector.X -> Set MyVector.Y.
+			// In that case we need to inject a clone of the variable in the getter.
+			// Since arrays don't have sub pins on the getter this can only happen to non-arrays.
+			const TArray<int32>& LinkIndices = GetTargetLinkIndices(PinProxyToCheck, true);
+			for(const int32 LinkIndex : LinkIndices)
+			{
+				const FRigVMASTLinkDescription& Link = Links[LinkIndex];
+				const URigVMPin* SourcePin = Link.SourceProxy.GetSubjectChecked<URigVMPin>();
+				const URigVMPin* TargetPin = Link.TargetProxy.GetSubjectChecked<URigVMPin>();
+				if (TargetPin && !Link.SegmentPath.IsEmpty())
+				{
+					TargetPin = TargetPin->FindSubPin(Link.SegmentPath);
+				}
+				if (!SourcePin || !TargetPin)
+				{
+					continue;
+				}
+				if (TargetPin->IsRootPin())
+				{
+					continue;
+				}
+				const URigVMVariableNode* TargetVariableNode = Cast<URigVMVariableNode>(TargetPin->GetNode());
+				if (!TargetVariableNode)
+				{
+					continue;
+				}
+				if (VariableName != TargetVariableNode->GetVariableName())
+				{
+					continue;
+				}
+
+				if (SourcePin->GetSegmentPath() != TargetPin->GetSegmentPath())
+				{
+					bRequiresCloningVariableValue = true;
+					break;
+				}
+			}
+
+			if (bRequiresCloningVariableValue)
+			{
+				if (const FRigVMVarExprAST* ConstVariableVarExpr = InNodeExpr->FindVarWithPinName(PinToCheck->GetFName()))
+				{
+					FRigVMVarExprAST* VariableVarExpr = const_cast<FRigVMVarExprAST*>(ConstVariableVarExpr);
+			
+					FRigVMASTProxy PinProxy = VariableVarExpr->GetProxy();
+					FRigVMVarExprAST* ClonedVariableVarExpr = MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, PinProxy);
+					ClonedVariableVarExpr->Name = *FString::Printf(TEXT("%s::Clone"), *VariableVarExpr->Name.ToString());
+					const FRigVMASTLinkDescription CloneLink(PinProxy, PinProxy, FString());
+					FRigVMExprAST* PinCopyExpr = MakeExpr<FRigVMCopyExprAST>(CloneLink);
+					PinCopyExpr->Name = *FString::Printf(TEXT("Cloning Variable %s"), *VariableVarExpr->Name.ToString());
+					PinCopyExpr->AddParent(ClonedVariableVarExpr);
+					VariableVarExpr->AddParent(PinCopyExpr);
+					VariableVarExpr->ClonedVarExpr = ClonedVariableVarExpr;
+					InNodeExpr->ReplaceChild(VariableVarExpr, ClonedVariableVarExpr);
+				}
+			}
+		}
+	}
+
+	return true;
 }
 
 void FRigVMParserAST::FoldEntries()
@@ -2235,6 +2299,12 @@ void FRigVMParserAST::FoldAssignments()
 		// To prevent bad assignments in LWC for VMs compiled in non LWC, we do not allow folding of assignments
 		// to/from external variables of type float
 		if(IsFloatOrFloatArrayPinOnVariable(SourcePin) || IsFloatOrFloatArrayPinOnVariable(TargetPin))
+		{
+			continue;
+		}
+
+		// If the assign is between external variable pins, don't fold it
+		if (TargetPin->GetRootPin()->IsDefinedAsInputVariable())
 		{
 			continue;
 		}
@@ -2734,6 +2804,14 @@ bool FRigVMParserAST::CanLink(URigVMPin* InSourcePin, URigVMPin* InTargetPin, FS
 			return true;
 		}
 
+		if (const URigVMVariableNode* TargetVariableNode = Cast<URigVMVariableNode>(TargetNode))
+		{
+			if (TargetVariableNode->GetValuePin() == InTargetPin->GetRootPin())
+			{
+				return true;
+			}
+		}
+
 		if (LastCycleCheckExpr != SourceExpression && LastCycleCheckExpr != TargetExpression)
 		{
 			PrepareCycleChecking(InSourcePin);
@@ -2950,11 +3028,6 @@ FString FRigVMParserAST::DumpDot() const
 					Label = FString::Printf(TEXT("%s(Literal)"), *InExpr->To<FRigVMLiteralExprAST>()->GetPin()->GetName());
 					break;
 				}
-				case FRigVMExprAST::EType::ExternalVar:
-				{
-					Label = FString::Printf(TEXT("%s(ExternalVar)"), *InExpr->To<FRigVMExternalVarExprAST>()->GetPin()->GetBoundVariableName());
-					break;
-				}
 				case FRigVMExprAST::EType::Var:
 				{
 					if (InExpr->To<FRigVMVarExprAST>()->IsGraphVariable())
@@ -2971,12 +3044,29 @@ FString FRigVMParserAST::DumpDot() const
 					}
 					else
 					{
-						Label = InExpr->To<FRigVMVarExprAST>()->GetPin()->GetPinPath(true);
+						const URigVMPin* Pin = InExpr->To<FRigVMVarExprAST>()->GetPin();
+						check(Pin);
+						if (Pin->IsDefinedAsInputVariable())
+						{
+							if (InExpr->Name.ToString().EndsWith(TEXT("::Clone")))
+							{
+								Label = FString::Printf(TEXT("Cloned Input Variable %s"), *Pin->GetName());
+							}
+							else
+							{
+								Label = FString::Printf(TEXT("Input Variable %s"), *Pin->GetName());
+							}
+						}
+						else
+						{
+							Label = Pin->GetPinPath(true);
+						}
 					}
 						
 					if (InExpr->To<FRigVMVarExprAST>()->IsExecuteContext())
 					{
 						Shape = EVisualGraphShape::House;
+						Label = TEXT("Execute");
 					}
 						
 					break;
@@ -3001,7 +3091,14 @@ FString FRigVMParserAST::DumpDot() const
 				}
 				case FRigVMExprAST::EType::Copy:
 				{
-					Label = TEXT("Copy");
+					if (InExpr->Name.ToString().EndsWith(TEXT("::Clone")))
+					{
+						Label = TEXT("Clone");
+					}
+					else
+					{
+						Label = TEXT("Copy");
+					}
 					break;
 				}
 				case FRigVMExprAST::EType::CachedValue:

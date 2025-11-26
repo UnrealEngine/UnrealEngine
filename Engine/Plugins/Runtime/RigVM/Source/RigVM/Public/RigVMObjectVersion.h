@@ -75,6 +75,9 @@ struct FRigVMObjectVersion
 		// The VM stores a relative seek offset to be able to skip the registry during load
 		LocalizedRegistryWithRelativeSeekOffset,
 
+		// Function arguments can now represent an input variable (an external variable passed into a funciton)
+		FunctionArgumentCanRepresentInputVariable,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

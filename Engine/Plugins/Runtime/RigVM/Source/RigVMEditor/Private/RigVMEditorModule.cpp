@@ -626,13 +626,13 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 	for (const FRigVMGraphVariableDescription& Variable : Variables)
 	{
 		const FRigVMExternalVariable ExternalVariable = Variable.ToExternalVariable();
-		FText MenuDesc = FText::FromName(ExternalVariable.Name);
-		FText ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *ExternalVariable.Name.ToString()));
+		FText MenuDesc = FText::FromName(ExternalVariable.GetName());
+		FText ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *ExternalVariable.GetName().ToString()));
 		TSharedRef<URigVMEdGraphVariableNodeSpawner> GetNodeSpawner = MakeShared<URigVMEdGraphVariableNodeSpawner>(RigVMBlueprint, ExternalVariable, true, MenuDesc, NodeCategory, ToolTip);
 		GetNodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
 		OutGraphNodeSpawners.Add(GetNodeSpawner);
 
-		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *ExternalVariable.Name.ToString()));
+		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *ExternalVariable.GetName().ToString()));
 		TSharedRef<URigVMEdGraphVariableNodeSpawner> SetNodeSpawner = MakeShared<URigVMEdGraphVariableNodeSpawner>(RigVMBlueprint, ExternalVariable, false, MenuDesc, NodeCategory, ToolTip);
 		SetNodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
 		OutGraphNodeSpawners.Add(SetNodeSpawner);
@@ -690,6 +690,21 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 				NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
 				OutGraphNodeSpawners.Add(NodeSpawner);
 			}
+			
+			static const FText InputVariableCategory = LOCTEXT("InputVariables", "Input Variables");
+			for (const FRigVMGraphVariableDescription& InputVariable : Graph->GetInputVariables())
+			{
+				FText MenuDesc = FText::FromName(InputVariable.Name);
+				FText ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of input variable %s"), *InputVariable.Name.ToString()));
+				TSharedRef<URigVMEdGraphVariableNodeSpawner> NodeSpawner = MakeShared<URigVMEdGraphVariableNodeSpawner>(RigVMBlueprint, Graph, InputVariable, true, MenuDesc, InputVariableCategory, ToolTip);
+				NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
+				OutGraphNodeSpawners.Add(NodeSpawner);
+
+				ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of input variable %s"), *InputVariable.Name.ToString()));
+				NodeSpawner = MakeShared<URigVMEdGraphVariableNodeSpawner>(RigVMBlueprint, Graph, InputVariable, false, MenuDesc, InputVariableCategory, ToolTip);
+				NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
+				OutGraphNodeSpawners.Add(NodeSpawner);
+			}			
 		}
 	}
 
@@ -1174,59 +1189,65 @@ void FRigVMEditorModule::GetNodeVariablesContextMenuActions(TScriptInterface<IRi
 
 		if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(EdGraphNode->GetModelNode()))
 		{
-			TSoftObjectPtr<URigVMFunctionReferenceNode> RefPtr(FunctionReferenceNode);
-			if(RefPtr.GetLongPackageName() != FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().GetLongPackageName())
+			if(!FunctionReferenceNode->IsFullyRemapped() && FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject())
 			{
-				if(!FunctionReferenceNode->IsFullyRemapped() && FunctionReferenceNode->GetReferencedFunctionHeader().LibraryPointer.GetNodeSoftPath().ResolveObject())
-				{
-					FToolMenuSection& VariablesSection = Menu->AddSection("RigVMEditorContextMenuVariables", LOCTEXT("Variables", "Variables"));
-					VariablesSection.AddMenuEntry(
-						"MakeVariablesFromFunctionReferenceNode",
-						LOCTEXT("MakeVariablesFromFunctionReferenceNode", "Create required variables"),
-						LOCTEXT("MakeVariablesFromFunctionReferenceNode_Tooltip", "Creates all required variables for this function and binds them"),
-						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateLambda([Controller, FunctionReferenceNode, RigVMBlueprint]() {
+				FToolMenuSection& VariablesSection = Menu->AddSection("RigVMEditorContextMenuVariables", LOCTEXT("Variables", "Variables"));
+				VariablesSection.AddMenuEntry(
+					"MakeVariablesFromFunctionReferenceNode",
+					LOCTEXT("MakeVariablesFromFunctionReferenceNode", "Create required variables"),
+					LOCTEXT("MakeVariablesFromFunctionReferenceNode_Tooltip", "Creates all required variables for this function and binds them"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([Controller, FunctionReferenceNode, RigVMBlueprint]() {
 
-							const TArray<FRigVMExternalVariable> ExternalVariables = FunctionReferenceNode->GetExternalVariables(false);
-							if(!ExternalVariables.IsEmpty())
+						const TArray<FRigVMExternalVariable> ExternalVariables = FunctionReferenceNode->GetExternalVariables();
+						if(!ExternalVariables.IsEmpty())
+						{
+							FScopedTransaction Transaction(LOCTEXT("MakeVariablesFromFunctionReferenceNode", "Create required variables"));
+							RigVMBlueprint->GetObject()->Modify();
+
+							if (URigVMLibraryNode* LibraryNode = FunctionReferenceNode->LoadReferencedNode())
 							{
-								FScopedTransaction Transaction(LOCTEXT("MakeVariablesFromFunctionReferenceNode", "Create required variables"));
-								RigVMBlueprint->GetObject()->Modify();
-
-								if (URigVMLibraryNode* LibraryNode = FunctionReferenceNode->LoadReferencedNode())
-								{
-									FRigVMEditorAssetInterfacePtr ReferencedBlueprint = IRigVMEditorAssetInterface::GetInterfaceOuter(LibraryNode);
-								   // ReferencedBlueprint != RigVMBlueprint - since only FunctionReferenceNodes from other assets have the potential to be unmapped
-                            
-								   for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-								   {
-									   FString DefaultValue;
-									   if(ReferencedBlueprint)
-									   {
-										   for(const FRigVMGraphVariableDescription& NewVariable : ReferencedBlueprint->GetAssetVariables())
-										   {
-											   if(NewVariable.Name == ExternalVariable.Name)
-											   {
-												   DefaultValue = NewVariable.DefaultValue;
-												   break;
-											   }
-										   }
-									   }
-                                
-									   FName NewVariableName = RigVMBlueprint->AddHostMemberVariableFromExternal(ExternalVariable, DefaultValue);
-									   if(!NewVariableName.IsNone())
-									   {
-										   Controller->SetRemappedVariable(FunctionReferenceNode, ExternalVariable.Name, NewVariableName);
-									   }
-								   }
-								}
-
-								RigVMBlueprint->MarkAssetAsModified();
-							}
+								FRigVMAssetInterfacePtr ReferencedBlueprint = IRigVMAssetInterface::GetInterfaceOuter(LibraryNode);
+							   // ReferencedBlueprint != RigVMBlueprint - since only FunctionReferenceNodes from other assets have the potential to be unmapped
                         
-						})
-					));
-				}
+								for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
+								{
+									URigVMPin* InterfacePin = FunctionReferenceNode->FindRootPinByName(ExternalVariable.GetName());
+									if (!InterfacePin)
+									{
+										continue;
+									}
+									if (!InterfacePin->IsDefinedAsInputVariable())
+									{
+										continue;
+									}
+									
+									FString DefaultValue;
+									if(ReferencedBlueprint)
+									{
+										for(const FRigVMGraphVariableDescription& NewVariable : ReferencedBlueprint->GetAssetVariables())
+										{
+											if(NewVariable.Name == ExternalVariable.GetName())
+											{
+											   DefaultValue = NewVariable.DefaultValue;
+											   break;
+											}
+										}
+									}
+
+									FName NewVariableName = RigVMBlueprint->AddHostMemberVariableFromExternal(ExternalVariable, DefaultValue);
+									if (!NewVariableName.IsNone())
+									{
+										Controller->BindPinToVariable(InterfacePin->GetPinPath(), NewVariableName.ToString());
+									}
+								}
+							}
+
+							RigVMBlueprint->MarkAssetAsModified();
+						}
+                    
+					})
+				));
 			}
 		}
 	}
