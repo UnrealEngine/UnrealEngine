@@ -77,7 +77,10 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	if (RequestedMove)
 	{
 		Params.MoveInputType = EMoveInputType::Velocity;
-		Params.MoveInput = RequestedMove->bForceMaxSpeed ? RequestedMove->RequestedVelocity : RequestedMove->RequestedVelocity.GetClampedToMaxSize(GetMaxSpeed());
+		// It's a bit confusing but bForceMaxSpeed is ill named and means that the requested velocity will NOT be clamped to max speed
+		// bAlwaysClampRequestedVelocityToMaxSpeed takes precedence over bForceMaxSpeed
+		const bool bClampToMaxSpeed = bAlwaysClampRequestedVelocityToMaxSpeed || !RequestedMove->bForceMaxSpeed;
+		Params.MoveInput = bClampToMaxSpeed ? RequestedMove->RequestedVelocity.GetClampedToMaxSize(GetMaxSpeed()) : RequestedMove->RequestedVelocity;
 	}
 	else
 	{
