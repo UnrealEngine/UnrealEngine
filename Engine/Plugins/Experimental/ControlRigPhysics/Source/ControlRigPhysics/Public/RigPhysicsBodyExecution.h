@@ -699,7 +699,7 @@ struct FRigUnit_HierarchyGetPhysicsBodyPointVelocity : public FRigUnit_PhysicsBa
 
 	// The position to calculate the velocity at.
 	UPROPERTY(meta = (Input))
-	FVector Position;
+	FVector Position = FVector::ZeroVector;
 
 	// The space that Position is specified in.
 	UPROPERTY(meta = (Input))
