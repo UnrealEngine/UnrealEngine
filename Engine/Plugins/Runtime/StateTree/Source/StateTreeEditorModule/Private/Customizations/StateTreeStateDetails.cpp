@@ -13,6 +13,7 @@
 #include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorStyle.h"
 #include "StateTreeEditorDataExtension.h"
+#include "StateTreeEditorUserSettings.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeSchema.h"
 #include "StateTreeStateParametersDetails.h"
@@ -253,7 +254,10 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Parameters category
-	const FText ParametersDisplayName = LOCTEXT("EditorStateDetailsParameters", "Parameters");
+	int32 NumParameters = WeakState.IsValid() ? WeakState->Parameters.Parameters.GetNumPropertiesInBag() : 0;
+	const FText ParametersDisplayName = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Parameter)
+		? FText::Format(LOCTEXT("EditorStateDetailsParametersCounted", "Parameters ({0})"), NumParameters)
+		: LOCTEXT("EditorStateDetailsParameters", "Parameters");
 	IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
 	ParametersCategory.SetSortOrder(1);
 	{
@@ -322,12 +326,14 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	const FName EnterConditionsCategoryName(TEXT("Enter Conditions"));
 	if (Schema && Schema->AllowEnterConditions())
 	{
-
+		int32 NumEnterConditions = WeakState.IsValid() ? WeakState->EnterConditions.Num() : 0;
 		IDetailCategoryBuilder& EnterConditionsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
 			DetailBuilder,
 			EnterConditionsProperty,
 			EnterConditionsCategoryName,
-			LOCTEXT("StateDetailsEnterConditions", "Enter Conditions"),
+			EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Condition)
+				? FText::Format(LOCTEXT("StateDetailsEnterConditionsCounted", "Enter Conditions ({0})"), NumEnterConditions)
+				: LOCTEXT("StateDetailsEnterConditions", "Enter Conditions"),
 			FName("StateTreeEditor.Conditions"),
 			UE::StateTree::Colors::Yellow,
 			UE::StateTree::Colors::Yellow.WithAlpha(192),
@@ -354,11 +360,16 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	if (Schema && Schema->AllowUtilityConsiderations())
 	{
 		const FName UtilityCategoryName(TEXT("Selection Utility"));
+		int32 NumConsiderations = WeakState.IsValid() ? WeakState->Considerations.Num() : 0;
+		FText UtilityCategoryText = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Utility)
+			? FText::Format(LOCTEXT("StateDetailsSelectionUtilityCounted", "Selection Utility ({0})"), NumConsiderations)
+			: LOCTEXT("StateDetailsSelectionUtility", "Selection Utility");
+
 		IDetailCategoryBuilder& UtilityConsiderationsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
 			DetailBuilder,
 			ConsiderationsProperty,
 			UtilityCategoryName,
-			LOCTEXT("StateDetailsSelectionUtility", "Selection Utility"),
+			UtilityCategoryText,
 			FName("StateTreeEditor.Utility"),
 			UE::StateTree::Colors::Orange,
 			UE::StateTree::Colors::Orange.WithAlpha(192),
@@ -374,13 +385,16 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	{
 		if (Schema && Schema->AllowMultipleTasks())
 		{
+			int32 NumTasks = WeakState.IsValid() ? WeakState->Tasks.Num() : 0;
 			const bool bAllowTasksCompletion = Schema->AllowTasksCompletion();
 			const FName TasksCategoryName(TEXT("Tasks"));
 			IDetailCategoryBuilder& TasksCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategoryHeader(
 				DetailBuilder,
 				TasksProperty,
 				TasksCategoryName,
-				LOCTEXT("StateDetailsTasks", "Tasks"),
+				EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Task)
+					? FText::Format(LOCTEXT("StateDetailsTasksCounted", "Tasks ({0})"), NumTasks)
+					: LOCTEXT("StateDetailsTasks", "Tasks"),
 				FName("StateTreeEditor.Tasks"),
 				UE::StateTree::Colors::Cyan,
 				bAllowTasksCompletion ? TasksCompletionProperty->CreatePropertyValueWidget(/*bDisplayDefaultPropertyButtons*/false) : TSharedPtr<SWidget>(),
@@ -409,11 +423,14 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Transitions
+	int32 NumTransitions = WeakState.IsValid() ? WeakState->Transitions.Num() : 0;
 	UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
 		DetailBuilder,
 		TransitionsProperty,
 		"Transitions",
-		LOCTEXT("StateDetailsTransitions", "Transitions"),
+		EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Transition)
+			? FText::Format(LOCTEXT("StateDetailsTransitionsCounted", "Transitions ({0})"), NumTransitions)
+			: LOCTEXT("StateDetailsTransitions", "Transitions"),
 		FName("StateTreeEditor.Transitions"),
 		UE::StateTree::Colors::Magenta,
 		UE::StateTree::Colors::Magenta.WithAlpha(192),
@@ -429,11 +446,14 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 			}
 		}));
 
-	for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
+	if (EditorData)
 	{
-		if (Extension)
+		for (UStateTreeEditorDataExtension* Extension : EditorData->Extensions)
 		{
-			Extension->CustomizeDetails(WeakState.Get(), DetailBuilder);
+			if (Extension)
+			{
+				Extension->CustomizeDetails(WeakState.Get(), DetailBuilder);
+			}
 		}
 	}
 }

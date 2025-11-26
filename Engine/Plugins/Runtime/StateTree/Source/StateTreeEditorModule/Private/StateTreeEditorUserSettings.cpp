@@ -13,6 +13,15 @@ void UStateTreeEditorUserSettings::SetStatesViewDisplayNodeType(EStateTreeEditor
 	}
 }
 
+void UStateTreeEditorUserSettings::SetDetailsViewDisplayCount(EStateTreeEditorUserSettingsNodeType Value)
+{
+	if (DetailsViewDisplayCount != Value)
+	{
+		DetailsViewDisplayCount = Value;
+		OnSettingsChanged.Broadcast();
+	}
+}
+
 void UStateTreeEditorUserSettings::SetDisplayMigrationToRewindDebuggerWarning(bool bNewValue)
 {
 	if (bDisplayMigrationToRewindDebuggerWarning != bNewValue)
@@ -27,7 +36,8 @@ void UStateTreeEditorUserSettings::PostEditChangeChainProperty(struct FPropertyC
 	FName PropertyName = PropertyChangedEvent.Property->GetFName();
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, StatesViewDisplayNodeType)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, StatesViewStateRowHeight)
-		|| PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, StatesViewNodeRowHeight))
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, StatesViewNodeRowHeight)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, DetailsViewDisplayCount))
 	{
 		OnSettingsChanged.Broadcast();
 	}

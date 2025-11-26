@@ -12,6 +12,7 @@
 #include "StateTreeEditorNodeUtils.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeEditorUserSettings.h"
 #include "StateTreeGraphSchema.h"
 #include "StateTreeSchema.h"
 #include "Styling/StyleColors.h"
@@ -148,8 +149,12 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 
 	if (Schema && Schema->AllowGlobalParameters())
 	{
+		uint32 GlobalNumParameters = EditorData ? EditorData->GetRootParametersPropertyBag().GetNumPropertiesInBag() : 0;
+
 		// Parameters category
-		const FText ParametersDisplayName = LOCTEXT("EditorDataDetailsParameters", "Parameters");
+		const FText ParametersDisplayName = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Parameter)
+			? FText::Format(LOCTEXT("EditorDataDetailsParametersCounted", "Parameters ({0})"), GlobalNumParameters)
+			: LOCTEXT("EditorDataDetailsParameters", "Parameters"); 
 		IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
 		ParametersCategory.SetSortOrder(2);
 		{
@@ -198,6 +203,8 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	}	
 
 	// Evaluators category
+	int32 GlobalNumEvaluators = EditorData ? EditorData->Evaluators.Num() : 0;
+
 	TSharedPtr<IPropertyHandle> EvaluatorsProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators));
 	check(EvaluatorsProperty.IsValid());
 	const FName EvalCategoryName(TEXT("Evaluators"));
@@ -207,7 +214,9 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			DetailBuilder,
 			EvaluatorsProperty,
 			EvalCategoryName,
-			LOCTEXT("EditorDataDetailsEvaluators", "Evaluators"),
+			EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Evaluator)
+				? FText::Format(LOCTEXT("EditorDataDetailsEvaluatorsCounted", "Evaluators ({0})"), GlobalNumEvaluators)
+				: LOCTEXT("EditorDataDetailsEvaluators", "Evaluators"),
 			FName("StateTreeEditor.Evaluators"),
 			UE::StateTree::Colors::Bronze,
 			UE::StateTree::Colors::Bronze.WithAlpha(192),
@@ -220,6 +229,8 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	}
 
 	// Global Tasks category
+	int32 GlobalNumTasks = EditorData ? EditorData->GlobalTasks.Num() : 0;
+
 	TSharedPtr<IPropertyHandle> GlobalTasksProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks));
 	check(GlobalTasksProperty.IsValid());
 	const FName GlobalTasksCategoryName(TEXT("Global Tasks"));
@@ -232,7 +243,9 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 		DetailBuilder,
 		GlobalTasksProperty,
 		GlobalTasksCategoryName,
-		LOCTEXT("EditorDataDetailsGlobalTasks", "Global Tasks"),
+		EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Task)
+			? FText::Format(LOCTEXT("EditorDataDetailsGlobalTasksCounted", "Global Tasks ({0})"), GlobalNumTasks)
+			: LOCTEXT("EditorDataDetailsGlobalTasks", "Global Tasks"),
 		FName("StateTreeEditor.Tasks"),
 		UE::StateTree::Colors::Cyan,
 		bAllowTasksCompletion ? GlobalTasksCompletionProperty->CreatePropertyValueWidget(/*bDisplayDefaultPropertyButtons*/false) : TSharedPtr<SWidget>(),
