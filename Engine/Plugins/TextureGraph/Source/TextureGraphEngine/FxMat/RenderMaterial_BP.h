@@ -5,7 +5,8 @@
 #include "RenderMaterial.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInstanceConstant.h"
-#include "UObject/StrongObjectPtr.h"
+
+#include "RenderMaterial_BP.generated.h"
 
 #define UE_API TEXTUREGRAPHENGINE_API
 
@@ -15,16 +16,24 @@ typedef std::shared_ptr< FxMaterial> FxMaterialPtr;
 // Helper container of MIC for the different static switch permutations of a Material
 // Used by the caller of a RenderMaterial_BP to pick a specific permutation different from the default set.
 // See TG_Expression_MaterialBase for a usage example
+USTRUCT()
 struct FMaterialInstanceStaticSwitchPermutationMap
 {
-	int32												DefaultKey = 0;
-	FStaticParameterSet									DefaultStaticParameterSet;
-	TMap<int32, TStrongObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
+	GENERATED_BODY()
 
-	static UE_API TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> Create(UMaterialInterface* InMaterial);
+	int32												DefaultKey = 0;
+	
+	UPROPERTY()
+	FStaticParameterSet									DefaultStaticParameterSet;
+	
+	UPROPERTY()
+	TMap<int32, TObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
+
+	static UE_API FMaterialInstanceStaticSwitchPermutationMap Create(UMaterialInterface* InMaterial);
 	UE_API UMaterialInterface*				GetRootMaterial();
 	UE_API int32							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
 	UE_API UMaterialInstanceConstant*		GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters);
+	UE_API bool								IsValid() const;
 };
 
 class RenderMaterial_BP : public RenderMaterial

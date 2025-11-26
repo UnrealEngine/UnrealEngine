@@ -96,6 +96,8 @@ void UTG_Expression_Material::Initialize()
  	if (InputMaterial.IsValid())
 	{
 		MaterialCopy = DuplicateObject(InputMaterial.GetMaterial(), this);
+		MaterialCopy->ClearFlags(RF_Standalone | RF_Public);
+		MaterialCopy->SetFlags(RF_Transient);
 	}
 
 	Super::Initialize();
@@ -108,13 +110,11 @@ void UTG_Expression_Material::SetMaterialInternal(UMaterialInterface* InMaterial
 	{
 		MaterialCopy = nullptr;
 	}
-	else if (InMaterial->IsA<UMaterial>())
+	else if (InMaterial->IsA<UMaterial>() || InMaterial->IsA<UMaterialInstance>())
 	{
 		MaterialCopy = DuplicateObject(InMaterial, this);
-	}
-	else if (InMaterial->IsA<UMaterialInstance>())
-	{
-		MaterialCopy = DuplicateObject(InMaterial, this);
+		MaterialCopy->ClearFlags(RF_Standalone | RF_Public);
+		MaterialCopy->SetFlags(RF_Transient);
 	}
 
 	Super::SetMaterialInternal(MaterialCopy);
@@ -132,7 +132,7 @@ void UTG_Expression_Material::SetInputMaterial(const FTG_Material& InParamMateri
 	if (InputMaterial == InParamMaterial)
 	{
 		// Just check that the local MaterialCopy is valid, if not reassign below
-		if ((!InputMaterial.IsValid()) || (InputMaterial.IsValid() && MaterialCopy && MaterialPermutations))
+		if ((!InputMaterial.IsValid()) || (InputMaterial.IsValid() && MaterialCopy && MaterialPermutations.IsValid()))
 			return;
 	}
 

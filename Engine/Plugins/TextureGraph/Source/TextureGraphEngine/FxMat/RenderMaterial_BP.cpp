@@ -17,38 +17,35 @@
 #include "FxMaterial_DrawMaterial.h"
 #include "Job/Job.h"
 
-TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> FMaterialInstanceStaticSwitchPermutationMap::Create(UMaterialInterface* InMaterial)
+FMaterialInstanceStaticSwitchPermutationMap FMaterialInstanceStaticSwitchPermutationMap::Create(UMaterialInterface* InMaterial)
 {
-	TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> MISSPMap;
+	FMaterialInstanceStaticSwitchPermutationMap MISSPMap;
 	if (InMaterial)
 	{
-		MISSPMap = MakeShared<FMaterialInstanceStaticSwitchPermutationMap>();
-
-		TStrongObjectPtr<UMaterialInstanceConstant> MIC = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>());
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>();
 #if WITH_EDITOR
-		InMaterial->GetStaticParameterValues(MISSPMap->DefaultStaticParameterSet);
-		MISSPMap->DefaultKey = MISSPMap->KeyFromStaticSwitchParameters(MISSPMap->DefaultStaticParameterSet.StaticSwitchParameters);
+		InMaterial->GetStaticParameterValues(MISSPMap.DefaultStaticParameterSet);
+		MISSPMap.DefaultKey = MISSPMap.KeyFromStaticSwitchParameters(MISSPMap.DefaultStaticParameterSet.StaticSwitchParameters);
 
 		MIC->SetParentEditorOnly(InMaterial);
 		MIC->ClearParameterValuesEditorOnly();
-		MIC->SetFlags(RF_Standalone);
-		MIC->MarkPackageDirty();
+		MIC->SetFlags(RF_Transient);
 		MIC->PreEditChange(NULL);
 		MIC->PostEditChange();
 #endif
-		MISSPMap->PermutationsMap.Add(MISSPMap->DefaultKey, MIC);
+		MISSPMap.PermutationsMap.Add(MISSPMap.DefaultKey, MIC);
 	}
 	return MISSPMap;
 }
 
 UMaterialInterface* FMaterialInstanceStaticSwitchPermutationMap::GetRootMaterial()
 {
-	TStrongObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
+	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
 	if (MICP)
 	{
 		// Use the FIRST MIC that initiated the MISWPermutationMap as the "root Material" 
 		// in order to preserve the default values
-		return Cast<UMaterialInterface>(MICP->Get());
+		return *MICP;
 	}
 	return nullptr;
 }
@@ -71,15 +68,14 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 
 	int32 Key = KeyFromStaticSwitchParameters(Parameters);
 
-	TStrongObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
+	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
 	if (!MICP)
 	{
-		TStrongObjectPtr<UMaterialInstanceConstant> MIC = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>());
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>();
 #if WITH_EDITOR
 		MIC->SetParentEditorOnly(GetRootMaterial());
 		MIC->ClearParameterValuesEditorOnly();
-		MIC->SetFlags(RF_Standalone);
-		MIC->MarkPackageDirty();
+		MIC->SetFlags(RF_Transient);
 
 		FStaticParameterSet InstanceStaticParameterSet = DefaultStaticParameterSet;
 		InstanceStaticParameterSet.StaticSwitchParameters = Parameters;
@@ -89,14 +85,20 @@ UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMater
 #endif
 		PermutationsMap.Add(Key, MIC);
 
-		return MIC.Get();
+		return MIC;
 	}
 	else
 	{
-		return MICP->Get();
+		return *MICP;
 	}
 }
 
+bool FMaterialInstanceStaticSwitchPermutationMap::IsValid() const
+{
+	// If a non-null material is provided to Create, it will be in the PermutationsMap, so if 
+	// PermutationsMap has no entries, it implies Create was not used to initialize this struct.
+	return !PermutationsMap.IsEmpty();
+}
 
 bool RenderMaterial_BP::ValidateMaterialCompatible(UMaterialInterface* InMaterial)
 {
@@ -117,12 +119,11 @@ RenderMaterial_BP::RenderMaterial_BP(FString Name, UMaterialInterface* InMateria
 	else if (Material && !MaterialInstance)
 	{
 
-		MaterialInstance = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>(Material));
+		MaterialInstance = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>());
 #if WITH_EDITOR
 		MaterialInstance->SetParentEditorOnly(Material);
 		MaterialInstance->ClearParameterValuesEditorOnly();
-		MaterialInstance->SetFlags(RF_Standalone);
-		MaterialInstance->MarkPackageDirty();
+		MaterialInstance->SetFlags(RF_Transient);
 		MaterialInstance->PreEditChange(NULL);
 		MaterialInstance->PostEditChange();
 #endif

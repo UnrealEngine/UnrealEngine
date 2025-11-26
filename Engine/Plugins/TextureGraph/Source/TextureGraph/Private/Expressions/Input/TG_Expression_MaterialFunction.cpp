@@ -101,7 +101,7 @@ void UTG_Expression_MaterialFunction::SetMaterialFunction(UMaterialFunctionInter
 	if (InMaterialFunction == MaterialFunction)
 	{
 		// Just check that the MaterialInstance is valid, if not reassign below
-		if ((!MaterialFunction) || (MaterialFunction && MaterialPermutations))
+		if ((!MaterialFunction) || (MaterialFunction && MaterialPermutations.IsValid()))
 			return;
 	}
 

@@ -408,7 +408,12 @@ void Tex::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	/// Don't do anything if caching is disabled
 	if (!TextureGraphEngine::GetBlobber()->IsCacheEnabled() || bNoCache)
+	{
+		// Clear these pointers so that they don't become dangling if the objects are deleted
+		RT = nullptr;
+		Texture = nullptr;
 		return;
+	}
 
 	if (RT)
 		Collector.AddReferencedObject(RT);
