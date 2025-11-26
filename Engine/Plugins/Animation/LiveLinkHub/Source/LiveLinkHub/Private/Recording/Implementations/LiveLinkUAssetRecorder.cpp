@@ -13,11 +13,11 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformFileManager.h"
 #include "IContentBrowserSingleton.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHub.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHubModule.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "LiveLinkPreset.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FileHelper.h"
@@ -114,7 +114,7 @@ bool FLiveLinkUAssetRecorder::CanRecord(FText* OutErrorMessage) const
 		return false;
 	}
 	
-	const ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	const ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 	if (SessionInfo.GetSessionName().IsEmpty())
 	{
 		ErrorText = LOCTEXT("SessionEmptyTooltip", "Session cannot be empty");
@@ -368,7 +368,7 @@ void FLiveLinkUAssetRecorder::SaveRecording(FLiveLinkUAssetRecordingData&& InRec
 	// Increment take on successful recording.
 	if (bIncrementTake)
 	{
-		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
 	}
 }

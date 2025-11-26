@@ -2,8 +2,8 @@
 
 #include "LiveLinkHubRecordingController.h"
 
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "Implementations/LiveLinkUAssetRecorder.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "LiveLinkRecorder.h"
 #include "SLiveLinkHubRecordingView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -29,20 +29,20 @@ TSharedRef<SWidget> FLiveLinkHubRecordingController::MakeRecordToolbarEntry()
 
 void FLiveLinkHubRecordingController::StartRecording()
 {
-	ILiveLinkRecordingSessionInfo::Get().OnRecordingStarted().Broadcast();
+	ILiveLinkRecordingSession::Get().OnRecordingStarted().Broadcast();
 
 	RecorderImplementation->StartRecording();
 }
 	
 void FLiveLinkHubRecordingController::StopRecording()
 {
-	ILiveLinkRecordingSessionInfo::Get().OnRecordingStopped().Broadcast();
+	ILiveLinkRecordingSession::Get().OnRecordingStopped().Broadcast();
 
 	RecorderImplementation->StopRecording();
 
 	if (GetDefault<ULiveLinkHubSettings>()->bIncrementTakeOnRecordingEnd)
 	{
-		ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+		ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 		SessionInfo.SetTakeNumber(SessionInfo.GetTakeNumber() + 1);
 	}
 }

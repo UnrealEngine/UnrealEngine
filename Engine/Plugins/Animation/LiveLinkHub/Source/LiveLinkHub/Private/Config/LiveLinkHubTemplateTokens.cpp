@@ -3,6 +3,7 @@
 #include "LiveLinkHubTemplateTokens.h"
 
 #include "ILiveLinkHubModule.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Session/LiveLinkHubSessionManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkHubTemplateTokens)
@@ -66,7 +67,7 @@ void ULiveLinkHubNamingTokens::OnPreEvaluate_Implementation(const FNamingTokensE
 			{
 				ConfigName = FPaths::GetBaseFilename(SessionManager->GetLastConfigPath());
 				
-				const ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+				const ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 				SessionName = SessionInfo.GetSessionName();
 				TakeNumber = SessionInfo.GetTakeNumber();
 				SlateName = SessionInfo.GetSlateName();

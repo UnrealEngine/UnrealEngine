@@ -2,22 +2,22 @@
 
 #include "LiveLinkFaceDevice.h"
 
-#include "Settings/CaptureManagerSettings.h"
-
-#include "ILiveLinkRecordingSessionInfo.h"
-
 #include "Control/Messages/Constants.h"
 #include "Control/Messages/ControlUpdate.h"
+
+#include "HAL/FileManager.h"
+
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 
 #include "Protocol/CPSDataStream.h"
 #include "Protocol/CPSFileStream.h"
 
 #include "LiveLinkFaceMetadata.h"
+#include "Settings/CaptureManagerSettings.h"
 #include "StereoCameraMetadataParseUtils.h"
 #include "Utils/CaptureExtractTimecode.h"
 #include "Utils/ParseTakeUtils.h"
 
-#include "HAL/FileManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkFaceDevice, Log, All);
 
@@ -283,7 +283,7 @@ bool ULiveLinkFaceDevice::StartRecording_Implementation()
 
 	using namespace UE::CaptureManager;
 
-	ILiveLinkRecordingSessionInfo& SessionInfo = ILiveLinkRecordingSessionInfo::Get();
+	ILiveLinkRecordingSession& SessionInfo = ILiveLinkRecordingSession::Get();
 	if (SessionInfo.GetSlateName().IsEmpty() || SessionInfo.GetTakeNumber() == -1)
 	{
 		return false;

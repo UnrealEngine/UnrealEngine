@@ -5,8 +5,8 @@
 #include "Clients/LiveLinkHubUEClientInfo.h"
 #include "CoreTypes.h"
 #include "LiveLinkHubMessages.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
 #include "LiveLinkPresetTypes.h"
-#include "LiveLinkHubSessionExtraData.h"
 #include "Misc/Guid.h"
 
 #include "LiveLinkHubSessionData.generated.h"

@@ -12,6 +12,7 @@ public class LiveLinkHub : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"LiveLinkInterface" // Can be removed in 5.10. This dependency was added because some headers were moved to LiveLinkInterface module.
 			});
 
 		PrivateDependencyModuleNames.AddRange(

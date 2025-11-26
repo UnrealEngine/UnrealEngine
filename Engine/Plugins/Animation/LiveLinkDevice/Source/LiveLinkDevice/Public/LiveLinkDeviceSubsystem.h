@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
+
 #include "Misc/Optional.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Templates/SubclassOf.h"
@@ -14,6 +15,7 @@ class ULiveLinkDevice;
 class ULiveLinkDeviceSettings;
 class ULiveLinkDeviceCapability;
 
+#define UE_API LIVELINKDEVICE_API
 
 USTRUCT(BlueprintType)
 struct FLiveLinkDeviceCreateResult
@@ -39,8 +41,8 @@ struct FLiveLinkDeviceCreateError
  * Device repository with lifecycle notifications.
  * Facilitates cached lookups related to device and capability classes.
  */
-UCLASS(BlueprintType)
-class LIVELINKDEVICE_API ULiveLinkDeviceSubsystem : public UEngineSubsystem
+UCLASS(MinimalAPI, BlueprintType)
+class ULiveLinkDeviceSubsystem : public UEngineSubsystem
 	, public ILiveLinkHubSessionExtraDataHandler
 {
 	GENERATED_BODY()
@@ -51,30 +53,30 @@ public:
 	using FCreateResult = TValueOrError<FLiveLinkDeviceCreateResult, FLiveLinkDeviceCreateError>;
 
 	//~ Begin USubsystem interface
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem interface
 
 	//~ Begin ILiveLinkHubSessionExtraDataHandler interface
-	virtual TSubclassOf<ULiveLinkHubSessionExtraData> GetExtraDataClass() const override;
-	virtual void OnExtraDataSessionSaving(ULiveLinkHubSessionExtraData* InExtraData) override;
-	virtual void OnExtraDataSessionLoaded(const ULiveLinkHubSessionExtraData* InExtraData) override;
+	UE_API virtual TSubclassOf<ULiveLinkHubSessionExtraData> GetExtraDataClass() const override;
+	UE_API virtual void OnExtraDataSessionSaving(ULiveLinkHubSessionExtraData* InExtraData) override;
+	UE_API virtual void OnExtraDataSessionLoaded(const ULiveLinkHubSessionExtraData* InExtraData) override;
 	//~ End ILiveLinkHubSessionExtraDataHandler interface
 
 	/**
 	 * Register a newly created \c ULiveLinkDevice.
 	 * @return A new GUID serving as a handle to this device.
 	 */
-	FCreateResult CreateDeviceOfClass(
+	UE_API FCreateResult CreateDeviceOfClass(
 		TSubclassOf<ULiveLinkDevice> InDeviceClass,
 		ULiveLinkDeviceSettings* InDeviceSettingsTemplate = nullptr
 	);
 
 	/** Remove a previously registered device. */
-	void RemoveDevice(ULiveLinkDevice* InDevice);
+	UE_API void RemoveDevice(ULiveLinkDevice* InDevice);
 
 	/** Remove a previously registered device by its GUID. */
-	void RemoveDevice(FGuid InDeviceId);
+	UE_API void RemoveDevice(FGuid InDeviceId);
 
 	FOnLiveLinkDeviceChangedDelegate& OnDeviceAdded() { return OnDeviceAddedDelegate; }
 	FOnLiveLinkDeviceChangedDelegate& OnDeviceRemoved() { return OnDeviceRemovedDelegate; }
@@ -98,10 +100,10 @@ public:
 	const TMap<FName, TSubclassOf<ULiveLinkDeviceCapability>>& GetTableColumnIdToCapability() { return TableColumnIdToCapability; }
 
 	UFUNCTION(BlueprintPure, Category="Live Link|Devices", meta=(DeterminesOutputType="DeviceClass"))
-	void GetDevicesByClass(TSubclassOf<ULiveLinkDevice> DeviceClass, TArray<ULiveLinkDevice*>& OutDevices) const;
+	UE_API void GetDevicesByClass(TSubclassOf<ULiveLinkDevice> DeviceClass, TArray<ULiveLinkDevice*>& OutDevices) const;
 
 	UFUNCTION(BlueprintPure, Category="Live Link|Devices")
-	void GetDevicesByCapability(TSubclassOf<ULiveLinkDeviceCapability> Capability, TArray<ULiveLinkDevice*>& OutDevices) const;
+	UE_API void GetDevicesByCapability(TSubclassOf<ULiveLinkDeviceCapability> Capability, TArray<ULiveLinkDevice*>& OutDevices) const;
 
 private:
 	FCreateResult InternalCreateDeviceOfClass(
@@ -136,3 +138,5 @@ private:
 
 	TMap<FName, TSubclassOf<ULiveLinkDeviceCapability>> TableColumnIdToCapability;
 };
+
+#undef UE_API

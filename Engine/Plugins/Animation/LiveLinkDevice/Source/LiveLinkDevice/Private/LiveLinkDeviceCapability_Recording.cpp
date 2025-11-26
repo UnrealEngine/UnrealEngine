@@ -2,10 +2,10 @@
 
 #include "LiveLinkDeviceCapability_Recording.h"
 #include "Engine/Engine.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Widgets/Images/SImage.h"
 
 
@@ -50,13 +50,13 @@ protected:
 void ULiveLinkDeviceCapability_Recording::OnDeviceSubsystemInitialized()
 {
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkRecordingSessionInfo::GetModularFeatureName()))
+	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkRecordingSession::GetModularFeatureName()))
 	{
-		ILiveLinkRecordingSessionInfo::Get().OnRecordingStarted().AddUObject(
+		ILiveLinkRecordingSession::Get().OnRecordingStarted().AddUObject(
 			this, &ULiveLinkDeviceCapability_Recording::HandleRecordingStarted
 		);
 
-		ILiveLinkRecordingSessionInfo::Get().OnRecordingStopped().AddUObject(
+		ILiveLinkRecordingSession::Get().OnRecordingStopped().AddUObject(
 			this, &ULiveLinkDeviceCapability_Recording::HandleRecordingStopped
 		);
 	}
@@ -66,10 +66,10 @@ void ULiveLinkDeviceCapability_Recording::OnDeviceSubsystemInitialized()
 void ULiveLinkDeviceCapability_Recording::OnDeviceSubsystemDeinitializing()
 {
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkRecordingSessionInfo::GetModularFeatureName()))
+	if (ModularFeatures.IsModularFeatureAvailable(ILiveLinkRecordingSession::GetModularFeatureName()))
 	{
-		ILiveLinkRecordingSessionInfo::Get().OnRecordingStarted().RemoveAll(this);
-		ILiveLinkRecordingSessionInfo::Get().OnRecordingStopped().RemoveAll(this);
+		ILiveLinkRecordingSession::Get().OnRecordingStarted().RemoveAll(this);
+		ILiveLinkRecordingSession::Get().OnRecordingStopped().RemoveAll(this);
 	}
 }
 

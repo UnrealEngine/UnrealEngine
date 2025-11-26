@@ -2,7 +2,7 @@
 
 #include "LiveLinkUnrealDevice.h"
 #include "Engine/Engine.h"
-#include "ILiveLinkRecordingSession.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "INetworkMessagingExtension.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "LiveLinkUnrealDeviceMessages.h"

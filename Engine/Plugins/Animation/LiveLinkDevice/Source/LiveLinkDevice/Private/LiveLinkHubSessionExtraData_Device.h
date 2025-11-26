@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
 #include "Templates/SubclassOf.h"
 #include "LiveLinkHubSessionExtraData_Device.generated.h"
 

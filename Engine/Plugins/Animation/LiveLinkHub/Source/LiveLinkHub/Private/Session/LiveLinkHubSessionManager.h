@@ -10,10 +10,10 @@
 #include "Engine/Engine.h"
 #include "HAL/CriticalSection.h"
 #include "IDesktopPlatform.h"
-#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
-#include "LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHub/ILiveLinkRecordingSession.h"
+#include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
 #include "LiveLinkSourceSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Recording/LiveLinkHubRecordingController.h"
@@ -79,12 +79,12 @@ public:
 };
 
 class FLiveLinkHubSessionManager : public ILiveLinkHubSessionManager
-	, public ILiveLinkRecordingSessionInfo
+	, public ILiveLinkRecordingSession
 {
 public:
 	FLiveLinkHubSessionManager()
 	{
-		IModularFeatures::Get().RegisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+		IModularFeatures::Get().RegisterModularFeature(ILiveLinkRecordingSession::GetModularFeatureName(), this);
 
 		FScopeLock Lock(&CurrentSessionCS);
 		CurrentSession = MakeShared<FLiveLinkHubSession>(OnClientAddedToSessionDelegate, OnClientRemovedFromSessionDelegate);
@@ -92,7 +92,7 @@ public:
 
 	virtual ~FLiveLinkHubSessionManager() override
 	{
-		IModularFeatures::Get().UnregisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+		IModularFeatures::Get().UnregisterModularFeature(ILiveLinkRecordingSession::GetModularFeatureName(), this);
 	}
 
 	//~ Begin LiveLinkHubSessionManager
