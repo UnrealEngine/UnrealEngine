@@ -23,7 +23,7 @@ namespace EpicGames.LogMatchers
 				// any path character
 				@"[^:<>*?""]+" +
 				// valid source file extension (or extensionless file)
-				@"(?:\.(?i)(?:h|hpp|hxx|c|cc|cpp|cxx|inc|inl|cs|targets|verse)|[/\\][a-zA-Z0-9]+)" +
+				@"(?:\.(?i)(?:h|hpp|hxx|c|cc|cpp|cxx|inc|inl|cs|targets|verse)|[/\\][a-zA-Z0-9_]+)" +
 			// or the string "<scratch space>"
 			@")|<scratch space>)";
 
