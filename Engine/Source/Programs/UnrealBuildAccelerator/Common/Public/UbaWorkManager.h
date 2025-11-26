@@ -155,7 +155,7 @@ namespace uba
 
 		workCount = Min(workCount, u32(size - 1)/BatchSize);
 
-		Event doneEvent(EventResetType_Manual);
+		EventSlim doneEvent(EventResetType_Manual);
 
 		struct Context
 		{
@@ -165,7 +165,7 @@ namespace uba
 			u32 activeCount;
 			bool isDone;
 			Futex lock;
-			Event* doneEvent;
+			EventSlim* doneEvent;
 		};
 
 		auto context = new Context();

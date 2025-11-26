@@ -728,7 +728,7 @@ namespace uba
 		BinaryWriter& writer = *message.m_sendWriter;
 
 		u16 messageId = 0;
-		Event gotResponse;
+		EventSlim gotResponse;
 
 
 		if (response)
@@ -786,7 +786,7 @@ namespace uba
 				{
 					UBA_ASSERT(!message.m_doneFunc);
 					message.m_doneUserData = &gotResponse;
-					message.m_doneFunc = [](bool error, void* userData) { ((Event*)userData)->Set(); };
+					message.m_doneFunc = [](bool error, void* userData) { ((EventSlim*)userData)->Set(); };
 				}
 				break;
 			}

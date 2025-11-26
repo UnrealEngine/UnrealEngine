@@ -54,7 +54,7 @@ namespace uba
 		}
 
 		NetworkServer& server;
-		Event workAvailable;
+		EventSlim workAvailable;
 		u8* writeMem = nullptr;
 		u32 writeMemSize = 0;
 
@@ -1580,9 +1580,11 @@ namespace uba
 				backend.SetRecvBufferSize(backendConnection, m_recvBufferSize);
 			if (m_sendBufferSize)
 				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
+		}
+
+		if (IsWindows)
 			if (m_useThreadedSend)
 				backend.SetThreadedSend(backendConnection);
-		}
 
 		m_connections.emplace_back(*this, backend, backendConnection, remoteSocketAddr, requiresCrypto, cryptoKey, m_connectionIdCounter++);
 		m_maxActiveConnections = Max(m_maxActiveConnections, u32(m_connections.size()));

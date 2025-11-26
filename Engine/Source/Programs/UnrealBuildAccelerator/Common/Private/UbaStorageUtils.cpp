@@ -72,7 +72,7 @@ namespace uba
 				u64 fileSize = 0;
 				bool error = false;
 				Vector<CasKey> keys;
-				Event done;
+				EventSlim done;
 			};
 
 			u32 workCount = u32((fileSize + BufferSlotSize - 1) / BufferSlotSize);
@@ -156,7 +156,7 @@ namespace uba
 			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventResetType_Manual) {}
 			NetworkMessage message;
 			BinaryReader reader;
-			Event done;
+			EventSlim done;
 		};
 
 		u64 sendCountCapacity = capacity / messageMaxSize;
@@ -196,7 +196,7 @@ namespace uba
 			entry.message.Init(client, StorageServiceId, StorageMessageType_FetchSegment, writer);
 			writer.WriteU16(fetchId);
 			writer.WriteU32(readIndex + i + 1);
-			if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &entry.done))
+			if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done))
 				continue;
 			error = entry.message.GetError();
 			entry.~Entry();
@@ -1055,11 +1055,11 @@ namespace uba
 				// For some very unknown reason ASAN on linux triggers on the "new[]" call when doing delete[]
 				// while doing it manually works properly. Will stop investigating this and move on
 				#if PLATFORM_WINDOWS
-				events = new Event[workCount];
+				events = new EventSlim[workCount];
 				#else
-				events = (Event*)aligned_alloc(alignof(Event), sizeof(Event)*workCount);
+				events = (EventSlim*)aligned_alloc(alignof(EventSlim), sizeof(EventSlim)*workCount);
 				for (auto i=0;i!=workCount; ++i)
-					new (events + i) Event();
+					new (events + i) EventSlim();
 				#endif
 			}
 			~WorkRec()
@@ -1068,7 +1068,7 @@ namespace uba
 				delete[] events;
 				#else
 				for (auto i=0;i!=workCount; ++i)
-					events[i].~Event();
+					events[i].~EventSlim();
 				aligned_free(events);
 				#endif
 			}
@@ -1077,7 +1077,7 @@ namespace uba
 			BufferCache* bufferSlots;
 			Atomic<u64> refCount;
 			Atomic<u64> compressCounter = 0;
-			Event* events;
+			EventSlim* events;
 			const u8* uncompressedData = nullptr;
 			u64 written = 0;
 			u64 workCount = 0;
@@ -1339,7 +1339,7 @@ namespace uba
 				u64 decompressedSize = 0;
 				u64 decompressedLeft = 0;
 				u64 written = 0;
-				Event done;
+				EventSlim done;
 				Atomic<bool> error = false;
 			};
 

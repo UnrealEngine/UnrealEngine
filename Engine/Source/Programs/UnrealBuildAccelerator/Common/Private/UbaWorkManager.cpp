@@ -244,7 +244,7 @@ namespace uba
 		Worker* m_nextWorker = nullptr;
 		Worker* m_prevWorker = nullptr;
 		Atomic<bool> m_loop = true;
-		Event m_workAvailable;
+		EventSlim m_workAvailable;
 		Thread m_thread;
 	};
 
