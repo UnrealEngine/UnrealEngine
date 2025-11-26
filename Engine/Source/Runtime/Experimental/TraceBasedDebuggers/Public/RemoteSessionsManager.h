@@ -22,7 +22,7 @@ UE_API DECLARE_LOG_CATEGORY_EXTERN(LogTraceBasedDebuggers, Log, All);
 
 namespace UE::TraceBasedDebuggers
 {
-
+struct FRemoteSessionsManager;
 struct FTraceConnectionDetails;
 
 USTRUCT(MinimalAPI)
@@ -312,7 +312,7 @@ struct IRemoteSessionsHandler : TSharedFromThis<IRemoteSessionsHandler>
 	virtual void OnCreatingMessageEndpoint(const TSharedPtr<FRemoteSessionsManager>&, FMessageEndpointBuilder&) = 0;
 
 	/** Callback to allow registered sessions handlers to subscribe to specific message types */
-	virtual void OnSubscribingMessageTypes(const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpoint&) = 0;
+	virtual void OnSubscribingMessageTypes(const TSharedPtr<FRemoteSessionsManager>&, FMessageEndpoint&) = 0;
 
 	/** Callback to allow registered sessions handlers to build the response for a session information request */
 	virtual void OnBuildingFullSessionInfoResponseMessage(FFullSessionInfoResponseMessage&) = 0;

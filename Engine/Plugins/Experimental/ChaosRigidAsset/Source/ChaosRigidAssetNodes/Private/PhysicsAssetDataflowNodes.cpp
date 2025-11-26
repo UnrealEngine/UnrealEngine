@@ -21,6 +21,7 @@
 #include "Animation/AnimSequence.h"
 #include "AnimationRuntime.h"
 #include "AnimationUtils.h"
+#include "ChaosVDRuntimeModule.h"
 
 FDataflowPhysicsAssetTerminalNode::FDataflowPhysicsAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid /*= FGuid::NewGuid()*/)
 	: FDataflowTerminalNode(InParam, InGuid)
