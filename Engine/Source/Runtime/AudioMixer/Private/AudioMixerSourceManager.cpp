@@ -1439,7 +1439,7 @@ namespace Audio
 						TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusSend.AudioBusId, AudioBusSend.AudioBusName, AudioBusSend.BusChannels);
 					}
 
-					TraceSourceToBusSendMessage(MixerDevice->DeviceID, SourceInfo.PlayOrder, SourceInfo.AudioBusId, AudioBusSend.SendLevel);
+					TraceSourceToBusSendMessage(MixerDevice->DeviceID, SourceInfo.PlayOrder, AudioBusSend.AudioBusId, AudioBusSend.SendLevel);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 					
 					// Store on this source, which buses its sending its audio to
