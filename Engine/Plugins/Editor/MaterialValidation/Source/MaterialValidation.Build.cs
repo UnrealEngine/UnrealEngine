@@ -14,8 +14,11 @@ namespace UnrealBuildTool.Rules
 				"DeveloperSettings",
 				"Engine",
 				"Projects",
+				"InputCore",
 				"MaterialEditor",
 				"RHI",
+				"Slate",
+				"SlateCore",
 				"UnrealEd",
 			});
 		}

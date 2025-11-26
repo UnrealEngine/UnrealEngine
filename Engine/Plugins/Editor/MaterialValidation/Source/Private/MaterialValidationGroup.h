@@ -64,7 +64,7 @@ public:
 	bool bAddProjectPluginPaths;
 
 	/** Map of UMaterial asset paths to validation descriptions. Paths are FString to avoid references to the actual assets which would need managing on asset delete etc. */
-	UPROPERTY(VisibleAnywhere, Category = Material)
+	UPROPERTY()
 	TMap<FString, FMaterialValidationDesc> Materials;
 
 	/** 
