@@ -37,6 +37,10 @@ namespace UE::Editor::DataStorage
 		if (bDirty)
 		{
 			UpdateTreeMap();
+			// The list refresh will invalidate the layout in STableViewBase::RequestLayoutRefresh()
+			// and we want to defer that until after we update the tree map.
+			// We are still marking the base class for refresh here prior to it's next tick which we call below.
+			STreeView<TableViewerItemPtr>::RequestListRefresh();
 			bDirty = false;
 		}
 
@@ -47,7 +51,6 @@ namespace UE::Editor::DataStorage
 	void STedsTreeView::RequestListRefresh()
 	{
 		bDirty = true;
-		STreeView<TableViewerItemPtr>::RequestListRefresh();
 	}
 	
 	void STedsTreeView::UpdateTreeMap()
