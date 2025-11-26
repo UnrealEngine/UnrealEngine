@@ -6,7 +6,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDGeneralSettings)
 
-EChaosVDTransportMode UChaosVDGeneralSettings::GetTransportModeForTarget(EBuildTargetType TargetType) const
+UE::TraceBasedDebuggers::ETraceTransportMode UChaosVDGeneralSettings::GetTransportModeForTargetType(EBuildTargetType TargetType) const
 {
 	switch (TargetType)
 	{
@@ -19,11 +19,11 @@ EChaosVDTransportMode UChaosVDGeneralSettings::GetTransportModeForTarget(EBuildT
 	case EBuildTargetType::Unknown:
 	case EBuildTargetType::Program:
 	default:
-		return EChaosVDTransportMode::Direct;
+		return UE::TraceBasedDebuggers::ETraceTransportMode::Direct;
 	}
 }
 
-void UChaosVDGeneralSettings::SetTransportModeForTarget(EBuildTargetType TargetType, EChaosVDTransportMode NewTransportMode)
+void UChaosVDGeneralSettings::SetTransportModeForTargetType(EBuildTargetType TargetType, UE::TraceBasedDebuggers::ETraceTransportMode NewTransportMode)
 {
 	switch (TargetType)
 	{
@@ -51,3 +51,15 @@ void UChaosVDGeneralSettings::SetTransportModeForTarget(EBuildTargetType TargetT
 		}
 	}
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+EChaosVDTransportMode UChaosVDGeneralSettings::GetTransportModeForTarget(EBuildTargetType TargetType) const
+{
+	return static_cast<EChaosVDTransportMode>(GetTransportModeForTargetType(TargetType));
+}
+
+void UChaosVDGeneralSettings::SetTransportModeForTarget(EBuildTargetType TargetType, EChaosVDTransportMode NewTransportMode)
+{
+	SetTransportModeForTargetType(TargetType, static_cast<UE::TraceBasedDebuggers::ETraceTransportMode>(NewTransportMode));
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

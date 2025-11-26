@@ -1,29 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Trace/RelayTraceWriter.h"
+#include "RelayTraceDataWriter.h"
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-#include "ChaosVDRuntimeModule.h"
+#if WITH_TRACE_BASED_DEBUGGERS
 #include "Math/GuardedInt.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 
-namespace Chaos::VD
+namespace UE::TraceBasedDebuggers
 {
-	FRelayTraceWriter::FRelayTraceWriter()
+	FRelayTraceDataWriter::FRelayTraceDataWriter(const FLogCategoryBase& LogCategory)
+		: LogCategory(LogCategory)
 	{
 	}
 
-	FRelayTraceWriter::~FRelayTraceWriter()
+	FRelayTraceDataWriter::~FRelayTraceDataWriter()
 	{
 		Close();
 	}
 
-	void FRelayTraceWriter::SetMaxBytesPerBunch(uint32 MaxBytes)
+	void FRelayTraceDataWriter::SetMaxBytesPerBunch(uint32 MaxBytes)
 	{
 		if (MaxBytes == 0)
 		{
-			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
+			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
 			return;
 		}
 
@@ -38,18 +38,28 @@ namespace Chaos::VD
 		MaxPendingBytesPerBunch = MaxBytes;
 	}
 
-	void FRelayTraceWriter::SetMaxAllowedPendingBytes(uint64 MaxBytes)
+	void FRelayTraceDataWriter::SetMaxAllowedPendingBytes(uint64 MaxBytes)
 	{
 		if (MaxBytes == 0)
 		{
-			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
+			UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Only values greater than 0 are supported"), __func__);
 			return;
 		}
-	
+
 		MaxAllowedPendingBytes = MaxBytes;
 	}
 
-	TOptional<TUniquePtr<FBufferArchive>> FRelayTraceWriter::DequeuePendingBunch()
+	bool FRelayTraceDataWriter::WriteHelper(UPTRINT WriterHandle, const void* Data, uint32 Size)
+	{
+		if (!WriterHandle)
+		{
+			return false;
+		}
+
+		return reinterpret_cast<FRelayTraceDataWriter*>(WriterHandle)->Write_Internal(Data, Size);
+	}
+
+	TOptional<TUniquePtr<FBufferArchive>> FRelayTraceDataWriter::DequeuePendingBunch()
 	{
 		if (PendingBunchesCount == 0)
 		{
@@ -57,12 +67,12 @@ namespace Chaos::VD
 		}
 
 		QueuedBytesNum -= NextPendingBunchSize();
-	
+
 		--PendingBunchesCount;
 		return PendingBunchesToRelay.Dequeue();
 	}
 
-	int32 FRelayTraceWriter::NextPendingBunchSize() const
+	int32 FRelayTraceDataWriter::NextPendingBunchSize() const
 	{
 		if (PendingBunchesCount == 0)
 		{
@@ -70,7 +80,7 @@ namespace Chaos::VD
 		}
 
 		TUniquePtr<FBufferArchive>* PendingBunch = PendingBunchesToRelay.Peek();
-		
+
 		if (PendingBunch && PendingBunch->IsValid())
 		{
 			return (*PendingBunch)->Num();
@@ -79,13 +89,13 @@ namespace Chaos::VD
 		return 0;
 	}
 
-	TUniquePtr<FBufferArchive> FRelayTraceWriter::CreateBunch()
+	TUniquePtr<FBufferArchive> FRelayTraceDataWriter::CreateBunch()
 	{
 		TUniquePtr<FBufferArchive> NewBunch = MakeUnique<FBufferArchive>();
 		return NewBunch;
 	}
 
-	bool FRelayTraceWriter::Write_Internal(const void* Data, uint32 Size)
+	bool FRelayTraceDataWriter::Write_Internal(const void* Data, uint32 Size)
 	{
 		if (bClosed)
 		{
@@ -138,7 +148,7 @@ namespace Chaos::VD
 				return false;
 			}
 
-			CurrentPendingBunch->Serialize(const_cast<uint8*>(DestBufferPtr + Offset) , BytesToCopyNum);
+			CurrentPendingBunch->Serialize(const_cast<uint8*>(DestBufferPtr + Offset), BytesToCopyNum);
 
 			if (CurrentPendingBunch->IsError())
 			{
@@ -151,39 +161,39 @@ namespace Chaos::VD
 		return !CurrentPendingBunch->IsError();
 	}
 
-	bool FRelayTraceWriter::CanWriteData(uint32 NewDataSize) const
+	bool FRelayTraceDataWriter::CanWriteData(uint32 NewDataSize) const
 	{
 		TGuardedInt<uint64> ExpectedQueuedBytes(0);
 
-		ExpectedQueuedBytes+= QueuedBytesNum;
+		ExpectedQueuedBytes += QueuedBytesNum;
 
 		ExpectedQueuedBytes += NewDataSize;
 
 		if (CurrentPendingBunch)
 		{
-			ExpectedQueuedBytes+= CurrentPendingBunch->Num();
+			ExpectedQueuedBytes += CurrentPendingBunch->Num();
 		}
-	
+
 		constexpr uint64 DefaultValue = std::numeric_limits<uint64>::max();
 		return ExpectedQueuedBytes.Get(DefaultValue) <= MaxAllowedPendingBytes;
 	}
 
-	int64 FRelayTraceWriter::GetQueuedBytesNum() const
+	int64 FRelayTraceDataWriter::GetQueuedBytesNum() const
 	{
 		return QueuedBytesNum;
 	}
 
-	void FRelayTraceWriter::Close()
+	void FRelayTraceDataWriter::Close()
 	{
 		int64 PendingBytes = QueuedBytesNum;
 		if (PendingBytes > 0)
 		{
 			// TODO: We should handle the case where we close the trace session but we still have data pending in the send queue (UE-320563).
 			// We can ignore it for now as it is not a critical failure
-			UE_LOG(LogChaosVDRuntime, Warning, TEXT("Closing Trace Session with [%lld] bytes in the send queue. This data will be discarded"), PendingBytes);
+			UE_LOG_REF(LogCategory, Warning, TEXT("Closing Trace Session with [%lld] bytes in the send queue. This data will be discarded"), PendingBytes);
 		}
 
 		bClosed = true;
 	}
 }
-#endif // WITH_CHAOS_VISUAL_DEBUGGER
+#endif // WITH_TRACE_BASED_DEBUGGERS

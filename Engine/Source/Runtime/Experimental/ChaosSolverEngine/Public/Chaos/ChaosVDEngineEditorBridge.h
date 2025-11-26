@@ -1,81 +1,84 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Chaos/ChaosVDRemoteSessionsManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#include "HAL/Platform.h"
+#include "Templates/SharedPointer.h"
 
 namespace Chaos::VD
 {
-	class ITraceDataRelayTransport;
+class ITraceDataRelayTransport;
 }
+
+namespace UE::TraceBasedDebuggers
+{
+struct FRemoteSessionsManager;
+class IDataRelayTransport;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+class FChaosVDRemoteSessionsManager;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
+#include "ChaosLog.h"
 #include "Chaos/ParticleHandleFwd.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "Delegates/IDelegateInstance.h"
-#include "HAL/Platform.h"
+#include "EngineEditorBridge.h"
 
 class IPhysicsProxyBase;
-class UBodySetup;
-class UChaosVDTraceDataChannel;
 class UGameInstance;
 
-namespace Chaos
+namespace Chaos::VisualDebugger
 {
-	namespace VisualDebugger
-	{
-		struct FChaosVDOptionalDataChannel;
-	}
+struct FChaosVDOptionalDataChannel;
 }
-
-#ifndef WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING
-	#define WITH_CHAOS_VISUAL_DEBUGGER_EXTERNAL_MESSAGING 0
-#endif
 
 /** Object that bridges the gap between the ChaosVD runtime module and the Engine & CVD editor.
  * As the ChaosVDRuntime module does not have access to the engine module, this object reacts to events and performs necessary operation the runtime module cannot do directly
  */
-class FChaosVDEngineEditorBridge
+class FChaosVDEngineEditorBridge : public UE::TraceBasedDebuggers::FEngineEditorBridge
 {
 public:
-	
-	FChaosVDEngineEditorBridge() : RemoteSessionsManager(MakeShared<FChaosVDRemoteSessionsManager>())
-	{
-	}
-	
-	~FChaosVDEngineEditorBridge()= default;
+	CHAOSSOLVERENGINE_API FChaosVDEngineEditorBridge();
+
+	~FChaosVDEngineEditorBridge() = default;
 
 	CHAOSSOLVERENGINE_API static FChaosVDEngineEditorBridge& Get();
 
-	void Initialize();
-	void TearDown();
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use GetSessionsManager instead")
 	TSharedPtr<FChaosVDRemoteSessionsManager> GetRemoteSessionsManager()
 	{
-		return RemoteSessionsManager;
+		return nullptr;
 	}
 
 	using FChaosVDDataDataChannel = Chaos::VisualDebugger::FChaosVDOptionalDataChannel;
 
+	UE_DEPRECATED(5.8, "Use GetDataTransportInstance instead")
 	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> GetRelayTransportInstance()
 	{
-		return RelayTraceDataTransportInstance;
+		return nullptr;
 	}
 
-	bool IsInitialized() const
-	{
-		return bIsInitialized;
-	}
-
-	FSimpleMulticastDelegate& OnEngineEditorBridgeInitialized()
-	{
-		return EngineEditorBridgeInitializedDelegate;
-	}
-
+	UE_DEPRECATED(5.8, "Use SetDataRelayTransportInstance instead")
 	CHAOSSOLVERENGINE_API void SetExternalTraceRelayInstance(const TSharedPtr<Chaos::VD::ITraceDataRelayTransport>& InExternalTraceRelayInstance);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
-	void HandleTraceConnectionDetailsUpdated();
+	virtual void OnInitializeInternal() override;
+	virtual void OnTearDownInternal() override;
+	virtual void OnRecordingStartedInternal() override;
+	virtual void OnRecordingStoppedInternal() override;
+	virtual void BuildRecordingStatusInternal(UE::TraceBasedDebuggers::FRecordingStatusMessage& OutStatusMessage) const override;
+
+	void HandleTraceConnectionDetailsUpdated() const;
 	bool AddOnScreenRecordingMessage(float DummyDeltaTime = 0.1f);
 	void RemoveOnScreenRecordingMessage();
 	void HandleCVDRecordingStarted();
@@ -87,8 +90,6 @@ private:
 	void HandleDataChannelChanged(TWeakPtr<FChaosVDDataDataChannel> ChannelWeakPtr);
 
 	void SerializeCollisionChannelsNames();
-	
-	bool BroadcastSessionStatus(float DeltaTime);
 
 	static FChaosVDParticleMetadata GenerateParticleMetadata(const IPhysicsProxyBase* ParticleProxy, const Chaos::FGeometryParticleHandle* ParticleHandle);
 
@@ -102,30 +103,36 @@ private:
 	FDelegateHandle PIEStartedHandle;
 #endif
 
-	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> RelayTraceDataTransportInstance;
-
-	TSharedRef<FChaosVDRemoteSessionsManager> RemoteSessionsManager;
-	
-	FTSTicker::FDelegateHandle RecordingStatusUpdateHandle;
 	FTSTicker::FDelegateHandle DeferredShowMessageOnScreenHandle;
-
-	FSimpleMulticastDelegate EngineEditorBridgeInitializedDelegate;
-
-	bool bIsInitialized = false;
 };
+
 #else
 
 class FChaosVDEngineEditorBridge
 {
 public:
 	CHAOSSOLVERENGINE_API static FChaosVDEngineEditorBridge& Get();
-	
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use GetSessionsManager instead")
 	TSharedPtr<FChaosVDRemoteSessionsManager> GetRemoteSessionsManager()
 	{
 		return nullptr;
 	}
 
+	UE_DEPRECATED(5.8, "Use GetDataTransportInstance instead")
 	TSharedPtr<Chaos::VD::ITraceDataRelayTransport> GetRelayTransportInstance()
+	{
+		return nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> GetSessionsManager()
+	{
+		return nullptr;
+	}
+
+	TSharedPtr<UE::TraceBasedDebuggers::IDataRelayTransport> GetDataTransportInstance()
 	{
 		return nullptr;
 	}

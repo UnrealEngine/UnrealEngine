@@ -4,23 +4,33 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
-#include "ChaosVDRecordingDetails.h"
-#include "Templates/SharedPointer.h"
-#include "Modules/ModuleInterface.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Containers/Ticker.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Templates/SharedPointer.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#include "ChaosVDRecordingDetails.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Modules/ModuleInterface.h"
+#include "TraceBasedDebuggerRuntime.h"
 
 #define UE_API CHAOSVDRUNTIME_API
 
-namespace Chaos::VD
+namespace UE::TraceBasedDebuggers
 {
-	class FRelayTraceWriter;
+struct FStartRecordingCommandMessage;
+struct FRelayTraceDataWriter;
 }
 
 struct FChaosVDRecording;
 class FText;
+
+namespace Chaos::VD
+{
+class FRelayTraceWriter;
+}
 
 /* Option flags that controls what should be recorded when doing a full capture **/
 enum class EChaosVDFullCaptureFlags : int32
@@ -33,38 +43,36 @@ ENUM_CLASS_FLAGS(EChaosVDFullCaptureFlags)
 DECLARE_MULTICAST_DELEGATE(FChaosVDRecordingStateChangedDelegate)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDCaptureRequestDelegate, EChaosVDFullCaptureFlags)
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStartFailedDelegate, const FText&)
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FRelayTraceDataDelegate instead")
 DECLARE_DELEGATE_OneParam(FChaosVDRelayTraceDataDelegate, Chaos::VD::FRelayTraceWriter&)
-DECLARE_DELEGATE_RetVal(FChaosVDTraceDetails, FChaosVDExternalTraceStatusDelegate)
+UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FExternalRelayBufferQueueSizeDelegate instead")
 DECLARE_DELEGATE_RetVal(uint64, FChaosVDExternalRelayBufferQueueSizeDelegate)
+UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FTraceConnectionDetails instead")
+DECLARE_DELEGATE_RetVal(FChaosVDTraceDetails, FChaosVDExternalTraceStatusDelegate)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRuntime, Log, All)
 
-class FChaosVDRuntimeModule : public IModuleInterface
+class FChaosVDRuntimeModule : public UE::TraceBasedDebuggers::FRuntimeModule, public IModuleInterface
 {
 public:
 
+	UE_API FChaosVDRuntimeModule();
 	static UE_API FChaosVDRuntimeModule& Get();
-	
+
 	UE_API virtual void StartupModule() override;
 	UE_API virtual void ShutdownModule() override;
 
-	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
-	 * @param Args : Arguments array usually provided by the commandline. Used to determine if we want to record to file or a local trace server
-	 */
-	UE_API void StartRecording(TConstArrayView<FString> Args);
+	using FRuntimeModule::StartRecording;
 
 	/** Starts a CVD recording by starting a Trace session. It will stop any existing trace session
 	 * @param InRecordingStartCommand : Used to determine if we want to record to file or a local trace server among other settings
 	 */
-	UE_API void StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand);
-	
-	/* Stops an active recording */
-	UE_API void StopRecording();
-
-	/** Returns true if we are currently recording a Physics simulation */
-	bool IsRecording() const
+	void StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand)
 	{
-		return bIsRecording;
+		FRuntimeModule::StartRecording(InRecordingStartCommand);
 	}
 
 	/** Returns a unique ID used to be used to identify CVD (Chaos Visual Debugger) data */
@@ -130,20 +138,13 @@ public:
 		return PerformFullCaptureDelegate.Remove(InDelegateToRemove);
 	}
 
-	/** Returns the accumulated recording time in seconds since the recording started */
-	float GetAccumulatedRecordingTime() const
-	{
-		return AccumulatedRecordingTime;
-	}
-
-	/** Returns the accumulated current send buffer size used by the relay transport system - This should be used for logging or UI feedback only */
-	UE_API int64 GetBufferedDataBytesSize() const;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 	/** [Deprecated] Returns the full path of the active recording file*/
-	UE_DEPRECATED(5.7, "This method is no longer used. Use GetCurrentTraceSessionDetails")
+	UE_DEPRECATED(5.7, "This method is no longer used. Use GetCurrentTraceConnectionDetails")
 	UE_API FString GetLastRecordingFileNamePath() const;
 
-	/** Return the current connection details for the underlying trace session */
+	UE_DEPRECATED(5.8, "This method is no longer used. Use GetCurrentTraceConnectionDetails")
 	UE_API FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
 
 	UE_DEPRECATED(5.8, "This method is no longer used and will not be replaced")
@@ -152,130 +153,40 @@ public:
 		return EChaosVDRecordingMode::Invalid;
 	}
 
-	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
-	UE_API void GenerateRecordingFileName(FString& OutFileName);
-
-	/**
-	 * Registers an external handler that will be in charge of relaying the traced data to a remote CVD instance if the relay transport mode is selected
-	 * @param InExternalRelayExecutor Delegate that will be executed to relay data to a remote CVD instance, periodically
-	 */
-	UE_API void RegisterExternalRelayExecutor(const FChaosVDRelayTraceDataDelegate& InExternalRelayExecutor);
-
-	/**
-	 * Registers an external handler that will be in charge handling what happens when the Relay writer overflows
-	 * @param InExternalRelayOverflowHandler Delegate that will be executed when the Relay writer overflows
-	 */
-	UE_API void RegisterExternalRelayOverflowHandler(const FSimpleDelegate& InExternalRelayOverflowHandler);
-
-	/**
-	 * Unbinds the delegate to an external relay overflow handler
-	 */
-	UE_API void UnregisterExternalRelayOverflowHandler();
-
-	/**
-	 * Unbinds the delegate to an external relay executor
-	 */
-	UE_API void UnregisterCurrentExternalRelayExecutor();
-
-	/**
-	 * Registers an external handler that will be in charge of providing the trace status if the recording mode is set to Relay
-	 * @param InExternalTraceStatusCallback Delegate that will be executed to get the trace status, periodically
-	 */
-	UE_API void RegisterExternalTraceStatusProvider(const FChaosVDExternalTraceStatusDelegate& InExternalTraceStatusCallback);
-
-	/**
-	 * Unbinds the delegate to the current external trace status provider
-	 */
-	UE_API void UnregisterExternalTraceStatusProvider();
-
-	/**
-	 *  Registers an external handler that will provide information about any external send buffer the current relay transport implementation might be using, if any.
-	 *  This is used for UI metrics. To handle buffer overflows, use RegisterExternalRelayOverflowHandler 
-	 * @param InExternalRelayBufferSizeCallback 
-	 */
-	UE_API void RegisterExternalRelayBufferSizeProvider(const FChaosVDExternalRelayBufferQueueSizeDelegate& InExternalRelayBufferSizeCallback);
-
-	/**
-	 * Unbinds the delegate to the current external Relay buffer size provider
-	 */
-	UE_API void UnregisterExternalRelayBufferSizeProvider();
-
-	FSimpleMulticastDelegate& OnTraceConnectionDetailsUpdated()
+	UE_DEPRECATED(5.8, "Use the overload taking FChaosVDExternalTraceConnectionStatusDelegate instead")
+	void RegisterExternalTraceStatusProvider(const FChaosVDExternalTraceStatusDelegate& InExternalTraceStatusCallback)
 	{
-		return TraceConnectionDetailsUpdatedDelegate;
 	}
 
+	UE_DEPRECATED(5.8, "Use GetRelayTraceWriterInstance instead.")
 	Chaos::VD::FRelayTraceWriter* GetRelayWriterInstance() const
 	{
-		return RelayWriter.Get();
+		return nullptr;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 
-	void HandleRelayOverflow();
-
-	void RelayTraceData();
-
-	void SetupRelayDataPumpDelegates();
-	void ClearRelayDataPumpDelegates();
-
-	/** Stops the current Trace session */
-	UE_API void StopTrace();
+	virtual void OnRecordingStartedInternal() override;
+	virtual void OnRecordingStartFailedInternal(const FText& FailureReason) override;
+	virtual void OnRecordingStoppedInternal() override;
+	virtual void OnEnableRequiredTraceChannelsInternal() override;
 
 	/** Queues a full Capture of the simulation on the next frame */
-	UE_API bool RequestFullCapture(float DeltaTime);
-
-	/** Queues a full Capture of the simulation on the next frame */
-	UE_API bool RecordingTimerTick(float DeltaTime);
-	
-	void HandleTraceConnectionEstablished();
-
-	/** Used to handle stop requests to the active trace session that were not done by us
-	 * That is a possible scenario because Trace is shared by other In-Editor tools
-	 */
-	UE_API void HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-
-	UE_API bool WaitForTraceSessionDisconnect();
-
-	UE_API void EnableRequiredTraceChannels();
-	UE_API void SaveAndDisabledCurrentEnabledTraceChannels();
-	UE_API void RestoreTraceChannelsToPreRecordingState();
-
-	bool bIsRecording = false;
-	bool bRequestedStop = false;
-
-	float AccumulatedRecordingTime = 0.0f;
+	bool RequestFullCapture(float DeltaTime);
 
 	FTSTicker::FDelegateHandle FullCaptureRequesterHandle;
-	FTSTicker::FDelegateHandle RecordingTimerHandle;
-	FTSTicker::FDelegateHandle RelayExecutorTickerHandle;
-
-	FDelegateHandle OnConnectionDelegateHandle;
-	FDelegateHandle OnTraceStoppedDelegateHandle;
 
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStartedDelegate;
 	static UE_API FChaosVDRecordingStateChangedDelegate PostRecordingStartedDelegate;
 	static UE_API FChaosVDRecordingStateChangedDelegate RecordingStopDelegate;
 	static UE_API FChaosVDRecordingStartFailedDelegate RecordingStartFailedDelegate;
 	static UE_API FChaosVDCaptureRequestDelegate PerformFullCaptureDelegate;
-
-	std::atomic<int32> LastGeneratedID;
-
-	TMap<FString, bool> OriginalTraceChannelsState;
-
-	EChaosVDTransportMode CurrentTransportMode = EChaosVDTransportMode::Invalid;
-
-	TUniquePtr<Chaos::VD::FRelayTraceWriter> RelayWriter;
-	FChaosVDRelayTraceDataDelegate ExternalRelayExecutorDelegate;
-	FSimpleDelegate ExternalRelayOverflowHandlerDelegate;
-	FChaosVDExternalRelayBufferQueueSizeDelegate ExternalRelayBufferSizeProviderDelegate;
-
 	static UE_API FTransactionallySafeRWLock DelegatesRWLock;
 
-	FChaosVDExternalTraceStatusDelegate ExternalTraceStatusDelegate;
-
-	FSimpleMulticastDelegate TraceConnectionDetailsUpdatedDelegate;
+	std::atomic<int32> LastGeneratedID;
 };
-#endif
 
-#undef UE_API 
+#undef UE_API
+
+#endif // WITH_CHAOS_VISUAL_DEBUGGER

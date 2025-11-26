@@ -3,27 +3,17 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "ChaosVDTraceRelayTransport.generated.h"
+#include "Containers/UnrealString.h"
+#include "Misc/CoreMiscdefines.h"
 
 namespace Chaos::VD
 {
 
 /** Structure containing the details necessary to connect to a relay instance */
-USTRUCT()
-struct FRelayConnectionInfo
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FRelayConnectionInfo instead") FRelayConnectionInfo
 {
-	GENERATED_BODY()
-
-	/** Relay IP address */
-	UPROPERTY()
 	FString Address;
-
-	/** Relay port */
-	UPROPERTY()
 	uint16 Port = 0;
-
-	/** Encoded SSL certificate */
-	UPROPERTY()
 	TArray<uint8> CertificateAuthority;
 };
 }
@@ -31,7 +21,6 @@ struct FRelayConnectionInfo
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "Delegates/Delegate.h"
 
-struct FChaosVDRelayTraceDataMessage;
 struct FGuid;
 
 namespace Chaos::VD
@@ -39,7 +28,7 @@ namespace Chaos::VD
 class FRelayTraceWriter;
 
 /** Possible connection attempt results */
-enum EConnectionAttemptResult
+enum UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::EConnectionAttemptResult instead") EConnectionAttemptResult
 {
 	NotStarted,
 	InProgress,
@@ -47,10 +36,11 @@ enum EConnectionAttemptResult
 	Failed
 };
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /**
  * Interface for any CVD trace relay transport implementation
  */
-class ITraceDataRelayTransport
+class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::IDataRelayTransport instead") ITraceDataRelayTransport
 {
 public:
 	virtual ~ITraceDataRelayTransport() = default;
@@ -71,4 +61,5 @@ public:
 
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_CHAOS_VISUAL_DEBUGGER

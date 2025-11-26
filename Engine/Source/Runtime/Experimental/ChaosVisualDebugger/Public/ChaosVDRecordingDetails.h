@@ -1,107 +1,64 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "RemoteSessionsManager.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Containers/UnrealString.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #include "Misc/Guid.h"
+#include "TraceDataRelayTransport.h"
 #include "ChaosVDRecordingDetails.generated.h"
 
-UENUM()
-enum class EChaosVDRecordingMode : uint8
+namespace Chaos::VD
+{
+/** Debugger Guid used to identify the debugger type when sending command and update messages */
+static constexpr FGuid DebuggerGuid = FGuid(0x34CFFA28, 0x72434D08, 0xB07AD3FE, 0xE2D96272);
+}
+
+
+/** CVD specific message to send a start recording command with optional list of data channels to force to be enabled. */
+USTRUCT()
+struct FChaosVDStartRecordingCommandMessage : public UE::TraceBasedDebuggers::FStartRecordingCommandMessage
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FString> DataChannelsEnabledOverrideList;
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+enum class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::ERecordingMode instead.") EChaosVDRecordingMode : uint8
 {
 	Invalid,
 	Live,
 	File
 };
 
-/** Available transport modes for CVD Trace Data*/
-UENUM()
-enum class EChaosVDTransportMode : uint8
+enum class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::ETraceTransportMode instead.") EChaosVDTransportMode : uint8
 {
-	Invalid UMETA(Hidden),
+	Invalid,
 	/** The data will be traced directly to a file in the local file system */
-	FileSystem UMETA(Hidden),
+	FileSystem,
 	/** Data will be traced to the selected trace store server */
-	TraceServer UMETA(Hidden),
+	TraceServer,
 	/** Data will be traced directly to the editor, accessible via sockets */
 	Direct,
 	/** Data will be traced via the trace relay system using a custom transport, like normal UE Networking or a direct socket connection */
 	Relay
 };
 
-USTRUCT()
-struct FChaosVDStartRecordingCommandMessage
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FTraceConnectionDetails instead.") FChaosVDTraceDetails : public UE::TraceBasedDebuggers::FTraceConnectionDetails
 {
-	GENERATED_BODY()
-
-	UPROPERTY()
-	EChaosVDRecordingMode RecordingMode = EChaosVDRecordingMode::Invalid;
-
-	UPROPERTY()
-	EChaosVDTransportMode TransportMode = EChaosVDTransportMode::Invalid;
-	
-	UPROPERTY()
-	FString Target;
-
-	UPROPERTY()
-	TArray<FString> DataChannelsEnabledOverrideList;
-};
-
-/** Structure containing the info necessary to connect to a trace session and start receiving data */
-USTRUCT()
-struct FChaosVDTraceDetails
-{
-	GENERATED_BODY()
-
 	FChaosVDTraceDetails() = default;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FChaosVDTraceDetails(const FChaosVDTraceDetails& Other) = default;
-	FChaosVDTraceDetails(FChaosVDTraceDetails&& Other) noexcept = default;
-	FChaosVDTraceDetails& operator=(const FChaosVDTraceDetails& Other) = default;
-	FChaosVDTraceDetails& operator=(FChaosVDTraceDetails&& Other) noexcept = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	void MarkAsValid()
-	{
-		bIsValid = true;
-	}
-
-	bool IsValid() const
-	{
-		return bIsValid;
-	}
-
-	/** ID used to find the active trace session in the trace system */
-	UPROPERTY()
-	FGuid TraceGuid;
-
-	/** ID from the CVD remote session from which this connection details come from */
-	UPROPERTY()
-	FGuid SessionGuid;
-
-	/** Address of the trace server or editor in direct trace mode that will receive the trace data */
-	UPROPERTY()
-	FString TraceTarget;
-
-	/*** Port number used for the trace connection, if any*/
-	UPROPERTY()
-	uint16 Port = 0;
 
 	UE_DEPRECATED(5.7, "This property is no longer used and it will removed in the future")
 	bool bIsConnected = false;
 
 	UE_DEPRECATED(5.8, "Recording mode is no longer valid and will not be replaced")
 	EChaosVDRecordingMode Mode = EChaosVDRecordingMode::Invalid;
-
-	/** How the data is being transported to the editor (Trace Server, Custom Relay, Direct, etc.)*/
-	UPROPERTY()
-	EChaosVDTransportMode TransportMode = EChaosVDTransportMode::Invalid;
-
-	/** Encoded SSL certificate for the trace connection, if any */
-	UPROPERTY()
-	TArray<uint8> CertAuth;
-
-	UPROPERTY()
-	bool bIsValid = false;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

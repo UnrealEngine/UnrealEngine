@@ -1023,6 +1023,28 @@ namespace UnrealBuildTool
 			set => bEnableChaosVisualDebuggerSupport = value;
 		}
 		private bool? bEnableChaosVisualDebuggerSupport;
+
+		/// <summary>
+		/// Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+		/// </summary>
+		[XmlConfigFile(Name = "bCompileRewindDebuggerSupport")]
+		[CommandLine("-bCompileRewindDebuggerSupport")]
+		[RequiresUniqueBuildEnvironment]
+		public bool bCompileRewindDebuggerSupport
+		{
+			get
+			{
+				if (bEnableRewindDebuggerSupport.HasValue)
+				{
+					return bEnableRewindDebuggerSupport.Value;
+				}
+
+				// By default, if we didn't explicitly ask for RWD support, we should only enable it in non-shipping builds and only if trace is enabled
+				return Configuration != UnrealTargetConfiguration.Shipping && bEnableTrace;
+			}
+			set => bEnableRewindDebuggerSupport = value;
+		}
+		private bool? bEnableRewindDebuggerSupport;
 		
 		/// <summary>
 		/// Whether to compile in ssl support in the third party asio module

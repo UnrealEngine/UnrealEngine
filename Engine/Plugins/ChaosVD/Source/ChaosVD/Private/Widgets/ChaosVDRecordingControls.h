@@ -3,13 +3,14 @@
 #pragma once
 
 #include "StatusBarSubsystem.h"
-#include "Chaos/ChaosVDRemoteSessionsManager.h"
 #include "ChaosVDEngine.h"
+#include "RemoteSessionsManager.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
 #include "ChaosVDRecordingControls.generated.h"
 
+struct FChaosVDSessionData;
 class FMenuBuilder;
 
 namespace Chaos::VisualDebugger
@@ -72,17 +73,20 @@ protected:
 	bool CanSelectInCustomTarget(FGuid SessionGuid) const;
 
 	bool CanSelectMultiSessionTarget(FGuid SessionGuid) const;
-	bool CanSelectMultiSessionTarget(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef) const;
+	bool CanSelectMultiSessionTarget(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfoRef) const;
 
 	void ToggleAutoStartPlayback();
 	bool IsAutoStartPlaybackEnabled() const;
 	void ToggleSaveTracesToDisk();
-	bool IsSaveTracesToDiskEnabled();	
+	bool IsSaveTracesToDiskEnabled();
 
 	FSlateIcon GetIconForSession(FGuid SessionId);
 
-	TSharedPtr<FChaosVDSessionInfo> GetCurrentSessionInfo() const;
-	TSharedPtr<FChaosVDSessionInfo> GetSessionInfo(FGuid Id) const;
+	TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> GetCurrentSessionInfo() const;
+	TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> GetSessionInfo(FGuid Id) const;
+
+	FChaosVDSessionData* GetChaosDataForCurrentSession() const;
+
 	void HandleRemoteSessionsUpdated();
 
 	bool HasDataChannelsSupport() const;
@@ -91,15 +95,15 @@ protected:
 	
 	const FSlateBrush* GetRecordOrStopButton() const;
 	
-	void HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
-	void HandleRecordingStart(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
+	void HandleRecordingStop(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfo);
+	void HandleRecordingStart(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfo);
 
 	void ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback);
 
 	FReply ToggleRecordingState();
-	void ToggleMultiSessionSessionRecordingState(const TSharedRef<FChaosVDMultiSessionInfo>& InSessionInfoRef);
-	void ToggleSingleSessionRecordingState(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
-	void SetSessionRecordingState(bool bIsRecording, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
+	void ToggleMultiSessionSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FMultiSessionInfo>& InSessionInfoRef);
+	void ToggleSingleSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfoRef);
+	void SetSessionRecordingState(bool bIsRecording, const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfoRef);
 
 	bool IsRecordingToggleButtonEnabled() const;
 	EVisibility IsRecordingToggleButtonVisible() const;
@@ -118,7 +122,7 @@ protected:
 		FString SessionAddress;
 	};
 
-	FTraceStoreConnectionSettings GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef);
+	FTraceStoreConnectionSettings GetTraceStoreConnectionSettings(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfoRef);
 
 	FText GetCurrentSelectedSessionName() const;
 
@@ -142,7 +146,7 @@ protected:
 
 	EChaosVDLoadRecordedDataMode CurrentLoadingMode = EChaosVDLoadRecordedDataMode::SingleSource;
 
-	void CancelInFlightConnectionAttempt(FGuid SessionID);
+	void CancelInFlightConnectionAttempt(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& SessionInfo);
 
 	enum class ERecordingStartRequestState
 	{

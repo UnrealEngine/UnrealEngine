@@ -4,8 +4,6 @@
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
-#include "Chaos/PBDRigidClustering.h"
-
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Chaos/Framework/PhysicsSolverBase.h"
 #include "Chaos/ImplicitObject.h"
@@ -13,7 +11,9 @@
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDCollisionConstraints.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/PBDRigidClustering.h"
 #include "Chaos/PBDRigidsSOAs.h"
+#include "ChaosVDRuntimeModule.h"
 #include "ChaosVisualDebugger/ChaosVDDataWrapperUtils.h"
 #include "ChaosVisualDebugger/ChaosVDMemWriterReader.h"
 #include "ChaosVisualDebugger/ChaosVDSerializedNameTable.h"
@@ -27,13 +27,17 @@
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "DataWrappers/ChaosVDQueryDataWrappers.h"
 #include "DataWrappers/ChaosVDCameraDataWrapper.h"
+#include "Engine/Engine.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeRWLock.h"
 #include "Templates/UniquePtr.h"
+#include "TraceBasedDebuggerRuntime.h"
 #include "UObject/ObjectMacros.h"
-#include "Engine/Engine.h"
 
-static_assert(CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED, "Chaos Visual Debugger support requires Trace or Trace minimal support. Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport or allows CVD support without trace by defining CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE to 1");
+static_assert(TRACE_BASED_DEBUGGERS_WITHOUT_TRACE || UE_TRACE_MINIMAL_ENABLED || UE_TRACE_ENABLED,
+	"Chaos Visual Debugger support requires Trace or Trace minimal support."
+	" Please enable trace support with the Unreal Build Tool flag bEnableTrace, disable cvd support with bCompileChaosVisualDebuggerSupport"
+	" or allows CVD support without trace by defining TRACE_BASED_DEBUGGERS_WITHOUT_TRACE to 1");
 
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
 
@@ -1360,17 +1364,18 @@ bool FChaosVisualDebuggerTrace::IsTracing()
 void FChaosVisualDebuggerTrace::RegisterEventHandlers()
 {
 	{
+		using namespace UE::TraceBasedDebuggers;
 		UE::TWriteScopeLock WriteLock(SessionState.DeltaRecordingStatesLock);
 
 		
 		if (!SessionState.RecordingStartedDelegateHandle.IsValid())
 		{
-			SessionState.RecordingStartedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStart));
+			SessionState.RecordingStartedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStartedCallback(FRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStart));
 		}
 
 		if (!SessionState.RecordingStoppedDelegateHandle.IsValid())
 		{
-			SessionState.RecordingStoppedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStop));
+			SessionState.RecordingStoppedDelegateHandle = FChaosVDRuntimeModule::RegisterRecordingStopCallback(FRecordingStateChangedDelegate::FDelegate::CreateStatic(&FChaosVisualDebuggerTrace::HandleRecordingStop));
 		}
 
 		if (!SessionState.RecordingFullCaptureRequestedHandle.IsValid())

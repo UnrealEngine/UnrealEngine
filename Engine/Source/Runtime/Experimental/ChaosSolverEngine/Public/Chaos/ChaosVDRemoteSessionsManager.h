@@ -1,102 +1,58 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "ChaosVDRuntimeModule.h"
-#include "ChaosVDRecordingDetails.h"
 #include "Containers/Ticker.h"
 #include "IMessageContext.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
+#include "ChaosVDRecordingDetails.h"
+#include "RemoteSessionsManager.h"
 #include "ChaosVDRemoteSessionsManager.generated.h"
 
-class IMessageContext;
-struct FChaosVDSessionPong;
-class FMessageEndpoint;
-class IMessageBus;
+#define UE_API CHAOSSOLVERENGINE_API
 
-USTRUCT()
-struct FChaosVDSessionPing
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FSessionPing instead.") FChaosVDSessionPing : UE::TraceBasedDebuggers::FSessionPing
 {
-	GENERATED_BODY()
-	
-	UPROPERTY()
-	FGuid ControllerInstanceId;
 };
 
-USTRUCT()
-struct FChaosVDSessionPong
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FSessionPong instead.") FChaosVDSessionPong : UE::TraceBasedDebuggers::FSessionPong
 {
-	GENERATED_BODY()
-	
-	UPROPERTY()
-	FGuid InstanceId;
-	
-	UPROPERTY()
-	FGuid SessionId;
-
-	UPROPERTY()
-	FString SessionName;
-
-	UPROPERTY()
-	uint8 BuildTargetType = static_cast<uint8>(EBuildTargetType::Unknown);
 };
 
+/** Message specific to ChaosVD to send a stop recording command. */
 USTRUCT()
-struct FChaosVDStopRecordingCommandMessage
+struct FChaosVDStopRecordingCommandMessage : public UE::TraceBasedDebuggers::FStopRecordingCommandMessage
 {
 	GENERATED_BODY()
 };
 
-USTRUCT()
-struct FChaosVDRecordingStatusMessage
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FRecordingStatusMessage instead.") FChaosVDRecordingStatusMessage : UE::TraceBasedDebuggers::FRecordingStatusMessage
 {
-
-	GENERATED_BODY()
-
 	FChaosVDRecordingStatusMessage()
 	{
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FChaosVDRecordingStatusMessage(const FChaosVDRecordingStatusMessage& Other) = default;
 	FChaosVDRecordingStatusMessage(FChaosVDRecordingStatusMessage&& Other) noexcept = default;
 	FChaosVDRecordingStatusMessage& operator=(const FChaosVDRecordingStatusMessage& Other) = default;
 	FChaosVDRecordingStatusMessage& operator=(FChaosVDRecordingStatusMessage&& Other) noexcept = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UPROPERTY()
-	FGuid InstanceId = FGuid();
-	
-	UPROPERTY()
-	bool bIsRecording = false;
-
-	UPROPERTY()
-	float ElapsedTime = false;
-
-	UPROPERTY()
-	int64 BufferedDataBytesSize = 0;
 
 	UE_DEPRECATED(5.7, "Please get the trace details directly from the session info object")
 	FChaosVDTraceDetails TraceDetails;
 };
 
-USTRUCT()
-struct FChaosVDTraceConnectionDetailsMessage
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FTraceConnectionDetailsMessage instead.") FChaosVDTraceConnectionDetailsMessage : UE::TraceBasedDebuggers::FTraceConnectionDetailsMessage
 {
-	GENERATED_BODY()
-
-	FChaosVDTraceConnectionDetailsMessage()
-	{
-	}
-
-	UPROPERTY()
-	FGuid InstanceId = FGuid();
-
-	UPROPERTY()
 	FChaosVDTraceDetails TraceDetails;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 USTRUCT()
 struct FChaosVDRelayTraceDataMessage
@@ -161,6 +117,7 @@ USTRUCT()
 struct FChaosVDChannelStateChangeCommandMessage
 {
 	GENERATED_BODY()
+
 	UPROPERTY()
 	FChaosVDDataChannelState NewState;
 };
@@ -177,29 +134,55 @@ struct FChaosVDChannelStateChangeResponseMessage
 	FChaosVDDataChannelState NewState;
 };
 
+/**
+ * Structure specific to ChaosVD to store the states of the data channels.
+ * The struct is stored as the DebuggerSpecificData for the message type UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage.
+ */
 USTRUCT()
-struct FChaosVDFullSessionInfoRequestMessage
+struct FChaosVDFullSessionInfoResponseData
 {
 	GENERATED_BODY()
-};
-
-USTRUCT()
-struct FChaosVDFullSessionInfoResponseMessage
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FGuid InstanceId;
 
 	UPROPERTY()
 	TArray<FChaosVDDataChannelState> DataChannelsStates;
-
-	UPROPERTY()
-	bool bIsRecording = false;
 };
 
-UENUM()
-enum class EChaosVDRemoteSessionAttributes
+/**
+ * Structure specific to ChaosVD to store the states of the data channels in the session info struct.
+ * The struct is stored as a DebuggerSpecificSessionData inside UE::TraceBasedDebuggers::FSessionInfo
+ * and get be retrieved using GetDebuggerData<FChaosVDSessionData>().
+ */
+USTRUCT()
+struct FChaosVDSessionData
+{
+	GENERATED_BODY()
+
+	TMap<FString, FChaosVDDataChannelState> DataChannelsStatesByName;
+};
+
+/**
+ * Remote sessions handler to handle ChaosVD specific message types.
+ */
+struct FChaosVDRemoteSessionsHandler : UE::TraceBasedDebuggers::IRemoteSessionsHandler
+{
+	UE_API virtual void OnCreatingMessageEndpoint(const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpointBuilder&) override;
+	UE_API virtual void OnSubscribingMessageTypes(const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpoint&) override;
+	UE_API virtual void OnBuildingFullSessionInfoResponseMessage(UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage&) override;
+	UE_API virtual void OnHandlingFullSessionInfoResponseMessage(const UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage&, const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>&) override;
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FFullSessionInfoRequestMessage instead.") FChaosVDFullSessionInfoRequestMessage
+{
+};
+
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage instead.") FChaosVFFullSessionInfoResponseMessage : UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage
+{
+	TArray<FChaosVDDataChannelState> DataChannelsStates;
+};
+
+enum class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::ERemoteSessionAttributes instead.") EChaosVDRemoteSessionAttributes
 {
 	None = 0,
 	SupportsDataChannelChange = 1 << 0,
@@ -208,26 +191,19 @@ enum class EChaosVDRemoteSessionAttributes
 };
 ENUM_CLASS_FLAGS(EChaosVDRemoteSessionAttributes)
 
-UENUM()
-enum class EChaosVDRemoteSessionReadyState : uint8
+enum class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::ERemoteSessionReadyState instead.") EChaosVDRemoteSessionReadyState : uint8
 {
-	/** The session is ready to execute commands */
 	Ready,
-	/** We are executing a command in the session we expect to take a while without hearing anything from the target. */
 	Busy
 };
 
-
-/**
- * Session object that contains all the information needed to communicate with a remote instance, and the state of that instance
- */
-struct FChaosVDSessionInfo
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FSessionInfo instead.") FChaosVDSessionInfo
 {
 	explicit FChaosVDSessionInfo() : InstanceId(FGuid()),
 									SessionTypeAttributes(EChaosVDRemoteSessionAttributes::CanExpire | EChaosVDRemoteSessionAttributes::SupportsDataChannelChange)
 	{
 	}
-	
+
 	virtual ~FChaosVDSessionInfo() = default;
 
 protected:
@@ -257,13 +233,13 @@ public:
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const;
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
-	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetLastRequestedRecordingMode() const;
+	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetLastRequestedRecordingMode() const final;
 	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
-	CHAOSSOLVERENGINE_API virtual void SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode);
+	CHAOSSOLVERENGINE_API virtual void SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode) final;
 
 
 	UE_DEPRECATED(5.7, "This method will no longer be used and there is not a replacement planned.")
-	virtual bool IsConnected() const;
+	virtual bool IsConnected() const final;
 
 	EChaosVDRemoteSessionAttributes GetSessionTypeAttributes() const
 	{
@@ -281,15 +257,9 @@ protected:
 	uint64 ReceivedBytesPerSecond = 0;
 	
 	const EChaosVDRemoteSessionAttributes SessionTypeAttributes;
-
-	friend class FChaosVDRemoteSessionsManager;
 };
 
-/**
- * Session object that is able to control and provide information about multiple session objects.
- * Used to the UI can use the same API to control multiple session, than for single sessions.
- */
-struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
+struct UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FMultiSessionInfo instead.")  FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 {
 	explicit FChaosVDMultiSessionInfo() : FChaosVDSessionInfo(EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper)
 	{
@@ -323,26 +293,20 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRemoteSession, Log, VeryVerbose);
 
+UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FRecordingStateChangeDelegate()")
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStateChangeDelegate, TWeakPtr<FChaosVDSessionInfo> Session)
+
+UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FSessionLifetimeDelegate()")
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSessionDiscoverDelegate, FGuid SessionID)
 
 /** Object that is able to discover, issue and execute commands back and forth between CVD and client/server/editor instances */
-class FChaosVDRemoteSessionsManager
+class UE_DEPRECATED(5.8, "Use UE::TraceBasedDebuggers::FRemoteSessionsManager instead.") FChaosVDRemoteSessionsManager : public UE::TraceBasedDebuggers::FRemoteSessionsManager
 {
 public:
 	FChaosVDRemoteSessionsManager();
 
 	UE_DEPRECATED(5.7, "Use Initialize()")
 	CHAOSSOLVERENGINE_API void Initialize(const TSharedPtr<IMessageBus>& InMessageBus);
-	CHAOSSOLVERENGINE_API void Initialize();
-	CHAOSSOLVERENGINE_API void Shutdown();
-
-	CHAOSSOLVERENGINE_API void ReInitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
-
-	FSimpleMulticastDelegate& OnSessionsUpdated()
-	{
-		return SessionsUpdatedDelegate;
-	}
 
 	FChaosVDSessionDiscoverDelegate& OnSessionDiscovered()
 	{
@@ -354,36 +318,12 @@ public:
 		return SessionExpiredDelegate;
 	}
 
-	typedef TFunction<void(const UScriptStruct*)> FVisitorFunction;
-	
-	/**
-	 * Enumerate messages types allowed by this module.
-	 * @param InVisitor
-	 */
-	CHAOSSOLVERENGINE_API void EnumerateMessageTypes(const FVisitorFunction& InVisitor);
-
-	/**
-	 * Starts sending ping requests that potential targets (client, servers or other editors) can answer to and report themselves as available
-	 */
-	CHAOSSOLVERENGINE_API void StartSessionDiscovery();
-	
-	/**
-     * Stop sending ping requests to potential targets (client, servers or other editors).
-     */
-	CHAOSSOLVERENGINE_API void StopSessionDiscovery();
-
 	/**
 	 * Issues a command to the provided address that will start a CVD recording
 	 * @param InDestinationAddress Message bus address that will execute the command
 	 * @param RecordingStartCommandParams Desired parameters to be used to start the recording 
 	 */
 	CHAOSSOLVERENGINE_API void SendStartRecordingCommand(const FMessageAddress& InDestinationAddress, const FChaosVDStartRecordingCommandMessage& RecordingStartCommandParams);
-
-	/**
-	 * Issues a command to the provided address to stop a CVD recording 
-	 * 	@param InDestinationAddress Message bus address that will execute the command
-	 */
-	CHAOSSOLVERENGINE_API void SendStopRecordingCommand(const FMessageAddress& InDestinationAddress);
 
 	/**
 	 * Issues a command to the provided address to change the state of a data channel
@@ -447,7 +387,7 @@ public:
 	 */
 	FChaosVDRecordingStateChangeDelegate& OnSessionRecordingStarted()
 	{
-		return RecordingStartedDelegate;	
+		return RecordingStartedDelegate;
 	}
 
 	/**
@@ -457,148 +397,17 @@ public:
 	{
 		return RecordingStoppedDelegate;
 	}
-	
-	CHAOSSOLVERENGINE_API static const FString AllRemoteSessionsTargetName;
-	CHAOSSOLVERENGINE_API static const FString AllRemoteServersTargetName;
-	CHAOSSOLVERENGINE_API static const FString AllRemoteClientsTargetName;
-	CHAOSSOLVERENGINE_API static const FString AllSessionsTargetName;
-	CHAOSSOLVERENGINE_API static const FString CustomSessionsTargetName;
-	CHAOSSOLVERENGINE_API static const FString LocalEditorSessionName;
-	CHAOSSOLVERENGINE_API static const FName MessageBusEndPointName;
-	CHAOSSOLVERENGINE_API static const FGuid AllRemoteSessionsWrapperGUID;
-	CHAOSSOLVERENGINE_API static const FGuid AllRemoteServersWrapperGUID;
-	CHAOSSOLVERENGINE_API static const FGuid AllRemoteClientsWrapperGUID;
-	CHAOSSOLVERENGINE_API static const FGuid AllSessionsWrapperGUID;
-	CHAOSSOLVERENGINE_API static const FGuid CustomSessionsWrapperGUID;
-	CHAOSSOLVERENGINE_API static const FGuid InvalidSessionGUID;
-	CHAOSSOLVERENGINE_API static const FGuid LocalEditorSessionID;
-	CHAOSSOLVERENGINE_API static const FGuid LocalSessionID;
-
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FMessagingInitialized, TSharedPtr<IMessageBus> NewMessageBus, TSharedPtr<FMessageEndpoint> NewEndpoint);
-	FMessagingInitialized& OnMessagingInitialized()
-	{
-		return MessagingInitializedDelegate;
-	}
-
-	TWeakPtr<IMessageBus> GetMessageBusInstance()
-	{
-		return MessageBusPtr;
-	}
-	
-	TWeakPtr<FMessageEndpoint> GetMessageBusEndPoint()
-	{
-		return MessageEndpoint;
-	}
-
-	/**
-	 * Returns true if this instance has controller capabilities (is either an editor or CVD Standalone, which is also an editor)
-	 */
-	CHAOSSOLVERENGINE_API static constexpr bool IsController();
-
-	/**
-	 * Adds a message type to the list of supported message types for this session system.
-	 * @param ScriptStruct Message type info
-	 */
-	CHAOSSOLVERENGINE_API void RegisterExternalSupportedMessageType(const UScriptStruct* ScriptStruct);
 
 private:
-
-	void RegisterBuiltInMessageTypes();
-
-	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
-	void ShutdownMessagingSystem();
-
-	/**
-	 * Sends a request to obtain the full session information to the provided message bus address
-	 * @param InDestinationAddress 
-	 */
-	void SendFullSessionStateRequestCommand(const FMessageAddress& InDestinationAddress);
-
-	/**
-	 * Registers a session object that is able to control multiple session instances
-	 * @param InSessionInfoRef Multi Session object
-	 */
-	void RegisterSessionInMultiSessionWrapper(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef);
-	
-	/**
-	 * Deegisters a session object that is able to control multiple session instances
-	 * @param InSessionInfoRef Multi Session object
-	 */
-	void DeRegisterSessionInMultiSessionWrapper(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef);
-
-	/**
-	 * Creates a session object that is able to control multiple other session objects.
-	 * @param InstanceId Instance ID for this object
-	 * @param SessionName Session name that will be used in the UI
-	 * @return 
-	 */
-	TSharedPtr<FChaosVDSessionInfo> CreatedWrapperSessionInfo(FGuid InstanceId, const FString& SessionName);
-
-	/***
-	 * Creates the messagebus endpoint this session manager will use
-	 */
-	TSharedPtr<FMessageEndpoint> CreateEndPoint(const TSharedRef<IMessageBus>& InMessageBus);
-
-	bool Tick(float DeltaTime);
-
-	/**
-	 * Usually used by the controller. Broadcast to the network this controller exists.
-	 */
-	void SendPing();
-
-	/**
-	 * Broadcast to the network a small subset of this instance information, in to a received session ping.
-	 * @param InMessage Ping message that was received
-	 */
-	void SendPong(const FChaosVDSessionPing& InMessage);
-	
-	void HandleSessionPongMessage(const FChaosVDSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleSessionPingMessage(const FChaosVDSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleRecordingStatusUpdateMessage(const FChaosVDRecordingStatusMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleConnectionDetailsUpdateMessage(const FChaosVDTraceConnectionDetailsMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleRecordingStartCommandMessage(const FChaosVDStartRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleRecordingStopCommandMessage(const FChaosVDStopRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleChangeDataChannelStateCommandMessage(const FChaosVDChannelStateChangeCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleChangeDataChannelStateResponseMessage(const FChaosVDChannelStateChangeResponseMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleFullSessionStateRequestMessage(const FChaosVDFullSessionInfoRequestMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-	void HandleFullSessionStateResponseMessage(const FChaosVDFullSessionInfoResponseMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
-
-	enum class ERemoveSessionOptions : uint8
-	{
-		None = 0,
-		ForceRemoveAll = 1 << 0
-	};
-	FRIEND_ENUM_CLASS_FLAGS(ERemoveSessionOptions)
-
-	void RemoveExpiredSessions(ERemoveSessionOptions Options = ERemoveSessionOptions::None);
-
-	void ProcessPendingMessagesForSession(const FChaosVDSessionPong& InMessage, const TSharedRef<FChaosVDSessionInfo>& InSessionInfoPtr);
-
-	/** Holds the time at which the last ping was sent. */
-    FDateTime LastPingTime;
-
-    /** Holds a pointer to the message bus. */
-    TWeakPtr<IMessageBus> MessageBusPtr;
-
-    /** Holds the messaging endpoint. */
-    TSharedPtr<FMessageEndpoint> MessageEndpoint;
-
 	TMap<FGuid, TSharedPtr<FChaosVDSessionInfo>> ActiveSessionsByInstanceId;
-	TMap<FGuid, FChaosVDRecordingStatusMessage> PendingRecordingStatusMessages;
-	TMap<FGuid, FChaosVDTraceDetails> PendingRecordingConnectionDetailsMessages;
 
-	FSimpleMulticastDelegate SessionsUpdatedDelegate;
 	FChaosVDSessionDiscoverDelegate SessionDiscoveredDelegate;
 	FChaosVDSessionDiscoverDelegate SessionExpiredDelegate;
 
 	FChaosVDRecordingStateChangeDelegate RecordingStartedDelegate;
 	FChaosVDRecordingStateChangeDelegate RecordingStoppedDelegate;
-	
-	FTSTicker::FDelegateHandle TickHandle;
-
-	FMessagingInitialized MessagingInitializedDelegate;
-
-	TArray<const UScriptStruct*> SupportedMessageTypes;
-
-	bool bInitialized = false;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#undef UE_API

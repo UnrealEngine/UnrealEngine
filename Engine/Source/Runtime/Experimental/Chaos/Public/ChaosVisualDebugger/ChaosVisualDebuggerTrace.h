@@ -1,23 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Chaos/Core.h"
-#include "Chaos/ParticleHandleFwd.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Chaos/Serializable.h"
-#include "Containers/Set.h"
+#include "ChaosVDContextProvider.h"
+#include "HAL/ThreadSafeBool.h"
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "ChaosVDRuntimeModule.h"
+#endif
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 #include "Chaos/ChaosArchive.h"
-#include "ChaosVDContextProvider.h"
-#include "ChaosVDOptionalDataChannel.h"
+#include "Chaos/Core.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "Chaos/ParticleIterator.h"
-#include "HAL/ThreadSafeBool.h"
+#include "ChaosVDOptionalDataChannel.h"
+#include "Containers/Set.h"
 
 #ifndef CHAOS_VISUAL_DEBUGGER_ENABLED
 	#define CHAOS_VISUAL_DEBUGGER_ENABLED WITH_CHAOS_VISUAL_DEBUGGER
 #endif
 
-#ifndef CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE
-	#define CHAOS_VISUAL_DEBUGGER_WITHOUT_TRACE 0
+#ifndef TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
+	#define TRACE_BASED_DEBUGGERS_WITHOUT_TRACE 0
 #endif
 
 #include "Chaos/Framework/PhysicsSolverBase.h"
@@ -27,11 +35,12 @@
 
 #include "Chaos/ChaosDebugNameDefines.h"
 #include "ChaosVDMemWriterReader.h"
-#include "ChaosVDRuntimeModule.h"
 #include "Containers/StripedMap.h"
 #include "DataWrappers/ChaosVDImplicitObjectDataWrapper.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+
+enum class EChaosVDFullCaptureFlags;
 
 namespace Chaos
 {

@@ -2,18 +2,17 @@
 
 #include "Trace/ChaosVDTraceManager.h"
 
+#include "Chaos/ChaosVDEngineEditorBridge.h"
+#include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDSettingsManager.h"
-#include "Chaos/ChaosVDEngineEditorBridge.h"
-#include "Chaos/ChaosVDTraceRelayTransport.h"
-#include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/PlatformFileManager.h"
-#include "Modules/ModuleManager.h"
 #include "Misc/Paths.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
+#include "Modules/ModuleManager.h"
+#include "RemoteSessionsManager.h"
 #include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/ChaosVDTraceModule.h"
 #include "Trace/StoreClient.h"
@@ -107,8 +106,9 @@ namespace Chaos::VD
 
 		ElapsedTimeSinceLastUpdate = 0.0;
 
-		TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
-		TSharedPtr<FChaosVDSessionInfo> SessionInfo = RemoteSessionManager ? RemoteSessionManager->GetSessionInfo(DataStreamInstance->GetOwningRemoteSessionID()).Pin() : nullptr;
+		using namespace UE::TraceBasedDebuggers;
+		TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager();
+		TSharedPtr<FSessionInfo> SessionInfo = RemoteSessionManager ? RemoteSessionManager->GetSessionInfo(DataStreamInstance->GetOwningRemoteSessionID()).Pin() : nullptr;
 		if (!SessionInfo)
 		{
 			return false;
@@ -154,10 +154,11 @@ namespace Chaos::VD
 		StatsUpdater(this)
 	{
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+		using namespace UE::TraceBasedDebuggers;
+		TSharedPtr<IDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetTraceRelayTransportInstance();
 		if (ensure(RelayTransportInstance))
 		{
-			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, ITraceDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
+			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, IDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
 		}
 #endif
 	}
@@ -171,10 +172,11 @@ namespace Chaos::VD
 		StatsUpdater(this)
 	{
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+		using namespace UE::TraceBasedDebuggers;
+		TSharedPtr<IDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetTraceRelayTransportInstance();
 		if (ensure(RelayTransportInstance))
 		{
-			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, ITraceDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
+			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, IDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
 		}
 #endif
 	}
@@ -185,11 +187,12 @@ namespace Chaos::VD
 		FPlatformProcess::ReturnSynchEventToPool(WaitForDataEvent);
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+		using namespace UE::TraceBasedDebuggers;
+		TSharedPtr<IDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetTraceRelayTransportInstance();
 		if (RelayTransportInstance)
 		{
 			RelayTransportInstance->UnregisterRelayDataReceiverForSessionID(RemoteSessionID);
-		}	
+		}
 #endif
 	}
 
@@ -476,7 +479,7 @@ UE::Trace::FStoreClient::FTraceData FChaosVDTraceManager::GetTraceDataStreamFrom
 	FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
 	if (!StoreClient)
 	{
-		return UE::Trace::FStoreClient::FTraceData();
+		return FStoreClient::FTraceData();
 	}
 
 	return StoreClient->ReadTrace(SessionID);

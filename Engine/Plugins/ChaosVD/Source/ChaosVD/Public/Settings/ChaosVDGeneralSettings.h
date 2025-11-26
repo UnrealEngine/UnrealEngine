@@ -19,14 +19,22 @@ public:
 	/** Returns the configured transport mode for the provided target type
 	 * @param TargetType Build target type to evaluate
 	 */
-	CHAOSVD_API EChaosVDTransportMode GetTransportModeForTarget(EBuildTargetType TargetType) const;
+	CHAOSVD_API UE::TraceBasedDebuggers::ETraceTransportMode GetTransportModeForTargetType(EBuildTargetType TargetType) const;
 
 	/** Sets a specific transport mode for the provided target type
 	 * @param TargetType Build target type to evaluate
 	 * @param NewTransportMode New transport mode to use for the provided target
 	 */
+	CHAOSVD_API void SetTransportModeForTargetType(EBuildTargetType TargetType, UE::TraceBasedDebuggers::ETraceTransportMode NewTransportMode);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use GetTransportModeForTargetType")
+	CHAOSVD_API EChaosVDTransportMode GetTransportModeForTarget(EBuildTargetType TargetType) const;
+
+	UE_DEPRECATED(5.8, "Use SetTransportModeForTargetType")
 	CHAOSVD_API void SetTransportModeForTarget(EBuildTargetType TargetType, EChaosVDTransportMode NewTransportMode);
-	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** If true, CVD will only load frames that have solver data in them - Only takes effect before loading a file */
 	UPROPERTY(Config, EditAnywhere, Category = "Session Data Loading")
 	bool bTrimEmptyFrames = true;
@@ -71,9 +79,9 @@ public:
 private:
 	/** [DEBUG Setting] Default Data Transport for Game Servers - Used to change the transport mode for the trace data. This is not saved by design */
 	UPROPERTY(EditAnywhere, Category = Connection)
-	EChaosVDTransportMode GameServerDataTransportMode = EChaosVDTransportMode::Direct;
+	UE::TraceBasedDebuggers::ETraceTransportMode GameServerDataTransportMode = UE::TraceBasedDebuggers::ETraceTransportMode::Direct;
 
 	/** [DEBUG Setting] Default Data Transport for Game Clients - Used to change the transport mode for the trace data. This is not saved by design */
 	UPROPERTY(EditAnywhere, Category = Connection)
-	EChaosVDTransportMode GameClientDataTransportMode = EChaosVDTransportMode::Direct;
+	UE::TraceBasedDebuggers::ETraceTransportMode GameClientDataTransportMode = UE::TraceBasedDebuggers::ETraceTransportMode::Direct;
 };

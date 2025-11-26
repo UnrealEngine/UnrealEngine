@@ -3,9 +3,11 @@
 #include "SConnectionStatusBar.h"
 
 #include "Chaos/ChaosVDEngineEditorBridge.h"
+#include "ChaosVDRecordingDetails.h"
 #include "Components/HorizontalBox.h"
-#include "Widgets/SOverlay.h"
+#include "RemoteSessionsManager.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
@@ -93,16 +95,16 @@ FText SConnectionStatusBar::GetTitleText() const
 		return LOCTEXT("ConnectionReadyStatusText", "Ready");
 	case EState::ReceivingData:
 		{
-			FText BytesPerSecondText =  FText::AsMemory(CurrentReceivedDataBytesPerSecond, &SizeFormattingOptions,nullptr, IEC);
-			FText PendingBytesText =  FText::AsMemory(CurrentPendingBytes, &SizeFormattingOptions,nullptr, IEC);
-			FText TotalBytesText =  FText::AsMemory(CurrentTotalReceivedData, &SizeFormattingOptions,nullptr, IEC);
+			FText BytesPerSecondText = FText::AsMemory(CurrentReceivedDataBytesPerSecond, &SizeFormattingOptions, nullptr, IEC);
+			FText PendingBytesText = FText::AsMemory(CurrentPendingBytes, &SizeFormattingOptions, nullptr, IEC);
+			FText TotalBytesText = FText::AsMemory(CurrentTotalReceivedData, &SizeFormattingOptions, nullptr, IEC);
 			return FText::FormatOrdered(LOCTEXT("ConnectionDownloadedStatusText", "Receiving {0}/s | {1} Pending | Total {2}"), BytesPerSecondText, PendingBytesText, TotalBytesText);
 		}
 	case EState::WaitingForData:
 	default:
 		{
-			FText PendingBytesText =  FText::AsMemory(CurrentPendingBytes, &SizeFormattingOptions,nullptr, IEC);
-			FText TotalBytesText =  FText::AsMemory(CurrentTotalReceivedData, &SizeFormattingOptions,nullptr, IEC);
+			FText PendingBytesText = FText::AsMemory(CurrentPendingBytes, &SizeFormattingOptions, nullptr, IEC);
+			FText TotalBytesText = FText::AsMemory(CurrentTotalReceivedData, &SizeFormattingOptions, nullptr, IEC);
 			return FText::FormatOrdered(LOCTEXT("ConnectionWaitingStatusText", "Waiting for Data | {0} Pending | Total {1}"), PendingBytesText, TotalBytesText);
 		}
 	}
@@ -145,6 +147,8 @@ void SConnectionStatusBar::Tick(const FGeometry& AllottedGeometry, const double 
 
 void SConnectionStatusBar::UpdateConnectionStatus(double DeltaTime)
 {
+	using namespace UE::TraceBasedDebuggers;
+
 	ElapsedTimeSinceLastUpdate += DeltaTime;
 
 	constexpr double UpdateIntervalSeconds = 1.0;
@@ -155,7 +159,7 @@ void SConnectionStatusBar::UpdateConnectionStatus(double DeltaTime)
 
 	ElapsedTimeSinceLastUpdate = 0;
 
-	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+	TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager();
 	if (!RemoteSessionManager)
 	{
 		State = EState::Ready;
@@ -165,16 +169,16 @@ void SConnectionStatusBar::UpdateConnectionStatus(double DeltaTime)
 	bool bIsAnyRecording = false;
 	int64 PendingBytesNum = 0;
 	uint64 BytesReadSinceLastMeasurement = 0;
-	RemoteSessionManager->EnumerateActiveSessions([this, &BytesReadSinceLastMeasurement, &bIsAnyRecording, &PendingBytesNum](const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
+	RemoteSessionManager->EnumerateActiveSessions([this, &BytesReadSinceLastMeasurement, &bIsAnyRecording, &PendingBytesNum](const TSharedRef<FSessionInfo>& InSessionInfoRef)
 	{
-		if (!EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
+		if (!EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
 		{
-			if (InSessionInfoRef->IsRecording())
+			if (InSessionInfoRef->IsRecording(DebuggerGuid))
 			{
 				bIsAnyRecording = true;
 				PendingBytesNum += InSessionInfoRef->LastKnownRecordingState.BufferedDataBytesSize;
 				BytesReadSinceLastMeasurement += InSessionInfoRef->GetReceivedBytesPerSecond();
-			}			
+			}
 		}
 
 		return true;

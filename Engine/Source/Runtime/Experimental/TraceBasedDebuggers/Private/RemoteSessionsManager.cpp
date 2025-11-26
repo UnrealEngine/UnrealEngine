@@ -1,0 +1,622 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RemoteSessionsManager.h"
+
+#include "Containers/ArrayBuilder.h"
+#include "IMessageBus.h"
+#include "IMessagingModule.h"
+#include "MessageEndpoint.h"
+#include "MessageEndpointBuilder.h"
+#include "Misc/App.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RemoteSessionsManager)
+
+#ifndef TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
+#define TRACE_BASED_DEBUGGERS_WITHOUT_TRACE 0
+#endif
+
+DEFINE_LOG_CATEGORY(LogTraceBasedDebuggers)
+
+namespace UE::TraceBasedDebuggers
+{
+const FGuid FRemoteSessionsManager::AllRemoteSessionsWrapperGUID = FGuid::NewGuid();
+const FGuid FRemoteSessionsManager::AllRemoteServersWrapperGUID = FGuid::NewGuid();
+const FGuid FRemoteSessionsManager::AllRemoteClientsWrapperGUID = FGuid::NewGuid();
+const FGuid FRemoteSessionsManager::AllSessionsWrapperGUID = FGuid::NewGuid();
+const FGuid FRemoteSessionsManager::CustomSessionsWrapperGUID = FGuid::NewGuid();
+const FGuid FRemoteSessionsManager::InvalidSessionGUID = FGuid();
+
+const FString FRemoteSessionsManager::LocalEditorSessionName = TEXT("Local Editor");
+const FGuid FRemoteSessionsManager::LocalEditorSessionID = IsController() ? FApp::GetInstanceId() : InvalidSessionGUID;
+const FName FRemoteSessionsManager::MessageBusEndpointName = FName("TraceBasedDebuggerSessionManagerEndpoint");
+const FString FRemoteSessionsManager::AllRemoteSessionsTargetName = TEXT("All Remote");
+const FString FRemoteSessionsManager::AllRemoteServersTargetName = TEXT("All Remote Servers");
+const FString FRemoteSessionsManager::AllRemoteClientsTargetName = TEXT("All Remote Clients");
+const FString FRemoteSessionsManager::AllSessionsTargetName = TEXT("All Sessions");
+const FString FRemoteSessionsManager::CustomSessionsTargetName = TEXT("Custom Selection");
+
+const FTraceConnectionDetails& FSessionInfo::GetTraceConnectionDetails()
+{
+	return LastKnownConnectionDetails;
+}
+
+bool FSessionInfo::IsAnyDebuggerRecording() const
+{
+	return LastKnownRecordingState.bIsRecording;
+}
+
+bool FSessionInfo::IsRecording(const FGuid& DebuggerTypeId) const
+{
+	return LastKnownRecordingState.DebuggerId == DebuggerTypeId
+		&& LastKnownRecordingState.bIsRecording;
+}
+
+uint64 FSessionInfo::GetBufferedBytesNum() const
+{
+	return LastKnownRecordingState.BufferedDataBytesSize;
+}
+
+void FSessionInfo::SetReceivedBytesPerSecond(uint64 InNewBytesPerSecond)
+{
+	ReceivedBytesPerSecond = InNewBytesPerSecond;
+}
+
+uint64 FSessionInfo::GetReceivedBytesPerSecond() const
+{
+	return ReceivedBytesPerSecond;
+}
+
+bool FMultiSessionInfo::IsAnyDebuggerRecording() const
+{
+	bool bIsRecording = false;
+	EnumerateInnerSessions([&bIsRecording](const TSharedRef<FSessionInfo>& InSessionRef)
+	{
+		if (InSessionRef->IsAnyDebuggerRecording())
+		{
+			bIsRecording = true;
+			return false;
+		}
+		return true;
+	});
+
+	return bIsRecording;
+}
+
+bool FMultiSessionInfo::IsRecording(const FGuid& DebuggerTypeId) const
+{
+	bool bIsRecording = false;
+	EnumerateInnerSessions([&bIsRecording, DebuggerTypeId](const TSharedRef<FSessionInfo>& InSessionRef)
+	{
+		if (InSessionRef->IsRecording(DebuggerTypeId))
+		{
+			bIsRecording = true;
+			return false;
+		}
+		return true;
+	});
+
+	return bIsRecording;
+}
+
+uint64 FMultiSessionInfo::GetBufferedBytesNum() const
+{
+	uint64 BufferedBytesNum = 0;
+	EnumerateInnerSessions([&BufferedBytesNum](const TSharedRef<FSessionInfo>& InSessionRef)
+	{
+		BufferedBytesNum += InSessionRef->GetBufferedBytesNum();
+		return true;
+	});
+
+	return BufferedBytesNum;
+}
+
+void FRemoteSessionsManager::RegisterBuiltInMessageTypes()
+{
+	SupportedMessageTypes.Emplace(FSessionPong::StaticStruct());
+	SupportedMessageTypes.Emplace(FRecordingStatusMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FSessionPing::StaticStruct());
+	SupportedMessageTypes.Emplace(FFullSessionInfoRequestMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FFullSessionInfoResponseMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FTraceConnectionDetailsMessage::StaticStruct());
+}
+
+FRemoteSessionsManager::FRemoteSessionsManager()
+{
+	RegisterBuiltInMessageTypes();
+	Initialize();
+}
+
+FRemoteSessionsManager::~FRemoteSessionsManager()
+{
+	Shutdown();
+}
+
+TWeakPtr<FSessionInfo> FRemoteSessionsManager::GetSessionInfo(const FGuid Id)
+{
+	if (TSharedPtr<FSessionInfo>* FoundSessionPtrPtr = ActiveSessionsById.Find(Id))
+	{
+		return *FoundSessionPtrPtr;
+	}
+
+	return nullptr;
+}
+
+TWeakPtr<FSessionInfo> FRemoteSessionsManager::GetFirstAvailableSingleSessionInfo()
+{
+	for (const TPair<FGuid, TSharedPtr<FSessionInfo>>& SessionWithID : ActiveSessionsById)
+	{
+		if (SessionWithID.Value && !EnumHasAnyFlags(SessionWithID.Value->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+		{
+			return SessionWithID.Value;
+		}
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<FSessionInfo> FRemoteSessionsManager::CreatedWrapperSessionInfo(FGuid InstanceId, const FStringView SessionName)
+{
+	TSharedPtr<FMultiSessionInfo> NewSessionInfo = MakeShared<FMultiSessionInfo>();
+	NewSessionInfo->InstanceId = InstanceId;
+	NewSessionInfo->SessionName = SessionName;
+
+	return NewSessionInfo;
+}
+
+TSharedPtr<FMessageEndpoint> FRemoteSessionsManager::CreateEndPoint(const TSharedRef<IMessageBus>& InMessageBus)
+{
+	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(MessageBusEndpointName, InMessageBus)
+		.Handling<FSessionPing>(this, &FRemoteSessionsManager::HandleSessionPingMessage)
+		.Handling<FFullSessionInfoRequestMessage>(this, &FRemoteSessionsManager::HandleFullSessionStateRequestMessage);
+
+	if (IsController())
+	{
+		EndpointBuilder.Handling<FSessionPong>(this, &FRemoteSessionsManager::HandleSessionPongMessage)
+			.Handling<FRecordingStatusMessage>(this, &FRemoteSessionsManager::HandleRecordingStatusUpdateMessage)
+			.Handling<FFullSessionInfoResponseMessage>(this, &FRemoteSessionsManager::HandleFullSessionStateResponseMessage)
+			.Handling<FTraceConnectionDetailsMessage>(this, &FRemoteSessionsManager::HandleConnectionDetailsUpdateMessage);
+	}
+
+	for (const TSharedRef<IRemoteSessionsHandler>& Handler : Handlers)
+	{
+		Handler->OnCreatingMessageEndpoint(AsShared(), EndpointBuilder);
+	}
+
+	return EndpointBuilder.Build();
+}
+
+void FRemoteSessionsManager::ReInitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
+{
+	ShutdownMessagingSystem();
+	InitializeMessagingSystem(InMessageBus);
+}
+
+void FRemoteSessionsManager::RegisterExternalSupportedMessageType(const UScriptStruct* ScriptStruct)
+{
+	if (ensure(ScriptStruct))
+	{
+		SupportedMessageTypes.Emplace(ScriptStruct);
+	}
+}
+
+void FRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
+{
+	if (!InMessageBus)
+	{
+		return;
+	}
+
+	MessageBusPtr = InMessageBus;
+	MessageEndpoint = CreateEndPoint(InMessageBus.ToSharedRef());
+
+	if (!MessageEndpoint)
+	{
+		return;
+	}
+
+	// Subscribe built-in message types
+	if (IsController())
+	{
+		MessageEndpoint->Subscribe<FSessionPong>();
+		MessageEndpoint->Subscribe<FRecordingStatusMessage>();
+		MessageEndpoint->Subscribe<FFullSessionInfoResponseMessage>();
+		MessageEndpoint->Subscribe<FTraceConnectionDetailsMessage>();
+	}
+
+	MessageEndpoint->Subscribe<FSessionPing>();
+	MessageEndpoint->Subscribe<FFullSessionInfoRequestMessage>();
+
+	// Allow external owner to subscribe
+	for (const TSharedRef<IRemoteSessionsHandler>& Handler : Handlers)
+	{
+		Handler->OnSubscribingMessageTypes(AsShared(), *MessageEndpoint);
+	}
+
+	if (bInitialized)
+	{
+		MessageEndpoint->Enable();
+	}
+	else
+	{
+		MessageEndpoint->Disable();
+	}
+
+	// Notify that messaging initialization is done
+	MessagingInitializedDelegate.Broadcast(InMessageBus, MessageEndpoint);
+}
+
+void FRemoteSessionsManager::ShutdownMessagingSystem()
+{
+	if (MessageEndpoint)
+	{
+		// Unsubscribe from all message types (i.e. no delegate required)
+		MessageEndpoint->Unsubscribe();
+	}
+
+	MessageBusPtr.Reset();
+	MessageEndpoint = nullptr;
+}
+
+void FRemoteSessionsManager::Initialize()
+{
+#if !defined(WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING) || !WITH_TRACE_BASED_DEBUGGERS_EXTERNAL_MESSAGING
+	InitializeMessagingSystem(IMessagingModule::Get().GetDefaultBus());
+#endif
+
+	ActiveSessionsById.Add(AllRemoteSessionsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteSessionsWrapperGUID, AllRemoteSessionsTargetName));
+	ActiveSessionsById.Add(AllRemoteServersWrapperGUID, CreatedWrapperSessionInfo(AllRemoteServersWrapperGUID, AllRemoteServersTargetName));
+	ActiveSessionsById.Add(AllRemoteClientsWrapperGUID, CreatedWrapperSessionInfo(AllRemoteClientsWrapperGUID, AllRemoteClientsTargetName));
+	ActiveSessionsById.Add(AllSessionsWrapperGUID, CreatedWrapperSessionInfo(AllSessionsWrapperGUID, AllSessionsTargetName));
+	ActiveSessionsById.Add(CustomSessionsWrapperGUID, CreatedWrapperSessionInfo(CustomSessionsWrapperGUID, CustomSessionsTargetName));
+
+	if (MessageEndpoint)
+	{
+		MessageEndpoint->Enable();
+	}
+
+	bInitialized = true;
+}
+
+void FRemoteSessionsManager::Shutdown()
+{
+	bInitialized = false;
+	ShutdownMessagingSystem();
+
+	if (TickHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(TickHandle);
+		TickHandle.Reset();
+	}
+}
+
+void FRemoteSessionsManager::RegisterExternalHandler(TSharedRef<IRemoteSessionsHandler> Handler)
+{
+	Handlers.Emplace(Handler);
+	if (const TSharedPtr<IMessageBus> MessageBus = MessageBusPtr.Pin())
+	{
+		ReInitializeMessagingSystem(MessageBus);
+	}
+}
+
+void FRemoteSessionsManager::UnregisterExternalHandler(TSharedRef<IRemoteSessionsHandler> Handler)
+{
+	Handlers.Remove(Handler);
+	if (const TSharedPtr<IMessageBus> MessageBus = MessageBusPtr.Pin())
+	{
+		ReInitializeMessagingSystem(MessageBus);
+	}
+}
+
+void FRemoteSessionsManager::EnumerateMessageTypes(const FVisitorFunction& InVisitor)
+{
+	for (const UScriptStruct* MessageType : SupportedMessageTypes)
+	{
+		if (MessageType)
+		{
+			InVisitor(MessageType);
+		}
+	}
+}
+
+void FRemoteSessionsManager::StartSessionDiscovery()
+{
+	if (TickHandle.IsValid())
+	{
+		UE_LOG(LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery already started"), __func__);
+		return;
+	}
+
+	constexpr float TickInterval = 1.0f;
+	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRemoteSessionsManager::Tick), TickInterval);
+}
+
+void FRemoteSessionsManager::StopSessionDiscovery()
+{
+	if (TickHandle.IsValid())
+	{
+		RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
+		FTSTicker::RemoveTicker(TickHandle);
+		TickHandle.Reset();
+	}
+}
+
+void FRemoteSessionsManager::SendFullSessionStateRequestCommand(const FMessageAddress& InDestinationAddress)
+{
+	if (!MessageEndpoint)
+	{
+		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to send command | Invalid endpoint."), __FUNCTION__);
+		return;
+	}
+
+	MessageEndpoint->Send(
+	FMessageEndpoint::MakeMessage<FFullSessionInfoRequestMessage>(),
+	FFullSessionInfoRequestMessage::StaticStruct(),
+	EMessageFlags::Reliable,
+	nullptr,
+	TArrayBuilder<FMessageAddress>().Add(InDestinationAddress),
+	FTimespan::Zero(),
+	FDateTime::MaxValue());
+}
+
+bool FRemoteSessionsManager::Tick(float DeltaTime)
+{
+	if (IsController())
+	{
+		SendPing();
+		RemoveExpiredSessions();
+	}
+
+	return true;
+}
+
+void FRemoteSessionsManager::SendPing()
+{
+	if (ensure(MessageEndpoint))
+	{
+		if (FSessionPing* SessionPingData = FMessageEndpoint::MakeMessage<FSessionPing>())
+		{
+			SessionPingData->ControllerInstanceId = FApp::GetInstanceId();
+			MessageEndpoint->Publish(SessionPingData, EMessageScope::Network);
+		}
+	}
+}
+
+void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage)
+{
+	if (!ensure(MessageEndpoint))
+	{
+		return;
+	}
+
+	if (FSessionPong* PongMessage = FMessageEndpoint::MakeMessage<FSessionPong>())
+	{
+		PongMessage->InstanceId = FApp::GetInstanceId();
+		PongMessage->SessionId = FApp::GetSessionId();
+		PongMessage->BuildTargetType = static_cast<uint8>(FApp::GetBuildTargetType());
+
+		if (InMessage.ControllerInstanceId == PongMessage->InstanceId)
+		{
+			PongMessage->SessionName = LocalEditorSessionName;
+		}
+		else
+		{
+			FString AppSessionName = FApp::GetSessionName();
+			PongMessage->SessionName = AppSessionName == TEXT("None") || AppSessionName.IsEmpty()
+				? FString::Format(TEXT("{0} {1} {2}"),
+						{FApp::GetProjectName()
+						, FString(LexToString(FApp::GetBuildTargetType()))
+						, FString::FromInt(FPlatformProcess::GetCurrentProcessId())})
+				: AppSessionName;
+		}
+
+		MessageEndpoint->Publish(PongMessage, EMessageScope::Network);
+	}
+}
+
+void FRemoteSessionsManager::RegisterSessionInMultiSessionWrapper(const TSharedRef<FSessionInfo>& InSessionInfoRef)
+{
+	if (InSessionInfoRef->SessionName != LocalEditorSessionName)
+	{
+		StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteSessionsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+
+		if (InSessionInfoRef->BuildTargetType == EBuildTargetType::Server)
+		{
+			StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteServersWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+		}
+		else
+		{
+			StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteClientsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+		}
+	}
+
+	StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllSessionsWrapperGUID))->InnerSessionsByInstanceID.Emplace(InSessionInfoRef->InstanceId, InSessionInfoRef);
+}
+
+void FRemoteSessionsManager::DeRegisterSessionInMultiSessionWrapper(const TSharedRef<FSessionInfo>& InSessionInfoRef)
+{
+	StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteSessionsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+	StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllSessionsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+	StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteServersWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+	StaticCastSharedPtr<FMultiSessionInfo>(ActiveSessionsById.FindChecked(AllRemoteClientsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
+}
+
+void FRemoteSessionsManager::ProcessPendingMessagesForSession(const FSessionPong& InMessage, const TSharedRef<FSessionInfo>& InSessionInfoPtr)
+{
+	PendingRecordingStatusMessages.RemoveAndCopyValue(InMessage.InstanceId, InSessionInfoPtr->LastKnownRecordingState);
+	PendingRecordingConnectionDetailsMessages.RemoveAndCopyValue(InMessage.InstanceId, InSessionInfoPtr->LastKnownConnectionDetails);
+}
+
+void FRemoteSessionsManager::HandleSessionPongMessage(const FSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	TSharedPtr<FSessionInfo>& SessionInfoPtr = ActiveSessionsById.FindOrAdd(InMessage.InstanceId);
+
+	if (!SessionInfoPtr)
+	{
+		SessionInfoPtr = MakeShared<FSessionInfo>();
+		SessionInfoPtr->Address = InContext->GetSender();
+		SessionInfoPtr->InstanceId = InMessage.InstanceId;
+		SessionInfoPtr->SessionName = InMessage.SessionName;
+		SessionInfoPtr->BuildTargetType = static_cast<EBuildTargetType>(InMessage.BuildTargetType);
+
+		RegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
+
+		SessionDiscoveredDelegate.Broadcast(SessionInfoPtr);
+
+		// This is the first time we see this session, so we need to request the rest of its state so we can properly populate the UI
+		SendFullSessionStateRequestCommand(SessionInfoPtr->Address);
+	}
+
+	SessionInfoPtr->LastPingTime = FDateTime::UtcNow();
+
+	ProcessPendingMessagesForSession(InMessage, SessionInfoPtr.ToSharedRef());
+
+	SessionsUpdatedDelegate.Broadcast();
+}
+
+void FRemoteSessionsManager::HandleSessionPingMessage(const FSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	// If this instance is not running trace, don't answer to the ping as the debugger instance will not be able to do anything useful with it
+#if !TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
+	SendPong(InMessage);
+#endif
+}
+
+void FRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FRecordingStatusMessage& Message, const TSharedRef<IMessageContext>& InContext)
+{
+	if (TSharedPtr<FSessionInfo>* SessionInfoPtrPtr = ActiveSessionsById.Find(Message.InstanceId))
+	{
+		TSharedPtr<FSessionInfo>& SessionInfoPtr = *SessionInfoPtrPtr;
+		check(SessionInfoPtr);
+
+		const FGuid& LastKnownDebuggerTypeId = SessionInfoPtr->LastKnownRecordingState.DebuggerId;
+		const bool bLastKnownDebuggerIsRecording = SessionInfoPtr->LastKnownRecordingState.bIsRecording;
+		if (LastKnownDebuggerTypeId.IsValid()
+			&& LastKnownDebuggerTypeId != Message.DebuggerId
+			&& bLastKnownDebuggerIsRecording)
+		{
+			ensureMsgf(false, TEXT("A trace-based debugger changed is recording status while another debugger is already recording."
+				" This is not supported and indicates a problem on the runtime modules side."));
+			return;
+		}
+
+		if (bLastKnownDebuggerIsRecording != Message.bIsRecording)
+		{
+			if (Message.bIsRecording)
+			{
+				RecordingStartedDelegate.Broadcast(SessionInfoPtr);
+			}
+			else
+			{
+				RecordingStoppedDelegate.Broadcast(SessionInfoPtr);
+			}
+		}
+
+		SessionInfoPtr->LastKnownRecordingState = Message;
+	}
+	else
+	{
+		PendingRecordingStatusMessages.FindOrAdd(Message.InstanceId) = Message;
+	}
+}
+
+void FRemoteSessionsManager::HandleConnectionDetailsUpdateMessage(const FTraceConnectionDetailsMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	if (TSharedPtr<FSessionInfo>* SessionInfoPtrPtr = ActiveSessionsById.Find(InMessage.InstanceId))
+	{
+		const TSharedPtr<FSessionInfo>& SessionInfoPtr = *SessionInfoPtrPtr;
+		check(SessionInfoPtr);
+
+		SessionInfoPtr->LastKnownConnectionDetails = InMessage.TraceDetails;
+	}
+	else
+	{
+		PendingRecordingConnectionDetailsMessages.FindOrAdd(InMessage.InstanceId) = InMessage.TraceDetails;
+	}
+}
+
+void FRemoteSessionsManager::HandleFullSessionStateRequestMessage(const FFullSessionInfoRequestMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	if (!ensure(MessageEndpoint))
+	{
+		return;
+	}
+
+	if (FFullSessionInfoResponseMessage* FullSessionStateResponse = FMessageEndpoint::MakeMessage<FFullSessionInfoResponseMessage>())
+	{
+		FullSessionStateResponse->InstanceId = FApp::GetInstanceId();
+
+		// Allow external handlers to append information
+		for (const TSharedRef<IRemoteSessionsHandler>& Handler : Handlers)
+		{
+			Handler->OnBuildingFullSessionInfoResponseMessage(*FullSessionStateResponse);
+		}
+
+		MessageEndpoint->Send(
+			FullSessionStateResponse,
+			FFullSessionInfoResponseMessage::StaticStruct(),
+			EMessageFlags::Reliable,
+			nullptr,
+			TArrayBuilder<FMessageAddress>().Add(InContext->GetSender()),
+			FTimespan::Zero(),
+			FDateTime::MaxValue());
+	}
+}
+
+void FRemoteSessionsManager::HandleFullSessionStateResponseMessage(const FFullSessionInfoResponseMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	if (const TSharedPtr<FSessionInfo>* SessionInfoPtr = ActiveSessionsById.Find(InMessage.InstanceId))
+	{
+		if (const TSharedPtr<FSessionInfo>& SessionInfo = *SessionInfoPtr)
+		{
+			SessionInfo->LastKnownRecordingState.bIsRecording = InMessage.bIsRecording;
+			SessionInfo->LastKnownRecordingState.DebuggerId = InMessage.DebuggerId;
+
+			// Allow external handlers to process the message
+			for (const TSharedRef<IRemoteSessionsHandler>& Handler : Handlers)
+			{
+				Handler->OnHandlingFullSessionInfoResponseMessage(InMessage, SessionInfo);
+			}
+		}
+	}
+}
+
+void FRemoteSessionsManager::RemoveExpiredSessions(const ERemoveSessionOptions Options)
+{
+	bool bAnySessionRemoved = false;
+	const FDateTime CurrentTime = FDateTime::UtcNow();
+	for (TMap<FGuid, TSharedPtr<FSessionInfo>>::TIterator RemoveIterator = ActiveSessionsById.CreateIterator(); RemoveIterator; ++RemoveIterator)
+	{
+		TSharedPtr<FSessionInfo>& SessionInfoPtr = RemoveIterator.Value();
+		if (!SessionInfoPtr)
+		{
+			RemoveIterator.RemoveCurrent();
+			bAnySessionRemoved = true;
+			continue;
+		}
+
+		if (!EnumHasAnyFlags(SessionInfoPtr->GetSessionTypeAttributes(), ERemoteSessionAttributes::CanExpire))
+		{
+			continue;
+		}
+
+		const FTimespan ElapsedTime = CurrentTime - SessionInfoPtr->LastPingTime;
+
+		// A session goes into busy state if we are attempting to issue a command that might stall the target, currently that only happens on recording start commands of complex maps
+		// In these cases, we need to allow more time between pings. If a recording command failed, it is expected the state to be changed to Ready again
+		const float MaxAllowedTimeBetweenPings = SessionInfoPtr->ReadyState == ERemoteSessionReadyState::Busy || SessionInfoPtr->IsAnyDebuggerRecording() ? 60.0f : 3.0f;
+		if (EnumHasAnyFlags(Options, ERemoveSessionOptions::ForceRemoveAll) || ElapsedTime > FTimespan::FromSeconds(MaxAllowedTimeBetweenPings))
+		{
+			SessionExpiredDelegate.Broadcast(SessionInfoPtr);
+
+			DeRegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
+			RemoveIterator.RemoveCurrent();
+			bAnySessionRemoved = true;
+		}
+	}
+
+	if (bAnySessionRemoved)
+	{
+		SessionsUpdatedDelegate.Broadcast();
+	}
+}
+} // namespace UE::TraceBasedDebuggers

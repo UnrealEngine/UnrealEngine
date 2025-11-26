@@ -1681,6 +1681,48 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns true if any trace-based debugger is supported by the provided target
+		/// </summary>
+		protected bool AreTraceBasedDebuggersSupported(ReadOnlyTargetRules target)
+		{
+			return IsRewindDebuggerSupported(target) || IsChaosVisualDebuggerSupported(target);
+		}
+
+		/// <summary>
+		/// Setup this module for trace-based debuggers
+		/// </summary>
+		public void SetupModuleTraceBasedDebuggersSupport(ReadOnlyTargetRules target)
+		{
+			SetupModuleRewindDebuggerSupport(target);
+			SetupModuleChaosVisualDebuggerSupport(target);
+
+			if (AreTraceBasedDebuggersSupported(target))
+			{
+				PublicDefinitions.Add("WITH_TRACE_BASED_DEBUGGERS=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_TRACE_BASED_DEBUGGERS=0");
+			}
+		}
+
+		/// <summary>
+		/// Returns true if the RewindDebugger is supported by the provided target
+		/// </summary>
+		protected bool IsRewindDebuggerSupported(ReadOnlyTargetRules target)
+		{
+			return target.bCompileRewindDebuggerSupport;
+		}
+
+		/// <summary>
+		/// Setup this module for Rewind Debugger support (Required for recording debug data that will be visualized in the Rewind Debugger tool)
+		/// </summary>
+		public void SetupModuleRewindDebuggerSupport(ReadOnlyTargetRules target)
+		{
+			//TODO:
+		}
+
+		/// <summary>
 		/// Setup this module for Iris support (based on the settings in UEBuildConfiguration)
 		/// </summary>
 		public void SetupIrisSupport(ReadOnlyTargetRules target, bool bAddAsPublicDependency = false)
