@@ -181,7 +181,7 @@ namespace BlackmagicMediaPlayerHelpers
 
 			if (!InFrameInfo.bHasInputSource && InFrameInfo.AudioBuffer == nullptr)
 			{
-				const double CurrentTime = FApp::GetCurrentTime();
+				const double CurrentTime = FPlatformTime::Seconds();
 				const double TimeAllowedToConnect = 2.0;
 				if (LastHasFrameTime < 0.1)
 				{
