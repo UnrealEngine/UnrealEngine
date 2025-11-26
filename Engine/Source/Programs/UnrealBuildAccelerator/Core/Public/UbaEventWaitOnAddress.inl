@@ -4,7 +4,7 @@
 
 #if PLATFORM_WINDOWS
 
-#include <Windows.h>
+#include "UbaPlatform.h"
 
 namespace uba
 {

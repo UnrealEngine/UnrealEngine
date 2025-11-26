@@ -102,7 +102,6 @@ namespace uba
 		logger.Info(TC("   -cachecommand=<cmd>     Send command to cache server. Will output result in log"));
 		logger.Info(TC("   -writecachesummary      Write cache summary file about connected cache server"));
 		logger.Info(TC("   -decompress=<file>      Decompress a compressed file in-place"));
-		logger.Info(TC("   -speedtest              Run a network speedtest"));
 		logger.Info(TC(""));
 		logger.Info(TC("  CoordinatorOptions (if coordinator set):"));
 		logger.Info(TC("   -uri=<address>          Uri to coordinator"));
@@ -111,7 +110,8 @@ namespace uba
 		logger.Info(TC("   -maxcores=<number>      Max number of cores that will be asked for from coordinator"));
 		logger.Info(TC(""));
 		logger.Info(TC("  If <executable> is a .yaml-file UbaCli creates a scheduler to execute commands from the yaml file instead"));
-		
+		logger.Info(TC("  If <executable> is \"speedtest\" then a network speed test will be performed"));
+
 		logger.Info(TC(""));
 		return false;
 	}
@@ -185,7 +185,6 @@ namespace uba
 		bool useHackVfs = false;
 		bool useScheduler = false;
 		bool decompressInPlace = false;
-		bool speedTest = false;
 		TString checkFileTable;
 		TString cacheFilterString;
 		TString cacheCommand;
@@ -466,10 +465,6 @@ namespace uba
 				else if (name.Equals(TCV("-storeraw")))
 				{
 					storeCompressed = false;
-				}
-				else if (name.Equals(TCV("-speedtest")))
-				{
-					speedTest = true;
 				}
 				else if (name.Equals(TCV("-dir")))
 				{
@@ -959,13 +954,6 @@ namespace uba
 			return true;
 		}
 
-		if (speedTest)
-		{
-			if (commandType == CommandType_NotSet)
-				commandType = CommandType_Agent;
-			application = TC("speedtest");
-		}
-
 		if (exit)
 			return true;
 
@@ -984,7 +972,7 @@ namespace uba
 			if (application.empty())
 				return PrintHelp(TC("No executable provided"));
 
-			if (!IsAbsolutePath(application.c_str()) && !speedTest)
+			if (!IsAbsolutePath(application.c_str()) && !StringView(application).Equals(TCV("speedTest")))
 			{
 				StringBuffer<> fullApplicationName;
 				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, {}))

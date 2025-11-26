@@ -76,6 +76,7 @@ namespace uba
 		u64 GetTotalRecvBytes() { return m_recvBytes; }
 
 		NetworkBackend* GetFirstConnectionBackend();
+		void TraverseConnections(const Function<void(NetworkBackend&, void*)>& func);
 
 	private:
 		struct Connection;

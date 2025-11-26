@@ -229,6 +229,11 @@ namespace uba
 		return m_maxProcessCount;
 	}
 
+	u32 SessionClient::GetDesiredConnectionCount()
+	{
+		return m_desiredConnectionCount;
+	}
+
 	bool SessionClient::Exists(const StringView& path, u32& outAttributes)
 	{
 		u32 tableOffset = 0;
@@ -1766,14 +1771,18 @@ namespace uba
 		msg.Send();
 	}
 
-	void SessionClient::SendLogEntry(StringView text, LogEntryType type)
+	void SessionClient::SendLogEntry(StringView text, LogEntryType type, bool ack)
 	{
 		StackBinaryWriter<1024> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_LogEntry, writer);
 		writer.WriteByte(type);
 		writer.WriteString(text);
+
 		StackBinaryReader<16> reader;
-		msg.Send(reader);
+		if (ack)
+			msg.Send(reader);
+		else
+			msg.Send();
 	}
 
 	bool SessionClient::SendRootsHandle(RootsHandle rootsHandle)
@@ -2040,7 +2049,7 @@ namespace uba
 				{
 					if (startInfo.applicationStr == TC("speedtest"))
 					{
-						RunSpeedTest();
+						RunSpeedTest(startInfo.argumentsStr);
 						SendReturnProcess(startInfo.processId, TC("speedtest"));
 						continue;
 					}
@@ -2354,9 +2363,59 @@ namespace uba
 		return true;
 	}
 
-	void SessionClient::RunSpeedTest()
+	void SessionClient::RunSpeedTest(StringView args)
 	{
-		u64 dataSize = 300ull * 1024 * 1024;
+		struct Logger2 : Logger
+		{
+			SessionClient& sc;
+			Logger2(SessionClient& c) : sc(c) {}
+			virtual void BeginScope() override {}
+			virtual void EndScope() override {}
+			virtual void Log(LogEntryType type, const tchar* str, u32 strLen)
+			{
+				//sc.m_logger.Log(type, str, strLen);
+				sc.SendLogEntry(StringView(str, strLen));
+			}
+		} logger(*this);
+
+
+		u64 connectionCount = 1;
+		ParseArguments(args.data, args.count, [&](const tchar* arg, u32 argLen)
+			{
+				StringView v(arg, argLen);
+				if (v.StartsWith(TCV("-c=")))
+					Parse(connectionCount, arg+3, argLen-3);
+			});
+
+		logger.Info(TC("Starting speed test.. Waiting for %llu connections"), connectionCount);
+
+		m_desiredConnectionCount = u32(connectionCount);
+		while (m_client.IsConnected() && m_client.GetConnectionCount() != connectionCount)
+			Sleep(1);
+
+		struct Connection
+		{
+			Atomic<u64> send = 0;
+			Atomic<u64> recv = 0;
+
+			u64 oldSend = 0;
+			u64 oldRecv = 0;
+
+			u64 sendDelta = 0;
+			u64 recvDelta = 0;
+		};
+
+		UnorderedMap<void*, Connection> connections;
+
+		m_client.TraverseConnections([&](NetworkBackend& backend, void* conn)
+			{
+				Connection& c = connections[conn];
+				backend.SetDataSentCallback(conn, &c, [](void* context, u32 bytes) { ((Connection*)context)->send += bytes; });
+				backend.SetDataReceivedCallback(conn, &c, [](void* context, u32 bytes) { ((Connection*)context)->recv += bytes; });
+			});
+
+
+		u64 dataSize = 1024ull * 1024 * 1024;
 		u8* dest = new u8[dataSize];
 
 		u64 messageCount = dataSize / (SendMaxSize - 10);
@@ -2365,32 +2424,105 @@ namespace uba
 		{
 			Entry(NetworkClient& c, BinaryWriter& w, u8* d) : msg(c, ServiceId, SessionMessageType_SpeedTest, w), ev(EventResetType_Manual), reader(d) {}
 			NetworkMessage msg;
-			Event ev;
+			EventSlim ev;
 			BinaryReader reader;
 		};
 
-		for (u32 j=0; j!=10; ++j)
-		{
-			StringBuffer<> note;
-			note.Appendf(TC("Receiving 300mb (%i)"), j);
-			SendLogEntry(note);
-
-			List<Entry> entries;
-
-			u64 start = GetTime();
-			for (u64 i=0; i!=messageCount;++i)
+		Event logLoop(EventResetType_Manual);
+		Thread logThread([&]()
 			{
-				StackBinaryWriter<16> writer;
-				auto& entry = entries.emplace_back(m_client, writer, dest + (SendMaxSize - 10) * i);
-				writer.WriteByte(0);
-				entry.msg.SendAsync(entry.reader, [](bool err, void* userData) { ((Event*)userData)->Set(); }, &entry.ev);
-			}
-			for (auto& entry : entries)
-				entry.ev.IsSet();
+				u64 startTime = GetTime();
+				u64 lastTime = GetTime();
+				while (!logLoop.IsSet(1000))
+				{
+					u64 time = GetTime();
+					if (TimeToMs(time - startTime) > 10 * 1000)
+						break;
 
-			note.Clear().Appendf(TC(".. took (%s)"), TimeToText(GetTime() - start).str);
-			SendLogEntry(note);
+					u64 deltaTime = time - lastTime;
+					lastTime = time;
+					u32 index = 0;
+					u64 totalRecv = 0;
+
+					for (auto& kv : connections)
+					{
+						auto& c = kv.second;
+						u64 send = c.send;
+						u64 recv = c.recv;
+						c.sendDelta = send - c.oldSend;
+						c.recvDelta = recv - c.oldRecv;
+						c.oldSend = send;
+						c.oldRecv = recv;
+					}
+
+					StringBuffer<2048> str;
+					for (auto& kv : connections)
+					{
+						auto& c = kv.second;
+
+						float bps = float(c.recvDelta * 8) / TimeToS(deltaTime);
+
+						str.Appendf(TC("\r\n [%3i] %s %sit/sec"), index++, BytesToText(c.recvDelta).str, BytesToText(u32(bps)).str);
+						totalRecv += c.recvDelta;
+					}
+
+					if (connections.size() > 1)
+					{
+						float bps = float(totalRecv * 8) / TimeToS(deltaTime);
+						str.Appendf(TC("\r\n [SUM] %s %sit/sec"), BytesToText(totalRecv).str, BytesToText(u32(bps)).str);
+					}
+					logger.Log(LogEntryType_Info, str.data, str.count);
+				}
+				return 0;
+			}, TC("UbaSpdTst"));
+
+		struct EntryData { u8 data[sizeof(Entry)]; };
+
+		Vector<EntryData> entries;
+		entries.resize(messageCount);
+		u64 entryCounter = 0;
+		while (!logThread.Wait(0))
+		{
+			u64 entryIndex = entryCounter % messageCount;
+			StackBinaryWriter<16> writer;
+			auto& entry = *new (entries[entryIndex].data) Entry(m_client, writer, dest + (SendMaxSize - 10) * entryIndex);
+			writer.WriteByte(0);
+			if (!entry.msg.SendAsync(entry.reader, [](bool err, void* userData) { ((EventSlim*)userData)->Set(); }, & entry.ev))
+				break;
+
+			++entryCounter;
+			if (entryCounter >= messageCount)
+			{
+				u64 prevEntryIndex = entryCounter % messageCount;
+				u8* data = entries[prevEntryIndex].data;
+				auto& prevEntry = *(Entry*)data;
+				prevEntry.ev.IsSet();
+				// prevEntry.msg.ProcessAsyncResults(prevEntry.reader); // Not really needed, just decrypts
+				prevEntry.~Entry();
+				*(u64*)data = ~0ull;
+			}
 		}
+
+		logLoop.Set();
+		logThread.Wait();
+
+		for (u64 i=0, e=Min(entryCounter, messageCount); i!=e; ++i)
+		{
+			u8* data = entries[i].data;
+			if (*(u64*)data == ~0ull)
+				continue;
+			auto& entry = *(Entry*)data;
+			entry.ev.IsSet();
+			entry.~Entry();
+		}
+
+		logger.Info(TC("Speed test done"));
+
+		m_client.TraverseConnections([&](NetworkBackend& backend, void* conn)
+			{
+				backend.SetDataSentCallback(conn, nullptr, nullptr);
+				backend.SetDataReceivedCallback(conn, nullptr, nullptr);
+			});
 	}
 
 	bool SessionClient::AllocFailed(Process& process, const tchar* allocType, u32 error)

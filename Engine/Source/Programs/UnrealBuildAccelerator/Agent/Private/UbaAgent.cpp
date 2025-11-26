@@ -1492,11 +1492,19 @@ namespace uba
 						sessionClient->SetMaxIdleTime(maxIdleSeconds);
 					}
 				}
-				// This is an estimation based on tcp limitations (ack and sliding windows).
-				// For every 15ms latency on "best ping") we increase targetConnectionCount up to maxConnectionCount
-				if (!storageClient->IsUsingProxy())
-					if (u64 bestPing = sessionClient->GetBestPing())
-						targetConnectionCount = Max(minConnectionCount, Min(u32(TimeToMs(bestPing) / 15), maxConnectionCount));
+
+				if (u32 desiredConnectionCount = sessionClient->GetDesiredConnectionCount())
+				{
+					targetConnectionCount = desiredConnectionCount;
+				}
+				else
+				{
+					// This is an estimation based on tcp limitations (ack and sliding windows).
+					// For every 15ms latency on "best ping") we increase targetConnectionCount up to maxConnectionCount
+					if (!storageClient->IsUsingProxy())
+						if (u64 bestPing = sessionClient->GetBestPing())
+							targetConnectionCount = Max(minConnectionCount, Min(u32(TimeToMs(bestPing) / 15), maxConnectionCount));
+				}
 
 				if (!isTerminating)
 				{

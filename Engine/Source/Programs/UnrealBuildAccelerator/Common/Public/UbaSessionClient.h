@@ -50,6 +50,7 @@ namespace uba
 
 		u64 GetBestPing();
 		u32 GetMaxProcessCount();
+		u32 GetDesiredConnectionCount();
 
 		bool Exists(const StringView& path, u32& outAttributes);
 
@@ -104,14 +105,14 @@ namespace uba
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
 		void SendPing(u64 memAvail, u64 memTotal);
 		void SendNotification(StringView text);
-		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info);
+		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFileToServer(ProcessImpl& pi);
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 		bool ParseDirectoryTable();
 		bool EntryExists(const StringView& path, u32& outTableOffset);
-		void RunSpeedTest();
+		void RunSpeedTest(StringView args);
 
 		void ThreadCreateProcessLoop();
 
@@ -142,6 +143,7 @@ namespace uba
 		Atomic<const tchar*> m_terminationReason = nullptr;
 		Atomic<u64> m_terminationTime = 0;
 		Atomic<u32> m_maxProcessCount = 0;
+		Atomic<u32> m_desiredConnectionCount = 0;
 		Atomic<float> m_cpuUsage = 0.0f;
 
 		struct ApplicationEnvironment { Futex lock; TString virtualApplication; TString realApplication; };

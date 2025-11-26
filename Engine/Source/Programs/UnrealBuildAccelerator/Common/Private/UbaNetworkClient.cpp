@@ -625,6 +625,13 @@ namespace uba
 		return m_connections.front().backend;
 	}
 
+	void NetworkClient::TraverseConnections(const Function<void(NetworkBackend&, void*)>& func)
+	{
+		SCOPED_WRITE_LOCK(m_connectionsLock, lock);
+		for (auto& c : m_connections)
+			func(*c.backend, c.backendConnection);
+	}
+
 	void NetworkClient::OnDisconnected(Connection& connection, u32 reason)
 	{
 		if (connection.connected.exchange(0) == 1)
