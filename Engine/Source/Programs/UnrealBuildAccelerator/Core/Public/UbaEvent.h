@@ -70,4 +70,16 @@ namespace uba
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+}
+
+#include "UbaEventWaitOnAddress.inl"
+
+namespace uba
+{
+	#if PLATFORM_WINDOWS
+	using EventSlim = EventWaitOnAddress;
+	#else
+	using EventSlim = Event;
+	#endif
 }
