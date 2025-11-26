@@ -1638,7 +1638,10 @@ private:
 		else return S23(u8":)");
 	}
 	result_t<syntax_t> QualIdent(text What,expr& Target,bool AllowParenthesis) {
+		// Ident     := Alpha {Alnum} !Alnum ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|''') 0o20-0o7E} "'"]
 		// QualIdent := ['(' List ':)' Space] Ident
+		// Base      := '(' List ')' | ..
+		// Postfix-only non-ScanKey keywords are valid identifiers.
 		auto Start=Cursor;
 		if(IsAlpha(Cursor[0])) {
 			GRAMMAR_LET(Id,Ident());
@@ -2075,6 +2078,7 @@ private:
 		return MarkupExpr.OnFinish(*this);
 	}
 	result_t<syntax_t> Markup() {
+		// Base = .. | Markup | ..
 		GRAMMAR_ASSERT(Cursor[0]=='<');
 		auto Start=Cursor;
 		Next(1);
@@ -2123,233 +2127,284 @@ private:
 		}
 		return nothing{};
 	}
-	result_t<nothing> Base(text What,prec Prec,expr& Target,error_t(parser::*OnTokenError)(text),error_t(parser::*OnPrecError)(text,text)) {
+
+	result_t<syntax_t> Digit(expr& Target) {
+		if (Cursor[0]=='0' && Cursor[1]=='o' && IsHex(Cursor[2])) {
+			GRAMMAR_LET(c,Char8());
+			return Gen.Char8(Snip(Target.Start),c);
+		}
+		else if (Cursor[0]=='0' && Cursor[1]=='u' && IsHex(Cursor[2])) {
+			GRAMMAR_LET(c,Char32());
+			return Gen.Char32(Snip(Target.Start),c,true,false);
+		}
+		else return Num();
+    }
+
+    result_t<syntax_t> Quote(expr& Target) {
+		// String := '"' {Interp | CharEsc | !('\'|'{'|'}'|'"') Text} '"'
+		Next(1);
+		GRAMMAR_LET(Capture,String<place::String>(Cursor));
+		GRAMMAR_RUN(Require(u8"\"",&parser::S32));
+		return Gen.String(Snip(Target.Start),Capture);
+    }
+
+    result_t<nothing> Attribute(text What, prec Prec, expr& Target) {
+		// Expr := .. | '@' Space Call Scan &('@'|QualIdent) Expr
+    	EatToken();
+		result<syntax_t,nothing> AttrSyntax;
+
+		// Set up for parsing RightExpr later. It may receive QualIdent early, e.g. in @a (b:)c...
+		auto RightExpr = when_expr(prec::Expr,&Target,AllTokens,Cursor,capture_t(),[&](expr& RightExpr) {
+			return UpdateFrom(Target,RightExpr.Trailing,Gen.PrefixAttribute(
+				SnipFinished(Target.Start,RightExpr),
+				*AttrSyntax,*RightExpr));
+		});
+
+		// Parse attribute, with RightExpr as its QualIdent target for @a (b:)c.
+		GRAMMAR_LET(AttrLeading,Space());
+		GRAMMAR_RUN(WhenExpr(u8"@",prec::Call,prec::Prefix,nullptr,AttrLeading,[&](expr& AttrExpr)->result_t<nothing> {
+			ApplyTrailing(AttrExpr,true);
+			AttrSyntax=*AttrExpr;
+			return nothing{};
+		},AllTokens,&parser::S71,&RightExpr));
+
+		// Parse all or the remainder of RightExpr.
+		if(!RightExpr.ExprSyntax) {
+			GRAMMAR_RUN(Scan(RightExpr.ExprLeading));
+			RightExpr.Start=Cursor;
+			if(Cursor[0]!='@' && Cursor[0]!='(' && !IsAlnum(Cursor[0]))
+				return S67();
+			GRAMMAR_RUN(Base(What,Prec,RightExpr,&parser::S71,&parser::S60));
+		}
+		GRAMMAR_RUN(Postfix(What,Prec,RightExpr,&parser::S71,&parser::S60));
+		return RightExpr.Result;
+    }
+
+    result_t<syntax_t> Path(expr& Target) {
+		// Base = (.. | Path | ..) Space
+        GRAMMAR_LET(P,Path());
+        return Gen.Path(Snip(Target.Start),P);
+    }
+
+    result_t<nothing> In(expr& Target) {
+        // In  := ("in" Key | ':') Space (In | NotEq)
+		// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
+
+		// Postfix definition x:t leads here, so capture any :t<v, keeping x:t definition at the top.
+        token BaseToken = Cursor.Token;
+		auto PostfixExpr = when_expr(prec::Def,&Target,AllTokens,Cursor,capture_t(),[&](expr& PostfixExpr)->result_t<nothing> {
+			// This runs when In or Postfix below finishes PostfixExpr.
+			GRAMMAR_RUN(UpdateFrom(Target,PostfixExpr.Trailing,*PostfixExpr));
+			return DefPostfix(Target);
+		},nullptr);
+
+		// In parses Choose into PostfixExpr, then Postfix extends to NotEq.
+		GRAMMAR_RUN(InChoose(PostfixExpr,Target.Start));
+		GRAMMAR_RUN(Postfix(BaseToken->Symbol,prec::NotEq,PostfixExpr));
+		return nothing{};
+    }
+
+    result_t<nothing> VarKeyword(expr& Target) {
+		// Var := (("var" [Space '<' Space Choose Space '>'] [Space "live"])|("set" [Space "live"])|"ref"|"alias"|"live") Key Space Choose
+		// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
+        token BaseToken = Cursor.Token;
+		bool bIsVar = BaseToken == token(u8"var");
+        bool bIsSet = BaseToken == token(u8"set");
+        bool bLive = BaseToken == token(u8"live");
+		EatToken();
+		syntaxes_t Attributes;
+#if !TIM /* This syntax will evolve from var<specifier> x:t=v to x:t<specifier>=v. */
+		if (bIsVar)
+		{
+			while (true)
+			{
+				GRAMMAR_LET(StartingSpace,Space());
+				if (Cursor.Token != token(u8"<"))
+				{
+					break;
+				}
+
+				EatToken();
+				GRAMMAR_RUN(Space());
+				GRAMMAR_RUN(WhenExpr(u8"<",prec::Choose,prec::Less,&Target,StartingSpace,[&](expr& Expr)->result_t<nothing> {
+					ApplyTrailing(Expr,true);
+					Gen.SyntaxesAppend(Attributes,*Expr);
+					return nothing{};
+				}));
+				GRAMMAR_RUN(Space());
+				GRAMMAR_RUN(RequireClose(Cursor,u8"<",u8">",&parser::S85));
+			}
+		}
+#endif
+        auto ChooseStart = Cursor;
+        GRAMMAR_LET(Middle, Space());
+		if (bIsVar || bIsSet)
+		{
+            if (Cursor.Token == token(u8"live"))
+            {
+                EatToken();
+                bLive = true;
+                ChooseStart = Cursor;
+                GRAMMAR_RUN(Space());
+            }
+		}
+		return WhenExpr(BaseToken->Symbol,prec::Choose,prec::Choose,&Target,Middle,[&](expr& Choose)->result_t<nothing> {
+			auto ChooseBlock=SingletonBlock(ChooseStart,Choose);
+			GRAMMAR_RUN(UpdateFrom(Target,ChooseBlock.BlockTrailing,Gen.PrefixToken(
+				SnipFinished(Target.Start,Choose),
+				BaseToken->PrefixMode,BaseToken->Symbol,
+				ChooseBlock, false, Attributes, bLive)));
+			if(DefPostfixes.Has(Cursor.Token)) // Translate "set x=3" to "set{x}:=3".
+				return DefPostfix(Target);
+			return nothing{};
+		});
+	}
+
+    result_t<nothing> Not(expr& Target) {
+		// Not  := .. | ("not" Key) Space Not
+		// Def  := .. | (.. | '..') Space Def
+        token BaseToken = Cursor.Token;
+    	EatToken();
+		auto RightStart=Cursor;
+		GRAMMAR_LET(Middle,Space());
+		return WhenExpr(BaseToken->Symbol,BaseToken->PrefixPrec,BaseToken->PrefixPrec,&Target,Middle,[&](expr& RightExpr) {
+			auto RightBlock=SingletonBlock(RightStart,RightExpr);
+			return UpdateFrom(Target,RightBlock.BlockTrailing,Gen.PrefixToken(
+				SnipFinished(Target.Start,RightExpr),
+				BaseToken->PrefixMode,BaseToken->Symbol,
+				RightBlock,false));
+		});
+    }
+
+    result_t<nothing> Ampersand(expr& Target) {
+    	// Def := .. | ('&' | ..) Space Def
+        token BaseToken = Cursor.Token;
+        EatToken();
+	    GRAMMAR_LET(Middle,Space());
+	    return WhenExpr(u8"&",BaseToken->PrefixPrec,BaseToken->PrefixPrec,&Target,Middle,[&](expr& Right) {
+		    return UpdateFrom(Target,Right.Trailing,Gen.Escape(
+			    SnipFinished(Target.Start,Right),*Right));
+	    });
+    }
+
+    result_t<nothing> Arithmetic(expr& Target) {
+		// Prefix := .. | ('^' | '?' | .. | '+' | '-' | '*') Space (Brace | Prefix)
+        token BaseToken = Cursor.Token;
+		EatToken();
+		return WhenBraceCall(BaseToken->Symbol,BaseToken->PrefixPrec,Target,[&](block_t& RightBlock)->result_t<nothing> {
+			return UpdateFrom(Target,RightBlock.BlockTrailing,Gen.PrefixToken(
+				SnipFinished(Target.Start,RightBlock),
+				BaseToken->PrefixMode,BaseToken->Symbol,
+				RightBlock,RightBlock.Punctuation==punctuation::Braces));
+		});
+    }
+
+    result_t<nothing> LeftBracket(expr& Target) {
+   		// Prefix := .. | (.. | '[' List ']' | ..) Space (Brace | Prefix)
+        token BaseToken = Cursor.Token;
+		EatToken();
+		GRAMMAR_LET(Left,List(u8"]",&parser::S85,Cursor,capture_t(),punctuation::None,Cursor));
+		GRAMMAR_RUN(RequireClose(Target.Start,u8"[",u8"]",&parser::S85));
+		return WhenBraceCall(u8"[]",BaseToken->PrefixPrec,Target,[&](block_t& Right)->result_t<nothing> {
+			return UpdateFrom(Target,Right.BlockTrailing,Gen.PrefixBrackets(
+				SnipFinished(Target.Start,Right),
+				Left,Right));
+		});
+    }
+
+    result_t<nothing> If(expr& Target) {
+        // If := "if" Key [Specs] (Paren (Block | Then) | Block [Then]) (Else | !Else)
+	    Target.MarkupTag=u8"if"; // We propagate markup to support <if(a)>Hello</if>.
+	    EatToken();
+	    GRAMMAR_RUN(UpdateSpaceTrailing(Target,Gen.Native(Snip(Target.Start),u8"if")));
+	    invoke IfTarget{u8"if",Target,Target.Start,token(u8"if"),token_set{u8"then"},token_set{u8"else"}};
+	    return Invoke(IfTarget,Cursor);
+    }
+
+    result_t<nothing> ControlFlowKeyword(expr& Target) {
+		// Def := .. | Return [KeyBlock|Def] StopDef
+        token BaseToken = Cursor.Token;
+        EatToken();
+        block_t Right;
+        Right.BlockTrailing.TrailingStart=Cursor;
+        GRAMMAR_SET(Right.BlockTrailing.TrailingCapture,Space());
+        if(!StopDef.Has(Cursor.Token))
+            GRAMMAR_SET(Right,KeyBlock(prec::Def,Target,*Right.BlockTrailing.TrailingStart,capture_t(),u8"",Right.BlockTrailing.TrailingCapture));
+        return UpdateFrom(Target,Right.BlockTrailing,Gen.PrefixToken(
+            SnipFinished(Target.Start,Right),
+            BaseToken->PrefixMode,BaseToken->Symbol,
+            Right,false));
+    }
+
+	result_t<nothing> Base(text What, prec Prec, expr& Target, error_t(parser::*OnTokenError)(text), error_t(parser::*OnPrecError)(text, text)) {
 		// Base := '(' List ')' | Num | Char | Path | String | Markup | If | !Reserved QualIdent
 		GRAMMAR_ASSERT(CheckToken());
-		auto BaseToken = Cursor.Token;
-		if(Prec<=BaseToken->PrefixPrec) {
-			switch(nat8(Cursor.Token)) {
-			case token::Digit(): {
-				if(Cursor[0]=='0' && Cursor[1]=='o' && IsHex(Cursor[2])) {
-					GRAMMAR_LET(c,Char8());
-					return UpdateSpaceTrailing(Target,Gen.Char8(Snip(Target.Start),c));
-				}
-				else if(Cursor[0]=='0' && Cursor[1]=='u' && IsHex(Cursor[2])) {
-					GRAMMAR_LET(c,Char32());
-					return UpdateSpaceTrailing(Target,Gen.Char32(Snip(Target.Start),c,true,false));
-				}
-				else return UpdateSpaceTrailing(Target,Num());
-			}
-			case token(u8"\""): {
-				// String := '"' {Interp | CharEsc | !('\'|'{'|'}'|'"') Text} '"'
-				Next(1);
-				GRAMMAR_LET(Capture,String<place::String>(Cursor));
-				GRAMMAR_RUN(Require(u8"\"",&parser::S32));
-				return UpdateSpaceTrailing(Target,Gen.String(Snip(Target.Start),Capture));
-			}
-			case token(u8"'"): {
-				// CharLit := ''' Printable ''' !''' | ''' CharEsc '''
-				return UpdateSpaceTrailing(Target,CharLit());
-			}
-			case token::Alpha():                    // Ident.
-			case token(u8"("):                      // QualIdent or Paren.
-			case token(u8"at"): case token(u8"of"): // Infix operator tokens that are allowed as identifiers.
-			case token(u8"to"):
-			case token(u8"next"): case token(u8"over"): case token(u8"when"): case token(u8"while"):
-			case token(u8"and"): case token(u8"or"): {
-				// Ident     := Alpha {Alnum} !Alnum ["'" {!('<#'|'#>'|'\'|'{'|'}'|'"'|''') 0o20-0o7E} "'"]
-				// QualIdent := ['(' List ':)' Space] Ident
-				// Base      := '(' List ')' | ..
-				// Postfix-only non-ScanKey keywords are valid identifiers.
-				return UpdateSpaceTrailing(Target,QualIdent(What,Target,true));
-			}
-			case token(u8"@"): {
-				// Expr := .. | '@' Space Call Scan &('@'|QualIdent) Expr
-				EatToken();
-				result<syntax_t,nothing> AttrSyntax;
-
-				// Set up for parsing RightExpr later. It may receive QualIdent early, e.g. in @a (b:)c...
-				auto RightExpr = when_expr(prec::Expr,&Target,AllTokens,Cursor,capture_t(),[&](expr& RightExpr) {
-					return UpdateFrom(Target,RightExpr.Trailing,Gen.PrefixAttribute(
-						SnipFinished(Target.Start,RightExpr),
-						*AttrSyntax,*RightExpr));
-				});
-
-				// Parse attribute, with RightExpr as its QualIdent target for @a (b:)c.
-				GRAMMAR_LET(AttrLeading,Space());
-				GRAMMAR_RUN(WhenExpr(u8"@",prec::Call,prec::Prefix,nullptr,AttrLeading,[&](expr& AttrExpr)->result_t<nothing> {
-					ApplyTrailing(AttrExpr,true);
-					AttrSyntax=*AttrExpr;
-					return nothing{};
-				},AllTokens,&parser::S71,&RightExpr));
-
-				// Parse all or the remainder of RightExpr.
-				if(!RightExpr.ExprSyntax) {
-					GRAMMAR_RUN(Scan(RightExpr.ExprLeading));
-					RightExpr.Start=Cursor;
-					if(Cursor[0]!='@' && Cursor[0]!='(' && !IsAlnum(Cursor[0]))
-						return S67();
-					GRAMMAR_RUN(Base(What,Prec,RightExpr,&parser::S71,&parser::S60));
-				}
-				GRAMMAR_RUN(Postfix(What,Prec,RightExpr,&parser::S71,&parser::S60));
-				return RightExpr.Result;
-			}
-			case token(u8"<"): {
-				// Base = .. | Markup | ..
-				return UpdateSpaceTrailing(Target,Markup());
-			}
-			case token(u8"/"): {
-				// Base = (.. | Path | ..) Space
-				GRAMMAR_LET(P,Path());
-				return UpdateSpaceTrailing(Target,Gen.Path(Snip(Target.Start),P));
-			}
-			case token(u8":"): case token(u8"in"): {
-                // In  := ("in" Key | ':') Space (In | NotEq)
-				// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
-
-				// Postfix definition x:t leads here, so capture any :t<v, keeping x:t definition at the top.
-				auto PostfixExpr = when_expr(prec::Def,&Target,AllTokens,Cursor,capture_t(),[&](expr& PostfixExpr)->result_t<nothing> {
-					// This runs when In or Postfix below finishes PostfixExpr.
-					GRAMMAR_RUN(UpdateFrom(Target,PostfixExpr.Trailing,*PostfixExpr));
-					return DefPostfix(Target);
-				},nullptr);
-
-				// In parses Choose into PostfixExpr, then Postfix extends to NotEq.
-				GRAMMAR_RUN(InChoose(PostfixExpr,Target.Start));
-				GRAMMAR_RUN(Postfix(BaseToken->Symbol,prec::NotEq,PostfixExpr));
-				return nothing{};
-			}
-			case token(u8"var"): case token(u8"set"): case token(u8"ref"): case token(u8"alias"): case token(u8"live"): {
-				// Var := (("var" [Space '<' Space Choose Space '>'] [Space "live"])|("set" [Space "live"])|"ref"|"alias"|"live") Key Space Choose
-				// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
-				bool bIsVar = Cursor.Token == token(u8"var");
-                bool bIsSet = Cursor.Token == token(u8"set");
-                bool bLive = Cursor.Token == token(u8"live");
-				EatToken();
-				syntaxes_t Attributes;
-#if !TIM /* This syntax will evolve from var<specifier> x:t=v to x:t<specifier>=v. */
-				if (bIsVar)
-				{
-					while (true)
-					{
-						GRAMMAR_LET(StartingSpace,Space());
-						if (Cursor.Token != token(u8"<"))
-						{
-							break;
-						}
-
-						EatToken();
-						GRAMMAR_RUN(Space());
-						GRAMMAR_RUN(WhenExpr(u8"<",prec::Choose,prec::Less,&Target,StartingSpace,[&](expr& Expr)->result_t<nothing> {
-							ApplyTrailing(Expr,true);
-							Gen.SyntaxesAppend(Attributes,*Expr);
-							return nothing{};
-						}));
-						GRAMMAR_RUN(Space());
-						GRAMMAR_RUN(RequireClose(Cursor,u8"<",u8">",&parser::S85));
-					}
-				}
-#endif
-                auto ChooseStart = Cursor;
-                GRAMMAR_LET(Middle, Space());
-				if (bIsVar || bIsSet)
-				{
-                    if (Cursor.Token == token(u8"live"))
-                    {
-                        EatToken();
-                        bLive = true;
-                        ChooseStart = Cursor;
-                        GRAMMAR_RUN(Space());
-                    }
-				}
-				return WhenExpr(BaseToken->Symbol,prec::Choose,prec::Choose,&Target,Middle,[&](expr& Choose)->result_t<nothing> {
-					auto ChooseBlock=SingletonBlock(ChooseStart,Choose);
-					GRAMMAR_RUN(UpdateFrom(Target,ChooseBlock.BlockTrailing,Gen.PrefixToken(
-						SnipFinished(Target.Start,Choose),
-						BaseToken->PrefixMode,BaseToken->Symbol,
-						ChooseBlock, false, Attributes, bLive)));
-					if(DefPostfixes.Has(Cursor.Token)) // Translate "set x=3" to "set{x}:=3".
-						return DefPostfix(Target);
-					return nothing{};
-				});
-			}
-			case token(u8".."): case token(u8"not"): /*case token("!"):*/ {
-				// Not  := .. | ("not" Key) Space Not
-				// Def  := .. | (.. | '..') Space Def
-				EatToken();
-				auto RightStart=Cursor;
-				GRAMMAR_LET(Middle,Space());
-				return WhenExpr(BaseToken->Symbol,BaseToken->PrefixPrec,BaseToken->PrefixPrec,&Target,Middle,[&](expr& RightExpr) {
-					auto RightBlock=SingletonBlock(RightStart,RightExpr);
-					return UpdateFrom(Target,RightBlock.BlockTrailing,Gen.PrefixToken(
-						SnipFinished(Target.Start,RightExpr),
-						BaseToken->PrefixMode,BaseToken->Symbol,
-						RightBlock,false));
-				});
-			}
-			case token(u8"&"): {
-				// Def := .. | ('&' | ..) Space Def
-				EatToken();
-				GRAMMAR_LET(Middle,Space());
-				return WhenExpr(u8"&",BaseToken->PrefixPrec,BaseToken->PrefixPrec,&Target,Middle,[&](expr& Right) {
-					return UpdateFrom(Target,Right.Trailing,Gen.Escape(
-						SnipFinished(Target.Start,Right),*Right));
-				});
-			}
-			case token(u8"^"): case token(u8"?"): case token(u8"+"): case token(u8"-"): case token(u8"*"): {
-				// Prefix := .. | ('^' | '?' | .. | '+' | '-' | '*') Space (Brace | Prefix)
-				EatToken();
-				return WhenBraceCall(BaseToken->Symbol,BaseToken->PrefixPrec,Target,[&](block_t& RightBlock)->result_t<nothing> {
-					return UpdateFrom(Target,RightBlock.BlockTrailing,Gen.PrefixToken(
-						SnipFinished(Target.Start,RightBlock),
-						BaseToken->PrefixMode,BaseToken->Symbol,
-						RightBlock,RightBlock.Punctuation==punctuation::Braces));
-				});
-			}
-			case token(u8"["): {
-				// Prefix := .. | (.. | '[' List ']' | ..) Space (Brace | Prefix)
-				EatToken();
-				GRAMMAR_LET(Left,List(u8"]",&parser::S85,Cursor,capture_t(),punctuation::None,Cursor));
-				GRAMMAR_RUN(RequireClose(Target.Start,u8"[",u8"]",&parser::S85));
-				return WhenBraceCall(u8"[]",BaseToken->PrefixPrec,Target,[&](block_t& Right)->result_t<nothing> {
-					return UpdateFrom(Target,Right.BlockTrailing,Gen.PrefixBrackets(
-						SnipFinished(Target.Start,Right),
-						Left,Right));
-				});
-			}
-			case token(u8"if"): {
-				// If := "if" Key [Specs] (Paren (Block | Then) | Block [Then]) (Else | !Else)
-				Target.MarkupTag=u8"if"; // We propagate markup to support <if(a)>Hello</if>.
-				EatToken();
-				GRAMMAR_RUN(UpdateSpaceTrailing(Target,Gen.Native(Snip(Target.Start),u8"if")));
-				invoke IfTarget{u8"if",Target,Target.Start,token(u8"if"),token_set{u8"then"},token_set{u8"else"}};
-				return Invoke(IfTarget,Cursor);
-			}
-			case token(u8"return"): case token(u8"yield"): case token(u8"break"): case token(u8"continue"): {
-				// Def := .. | Return [KeyBlock|Def] StopDef
-				EatToken();
-				block_t Right;
-				Right.BlockTrailing.TrailingStart=Cursor;
-				GRAMMAR_SET(Right.BlockTrailing.TrailingCapture,Space());
-				if(!StopDef.Has(Cursor.Token))
-					GRAMMAR_SET(Right,KeyBlock(prec::Def,Target,*Right.BlockTrailing.TrailingStart,capture_t(),u8"",Right.BlockTrailing.TrailingCapture));
-				return UpdateFrom(Target,Right.BlockTrailing,Gen.PrefixToken(
-					SnipFinished(Target.Start,Right),
-					BaseToken->PrefixMode,BaseToken->Symbol,
-					Right,false));
-			}
-			case token(u8"!"): 
-				return S62();
-			default: {  // Static analysis warnings without default
-				break;
-			}}
-			Err(); // Should never occur due to structure of the precedence table.
+		if (Prec > Cursor.Token->PrefixPrec) {
+		    return (Cursor.Token->PrefixPrec == prec::Never)
+			    ? (this->*OnTokenError)(What)
+			    : (this->*OnPrecError)(What, Cursor.Token->Symbol);
+        }
+		switch(nat8(Cursor.Token)) {
+		case token::Digit(): {
+            return UpdateSpaceTrailing(Target, Digit(Target));
 		}
-		if(BaseToken->PrefixPrec==prec::Never)
-			return (this->*OnTokenError)(What);
-		else
-			return (this->*OnPrecError)(What,BaseToken->Symbol);
+		case token(u8"\""): {
+            return UpdateSpaceTrailing(Target, Quote(Target));
+		}
+		case token(u8"'"): {
+			// CharLit := ''' Printable ''' !''' | ''' CharEsc '''
+			return UpdateSpaceTrailing(Target, CharLit());
+		}
+		case token::Alpha():                    // Ident.
+		case token(u8"("):                      // QualIdent or Paren.
+		case token(u8"at"): case token(u8"of"): // Infix operator tokens that are allowed as identifiers.
+		case token(u8"to"):
+		case token(u8"next"): case token(u8"over"): case token(u8"when"): case token(u8"while"):
+		case token(u8"and"): case token(u8"or"): {
+			return UpdateSpaceTrailing(Target, QualIdent(What, Target, /*AllowParenthesis*/true));
+		}
+		case token(u8"@"): {
+            return Attribute(What, Prec, Target);
+		}
+		case token(u8"<"): {
+			return UpdateSpaceTrailing(Target, Markup());
+		}
+		case token(u8"/"): {
+			return UpdateSpaceTrailing(Target, Path(Target));
+		}
+		case token(u8":"): case token(u8"in"): {
+            return In(Target);
+		}
+		case token(u8"var"): case token(u8"set"): case token(u8"ref"): case token(u8"alias"): case token(u8"live"): {
+            return VarKeyword(Target);
+        }
+		case token(u8".."): case token(u8"not"): {
+            return Not(Target);
+		}
+		case token(u8"&"): {
+            return Ampersand(Target);
+		}
+		case token(u8"^"): case token(u8"?"): case token(u8"+"): case token(u8"-"): case token(u8"*"): {
+            return Arithmetic(Target);
+		}
+		case token(u8"["): {
+            return LeftBracket(Target);
+		}
+		case token(u8"if"): {
+            return If(Target);
+		}
+		case token(u8"return"): case token(u8"yield"): case token(u8"break"): case token(u8"continue"): {
+            return ControlFlowKeyword(Target);
+		}
+		case token(u8"!"): {
+			return S62();
+        }
+		default: {  // Static analysis warnings without default
+			break;
+		}}
+		Err(); // Should never occur due to structure of the precedence table.
 	}
+
 	result_t<nothing> Postfix(text /*What*/,prec Prec,expr& Target,error_t(parser::*/*OnTokenError*/)(text)=&parser::S71,error_t(parser::*/*OnPrecError*/)(text,text)=&parser::S60) {
 		while(!Target.Finished) {
 			auto PostfixStart = Cursor;
