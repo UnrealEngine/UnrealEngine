@@ -590,6 +590,12 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 											}
 										}
 									}
+									else
+									{
+										// if this function doesn't require remapping it's a function used within
+										// the same package. in that case we'll give access to all external variables.
+										FunctionVariables = InExternalVariables;
+									}
 
 									bSuccessfullCompilation = CompileFunction(WorkData.Settings, LibraryNode, FunctionController, FunctionVariables, &FunctionData->CompilationData, OutVMContext);
 								}
