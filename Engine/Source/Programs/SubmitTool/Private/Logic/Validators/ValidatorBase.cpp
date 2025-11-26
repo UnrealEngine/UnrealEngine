@@ -672,6 +672,14 @@ bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FS
 		return true;
 	}
 
+	for (const FString& Filepath : Definition->CheckFileExists)
+	{
+		if (!FPaths::FileExists(FConfiguration::Substitute(Filepath)))
+		{
+			return false;
+		}
+	}
+
 	for (const FSCFileRef& File : FilesInCL)
 	{
 		bool bIsIncrementalSkip;

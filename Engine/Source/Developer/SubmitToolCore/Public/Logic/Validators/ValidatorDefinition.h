@@ -92,6 +92,12 @@ struct FValidatorDefinition
 	UPROPERTY()
 	FString AppliesToCLRegex;
 
+	/// 
+	/// Checks if all these files exists as an additional requirement for this validator to run
+	/// 
+	UPROPERTY()
+	TArray<FString> CheckFileExists;
+
 	///
 	/// Optional message to print when the validator doesn't apply to CL to give more context to AppliesToCLRegex
 	/// 
