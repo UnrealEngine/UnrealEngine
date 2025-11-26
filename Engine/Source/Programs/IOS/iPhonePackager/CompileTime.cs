@@ -12,7 +12,6 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
-using System.Windows.Forms;
 using Ionic.Zlib;
 
 namespace iPhonePackager
@@ -379,7 +378,7 @@ namespace iPhonePackager
 			case "ensureprovisiondirexists":
 				Program.Log(" ... creating provisioning profiles directory");
 
-				DisplayCommandLine = String.Format("mkdir -p ~/Library/MobileDevice/Provisioning\\ Profiles");
+				DisplayCommandLine = String.Format("{0} mkdir -p ~/Library/{{PROVISIONPARENTDIR}}/Provisioning\\ Profiles", Config.XcodeGetProvisionParentDirectory);
 
 				CommandLine = "\"" + MacXcodeStagingDir + "\" " + DisplayCommandLine;
 				WorkingFolder = "\"" + MacXcodeStagingDir + "\"";
@@ -389,7 +388,7 @@ namespace iPhonePackager
 				// Note: The provision must have already been copied over to the Mac
 				Program.Log(" ... installing .mobileprovision");
 
-				DisplayCommandLine = String.Format("cp -f {0} ~/Library/MobileDevice/Provisioning\\ Profiles", MacMobileProvisionFilename);
+				DisplayCommandLine = String.Format("{0} cp -f {1} ~/Library/{{PROVISIONPARENTDIR}}/Provisioning\\ Profiles", Config.XcodeGetProvisionParentDirectory, MacMobileProvisionFilename);
 
 				CommandLine = "\"" + MacXcodeStagingDir + "\" " + DisplayCommandLine;
 				WorkingFolder = "\"" + MacXcodeStagingDir + "\"";
@@ -397,7 +396,7 @@ namespace iPhonePackager
 
 			case "removeprovision":
 				Program.Log(" ... removing .mobileprovision");
-				DisplayCommandLine = String.Format("rm -f ~/Library/MobileDevice/Provisioning\\ Profiles/{0}", MacMobileProvisionFilename);
+				DisplayCommandLine = String.Format("{0} rm -f ~/Library/{{PROVISIONPARENTDIR}}/Provisioning\\ Profiles/{1}", Config.XcodeGetProvisionParentDirectory, MacMobileProvisionFilename);
 				CommandLine = "\"" + MacXcodeStagingDir + "\" " + DisplayCommandLine;
 				WorkingFolder = "\"" + MacXcodeStagingDir + "\"";
 				break;
@@ -549,7 +548,7 @@ namespace iPhonePackager
 					switch (RPCCommand.ToLowerInvariant())
 					{
 						case "installprovision":
-							Program.Error("Ensure your access permissions for '~/Library/MobileDevice/Provisioning Profiles' are set correctly.");
+							Program.Error("Ensure your access permissions for '~/Library/$PROVISIONPARENTDIR/Provisioning Profiles' are set correctly.");
 							break;
 						default:
 							break;

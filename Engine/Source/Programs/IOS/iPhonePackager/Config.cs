@@ -7,6 +7,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.IO;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace iPhonePackager
 {
@@ -87,6 +89,18 @@ namespace iPhonePackager
 					GameDirectory + @"\Resources\IOS");
 			}
 		}
+		
+		public static string XcodeGetProvisionParentDirectory = "xcodebuild -version | head -1 | sed -n 's/.* \\([0-9]*\\).*/\\1/p' | { read VERSION; if [ $VERSION -lt 16 ]; then echo \"MobileDevice\"; else echo \"Developer/Xcode/UserData\"; fi; } | xargs -L1 -I {PROVISIONPARENTDIR} ";
+		
+		private static string GetXcodeSpecificProvisionParentDirectory()
+		{
+			string res;
+			if(Utilities.RunExecutableAndWait("bash", String.Format("-c \"{0} echo -n {{PROVISIONPARENTDIR}}\"", XcodeGetProvisionParentDirectory), out res) == 0)
+			{
+				return res;
+			}
+        	return "MobileDevice";
+        }
 
 		/// <summary>
 		/// The shared provision library directory (on PC)
@@ -95,7 +109,7 @@ namespace iPhonePackager
 		{
 			get {
 				if (Environment.OSVersion.Platform == PlatformID.MacOSX || Environment.OSVersion.Platform == PlatformID.Unix) {
-					return Environment.GetEnvironmentVariable("HOME") + "/Library/MobileDevice/Provisioning Profiles/";
+					return Environment.GetEnvironmentVariable("HOME") + "/Library/" + GetXcodeSpecificProvisionParentDirectory() + "/Provisioning Profiles/";
 				} else {
 					return Environment.GetFolderPath (Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/";
 				}

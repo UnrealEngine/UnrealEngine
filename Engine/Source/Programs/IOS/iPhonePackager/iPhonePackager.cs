@@ -11,7 +11,9 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+#if !IPP_CLI
 using System.Windows.Forms;
+#endif
 using Ionic.Zlib;
 using System.ComponentModel;
 using System.Security.Cryptography.X509Certificates;
@@ -90,8 +92,10 @@ namespace iPhonePackager
         static public string SchemeName = "";
         static public string SchemeConfiguration = "";
 
-        static public SlowProgressDialog ProgressDialog = null;
-        static public BackgroundWorker BGWorker = null;
+#if !IPP_CLI
+		static public SlowProgressDialog ProgressDialog = null;
+#endif
+		static public BackgroundWorker BGWorker = null;
         static public int ProgressIndex = 0;
         static public string AdditionalCommandline = "";
         static public bool IsClient = false;
@@ -164,12 +168,14 @@ namespace iPhonePackager
         {
             if (Arguments.Length == 0)
             {
-                StartVisuals();
+#if !IPP_CLI
+				StartVisuals();
 
                 // we NEED a project, so show a uproject picker
                 string UProjectFile;
                 string StartingDir = "";
-                if (ToolsHub.ShowOpenFileDialog("Unreal Project Files (*.uproject)|*.uproject;", "IPhonePackager now requires a .uproject file for certificate/provisioning setup", "mobileprovision", "", ref StartingDir, out UProjectFile))
+
+				if (ToolsHub.ShowOpenFileDialog("Unreal Project Files (*.uproject)|*.uproject;", "IPhonePackager now requires a .uproject file for certificate/provisioning setup", "mobileprovision", "", ref StartingDir, out UProjectFile))
                 {
                     Arguments = new string[] { UProjectFile };
                 }
@@ -177,9 +183,10 @@ namespace iPhonePackager
                 {
                     Arguments = new string[] { "gui" };
                 }
-            }
+#endif
+			}
 
-            if (Arguments.Length == 1)
+			if (Arguments.Length == 1)
             {
                 // if the only argument is a uproject, then assume gui mode, with the uproject as the project
                 if (Arguments[0].EndsWith(".uproject"))
@@ -588,6 +595,7 @@ namespace iPhonePackager
                     bHandledCommand = true;
                     switch (Command)
                     {
+#if !IPP_CLI
                         case "configure":
                             if (Config.bForDistribution)
                             {
@@ -599,7 +607,7 @@ namespace iPhonePackager
                                 RunInVisualMode(delegate { return new ConfigureMobileGame(); });
                             }
                             break;
-
+#endif
                         default:
                             bHandledCommand = false;
                             break;
@@ -697,7 +705,8 @@ namespace iPhonePackager
             return (null);
         }
 
-        delegate Form CreateFormDelegate();
+#if !IPP_CLI
+		delegate Form CreateFormDelegate();
 
         static bool bVisualsStarted = false;
         static void StartVisuals()
@@ -719,6 +728,7 @@ namespace iPhonePackager
 
             ProgressDialog = new SlowProgressDialog();
         }
+
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
@@ -729,8 +739,8 @@ namespace iPhonePackager
             Form DisplayForm = Work.Invoke();
             Application.Run(DisplayForm);
         }
-
-        static void ListDevices()
+#endif
+		static void ListDevices()
         {
             var DeviceList = DeploymentHelper.GetAllConnectedDevices();
 
@@ -785,9 +795,14 @@ namespace iPhonePackager
             // remember the working directory at start, as the game path could be relative to this path
             string InitialCurrentDirectory = Environment.CurrentDirectory;
 
-            // set the working directory to the location of the application (so relative paths always work)
-            Environment.CurrentDirectory = Path.GetDirectoryName(Application.ExecutablePath);
-
+			// set the working directory to the location of the application (so relative paths always work)
+			Environment.CurrentDirectory = Path.GetDirectoryName(
+#if IPP_CLI
+				System.Reflection.Assembly.GetExecutingAssembly().Location
+#else
+				Application.ExecutablePath
+#endif
+			);
             AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
 
 			// Force UTF-8 encoding so UBT and the engine can parse the IPP output consistently.
@@ -840,8 +855,10 @@ namespace iPhonePackager
                 Log("Initial Dir: " + InitialCurrentDirectory);
                 Log("Env CWD: " + Environment.CurrentDirectory);
 
-                // Ensure shipping configuration for final distributions
-                if (Config.bForDistribution && (GameConfiguration != "Shipping"))
+				Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+				// Ensure shipping configuration for final distributions
+				if (Config.bForDistribution && (GameConfiguration != "Shipping"))
                 {
                     Program.Warning("Distribution builds should be made in the Shipping configuration!");
                 }
@@ -1011,7 +1028,8 @@ namespace iPhonePackager
                         }
                         break;
 
-                    case "resigntool":
+#if !IPP_CLI
+					case "resigntool":
                         RunInVisualMode(delegate { return new GraphicalResignTool(); });
                         break;
 
@@ -1022,7 +1040,7 @@ namespace iPhonePackager
                     case "gui":
                         RunInVisualMode(delegate { return ToolsHub.CreateShowingTools(); });
                         break;
-
+#endif
                     case "devices":
                         ListDevices();
                         break;
