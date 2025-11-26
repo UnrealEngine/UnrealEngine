@@ -885,10 +885,10 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	static bool Def(FRunningContext Context, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	static bool Def(FRunningContext Context, FTrail& Trail, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// The comparison returns equal if we encounter a placeholder
-		ECompares Cmp = VValue::Equal(Context, ResultSlot, Value, [Context, &SuspensionsToFire](VValue Left, VValue Right) {
+		ECompares Cmp = VValue::Equal(Context, ResultSlot, Value, [&](VValue Left, VValue Right) {
 			// Given how the interpreter is structured, we know these must be resolved
 			// to placeholders. They can't be pointing to values or we should be using
 			// the value they point to.
@@ -900,7 +900,7 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				if (Right.IsPlaceholder())
 				{
-					Left.GetRootPlaceholder().Unify(Context, Right.GetRootPlaceholder());
+					Left.GetRootPlaceholder().Unify(Context, Trail, Right.GetRootPlaceholder());
 				}
 				else
 				{
@@ -915,17 +915,17 @@ class AUTORTFM_DISABLE FInterpreter
 		return Cmp == ECompares::Eq;
 	}
 
-	bool Def(VValue ResultSlot, VValue Value)
+	bool Def(FTrail& Trail, VValue ResultSlot, VValue Value)
 	{
-		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
+		return Def(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	bool Def(const TWriteBarrier<VValue>& ResultSlot, VValue Value)
+	bool Def(FTrail& Trail, const TWriteBarrier<VValue>& ResultSlot, VValue Value)
 	{
-		return Def(GetOperand(ResultSlot), Value);
+		return Def(Trail, GetOperand(ResultSlot), Value);
 	}
 
-	V_FORCEINLINE static bool Def(FRunningContext Context, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	V_FORCEINLINE static bool Def(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
@@ -935,25 +935,25 @@ class AUTORTFM_DISABLE FInterpreter
 			ResultSlot.Set(Context, Value);
 			return true;
 		}
-		return Def(Context, ResultSlot.Get(Context), Value, SuspensionsToFire);
+		return Def(Context, Trail, ResultSlot.Get(Context), Value, SuspensionsToFire);
 	}
 
-	V_FORCEINLINE bool Def(VRestValue& ResultSlot, VValue Value)
+	V_FORCEINLINE bool Def(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
 	{
-		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
+		return Def(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	V_FORCEINLINE bool Def(FRegisterIndex ResultSlot, VValue Value)
+	V_FORCEINLINE bool Def(FTrail& Trail, FRegisterIndex ResultSlot, VValue Value)
 	{
-		return Def(State.Frame->Registers[ResultSlot.Index], Value);
+		return Def(Trail, State.Frame->Registers[ResultSlot.Index], Value);
 	}
 
 	// Never used as an actual instruction operand- just for CallSetter to ignore a return value.
-	V_FORCEINLINE bool Def(VRestValue* ResultSlot, VValue Value)
+	V_FORCEINLINE bool Def(FTrail& Trail, VRestValue* ResultSlot, VValue Value)
 	{
 		if (ResultSlot)
 		{
-			return Def(Context, *ResultSlot, Value, UnblockedSuspensionQueue);
+			return Def(Context, Trail, *ResultSlot, Value, UnblockedSuspensionQueue);
 		}
 		else
 		{
@@ -961,13 +961,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	static bool Def(FRunningContext Context, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	static bool Def(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		if (ReturnSlot.Kind == VReturnSlot::EReturnKind::RestValue)
 		{
 			if (ReturnSlot.RestValue)
 			{
-				return Def(Context, *ReturnSlot.RestValue, Value, SuspensionsToFire);
+				return Def(Context, Trail, *ReturnSlot.RestValue, Value, SuspensionsToFire);
 			}
 			else
 			{
@@ -977,13 +977,13 @@ class AUTORTFM_DISABLE FInterpreter
 		else
 		{
 			checkSlow(ReturnSlot.Kind == VReturnSlot::EReturnKind::Value);
-			return Def(Context, ReturnSlot.Value.Get(), Value, SuspensionsToFire);
+			return Def(Context, Trail, ReturnSlot.Value.Get(), Value, SuspensionsToFire);
 		}
 	}
 
-	bool Def(VReturnSlot& ReturnSlot, VValue Value)
+	bool Def(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
 	{
-		return Def(Context, ReturnSlot, Value, UnblockedSuspensionQueue);
+		return Def(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	// ValueForOp returns a reference for the value of the given operand.
@@ -997,6 +997,17 @@ class AUTORTFM_DISABLE FInterpreter
 	V_FORCEINLINE VRestValue& ValueForOp(FRegisterIndex Op)
 	{
 		return State.Frame->Registers[Op.Index];
+	}
+
+	V_FORCEINLINE FTrail& GetTrailFor(FOp&)
+	{
+		return _FailureContext->Trail;
+	}
+
+	template <typename CapturesType UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, CapturesType>)>
+	V_FORCEINLINE FTrail& GetTrailFor(CapturesType& Captures)
+	{
+		return VBytecodeSuspension::FromCaptures(Captures).FailureContext->Trail;
 	}
 
 	void BumpEffectEpoch()
@@ -1023,7 +1034,6 @@ class AUTORTFM_DISABLE FInterpreter
 
 			V_DIE_UNLESS(ParentFailure);
 
-			bool bParentTrailEntered = EnterTrail(ParentFailure->Trail);
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(StartPC, Frame),
@@ -1040,7 +1050,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			if (Result != FOpResult::Fail)
 			{
-				ExitTrail(ParentFailure->Trail, bParentTrailEntered);
+				ParentFailure->Trail.Exit(Context);
 			}
 
 			// TODO: We need to think through exactly what control flow inside
@@ -1051,12 +1061,12 @@ class AUTORTFM_DISABLE FInterpreter
 			// def of the effect token isn't always right.
 
 			// This can't fail.
-			Def(FailureContext.DoneEffectToken, Interpreter.EffectToken.Get(Context));
+			Def(ParentFailure->Trail, FailureContext.DoneEffectToken, Interpreter.EffectToken.Get(Context));
 		}
 		else
 		{
 			// This can't fail.
-			Def(FailureContext.DoneEffectToken, NextEffectToken);
+			Def(ParentFailure->Trail, FailureContext.DoneEffectToken, NextEffectToken);
 		}
 
 		if (ParentFailure && !ParentFailure->bFailed)
@@ -1067,24 +1077,6 @@ class AUTORTFM_DISABLE FInterpreter
 			return FinishedExecutingSuspensionIn(*ParentFailure);
 		}
 		return FOpResult::Return;
-	}
-
-	[[nodiscard]] bool EnterTrail(FTrail& Trail)
-	{
-		if (&Trail == Context.CurrentTrail())
-		{
-			return false;
-		}
-		Trail.Enter(Context);
-		return true;
-	}
-
-	void ExitTrail(FTrail& Trail, bool bTrailEntered)
-	{
-		if (bTrailEntered)
-		{
-			Trail.Exit(Context);
-		}
 	}
 
 	FOpResult::EKind FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
@@ -1348,7 +1340,7 @@ class AUTORTFM_DISABLE FInterpreter
 					LambdaSuspension.FailureContext->Transaction.Commit(TheContext);
 				}
 				VValue NextEffectToken = LambdaSuspension.Args()[0].Get();
-				FInterpreter::Def(TheContext, NextEffectToken, VValue::EffectDoneMarker(), SuspensionsToFire);
+				FInterpreter::Def(TheContext, LambdaSuspension.FailureContext->Parent->Trail, NextEffectToken, VValue::EffectDoneMarker(), SuspensionsToFire);
 			},
 			NextEffectToken);
 
@@ -1364,10 +1356,10 @@ class AUTORTFM_DISABLE FInterpreter
 		ENQUEUE_SUSPENSION(Value);       \
 	}
 
-#define DEF(Result, Value)   \
-	if (!Def(Result, Value)) \
-	{                        \
-		FAIL();              \
+#define DEF(Result, Value)                    \
+	if (!Def(GetTrailFor(Op), Result, Value)) \
+	{                                         \
+		FAIL();                               \
 	}
 
 #define OP_RESULT_HELPER(Result)                  \
@@ -1932,7 +1924,7 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Value);
 		if (VAccessChain* AccessChain = Value.DynamicCast<VAccessChain>())
 		{
-			return CallGetter(*AccessChain, Op.Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallGetter(Op, *AccessChain, Op.Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		else
 		{
@@ -2144,7 +2136,7 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
 		{
 			V_DIE_IF(CurrentLiveTask);
-			return CallSetter(*AccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallSetter(Op, *AccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		VCell* Cell = RefValue.ExtractCell();
 		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
@@ -2171,7 +2163,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			V_DIE_IF(CurrentLiveTask);
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
-			return CallSetter(NewAccessChain, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallSetter(Op, NewAccessChain, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = Container.DynamicCast<VNativeRef>())
 		{
@@ -2310,8 +2302,9 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	template <typename ArgumentsType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename ArgumentsType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallNativeFunction(
+		OpType& Op,
 		VNativeFunction* NativeFunction,
 		VValue Self,
 		ArgumentsType& Arguments,
@@ -2482,8 +2475,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallGetter(
+		OpType& Op,
 		VAccessChain& AccessChain,
 		DestOperandType Dest,
 		FOp*& NextPC,
@@ -2494,13 +2488,14 @@ class AUTORTFM_DISABLE FInterpreter
 		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VUniqueString* FieldName = AccessChain.Accessor->FindGetter(AccessChain.ChainNum)->Get();
-		return CallAccessor(AccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+		return CallAccessor(Op, AccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename GetFailureContextType>
+	template <typename OpType, typename GetFailureContextType>
 	FOpResult CallSetter(
+		OpType& Op,
 		VAccessChain& AccessChain,
 		VValue Value,
 		FOp*& NextPC,
@@ -2513,13 +2508,14 @@ class AUTORTFM_DISABLE FInterpreter
 		VRestValue* Dest = nullptr;
 		VAccessChain& NewAccessChain = VAccessChain::New(Context, AccessChain, Value);
 		VUniqueString* FieldName = NewAccessChain.Accessor->FindSetter(NewAccessChain.ChainNum)->Get();
-		return CallAccessor(NewAccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+		return CallAccessor(Op, NewAccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 	}
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallAccessor(
+		OpType& Op,
 		VAccessChain& AccessChain,
 		VUniqueString& FieldName,
 		DestOperandType Dest,
@@ -2574,6 +2570,7 @@ class AUTORTFM_DISABLE FInterpreter
 		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
 		{
 			return CallNativeFunction(
+				Op,
 				NativeFunction,
 				Self,
 				Arguments,
@@ -2651,7 +2648,7 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Container);
 		if (VMutableArray* MutableArray = Container.DynamicCast<VMutableArray>())
 		{
-			Context.CurrentTrail()->LogEmergentTypeBeforeWrite(Context, MutableArray);
+			GetTrailFor(Op).LogEmergentTypeBeforeWrite(Context, MutableArray);
 			MutableArray->InPlaceMakeImmutable(Context);
 			checkSlow(Container.IsCellOfType<VArray>() && !Container.IsCellOfType<VMutableArray>());
 		}
@@ -3136,7 +3133,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 						UVerseClass::RenameDefaultSubobjects(Object);
 
-						bool bEqual = Def(VerseClass->ConstructedDefaultObject, Object);
+						bool bEqual = Def(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
 						V_DIE_UNLESS(bEqual);
 					}
 				}
@@ -3703,7 +3700,7 @@ class AUTORTFM_DISABLE FInterpreter
 					VAccessor* Accessor = Field.Value.Get().DynamicCast<VAccessor>();
 					V_DIE_UNLESS(Accessor != nullptr);
 					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
-					FOpResult Result = CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+					FOpResult Result = CallSetter(Op, NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 					OP_RESULT_HELPER(Result);
 					if (Wrapper)
 					{
@@ -3767,6 +3764,7 @@ class AUTORTFM_DISABLE FInterpreter
 					V_DIE_UNLESS(Accessor != nullptr);
 					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
 					FOpResult Result = CallSetter(
+						Op,
 						NewAccessChain,
 						ValueOperand,
 						NextPC,
@@ -3876,7 +3874,7 @@ class AUTORTFM_DISABLE FInterpreter
 			// we must trim the verse-path from our field names
 			VUniqueString& Field = VUniqueString::New(Context, Verse::Names::RemoveQualifier(FieldName.AsStringView()));
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Field);
-			return CallSetter(NewAccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+			return CallSetter(Op, NewAccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
 		}
 		if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
 		{
@@ -4463,7 +4461,7 @@ class AUTORTFM_DISABLE FInterpreter
 		if (Result.IsReturn())                                                                                       \
 		{                                                                                                            \
 			/* success returns the left - value */                                                                   \
-			Def(Op.Dest, LeftSource);                                                                                \
+			Def(GetTrailFor(Op), Op.Dest, LeftSource);                                                               \
 		}                                                                                                            \
 		return Result;                                                                                               \
 	}                                                                                                                \
@@ -4830,7 +4828,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(Reset)
 	{
-		State.Frame->Registers[Op.Dest.Index].ResetTrailed(Context, 0);
+		State.Frame->Registers[Op.Dest.Index].ResetTrailed(Context, _FailureContext->Trail, 0);
 	}
 	END_OP_CASE(Reset)
 
@@ -4882,8 +4880,6 @@ class AUTORTFM_DISABLE FInterpreter
 			AwaitPC,
 			BatchedRefs,
 			Op.OnFailure.GetLabeledPC());
-
-		_FailureContext->Trail.Enter(Context);
 
 		if (IncomingEffectToken.IsPlaceholder())
 		{
@@ -4947,6 +4943,9 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 		}
 
+		// TODO (Saam) (#jira SOL-8798): Should this really go here and not in FailureContext.FinishedExecuting?
+		// Right now, we're committing to the parent transaction log before we know if the
+		// failure context succeeds or fails if it's lenient.
 		_FailureContext->Trail.Exit(Context);
 
 		_FailureContext = _FailureContext->Parent.Get();
@@ -5049,7 +5048,7 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				if (State.Registers[Op.Write.Index].Get(Context).IsUninitialized())
 				{
-					State.Registers[Op.Write.Index].SetTrailed(Context, Result);
+					State.Registers[Op.Write.Index].SetTrailed(Context, _FailureContext->Trail, Result);
 				}
 			}
 			if (Op.Signal.IsRegister())
@@ -5138,7 +5137,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			ResumeAwaiter(Awaiter);
 			Task->ExecNativeDefer(Context);
-			if (!Def(Task->ResumeSlot, Result))
+			if (!Def(GetTrailFor(Op), Task->ResumeSlot, Result))
 			{
 				V_DIE("Failed unifying the result of `Await` or `Cancel`");
 			}
@@ -5268,6 +5267,7 @@ class AUTORTFM_DISABLE FInterpreter
 		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
 		{
 			FOpResult Result = CallNativeFunction(
+				Op,
 				NativeFunction,
 				NativeFunction->Self.Get(),
 				Arguments,
@@ -5325,6 +5325,7 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE_IF(NativeFunction->HasSelf());
 
 			FOpResult Result = CallNativeFunction(
+				Op,
 				NativeFunction,
 				Self,
 				Arguments,
@@ -5417,30 +5418,29 @@ class AUTORTFM_DISABLE FInterpreter
 #define BEGIN_OP_CASE(Name)                                                                              \
 	case EOpcode::Name:                                                                                  \
 	{                                                                                                    \
-		bool bTrailEntered = EnterTrail(BytecodeSuspension.FailureContext->Trail);                       \
 		F##Name##SuspensionCaptures& Op = BytecodeSuspension.GetCaptures<F##Name##SuspensionCaptures>(); \
 		if constexpr (bPrintTrace)                                                                       \
 		{                                                                                                \
 			BeginTrace(Op, BytecodeSuspension);                                                          \
 		}
 
-#define END_OP_CASE(Name)                                               \
-	ExitTrail(BytecodeSuspension.FailureContext->Trail, bTrailEntered); \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext);  \
-	if constexpr (bPrintTrace)                                          \
-	{                                                                   \
-		EndTraceWithCaptures(Op, false, false);                         \
-	}                                                                   \
-	break;                                                              \
+#define END_OP_CASE(Name)                                              \
+	BytecodeSuspension.FailureContext->Trail.Exit(Context);            \
+	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
+	if constexpr (bPrintTrace)                                         \
+	{                                                                  \
+		EndTraceWithCaptures(Op, false, false);                        \
+	}                                                                  \
+	break;                                                             \
 	}
 
-#define ENQUEUE_SUSPENSION(Value)                                       \
-	ExitTrail(CurrentSuspension->FailureContext->Trail, bTrailEntered); \
-	Value.EnqueueSuspension(Context, *CurrentSuspension);               \
-	if constexpr (bPrintTrace)                                          \
-	{                                                                   \
-		EndTraceWithCaptures(Op, true, false);                          \
-	}                                                                   \
+#define ENQUEUE_SUSPENSION(Value)                           \
+	BytecodeSuspension.FailureContext->Trail.Exit(Context); \
+	Value.EnqueueSuspension(Context, *CurrentSuspension);   \
+	if constexpr (bPrintTrace)                              \
+	{                                                       \
+		EndTraceWithCaptures(Op, true, false);              \
+	}                                                       \
 	break
 
 #define FAIL()                                                        \
@@ -5454,14 +5454,14 @@ class AUTORTFM_DISABLE FInterpreter
 	}                                                                 \
 	break
 
-#define YIELD()                                                         \
-	ExitTrail(BytecodeSuspension.FailureContext->Trail, bTrailEntered); \
-	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext);  \
-	if constexpr (bPrintTrace)                                          \
-	{                                                                   \
-		EndTraceWithCaptures(Op, false, false);                         \
-	}                                                                   \
-	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));              \
+#define YIELD()                                                        \
+	BytecodeSuspension.FailureContext->Trail.Exit(Context);            \
+	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
+	if constexpr (bPrintTrace)                                         \
+	{                                                                  \
+		EndTraceWithCaptures(Op, false, false);                        \
+	}                                                                  \
+	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
 	break
 
 	// Don't inline to keep suspension handling from bloating the icache when not needed.
@@ -5612,6 +5612,7 @@ class AUTORTFM_DISABLE FInterpreter
 							else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
 							{
 								Result = CallNativeFunction(
+									Op,
 									NativeFunction,
 									NativeFunction->Self.Get(),
 									Arguments,
@@ -5686,6 +5687,7 @@ class AUTORTFM_DISABLE FInterpreter
 								V_DIE_IF(NativeFunction->HasSelf());
 
 								Result = CallNativeFunction(
+									Op,
 									NativeFunction,
 									Self,
 									Arguments,
@@ -6016,7 +6018,7 @@ public:
 		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
-		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
+		if (!FInterpreter::Def(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
 		{
 			Interpreter.Fail(*Interpreter.FailureContext());
 			bExecute = Interpreter.UnwindIfNeeded();

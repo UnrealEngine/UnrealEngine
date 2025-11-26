@@ -290,49 +290,23 @@ struct FTrailLog : FWriteLog<FTrailLogEntry>
 
 struct FTrail
 {
+	FTrail(FTrail* Parent)
+		: Parent(Parent)
+	{
+	}
+
 	FTrail* GetParent() const
 	{
 		return Parent;
 	}
 
-	void Enter(FAllocationContext Context)
-	{
-		FTrail* CurrentTrail = Context.CurrentTrail();
-		V_DIE_IF(CurrentTrail == this);
-		V_DIE_IF(Parent);
-		Parent = CurrentTrail;
-		Context.SetCurrentTrail(this);
-	}
-
 	void Exit(FAllocationContext Context)
 	{
-		FTrail* CurrentTrail = Context.CurrentTrail();
-		V_DIE_UNLESS(CurrentTrail == this);
-		Context.SetCurrentTrail(Parent);
 		if (Parent)
 		{
 			Parent->Log.Append(Context, Log);
 		}
 		Log.Empty();
-		Parent = nullptr;
-	}
-
-	void Abort(FAllocationContext Context)
-	{
-		FTrail* Next;
-		for (FTrail* I = Context.CurrentTrail();; I = Next)
-		{
-			V_DIE_UNLESS(I);
-			I->Log.Backtrack(Context);
-			I->Log.Empty();
-			Next = I->Parent;
-			I->Parent = nullptr;
-			if (I == this)
-			{
-				break;
-			}
-		}
-		Context.SetCurrentTrail(Next);
 	}
 
 	void LogBeforeWrite(FAllocationContext Context, VPlaceholder::EMode& Mode)
@@ -350,7 +324,6 @@ struct FTrail
 		Log.Add(Context, Value);
 	}
 
-private:
 	FTrailLog Log;
 	FTrail* Parent{nullptr};
 };

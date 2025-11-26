@@ -19,10 +19,10 @@ inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue Ne
 	Value.SetTransactionally(Context, NewValue);
 }
 
-inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
+inline void VRestValue::SetTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 {
 	checkSlow(!NewValue.IsRoot());
-	Value.SetTrailed(Context, NewValue);
+	Value.SetTrailed(Context, Trail, NewValue);
 }
 
 template <typename UnaryFunction>

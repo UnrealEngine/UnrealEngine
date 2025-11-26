@@ -155,7 +155,6 @@ struct FContextImpl
 
 	void AcquireAccess()
 	{
-		checkSlow(!CurrentTrail());
 		// Changing whether or not you have access can only happen while not in conservative stack.
 		// That's to ensure that changes to the conservative stack data structures can only happen
 		// when you do have access, and changes to access can only happen when you don't have
@@ -176,7 +175,6 @@ struct FContextImpl
 		{
 			RelinquishAccessSlow();
 		}
-		checkSlow(!CurrentTrail());
 	}
 
 	template <typename IfDebuggerOrProfilerCallback>
@@ -456,16 +454,6 @@ struct FContextImpl
 	void SetCurrentTaskGroup(VTaskGroup* TaskGroup)
 	{
 		_CurrentTaskGroup = TaskGroup;
-	}
-
-	FTrail* CurrentTrail() const
-	{
-		return _CurrentTrail;
-	}
-
-	void SetCurrentTrail(FTrail* Trail)
-	{
-		_CurrentTrail = Trail;
 	}
 
 	FNativeFrame* NativeFrame() const

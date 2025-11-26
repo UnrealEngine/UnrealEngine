@@ -48,6 +48,11 @@ protected:
 	VSuspension(FAllocationContext Context, VEmergentType* EmergentType, VFailureContext* FailureContext, VTask* Task);
 };
 
+// Base struct for all bytecode suspension capture structs.
+struct FBytecodeSuspensionCaptures
+{
+};
+
 struct VBytecodeSuspension : public VSuspension
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VSuspension);
@@ -67,18 +72,24 @@ struct VBytecodeSuspension : public VSuspension
 	const EOpcode Opcode;
 	const uint32 BytecodeOffset;
 
-	template <typename Captures>
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
 	Captures& GetCaptures()
 	{
 		static_assert(std::is_same_v<Captures, std::decay_t<Captures>>);
 		return *BitCast<Captures*>(BitCast<char*>(this) + CapturesOffset<Captures>());
 	}
 
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
+	static VBytecodeSuspension& FromCaptures(Captures& TheCaptures)
+	{
+		return *BitCast<VBytecodeSuspension*>(BitCast<char*>(&TheCaptures) - CapturesOffset<Captures>());
+	}
+
 	template <typename TFunc>
 	void CaptureSwitch(const TFunc& Func);
 
 private:
-	template <typename Captures>
+	template <typename Captures UE_REQUIRES(std::is_base_of_v<FBytecodeSuspensionCaptures, Captures>)>
 	static size_t CapturesOffset()
 	{
 		return Align(sizeof(VBytecodeSuspension), alignof(Captures));

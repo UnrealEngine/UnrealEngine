@@ -37,23 +37,17 @@ inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue New
 }
 
 template <typename T>
-inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, TValue NewValue)
+inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, FTrail& Trail, TValue NewValue)
 {
-	if (FTrail* Trail = Context.CurrentTrail())
-	{
-		Trail->LogBeforeWrite(Context, *this);
-	}
+	Trail.LogBeforeWrite(Context, *this);
 	Set(Context, NewValue);
 }
 
 template <typename T>
-inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)
+inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	requires bIsVValue
 {
-	if (FTrail* Trail = Context.CurrentTrail())
-	{
-		Trail->LogBeforeWrite(Context, *this);
-	}
+	Trail.LogBeforeWrite(Context, *this);
 	SetNonCellNorPlaceholder(NewValue);
 }
 

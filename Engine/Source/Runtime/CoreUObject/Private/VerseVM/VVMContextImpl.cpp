@@ -808,7 +808,6 @@ void FContextImpl::DetachedDebugger()
 
 void FNativeFrame::Start(FRunningContext Context) const
 {
-	FailureContext->Trail.Enter(Context);
 	FailureContext->Transaction.Start(Context);
 }
 

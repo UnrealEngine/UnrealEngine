@@ -469,16 +469,6 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTaskGroup(TaskGroup);
 	}
 
-	FTrail* CurrentTrail() const
-	{
-		return GetImpl()->CurrentTrail();
-	}
-
-	void SetCurrentTrail(FTrail* Trail) const
-	{
-		return GetImpl()->SetCurrentTrail(Trail);
-	}
-
 	FNativeFrame* NativeFrame() const
 	{
 		return GetImpl()->NativeFrame();

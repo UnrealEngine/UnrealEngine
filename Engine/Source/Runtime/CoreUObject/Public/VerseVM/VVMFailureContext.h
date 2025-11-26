@@ -4,9 +4,13 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Misc/ReverseIterate.h"
+
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTree.h"
 #include "VerseVM/VVMType.h"
@@ -16,8 +20,6 @@ namespace Verse
 {
 struct FOp;
 struct VBatchedRefs;
-struct VFrame;
-struct VTask;
 
 struct VFailureContext : VCell
 	, TIntrusiveTree<VFailureContext>
@@ -102,7 +104,9 @@ struct VFailureContext : VCell
 		// tree, and needed to maintain that children needed to be aborted before parents, we could
 		// just do a post order traversal to achieve that.)
 		uint32 NumStartedTransactions = 0;
-		ForEach([&](VFailureContext& FailureContext) {
+		TArray<FTrail*, TInlineAllocator<4>> PreOrder;
+		ForEachInPreOrder([&](VFailureContext& FailureContext) {
+			PreOrder.Push(&FailureContext.Trail);
 			if (FailureContext.Transaction.bHasStarted)
 			{
 				++NumStartedTransactions;
@@ -118,7 +122,13 @@ struct VFailureContext : VCell
 		{
 			Context.CurrentTransaction()->Abort(Context);
 		}
-		Trail.Abort(Context);
+
+		// Backtrack for all children before their parent.
+		for (FTrail* T : ReverseIterate(PreOrder))
+		{
+			T->Log.Backtrack(Context);
+			T->Log.Empty();
+		}
 	}
 
 	VFailureContext(
@@ -137,6 +147,7 @@ struct VFailureContext : VCell
 		, AwaitPC(AwaitPC)
 		, BatchedRefs(Context, BatchedRefs)
 		, FailurePC(FailurePC)
+		, Trail(Parent ? &Parent->Trail : nullptr)
 	{
 	}
 };

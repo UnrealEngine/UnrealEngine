@@ -8,6 +8,9 @@
 
 namespace Verse
 {
+
+struct FTrail;
+
 struct VPlaceholder : public VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
@@ -57,7 +60,7 @@ struct VPlaceholder : public VCell
 		return &Value.Get().AsPlaceholder();
 	}
 
-	void Unify(FAllocationContext Context, VPlaceholder& Other)
+	void Unify(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
 		checkSlow(HasSuspension() && Other.HasSuspension());
 		if (this == &Other)
@@ -66,19 +69,19 @@ struct VPlaceholder : public VCell
 		}
 		if (!GetSuspension())
 		{
-			SetParentTrailed(Context, Other);
+			SetParentTrailed(Context, Trail, Other);
 			return;
 		}
 		if (!Other.GetSuspension())
 		{
-			Other.SetParentTrailed(Context, *this);
+			Other.SetParentTrailed(Context, Trail, *this);
 			return;
 		}
 		// No need to trail the copying of suspensions.  Any unification that
 		// needs to be undone will also result in all related suspensions
 		// having `bFailed` failure contexts.
 		GetSuspension()->Last().Next.Set(Context, Other.GetSuspension());
-		Other.SetParentTrailed(Context, *this);
+		Other.SetParentTrailed(Context, Trail, *this);
 	}
 
 	VSuspension* SetValue(FAccessContext Context, VValue InValue)
@@ -90,12 +93,12 @@ struct VPlaceholder : public VCell
 		return Result;
 	}
 
-	VSuspension* SetValueTrailed(FAllocationContext Context, VValue InValue)
+	VSuspension* SetValueTrailed(FAllocationContext Context, FTrail& Trail, VValue InValue)
 	{
 		checkSlow(!InValue.IsPlaceholder());
 		VSuspension* Result = GetSuspension();
-		SetModeTrailed(Context, EMode::HasValue);
-		Value.SetTrailed(Context, InValue);
+		SetModeTrailed(Context, Trail, EMode::HasValue);
+		Value.SetTrailed(Context, Trail, InValue);
 		return Result;
 	}
 
@@ -119,15 +122,15 @@ private:
 		Value.Set(Context, VValue::Placeholder(Other));
 	}
 
-	void SetParentTrailed(FAllocationContext Context, VPlaceholder& Other)
+	void SetParentTrailed(FAllocationContext Context, FTrail& Trail, VPlaceholder& Other)
 	{
-		SetModeTrailed(Context, EMode::HasParent);
-		Value.SetTrailed(Context, VValue::Placeholder(Other));
+		SetModeTrailed(Context, Trail, EMode::HasParent);
+		Value.SetTrailed(Context, Trail, VValue::Placeholder(Other));
 	}
 
 	EMode& Mode() const { return *BitCast<EMode*>(&Misc3); }
 
-	void SetModeTrailed(FAllocationContext Context, EMode InMode);
+	void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
 
 	VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))

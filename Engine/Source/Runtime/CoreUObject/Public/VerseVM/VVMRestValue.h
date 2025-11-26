@@ -10,6 +10,7 @@
 
 namespace Verse
 {
+struct FTrail;
 struct VFrame;
 
 /// A Verse value "at rest" in a local variable, object field, array element, etc.
@@ -48,9 +49,9 @@ struct VRestValue
 		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
 	}
 
-	void ResetTrailed(FAllocationContext Context, uint16 SplitDepth)
+	void ResetTrailed(FAllocationContext Context, FTrail& Trail, uint16 SplitDepth)
 	{
-		SetNonCellNorPlaceholderTrailed(Context, VValue::Root(SplitDepth));
+		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
 	}
 
 	void Set(FAccessContext Context, VValue NewValue)
@@ -61,7 +62,7 @@ struct VRestValue
 
 	void SetTransactionally(FAllocationContext, VValue);
 
-	void SetTrailed(FAllocationContext, VValue);
+	void SetTrailed(FAllocationContext, FTrail&, VValue);
 
 	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 	{
@@ -73,9 +74,9 @@ struct VRestValue
 		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)
+	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, FTrail& Trail, VValue NewValue)
 	{
-		Value.SetNonCellNorPlaceholderTrailed(Context, NewValue);
+		Value.SetNonCellNorPlaceholderTrailed(Context, Trail, NewValue);
 	}
 
 	bool IsRoot() const

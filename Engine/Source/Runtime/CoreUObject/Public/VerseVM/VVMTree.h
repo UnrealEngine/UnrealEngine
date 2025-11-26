@@ -63,8 +63,9 @@ struct TIntrusiveTree
 	}
 
 	// Visit each element of the subtree rooted at `this`.
+	// This visits nodes in pre-order: parents are visited before children.
 	template <typename FunctionType>
-	void ForEach(FunctionType&& Function)
+	void ForEachInPreOrder(FunctionType&& Function)
 	{
 		if (LIKELY(!LastChild.Get()))
 		{

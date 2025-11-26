@@ -16,6 +16,8 @@
 namespace Verse
 {
 
+struct FTrail;
+
 // This class is a smart pointer that runs a GC write barrier whenever the stored pointer is changed
 // Fundamental law of concurrent GC: when thoust mutated the heap thou shalt run the barrier template
 // When a VValue of heap pointer type (VCell*) is written, a barrier is run (int32s and floats don't run a barrier)
@@ -135,7 +137,7 @@ struct TWriteBarrier
 		Set(Context, &NewValue);
 	}
 
-	void SetTrailed(FAllocationContext, TValue);
+	void SetTrailed(FAllocationContext, FTrail&, TValue);
 
 	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 		requires bIsVValue
@@ -155,7 +157,7 @@ struct TWriteBarrier
 	AUTORTFM_OPEN void SetNonCellNorPlaceholderTransactionally(VValue)
 		requires bIsVValue;
 
-	void SetNonCellNorPlaceholderTrailed(FAllocationContext, VValue)
+	void SetNonCellNorPlaceholderTrailed(FAllocationContext, FTrail&, VValue)
 		requires bIsVValue;
 
 	TValue Get() const { return Value; }

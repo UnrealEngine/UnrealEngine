@@ -262,7 +262,8 @@ namespace UnrealBuildTool
 			StringBuilder S = new StringBuilder();
 			S.Append(Preamble());
 
-			S.Append("// IWYU pragma: private, include \"VVMBytecodesAndCaptures.h\"\n\n");
+			S.Append("// IWYU pragma: private, include \"VVMBytecodesAndCaptures.h\"\n");
+			S.Append("#include \"VVMSuspension.h\"\n\n");
 
 			S.Append("namespace Verse {\n");
 
@@ -409,7 +410,7 @@ namespace UnrealBuildTool
 			// Emit captures structs.
 			foreach (Instruction Inst in Instructions.Where(I => I._Suspends))
 			{
-				S.Append($"struct {Inst.CppCapturesName}\n");
+				S.Append($"struct {Inst.CppCapturesName} : public FBytecodeSuspensionCaptures\n");
 				S.Append("{\n");
 
 				// Generate the fields.
