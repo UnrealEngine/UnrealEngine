@@ -6,6 +6,7 @@
 #include "AnimNextStateTreeTypes.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "StateTreeTaskBase.h"
+#include "Traits/CallFunction.h"
 
 #include "AnimNextStateTreeRigVMTaskBase.generated.h"
 
@@ -20,8 +21,10 @@ struct FStateTreeExecutionContext;
 struct FRigVMClient;
 struct FAnimNextStateTreeTraitContext;
 
+#define UE_API UAFSTATETREE_API
+
 USTRUCT()
-struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskInstanceData
+struct UE_API FAnimNextStateTreeRigVMTaskInstanceData
 {
 	GENERATED_BODY()
 
@@ -36,8 +39,8 @@ struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskInstanceData
 /**
  * Wrapper for RigVM based Tasks. 
  */
-USTRUCT()
-struct UAFSTATETREE_API FAnimNextStateTreeRigVMTaskBase : public FAnimNextStateTreeTaskBase
+USTRUCT(MinimalAPI)
+struct FAnimNextStateTreeRigVMTaskBase : public FAnimNextStateTreeTaskBase
 {
 	GENERATED_BODY()
 
@@ -66,12 +69,19 @@ public:
 public:
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = "Parameter", Meta = (GetOptions = "UAFStateTreeUncookedOnly.AnimNextStateTreeFunctionLibraryHelper.GetExposedAnimNextFunctionNames"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "RigVMFunctionHeader is deprecated, use CallFunctionInfo.FunctionHeader"))
+	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+	
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TaskFunctionName is deprecated, use CallFunctionInfo.Function"))
 	FName TaskFunctionName = NAME_None;
+	
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "InternalEventName is deprecated, use CallFunctionInfo.FunctionEvent"))
+	FName InternalEventName = NAME_None;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Parameters")
-	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+	/** Info needed to call a UAF function. Also has a custom function picker. */
+	UPROPERTY(EditAnywhere, Category = "Call Function", meta = (Hidden))
+	FUAFCallFunctionInfo CallFunctionInfo;
 
 	/** Owning state name, populated during programmatic graph creation */
 	UPROPERTY()
@@ -82,11 +92,23 @@ public:
 	FGuid NodeId = FGuid();
 
 	UPROPERTY()
-	FName InternalEventName = NAME_None;
-
-	UPROPERTY()
 	int32 ResultIndex = INDEX_NONE;
+
+	UE_API void PostSerialize(const FArchive& Ar);
 
 public:
 	TStateTreeExternalDataHandle<FAnimNextStateTreeTraitContext> TraitContextHandle;
 };
+
+#if WITH_EDITORONLY_DATA
+template<>
+struct TStructOpsTypeTraits<FAnimNextStateTreeRigVMTaskBase> : public TStructOpsTypeTraitsBase2<FAnimNextStateTreeRigVMTaskBase>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+#endif // WITH_EDITORONLY_DATA
+
+#undef UE_API

@@ -30,6 +30,7 @@
 #include "Native/UAFSimplePrePhysicsGraphComponent.h"
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
+#include "Traits/CallFunction.h"
 #include "Graph/AnimNextAnimGraph.h"
 
 
@@ -75,6 +76,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 		FAnimNextInjectionBlendSettings::StaticStruct(),
 		FModifyCurveParameters::StaticStruct(),
 		FAnimNextBoneMapping::StaticStruct(),
+		FUAFCallFunctionInfo::StaticStruct(),
 	};
 
 	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

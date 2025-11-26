@@ -66,6 +66,7 @@ namespace UE::UAF::Editor
 	class FVariableProxyCustomization;
 	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
+	class FCallFunctionInfoDetails;
 	class FAssetCompilationHandler;
 	class FVariableBindingPropertyCustomization;
 	struct FFunctionsOutlinerEntryItem;
@@ -263,6 +264,7 @@ protected:
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::UAF::Editor::FCallFunctionSharedDataDetails;
+	friend class UE::UAF::Editor::FCallFunctionInfoDetails;
 	friend UAnimNextWorkspaceEditorMode;
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::UncookedOnly::Compilation;

@@ -25,6 +25,7 @@
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Graph/TraitEditorTabSummoner.h"
 #include "Traits/AnimNextCallFunctionSharedDataDetails.h"
+#include "Traits/UAFCallFunctionInfoDetails.h"
 #include "Traits/CallFunction.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
 #include "IWorkspaceEditor.h"
@@ -83,6 +84,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 			FAnimNextCallFunctionSharedData::StaticStruct()->GetFName(),
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionSharedDataDetails>(); }));
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			FUAFCallFunctionInfo::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FCallFunctionInfoDetails>(); }));
 		PropertyModule.RegisterCustomPropertyTypeLayout(
 					FAnimNextAnimGraph::StaticStruct()->GetFName(),
 					FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextGraphDetails>(); }));

@@ -50,7 +50,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 			if (!InstanceData->FunctionHandle.IsValid())
 #endif
 			{
-				InstanceData->FunctionHandle = RigVMInstance->GetFunctionHandle(InternalEventName);
+				InstanceData->FunctionHandle = RigVMInstance->GetFunctionHandle(CallFunctionInfo.FunctionEvent);
 			}
 
 			if (!ensure(InstanceData->FunctionHandle.IsValid() && ResultIndex != INDEX_NONE))
@@ -62,7 +62,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance, InternalEventName, AnimNextContext.GetDeltaTime<float>());
+			FAnimNextGraphContextData ContextData(GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			RigVMInstance->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);
@@ -83,42 +83,17 @@ FText FAnimNextStateTreeRigVMConditionBase::GetDescription(const FGuid& ID, FSta
 
 void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
 {
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMConditionBase, ConditionFunctionName))
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMConditionBase, CallFunctionInfo))
 	{
 		// Function Name selected has changed. Update param struct & result / event names used during execution.
 		if (FAnimNextStateTreeRigVMConditionInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMConditionInstanceData>())
 		{
-			// @TODO: This relies on the function name being unique (Ex: In a workspace). For now that's okay. Later on however we will want to use a more robust function picker
-			auto GetRigVMFunctionHeader = [](FName InName)
-			{
-				FRigVMGraphFunctionHeader Result = FRigVMGraphFunctionHeader();
-
-				TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-
-				for (const auto& Export : FunctionExports.Array())
-				{
-					for (const FRigVMGraphFunctionHeader& FunctionHeader : Export.Value.Headers)
-					{
-						if (InName == FunctionHeader.Name)
-						{
-							Result = FunctionHeader;
-							return Result;
-						}
-					}
-				}
-
-				return Result;
-			};
-
-			RigVMFunctionHeader = GetRigVMFunctionHeader(ConditionFunctionName);
 			InstanceData->Parameters.Reset();
 			ResultIndex = INDEX_NONE;
 
 			TArray<FPropertyBagPropertyDesc> PropertyDescs;
-			PropertyDescs.Reserve(RigVMFunctionHeader.Arguments.Num());
-			for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
+			PropertyDescs.Reserve(CallFunctionInfo.FunctionHeader.Arguments.Num());
+			for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
 			{
 				if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
 				{
@@ -134,7 +109,7 @@ void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const
 				}
 			}
 
-			// TODO: Constrain functions we can pick to those returning only a bool
+			// @TODO: Constrain functions we can pick to those returning only a bool
 			ensure(ResultIndex != INDEX_NONE);
 
 			InstanceData->Parameters.AddProperties(PropertyDescs);
@@ -150,13 +125,33 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticFunctionHeaders(FAnimN
 	
 	StateName = State->Name;
 	NodeId = Desc.ID;
-	InternalEventName = FName(FUtils::MakeFunctionWrapperEventName(RigVMFunctionHeader.Name));
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
+	AnimNextFunctionHeader.FunctionHeader = CallFunctionInfo.FunctionHeader;
 	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 }
 
 #endif // WITH_EDITOR
+
+void FAnimNextStateTreeRigVMConditionBase::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Ar.IsLoading())
+	{
+		if (RigVMFunctionHeader.IsValid() && !ConditionFunctionName.IsNone() && !InternalEventName.IsNone())
+		{
+			CallFunctionInfo.FunctionHeader = RigVMFunctionHeader;
+			CallFunctionInfo.Function = ConditionFunctionName;
+			CallFunctionInfo.FunctionEvent = InternalEventName;
+
+			RigVMFunctionHeader = {};
+			ConditionFunctionName = {};
+			InternalEventName = {};
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+}
 
 #undef LOCTEXT_NAMESPACE

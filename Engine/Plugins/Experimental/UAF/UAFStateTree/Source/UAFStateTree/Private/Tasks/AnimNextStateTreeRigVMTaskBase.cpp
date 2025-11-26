@@ -50,7 +50,7 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 			if (!InstanceData->FunctionHandle.IsValid())
 #endif
 			{
-				InstanceData->FunctionHandle = RigVMAsset->GetFunctionHandle(InternalEventName);
+				InstanceData->FunctionHandle = RigVMAsset->GetFunctionHandle(CallFunctionInfo.FunctionEvent);
 			}
 
 			// See below, for now ignore index as we fire and forget on tasks
@@ -63,7 +63,7 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance, InternalEventName, AnimNextContext.GetDeltaTime<float>());
+			FAnimNextGraphContextData ContextData(GraphInstance, CallFunctionInfo.FunctionEvent, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			// @TODO: Add option to execute per tick?
@@ -88,42 +88,17 @@ FText FAnimNextStateTreeRigVMTaskBase::GetDescription(const FGuid& ID, FStateTre
 
 void FAnimNextStateTreeRigVMTaskBase::PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
 {
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMTaskBase, TaskFunctionName))
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FAnimNextStateTreeRigVMTaskBase, CallFunctionInfo))
 	{
-		// Function Name selected has changed. Update param struct & result / event names used during execution.
+		// Function selected has changed. Update param struct & result index.
 		if (FAnimNextStateTreeRigVMTaskInstanceData* InstanceData = InstanceDataView.GetMutablePtr<FAnimNextStateTreeRigVMTaskInstanceData>())
 		{
-			// @TODO: This relies on the function name being unique (Ex: In a workspace). For now that's okay. Later on however we will want to use a more robust function picker
-			auto GetRigVMFunctionHeader = [](FName InName)
-			{
-				FRigVMGraphFunctionHeader Result = FRigVMGraphFunctionHeader();
-
-				TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-				UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-
-				for (const auto& Export : FunctionExports.Array())
-				{
-					for (const FRigVMGraphFunctionHeader& FunctionHeader : Export.Value.Headers)
-					{
-						if (InName == FunctionHeader.Name)
-						{
-							Result = FunctionHeader;
-							return Result;
-						}
-					}
-				}
-
-				return Result;
-			};
-
-			RigVMFunctionHeader = GetRigVMFunctionHeader(TaskFunctionName);
 			InstanceData->Parameters.Reset();
 			ResultIndex = INDEX_NONE;
 
 			TArray<FPropertyBagPropertyDesc> PropertyDescs;
-			PropertyDescs.Reserve(RigVMFunctionHeader.Arguments.Num());
-			for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
+			PropertyDescs.Reserve(CallFunctionInfo.FunctionHeader.Arguments.Num());
+			for (const FRigVMGraphFunctionArgument& Argument : CallFunctionInfo.FunctionHeader.Arguments)
 			{
 				if (Argument.Direction == ERigVMPinDirection::Input || Argument.Direction == ERigVMPinDirection::Output)
 				{
@@ -152,13 +127,33 @@ void FAnimNextStateTreeRigVMTaskBase::GetProgrammaticFunctionHeaders(FAnimNextSt
 	
 	StateName = State->Name;
 	NodeId = Desc.ID;
-	InternalEventName = FName(FUtils::MakeFunctionWrapperEventName(RigVMFunctionHeader.Name));
 
 	FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
-	AnimNextFunctionHeader.FunctionHeader = RigVMFunctionHeader;
+	AnimNextFunctionHeader.FunctionHeader = CallFunctionInfo.FunctionHeader;
 	OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
 }
 
 #endif // WITH_EDITOR
+
+void FAnimNextStateTreeRigVMTaskBase::PostSerialize(const FArchive& Ar)
+{
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Ar.IsLoading())
+	{
+		if (RigVMFunctionHeader.IsValid() && !TaskFunctionName.IsNone() && !InternalEventName.IsNone())
+		{
+			CallFunctionInfo.FunctionHeader = RigVMFunctionHeader;
+			CallFunctionInfo.Function = TaskFunctionName;
+			CallFunctionInfo.FunctionEvent = InternalEventName;
+
+			RigVMFunctionHeader = {};
+			TaskFunctionName = {};
+			InternalEventName = {};
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+}
 
 #undef LOCTEXT_NAMESPACE
