@@ -56,7 +56,6 @@ void FDataflowPhysicsAssetTerminalNode::Evaluate(UE::Dataflow::FContext& Context
 void UE::Dataflow::RegisterPhysicsAssetTerminalNode()
 {
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowPhysicsAssetTerminalNode);
-	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAnimSequenceAssetTerminalNode);
 }
 
 void UE::Dataflow::RegisterPhysicsAssetNodes()
@@ -846,7 +845,7 @@ void FDataflowAggGeomAddShape::Evaluate(UE::Dataflow::FContext& Context, const F
 
 void FDataflowRigidSimulationCachingNode::Register(const UE::Dataflow::FNodeParameters& InParam)
 {
-	AddInputs(State, Duration, FrameRate, Gravity, Velocity);
+	AddInputs(State, Duration, FrameRate, Gravity, Velocity, Affector);
 	AddOutputs(Animation);
 }
 
@@ -866,6 +865,8 @@ void FDataflowRigidSimulationCachingNode::Evaluate(UE::Dataflow::FContext& Conte
 		const FVector InGravity= GetValue(Context, &Gravity);
 		const FVector InVelocity = GetValue(Context, &Velocity);
 		
+		const FConstStructView AffectorStructView = GetValue(Context, &Affector).GetConstStructView();
+		const FDataflowSimulationAffector* InAffector = AffectorStructView.GetPtr<FDataflowSimulationAffector>();
 
 		const float FixedTimeStep = 1.0f / static_cast<float>(InFrameRate);
 		const int32 NumFrames = FMath::Max(1, (int32)(InDuration * InFrameRate));
@@ -947,10 +948,13 @@ void FDataflowRigidSimulationCachingNode::Evaluate(UE::Dataflow::FContext& Conte
 								RawTrack->RotKeys.Add(FQuat4f(ActorLocalTransform.GetRotation()));
 								RawTrack->ScaleKeys.Add(FVector3f(ActorLocalTransform.GetScale3D()));
 							}
-
-							const float Ratio = FMath::Clamp(Handle->GetParticle()->GetX().Z / 2800.f, 0, 1);
-							Handle->SetLinearVelocity(InVelocity * Ratio * Ratio);
 						}
+					}
+
+					// apply affectors
+					if (InAffector)
+					{
+						InAffector->Process(SimState.Actors);
 					}
 
 					SimState.Simulation->UpdateSimulationSpace(FTransform::Identity, InVelocity, FVector::ZeroVector, FVector::ZeroVector, FVector::ZeroVector);
@@ -1006,7 +1010,6 @@ void FDataflowRigidSimulationCachingNode::BuildSimulationFromState(const FPhysic
 	CachedTransforms.SetNumUninitialized(RefSkeleton.GetRefBonePose().Num());
 	CachedTransformReady.SetNumZeroed(RefSkeleton.GetRefBonePose().Num());
 
-
 	for (TObjectPtr<USkeletalBodySetup> BodySetup : InState.Bodies)
 	{
 		TUniquePtr<FBodyInstance> BodyInstance = CreateBodyInstance(BodySetup);
@@ -1031,6 +1034,7 @@ void FDataflowRigidSimulationCachingNode::BuildSimulationFromState(const FPhysic
 				NewBodyHandle->SetHasCollision(false);
 				//OutSimState.Simulation->AddToCollidingPairs(NewBodyHandle);
 				OutSimState.ActorsByName.Add(BodySetup->BoneName, NewBodyHandle);
+				OutSimState.Actors.Add(NewBodyHandle);
 				UE_LOG(LogTemp, Warning, TEXT("@@ Create Sim Actor : [%s] - bSimulated[%d] - Transform[%s]"), *BodySetup->BoneName.ToString(), (int)bSimulated, *BoneComponentSpaceTransform.ToString());
 			}
 		}
@@ -1086,42 +1090,6 @@ TUniquePtr<FBodyInstance> FDataflowRigidSimulationCachingNode::CreateBodyInstanc
 		}
 	}
 	return BodyInstance;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-FDataflowAnimSequenceAssetTerminalNode::FDataflowAnimSequenceAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
-	: FDataflowTerminalNode(InParam, InGuid)
-{
-	RegisterInputConnection(&Animation);
-	RegisterInputConnection(&AnimationAsset);
-}
-
-void FDataflowAnimSequenceAssetTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
-{
-	UAnimSequence* AnimTarget = Asset ? Cast<UAnimSequence>(Asset.Get()) : nullptr;
-	if (!AnimTarget)
-	{
-		AnimTarget = GetValue(Context, &AnimationAsset);
-	}
-
-	if (AnimTarget)
-	{
-#if WITH_EDITOR
-		// This should be const but CreateAnimation does not take a const parameter
-		if (UAnimSequence* InAnimation = GetValue(Context, &Animation))
-		{
-			// copied from UAnimSequence::CreateAnimation because the method does not take a const anim sequence as a parameter
-			AnimTarget->CreateAnimation(InAnimation);
-		}
-
-		AnimTarget->Modify();
-		AnimTarget->PostEditChange();
-#endif // WITH_EDITOR
-	}
-}
-
-void FDataflowAnimSequenceAssetTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
-{
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

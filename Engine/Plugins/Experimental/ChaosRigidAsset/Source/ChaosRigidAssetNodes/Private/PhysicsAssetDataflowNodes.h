@@ -12,6 +12,7 @@
 #include "PhysicsAssetDataflowState.h"
 #include "Generators/BoneGeometryGenerators.h"
 #include "Generators/ConstraintGenerators.h"
+#include "Generators/SimulationAffector.h"
 #include "BoneSelection.h"
 #include "RigidDataflowNode.h"
 #include "ShapeElemNodes.h"
@@ -383,6 +384,7 @@ private:
 	UPROPERTY(meta=(DataflowInput))
 	TObjectPtr<UBoneGeometryGenerator> Generator;
 
+
 	UPROPERTY(meta=(DataflowInput))
 	TObjectPtr<USkeletalBodySetup> TemplateBody;
 
@@ -569,6 +571,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = Simulation, meta = (DataflowInput))
 	FVector Velocity = FVector(0, 0, 0);
 
+	UPROPERTY(EditAnywhere, Category = Simulation, meta = (DataflowInput))
+	FDataflowSimulationAffectorTypes Affector;
+
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	void Register(const UE::Dataflow::FNodeParameters& InParam);
 
@@ -579,36 +584,11 @@ private:
 		float FixedTimeStep = 0;
 		TUniquePtr<ImmediatePhysics::FSimulation> Simulation;
 		TMap<FName, ImmediatePhysics::FActorHandle*> ActorsByName;
+		TArray<ImmediatePhysics::FActorHandle*> Actors;
 	};
 
 	void BuildSimulationFromState(const FPhysicsAssetDataflowState& InState, FSimulationState& OutSimState) const;
 	void RunSimulation(FSimulationState& Simulation, const FVector& InGravity) const;
-};
-
-
-/**
- * Terminal node that writes to a animation sequence asset
- */
-USTRUCT(meta = (DataflowTerminal))
-struct FDataflowAnimSequenceAssetTerminalNode : public FDataflowTerminalNode
-{
-	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowAnimSequenceAssetTerminalNode, "AnimSequenceTerminal", "Terminal", "")
-
-public:
-
-	FDataflowAnimSequenceAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-
-	UPROPERTY(meta = (DataflowInput))
-	TObjectPtr<UAnimSequence> Animation;
-
-	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
-	TObjectPtr<UAnimSequence> AnimationAsset;
-
-	void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
-	void Evaluate(UE::Dataflow::FContext& Context) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
