@@ -2851,7 +2851,7 @@ void CollectRasterPSOInitializersForPermutation(
 				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 				{
 					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
+					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
 				}
 			#endif
 				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));
@@ -2874,7 +2874,7 @@ void CollectRasterPSOInitializersForPermutation(
 				if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 				{
 					ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
+					ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
 				}
 				#endif
 				PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));

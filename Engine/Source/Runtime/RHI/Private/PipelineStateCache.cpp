@@ -87,6 +87,12 @@ inline uint32 GetTypeHash(const FExclusiveDepthStencil& Ds)
 	return GetTypeHash(Ds.Value);
 }
 
+static inline uint32 GetTypeHash(const FComputePipelineStateInitializer& Initializer)
+{
+	uint32 Hash = GetTypeHash(Initializer.ComputeShader);
+	return Hash;
+}
+
 static inline uint32 GetTypeHash(const FGraphicsPipelineStateInitializer& Initializer)
 {
 	uint32 Hash = GetTypeHash(Initializer.BoundShaderState);
@@ -555,8 +561,8 @@ void PipelineStateCache::PreCompileComplete()
 	}
 }
 
-extern RHI_API FComputePipelineState* FindComputePipelineState(FRHIComputeShader* ComputeShader, bool bVerifyUse);
-extern RHI_API FComputePipelineState* GetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader, bool bVerifyUse);
+extern RHI_API FComputePipelineState* FindComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bVerifyUse);
+extern RHI_API FComputePipelineState* GetComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& Initializer, bool bVerifyUse);
 extern RHI_API FRHIComputePipelineState* ExecuteSetComputePipelineState(FComputePipelineState* ComputePipelineState);
 extern RHI_API FRHIGraphicsPipelineState* ExecuteSetGraphicsPipelineState(FGraphicsPipelineState* GraphicsPipelineState);
 
@@ -1472,14 +1478,14 @@ bool IsPrecachedPSO(const TPipelineInitializer& Initializer)
 	return Initializer.bFromPSOFileCache || Initializer.bPSOPrecache;
 }
 
-FComputePipelineState* FindComputePipelineState(FRHIComputeShader* ComputeShader, bool bVerifyUse)
+FComputePipelineState* FindComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bVerifyUse)
 {
-	return PipelineStateCache::FindComputePipelineState(ComputeShader, bVerifyUse);
+	return PipelineStateCache::FindComputePipelineState(Initializer, bVerifyUse);
 }
 
-FComputePipelineState* GetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader, bool bVerifyUse)
+FComputePipelineState* GetComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& Initializer, bool bVerifyUse)
 {
-	FComputePipelineState* PipelineState = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeShader, false);
+	FComputePipelineState* PipelineState = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, Initializer);
 	if (PipelineState && bVerifyUse)
 	{
 		PipelineState->Verify_IncUse();
@@ -1487,10 +1493,10 @@ FComputePipelineState* GetComputePipelineState(FRHIComputeCommandList& RHICmdLis
 	return PipelineState;
 }
 
-void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader)
+void SetComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& Initializer)
 {
-	FComputePipelineState* PipelineState = GetComputePipelineState(RHICmdList, ComputeShader);
-	RHICmdList.SetComputePipelineState(PipelineState, ComputeShader);
+	FComputePipelineState* PipelineState = GetComputePipelineState(RHICmdList, Initializer);
+	RHICmdList.SetComputePipelineState(PipelineState, Initializer.ComputeShader);
 }
 
 FGraphicsPipelineState* FindGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, bool bVerifyUse)
@@ -2904,7 +2910,7 @@ public:
 	}
 
 	FPrecacheComputePipelineCache(uint32 InMemoryPSOsMaxNum) : TPrecachePipelineCacheBase(FPSOPrecacheRequestID::EType::Compute, InMemoryPSOsMaxNum) {}
-	FPSOPrecacheRequestResult PrecacheComputePipelineState(FRHIComputeShader* ComputeShader, const TCHAR* Name, bool bForcePrecache);
+	FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache);
 	static void OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, FComputePipelineState* NewComputePipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile);
  
 	static const FName GetActiveCompileStatName()
@@ -2960,7 +2966,7 @@ public:
 };
 
 // Typed caches for compute and graphics
-typedef TSharedPipelineStateCache<FRHIComputeShader*, FComputePipelineState*> FComputePipelineCache;
+typedef TSharedPipelineStateCache<FComputePipelineStateInitializer, FComputePipelineState*> FComputePipelineCache;
 typedef TSharedPipelineStateCache<FWorkGraphPipelineStateInitializer, FWorkGraphPipelineState*> FWorkGraphPipelineCache;
 typedef TSharedPipelineStateCache<FGraphicsPipelineStateInitializer, FGraphicsPipelineState*> FGraphicsPipelineCache;
 
@@ -3789,20 +3795,17 @@ static void InternalCreateComputePipelineState(const FComputePipelineStateInitia
 	}
 }
 
-FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ComputeShader, bool bFromFileCache)
+FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FRHIComputeCommandList& RHICmdList, const FComputePipelineStateInitializer& ComputeInitializer)
 {
 	LLM_SCOPE(ELLMTag::PSO);
 
 	FComputePipelineState* OutCachedState = nullptr;
 
-	bool bWasFound = GComputePipelineCache.Find(ComputeShader, OutCachedState);
-	bool DoAsyncCompile = IsAsyncCompilationAllowed(RHICmdList, bFromFileCache);
+	bool bWasFound = GComputePipelineCache.Find(ComputeInitializer, OutCachedState);
+	bool DoAsyncCompile = IsAsyncCompilationAllowed(RHICmdList, ComputeInitializer.bFromPSOFileCache);
 
 	if (bWasFound == false)
 	{		
-		FComputePipelineStateInitializer ComputeInitializer = { ComputeShader, 0 };
-		ComputeInitializer.bFromPSOFileCache = bFromFileCache;
-
 		EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
 		bool bPrecachedPSOMarkedUsed = false;
 		if (IsPSOPrecachingEnabled())
@@ -3820,17 +3823,17 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
 		
 		FPipelineStateStats* Stats = nullptr;
-		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeShader), ComputeShader, bWasPSOPrecached, &Stats);
+		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeInitializer), ComputeInitializer, bWasPSOPrecached, &Stats);
 
 		// create new compute state
-		OutCachedState = new FComputePipelineState(ComputeShader);
+		OutCachedState = new FComputePipelineState(ComputeInitializer.ComputeShader);
 		OutCachedState->Stats = Stats;
 		if (DoAsyncCompile)
 		{
 			OutCachedState->SetCompletionEvent(FGraphEvent::CreateGraphEvent());
 		}
 
-		if (!bFromFileCache)
+		if (!ComputeInitializer.bFromPSOFileCache)
 		{
 			++ComputePipelineCacheMisses;
 		}
@@ -3843,7 +3846,7 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 
 		FPSOCompilationDebugData PSOCompilationDebugData;
 #if WITH_RHI_BREADCRUMBS
-		if (DoAsyncCompile && !bFromFileCache)
+		if (DoAsyncCompile && !ComputeInitializer.bFromPSOFileCache)
 		{
 			PSOCompilationDebugData.BreadcrumbRoot = FRHIBreadcrumbNode::GetNonNullRoot(RHICmdList.GetCurrentBreadcrumbRef());
 			PSOCompilationDebugData.BreadcrumbNode = PSOCompilationDebugData.BreadcrumbRoot
@@ -3856,17 +3859,17 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 		InternalCreateComputePipelineState(ComputeInitializer, DoAsyncCompile, PSOPrecacheResult, bPrecachedPSOMarkedUsed, OutCachedState, PSOCompilationDebugData, RHICmdList.IsImmediate());
 
 		// Don't add precached PSOs as a dispatch prerequisite. We don't need to wait for them to complete before the RHICmdList can be dispatched.
-		if (GraphEvent.IsValid() && !bFromFileCache)
+		if (GraphEvent.IsValid() && !ComputeInitializer.bFromPSOFileCache)
 		{
 			check(DoAsyncCompile);
 			RHICmdList.AddDispatchPrerequisite(GraphEvent);
 		}
 
-		GComputePipelineCache.Add(ComputeShader, OutCachedState);
+		GComputePipelineCache.Add(ComputeInitializer, OutCachedState);
 	}
 	else
 	{
-		if (!bFromFileCache && !OutCachedState->IsComplete())
+		if (!ComputeInitializer.bFromPSOFileCache && !OutCachedState->IsComplete())
 		{
 			RHICmdList.AddDispatchPrerequisite(OutCachedState->GetCompletionEvent());
 		}
@@ -4422,13 +4425,13 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 	return OutCachedState;
 }
 
-FComputePipelineState* PipelineStateCache::FindComputePipelineState(FRHIComputeShader* ComputeShader, bool bVerifyUse)
+FComputePipelineState* PipelineStateCache::FindComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bVerifyUse)
 {
 	LLM_SCOPE(ELLMTag::PSO);
-	check(ComputeShader != nullptr);
+	check(Initializer.ComputeShader != nullptr);
 
 	FComputePipelineState* PipelineState = nullptr;
-	GComputePipelineCache.Find(ComputeShader, PipelineState);
+	GComputePipelineCache.Find(Initializer, PipelineState);
 
 	if (PipelineState && PipelineState->IsComplete())
 	{
@@ -4501,14 +4504,14 @@ bool PipelineStateCache::IsPSOPrecachingEnabled()
 #endif // WITH_EDITOR
 }
 
-FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipelineState(FRHIComputeShader* ComputeShader, const TCHAR* Name, bool bForcePrecache)
+FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache)
 {
 	FPSOPrecacheRequestResult Result;
 	if (!PipelineStateCache::IsPSOPrecachingEnabled() && !bForcePrecache)
 	{
 		return Result;
 	}
-	if (ComputeShader == nullptr)
+	if (ComputeInitializer.ComputeShader == nullptr)
 	{
 		return Result;
 	}
@@ -4516,7 +4519,7 @@ FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipeline
 	static bool bDoAsyncCompile = FApp::ShouldUseThreadingForPerformance();
 
 	// Mark as precache.
-	FComputePipelineStateInitializer PrecacheComputeInitializer = { ComputeShader, 0 };
+	FComputePipelineStateInitializer PrecacheComputeInitializer(ComputeInitializer);
 	PrecacheComputeInitializer.bPSOPrecache = true;
 	
 	return TryAddNewState(PrecacheComputeInitializer, Name, bDoAsyncCompile);
@@ -4533,9 +4536,9 @@ void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FComputePipe
 	InternalCreateComputePipelineState(ComputeInitializer, bDoAsyncCompile, EPSOPrecacheResult::Active, false, CachedState, PSOCompilationDebugData, false);
 }
 
-FPSOPrecacheRequestResult PipelineStateCache::PrecacheComputePipelineState(FRHIComputeShader* ComputeShader, const TCHAR* Name, bool bForcePrecache)
+FPSOPrecacheRequestResult PipelineStateCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache)
 {
-	return GPrecacheComputePipelineCache->PrecacheComputePipelineState(ComputeShader, Name, bForcePrecache);
+	return GPrecacheComputePipelineCache->PrecacheComputePipelineState(ComputeInitializer, Name, bForcePrecache);
 }
 
 FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer)
@@ -4595,7 +4598,7 @@ EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(FRHIComputeShad
 		return EPSOPrecacheResult::Unknown;
 	}
 
-	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader, 0));
+	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader));
 }
 
 uint64 PipelineStateCache::GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash)
@@ -4644,7 +4647,7 @@ bool PipelineStateCache::IsPrecaching(FRHIComputeShader* ComputeShader)
 		return false;
 	}
 
-	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader, 0)) == EPSOPrecacheResult::Active;
+	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader)) == EPSOPrecacheResult::Active;
 }
 
 bool PipelineStateCache::IsPrecaching()

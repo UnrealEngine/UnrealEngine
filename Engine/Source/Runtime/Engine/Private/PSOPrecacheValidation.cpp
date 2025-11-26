@@ -121,13 +121,13 @@ void ConditionalBreakOnPSOPrecacheShader(const FGraphicsPipelineStateInitializer
 	}
 }
 
-void ConditionalBreakOnPSOPrecacheShader(const FRHIComputeShader* ComputeShader)
+void ConditionalBreakOnPSOPrecacheShader(const FComputePipelineStateInitializer& ComputeInitializer)
 {
-	if (!GPSOPrecachingBreakOnShaderHash.IsEmpty() && ComputeShader)
+	if (!GPSOPrecachingBreakOnShaderHash.IsEmpty() && ComputeInitializer.ComputeShader)
 	{
 		FSHAHash ShaderHash;
 		ShaderHash.FromString(GPSOPrecachingBreakOnShaderHash);
-		if (ComputeShader->GetHash() == ShaderHash)
+		if (ComputeInitializer.ComputeShader->GetHash() == ShaderHash)
 		{
 			UE_DEBUG_BREAK();
 		}
@@ -383,9 +383,9 @@ uint64 PSOCollectorStats::GetPSOPrecacheHash(const FGraphicsPipelineStateInitial
 	return RHIComputePrecachePSOHash(GraphicsPSOInitializer);
 }
 
-uint64 PSOCollectorStats::GetPSOPrecacheHash(const FRHIComputeShader& ComputeShader)
+uint64 PSOCollectorStats::GetPSOPrecacheHash(const FComputePipelineStateInitializer& ComputeInitializer)
 {
-    FSHAHash ShaderHash = ComputeShader.GetHash();
+    FSHAHash ShaderHash = ComputeInitializer.ComputeShader->GetHash();
 	uint64 PSOHash = *reinterpret_cast<const uint64*>(&ShaderHash.Hash);
 	return PSOHash;
 }
@@ -443,16 +443,16 @@ void PSOCollectorStats::CheckFullPipelineStateInCache(
 }
 
 void PSOCollectorStats::CheckComputePipelineStateInCache(
-	const FRHIComputeShader& ComputeShader,
+	const FComputePipelineStateInitializer& ComputeInitializer,
 	EPSOPrecacheResult PSOPrecacheResult,
 	const FMaterialRenderProxy* MaterialRenderProxy,
 	int32 PSOCollectorIndex)
 {
-	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(EPSOPrecacheType::MeshPass, ComputeShader, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
+	bool bStatsUpdated = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().CheckStateInCache(EPSOPrecacheType::MeshPass, ComputeInitializer, PSOCollectorStats::GetPSOPrecacheHash, PSOCollectorIndex, nullptr, PSOPrecacheResult);
 	if (IsFullPrecachingValidationEnabled() && bStatsUpdated && PSOPrecacheResult == EPSOPrecacheResult::Missed)
 	{
 		const FMaterial* Material = MaterialRenderProxy ? MaterialRenderProxy->GetMaterialNoFallback(GMaxRHIFeatureLevel) : nullptr;
-		LogPSOMissInfo(ComputeShader, PSOPrecacheResult, Material, PSOCollectorIndex);
+		LogPSOMissInfo(*ComputeInitializer.ComputeShader, PSOPrecacheResult, Material, PSOCollectorIndex);
 	}
 
 	if (bStatsUpdated)

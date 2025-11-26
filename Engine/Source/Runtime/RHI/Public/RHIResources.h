@@ -4819,6 +4819,12 @@ public:
 	{
 	}
 
+	FComputePipelineStateInitializer(FRHIComputeShader* InComputeShader)
+		: ComputeShader(InComputeShader)
+		, Flags(0)
+	{
+	}
+
 	FComputePipelineStateInitializer(
 		FRHIComputeShader* InComputeShader,
 		uint8 InFlags)

@@ -1181,13 +1181,6 @@ inline FVertexDeclarationRHIRef RHICreateVertexDeclaration(const FVertexDeclarat
 	return GDynamicRHI->RHICreateVertexDeclaration(Elements);
 }
 
-UE_DEPRECATED(5.6, "Creating a compute pipeline state with a pointer to a FRHIComputeShader is deprecated, please pass a FComputePipelineStateInitializer instead.")
-inline FComputePipelineStateRHIRef RHICreateComputePipelineState(FRHIComputeShader* ComputeShader)
-{
-	FComputePipelineStateInitializer Initializer = { ComputeShader, 0 };
-	return GDynamicRHI->RHICreateComputePipelineState(Initializer);
-}
-
 inline FComputePipelineStateRHIRef RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	LLM_SCOPE(ELLMTag::Shaders);

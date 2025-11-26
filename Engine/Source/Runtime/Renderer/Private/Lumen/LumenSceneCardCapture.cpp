@@ -237,7 +237,7 @@ void CollectLumenCardPSOInitializers(
 	if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 	{
 		ComputePSOPrecacheData.bDefaultMaterial = Material.IsDefaultMaterial();
-		ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeShader);
+		ConditionalBreakOnPSOPrecacheShader(ComputePSOPrecacheData.ComputeInitializer);
 	}
 #endif // PSO_PRECACHING_VALIDATE
 	PSOInitializers.Add(MoveTemp(ComputePSOPrecacheData));

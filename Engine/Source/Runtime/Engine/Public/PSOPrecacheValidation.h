@@ -30,7 +30,14 @@ extern ENGINE_API void ConditionalBreakOnPSOPrecacheMaterial(const FMaterial& Ma
  * Conditional break when PSO precaching a specific shader - used for debugging PSO misses
  */
 extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FGraphicsPipelineStateInitializer& GraphicsPSOInitializer);
-extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FRHIComputeShader* ComputeShader);
+extern ENGINE_API void ConditionalBreakOnPSOPrecacheShader(const FComputePipelineStateInitializer& ComputeInitializer);
+
+//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+inline void ConditionalBreakOnPSOPrecacheShader(FRHIComputeShader* ComputeShader)
+{
+	FComputePipelineStateInitializer Initializer(ComputeShader);
+	ConditionalBreakOnPSOPrecacheShader(Initializer);
+}
 
 /**
  * Type of PSO precache miss
@@ -89,7 +96,14 @@ namespace PSOCollectorStats
 	/**
 	 * Compute the hash of a compute shader to be used by PSO precaching validation.
 	 */
-	extern ENGINE_API uint64 GetPSOPrecacheHash(const FRHIComputeShader& ComputeShader);
+	extern ENGINE_API uint64 GetPSOPrecacheHash(const FComputePipelineStateInitializer& ComputeInitializer);
+
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline uint64 GetPSOPrecacheHash(FRHIComputeShader& ComputeShader)
+	{
+		FComputePipelineStateInitializer ComputeInitializer(&ComputeShader);
+		return GetPSOPrecacheHash(ComputeInitializer);
+	}
 
 	/**
 	 * Check if the full PSO is precached and if not output information on what state is missing
@@ -117,10 +131,21 @@ namespace PSOCollectorStats
 	 * Check if the compute PSO is precached and if not output information on what state is missing
 	 */
 	extern ENGINE_API void CheckComputePipelineStateInCache(
-		const FRHIComputeShader& ComputeShader,
+		const FComputePipelineStateInitializer& ComputeInitializer,
 		EPSOPrecacheResult PSOPrecacheResult,
 		const FMaterialRenderProxy* Material,
 		int32 PSOCollectorIndex);
+
+	//UE_DEPRECATED(5.8, "Identifying compute pipelines specifying only a shader is deprecated, use a FComputePipelineStateInitializer.")
+	inline void CheckComputePipelineStateInCache(
+		FRHIComputeShader& ComputeShader,
+		EPSOPrecacheResult PSOPrecacheResult,
+		const FMaterialRenderProxy* Material,
+		int32 PSOCollectorIndex)
+	{
+		FComputePipelineStateInitializer ComputeInitializer(&ComputeShader);
+		CheckComputePipelineStateInCache(ComputeInitializer, PSOPrecacheResult, Material, PSOCollectorIndex);
+	}
 
 	/**
 	 * Check if the global graphics PSO is precached and if not output information on what state is missing

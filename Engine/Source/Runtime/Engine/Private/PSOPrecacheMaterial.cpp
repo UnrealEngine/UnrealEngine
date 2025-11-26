@@ -769,7 +769,7 @@ private:
 			}
 			else
 			{
-				PSOPrecacheHash = PSOCollectorStats::GetPSOPrecacheHash(*PrecacheData.ComputeShader);
+				PSOPrecacheHash = PSOCollectorStats::GetPSOPrecacheHash(PrecacheData.ComputeInitializer);
 			}
 
 			if (!TrackingMaterialPSORequestData.Contains(PSOPrecacheHash))

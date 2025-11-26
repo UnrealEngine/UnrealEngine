@@ -252,11 +252,8 @@ struct FPSOPrecacheData
 	// (proxy creation won't wait for these PSOs if enabled)
 	bool bRequired;
 
-	union
-	{
-		FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
-		FRHIComputeShader* ComputeShader;
-	};
+	FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
+	FComputePipelineStateInitializer ComputeInitializer;
 
 	FShaderPreloadData ShaderPreloadData;
 
@@ -268,7 +265,7 @@ struct FPSOPrecacheData
 		}
 		else
 		{
-			ComputeShader = InComputeShader.GetComputeShader();
+			ComputeInitializer = FComputePipelineStateInitializer(InComputeShader.GetComputeShader());
 		}
 	}
 

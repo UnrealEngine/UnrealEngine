@@ -1410,9 +1410,9 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 {
 }
 
-/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FRHIComputeShader const* Init)
+/*static*/ bool FPipelineCacheFileFormatPSO::Init(FPipelineCacheFileFormatPSO& PSO, FComputePipelineStateInitializer const& Init)
 {
-	check(Init);
+	check(Init.ComputeShader != nullptr);
 
 	PSO.Type = DescriptorType::Compute;
 #if PSO_COOKONLY_DATA
@@ -1423,7 +1423,7 @@ FPipelineCacheFileFormatPSO::FPipelineCacheFileFormatPSO()
 	// Because of the cheat in the copy constructor - lets play this safe
 	FMemory::Memset(&PSO.ComputeDesc, 0, sizeof(ComputeDescriptor));
 	
-	PSO.ComputeDesc.ComputeShader = Init->GetHash();
+	PSO.ComputeDesc.ComputeShader = Init.ComputeShader->GetHash();
 	
 	bool bOK = true;
 	
@@ -3631,7 +3631,7 @@ void FPipelineFileCacheManager::CacheGraphicsPSO(uint32 RunTimeHash, FGraphicsPi
 	}
 }
 
-void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FRHIComputeShader const* Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
+void FPipelineFileCacheManager::CacheComputePSO(uint32 RunTimeHash, FComputePipelineStateInitializer const& Initializer, bool bWasPSOPrecached, FPipelineStateStats** OutStats)
 {
 	if(IsPipelineFileCacheEnabled() && (LogPSOtoFileCache() || ReportNewPSOs()))
 	{
