@@ -266,9 +266,11 @@ FVector::FReal ARecastNavMesh::DrawDistanceSq = 0.;
 float ARecastNavMesh::MinimumSizeForChaosNavMeshInfluenceSq = 0.0f;
 #if !WITH_RECAST
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ARecastNavMesh::Serialize( FArchive& Ar )
 {
