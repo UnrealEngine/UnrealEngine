@@ -344,6 +344,7 @@ namespace UE::UAF
 				const FName SetName = NamedSet->GetName();
 
 				FAttributeCollectionPtr DefaultAttributeValues = MakeShared<FAttributeCollectionHeap>(NamedSet);
+				DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 				for (auto TypedSetIt = NamedSet->CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
 				{

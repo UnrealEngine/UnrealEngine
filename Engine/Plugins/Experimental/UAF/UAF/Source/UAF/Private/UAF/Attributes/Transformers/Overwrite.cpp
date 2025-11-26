@@ -94,6 +94,7 @@ namespace UE::UAF::Transformers
 		{
 			// Our output collection isn't either of our inputs, reset it
 			OutputCollection.Reset(SourceCollection.GetNamedSet());
+			OutputCollection.SetValueSpace(SourceCollection.GetValueSpace());
 
 			// Set maps
 			OuterJoinBy(

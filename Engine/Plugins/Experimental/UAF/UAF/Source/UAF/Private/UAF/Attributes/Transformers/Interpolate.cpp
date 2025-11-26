@@ -12,6 +12,7 @@ namespace UE::UAF::Transformers
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
 		checkf(CollectionA.GetNamedSet() == CollectionB.GetNamedSet(), TEXT("Both input collections must use the same named set"));
+		checkf(CollectionA.GetValueSpace() == CollectionB.GetValueSpace(), TEXT("Both input collections must have matching value spaces: [%s] != [%s]"), *CollectionA.GetValueSpace().ToString(), *CollectionB.GetValueSpace().ToString());
 
 		const bool bIsOutputA = &CollectionA == &OutputCollection;
 		if (bIsOutputA && !FAnimWeight::IsRelevant(Alpha))
@@ -254,6 +255,7 @@ namespace UE::UAF::Transformers
 		{
 			// Our output collection isn't either of our inputs, reset it
 			OutputCollection.Reset(CollectionA.GetNamedSet());
+			OutputCollection.SetValueSpace(CollectionA.GetValueSpace());
 
 			// Set maps
 			OuterJoinBy(

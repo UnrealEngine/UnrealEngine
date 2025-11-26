@@ -9,6 +9,7 @@
 #include "UAF/Attributes/AttributeMappingKey.h"
 #include "UAF/Attributes/AttributeSetMap.h"
 #include "UAF/Attributes/IndirectAllocator.h"
+#include "UAF/Attributes/ValueSpace.h"
 
 #include "AttributeCollection.generated.h"
 
@@ -136,6 +137,16 @@ namespace UE::UAF
 
 		// Returns the named set this collection maps to
 		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetNamedSet() const;
+
+		// Returns the space our values live in
+		[[nodiscard]] UE_API FValueSpace GetValueSpace() const;
+
+		// Sets the space our values live in
+		// Note that care must be taken when changing the value space as all values within the collection must be migrated accordingly
+		UE_API void SetValueSpace(FValueSpace ValueSpace);
+
+		// Returns whether or not the space our values live in is additive
+		[[nodiscard]] UE_API bool IsAdditive() const;
 
 		// Resets the collection with the specified named set
 		UE_API void Reset(const FAttributeNamedSetPtr& NamedSet);
@@ -267,6 +278,9 @@ namespace UE::UAF
 
 		// The named set we are based on, every set mapping uses a typed set within it
 		FAttributeNamedSetPtr NamedSet;
+
+		// The space in which our values live
+		FValueSpace ValueSpace;
 
 		// An array of set mappings (sorted by mapping key)
 		FSetMapEntry* SetMaps = nullptr;
@@ -533,8 +547,8 @@ namespace UE::UAF
 	{
 	}
 
-	inline FAttributeCollectionHeap::FAttributeCollectionHeap(const FAttributeNamedSetPtr& NamedSet)
-		: FAttributeCollection(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
+	inline FAttributeCollectionHeap::FAttributeCollectionHeap(const FAttributeNamedSetPtr& InNamedSet)
+		: FAttributeCollection(InNamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
@@ -543,8 +557,8 @@ namespace UE::UAF
 	{
 	}
 
-	inline FAttributeCollectionStack::FAttributeCollectionStack(const FAttributeNamedSetPtr& NamedSet)
-		: FAttributeCollection(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
+	inline FAttributeCollectionStack::FAttributeCollectionStack(const FAttributeNamedSetPtr& InNamedSet)
+		: FAttributeCollection(InNamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}
 

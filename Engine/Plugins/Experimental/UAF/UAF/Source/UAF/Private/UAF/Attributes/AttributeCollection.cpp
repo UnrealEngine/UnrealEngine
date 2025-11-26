@@ -9,6 +9,7 @@ namespace UE::UAF
 {
 	FAttributeCollection::FAttributeCollection(const FAttributeCollection& Other)
 		: NamedSet(Other.NamedSet)
+		, ValueSpace(Other.ValueSpace)
 		, SetMapCount(Other.SetMapCount)
 		, SetMapCapacity(Other.SetMapCount)
 		, MapCount(Other.MapCount)
@@ -50,6 +51,7 @@ namespace UE::UAF
 
 	FAttributeCollection::FAttributeCollection(FAttributeCollection&& Other)
 		: NamedSet(MoveTemp(Other.NamedSet))
+		, ValueSpace(Other.ValueSpace)
 		, SetMaps(Other.SetMaps)
 		, SetMapCount(Other.SetMapCount)
 		, SetMapCapacity(Other.SetMapCapacity)
@@ -110,6 +112,7 @@ namespace UE::UAF
 			this->~FAttributeCollection();
 
 			NamedSet = Other.NamedSet;
+			ValueSpace = Other.ValueSpace;
 			SetMapCount = Other.SetMapCount;
 			SetMapCapacity = Other.SetMapCount;
 
@@ -162,6 +165,7 @@ namespace UE::UAF
 			this->~FAttributeCollection();
 
 			NamedSet = MoveTemp(Other.NamedSet);
+			ValueSpace = Other.ValueSpace;
 			SetMaps = Other.SetMaps;
 			SetMapCount = Other.SetMapCount;
 			SetMapCapacity = Other.SetMapCapacity;
@@ -190,6 +194,21 @@ namespace UE::UAF
 		return NamedSet;
 	}
 
+	FValueSpace FAttributeCollection::GetValueSpace() const
+	{
+		return ValueSpace;
+	}
+
+	void FAttributeCollection::SetValueSpace(FValueSpace InValueSpace)
+	{
+		ValueSpace = InValueSpace;
+	}
+
+	bool FAttributeCollection::IsAdditive() const
+	{
+		return ValueSpace.IsAdditive();
+	}
+
 	void FAttributeCollection::Reset(const FAttributeNamedSetPtr& InNamedSet)
 	{
 		// Free our maps but retain the arrays that contains them
@@ -206,6 +225,7 @@ namespace UE::UAF
 		MapCount = 0;
 
 		NamedSet = InNamedSet;
+		ValueSpace = FValueSpace();
 	}
 
 	FReallocFun FAttributeCollection::GetAllocator() const

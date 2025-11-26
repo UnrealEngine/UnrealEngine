@@ -41,12 +41,24 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 		const FAttributeEvaluationContext& VMContext = VM.GetContext();
 
 		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
+		const EAdditiveAnimationType AdditiveType = AnimSequencePtr->GetAdditiveAnimType();
 		const bool bUseRawData = FDecompressionTools::ShouldUseRawData(AnimSequencePtr, ExtractionContext);
 
 		if (VMContext.IsValid())
 		{
 			constexpr bool bInitializeWithDefaultValues = true;
 			FAttributeCollectionStack Collection = VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues);
+
+			FValueSpace ValueSpace;
+			if (bIsAdditive && AdditiveType == AAT_RotationOffsetMeshSpace)
+			{
+				ValueSpace = FValueSpace(EMixedSpaceFlags::MeshRotation, bIsAdditive);
+			}
+			else
+			{
+				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
+			}
+			Collection.SetValueSpace(ValueSpace);
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
 			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
