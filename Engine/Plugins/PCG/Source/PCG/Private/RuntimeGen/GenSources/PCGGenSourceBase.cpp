@@ -48,6 +48,14 @@ static bool AreConvexVolumesEquivalent(const TOptional<FConvexVolume>& InA, cons
 	return true;
 }
 
+void IPCGGenSourceBase::Tick(const FPCGRuntimeGenContext& InContext)
+{
+	// Backwards compatibility.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Tick();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 bool IPCGGenSourceBase::IsEquivalent(IPCGGenSourceBase* InOther, const FPCGRuntimeGenContext& InContext) const
 {
 	if (this == InOther)

@@ -25,7 +25,7 @@ class IPCGGenSourceBase
 
 public:
 	/** Update the generation source so that it can cache data that is queried often (e.g. view frustum). Should be called every tick on any active generation sources. */
-	virtual void Tick() {}
+	PCG_API virtual void Tick(const FPCGRuntimeGenContext& InContext);
 
 	/** Returns the world space position of this gen source. */
 	virtual TOptional<FVector> GetPosition() const PURE_VIRTUAL(UPCGGenSourceBase::GetPosition, return TOptional<FVector>(););
@@ -43,4 +43,9 @@ public:
 	PCG_API virtual bool IsEquivalent(IPCGGenSourceBase* InOther, const FPCGRuntimeGenContext& InContext) const;
 
 	virtual FString GetDebugName() const { return TEXT("AnonymousGenSource"); }
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Implement version that takes runtime generation context instead.")
+	virtual void Tick() {}
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RuntimeGen/PCGRuntimeGenContext.h"
 #include "RuntimeGen/GenSources/PCGGenSourceBase.h"
 
 class AController;
@@ -12,7 +13,6 @@ class UPCGGenSourceComponent;
 class UPCGGenSourceEditorCamera;
 class UPCGGenSourceWPStreamingSource;
 class UWorld;
-struct FPCGRuntimeGenContext;
 
 /**
  * The runtime Generation Source Manager tracks generation sources in the world for use by the Runtime Generation Scheduler.
@@ -20,7 +20,7 @@ struct FPCGRuntimeGenContext;
 class FPCGGenSourceManager
 {
 public:
-	FPCGGenSourceManager(const UWorld* InWorld);
+	FPCGGenSourceManager(const FPCGRuntimeGenContext& InContext);
 	~FPCGGenSourceManager();
 
 	/** Marks the GenSourceManager as dirty so that the next call to 'GetAllGenSources()' will update tracked generation sources. */
@@ -45,7 +45,6 @@ public:
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 protected:
-
 	/** Updates tracked generation sources that should be refreshed per tick. */
 	void UpdatePerTickGenSources(const APCGWorldActor* InPCGWorldActor);
 
@@ -70,6 +69,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bLoggedWorldPartitionGenSourceWarning = false;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	const UWorld* World = nullptr;
 	bool bDirty = false;
+	const FPCGRuntimeGenContext& Context;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use constructor that takes runtime gen context.")
+	FPCGGenSourceManager(const UWorld* InWorld);
+
+private:
+	FPCGRuntimeGenContext FallBackContext;
 };

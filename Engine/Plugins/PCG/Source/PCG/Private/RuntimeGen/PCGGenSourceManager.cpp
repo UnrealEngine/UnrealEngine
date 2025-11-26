@@ -37,11 +37,9 @@ namespace PCGGenSourceManager
 		TEXT("Enable the RuntimeGeneration system on servers. (0 disabled, 1 local generation sources only (listen server), 2 all generation sources"));
 }
 
-FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
+FPCGGenSourceManager::FPCGGenSourceManager(const FPCGRuntimeGenContext& InContext)
+	: Context(InContext)
 {
-	// We capture the World so we can differentiate between editor-world and PIE-world Generation Sources.
-	World = InWorld;
-
 #if WITH_EDITOR
 	EditorCameraGenSource = NewObject<UPCGGenSourceEditorCamera>();
 #endif
@@ -71,7 +69,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 		{
 			if (bDirty)
 			{
-				GenSource->Tick();
+				GenSource->Tick(Context);
 			}
 
 			AllGenSources.Add(GenSource.GetInterface());
@@ -84,7 +82,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 		{
 			if (bDirty)
 			{
-				NamedGenSource.Value->Tick();
+				NamedGenSource.Value->Tick(Context);
 			}
 
 			AllGenSources.Add(NamedGenSource.Value.GetInterface());
@@ -100,7 +98,7 @@ TSet<IPCGGenSourceBase*> FPCGGenSourceManager::GetAllGenSources(const APCGWorldA
 	{
 		if (bDirty)
 		{
-			EditorCameraGenSource->Tick();
+			EditorCameraGenSource->Tick(Context);
 		}
 
 		AllGenSources.Add(EditorCameraGenSource);
@@ -132,7 +130,7 @@ bool FPCGGenSourceManager::RegisterGenSource(IPCGGenSourceBase* InGenSource, FNa
 {
 	if (UPCGGenSourceComponent* GenSourceComponent = Cast<UPCGGenSourceComponent>(InGenSource))
 	{
-		if (GenSourceComponent->GetWorld() != World)
+		if (GenSourceComponent->GetWorld() != Context.World)
 		{
 			return false;
 		}
@@ -161,7 +159,7 @@ bool FPCGGenSourceManager::UnregisterGenSource(const IPCGGenSourceBase* InGenSou
 {
 	if (const UPCGGenSourceComponent* GenSourceComponent = Cast<UPCGGenSourceComponent>(InGenSource))
 	{
-		if (GenSourceComponent->GetWorld() != World)
+		if (GenSourceComponent->GetWorld() != Context.World)
 		{
 			return false;
 		}
@@ -197,13 +195,13 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	// Gather Player controller sources
 	TSet<APlayerController*> CurrentControllers;
 
-	const bool bIsServer = PCGHelpers::IsListenServer(World) || PCGHelpers::IsDedicatedServer(World);
+	const bool bIsServer = PCGHelpers::IsListenServer(Context.World) || PCGHelpers::IsDedicatedServer(Context.World);
 	const int32 ServerMode = PCGGenSourceManager::CVarServerRuntimeGenerationMode.GetValueOnAnyThread();
 
 	if (InPCGWorldActor->bTreatPlayerControllersAsGenerationSources && (!bIsServer || ServerMode > 0))
 	{
 		// Update existing sources or add new ones
-		for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+		for (auto It = Context.World->GetPlayerControllerIterator(); It; ++It)
 		{
 			APlayerController* PlayerController = It->Get();
 			if (!PlayerController)
@@ -252,7 +250,7 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	EditorCameraGenSource->EditorViewportClient = nullptr;
 
 	// Update the active editor viewport client for the EditorCameraGenSource, only if requested by the world actor, in-editor, and the viewport is visible.
-	if (InPCGWorldActor->bTreatEditorViewportAsGenerationSource && !World->IsGameWorld() && GEditor)
+	if (InPCGWorldActor->bTreatEditorViewportAsGenerationSource && !Context.World->IsGameWorld() && GEditor)
 	{
 		if (FViewport* Viewport = GEditor->GetActiveViewport())
 		{
@@ -277,7 +275,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		{
 			if (bDirty)
 			{
-				WPGenSource->Tick();
+				WPGenSource->Tick(Context);
 			}
 
 			OutGenSources.Add(WPGenSource);
@@ -353,4 +351,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		KeyValuePair.Value.AddReferencedObjects(Collector);
 	}
+}
+
+// Deprecated (5.8)
+FPCGGenSourceManager::FPCGGenSourceManager(const UWorld* InWorld)
+	: Context(FallBackContext)
+	, FallBackContext(FPCGRuntimeGenContext{ .World = const_cast<UWorld*>(InWorld), .bAnyRuntimeGenSourcesExist = true, .bAnySourcesUseFrustumCulling = true, .bAnySourcesUse2DGrids = true, .bAnySourcesUse3DGrids = true })
+{
 }

@@ -2,6 +2,8 @@
 
 #include "RuntimeGen/GenSources/PCGGenSourcePlayer.h"
 
+#include "RuntimeGen/PCGRuntimeGenContext.h"
+
 #include "SceneView.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -10,7 +12,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGenSourcePlayer)
 
-void UPCGGenSourcePlayer::Tick()
+void UPCGGenSourcePlayer::Tick(const FPCGRuntimeGenContext& InContext)
 {
 	ViewFrustum = TOptional<FConvexVolume>();
 
@@ -18,16 +20,19 @@ void UPCGGenSourcePlayer::Tick()
 
 	if (LocalPlayer)
 	{
-		if (LocalPlayer->ViewportClient)
+		if (InContext.bAnySourcesUseFrustumCulling)
 		{
-			FSceneViewProjectionData ProjectionData;
-
-			if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+			if (LocalPlayer->ViewportClient)
 			{
-				FConvexVolume ConvexVolume;
-				GetViewFrustumBounds(ConvexVolume, ProjectionData.ComputeViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+				FSceneViewProjectionData ProjectionData;
 
-				ViewFrustum = ConvexVolume;
+				if (LocalPlayer->GetProjectionData(LocalPlayer->ViewportClient->Viewport, ProjectionData))
+				{
+					FConvexVolume ConvexVolume;
+					GetViewFrustumBounds(ConvexVolume, ProjectionData.ComputeViewProjectionMatrix(), /*bUseNearPlane=*/true, /*bUseFarPlane=*/true);
+
+					ViewFrustum = ConvexVolume;
+				}
 			}
 		}
 
@@ -36,6 +41,11 @@ void UPCGGenSourcePlayer::Tick()
 		PlayerController->GetPlayerViewPoint(CameraLocation, CameraRotation);
 		CachedPosition = CameraLocation;
 		CachedDirection = CameraRotation.Vector();
+	}
+	else
+	{
+		CachedPosition.Reset();
+		CachedDirection.Reset();
 	}
 }
 

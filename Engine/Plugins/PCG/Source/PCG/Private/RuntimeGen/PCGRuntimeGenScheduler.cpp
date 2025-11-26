@@ -180,7 +180,7 @@ namespace PCGRuntimeGenSchedulerHelpers
 						TEXT("    PA Pool: %d / %d available\n")
 						TEXT("    VT Preloads: %d\n")
 						TEXT("    Unique generation sources:\n%s"),
-						PCGHelpers::IsServer(InRuntimeGenScheduler.World) ? TEXT(" (Server)") : TEXT(""),
+						PCGHelpers::IsServer(InRuntimeGenScheduler.Context.World) ? TEXT(" (Server)") : TEXT(""),
 						ElapsedMs,
 						GenerateCallCounter,
 						CleanupCallCounter,
@@ -215,12 +215,13 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 {
 	check(InWorld && InTrackingManager);
 
-	World = InWorld;
-	Subsystem = UPCGSubsystem::GetInstance(World);
-	WorldPartitionSubsystem = World ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(World) : nullptr;
+	Context.World = InWorld;
+
+	Subsystem = UPCGSubsystem::GetInstance(Context.World);
+	WorldPartitionSubsystem = Context.World ? UWorld::GetSubsystem<UWorldPartitionSubsystem>(Context.World) : nullptr;
 
 	TrackingManager = InTrackingManager;
-	GenSourceManager = new FPCGGenSourceManager(InWorld);
+	GenSourceManager = new FPCGGenSourceManager(Context);
 	bPoolingWasEnabledLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnablePooling.GetValueOnAnyThread();
 	BasePoolSizeLastFrame = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationBasePoolSize.GetValueOnAnyThread();
 	FramesUntilGeneration = PCGRuntimeGenSchedulerHelpers::CVarFramesBeforeFirstGenerate.GetValueOnGameThread();
@@ -236,7 +237,7 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	TArray<APCGPartitionActor*> ExistingPoolPartitionActors;
 	int32 NumPartitionActors = 0;
 
-	UPCGActorHelpers::ForEachActorInLevel<APCGPartitionActor>(World->PersistentLevel, [&NumPartitionActors, &ExistingPoolPartitionActors](AActor* InActor)
+	UPCGActorHelpers::ForEachActorInLevel<APCGPartitionActor>(Context.World->PersistentLevel, [&NumPartitionActors, &ExistingPoolPartitionActors](AActor* InActor)
 	{
 		if (APCGPartitionActor* InPartitionActor = Cast<APCGPartitionActor>(InActor); InPartitionActor && InPartitionActor->HasAnyFlags(RF_Transient) && InPartitionActor->IsRuntimeGenerated())
 		{
@@ -367,7 +368,7 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 
 bool FPCGRuntimeGenScheduler::ShouldTick()
 {
-	check(World && TrackingManager);
+	check(Context.World && TrackingManager);
 
 	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnAnyThread())
 	{
@@ -375,7 +376,7 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 	}
 
 	// Disable tick of editor scheduling if in runtime or PIE.
-	if (PCGHelpers::IsRuntimeOrPIE() && !World->IsGameWorld())
+	if (PCGHelpers::IsRuntimeOrPIE() && !Context.World->IsGameWorld())
 	{
 		return false;
 	}
@@ -383,7 +384,7 @@ bool FPCGRuntimeGenScheduler::ShouldTick()
 #if WITH_EDITOR
 	// If we're in an editor world, stop updating preview if the editor window/viewport is not active (follows
 	// same behaviour as other things).
-	if (!World->IsGameWorld())
+	if (!Context.World->IsGameWorld())
 	{
 		FViewport* Viewport = GEditor ? GEditor->GetActiveViewport() : nullptr;
 		FEditorViewportClient* ViewportClient = Viewport ? static_cast<FEditorViewportClient*>(Viewport->GetClient()) : nullptr;
@@ -617,7 +618,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 					{
 						TOptional<FVector> Direction = GenSource->GetDirection();
 
-						DrawDebugString(World, Direction ? (GenSourcePosition + 100.0f * Direction.GetValue()) : GenSourcePosition, GenSourceObject->GetName(), /*TestBaseActor=*/nullptr, FColor::Red, /*Duration=*/0.0f);
+						DrawDebugString(Context.World, Direction ? (GenSourcePosition + 100.0f * Direction.GetValue()) : GenSourcePosition, GenSourceObject->GetName(), /*TestBaseActor=*/nullptr, FColor::Red, /*Duration=*/0.0f);
 					}
 
 					for (uint32 GridSize : GridSizes)
@@ -626,7 +627,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 
 						const double GenerationRadius = OriginalComponent->GetGenerationRadiusFromGrid(PCGHiGenGrid::GridSizeToGrid(GridSize));
 
-						DrawDebugSphere(World, GenSourcePosition, GenerationRadius, 64, FColor::Red, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
+						DrawDebugSphere(Context.World, GenSourcePosition, GenerationRadius, 64, FColor::Red, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
 					}
 				}
 #endif // UE_ENABLE_DEBUG_DRAWING
@@ -1249,7 +1250,7 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 		for (UObject* FoundComponent : FoundComponents)
 		{
-			if (FoundComponent && FoundComponent->GetWorld() == World)
+			if (FoundComponent && FoundComponent->GetWorld() == Context.World)
 			{
 				URuntimeVirtualTextureComponent* VirtualTextureComponent = Cast<URuntimeVirtualTextureComponent>(FoundComponent);
 				URuntimeVirtualTexture* VirtualTexture = VirtualTextureComponent ? VirtualTextureComponent->GetVirtualTexture() : nullptr;
@@ -1343,10 +1344,10 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 						if (PCGRuntimeGenSchedulerHelpers::CVarDebugDrawTexturePrimingBounds.GetValueOnAnyThread())
 						{
-							check(World);
+							check(Context.World);
 
 							DrawDebugCylinder(
-								World,
+								Context.World,
 								FVector(GenSourcePosition.X, GenSourcePosition.Y, OriginalComponentBounds.Min.Z),
 								FVector(GenSourcePosition.X, GenSourcePosition.Y, OriginalComponentBounds.Max.Z),
 								/*Radius=*/PrimingBounds.W,
@@ -1400,7 +1401,7 @@ void FPCGRuntimeGenScheduler::TickCVars(const APCGWorldActor* InPCGWorldActor)
 #if WITH_EDITOR
 	const bool bTreatEditorViewportAsGenSource = InPCGWorldActor->bTreatEditorViewportAsGenerationSource;
 	
-	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && World && World->IsEditorWorld())
+	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && Context.World && Context.World->IsEditorWorld())
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("Flushed change detection status after bTreatEditorViewportAsGenerationSource value change."));
 		ChangeDetector.FlushCachedState();
@@ -1618,7 +1619,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponents(const APCGWorldActor* InPCG
 
 void FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InLevelStreaming, ULevel* InLevelIfLoaded, ELevelStreamingState InPreviousState, ELevelStreamingState InNewState)
 {
-	if (World == InWorld && (InPreviousState == ELevelStreamingState::LoadedVisible || InNewState == ELevelStreamingState::LoadedVisible))
+	if (Context.World == InWorld && (InPreviousState == ELevelStreamingState::LoadedVisible || InNewState == ELevelStreamingState::LoadedVisible))
 	{
 		// todo_pcg: Fine-grained invalidation based on bounds overlap tests did not trivially work on first attempt, improve debug tools/vis and retry.
 		CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
@@ -1694,7 +1695,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalComponent(APCGPartitionActor* Partitio
 #if WITH_EDITOR
 			PartitionActor->Rename(nullptr, PartitionActor->GetOuter(), REN_NonTransactional | REN_DoNotDirty);
 #endif
-			World->DestroyActor(PartitionActor);
+			Context.World->DestroyActor(PartitionActor);
 		}
 	}
 }
@@ -2003,7 +2004,7 @@ APCGPartitionActor* FPCGRuntimeGenScheduler::GetPartitionActorFromPool(const FPC
 
 	check(TrackingManager);
 
-	if (!World)
+	if (!Context.World)
 	{
 		UE_LOG(LogPCG, Error, TEXT("[GetPartitionActorFromPool] World is null."));
 		return nullptr;
@@ -2075,13 +2076,13 @@ void FPCGRuntimeGenScheduler::AddPartitionActorPoolCount(int32 Count)
 	SpawnParams.ObjectFlags &= ~RF_Transactional;
 
 	// Important to override the level to make sure we spawn in the persistent level and not the editor's current editing level
-	SpawnParams.OverrideLevel = World->PersistentLevel;
+	SpawnParams.OverrideLevel = Context.World->PersistentLevel;
 
 	// Create RuntimeGen PA pool.
 	for (int32 I = 0; I < Count; ++I)
 	{
 		// TODO: do these actors get networked automatically? do we want that or not?
-		APCGPartitionActor* NewActor = World->SpawnActor<APCGPartitionActor>(SpawnParams);
+		APCGPartitionActor* NewActor = Context.World->SpawnActor<APCGPartitionActor>(SpawnParams);
 		check(NewActor);
 		NewActor->SetToRuntimeGenerated();
 		PartitionActorPool.Add(NewActor);
@@ -2098,7 +2099,7 @@ void FPCGRuntimeGenScheduler::ResetPartitionActorPoolToSize(uint32 NewPoolSize)
 #if WITH_EDITOR
 		PartitionActor->Rename(nullptr, PartitionActor->GetOuter(), REN_NonTransactional | REN_DoNotDirty);
 #endif
-		World->DestroyActor(PartitionActor);
+		Context.World->DestroyActor(PartitionActor);
 	}
 
 	PartitionActorPool.Empty();

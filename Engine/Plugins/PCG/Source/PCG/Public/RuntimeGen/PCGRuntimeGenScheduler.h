@@ -251,7 +251,6 @@ private:
 	FPCGTrackingManager* TrackingManager = nullptr;
 	FPCGGenSourceManager* GenSourceManager = nullptr;
 	UPCGSubsystem* Subsystem = nullptr;
-	UWorld* World = nullptr;
 	const UWorldPartitionSubsystem* WorldPartitionSubsystem = nullptr;
 
 	bool bPoolingWasEnabledLastFrame = true;
