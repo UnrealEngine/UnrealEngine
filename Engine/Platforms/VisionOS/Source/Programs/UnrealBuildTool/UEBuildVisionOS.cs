@@ -15,7 +15,6 @@ namespace UnrealBuildTool
 			: base(ProjectFile, UnrealTargetPlatform.VisionOS, Bundle)
 		{
 		}
-
 	}
 
 	class VisionOSPlatform : IOSPlatform
