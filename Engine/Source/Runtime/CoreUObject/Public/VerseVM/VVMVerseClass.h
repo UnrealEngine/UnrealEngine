@@ -97,7 +97,6 @@ struct FVerseClassVarAccessors
 
 struct FVerseFunctionDescriptor
 {
-	UObject* Owner = nullptr;
 	UFunction* Function = nullptr; // May be nullptr even when valid
 	FName DisplayName = NAME_None;
 	FName UEName = NAME_None;
@@ -105,20 +104,13 @@ struct FVerseFunctionDescriptor
 	FVerseFunctionDescriptor() = default;
 
 	FVerseFunctionDescriptor(
-		UObject* InOwner,
 		UFunction* InFunction,
 		FName InDisplayName,
 		FName InUEName)
-		: Owner(InOwner)
-		, Function(InFunction)
+		: Function(InFunction)
 		, DisplayName(InDisplayName)
 		, UEName(InUEName)
 	{
-	}
-
-	operator bool() const
-	{
-		return Owner != nullptr;
 	}
 };
 
@@ -426,13 +418,14 @@ public:
 		return false;
 	}
 
+	COREUOBJECT_API bool CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName);
+
 	/**
-	 * Iterates over Verse Function Properties on an object instance and executes a callback with VerseFunction value and its Verse name.
-	 * @param Object Object instance to iterate Verse Functions for
+	 * Iterates over Verse Function Properties on the current Verse class and executes a callback with VerseFunction value and its Verse name.
 	 * @param Operation callback for each of the found Verse Functions. When the callback returns false, iteration is stopped.
 	 * @param IterationFlags Additional options used when iterating over Verse Function properties
 	 */
-	COREUOBJECT_API void ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
+	COREUOBJECT_API void ForEachVerseFunction(TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags = EFieldIterationFlags::None);
 
 	FName GetFunctionMangledName(FName MangledName)
 	{

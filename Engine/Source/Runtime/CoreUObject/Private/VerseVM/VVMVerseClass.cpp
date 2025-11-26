@@ -1279,11 +1279,47 @@ int32 UVerseClass::GetVerseFunctionParameterCount(UFunction* Func)
 	return ParameterCount;
 }
 
-void UVerseClass::ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags)
+bool UVerseClass::CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName)
 {
 #if WITH_VERSE_BPVM
-	checkf(Object, TEXT("Object instance must be provided when iterating Verse functions"));
-	for (UVerseClass* Class = Cast<UVerseClass>(Object->GetClass());
+	for (UVerseClass* Class = this;
+			Class != nullptr;
+			Class = Cast<UVerseClass>(Class->GetSuperClass()))
+	{
+		if (const FName* MangledFuncName = Class->DisplayNameToUENameFunctionMap.Find(FuncName))
+		{
+			if (UVerseFunction* VMFunc = Cast<UVerseFunction>(Class->FindFunctionByName(*MangledFuncName)))
+			{
+				// Function must be public and be accessible from gameplay systems.
+				if (!EnumHasAllFlags(VMFunc->FunctionFlags, EFunctionFlags::FUNC_Public) || !VMFunc->IsAccessibleFromEngineGameplay())
+				{
+					return false;
+				}
+
+				// For now, only parameterless and void-returning functions can be called.
+				// Later, gameplay systems may be able to specify a signature to match.
+				const int32 NumParams = GetVerseFunctionParameterCount(VMFunc);
+				if (NumParams > 0)
+				{
+					return false;
+				}
+				if (VMFunc->GetReturnProperty())
+				{
+					return false;
+				}
+
+				return true;
+			}
+		}
+	}
+#endif // WITH_VERSE_BPVM
+	return false;
+}
+
+void UVerseClass::ForEachVerseFunction(TFunctionRef<bool(FVerseFunctionDescriptor)> Operation, EFieldIterationFlags IterationFlags)
+{
+#if WITH_VERSE_BPVM
+	for (UVerseClass* Class = this;
 		 Class != nullptr;
 		 Class = Cast<UVerseClass>(Class->GetSuperClass()))
 	{
@@ -1291,7 +1327,7 @@ void UVerseClass::ForEachVerseFunction(UObject* Object, TFunctionRef<bool(FVerse
 		{
 			if (UFunction* VMFunc = Class->FindFunctionByName(NamePair.Value))
 			{
-				FVerseFunctionDescriptor Descriptor(Object, VMFunc, NamePair.Key, NamePair.Value);
+				FVerseFunctionDescriptor Descriptor(VMFunc, NamePair.Key, NamePair.Value);
 				if (!Operation(Descriptor))
 				{
 					break;
@@ -1318,7 +1354,7 @@ FVerseFunctionDescriptor UVerseClass::FindVerseFunctionByDisplayName(UObject* Ob
 	{
 		if (FName* UEName = Class->DisplayNameToUENameFunctionMap.Find(DisplayFName))
 		{
-			return FVerseFunctionDescriptor(Object, nullptr, DisplayFName, *UEName);
+			return FVerseFunctionDescriptor(nullptr, DisplayFName, *UEName);
 		}
 
 		if (!EnumHasAnyFlags(SearchFlags, EFieldIterationFlags::IncludeSuper))

@@ -1,109 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sections/EventSection.h"
-#include "MovieSceneEventUtils.h"
-#include "K2Node_CustomEvent.h"
-#include "Rendering/DrawElements.h"
-#include "SequencerSectionPainter.h"
-#include "ISectionLayoutBuilder.h"
-#include "Styling/AppStyle.h"
-#include "Tracks/MovieSceneEventTrack.h"
-#include "Sections/MovieSceneEventSection.h"
-#include "Sections/MovieSceneEventTriggerSection.h"
-#include "Sections/MovieSceneEventRepeaterSection.h"
-#include "MovieSceneTrack.h"
-#include "SequencerTimeSliderController.h"
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Styling/AppStyle.h"
+
+#include "EditorFontGlyphs.h"
+#include "K2Node_CustomEvent.h"  // IWYU pragma: keep
 #include "K2Node_FunctionEntry.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "MovieSceneEventUtils.h"
 #include "MovieSceneSequence.h"
-#include "EditorFontGlyphs.h"
+#include "MovieSceneSequenceEditor.h"
 #include "ScopedTransaction.h"
+#include "Sections/EventSectionHelper.h"
+#include "Sections/MovieSceneEventRepeaterSection.h"
+#include "Sections/MovieSceneEventSection.h"
+#include "Sections/MovieSceneEventTriggerSection.h"
+#include "SequencerSectionPainter.h"
 #include "TimeToPixel.h"
 
 #define LOCTEXT_NAMESPACE "EventSection"
 
 bool FEventSectionBase::IsSectionSelected() const
 {
-	TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
-
-	TArray<UMovieSceneTrack*> SelectedTracks;
-	SequencerPtr->GetSelectedTracks(SelectedTracks);
-
-	UMovieSceneSection* Section = WeakSection.Get();
-	UMovieSceneTrack*   Track   = Section ? CastChecked<UMovieSceneTrack>(Section->GetOuter()) : nullptr;
-	return Track && SelectedTracks.Contains(Track);
+	if (TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin())
+	{
+		return FEventSectionHelper::IsSectionSelected(SequencerPtr.ToSharedRef(), WeakSection.Get());
+	}
+	return false;
 }
 
 void FEventSectionBase::PaintEventName(FSequencerSectionPainter& Painter, int32 LayerId, const FString& InEventString, float PixelPos, bool bIsEventValid) const
 {
-	static const int32   FontSize      = 10;
-	static const float   BoxOffsetPx   = 10.f;
-	static const TCHAR*  WarningString = TEXT("\xf071");
-
-	const FSlateFontInfo FontAwesomeFont = FAppStyle::Get().GetFontStyle("FontAwesome.10");
-	const FSlateFontInfo SmallLayoutFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
-	const FLinearColor   DrawColor       = FAppStyle::GetSlateColor("SelectionColor").GetColor(FWidgetStyle());
-
-	TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-
-	// Setup the warning size. Static since it won't ever change
-	static FVector2D WarningSize    = FontMeasureService->Measure(WarningString, FontAwesomeFont);
-	const  FMargin   WarningPadding = (bIsEventValid || InEventString.Len() == 0) ? FMargin(0.f) : FMargin(0.f, 0.f, 4.f, 0.f);
-	const  FMargin   BoxPadding     = FMargin(4.0f, 2.0f);
-
-	const FVector2D  TextSize       = FontMeasureService->Measure(InEventString, SmallLayoutFont);
-	const FVector2D  IconSize       = bIsEventValid ? FVector2D::ZeroVector : WarningSize;
-	const FVector2D  PaddedIconSize = IconSize + WarningPadding.GetDesiredSize();
-	const FVector2D  BoxSize        = FVector2D(TextSize.X + PaddedIconSize.X, FMath::Max(TextSize.Y, PaddedIconSize.Y )) + BoxPadding.GetDesiredSize();
-
-	// Flip the text position if getting near the end of the view range
-	bool  bDrawLeft    = (Painter.SectionGeometry.Size.X - PixelPos) < (BoxSize.X + 22.f) - BoxOffsetPx;
-	float BoxPositionX = bDrawLeft ? PixelPos - BoxSize.X - BoxOffsetPx : PixelPos + BoxOffsetPx;
-	if (BoxPositionX < 0.f)
-	{
-		BoxPositionX = 0.f;
-	}
-
-	FVector2D BoxOffset  = FVector2D(BoxPositionX,                    Painter.SectionGeometry.Size.Y*.5f - BoxSize.Y*.5f);
-	FVector2D IconOffset = FVector2D(BoxPadding.Left,                 BoxSize.Y*.5f - IconSize.Y*.5f);
-	FVector2D TextOffset = FVector2D(IconOffset.X + PaddedIconSize.X, BoxSize.Y*.5f - TextSize.Y*.5f);
-
-	// Draw the background box
-	FSlateDrawElement::MakeBox(
-		Painter.DrawElements,
-		LayerId + 1,
-		Painter.SectionGeometry.ToPaintGeometry(BoxSize, FSlateLayoutTransform(BoxOffset)),
-		FAppStyle::GetBrush("WhiteBrush"),
-		ESlateDrawEffect::None,
-		FLinearColor::Black.CopyWithNewOpacity(0.5f)
-	);
-
-	if (!bIsEventValid)
-	{
-		// Draw a warning icon for unbound repeaters
-		FSlateDrawElement::MakeText(
-			Painter.DrawElements,
-			LayerId + 2,
-			Painter.SectionGeometry.ToPaintGeometry(IconSize, FSlateLayoutTransform(BoxOffset + IconOffset)),
-			WarningString,
-			FontAwesomeFont,
-			Painter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
-			FAppStyle::GetWidgetStyle<FTextBlockStyle>("Log.Warning").ColorAndOpacity.GetSpecifiedColor()
-		);
-	}
-
-	FSlateDrawElement::MakeText(
-		Painter.DrawElements,
-		LayerId + 2,
-		Painter.SectionGeometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(BoxOffset + TextOffset)),
-		InEventString,
-		SmallLayoutFont,
-		Painter.bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect,
-		DrawColor
-	);
+	FEventSectionHelper::PaintEventName(Painter, LayerId, InEventString, PixelPos, bIsEventValid);
 }
 
 int32 FEventSection::OnPaintSection(FSequencerSectionPainter& Painter) const
