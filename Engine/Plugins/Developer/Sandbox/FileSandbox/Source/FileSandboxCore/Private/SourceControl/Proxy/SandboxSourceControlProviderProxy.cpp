@@ -5,6 +5,7 @@
 #include "Features/IModularFeatures.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "SandboxSourceControlStateProxy.h"
 
 namespace UE::FileSandboxCore
 {
@@ -51,11 +52,32 @@ static TOptional<ECommandResult::Type> HandleSandboxedOp(const FSourceControlOpe
 	
 	return {};
 }
+	
+static TOptional<ECommandResult::Type> InterceptSourceControlOp(
+	const FSourceControlOperationRef& InOperation , const TArray<FString>& InFiles
+	)
+{
+	// Handle forwarding equivalents of edit, add, and remove to sandbox.
+	if (const TOptional<ECommandResult::Type> Result = HandleSandboxedOp(InOperation, InFiles))
+	{
+		return *Result;
+	}
+	
+	if (IsProhibitedOp(InOperation))
+	{
+		return ECommandResult::Succeeded;
+	}
+	
+	return {};
+}
 }
 	
-FSandboxSourceControlProviderProxy::FSandboxSourceControlProviderProxy(FSandboxInstance& InInstance)
+FSandboxSourceControlProviderProxy::FSandboxSourceControlProviderProxy(
+	FSandboxInstance& InInstance, const FSourceControlProxyConfig& InStateProxyConfig
+	)
 	: Super(&ISourceControlModule::Get().GetProvider())
 	, Instance(InInstance)
+	, StateProxyConfig(InStateProxyConfig)
 {
 	IModularFeatures::Get().RegisterModularFeature("SourceControl", this);
 }
@@ -77,17 +99,45 @@ ECommandResult::Type FSandboxSourceControlProviderProxy::Execute(
 	const FSourceControlOperationComplete& InOperationCompleteDelegate
 	)
 {
-	// Handle forwarding equivalents of edit, add, and remove to sandbox.
-	if (const TOptional<ECommandResult::Type> Result = Private::HandleSandboxedOp(InOperation, InFiles))
+	if (const TOptional<ECommandResult::Type> Result = Private::InterceptSourceControlOp(InOperation, InFiles))
 	{
+		InOperationCompleteDelegate.ExecuteIfBound(InOperation, *Result);
 		return *Result;
 	}
 	
-	if (Private::IsProhibitedOp(InOperation))
-	{
-		return ECommandResult::Succeeded;
-	}
-	
 	return Super::Execute(InOperation, InChangelist, InFiles, InConcurrency, InOperationCompleteDelegate);
+}
+
+ECommandResult::Type FSandboxSourceControlProviderProxy::GetState(
+	const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage
+	)
+{
+	ECommandResult::Type Result = ECommandResult::Failed;
+
+	if (UnderlyingProvider)
+	{
+		Result = UnderlyingProvider->GetState(InFiles, OutState, InStateCacheUsage);
+	}
+
+	if (Result == ECommandResult::Failed)
+	{
+		// Even when the provider fails, return a dummy proxy so we override some of the behavior, such as the IsLocal override for redirectors.
+		Result = ECommandResult::Succeeded;
+
+		OutState.Reset();
+		for (const FString& File : InFiles)
+		{
+			OutState.Add(MakeShared<FSandboxSourceControlStateProxy, ESPMode::ThreadSafe>(File, StateProxyConfig));
+		}
+	}
+	else
+	{
+		for (FSourceControlStateRef& State : OutState)
+		{
+			State = MakeShared<FSandboxSourceControlStateProxy, ESPMode::ThreadSafe>(State, StateProxyConfig);
+		}
+	}
+
+	return Result;
 }
 }

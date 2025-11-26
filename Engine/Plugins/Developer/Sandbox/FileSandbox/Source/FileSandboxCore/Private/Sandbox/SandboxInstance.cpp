@@ -54,7 +54,7 @@ FSandboxInstance::FSandboxInstance(
 	, ManifestContent(MoveTemp(InManifestData))
 	, MetaData(MoveTemp(InMetaData))
 	, PlatformFile(MakeUnique<FSandboxPlatformFile>(RootDirectory))
-	, SourceControlSandbox(*this)
+	, SourceControlSandbox(*this, MakeConfigFromInitArgs(InitArgs))
 {
 	PlatformFile->Initialize(&InitArgs.GetPlatformFile(), TEXT(""));
 	ReplayChanges(ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles());

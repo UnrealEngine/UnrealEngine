@@ -4,9 +4,9 @@
 
 namespace UE::FileSandboxCore
 {
-FSandboxedSourceControl::FSandboxedSourceControl(FSandboxInstance& InSandboxInstance)
+FSandboxedSourceControl::FSandboxedSourceControl(FSandboxInstance& InSandboxInstance, const FSourceControlProxyConfig& InStateProxyConfig)
 	: SandboxInstance(InSandboxInstance)
-	, SourceControlProviderProxy(InSandboxInstance)
+	, SourceControlProviderProxy(InSandboxInstance, InStateProxyConfig)
 	, Override(SourceControlProviderProxy)
 {
 	Override.OnProxiedProviderChanged().AddLambda([this](ISourceControlProvider& InRestoreProvider)

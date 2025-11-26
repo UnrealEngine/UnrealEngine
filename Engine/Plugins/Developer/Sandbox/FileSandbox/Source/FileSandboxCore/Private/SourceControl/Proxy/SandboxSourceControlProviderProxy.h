@@ -3,12 +3,14 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "SandboxSourceControlStateProxy.h"
 #include "SourceControlProviderProxyBase.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::FileSandboxCore
 {
 class FSandboxInstance;
+struct FSourceControlProxyConfig;
 
 /** 
  * Intercepts any file changes the engine attempts to make and routes them FSandboxInstance.
@@ -26,7 +28,7 @@ class FSandboxSourceControlProviderProxy
 	using Super = FBaseSourceControlProviderProxy;
 public:
 	
-	explicit FSandboxSourceControlProviderProxy(FSandboxInstance& InInstance UE_LIFETIMEBOUND);
+	explicit FSandboxSourceControlProviderProxy(FSandboxInstance& InInstance UE_LIFETIMEBOUND, const FSourceControlProxyConfig& InStateProxyConfig);
 	~FSandboxSourceControlProviderProxy();
 	
 	void SetUnderlyingSourceControlProvider(ISourceControlProvider* InProvider) { UnderlyingProvider = InProvider; }
@@ -38,12 +40,18 @@ public:
 		EConcurrency::Type InConcurrency = EConcurrency::Synchronous, 
 		const FSourceControlOperationComplete& InOperationCompleteDelegate = FSourceControlOperationComplete() 
 		) override;
+	virtual ECommandResult::Type GetState(
+		const TArray<FString>& InFiles, TArray<FSourceControlStateRef>& OutState, EStateCacheUsage::Type InStateCacheUsage
+		) override;
 	//~ End ISourceControlProvider Interface
 	
 private:
 	
 	/** Instance of the sandbox for which we've been created. */
 	FSandboxInstance& Instance;
+	
+	/** Config to construct the proxy state instances with. */
+	const FSourceControlProxyConfig StateProxyConfig;
 };
 }
 
