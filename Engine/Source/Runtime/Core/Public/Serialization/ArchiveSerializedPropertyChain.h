@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Misc/NotNull.h"
+#include "Templates/Function.h"
 
 /** Structure containing the stack of properties that are currently being serialized by an archive */
 struct FArchiveSerializedPropertyChain
@@ -13,6 +15,7 @@ public:
 		: SerializedPropertyChainUpdateCount(0)
 #if WITH_EDITORONLY_DATA
 		, EditorOnlyPropertyStack(0)
+		, UnknownPropertyStack(0)
 #endif
 	{
 	}
@@ -35,7 +38,13 @@ public:
 		{
 			++EditorOnlyPropertyStack;
 		}
-#endif
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		if (IsUnknownPropertyFunc.IsSet() && IsUnknownPropertyFunc(InProperty))
+		{
+			++UnknownPropertyStack;
+		}
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	/**
@@ -58,7 +67,13 @@ public:
 			--EditorOnlyPropertyStack;
 			check(EditorOnlyPropertyStack >= 0);
 		}
-#endif
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		if (IsUnknownPropertyFunc.IsSet() && IsUnknownPropertyFunc(InProperty))
+		{
+			--UnknownPropertyStack;
+		}
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	/**
@@ -107,6 +122,21 @@ public:
 #endif
 	}
 
+	/**
+	 * Check to see whether there are any properties on the stack is unknown
+	 */
+	bool HasUnknownProperty() const
+	{
+#if WITH_EDITORONLY_DATA
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		checkf(IsUnknownPropertyFunc.IsSet(), TEXT("There was no function pointer provided to retrieve this information, so the result will not be correctly returned."))
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+		return UnknownPropertyStack > 0;
+#else // WITH_EDITORONLY_DATA
+		return false;
+#endif// WITH_EDITORONLY_DATA
+	}
+
 	UE_FORCEINLINE_HINT TArray<class FProperty*, TInlineAllocator<8>>::TConstIterator GetRootIterator() const
 	{
 		return SerializedPropertyChain.CreateConstIterator();
@@ -126,5 +156,13 @@ private:
 #if WITH_EDITORONLY_DATA
 	/** Non-zero if on the current stack of serialized properties there's an editor-only property */
 	int32 EditorOnlyPropertyStack;
-#endif
+
+	/** Non-zero if on the current stack of serialized properties is a unknown property */
+	int32 UnknownPropertyStack;
+
+public:
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	UE_INTERNAL static inline TFunction<bool(TNotNull<FProperty*>)> IsUnknownPropertyFunc;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 };

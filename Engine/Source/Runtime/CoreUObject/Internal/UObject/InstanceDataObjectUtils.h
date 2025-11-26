@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/NotNull.h"
 
 #if WITH_EDITORONLY_DATA
 
@@ -43,7 +44,10 @@ UE_API bool IsInstanceDataObjectOuterChainEnabled();
 UE_API bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
 
-UE_API bool IsPropertyLoose(const FProperty* Property);
+/** @return Whether the property's has the "LooseProperty" MetaData */
+UE_API bool IsPropertyLoose(TNotNull<const FProperty*> Property);
+/** @return Whether the provided property's or any properties in the archive serialization chain has the "LooseProperty" MetaData */
+UE_API bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* InProperty = nullptr);
 
 /** Query if placeholder support is enabled for a specific import class type. */
 bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ClassKind, const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy);

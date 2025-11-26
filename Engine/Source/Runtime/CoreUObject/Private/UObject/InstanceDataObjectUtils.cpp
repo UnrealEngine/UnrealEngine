@@ -15,6 +15,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/ArchiveCountMem.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/Class.h"
 #include "UObject/CommonFNames.h"
@@ -1203,10 +1204,43 @@ namespace UE
 		// struct sub-properties don't need to be handled. If the sub-properties are loose, this method will get called on them regardless when they're created.
 	}
 
-	bool IsPropertyLoose(const FProperty* Property)
+	bool IsPropertyLoose(TNotNull<const FProperty*> Property)
 	{
-		return Property->GetBoolMetaData(NAME_IsLooseMetadata);
+		return IsInstanceDataObjectSupportEnabled() && Property->GetBoolMetaData(NAME_IsLooseMetadata);
 	}
+
+	struct FSetupIsUnknownPropertyFnPtr
+	{
+		FSetupIsUnknownPropertyFnPtr()
+		{
+			FArchiveSerializedPropertyChain::IsUnknownPropertyFunc = &IsPropertyLoose;
+		}
+		~FSetupIsUnknownPropertyFnPtr()
+		{
+			FArchiveSerializedPropertyChain::IsUnknownPropertyFunc.Reset();
+		}
+	} SetupGetIsUnknownPropertyFnPtr;
+
+	bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* InProperty /* = nullptr*/)
+	{
+		if (!IsInstanceDataObjectSupportEnabled())
+		{
+			return false;
+		}
+
+		bool bHasUnknownProperty = false;
+		if (const FArchiveSerializedPropertyChain * PropertyChain = Archive.GetSerializedPropertyChain())
+		{
+			bHasUnknownProperty = PropertyChain->HasUnknownProperty();
+		}
+		if (!bHasUnknownProperty && InProperty)
+		{
+			bHasUnknownProperty = InProperty->HasMetaData(NAME_IsLooseMetadata);
+		}
+
+		return bHasUnknownProperty;
+	}
+
 
 	// creates a struct that doesn't contain unknown (loose) properties except those in sub-structs
 	static UStruct* CreateInstanceDataObjectSuperHierarchy(const UClass* StructClass, UStruct* TemplateStruct, UObject* Outer, const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, TSet<FPropertyPathName>& OutSuperPropertyPathsFromTree)
