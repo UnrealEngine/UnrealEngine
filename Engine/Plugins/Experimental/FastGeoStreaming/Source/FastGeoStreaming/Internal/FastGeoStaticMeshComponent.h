@@ -45,6 +45,8 @@ public:
 	bool GetOverrideMinLOD() const;
 	int32 GetMinLOD() const;
 	bool GetForceNaniteForMasked() const;
+	int32 GetWorldPositionOffsetDisableDistance() const;
+	float GetNanitePixelProgrammableDistance() const;
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const;
 #endif

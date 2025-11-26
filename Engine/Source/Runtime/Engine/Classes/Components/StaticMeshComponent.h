@@ -398,6 +398,11 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=Rendering)
 	float NanitePixelProgrammableDistance;
 
+	float GetNanitePixelProgrammableDistance() const
+	{
+		return NanitePixelProgrammableDistance;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	TArray<FGuid> IrrelevantLights_DEPRECATED;
@@ -469,6 +474,11 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
 	ENGINE_API void SetWorldPositionOffsetDisableDistance(int32 NewValue);
+
+	int32 GetWorldPositionOffsetDisableDistance() const
+	{
+		return WorldPositionOffsetDisableDistance;
+	}
 
 	/** Get the initial value of bEvaluateWorldPositionOffset. This is the value when BeginPlay() was last called, or if UpdateInitialEvaluateWorldPositionOffset is called. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")

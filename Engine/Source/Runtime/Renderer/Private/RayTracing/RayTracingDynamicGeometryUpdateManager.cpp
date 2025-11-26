@@ -254,8 +254,12 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
+	const bool bAlphaMasked = Material.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
+	FRayTracingDynamicGeometryConverterCS::FPermutationDomain PermutationVectorCS;
+	PermutationVectorCS.Set<FRayTracingDynamicGeometryConverterCS::FVertexMask>(bAlphaMasked);
+
 	FMaterialShaderTypes ShaderTypes;
-	ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>();
+	ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>(PermutationVectorCS.ToDimensionValueId());
 
 	FMaterialShaders MaterialShaders;
 	if (!Material.TryGetShaders(ShaderTypes, VertexFactoryData.VertexFactoryType, MaterialShaders))

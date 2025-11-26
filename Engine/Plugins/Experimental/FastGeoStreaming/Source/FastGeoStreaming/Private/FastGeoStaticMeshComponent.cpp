@@ -441,6 +441,16 @@ bool FFastGeoStaticMeshComponentBase::GetForceNaniteForMasked() const
 	return GetStaticMeshSceneProxyDesc().bForceNaniteForMasked;
 }
 
+int32 FFastGeoStaticMeshComponentBase::GetWorldPositionOffsetDisableDistance() const
+{
+	return GetStaticMeshSceneProxyDesc().GetWorldPositionOffsetDisableDistance();
+}
+
+float FFastGeoStaticMeshComponentBase::GetNanitePixelProgrammableDistance() const
+{
+	return GetStaticMeshSceneProxyDesc().GetNanitePixelProgrammableDistance();
+}
+
 #if WITH_EDITORONLY_DATA
 bool FFastGeoStaticMeshComponentBase::IsDisplayNaniteFallbackMesh() const
 {

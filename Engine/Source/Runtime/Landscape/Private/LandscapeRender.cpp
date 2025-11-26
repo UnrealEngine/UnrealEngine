@@ -370,6 +370,11 @@ namespace UE::Landscape
 			return (GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources);
 		#endif // WITH_EDITOR
 	}
+
+	bool UseLandscapeVertexMask()
+	{
+		return CVarRayTracingLandscapeVertexMask.GetValueOnAnyThread() != 0;
+	}
 } // namespace UE::Landscape
 
 //
