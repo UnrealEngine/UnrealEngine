@@ -1,6 +1,7 @@
 using System;
-using System.Diagnostics;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 
 namespace CSVStats
 {
@@ -37,19 +38,32 @@ namespace CSVStats
 	{
 		public override bool Evaluate(CsvMetadata metadata)
 		{
-			if (!metadata.Values.ContainsKey(Key))
-			{
-				return false;
-			}
+
 			bool matches = false;
 			bool negate = bNegate;
-			string metaDataValueStr = metadata.Values[Key].ToLower();
 
-			// Attempt to parse both values as numeric and determine if this is a numeric comparison
-			double doubleVal = double.MaxValue;
-			bool bNumericComparison = Double.TryParse(Value, out doubleVal);
+			double doubleVal;
+			if (!Double.TryParse(Value, NumberStyles.Float, CultureInfo.InvariantCulture, out doubleVal))
+			{
+				doubleVal = double.MaxValue;
+			}
+
+			string metaDataValueStr = "NULL";
 			double doubleMetadataVal = double.MaxValue;
-			bNumericComparison &= Double.TryParse(metaDataValueStr, out doubleMetadataVal);
+			bool bNumericComparison = false;
+			if (metadata.Values.TryGetValue(Key, out string metaDataValueCased))
+			{
+				metaDataValueStr = metaDataValueCased.ToLower();
+				// Attempt to parse both values as numeric and determine if this is a numeric comparison
+				if (!Double.TryParse(metaDataValueStr, NumberStyles.Float, CultureInfo.InvariantCulture, out doubleMetadataVal))
+				{
+					doubleMetadataVal = double.MaxValue; 
+				}
+				if(doubleVal != double.MaxValue && doubleMetadataVal != double.MaxValue)
+				{
+					bNumericComparison = true;
+				}
+			}
 
 			if (Op == ComparisonOp.Equal || Op == ComparisonOp.NotEqual)
 			{
@@ -58,19 +72,37 @@ namespace CSVStats
 				{
 					matches = doubleVal == doubleMetadataVal;
 				}
-				else 
+				else
 				{
 					// Do a string comparison (taking wildcards into account)
 					matches = CsvStats.DoesSearchStringMatch(metaDataValueStr, Value.ToLower());
-					if (Op == ComparisonOp.NotEqual)
-					{
-						negate = !negate;
-					}
+				}
+				if (Op == ComparisonOp.NotEqual)
+				{
+					negate = !negate;
 				}
 			}
 			else if (Op == ComparisonOp.LessThan || Op == ComparisonOp.GreaterThan || Op == ComparisonOp.LessThanOrEqual || Op == ComparisonOp.GreaterThanOrEqual)
 			{
-				if (!bNumericComparison)
+				if (bNumericComparison)
+				{
+					switch (Op)
+					{
+						case ComparisonOp.LessThan:
+							matches = doubleMetadataVal < doubleVal;
+							break;
+						case ComparisonOp.GreaterThan:
+							matches = doubleMetadataVal > doubleVal;
+							break;
+						case ComparisonOp.LessThanOrEqual:
+							matches = doubleMetadataVal <= doubleVal;
+							break;
+						case ComparisonOp.GreaterThanOrEqual:
+							matches = doubleMetadataVal >= doubleVal;
+							break;
+					}
+				}
+				else
 				{
 					if (doubleVal == double.MaxValue)
 					{
@@ -78,21 +110,9 @@ namespace CSVStats
 					}
 					if (doubleMetadataVal == double.MaxValue)
 					{
-						// Metadata value wasn't numeric, so just return
-						Console.WriteLine("Value for " + Key + " was non-numeric: " + Value);
-						return false;
+						// Metadata value wasn't numeric, so just return false. This will be the case with NULL
+						matches = false;
 					}
-				}
-				switch (Op)
-				{
-					case ComparisonOp.LessThan:
-						return doubleMetadataVal < doubleVal;
-					case ComparisonOp.GreaterThan:
-						return doubleMetadataVal > doubleVal;
-					case ComparisonOp.LessThanOrEqual:
-						return doubleMetadataVal <= doubleVal;
-					case ComparisonOp.GreaterThanOrEqual:
-						return doubleMetadataVal >= doubleVal;
 				}
 			}
 			else if (Op == ComparisonOp.Contains)
