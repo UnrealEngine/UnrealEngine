@@ -72,7 +72,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Executor to use for local actions
 		/// </summary>
-		readonly UBAExecutor LocalExecutor;
+		readonly ActionExecutor LocalExecutor;
 
 		public static readonly string DefaultExecutableBasePath = Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "ThirdPartyNotUE", "FASTBuild");
 
@@ -161,33 +161,15 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public FASTBuild(BuildConfiguration BuildConfiguration, ILogger Logger, IEnumerable<TargetDescriptor> TargetDescriptors)
+		public FASTBuild(int MaxLocalActions, bool bAllCores, bool bCompactOutput, ILogger Logger)
 			: base(Logger)
 		{
 			XmlConfig.ApplyTo(this);
 
-			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
-
-			// Disable remote, as this is intended as a local executor.
-			Config.bDisableRemote = true;
-
-			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
-			if (!BuildConfiguration.bAllowUBAExecutor)
-			{
-				Config.bAllowDetour = false;
-			}
-			LocalExecutor = new UBAExecutor(
-				Config,
-				BuildConfiguration.MaxParallelActions,
-				BuildConfiguration.bAllCores,
-				BuildConfiguration.bCompactOutput,
-				Logger,
-				TargetDescriptors);
+			LocalExecutor = new ParallelExecutor(MaxLocalActions, bAllCores, bCompactOutput, Logger);
 		}
 
-		internal const string ExecutorName = "FASTBuild";
-
-		public override string Name => ExecutorName;
+		public override string Name => "FASTBuild";
 
 		public static string GetExecutableName()
 		{
@@ -1373,7 +1355,7 @@ namespace UnrealBuildTool
 			string ForceRemoteArgument = bForceRemote ? "-forceremote" : "";
 			string NoStopOnErrorArgument = bStopOnError ? "" : "-nostoponerror";
 			string IDEArgument = IsApple() ? "" : "-ide";
-			string MaxProcesses = "-j" + LocalExecutor.NumParallelProcesses;
+			string MaxProcesses = "-j" + ((ParallelExecutor)LocalExecutor).NumParallelProcesses;
 
 			// Interesting flags for FASTBuild:
 			// -nostoponerror, -verbose, -monitor (if FASTBuild Monitor Visual Studio Extension is installed!)

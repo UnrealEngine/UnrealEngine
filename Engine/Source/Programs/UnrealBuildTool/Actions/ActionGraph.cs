@@ -388,70 +388,33 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static UBAExecutor GetUBAExecutor(BuildConfiguration BuildConfiguration, ILogger Logger, List<TargetDescriptor> TargetDescriptors)
-		{
-			if (!UBAExecutor.IsAvailable())
-			{
-				throw new BuildLogEventException("UBA is not available - please ensure the UBA binaries exist for your host platform");
-			}
-
-			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
-			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
-			if (!BuildConfiguration.bAllowUBAExecutor)
-			{
-				Config.bAllowDetour = false;
-			}
-
-			return new UBAExecutor(
-				Config,
-				BuildConfiguration.MaxParallelActions,
-				BuildConfiguration.bAllCores,
-				BuildConfiguration.bCompactOutput,
-				Logger,
-				TargetDescriptors);
-		}
-
 		public static ActionExecutor? PrecreateExecutor(BuildConfiguration BuildConfiguration, ILogger Logger, List<TargetDescriptor> TargetDescriptors)
 		{
-			foreach (string Name in BuildConfiguration.RemoteExecutorPriority)
+			if (BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger))
 			{
-				switch (Name)
-				{
-					case XGE.ExecutorName:
-						if (BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case SNDBS.ExecutorName:
-						if (BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case FASTBuild.ExecutorName:
-						if (BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case UBAExecutor.ExecutorName:
-						if (BuildConfiguration.bAllowUBAExecutor)
-						{
-							return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
-						}
-						break;
-				}
+				return null;
+			}
+			if (BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
+			{
+				return null;
+			}
+			if (BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
+			{
+				return null;
+			}
+			if (BuildConfiguration.bAllowUBAExecutor && UBAExecutor.IsAvailable())
+			{
+				return new UBAExecutor(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, BuildConfiguration.bCompactOutput, Logger, TargetDescriptors, true);
 			}
 
-			return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
+			return null;
 		}
 
 		private static ActionExecutor? GetRemoteExecutorByName(string Name, BuildConfiguration BuildConfiguration, int ActionCount, int MinActionsForRemote, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
 		{
 			switch (Name)
 			{
-				case XGE.ExecutorName:
+				case "XGE":
 					{
 						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger) && ActionCount >= XGE.MinActions)
 						{
@@ -459,7 +422,7 @@ namespace UnrealBuildTool
 						}
 						return null;
 					}
-				case SNDBS.ExecutorName:
+				case "SNDBS":
 					{
 						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
 						{
@@ -467,20 +430,20 @@ namespace UnrealBuildTool
 						}
 						return null;
 					}
-				case FASTBuild.ExecutorName:
+				case "FASTBuild":
 					{
 						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
 						{
-							return new FASTBuild(BuildConfiguration, Logger, TargetDescriptors);
+							return new FASTBuild(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, BuildConfiguration.bCompactOutput, Logger);
 						}
 						return null;
 					}
-				case UBAExecutor.ExecutorName:
+				case "UBA":
 					{
 						// Intentionally not checking MinActionsForRemote
-						if (BuildConfiguration.bAllowUBAExecutor)
+						if (BuildConfiguration.bAllowUBAExecutor && UBAExecutor.IsAvailable())
 						{
-							return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
+							return new UBAExecutor(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, BuildConfiguration.bCompactOutput, Logger, TargetDescriptors, true);
 						}
 						return null;
 					}
@@ -497,8 +460,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static ActionExecutor SelectExecutor(BuildConfiguration BuildConfiguration, int ActionCount, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
 		{
-			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
-			int MinActionsForRemote = UBAExecutor.GetDefaultNumParallelProcesses(Config, BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, Logger);
+			int MinActionsForRemote = ParallelExecutor.GetDefaultNumParallelProcesses(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, Logger);
 			foreach (string Name in BuildConfiguration.RemoteExecutorPriority)
 			{
 				ActionExecutor? Executor = GetRemoteExecutorByName(Name, BuildConfiguration, ActionCount, MinActionsForRemote, TargetDescriptors, Logger);
@@ -508,7 +470,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
+			return new ParallelExecutor(BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, BuildConfiguration.bCompactOutput, Logger);
 		}
 
 		/// <summary>

@@ -17,16 +17,17 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace UnrealBuildTool
 {
-	class UBAExecutor : ActionExecutor
+	class UBAExecutor : ParallelExecutor
 	{
-		public UnrealBuildAcceleratorConfig UBAConfig { get; init; }
+		public UnrealBuildAcceleratorConfig UBAConfig { get; init; } = new();
 
 		public string Crypto { get; private set; } = String.Empty;
 
+		public bool CanRetryNatively { get; set; } = true;
+
 		readonly IEnumerable<TargetDescriptor> _targetDescriptors;
-		readonly Task _initTask;
+		readonly Task? _initTask;
 		readonly CancellationTokenSource _cancellationSource;
-		readonly bool _bCompactOutput;
 
 		IServer? _server;
 		IStorageServer? _storageServer;
@@ -56,16 +57,11 @@ namespace UnrealBuildTool
 		// Tracking for remote connection mode
 		string _remoteConnectionMode = "Local";
 
-		/// <summary>
-		/// Telemetry event for this executor
-		/// </summary>
-		private TelemetryExecutorEvent? telemetryEvent;
-
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
-				_initTask.Wait();
+				_initTask?.Wait();
 
 				{
 					using ITimelineEvent a2 = Timeline.ScopeEvent("DisconnectCache");
@@ -98,13 +94,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal const string ExecutorName = "UBA";
-
 		public override string Name => !UBAConfig.bDisableRemote && _agentCoordinators.Count > 0 ? "Unreal Build Accelerator" : "Unreal Build Accelerator local";
 
-		public int NumParallelProcesses { get; }
-
-		public static bool IsAvailable() => EpicGames.UBA.Utils.IsAvailable();
+		public static new bool IsAvailable() => EpicGames.UBA.Utils.IsAvailable();
 
 		public delegate void SessionCreatedDelegate(ISessionServer Session);
 
@@ -140,44 +132,45 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static UnrealBuildAcceleratorConfig GetAppliedConfig(IEnumerable<TargetDescriptor> targetDescriptors)
+		public UBAExecutor(int maxLocalActions, bool bAllCores, bool bCompactOutput, ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors, bool useInitTask)
+			: base(maxLocalActions, bAllCores, bCompactOutput, logger)
 		{
-			UnrealBuildAcceleratorConfig config = new();
-			XmlConfig.ApplyTo(config);
-
-			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
-			{
-				ConfigCache.ReadSettings(targetDescriptor.ProjectFile?.Directory, BuildHostPlatform.Current.Platform, config);
-				targetDescriptor.AdditionalArguments.ApplyTo(config);
-			}
-
-			return config;
-		}
-
-		public UBAExecutor(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool bAllCores, bool bCompactOutput, ILogger logger, IEnumerable<TargetDescriptor> targetDescriptors)
-			: base(logger)
-		{
-			UBAConfig = config;
-
-			// Figure out how many processors to use
-			NumParallelProcesses = GetDefaultNumParallelProcesses(config, maxLocalActions, bAllCores, logger);
-
-			_bCompactOutput = bCompactOutput;
-
 			_targetDescriptors = targetDescriptors;
 			_cancellationSource = new();
-			_initTask = new(() => { Init(targetDescriptors, logger, true); }, TaskCreationOptions.LongRunning);
-			_initTask.Start();
+			if (useInitTask)
+			{
+				_initTask = new(() =>
+				{
+					// We know the BuildMode is the only one using init tasks which means we can let process exit do cleanup
+					// instead of explicitly doing it with the executor shutdown
+					Init(targetDescriptors, logger, false);
+				}, TaskCreationOptions.LongRunning);
+
+				_initTask.Start();
+			}
 		}
 
 		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger, bool cleanupOnShutdown)
 		{
 			XmlConfig.ApplyTo(this);
+			XmlConfig.ApplyTo(UBAConfig);
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
 
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
+				ConfigCache.ReadSettings(targetDescriptor.ProjectFile?.Directory, BuildHostPlatform.Current.Platform, UBAConfig);
 				targetDescriptor.AdditionalArguments.ApplyTo(this);
+				targetDescriptor.AdditionalArguments.ApplyTo(UBAConfig);
+			}
+
+			if (UBAConfig.bDisableRemote)
+			{
+				UBAConfig.Zone = "local";
+			}
+
+			if (UBAConfig.bForcedRetry)
+			{
+				UBAConfig.bAllowRetry = true;
 			}
 
 			_trace = ITrace.GlobalTrace;
@@ -387,17 +380,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static int GetDefaultNumParallelProcesses(UnrealBuildAcceleratorConfig config, int maxLocalActions, bool bAllCores, ILogger logger)
-		{
-			double MemoryPerActionBytesComputed = Math.Max(config.MemoryPerActionBytes, MemoryPerActionBytesOverride);
-			if (MemoryPerActionBytesComputed > config.MemoryPerActionBytes)
-			{
-				logger.LogInformation("Overriding MemoryPerAction with target-defined value of {Memory} bytes", MemoryPerActionBytesComputed / 1024 / 1024 / 1024);
-			}
-
-			return Utils.GetMaxActionsToExecuteInParallel(maxLocalActions, bAllCores ? 1.0f : config.ProcessorCountMultiplier, bAllCores, Convert.ToInt64(MemoryPerActionBytesComputed));
-		}
-
 		public void UpdateStatus(uint statusRow, uint statusColumn, string statusText, LogEntryType statusType, string? statusLink)
 		{
 			_trace?.UpdateStatus(statusRow, statusColumn, statusText, statusType, statusLink);
@@ -513,9 +495,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <inheritdoc/>
-		public override TelemetryExecutorEvent? GetTelemetryEvent() => telemetryEvent;
-
 		public override async Task<bool> ExecuteActionsAsync(IEnumerable<LinkedAction> inputActions, Microsoft.Extensions.Logging.ILogger logger)
 		{
 			// Disable cache server when using hot reload path (there would likely never be any cache hits anyway)
@@ -530,7 +509,14 @@ namespace UnrealBuildTool
 				_cancellationSource.Cancel();
 			}
 
-			_initTask.Wait();
+			if (_initTask == null)
+			{
+				Init(_targetDescriptors, logger, true);
+			}
+			else
+			{
+				_initTask?.Wait();
+			}
 
 			PrintConfiguration(logger);
 
@@ -743,12 +729,12 @@ namespace UnrealBuildTool
 
 			using ActionLogger actionLogger = new(inputActions.Count(), "Compiling C++ source code...", x => WriteToolOutput(x), () => FlushToolOutput(), logger)
 			{
-				ShowCompilationTimes = UBAConfig.bShowCompilationTimes,
-				ShowCPUUtilization = UBAConfig.bShowCPUUtilization,
-				PrintActionTargetNames = UBAConfig.bPrintActionTargetNames,
-				LogActionCommandLines = UBAConfig.bLogActionCommandLines,
-				ShowPerActionCompilationTimes = UBAConfig.bShowPerActionCompilationTimes,
-				CompactOutput = _bCompactOutput,
+				ShowCompilationTimes = bShowCompilationTimes,
+				ShowCPUUtilization = bShowCPUUtilization,
+				PrintActionTargetNames = bPrintActionTargetNames,
+				LogActionCommandLines = bLogActionCommandLines,
+				ShowPerActionCompilationTimes = bShowPerActionCompilationTimes,
+				CompactOutput = bCompactOutput,
 			};
 
 			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
@@ -860,7 +846,7 @@ namespace UnrealBuildTool
 							{
 								// If files are compressed (pch, obj etc), then native will not work so must retry detoured
 								// If vfs paths are used, then native will not work
-								bool mustRunDetoured = !UBAConfig.CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.bUseVfs;
+								bool mustRunDetoured = !CanRetryNatively || UBAConfig.bStoreObjFilesCompressed || action.RootPaths.bUseVfs;
 
 								if (mustRunDetoured)
 								{
@@ -945,14 +931,14 @@ namespace UnrealBuildTool
 						}
 					}
 
-					if (UBAConfig.bStopCompilationAfterErrors || UBAConfig.StopCompilationAfterNumErrors <= 0)
+					if (bStopCompilationAfterErrors || StopCompilationAfterNumErrors <= 0)
 					{
 						cancelReason = "stop compilation after any errors";
 						shouldCancel = true;
 					}
-					else if (failedActions >= UBAConfig.StopCompilationAfterNumErrors)
+					else if (failedActions >= StopCompilationAfterNumErrors)
 					{
-						cancelReason = $"stop compilation after {UBAConfig.StopCompilationAfterNumErrors} errors";
+						cancelReason = $"stop compilation after {StopCompilationAfterNumErrors} errors";
 						shouldCancel = true;
 					}
 				}
@@ -1127,12 +1113,15 @@ namespace UnrealBuildTool
 			}
 
 			// Let pch compile at higher priority
-			System.Diagnostics.ProcessPriorityClass priority = UBAConfig.ProcessPriority;
-			if (priority == System.Diagnostics.ProcessPriorityClass.BelowNormal && action.StatusDescription.Contains("PCH."))
+			System.Diagnostics.ProcessPriorityClass priority = ProcessPriority;
+			if (ProcessPriority == System.Diagnostics.ProcessPriorityClass.BelowNormal)
 			{
+				if (action.StatusDescription.Contains("PCH."))
+				{
 					priority = System.Diagnostics.ProcessPriorityClass.Normal;
+				}
 			}
-
+				
 			ProcessStartInfo startInfo = new()
 			{
 				Application = action.CommandPath.FullName,
