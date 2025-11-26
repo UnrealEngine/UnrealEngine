@@ -81,36 +81,6 @@ bool SModularRigHierarchyTreeItem::OnVerifyNameChanged(const FText& InText, FTex
 	}
 }
 
-FReply SModularRigHierarchyTreeItem::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	const bool bShouldOpenContextMenu = MouseEvent.GetEffectingButton() == EKeys::RightMouseButton;
-	const bool bOnContextMenuOpeningIsBound = Delegates.OnContextMenuOpening.IsBound();
-
-	if (bShouldOpenContextMenu && 
-		bOnContextMenuOpeningIsBound)
-	{
-		const TSharedPtr<SWidget> MenuContent = Delegates.OnContextMenuOpening.Execute();
-
-		if (MenuContent.IsValid())
-		{
-			const FVector2f& SummonLocation = MouseEvent.GetScreenSpacePosition();
-			const FWidgetPath& WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
-			
-			FSlateApplication::Get().PushMenu(
-				AsShared(), 
-				WidgetPath, 
-				MenuContent.ToSharedRef(), 
-				SummonLocation, 
-				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
-			);
-
-			return FReply::Handled();
-		}
-	}
-
-	return SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::OnMouseButtonUp(MyGeometry, MouseEvent);
-}
-
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	if (ColumnName == SModularRigHierarchyTreeView::Column_ModuleName)

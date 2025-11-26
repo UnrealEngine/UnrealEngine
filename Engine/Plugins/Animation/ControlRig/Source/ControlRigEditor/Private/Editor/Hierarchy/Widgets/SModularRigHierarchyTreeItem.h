@@ -34,10 +34,6 @@ public:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
 
 private:
-	//~ Begin SWidget interface
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	//~ End SWidget interface
-
 	/** Creates the widget for the module column */
 	TSharedRef<SWidget> CreateModuleNameWidget();
 
@@ -46,9 +42,6 @@ private:
 
 	/** Creates the widget for the connector column */
 	TSharedRef<SWidget> CreateConnectorWidget();
-
-	/** Creates the widget for the actions column */
-	TSharedRef<SWidget> CreateActionsWidget();
 
 	/** Creates the widget for the module class column */
 	TSharedRef<SWidget> CreateModuleClassWidget();
