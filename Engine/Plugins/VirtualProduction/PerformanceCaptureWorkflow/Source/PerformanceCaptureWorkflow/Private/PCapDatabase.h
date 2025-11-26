@@ -11,7 +11,6 @@
 #include "Engine/DataTable.h"
 #include "Engine/DataAsset.h"
 #include "Misc/DateTime.h"
-#include "UObject/ConstructorHelpers.h"
 #include "PCapDatabase.generated.h"
 
 class UPCapPropDataAsset;
@@ -90,8 +89,14 @@ public:
 	UPROPERTY(Transient, BlueprintReadWrite, Category="Flag")
 	bool bFlag = false;
 	
+	/** The date and time the sequence was recorded. This is the local machine
+	 * UTC at the moment recording is finalised
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	FDateTime DateTimeCreated;
+	
 	/** The level sequence recorded. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
 	TSoftObjectPtr<ULevelSequence> RecordedTake;
 	
 	/** Seconds Duration. */
@@ -115,7 +120,7 @@ public:
 	FTimecode EndTimecode;
 
 	/** Transform of the stage root when this recording was made. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category="Performance Capture Take")
 	FTransform MocapStageRootTransform;
 
 	/** Status of Take - Thumbs Up, Thumbs Down or None. */
