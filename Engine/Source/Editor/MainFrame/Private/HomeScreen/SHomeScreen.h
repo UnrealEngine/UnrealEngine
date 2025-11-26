@@ -28,12 +28,14 @@ public:
 		, _AlwaysShowRecentList(false)
 		, _RecentProjectList(SNullWidget::NullWidget)
 		, _UnrealLogoBrush(nullptr)
+		, _OnGetStartupSetting()
 	{}
 		SLATE_ARGUMENT(TArray<FHomeScreenResourceCommunityEntry>, ResourceCommunityEntries)
 		SLATE_ARGUMENT(FHomeScreenSectionToLinkMap, SectionLinks)
 		SLATE_ARGUMENT(bool, AlwaysShowRecentList)
 		SLATE_ARGUMENT(TSharedRef<SWidget>, RecentProjectList)
 		SLATE_ARGUMENT(const FSlateBrush*, UnrealLogoBrush)
+		SLATE_ARGUMENT(FOnGetStartupSetting, OnGetStartupSetting)
 	SLATE_END_ARGS()
 
 	SHomeScreen();
@@ -171,7 +173,10 @@ private:
 	
 	/** WebBrowser object passed down from the MainFrameModule */
 	TWeakObjectPtr<UHomeScreenWeb> WebObject;
-	
+
+	/** HomeScreen start up setting getter */
+	FOnGetStartupSetting OnGetStartupSettingDelegate;
+
 	/** Section x link combination */
 	FHomeScreenSectionToLinkMap SectionLinks;
 };

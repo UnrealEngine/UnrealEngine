@@ -46,6 +46,7 @@
 #include "SWebBrowser.h"
 #include "ToolMenus.h"
 #include "WebBrowserModule.h"
+#include "Settings/HomeScreenSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 
 DEFINE_LOG_CATEGORY(LogMainFrame);
@@ -175,6 +176,7 @@ namespace HomeScreenHelper
 		HomeScreenWidgetSettings.bAlwaysShowRecentList = false;
 		HomeScreenWidgetSettings.RecentProjectListWidget = GetRecentProjectListWidget();
 		HomeScreenWidgetSettings.UnrealLogoBrush = FAppStyle::GetBrush("HomeScreen.UnrealLogo");
+		HomeScreenWidgetSettings.OnGetStartupSetting.BindUObject(GetMutableDefault<UHomeScreenSettings>(), &UHomeScreenSettings::GetLoadAtStartupSetting);
 		return HomeScreenWidgetSettings;
 	}
 }
@@ -1252,7 +1254,8 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 		.ResourceCommunityEntries(InSettings.ResourcesEntries)
 		.AlwaysShowRecentList(InSettings.bAlwaysShowRecentList)
 		.RecentProjectList(InSettings.RecentProjectListWidget)
-		.UnrealLogoBrush(InSettings.UnrealLogoBrush);
+		.UnrealLogoBrush(InSettings.UnrealLogoBrush)
+		.OnGetStartupSetting(InSettings.OnGetStartupSetting);
 }
 
 void FMainFrameModule::HandleCodeAccessorOpenFileFailed(const FString& Filename)
