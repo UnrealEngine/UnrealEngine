@@ -341,12 +341,24 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 			EditorVisualization.ExtendViewportShowMenuWindVelocityLength(MenuBuilder);
 		})),
 	FVisualizationOption(
-		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
-			Visualization.DrawLocalSpace(PDI);
+			Visualization.DrawLocalSpace(PDI, EditorVisualization.GetLocalSpaceLengthScale());
 		}),
 		LOCTEXT("ChaosVisName_LocalSpace", "Local Space Reference Bone"), 
-		LOCTEXT("ChaosVisName_LocalSpace_Tooltip", "Draws the local space reference bone")),
+		LOCTEXT("ChaosVisName_LocalSpace_Tooltip", "Draws the local space reference bone"),
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/false, /*bDefaultFlagValue=*/false,
+		FAdditionalMenus::CreateLambda([](FClothEditorSimulationVisualization& EditorVisualization, FMenuBuilder& MenuBuilder)
+		{
+			EditorVisualization.ExtendViewportShowMenuLocalSpaceLengthScale(MenuBuilder);
+		})),
+	FVisualizationOption(
+		FClothVisualizationDebugDrawTexts::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FCanvas* Canvas, const FSceneView* SceneView)
+		{
+			Visualization.DrawLocalSpaceBoneNames(Canvas, SceneView);
+		}),
+		LOCTEXT("ChaosVisName_LocalSpaceBoneNames", "Local Space Reference Bone Names"), 
+		LOCTEXT("ChaosVisName_LocalSpaceBoneNames_ToolTip", "Draws the local space reference bone names")),
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
@@ -496,7 +508,7 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 		}),
 		LOCTEXT("ChaosVisName_DrawInpaintWeightsMatched", "Transfer Skin Weights Node: Matched Vertices"), 
 		LOCTEXT("ChaosVisName_DrawInpaintWeightsMatched_ToolTip", "When transferring weights using the InpaintWeights method, will highlight the vertices for which we copied the weights directly from the source mesh. For all other vertices, the weights were computed automatically."), 
-		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/true),
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/true)
 };
 const uint32 FVisualizationOption::Count = sizeof(OptionData) / sizeof(FVisualizationOption);
 

@@ -51,7 +51,7 @@
 #include "UObject/ICookInfo.h"
 #endif  // #if WITH_EDITOR
 
-
+#define LOCTEXT_NAMESPACE "ChaosClothVisualization"
 
 namespace Chaos
 {
@@ -539,6 +539,30 @@ namespace Chaos
 				const FText Text = FText::AsNumber(MaxDistance, &NumberFormattingOptions);
 				DrawText(Canvas, SceneView, Position, Text, InvMasses[Index] == (Softs::FSolverReal)0. ? KinematicColor : DynamicColor);
 			}
+		}
+	}
+
+	void FClothVisualizationNoGC::DrawLocalSpaceBoneNames(FCanvas* Canvas, const FSceneView* SceneView) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+
+		// Draw local space
+		DrawText(Canvas, SceneView, Solver->GetLocalSpaceLocation() + FVec3(2.), LOCTEXT("SimulationSpace", "Simulation Space"), FLinearColor::White, 1.5f);
+
+		// Draw reference spaces
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+			const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+			check(Cloth->GetMesh());
+			DrawText(Canvas, SceneView, ReferenceSpaceTransform.GetLocation() + FVec3(2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 1.5f);
 		}
 	}
 
@@ -2833,7 +2857,7 @@ namespace Chaos
 		}
 	}
 
-	void FClothVisualizationNoGC::DrawLocalSpace(FPrimitiveDrawInterface* PDI) const
+	void FClothVisualizationNoGC::DrawLocalSpace(FPrimitiveDrawInterface* PDI, const FReal LocalSpaceLengthScale) const
 	{
 		if (!Solver)
 		{
@@ -2841,8 +2865,9 @@ namespace Chaos
 		}
 
 		// Draw local space
-		DrawCoordinateSystem(PDI, FQuat::Identity, Solver->GetLocalSpaceLocation(), 5.f * Solver->GetLocalSpaceScale(), 0.25f);
-		DrawCoordinateSystem(PDI, Solver->GetLocalSpaceRotation(), Solver->GetLocalSpaceLocation(), 7.f * Solver->GetLocalSpaceScale(), 0.5f);
+		DrawCoordinateSystem(PDI, FQuat::Identity, Solver->GetLocalSpaceLocation(), 5.f * Solver->GetLocalSpaceScale() * LocalSpaceLengthScale, 0.25f);
+		DrawCoordinateSystem(PDI, Solver->GetLocalSpaceRotation(), Solver->GetLocalSpaceLocation(), 7.f * Solver->GetLocalSpaceScale() * LocalSpaceLengthScale, 0.5f);
+		DrawText(nullptr, nullptr, Solver->GetLocalSpaceLocation() + FVec3(2.), LOCTEXT("SimulationSpace", "Simulation Space"), FLinearColor::White, 1.5f);
 
 		// Draw reference spaces
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
@@ -2853,9 +2878,9 @@ namespace Chaos
 				continue;
 			}
 			const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
-			DrawCoordinateSystem(PDI, ReferenceSpaceTransform.GetRotation(), ReferenceSpaceTransform.GetLocation(), 10.f * Solver->GetLocalSpaceScale());
+			DrawCoordinateSystem(PDI, ReferenceSpaceTransform.GetRotation(), ReferenceSpaceTransform.GetLocation(), 10.f * Solver->GetLocalSpaceScale() * LocalSpaceLengthScale);
 			check(Cloth->GetMesh());
-			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 2.f);
+			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 1.5f);
 		}
 	}
 
@@ -3699,3 +3724,5 @@ namespace Chaos
 	FClothVisualizationNoGC::~FClothVisualizationNoGC() = default;
 #endif  // #else #if CHAOS_DEBUG_DRAW
 }  // End namespace Chaos
+
+#undef LOCTEXT_NAMESPACE

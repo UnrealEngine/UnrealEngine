@@ -65,29 +65,130 @@ struct FVisualizationOption
 
 const FVisualizationOption FVisualizationOption::OptionData[] = 
 {
-	FVisualizationOption(&FClothVisualizationNoGC::DrawPhysMeshShaded      , TEXT("p.ChaosClothEditor.DebugDrawPhysMeshShaded"      ), LOCTEXT("ChaosVisName_PhysMesh"            , "Physical Mesh (Flat Shaded)"), LOCTEXT("ChaosVisName_PhysMeshShaded_ToolTip"      , "Draws the current physical result as a doubled sided flat shaded mesh"), /*bDisablesSimulation =*/false, /*bHidesClothSections=*/true),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawPhysMeshWired       , TEXT("p.ChaosClothEditor.DebugDrawPhysMeshWired"       ), LOCTEXT("ChaosVisName_PhysMeshWire"        , "Physical Mesh (Wireframe)"  ), LOCTEXT("ChaosVisName_PhysMeshWired_ToolTip"       , "Draws the current physical mesh result in wireframe")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawAnimMeshWired       , TEXT("p.ChaosClothEditor.DebugDrawAnimMeshWired"       ), LOCTEXT("ChaosVisName_AnimMeshWire"        , "Animated Mesh (Wireframe)"  ), LOCTEXT("ChaosVisName_AnimMeshWired_ToolTip"       , "Draws the current animated mesh input in wireframe")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawParticleIndices     , TEXT("p.ChaosClothEditor.DebugDrawParticleIndices"     ), LOCTEXT("ChaosVisName_ParticleIndices"     , "Particle Indices"           ), LOCTEXT("ChaosVisName_ParticleIndices_ToolTip"     , "Draws the particle indices as instantiated by the solver")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawElementIndices      , TEXT("p.ChaosClothEditor.DebugDrawElementIndices"      ), LOCTEXT("ChaosVisName_ElementIndices"      , "Element Indices"            ), LOCTEXT("ChaosVisName_ElementIndices_ToolTip"      , "Draws the element's (triangle or other) indices as instantiated by the solver")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawPointNormals        , TEXT("p.ChaosClothEditor.DebugDrawPointNormals"        ), LOCTEXT("ChaosVisName_PointNormals"        , "Physical Mesh Normals"      ), LOCTEXT("ChaosVisName_PointNormals_ToolTip"        , "Draws the current point normals for the simulation mesh")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawPointVelocities     , TEXT("p.ChaosClothEditor.DebugDrawPointVelocities"     ), LOCTEXT("ChaosVisName_PointVelocities"     , "Point Velocities"           ), LOCTEXT("ChaosVisName_PointVelocities_ToolTip"     , "Draws the current point velocities for the simulation mesh")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawAnimNormals         , TEXT("p.ChaosClothEditor.DebugDrawAnimNormals"         ), LOCTEXT("ChaosVisName_AnimNormals"         , "Animated Mesh Normals"      ), LOCTEXT("ChaosVisName_AnimNormals_ToolTip"         , "Draws the current point normals for the animated mesh")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawCollision           , TEXT("p.ChaosClothEditor.DebugDrawCollision"           ), LOCTEXT("ChaosVisName_Collision"           , "Collisions"                 ), LOCTEXT("ChaosVisName_Collision_ToolTip"           , "Draws the collision bodies the simulation is currently using")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawBackstops           , TEXT("p.ChaosClothEditor.DebugDrawBackstops"           ), LOCTEXT("ChaosVisName_Backstop"            , "Backstops"                  ), LOCTEXT("ChaosVisName_Backstop_ToolTip"            , "Draws the backstop radius and position for each simulation particle")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawBackstopDistances   , TEXT("p.ChaosClothEditor.DebugDrawBackstopDistances"   ), LOCTEXT("ChaosVisName_BackstopDistance"    , "Backstop Distances"         ), LOCTEXT("ChaosVisName_BackstopDistance_ToolTip"    , "Draws the backstop distance offset for each simulation particle"), /*bDisablesSimulation =*/true),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawMaxDistances        , TEXT("p.ChaosClothEditor.DebugDrawMaxDistances"        ), LOCTEXT("ChaosVisName_MaxDistance"         , "Max Distances"              ), LOCTEXT("ChaosVisName_MaxDistance_ToolTip"         , "Draws the current max distances for the sim particles as a line along its normal"), /*bDisablesSimulation =*/true),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawMaxDistanceValues   , TEXT("p.ChaosClothEditor.DebugDrawMaxDistanceValues"   ), LOCTEXT("ChaosVisName_MaxDistanceValue"    , "Max Distances As Numbers"   ), LOCTEXT("ChaosVisName_MaxDistanceValue_ToolTip"    , "Draws the current max distances as numbers")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawAnimDrive           , TEXT("p.ChaosClothEditor.DebugDrawAnimDrive"           ), LOCTEXT("ChaosVisName_AnimDrive"           , "Anim Drive"                 ), LOCTEXT("ChaosVisName_AnimDrive_Tooltip"           , "Draws the current skinned reference mesh for the simulation which anim drive will attempt to reach if enabled")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawEdgeConstraint      , TEXT("p.ChaosClothEditor.DebugDrawEdgeConstraint"      ), LOCTEXT("ChaosVisName_EdgeConstraint"      , "Edge Constraint"            ), LOCTEXT("ChaosVisName_EdgeConstraint_Tooltip"      , "Draws the edge spring constraints")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawBendingConstraint   , TEXT("p.ChaosClothEditor.DebugDrawBendingConstraint"   ), LOCTEXT("ChaosVisName_BendingConstraint"   , "Bending Constraint"         ), LOCTEXT("ChaosVisName_BendingConstraint_Tooltip"   , "Draws the bending spring constraints")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawLongRangeConstraint , TEXT("p.ChaosClothEditor.DebugDrawLongRangeConstraint" ), LOCTEXT("ChaosVisName_LongRangeConstraint" , "Long Range Constraint"      ), LOCTEXT("ChaosVisName_LongRangeConstraint_Tooltip" , "Draws the long range attachment constraint distances")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawWindAndPressureForces, TEXT("p.ChaosClothEditor.DebugDrawWindAndPressureForces"), LOCTEXT("ChaosVisName_WindAndPressureForces", "Wind Aerodynamic And Pressure Forces"), LOCTEXT("ChaosVisName_WindAndPressure_Tooltip", "Draws the Wind drag and lift and pressure forces")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawWindVelocity, TEXT("p.ChaosClothEditor.DebugDrawWindVelocity"), LOCTEXT("ChaosVisName_WindVelocity", "Wind Velocity"), LOCTEXT("ChaosVisName_WindVelocity_Tooltip", "Draws the Wind Velocity vector")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawLocalSpace          , TEXT("p.ChaosClothEditor.DebugDrawLocalSpace"          ), LOCTEXT("ChaosVisName_LocalSpace"          , "Local Space Reference Bone" ), LOCTEXT("ChaosVisName_LocalSpace_Tooltip"          , "Draws the local space reference bone")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawVelocityScale       , TEXT("p.ChaosClothEditor.DebugDrawVelocityScale"       ), LOCTEXT("ChaosVisName_VelocityScale"       , "Velocity Scale"             ), LOCTEXT("ChaosVisName_VelocityScale_Tooltip"       , "Draws the velocity scale")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawSelfCollision       , TEXT("p.ChaosClothEditor.DebugDrawSelfCollision"       ), LOCTEXT("ChaosVisName_SelfCollision"       , "Self Collision"             ), LOCTEXT("ChaosVisName_SelfCollision_Tooltip"       , "Draws the self collision thickness/debugging information")),
-	FVisualizationOption(&FClothVisualizationNoGC::DrawSelfIntersection    , TEXT("p.ChaosClothEditor.DebugDrawSelfIntersection"    ), LOCTEXT("ChaosVisName_SelfIntersection"    , "Self Intersection"          ), LOCTEXT("ChaosVisName_SelfIntersection_Tooltip"    , "Draws the self intersection contour/region information")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawPhysMeshShaded,
+		TEXT("p.ChaosClothEditor.DebugDrawPhysMeshShaded"),
+		LOCTEXT("ChaosVisName_PhysMesh", "Physical Mesh (Flat Shaded)"),
+		LOCTEXT("ChaosVisName_PhysMeshShaded_ToolTip", "Draws the current physical result as a doubled sided flat shaded mesh"),
+		/*bDisablesSimulation =*/false,
+		/*bHidesClothSections=*/true),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawPhysMeshWired,
+		TEXT("p.ChaosClothEditor.DebugDrawPhysMeshWired"),
+		LOCTEXT("ChaosVisName_PhysMeshWire", "Physical Mesh (Wireframe)"),
+		LOCTEXT("ChaosVisName_PhysMeshWired_ToolTip", "Draws the current physical mesh result in wireframe")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawAnimMeshWired,
+		TEXT("p.ChaosClothEditor.DebugDrawAnimMeshWired"),
+		LOCTEXT("ChaosVisName_AnimMeshWire", "Animated Mesh (Wireframe)"),
+		LOCTEXT("ChaosVisName_AnimMeshWired_ToolTip", "Draws the current animated mesh input in wireframe")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawParticleIndices,
+		TEXT("p.ChaosClothEditor.DebugDrawParticleIndices"),
+		LOCTEXT("ChaosVisName_ParticleIndices", "Particle Indices"),
+		LOCTEXT("ChaosVisName_ParticleIndices_ToolTip", "Draws the particle indices as instantiated by the solver")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawElementIndices,
+		TEXT("p.ChaosClothEditor.DebugDrawElementIndices"),
+		LOCTEXT("ChaosVisName_ElementIndices", "Element Indices"),
+		LOCTEXT("ChaosVisName_ElementIndices_ToolTip", "Draws the element's (triangle or other) indices as instantiated by the solver")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawPointNormals,
+		TEXT("p.ChaosClothEditor.DebugDrawPointNormals"),
+		LOCTEXT("ChaosVisName_PointNormals", "Physical Mesh Normals"),
+		LOCTEXT("ChaosVisName_PointNormals_ToolTip", "Draws the current point normals for the simulation mesh")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawPointVelocities,
+		TEXT("p.ChaosClothEditor.DebugDrawPointVelocities"),
+		LOCTEXT("ChaosVisName_PointVelocities", "Point Velocities"),
+		LOCTEXT("ChaosVisName_PointVelocities_ToolTip", "Draws the current point velocities for the simulation mesh")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawAnimNormals,
+		TEXT("p.ChaosClothEditor.DebugDrawAnimNormals"),
+		LOCTEXT("ChaosVisName_AnimNormals", "Animated Mesh Normals"),
+		LOCTEXT("ChaosVisName_AnimNormals_ToolTip", "Draws the current point normals for the animated mesh")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawCollision,
+		TEXT("p.ChaosClothEditor.DebugDrawCollision"),
+		LOCTEXT("ChaosVisName_Collision", "Collisions"),
+		LOCTEXT("ChaosVisName_Collision_ToolTip", "Draws the collision bodies the simulation is currently using")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawBackstops,
+		TEXT("p.ChaosClothEditor.DebugDrawBackstops"),
+		LOCTEXT("ChaosVisName_Backstop", "Backstops"),
+		LOCTEXT("ChaosVisName_Backstop_ToolTip", "Draws the backstop radius and position for each simulation particle")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawBackstopDistances,
+		TEXT("p.ChaosClothEditor.DebugDrawBackstopDistances"),
+		LOCTEXT("ChaosVisName_BackstopDistance", "Backstop Distances"),
+		LOCTEXT("ChaosVisName_BackstopDistance_ToolTip", "Draws the backstop distance offset for each simulation particle"),
+		/*bDisablesSimulation =*/true),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawMaxDistances,
+		TEXT("p.ChaosClothEditor.DebugDrawMaxDistances"),
+		LOCTEXT("ChaosVisName_MaxDistance", "Max Distances"),
+		LOCTEXT("ChaosVisName_MaxDistance_ToolTip", "Draws the current max distances for the sim particles as a line along its normal"),
+		/*bDisablesSimulation =*/true),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawMaxDistanceValues,
+		TEXT("p.ChaosClothEditor.DebugDrawMaxDistanceValues"),
+		LOCTEXT("ChaosVisName_MaxDistanceValue", "Max Distances As Numbers"),
+		LOCTEXT("ChaosVisName_MaxDistanceValue_ToolTip", "Draws the current max distances as numbers")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawAnimDrive,
+		TEXT("p.ChaosClothEditor.DebugDrawAnimDrive"),
+		LOCTEXT("ChaosVisName_AnimDrive", "Anim Drive"),
+		LOCTEXT("ChaosVisName_AnimDrive_Tooltip", "Draws the current skinned reference mesh for the simulation which anim drive will attempt to reach if enabled")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawEdgeConstraint,
+		TEXT("p.ChaosClothEditor.DebugDrawEdgeConstraint"),
+		LOCTEXT("ChaosVisName_EdgeConstraint", "Edge Constraint"),
+		LOCTEXT("ChaosVisName_EdgeConstraint_Tooltip", "Draws the edge spring constraints")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawBendingConstraint,
+		TEXT("p.ChaosClothEditor.DebugDrawBendingConstraint"),
+		LOCTEXT("ChaosVisName_BendingConstraint", "Bending Constraint"),
+		LOCTEXT("ChaosVisName_BendingConstraint_Tooltip", "Draws the bending spring constraints")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawLongRangeConstraint,
+		TEXT("p.ChaosClothEditor.DebugDrawLongRangeConstraint"),
+		LOCTEXT("ChaosVisName_LongRangeConstraint", "Long Range Constraint"),
+		LOCTEXT("ChaosVisName_LongRangeConstraint_Tooltip", "Draws the long range attachment constraint distances")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawWindAndPressureForces,
+		TEXT("p.ChaosClothEditor.DebugDrawWindAndPressureForces"),
+		LOCTEXT("ChaosVisName_WindAndPressureForces", "Wind Aerodynamic And Pressure Forces"),
+		LOCTEXT("ChaosVisName_WindAndPressure_Tooltip", "Draws the Wind drag and lift and pressure forces")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawWindVelocity,
+		TEXT("p.ChaosClothEditor.DebugDrawWindVelocity"),
+		LOCTEXT("ChaosVisName_WindVelocity", "Wind Velocity"),
+		LOCTEXT("ChaosVisName_WindVelocity_Tooltip", "Draws the Wind Velocity vector")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawLocalSpace,
+		TEXT("p.ChaosClothEditor.DebugDrawLocalSpace"),
+		LOCTEXT("ChaosVisName_LocalSpace", "Local Space Reference Bone"),
+		LOCTEXT("ChaosVisName_LocalSpace_Tooltip", "Draws the local space reference bone")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawLocalSpaceBoneNames,
+		TEXT("p.ChaosClothEditor.DebugDrawLocalSpaceBoneNames"),
+		LOCTEXT("ChaosVisName_LocalSpaceBoneNames", "Local Space Reference Bone Names"),
+		LOCTEXT("ChaosVisName_LocalSpaceBoneNames_Tooltip", "Draws the local space reference bone names")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawVelocityScale,
+		TEXT("p.ChaosClothEditor.DebugDrawVelocityScale"),
+		LOCTEXT("ChaosVisName_VelocityScale", "Velocity Scale"),
+		LOCTEXT("ChaosVisName_VelocityScale_Tooltip", "Draws the velocity scale")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawSelfCollision,
+		TEXT("p.ChaosClothEditor.DebugDrawSelfCollision"),
+		LOCTEXT("ChaosVisName_SelfCollision", "Self Collision"),
+		LOCTEXT("ChaosVisName_SelfCollision_Tooltip", "Draws the self collision thickness/debugging information")),
+	FVisualizationOption(
+		&FClothVisualizationNoGC::DrawSelfIntersection,
+		TEXT("p.ChaosClothEditor.DebugDrawSelfIntersection"),
+		LOCTEXT("ChaosVisName_SelfIntersection", "Self Intersection"),
+		LOCTEXT("ChaosVisName_SelfIntersection_Tooltip", "Draws the self intersection contour/region information"))
 };
 const uint32 FVisualizationOption::Count = sizeof(OptionData) / sizeof(FVisualizationOption);
 
