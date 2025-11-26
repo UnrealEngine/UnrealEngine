@@ -3,6 +3,7 @@
 #include "Elements/Metadata/PCGDataAttributesAndTags.h"
 
 #include "PCGContext.h"
+#include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGTagHelpers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataAttributesAndTags)
@@ -175,6 +176,24 @@ bool FPCGDataAttributesToTagsElement::ExecuteInternal(FPCGContext* InContext) co
 					else
 					{
 						const T Value = static_cast<const FPCGMetadataAttribute<T>*>(Attribute)->GetValueFromItemKey(PCGFirstEntryKey);
+
+						if constexpr (PCG::Private::IsOfTypes<T, FString, FName>())
+						{
+							if (Settings->bTreatStringAttributesAsTags)
+							{
+								FString StringValue = PCG::Private::MetadataTraits<T>::ToString(Value);
+								const TArray<FString> TagAndValues = PCGHelpers::GetStringArrayFromCommaSeparatedList(StringValue);
+
+								for (const FString& TagAndValue : TagAndValues)
+								{
+									OutputTaggedData.Tags.Add(TagAndValue);
+								}
+
+								return true;
+							}
+						}
+
+						// Otherwise/default case
 						OutputTaggedData.Tags.Add(FString::Format(TEXT("{0}:{1}"), {std::move(TagName), PCG::Private::MetadataTraits<T>::ToString(Value)}));
 					}
 					
