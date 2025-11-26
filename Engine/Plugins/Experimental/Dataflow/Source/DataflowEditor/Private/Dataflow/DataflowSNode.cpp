@@ -38,7 +38,21 @@ namespace UE::Dataflow::Private
 		{
 			OutString += TEXT("/!\\ ");
 		}
-		if (FDataflowSelectionTypePolicy::SupportsTypeStatic(Output.GetType()))
+		if (Output.GetType() == "FBox")
+		{
+			const FBox DefaultValue(EForceInit::ForceInit);
+			const FBox& Value = Output.ReadValue(Context, DefaultValue);
+			if (Value.IsValid)
+			{
+				OutString += FString::Printf(TEXT("%s : %s\n"), *Output.GetName().ToString(), *Value.ToCompactString());
+			}
+			else
+			{
+				OutString += FString::Printf(TEXT("%s : FBox not set\n"), *Output.GetName().ToString());
+			}
+		
+		}
+		else if (FDataflowSelectionTypePolicy::SupportsTypeStatic(Output.GetType()))
 		{
 			const FDataflowSelection DefaultValue;
 			const FDataflowSelection& Value = Output.ReadValue(Context, DefaultValue);
@@ -60,6 +74,11 @@ namespace UE::Dataflow::Private
 			const TObjectPtr<UObject> Value = Output.ReadValue<FDataflowUObjectConvertibleTypes>(Context, DefaultValue);
 			const FName ObjectName = Value ? Value->GetFName() : NullObject;
 			OutString += FString::Printf(TEXT("%s : %s\n"), *Output.GetName().ToString(), *ObjectName.ToString());
+		}
+		else if (FDataflowArrayTypePolicy::SupportsTypeStatic(Output.GetType()))
+		{
+			UE::Dataflow::FContextValue ContextValue(Context, Output.CacheKey());
+			OutString += FString::Printf(TEXT("%s : Array Size : %d\n"), *Output.GetName().ToString(), ContextValue.Num());
 		}
 		else
 		{
