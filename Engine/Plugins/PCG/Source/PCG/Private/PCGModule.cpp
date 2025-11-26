@@ -301,6 +301,26 @@ void FPCGModule::DeregisterNativeElementDeterminismTests()
 {
 	PCGDeterminismTests::FNativeTestRegistry::DeregisterTestFunction(UPCGDifferenceSettings::StaticClass());
 }
+
+void FPCGModule::SetCPUOnlyExecution(bool bEnabled)
+{
+	FPCGModule::GetPCGModuleChecked().bIsCPUOnlyExecution = bEnabled;
+}
+
+bool FPCGModule::IsCPUOnlyExecution()
+{
+	return FPCGModule::GetPCGModuleChecked().bIsCPUOnlyExecution;
+}
+
+void FPCGModule::SetEditorOnlyGeneration(bool bEnabled)
+{
+	FPCGModule::GetPCGModuleChecked().bIsEditorOnlyGeneration = bEnabled;
+}
+
+bool FPCGModule::IsEditorOnlyGeneration()
+{
+	return FPCGModule::GetPCGModuleChecked().bIsEditorOnlyGeneration;
+}
 #endif // WITH_EDITOR
 
 IMPLEMENT_MODULE(FPCGModule, PCG);

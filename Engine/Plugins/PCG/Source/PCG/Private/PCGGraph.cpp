@@ -593,6 +593,13 @@ void UPCGGraph::PostLoad()
 
 bool UPCGGraph::IsEditorOnly() const
 {
+#if WITH_EDITOR
+	if (FPCGModule::IsEditorOnlyGeneration())
+	{
+		return true;
+	}
+#endif
+
 	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || bIsEditorOnly);
 
 	if (!bIsCurrentlyEditorOnly)

@@ -29,7 +29,6 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "Editor/IPCGEditorModule.h"
 #include "Hash/PCGSettingsHashContext.h"
 #endif
 
@@ -340,7 +339,7 @@ void UPCGSettings::PostLoad()
 		ExecutionMode_DEPRECATED = EPCGSettingsExecutionMode::Enabled;
 	}
 
-	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	if (FPCGModule::IsCPUOnlyExecution())
 	{
 		bExecuteOnGPU = false;
 	}
@@ -1070,7 +1069,7 @@ TArray<FPCGSettingsOverridableParam> UPCGSettings::GatherOverridableParams() con
 
 bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
 {
-	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	if (FPCGModule::IsCPUOnlyExecution())
 	{
 		return false;
 	}
@@ -1082,8 +1081,7 @@ bool UPCGSettings::DisplayExecuteOnGPUSettingCondition() const
 bool UPCGSettings::ShouldExecuteOnGPU() const
 {
 #if WITH_EDITOR
-	// In case property was changed and then permissions were lowered
-	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	if (FPCGModule::IsCPUOnlyExecution())
 	{
 		return false;
 	}

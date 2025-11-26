@@ -47,6 +47,14 @@ public:
 	void PreExit();
 	void OnPostInitEngine();
 
+#if WITH_EDITOR
+	PCG_API static void SetCPUOnlyExecution(bool bEnabled);
+	PCG_API static bool IsCPUOnlyExecution();
+
+	PCG_API static void SetEditorOnlyGeneration(bool bEnabled);
+	PCG_API static bool IsEditorOnlyGeneration();
+#endif
+
 	PCG_API static FPCGModule& GetPCGModuleChecked();
 	PCG_API static FPCGModule* GetPCGModule();
 	static const FPCGGetDataFunctionRegistry& ConstGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
@@ -120,5 +128,8 @@ private:
 	void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) { OnGraphChangedDelegate.Broadcast(InGraph, ChangeType); }
 
 	static FPCGGraphChangedDelegate OnGraphChangedDelegate;
+
+	bool bIsCPUOnlyExecution = false;
+	bool bIsEditorOnlyGeneration = false;
 #endif // WITH_EDITOR
 };
