@@ -726,7 +726,7 @@ bool FConcertWorkspaceUI::PromptPersistSessionChanges()
 	FText NotificationSub;
 
 	FPersistResult PersistResult = ClientWorkspacePin->PersistSessionChanges(
-		{PersistCmd.PackagesToPersist, &ISourceControlModule::Get().GetProvider(),PersistCmd.bShouldMakeFilesWritable});
+		{PersistCmd.PackagesToPersist, PersistCmd.bShouldMakeFilesWritable});
 
 	bool bSuccess = PersistResult.PersistStatus == EPersistStatus::Success;
 	if (bSuccess)

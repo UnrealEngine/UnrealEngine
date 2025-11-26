@@ -15,13 +15,11 @@
 	"Hidden": true,
 	"IsBetaVersion": true,
 	"Installed": false,
-	"SupportedPrograms": [ "UnrealMultiUserServer", "CoopMultiUserServer", "UnrealMultiUserSlateServer", "UnrealRecoverySvc", "CrashReportClientEditor", "LiveLinkHub" ],
 	"Modules": [
 		{
 			"Name": "FileSandboxCore",
-			"Type": "Runtime",
-			"LoadingPhase": "Default", 
-			"ProgramAllowList": [ "UnrealMultiUserServer", "CoopMultiUserServer", "UnrealMultiUserSlateServer", "UnrealRecoverySvc", "CrashReportClientEditor", "LiveLinkHub" ]
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
 		}
 	]
 }

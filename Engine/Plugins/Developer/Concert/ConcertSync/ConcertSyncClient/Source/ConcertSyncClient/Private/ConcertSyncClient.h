@@ -99,8 +99,5 @@ private:
 
 	/** Sequencer event manager for Concert session. */
 	TUniquePtr<FConcertClientSequencerManager> SequencerManager;
-
-	/** Source Control Provider Proxy for Concert session. */
-	TUniquePtr<FConcertSourceControlProxy> SourceControlProxy;
 #endif
 };
