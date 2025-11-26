@@ -209,7 +209,7 @@ FNetStatsContext* FNetTypeStats::CreateChildNetStatsContext()
 
 FNetStatsContext* FNetTypeStats::AcquireChildNetStatsContext()
 {
-	FScopeLock Lock(&ChildStatsContextCS);
+	UE::TScopeLock Lock(ChildStatsContextCS);
 	
 	for (FNetStatsContext* StatsContext : ChildStatsContext)
 	{
