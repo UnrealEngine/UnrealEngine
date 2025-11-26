@@ -1190,7 +1190,7 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		// asset instance gets reference to running editor instance
 		AssetOpSettings->EditorInstance = NewOp.GetSettings();
 		AssetOp->EditorInstance = &NewOp;
-		NewOp.ResetExecutionTime();
+		NewOp.Timer.Reset();
 		// references the skeletons are used for bone selector widgets in the details panel
 		AssetOpSettings->AssignSkeletonAssets(
 			SourceSkeleton.SkeletalMesh->GetSkeleton(),
@@ -1240,6 +1240,9 @@ void FIKRetargetProcessor::InitializeRetargetOps()
 		
 		Op.Initialize(*this, SourceSkeleton, TargetSkeleton, ParentOp, Log);
 	}
+
+	// record meta-data to build execution order
+	InitializeOpEntries();
 	
 	// gather retargeted bones from each op
 	TSet<int32> AllRetargetedBones;
@@ -1330,78 +1333,204 @@ void FIKRetargetProcessor::RunRetargetOps(
 	const double InDeltaTime,
 	const int32 InLOD)
 {
-	auto ShouldExecuteOp = [&InLOD](FIKRetargetOpBase& InOp)
-	{
-		if (!InOp.IsEnabled())
-		{
-			return false; // disabled
-		}
-		if (!InOp.IsInitialized())
-		{
-			return false; // not initialized
-		}
-			
-		const int32 LODThreshold = InOp.GetSettings()->LODThreshold;
-		if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
-		{
-			return false; // LOD'd off
-		}
-
-		return true;
-	};
-
-	TArray<FIKRetargetOpBase*> OpsRunBeforeChildrenThisTick;
-
-	// TODO: This won't work if child ops can have children
-	FIKRetargetOpBase* CurrentParentOp = nullptr;
-	TArray<FIKRetargetOpBase*> OpsToRunAfterParent;
-	
+#if WITH_EDITOR
+	// reset op timers for this frame (editor only)
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
-		// collect profiling data per op
-		#if WITH_EDITOR
-		double StartTime = FPlatformTime::Seconds();
-		#endif
-
-		// execute the op
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.Timer.StartNewFrame();
+	}
+#endif
 
-		// give parent ops a chance to run right before their children
-		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(Op.GetParentOpName());
-		if (ParentOp && !OpsRunBeforeChildrenThisTick.Contains(ParentOp))
+	// build a stack of op calls in the correct order
+	TArray<FRetargetOpCall> ExecutionStack;
+	BuildExecutionStack(InLOD, ExecutionStack);
+
+	// run the ops
+	for (const FRetargetOpCall& Call : ExecutionStack)
+	{
+		
+#if WITH_EDITOR
+		const double StartTime = FPlatformTime::Seconds();
+#endif
+
+		FIKRetargetOpBase* Op = Call.Op;
+
+		switch (Call.Phase)
 		{
-			ParentOp->RunBeforeChildren(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
-			OpsRunBeforeChildrenThisTick.Add(ParentOp);
+		case ERetargetOpPhase::ParentBeforeChildren:
+			Op->RunBeforeChildren(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		case ERetargetOpPhase::Main:
+			Op->Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		case ERetargetOpPhase::ChildAfterParent:
+			Op->RunAfterParent(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+			break;
+
+		default:
+			checkNoEntry();
+		}
+
+#if WITH_EDITOR
+		Op->Timer.AddTimeThisFrame(FPlatformTime::Seconds() - StartTime);
+#endif
+	}
+}
+
+bool FIKRetargetProcessor::ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD)
+{
+	if (!InOp.IsEnabled())
+	{
+		return false;
+	}
+	if (!InOp.IsInitialized())
+	{
+		return false;
+	}
+
+	const int32 LODThreshold = InOp.GetSettingsConst()->LODThreshold;
+	if (LODThreshold != INDEX_NONE && InLOD > LODThreshold)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void FIKRetargetProcessor::BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack)
+{
+	OutStack.Reset();
+
+	// 1st pass update bExecute
+	for (FOpEntry& Entry : OpEntries)
+	{
+		Entry.bExecute = ShouldExecuteOp(*Entry.Op, InLOD);
+	}
+
+	// 2nd pass, generate execution order and store in stack
+	for (FOpEntry& OpEntry : OpEntries)
+	{
+		if (!OpEntry.bExecute)
+		{
+			// op not running this frame
+			// NOTE: this implies it's children will not run either (by design)
+			continue;
+		}
+
+		const bool bHasParent = OpEntry.Parent != nullptr;
+		const bool bIsParent = OpEntry.Op->CanHaveChildOps();
+
+		if (bHasParent)
+		{
+			continue; // children ops managed by parent
+		}
+
+		// neither a child or a parent, ie a simple op, just run Main once.
+		if (!bIsParent && !bHasParent)
+		{
+			OutStack.Add({ ERetargetOpPhase::Main, OpEntry.Op });
+			continue;
+		}
+
+		// Parent with children execution order:
+		// NOTE: parents run all steps even if they don't have children
+		// but children don't run at all if the parent is disabled.
+		// 1. Parent->RunBeforeChildren
+		// 2. Children->Run
+		// 3. Parent->Run
+		// 4. Children->RunAfterParent
+
+		// 1. Parent->RunBeforeChildren()
+		OutStack.Emplace(ERetargetOpPhase::ParentBeforeChildren, OpEntry.Op);
+
+		// 2. Children->Run()
+		for (FOpEntry* Child : OpEntry.Children)
+		{
+			if (Child->bExecute)
+			{
+				OutStack.Emplace(ERetargetOpPhase::Main, Child->Op);
+			}
+		}
+
+		// 3. Parent->Run()
+		OutStack.Emplace(ERetargetOpPhase::Main, OpEntry.Op);
+
+		// 4. Children->RunAfterParent()
+		for (FOpEntry* Child : OpEntry.Children)
+		{
+			if (Child->bExecute)
+			{
+				OutStack.Emplace(ERetargetOpPhase::ChildAfterParent, Child->Op);
+			}
+		}
+	}
+}
+
+void FIKRetargetProcessor::InitializeOpEntries()
+{
+	auto FindOpEntry = [this](const FIKRetargetOpBase* InOpToFind) -> FOpEntry*
+	{
+		for (FOpEntry& Entry : OpEntries)
+		{
+			if (Entry.Op == InOpToFind)
+			{
+				return &Entry;
+			}
+		}
+		return nullptr;
+	};
+	
+	OpEntries.Reset(OpStack.Num());
+
+	// create entries for each op in the stack
+	for (int32 Index = 0; Index < OpStack.Num(); ++Index)
+	{
+		FIKRetargetOpBase& Op = OpStack[Index].GetMutable<FIKRetargetOpBase>();
+		
+		FOpEntry& Entry = OpEntries.AddDefaulted_GetRef();
+		Entry.Op = &Op;
+		Entry.StackIndex = Index;
+		Entry.bExecute = true; // default to true, set during runtime
+	}
+
+	// wire up parent/children on the entries
+	for (FOpEntry& Entry : OpEntries)
+	{
+		const FName ParentName = Entry.Op->GetParentOpName();
+		if (ParentName.IsNone())
+		{
+			continue; // no parent
+		}
+
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByName(ParentName);
+		if (!ensure(ParentOp))
+		{
+			continue; // should not happen, ill formed op stack referencing missing parent
 		}
 		
-		if (ShouldExecuteOp(Op))
+		FOpEntry* ParentEntry = FindOpEntry(ParentOp);
+		if (!ensure(ParentEntry))
 		{
-			// Give child ops entry point to run after parent op finishes
-			if (ParentOp)
-			{
-				ensure(!CurrentParentOp || CurrentParentOp == ParentOp);
-				CurrentParentOp = ParentOp;
-				OpsToRunAfterParent.Add(&Op);
-			}
-			
-			// run the op
-			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
-
-			// Run children list after parent
-			if (CurrentParentOp == &Op)
-			{
-				CurrentParentOp = nullptr;
-				for (FIKRetargetOpBase* ChildOp : OpsToRunAfterParent)
-				{
-					ChildOp->RunAfterParent(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
-				}
-			}
+			continue; // should not happen, entries out of sync with op stack
 		}
 
-		// END op profiler scope
-		#if WITH_EDITOR
-		Op.SetLatestExecutionTime( FPlatformTime::Seconds() - StartTime);
-		#endif
+		Entry.Parent = ParentEntry;
+		ParentEntry->Children.Add(&Entry);
+	}
+
+	// keep children ordered by stack index
+	for (FOpEntry& Entry : OpEntries)
+	{
+		if (Entry.Children.Num() > 1)
+		{
+			Entry.Children.Sort([](const FOpEntry& A, const FOpEntry& B)
+			{
+				return A.StackIndex < B.StackIndex;
+			});
+		}
 	}
 }
 
@@ -1756,11 +1885,18 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 	const FTransform SourceTransform = FTransform(FQuat::Identity, RetargetAsset->SourceMeshOffset, FVector::OneVector);
 
 	// debug draw each op in the stack
-	for (int32 OpIndex=0; OpIndex<OpStack.Num(); ++OpIndex)
+	for (const FOpEntry& OpEntry : OpEntries)
 	{
+		const FIKRetargetOpBase* Op = OpEntry.Op;
+
 		// filter disabled or uninitialized ops
-		const FIKRetargetOpBase* Op = OpStack[OpIndex].GetPtr<FIKRetargetOpBase>();
 		if (!Op->IsEnabled() || !Op->IsInitialized() || !Op->GetSettingsConst()->bDebugDraw)
+		{
+			continue;
+		}
+
+		// skip if parent is disabled
+		if (OpEntry.Parent != nullptr && !OpEntry.Parent->Op->IsEnabled())
 		{
 			continue;
 		}

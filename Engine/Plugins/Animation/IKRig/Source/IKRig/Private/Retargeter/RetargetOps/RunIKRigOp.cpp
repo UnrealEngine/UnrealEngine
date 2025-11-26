@@ -5,10 +5,22 @@
 #include "IKRigDebugRendering.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Engine/SkeletalMesh.h"
+#include "Retargeter/IKRetargetOpUtils.h"
+#include "Retargeter/RetargetOps/BlendToSourceOp.h"
+#include "Retargeter/RetargetOps/PelvisMotionOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RunIKRigOp)
 
 #define LOCTEXT_NAMESPACE "RunIKRigSolversOp"
+
+struct FIKRigGoal;
+
+bool FIKRetargetRunIKRigChainSettings::operator==(const FIKRetargetRunIKRigChainSettings& Other) const
+{
+	return bEnableIK == Other.bEnableIK
+		&& FMath::IsNearlyEqualByULP(PositionAlpha, Other.PositionAlpha)
+		&& FMath::IsNearlyEqualByULP(RotationAlpha, Other.RotationAlpha);
+}
 
 const UClass* FIKRetargetRunIKRigOpSettings::GetControllerType() const
 {
@@ -24,6 +36,120 @@ void FIKRetargetRunIKRigOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSet
 		InSettingsToCopyFrom,
 		this,
 		PropertiesToIgnore);
+}
+
+FRunIKRigChain::FRunIKRigChain(
+	const FResolvedBoneChain& InSourceBoneChain,
+	const FResolvedBoneChain& InTargetBoneChain,
+	const FIKRetargetRunIKRigChainSettings& InSettings,
+	FIKRigLogger& InLog)
+{
+	bIsReady = false;
+	
+	if (InSourceBoneChain.BoneIndices.Num() < 2)
+	{
+		InLog.LogWarning(FText::Format(
+			LOCTEXT("SourceChainLessThanTwo","Run IK Rig Op: found source bone chain, {0} with less than 2 joints. Cannot retarget goal."),
+			FText::FromName(InSourceBoneChain.ChainName)));
+		return;
+	}
+
+	// store pointers to required data
+	SourceBoneChain = &InSourceBoneChain;
+	TargetBoneChain = &InTargetBoneChain;
+	Settings = &InSettings;
+	
+	// cache initial length of SOURCE chain
+	const FTransform& InitialSourceStartGlobal = InSourceBoneChain.RefPoseGlobalTransforms[0];
+	const FTransform& InitialSourceEndGlobal = InSourceBoneChain.RefPoseGlobalTransforms.Last();
+	const float InitialStartLength = static_cast<float>((InitialSourceStartGlobal.GetLocation() - InitialSourceEndGlobal.GetLocation()).Size());
+	if (InitialStartLength <= UE_KINDA_SMALL_NUMBER)
+	{
+		InLog.LogWarning(FText::Format(
+			LOCTEXT("SourceZeroLengthIK", "Run IK Rig Op: found source bone chain {0} with IK, but it is zero length. Cannot retarget goal."),
+			FText::FromName(InSourceBoneChain.ChainName)));
+		return;
+	}
+	InvInitialLengthSource = 1.0f / InitialStartLength;
+
+	// cache initial length of TARGET chain
+	const FTransform& InitialTargetStartGlobal = InTargetBoneChain.RefPoseGlobalTransforms[0];
+	const FTransform& InitialTargetEndGlobal = InTargetBoneChain.RefPoseGlobalTransforms.Last();
+	InitialTargetChainLength = static_cast<float>((InitialTargetStartGlobal.GetTranslation() - InitialTargetEndGlobal.GetTranslation()).Size());
+	if (InitialTargetChainLength <= UE_KINDA_SMALL_NUMBER)
+	{
+		InLog.LogWarning(FText::Format(
+			LOCTEXT("TargetZeroLengthIK", "Run IK Rig Op: found target bone chain {0} with IK, but it is zero length. Cannot retarget goal."),
+			FText::FromName(InTargetBoneChain.ChainName)));
+		return;
+	}
+
+	bIsReady = true;
+}
+
+void FRunIKRigChain::Run(
+	FIKRigGoalContainer& InGoalContainer,
+	const TArray<FTransform>& InSourceGlobalPose,
+	const TArray<FTransform>& InTargetGlobalPose,
+	const FIKRetargetRunIKRigOpSettings& InOpSettings,
+	const FIKRetargetPelvisMotionOp* InPelvisMotionOp) const
+{
+	if (!bIsReady)
+	{
+		return;
+	}
+	
+	FIKRigGoal* Goal = InGoalContainer.FindGoalByName(TargetBoneChain->IKGoalName);
+	if (!ensure(Goal))
+	{
+		return;
+	}
+
+	if (Settings->PositionAlpha > UE_KINDA_SMALL_NUMBER)
+	{
+		// get relevant bone transforms
+		const int32 SourceStartBoneIndex = SourceBoneChain->BoneIndices[0];
+		const int32 SourceEndBoneIndex = SourceBoneChain->BoneIndices.Last();
+		const FTransform& CurrentSourceStartGlobal = InSourceGlobalPose[SourceStartBoneIndex];
+		const FTransform& CurrentSourceEndGlobal = InSourceGlobalPose[SourceEndBoneIndex];
+
+		// get the current normalized direction / length of the IK limb (how extended it is as percentage of original length)
+		const FVector CurrentSourceChainVector = CurrentSourceEndGlobal.GetLocation() - CurrentSourceStartGlobal.GetLocation();
+		double CurrentSourceChainLength;
+		FVector CurrentSourceChainDirection;
+		CurrentSourceChainVector.ToDirectionAndLength(CurrentSourceChainDirection, CurrentSourceChainLength);
+		const double NormalizedLimbLength = CurrentSourceChainLength * InvInitialLengthSource;
+		const FVector CurrentSourceEndDirectionNormalized = CurrentSourceChainDirection * NormalizedLimbLength;
+	
+		// set position to length-scaled direction from source limb
+		const FVector PelvisTranslationDelta = InPelvisMotionOp ? InPelvisMotionOp->GetPelvisTranslationOffset() : FVector::ZeroVector;
+		const FVector AffectIKWeights = InPelvisMotionOp ? InPelvisMotionOp->GetAffectIKWeightAsVector() : FVector::ZeroVector;
+		const FVector InvAffectIKWeights = FVector::OneVector - AffectIKWeights;
+		const FVector InvRootModification = PelvisTranslationDelta * InvAffectIKWeights;
+		const int32 TargetStartBoneIndex = TargetBoneChain->BoneIndices[0];
+		const FVector CurrentTargetStartLocation = InTargetGlobalPose[TargetStartBoneIndex].GetTranslation() - InvRootModification;
+		FVector GoalPosition = CurrentTargetStartLocation + (CurrentSourceEndDirectionNormalized * InitialTargetChainLength);
+		
+		// alpha and apply to the goal
+		Goal->Position = FMath::Lerp(Goal->Position, GoalPosition, Settings->PositionAlpha);
+	}
+
+	if (Settings->RotationAlpha > UE_KINDA_SMALL_NUMBER)
+	{
+		// calc delta rotation of source relative to source retarget pose
+		const int32 SourceEndBoneIndex = SourceBoneChain->BoneIndices.Last();
+		const FTransform& CurrentSourceEndGlobal = InSourceGlobalPose[SourceEndBoneIndex];
+		const FTransform& InitialSourceEndGlobal = SourceBoneChain->RefPoseGlobalTransforms.Last();
+		const FTransform& InitialTargetEndGlobal = TargetBoneChain->RefPoseGlobalTransforms.Last();
+		const FQuat CurrentSourceEndRotation = CurrentSourceEndGlobal.GetRotation();
+		const FQuat SourceDeltaRotation = (CurrentSourceEndRotation * InitialSourceEndGlobal.GetRotation().Inverse()).GetNormalized();
+
+		// apply delta rotation to the target
+		const FQuat NewGoalRotation = SourceDeltaRotation * InitialTargetEndGlobal.GetRotation();
+		
+		// alpha blend rotation and apply to goal
+		Goal->Rotation = FQuat::FastLerp(Goal->Rotation.Quaternion(), NewGoalRotation, Settings->RotationAlpha).GetNormalized().Rotator();
+	}
 }
 
 bool FIKRetargetRunIKRigOp::Initialize(
@@ -63,6 +189,62 @@ bool FIKRetargetRunIKRigOp::Initialize(
 			GoalBoneIndicesMap.Add(Goal->BoneName, BoneIndex);
 		}
 	}
+
+	// warn user if IK goal is not on the END bone of the target chain.
+	// NOTE: this will still work but could produce bad results so we throw a warning instead of an error
+	const TArray<UIKRigEffectorGoal*>& AllGoals = Settings.IKRigAsset->GetGoalArray();
+	const TMap<const UIKRigDefinition*, TArray<FResolvedBoneChain>>& AllTargetBoneChains = InProcessor.GetBoneChains().GetAllResolvedTargetBoneChains();
+	if (const TArray<FResolvedBoneChain>* ChainsInRig = AllTargetBoneChains.Find(Settings.IKRigAsset))
+	{
+		for (const FResolvedBoneChain& Chain : *ChainsInRig)
+		{
+			if (Chain.IKGoalName == NAME_None)
+			{
+				continue;
+			}
+			
+			for (UIKRigEffectorGoal* Goal : AllGoals)
+			{
+				if (Goal->GoalName != Chain.IKGoalName)
+				{
+					continue;
+				}
+
+				if (Goal->BoneName != Chain.EndBone)
+				{
+					InLog.LogWarning( FText::Format(
+						LOCTEXT("TargetIKNotOnEndBone", "IK chain, '{0}' has an IK goal that is not on the End Bone of the chain."),
+						FText::FromName(Chain.ChainName)));
+					break;
+				}
+			}
+		}
+	}
+
+	// go through all chains to retarget and load them
+	Chains.Reset();
+	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
+	const FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+	for (FIKRetargetRunIKRigChainSettings& ChainSettings : Settings.Chains)
+	{
+		FName TargetChainName = ChainSettings.TargetChainName;
+		const FResolvedBoneChain* SourceBoneChain = nullptr;
+		const FResolvedBoneChain* TargetBoneChain = nullptr;
+		if (!FIKRetargetRunIKRigOp::ValidateIKChain(
+			TargetChainName,
+			GoalContainer,
+			BoneChains,
+			this,
+			this,
+			InLog,
+			SourceBoneChain /*out*/,
+			TargetBoneChain /*out*/))
+		{
+			continue;
+		}
+
+		Chains.Emplace(*SourceBoneChain, *TargetBoneChain, ChainSettings, InLog);
+	}
 	
 	bIsInitialized = IKRigProcessor.IsInitialized();
 	return bIsInitialized;
@@ -88,13 +270,15 @@ void FIKRetargetRunIKRigOp::Run(
 	}
 #endif
 
+	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+
 	// set the goals
-	IKRigProcessor.ApplyGoalsFromOtherContainer(InProcessor.GetIKRigGoalContainer());
+	IKRigProcessor.ApplyGoalsFromOtherContainer(GoalContainer);
 	// trigger reinitialization if the goal container was modified such that it needs it
-	if (IKRigProcessor.GetGoalContainer().NeedsInitialized())
+	if (GoalContainer.NeedsInitialized())
 	{
 		const USkeletalMesh* TargetSkeletalMesh = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target).SkeletalMesh;
-		IKRigProcessor.Initialize(Settings.IKRigAsset, TargetSkeletalMesh, InProcessor.GetIKRigGoalContainer());
+		IKRigProcessor.Initialize(Settings.IKRigAsset, TargetSkeletalMesh, GoalContainer);
 	}
 	
 #if WITH_EDITOR
@@ -137,6 +321,13 @@ void FIKRetargetRunIKRigOp::RunBeforeChildren(
 	// reset the goal container for this IK Rig
 	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
 	ResetGoalContainer(OutTargetGlobalPose, GoalContainer);
+	
+	// do basic chain-based goal retargeting
+	const FIKRetargetPelvisMotionOp* PelvisMotionOp = InProcessor.GetFirstRetargetOpOfType<FIKRetargetPelvisMotionOp>();
+	for (const FRunIKRigChain& Chain : Chains)
+	{
+		Chain.Run(GoalContainer, InSourceGlobalPose, OutTargetGlobalPose, Settings, PelvisMotionOp);
+	}
 }
 
 void FIKRetargetRunIKRigOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
@@ -148,6 +339,9 @@ void FIKRetargetRunIKRigOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset,
 	ChainMapping.ReinitializeWithIKRigs(InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
 	static bool bForceRemap = true;
 	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+
+	// regenerate set of chain settings
+	RegenerateChainSettings();
 }
 
 void FIKRetargetRunIKRigOp::OnAssignIKRig(
@@ -162,6 +356,9 @@ void FIKRetargetRunIKRigOp::OnAssignIKRig(
 	ChainMapping.ReinitializeWithIKRigs(ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
 	static bool bForceRemap = false; // don't force mapping, keeps existing mappings
 	ChainMapping.AutoMapChains(EAutoMapChainType::Fuzzy, bForceRemap);
+
+	// regenerate set of chain settings based on new IK Rig
+	RegenerateChainSettings();
 }
 
 FIKRetargetOpSettingsBase* FIKRetargetRunIKRigOp::GetSettings()
@@ -192,7 +389,87 @@ FRetargetChainMapping* FIKRetargetRunIKRigOp::GetChainMapping()
 void FIKRetargetRunIKRigOp::OnReinitPropertyEdited(const FPropertyChangedEvent* InPropertyChangedEvent)
 {
 	ChainMapping.ReinitializeWithIKRigs(ChainMapping.GetIKRig(ERetargetSourceOrTarget::Source), Settings.IKRigAsset);
+
+	// regenerate set of chain settings based on new IK Rig
+	RegenerateChainSettings();
 }
+
+bool FIKRetargetRunIKRigOp::ValidateIKChain(
+	const FName& InChainToValidate,
+	const FIKRigGoalContainer& InGoalContainer,
+	const FRetargeterBoneChains& InBoneChains,
+	const FIKRetargetOpBase* InOp,
+	const FIKRetargetOpBase* InParentOp,
+	FIKRigLogger& InLog,
+	const FResolvedBoneChain*& OutSourceBoneChain,
+	const FResolvedBoneChain*& OutTargetBoneChain)
+{
+	OutSourceBoneChain = nullptr;
+	OutTargetBoneChain = nullptr;
+	
+	// requires a parent Run IK Rig op
+	if (!ensure(InParentOp))
+	{
+		return false;
+	}
+
+	// validate that an IK rig has been assigned
+	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
+	if (ParentOp->Settings.IKRigAsset == nullptr)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("MissingIKRig", "{0}, is missing an IK rig. No chains can be retargeted."), FText::FromName(InOp->GetName())));
+		return false;
+	}
+	
+	OutTargetBoneChain = InBoneChains.GetResolvedBoneChainByName(
+		InChainToValidate,
+		ERetargetSourceOrTarget::Target,
+		ParentOp->Settings.IKRigAsset);
+
+	// validate that the chain even exists
+	if (OutTargetBoneChain == nullptr)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("IKChainOpMissingChain", "IK chain data is out of sync with IK Rig. Missing target chain, '{0}."),
+		FText::FromName(InChainToValidate)));
+		return false;
+	}
+
+	// validate that the chain has IK applied to it
+	if (OutTargetBoneChain->IKGoalName == NAME_None)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("IKChainOpChainHasNoIK", "An IK chain was found with no IK goal assigned to it, '{0}."),
+		FText::FromName(InChainToValidate)));
+		return false;
+	}
+	
+	// which source chain was this target chain mapped to?
+	const FName SourceChainName = ParentOp->ChainMapping.GetChainMappedTo(InChainToValidate, ERetargetSourceOrTarget::Target);
+	OutSourceBoneChain = InBoneChains.GetResolvedBoneChainByName(SourceChainName, ERetargetSourceOrTarget::Source);
+	if (OutSourceBoneChain == nullptr)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("IKChainOpChainNotMapped", "Found IK chain that was not mapped to a source chain, '{0}."),
+		FText::FromName(InChainToValidate)));
+		return false;
+	}
+
+	// does the goal actually exist?
+	const FIKRigGoal* Goal = InGoalContainer.FindGoalByName(OutTargetBoneChain->IKGoalName);
+	if (!Goal)
+	{
+		InLog.LogWarning( FText::Format(
+		LOCTEXT("IKChainWithMissingGoal", "Found a retarget chain, '{0}' referring to a goal that doesn't exist, '{1}'."),
+		FText::FromName(InChainToValidate),
+		FText::FromName(OutTargetBoneChain->IKGoalName)));
+		return false;
+	}
+
+	// chain is valid!
+	return true;
+};
 
 #if WITH_EDITOR
 
@@ -255,6 +532,21 @@ void FIKRetargetRunIKRigOp::DebugDraw(
 			}
 		}
 	}
+}
+
+void FIKRetargetRunIKRigOp::ResetChainSettingsToDefault(const FName& InChainName)
+{
+	IKRetargetOpUtils::ResetChainSettingsToDefault(Settings.Chains, InChainName);
+}
+
+bool FIKRetargetRunIKRigOp::AreChainSettingsAtDefault(const FName& InChainName)
+{
+	return IKRetargetOpUtils::AreChainSettingsAtDefault(Settings.Chains, InChainName);
+}
+
+uint8* FIKRetargetRunIKRigOp::GetChainSettingsMemory(const FName InChainName)
+{
+	return IKRetargetOpUtils::GetChainSettingsMemory(Settings.Chains, InChainName);
 }
 
 void FIKRetargetRunIKRigOp::SaveInitialGoalTransformsIntoDebugData(
@@ -364,6 +656,26 @@ void FIKRetargetRunIKRigOp::ResetGoalContainer(
 			Goal.Rotation = FRotator::ZeroRotator;
 		}
 	}
+
+	// optionally enable/disable IK goals completely (removes them from the IK Rig solve)
+	for (const FRunIKRigChain& Chain : Chains)
+	{
+		if (!Chain.TargetBoneChain)
+		{
+			continue;
+		}
+
+		FIKRigGoal* Goal = InOutGoalContainer.FindGoalByName(Chain.TargetBoneChain->IKGoalName);
+		Goal->bEnabled = Chain.Settings->bEnableIK;
+	}
+}
+
+void FIKRetargetRunIKRigOp::RegenerateChainSettings()
+{
+	// regenerate chain settings
+	constexpr bool bSkipUnmappedChains = false;
+	constexpr bool bSkipNonIKChains = true;
+	IKRetargetOpUtils::SynchronizeChainSettingsWithIKRig(Settings.Chains, this, bSkipUnmappedChains, bSkipNonIKChains);
 }
 
 FIKRetargetRunIKRigOpSettings UIKRetargetRunIKRigController::GetSettings()

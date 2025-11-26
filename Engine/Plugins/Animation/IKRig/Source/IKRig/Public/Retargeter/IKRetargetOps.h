@@ -150,6 +150,30 @@ public:
 #endif
 };
 
+#if WITH_EDITOR
+struct FOpExecutionTimer
+{
+	/** reset the running average execution time */
+	void Reset();
+
+	/** reset the per-frame time and update the running average*/
+	void StartNewFrame();
+	
+	/** call this to add some execution time for this frame
+	 * NOTE: this may be called multiple times per frame */
+	void AddTimeThisFrame(const double InSeconds);
+
+	/** returns the current running average execution time using a 30 frame exponential moving average */
+	UE_API double GetRunningAverage() const;
+
+private:
+	/** running averrage of past n frames */
+	double RunningAverageTime = 0.0f;
+	/** profiling data; time in seconds of last execution */
+	double TimeThisFrame = 0.0f;
+};
+#endif
+
 /**
  * This is the base class for defining operations that live in the retargeter "op" stack.
  * These operations are executed in order by calling the virtual Run() function on each one in order.
@@ -372,14 +396,8 @@ public:
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpBase* EditorInstance;
 
-	/** reset the running average execution time */
-	UE_API void ResetExecutionTime();
-	
-	/** set the latest execution time for profiling */
-	UE_API void SetLatestExecutionTime(const double InSeconds);
-
-	/** returns the current average execution time using a 30 frame exponential moving average */
-	UE_API double GetAverageExecutionTime() const;
+	/** a timer for the op profiler */
+	FOpExecutionTimer Timer;
 #endif
 
 	/** Get the name of this op (may be customized by user) */
@@ -410,13 +428,6 @@ public:
 		const TArray<FName>& InPropertiesToIgnore);
 
 private:
-
-#if WITH_EDITOR
-	/** profiling data; time in seconds of last execution */
-	double AverageExecutionTime = 0.0f;
-
-	
-#endif
 	
 	/** when false, execution of this op is skipped */
 	UPROPERTY()

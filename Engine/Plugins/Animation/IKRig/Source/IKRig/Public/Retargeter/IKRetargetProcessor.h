@@ -583,6 +583,38 @@ private:
 		TArray<FTransform>& OutTargetGlobalPose,
 		const double InDeltaTime,
 		const int32 InLOD);
+
+	/** Helper function to determine if an op should run this frame */
+	static bool ShouldExecuteOp(const FIKRetargetOpBase& InOp, int32 InLOD);
+
+	struct FOpEntry
+	{
+		FIKRetargetOpBase* Op = nullptr;
+		FOpEntry* Parent = nullptr;
+		TArray<FOpEntry*> Children;
+
+		int32 StackIndex = INDEX_NONE;
+		bool bExecute = false;
+	};
+	
+	enum class ERetargetOpPhase : uint8
+	{
+		ParentBeforeChildren,
+		Main,
+		ChildAfterParent
+	};
+
+	struct FRetargetOpCall
+	{
+		FRetargetOpCall(const ERetargetOpPhase InPhase,	FIKRetargetOpBase* InOp) : Phase(InPhase), Op(InOp) {}
+		ERetargetOpPhase Phase;
+		FIKRetargetOpBase* Op;
+	};
+
+	void BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack);
+
+	void InitializeOpEntries();
+	TArray<FOpEntry> OpEntries;
 };
 
 //

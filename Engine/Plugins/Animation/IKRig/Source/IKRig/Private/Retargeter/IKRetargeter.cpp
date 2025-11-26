@@ -7,10 +7,13 @@
 #include "Retargeter/IKRetargetProfile.h"
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/RetargetOps/AlignPoleVectorOp.h"
+#include "Retargeter/RetargetOps/BlendToSourceOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
+#include "Retargeter/RetargetOps/OffsetGoalsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "Retargeter/RetargetOps/ScaleGoalsOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
 #include "Retargeter/RetargetOps/SpeedPlantingOp.h"
 #include "Retargeter/RetargetOps/StrideWarpingOp.h"
@@ -130,20 +133,25 @@ void UIKRetargeter::PostLoad()
 	}
 
 #if WITH_EDITOR
+	// post-load patches in order of oldest to newest asset upgrades
 	PostLoadOldSettingsToNew();
-	
 	PostLoadOldOpsToNewStructOps();
-
 	PostLoadConvertEverythingToOps();
-
 	PostLoadPutChainMappingInOps();
+#endif
+
+	// give ops a chance to post load patch themselves
+	// plugin architecture here allows ops in other plugins to load-patch
+	PostLoadOpStack();
+
+#if WITH_EDITOR
+	// NOTE: must run after PostLoadOpStack() to properly patch blend to source "Affect IK"
+	PostLoadSplitIKChainsOp();	
 #endif
 
 	CleanRetargetPoses();
 	
 	CleanOpStack();
-
-	PostLoadOpStack();
 }
 
 #if WITH_EDITOR
@@ -495,6 +503,248 @@ void UIKRetargeter::PostLoadPutChainMappingInOps()
 	
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+void UIKRetargeter::PostLoadSplitIKChainsOp()
+{
+	// only perform this if loading older package version
+	if (GetLinkerCustomVersion(FIKRigObjectVersion::GUID) >= FIKRigObjectVersion::IKChainsOpSplitIntoSeparateOps)
+	{
+		return;
+	}
+
+	auto AllChainSettingsAtDefault = [](FIKRetargetIKChainsOp* InIKOp)
+		{
+			const FRetargetIKChainSettings DefaultSettings;
+			for (const FRetargetIKChainSettings& Chain : InIKOp->Settings.ChainsToRetarget)
+			{
+				if (Chain != DefaultSettings)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+	auto CopySettingsToRunIKRigOp = [](FIKRetargetIKChainsOp& InIKOp, FIKRetargetRunIKRigOp& InRunIKRigOp)
+		{
+			for (const FRetargetIKChainSettings& CopyFromChain : InIKOp.Settings.ChainsToRetarget)
+			{
+				for (FIKRetargetRunIKRigChainSettings& CopyToChain : InRunIKRigOp.Settings.Chains)
+				{
+					if (CopyFromChain.TargetChainName != CopyToChain.TargetChainName)
+					{
+						continue;
+					}
+
+					// copy only the enable flag to this op
+					CopyToChain.bEnableIK = CopyFromChain.EnableIK;
+				}
+			}
+		};
+
+	auto UsingBlendToSource = [](FIKRetargetIKChainsOp* InIKOp)
+		{
+			for (const FRetargetIKChainSettings& Chain : InIKOp->Settings.ChainsToRetarget)
+			{
+				if (!FMath::IsNearlyEqual(Chain.BlendToSource, 0.0))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+	
+	auto CopySettingsToBlendToSourceOp = [](FIKRetargetIKChainsOp& InIKOp, FIKRetargetBlendToSourceOp& InNewOp)
+		{
+			for (const FRetargetIKChainSettings& CopyFromChain : InIKOp.Settings.ChainsToRetarget)
+			{
+				for (FIKRetargetBlendToSourceChainSettings& CopyToChain : InNewOp.Settings.Chains)
+				{
+					if (CopyFromChain.TargetChainName != CopyToChain.TargetChainName)
+					{
+						continue;
+					}
+
+					CopyToChain.BlendToSource = CopyFromChain.BlendToSource;
+					CopyToChain.TranslationAlpha = CopyFromChain.BlendToSourceTranslation;
+					CopyToChain.RotationAlpha = CopyFromChain.BlendToSourceRotation;
+					CopyToChain.TranslationPerAxisAlpha = CopyFromChain.BlendToSourceWeights;
+					CopyToChain.ApplyPelvisOffset = CopyFromChain.ApplyPelvisOffsetToSourceGoals;
+				}
+			}
+		};
+	
+	auto UsingStaticOffsets = [](FIKRetargetIKChainsOp* InIKOp)
+		{
+			for (const FRetargetIKChainSettings& Chain : InIKOp->Settings.ChainsToRetarget)
+			{
+				if (!Chain.StaticOffset.Equals(FVector::ZeroVector))
+				{
+					return true;
+				}
+				if (!Chain.StaticLocalOffset.Equals(FVector::ZeroVector))
+				{
+					return true;
+				}
+				if (!Chain.StaticRotationOffset.Equals(FRotator::ZeroRotator))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+	auto CopySettingsToOffsetOp = [](FIKRetargetIKChainsOp& InIKOp, FIKRetargetOffsetGoalsOp& InNewOp)
+		{
+			for (const FRetargetIKChainSettings& CopyFromChain : InIKOp.Settings.ChainsToRetarget)
+			{
+				for (FIKRetargetOffsetGoalsChainSettings& CopyToChain : InNewOp.Settings.Chains)
+				{
+					if (CopyFromChain.TargetChainName != CopyToChain.TargetChainName)
+					{
+						continue;
+					}
+
+					// if any of the offsets on this chain are non-default, set alpha to 1 to enable them
+					if (!CopyFromChain.StaticOffset.Equals(FVector::ZeroVector) ||
+						!CopyFromChain.StaticLocalOffset.Equals(FVector::ZeroVector) ||
+						!CopyFromChain.StaticRotationOffset.Equals(FRotator::ZeroRotator))
+					{
+						CopyToChain.Alpha = 1.0;
+						CopyToChain.GlobalTranslationOffset = CopyFromChain.StaticOffset;
+						CopyToChain.LocalTranslationOffset = CopyFromChain.StaticLocalOffset;
+						CopyToChain.LocalRotationOffset = CopyFromChain.StaticRotationOffset;
+					}
+				}
+			}
+		};
+
+	auto UsingScaling = [](FIKRetargetIKChainsOp* InIKOp)
+		{
+			for (const FRetargetIKChainSettings& Chain : InIKOp->Settings.ChainsToRetarget)
+			{
+				if (!FMath::IsNearlyEqual(Chain.ScaleVertical, 1.0))
+				{
+					return true;
+				}
+				if (!FMath::IsNearlyEqual(Chain.Extension, 1.0))
+				{
+					return true;
+				}
+			}
+			return false;
+		};
+
+	auto CopySettingsToScaleGoalsOp = [](FIKRetargetIKChainsOp& InIKOp, FIKRetargetScaleGoalsOp& InNewOp)
+		{
+			for (const FRetargetIKChainSettings& CopyFromChain : InIKOp.Settings.ChainsToRetarget)
+			{
+				for (FIKRetargetScaleGoalsChainSettings& CopyToChain : InNewOp.Settings.Chains)
+				{
+					if (CopyFromChain.TargetChainName != CopyToChain.TargetChainName)
+					{
+						continue;
+					}
+
+					CopyToChain.ScaleVertical = CopyFromChain.ScaleVertical;
+					CopyToChain.ScaleAlongChain = CopyFromChain.Extension;
+				}
+			}
+		};
+
+	auto RemoveOp = [this](FIKRetargetOpBase* InOp)
+		{
+			int32 OpIndex = GetIndexOfRetargetOp(InOp);
+			if (OpIndex != INDEX_NONE)
+			{
+				RetargetOps.RemoveAt(OpIndex);	
+			}
+		};
+
+	// 1st pass:
+	// initialize chain settings on any RunIKRig ops so they have settings for all the chains in the rig
+	// prior version of this op had no chain settings, so we must forcibly generate them now
+	TArray<FIKRetargetRunIKRigOp*> RunIKRigOps = GetAllRetargetOpsOfType<FIKRetargetRunIKRigOp>();
+	for (FIKRetargetRunIKRigOp* Op : RunIKRigOps)
+	{
+		Op->RegenerateChainSettings();
+	}
+
+	// 2nd pass
+	// go through all the "Retarget IK Goal" ops and split them out into the new ops as needed
+	TArray<FIKRetargetIKChainsOp*> IKChainOps = GetAllRetargetOpsOfType<FIKRetargetIKChainsOp>();
+	for (FIKRetargetIKChainsOp* Op : IKChainOps)
+	{
+		FIKRetargetOpBase* ParentOp = GetRetargetOpByNameNonConst(Op->GetParentOpName());
+		if (!ParentOp)
+		{
+			// should not happen
+			// orphaned IK Chain op is invalid, skip upgrade
+			continue;
+		}
+
+		if (ParentOp->GetType() != FIKRetargetRunIKRigOp::StaticStruct())
+		{
+			// should not happen
+			// IK Chain op parented incorrectly, skip upgrade
+			continue;
+		}
+		
+		FIKRetargetRunIKRigOp* RunIKRigOp = reinterpret_cast<FIKRetargetRunIKRigOp*>(ParentOp);
+
+		// copy chain settings to the run ik rig op
+		CopySettingsToRunIKRigOp(*Op, *RunIKRigOp);
+		
+		// with default settings, the op behaves identically to the new default RunIKRigOp
+		// so we can safely delete it and let the parent op do the work
+		if (AllChainSettingsAtDefault(Op))
+		{
+			continue;
+		}
+
+		FIKRetargetOpBase* NextOpInStack = Op;
+
+		// if using any blend to source features, create an identically configured Blend to Source op
+		if (UsingBlendToSource(Op))
+		{
+			FInstancedStruct& NewOpStruct = RetargetOps.InsertDefaulted_GetRef(GetIndexOfRetargetOp(NextOpInStack) + 1);
+			NewOpStruct.InitializeAs<FIKRetargetBlendToSourceOp>();
+			FIKRetargetBlendToSourceOp& NewOp = NewOpStruct.GetMutable<FIKRetargetBlendToSourceOp>();
+			NewOp.RegenerateChainSettings(ParentOp);
+			CopySettingsToBlendToSourceOp(*Op, NewOp);
+			NextOpInStack = &NewOp;
+		}
+
+		// if using any offset features, create an identically configured Offset Goals op
+		if (UsingStaticOffsets(Op))
+		{
+			FInstancedStruct& NewOpStruct = RetargetOps.InsertDefaulted_GetRef(GetIndexOfRetargetOp(NextOpInStack) + 1);
+			NewOpStruct.InitializeAs<FIKRetargetOffsetGoalsOp>();
+			FIKRetargetOffsetGoalsOp& NewOp = NewOpStruct.GetMutable<FIKRetargetOffsetGoalsOp>();
+			NewOp.RegenerateChainSettings(ParentOp);
+			CopySettingsToOffsetOp(*Op, NewOp);
+			NextOpInStack = &NewOp;
+		}
+
+		// if using any scaling features, create an identically configured Scale Goals op
+		if (UsingScaling(Op))
+		{
+			FInstancedStruct& NewOpStruct = RetargetOps.InsertDefaulted_GetRef(GetIndexOfRetargetOp(NextOpInStack) + 1);
+			NewOpStruct.InitializeAs<FIKRetargetScaleGoalsOp>();
+			FIKRetargetScaleGoalsOp& NewOp = NewOpStruct.GetMutable<FIKRetargetScaleGoalsOp>();
+			NewOp.RegenerateChainSettings(ParentOp);
+			CopySettingsToScaleGoalsOp(*Op, NewOp);
+			NextOpInStack = &NewOp;
+		}
+	}
+
+	// 3rd pass
+	// remove all the IKGoal ops
+	for (FIKRetargetIKChainsOp* Op : IKChainOps)
+	{
+		RemoveOp(Op);
+	}
+}
 #endif
 
 FName UIKRetargeter::GetCleanAndUniqueOpName(const FName& InOpName, const int32 InIndexOfOp)
@@ -832,14 +1082,34 @@ const FIKRetargetOpBase* UIKRetargeter::GetRetargetOpByName(const FName& InOpNam
 {
 	for (const FInstancedStruct& OpStruct : RetargetOps)
 	{
-		const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
-		if (Op.GetName() == InOpName)
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (Op->GetName() == InOpName)
 		{
-			return &Op;
+			return Op;
 		}
 	}
 	
 	return nullptr;
+}
+
+FIKRetargetOpBase* UIKRetargeter::GetRetargetOpByNameNonConst(const FName& InOpName)
+{
+	return const_cast<FIKRetargetOpBase*>(GetRetargetOpByName(InOpName));
+}
+
+int32 UIKRetargeter::GetIndexOfRetargetOp(const FIKRetargetOpBase* InOp) const
+{
+	for (int32 OpIndex=0; OpIndex < RetargetOps.Num(); OpIndex++)
+	{
+		const FInstancedStruct& OpStruct = RetargetOps[OpIndex];
+		const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+		if (Op==InOp)
+		{
+			return OpIndex;
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 const FIKRetargetPose* UIKRetargeter::GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const

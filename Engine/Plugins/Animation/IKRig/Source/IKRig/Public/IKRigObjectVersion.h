@@ -50,6 +50,9 @@ struct FIKRigObjectVersion
 		// added local/global offsets to pelvis motion op
 		AddedLocalGlobalOffsetsToPelvisOp,
 
+		// the "Retarget IK Goals" op is deprecated and features are split into separate ops
+		IKChainsOpSplitIntoSeparateOps,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -56,9 +56,15 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
         SNew(SHorizontalBox)
     	.ToolTipText(TAttribute<FText>::CreateLambda([this]()
 		{
+			const UScriptStruct* OpType = Element.Pin()->GetType();
+    		if (!OpType)
+    		{
+    			return FText::FromString(TEXT("Unknown Op type. Resave asset to clean."));
+    		}
+    			
     		return FText::Format(
 			FText::FromString(TEXT("Op Type: {0} \nIndex in Stack: {1}\n")),
-			FText::FromString(Element.Pin()->GetType()->GetStructCPPName()),
+			FText::FromString(OpType->GetStructCPPName()),
 			FText::AsNumber(Element.Pin()->GetIndexInStack()) );
 		}))
 	    
@@ -186,7 +192,7 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 			{
 				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
 				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
-				const double Milliseconds = (Op && Op->EditorInstance ? Op->EditorInstance->GetAverageExecutionTime() : 0.0f) * 1000.0;
+				const double Milliseconds = (Op && Op->EditorInstance ? Op->EditorInstance->Timer.GetRunningAverage() : 0.0f) * 1000.0;
 				FString Formatted = FString::Printf(TEXT("%.3f ms"), Milliseconds);
 				return FText::FromString(Formatted);
 			})
@@ -361,6 +367,13 @@ void SRetargetOpList::CacheOpTypeMetaData()
 
 		// filter ops from main list if they require a special parent type
 		if (ListType == nullptr && TempOpParentType != nullptr)
+		{
+			continue;
+		}
+
+		// filter deprecated ops
+		static const FName DeprecatedStruct = TEXT("Deprecated");
+		if (TempOp->GetType()->HasMetaData(DeprecatedStruct))
 		{
 			continue;
 		}

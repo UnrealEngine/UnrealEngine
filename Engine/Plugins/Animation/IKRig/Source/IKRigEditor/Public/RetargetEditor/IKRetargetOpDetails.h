@@ -12,6 +12,10 @@
 #include "RigEditor/IKRigStructViewer.h"
 #include "Templates/SharedPointer.h"
 #include "RetargetEditor/IKRetargeterController.h"
+#include "Retargeter/RetargetOps/BlendToSourceOp.h"
+#include "Retargeter/RetargetOps/OffsetGoalsOp.h"
+#include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "Retargeter/RetargetOps/ScaleGoalsOp.h"
 #include "IKRetargetOpDetails.generated.h"
 
 enum class EFKChainRotationMode : uint8;
@@ -144,6 +148,15 @@ public:
 		IDetailChildrenBuilder& ChildBuilder,
 		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 	// End IPropertyTypeCustomization
+};
+
+UCLASS()
+class URunIKRigSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "IK Chain Settings")
+	FIKRetargetRunIKRigChainSettings Settings;
 };
 
 //
@@ -356,4 +369,91 @@ class UFloorConstraintSettingsWrapper : public UIKRigStructWrapperBase
 public:
 	UPROPERTY(EditAnywhere, Category = "Floor Constraint Chain Settings")
 	FFloorConstraintChainSettings Settings;
+};
+
+//
+// Blend to Source Op Customization
+//
+
+class FBlendToSourceOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FBlendToSourceOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+};
+
+UCLASS()
+class UBlendToSourceSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Blend to Source Chain Settings")
+	FIKRetargetBlendToSourceChainSettings Settings;
+};
+
+//
+// Offset Goals Op Customization
+//
+
+class FOffsetGoalsOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FOffsetGoalsOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+};
+
+UCLASS()
+class UOffsetGoalsSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Offset Goals Chain Settings")
+	FIKRetargetOffsetGoalsChainSettings Settings;
+};
+
+//
+// Scale Goals Op Customization
+//
+
+class FScaleGoalsOpCustomization : public FIKRetargetOpBaseSettingsCustomization
+{
+public:
+	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
+	{
+		return MakeShared<FScaleGoalsOpCustomization>();
+	}
+
+	// IPropertyTypeCustomization
+	virtual void CustomizeChildren(
+		TSharedRef<IPropertyHandle> StructPropertyHandle,
+		IDetailChildrenBuilder& ChildBuilder,
+		IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
+	// End IPropertyTypeCustomization
+};
+
+UCLASS()
+class UScaleGoalsSettingsWrapper : public UIKRigStructWrapperBase
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, Category = "Scale Goals Chain Settings")
+	FIKRetargetScaleGoalsChainSettings Settings;
 };

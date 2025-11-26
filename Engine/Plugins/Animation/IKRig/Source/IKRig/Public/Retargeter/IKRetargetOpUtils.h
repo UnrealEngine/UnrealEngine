@@ -6,6 +6,9 @@
 #include "Chaos/Character/CharacterGroundConstraintContainer.h"
 #include "Rig/IKRigDefinition.h"
 #include "Retargeter/IKRetargetChainMapping.h"
+#include "RetargetOps/RunIKRigOp.h"
+
+struct FIKRetargetRunIKRigOp;
 
 namespace IKRetargetOpUtils
 {
@@ -73,10 +76,10 @@ namespace IKRetargetOpUtils
 				continue; // skip non-IK chains
 			}
 
-			if (!bSkipUnmappedChains)
+			if (bSkipUnmappedChains && ChainMapping)
 			{
 				const FName SourceChain = ChainMapping->GetChainMappedTo(TargetChain.ChainName, ERetargetSourceOrTarget::Target);
-				if (bSkipUnmappedChains && SourceChain == NAME_None)
+				if (SourceChain == NAME_None)
 				{
 					continue; // skip unmapped chains
 				}

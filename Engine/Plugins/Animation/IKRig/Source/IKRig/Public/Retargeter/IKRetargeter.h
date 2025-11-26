@@ -111,6 +111,11 @@ public:
 	}
 	// Get a retarget op by name
 	UE_API const FIKRetargetOpBase* GetRetargetOpByName(const FName& InOpName) const;
+	// Get a retarget op by name non-const
+	// NOTE: be careful with this, general op-editing should be done through a controller
+	UE_API FIKRetargetOpBase* GetRetargetOpByNameNonConst(const FName& InOpName);
+	// Get index of a retarget op
+	UE_API int32 GetIndexOfRetargetOp(const FIKRetargetOpBase* InOp) const;
 	// Get read-only access to a retarget pose 
 	UE_API const FIKRetargetPose* GetCurrentRetargetPose(const ERetargetSourceOrTarget& SourceOrTarget) const;
 	// Get name of the current retarget pose 
@@ -307,6 +312,7 @@ private:
 	UE_API void PostLoadOldOpsToNewStructOps();
 	UE_API void PostLoadConvertEverythingToOps();
 	UE_API void PostLoadPutChainMappingInOps();
+	UE_API void PostLoadSplitIKChainsOp();
 #endif
 	UE_API void CleanRetargetPoses();
 	UE_API void CleanOpStack();

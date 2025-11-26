@@ -79,21 +79,29 @@ FText FIKRetargetOpBase::GetWarningMessage() const
 	return LOCTEXT("OpNotReady", "Not initialized. See output log.");
 }
 
-void FIKRetargetOpBase::ResetExecutionTime()
+void FOpExecutionTimer::Reset()
 {
-	AverageExecutionTime = 0.0f;
+	TimeThisFrame = 0.0f;
+	RunningAverageTime = 0.0f;
 }
 
-void FIKRetargetOpBase::SetLatestExecutionTime(const double InSeconds)
+void FOpExecutionTimer::AddTimeThisFrame(const double InSeconds)
+{
+	TimeThisFrame += InSeconds;
+}
+
+void FOpExecutionTimer::StartNewFrame()
 {
 	constexpr double FrameWindow = 30.0;
 	constexpr double Alpha = 2.0 / (FrameWindow + 1.0);
-	AverageExecutionTime += Alpha * (InSeconds - AverageExecutionTime);
+	RunningAverageTime += Alpha * (TimeThisFrame - RunningAverageTime);
+
+	TimeThisFrame = 0.0f;
 }
 
-double FIKRetargetOpBase::GetAverageExecutionTime() const
+double FOpExecutionTimer::GetRunningAverage() const
 {
-	return AverageExecutionTime;
+	return RunningAverageTime;
 }
 
 #endif

@@ -345,7 +345,11 @@ void SIKRetargetChainMapList::Construct(const FArguments& InArgs)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
 				.ForegroundColor(FSlateColor::UseStyle())
 				.ContentPadding(2.0f)
-				.IsEnabled(this, &SIKRetargetChainMapList::IsChainMappingEnabled)
+				.Visibility_Lambda([this]()
+				{
+					const bool bIsVisible = IsChainMappingEnabled();
+					return bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
+				})
 				.ToolTipText(LOCTEXT("AutoMapButtonToolTip", "Automatically assign source chains based on matching rule."))
 				.OnGetMenuContent( this, &SIKRetargetChainMapList::CreateChainMapMenuWidget )
 				.HasDownArrow(true)

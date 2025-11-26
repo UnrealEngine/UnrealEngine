@@ -196,7 +196,7 @@ struct FChainDebugData
 };
 #endif
 
-USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals"))
+USTRUCT(BlueprintType, meta = (DisplayName = "Retarget IK Goals", Deprecated))
 struct FIKRetargetIKChainsOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
