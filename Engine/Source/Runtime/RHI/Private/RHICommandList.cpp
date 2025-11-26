@@ -99,8 +99,6 @@ FAutoConsoleTaskPriority CPrio_SceneRenderingTask(
 	ENamedThreads::HighTaskPriority
 );
 
-extern TAutoConsoleVariable<int32> GProfileGPUTransitions;
-
 DECLARE_CYCLE_STAT(TEXT("Parallel Translate"),                 STAT_ParallelTranslate,      STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("RHI Thread Parallel Translate Wait"), STAT_ParallelTranslateWait,  STATGROUP_RHICMDLIST);
 DECLARE_CYCLE_STAT(TEXT("Explicit wait for tasks"),            STAT_ExplicitWait,           STATGROUP_RHICMDLIST);
@@ -286,31 +284,6 @@ void FRHICommandListBase::FinishRecording()
 	// "Complete" the dispatch event.
 	DispatchEvent->DispatchSubsequents();
 }
-
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-TOptional<FRHIDrawStatsCategory const*> FRHICommandListBase::SetDrawStatsCategory(TOptional<FRHIDrawStatsCategory const*> Category)
-{
-	check(!Category.IsSet() || ((*Category) == nullptr || (*Category)->ShouldCountDraws()));
-
-	TOptional<FRHIDrawStatsCategory const*> Previous = PersistentState.CurrentDrawStatsCategory;
-
-	if (Previous != Category)
-	{
-		PersistentState.CurrentDrawStatsCategory = Category;
-
-		EnqueueLambda([Category](FRHICommandListBase& ExecutingCmdList)
-		{
-			// InitialDrawStatsCategory will be unset in Bypass() mode, but we shouldn't 
-			// be using it as the Category should have already been determined.
-			ExecutingCmdList.PersistentState.CurrentDrawStatsCategory = Category.IsSet()
-				? Category.GetValue()
-				: ExecutingCmdList.InitialDrawStatsCategory.GetValue();
-		});
-	}
-
-	return Previous;
-}
-#endif
 
 #if WITH_RHI_BREADCRUMBS
 void FRHICommandListBase::AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Allocator, FRHIBreadcrumbList& Nodes)
@@ -893,7 +866,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 	ConditionalSplitTranslateJob(CmdList);	
 
 	{
-#if WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		// Fixup unknown breadcrumb parents
 		for (FRHIBreadcrumbNode* Node : CmdList->CPUBreadcrumbState.UnknownParentList.IterateAndUnlink())
 		{
@@ -975,18 +948,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 			CmdList->CPUBreadcrumbState.Current = CPUFirst;
 			CmdList->PersistentState.LocalBreadcrumb = CPUFirst;
 		}
-#endif // WITH_RHI_BREADCRUMBS
-
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-		CmdList->InitialDrawStatsCategory = GRHICommandList.CurrentDrawStatsCategory;
-
-		if (CmdList->PersistentState.CurrentDrawStatsCategory.IsSet())
-		{
-			GRHICommandList.CurrentDrawStatsCategory = CmdList->PersistentState.CurrentDrawStatsCategory.GetValue();
-		}
-
-		CmdList->PersistentState.CurrentDrawStatsCategory = CmdList->InitialDrawStatsCategory;
-#endif
+	#endif // WITH_RHI_BREADCRUMBS
 
 		FGraphEventArray Prereqs;
 		if (!CmdList->AllowParallelTranslate())
@@ -1120,10 +1082,6 @@ void FRHICommandListExecutor::FTranslateState::Translate(FRHICommandListBase* Cm
 	BreadcrumbAllocatorRefs.Append(MoveTemp(CmdList->BreadcrumbAllocatorRefs));
 #endif
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	DrawStats.Accumulate(CmdList->DrawStats);
-#endif
-
 	if (CmdList->ParallelRenderPassBegin && !bShouldFinalize)
 	{
 		// Forward the acquired contexts to the next chain
@@ -1235,10 +1193,6 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 				FinalizedCmdLists.Add(TranslateState.FinalizedCmdList);
 			}
 		}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-		GRHICommandList.FrameDrawStats.Accumulate(Job->DrawStats);
-#endif
 	}
 
 	if (GDynamicRHI)
@@ -1291,9 +1245,6 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 		};
 
 		GDynamicRHI->RHIEndFrame(EndFrameArgs);
-#if (RHI_NEW_GPU_PROFILER == 0)
-		GRHICommandList.FrameDrawStats.ProcessAsFrameStats();
-#endif
 	}
 
 	CompletionEvent->DispatchSubsequents();
@@ -1389,8 +1340,8 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 		SubmitState->bEmitBreadcrumbs = bEmitBreadcrumbs;
 #endif
 
-		// Prevent use of parallel contexts if unsupported by the RHI, while the legacy 'profilegpu' command is active, or while disabled by the cvar.
-		if (GRHISupportsParallelRHIExecute && !GTriggerGPUProfile && CVarRHICmdParallelTranslateEnable.GetValueOnRenderThread())
+		// Prevent use of parallel contexts if unsupported by the RHI, or while disabled by the cvar.
+		if (GRHISupportsParallelRHIExecute && CVarRHICmdParallelTranslateEnable.GetValueOnRenderThread())
 		{
 			SubmitState->MaxCommandsPerTranslate     = CVarRHICmdParallelTranslateMaxCommandsPerTranslate.GetValueOnRenderThread();
 			SubmitState->bAllowSingleParallelCombine = CVarRHICmdParallelTranslateCombineSingleAndParallel.GetValueOnRenderThread();
@@ -1555,10 +1506,6 @@ void FRHICommandListImmediate::InitializeImmediateContexts()
 			GPUBreadcrumbState[Pipeline].Current = GRHICommandList.Breadcrumbs.GPU[Pipeline].Current;
 			GPUBreadcrumbState[Pipeline].Latest = GRHICommandList.Breadcrumbs.GPU[Pipeline].Current;
 		}
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-		InitialDrawStatsCategory = GRHICommandList.CurrentDrawStatsCategory;
 #endif
 	}
 
@@ -1937,13 +1884,6 @@ void FRHICommandListImmediate::EndFrame()
 	check(IsInRenderingThread());
 	GDynamicRHI->RHIEndFrame_RenderThread(*this);
 }
-
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-int32 FRHIComputeCommandList::GetGProfileGPUTransitions()
-{
-	return GProfileGPUTransitions.GetValueOnAnyThread();
-}
-#endif
 
 void FRHIComputeCommandList::Transition(TArrayView<const FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags)
 {

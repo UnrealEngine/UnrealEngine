@@ -2342,16 +2342,6 @@ private:
 // Misc
 //
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-class FRHITimestampCalibrationQuery : public FRHIResource
-{
-public:
-	FRHITimestampCalibrationQuery() : FRHIResource(RRT_TimestampCalibrationQuery) {}
-	uint64 GPUMicroseconds[MAX_NUM_GPUS] = {};
-	uint64 CPUMicroseconds[MAX_NUM_GPUS] = {};
-};
-#endif
-
 class FRHIGPUFence : public FRHIResource
 {
 public:

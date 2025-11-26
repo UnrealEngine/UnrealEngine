@@ -2144,8 +2144,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			FStatSlowParams Params(Cmd);
 			FHUDGroupManager::Get(Stats).HandleCommand(Params, true);
 		}
-		// Skip this macro command if a real stat group called "GPU" exists. Required for legacy GPU profiler support until we permanently enable RHI_NEW_GPU_PROFILER.
-		else if (!Stats.Groups.Contains(TEXT("STATGROUP_GPU")) && FParse::Command(&Cmd, TEXT("gpu")))
+		else if (FParse::Command(&Cmd, TEXT("gpu")))
 		{
 			// Macro command to toggle all the stat groups that contain "STATCAT_GPU" stats.
 			if (FCoreDelegates::StatCheckEnabled.IsBound())

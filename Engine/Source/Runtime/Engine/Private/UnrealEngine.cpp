@@ -5394,13 +5394,6 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 #endif
 
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	else if( FParse::Command(&Cmd,TEXT("PROFILEGPU")) )
-	{
-		return HandleProfileGPUCommand( Cmd, Ar );
-	}	
-#endif
-
 #if WITH_DUMPGPU
 	else if (FParse::Command(&Cmd, TEXT("DUMPGPU")))
 	{
@@ -5519,14 +5512,6 @@ bool UEngine::Exec_Dev( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		extern bool HandleVisualizeRT();
 		return HandleVisualizeRT();
-	}
-	else if( FParse::Command(&Cmd,TEXT("PROFILE")) )
-	{
-		return HandleProfileCommand( Cmd, Ar );
-	}
-	else if( FParse::Command(&Cmd,TEXT("PROFILEGPUHITCHES")) )				    
-	{
-		return HandleProfileGPUHitchesCommand( Cmd, Ar );
 	}
 	else if( FParse::Command(&Cmd,TEXT("SHADERCOMPLEXITY")) )
 	{
@@ -6250,25 +6235,6 @@ bool UEngine::HandleShaderComplexityCommand( const TCHAR* Cmd, FOutputDevice& Ar
 	return true; 
 }
 
-bool UEngine::HandleProfileGPUHitchesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	if (!FApp::CanEverRender())
-	{
-		return true;
-	}
-
-	GTriggerGPUHitchProfile = !GTriggerGPUHitchProfile;
-	if (GTriggerGPUHitchProfile)
-	{
-		Ar.Logf(TEXT("Profiling GPU hitches."));
-	}
-	else
-	{
-		Ar.Logf(TEXT("Stopped profiling GPU hitches."));
-	}
-	return true;
-}
-
 bool UEngine::HandleToggleRenderingThreadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	check(IsInGameThread());
@@ -6328,75 +6294,7 @@ bool UEngine::HandleDumpShaderCompileStatsCommand(const TCHAR* Cmd, FOutputDevic
 }
 #endif
 
-bool UEngine::HandleProfileCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	if ( FParse::Command(&Cmd,TEXT("GPU")) )
-	{
-		if (!FApp::CanEverRender())
-		{
-			return true;
-		}
-
-		if (!GTriggerGPUHitchProfile)
-		{
-			ENQUEUE_RENDER_COMMAND(HandleProfileCommand)(
-				[](FRHICommandListImmediate& RHICmdList)
-			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-				GTriggerGPUProfile = true;
-			});
-			Ar.Logf(TEXT("Profiling the next GPU frame"));
-		}
-		else
-		{
-			Ar.Logf(TEXT("Can't do a gpu profile during a hitch profile!"));
-		}
-		return true;
-	}
-#endif
-	return false;
-}
-
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-bool UEngine::HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	if (!FApp::CanEverRender())
-	{
-		return true;
-	}
-
-	if (FParse::Command(&Cmd, TEXT("TRACE")))
-	{
-		FString Filename = CreateProfileDirectoryAndFilename(TEXT(""), TEXT(".rtt"));
-		//FPaths::MakePlatformFilename(Filename);
-		GGPUTraceFileName = Filename;
-		Ar.Logf(TEXT("Tracing the next GPU frame"));
-	}
-	else
-	{
-		if (!GTriggerGPUHitchProfile)
-		{
-			ENQUEUE_RENDER_COMMAND(HandleProfileGPUCommand)(
-				[](FRHICommandListImmediate& RHICmdList)
-			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-				GTriggerGPUProfile = true;
-			});
-			Ar.Logf(TEXT("Profiling the next GPU frame"));
-		}
-		else
-		{
-			Ar.Logf(TEXT("Can't do a gpu profile during a hitch profile!"));
-		}
-	}
-
-	return true;
-}
-
-#endif // WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 
 #if WITH_DUMPGPU
 
@@ -19288,8 +19186,7 @@ int32 UEngine::RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* 
 #if HAS_GPU_STATS
 
 	int32 TotalCount[MAX_NUM_GPUS] = { 0 };
-	// Display all the categories of draw counts. This may always report 0 in some modes if AreGPUStatsEnabled is not enabled.
-	// Most likely because we are not currently capturing a CSV.
+	// Display all the categories of draw counts.
 	FRHIDrawStatsCategory::FManager const& Manager = FRHIDrawStatsCategory::GetManager();
 	for (int32 Index = 0; Index < Manager.NumCategory; ++Index)
 	{

@@ -71,8 +71,7 @@ public class UnrealInsightsTarget : TargetRules
 			//GlobalDefinitions.Add("LOGTRACE_ENABLED=0");
 			//GlobalDefinitions.Add("MISCTRACE_ENABLED=0");
 			//GlobalDefinitions.Add("CPUPROFILERTRACE_ENABLED=0");
-			//GlobalDefinitions.Add("GPUPROFILERTRACE_ENABLED=0"); // old GPU Profiler
-			//GlobalDefinitions.Add("UE_TRACE_GPU_PROFILER_ENABLED=0"); // new GPU Profiler
+			//GlobalDefinitions.Add("UE_TRACE_GPU_PROFILER_ENABLED=0");
 			//GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 			//GlobalDefinitions.Add("STATSTRACE_ENABLED=0");
 			//GlobalDefinitions.Add("COUNTERSTRACE_ENABLED=0");

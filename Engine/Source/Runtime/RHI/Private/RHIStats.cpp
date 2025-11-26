@@ -12,16 +12,10 @@ int32 GNumPrimitivesDrawnRHI[MAX_NUM_GPUS] = {};
 // Define counter stats.
 #if HAS_GPU_STATS
 
-#if RHI_NEW_GPU_PROFILER
 	DEFINE_STAT(STAT_RHIDraws);
 	DEFINE_STAT(STAT_RHIDispatches);
 	DEFINE_STAT(STAT_RHIPrimitives);
 	DEFINE_STAT(STAT_RHIVertices);
-#else
-	DEFINE_STAT(STAT_RHIDrawPrimitiveCalls);
-	DEFINE_STAT(STAT_RHITriangles);
-	DEFINE_STAT(STAT_RHILines);
-#endif
 
 #endif
 

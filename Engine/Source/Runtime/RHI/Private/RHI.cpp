@@ -37,18 +37,6 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, RHI);
 /** RHI Logging. */
 DEFINE_LOG_CATEGORY(LogRHI);
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-	CSV_DEFINE_CATEGORY(RHI, true);
-
-	#if UE_BUILD_SHIPPING
-	CSV_DEFINE_CATEGORY(DrawCall, false);
-	#else
-	CSV_DEFINE_CATEGORY(DrawCall, true);
-	#endif
-
-#endif
-
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferLayoutInitializer);
 IMPLEMENT_TYPE_LAYOUT(FRHIUniformBufferResourceInitializer);
 
@@ -140,13 +128,6 @@ const FClearValueBinding FClearValueBinding::Green(FLinearColor(0.0f, 1.0f, 0.0f
 const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.0f / 255.0f, 128.0f / 255.0f, 128.0f / 255.0f, 1.0f));
 
 #if HAS_GPU_STATS
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FRHIDrawStatsCategory::FRHIDrawStatsCategory()
-		: Name(NAME_None)
-		, Index(-1)
-	{}
-#endif
 
 	FRHIDrawStatsCategory::FRHIDrawStatsCategory(FName InName)
 		: Name(InName)
@@ -1258,94 +1239,6 @@ ERHIAccess GRHIMergeableAccessMask = ERHIAccess::ReadOnlyMask | ERHIAccess::UAVM
 ERHIAccess GRHIMultiPipelineMergeableAccessMask = ERHIAccess::ReadOnlyExclusiveMask;
 
 ERHIAccess GRHIMultiSubresourceDiscardIntermediateAccess = ERHIAccess::SRVCompute;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-
-void FRHIDrawStats::Accumulate(FRHIDrawStats& Other)
-{
-	for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
-	{
-		FPerGPU& LeftGPU = GetGPU(GPUIndex);
-		FPerGPU& RightGPU = Other.GetGPU(GPUIndex);
-
-		for (int32 CategoryIndex = 0; CategoryIndex < NumCategories; ++CategoryIndex)
-		{
-			FPerCategory& LeftCategory = LeftGPU.Categories[CategoryIndex];
-			FPerCategory& RightCategory = RightGPU.Categories[CategoryIndex];
-
-			LeftCategory += RightCategory;
-		}
-	}
-}
-
-RHI_API void FRHIDrawStats::ProcessAsFrameStats()
-{
-#if HAS_GPU_STATS
-	// Only copy the display counters every half second keep things more stable.
-	constexpr float TimeoutSeconds = 0.5;
-
-	static double LastTime = 0.0;
-	double CurrentTime = FPlatformTime::Seconds();
-
-	bool bCopyDisplayFrames = false;
-	if (CurrentTime - LastTime > TimeoutSeconds)
-	{
-		LastTime = CurrentTime;
-		bCopyDisplayFrames = true;
-	}
-
-	FRHIDrawStatsCategory::FManager& Manager = FRHIDrawStatsCategory::GetManager();
-#endif
-
-	// Summed stats across all GPUs
-	FPerCategory Total = {};
-	TStaticArray<FPerCategory, FRHIDrawStats::NumCategories> TotalPerCategory;
-	FMemory::Memzero(TotalPerCategory);
-
-	for (int32 GPUIndex = 0; GPUIndex < MAX_NUM_GPUS; ++GPUIndex)
-	{
-		FPerCategory TotalPerGPU = {};
-		for (int32 CategoryIndex = 0; CategoryIndex < FRHIDrawStats::NumCategories; ++CategoryIndex)
-		{
-			FPerCategory& Category = GPUs[GPUIndex].Categories[CategoryIndex];
-
-			TotalPerCategory[CategoryIndex] += Category;
-			TotalPerGPU                     += Category;
-			Total                           += Category;
-
-#if HAS_GPU_STATS
-			if (bCopyDisplayFrames && CategoryIndex < Manager.NumCategory)
-			{
-				Manager.DisplayCounts[CategoryIndex][GPUIndex] = Category.Draws;
-			}
-#endif // HAS_GPU_STATS
-		}
-		
-		GNumDrawCallsRHI      [GPUIndex] = TotalPerGPU.Draws;
-		GNumPrimitivesDrawnRHI[GPUIndex] = TotalPerGPU.GetTotalPrimitives();
-	}
-
-	// Multi-GPU support : CSV stats do not support MGPU yet. We're summing the totals across all GPUs here.
-	CSV_CUSTOM_STAT(RHI, DrawCalls      , int32(Total.Draws               ), ECsvCustomStatOp::Set);
-	CSV_CUSTOM_STAT(RHI, PrimitivesDrawn, int32(Total.GetTotalPrimitives()), ECsvCustomStatOp::Set);
-
-#if HAS_GPU_STATS
-	SET_DWORD_STAT(STAT_RHITriangles         , Total.Triangles);
-	SET_DWORD_STAT(STAT_RHILines             , Total.Lines    );
-	SET_DWORD_STAT(STAT_RHIDrawPrimitiveCalls, Total.Draws    );
-
-	#if CSV_PROFILER_STATS
-	for (int32 CategoryIndex = 0; CategoryIndex < Manager.NumCategory; ++CategoryIndex)
-	{
-		FCsvProfiler::RecordCustomStat(Manager.Array[CategoryIndex]->Name, CSV_CATEGORY_INDEX(DrawCall), int32(TotalPerCategory[CategoryIndex].Draws), ECsvCustomStatOp::Set);
-	}
-	#endif
-#endif // HAS_GPU_STATS
-
-	Reset();
-}
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
 
 //
 // The current shader platform.

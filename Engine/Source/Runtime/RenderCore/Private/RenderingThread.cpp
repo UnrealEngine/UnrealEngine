@@ -288,14 +288,10 @@ static void AdvanceRenderingThreadStats(int64 StatsFrame, int32 DisableChangeTag
 	}
 	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventRenderThread, Frame);
 
-#if RHI_NEW_GPU_PROFILER
 	// Propagate the stats frame value down to the end-of-pipe thread.
 	UE::Stats::FStats::StatsFrameRT = Frame;
-#else
-	FThreadStats::AddMessage(FStatConstants::AdvanceFrame.GetEncodedName(), EStatOperation::AdvanceFrameEventEndOfPipe, Frame);
-#endif
 
-	if( IsInActualRenderingThread() )
+	if (IsInActualRenderingThread())
 	{
 		FThreadStats::ExplicitFlush();
 	}

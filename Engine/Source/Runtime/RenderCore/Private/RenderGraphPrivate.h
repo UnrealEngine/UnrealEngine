@@ -232,7 +232,7 @@ FORCEINLINE bool IsAsyncComputeSupported(EShaderPlatform ShaderPlatform)
 {
 	// Render pass merging and async compute are mutually exclusive since they are mutually dependent on each other (i.e. we can't
 	// merge render passes that involve async compute fences, since transitions would be relocated to the ends of the merged region).
-	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled(ShaderPlatform) && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess && !GTriggerGPUProfile;
+	return GRDGAsyncCompute > 0 && !IsImmediateMode() && !IsRenderPassMergeEnabled(ShaderPlatform) && GSupportsEfficientAsyncCompute && GRHISupportsSeparateDepthStencilCopyAccess;
 }
 
 extern bool IsParallelExecuteEnabled(EShaderPlatform ShaderPlatform);

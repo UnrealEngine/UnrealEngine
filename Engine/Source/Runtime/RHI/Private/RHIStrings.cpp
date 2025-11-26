@@ -315,7 +315,7 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 		case BUF_None:					return TEXT("BUF_None");
 		case BUF_Static:				return TEXT("BUF_Static");
 		case BUF_Dynamic:				return TEXT("BUF_Dynamic");
-		case BUF_Volatile:				return TEXT("BUF_Volitile");
+		case BUF_Volatile:				return TEXT("BUF_Volatile");
 		case BUF_UnorderedAccess:		return TEXT("BUF_UnorderedAccess");
 		case BUF_ByteAddressBuffer:		return TEXT("BUF_ByteAddressBuffer");
 		case BUF_SourceCopy:			return TEXT("BUF_SourceCopy");
@@ -377,7 +377,7 @@ FString GetTextureCreateFlagsName(ETextureCreateFlags TextureCreateFlags)
 		case ETextureCreateFlags::NoFastClearFinalize:				return TEXT("NoFastClearFinalize");
 		case ETextureCreateFlags::ReduceMemoryWithTilingMode:		return TEXT("ReduceMemoryWithTilingMode");
 		case ETextureCreateFlags::AtomicCompatible:					return TEXT("AtomicCompatible");
-		case ETextureCreateFlags::Atomic64Compatible:				return TEXT("Aomic64Capable");
+		case ETextureCreateFlags::Atomic64Compatible:				return TEXT("Atomic64Compatible");
 		case ETextureCreateFlags::External:							return TEXT("External");
 		case ETextureCreateFlags::MultiGPUGraphIgnore:				return TEXT("MultiGPUGraphIgnore");
 		case ETextureCreateFlags::ReservedResource:					return TEXT("ReservedResource");
@@ -425,7 +425,9 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TextureCube),
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TextureReference),
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(TimestampCalibrationQuery),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	RHI_RESOURCE_TYPE_DEF(GPUFence),
 	RHI_RESOURCE_TYPE_DEF(RenderQuery),
 	RHI_RESOURCE_TYPE_DEF(RenderQueryPool),

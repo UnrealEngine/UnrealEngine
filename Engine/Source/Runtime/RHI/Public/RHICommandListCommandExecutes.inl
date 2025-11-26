@@ -471,14 +471,6 @@ void FRHICommandEndRenderQuery::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR(RHIEndRenderQuery)(RenderQuery);
 }
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-void FRHICommandCalibrateTimers::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(CalibrateTimers);
-	INTERNAL_DECORATOR(RHICalibrateTimers)(CalibrationQuery);
-}
-#endif
-
 void FRHICommandPostExternalCommandsReset::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(PostExternalCommandsReset);

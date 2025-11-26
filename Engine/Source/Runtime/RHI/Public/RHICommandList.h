@@ -749,10 +749,6 @@ public:
 	bool IsInsideRenderPass    () const { return PersistentState.bInsideRenderPass;  }
 	bool IsInsideComputePass   () const { return PersistentState.bInsideComputePass; }
 
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-	RHI_API TOptional<FRHIDrawStatsCategory const*> SetDrawStatsCategory(TOptional<FRHIDrawStatsCategory const*> Category);
-#endif
-
 	RHI_API FGraphEventRef RHIThreadFence(bool bSetLockFence = false);
 
 	inline void* LockBuffer(FRHIBuffer* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode)
@@ -1269,10 +1265,7 @@ protected:
 		FActivatePipelineCommand* First = nullptr;
 		FActivatePipelineCommand* Prev = nullptr;
 	} ActivatePipelineCommands {};
-#endif
 
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-	TOptional<FRHIDrawStatsCategory const*> InitialDrawStatsCategory {};
 #endif
 
 	// The values in this struct are preserved when the command list is moved or reset.
@@ -1302,13 +1295,9 @@ protected:
 		FRHIComputeShader* BoundComputeShaderRHI = nullptr;
 		FRHICommandListScopedFence* CurrentFenceScope = nullptr;
 
-#if WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		FRHIBreadcrumbNode* LocalBreadcrumb = FRHIBreadcrumbNode::Sentinel;
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-		TOptional<FRHIDrawStatsCategory const*> CurrentDrawStatsCategory {};
-#endif
+	#endif
 
 		TStaticArray<void*, MAX_NUM_GPUS> QueryBatchData_Timestamp { InPlace, nullptr };
 		TStaticArray<void*, MAX_NUM_GPUS> QueryBatchData_Occlusion { InPlace, nullptr };
@@ -1327,10 +1316,6 @@ protected:
 
 	} PersistentState;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	FRHIDrawStats DrawStats {};
-#endif
-
 	TArray<FRHIBuffer*> PendingBufferUploads;
 	TArray<FRHITexture*> PendingTextureUploads;
 
@@ -1345,26 +1330,6 @@ public:
 	}
 
 	RHI_API void AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Allocator, FRHIBreadcrumbList& Nodes);
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	void Stats_AddDraw()
-	{
-#if HAS_GPU_STATS
-		DrawStats.AddDraw(PersistentState.CurrentGPUMask, PersistentState.CurrentDrawStatsCategory.GetValue());
-#else
-		DrawStats.AddDraw(PersistentState.CurrentGPUMask, nullptr);
-#endif
-	}
-
-	void Stats_AddDrawAndPrimitives(EPrimitiveType PrimitiveType, uint32 NumPrimitives)
-	{
-#if HAS_GPU_STATS
-		DrawStats.AddDrawAndPrimitives(PersistentState.CurrentGPUMask, PersistentState.CurrentDrawStatsCategory.GetValue(), PrimitiveType, NumPrimitives);
-#else
-		DrawStats.AddDrawAndPrimitives(PersistentState.CurrentGPUMask, nullptr, PrimitiveType, NumPrimitives);
-#endif
-	}
 #endif
 
 	TStaticArray<void*, MAX_NUM_GPUS>& GetQueryBatchData(ERenderQueryType QueryType)
@@ -2302,19 +2267,6 @@ FRHICOMMAND_MACRO(FRHICommandEndRenderQuery)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-FRHICOMMAND_MACRO(FRHICommandCalibrateTimers)
-{
-	FRHITimestampCalibrationQuery* CalibrationQuery;
-
-	inline FRHICommandCalibrateTimers(FRHITimestampCalibrationQuery * CalibrationQuery)
-		: CalibrationQuery(CalibrationQuery)
-	{
-	}
-	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
-};
-#endif
-
 FRHICOMMAND_MACRO(FRHICommandPostExternalCommandsReset)
 {
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -2773,15 +2725,8 @@ public:
 		ALLOC_COMMAND(FRHICommandClearUAVUint)(UnorderedAccessViewRHI, Values);
 	}
 
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-	RHI_API static int32 GetGProfileGPUTransitions();
-#endif
-
 	inline void BeginTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GetGProfileGPUTransitions() != 0, "RHIBeginTransitions");
-#endif
 		if (Bypass())
 		{
 			GetComputeContext().RHIBeginTransitions(Transitions);
@@ -2802,9 +2747,6 @@ public:
 
 	inline void EndTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
-#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GetGProfileGPUTransitions() != 0, "RHIEndTransitions");
-#endif
 		if (Bypass())
 		{
 			GetComputeContext().RHIEndTransitions(Transitions);
@@ -4057,18 +3999,6 @@ public:
 		GDynamicRHI->RHIEndRenderQuery_TopOfPipe(*this, RenderQuery);
 	}
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	inline void CalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-	{
-		if (Bypass())
-		{
-			GetContext().RHICalibrateTimers(CalibrationQuery);
-			return;
-		}
-		ALLOC_COMMAND(FRHICommandCalibrateTimers)(CalibrationQuery);
-	}
-#endif
-
 	inline void BeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* Name)
 	{
 		check(!IsInsideRenderPass());
@@ -4434,13 +4364,9 @@ class FRHICommandListImmediate : public FRHICommandList
 	FRHICommandListImmediate()
 		: FRHICommandList(FRHIGPUMask::All(), true)
 	{
-#if WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		PersistentState.LocalBreadcrumb = nullptr;
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0) && HAS_GPU_STATS
-		PersistentState.CurrentDrawStatsCategory = nullptr;
-#endif
+	#endif
 	}
 
 	~FRHICommandListImmediate()
@@ -5235,10 +5161,6 @@ private:
 		bool bUsingSubCmdLists = false;
 		bool bShouldFinalize = true;
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-		FRHIDrawStats DrawStats{};
-#endif
-
 		FTaskPipe* GetTranslateTaskPipe(ENamedThreads::Type& NamedThread);
 		FTaskPipe* EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
 
@@ -5259,13 +5181,9 @@ private:
 		bool bAllowSingleParallelCombine = false;
 		bool bAllowParallelTranslate = true;
 
-#if WITH_RHI_BREADCRUMBS
+	#if WITH_RHI_BREADCRUMBS
 		bool bEmitBreadcrumbs = false;
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-		FRHIDrawStats DrawStats {};
-#endif
+	#endif
 
 		ERHISubmitFlags SubmitFlags = ERHISubmitFlags::None;
 		TArray<FRHIResource*> ResourcesToDelete {};
@@ -5314,13 +5232,6 @@ private:
 		TRHIPipelineArray<FBreadcrumbState> GPU { InPlace };
 	} Breadcrumbs {};
 	
-#endif
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-#if HAS_GPU_STATS
-	FRHIDrawStatsCategory const* CurrentDrawStatsCategory = nullptr;
-#endif
-	FRHIDrawStats FrameDrawStats;
 #endif
 
 	// Counts the number of calls to RHIEndFrame, and is used in GPU profiler frame boundary events.

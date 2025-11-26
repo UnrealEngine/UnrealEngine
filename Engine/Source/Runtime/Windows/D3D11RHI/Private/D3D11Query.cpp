@@ -207,7 +207,6 @@ bool FD3D11RenderQuery::CacheResult(FD3D11DynamicRHI& RHI, bool bWait)
 
 	case EType::Timestamp:
 		{
-			// GetTimingFrequency is the number of ticks per second
 			uint64 Div = FMath::Max(1llu, RHI.TimestampCalibration->GPUFrequency / (1000 * 1000));
 
 			// convert from GPU specific timestamp to micro sec (1 / 1 000 000 s) which seems a reasonable resolution

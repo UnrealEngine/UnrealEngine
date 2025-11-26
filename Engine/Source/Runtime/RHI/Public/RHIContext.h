@@ -38,9 +38,6 @@ enum class EAsyncComputeBudget;
 
 struct FRHIBufferRange;
 struct FRHIPerCategoryDrawStats;
-#if (RHI_NEW_GPU_PROFILER == 0)
-struct FRHIDrawStats;
-#endif
 struct FRHICopyTextureInfo;
 
 
@@ -563,11 +560,9 @@ public:
 #endif
 
 protected:
-#if RHI_NEW_GPU_PROFILER
 	// Used to accumulate draw call and primitive counts,
 	// via the RHI_DRAW_CALL_INC / RHI_DRAW_CALL_STATS macros.
 	UE::RHI::GPUProfiler::FEvent::FStats StatEvent {};
-#endif
 };
 
 /** Context that is used to generate Upload commands. */
@@ -710,13 +705,6 @@ public:
 	virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) = 0;
 
 	virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) = 0;
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery)
-	{
-		/* empty default implementation */
-	}
-#endif
 
 	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
 	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) = 0;

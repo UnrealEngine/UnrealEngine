@@ -65,22 +65,13 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #define RHI_RAYTRACING 0
 #endif
 
-#ifndef RHI_NEW_GPU_PROFILER
-#define RHI_NEW_GPU_PROFILER 1
+#ifdef RHI_NEW_GPU_PROFILER
+#undef RHI_NEW_GPU_PROFILER
 #endif
-
-#ifndef GPUPROFILERTRACE_ENABLED
-#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-// The trace implementation for the old GPU Profiler (FGpuProfilerTrace API) is deprecated in UE 5.6.
-// The new GPU Profiler has a different trace implementation (see UE_TRACE_GPU_PROFILER_ENABLED and FGPUProfilerSink_Trace).
-#define GPUPROFILERTRACE_ENABLED !RHI_NEW_GPU_PROFILER
-#else
-#define GPUPROFILERTRACE_ENABLED 0
-#endif
-#endif
+#define RHI_NEW_GPU_PROFILER UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed. RHI_NEW_GPU_PROFILER is deprecated, and always defined to 1. Remove any remaining uses of this macro.") 1
 
 #ifndef HAS_GPU_STATS
-#define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS || GPUPROFILERTRACE_ENABLED) && (!UE_BUILD_SHIPPING))
+#define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS) && (!UE_BUILD_SHIPPING))
 #endif
 
 /**
@@ -1041,7 +1032,7 @@ enum ERHIResourceType : uint8
 	RRT_Texture3D      UE_DEPRECATED(5.7,      "RRT_Texture3D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureCube    UE_DEPRECATED(5.7,    "RRT_TextureCube is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureReference,
-	RRT_TimestampCalibrationQuery,
+	RRT_TimestampCalibrationQuery UE_DEPRECATED(5.8, "RRT_TimestampCalibrationQuery is unused. Remove any remaining uses of it."),
 	RRT_GPUFence,
 	RRT_RenderQuery,
 	RRT_RenderQueryPool,

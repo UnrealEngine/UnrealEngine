@@ -35,7 +35,10 @@ FAutoConsoleVariableRef CVarQueryUseControlPrecisionBit(
 );
 
 FMetalQueryBuffer::FMetalQueryBuffer(FMetalQueryBufferPool* InPool, FMetalBufferPtr InBuffer)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// @todo Metal RHI - Remove the use of RRT_TimestampCalibrationQuery. FMetalQueryBuffer probably shouldn't be an FRHIResource type.
 	: FRHIResource(RRT_TimestampCalibrationQuery)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	, Pool(InPool)
 	, Buffer(InBuffer)
 	, WriteOffset(0)

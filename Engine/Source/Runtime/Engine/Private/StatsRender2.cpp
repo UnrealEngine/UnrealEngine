@@ -782,7 +782,6 @@ void RenderArrayOfStats( FCanvas* Canvas, const int32 X, int32& Y, const TArray<
 	}
 }
 
-#if RHI_NEW_GPU_PROFILER
 struct FGpuStatMessage
 {
 	const FComplexStatMessage* Busy;
@@ -917,7 +916,6 @@ void RenderArrayOfGpuStats(FCanvas* Canvas, const int32 X, int32& Y, const TMap<
 		Y += RenderMoreStatsLine(Canvas, X, Y, Aggregates.Num() - MaxStatsPerGroup);
 	}
 }
-#endif
 
 static int32 RenderFlatCycle( const FGameThreadStatsData& ViewData, const FComplexStatMessage& Item, class FCanvas* Canvas, const int32 X, const int32 Y, const  float Budget, const bool bIsBudgetIgnored )
 {
@@ -1025,7 +1023,6 @@ static void RenderGroupedWithHierarchy(const FGameThreadStatsData& ViewData, FVi
 		}
 
 		// Render GPU stats
-	#if RHI_NEW_GPU_PROFILER
 		if (StatGroup.GpuStatsAggregate.Num())
 		{
 			// Group together the individual GPU Busy, Wait and Idle stats 
@@ -1052,7 +1049,6 @@ static void RenderGroupedWithHierarchy(const FGameThreadStatsData& ViewData, FVi
 			RenderArrayOfGpuStats(Canvas, X, Y, GroupedStats, ViewData);
 			Y += Globals.GetFontHeight();
 		}
-	#endif
 	}
 }
 

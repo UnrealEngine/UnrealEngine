@@ -27,19 +27,6 @@ class FResourceBulkDataInterface;
 class FRHICommandList;
 
 /**
- * RHI configuration settings.
- */
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-namespace RHIConfig
-{
-	RHI_API bool ShouldSaveScreenshotAfterProfilingGPU();
-	RHI_API bool ShouldShowProfilerAfterProfilingGPU();
-	RHI_API float GetGPUHitchThreshold();
-}
-#endif
-
-/**
  * RHI capabilities.
  */
 

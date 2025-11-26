@@ -369,12 +369,6 @@ struct FRHIGlobals
 	/** true for each VET that is supported. One-to-one mapping with EVertexElementType */
 	FVertexElementTypeSupportInfo VertexElementTypeSupport;
 
-	/** Whether the next frame should profile the GPU. */
-	bool TriggerGPUProfile = false;
-
-	/** Whether we are profiling GPU hitches. */
-	bool TriggerGPUHitchProfile = false;
-
 	/** Whether an intentional GPU crash has been scheduled. */
 	ERequestedGPUCrash TriggerGPUCrash = ERequestedGPUCrash::None;
 
@@ -852,8 +846,6 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GDrawUPVertexCheckCount                                GRHIGlobals.DrawUPVertexCheckCount
 #define GDrawUPIndexCheckCount                                 GRHIGlobals.DrawUPIndexCheckCount
 #define GVertexElementTypeSupport                              GRHIGlobals.VertexElementTypeSupport
-#define GTriggerGPUProfile                                     GRHIGlobals.TriggerGPUProfile
-#define GTriggerGPUHitchProfile                                GRHIGlobals.TriggerGPUHitchProfile
 #define GTriggerGPUCrash                                       GRHIGlobals.TriggerGPUCrash
 #define GGPUTraceFileName                                      GRHIGlobals.GPUTraceFileName
 #define GRHISupportsTextureStreaming                           GRHIGlobals.SupportsTextureStreaming

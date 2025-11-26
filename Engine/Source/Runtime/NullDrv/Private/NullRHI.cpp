@@ -9,9 +9,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GPUProfiler.h"
 
-#if RHI_NEW_GPU_PROFILER
 constexpr UE::RHI::GPUProfiler::FQueue NullRHIGPUProfilerQueue(UE::RHI::GPUProfiler::FQueue::EType::Graphics, 0, 0);
-#endif
 
 FNullDynamicRHI::FNullDynamicRHI()
 {
@@ -62,10 +60,8 @@ void FNullDynamicRHI::Init()
 
 	GIsRHIInitialized = true;
 
-#if RHI_NEW_GPU_PROFILER
 	// Register a single dummy graphics GPU queue. This is required so that we can still submit the frame boundary events in RHIEndFrame.
 	UE::RHI::GPUProfiler::InitializeQueues(MakeConstArrayView(&NullRHIGPUProfilerQueue, 1));
-#endif
 }
 
 
@@ -108,9 +104,8 @@ void* FNullDynamicRHI::GetStaticTextureBuffer(int32 SizeX, int32 SizeY, EPixelFo
 void FNullDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
 	// The RHI must publish the frame boundary events for engine stats to work correctly.
-
-#if RHI_NEW_GPU_PROFILER
 	UE::RHI::GPUProfiler::FEventStream EventStream(NullRHIGPUProfilerQueue);
+
 	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(FPlatformTime::Cycles64(), Args.FrameNumber
 	#if WITH_RHI_BREADCRUMBS
 		, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
@@ -121,7 +116,6 @@ void FNullDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	);
 
 	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
-#endif
 }
 
 /** Value between 0-100 that determines the percentage of the vertical scan that is allowed to pass while still allowing us to swap when VSYNC'ed.

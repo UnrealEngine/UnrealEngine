@@ -33,7 +33,6 @@ public class TraceAnalyzerTarget : TargetRules
 
 		bEnableTrace = false; // UE_TRACE_ENABLED
 		GlobalDefinitions.Add("CPUPROFILERTRACE_ENABLED=0");
-		GlobalDefinitions.Add("GPUPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("LOADTIMEPROFILERTRACE_ENABLED=0");
 		GlobalDefinitions.Add("STATSTRACE_ENABLED=0");
 		GlobalDefinitions.Add("COUNTERSTRACE_ENABLED=0");

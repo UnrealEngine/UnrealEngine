@@ -5152,10 +5152,6 @@ void FEngineLoop::Exit()
 
 	IStreamingManager::Shutdown();
 
-#if HAS_GPU_STATS && (RHI_NEW_GPU_PROFILER == 0)
-	FRealtimeGPUProfiler::SafeRelease();
-#endif
-
 	DestroyMoviePlayer();
 
 	// Move earlier?
@@ -5467,19 +5463,6 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 	TRACE_BEGIN_FRAME(TraceFrameType_Rendering);
 	GFrameNumberRenderThread++;
 
-#if !UE_BUILD_SHIPPING 
-
-		// If we are profiling, kick off a long GPU task to make the GPU always behind the CPU so that we
-		// won't get GPU idle time measured in profiling results
-	#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
-		if (GTriggerGPUProfile && !GTriggerGPUHitchProfile)
-		{
-			IssueScalableLongGPUTask(RHICmdList);
-		}
-	#endif
-
-#endif // !UE_BUILD_SHIPPING
-
 #if WITH_RHI_BREADCRUMBS
 #if CSV_PROFILER
 	if (FCsvProfiler::Get()->IsCapturing_Renderthread())
@@ -5666,21 +5649,6 @@ void FEngineLoop::Tick()
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FrameTime);
-
-		#if WITH_PROFILEGPU && !UE_BUILD_SHIPPING && (RHI_NEW_GPU_PROFILER == 0)
-			// Issue the measurement of the execution time of a basic LongGPUTask unit on the very first frame
-			// The results will be retrived on the first call of IssueScalableLongGPUTask
-			if (GFrameCounter == 0 && IsFeatureLevelSupported(GMaxRHIShaderPlatform, ERHIFeatureLevel::SM5) && FApp::CanEverRender())
-			{
-				FlushRenderingCommands();
-
-				ENQUEUE_RENDER_COMMAND(MeasureLongGPUTaskExecutionTimeCmd)(
-					[](FRHICommandListImmediate& RHICmdList)
-					{
-						MeasureLongGPUTaskExecutionTime(RHICmdList);
-					});
-			}
-		#endif
 
 #if WITH_ENGINE && CSV_PROFILER
 		UpdateCoreCsvStats_BeginFrame();

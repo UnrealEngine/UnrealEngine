@@ -22,7 +22,7 @@
 // (RHI breadcrumb allocators, platform RHI implemntation etc).
 //
 #ifndef WITH_RHI_BREADCRUMBS
-#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || (HAS_GPU_STATS && RHI_NEW_GPU_PROFILER))
+#define WITH_RHI_BREADCRUMBS (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT || WITH_PROFILEGPU || HAS_GPU_STATS)
 #endif
 
 // Enables all RDG/RHI breadcrumb scopes, and features such as Insights markers.
@@ -35,9 +35,9 @@
 #define RHI_BREADCRUMBS_EMIT_CPU (WITH_RHI_BREADCRUMBS_FULL && CPUPROFILERTRACE_ENABLED && 1)
 
 // Whether to store the filename and line number of each RHI breadcrumb and emit this data to Insights.
-#define RHI_BREADCRUMBS_EMIT_LOCATION (WITH_RHI_BREADCRUMBS_FULL && (CPUPROFILERTRACE_ENABLED || GPUPROFILERTRACE_ENABLED) && 1)
+#define RHI_BREADCRUMBS_EMIT_LOCATION (WITH_RHI_BREADCRUMBS_FULL && CPUPROFILERTRACE_ENABLED && 1)
 
-#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
+#if HAS_GPU_STATS
 namespace UE::RHI::GPUProfiler
 {
 	struct FGPUStat;
@@ -65,12 +65,12 @@ namespace UE::RHI::GPUProfiler
 	};
 
 	//
-	// Holds both a stats system ID, and a CSV profiler ID.
+	// Holds the pointer to the GPU profiler stat, when HAS_GPU_STATS is enabled.
 	// The computed stat value is emitted to both "stat gpu" and the CSV profiler.
 	//
 	struct FRHIBreadcrumbData_Stats
 	{
-#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS
+#if HAS_GPU_STATS
 
 		UE::RHI::GPUProfiler::FGPUStat* GPUStat;
 
@@ -91,58 +91,6 @@ namespace UE::RHI::GPUProfiler
 		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
 		{
 			return PointerHash(Stats.GPUStat);
-		}
-
-#elif HAS_GPU_STATS
-
-	#if STATS
-		TStatId StatId {};
-	#endif
-	#if CSV_PROFILER_STATS
-		FName CsvStat = NAME_None;
-	#endif
-
-		FRHIBreadcrumbData_Stats(TStatId InStatId, FName InCsvStat)
-		{
-	#if STATS
-			StatId = InStatId;
-	#endif
-	#if CSV_PROFILER_STATS
-			CsvStat = InCsvStat;
-	#endif
-		}
-
-		bool ShouldComputeStat() const
-		{
-	#if STATS
-			return StatId.IsValidStat();
-	#elif CSV_PROFILER_STATS
-			return CsvStat != NAME_None;
-	#else
-			return false;
-	#endif
-		}
-
-		bool operator == (FRHIBreadcrumbData_Stats const& RHS) const
-		{
-	#if STATS
-			return StatId == RHS.StatId;
-	#elif CSV_PROFILER_STATS
-			return CsvStat == RHS.CsvStat;
-	#else
-			return true;
-	#endif
-		}
-
-		friend uint32 GetTypeHash(FRHIBreadcrumbData_Stats const& Stats)
-		{
-	#if STATS
-			return GetTypeHash(Stats.StatId);
-	#elif CSV_PROFILER_STATS
-			return GetTypeHash(Stats.CsvStat);
-	#else
-			return 0;
-	#endif
 		}
 
 #else
@@ -1349,12 +1297,9 @@ namespace UE::RHI::GPUProfiler
 	#define RHI_BREADCRUMB_DESC_FORWARD_VALUES(StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueRef , GPUStat)
 	#define RHI_BREADCRUMB_DESC_COPY_VALUES(   StaticName, FormatString, GPUStat) RHI_BREADCRUMB_PRIVATE_DEFINE(StaticName, FormatString, TValueType, GPUStat)
 
-	#if RHI_NEW_GPU_PROFILER && HAS_GPU_STATS	
+	#if HAS_GPU_STATS	
 		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(&GPUStat_##StatName)
 		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(nullptr)
-	#elif HAS_GPU_STATS
-		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats(GET_STATID(Stat_GPU_##StatName), CSV_STAT_FNAME(StatName))
-		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats(TStatId(), NAME_None)
 	#else
 		#define RHI_GPU_STAT_ARGS(StatName) FRHIBreadcrumbData_Stats()
 		#define RHI_GPU_STAT_ARGS_NONE      FRHIBreadcrumbData_Stats()

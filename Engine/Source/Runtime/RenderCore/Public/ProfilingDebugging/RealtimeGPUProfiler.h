@@ -151,258 +151,56 @@
 #define SCOPED_RHI_CONDITIONAL_DRAW_EVENT_COLOR(RHICmdContext, Color, Name, Condition)               UE_DEPRECATED_MACRO(5.5, "SCOPED_RHI_CONDITIONAL_DRAW_EVENT_COLOR has been deprecated. Use standard RHI breadcrumb events instead." )
 #define SCOPED_RHI_CONDITIONAL_DRAW_EVENTF_COLOR(RHICmdContext, Color, Name, Condition, Format, ...) UE_DEPRECATED_MACRO(5.5, "SCOPED_RHI_CONDITIONAL_DRAW_EVENTF_COLOR has been deprecated. Use standard RHI breadcrumb events instead.")
 
-#if RHI_NEW_GPU_PROFILER
-
-	#if HAS_GPU_STATS
-
-		#define DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString) \
-			struct TRHIGPUStatNameProvider_##StatName            \
-			{                                                    \
-				static constexpr TCHAR const* GetDisplayName()   \
-				{                                                \
-					return NameString;                           \
-				}                                                \
-				static constexpr TCHAR const* GetStatName()      \
-				{                                                \
-					return TEXT(#StatName);                      \
-				}                                                \
-			}
-
-		// Extern GPU stats are needed where a stat is used in multiple CPPs. Use the DECLARE_GPU_STAT_NAMED_EXTERN in the header and DEFINE_GPU_STAT in the CPPs
-		#define DECLARE_GPU_STAT_NAMED(                StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); static UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-		#define DECLARE_GPU_STAT_NAMED_EXTERN(         StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); extern UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-		#define DECLARE_GPU_DRAWCALL_STAT_NAMED(       StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); static UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-		#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); extern UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-
-		#define DECLARE_GPU_STAT(                StatName) DECLARE_GPU_STAT_NAMED(                StatName, TEXT(#StatName))
-		#define DECLARE_GPU_STAT_EXTERN(         StatName) DECLARE_GPU_STAT_NAMED_EXTERN(         StatName, TEXT(#StatName))
-		#define DECLARE_GPU_DRAWCALL_STAT(       StatName) DECLARE_GPU_DRAWCALL_STAT_NAMED(       StatName, TEXT(#StatName))
-		#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(StatName) DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, TEXT(#StatName))
-
-		#define DEFINE_GPU_STAT(         StatName) UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-		#define DEFINE_GPU_DRAWCALL_STAT(StatName) UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
-
-	#else
-
-		#define DECLARE_GPU_STAT_NAMED(...)
-		#define DECLARE_GPU_STAT_NAMED_EXTERN(...)
-		#define DECLARE_GPU_DRAWCALL_STAT_NAMED(...)
-		#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(...)
-
-		#define DECLARE_GPU_STAT(...)
-		#define DECLARE_GPU_STAT_EXTERN(...)
-		#define DECLARE_GPU_DRAWCALL_STAT(...)
-		#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(...)
-
-		#define DEFINE_GPU_STAT(...)
-		#define DEFINE_GPU_DRAWCALL_STAT(...)
-
-	#endif
-
-	// Empty when using the new RHI GPU profiler. GPU stats are handled via RHI_BREADCRUMB_EVENT_STAT etc.
-	// @todo deprecate
-	#define SCOPED_GPU_STAT_VERBOSE(...)
-	#define SCOPED_GPU_STAT(...)
-	#define GPU_STATS_BEGINFRAME(...) 
-	#define GPU_STATS_ENDFRAME(...) 
-	#define GPU_STATS_SUSPENDFRAME(...)
-
-#else
-
-class FRealtimeGPUProfiler;
-class FRealtimeGPUProfilerEvent;
-class FRealtimeGPUProfilerFrame;
-
-DECLARE_STATS_GROUP(TEXT("GPU"), STATGROUP_GPU, STATCAT_Advanced);
-CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERCORE_API, GPU);
-
 #if HAS_GPU_STATS
 
-	// The DECLARE_GPU_STAT macros both declare and define a stat (for use in a single CPP)
-	#define DECLARE_GPU_STAT(StatName)                                   DECLARE_FLOAT_COUNTER_STAT(TEXT(#StatName)       , Stat_GPU_##StatName, STATGROUP_GPU  ); CSV_DEFINE_STAT(GPU,StatName);         static FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
-	#define DECLARE_GPU_STAT_NAMED(StatName, NameString)                 DECLARE_FLOAT_COUNTER_STAT(NameString            , Stat_GPU_##StatName, STATGROUP_GPU  ); CSV_DEFINE_STAT(GPU,StatName);         static FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
-	#define DECLARE_GPU_DRAWCALL_STAT(StatName)                          DECLARE_FLOAT_COUNTER_STAT(TEXT(#StatName)       , Stat_GPU_##StatName, STATGROUP_GPU  ); CSV_DEFINE_STAT(GPU,StatName);         static FRHIDrawStatsCategory DrawcallCountCategory_##StatName((TCHAR*)TEXT(#StatName));
-	#define DECLARE_GPU_DRAWCALL_STAT_NAMED(StatName, NameString)        DECLARE_FLOAT_COUNTER_STAT(NameString            , Stat_GPU_##StatName, STATGROUP_GPU  ); CSV_DEFINE_STAT(GPU,StatName);         static FRHIDrawStatsCategory DrawcallCountCategory_##StatName((TCHAR*)TEXT(#StatName));
-	#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(StatName)                   DECLARE_FLOAT_COUNTER_STAT_EXTERN(TEXT(#StatName), Stat_GPU_##StatName, STATGROUP_GPU, ); CSV_DECLARE_STAT_EXTERN(GPU,StatName); extern FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
-	#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, NameString) DECLARE_FLOAT_COUNTER_STAT_EXTERN(NameString     , Stat_GPU_##StatName, STATGROUP_GPU, ); CSV_DECLARE_STAT_EXTERN(GPU,StatName); extern FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
+	#define DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString) \
+		struct TRHIGPUStatNameProvider_##StatName            \
+		{                                                    \
+			static constexpr TCHAR const* GetDisplayName()   \
+			{                                                \
+				return NameString;                           \
+			}                                                \
+			static constexpr TCHAR const* GetStatName()      \
+			{                                                \
+				return TEXT(#StatName);                      \
+			}                                                \
+		}
 
 	// Extern GPU stats are needed where a stat is used in multiple CPPs. Use the DECLARE_GPU_STAT_NAMED_EXTERN in the header and DEFINE_GPU_STAT in the CPPs
-	#define DECLARE_GPU_STAT_NAMED_EXTERN(StatName, NameString) DECLARE_FLOAT_COUNTER_STAT_EXTERN(NameString, Stat_GPU_##StatName, STATGROUP_GPU, ); CSV_DECLARE_STAT_EXTERN(GPU,StatName); extern FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
-	#define DEFINE_GPU_STAT(StatName)                           DEFINE_STAT(Stat_GPU_##StatName);                                                    CSV_DEFINE_STAT(GPU,StatName);                FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
-	#define DEFINE_GPU_DRAWCALL_STAT(StatName)                  DEFINE_STAT(Stat_GPU_##StatName);                                                    CSV_DEFINE_STAT(GPU,StatName);                FRHIDrawStatsCategory DrawcallCountCategory_##StatName((TCHAR*)TEXT(#StatName));
+	#define DECLARE_GPU_STAT_NAMED(                StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); static UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
+	#define DECLARE_GPU_STAT_NAMED_EXTERN(         StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); extern UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
+	#define DECLARE_GPU_DRAWCALL_STAT_NAMED(       StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); static UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
+	#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, NameString) DECLARE_GPU_STAT_NAME_TYPE(StatName, NameString); extern UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
 
-	#define SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, Description)			\
-		FScopedGPUStatEvent UE_JOIN(GPUStatEvent_##StatName,__LINE__)(			\
-			  RHICmdList														\
-			, CSV_STAT_FNAME(StatName)											\
-			, GET_STATID(Stat_GPU_##StatName)									\
-			, Description														\
-		);																		\
-		FScopedDrawStatCategory UE_JOIN(DrawCallScope_##StatName, __LINE__)(	\
-			RHICmdList, DrawcallCountCategory_##StatName						\
-		);
+	#define DECLARE_GPU_STAT(                StatName) DECLARE_GPU_STAT_NAMED(                StatName, TEXT(#StatName))
+	#define DECLARE_GPU_STAT_EXTERN(         StatName) DECLARE_GPU_STAT_NAMED_EXTERN(         StatName, TEXT(#StatName))
+	#define DECLARE_GPU_DRAWCALL_STAT(       StatName) DECLARE_GPU_DRAWCALL_STAT_NAMED(       StatName, TEXT(#StatName))
+	#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(StatName) DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, TEXT(#StatName))
 
-	#define SCOPED_GPU_STAT(RHICmdList, StatName) SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, nullptr)
-
-	#define GPU_STATS_BEGINFRAME(RHICmdList) FRealtimeGPUProfiler::Get()->BeginFrame(RHICmdList);
-	#define GPU_STATS_ENDFRAME(RHICmdList)   FRealtimeGPUProfiler::Get()->EndFrame(RHICmdList);
-	#define GPU_STATS_SUSPENDFRAME()         FRealtimeGPUProfiler::Get()->SuspendFrame();
+	#define DEFINE_GPU_STAT(         StatName) UE::RHI::GPUProfiler::TGPUStat                    <TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
+	#define DEFINE_GPU_DRAWCALL_STAT(StatName) UE::RHI::GPUProfiler::TGPUStatWithDrawcallCategory<TRHIGPUStatNameProvider_##StatName> GPUStat_##StatName
 
 #else
 
-	#define DECLARE_GPU_STAT(StatName)
-	#define DECLARE_GPU_STAT_NAMED(StatName, NameString)
-	#define DECLARE_GPU_DRAWCALL_STAT(StatName)
-	#define DECLARE_GPU_DRAWCALL_STAT_NAMED(StatName, NameString)
-	#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(StatName)
-	#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(StatName, NameString)
+	#define DECLARE_GPU_STAT_NAMED(...)
+	#define DECLARE_GPU_STAT_NAMED_EXTERN(...)
+	#define DECLARE_GPU_DRAWCALL_STAT_NAMED(...)
+	#define DECLARE_GPU_DRAWCALL_STAT_NAMED_EXTERN(...)
 
-	#define DECLARE_GPU_STAT_NAMED_EXTERN(StatName, NameString)
-	#define DEFINE_GPU_STAT(StatName)
-	#define DEFINE_GPU_DRAWCALL_STAT(StatName)
+	#define DECLARE_GPU_STAT(...)
+	#define DECLARE_GPU_STAT_EXTERN(...)
+	#define DECLARE_GPU_DRAWCALL_STAT(...)
+	#define DECLARE_GPU_DRAWCALL_STAT_EXTERN(...)
 
-	#define SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, Description)
-	#define SCOPED_GPU_STAT(RHICmdList, StatName) 
-
-	#define GPU_STATS_BEGINFRAME(RHICmdList) 
-	#define GPU_STATS_ENDFRAME(RHICmdList) 
-	#define GPU_STATS_SUSPENDFRAME()
+	#define DEFINE_GPU_STAT(...)
+	#define DEFINE_GPU_DRAWCALL_STAT(...)
 
 #endif
 
-RENDERCORE_API bool AreGPUStatsEnabled();
-
-#if HAS_GPU_STATS
-
-class FRealtimeGPUProfilerQuery
-{
-public:
-	FRealtimeGPUProfilerQuery() = default;
-	FRealtimeGPUProfilerQuery(FRHIGPUMask InGPUMask, FRHIRenderQuery* InQuery, FRealtimeGPUProfilerEvent* Parent)
-		: GPUMask(InGPUMask)
-		, Query(InQuery)
-		, Parent(Parent)
-	{}
-
-	RENDERCORE_API void Submit(FRHICommandList& RHICmdList, bool bBegin) const;
-
-	// RDG might create profiler events that are never submitted due to pass culling etc.
-	// This is called when FRDGScope_GPU instances are destructed, and will mark this query as discarded if it was never submitted.
-	RENDERCORE_API void Discard(bool bBegin);
-
-	operator bool() const { return Query != nullptr; }
-
-private:
-	FRHIGPUMask GPUMask;
-	FRHIRenderQuery* Query{};
-	FRealtimeGPUProfilerEvent* Parent{};
-};
-
-#if GPUPROFILERTRACE_ENABLED
-struct FRealtimeGPUProfilerHistoryItem
-{
-	FRealtimeGPUProfilerHistoryItem();
-
-	static const uint64 HistoryCount = 64;
-
-	// Constructor memsets everything to zero, assuming structure is Plain Old Data.  If any dynamic structures are
-	// added, you'll need a more generalized constructor that zeroes out all the uninitialized data.
-	bool UpdatedThisFrame;
-	FRHIGPUMask LastGPUMask;
-	uint64 NextWriteIndex;
-	uint64 AccumulatedTime;				// Accumulated time could be computed, but may also be useful to inspect in the debugger
-	TStaticArray<uint64, HistoryCount> Times;
-};
-
-struct FRealtimeGPUProfilerHistoryByDescription
-{
-	TMap<FString, FRealtimeGPUProfilerHistoryItem> History;
-	mutable FRWLock Mutex;
-};
-
-struct FRealtimeGPUProfilerDescriptionResult
-{
-	// Times are in microseconds
-	FString Description;
-	FRHIGPUMask GPUMask;
-	uint64 AverageTime;
-	uint64 MinTime;
-	uint64 MaxTime;
-};
-#endif  // GPUPROFILERTRACE_ENABLED
-
-/**
-* FRealtimeGPUProfiler class. This manages recording and reporting all for GPU stats
-*/
-class FRealtimeGPUProfiler
-{
-	static FRealtimeGPUProfiler* Instance;
-public:
-	// Singleton interface
-	static RENDERCORE_API FRealtimeGPUProfiler* Get();
-
-	/** *Safe release of the singleton */
-	static RENDERCORE_API void SafeRelease();
-
-	/** Per-frame update */
-	RENDERCORE_API void BeginFrame(FRHICommandListImmediate& RHICmdList);
-	RENDERCORE_API void EndFrame(FRHICommandListImmediate& RHICmdList);
-	RENDERCORE_API void SuspendFrame();
-
-	/** Push/pop events */
-	RENDERCORE_API FRealtimeGPUProfilerQuery PushEvent(FRHIGPUMask GPUMask, const FName& Name, const TStatId& Stat, const TCHAR* Description);
-	RENDERCORE_API FRealtimeGPUProfilerQuery PopEvent();
-
-	/** Push/pop stats which do additional draw call tracking on top of events. */
-	RENDERCORE_API void PushStat(FRHICommandListImmediate& RHICmdList, const FName& Name, const TStatId& Stat, const TCHAR* Description);
-	RENDERCORE_API void PopStat(FRHICommandListImmediate& RHICmdList);
-
-#if GPUPROFILERTRACE_ENABLED
-	RENDERCORE_API void FetchPerfByDescription(TArray<FRealtimeGPUProfilerDescriptionResult> & OutResults) const;
-#endif
-
-private:
-	FRealtimeGPUProfiler();
-
-	/** Deinitialize of the object*/
-	void Cleanup();
-
-	UE::Tasks::FTask CleanUpTask;
-
-	TUniquePtr<FRealtimeGPUProfilerFrame> ActiveFrame;
-	TQueue<TUniquePtr<FRealtimeGPUProfilerFrame>> PendingFrames;
-
-	FRenderQueryPoolRHIRef RenderQueryPool;
-	bool bLocked = false;
-
-#if GPUPROFILERTRACE_ENABLED
-	FRealtimeGPUProfilerHistoryByDescription HistoryByDescription;
-#endif
-};
-
-/**
-* Class that logs GPU Stat events for the realtime GPU profiler
-*/
-class FScopedGPUStatEvent
-{
-	/** Cmdlist to push onto. */
-	FRHICommandListBase* RHICmdList = nullptr;
-
-public:
-	RENDERCORE_API FScopedGPUStatEvent(FRHICommandListBase& InRHICmdList, const FName& Name, const TStatId& StatId, const TCHAR* Description);
-	RENDERCORE_API ~FScopedGPUStatEvent();
-};
-
-class FScopedDrawStatCategory
-{
-	FRHICommandListBase* const RHICmdList = nullptr;
-	TOptional<FRHIDrawStatsCategory const*> Previous {};
-
-public:
-	RENDERCORE_API FScopedDrawStatCategory(FRHICommandListBase& RHICmdList, FRHIDrawStatsCategory const& Category);
-	RENDERCORE_API ~FScopedDrawStatCategory();
-};
-
-#endif // HAS_GPU_STATS
-
-#endif // (RHI_NEW_GPU_PROFILER == 0)
+// Empty when using the new RHI GPU profiler. GPU stats are handled via RHI_BREADCRUMB_EVENT_STAT etc.
+// @todo deprecate
+#define SCOPED_GPU_STAT_VERBOSE(...)
+#define SCOPED_GPU_STAT(...)
+#define GPU_STATS_BEGINFRAME(...) 
+#define GPU_STATS_ENDFRAME(...) 
+#define GPU_STATS_SUSPENDFRAME(...)

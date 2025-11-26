@@ -758,13 +758,6 @@ public:
 		RHIContext->RHIEndRenderQuery(RenderQuery);
 	}
 
-#if (RHI_NEW_GPU_PROFILER == 0)
-	virtual void RHICalibrateTimers(FRHITimestampCalibrationQuery* CalibrationQuery) override final
-	{
-		RHIContext->RHICalibrateTimers(CalibrationQuery);
-	}
-#endif
-
 	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
 	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) override final
 	{
