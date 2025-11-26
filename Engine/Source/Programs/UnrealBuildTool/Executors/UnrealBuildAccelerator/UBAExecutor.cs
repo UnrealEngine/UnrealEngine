@@ -166,11 +166,11 @@ namespace UnrealBuildTool
 
 			_targetDescriptors = targetDescriptors;
 			_cancellationSource = new();
-			_initTask = new(() => { Init(targetDescriptors, logger); }, TaskCreationOptions.LongRunning);
+			_initTask = new(() => { Init(targetDescriptors, logger, true); }, TaskCreationOptions.LongRunning);
 			_initTask.Start();
 		}
 
-		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
+		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger, bool cleanupOnShutdown)
 		{
 			XmlConfig.ApplyTo(this);
 			CommandLine.ParseArguments(Environment.GetCommandLineArgs(), this, logger);
@@ -281,7 +281,7 @@ namespace UnrealBuildTool
 				config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
 			}
 
-			if (!UBAConfig.bCleanupOnDispose)
+			if (!cleanupOnShutdown)
 			{
 				config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
 			}
