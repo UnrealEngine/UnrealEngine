@@ -133,6 +133,17 @@ public:
 	// Get the functions to the accessor factory
 	static PCG_API FPCGAttributeAccessorMethods GetPolygon2DAccessorMethods();
 
+	/**
+	 * Utility function to be able to modify a vertex in place. Will assert if out of bounds.
+	 * @param Vertex       Vertex value to update
+	 * @param HoleIndex    Hole Index, -1 if targeting Outer
+	 * @param VertexIndex Index of the vertex to update in the Hole/Outer polygon.
+	 */
+	void UpdateVertexInPlace(const FVector2d& Vertex, int32 HoleIndex, int32 VertexIndex)
+	{
+		Polygon.UpdateVertexInPlace(Vertex, HoleIndex, VertexIndex);
+	}
+
 public:
 	const UE::Geometry::FGeneralPolygon2d& GetPolygon() const { return Polygon; }
 	const TMap<int, TPair<int, int>>& GetSegmentIndexToSegmentAndHoleIndices() const { return SegmentIndexToSegmentAndHoleIndices; }

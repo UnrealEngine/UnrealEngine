@@ -7,8 +7,8 @@
 
 /**
 * Templated accessor for polygon vertices accessor.
-* NOTE FOR 5.7.1: This accessor is NOT thread-safe on Set, and is replaced by a thread-safe copy in the PCGPolygon2DData.inl
-* since we can't modify this file in a minor version.
+* There is an assumption that no vertex will be set by 2 different threads at the same time and that the polygon itself should not be modified (by adding/removing vertices)
+* while the accessor is getting/setting values.
 * You must not use this accessor directly.
 */
 template<typename T, EPCGPolygon2DProperties Target>
@@ -124,7 +124,6 @@ public:
 
 		UPCGPolygon2DData* Data = static_cast<UPCGPolygon2DData*>(ContainerKeys);
 		const FTransform& Transform = Data->GetTransform();
-		const UE::Geometry::FGeneralPolygon2d& Polygon = Data->GetPolygon();
 		const TMap<int, TPair<int, int>>& SegmentIndexToSegmentAndHoleIndices = Data->GetSegmentIndexToSegmentAndHoleIndices();
 
 		const int32 NumPoints = SegmentIndexToSegmentAndHoleIndices.Num();
@@ -146,16 +145,6 @@ public:
 				InverseTransform = Transform.Inverse();
 			}
 
-			// Need to recreate a new polygon from scratch here.
-			UE::Geometry::FGeneralPolygon2d NewPolygon;
-			TArray<TArray<FVector2d>> Vertices;
-			Vertices.Reserve(1 + Polygon.GetHoles().Num());
-			Vertices.Add(Polygon.GetOuter().GetVertices());
-			for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
-			{
-				Vertices.Add(Hole.GetVertices());
-			}
-
 			for (int i = 0; i < InValues.Num(); ++i)
 			{
 				const int32 CurrIndex = (Index + i) % NumPoints;
@@ -165,12 +154,12 @@ public:
 				{
 					static_assert(std::is_same_v<Type, FVector3d>);
 					FVector LocalPosition = InverseTransform.TransformPosition(InValues[i]);
-					Vertices[HoleIndex + 1][SegmentIndex] = FVector2d(LocalPosition.X, LocalPosition.Y);
+					Data->UpdateVertexInPlace(FVector2d(LocalPosition.X, LocalPosition.Y), HoleIndex, SegmentIndex);
 				}
 				else if constexpr (Target == EPCGPolygon2DProperties::LocalPosition)
 				{
 					static_assert(std::is_same_v<Type, FVector2d>);
-					Vertices[HoleIndex + 1][SegmentIndex] = InValues[i];
+					Data->UpdateVertexInPlace(InValues[i], HoleIndex, SegmentIndex);
 				}
 				else
 				{
@@ -178,14 +167,6 @@ public:
 					static_assert(!std::is_same_v<Type, Type>);
 				}
 			}
-
-			NewPolygon.SetOuter(UE::Geometry::FPolygon2d(MoveTemp(Vertices[0])));
-			for (int i = 1; i < Vertices.Num(); ++i)
-			{
-				NewPolygon.AddHole(UE::Geometry::FPolygon2d(MoveTemp(Vertices[i])));
-			}
-
-			Data->SetPolygon(NewPolygon);
 
 			return true;
 		}
