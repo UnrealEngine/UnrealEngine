@@ -712,5 +712,10 @@ FORTNITE_MAIN_VERSION(MediaColorSettingsUnification, 232)
 // Changed behavior of the String Operation metadata node in PCG for Substring and Matches
 FORTNITE_MAIN_VERSION(PCGMetadataOpStringTypeChange, 233)
 
+// Compress LiveLink SubSection data
+FORTNITE_MAIN_VERSION(LiveLinkCompressSubSectionData, 234)
+
+
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -3,15 +3,25 @@
 #include "MovieScene/MovieSceneLiveLinkStructProperties.h"
 
 #include "Channels/MovieSceneBoolChannel.h"
-#include "MovieScene/MovieSceneLiveLinkEnumHandler.h"
 #include "Channels/MovieSceneByteChannel.h"
-#include "MovieScene/MovieSceneLiveLinkPropertyHandler.h"
 #include "Channels/MovieSceneIntegerChannel.h"
-#include "MovieScene/MovieSceneLiveLinkTransformHandler.h"
 #include "Channels/MovieSceneStringChannel.h"
+#include "HAL/IConsoleManager.h"
+#include "MovieScene/MovieSceneLiveLinkEnumHandler.h"
+#include "MovieScene/MovieSceneLiveLinkPropertyHandler.h"
+#include "MovieScene/MovieSceneLiveLinkTransformHandler.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/EnumProperty.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneLiveLinkStructProperties)
+
+static TAutoConsoleVariable<bool> CVarLiveLinkCompressSubSectionData(
+	TEXT("LiveLink.CompressSubSectionData"), 1,
+	TEXT("When enabled, compresses the LiveLink subsection data before serializing it to disk."),
+	ECVF_Default);
 
 FLiveLinkPropertyData::FLiveLinkPropertyData() = default;
 FLiveLinkPropertyData::~FLiveLinkPropertyData() = default;
@@ -62,7 +72,7 @@ namespace LiveLinkPropertiesUtils
 				}
 			}
 		}
-		
+
 		return TSharedPtr<IMovieSceneLiveLinkPropertyHandler>();
 	}
 
@@ -87,3 +97,61 @@ namespace LiveLinkPropertiesUtils
 
 }
 
+bool FLiveLinkSubSectionData::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsPersistent() && !Ar.IsObjectReferenceCollector())
+	{
+		TArray<uint8> DataBuffer;
+		int32 UncompressedBufferSize = 0;
+		const UScriptStruct* Struct = FLiveLinkSubSectionData::StaticStruct();
+
+		if (Ar.IsLoading())
+		{
+			if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::LiveLinkCompressSubSectionData)
+			{
+				// Fallback to tagged property serialization.
+				return false;
+			}
+
+			// Read uncompressed buffer size
+			Ar << UncompressedBufferSize;
+			DataBuffer.SetNumUninitialized(UncompressedBufferSize);
+
+			if (UncompressedBufferSize > 0)
+			{
+				Ar.SerializeCompressedNew(DataBuffer.GetData(), DataBuffer.Num(), NAME_Oodle, NAME_Oodle, COMPRESS_BiasMemory);
+			}
+
+			FMemoryReader Reader(DataBuffer);
+			FObjectAndNameAsStringProxyArchive StructAr(Reader, false);
+
+			Struct->SerializeTaggedProperties(StructAr, (uint8*)this, Struct, nullptr);
+			return true;
+		}
+		else if (CVarLiveLinkCompressSubSectionData.GetValueOnAnyThread())
+		{
+			FMemoryWriter MemoryWriter(DataBuffer);
+
+			FObjectAndNameAsStringProxyArchive StructAr(MemoryWriter, false);
+
+			Struct->SerializeTaggedProperties(StructAr, (uint8*)this, Struct, nullptr);
+
+			// Store uncompressed buffer size
+			UncompressedBufferSize = DataBuffer.Num();
+
+			Ar << UncompressedBufferSize;
+
+			if (UncompressedBufferSize > 0)
+			{
+				Ar.SerializeCompressedNew(DataBuffer.GetData(), DataBuffer.Num(), NAME_Oodle, NAME_Oodle, COMPRESS_BiasMemory);
+			}
+
+			return true;
+		}
+	}
+
+	// Use tagged property serialization
+	return false;
+}

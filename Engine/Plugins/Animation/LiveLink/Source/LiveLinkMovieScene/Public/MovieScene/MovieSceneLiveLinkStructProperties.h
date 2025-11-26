@@ -59,4 +59,17 @@ struct FLiveLinkSubSectionData
 public:
 	UPROPERTY()
 	TArray<FLiveLinkPropertyData> Properties;
+
+	/** Custom serializer that compresses property data before serializing it when doing persistent serialization. */
+	bool Serialize(FArchive& Archive);
+};
+
+
+template<>
+struct TStructOpsTypeTraits<FLiveLinkSubSectionData> : public TStructOpsTypeTraitsBase2<FLiveLinkSubSectionData>
+{
+	enum
+	{
+		WithSerializer = true
+	};
 };
