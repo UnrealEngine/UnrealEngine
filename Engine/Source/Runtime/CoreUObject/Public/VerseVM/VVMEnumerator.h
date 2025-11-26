@@ -6,13 +6,13 @@
 
 #include "Containers/StringFwd.h"
 #include "VVMCell.h"
+#include "VVMEnumeration.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VVMWriteBarrier.h"
 
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VEnumeration;
 struct VUniqueString;
 
 struct VEnumerator : VHeapValue

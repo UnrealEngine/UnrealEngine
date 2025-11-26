@@ -8,38 +8,31 @@
 
 namespace Verse
 {
+
 template <typename T>
-inline void TWriteBarrier<T>::ResetTransactionally(FAllocationContext Context)
+inline void TWriteBarrier<T>::ResetTransactionally()
+	requires bCanSetTransactionally
 {
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
+	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+
 	Reset();
 }
 
 template <typename T>
-inline void TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, TValue NewValue)
+inline void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue NewValue)
+	requires bCanSetTransactionally
 {
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
+	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+
 	Set(Context, NewValue);
 }
 
 template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetTransactionally(FAllocationContext Context, T& NewValue) -> std::enable_if_t<!bIsVValue, TResult>
+inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
+	requires bIsVValue
 {
-	SetTransactionally(Context, &NewValue);
-}
+	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 
-template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue) -> std::enable_if_t<bIsVValue, TResult>
-{
-	FTransaction* Transaction = Context.CurrentTransaction();
-	checkSlow(Transaction);
-	Transaction->LogBeforeWrite(Context, *this);
 	SetNonCellNorPlaceholder(NewValue);
 }
 
@@ -54,8 +47,8 @@ inline void TWriteBarrier<T>::SetTrailed(FAllocationContext Context, TValue NewV
 }
 
 template <typename T>
-template <typename TResult>
-auto TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue) -> std::enable_if_t<bIsVValue, TResult>
+inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)
+	requires bIsVValue
 {
 	if (FTrail* Trail = Context.CurrentTrail())
 	{
@@ -63,6 +56,7 @@ auto TWriteBarrier<T>::SetNonCellNorPlaceholderTrailed(FAllocationContext Contex
 	}
 	SetNonCellNorPlaceholder(NewValue);
 }
+
 } // namespace Verse
 
 #endif

@@ -48,8 +48,8 @@ struct TIntrusiveTree
 			V_DIE_UNLESS(Next->Prev.Get() == This());
 			Next->Prev.template Set<bTransactional>(Context, Prev.Get());
 		}
-		Prev.template Reset<bTransactional>(Context);
-		Next.template Reset<bTransactional>(Context);
+		Prev.template Reset<bTransactional>();
+		Next.template Reset<bTransactional>();
 	}
 
 	void Detach(FAllocationContext Context)

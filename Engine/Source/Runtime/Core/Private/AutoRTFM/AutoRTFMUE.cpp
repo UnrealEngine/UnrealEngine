@@ -13,6 +13,7 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -391,23 +392,27 @@ static void AutoRTFMFree(void* Pointer)
 
 CORE_API void AutoRTFM::InitializeForUE()
 {
-	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI;
-	ExternAPI.Allocate = AutoRTFMAllocate;
-	ExternAPI.Reallocate = AutoRTFMReallocate;
-	ExternAPI.AllocateZeroed = AutoRTFMAllocateZeroed;
-	ExternAPI.Free = AutoRTFMFree;
-	ExternAPI.EnsureFailure = AutoRTFMEnsureFailure;
-	ExternAPI.Log = AutoRTFMLog;
-	ExternAPI.LogWithCallstack = AutoRTFMLogWithCallstack;
-	ExternAPI.IsLogActive = IsSeverityActive;
-
-	ExternAPI.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged;
-	ExternAPI.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged;
-	ExternAPI.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged;
-	ExternAPI.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged;
-	ExternAPI.OnMemoryValidationWriteIdentifierChanged = OnAutoRTFMMemoryValidationWriteIdentifierChanged;
-	ExternAPI.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged;
-
+	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI
+	{
+		.Allocate = AutoRTFMAllocate,
+		.Reallocate = AutoRTFMReallocate,
+		.AllocateZeroed = AutoRTFMAllocateZeroed,
+		.Free = AutoRTFMFree,
+		.Log = AutoRTFMLog,
+		.LogWithCallstack = AutoRTFMLogWithCallstack,
+		.EnsureFailure = AutoRTFMEnsureFailure,
+		.IsLogActive = IsSeverityActive,
+		.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged,
+		.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged,
+		.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged,
+		.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged,
+		.OnMemoryValidationWriteIdentifierChanged = OnAutoRTFMMemoryValidationWriteIdentifierChanged,
+		.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged,
+#if WITH_VERSE_VM
+		.RollbackWrite = Verse::RollbackAutoRTFMWrite,
+#endif
+	};
+	
 	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
 
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged

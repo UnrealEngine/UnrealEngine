@@ -33,11 +33,7 @@ struct FRefAwaiterHeader
 
 struct FRefAwaiter : FRefAwaiterHeader
 {
-	FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
-		: Task{Context, Task}
-		, AwaitPC{&AwaitPC}
-	{
-	}
+	inline FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC);
 
 	TWriteBarrier<VTask> Task;
 	const FOp* AwaitPC;

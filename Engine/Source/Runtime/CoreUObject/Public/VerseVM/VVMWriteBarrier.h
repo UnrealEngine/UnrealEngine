@@ -4,12 +4,14 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "VVMAux.h"
 #include "VVMContext.h"
 #include "VVMContextImpl.h"
 #include "VVMValue.h"
+#include <type_traits>
 
 namespace Verse
 {
@@ -26,10 +28,12 @@ namespace Verse
 template <typename T>
 struct TWriteBarrier
 {
+	static constexpr bool bCanSetTransactionally = std::is_base_of_v<VValue, T> || std::is_base_of_v<TAux<void>, T> || std::is_base_of_v<VCell, T>;
 	static constexpr bool bIsVValue = std::is_same_v<T, VValue> || std::is_same_v<T, VInt>;
 	static constexpr bool bIsAux = IsTAux<T>;
-	using TValue = typename std::conditional_t<bIsVValue || bIsAux, T, T*>;
-	using TConstValue = typename std::conditional_t<bIsVValue || bIsAux, T, const T*>;
+	static constexpr bool bValueIsTPtr = !bIsVValue && !bIsAux; // TValue is T*, not T
+	using TValue = typename std::conditional_t<bValueIsTPtr, T*, T>;
+	using TConstValue = typename std::conditional_t<bValueIsTPtr, const T*, T>;
 	using TEncodedValue = typename std::conditional<bIsVValue, uint64, T*>::type;
 
 	TWriteBarrier() = default;
@@ -37,28 +41,12 @@ struct TWriteBarrier
 	/// Making use of this constructor is potentially expensive because it could involve a TLS lookup.
 	TWriteBarrier(const TWriteBarrier& Other)
 	{
-		RunBarrier(FAccessContextPromise(), Other.Value);
-		Value = Other.Value;
+		Set(FAccessContextPromise(), Other.Value);
 	}
 
 	TWriteBarrier& operator=(const TWriteBarrier& Other)
 	{
-		RunBarrier(FAccessContextPromise(), Other.Value);
-		Value = Other.Value;
-		return *this;
-	}
-
-	/// Making use of this constructor is potentially expensive because it could involve a TLS lookup.
-	TWriteBarrier(TWriteBarrier&& Other)
-	{
-		RunBarrier(FAccessContextPromise(), Other.Value);
-		Move(Value, Other.Value);
-	}
-
-	TWriteBarrier& operator=(TWriteBarrier&& Other)
-	{
-		RunBarrier(FAccessContextPromise(), Other.Value);
-		Move(Value, Other.Value);
+		Set(FAccessContextPromise(), Other.Value);
 		return *this;
 	}
 
@@ -86,86 +74,89 @@ struct TWriteBarrier
 		Set(Context, Value);
 	}
 
-	template <
-		typename U = T,
-		std::enable_if_t<!bIsVValue && std::is_convertible_v<U*, T*>>* = nullptr>
-	TWriteBarrier(FAccessContext Context, std::enable_if_t<!bIsVValue, U>& Value)
+	TWriteBarrier(FAccessContext Context, T& Value)
+		requires bValueIsTPtr
 	{
 		Set(Context, &Value);
 	}
 
+	AUTORTFM_OPEN void ResetTransactionally()
+		requires bCanSetTransactionally;
+
+	template <bool bTransactional = false>
 	void Reset()
 	{
-		if constexpr (bIsVValue || bIsAux)
+		static_assert(!bTransactional || bCanSetTransactionally);
+		if (bTransactional || AutoRTFM::IsClosed())
+		{
+			V_DIE_UNLESS(bCanSetTransactionally);
+			if constexpr (bCanSetTransactionally)
+			{
+				ResetTransactionally();
+			}
+		}
+		else
 		{
 			Value = {};
 		}
-		else
-		{
-			Value = nullptr;
-		}
 	}
 
-	void ResetTransactionally(FAllocationContext);
+	AUTORTFM_OPEN void SetTransactionally(FAccessContext Context, TValue NewValue)
+		requires bCanSetTransactionally;
 
-	template <bool bTransactional, typename TContext>
-	void Reset(TContext&& Context)
-	{
-		if constexpr (bTransactional)
-		{
-			ResetTransactionally(::Forward<TContext>(Context));
-		}
-		else
-		{
-			Reset();
-		}
-	}
-
+	template <bool bTransactional = false>
 	void Set(FAccessContext Context, TValue NewValue)
 	{
-		RunBarrier(Context, NewValue);
-		Value = NewValue;
+		static_assert(!bTransactional || bCanSetTransactionally);
+		if (bTransactional || AutoRTFM::IsClosed())
+		{
+			V_DIE_UNLESS(bCanSetTransactionally);
+			if constexpr (bCanSetTransactionally)
+			{
+				SetTransactionally(Context, NewValue);
+			}
+		}
+		else
+		{
+			RunBarrier(Context, NewValue);
+			Value = NewValue;
+		}
 	}
 
-	template <typename TResult = void>
-	std::enable_if_t<!bIsVValue, TResult> Set(FAccessContext Context, T& NewValue)
+	void SetTransactionally(FAccessContext Context, T& NewValue)
+		requires bValueIsTPtr
+	{
+		SetTransactionally(Context, &NewValue);
+	}
+
+	void Set(FAccessContext Context, T& NewValue)
+		requires bValueIsTPtr
 	{
 		Set(Context, &NewValue);
 	}
 
-	void SetTransactionally(FAllocationContext, TValue);
-
-	template <typename TResult = void>
-	std::enable_if_t<!bIsVValue, TResult> SetTransactionally(FAllocationContext, T&);
-
-	template <bool bTransactional, typename TContext, typename TArg>
-	void Set(TContext&& Context, TArg&& Arg)
-	{
-		if constexpr (bTransactional)
-		{
-			SetTransactionally(::Forward<TContext>(Context), ::Forward<TArg>(Arg));
-		}
-		else
-		{
-			Set(::Forward<TContext>(Context), ::Forward<TArg>(Arg));
-		}
-	}
-
 	void SetTrailed(FAllocationContext, TValue);
 
-	template <typename TResult = void>
-	constexpr std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholder(VValue NewValue)
+	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
+		requires bIsVValue
 	{
 		checkSlow(!NewValue.IsCell());
 		checkSlow(!NewValue.IsPlaceholder());
-		Value = NewValue;
+		if (AutoRTFM::IsClosed())
+		{
+			SetNonCellNorPlaceholderTransactionally(NewValue);
+		}
+		else
+		{
+			Value = NewValue;
+		}
 	}
 
-	template <typename TResult = void>
-	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholderTransactionally(FAllocationContext, VValue);
+	AUTORTFM_OPEN void SetNonCellNorPlaceholderTransactionally(VValue)
+		requires bIsVValue;
 
-	template <typename TResult = void>
-	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholderTrailed(FAllocationContext, VValue);
+	void SetNonCellNorPlaceholderTrailed(FAllocationContext, VValue)
+		requires bIsVValue;
 
 	TValue Get() const { return Value; }
 	template <typename TResult = TValue>
@@ -174,11 +165,18 @@ struct TWriteBarrier
 	// nb: operators "*" and "->" disabled for TWriteBarrier<VValue>;
 	//     use Get() + VValue member functions to check/access boxed values
 
-	template <typename TResult = TValue>
-	std::enable_if_t<!bIsVValue && !bIsAux, TResult> operator->() const { return Value; }
+	T* operator->() const
+		requires bValueIsTPtr
+	{
+		return Value;
+	}
 
 	template <typename TResult = T>
-	std::enable_if_t<!bIsVValue && !bIsAux, TResult&> operator*() const { return *Value; }
+	T& operator*() const
+		requires bValueIsTPtr
+	{
+		return *Value;
+	}
 
 	explicit operator bool() const { return !!Value; }
 
@@ -250,6 +248,54 @@ private:
 
 template <typename TArg>
 TWriteBarrier(FAccessContext, TArg&& Arg) -> TWriteBarrier<std::decay_t<TArg>>;
+
+namespace Detail
+{
+
+template <typename T>
+struct TAutoRTFMWriteFlagsFor;
+
+template <typename T>
+	requires std::is_base_of_v<VValue, T>
+struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+{
+	static_assert(sizeof(T) == sizeof(VValue));
+	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback;
+};
+
+template <typename T>
+	requires std::is_base_of_v<TAux<void>, T>
+struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+{
+	static_assert(sizeof(T) == sizeof(TAux<void>));
+	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag0;
+};
+
+template <typename T>
+	requires std::is_base_of_v<VCell, T>
+struct TAutoRTFMWriteFlagsFor<TWriteBarrier<T>>
+{
+	static constexpr AutoRTFM::EWriteFlags Value = AutoRTFM::EWriteFlags::CustomRollback | AutoRTFM::EWriteFlags::CustomFlag1;
+};
+
+} // namespace Detail
+
+// The AutoRTFM::EWriteFlags to use for a call to AutoRTFM::RecordOpenWrite()
+// when recording a change to a TWriteBarrier. The flags will have the
+// AutoRTFM::EWriteFlags::CustomRollback bit set, which will trigger a call to
+// RollbackAutoRTFMWrite() if the transaction is aborted.
+// The flags may also contain one or more AutoRTFM::EWriteFlags::CustomFlagX
+// bits which are used by RollbackAutoRTFMWrite() to use the appropriate
+// write-barrier method for the given templated type.
+template <typename T>
+static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFMWriteFlagsFor<T>::Value;
+
+// Called by AutoRTFM when a transaction is aborted that contains writes with
+// the AutoRTFM::EWriteFlags::CustomRollback flag. This flag is used exclusively
+// by TWriteBarrier so that write-barriers are performed for rollbacks of the
+// TWriteBarrier value.
+void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
+
 } // namespace Verse
 
 template <class VCellType>

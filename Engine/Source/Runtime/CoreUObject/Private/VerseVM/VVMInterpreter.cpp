@@ -1286,7 +1286,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			// Detach the task from the stack.
 			SuspendedTask->SetYieldPCTransactionally(&StopInterpreterSentry);
-			SuspendedTask->YieldTask.ResetTransactionally(Context);
+			SuspendedTask->YieldTask.ResetTransactionally();
 
 			if (SuspendedTask == OutermostTask)
 			{
@@ -5059,12 +5059,12 @@ class AUTORTFM_DISABLE FInterpreter
 				{
 					V_DIE_UNLESS(Semaphore.Await.Get());
 					SignaledTask = Semaphore.Await.Get();
-					Semaphore.Await.ResetTransactionally(Context);
+					Semaphore.Await.ResetTransactionally();
 				}
 			}
 
 			Awaiter = Task->LastAwait.Get();
-			Task->LastAwait.ResetTransactionally(Context);
+			Task->LastAwait.ResetTransactionally();
 		}
 		else
 		{
@@ -5082,7 +5082,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Result = GlobalFalse();
 
 			Awaiter = Task->LastCancel.Get();
-			Task->LastCancel.ResetTransactionally(Context);
+			Task->LastCancel.ResetTransactionally();
 
 			if (VTask* Parent = Task->Parent.Get())
 			{

@@ -53,6 +53,12 @@ bool FRefAwaiterHeader::AnyOf(const TSet<FRefAwaiter>& Set, UnaryFunction F) con
 	return false;
 }
 
+FRefAwaiter::FRefAwaiter(FAccessContext Context, VTask& Task, const FOp& AwaitPC)
+	: Task{Context, Task}
+	, AwaitPC{&AwaitPC}
+{
+}
+
 inline bool operator==(const FRefAwaiter& Left, const FRefAwaiter& Right)
 {
 	return Left.Task == Right.Task && Left.AwaitPC == Right.AwaitPC;

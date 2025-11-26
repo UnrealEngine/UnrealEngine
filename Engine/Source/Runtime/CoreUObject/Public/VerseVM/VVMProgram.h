@@ -7,6 +7,7 @@
 #include "VVMCell.h"
 #include "VVMPackage.h"
 #include "VVMTupleType.h"
+#include "VerseVM/VVMIntrinsics.h"
 #include "VerseVM/VVMNameValueMap.h"
 
 namespace Verse

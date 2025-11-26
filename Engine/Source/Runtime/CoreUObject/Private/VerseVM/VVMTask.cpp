@@ -19,6 +19,16 @@ namespace Verse
 DEFINE_DERIVED_VCPPCLASSINFO(VTask);
 TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
+VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
+	: VValueObject(Context, TaskEmergentType)
+	, TIntrusiveTree(Context, Parent)
+	, ResumeSlot(Context, nullptr)
+	, YieldPC(YieldPC)
+	, YieldFrame(Context, YieldFrame)
+	, YieldTask(Context, YieldTask)
+{
+}
+
 void VTask::AddToTaskGroup(FAllocationContext Context)
 {
 	if (VTaskGroup* ActiveTaskGroup = Context.CurrentTaskGroup())
@@ -36,7 +46,7 @@ bool VTask::RemoveFromTaskGroup(FAllocationContext Context)
 	if (TaskGroup)
 	{
 		bDidRemove = TaskGroup->RemoveTaskTransactionally(Context, *this);
-		TaskGroup.ResetTransactionally(Context);
+		TaskGroup.ResetTransactionally();
 	}
 	return bDidRemove;
 }
@@ -339,7 +349,7 @@ void VTask::ExecNativeDefer(FAllocationContext Context)
 	if (NativeDefer)
 	{
 		VTaskNativeHook& Hook = *NativeDefer;
-		NativeDefer.ResetTransactionally(Context);
+		NativeDefer.ResetTransactionally();
 		Hook.InvokeTransactionally(Context, this);
 	}
 }
@@ -355,7 +365,7 @@ void VTask::ExecNativeAwaits(FAllocationContext Context)
 		NativeAwaitsHead.SetTransactionally(Context, Hook.Next.Get());
 		Hook.InvokeTransactionally(Context, this);
 	}
-	NativeAwaitsTail.ResetTransactionally(Context);
+	NativeAwaitsTail.ResetTransactionally();
 }
 
 namespace

@@ -43,9 +43,9 @@ struct VRestValue
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
 	}
 
-	void ResetTransactionally(FAllocationContext Context, uint16 SplitDepth)
+	void ResetTransactionally(uint16 SplitDepth)
 	{
-		SetNonCellNorPlaceholderTransactionally(Context, VValue::Root(SplitDepth));
+		SetNonCellNorPlaceholderTransactionally(VValue::Root(SplitDepth));
 	}
 
 	void ResetTrailed(FAllocationContext Context, uint16 SplitDepth)
@@ -68,9 +68,9 @@ struct VRestValue
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}
 
-	void SetNonCellNorPlaceholderTransactionally(FAllocationContext Context, VValue NewValue)
+	void SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	{
-		Value.SetNonCellNorPlaceholderTransactionally(Context, NewValue);
+		Value.SetNonCellNorPlaceholderTransactionally(NewValue);
 	}
 
 	void SetNonCellNorPlaceholderTrailed(FAllocationContext Context, VValue NewValue)

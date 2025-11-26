@@ -186,8 +186,8 @@ struct VTask : VValueObject
 			V_DIE_UNLESS(NextTask->PrevTask.Get() == this);
 			NextTask->PrevTask.SetTransactionally(Context, PrevTask.Get());
 		}
-		PrevTask.ResetTransactionally(Context);
-		NextTask.ResetTransactionally(Context);
+		PrevTask.ResetTransactionally();
+		NextTask.ResetTransactionally();
 	}
 
 	template <
@@ -216,9 +216,9 @@ struct VTask : VValueObject
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
 	}
 
-	void ClearDefer(FAllocationContext Context)
+	void ClearDefer()
 	{
-		NativeDefer.ResetTransactionally(Context);
+		NativeDefer.ResetTransactionally();
 	}
 
 	template <
@@ -254,15 +254,7 @@ private:
 		__MAX
 	};
 
-	VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
-		: VValueObject(Context, TaskEmergentType)
-		, TIntrusiveTree(Context, Parent)
-		, ResumeSlot(Context, nullptr)
-		, YieldPC(YieldPC)
-		, YieldFrame(Context, YieldFrame)
-		, YieldTask(Context, YieldTask)
-	{
-	}
+	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent);
 
 	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
