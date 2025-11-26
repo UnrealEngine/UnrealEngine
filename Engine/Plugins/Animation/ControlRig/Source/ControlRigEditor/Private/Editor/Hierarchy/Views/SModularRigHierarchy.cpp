@@ -1224,11 +1224,7 @@ void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModu
 		return;
 	}
 
-	FAssetData SourceAsset;
-	if (UPackage* Package = SourceClass->GetPackage())
-	{
-		SourceAsset = FAssetData(Package);
-	}
+	FAssetData SourceAsset(SourceClass.Get());
 	
 	SRigVMSwapAssetReferencesWidget::FArguments WidgetArgs;
 	FRigVMAssetDataFilter FilterModules = FRigVMAssetDataFilter::CreateLambda([](const FAssetData& AssetData)

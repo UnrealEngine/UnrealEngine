@@ -317,6 +317,14 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 			{
 				Filter.ClassPaths.Add(Class->GetClassPathName());
 			}
+			else if (Class->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+			{
+				Filter.ClassPaths.Add(Class->GetClassPathName());
+			}
+			else if (Class->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+			{
+				Filter.ClassPaths.Add(Class->GetClassPathName());
+			}
 		}
 	}
 	else

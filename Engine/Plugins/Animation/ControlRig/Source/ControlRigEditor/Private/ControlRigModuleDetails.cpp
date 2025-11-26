@@ -41,86 +41,6 @@
 
 static const FText ControlRigModuleDetailsMultipleValues = LOCTEXT("MultipleValues", "Multiple Values");
 
-static void RigModuleDetails_GetCustomizedInfo(TSharedRef<IPropertyHandle> InStructPropertyHandle, UControlRigBlueprint*& OutBlueprint)
-{
-	TArray<UObject*> Objects;
-	InStructPropertyHandle->GetOuterObjects(Objects);
-	for (UObject* Object : Objects)
-	{
-		if (Object->IsA<UControlRigBlueprint>())
-		{
-			OutBlueprint = CastChecked<UControlRigBlueprint>(Object);
-			break;
-		}
-
-		OutBlueprint = Object->GetTypedOuter<UControlRigBlueprint>();
-		if(OutBlueprint)
-		{
-			break;
-		}
-
-		if(const UControlRig* ControlRig = Object->GetTypedOuter<UControlRig>())
-		{
-			OutBlueprint = Cast<UControlRigBlueprint>(ControlRig->GetClass()->ClassGeneratedBy);
-			if(OutBlueprint)
-			{
-				break;
-			}
-		}
-	}
-
-	if (OutBlueprint == nullptr)
-	{
-		TArray<UPackage*> Packages;
-		InStructPropertyHandle->GetOuterPackages(Packages);
-		for (UPackage* Package : Packages)
-		{
-			if (Package == nullptr)
-			{
-				continue;
-			}
-
-			TArray<UObject*> SubObjects;
-			Package->GetDefaultSubobjects(SubObjects);
-			for (UObject* SubObject : SubObjects)
-			{
-				if (UControlRig* Rig = Cast<UControlRig>(SubObject))
-				{
-					UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(Rig->GetClass()->ClassGeneratedBy);
-					if (Blueprint)
-					{
-						if(Blueprint->GetOutermost() == Package)
-						{
-							OutBlueprint = Blueprint;
-							break;
-						}
-					}
-				}
-			}
-
-			if (OutBlueprint)
-			{
-				break;
-			}
-		}
-	}
-}
-
-static UControlRigBlueprint* RigModuleDetails_GetBlueprintFromRig(UModularRig* InRig)
-{
-	if(InRig == nullptr)
-	{
-		return nullptr;
-	}
-
-	UControlRigBlueprint* Blueprint = InRig->GetTypedOuter<UControlRigBlueprint>();
-	if(Blueprint == nullptr)
-	{
-		Blueprint = Cast<UControlRigBlueprint>(InRig->GetClass()->ClassGeneratedBy);
-	}
-	return Blueprint;
-}
-
 void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	using namespace UE::ControlRigEditor;
@@ -145,14 +65,6 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 					if(!Info.Module.IsValid())
 					{
 						return;
-					}
-					
-					if(const UControlRigBlueprint* Blueprint = Info.GetBlueprint())
-					{
-						if(const UModularRig* DefaultModularRig = Cast<UModularRig>(Blueprint->GeneratedClass->GetDefaultObject()))
-						{
-							Info.DefaultModule = DefaultModularRig->GetHandle(ModuleName);
-						}
 					}
 
 					PerModuleInfos.Add(Info);
@@ -303,15 +215,25 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 						{
 							if (const FRigModuleInstance* Module = ModuleInfo.GetModule())
 							{
+								FRigVMVariant Variant;
 								if (const UControlRigBlueprint* ModuleBlueprint = Cast<UControlRigBlueprint>(Module->GetRig()->GetClass()->ClassGeneratedBy))
+								{
+									Variant = ModuleBlueprint->GetAssetVariant();
+								}
+								else if (const UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(Module->GetRig()->GetClass()))
+								{
+									Variant = GeneratedClass->AssetVariant;
+								}
+								
+								if (Variant.IsValid())
 								{
 									if (InfoIndex == 0)
 									{
-										Tags = ModuleBlueprint->GetAssetVariant().Tags;
+										Tags = Variant.Tags;
 									}
 									else
 									{
-										const TArray<FRigVMTag>& OtherTags = ModuleBlueprint->GetAssetVariant().Tags;
+										const TArray<FRigVMTag>& OtherTags = Variant.Tags;
 										bool bSameArray = Tags.Num() == OtherTags.Num();
 										if (bSameArray)
 										{
@@ -1551,18 +1473,22 @@ void FRigModuleInstanceDetails::OnBrowseToRigModuleAssetClicked() const
 	{
 		const FRigModuleInstance* Module = PerModuleInfos[0].GetModule();
 		const UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;
-		const TObjectPtr<UObject> Blueprint = ModuleRig ? ModuleRig->GetClass()->ClassGeneratedBy : nullptr;
-		if (Module && ModuleRig && Blueprint)
+		
+		const UObject* Blueprint = nullptr;
+		if (GetSingleAsset(Blueprint))
 		{
-			const FSoftObjectPath SoftObjectPath(Blueprint);
+			if (Module && ModuleRig && Blueprint)
+			{
+				const FSoftObjectPath SoftObjectPath(Blueprint);
 
-			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+				IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 			
-			TArray<FAssetData> AssetData;
-			AssetData.Add(AssetRegistry.GetAssetByObjectPath(SoftObjectPath.GetWithoutSubPath()));
+				TArray<FAssetData> AssetData;
+				AssetData.Add(AssetRegistry.GetAssetByObjectPath(SoftObjectPath.GetWithoutSubPath()));
 			
-			IContentBrowserSingleton& ContentBrowserSingleton = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();		
-			ContentBrowserSingleton.SyncBrowserToAssets(AssetData);
+				IContentBrowserSingleton& ContentBrowserSingleton = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+				ContentBrowserSingleton.SyncBrowserToAssets(AssetData);
+			}
 		}
 	}
 }
@@ -1606,7 +1532,7 @@ bool FRigModuleInstanceDetails::GetSingleAsset(const UObject*& OutAssetObject) c
 		const UClass* ModuleRigClass = ModuleRig ? ModuleRig->GetClass() : nullptr;
 		const TObjectPtr<UObject> ModuleRigClassGeneratedBy = ModuleRigClass ? ModuleRigClass->ClassGeneratedBy : nullptr;
 
-		OutAssetObject = ModuleRigClassGeneratedBy;
+		OutAssetObject = (ModuleRigClassGeneratedBy != nullptr) ? ModuleRigClassGeneratedBy.Get() : ModuleRigClass;
 		if (OutAssetObject)
 		{
 			return true;

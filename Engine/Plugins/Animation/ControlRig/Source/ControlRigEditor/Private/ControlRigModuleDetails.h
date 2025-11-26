@@ -60,7 +60,6 @@ public:
 		FPerModuleInfo()
 			: ModuleName(NAME_None)
 			, Module()
-			, DefaultModule()
 		{}
 
 		bool IsValid() const { return Module.IsValid(); }
@@ -74,15 +73,6 @@ public:
 		UModularRig* GetModularRig() const
 		{
 			return (UModularRig*)Module.GetModularRig();
-		}
-		
-		UModularRig* GetDefaultRig() const
-		{
-			if(DefaultModule.IsValid())
-			{
-				return (UModularRig*)DefaultModule.GetModularRig();
-			}
-			return GetModularRig();
 		}
 
 		UControlRigBlueprint* GetBlueprint() const
@@ -99,15 +89,6 @@ public:
 			return (FRigModuleInstance*)Module.Get();
 		}
 
-		FRigModuleInstance* GetDefaultModule() const
-		{
-			if(DefaultModule)
-			{
-				return (FRigModuleInstance*)DefaultModule.Get();
-			}
-			return GetModule();
-		}
-
 		const FRigModuleReference* GetReference() const
 		{
 			if(const UControlRigBlueprint* Blueprint = GetBlueprint())
@@ -119,7 +100,6 @@ public:
 
 		FName ModuleName;
 		FModuleInstanceHandle Module;
-		FModuleInstanceHandle DefaultModule;
 	};
 
 	const FPerModuleInfo& FindModule(const FName& InModuleName) const;
