@@ -58,6 +58,12 @@ namespace UE::Mutable::Private
 			return Resource.Get() == Other.Resource.Get();
 		}
 
+		friend uint32 GetTypeHash(const TPassthroughObjectPtr& Object)
+		{
+			uint32 Hash = GetTypeHash(Object.Resource);
+			return Hash;
+		}
+
 		bool IsResolved() const
 		{
 			return Resource->IsType<TStrongObjectPtr<UObject>>();

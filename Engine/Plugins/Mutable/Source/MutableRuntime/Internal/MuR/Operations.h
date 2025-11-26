@@ -440,7 +440,6 @@ namespace UE::Mutable::Private
     {
         typedef ADDRESS_TYPE ADDRESS;
         typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
-        typedef ADDRESS_TYPE STRING_ADDRESS;
 		typedef ADDRESS_TYPE LIST_UINT32_ADDRESS;
 
         /** Arguments for every operation type. */
@@ -1190,14 +1189,14 @@ namespace UE::Mutable::Private
 		struct MaterialBreakArgs
 		{
 			ADDRESS Material;
-			STRING_ADDRESS ParameterName;
+			CONSTANT_STRING_INDEX ParameterName;
 			int32 LayerIndex;
 		};
 
 		struct MaterialBreakImageParameterArgs
 		{
 			ADDRESS MaterialParameter;
-			STRING_ADDRESS ParameterName;
+			CONSTANT_STRING_INDEX ParameterName;
 		};
 
     	struct ExternalArgs

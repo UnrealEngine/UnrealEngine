@@ -1766,6 +1766,8 @@ enum class ECustomizableObjectVersions : int32
 	AddMaterialModify,
 
 	AddImageMultiCompose,
+	
+	DeduplicateFMaterialsSharingPassthroughObject,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

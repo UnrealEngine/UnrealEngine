@@ -37,7 +37,6 @@
 #include "MuT/NodeColorToSRGB.h"
 #include "MuT/NodeColourExternal.h"
 #include "MuT/NodeColourMaterialBreak.h"
-#include "MuT/NodeImageBinarise.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -406,10 +405,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 			MaterialBreak->LayerIndex = LayerIndex;
 
 			// Generate the material that is going to be broken into parameters
-			GenerationContext.CurrentMaterialBreakParameter = FMutableGraphGenerationContext::FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex };
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, FGenerationMaterialOptions());
+			GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ParameterName, Pin->PinType.PinCategory, LayerIndex });
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext,FGenerationMaterialOptions());
 			MaterialBreak->MaterialSource = LinkedNode;
-			GenerationContext.CurrentMaterialBreakParameter = FMutableGraphGenerationContext::FMaterialBreakParameter{ };
+			GenerationContext.MaterialBreakParameterStack.Pop();
 
 			if (LinkedNode)
 			{
@@ -424,7 +423,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 		{
 			GenerationContext.Log(LOCTEXT("MaterialBreakPinError", "Material Break Nodes must be linked to an input Material Node."), Node);
 		}
-		}
+	}
 
 	else
 	{

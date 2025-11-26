@@ -29,14 +29,14 @@ namespace UE::Mutable::Private
 
 
 	template<typename T>
-	bool Deduplicate(TMap<FResourceEntry<T>, Ptr<ASTOp>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
+	bool Deduplicate(TMap<FResourceEntry<T>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
 	{
 		uint32 Hash = OpResource->GetValueHash();
 		TSharedPtr<const T> Value = StaticCastSharedPtr<const T>(OpResource->GetValue());
 
 		FResourceEntry<T> Entry(Hash, Value);
 		
-		if (Ptr<ASTOp>* Found = Ops.Find(Entry))
+		if (Ptr<ASTOpConstantResource>* Found = Ops.Find(Entry))
 		{
 			ASTOp::Replace(OpResource, *Found);
 			return true;
@@ -46,5 +46,8 @@ namespace UE::Mutable::Private
 			Ops.Add(Entry, OpResource);
 			return false;
 		}
-	}	
+	}
+	
+	
+	bool DeduplicateFMaterial(TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource);
 }

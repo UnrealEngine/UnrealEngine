@@ -13,7 +13,6 @@
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceModifier.h"
 #include "MuCOE/GraphTraversal.h"
@@ -21,9 +20,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTexture.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
@@ -388,14 +385,29 @@ UObject* FMutableGraphGenerationContext::LoadObject(const FSoftObjectPtr& SoftOb
 }
 
 
-FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext, const bool UseMesh, const bool InbOnlyConnectedLOD)
+FMaterialBreakParameter FMutableGraphGenerationContext::GetCurrentMaterialBreakParameter()
+{
+	if (MaterialBreakParameterStack.Num() == 0)
+	{
+		return FMaterialBreakParameter();
+	}
+	return MaterialBreakParameterStack.Last();
+}
+
+
+FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext,  const bool UseMesh, const bool InbOnlyConnectedLOD, const bool bUseMaterialBreakStack)
 {
 	FunctionAddress = InFunctionAddress;
 	Pin = &InPin;
 	LOD = Node.IsAffectedByLOD() ? GenerationContext.CurrentLOD : 0;
 
+	if (bUseMaterialBreakStack)
+	{
+		MaterialBreakParameterStack = GenerationContext.MaterialBreakParameterStack;
+	}
+	
 	// Do not use the Stack of macros as Key if the Node is a Parameter Node. 
-	// By doing so, we can define parameters inside mutabel macros and reuse them without having repeated nodes.
+	// By doing so, we can define parameters inside mutable macros and reuse them without having repeated nodes.
 	MacroContext = Node.IsA(UCustomizableObjectNodeParameter::StaticClass()) ? TArray<const UCustomizableObjectNodeMacroInstance*>{} : GenerationContext.MacroNodesStack;
 
 	if (UseMesh)
@@ -419,6 +431,7 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	Hash = HashCombine(Hash, GetTypeHash(Key.bOnlyConnectedLOD));
 	Hash = HashCombine(Hash, GetTypeHash(Key.CurrentMeshComponent));
 	Hash = HashCombine(Hash, GetTypeHash(Key.ReferenceTextureSize));
+	Hash = HashCombine(Hash, GetTypeHash(Key.MaterialBreakParameterStack));
 
 	for (int32 MacroIndex = 0; MacroIndex < Key.MacroContext.Num(); ++MacroIndex)
 	{
@@ -427,6 +440,16 @@ uint32 GetTypeHash(const FGeneratedKey& Key)
 	
 	return Hash;
 }
+
+
+uint32 GetTypeHash(const FMaterialBreakParameter& MaterialBreakParameter)
+{
+	uint32 Hash = GetTypeHash(MaterialBreakParameter.ParameterName.ToString());
+	Hash = HashCombine(Hash, GetTypeHash(MaterialBreakParameter.ParameterType));
+	Hash = HashCombine(Hash, GetTypeHash(MaterialBreakParameter.LayerIndex));
+	return Hash;
+}
+
 
 uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
 {

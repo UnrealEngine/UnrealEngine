@@ -307,7 +307,6 @@ namespace UE::Mutable::Private
 		{
 			OP::MaterialBreakArgs Args = program.GetOpArgs<OP::MaterialBreakArgs>(at);
 			f(Args.Material);
-			f(Args.ParameterName);
 			break;
 		}
 		

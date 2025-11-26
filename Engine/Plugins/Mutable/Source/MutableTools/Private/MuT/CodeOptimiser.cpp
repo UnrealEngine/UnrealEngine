@@ -37,14 +37,15 @@ namespace UE::Mutable::Private
 
 		bool bModified = false;
 
-		TMap<FResourceEntry<FMesh>, Ptr<ASTOp>> MeshOps;
-		TMap<FResourceEntry<FImage>, Ptr<ASTOp>> ImageOps;
-		TMap<FResourceEntry<FLayout>, Ptr<ASTOp>> LayoutOps;
-		TMap<FResourceEntry<FMaterial>, Ptr<ASTOp>> MaterialOps;
+		TMap<FResourceEntry<FMesh>, Ptr<ASTOpConstantResource>> MeshOps;
+		TMap<FResourceEntry<FImage>, Ptr<ASTOpConstantResource>> ImageOps;
+		TMap<FResourceEntry<FLayout>, Ptr<ASTOpConstantResource>> LayoutOps;
+		TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>> MaterialOps;
 
 		ASTOp::Traverse_TopRandom_Unique_NonReentrant(Roots, [&](Ptr<ASTOp> Op)
 		{
-			switch (Op->GetOpType())
+			const EOpType OperationType = Op->GetOpType();
+			switch (OperationType)
 			{
 			case EOpType::ME_CONSTANT:
 				{
@@ -70,7 +71,7 @@ namespace UE::Mutable::Private
 			case EOpType::MI_CONSTANT:
 				{
 					const Ptr<ASTOpConstantResource> OpResource = static_pointer_cast<ASTOpConstantResource>(Op);
-					bModified |= Deduplicate<FMaterial>(MaterialOps, OpResource);
+					bModified |= DeduplicateFMaterial(MaterialOps, OpResource);
 					break;
 				}
 			}

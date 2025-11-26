@@ -890,7 +890,7 @@ namespace UE::Mutable::Private
 			Unknown
 		};
 
-		/** This can be overriden to help detect sugraph mesh properties.  */
+		/** This can be overriden to help detect subgraph mesh properties.  */
 		virtual EClosedMeshTest IsClosedMesh(TMap<const ASTOp*, EClosedMeshTest>* Cache=nullptr ) const;
 
         // Logic expression evaluation

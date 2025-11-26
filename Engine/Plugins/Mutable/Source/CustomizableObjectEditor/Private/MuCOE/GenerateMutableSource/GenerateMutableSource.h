@@ -141,13 +141,29 @@ struct FMorphNodeData
 };
 
 
+/** Representation of the root of a Material Break node compilation branch. */
+struct FMaterialBreakParameter 
+{
+	/** The name of the material parameter. */
+	FName ParameterName;
+	
+	/** The type of data this parameter relates to. */
+	FName ParameterType;
+	
+	/** The index of the parameter layer. */
+	int32 LayerIndex;
+
+	bool operator==(const FMaterialBreakParameter& OtherItem) const = default;
+};
+
+
 // Key for the data stored for each processed unreal graph node.
 class FGeneratedKey
 {
 	friend uint32 GetTypeHash(const FGeneratedKey& Key);
 
 public:
-	FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext, const bool UseMesh = false, bool bOnlyConnectedLOD = false);
+	FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, const UCustomizableObjectNode& Node, FMutableGraphGenerationContext& GenerationContext, const bool UseMesh = false, bool bOnlyConnectedLOD = false, const bool bUseMaterialBreakStack = false);
 	
 	bool operator==(const FGeneratedKey& Other) const = default;
 
@@ -175,9 +191,16 @@ public:
 	/** Pointer to control if this is a node inside a Mutable Macro. */
 	TArray<const UCustomizableObjectNodeMacroInstance*> MacroContext;
 
+	/** Stack of Material Break Parameters. It may contain one or multiple entries where the last one is the Material Break Parameter being processed
+	 * while compiling the branches of the graph.
+	 */
+	TArray<FMaterialBreakParameter> MaterialBreakParameterStack;
+	
 	int32 ReferenceTextureSize = -1;
 };
 
+
+uint32 GetTypeHash(const FMaterialBreakParameter& Key);
 
 uint32 GetTypeHash(const FGeneratedKey& Key);
 
@@ -259,19 +282,19 @@ struct FGeneratedImagePropertiesKey
 // Structure storing results to propagate up when generating mutable mesh node expressions.
 struct FMutableGraphMeshGenerationData
 {
-	// Did we find any mesh with vertex colours in the expression?
+	// Did we find any mesh with vertex colors in the expression?
 	bool bHasVertexColors = false;
 	bool bHasRealTimeMorphs = false;
 	bool bHasClothing = false;
 
 	// Maximum number of texture channels found in the expression.
-	int NumTexCoordChannels = 0;
+	int32 NumTexCoordChannels = 0;
 
 	// Maximum number of bones per vertex found in the expression.
-	int MaxNumBonesPerVertex = 0;
+	int32 MaxNumBonesPerVertex = 0;
 
 	// Maximum size of the vertex bone index type in the expression.
-	int MaxBoneIndexTypeSizeBytes = 0;
+	int32 MaxBoneIndexTypeSizeBytes = 0;
 
 	int32 MaxNumTriangles = 0;
 	int32 MinNumTriangles = TNumericLimits<int32>::Max();
@@ -696,6 +719,8 @@ struct FMutableGraphGenerationContext
 	/** Key is the Node Uid. */
 	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>> GeneratedSkeletalMeshParameters;
 
+	/** Key is the Node Uid. */
+	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{
@@ -772,7 +797,7 @@ struct FMutableGraphGenerationContext
 			FString Tags;
 
 			/**
-			* SkeletalMeshNode is needed to disambiguate realtime morph selection from diferent nodes.
+			* SkeletalMeshNode is needed to disambiguate realtime morph selection from different nodes.
 			* TODO: Consider using the actual selection.
 			*/
 			const UCustomizableObjectNode* SkeletalMeshNode = nullptr;
@@ -851,7 +876,13 @@ struct FMutableGraphGenerationContext
 		return UE::Mutable::Private::LoadClass<T>(SoftClass);
 	}
 
-	/** Only compiled components. All components types. Index is the ObjectComponentIndex. */
+	/**
+	 * Get the Current Material Break Parameter that roots the current CO node graph branch. 
+	 * @return The current Material Break Parameter. Will return a default object if there is no Material Break Parameter in the current compilation scope.
+	 */
+	FMaterialBreakParameter GetCurrentMaterialBreakParameter();
+	
+	/** Only compiled components. All component types. Index is the ObjectComponentIndex. */
 	TArray<FName> ComponentNames;
 	
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
@@ -877,7 +908,7 @@ struct FMutableGraphGenerationContext
 	uint8 CurrentLOD = 0;
 	FName CurrentMeshComponent;
 
-	/** If this is set, we are genreating materials for a "passthrough" component, with a fixed mesh. */
+	/** If this is set, we are generating materials for a "passthrough" component, with a fixed mesh. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
 	TMap<FName, uint8> NumLODs;
@@ -966,18 +997,9 @@ struct FMutableGraphGenerationContext
 
 	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
-	struct FMaterialBreakParameter {
-		FName ParameterName;
-		FName ParameterType;
-		int32 LayerIndex;
-	};
-
 	/** Name of the material break Node that is being compiled.
-	NOTE: This is set when the material pin of a material breake node is compiled and then it must be reset to empty. */
-	FMaterialBreakParameter CurrentMaterialBreakParameter;
-
-	TMap<const UCustomizableObjectNodeMaterialParameter*, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> MaterialParameterNodesCache;
-	TMap<const UCONodeMaterialConstant*, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant>> MaterialConstantNodesCache;
+	NOTE: This is set when the material pin of a material break node is compiled and then it must be reset to empty. */
+	TArray<FMaterialBreakParameter> MaterialBreakParameterStack;
 };
 
 

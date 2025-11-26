@@ -58,6 +58,54 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateMutableSourceMaterialParameter(const UEdGraphPin* Pin,
+	FMutableGraphGenerationContext& GenerationContext)
+{
+	check(Pin)
+	RETURN_ON_CYCLE(*Pin, GenerationContext)
+
+	CheckNumOutputs(*Pin, GenerationContext);
+	
+	UCustomizableObjectNodeParameter* ParameterNode = CastChecked<UCustomizableObjectNodeParameter>(Pin->GetOwningNode());
+
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> Result;
+
+	const FGuid NodeGUID = ParameterNode->NodeGuid;
+	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>* GeneratedMaterialParameter = GenerationContext.GeneratedMaterialParameters.Find(NodeGUID))
+	{
+		return GeneratedMaterialParameter->get();
+	}
+	
+	if (const UCustomizableObjectNodeMaterialParameter* MaterialParameterNode = Cast<UCustomizableObjectNodeMaterialParameter>(ParameterNode))
+	{
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> MaterialNode = new UE::Mutable::Private::NodeMaterialParameter();
+		MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
+		MaterialNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
+		
+		GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
+		GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
+			MaterialParameterNode->ParamUIMetadata,
+			EMutableParameterType::Material));
+
+		Result = MaterialNode;
+	}
+	else
+	{
+		GenerationContext.Log(LOCTEXT("UnimplementedNode", "Node type not implemented yet."), ParameterNode);
+	}
+
+	if (Result)
+	{
+		Result->SetMessageContext(ParameterNode);
+	}
+	
+	GenerationContext.GeneratedMaterialParameters.Add(NodeGUID, Result);
+	GenerationContext.GeneratedNodes.Add(ParameterNode);
+	
+	return Result;
+}
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSourceMaterial(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FGenerationMaterialOptions& MaterialOptions)
 {
 	check(Pin)
@@ -69,7 +117,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
-	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceMaterial), *Pin, *Node, GenerationContext);
+	const FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceMaterial), *Pin, *Node, GenerationContext, false, false, true);
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
 		return static_cast<UE::Mutable::Private::NodeMaterial*>(Generated->Node.get());
@@ -81,11 +129,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	}
 
 	// Bool that determines if a node can be added to the cache of nodes.
-	// Most nodes need to be added to the cache but there are some that don't. For exampel, MacroInstanceNodes
+	// Most nodes need to be added to the cache but there are some that don't. For example, MacroInstanceNodes
 	bool bCacheNode = true;
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> Result;
-
+	
 	if (UCustomizableObjectNodeMaterialBase* TypedNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(Node))
 	{
 		check(MaterialOptions.SurfaceNode.get());
@@ -373,39 +421,29 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	else if (const UCONodeMaterialConstant* TypedNodeMaterialConstant = Cast<UCONodeMaterialConstant>(Node))
 	{
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode;
-		bCacheNode = false; //custom node cache
 
 		if (UMaterialInterface* Material = GenerationContext.LoadObject(TypedNodeMaterialConstant->Material))
 		{
-			if (GenerationContext.MaterialConstantNodesCache.Contains(TypedNodeMaterialConstant))
-			{
-				MaterialNode = GenerationContext.MaterialConstantNodesCache[TypedNodeMaterialConstant];
-			}
-			else
-			{
-				MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
+			MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
+			GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
+			MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*Material);
 
-				GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
-				MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*Material);;
-
-				GenerationContext.MaterialConstantNodesCache.Add(TypedNodeMaterialConstant, MaterialNode);
-			}
-
-			// Store parameters that needs to be processed
-			if (!GenerationContext.CurrentMaterialBreakParameter.ParameterType.IsNone())
+			// Store the parameter that needs to be processed
+			const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
+			if (!CurrentBreakParameter.ParameterType.IsNone())
 			{
 				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(GenerationContext.CurrentMaterialBreakParameter.ParameterName);
-				ParameterInfo.Index = GenerationContext.CurrentMaterialBreakParameter.LayerIndex;
+				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterName);
+				ParameterInfo.Index = CurrentBreakParameter.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
 				if (!TypedNodeMaterialConstant->Material)
 				{
-					GenerationContext.Log(LOCTEXT("NoRefernceMaterialToBreak", "Could not find a Reference Material to break."), TypedNodeMaterialConstant);
+					GenerationContext.Log(LOCTEXT("NoReferenceMaterialToBreak", "Could not find a Reference Material to break."), TypedNodeMaterialConstant);
 				}
 				else
 				{
-					if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
+					if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 					{
 						UTexture* Texture = nullptr;
 						bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
@@ -428,44 +466,43 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 							ConstantImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
 
 							const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *BaseTexture);
-							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> FinalNodeImag = ResizeTextureByNumMips(ConstantImageNode, MipsToSkip);
 
-							if (FinalNodeImag)
+							if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> FinalNodeImag = ResizeTextureByNumMips(ConstantImageNode, MipsToSkip))
 							{
-								MaterialNode->ImageValues.Add({ GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, FinalNodeImag);
+								MaterialNode->ImageValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, FinalNodeImag);
 							}
 						}
 					}
 					
-					else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+					else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 					{
-						UTexture* Texture = nullptr;
-						bool bParameterFound = Material->GetTextureParameterValue(ParameterInfo, Texture);
-						UTexture2D* BaseTexture = Cast<UTexture2D>(Texture);
+						UTexture* PassthroughTexture = nullptr;
+						const bool bPassthroughParameterFound = Material->GetTextureParameterValue(ParameterInfo, PassthroughTexture);
+						const UTexture2D* PassthroughBaseTexture = Cast<UTexture2D>(PassthroughTexture);
 
-						if (bParameterFound && BaseTexture)
+						if (bPassthroughParameterFound && PassthroughBaseTexture)
 						{
 							UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ImageNode = new UE::Mutable::Private::NodeImageConstant();
-							ImageNode->Image = GenerateImageConstant(Texture, GenerationContext, true);
-							MaterialNode->ImageValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, ImageNode);
+							ImageNode->Image = GenerateImageConstant(PassthroughTexture, GenerationContext, true);
+							MaterialNode->ImageValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, ImageNode);
 						}
 					}
 
-					else if(GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
+					else if(CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
 					{
 						FLinearColor Color;
 						if (Material->GetVectorParameterValue(ParameterInfo, Color))
 						{
-							MaterialNode->ColorValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, Color);
+							MaterialNode->ColorValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, Color);
 						}
 					}
 
-					else if(GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
+					else if(CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
 					{
 						float Scalar;
 						if (Material->GetScalarParameterValue(ParameterInfo, Scalar))
 						{
-							MaterialNode->ScalarValues.Add({GenerationContext.CurrentMaterialBreakParameter.ParameterName, GenerationContext.CurrentMaterialBreakParameter.LayerIndex}, Scalar);
+							MaterialNode->ScalarValues.Add({CurrentBreakParameter.ParameterName, CurrentBreakParameter.LayerIndex}, Scalar);
 						}
 					}
 				}
@@ -478,67 +515,67 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	else if (const UCONodeMaterialSwitch* TypedNodeMaterialSwitch = Cast<UCONodeMaterialSwitch>(Node))
 	{
 		Result = [&]()
-		{
-			const UEdGraphPin* SwitchParameter = TypedNodeMaterialSwitch->SwitchParameter();
-
-			// Check Switch Parameter arity preconditions.
-			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameter))
 			{
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
+				const UEdGraphPin* SwitchParameter = TypedNodeMaterialSwitch->SwitchParameter();
 
-				// Switch Param not generated
-				if (!SwitchParam)
+				// Check Switch Parameter arity preconditions.
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameter))
 				{
-					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refesh the switch node and connect an enum.");
-					GenerationContext.Log(Message, Node);
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 
-					return Result;
-				}
-
-				if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
-				{
-					const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
-					GenerationContext.Log(Message, Node);
-
-					return Result;
-				}
-
-				const int32 NumSwitchOptions = TypedNodeMaterialSwitch->GetNumElements();
-
-				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->Options.Num())
-				{
-					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-					GenerationContext.Log(Message, Node);
-				}
-
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSwitch> SwitchNode = new UE::Mutable::Private::NodeMaterialSwitch;
-				SwitchNode->Parameter = SwitchParam;
-				SwitchNode->Options.SetNum(NumSwitchOptions);
-
-				for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
-				{
-					if (const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialSwitch->GetElementPin(SelectorIndex)))
+					// Switch Param not generated
+					if (!SwitchParam)
 					{
-						SwitchNode->Options[SelectorIndex] = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, MaterialOptions);
-					}
-					else
-					{
-						const FText Message = LOCTEXT("MissingMaterial", "Unable to generate material switch node. Required connection not found.");
+						const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
 						GenerationContext.Log(Message, Node);
+
 						return Result;
 					}
-				}
 
-				Result = SwitchNode;
-				return Result;
-			}
-			else
-			{
-				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
-				return Result;
-			}
-		}(); // invoke lambda.
+					if (SwitchParam->GetType() != UE::Mutable::Private::NodeScalarEnumParameter::GetStaticType())
+					{
+						const FText Message = LOCTEXT("WrongSwitchParamType", "Switch parameter of incorrect type.");
+						GenerationContext.Log(Message, Node);
+
+						return Result;
+					}
+
+					const int32 NumSwitchOptions = TypedNodeMaterialSwitch->GetNumElements();
+
+					UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+					if (NumSwitchOptions != EnumParameter->Options.Num())
+					{
+						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+						GenerationContext.Log(Message, Node);
+					}
+
+					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSwitch> SwitchNode = new UE::Mutable::Private::NodeMaterialSwitch;
+					SwitchNode->Parameter = SwitchParam;
+					SwitchNode->Options.SetNum(NumSwitchOptions);
+
+					for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
+					{
+						if (const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialSwitch->GetElementPin(SelectorIndex)))
+						{
+							SwitchNode->Options[SelectorIndex] = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, MaterialOptions);
+						}
+						else
+						{
+							const FText Message = LOCTEXT("MissingMaterial", "Unable to generate material switch node. Required connection not found.");
+							GenerationContext.Log(Message, Node);
+							return Result;
+						}
+					}
+
+					Result = SwitchNode;
+					return Result;
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
+					return Result;
+				}
+			}(); // invoke lambda.
 	}
 
 	else if (const UCONodeMaterialVariation* TypedNodeMaterialVariation = Cast<UCONodeMaterialVariation>(Node))
@@ -578,30 +615,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	else if (const UCustomizableObjectNodeMaterialParameter* MaterialParameterNode = Cast<UCustomizableObjectNodeMaterialParameter>(Node))
 	{
-		bCacheNode = false;
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> MaterialNode;
-
-		if (GenerationContext.MaterialParameterNodesCache.Contains(MaterialParameterNode))
-		{
-			MaterialNode = GenerationContext.MaterialParameterNodesCache[MaterialParameterNode];
-		}
-		else
-		{
-			MaterialNode = new UE::Mutable::Private::NodeMaterialParameter();
-			MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
-			MaterialNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
-
-			GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
-
-			GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
-				MaterialParameterNode->ParamUIMetadata,
-				EMutableParameterType::Material));
-
-			GenerationContext.MaterialParameterNodesCache.Add(MaterialParameterNode, MaterialNode);
-		}
+		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> MaterialNode = GenerateMutableSourceMaterialParameter(Pin, GenerationContext);
 
 		// Store the parameter that needs to be processed
-		if (!GenerationContext.CurrentMaterialBreakParameter.ParameterType.IsNone())
+		const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
+		if (!CurrentBreakParameter.ParameterType.IsNone())
 		{
 			if (!MaterialParameterNode->ReferenceValue)
 			{
@@ -611,15 +629,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				// Data to find the parameter value inside the material
 				FHashedMaterialParameterInfo ParameterInfo;
-				ParameterInfo.Name = FScriptName(GenerationContext.CurrentMaterialBreakParameter.ParameterName);
-				ParameterInfo.Index = GenerationContext.CurrentMaterialBreakParameter.LayerIndex;
+				ParameterInfo.Name = FScriptName(CurrentBreakParameter.ParameterName);
+				ParameterInfo.Index = CurrentBreakParameter.LayerIndex;
 				ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
 
-				if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
+				if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
 					//TODO(Max - GM): Move this to the generatemutablesourceimage?
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageFromMaterialParameter> TextureNode = new UE::Mutable::Private::NodeImageFromMaterialParameter();
-					TextureNode->ImageParameterName = GenerationContext.CurrentMaterialBreakParameter.ParameterName;
+					TextureNode->ImageParameterName = CurrentBreakParameter.ParameterName;
 
 					// Resize image node.
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageResize> ResizeNode = new UE::Mutable::Private::NodeImageResize();
@@ -648,7 +666,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					MaterialNode->ImageParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index }, FormatNode);
 				}
 
-				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
 				{
 					//TODO(Max - GM): Add support for Passthrough texture parameters
 					////Find reference Texture from the material parameter
@@ -664,12 +682,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					GenerationContext.Log(Message, Node, EMessageSeverity::Error);
 				}
 
-				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
+				else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Color)
 				{
 					MaterialNode->ColorParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index });
 				}
 
-				else if (GenerationContext.CurrentMaterialBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
+				else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Float)
 				{
 					MaterialNode->ScalarParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index });
 				}
@@ -742,10 +760,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 		// Tracking the index of the image. Needed for the FGeneratedImagePropertyKey
 		int32 ImageIndex = 0;
-		
+	
 		for (const UEdGraphPin* InputPin : InputPins)
 		{
-			if (InputPin == TypedNodeMaterialModify->MaterialPinRef)
+			if (InputPin == TypedNodeMaterialModify->MaterialPinRef.Get())
 			{
 				continue;
 			}
@@ -853,11 +871,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			bCacheNode = false;
 		}
 
-		bool bSuccess = true;
-		UDataTable* DataTable = GetDataTable(TypedNodeTable, GenerationContext);
-
-		if (DataTable)
+		if (UDataTable* DataTable = GetDataTable(TypedNodeTable, GenerationContext))
 		{
+			bool bSuccess = true;
 			FString ColumnName = TypedNodeTable->GetPinColumnName(Pin);
 			FProperty* Property = TypedNodeTable->FindPinProperty(*Pin);
 
@@ -953,9 +969,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		Options.SurfaceNode = MaterialOptions.SurfaceNode;
 
 		MeshExtension->Node = GenerateMutableSourceExternal(Pin, GenerationContext, Options);
-		
+	
 		Result = MeshExtension;
-
 	}
 
 	else if (const UCustomizableObjectNodeMacroInstance* TypedNodeMacro = Cast<UCustomizableObjectNodeMacroInstance>(Node))
@@ -1055,6 +1070,7 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 
 	return Props;
 }
+
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndFormatNodes(
 	const UCustomizableObjectNode* Node,
@@ -1160,6 +1176,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMipMapAndForm
 
 	return LastImage;
 }
+
 
 #undef LOCTEXT_NAMESPACE
 
