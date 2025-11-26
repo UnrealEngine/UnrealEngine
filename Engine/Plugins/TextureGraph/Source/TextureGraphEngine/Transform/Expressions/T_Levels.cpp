@@ -11,7 +11,6 @@
 
 IMPLEMENT_GLOBAL_SHADER(FSH_Levels, "/Plugin/TextureGraph/Expressions/Expression_Levels.usf", "FSH_Levels", SF_Pixel);
 
-
 bool FLevels::SetHigh(float InValue)
 {
 	float NewValue = std::min(1.f, std::max(InValue, Low));
@@ -98,30 +97,38 @@ void FLevels::InitFromAutoLevels(float InMidPercentage)
 	MidPercentage = std::min(std::max(0.0f, InMidPercentage), 1.0f);
 }
 
-// Histogram scan
-void FLevels::InitFromPositionContrast(float InPosition, float InContrast)
+void FLevels::InitFromHistogramScan(float InPosition, float InContrast)
 {
-	float C = InContrast * 0.5f;
+	// Histogram scan is affecting the input low and high and the mid.
+	// InPosition determines the center of the remapped input range
+	// Contrast controls the width of the range of remapping
+	// Contrast is scaled depending on the InPosition
+	// Contrast shrink to 0 when InPosition is at 0 or 1
+	// Contrast is whole when InPosition is at 0.5
+
 	float P = 1.0f - FMath::Clamp(InPosition, 0, 1);
-	float P1 = (FMath::Max(P, 0.5f) - 0.5f) * 2.0f;
-	float P2 = FMath::Min(P * 2.0f, 1.0f);
-	Low = FMath::Lerp(P1, P2, C);
-	High = FMath::Lerp(P2, P1, C);
+
+	float C = (1.0 - FMath::Clamp(InContrast, 0, 1)) * 0.5f;
+	float D = 1.0f - FMath::Abs(0.5f - P) * 2.0f;
+	float ScaledC = C * D;
+
+	Low = P - ScaledC;
+	High = P + ScaledC;
+
 	Mid = Low + (High - Low) * 0.5f;
-	
+
 	IsAutoLevels = false;
 }
 
-void FLevels::InitFromRange(float InRange_, float InPosition_)
+void FLevels::InitFromHistogramRange(float InPosition,  float InRange)
 {
-	float InRange = FMath::Clamp(1.0f - InRange_, 0.0f, 1.0f) * 0.5f;
-	float InPosition = FMath::Clamp(1.0f - InPosition_, 0.0f, 1.0f) * 0.5f;
-	float C = InRange; /// *0.5f;
-	float P = 1.0f - FMath::Clamp(InPosition, 0, 1);
-	float P1 = (FMath::Max(P, 0.5f) - 0.5f) * 2.0f;
-	float P2 = FMath::Min(P * 2.0f, 1.0f);
-	OutLow = FMath::Lerp(P1, P2, C);
-	OutHigh = FMath::Lerp(P2, P1, C);
+	// Histogram range is just affecting the output low and high
+
+	float range = FMath::Clamp(InRange, 0.0f, 1.0f) * 0.5f;
+	float pos = FMath::Clamp(InPosition, 0.0f, 1.0f);
+
+	OutLow = FMath::Clamp(pos - range, 0.0f, 1.0f);
+	OutHigh = FMath::Clamp(pos + range, 0.0f, 1.0f);
 
 	IsAutoLevels = false;
 }
@@ -291,9 +298,8 @@ TiledBlobPtr	T_Levels::Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredO
 
 	bool bNeedHistogramRaw = false;
 	TiledBlobPtr Histogram = TextureHelper::GBlack;
-	bool bIsModifyingOut = InLevels->OutLow > 0 || InLevels->OutHigh < 1;
 
-	if (InLevels->IsAutoLevels || bIsModifyingOut)
+	if (InLevels->IsAutoLevels)
 	{
 		bNeedHistogramRaw = true;
 		Histogram = T_TextureHistogram::Create(Cycle, Source, TargetId);
@@ -308,7 +314,6 @@ TiledBlobPtr	T_Levels::Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredO
 	FSH_Levels::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FSH_Levels::FConvertToGrayscale>(NeedsConvertToGrayscale);
 	PermutationVector.Set<FSH_Levels::FIsAutoLevels>(InLevels->IsAutoLevels);
-	PermutationVector.Set<FSH_Levels::FIsOutLevels>(bIsModifyingOut);
 
 	std::shared_ptr<FxMaterial_Normal<VSH_Simple, FSH_Levels>> Mat = 
 		std::make_shared<FxMaterial_Normal<VSH_Simple, FSH_Levels>>(typename VSH_Simple::FPermutationDomain(), PermutationVector);

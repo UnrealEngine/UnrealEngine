@@ -12,10 +12,6 @@
 #define AUTO_LEVELS 0
 #endif
 
-#ifndef OUT_LEVELS
-#define OUT_LEVELS 0
-#endif
-
 Texture2D SourceTexture;
 float LowValue;
 float HighValue;
@@ -43,18 +39,6 @@ float LevelsControlInputCurve(float Value, float LowInput, float HighInput, floa
 	// thus
 	float MidExponent = log(0.5) / log(MidRanged);
 	
-#if OUT_LEVELS
-	float4 HistoMin			= Histogram.Load(int3(2, 1, 0));
-	float4 HistoMax			= Histogram.Load(int3(3, 1, 0));
-		
-	LowInput = 	HistoMin.w;
-	HighInput = HistoMax.w;
-	
-	float InputRange = clamp(HighInput - LowInput, 0, 1);
-	
-	ValueRanged = OutLow + ((ValueRanged - LowInput) / InputRange) * OutputRange;
-#endif /// OUT_LEVELS
-
 	return pow(ValueRanged, MidExponent);
 }
 
@@ -81,13 +65,17 @@ float4 FSH_Levels(float2 uv : TEXCOORD0) : SV_Target0
 	float4 HistoMaxCount	= Histogram.Load(int3(1, 1, 0));
 	float4 HistoMin			= Histogram.Load(int3(2, 1, 0));
 	float4 HistoMax			= Histogram.Load(int3(3, 1, 0));
-		
-	LowInput = 	HistoMin.w;
-	HighInput = HistoMax.w;
+			
+	LowInput = 	HistoMin.x;
+	HighInput = HistoMax.x;
+	MidInput = MidPercentage * (HighInput - LowInput) + LowInput;
 #endif /// AUTO_LEVELS
 
-	float LeveledValue = LevelsControlInputCurve(SourceValue, LowInput, HighInput, MidValue);
+	float LeveledValue = LevelsControlInputCurve(SourceValue, LowInput, HighInput, MidInput);
 
+	// Apply out levels
+	LeveledValue = OutLow + (LeveledValue) * OutputRange;
+	
 #if CONVERT_TO_GRAYSCALE
 	// The new  Grayscale level is used to scale the color darker or brighter
 	float Ratio = (SourceValue == 0 ? 0.0 : LeveledValue / SourceValue); 	
