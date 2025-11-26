@@ -20,7 +20,7 @@ typedef cti::continuable<JobResultPtr>		AsyncJobResultPtr;
 typedef T_BlobRef<Blob>						BlobRef;
 typedef T_BlobRef<TiledBlob>				TiledBlobRef;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogBlob, Log, Verbose);
+DECLARE_LOG_CATEGORY_EXTERN(LogBlob, Log, All);
 
 typedef std::vector<HashType>   HashTypes;
 class JobArg;
