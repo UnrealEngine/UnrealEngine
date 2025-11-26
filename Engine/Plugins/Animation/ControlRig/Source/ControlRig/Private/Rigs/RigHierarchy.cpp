@@ -10008,6 +10008,22 @@ void URigHierarchy::PatchModularRigComponentKeys(const TMap<FRigHierarchyModuleP
 	}
 }
 
+void URigHierarchy::PatchZeroWeightAnimationChannels()
+{
+	ForEach([this](FRigBaseElement* Element)
+	{
+		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
+		{
+			if (ControlElement->IsAnimationChannel() && !ControlElement->ParentConstraints.IsEmpty())
+			{
+				ControlElement->ParentConstraints[0].InitialWeight = 1.f;
+				ControlElement->ParentConstraints[0].Weight = 1.f;
+			}
+		}
+		return true;
+	});
+}
+
 void URigHierarchy::SetControlPreferredEulerAngles(FRigControlElement* InControlElement, const FTransform& InTransform, bool bIsInitial)
 {
 	if (InControlElement)

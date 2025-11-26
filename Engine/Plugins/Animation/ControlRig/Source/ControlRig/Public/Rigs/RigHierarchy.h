@@ -5448,6 +5448,7 @@ public:
 	CONTROLRIG_API FRigElementKey PatchElementKeyInLookup(const FRigElementKey& InKey, const TMap<FRigHierarchyModulePath, FName>* InModulePathToName = nullptr) const;
 	CONTROLRIG_API void PatchElementMetadata(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
 	CONTROLRIG_API void PatchModularRigComponentKeys(const TMap<FRigHierarchyModulePath, FName>& InModulePathToName);
+	CONTROLRIG_API void PatchZeroWeightAnimationChannels();
 
 	template<typename RangeType>
 	static void ConvertElementsToKeys(RangeType InElements, TArray<FRigElementKey>& OutKeys)

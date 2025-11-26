@@ -1466,6 +1466,7 @@ void IControlRigEditorAssetInterface::PostLoad()
 	{
 		GetHierarchy()->PatchElementMetadata(GetModularRigModel().PreviousModulePaths);
 		GetHierarchy()->PatchModularRigComponentKeys(GetModularRigModel().PreviousModulePaths);
+		GetHierarchy()->PatchZeroWeightAnimationChannels();
 	}
 }
 
