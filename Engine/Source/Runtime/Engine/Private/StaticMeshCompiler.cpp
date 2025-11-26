@@ -574,18 +574,10 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 			{
 				PendingStaticMeshes.AddUnique(StaticMesh);
 			}
-
-			if (StaticMeshesWithPendingDependencies.Contains(StaticMesh))
+			else if (StaticMeshesWithPendingDependencies.Contains(StaticMesh))
 			{
-				// Add it to the next wave of meshes to finish, add its dependencies to the pending list
+				// Add it to the next wave of meshes to finish
 				NextPendingStaticMeshes.AddUnique(StaticMesh);
-				for (UStaticMesh* DependentMesh : StaticMesh->GetCachedNaniteAssemblyReferences())
-				{
-					if (DependentMesh && RegisteredStaticMesh.Contains(DependentMesh))
-					{
-						PendingStaticMeshes.AddUnique(DependentMesh);
-					}
-				}
 			}
 
 			if (Options.bIncludeDependentMeshes)
@@ -603,11 +595,28 @@ void FStaticMeshCompilingManager::FinishCompilation(TArrayView<UStaticMesh* cons
 					}
 				}
 			}
+		}
 
-			if (PendingStaticMeshes.Num() == 0 && NextPendingStaticMeshes.Num() > 0)
+		// Recursively filter in all dependencies
+		for (int32 NextPendingIndex = 0; NextPendingIndex < NextPendingStaticMeshes.Num(); ++NextPendingIndex)
+		{
+			UStaticMesh* StaticMesh = NextPendingStaticMeshes[NextPendingIndex];
+			for (UStaticMesh* Dependency : StaticMesh->GetCachedNaniteAssemblyReferences())
 			{
-				PendingStaticMeshes = MoveTemp(NextPendingStaticMeshes);
+				if (RegisteredStaticMesh.Contains(Dependency))
+				{
+					PendingStaticMeshes.AddUnique(Dependency);
+				}
+				else if (StaticMeshesWithPendingDependencies.Contains(Dependency))
+				{
+					NextPendingStaticMeshes.AddUnique(Dependency);
+				}
 			}
+		}
+
+		if (PendingStaticMeshes.Num() == 0 && NextPendingStaticMeshes.Num() > 0)
+		{
+			PendingStaticMeshes = MoveTemp(NextPendingStaticMeshes);
 		}
 	};
 
