@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 			S.Append(Preamble());
 
 			S.Append("// IWYU pragma: private, include \"VVMBytecodesAndCaptures.h\"\n");
-			S.Append("#include \"VVMSuspension.h\"\n\n");
+			S.Append("#include \"VerseVM/VVMSuspension.h\"\n\n");
 
 			S.Append("namespace Verse {\n");
 
