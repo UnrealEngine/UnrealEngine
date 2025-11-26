@@ -930,6 +930,18 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 			continue;
 		}
 
+		if (!ExternalVariables.IsEmpty())
+		{
+			for (const URigVMPin* Pin : FunctionNode->GetPins())
+			{
+				if (!Pin->IsDefinedAsInputVariable())
+				{
+					continue;
+				}
+				Controller->BindPinToVariable(Pin->GetPinPath(), Pin->GetName());
+			}
+		}
+
 		// Link up Execute nodes if needed, function may be pure & lack an input pin
 		URigVMPin* CurrentExecuteOutputPin = EventNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 		URigVMPin* ExecuteInputPin = FunctionNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
@@ -954,9 +966,10 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 
 			bool bIsGetter = Argument.Direction == ERigVMPinDirection::Input;
 			FName InternalArgName = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
-			int32 VariableIndex = ExternalVariables.IndexOfByPredicate([&InternalArgName](const FRigVMExternalVariable& InVariable)
+			FName SanitizedInternalArgName = FRigVMPropertyDescription::SanitizeName(InternalArgName);
+			int32 VariableIndex = ExternalVariables.IndexOfByPredicate([&SanitizedInternalArgName](const FRigVMExternalVariable& InVariable)
 			{
-				return InVariable.GetName() == InternalArgName;
+				return InVariable.GetName() == SanitizedInternalArgName;
 			});
 
 			if (VariableIndex == INDEX_NONE)
@@ -977,13 +990,13 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 
 			if (bIsGetter)
 			{
-				URigVMVariableNode* FunctionParamVariableNode = Controller->AddVariableNode(InternalArgName
+				URigVMVariableNode* FunctionParamVariableNode = Controller->AddVariableNode(SanitizedInternalArgName
 					, Argument.CPPType.ToString()
 					, Argument.CPPTypeObject.Get()
 					, bIsGetter
 					, Argument.DefaultValue
 					, FVector2D::ZeroVector
-					, InternalArgName.ToString()
+					, SanitizedInternalArgName.ToString()
 					, bSetupUndoRedo);
 
 				if (!FunctionParamVariableNode)
@@ -1005,13 +1018,13 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 			if (!bIsGetter)
 			{
 				
-				URigVMVariableNode* FunctionResultVariableNode = Controller->AddVariableNode(InternalArgName
+				URigVMVariableNode* FunctionResultVariableNode = Controller->AddVariableNode(SanitizedInternalArgName
 					, Argument.CPPType.ToString()
 					, Argument.CPPTypeObject.Get()
 					, bIsGetter
 					, Argument.DefaultValue
 					, FVector2D::ZeroVector
-					, InternalArgName.ToString()
+					, SanitizedInternalArgName.ToString()
 					, bSetupUndoRedo);
 
 				if (!FunctionResultVariableNode)

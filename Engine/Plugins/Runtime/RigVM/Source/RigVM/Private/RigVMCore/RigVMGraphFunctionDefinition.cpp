@@ -346,6 +346,11 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data)
 		{
 			Data.Layout.Reset();
 		}
+
+		Data.ExternalVariables.RemoveAll([](const FRigVMExternalVariable& ExternalVariable)
+		{
+			return !ExternalVariable.IsValid(true /* allow nullptr memory */);
+		});
 	}
 	else
 	{
@@ -889,8 +894,13 @@ bool FRigVMGraphFunctionData::PatchExternalVariablesToArguments()
 	
 	for (const FRigVMExternalVariable& ExternalVariable : Header.ExternalVariables)
 	{
-		// convert to external variable
+		if (!ExternalVariable.IsValid(true))
+		{
+			continue;
+		}
+		// convert external variable to argument
 		Header.Arguments.Emplace(ExternalVariable);
+		check(Header.Arguments.Last().IsValid());
 	}
 	Header.ExternalVariables.Reset();
 	

@@ -462,6 +462,15 @@ UEdGraphNode* FAnimNextSchemaAction_Function::PerformAction(UEdGraph* ParentGrap
 				Controller->SelectNode(ModelNode, true, true, true);
 			}
 
+			for (const URigVMPin* Pin : ModelNode->GetPins())
+			{
+				if (!Pin->IsDefinedAsInputVariable())
+				{
+					continue;
+				}
+				Controller->BindPinToVariable(Pin->GetPinPath(), Pin->GetName());
+			}
+
 			Controller->CloseUndoBracket();
 		}
 		else
