@@ -349,7 +349,7 @@ namespace EpicGames.UHT.Parsers
 				line = line.TrimEnd();
 
 				// Remove leading "*" and "* " in javadoc comments.
-				if (javaDocStyle)
+				if (javaDocStyle || cStyle)
 				{
 					// Find first non-whitespace character
 					int pos = 0;
