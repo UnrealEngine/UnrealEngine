@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
+#include "HAL/Platform.h"
 #include "UObject/Object.h"
 #include "UObject/UObjectGlobals.h"
 #include "VVMAux.h"
@@ -144,13 +145,20 @@ struct TWriteBarrier
 	{
 		checkSlow(!NewValue.IsCell());
 		checkSlow(!NewValue.IsPlaceholder());
-		if (AutoRTFM::IsClosed())
+		UE_IF_CONSTEVAL
 		{
-			SetNonCellNorPlaceholderTransactionally(NewValue);
+			Value = NewValue;
 		}
 		else
 		{
-			Value = NewValue;
+			if (AutoRTFM::IsClosed())
+			{
+				SetNonCellNorPlaceholderTransactionally(NewValue);
+			}
+			else
+			{
+				Value = NewValue;
+			}
 		}
 	}
 
