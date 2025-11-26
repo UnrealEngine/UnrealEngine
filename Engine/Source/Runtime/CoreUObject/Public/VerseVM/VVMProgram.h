@@ -7,12 +7,12 @@
 #include "VVMCell.h"
 #include "VVMPackage.h"
 #include "VVMTupleType.h"
+#include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMIntrinsics.h"
 #include "VerseVM/VVMNameValueMap.h"
 
 namespace Verse
 {
-struct VFunction;
 struct VIntrinsics;
 struct VMapBase;
 
