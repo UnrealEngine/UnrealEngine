@@ -58,6 +58,11 @@ namespace ProjectLauncher
 		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetCookedPlatforms().Num() > 0);
 
 		AllProfiles = ProfileManager->GetAllProfiles();
+		for (const ILauncherProfilePtr& Profile : AllProfiles)
+		{
+			Profile->SetBuildUAT(false); // this isn't serialized, so set a better default
+		}
+
 		AllProfiles.Add(BasicLaunchProfile);
 		SortProfiles();
 
