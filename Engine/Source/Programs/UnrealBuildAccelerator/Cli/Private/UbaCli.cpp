@@ -184,6 +184,7 @@ namespace uba
 		bool logToFile = false;
 		bool useHackVfs = false;
 		bool useScheduler = false;
+		bool useMemsock = false;
 		bool decompressInPlace = false;
 		TString checkFileTable;
 		TString cacheFilterString;
@@ -431,6 +432,10 @@ namespace uba
 				else if (name.Equals(TCV("-hackvfs")))
 				{
 					useHackVfs = true;
+				}
+				else if (name.Equals(TCV("-memsock")))
+				{
+					useMemsock = true;
 				}
 				else if (name.Equals(TCV("-cache")))
 				{
@@ -1089,7 +1094,10 @@ namespace uba
 		#endif
 
 		NetworkBackendTcpCreateInfo nbtci(logWriter);
-		NetworkBackendTcp networkBackend(nbtci);
+		NetworkBackendTcp networkBackendTcp(nbtci);
+		NetworkBackendMemory networkBackendMemory(logWriter);
+
+		NetworkBackend& networkBackend = useMemsock ? (NetworkBackend&)networkBackendMemory : (NetworkBackend&)networkBackendTcp;
 
 		NetworkServerCreateInfo nsci(logWriter);
 		nsci.useThreadedSend = true;
@@ -1310,14 +1318,12 @@ namespace uba
 
 		auto RunWithClient = [&](const Function<bool()>& func, u32 clientCount)
 			{
-				Vector<Client> clients;
-				clients.resize(clientCount);
-				u32 clientIndex = 0;
-				for (auto& c : clients)
+				List<Client> clients;
+				for (u32 i=0; i!=clientCount; ++i)
 				{
-					u32 maxProcessor = Min(maxProcessCount/u32(clients.size()), 32u);
-					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, clientZone, maxProcessor, clientIndex++};
-					if (!c.Init(cii))
+					u32 maxProcessor = Min(maxProcessCount/clientCount, 32u);
+					ClientInitInfo cii { logWriter, networkBackend, g_rootDir.data, TC("127.0.0.1"), port, clientZone, maxProcessor, i};
+					if (!clients.emplace_back().Init(cii))
 						return false;
 				}
 				return func();

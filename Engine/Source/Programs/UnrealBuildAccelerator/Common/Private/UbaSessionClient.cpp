@@ -2462,14 +2462,14 @@ namespace uba
 
 						float bps = float(c.recvDelta * 8) / TimeToS(deltaTime);
 
-						str.Appendf(TC("\r\n [%3i] %s %sit/sec"), index++, BytesToText(c.recvDelta).str, BytesToText(u32(bps)).str);
+						str.Appendf(TC("\r\n [%3i] %s %sit/sec"), index++, BytesToText(c.recvDelta).str, BytesToText(u64(bps)).str);
 						totalRecv += c.recvDelta;
 					}
 
 					if (connections.size() > 1)
 					{
 						float bps = float(totalRecv * 8) / TimeToS(deltaTime);
-						str.Appendf(TC("\r\n [SUM] %s %sit/sec"), BytesToText(totalRecv).str, BytesToText(u32(bps)).str);
+						str.Appendf(TC("\r\n [SUM] %s %sit/sec"), BytesToText(totalRecv).str, BytesToText(u64(bps)).str);
 					}
 					logger.Log(LogEntryType_Info, str.data, str.count);
 				}

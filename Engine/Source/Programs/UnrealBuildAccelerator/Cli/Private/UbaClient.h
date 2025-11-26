@@ -65,7 +65,29 @@ namespace uba
 				sessionClient->Start();
 			}
 			
-			return networkClient->Connect(*networkBackend, info.host, info.port);
+			m_host = info.host;
+			m_port = info.port;
+
+			if (!networkClient->Connect(*networkBackend, m_host.c_str(), m_port))
+				return false;
+
+			m_loopDone.Create(EventResetType_Manual);
+			m_loop.Start([this]()
+				{
+					u32 timeoutMs = 0;
+					while (!m_loopDone.IsSet(timeoutMs))
+					{
+						timeoutMs = 1000;
+						u32 desiredConnections = sessionClient->GetDesiredConnectionCount();
+						if (desiredConnections <= networkClient->GetConnectionCount())
+							continue;
+						networkClient->Connect(*networkBackend, m_host.c_str(), m_port);
+						timeoutMs = 0;
+					}
+					return 0;
+				}, TC("UbaClLoop"));
+
+			return true;
 		}
 
 		bool StartProxy(u16 proxyPort, const Guid& storageServerUid)
@@ -98,6 +120,11 @@ namespace uba
 
 		~Client()
 		{
+			if (m_loopDone.IsCreated())
+			{
+				m_loopDone.Set();
+				m_loop.Wait();
+			}
 			if (proxyNetworkServer)
 				proxyNetworkServer->DisconnectClients();
 			if (storageClient)
@@ -114,6 +141,9 @@ namespace uba
 			delete networkBackendMem;
 		}
 
+		TString m_host;
+		u16 m_port;
+
 		NetworkBackendMemory* networkBackendMem = nullptr;
 		NetworkClient* networkClient = nullptr;
 		StorageClient* storageClient = nullptr;
@@ -123,5 +153,8 @@ namespace uba
 		NetworkServer* proxyNetworkServer = nullptr;
 		StorageProxy* proxyStorage = nullptr;
 		TString serverPrefix;
+
+		Event m_loopDone;
+		Thread m_loop;
 	};
 }

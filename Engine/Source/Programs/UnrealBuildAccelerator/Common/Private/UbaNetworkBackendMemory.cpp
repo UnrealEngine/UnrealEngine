@@ -27,6 +27,11 @@ namespace uba
 			#if UBA_VALIDATE_MULTIPLE_SEND
 			Atomic<u32> sendCount = 0;
 			#endif
+
+			DataSentCallback* dataSentCallback = nullptr;
+			void* dataSentContext = nullptr;
+			DataReceivedCallback* dataRecvCallback = nullptr;
+			void* dataRecvContext = nullptr;
 		};
 
 		Peer peer[2];
@@ -106,11 +111,29 @@ namespace uba
 			dataPos += bodySize;
 			dataLeft -= bodySize;
 		}
+
+		if (auto c = m_connection->peer[from].dataSentCallback)
+			c(m_connection->peer[from].dataSentContext, dataSize);
+		if (auto c = m_connection->peer[to].dataRecvCallback)
+			c(m_connection->peer[to].dataRecvContext, dataSize);
+
 		return true;
 	}
 
 	void NetworkBackendMemory::SetDataSentCallback(void* connection, void* context, DataSentCallback* callback)
 	{
+		UBA_ASSERT(m_connection);
+		u64 from = ((uintptr_t)connection) - 1;
+		m_connection->peer[from].dataSentCallback = callback;
+		m_connection->peer[from].dataSentContext = context;
+	}
+
+	void NetworkBackendMemory::SetDataReceivedCallback(void* connection, void* context, DataReceivedCallback* callback)
+	{
+		UBA_ASSERT(m_connection);
+		u64 from = ((uintptr_t)connection) - 1;
+		m_connection->peer[from].dataRecvCallback = callback;
+		m_connection->peer[from].dataRecvContext = context;
 	}
 
 	void NetworkBackendMemory::SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint)
