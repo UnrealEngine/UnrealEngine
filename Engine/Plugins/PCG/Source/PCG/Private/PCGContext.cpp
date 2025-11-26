@@ -744,4 +744,28 @@ bool FPCGContext::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCol
 	}
 }
 
+
+namespace PCGContext
+{
+	thread_local FPCGContext* ThisThreadContext = nullptr;
+}
+
+FPCGContext* FPCGContext::GetContextForThread()
+{
+	return PCGContext::ThisThreadContext;
+}
+
+FPCGContextScope::FPCGContextScope(FPCGContext* InContext)
+{
+	PreviousContext = PCGContext::ThisThreadContext;
+	ThisContext = InContext;
+	PCGContext::ThisThreadContext = InContext;
+}
+
+FPCGContextScope::~FPCGContextScope()
+{
+	checkf(PCGContext::ThisThreadContext == ThisContext, TEXT("Multiple scope are destroyed in the wrong order"));
+	PCGContext::ThisThreadContext = PreviousContext;
+}
+
 #undef LOCTEXT_NAMESPACE

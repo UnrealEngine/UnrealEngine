@@ -208,6 +208,8 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 	check(Context && Context->AsyncState.NumAvailableTasks != 0 && Context->CurrentPhase <= EPCGExecutionPhase::Done);
 	check(Context->AsyncState.bIsRunningOnMainThread || !CanExecuteOnlyOnMainThread(Context));
 
+	FPCGContextScope ContextScope(Context);
+
 	PCGUtils::FScopedCallOutputDevice OutputDevice;
 
 	while (Context->CurrentPhase != EPCGExecutionPhase::Done)

@@ -4,6 +4,43 @@
 
 #include "UObject/EnumProperty.h"
 
+#define LOCTEXT_NAMESPACE "PCGPropertyAccessor"
+
+namespace PCGPropertyAccessor
+{
+	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value)
+	{
+#if !NO_LOGGING
+		PCGLog::LogErrorOnGraph(FText::Format(
+			LOCTEXT("ObjectSetRangeError", "[FPCGPropertyObjectPtrAccessor::SetRange] Tried to write into an Object property of class \"{0}\" with an object of class \"{1}\" ({2}). This is invalid."),
+			FText::FromString(PropertyClass->GetName()),
+			FText::FromString(ObjectClass->GetName()),
+			FText::FromString(Value.ToString())));
+#endif // !NO_LOGGING
+	}
+
+	void LogErrorForInvalidClassWrite(const UClass* MetaClass, const UClass* ObjectMetaClass, const FSoftClassPath& Value)
+	{
+#if !NO_LOGGING
+		PCGLog::LogErrorOnGraph(FText::Format(
+			LOCTEXT("ClassSetRangeError", "[FPCGPropertyObjectPtrAccessor::SetRange] Tried to write into an Class property of metaclass \"{0}\" with a class of metaclass \"{1}\" ({2}). This is invalid."),
+			FText::FromString(MetaClass->GetName()),
+			FText::FromString(ObjectMetaClass->GetName()),
+			FText::FromString(Value.ToString())));
+#endif // !NO_LOGGING
+	}
+	
+	void LogErrorForInvalidEnumWrite(const UEnum* Enum, const int64 Value)
+	{
+#if !NO_LOGGING
+		PCGLog::LogErrorOnGraph(FText::Format(
+			LOCTEXT("EnumSetRangeError", "[FPCGEnumPropertyAccessor::SetRange] Tried to write into an Enum \"{0}\" a value \"{1}\" that is not a valid value for this enum."),
+			FText::FromString(Enum->GetName()),
+			Value));
+#endif // !NO_LOGGING
+	}
+}
+
 IPCGPropertyChain::IPCGPropertyChain(const FProperty* Property, TArray<const FProperty*>&& ExtraProperties)
 	: PropertyChain(std::move(ExtraProperties))
 {
@@ -56,7 +93,7 @@ bool FPCGEnumPropertyAccessor::SetRangeImpl(TArrayView<const int64> InValues, in
 	{
 		if (Enum && (!Enum->IsValidEnumValue(Value) || (bHasMaxValue && Value == EnumMaxValue)))
 		{
-			UE_LOG(LogPCG, Error, TEXT("[FPCGEnumPropertyAccessor::SetRange] Try to write into an Enum \"%s\" a value \"%lld\" that is not a valid value for this enum."), *Enum->GetName(), Value);
+			PCGPropertyAccessor::LogErrorForInvalidEnumWrite(Enum, Value);
 			bWriteOK = false;
 			return;
 		}
@@ -66,3 +103,5 @@ bool FPCGEnumPropertyAccessor::SetRangeImpl(TArrayView<const int64> InValues, in
 
 	return bIterateOK && bWriteOK;
 }
+
+#undef LOCTEXT_NAMESPACE

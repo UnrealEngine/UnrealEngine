@@ -334,9 +334,9 @@ PCG_API DEFINE_LOG_CATEGORY(LogPCG);
 
 void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
 {
-	if (InContext)
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
 	{
-		PCGE_LOG_C(Error, GraphAndLog, InContext, InMsg);
+		PCGE_LOG_C(Error, GraphAndLog, Context, InMsg);
 	}
 	else
 	{
@@ -346,9 +346,9 @@ void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
 
 void PCGLog::LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext)
 {
-	if (InContext)
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
 	{
-		PCGE_LOG_C(Warning, GraphAndLog, InContext, InMsg);
+		PCGE_LOG_C(Warning, GraphAndLog, Context, InMsg);
 	}
 	else
 	{

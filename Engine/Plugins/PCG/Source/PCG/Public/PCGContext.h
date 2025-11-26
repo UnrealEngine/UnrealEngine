@@ -295,6 +295,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool IsCacheEnabled();
 	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
 	UE_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
+	
+	UE_API static FPCGContext* GetContextForThread();
 
 protected:
 	virtual UObject* GetExternalContainerForOverridableParam(const FPCGSettingsOverridableParam& InParam) { return nullptr; }
@@ -351,6 +353,27 @@ private:
 	friend class PCGUtils::FExtraCapture;
 	PCGUtils::FCallTime Timer;
 #endif
+};
+
+/**
+ * Allow to set the current context for the current thread. The context can then be queryable with "FPCGContext::GetContextForThread".
+ * Scopes can be nested, as we store the previous context to restore it on scope destruction.
+ * Be very careful in the scope nesting, scopes need to be destroyed in order (ScopeA ctor -> ScopeB ctor -> ScopeB dtor -> ScopeA dtor).
+ */
+struct FPCGContextScope
+{
+	PCG_API FPCGContextScope(FPCGContext* InContext);
+	PCG_API ~FPCGContextScope();
+
+	// Non-copyable, non-moveable
+	FPCGContextScope(const FPCGContextScope&) = delete;
+	FPCGContextScope(FPCGContextScope&&) = delete;
+	FPCGContextScope& operator=(const FPCGContextScope&) = delete;
+	FPCGContextScope& operator=(FPCGContextScope&&) = delete;
+	
+	// Keep this context to have some verification check that scopes are not destroyed in the wrong order.
+	FPCGContext* ThisContext = nullptr;
+	FPCGContext* PreviousContext = nullptr;
 };
 
 #undef UE_API

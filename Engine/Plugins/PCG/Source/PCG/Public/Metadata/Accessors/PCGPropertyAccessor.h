@@ -105,6 +105,9 @@ namespace PCGPropertyAccessor
 
 		return true;
 	}
+
+	void LogErrorForInvalidObjectWrite(const UClass* PropertyClass, const UClass* ObjectClass, const FSoftObjectPath& Value);
+	void LogErrorForInvalidClassWrite(const UClass* MetaClass, const UClass* ObjectMetaClass, const FSoftClassPath& Value);
 }
 
 /**
@@ -452,7 +455,7 @@ public:
 			UObject* Object = Value.TryLoad();
 			if (Object && Property->PropertyClass && !Object->IsA(Property->PropertyClass))
 			{
-				UE_LOG(LogPCG, Error, TEXT("[FPCGPropertyObjectPtrAccessor::SetRange] Try to write into an Object property of class \"%s\" with an object of class \"%s\" (%s). This is invalid."), *Property->PropertyClass->GetName(), *Object->GetClass()->GetName(), *Value.ToString());
+				PCGPropertyAccessor::LogErrorForInvalidObjectWrite(Property->PropertyClass, Object->GetClass(), Value);
 				bWriteOK = false;
 				return;
 			}
@@ -462,7 +465,7 @@ public:
 				const UClass* Class = Cast<const UClass>(Object);
 				if (Class && Property->MetaClass && !Class->IsChildOf(Property->MetaClass))
 				{
-					UE_LOG(LogPCG, Error, TEXT("[FPCGPropertyObjectPtrAccessor::SetRange] Try to write into an Class property of metaclass \"%s\" with a class of metaclass \"%s\" (%s). This is invalid."), *Property->MetaClass->GetName(), *Class->GetName(), *Value.ToString());
+					PCGPropertyAccessor::LogErrorForInvalidObjectWrite(Property->MetaClass, Class, Value);
 					bWriteOK = false;
 					return;
 				}
