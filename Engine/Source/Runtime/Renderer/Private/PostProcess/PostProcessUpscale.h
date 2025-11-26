@@ -20,6 +20,7 @@ enum class EUpscaleMethod : uint8
 };
 
 EUpscaleMethod GetUpscaleMethod();
+EUpscaleMethod GetMobileUpscaleMethod();
 
 enum class EUpscaleStage
 {
