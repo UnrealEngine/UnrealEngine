@@ -21,6 +21,9 @@ struct FGenerationMaterialOptions
 {
 	// Node surface. Only needed for MeshSection nodes.
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceNew> SurfaceNode = nullptr;
+
+	// Size of the reference Texture Size
+	int32 ReferenceTextureSize = 0;
 };
 
 /** Convert a CustomizableObject Source Graph into a mutable source graph. */

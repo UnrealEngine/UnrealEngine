@@ -1238,9 +1238,13 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			MaterialBreak->ParameterName = ParameterName;
 			MaterialBreak->LayerIndex = LayerIndex;
 
+			// Store the reference texture into the material generation options to generate all the textures with the correct size
+			FGenerationMaterialOptions GenerationOptions;
+			GenerationOptions.ReferenceTextureSize = ReferenceTextureSize;
+
 			// Generate the material that is going to be broken into parameters
 			GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex });
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, FGenerationMaterialOptions());
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, GenerationOptions);
 			MaterialBreak->MaterialSource = LinkedNode;
 			GenerationContext.MaterialBreakParameterStack.Pop();
 
@@ -1303,7 +1307,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 		TextureNode->Name = TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack);
 		TextureNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
 		
-		GenerationContext.TextureParameterDefaultValues.Add(TypedNodeParam->GetParameterName(), TypedNodeParam->DefaultValue);
+		GenerationContext.TextureParameterDefaultValues.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), TypedNodeParam->DefaultValue);
 
 		GenerationContext.ParameterUIDataMap.Add(TypedNodeParam->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			TypedNodeParam->ParamUIMetadata,
