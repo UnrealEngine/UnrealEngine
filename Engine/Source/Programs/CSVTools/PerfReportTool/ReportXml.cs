@@ -701,7 +701,7 @@ namespace PerfReportTool
 			if (bValidate)
 			{
 				// Check for legal characters in the name
-				if (!Name.All(x => char.IsLetterOrDigit(x) || x == '.'))
+				if (!Name.All(x => char.IsLetterOrDigit(x) || x == '.' || x=='_'))
 				{
 					throw new Exception("Invalid variable name: " + Name);
 				}
