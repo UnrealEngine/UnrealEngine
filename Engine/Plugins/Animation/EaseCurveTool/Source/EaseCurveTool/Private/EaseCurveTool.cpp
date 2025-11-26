@@ -594,28 +594,12 @@ void FEaseCurveTool::EndTransaction() const
 	}
 }
 
-void FEaseCurveTool::UndoAction()
-{
-	if (GEditor && GEditor->UndoTransaction())
-	{
-		UpdateEaseCurveFromKeySelections();
-	}
-}
-
-void FEaseCurveTool::RedoAction()
-{
-	if (GEditor && GEditor->RedoTransaction())
-	{
-		UpdateEaseCurveFromKeySelections();
-	}
-}
-
-void FEaseCurveTool::PostUndo(bool bInSuccess)
+void FEaseCurveTool::PostUndo(const bool bInSuccess)
 {
 	UpdateEaseCurveFromKeySelections();
 }
 
-void FEaseCurveTool::PostRedo(bool bInSuccess)
+void FEaseCurveTool::PostRedo(const bool bInSuccess)
 {
 	UpdateEaseCurveFromKeySelections();
 }
@@ -754,12 +738,6 @@ void FEaseCurveTool::BindCommands()
 	const FEaseCurveToolCommands& EaseCurveToolCommands = FEaseCurveToolCommands::Get();
 
 	CommandList = MakeShared<FUICommandList>();
-
-	CommandList->MapAction(FGenericCommands::Get().Undo
-		, FExecuteAction::CreateSP(this, &FEaseCurveTool::UndoAction));
-	
-	CommandList->MapAction(FGenericCommands::Get().Redo
-		, FExecuteAction::CreateSP(this, &FEaseCurveTool::RedoAction));
 
 	CommandList->MapAction(EaseCurveToolCommands.OpenToolSettings
 		, FExecuteAction::CreateSP(this, &FEaseCurveTool::OpenToolSettings));
