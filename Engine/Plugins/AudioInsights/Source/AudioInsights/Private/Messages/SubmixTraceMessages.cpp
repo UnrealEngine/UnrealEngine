@@ -45,28 +45,6 @@ namespace UE::Audio::Insights
 		return MemorySize;
 	};
 
-	// FSubmixAlivePingMessage
-	FSubmixAlivePingMessage::FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
-		: FSubmixMessageBase(InContext)
-	{
-		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
-
-		EventData.GetString("Name", Name);
-		NumChannels = EventData.GetValue<int32>("NumChannels");
-		bIsMainSubmix = EventData.GetValue<bool>("IsMainSubmix");
-	}
-
-	uint32 FSubmixAlivePingMessage::GetSizeOf() const
-	{
-		// Start with the fixed size of the struct
-		uint32 MemorySize = sizeof(FSubmixAlivePingMessage);
-
-		// Add any dynamically sized members
-		MemorySize += Name.GetAllocatedSize();
-
-		return MemorySize;
-	};
-
 	// FSubmixHasActivityMessage
 	FSubmixHasActivityMessage::FSubmixHasActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)

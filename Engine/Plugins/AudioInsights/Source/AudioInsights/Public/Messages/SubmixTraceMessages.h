@@ -49,17 +49,15 @@ namespace UE::Audio::Insights
 		bool bIsMainSubmix = false;
 	};
 
-	struct FSubmixAlivePingMessage : public FSubmixMessageBase
+	struct FSubmixAlivePingMessage : public FSubmixLoadedMessage
 	{
 		FSubmixAlivePingMessage() = default;
-		FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
+		FSubmixAlivePingMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSubmixLoadedMessage(InContext)
+		{
+		}
 
-		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::IsAlivePing; }
-
-		FString Name;
-		int32 NumChannels = 0;
-		bool bIsMainSubmix = false;
 	};
 
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
