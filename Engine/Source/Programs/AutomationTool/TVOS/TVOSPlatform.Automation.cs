@@ -102,8 +102,8 @@ public class TVOSPlatform : IOSPlatform
                     var TargetConfiguration = SC.StageTargetConfigurations[0];
 
 					DirectoryReference ProjectRoot = SC.ProjectRoot;
-					// keep old logic for BP projects with legacy
-					if (!AppleExports.UseModernXcode(SC.RawProjectPath) && !SC.IsCodeBasedProject)
+					// keep old logic for BP projects in the Apple on Windows build mode
+					if (AppleExports.CreatingAppOnWindows(SC.RawProjectPath) && !SC.IsCodeBasedProject)
 					{
 						ProjectRoot = DirectoryReference.Combine(SC.LocalRoot, "Engine");
 					}
@@ -144,7 +144,7 @@ public class TVOSPlatform : IOSPlatform
                     }
                 }
 
-				if (!AppleExports.UseModernXcode(SC.RawProjectPath))
+				if (AppleExports.CreatingAppOnWindows(SC.RawProjectPath))
 				{
 					// copy the plist to the stage dir
 					SC.StageFile(StagedFileType.SystemNonUFS, TargetPListFile, new StagedFileReference("Info.plist"));

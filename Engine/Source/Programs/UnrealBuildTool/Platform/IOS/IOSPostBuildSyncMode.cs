@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -78,6 +79,7 @@ namespace UnrealBuildTool
 
 		// this isn't actually used, but is helpful to pass -legacyxcode along in CreatePostBuildSyncAction, and UBT won't
 		// complain that nothing is using it, because where we _do_ use it is outside the normal cmdline parsing functionality
+		[Obsolete("Legacy Xcode is no longer supported")]
 		[CommandLine("-LegacyXcode")]
 		public bool bLegacyXcode;
 

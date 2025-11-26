@@ -485,144 +485,6 @@ namespace UnrealBuildTool
 				DirectoryReference.CreateDirectory(LinkEnvironment.IntermediateDirectory!);
 			}
 
-			// For non-console application, prepare a script that will create the app bundle. It'll be run by FinalizeAppBundle action
-			if (bIsBuildingAppBundle && !bUseModernXcode)
-			{
-				FileReference FinalizeAppBundleScriptPath = FileReference.Combine(LinkEnvironment.IntermediateDirectory!, "FinalizeAppBundle.sh");
-				StreamWriter FinalizeAppBundleScript = File.CreateText(FinalizeAppBundleScriptPath.FullName);
-				AppendMacLine(FinalizeAppBundleScript, "#!/bin/sh");
-				string BinariesPath = Path.GetDirectoryName(OutputFiles[0].AbsolutePath)!;
-				BinariesPath = Path.GetDirectoryName(BinariesPath.Substring(0, BinariesPath.IndexOf(".app")))!;
-				AppendMacLine(FinalizeAppBundleScript, "cd \"{0}\"", BinariesPath.Replace("$", "\\$"));
-
-				string BundleVersion = LinkEnvironment.BundleVersion!;
-				BundleVersion ??= LoadEngineDisplayVersion();
-
-				string ExeName = Path.GetFileName(OutputFiles[0].AbsolutePath);
-				bool bIsLauncherProduct = ExeName.StartsWith("EpicGamesLauncher") || ExeName.StartsWith("EpicGamesBootstrapLauncher");
-				string[] ExeNameParts = ExeName.Split('-');
-				string GameName = GetGameNameFromExecutablePath(OutputFiles[0].AbsolutePath);
-
-				// bundle identifier
-				// plist replacements
-				DirectoryReference? DirRef = (!String.IsNullOrEmpty(UnrealBuildTool.GetRemoteIniPath()) ? new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!) : (ProjectFile?.Directory));
-				ConfigHierarchy IOSIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirRef, UnrealTargetPlatform.IOS);
-
-				string BundleIdentifier;
-				IOSIni.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out BundleIdentifier!);
-
-				string ProjectName = GameName;
-				FileReference? UProjectFilePath = ProjectFile;
-
-				if (UProjectFilePath != null)
-				{
-					ProjectName = UProjectFilePath.GetFileNameWithoutAnyExtensions();
-				}
-
-				AppendMacLine(FinalizeAppBundleScript, "mkdir -p \"{0}.app/Contents/MacOS\"", ExeName);
-				AppendMacLine(FinalizeAppBundleScript, "mkdir -p \"{0}.app/Contents/Resources\"", ExeName);
-
-				string IconName = "UnrealEngine";
-				string EngineSourcePath = Directory.GetCurrentDirectory().Replace("$", "\\$");
-				string CustomResourcesPath = "";
-				string CustomBuildPath = "";
-				if (UProjectFilePath == null)
-				{
-					string[] TargetFiles = Directory.GetFiles(Directory.GetCurrentDirectory(), GameName + ".Target.cs", SearchOption.AllDirectories);
-					if (TargetFiles.Length == 1)
-					{
-						CustomResourcesPath = Path.GetDirectoryName(TargetFiles[0]) + "/Resources/Mac";
-						CustomBuildPath = Path.GetDirectoryName(TargetFiles[0]) + "../Build/Mac";
-					}
-					else
-					{
-						Logger.LogWarning("Found {NumFiles} Target.cs files for {GameName} in alldir search of directory {Dir}", TargetFiles.Length, GameName, Directory.GetCurrentDirectory());
-					}
-				}
-				else
-				{
-					string ResourceParentFolderName = bIsLauncherProduct ? "Application" : GameName;
-					CustomResourcesPath = Path.GetDirectoryName(UProjectFilePath.FullName) + "/Source/" + ResourceParentFolderName + "/Resources/Mac";
-					if (!Directory.Exists(CustomResourcesPath))
-					{
-						CustomResourcesPath = Path.GetDirectoryName(UProjectFilePath.FullName) + "/Source/" + ProjectName + "/Resources/Mac";
-					}
-					CustomBuildPath = Path.GetDirectoryName(UProjectFilePath.FullName) + "/Build/Mac";
-				}
-
-				bool bBuildingEditor = GameName.EndsWith("Editor");
-
-				// Copy resources
-				string DefaultIcon = EngineSourcePath + "/Runtime/Launch/Resources/Mac/" + IconName + ".icns";
-				string CustomIcon = "";
-				if (bBuildingEditor)
-				{
-					CustomIcon = DefaultIcon;
-				}
-				else
-				{
-					CustomIcon = CustomBuildPath + "/Application.icns";
-					if (!File.Exists(CustomIcon))
-					{
-						CustomIcon = CustomResourcesPath + "/" + GameName + ".icns";
-						if (!File.Exists(CustomIcon))
-						{
-							CustomIcon = DefaultIcon;
-						}
-					}
-				}
-				AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(CustomIcon, String.Format("{0}.app/Contents/Resources/{1}.icns", ExeName, GameName)));
-
-				if (ExeName.StartsWith("UnrealEditor"))
-				{
-					AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(String.Format("{0}/Runtime/Launch/Resources/Mac/UProject.icns", EngineSourcePath), String.Format("{0}.app/Contents/Resources/UProject.icns", ExeName)));
-				}
-
-				string InfoPlistFile = CustomResourcesPath + (bBuildingEditor ? "/Info-Editor.plist" : "/Info.plist");
-				if (!File.Exists(InfoPlistFile))
-				{
-					InfoPlistFile = EngineSourcePath + "/Runtime/Launch/Resources/Mac/" + (bBuildingEditor ? "Info-Editor.plist" : "Info.plist");
-				}
-
-				string TempInfoPlist = "$TMPDIR/TempInfo.plist";
-				AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(InfoPlistFile, TempInfoPlist));
-
-				// Fix contents of Info.plist
-				AppendMacLine(FinalizeAppBundleScript, "/usr/bin/sed -i \"\" -e \"s/\\${0}/{1}/g\" \"{2}\"", "{EXECUTABLE_NAME}", ExeName, TempInfoPlist);
-				AppendMacLine(FinalizeAppBundleScript, "/usr/bin/sed -i \"\" -e \"s/\\${0}/{1}/g\" \"{2}\"", "{APP_NAME}", bBuildingEditor ? ("com.epicgames." + GameName) : (BundleIdentifier.Replace("[PROJECT_NAME]", GameName).Replace("_", "")), TempInfoPlist);
-				AppendMacLine(FinalizeAppBundleScript, "/usr/bin/sed -i \"\" -e \"s/\\${0}/{1}/g\" \"{2}\"", "{MACOSX_DEPLOYMENT_TARGET}", MacToolChainSettings.MinMacDeploymentVersion(Target!.Type), TempInfoPlist);
-				AppendMacLine(FinalizeAppBundleScript, "/usr/bin/sed -i \"\" -e \"s/\\${0}/{1}/g\" \"{2}\"", "{ICON_NAME}", GameName, TempInfoPlist);
-				AppendMacLine(FinalizeAppBundleScript, "/usr/bin/sed -i \"\" -e \"s/\\${0}/{1}/g\" \"{2}\"", "{BUNDLE_VERSION}", BundleVersion, TempInfoPlist);
-
-				// Copy it into place
-				AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(TempInfoPlist, String.Format("{0}.app/Contents/Info.plist", ExeName)));
-				AppendMacLine(FinalizeAppBundleScript, "chmod 644 \"{0}.app/Contents/Info.plist\"", ExeName);
-
-				// Also copy it to where Xcode will look for it, now that Xcode 14 requires we have one set up - it can't point into the .app because that
-				// is where it will copy to, so it will error with reading and writing to the same location
-				string IntermediateDirectory = (ProjectFile == null ? Unreal.EngineDirectory : ProjectFile.Directory) + "/Intermediate/Mac";
-				string XcodeInputPListFile = IntermediateDirectory + "/" + ExeName + "-Info.plist";
-				AppendMacLine(FinalizeAppBundleScript, "mkdir -p \"{0}\"", IntermediateDirectory);
-				AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(TempInfoPlist, XcodeInputPListFile));
-				AppendMacLine(FinalizeAppBundleScript, "chmod 644 \"{0}\"", XcodeInputPListFile);
-
-				// Generate PkgInfo file
-				string TempPkgInfo = "$TMPDIR/TempPkgInfo";
-				AppendMacLine(FinalizeAppBundleScript, "echo 'echo -n \"APPL????\"' | bash > \"{0}\"", TempPkgInfo);
-				AppendMacLine(FinalizeAppBundleScript, FormatCopyCommand(TempPkgInfo, String.Format("{0}.app/Contents/PkgInfo", ExeName)));
-
-				// Make sure OS X knows the bundle was updated
-				AppendMacLine(FinalizeAppBundleScript, "touch -c \"{0}.app\"", ExeName);
-
-				// codesign with ad-hoc signature for when building outside of Xcode the there will be at least some signature
-				// (and it can be a BuildProduct down in ModifyBuildProducts)
-				AppendMacLine(FinalizeAppBundleScript, "codesign -f -s - \"{0}.app\"", ExeName);
-				AppendMacLine(FinalizeAppBundleScript, "codesign -f -s \"Developer ID Application\" \"{0}.app\" 2> /dev/null", ExeName);
-				AppendMacLine(FinalizeAppBundleScript, "echo done > /dev/null");
-
-				FinalizeAppBundleScript.Close();
-			}
-
 			return OutputFiles.ToArray();
 		}
 
@@ -1157,6 +1019,11 @@ namespace UnrealBuildTool
 				BundleContentsDirectory = BundleContentsDirectories.GetValueOrDefault(Target);
 			}
 
+			if (BundleContentsDirectory == null)
+			{
+				return;
+			}
+
 			// We need to know what third party dylibs would be copied to the bundle
 			if (Binary.Type != UEBuildBinaryType.StaticLibrary)
 			{
@@ -1166,12 +1033,17 @@ namespace UnrealBuildTool
 					{
 						foreach (string ResourceFile in Directory.GetFiles(Resource.ResourcePath, "*", SearchOption.AllDirectories))
 						{
-							BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, Resource.BundleContentsSubdir!, ResourceFile.Substring(Path.GetDirectoryName(Resource.ResourcePath)!.Length + 1)), BuildProductType.RequiredResource);
+							BuildProducts.Add(
+								FileReference.Combine(BundleContentsDirectory!, Resource.BundleContentsSubdir!,
+									ResourceFile.Substring(Path.GetDirectoryName(Resource.ResourcePath)!.Length + 1)),
+								BuildProductType.RequiredResource);
 						}
 					}
-					else if (BundleContentsDirectory != null)
+					else
 					{
-						BuildProducts.Add(FileReference.Combine(BundleContentsDirectory, Resource.BundleContentsSubdir!, Path.GetFileName(Resource.ResourcePath)!), BuildProductType.RequiredResource);
+						BuildProducts.Add(
+							FileReference.Combine(BundleContentsDirectory, Resource.BundleContentsSubdir!,
+								Path.GetFileName(Resource.ResourcePath)!), BuildProductType.RequiredResource);
 					}
 				}
 			}
@@ -1184,26 +1056,8 @@ namespace UnrealBuildTool
 
 				// when we codesign, we need to copy the signature around on build machines, etc. this will put the CodeResources (that were created by post-build signing)
 				// is in the .target receipt file
-				BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "_CodeSignature", "CodeResources"), BuildProductType.RequiredResource);
-
-				// modern xcode doesn't use the bootstrap launcher because it can make full .app with staged data inside it
-				if (!bUseModernXcode)
-				{
-					if (Target.Type == TargetType.Editor)
-					{
-						BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "Resources/UnrealEditor.icns"), BuildProductType.RequiredResource);
-						BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "Resources/UProject.icns"), BuildProductType.RequiredResource);
-					}
-					else
-					{
-						string IconName = Target.Name;
-						if (IconName == "EpicGamesBootstrapLauncher")
-						{
-							IconName = "EpicGamesLauncher";
-						}
-						BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "Resources/" + IconName + ".icns"), BuildProductType.RequiredResource);
-					}
-				}
+				BuildProducts.Add(FileReference.Combine(BundleContentsDirectory!, "_CodeSignature", "CodeResources"),
+					BuildProductType.RequiredResource);
 			}
 		}
 
@@ -1235,18 +1089,6 @@ namespace UnrealBuildTool
 				return OutputFiles;
 			}
 
-			// modern handle bundles via xcode
-			if (!bUseModernXcode)
-			{
-				if (BinaryLinkEnvironment.BundleDirectory != null)
-				{
-					foreach (UEBuildBundleResource Resource in BinaryLinkEnvironment.AdditionalBundleResources)
-					{
-						OutputFiles.Add(CopyBundleResource(Resource, Executable, BinaryLinkEnvironment.BundleDirectory, Graph));
-					}
-				}
-			}
-
 			// For Mac, generate the dSYM file if the config file is set to do so
 			if (BinaryLinkEnvironment.bUsePDBFiles == true)
 			{
@@ -1256,15 +1098,6 @@ namespace UnrealBuildTool
 			if ((BinaryLinkEnvironment.bIsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) || (BinaryLinkEnvironment.bIsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd")))
 			{
 				return OutputFiles;
-			}
-
-			bool bIsBuildingAppBundle = !BinaryLinkEnvironment.bIsBuildingDLL && !BinaryLinkEnvironment.bIsBuildingLibrary && !BinaryLinkEnvironment.bIsBuildingConsoleApplication;
-			if (bIsBuildingAppBundle)
-			{
-				if (!bUseModernXcode)
-				{
-					OutputFiles.Add(FinalizeAppBundle(BinaryLinkEnvironment, Executable, Graph));
-				}
 			}
 
 			return OutputFiles;

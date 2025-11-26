@@ -72,12 +72,12 @@ public abstract class ApplePlatform : Platform
 
 	public override void PreBuildAgenda(UnrealBuild Build, UnrealBuild.BuildAgenda Agenda, ProjectParams Params)
 	{
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (!AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
 			// any building before we stage should not pull the stage dir into the .app, and we will unset it below when we build again after staging
 			Environment.SetEnvironmentVariable("UE_SKIP_STAGEDDATA_SYNC", "1", EnvironmentVariableTarget.Process);
 		}
-
+		
 		base.PreBuildAgenda(Build, Agenda, Params);
 	}
 
@@ -126,7 +126,7 @@ public abstract class ApplePlatform : Platform
 			InternalUtils.SafeDeleteDirectory(AppPath.FullName, true);
 		}
 
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (!AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
 			// now reset the envvar so the following build will process the staged data
 			Environment.SetEnvironmentVariable("UE_SKIP_STAGEDDATA_SYNC", "0", EnvironmentVariableTarget.Process);
@@ -220,83 +220,86 @@ public abstract class ApplePlatform : Platform
 
 	public override void Package(ProjectParams Params, DeploymentContext SC, int WorkingCL)
 	{
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
-			foreach (StageTarget Target in SC.StageTargets)
+			PrintRunTime();
+			return;
+		}
+
+		foreach (StageTarget Target in SC.StageTargets)
+		{
+			TargetReceipt Receipt = Target.Receipt;
+			string TargetName = Receipt.TargetName;
+
+			string ExtraOptions =
+				// set where the stage directory is
+				$"UE_OVERRIDE_STAGE_DIR=\"{SC.StageDirectory}\"";
+			if (!Params.IsCodeBasedProject)
 			{
-				TargetReceipt Receipt = Target.Receipt;
-				string TargetName = Receipt.TargetName;
-
-				string ExtraOptions =
-					// set where the stage directory is
-					$"UE_OVERRIDE_STAGE_DIR=\"{SC.StageDirectory}\"";
-				if (!Params.IsCodeBasedProject)
+				if (!Params.Distribution)
 				{
-					if (!Params.Distribution)
-					{
-						// override where the .app will be located and named
-						ExtraOptions += $" SYMROOT=\"{SC.ProjectRoot}/Binaries\"";
-					}
-					
-					if (Params.RawProjectPath != null)
-					{
-						TargetName = MakeContentOnlyTargetName(Receipt, Params.ShortProjectName);
-					}
+					// override where the .app will be located and named
+					ExtraOptions += $" SYMROOT=\"{SC.ProjectRoot}/Binaries\"";
 				}
-
-				// if we aren't going to archive right after this to another location, and then archivedirectory specifies a .xcarchive extension
-				// then we want to archive directly to that location instead of the standard ~/Library/Developer/Xcode/Archives. This is useful for
-				// build machines that want to make a .xcarchive and export/upload it, without needing to hunt down latest, or dirty up the Library dir
-				string XcArchivePath = "";
-				if (Params.Distribution && Params.Archive == false && Params.ArchiveDirectoryParam.EndsWith(".xcarchive"))
+				
+				if (Params.RawProjectPath != null)
 				{
-					XcArchivePath = Params.ArchiveDirectoryParam;
-					ExtraOptions += $" -archivePath \"{XcArchivePath}\"";
+					TargetName = MakeContentOnlyTargetName(Receipt, Params.ShortProjectName);
 				}
+			}
 
-				if (Params.XcodeBuildOptions != null)
-				{
-					ExtraOptions += $" {Params.XcodeBuildOptions}";
-				}
+			// if we aren't going to archive right after this to another location, and then archivedirectory specifies a .xcarchive extension
+			// then we want to archive directly to that location instead of the standard ~/Library/Developer/Xcode/Archives. This is useful for
+			// build machines that want to make a .xcarchive and export/upload it, without needing to hunt down latest, or dirty up the Library dir
+			string XcArchivePath = "";
+			if (Params.Distribution && Params.Archive == false && Params.ArchiveDirectoryParam.EndsWith(".xcarchive"))
+			{
+				XcArchivePath = Params.ArchiveDirectoryParam;
+				ExtraOptions += $" -archivePath \"{XcArchivePath}\"";
+			}
 
-				// if we we packaging for distrbution, we will create a .xcarchive which can be used to submit to app stores, or exported for other distribution methods
-				// the archive will be created in the standard Archives location accessible via Xcode. Using -archive will copy it out into
-				// the specified location for use as needed
-				AppleExports.XcodeBuildMode BuildMode = Params.Distribution ? AppleExports.XcodeBuildMode.Distribute : AppleExports.XcodeBuildMode.Package;
-				if (AppleExports.BuildWithStubXcodeProject(Params.RawProjectPath, Receipt.Platform, Receipt.Architectures, Receipt.Configuration, TargetName, BuildMode, Logger, ExtraOptions, DestinationIds:Params.DeviceNames) == 0)
+			if (Params.XcodeBuildOptions != null)
+			{
+				ExtraOptions += $" {Params.XcodeBuildOptions}";
+			}
+
+			// if we we packaging for distrbution, we will create a .xcarchive which can be used to submit to app stores, or exported for other distribution methods
+			// the archive will be created in the standard Archives location accessible via Xcode. Using -archive will copy it out into
+			// the specified location for use as needed
+			AppleExports.XcodeBuildMode BuildMode = Params.Distribution ? AppleExports.XcodeBuildMode.Distribute : AppleExports.XcodeBuildMode.Package;
+			if (AppleExports.BuildWithStubXcodeProject(Params.RawProjectPath, Receipt.Platform, Receipt.Architectures, Receipt.Configuration, TargetName, BuildMode, Logger, ExtraOptions, DestinationIds:Params.DeviceNames) == 0)
+			{
+				Logger.LogInformation("==================================================================================================================================================");
+				if (Params.Distribution)
 				{
-					Logger.LogInformation("==================================================================================================================================================");
-					if (Params.Distribution)
+					if (XcArchivePath == "")
 					{
-						if (XcArchivePath == "")
+						XcArchivePath = AppleExports.FindLatestXcArchive(TargetName)?.FullName;
+						if (XcArchivePath == null)
 						{
-							XcArchivePath = AppleExports.FindLatestXcArchive(TargetName)?.FullName;
-							if (XcArchivePath == null)
-							{
-								Logger.LogError("Unable to discover a xcarchive for {TargetName} in ~/Library/Developer/Xcode/Archives.", TargetName);
-								Logger.LogError("This is unexpected since the command succeeded");
-							}
-							else
-							{
-								Logger.LogInformation("Created '{XcArchivePath}', which can be seen in Xcode's Organizer window.", XcArchivePath);
-								Logger.LogInformation("You may use this to validate and prepare for various distribution methods");
-							}
+							Logger.LogError("Unable to discover a xcarchive for {TargetName} in ~/Library/Developer/Xcode/Archives.", TargetName);
+							Logger.LogError("This is unexpected since the command succeeded");
 						}
 						else
 						{
-							Logger.LogInformation("Created '{XcArchivePath}' using an overriden location - this will _not_ appear in Xcode's Organizer window.", XcArchivePath);
+							Logger.LogInformation("Created '{XcArchivePath}', which can be seen in Xcode's Organizer window.", XcArchivePath);
 							Logger.LogInformation("You may use this to validate and prepare for various distribution methods");
 						}
 					}
 					else
 					{
-						Logger.LogInformation("Finalized {App} for running fully self-contained", GetFinalAppPath(Target, SC));
+						Logger.LogInformation("Created '{XcArchivePath}' using an overriden location - this will _not_ appear in Xcode's Organizer window.", XcArchivePath);
+						Logger.LogInformation("You may use this to validate and prepare for various distribution methods");
 					}
-
-					Logger.LogInformation("==================================================================================================================================================");
+				}
+				else
+				{
+					Logger.LogInformation("Finalized {App} for running fully self-contained", GetFinalAppPath(Target, SC));
 				}
 
+				Logger.LogInformation("==================================================================================================================================================");
 			}
+
 		}
 
 		// package up the program, potentially with an installer for Mac
@@ -305,7 +308,7 @@ public abstract class ApplePlatform : Platform
 
 	public override void GetFilesToArchive(ProjectParams Params, DeploymentContext SC)
 	{
-		if (!AppleExports.UseModernXcode(Params.RawProjectPath))
+		if (AppleExports.CreatingAppOnWindows(Params.RawProjectPath))
 		{
 			base.GetFilesToArchive(Params, SC);
 			return;

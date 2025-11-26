@@ -400,17 +400,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override List<FileReference> FinalizeBinaryPaths(FileReference BinaryName, FileReference? ProjectFile, ReadOnlyTargetRules Target)
 		{
-			List<FileReference> BinaryPaths = new List<FileReference>();
-			// ModernXcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
-			if (AppleExports.UseModernXcode(ProjectFile) ||
-				(Target.bIsBuildingConsoleApplication || !String.IsNullOrEmpty(BinaryName.GetExtension())))
-			{
-				BinaryPaths.Add(BinaryName);
-			}
-			else
-			{
-				BinaryPaths.Add(new FileReference(BinaryName.FullName + ".app/Contents/MacOS/" + BinaryName.GetFileName()));
-			}
+			// Xcode now builds binary outside of .app, instead Xcode will be responsible of generating .app
+			List<FileReference> BinaryPaths =
+			[
+				BinaryName
+			];
+			
 			return BinaryPaths;
 		}
 

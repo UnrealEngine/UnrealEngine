@@ -51,7 +51,7 @@ namespace UnrealBuildTool
 		public readonly bool bCopyFramework = false;
 
 		/// <summary>
-		/// File created after the framework has been extracted. Used to add dependencies into the action graph, used by Modern Xcode as well
+		/// File created after the framework has been extracted. Used to add dependencies into the action graph, used by Xcode as well
 		/// </summary>
 		public FileItem? ExtractedTokenFile => ZipOutputDirectory == null ? null : FileItem.GetItemByFileReference(new FileReference(ZipOutputDirectory!.FullName + ".extracted"));
 		/// <summary>

@@ -402,7 +402,7 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
 			]
 		];*/
 
-    ProvisionCategory.AddCustomRow(LOCTEXT("ModernXcodeSigningLabel", "ModernXcodeSigning"), false)
+    ProvisionCategory.AddCustomRow(LOCTEXT("ModernXcodeSigningLabel", "XcodeSigning"), false)
         .Visibility(UXcodeProjectSettings::ShouldDisableIOSSettings() ? EVisibility::Visible : EVisibility::Hidden)
         .WholeRowWidget
         .MinDesiredWidth(0.f)
@@ -410,7 +410,7 @@ void FIOSTargetSettingsCustomization::BuildPListSection(IDetailLayoutBuilder& De
         .HAlign(HAlign_Fill)
         [
             SNew( STextBlock )
-            .Text( LOCTEXT( "ModernXcodeSigningText", "While Modern Xcode is enabled, code signing is handled by \"Xcode Projects\" section") )
+            .Text( LOCTEXT( "ModernXcodeSigningText", "Code signing is handled by \"Xcode Projects\" section") )
             .AutoWrapText( true )
         ];
     

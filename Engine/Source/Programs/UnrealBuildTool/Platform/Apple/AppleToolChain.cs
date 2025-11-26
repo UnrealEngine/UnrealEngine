@@ -80,12 +80,12 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Serializer options for serializing <see cref="IOSPostBuildSyncTarget"/> and <see cref="ApplePostBuildSyncTarget"/> instances.
 		/// </summary>
-		internal static readonly JsonSerializerOptions SerializerOptions = new()
+		public static readonly JsonSerializerOptions SerializerOptions = new()
 		{
 			IncludeFields = true,
 		};
 
-		protected bool bUseModernXcode => AppleExports.UseModernXcode(ProjectFile);
+		protected bool bCreatingAppOnWindows => AppleExports.CreatingAppOnWindows(ProjectFile);
 
 		public AppleToolChain(ReadOnlyTargetRules? Target, Func<AppleToolChainSettings> InCreateSettings, ClangToolChainOptions InOptions, ILogger InLogger) : base(InOptions, InLogger)
 		{
@@ -635,7 +635,7 @@ namespace UnrealBuildTool
 			List<FileItem> OutputFiles = new List<FileItem>(base.PostBuild(Target, Executable, BinaryLinkEnvironment, Graph));
 
 			bool bIsBuildingAppBundle = !BinaryLinkEnvironment.bIsBuildingDLL && !BinaryLinkEnvironment.bIsBuildingLibrary && !BinaryLinkEnvironment.bIsBuildingConsoleApplication;
-			if (AppleExports.UseModernXcode(Target.ProjectFile) && bIsBuildingAppBundle)
+			if (!AppleExports.CreatingAppOnWindows(Target.ProjectFile) && bIsBuildingAppBundle)
 			{
 				Action PostBuildAction = ApplePostBuildSyncMode.CreatePostBuildSyncAction(Target, Executable, BinaryLinkEnvironment.IntermediateDirectory!, Graph, AppleExports.ForceNoEntitlements());
 
@@ -1004,10 +1004,9 @@ namespace UnrealBuildTool
 		[CommandLine("-XmlConfigCache=")]
 		public FileReference? XmlConfigCache = null;
 
-		// this isn't actually used, but is helpful to pass -modernxcode along in CreatePostBuildSyncAction, and UBT won't
-		// complain that nothing is using it, because where we _do_ use it is outside the normal cmdline parsing functionality
+		[Obsolete("Modern Xcode is now the only option")] 
 		[CommandLine("-ModernXcode")]
-		public bool bModernXcode;
+		public bool bModernXcode = true;
 
 		[CommandLine("-noEntitlements")]
 		public bool bNoEntitlements;
@@ -1083,8 +1082,7 @@ namespace UnrealBuildTool
 
 			if (bCreateStub)
 			{
-				IOSToolChain.PackageStub(Target.StubOutputPath.Directory.FullName, Target.TargetName, Target.StubOutputPath.GetFileNameWithoutExtension(), true, !bUseLegacyStubSigning);
-
+				IOSToolChain.PackageStub(Target.StubOutputPath.Directory.FullName, Target.TargetName, Target.StubOutputPath.GetFileNameWithoutExtension(), AppleExports.CreatingAppOnWindows(Target.ProjectFile), !bUseLegacyStubSigning);
 			}
 
 			return ExitCode;
@@ -1193,7 +1191,7 @@ namespace UnrealBuildTool
 				JsonSerializer.Serialize(stream, PostBuildSync, AppleToolChain.SerializerOptions);
 			}
 
-			string PostBuildSyncArguments = String.Format("-modernxcode -Input=\"{0}\" -XmlConfigCache=\"{1}\" -remoteini=\"{2}\" {3}", PostBuildSyncFile, XmlConfig.CacheFile, UnrealBuildTool.GetRemoteIniPath(), bNoEntitlements ? "-noEntitlements" : "");
+			string PostBuildSyncArguments = String.Format(" -Input=\"{0}\" -XmlConfigCache=\"{1}\" -remoteini=\"{2}\" {3}", PostBuildSyncFile, XmlConfig.CacheFile, UnrealBuildTool.GetRemoteIniPath(), bNoEntitlements ? "-noEntitlements" : "");
 			Action PostBuildSyncAction = Graph.CreateRecursiveAction<ApplePostBuildSyncMode>(ActionType.CreateAppBundle, PostBuildSyncArguments);
 			PostBuildSyncAction.PrerequisiteItems.Add(Executable);
 			PostBuildSyncAction.ProducedItems.Add(GetPostBuildOutputFile(Executable.Location, Target.Name, Target.Platform));

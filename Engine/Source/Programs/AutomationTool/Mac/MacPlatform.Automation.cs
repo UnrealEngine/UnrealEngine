@@ -193,59 +193,6 @@ public class MacPlatform : ApplePlatform
 			SC.StageFile(StagedFileType.NonUFS, SplashImage);
 		}
 
-		// Stage the bootstrap executable (modern doesn't need it with full .apps)
-		if (!Params.NoBootstrapExe && !AppleExports.UseModernXcode(Params.RawProjectPath))
-		{
-			foreach (StageTarget Target in SC.StageTargets)
-			{
-				BuildProduct Executable = Target.Receipt.BuildProducts.FirstOrDefault(x => x.Type == BuildProductType.Executable);
-				if (Executable != null)
-				{
-					// only create bootstraps for executables
-					List<StagedFileReference> StagedFiles = SC.FilesToStage.NonUFSFiles.Where(x => x.Value == Executable.Path).Select(x => x.Key).ToList();
-					if (StagedFiles.Count > 0 && Executable.Path.FullName.Replace("\\", "/").Contains("/" + TargetPlatformType.ToString() + "/"))
-					{
-						string BootstrapArguments = "";
-						if (!ShouldStageCommandLine(Params, SC))
-						{
-							if (!SC.IsCodeBasedProject)
-							{
-								BootstrapArguments = String.Format("../../../{0}/{0}.uproject", SC.ShortProjectName);
-							}
-							else
-							{
-								BootstrapArguments = SC.ShortProjectName;
-							}
-						}
-
-						string BootstrapExeName;
-						if (SC.StageTargetConfigurations.Count > 1)
-						{
-							BootstrapExeName = Path.GetFileName(Executable.Path.FullName) + ".app";
-						}
-						else if (Params.IsCodeBasedProject)
-						{
-							// We want Mac-Shipping etc in the bundle name
-							BootstrapExeName = Path.GetFileName(Executable.Path.FullName) + ".app";
-						}
-						else
-						{
-							BootstrapExeName = SC.ShortProjectName + ".app";
-						}
-
-						string AppSuffix = ".app" + Path.DirectorySeparatorChar;
-
-						string AppPath = Executable.Path.FullName.Substring(0, Executable.Path.FullName.LastIndexOf(AppSuffix) + AppSuffix.Length);
-						foreach (var DestPath in StagedFiles)
-						{
-							string AppRelativePath = DestPath.Name.Substring(0, DestPath.Name.LastIndexOf(AppSuffix) + AppSuffix.Length);
-							StageBootstrapExecutable(SC, BootstrapExeName, AppPath, AppRelativePath, BootstrapArguments);
-						}
-					}
-				}
-			}
-		}
-
 		// Copy the ShaderCache files, if they exist
 		FileReference DrawCacheFile = FileReference.Combine(SC.ProjectRoot, "Content", "DrawCache.ushadercache");
 		if(FileReference.Exists(DrawCacheFile))
@@ -424,196 +371,22 @@ public class MacPlatform : ApplePlatform
 
 	public override void ProcessArchivedProject(ProjectParams Params, DeploymentContext SC)
 	{
-		// nothing to do with modern
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
-		{
-			return;
-		}
-
-		if (Params.CreateAppBundle)
-		{
-			string ExeName = SC.StageExecutables[0];
-			string BundlePath = SC.IsCodeBasedProject ? CombinePaths(SC.ArchiveDirectory.FullName, ExeName + ".app") : CombinePaths(SC.ArchiveDirectory.FullName, SC.ShortProjectName + ".app");
-
-			if (SC.bIsCombiningMultiplePlatforms)
-			{
-				// when combining multiple platforms, don't merge the content into the .app, use the one in the Binaries directory
-				BundlePath = CombinePaths(SC.ArchiveDirectory.FullName, SC.ShortProjectName, "Binaries", "Mac", ExeName + ".app");
-				if (!DirectoryExists(BundlePath))
-				{
-					// if the .app wasn't there, just skip out (we don't require executables when combining)
-					return;
-				}
-			}
-
-			string TargetPath = CombinePaths(BundlePath, "Contents", "UE");
-			if (!SC.bIsCombiningMultiplePlatforms)
-			{
-				DeleteDirectory(true, BundlePath);
-
-				string SourceBundlePath = CombinePaths(SC.ArchiveDirectory.FullName, SC.ShortProjectName, "Binaries", "Mac", ExeName + ".app");
-				if (!DirectoryExists(SourceBundlePath))
-				{
-					SourceBundlePath = CombinePaths(SC.ArchiveDirectory.FullName, "Engine", "Binaries", "Mac", ExeName + ".app");
-					if (!DirectoryExists(SourceBundlePath))
-					{
-						SourceBundlePath = CombinePaths(SC.ArchiveDirectory.FullName, "Engine", "Binaries", "Mac", "UE4.app");
-					}
-				}
-				RenameDirectory(SourceBundlePath, BundlePath, true);
-
-				DeleteDirectory(true, TargetPath);
-
-				string[] StagedFiles = Directory.GetFiles(SC.ArchiveDirectory.FullName, "*", SearchOption.TopDirectoryOnly);
-				foreach (string FilePath in StagedFiles)
-				{
-					string TargetFilePath = CombinePaths(TargetPath, Path.GetFileName(FilePath));
-					CreateDirectory(Path.GetDirectoryName(TargetFilePath));
-					RenameFile(FilePath, TargetFilePath, true);
-				}
-
-				string[] StagedDirectories = Directory.GetDirectories(SC.ArchiveDirectory.FullName, "*", SearchOption.TopDirectoryOnly);
-				foreach (string DirPath in StagedDirectories)
-				{
-					string DirName = Path.GetFileName(DirPath);
-					if (!DirName.EndsWith(".app"))
-					{
-						string TargetDirPath = CombinePaths(TargetPath, DirName);
-						CreateDirectory(Path.GetDirectoryName(TargetDirPath));
-						RenameDirectory(DirPath, TargetDirPath, true);
-					}
-				}
-
-				FixupFrameworks(TargetPath);
-			}
-
-			// Update executable name, icon and entry in Info.plist
-			string UE4GamePath = CombinePaths(BundlePath, "Contents", "MacOS", ExeName);
-			if (!SC.IsCodeBasedProject && ExeName != SC.ShortProjectName && FileExists(UE4GamePath))
-			{
-				string GameExePath = CombinePaths(BundlePath, "Contents", "MacOS", SC.ShortProjectName);
-				DeleteFile(GameExePath);
-				RenameFile(UE4GamePath, GameExePath);
-
-				string DefaultIconPath = CombinePaths(BundlePath, "Contents", "Resources", "UnrealGame.icns");
-				string CustomIconSrcPath = CombinePaths(BundlePath, "Contents", "Resources", "Application.icns");
-				string CustomIconDestPath = CombinePaths(BundlePath, "Contents", "Resources", SC.ShortProjectName + ".icns");
-				if (FileExists(CustomIconSrcPath))
-				{
-					DeleteFile(DefaultIconPath);
-					DeleteFile(CustomIconDestPath);
-					RenameFile(CustomIconSrcPath, CustomIconDestPath, true);
-				}
-				else if (FileExists(DefaultIconPath))
-				{
-					DeleteFile(CustomIconDestPath);
-					RenameFile(DefaultIconPath, CustomIconDestPath, true);
-				}
-
-				string InfoPlistPath = CombinePaths(BundlePath, "Contents", "Info.plist");
-				string InfoPlistContents = File.ReadAllText(InfoPlistPath);
-				InfoPlistContents = InfoPlistContents.Replace(ExeName, SC.ShortProjectName);
-				InfoPlistContents = InfoPlistContents.Replace("<string>UnrealGame</string>", "<string>" + SC.ShortProjectName + "</string>");
-				DeleteFile(InfoPlistPath);
-				WriteAllText(InfoPlistPath, InfoPlistContents);
-
-				// we now need to re-sign the .app because we modified the .plist
-				// we codesign with ad-hoc, and if the Developer ID Application cert exists, attempt to use it, ignore any errors
-				Utils.RunLocalProcessAndReturnStdOut("/usr/bin/codesign", $"-f -s - \"{BundlePath}\"", null);
-				Utils.RunLocalProcessAndReturnStdOut("/usr/bin/codesign", $"-f -s \"Developer ID Application\" \"{BundlePath}\"", null);
-			}
-
-			// we now need to re-sign the .app because we modified the .plist
-			// we codesign with ad-hoc, and if the Developer ID Application cert exists, attempt to use it, ignore any errors
-			Utils.RunLocalProcessAndReturnStdOut("/usr/bin/codesign", $"-f -s - \"{BundlePath}\"", null);
-			Utils.RunLocalProcessAndReturnStdOut("/usr/bin/codesign", $"-f -s \"Developer ID Application\" \"{BundlePath}\"", null);
-
-			if (!SC.bIsCombiningMultiplePlatforms)
-			{
-				// creating these directories when the content isn't moved into the application causes it 
-				// to fail to load, and isn't needed
-				CreateDirectory(CombinePaths(TargetPath, "Engine", "Binaries", "Mac"));
-				CreateDirectory(CombinePaths(TargetPath, SC.ShortProjectName, "Binaries", "Mac"));
-			}
-
-			// Find any dSYM files in the Manifest_DebugFiles_Mac file, move them to the archive directory, and remove them from the manifest.
-			string[] DebugManifests = FindFiles("Manifest_DebugFiles_Mac.txt", true, SC.ArchiveDirectory.FullName);
-			if ( DebugManifests.Count() > 0 )
-			{
-				string DebugManifest=DebugManifests[0];
-
-				List<string> ManifestLines = new List<string>(File.ReadAllLines(DebugManifest));
-				bool ModifyManifest = false;
-				for (int ManifestLineIndex = ManifestLines.Count - 1; ManifestLineIndex >= 0; ManifestLineIndex--)
-				{
-					string ManifestLine = ManifestLines[ManifestLineIndex];
-					int TabIndex = ManifestLine.IndexOf('\t');
-					if (TabIndex > 0)
-					{
-						string FoundDebugFile = ManifestLine.Substring(0, TabIndex);
-						if (FoundDebugFile.Contains(".dSYM"))
-						{
-							FoundDebugFile = CombinePaths(TargetPath, FoundDebugFile);
-							string MovedDebugFile = CombinePaths(SC.ArchiveDirectory.FullName, Path.GetFileName(FoundDebugFile));
-
-							RenameFile(FoundDebugFile, MovedDebugFile);
-
-							Logger.LogInformation("Moving debug file: '{FoundDebugFile}')", FoundDebugFile);
-							ManifestLines.RemoveAt(ManifestLineIndex);
-							ModifyManifest = true;
-						}
-					}
-				}
-				if (ModifyManifest)
-				{
-					File.WriteAllLines(DebugManifest, ManifestLines.ToArray());
-				}
-			}
-
-			// If there is a dSYM matching the exe name rename it so it matches the project name
-			string ExeDSYMName = CombinePaths(SC.ArchiveDirectory.FullName, ExeName + ".dSYM");
-			string ProjectDSYMName = CombinePaths(SC.ArchiveDirectory.FullName, SC.ShortProjectName + ".dSYM");
-
-			if (ExeDSYMName != ProjectDSYMName)
-			{
-				if (FileExists(ExeDSYMName))
-				{
-					RenameFile(ExeDSYMName, ProjectDSYMName);
-				}
-			}
-
-			Run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f " + BundlePath, null, ERunOptions.Default);
-		}
+		// nothing to do. This is handled by xcode
 	}
 
 	public override IProcessResult RunClient(ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
 	{
-		if (AppleExports.UseModernXcode(Params.RawProjectPath))
+		// xcode creates a full .app in the root of the Staged dir, but ClientApp as passed in is in Staged/Project/Binaries/Mac, which exists, but is not a full app
+		string ExeName = Path.GetFileNameWithoutExtension(ClientApp);
+		Int32 BaseDirLen = Params.BaseStageDirectory.Length;
+
+		string StageSubDir = ClientApp.Substring(BaseDirLen, ClientApp.IndexOf("/", BaseDirLen + 1) - BaseDirLen);
+		ClientApp = CombinePaths(Params.BaseStageDirectory, StageSubDir, $"{ExeName}.app/Contents/MacOS/{ExeName}");
+		if (!File.Exists(ClientApp))
 		{
-			// moden creates a full .app in the root of the Staged dir, but ClientApp as passed in is in Staged/Project/Binaries/Mac, which exists, but is not a full app
-			string ExeName = Path.GetFileNameWithoutExtension(ClientApp);
-			Int32 BaseDirLen = Params.BaseStageDirectory.Length;
-			string StageSubDir = ClientApp.Substring(BaseDirLen, ClientApp.IndexOf("/", BaseDirLen + 1) - BaseDirLen);
+			// Could be blueprint only projects which ClientApp would be pointing at non-existing UnrealGame/UnrealClient
+			ExeName = Params.RawProjectPath.GetFileNameWithoutAnyExtensions();
 			ClientApp = CombinePaths(Params.BaseStageDirectory, StageSubDir, $"{ExeName}.app/Contents/MacOS/{ExeName}");
-			if (!File.Exists(ClientApp))
-			{
-				// Could be blueprint only projects which ClientApp would be pointing at non-existing UnrealGame/UnrealClient
-				ExeName = Params.RawProjectPath.GetFileNameWithoutAnyExtensions();
-				ClientApp = CombinePaths(Params.BaseStageDirectory, StageSubDir, $"{ExeName}.app/Contents/MacOS/{ExeName}");
-			}
-		}
-		else if (!File.Exists(ClientApp))
-		{
-			if (Directory.Exists(ClientApp + ".app"))
-			{
-				ClientApp += ".app/Contents/MacOS/" + Path.GetFileName(ClientApp);
-			}
-			else
-			{
-				Int32 BaseDirLen = Params.BaseStageDirectory.Length;
-				string StageSubDir = ClientApp.Substring(BaseDirLen, ClientApp.IndexOf("/", BaseDirLen + 1) - BaseDirLen);
-				ClientApp = CombinePaths(Params.BaseStageDirectory, StageSubDir, Params.ShortProjectName + ".app/Contents/MacOS/" + Params.ShortProjectName);
-			}
 		}
 
 		PushDir(Path.GetDirectoryName(ClientApp));
@@ -641,8 +414,8 @@ public class MacPlatform : ApplePlatform
 
 	public override bool ShouldStageCommandLine(ProjectParams Params, DeploymentContext SC)
 	{
-		// modern mode doesn't use the Bootstrap wrapper app, so we always insert the commandline file into the .app so double-clicking the .app works
-		return AppleExports.UseModernXcode(Params.RawProjectPath); // !String.IsNullOrEmpty(Params.StageCommandline) || !String.IsNullOrEmpty(Params.RunCommandline) || (!Params.IsCodeBasedProject && Params.NoBootstrapExe);
+		// xcode doesn't use the Bootstrap wrapper app, so we always insert the commandline file into the .app so double-clicking the .app works
+		return true;
 	}
 
 	public override bool SignExecutables(DeploymentContext SC, ProjectParams Params)
@@ -654,33 +427,6 @@ public class MacPlatform : ApplePlatform
 				// Remove extra RPATHs if we will be archiving the project
 				Logger.LogInformation("Removing extraneous rpath entries");
 				RemoveExtraRPaths(Params, SC);
-			}
-
-			// with modern, the .app we'd want to sign is in the root of the staging directory, so this doesn't do anything,
-			// and that one is already signed. note this is only done when Staging, so it doesn't affect codesigning the editor
-			if (!AppleExports.UseModernXcode(Params.RawProjectPath))
-			{
-				// Sign everything we built
-				List<FileReference> FilesToSign = GetExecutableNames(SC);
-				Logger.LogInformation("{Text}", "RuntimeProjectRootDir: " + SC.RuntimeProjectRootDir);
-				foreach (var Exe in FilesToSign)
-				{
-					Logger.LogInformation("{Text}", "Signing: " + Exe);
-					string AppBundlePath = "";
-					if (Exe.IsUnderDirectory(DirectoryReference.Combine(SC.RuntimeProjectRootDir, "Binaries", SC.PlatformDir)))
-					{
-						Logger.LogInformation("Starts with Binaries");
-						AppBundlePath = CombinePaths(SC.RuntimeProjectRootDir.FullName, "Binaries", SC.PlatformDir, Path.GetFileNameWithoutExtension(Exe.FullName) + ".app");
-					}
-					else if (Exe.IsUnderDirectory(DirectoryReference.Combine(SC.RuntimeRootDir, "Engine/Binaries", SC.PlatformDir)))
-					{
-						Logger.LogInformation("Starts with Engine/Binaries");
-						AppBundlePath = CombinePaths("Engine/Binaries", SC.PlatformDir, Path.GetFileNameWithoutExtension(Exe.FullName) + ".app");
-					}
-
-					Logger.LogInformation("{Text}", "Signing: " + AppBundlePath);
-					CodeSign.SignMacFileOrFolder(AppBundlePath);
-				}
 			}
 		}
 		return true;

@@ -3109,7 +3109,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 
 				UnrealData.InitializeUProjectFileLocation(this);
-				if (!AppleExports.UseModernXcode(UnrealData.UProjectFileLocation))
+				if (AppleExports.CreatingAppOnWindows(UnrealData.UProjectFileLocation))
 				{
 					LegacyProjectFile = new XcodeProjectLegacy.XcodeProjectFile(ProjectFilePath, BaseDir, UnrealData.bForDistribution, UnrealData.BundleIdentifier, UnrealData.AppName, UnrealData.bMakeProjectPerTarget);
 					LegacyProjectFile.ProjectTargets.AddRange(ProjectTargets);

@@ -15,8 +15,10 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class AppleExports
 	{
+		[Obsolete("Modern Xcode is now the only option")]
 		private static readonly bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
-		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacyxcode", StringComparison.OrdinalIgnoreCase);
+		[Obsolete("Legacy Xcode is no longer supported")]
+		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
 		private static readonly bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
 		private static DirectoryReference? _MobileProvisionDir;
@@ -35,36 +37,27 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ProjectFile"></param>
 		/// <returns></returns>
+		[Obsolete("Use !CreatingAppOnWindows")]
 		public static bool UseModernXcode(FileReference? ProjectFile)
 		{
-			if (bForceModernXcode)
+			return !CreatingAppOnWindows(ProjectFile);
+		}
+
+		/// <summary>
+		/// Is the current project being built in Apple on Windows mode?
+		/// </summary>
+		/// <param name="ProjectFile"></param>
+		/// <returns></returns>
+		public static bool CreatingAppOnWindows(FileReference? ProjectFile)
+		{
+			if (OperatingSystem.IsWindows())
 			{
-				if (bForceLegacyXcode)
-				{
-					throw new BuildException("Both -modernxcode and -legacyxcode were specified, please use one or the other.");
-				}
-				Log.TraceInformationOnce("Forcing MODERN XCODE with -modernxcode");
+				Log.TraceInformationOnce("Building in Apple on Windows mode because the host machine is running Windows...");
 				return true;
 			}
-			if (bForceLegacyXcode)
-			{
-				Log.TraceInformationOnce("Forcing LEGACY XCODE with -legacyxcode");
-				return false;
-			}
-
-			// Modern Xcode mode does this now
-			bool bUseModernXcode = false;
-			if (OperatingSystem.IsMacOS())
-			{
-				ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, UnrealTargetPlatform.Mac);
-				Ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseModernXcode", out bUseModernXcode);
-				Log.TraceInformationOnce("Choosing {0} XCODE based on .ini settings", bUseModernXcode ? "MODERN" : "LEGACY");
-			}
-			else
-			{
-				Log.TraceInformationOnce("Forcing LEGACY XCODE because host OS is not Mac");
-			}
-			return bUseModernXcode;
+			
+			Log.TraceVerboseOnce("Building in Xcode Mode...");
+			return false;
 		}
 
 		/// <summary>
@@ -101,7 +94,13 @@ namespace UnrealBuildTool
 			// for FilePath params, pull the path out of the struct
 			if (FilePath.StartsWith("(FilePath=", StringComparison.OrdinalIgnoreCase))
 			{
-				FilePath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false)!;
+				string? ReadPath = ConfigHierarchy.GetStructEntry(FilePath, "FilePath", false);
+				if (ReadPath == null)
+				{
+					throw new Exception(" Failed to read file path from config");
+				}
+	
+				FilePath = ReadPath;
 			}
 
 			if (FilePath.StartsWith("/Engine/", StringComparison.OrdinalIgnoreCase))

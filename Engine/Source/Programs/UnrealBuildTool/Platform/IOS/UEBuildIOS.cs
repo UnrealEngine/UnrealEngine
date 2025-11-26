@@ -645,9 +645,9 @@ namespace UnrealBuildTool
 
 			Target.IOSPlatform.ProjectSettings = ((IOSPlatform)GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
 
-			if (!AppleExports.UseModernXcode(Target.ProjectFile))
+			if (AppleExports.CreatingAppOnWindows(Target.ProjectFile))
 			{
-				// if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
+				// In apple on windows mode, if we are stripping the executable, or if the project requested it, or if it's a buildmachine, generate the dsym
 				if (Target.IOSPlatform.bStripSymbols || Target.IOSPlatform.ProjectSettings.bGeneratedSYMFile || Unreal.IsBuildMachine())
 				{
 					Target.IOSPlatform.bGeneratedSYM = true;

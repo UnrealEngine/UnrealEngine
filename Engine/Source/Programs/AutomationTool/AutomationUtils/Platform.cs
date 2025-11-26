@@ -185,8 +185,8 @@ namespace AutomationTool
 			}
 		}
 
-		protected UnrealTargetPlatform TargetPlatformType;
-		protected UnrealTargetPlatform TargetIniPlatformType;
+		public UnrealTargetPlatform TargetPlatformType { get; protected set; }
+		public UnrealTargetPlatform TargetIniPlatformType { get; protected set; }
 
 		public Platform(UnrealTargetPlatform PlatformType)
 		{

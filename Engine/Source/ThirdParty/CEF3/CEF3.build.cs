@@ -132,9 +132,9 @@ public class CEF3 : ModuleRules
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libcef_dll_wrapper.a"));
 
 				DirectoryReference FrameworkLocation = DirectoryReference.Combine(new DirectoryReference(RuntimePath), "Chromium Embedded Framework.framework");
-				// point to the framework in the Binaries/ThirdParty, _outside_ of the .app, for the editor (and for legacy, just to
+				// point to the framework in the Binaries/ThirdParty, _outside_ of the .app, for the editor (and for apple on windows mode, just to
 				// maintain compatibility)
-				if (Target.LinkType == TargetLinkType.Modular || !AppleExports.UseModernXcode(Target.ProjectFile))
+				if (Target.LinkType == TargetLinkType.Modular || AppleExports.CreatingAppOnWindows(Target.ProjectFile))
 				{
 					// Add contents of framework directory as runtime dependencies
 					foreach (string FilePath in Directory.EnumerateFiles(FrameworkLocation.FullName, "*", SearchOption.AllDirectories))
