@@ -82,8 +82,6 @@ class UAnimNotify : public UObject
 	virtual bool ShouldFireInEditor() { return bShouldFireInEditor; }
 #endif
 
-	UE_DEPRECATED(5.0, "Please use the other Notify function instead")
-	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation);
 	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference);
 	ENGINE_API virtual void BranchingPointNotify(FBranchingPointNotifyPayload& BranchingPointPayload);
 
@@ -131,6 +129,3 @@ private:
 	/* The mesh we're currently triggering a UAnimNotify for (so we can retrieve per instance information) */
 	class USkeletalMeshComponent* MeshContext;
 };
-
-
-

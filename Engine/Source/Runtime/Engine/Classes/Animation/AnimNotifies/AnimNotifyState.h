@@ -61,13 +61,6 @@ class UAnimNotifyState : public UObject
 	virtual bool ShouldFireInEditor() { return bShouldFireInEditor; }
 #endif
 
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyBegin instead.")
-	ENGINE_API virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration);
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyTick instead.")
-	ENGINE_API virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime);
-	UE_DEPRECATED(5.0, "This function is deprecated. Use the other NotifyEnd instead.")
-	ENGINE_API virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation);
-
 	ENGINE_API virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference);
 	ENGINE_API virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference);
 	ENGINE_API virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference);
@@ -107,6 +100,3 @@ class UAnimNotifyState : public UObject
 protected:
 	ENGINE_API UObject* GetContainingAsset() const;
 };
-
-
-

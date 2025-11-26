@@ -23,8 +23,6 @@ public:
 
 	// Begin UAnimNotify interface
 	ENGINE_API virtual FString GetNotifyName_Implementation() const override;
-	UE_DEPRECATED(5.0, "Please use the other Notify function instead")
-	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation) override;
 	ENGINE_API virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 #if WITH_EDITOR
 	ENGINE_API virtual void ValidateAssociatedAssets() override;

@@ -79,15 +79,8 @@ float UAnimNotifyState_Trail::GetCurveWidth(USkeletalMeshComponent* MeshComp) co
 	return Width;
 }
 
-void UAnimNotifyState_Trail::NotifyBegin(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, float TotalDuration)
-{
-}
-
 void UAnimNotifyState_Trail::NotifyBegin(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    NotifyBegin(MeshComp, Animation, TotalDuration);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bError = ValidateInput(MeshComp);
 
 	if (MeshComp->GetWorld()->GetNetMode() == NM_DedicatedServer)
@@ -209,15 +202,8 @@ void UAnimNotifyState_Trail::NotifyBegin(class USkeletalMeshComponent * MeshComp
 	Received_NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
 }
 
-void UAnimNotifyState_Trail::NotifyTick(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation, float FrameDeltaTime)
-{
-}
-
 void UAnimNotifyState_Trail::NotifyTick(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-    NotifyTick(MeshComp, Animation, FrameDeltaTime);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool bError = ValidateInput(MeshComp, true);
 
 	if (MeshComp->GetWorld()->GetNetMode() == NM_DedicatedServer)
@@ -257,16 +243,8 @@ void UAnimNotifyState_Trail::NotifyTick(class USkeletalMeshComponent * MeshComp,
 	Received_NotifyTick(MeshComp, Animation, FrameDeltaTime, EventReference);
 }
 
-void UAnimNotifyState_Trail::NotifyEnd(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotifyState_Trail::NotifyEnd(class USkeletalMeshComponent * MeshComp, class UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	NotifyEnd(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (MeshComp->GetWorld()->GetNetMode() == NM_DedicatedServer)
 	{
 		return;
@@ -374,4 +352,3 @@ bool UAnimNotifyState_Trail::ValidateInput(class USkeletalMeshComponent * MeshCo
 }
 
 #undef LOCTEXT_NAMESPACE
-

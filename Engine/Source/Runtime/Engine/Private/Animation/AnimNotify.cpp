@@ -26,17 +26,10 @@ UAnimNotify::UAnimNotify(const FObjectInitializer& ObjectInitializer)
 	bIsNativeBranchingPoint = false;
 }
 
-void UAnimNotify::Notify(class USkeletalMeshComponent* MeshComp, class UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	USkeletalMeshComponent* PrevContext = MeshContext;
 	MeshContext = MeshComp;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Notify(MeshComp, Animation);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Received_Notify(MeshComp, Animation, EventReference);
 	MeshContext = PrevContext;
 }
@@ -112,4 +105,3 @@ UObject* UAnimNotify::GetContainingAsset() const
 	}
 	return ContainingAsset;
 }
-

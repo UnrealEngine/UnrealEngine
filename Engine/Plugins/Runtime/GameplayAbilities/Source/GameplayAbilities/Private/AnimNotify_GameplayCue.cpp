@@ -74,10 +74,6 @@ UAnimNotify_GameplayCue::UAnimNotify_GameplayCue()
 {
 }
 
-void UAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_GameplayCue::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::Notify(MeshComp, Animation, EventReference);
@@ -113,10 +109,6 @@ UAnimNotify_GameplayCueState::UAnimNotify_GameplayCueState()
 {
 }
 
-void UAnimNotify_GameplayCueState::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration)
-{
-}
-
 void UAnimNotify_GameplayCueState::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
@@ -131,10 +123,6 @@ void UAnimNotify_GameplayCueState::NotifyBegin(USkeletalMeshComponent* MeshComp,
 		UGameplayCueManager::PreviewProxyTick.Unbind();
 	}
 #endif // #if WITH_EDITORONLY_DATA
-}
-
-void UAnimNotify_GameplayCueState::NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime)
-{
 }
 
 void UAnimNotify_GameplayCueState::NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
@@ -178,10 +166,6 @@ FString UAnimNotify_GameplayCueState::GetNotifyName_Implementation() const
 	return DisplayName;
 }
 
-void UAnimNotify_GameplayCueState::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation)
-{
-}
-
 void UAnimNotify_GameplayCueState::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyEnd(MeshComp, Animation, EventReference);
@@ -195,4 +179,3 @@ bool UAnimNotify_GameplayCueState::CanBePlaced(UAnimSequenceBase* Animation) con
 	return (Animation && Animation->IsA(UAnimMontage::StaticClass()));
 }
 #endif // #if WITH_EDITOR
-
