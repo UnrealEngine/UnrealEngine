@@ -750,8 +750,8 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 		Client->EngineShowFlags.SetAntiAliasing(true);
 		Client->EngineShowFlags.SetMotionBlur(false);
 
-		// Disable the dithering of occluded portions of gizmos.
-		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(true);
+		// Enable the dithering of occluded selection and portions of gizmos.
+		Client->EngineShowFlags.SetOpaqueCompositeEditorPrimitives(false);
 
 		// Disable hardware occlusion queries, which make it harder to use vertex shaders to pull materials
 		// toward camera for z ordering because non-translucent materials start occluding themselves (once
