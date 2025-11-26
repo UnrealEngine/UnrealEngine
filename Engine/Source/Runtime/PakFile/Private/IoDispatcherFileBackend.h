@@ -41,7 +41,7 @@ public:
 	const FIoOffsetAndLength* Resolve(const FIoChunkId& ChunkId) const;
 	FFileIoStoreContainerFile* GetContainerFile() { return &ContainerFile; }
 	const FFileIoStoreContainerFile* GetContainerFile() const { return &ContainerFile; }
-	IMappedFileHandle* GetMappedContainerFileHandle(uint64 TocOffset);
+	TUniquePtr<IMappedFileHandle> GetMappedContainerFileHandle(uint64 TocOffset);
 	const FIoContainerId& GetContainerId() const { return ContainerId; }
 	int32 GetOrder() const { return Order; }
 	bool IsEncrypted() const { return EnumHasAnyFlags(ContainerFile.ContainerFlags, EIoContainerFlags::Encrypted); }

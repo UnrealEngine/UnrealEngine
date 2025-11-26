@@ -7,7 +7,10 @@
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoDispatcherFilesystemStats.h"
 #include "Async/MappedFileHandle.h"
+#include "Async/Mutex.h"
 #include "Modules/ModuleInterface.h"
+
+#include <atomic>
 
 #ifndef PLATFORM_IMPLEMENTS_IO
 #define PLATFORM_IMPLEMENTS_IO 0
@@ -26,16 +29,24 @@ struct FFileIoStoreContainerFilePartition
 	FFileIoStoreContainerFilePartition() = default;
 	FFileIoStoreContainerFilePartition(FFileIoStoreContainerFilePartition&&) = delete;
 	FFileIoStoreContainerFilePartition(const FFileIoStoreContainerFilePartition&) = delete;
+	~FFileIoStoreContainerFilePartition();
 
 	FFileIoStoreContainerFilePartition& operator=(FFileIoStoreContainerFilePartition&&) = delete;
 	FFileIoStoreContainerFilePartition& operator=(const FFileIoStoreContainerFilePartition&) = delete;
 
+	// This will lazily map the file, if needed. It is thread-safe to borrow
+	// handles, but their lifetimes are tied to this partition.
+	IMappedFileHandle* BorrowMappedFileHandle();
+
+	FString FilePath;
 	uint64 FileHandle = 0;
 	uint64 FileSize = 0;
 	uint32 ContainerFileIndex = 0;
-	FString FilePath;
-	TUniquePtr<IMappedFileHandle> MappedFileHandle;
 	std::atomic<int32> StartedReadRequestsCount = 0;
+
+private:	
+	std::atomic<IMappedFileHandle*> MappedFileHandle = nullptr;
+	UE::FMutex MappedFileHandleMutex;
 };
 
 struct FFileIoStoreContainerFile
