@@ -4281,12 +4281,46 @@ void UMaterialExpressionSingleLayerWaterMaterialOutput::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionSubsurfaceMediumMaterialOutput::Build(MIR::FEmitter& Em)
 {
-	FValueRef  OutputValues[] = 
+	FValueRef OutputValues[] = 
 	{
 		Em.CastToFloat(Em.Input(&MeanFreePath), 3),
 		Em.CastToFloat(Em.Input(&ScatteringDistribution), 1),
 	};
 	Em.SetCustomOutputs(TEXTVIEW("SubsurfaceMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef OutputValues[] =
+	{
+		Em.CastToFloat(Em.InputDefaultFloat3(&TransmittanceColor, {0.5f, 0.5f, 0.5f}), 3),
+		Em.CastToFloat(Em.InputDefaultFloat(&SurfaceCoverage, 1.0f), 1),
+	};
+	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef OutputValues[] =
+	{
+		Em.CastToFloat(Em.InputDefaultFloat(&PhaseG, ConstPhaseG), 1),
+		Em.CastToFloat(Em.InputDefaultFloat(&PhaseG2, ConstPhaseG2), 1),
+		Em.CastToFloat(Em.InputDefaultFloat(&PhaseBlend, ConstPhaseBlend), 1),
+		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringContribution, ConstMultiScatteringContribution), 1),
+		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringOcclusion, ConstMultiScatteringOcclusion), 1),
+		Em.CastToFloat(Em.InputDefaultFloat(&MultiScatteringEccentricity, ConstMultiScatteringEccentricity), 1),
+		Em.CastToFloat(Em.InputDefaultFloat4(&ConservativeDensity, FVector4f{ 1.0f, 1.0f, 1.0f, 1.0f }), 4),
+	};
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricAdvancedMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
+{
+	FValueRef OutputValues[] =
+	{
+		Em.CastToFloat(Em.InputDefaultFloat3(&TransmittanceColor, { 1.0f, 1.0f, 1.0f }), 3),
+	};
+	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
 }
 
 #endif // WITH_EDITOR
