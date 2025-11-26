@@ -209,38 +209,24 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 	const UPCGSettings* InProducerSettings,
 	EPCGExportMode InExportMode,
 	FName InPinLabel,
-	FName InPinLabelAlias)
-{
-	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*InAdditionalTags=*/{});
-}
-
-void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
-	UPCGData* InData,
-	const UPCGSettings* InProducerSettings,
-	EPCGExportMode InExportMode,
-	FName InPinLabel,
 	FName InPinLabelAlias,
-	const TSet<FString>& InAdditionalTags)
+	const FPCGDataDesc& InDataDesc)
 {
 	check(IsInGameThread());
 
-	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	TSet<FString> Tags;
+	for (int32 TagStringKey : InDataDesc.GetTagStringKeys())
 	{
-		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
-		TaggedData.Pin = InPinLabelAlias;
-		TaggedData.Data = InData;
-		TaggedData.Tags = InAdditionalTags;
+		if (GetStringTable().IsValidIndex(TagStringKey) && TagStringKey > 0)
+		{
+			Tags.Add(GetStringTable()[TagStringKey]);
+		}
 	}
 
-	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
-	{
-		DataToDebug.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
-	}
-
-	if (!!(InExportMode & EPCGExportMode::Inspection))
-	{
-		DataToInspect.Add(FPCGDataToDebug{ .Data = InData, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel, .PinLabelAlias = InPinLabelAlias, .AdditionalTags = InAdditionalTags });
-	}
+	// When deprecated ReceiveDataFromGPU_GameThread functions removed, inline here.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, Tags);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const TMap<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& UPCGDataBinding::GetSourceBufferAttributeToGraphAttributeIndex() const
@@ -618,4 +604,43 @@ void UPCGDataBinding::DebugLogDataDescriptions() const
 		Graph->DebugLogDataDescriptions(this);
 	}
 #endif
+}
+
+// Deprecated
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias)
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ReceiveDataFromGPU_GameThread(InData, InProducerSettings, InExportMode, InPinLabel, InPinLabelAlias, /*AdditionalTags*/TSet<FString>());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+// Deprecated
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags)
+{
+	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	{
+		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
+		TaggedData.Pin = InPinLabelAlias;
+		TaggedData.Data = InData;
+		TaggedData.Tags = AdditionalTags;
+	}
+
+	auto SetupDataToDebug = [&](FPCGDataToDebug& Data)
+	{
+		Data.Data = InData;
+		Data.ProducerSettings = InProducerSettings;
+		Data.PinLabel = InPinLabel;
+		Data.PinLabelAlias = InPinLabelAlias;
+		Data.Tags = AdditionalTags;
+	};
+
+	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
+	{
+		SetupDataToDebug(DataToDebug.Emplace_GetRef());
+	}
+
+	if (!!(InExportMode & EPCGExportMode::Inspection))
+	{
+		SetupDataToDebug(DataToInspect.Emplace_GetRef());
+	}
 }

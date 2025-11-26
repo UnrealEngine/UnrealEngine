@@ -645,18 +645,26 @@ void SPCGEditorGraphAttributeListView::OnTick()
 {
 	if (bNeedsRefresh)
 	{
-		bNeedsRefresh = false;
-
 		bool bKeepSelection = !bPCGEditorGraphNodeChanged;
 		bPCGEditorGraphNodeChanged = false;
 
 		bool bSelectionChanged = false;
 		RefreshPinComboBox(bKeepSelection, bSelectionChanged);
 
+		// Read back any GPU data after the pin selection is set.
+		if (!ReadbackGPUData())
+		{
+			return;
+		}
+
 		bKeepSelection &= !bSelectionChanged;
 
-		RefreshDataComboBox(bKeepSelection);
+		RefreshDataComboBox(bKeepSelection || bKeepDataComboBoxSelection);
 		RefreshAttributeList();
+
+		bKeepDataComboBoxSelection = false;
+
+		bNeedsRefresh = false;
 	}
 
 	if (bViewportNeedsRefresh)
@@ -707,6 +715,25 @@ void SPCGEditorGraphAttributeListView::OnTick()
 
 		CurrentUpdateTask.Reset();
 	}
+}
+
+bool SPCGEditorGraphAttributeListView::ReadbackGPUData() const
+{
+	bool bAllDataReady = true;
+
+	if (const FPCGDataCollection* InspectionData = GetInspectionData())
+	{
+		for (int32 DataIndex = 0; DataIndex < InspectionData->TaggedData.Num(); ++DataIndex)
+		{
+			if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InspectionData->TaggedData[DataIndex].Data))
+			{
+				// Poll all readbacks to progress them (don't early out if one is not ready).
+				bAllDataReady &= Proxy->GetCPUData(/*InContext=*/nullptr).bComplete;
+			}
+		}
+	}
+
+	return bAllDataReady;
 }
 
 void SPCGEditorGraphAttributeListView::RequestRefresh()
@@ -1017,7 +1044,7 @@ void SPCGEditorGraphAttributeListView::RefreshDataComboBox(bool bKeepSelection)
 		DataComboBoxItemsSelectedIndex = GetSelectedDataIndex();
 	}
 	
-	if(!bKeepSelection)
+	if (!bKeepSelection)
 	{
 		DataComboBoxItemsSelectedIndex = INDEX_NONE;
 	}
@@ -1033,13 +1060,23 @@ void SPCGEditorGraphAttributeListView::RefreshDataComboBox(bool bKeepSelection)
 		return;
 	}
 
-	for(int32 TaggedDataIndex = 0; TaggedDataIndex < InspectionData->TaggedData.Num(); ++TaggedDataIndex)
+	for (int32 TaggedDataIndex = 0; TaggedDataIndex < InspectionData->TaggedData.Num(); ++TaggedDataIndex)
 	{
 		const FPCGTaggedData& TaggedData = InspectionData->TaggedData[TaggedDataIndex];
+		const UPCGData* Data = TaggedData.Data;
+
+		if (const UPCGProxyForGPUData* ProxyData = Cast<UPCGProxyForGPUData>(Data))
+		{
+			UPCGProxyForGPUData::FReadbackResult Readback = ProxyData->GetCPUData(nullptr);
+			if (ensure(Readback.bComplete)) // Readbacks should have been performed at beginning of refresh
+			{
+				Data = Readback.TaggedData.Data;
+			}
+		}
 
 		FString ItemName = FString::Format(
 			TEXT("[{0}] {1}"),
-			{ FText::AsNumber(TaggedDataIndex).ToString(), (TaggedData.Data ? TaggedData.Data->GetClass()->GetDisplayNameText().ToString(): TEXT("No Data")) });
+			{ FText::AsNumber(TaggedDataIndex).ToString(), (Data ? Data->GetClass()->GetDisplayNameText().ToString(): TEXT("No Data")) });
 
 		if (!TaggedData.Tags.IsEmpty())
 		{
@@ -1101,6 +1138,15 @@ void SPCGEditorGraphAttributeListView::RefreshDomainComboBox(bool bKeepSelection
 
 	const FPCGTaggedData& TaggedData = InspectionData->TaggedData[DataIndex];
 	const UPCGData* PCGData = TaggedData.Data;
+
+	if (const UPCGProxyForGPUData* ProxyData = Cast<UPCGProxyForGPUData>(PCGData))
+	{
+		UPCGProxyForGPUData::FReadbackResult Readback = ProxyData->GetCPUData(nullptr);
+		if (ensure(Readback.bComplete)) // Readbacks should have been performed at beginning of refresh
+		{
+			PCGData = Readback.TaggedData.Data;
+		}
+	}
 
 	if (!PCGData)
 	{
@@ -1455,12 +1501,8 @@ void SPCGEditorGraphAttributeListView::OnSelectionChangedPin(TSharedPtr<FPinComb
 		PCGEditorPtr.Pin()->GetInspectionDataManager().SetupInspectionEntry(Params);
 	}
 
-	RefreshDataComboBox(/*bKeepSelection=*/InSelectInfo == ESelectInfo::Direct);
-
-	if (InSelectInfo != ESelectInfo::Direct)
-	{
-		RefreshAttributeList();
-	}
+	bKeepDataComboBoxSelection = InSelectInfo == ESelectInfo::Direct;
+	RequestRefresh();
 }
 
 TSharedRef<SWidget> SPCGEditorGraphAttributeListView::OnGeneratePinWidget(TSharedPtr<FPinComboBoxItem> InItem) const

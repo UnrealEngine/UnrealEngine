@@ -983,14 +983,6 @@ namespace PCGDataCollectionPackingHelpers
 				OutTaggedData.Data = OutPointData;
 				OutTaggedData.Pin = InPin;
 	
-				for (const int32 TagStringKey : DataDesc.GetTagStringKeys())
-				{
-					if (ensure(InStringTable.IsValidIndex(TagStringKey)))
-					{
-						OutTaggedData.Tags.Add(InStringTable[TagStringKey]);
-					}
-				}
-	
 				for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 				{
 					if (AttributeDesc.GetAttributeId() >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
