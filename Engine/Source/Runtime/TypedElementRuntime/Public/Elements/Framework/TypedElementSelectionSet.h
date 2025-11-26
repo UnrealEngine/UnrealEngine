@@ -260,6 +260,8 @@ public:
 	 * Sets the name to use for teds integration so that it can be reapplied on undo/redo
 	 */
 	TYPEDELEMENTRUNTIME_API void SetNameForTedsIntegration(const FName InNameForIntegration);
+	
+	TYPEDELEMENTRUNTIME_API FName GetNameForTedsIntegration() const;
 
 	/**
 	 * Given an element, return the element that should actually perform a selection operation.

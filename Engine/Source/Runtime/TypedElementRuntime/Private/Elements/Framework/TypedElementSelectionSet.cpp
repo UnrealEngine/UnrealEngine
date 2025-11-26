@@ -403,6 +403,11 @@ void UTypedElementSelectionSet::SetNameForTedsIntegration(FName InNameForIntegra
 	ListNameForTedsIntegration = InNameForIntegration;
 }
 
+FName UTypedElementSelectionSet::GetNameForTedsIntegration() const
+{
+	return ListNameForTedsIntegration;
+}
+
 FTypedElementHandle UTypedElementSelectionSet::GetSelectionElement(const FTypedElementHandle& InElementHandle, const ETypedElementSelectionMethod InSelectionMethod) const
 {
 	FTypedElementSelectionSetElement SelectionSetElement = ResolveSelectionSetElement(InElementHandle);

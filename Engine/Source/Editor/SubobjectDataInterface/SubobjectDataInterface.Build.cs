@@ -13,6 +13,7 @@ public class SubobjectDataInterface : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
+				"TypedElementFramework"
 			}
 		);
 

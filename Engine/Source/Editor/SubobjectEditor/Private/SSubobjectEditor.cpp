@@ -2365,7 +2365,7 @@ EVisibility SSubobjectEditor::GetDesiredVisibility() const
 	EVisibility CustomizationVisibility = EVisibility::Collapsed;
 	UE::Editor::FSubobjectEditorContext Context;
 	Context.ObjectContext = GetObjectContext();
-	Context.SelectionSetName = SelectionSetName;
+	Context.SelectionSet = SelectionSet;
 	if (UICustomization && UICustomization->OverrideDesiredVisibility(Context, CustomizationVisibility))
 	{
 		return CustomizationVisibility;
@@ -2578,7 +2578,7 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 
 			UE::Editor::FSubobjectEditorContext Params;
 			Params.ObjectContext = GetObjectContext();
-			Params.SelectionSetName = SelectionSetName;
+			Params.SelectionSet = SelectionSet;
 			DataSubsystem->GatherSubobjectData(Params, SubobjectData);
 
 			if (UICustomization)
@@ -2762,9 +2762,9 @@ FReply SSubobjectEditor::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 	return FReply::Unhandled();
 }
 
-void SSubobjectEditor::SetSelectionSetName(FName SelectionSetNameIn)
+void SSubobjectEditor::SetSelectionSet(UTypedElementSelectionSet* InSelectionSet)
 {
-	SelectionSetName = SelectionSetNameIn;
+	SelectionSet = InSelectionSet;
 }
 
 FReply SSubobjectEditor::TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent)

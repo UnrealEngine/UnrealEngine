@@ -466,11 +466,7 @@ protected:
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	
 public:
-	/** 
-	 * Sets the identifier representing this subobject editor's selection in TEDS.
-	 *  If not specified, will use the level editor selection. 
-	 */
-	UE_API void SetSelectionSetName(FName SelectionSetNameIn);
+	UE_API void SetSelectionSet(UTypedElementSelectionSet* InSelectionSet);
 
 	/** Select the given tree node */
 	UE_API void SelectNode(FSubobjectEditorTreeNodePtrType InNodeToSelect, bool bIsCntrlDown);
@@ -803,7 +799,7 @@ protected:
 
 	void ForEachNode(TFunctionRef<void(FSubobjectEditorTreeNode& Data)> Ftor);
 private:
-	FName SelectionSetName;
+	TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet;
 };
 
 #undef UE_API

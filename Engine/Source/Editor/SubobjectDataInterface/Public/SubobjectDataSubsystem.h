@@ -7,7 +7,9 @@
 #include "Subsystems/EngineSubsystem.h"
 #include "SubobjectData.h"
 #include "ModuleDescriptor.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "SubobjectDataAdapterBase.h"
+
 #include "SubobjectDataSubsystem.generated.h"
 
 #define UE_API SUBOBJECTDATAINTERFACE_API
@@ -101,8 +103,8 @@ namespace UE::Editor
 		//  eventually be phased out in favor of always using SelectionSetName or
 		//  some other way to identify the target objects (since there may be multiple)
 		UObject* ObjectContext = nullptr;
-		// If editor operates on a selection set, its identifier
-		FName SelectionSetName;
+		
+		TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet = nullptr;
 	};
 }
 

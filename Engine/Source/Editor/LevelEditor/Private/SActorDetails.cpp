@@ -505,6 +505,8 @@ void SActorDetails::Construct(
 		.OnSelectionUpdated(this, &SActorDetails::OnSubobjectEditorTreeViewSelectionChanged)
 		.OnItemDoubleClicked(this, &SActorDetails::OnSubobjectEditorTreeViewItemDoubleClicked)
 		.SCSEditorUICustomization(SubobjectEditorCustomization);
+	
+	SubobjectEditor->SetSelectionSet(SelectionSet);
 
 	ComponentsBox->SetContent(SubobjectEditor.ToSharedRef());
 
