@@ -3255,6 +3255,14 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 		TSharedRef<UE::UAF::FStructDataCache> StructData = UE::UAF::FStructDataCache::GetStructInfo(ReferencedStruct);
 		for (const UE::UAF::FStructDataCache::FPropertyInfo& PropertyInfo : StructData->GetProperties())
 		{
+			const FAnimNextParamType ParamType =  FAnimNextParamType::FromProperty(PropertyInfo.Property);
+			const FRigVMTemplateArgumentType RigVMArgumentType = ParamType.ToRigVMTemplateArgument();
+			if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
+			{
+				InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidNativeVariableType", "@@ Variable '{0}' from '{1}' has unsupported variable type '{2}'"), FText::FromName(PropertyInfo.Property->GetFName()),  FText::FromName(ReferencedStruct->GetFName()), FText::FromString(ParamType.ToString()));
+				continue;
+			}
+			
 			constexpr bool bOverrideProperty = false;
 			const EPropertyBagAlterationResult Result = CombinedPropertyBag.AddProperty(PropertyInfo.Property->GetFName(), PropertyInfo.Property, bOverrideProperty);
 

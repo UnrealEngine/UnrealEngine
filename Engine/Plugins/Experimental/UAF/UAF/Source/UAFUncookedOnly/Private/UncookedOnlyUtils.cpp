@@ -88,16 +88,17 @@ FInstancedPropertyBag FUtils::MakePropertyBagForEditorData(const UAnimNextRigVMA
 	UAnimNextRigVMAsset* Asset = GetAsset<UAnimNextRigVMAsset>(InEditorData);
 	auto AddVariable = [Asset, &NumPublicVariables, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EAnimNextExportAccessSpecifier InAccess, TConstArrayView<uint8> InValue, EPropertyFlags InFlags, FGuid InStableGUID)
 	{
-		if(!InType.IsValid())
+		const FRigVMTemplateArgumentType RigVmArgumentType = InType.ToRigVMTemplateArgument();
+		if (!RigVmArgumentType.IsValid() || RigVmArgumentType.IsUnknownType())
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidVariableTypeFound", " @@ Variable '{0}' with invalid type found"), FText::FromName(InName));
+			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidVariableTypeFound", "@@ Variable '{0}' has unsupported variable type '{1}'"), FText::FromName(InName), FText::FromString(InType.ToString()));
 			return;
 		}
 
 		// Check for conflicts
 		if(EntryInfoIndexMap.Contains(InName))
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableFound", " @@ Variable '{0}' with duplicate name found"), FText::FromName(InName));
+			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableFound", "@@ Variable '{0}' with duplicate name found"), FText::FromName(InName));
 			return;
 		}
 

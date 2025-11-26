@@ -138,7 +138,6 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	AddErrorIfFalse(FAnimNextParamType::GetType<double>().IsValid(), TEXT("double parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<FName>().IsValid(), TEXT("FName parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<FString>().IsValid(), TEXT("FString parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<FText>().IsValid(), TEXT("FText parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<EPropertyBagContainerType>().IsValid(), TEXT("Enum parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<FAnimNextParamType>().IsValid(), TEXT("Struct parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<FVector>().IsValid(), TEXT("Struct parameter is invalid."));
@@ -161,7 +160,6 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<double>>().IsValid(), TEXT("double array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<FName>>().IsValid(), TEXT("FName array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<FString>>().IsValid(), TEXT("FString array parameter is invalid."));
-	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<FText>>().IsValid(), TEXT("FText array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<EPropertyBagContainerType>>().IsValid(), TEXT("Enum array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<FAnimNextParamType>>().IsValid(), TEXT("Struct array parameter is invalid."));
 	AddErrorIfFalse(FAnimNextParamType::GetType<TArray<FVector>>().IsValid(), TEXT("Struct array parameter is invalid."));
@@ -188,7 +186,6 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	TEST_ANIMNEXT_PROPERTY(double, Double);
 	TEST_ANIMNEXT_PROPERTY(FName, Name);
 	TEST_ANIMNEXT_PROPERTY(FString, String);
-	TEST_ANIMNEXT_PROPERTY(FText, Text);
 	TEST_ANIMNEXT_PROPERTY(EPropertyBagContainerType, Enum);
 	TEST_ANIMNEXT_PROPERTY(FAnimNextParamType, Struct);
 	TEST_ANIMNEXT_PROPERTY(FVector, Vector);
@@ -208,7 +205,6 @@ bool FVariableTypesTest::RunTest(const FString& InParameters)
 	TEST_ANIMNEXT_PROPERTY_ARRAY(double, Double);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(FName, Name);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(FString, String);
-	TEST_ANIMNEXT_PROPERTY_ARRAY(FText, Text);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(EPropertyBagContainerType, Enum);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(FAnimNextParamType, Struct);
 	TEST_ANIMNEXT_PROPERTY_ARRAY(FVector, Vector);
@@ -478,15 +474,7 @@ namespace Private
 			Test.AddErrorIfFalse(GetResult == EPropertyBagResult::Success, *FString::Printf(TEXT("FVariables_Shared -> GetVariable call for %s failed."), InMemberName));
 
 			// Specialize comparisons for types that dont have operator==
-			if constexpr(std::is_same_v<Type, FText>)
-			{
-				Test.AddErrorIfFalse(TestValue.EqualTo(InValue), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
-			}
-			else if constexpr(std::is_same_v<Type, TArray<FText>>)
-			{
-				Test.AddErrorIfFalse(Algo::Compare(TestValue, InValue, [](const FText& A, const FText& B){ return A.EqualTo(B); }), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
-			}
-			else if constexpr(std::is_same_v<Type, FTransform>)
+			if constexpr(std::is_same_v<Type, FTransform>)
 			{
 				Test.AddErrorIfFalse(TestValue.Equals(InValue), *FString::Printf(TEXT("FVariables_Shared -> Variable value did not match for %s."), InMemberName));
 			}
@@ -530,7 +518,6 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	Private::FTestReadWrite::Test<double>(*this, Instance, TEXT("Double"), 8756498576.0);
 	Private::FTestReadWrite::Test<FName>(*this, Instance, TEXT("Name"), FName("TestName"));
 	Private::FTestReadWrite::Test<FString>(*this, Instance, TEXT("String"), TEXT("TestString"));
-	Private::FTestReadWrite::Test<FText>(*this, Instance, TEXT("Text"), NSLOCTEXT("AnimNextTests", "TestText", "TestText"));
 	Private::FTestReadWrite::Test<EPropertyBagContainerType>(*this, Instance, TEXT("Enum"), EPropertyBagContainerType::Set);
 	Private::FTestReadWrite::Test<FAnimNextParamType>(*this, Instance, TEXT("Struct"), FAnimNextParamType::GetType<FAnimNextParamType>());
 	Private::FTestReadWrite::Test<FVector>(*this, Instance, TEXT("Vector"), FVector(1.0f, 2.0f, 3.0f));
@@ -550,7 +537,6 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	Private::FTestReadWrite::Test<TArray<double>>(*this, Instance, TEXT("DoubleArray"), { 8756498576.0 });
 	Private::FTestReadWrite::Test<TArray<FName>>(*this, Instance, TEXT("NameArray"), { FName("TestName") });
 	Private::FTestReadWrite::Test<TArray<FString>>(*this, Instance, TEXT("StringArray"), { TEXT("TestString") });
-	Private::FTestReadWrite::Test<TArray<FText>>(*this, Instance, TEXT("TextArray"), { NSLOCTEXT("AnimNextTests", "TestText", "TestText") });
 	Private::FTestReadWrite::Test<TArray<EPropertyBagContainerType>>(*this, Instance, TEXT("EnumArray"), { EPropertyBagContainerType::Set });
 	Private::FTestReadWrite::Test<TArray<FAnimNextParamType>>(*this, Instance, TEXT("StructArray"), { FAnimNextParamType::GetType<FAnimNextParamType>() });
 	Private::FTestReadWrite::Test<TArray<FVector>>(*this, Instance, TEXT("VectorArray"), { FVector(1.0f, 2.0f, 3.0f) });
@@ -567,15 +553,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 		auto TestValue = [this]<typename T0>(const TCHAR* InMemberName, const auto& InValue, const T0& InComparison)
 		{
 			// Specialize comparisons for types that dont have operator==
-			if constexpr(std::is_same_v<T0, FText>)
-			{
-				AddErrorIfFalse(InComparison.EqualTo(InValue), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
-			}
-			else if constexpr(std::is_same_v<T0, TArray<FText>>)
-			{
-				AddErrorIfFalse(Algo::Compare(InComparison, InValue, [](const FText& A, const FText& B){ return A.EqualTo(B); }), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
-			}
-			else if constexpr(std::is_same_v<T0, FTransform>)
+			if constexpr(std::is_same_v<T0, FTransform>)
 			{
 				AddErrorIfFalse(InComparison.Equals(InValue), *FString::Printf(TEXT("FVariables_Shared -> Set value does not match for %s."), InMemberName));
 			}
@@ -599,7 +577,6 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 		TestValue(TEXT("Double"), InStruct.Double, 8756498576.0);
 		TestValue(TEXT("Name"), InStruct.Name, FName("TestName"));
 		TestValue(TEXT("String"), InStruct.String, FString("TestString"));
-		TestValue(TEXT("Text"), InStruct.Text, NSLOCTEXT("AnimNextTests", "TestText", "TestText"));
 		TestValue(TEXT("Enum"), InStruct.Enum, EPropertyBagContainerType::Set);
 		TestValue(TEXT("Struct"), InStruct.Struct, FAnimNextParamType::GetType<FAnimNextParamType>());
 		TestValue(TEXT("Vector"), InStruct.Vector, FVector(1.0f, 2.0f, 3.0f));

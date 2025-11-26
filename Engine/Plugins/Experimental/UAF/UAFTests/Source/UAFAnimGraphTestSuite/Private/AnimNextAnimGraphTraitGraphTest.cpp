@@ -692,14 +692,11 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 		AddPublicVariable(AnimationGraph, "Bool", true);
 		AddPublicVariable(AnimationGraph, "Byte", (uint8)42);
 		AddPublicVariable(AnimationGraph, "Int32", (int32)-4679222);
-		AddPublicVariable(AnimationGraph, "UInt32", (uint32)3415919103);
 		AddPublicVariable(AnimationGraph, "Int64", (int64)-3415919105);
-		AddPublicVariable(AnimationGraph, "UInt64", (uint64)34159191067);
 		AddPublicVariable(AnimationGraph, "Float", 1.0f);
 		AddPublicVariable(AnimationGraph, "Double", 1.0);
 		AddPublicVariable(AnimationGraph, "Name", FName("Test"));
 		AddPublicVariable(AnimationGraph, "String", FString("Test"));
-		AddPublicVariable(AnimationGraph, "Text", NSLOCTEXT("Tests", "Test", "Test"));
 		AddPublicVariable(AnimationGraph, "Enum", EPropertyBagPropertyType::Double);
 		AddPublicVariable(AnimationGraph, "Struct", FVector::OneVector);
 		AddPublicVariable(AnimationGraph, "DerivedStruct", FTestDerivedVector());
@@ -709,6 +706,7 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 		AddPublicVariable(AnimationGraph, "SoftClass", FSoftClassPath(UAnimNextSharedVariables::StaticClass()));
 
 		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
+		UE_RETURN_ON_ERROR(GraphInstance.IsValid(), "Failed to allocate animation graph instance");
 
 		// Bool/Integers + conversions
 		{
@@ -725,17 +723,9 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int32", AnimationGraph), TestInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt32 == -4679222, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
-			uint32 TestUInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestUInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt32 == 3415919103, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
 			int64 TestInt64 = 0;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int64", AnimationGraph), TestInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt64 == -3415919105, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			uint64 TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt64", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 34159191067, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Conversions
 
@@ -748,17 +738,9 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Bool", AnimationGraph), TestInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt32 == 1, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
-			TestUInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Bool", AnimationGraph), TestUInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt32 == 1, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
 			TestInt64 = 0;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Bool", AnimationGraph), TestInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt64 == 1, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Bool", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 1, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Byte
 			TestBool = false;
@@ -769,17 +751,9 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Byte", AnimationGraph), TestInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt32 == 42, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
-			TestUInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Byte", AnimationGraph), TestUInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt32 == 42, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
 			TestInt64 = 0;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Byte", AnimationGraph), TestInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt64 == 42, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Byte", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 42, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Int32
 			TestBool = false;
@@ -790,38 +764,9 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int32", AnimationGraph), TestByte) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestByte == 202/*(uint8)-4679222*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
-			TestUInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int32", AnimationGraph), TestUInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt32 == 4290288074/*(uint32)-4679222*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
 			TestInt64 = 0;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int32", AnimationGraph), TestInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt64 == -4679222, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int32", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 4290288074/*(uint64)-4679222*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			// Uint32
-			TestBool = false;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestBool) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestBool == true, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestByte = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestByte) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestByte == 255/*(uint8)3415919103*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestInt32 == -879048193/*(int32)3415919103*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestInt64 == 3415919103, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("UInt32", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 3415919103, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Int64
 			TestBool = false;
@@ -835,14 +780,6 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			TestInt32 = 0;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int64", AnimationGraph), TestInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 			UE_RETURN_ON_ERROR(TestInt32 == 879048191/*(int32)-3415919105*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt32 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int64", AnimationGraph), TestUInt32) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt32 == 879048191/*(uint32)-3415919105*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-			TestUInt64 = 0;
-			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Int64", AnimationGraph), TestUInt64) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestUInt64 == 18446744070293632511ull/*(uint64)-3415919105*/, "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 		}
 
 		// Float/double + conversions
@@ -873,10 +810,6 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 		FString TestString;
 		UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("String", AnimationGraph), TestString) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
 		UE_RETURN_ON_ERROR(TestString == "Test", "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
-
-		FText TestText;
-		UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Text", AnimationGraph), TestText) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-		UE_RETURN_ON_ERROR(TestText.EqualTo(NSLOCTEXT("Tests", "Test", "Test")), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 		// Enums
 		{

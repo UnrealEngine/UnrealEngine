@@ -162,7 +162,7 @@ FCompilationScope::~FCompilationScope()
 			
 				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info);
 				Message->AddToken(FUObjectToken::Create(LogPair.Key.Get()));
-				Message->AddText(FText::Format(LOCTEXT("AssetCompileTimeFormat", "in {0} ms."), FText::AsNumber(PerAssetTimeCompileTimeSpan[AssetIndex] * 1000.f, &TimeFormat)));
+				Message->AddText(FText::Format(LOCTEXT("AssetCompileTimeFormat", "in {0} ms."), FText::AsNumber(AssetIndex != INDEX_NONE ? PerAssetTimeCompileTimeSpan[AssetIndex] * 1000.f : 0.f, &TimeFormat)));
 				Message->SetIndentationLevel(AssetMessageIndentationLevel);
 				MessageLog.AddMessage(Message);
 				
@@ -232,7 +232,6 @@ FCompilerResultsLog& FCompilationScope::GetLogForObject(const UObject* InObject)
 	check(InObject);
 
 	FCompileJobThreadData* ThreadData = &GCompileJobData;
-	check(ThreadData->CompiledAssets.Contains(InObject));
 	return ThreadData->PerObjectCompileLog.FindOrAdd(InObject);
 }
 

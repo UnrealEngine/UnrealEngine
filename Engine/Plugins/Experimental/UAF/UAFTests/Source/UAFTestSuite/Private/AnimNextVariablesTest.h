@@ -48,9 +48,6 @@ struct FAnimNextParamTypeTestStruct
 	FString String;
 
 	UPROPERTY()
-	FText Text;
-
-	UPROPERTY()
 	EPropertyBagContainerType Enum = EPropertyBagContainerType::None;
 
 	UPROPERTY()
@@ -104,9 +101,6 @@ struct FAnimNextParamTypeTestStruct
 
 	UPROPERTY()
 	TArray<FString> StringArray;
-
-	UPROPERTY()
-	TArray<FText> TextArray;
 
 	UPROPERTY()
 	TArray<EPropertyBagContainerType> EnumArray;

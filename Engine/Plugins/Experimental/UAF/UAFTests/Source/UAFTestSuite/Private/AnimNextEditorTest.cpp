@@ -98,7 +98,6 @@ bool FEditor_Variables::RunTest(const FString& InParameters)
 		TestVariableType(FAnimNextParamType::GetType<double>());
 		TestVariableType(FAnimNextParamType::GetType<FName>());
 		TestVariableType(FAnimNextParamType::GetType<FString>());
-		TestVariableType(FAnimNextParamType::GetType<FText>());
 		TestVariableType(FAnimNextParamType::GetType<EPropertyBagPropertyType>());
 		TestVariableType(FAnimNextParamType::GetType<FVector>());
 		TestVariableType(FAnimNextParamType::GetType<FQuat>());
