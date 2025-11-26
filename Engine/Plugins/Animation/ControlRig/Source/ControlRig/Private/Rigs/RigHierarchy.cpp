@@ -10010,7 +10010,7 @@ void URigHierarchy::PatchModularRigComponentKeys(const TMap<FRigHierarchyModuleP
 
 void URigHierarchy::PatchZeroWeightAnimationChannels()
 {
-	ForEach([this](FRigBaseElement* Element)
+	ForEach([](FRigBaseElement* Element)
 	{
 		if (FRigControlElement* ControlElement = Cast<FRigControlElement>(Element))
 		{
