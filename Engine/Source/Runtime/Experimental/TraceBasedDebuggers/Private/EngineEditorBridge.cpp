@@ -72,17 +72,18 @@ void FEngineEditorBridge::SetDataRelayTransportInstance(const TSharedPtr<IDataRe
 }
 
 FEngineEditorBridge::FEngineEditorBridge(const FLogCategoryBase& LogCategory)
-	: RemoteSessionsManager(SharedRemoteSessionsManager.IsValid() ? SharedRemoteSessionsManager.Pin().ToSharedRef() : MakeShared<FRemoteSessionsManager>())
-	, LogCategory(LogCategory)
+	: LogCategory(LogCategory)
 {
-	if (!SharedRemoteSessionsManager.IsValid())
-	{
-		SharedRemoteSessionsManager = RemoteSessionsManager;
-	}
 }
 
 void FEngineEditorBridge::Initialize()
 {
+	RemoteSessionsManager = SharedRemoteSessionsManager.IsValid() ? SharedRemoteSessionsManager.Pin().ToSharedRef() : MakeShared<FRemoteSessionsManager>();
+	if (!SharedRemoteSessionsManager.IsValid())
+	{
+		SharedRemoteSessionsManager = RemoteSessionsManager;
+	}
+
 	// Allow derived classes to perform their initialization
 	OnInitializeInternal();
 

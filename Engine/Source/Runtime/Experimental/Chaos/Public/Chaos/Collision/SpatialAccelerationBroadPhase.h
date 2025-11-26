@@ -14,6 +14,7 @@
 #include "Chaos/EvolutionResimCache.h"
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/AABBTree.h"
+#include "ChaosVisualDebugger/ChaosVDContextProvider.h"
 #include "Tasks/Task.h"
 
 // Set to 1 to enable some sanity chacks on the filtered broadphase results

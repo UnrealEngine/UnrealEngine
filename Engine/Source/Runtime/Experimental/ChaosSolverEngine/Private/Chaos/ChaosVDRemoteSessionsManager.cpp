@@ -11,6 +11,7 @@ void FChaosVDRemoteSessionsHandler::OnCreatingMessageEndpoint(
 	const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager>& SessionsManager
 	, FMessageEndpointBuilder& InEndPointBuilder)
 {
+#if WITH_TRACE_BASED_DEBUGGERS
 	InEndPointBuilder
 		.Handling<FChaosVDChannelStateChangeCommandMessage>(
 			[](const FChaosVDChannelStateChangeCommandMessage& InMessage, const TSharedRef<IMessageContext>&)
@@ -65,6 +66,7 @@ void FChaosVDRemoteSessionsHandler::OnCreatingMessageEndpoint(
 					}
 				});
 	}
+#endif
 }
 
 void FChaosVDRemoteSessionsHandler::OnSubscribingMessageTypes(
@@ -92,6 +94,7 @@ void FChaosVDRemoteSessionsHandler::OnSubscribingMessageTypes(
 void FChaosVDRemoteSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 	UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage& InMessage)
 {
+#if WITH_TRACE_BASED_DEBUGGERS
 	using namespace Chaos::VisualDebugger;
 
 	InMessage.bIsRecording = FChaosVDRuntimeModule::Get().IsRecording();
@@ -114,6 +117,7 @@ void FChaosVDRemoteSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 		});
 
 	InMessage.DebuggerSpecificData.Emplace(FInstancedStruct::Make(MoveTemp(MessageData)));
+#endif
 }
 
 void FChaosVDRemoteSessionsHandler::OnHandlingFullSessionInfoResponseMessage(

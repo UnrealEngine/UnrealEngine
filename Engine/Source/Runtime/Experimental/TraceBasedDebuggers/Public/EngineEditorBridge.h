@@ -92,7 +92,7 @@ private:
 	TSharedPtr<IDataRelayTransport> RelayTraceDataTransportInstance;
 
 	static TWeakPtr<FRemoteSessionsManager> SharedRemoteSessionsManager;
-	TSharedRef<FRemoteSessionsManager> RemoteSessionsManager;
+	TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager;
 	/** Handler created by derived classes to handle more message types */
 	TSharedPtr<IRemoteSessionsHandler> RemoteSessionsHandler;
 

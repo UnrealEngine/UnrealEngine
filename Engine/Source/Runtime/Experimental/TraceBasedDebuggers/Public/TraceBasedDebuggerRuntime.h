@@ -141,7 +141,11 @@ public:
 
 	FRelayTraceDataWriter* GetRelayTraceWriterInstance() const
 	{
+#if WITH_TRACE_BASED_DEBUGGERS
 		return RelayWriter.Get();
+#else
+		return nullptr;
+#endif
 	}
 
 protected:
@@ -206,7 +210,9 @@ private:
 	FDelegateHandle OnConnectionDelegateHandle;
 	FDelegateHandle OnTraceStoppedDelegateHandle;
 
+#if WITH_TRACE_BASED_DEBUGGERS
 	TUniquePtr<FRelayTraceDataWriter> RelayWriter;
+#endif
 
 	FSimpleMulticastDelegate TraceConnectionDetailsUpdatedDelegate;
 	FSimpleDelegate ExternalRelayOverflowHandlerDelegate;
