@@ -81,12 +81,6 @@ static FAutoConsoleVariableRef CVarExecuteReliableRPCsBeforeApplyState(
 		bExecuteReliableRPCsBeforeApplyState,
 		TEXT("If true and Iris runs in backwards compatibility mode then reliable RPCs will be executed before we apply state data on the target object unless we first need to spawn the object."));
 
-static bool bImmediateDispatchEndReplicationForSubObjects = true;
-static FAutoConsoleVariableRef CVarImmediateDispatchEndReplicationForSubObjects(
-	TEXT("net.Iris.ImmediateDispatchEndReplicationForSubObjects"),
-	bImmediateDispatchEndReplicationForSubObjects,
-	TEXT("if true replicated calls to EndReplication for SubObjects will dispatched immediately. Default is true."));
-
 static bool bDispatchUnresolvedPreviouslyReceivedChanges = false;
 static FAutoConsoleVariableRef CvarDispatchUnresolvedPreviouslyReceivedChanges(
 	TEXT("net.Iris.DispatchUnresolvedPreviouslyReceivedChanges"),
@@ -209,10 +203,19 @@ struct FReplicationReader::FDispatchObjectInfo
 	bool bHasAttachments : 1 = false;
 	bool bDestroy : 1 = false;
 	bool bTearOff : 1 = false;
-	bool bDeferredEndReplication : 1 = false;
-	bool bReplicatedDestroyForSubObject : 1 = false;
-	bool bProcessEndReplicationForHierarchy : 1 = false;
+	
+	/** When true we will call EndReplication on the object after reading all the bunch */
+	bool bWantsDeferredEndReplication : 1 = false;
+	
+	/** When true we will immediately call EndReplication on the object while still reading data instead of waiting for the entire bunch to be read */
+	bool bWantsImmediateEndReplication : 1 = false;
+
+	/** When true we will call EndReplication on all it's subobjects */
+	bool bCallEndReplicationOnSubObjects : 1 = false;
+
+	/** When true we'll tell the RootObject's factory that this subobject was instantiated */
 	bool bShouldCallSubObjectCreatedFromReplication : 1 = false;
+
 	ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
 };
 
@@ -513,8 +516,8 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 
 				Info.bDestroy = bShouldDestroyInstance;
 				Info.bTearOff = false;
-				Info.bDeferredEndReplication = true;
-				Info.bProcessEndReplicationForHierarchy = true;
+				Info.bWantsDeferredEndReplication = true;
+				Info.bCallEndReplicationOnSubObjects = true;
 				Info.InternalIndex = InternalIndex;
 				Info.bIsInitialState = false;
 				Info.bHasState = false;
@@ -591,36 +594,40 @@ void FReplicationReader::CleanupObjectData(FReplicatedObjectInfo& ObjectInfo)
 
 void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance, ECloseReplicationReason CloseReason)
 {
-	if (!ensure(InternalIndex != ObjectIndexForOOBAttachment))
+	if (InternalIndex == ObjectIndexForOOBAttachment)
 	{
+		ensure(InternalIndex != ObjectIndexForOOBAttachment);
 		return;
 	}
 	
-	if (FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex))
+	FReplicatedObjectInfo* ObjectInfo = ReplicatedObjects.Find(InternalIndex);
+	if (!ObjectInfo)
 	{
-		CleanupReferenceTracking(ObjectInfo);
-		Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
-
-		EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
-		if (bTearOff)
-		{
-			DestroyReason = EReplicationBridgeDestroyInstanceReason::TearOff;
-		}
-		else if (CloseReason == ECloseReplicationReason::Migrated)
-		{
-			DestroyReason = EReplicationBridgeDestroyInstanceReason::Migrated;
-		}
-		else if (bDestroyInstance)
-		{
-			DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
-		}
-		
-		FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason);
-
-		CleanupObjectData(*ObjectInfo);
-
-		ReplicatedObjects.Remove(InternalIndex);
+		return;
 	}
+
+	CleanupReferenceTracking(ObjectInfo);
+	Attachments.DropAllAttachments(ENetObjectAttachmentType::Normal, InternalIndex);
+
+	EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
+	if (bTearOff)
+	{
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::TearOff;
+	}
+	else if (CloseReason == ECloseReplicationReason::Migrated)
+	{
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::Migrated;
+	}
+	else if (bDestroyInstance)
+	{
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
+	}
+		
+	FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason);
+
+	CleanupObjectData(*ObjectInfo);
+
+	ReplicatedObjects.Remove(InternalIndex);
 }
 
 void FReplicationReader::DeserializeObjectStateDelta(FNetSerializationContext& Context, uint32 InternalIndex, FDispatchObjectInfo& Info, FReplicatedObjectInfo& ObjectInfo, const FNetRefHandleManager::FReplicatedObjectData& ObjectData, uint32& OutNewBaselineIndex)
@@ -1182,7 +1189,12 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	
 	// Read replicated destroy header if necessary. We don't know the internal index yet so can't do the more appropriate check IsObjectIndexForOOBAttachment.
 	const bool bReadReplicatedDestroyHeader = IncompleteHandle.IsValid();
-	const uint32 ReplicatedDestroyHeaderFlags = bReadReplicatedDestroyHeader ? Reader.ReadBits(ReplicatedDestroyHeaderFlags_BitCount) : ReplicatedDestroyHeaderFlags_None;
+	EReplicatedDestroyHeaderFlags ReplicatedDestroyHeaderFlags = EReplicatedDestroyHeaderFlags::None;
+	if (bReadReplicatedDestroyHeader)
+	{
+		ReplicatedDestroyHeaderFlags = (EReplicatedDestroyHeaderFlags)Reader.ReadBits(GetDestroyHeaderFlagsBitCount());
+	}
+	 
 
 	const bool bHasState = Reader.ReadBool();
 	if (bHasState)
@@ -1280,6 +1292,8 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 
 		InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
+
+		// Cache the creation flags given by the factory
 		ObjectData.bAllowDestroyInstanceFromRemote = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote);
 		bShouldCallSubObjectCreatedFromReplication = EnumHasAnyFlags(CreateResult.Flags, EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication);
 		
@@ -1314,7 +1328,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 
 			if (InternalIndex == FNetRefHandleManager::InvalidInternalIndex)
 			{
-				if ((ReplicatedDestroyHeaderFlags & ReplicatedDestroyHeaderFlags_EndReplication) == 0U)
+				if (!EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::IsSubObject))
 				{
 					bHasErrors = true;
 					UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Handle %s not bound to any InternalIndex"), *IncompleteHandle.ToString());
@@ -1344,20 +1358,34 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		FDispatchObjectInfo& Info = ObjectsToDispatchArray->AddPendingDispatchObjectInfo(TempLinearAllocator);
 
 		// Update info based on ReplicatedDestroyHeader
-		Info.bDestroy = !!(ReplicatedDestroyHeaderFlags & (ReplicatedDestroyHeaderFlags_TearOff | ReplicatedDestroyHeaderFlags_DestroyInstance));
-		Info.bTearOff = !!(ReplicatedDestroyHeaderFlags & ReplicatedDestroyHeaderFlags_TearOff);
-		// We set one of these flags
-		if (bImmediateDispatchEndReplicationForSubObjects && Info.bDestroy && !Info.bTearOff)
+		const bool bIsTearOff = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::TearOff);
+		const bool bIsForSubObject = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::IsSubObject);
+		const bool bDestroySubObject = EnumHasAnyFlags(ReplicatedDestroyHeaderFlags, EReplicatedDestroyHeaderFlags::DestroySubObject);
+		
+		Info.bDestroy = bDestroySubObject || bIsTearOff;
+		Info.bTearOff = bIsTearOff;
+
+		if (Info.bTearOff)
 		{
-			Info.bReplicatedDestroyForSubObject = true;
-			Info.bDeferredEndReplication = false;
+			Info.bWantsDeferredEndReplication = true;
 		}
-		else
+		else if (bIsForSubObject)
 		{
-			Info.bReplicatedDestroyForSubObject = false;
-			Info.bDeferredEndReplication = !!(ReplicatedDestroyHeaderFlags & (ReplicatedDestroyHeaderFlags_TearOff | ReplicatedDestroyHeaderFlags_EndReplication));
+			if (bDestroySubObject)
+			{
+				Info.bWantsImmediateEndReplication = true;
+				Info.bWantsDeferredEndReplication = false;
+			}
+			else
+			{
+				Info.bWantsDeferredEndReplication = true;
+			}
 		}
-		Info.bShouldCallSubObjectCreatedFromReplication = bShouldCallSubObjectCreatedFromReplication;
+
+		if (bIsInitialState)
+		{
+			Info.bShouldCallSubObjectCreatedFromReplication = bShouldCallSubObjectCreatedFromReplication;
+		}
 
 		if (bHasState)
 		{
@@ -1962,15 +1990,12 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	{
 		// Dispatch replicated subobject destroy here to behave as close as possible to subobject replication in ActorChannel.
 		// Added to solve issues with assumptions made by blueprint logic when replacing a component with another of the same type
-		if (bImmediateDispatchEndReplicationForSubObjects)
+		for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
 		{
-			for (FPostDispatchObjectInfo& PostDispatchObjectInfo : MakeArrayView(PostDispatchObjectInfos, NumObjectsPendingPostDistpatch))
+			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
+			if (Info.bWantsImmediateEndReplication)
 			{
-				FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
-				if (Info.bReplicatedDestroyForSubObject)
-				{
-					EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason);
-				}
+				EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason);
 			}
 		}
 
@@ -2367,13 +2392,14 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 
 void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Context)
 {
-	for (FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
+	for (const FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
 	{
-		if (Info.bDeferredEndReplication)
+		if (Info.bWantsDeferredEndReplication)
 		{
 			// Detach and destroy object
 			EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason);
-			if (Info.bProcessEndReplicationForHierarchy)
+
+			if (Info.bCallEndReplicationOnSubObjects)
 			{
 				for (FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(Info.InternalIndex))
 				{
@@ -2630,6 +2656,7 @@ void FReplicationReader::ProcessQueuedBatches()
 					constexpr bool bTearOff = false;
 
 					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance, CloseReason);
+
 					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 					{
 						// End replication for all subobjects and destroy dynamic ones

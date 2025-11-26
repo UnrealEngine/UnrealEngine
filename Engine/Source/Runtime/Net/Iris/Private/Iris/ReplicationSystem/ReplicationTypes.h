@@ -1,7 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "Iris/Core/BitTwiddling.h"
+
 #include "Net/Core/NetBitArray.h"
+
+#include "Misc/EnumClassFlags.h"
 
 class UReplicationSystem;
 
@@ -29,13 +34,20 @@ struct FReplicationParameters
 	uint32 NumBitsUsedForHugeObjectBatchSize = 32U;
 };
 
-enum EReplicatedDestroyHeaderFlags : uint32
+enum class EReplicatedDestroyHeaderFlags : uint32
 {
-	ReplicatedDestroyHeaderFlags_None						= 0U,
-	ReplicatedDestroyHeaderFlags_TearOff					= 1U << 0U,
-	ReplicatedDestroyHeaderFlags_EndReplication				= ReplicatedDestroyHeaderFlags_TearOff << 1U,
-	ReplicatedDestroyHeaderFlags_DestroyInstance			= ReplicatedDestroyHeaderFlags_EndReplication << 1U,
-	ReplicatedDestroyHeaderFlags_BitCount					= 3U
+	None				= 0U,
+	TearOff				= 1U << 0U,
+	IsSubObject    		= TearOff << 1U,
+	DestroySubObject	= IsSubObject << 1U,
+	BitCount			= 3U //update as necessary
 };
+
+consteval uint32 GetDestroyHeaderFlagsBitCount()
+{
+	return (uint32)EReplicatedDestroyHeaderFlags::BitCount;
+}
+
+ENUM_CLASS_FLAGS(EReplicatedDestroyHeaderFlags);
 
 }

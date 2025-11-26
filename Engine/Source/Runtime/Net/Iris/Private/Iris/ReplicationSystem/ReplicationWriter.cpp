@@ -108,9 +108,6 @@ static int32 GReplicationWriterCannotSendWarningInterval = 256;
 static FAutoConsoleVariableRef CVarReplicationWriterCannotSendWarningInterval(TEXT("net.Iris.ReplicationWriterCannotSendWarningInterval"), GReplicationWriterCannotSendWarningInterval,
 	TEXT("Warn if we are prevented from Sending for more than a certain number of updates, setting it to 0 will disable warning"));
 
-static bool bAllowSendStateWithEndReplicationForSubObjects = false;
-static FAutoConsoleVariableRef CvarAllowSendStateWithEndReplicationForSubObjects(TEXT("net.Iris.AllowSendStateWithEndReplicationForSubObjects"), bAllowSendStateWithEndReplicationForSubObjects, TEXT("Allow state to be sent together with subobject destroy. Default is false. Cannot be true if net.Iris.ImmediateDispatchEndReplicationForSubObjects is true."));
-
 // Drop unsent ordered unreliable attachments at the end of the tick, 
 // -1 = Allow them to be queued for next tick, 
 // 0  = Always drop at the end of the tick
@@ -249,7 +246,7 @@ static bool s_ValidateReplicationRecord(const FReplicationRecord* ReplicationRec
 		for (uint32 It = 0U; It < RecordInfoCount; ++It)
 		{
  			const FReplicationRecord::FRecordInfo& RecordInfo = ReplicationRecord->PeekInfoAtOffset(It + Offset);
-			// We allow multiple entries for the OOB attachments but do not expect multiple entires for normal replicated objects
+			// We allow multiple entries for the OOB attachments but do not expect multiple entries for normal replicated objects
 			if (RecordInfo.Index != 0U && BitArray.GetBit(RecordInfo.Index))
 			{
 				ensure(false);
@@ -760,13 +757,12 @@ void FReplicationWriter::SetPendingDestroyOrSubObjectPendingDestroyState(uint32 
 				MarkObjectDirty(InternalIndex, "SetPendingDestroyOrSubObjectPendingDestroyState2");
 				ObjectsPendingDestroy.SetBit(InternalIndex);
 				Info.SubObjectPendingDestroy = 1U;
-				if (!bAllowSendStateWithEndReplicationForSubObjects)
-				{
-					// For clarity clear HasDirtyChangeMask as we do not intend to replicate state. The object itself needs to remain dirty in ObjectsWithDirtyChanges though.
-					Info.HasDirtyChangeMask = 0U;
-					// One cannot cancel a subobject destroy so we should not send any attachments for this subobject going forward
-					Info.HasAttachments = 0U;
-				}
+			
+				// For clarity clear HasDirtyChangeMask as we do not intend to replicate state. The object itself needs to remain dirty in ObjectsWithDirtyChanges though.
+				Info.HasDirtyChangeMask = 0U;
+				// One cannot cancel a subobject destroy so we should not send any attachments for this subobject going forward
+				Info.HasAttachments = 0U;
+
 				ensure(!Info.TearOff || (GetFlushStatus(InternalIndex, Info, Info.FlushFlags) == FlushFlags_None));
 				return;
 			}
@@ -2232,47 +2228,45 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), MaxBits);
 		}
 
-		if (!Writer.IsOverflown())
-		{
-			// Must update state before pushing record
-			SetState(InternalIndex, EReplicatedObjectState::WaitOnDestroyConfirmation);
-			Info.HasDirtyChangeMask = 0U;
-
-			// update transmission record
-			FBatchObjectInfo ObjectInfo = {};
-			FObjectRecord ObjectRecord;
-			FReplicationRecord::FSubObjectRecord SubObjectRecord;
-
-			ObjectInfo.InternalIndex = InternalIndex;
-			CreateObjectRecord(nullptr, Info, ObjectInfo, ObjectRecord);
-
-			// Fill in subobject record
-			for (const uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
-			{
-				FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
-				if (SubObjectInfo.GetState() == EReplicatedObjectState::Invalid)
-				{
-					continue;
-				}
-
-				SetState(SubObjectIndex, EReplicatedObjectState::WaitOnDestroyConfirmation);
-				SubObjectInfo.HasDirtyChangeMask = 0U;
-				SubObjectInfo.SubObjectPendingDestroy = 0U;
-
-				FReplicationRecord::FSubObjectRecord::FSubObjectInfo& SubObjectRecordInfo = SubObjectRecord.SubObjectInfos.AddDefaulted_GetRef();
-				SubObjectRecordInfo.Index = SubObjectIndex;
-				SubObjectRecordInfo.ReplicatedObjectState = static_cast<uint32>(SubObjectInfo.GetState());
-			}
-
-			ObjectRecord.Record.HasSubObjectRecord = !SubObjectRecord.SubObjectInfos.IsEmpty();
-			CommitObjectDestroyRecord(InternalIndex, ObjectRecord, SubObjectRecord);
-
-			++WrittenCount;
-		}
-		else
+		if (Writer.IsOverflown())
 		{
 			break;
 		}
+
+		// Must update state before pushing record
+		SetState(InternalIndex, EReplicatedObjectState::WaitOnDestroyConfirmation);
+		Info.HasDirtyChangeMask = 0U;
+
+		// update transmission record
+		FBatchObjectInfo ObjectInfo = {};
+		FObjectRecord ObjectRecord;
+		FReplicationRecord::FSubObjectRecord SubObjectRecord;
+
+		ObjectInfo.InternalIndex = InternalIndex;
+		CreateObjectRecord(nullptr, Info, ObjectInfo, ObjectRecord);
+
+		// Fill in subobject record
+		for (const uint32 SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
+		{
+			FReplicationInfo& SubObjectInfo = GetReplicationInfo(SubObjectIndex);
+			if (SubObjectInfo.GetState() == EReplicatedObjectState::Invalid)
+			{
+				continue;
+			}
+
+			SetState(SubObjectIndex, EReplicatedObjectState::WaitOnDestroyConfirmation);
+			SubObjectInfo.HasDirtyChangeMask = 0U;
+			SubObjectInfo.SubObjectPendingDestroy = 0U;
+
+			FReplicationRecord::FSubObjectRecord::FSubObjectInfo& SubObjectRecordInfo = SubObjectRecord.SubObjectInfos.AddDefaulted_GetRef();
+			SubObjectRecordInfo.Index = SubObjectIndex;
+			SubObjectRecordInfo.ReplicatedObjectState = static_cast<uint32>(SubObjectInfo.GetState());
+		}
+
+		ObjectRecord.Record.HasSubObjectRecord = !SubObjectRecord.SubObjectInfos.IsEmpty();
+		CommitObjectDestroyRecord(InternalIndex, ObjectRecord, SubObjectRecord);
+
+		++WrittenCount;
 	}
 
 	// Write Header
@@ -2630,7 +2624,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	}
 	Info.HasDirtyConditionals = 0;
 
-	const bool bAllowStateAndAttachmentSending = (!Info.SubObjectPendingDestroy || bAllowSendStateWithEndReplicationForSubObjects);
+	const bool bAllowStateAndAttachmentSending = !Info.SubObjectPendingDestroy;
 	const bool bIsObjectIndexForAttachment = IsObjectIndexForOOBAttachment(InternalIndex);
 	const bool bHasState = (bIsInitialState || Info.HasDirtyChangeMask) && !!WriteObjectTraits.bWriteState && bAllowStateAndAttachmentSending;
 	const bool bHasAttachments = (Info.HasAttachments || bIsObjectIndexForAttachment) && bAllowStateAndAttachmentSending;
@@ -2671,7 +2665,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 		if (bWriteReplicatedDestroyHeader)
 		{
 			// Write destroy header bits, we always want to write the same number of bits to be able to update the header afterwards when we know what data made it into the packet
-			Writer.WriteBits(0U, ReplicatedDestroyHeaderFlags_BitCount);
+			Writer.WriteBits((uint32)EReplicatedDestroyHeaderFlags::None, GetDestroyHeaderFlagsBitCount());
 		}
 
 		if (Writer.WriteBool(bHasState))
@@ -2912,21 +2906,27 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			// Rewrite destroy header if necessary	
 			if (bSentTearOff || Info.SubObjectPendingDestroy)
 			{
-				uint32 ReplicatedDestroyHeaderFlags = 0U;
+				EReplicatedDestroyHeaderFlags ReplicatedDestroyHeaderFlags = EReplicatedDestroyHeaderFlags::None;
 
-				// TearOff			
-				ReplicatedDestroyHeaderFlags |= bSentTearOff ? ReplicatedDestroyHeaderFlags_TearOff : ReplicatedDestroyHeaderFlags_None;
+				if (bSentTearOff)
+				{
+					ReplicatedDestroyHeaderFlags |= EReplicatedDestroyHeaderFlags::TearOff;
+				}
 
 				// Write SubObject destroy
 				if (Info.SubObjectPendingDestroy)
 				{
-					ReplicatedDestroyHeaderFlags |= ReplicatedDestroyHeaderFlags_EndReplication;
+					ReplicatedDestroyHeaderFlags |= EReplicatedDestroyHeaderFlags::IsSubObject;
+					
 					const bool bShouldDestroyInstance = ObjectData.RefHandle.IsDynamic() || NetRefHandleManager->IsDestroyedStartupObject(InternalIndex);					
-					ReplicatedDestroyHeaderFlags |= bShouldDestroyInstance ? ReplicatedDestroyHeaderFlags_DestroyInstance : ReplicatedDestroyHeaderFlags_None;
+					if (bShouldDestroyInstance)
+					{
+						ReplicatedDestroyHeaderFlags |= EReplicatedDestroyHeaderFlags::DestroySubObject;
+					}
 				}
 
 				FNetBitStreamWriteScope WriteScope(Writer, ReplicatedDestroyHeaderBitPos);
-				Writer.WriteBits(ReplicatedDestroyHeaderFlags, ReplicatedDestroyHeaderFlags_BitCount);
+				Writer.WriteBits((uint32)ReplicatedDestroyHeaderFlags, GetDestroyHeaderFlagsBitCount());
 			}
 			else if (bWriteBatchHeader && !(BatchEntry.bSentState || BatchEntry.bSentAttachments))
 			{
