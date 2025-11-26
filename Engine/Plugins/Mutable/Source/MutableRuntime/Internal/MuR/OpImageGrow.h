@@ -23,7 +23,7 @@ namespace UE::Mutable::Private
 		int sizeY = pImage->GetSizeY();
 		check( sizeX>0 && sizeY>0 );
 
-		TSharedPtr<const FImage> pSource = pImage->Clone();
+		TManagedPtr<const FImage> pSource = pImage->Clone();
 
 		int rowSize = sizeX*GetImageFormatData( pImage->GetFormat() ).BytesPerBlock;
 

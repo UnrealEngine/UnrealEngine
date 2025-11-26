@@ -134,7 +134,7 @@ namespace Impl
 		UE::Mutable::Private::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider, nullptr);
 		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a single UpdateImage"), InstanceID)
 
-		TSharedPtr<const UE::Mutable::Private::FInstance> Instance;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance;
 
 		// Main instance generation step
 		{
@@ -155,14 +155,14 @@ namespace Impl
 
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
 		
-		UE::Tasks::TTask<TSharedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, InstanceID, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
+		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, InstanceID, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
 				[System, OperationData, InstanceID, StartTime, GetImageTask, EndUpdateImage]() mutable
 				{
 					check(GetImageTask.IsCompleted());
 
-					TSharedPtr<const UE::Mutable::Private::FImage> ResultImage = GetImageTask.GetResult();
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ResultImage = GetImageTask.GetResult();
 
 					check(ResultImage);
 
@@ -179,7 +179,8 @@ namespace Impl
 						UE_LOG(LogMutable, Warning, TEXT("Mutable generated an incomplete mip chain for image."));
 
 						// Force the right number of mips. The missing data will be black.
-						TSharedPtr<UE::Mutable::Private::FImage> NewImage = MakeShared<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
+						UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> NewImage = 
+								UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(ResultImage->GetSizeX(), ResultImage->GetSizeY(), FullMipCount, ResultImage->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 
 						// Formats with BytesPerBlock == 0 will not allocate memory. This type of images are not expected here.
 						check(!NewImage->DataStorage.IsEmpty());
@@ -476,7 +477,7 @@ bool FMutableTextureMipDataProvider::PollMips(const FTextureUpdateSyncOptions& S
 		// The counter must be zero meaning the Mutable image operation has finished
 		check(SyncOptions.Counter->GetValue() == 0);
 
-		TSharedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image = OperationData->Result;
 		
 		int32 ImageLODCount = 0;
 		if (Image)

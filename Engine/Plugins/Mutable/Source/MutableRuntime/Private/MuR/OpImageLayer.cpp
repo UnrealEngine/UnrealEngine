@@ -2451,7 +2451,7 @@ namespace OpImageLayerInternal
 
 		const EImageFormat BaseFormat = BaseImage->GetFormat();
 
-		TSharedPtr<FImage> TempMaskImage;
+		TManagedPtr<FImage> TempMaskImage;
 		if (MaskImage->GetFormat() != EImageFormat::L_UByte)
 		{
 			UE_LOG(LogMutableCore, Log, TEXT("Image layer format not supported. A generic one will be used. "));
@@ -2481,8 +2481,8 @@ namespace OpImageLayerInternal
 
 			FImageOperator ImOp = FImageOperator::GetDefault(nullptr);
 			constexpr int32 Quality = 4;
-			TSharedPtr<FImage> TempBaseImage = ImOp.ImagePixelFormat(Quality, BaseImage, EImageFormat::RGBA_UByte);
-			TSharedPtr<FImage> TempBlededImage = ImOp.ImagePixelFormat(Quality, BlendedImage, EImageFormat::RGBA_UByte);
+			TManagedPtr<FImage> TempBaseImage = ImOp.ImagePixelFormat(Quality, BaseImage, EImageFormat::RGBA_UByte);
+			TManagedPtr<FImage> TempBlededImage = ImOp.ImagePixelFormat(Quality, BlendedImage, EImageFormat::RGBA_UByte);
 			BufferLayerCombine<BLEND_FUNC_MASKED, 4>(ResultImage, TempBaseImage.Get(), MaskImage, TempBlededImage.Get(), bOnlyFirstLOD);
 		}
 	}

@@ -1290,7 +1290,7 @@ namespace UE::Mutable::Private
 				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
 
 				PhysicsBodiesToBind.Add(ResultPhysicsBody);
-				for (const TSharedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
+				for (const TManagedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
 				{
 					PhysicsBodiesToBind.Add(Body.Get());
 				}

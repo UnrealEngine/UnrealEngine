@@ -33,7 +33,7 @@ void SMutableMeshViewport::Tick(const FGeometry& AllottedGeometry, const double 
 	SEditorViewport::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
-void SMutableMeshViewport::SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh)
+void SMutableMeshViewport::SetMesh(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& InMesh)
 {
 	if (InMesh == MutableMesh)
 	{

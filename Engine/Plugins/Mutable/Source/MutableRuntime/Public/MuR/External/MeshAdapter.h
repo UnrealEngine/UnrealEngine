@@ -42,6 +42,6 @@ namespace UE::Mutable
 		MUTABLERUNTIME_API void RemoveVertices(const TBitArray<>& Vertices);
 		
 	private:
-		TSharedPtr<Private::FMesh> Mesh;
+		Private::TManagedPtr<Private::FMesh> Mesh;
 	};
 }

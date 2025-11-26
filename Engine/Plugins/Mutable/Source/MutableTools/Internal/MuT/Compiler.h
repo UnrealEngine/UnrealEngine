@@ -28,7 +28,7 @@ namespace UE::Mutable::Private
     class NodeTransformedObject;
 
 	/** Arguments are Texture ID, output generated texture and a "run immediately" flag. */
-	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, TSharedPtr<TSharedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, TSharedPtr<TManagedPtr<FImage>>, bool)> FReferencedImageResourceFunc;
 
 	/** Arguments are 
 	* - Mesh ID, 
@@ -36,7 +36,7 @@ namespace UE::Mutable::Private
 	* - output generated mesh 
 	* - "run immediately" flag. 
 	*/
-	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, const FString&, TSharedPtr<TSharedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
+	typedef TFunction<UE::Tasks::FTask(PASSTHROUGH_ID, const FString&, TSharedPtr<TManagedPtr<FMesh>>, bool)> FReferencedMeshResourceFunc;
 
     /** Options used to compile the models with a compiler. */
     class CompilerOptions : public RefCounted

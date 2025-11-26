@@ -328,7 +328,7 @@ namespace UE::Mutable::Private
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
 		}
 
-		TSharedPtr<const FLayout> Layout;
+		TManagedPtr<const FLayout> Layout;
 		if (Node->Layout)
 		{
 			// Generate the layout with blocks to extract
@@ -473,7 +473,7 @@ namespace UE::Mutable::Private
 			[this] (const NodeMeshTable& node, int32 colIndex, int32 row, FErrorLog* pErrorLog) -> Ptr<NodeMesh>
 			{
 				const FTableValue& Cell = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<UE::Mutable::Private::FMesh> pMesh = Cell.Mesh;
+				TManagedPtr<UE::Mutable::Private::FMesh> pMesh = Cell.Mesh;
 				
 				if (!pMesh)
 				{
@@ -630,7 +630,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void GenerateLayoutsForMesh(const TSharedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
+	void GenerateLayoutsForMesh(const TManagedPtr<FMesh>& Mesh, const TArray<Ptr<NodeLayout>>& Layouts)
 	{
 		if (!Mesh)
 		{
@@ -723,7 +723,7 @@ namespace UE::Mutable::Private
 		// Generate the chain of ops preparing the mesh for the layouts
 		for (int32 LayoutIndex = 0; LayoutIndex < OutResult.GeneratedLayouts.Num(); ++LayoutIndex)
 		{
-			TSharedPtr<const UE::Mutable::Private::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
+			TManagedPtr<const UE::Mutable::Private::FLayout> Layout = OutResult.GeneratedLayouts[LayoutIndex].Layout;
 
 			Ptr<ASTOpConstantResource> LayoutOp = new ASTOpConstantResource;
 			LayoutOp->Type = EOpType::LA_CONSTANT;
@@ -749,7 +749,7 @@ namespace UE::Mutable::Private
     {
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMesh_Constant);
 
-		TSharedPtr<FMesh> Mesh = Node->Value;
+		TManagedPtr<FMesh> Mesh = Node->Value;
 		
 		if (!Mesh)
 		{
@@ -762,7 +762,7 @@ namespace UE::Mutable::Private
 			Result.MeshOp = ConstantOp;
 
 			// This data is required
-			TSharedPtr<FMesh> EmptyMesh = MakeShared<FMesh>();
+			TManagedPtr<FMesh> EmptyMesh = MakeManaged<FMesh>();
 			ConstantOp->SetValue(EmptyMesh);
 			EmptyMesh->MeshIDPrefix = UniqueMeshIds.EnsureUnique(ConstantOp->GetValueHash());
 
@@ -775,7 +775,7 @@ namespace UE::Mutable::Private
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> Requisites;
 		Requisites.Emplace(InOptions);
 
-		TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+		TSharedPtr< TManagedPtr<FMesh> > ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
 		if (Mesh->IsReference())
@@ -803,7 +803,7 @@ namespace UE::Mutable::Private
 			//&GenerateMeshConstantState = this->GenerateMeshConstantState
 			]() mutable
 			{
-				TSharedPtr<FMesh> Mesh = *ResolveMesh;
+				TManagedPtr<FMesh> Mesh = *ResolveMesh;
 
 				if (!Mesh)
 				{
@@ -835,7 +835,7 @@ namespace UE::Mutable::Private
 
 					BonePosePriority = Mesh->BonePosePriority;
 
-					TSharedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(Mesh);
+					TManagedPtr<FMesh> MetadatalessMesh = CloneOrTakeOver(MoveTemp(Mesh));
 
 					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
@@ -874,7 +874,7 @@ namespace UE::Mutable::Private
 					LastMeshOp = ConstantOp;
 
 					// We need to clone the mesh in the node because we will modify it.
-					TSharedPtr<FMesh> ClonedMesh = Mesh->Clone();
+					TManagedPtr<FMesh> ClonedMesh = Mesh->Clone();
 					ClonedMesh->EnsureSurfaceData();
 
 					ConstantOp->SetValue(ClonedMesh);
@@ -963,7 +963,7 @@ namespace UE::Mutable::Private
 				op->Source = baseResult.MeshOp;
 				op->Flags = 0;
 
-				TSharedPtr<FMesh> FormatMesh = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMesh = MakeManaged<FMesh>();
 
 				if (Node->VertexBuffers.GetBufferCount())
 				{
@@ -1373,10 +1373,10 @@ namespace UE::Mutable::Private
 		Requisites.Emplace(InOptions);
 
 		// Reference Mesh used to generate the UV layouts.
-		TSharedPtr< TSharedPtr<FMesh> > ReferenceMesh = MakeShared<TSharedPtr<FMesh>>();
+		TSharedPtr< TManagedPtr<FMesh> > ReferenceMesh = MakeShared<TManagedPtr<FMesh>>();
 
 		// Compile-time reference? Add task to resolve as requisite.
-		TSharedPtr<FMesh> Mesh = Node->ReferenceMesh;
+		TManagedPtr<FMesh> Mesh = Node->ReferenceMesh;
 		if (Mesh)
 		{
 			if (Mesh->IsReference())

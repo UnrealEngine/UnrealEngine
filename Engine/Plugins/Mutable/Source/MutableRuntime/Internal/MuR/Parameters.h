@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "MuR/ManagedPointer.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Templates/SharedPointer.h"
@@ -376,13 +377,13 @@ namespace UE::Mutable::Private
 		* @param Index Index of the parameter from 0 to GetCount()-1
 		* @param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
 		* @return The Instanced Struct interface specified when setting the Instanced Struct value (\see SetInstancedStructValue) */
-		UE_API TSharedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex = nullptr) const;
+		UE_API TManagedPtr<const FInstancedStruct> GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex = nullptr) const;
 
 		//! If the parameter is of the Instanced Struct type, set its value.
 		//! \param Index Index of the parameter from 0 to GetCount()-1
 		//! \param Value Instanced Struct interface to set as value.
 		//! \param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
-		UE_API void SetInstancedStructValue(int32 Index, const TSharedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex = nullptr);
+		UE_API void SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex = nullptr);
 
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.

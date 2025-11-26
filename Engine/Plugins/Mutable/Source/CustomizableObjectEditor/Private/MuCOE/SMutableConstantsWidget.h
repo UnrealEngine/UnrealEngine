@@ -35,7 +35,7 @@ struct FMutableConstantElement
 */
 struct FMutableConstantImageElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FImage> ImagePtr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ImagePtr;
 };
 
 /**
@@ -43,7 +43,7 @@ struct FMutableConstantImageElement : public FMutableConstantElement
 */
 struct FMutableConstantMeshElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FMesh> MeshPtr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MeshPtr;
 };
 
 /**
@@ -59,7 +59,7 @@ struct FMutableConstantStringElement : public FMutableConstantElement
 */
 struct FMutableConstantLayoutElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FLayout> Layout;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout;
 };
 
 /**
@@ -67,7 +67,7 @@ struct FMutableConstantLayoutElement : public FMutableConstantElement
 */
 struct FMutableConstantSkeletonElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton;
 };
 
 /**
@@ -75,7 +75,7 @@ struct FMutableConstantSkeletonElement : public FMutableConstantElement
 */
 struct FMutableConstantPhysicsElement : public FMutableConstantElement
 {
-	TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics;
 };
 
 /**

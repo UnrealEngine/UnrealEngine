@@ -18,12 +18,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FMaterial> FMaterial::StaticUnserialise(FInputArchive& Arch)
+	TManagedPtr<FMaterial> FMaterial::StaticUnserialise(FInputArchive& Arch)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MaterialUnserialise)
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 		Arch >> *Result;
 
 		return Result;
@@ -46,9 +46,9 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FMaterial> FMaterial::Clone() const
+	TManagedPtr<FMaterial> FMaterial::Clone() const
 	{
-		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 
 		Result->PassthroughObject = PassthroughObject;
 		Result->ImageParameters = ImageParameters;

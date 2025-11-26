@@ -155,7 +155,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		}
 	else // Convert Mesh and generate blocks
 	{
-		TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh;
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh;
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(GenerationContext.LoadObject(GetMesh())))
 		{
@@ -228,7 +228,7 @@ void UCustomizableObjectLayout::GenerateAutomaticBlocksFromUVs()
 		Block.bIsAutomatic = true;
 		Block.Id = FGuid::NewGuid();
 
-		TSharedPtr<UE::Mutable::Private::FImage> Mask = LayoutNode->Blocks[i].Mask;
+		UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Mask = LayoutNode->Blocks[i].Mask;
 		if (Mask)
 		{
 			UTexture2D* UnrealImage = NewObject<UTexture2D>(UTexture2D::StaticClass());

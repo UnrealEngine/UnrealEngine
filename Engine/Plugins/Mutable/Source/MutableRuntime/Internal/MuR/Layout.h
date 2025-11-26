@@ -129,7 +129,7 @@ namespace UE::Mutable::Private
 		/** List of masks that may be used by the blocks for finer-grade selection of vertices. 
 		* The masks may be shared by multiple blocks and also across layouts. 
 		*/
-		TArray<TSharedPtr<const FImage>> Masks;
+		TArray<TManagedPtr<const FImage>> Masks;
 
 	public:
 
@@ -138,11 +138,11 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 
 		//! Deep clone this layout.
-		UE_API TSharedPtr<FLayout> Clone() const;
+		UE_API TManagedPtr<FLayout> Clone() const;
 
 		//! Serialisation
 		static UE_API void Serialise( const FLayout* p, FOutputArchive& arch );
-		static UE_API TSharedPtr<FLayout> StaticUnserialise( FInputArchive& arch );
+		static UE_API TManagedRef<FLayout> StaticUnserialise( FInputArchive& arch );
 
 		//! Full compare
 		UE_API bool operator==( const FLayout& other ) const;

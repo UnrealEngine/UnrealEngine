@@ -91,7 +91,7 @@ void SMutableSkeletonViewer::Construct(const FArguments& InArgs)
 	SetSkeleton(InArgs._Skeleton);
 }
 
-void SMutableSkeletonViewer::SetSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> InSkeleton)
+void SMutableSkeletonViewer::SetSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> InSkeleton)
 {
 	if (InSkeleton != Skeleton)
 	{

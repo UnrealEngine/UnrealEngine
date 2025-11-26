@@ -18,8 +18,8 @@ namespace UE::Mutable::Private
 
 	struct FMeshMergeScratchMeshes
 	{
-		TSharedPtr<FMesh> FirstReformat;
-		TSharedPtr<FMesh> SecondReformat;
+		TManagedPtr<FMesh> FirstReformat;
+		TManagedPtr<FMesh> SecondReformat;
 	};
 
 	inline void FixMorphIndices(FMesh& Result, int32 VertexIndexOffset)
@@ -586,7 +586,7 @@ namespace UE::Mutable::Private
 			Result->Layouts.SetNum(ResultLayoutCount);
 			for (int32 LayoutIndex = 0; LayoutIndex < ResultLayoutCount; ++LayoutIndex)
 			{
-				TSharedPtr<FLayout> pR;
+				TManagedPtr<FLayout> pR;
 				
 				if (LayoutIndex < pFirst->Layouts.Num())
 				{
@@ -636,15 +636,15 @@ namespace UE::Mutable::Private
 		if (bMergeSkeletons)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(MergeSkeleton);
-			TSharedPtr<FSkeleton> ResultSkeleton;
+			TManagedPtr<FSkeleton> ResultSkeleton;
 
-			TSharedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();
-			TSharedPtr<const FSkeleton> SecondSkeleton = pSecond->GetSkeleton();
+			TManagedPtr<const FSkeleton> FirstSkeleton = pFirst->GetSkeleton();
+			TManagedPtr<const FSkeleton> SecondSkeleton = pSecond->GetSkeleton();
 
 			const int32 NumBonesFirst = FirstSkeleton ? FirstSkeleton->GetBoneCount() : 0;
 			const int32 NumBonesSecond = SecondSkeleton ? SecondSkeleton->GetBoneCount() : 0;
 
-			ResultSkeleton = FirstSkeleton ? FirstSkeleton->Clone() : MakeShared<FSkeleton>();
+			ResultSkeleton = FirstSkeleton ? FirstSkeleton->Clone() : MakeManaged<FSkeleton>();
 			Result->SetSkeleton(ResultSkeleton);
 
 			TArray<uint16> SecondToResultBoneIndices;
@@ -918,8 +918,8 @@ namespace UE::Mutable::Private
 				return bModified;
 			};
 
-			TTuple<TSharedPtr<const FPhysicsBody>, bool> SharedResultPhysicsBody = Invoke([&]()
-				-> TTuple<TSharedPtr<const FPhysicsBody>, bool>
+			TTuple<TManagedPtr<const FPhysicsBody>, bool> SharedResultPhysicsBody = Invoke([&]()
+				-> TTuple<TManagedPtr<const FPhysicsBody>, bool>
 			{
 				if (pFirst->GetPhysicsBody() == pSecond->GetPhysicsBody())
 				{
@@ -948,7 +948,7 @@ namespace UE::Mutable::Private
 			{
 				check(pFirst->GetPhysicsBody() && pSecond->GetPhysicsBody());
 
-				TSharedPtr<FPhysicsBody> MergedResultPhysicsBody = pFirst->GetPhysicsBody()->Clone();
+				TManagedPtr<FPhysicsBody> MergedResultPhysicsBody = pFirst->GetPhysicsBody()->Clone();
 
 				MergedResultPhysicsBody->bBodiesModified =
 					AppendPhysicsBodiesUnique(*MergedResultPhysicsBody, *pSecond->GetPhysicsBody()) ||
@@ -969,8 +969,8 @@ namespace UE::Mutable::Private
 			{
 				const int32 CustomIdToMerge = pSecond->AdditionalPhysicsBodies[Index]->CustomId;
 
-				const TSharedPtr<const FPhysicsBody>* Found = pFirst->AdditionalPhysicsBodies.FindByPredicate(
-					[CustomIdToMerge](const TSharedPtr<const FPhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
+				const TManagedPtr<const FPhysicsBody>* Found = pFirst->AdditionalPhysicsBodies.FindByPredicate(
+					[CustomIdToMerge](const TManagedPtr<const FPhysicsBody>& Body) { return CustomIdToMerge == Body->CustomId; });
 
 				// TODO: current usages do not expect collisions, but same Id collision with bodies modified in differnet ways
 				// may need to be contemplated at some point.
@@ -1433,7 +1433,7 @@ namespace UE::Mutable::Private
     //---------------------------------------------------------------------------------------------
     //! Return null if there is no need to remap the mesh
     //---------------------------------------------------------------------------------------------
-    inline void MeshRemapSkeleton(FMesh* Result, const FMesh* SourceMesh, TSharedPtr<const FSkeleton> Skeleton, bool& bOutSuccess)
+    inline void MeshRemapSkeleton(FMesh* Result, const FMesh* SourceMesh, TManagedPtr<const FSkeleton> Skeleton, bool& bOutSuccess)
     {
 		bOutSuccess = true;
 

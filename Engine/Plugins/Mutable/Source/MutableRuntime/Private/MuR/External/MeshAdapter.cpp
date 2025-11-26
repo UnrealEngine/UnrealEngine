@@ -11,13 +11,13 @@ namespace UE::Mutable
 {
 	FMeshAdapter::FMeshAdapter()
 	{
-		Mesh = MakeShared<Private::FMesh>();
+		Mesh = Private::MakeManaged<Private::FMesh>();
 	}
 	
 
 	FMeshAdapter::FMeshAdapter(const FMeshAdapter& Other)
 	{
-		Mesh = MakeShared<Private::FMesh>();
+		Mesh = Private::MakeManaged<Private::FMesh>();
 		Mesh->CopyFrom(*Other.Mesh);
 	}
 

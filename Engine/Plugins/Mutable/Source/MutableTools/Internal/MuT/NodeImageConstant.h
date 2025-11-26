@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 	public:
 
 		/** */
-		TSharedPtr<FImage> Image;
+		TManagedPtr<FImage> Image;
 		
 		/** */
 		FSourceDataDescriptor SourceDataDescriptor;

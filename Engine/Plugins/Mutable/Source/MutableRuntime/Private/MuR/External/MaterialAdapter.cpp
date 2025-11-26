@@ -13,13 +13,13 @@ namespace UE::Mutable
 {
 	FMaterialAdapter::FMaterialAdapter()
 	{
-		Material = MakeShared<Private::FMaterial>();
+		Material = Private::MakeManaged<Private::FMaterial>();
 	}
 	
 
 	FMaterialAdapter::FMaterialAdapter(const FMaterialAdapter& Other)
 	{
-		Material = MakeShared<Private::FMaterial>();
+		Material = Private::MakeManaged<Private::FMaterial>();
 		*Material = *Other.Material;
 	}
 
@@ -40,7 +40,7 @@ namespace UE::Mutable
 		}
 
 		TValue<FFloatAdapter> Value;
-		Value.Ptr = MakeShared<FInstancedStruct>();
+		Value.Ptr = Private::MakeManaged<FInstancedStruct>();
 		Value.Ptr->InitializeAs(FFloatAdapter::StaticStruct());
 		Value.Ptr->GetMutable<FFloatAdapter>().Value = *Result;
 		
@@ -77,7 +77,7 @@ namespace UE::Mutable
 		}
 
 		TValue<FVectorAdapter> Value;
-		Value.Ptr = MakeShared<FInstancedStruct>();
+		Value.Ptr = Private::MakeManaged<FInstancedStruct>();
 		Value.Ptr->InitializeAs(FVectorAdapter::StaticStruct());
 		Value.Ptr->GetMutable<FVectorAdapter>().Value = *Result;
 		
@@ -113,14 +113,14 @@ namespace UE::Mutable
 			return {};
 		}
 
-		TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Variant = Result->ImageParameter;
+		TVariant<Private::OP::ADDRESS, Private::TManagedPtr<const Private::FImage>> Variant = Result->ImageParameter;
 
-		if (ensure(Variant.IsType<TSharedPtr<const Private::FImage>>()))
+		if (ensure(Variant.IsType<Private::TManagedPtr<const Private::FImage>>()))
 		{
 			TValue<FTextureAdapter> Value;
-			Value.Ptr = MakeShared<FInstancedStruct>();
+			Value.Ptr = Private::MakeManaged<FInstancedStruct>();
 			Value.Ptr->InitializeAs(FTextureAdapter::StaticStruct());
-			Value.Ptr->GetMutable<FTextureAdapter>().Image = ConstCastSharedPtr<Private::FImage>(Variant.Get<TSharedPtr<const Private::FImage>>()); // TODO GMT If lazy wait
+			Value.Ptr->GetMutable<FTextureAdapter>().Image = ConstCastManagedPtr<Private::FImage>(Variant.Get<Private::TManagedPtr<const Private::FImage>>()); // TODO GMT If lazy wait
 			
 			return TOptional<TValueConst<FTextureAdapter>>(MoveTemp(Value));
 		}
@@ -141,8 +141,8 @@ namespace UE::Mutable
 
 		if (Value)
 		{
-			TVariant<Private::OP::ADDRESS, TSharedPtr<const Private::FImage>> Image;
-			Image.Set<TSharedPtr<const Private::FImage>>(Value->Get().Image);
+			TVariant<Private::OP::ADDRESS, Private::TManagedPtr<const Private::FImage>> Image;
+			Image.Set<Private::TManagedPtr<const Private::FImage>>(Value->Get().Image);
 			
 			Material->ImageParameters.Add(ParameterKey, { Image, ImageData->ImagePropertyIndex });
 		}

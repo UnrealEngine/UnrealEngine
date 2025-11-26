@@ -732,7 +732,7 @@ namespace UE::Mutable::Private
 		// Apply main physics body
 		if (BaseMesh.PhysicsBody)
 		{
-			TSharedPtr<FPhysicsBody> NewBody = BaseMesh.PhysicsBody->Clone();
+			TManagedPtr<FPhysicsBody> NewBody = BaseMesh.PhysicsBody->Clone();
 			ApplyPhysicsBody(*NewBody, 0, BodyOffsets[1]);
 			OutNewMesh.PhysicsBody = NewBody;
 		}
@@ -741,7 +741,7 @@ namespace UE::Mutable::Private
 		// Apply additional physics bodies
 		for (int32 I = 1; I < PhysicsBodiesNum; ++I)
 		{	
-			TSharedPtr<FPhysicsBody> NewBody = BaseMesh.AdditionalPhysicsBodies[I - 1]->Clone();
+			TManagedPtr<FPhysicsBody> NewBody = BaseMesh.AdditionalPhysicsBodies[I - 1]->Clone();
 			ApplyPhysicsBody(*NewBody, BodyOffsets[I], BodyOffsets[I + 1]);
 			OutNewMesh.AdditionalPhysicsBodies[I - 1] = NewBody;
 		}
@@ -790,12 +790,12 @@ namespace UE::Mutable::Private
 		const FMeshBufferSet& VB = BaseMesh->GetVertexBuffers();
 		VB.FindChannel(EMeshBufferSemantic::BarycentricCoords, BindingDataIndex, &BarycentricDataBuffer, &BarycentricDataChannel);
 		
-		TSharedPtr<FMesh> TempMesh = nullptr;
+		TManagedPtr<FMesh> TempMesh = nullptr;
 		FMesh* VerticesReshapeMesh = Result;
 		
 		if (bApplyLaplacian)
 		{
-			TempMesh = MakeShared<FMesh>();
+			TempMesh = MakeManaged<FMesh>();
 			VerticesReshapeMesh = TempMesh.Get();
 		}
 

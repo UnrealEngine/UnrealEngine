@@ -11,15 +11,15 @@ namespace UE::Mutable::Private
 {
 
 	//---------------------------------------------------------------------------------------------
-	inline TSharedPtr<FLayout> LayoutFromMesh_RemoveBlocks(const FMesh* InMesh, int32 InLayoutIndex)
+	inline TManagedPtr<FLayout> LayoutFromMesh_RemoveBlocks(const FMesh* InMesh, int32 InLayoutIndex)
 	{
 		if (!InMesh || InMesh->GetLayoutCount() <= InLayoutIndex)
 		{
 			return nullptr;
 		}
 
-		TSharedPtr<const FLayout> Source = InMesh->GetLayout(InLayoutIndex);
-		TSharedPtr<FLayout> pResult;
+		TManagedPtr<const FLayout> Source = InMesh->GetLayout(InLayoutIndex);
+		TManagedPtr<FLayout> pResult;
 
 		UntypedMeshBufferIteratorConst itBlocks(InMesh->GetVertexBuffers(), EMeshBufferSemantic::LayoutBlock, InLayoutIndex);
 		if (itBlocks.GetFormat() == EMeshBufferFormat::UInt16)
@@ -117,11 +117,10 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	inline TSharedPtr<FLayout> LayoutRemoveBlocks(const FLayout* Source, const FLayout* ReferenceLayout)
+	inline TManagedPtr<FLayout> LayoutRemoveBlocks(const FLayout* Source, const FLayout* ReferenceLayout)
 	{
 		// Remove blocks that are not in the mesh
-		TSharedPtr<FLayout> pResult = Source->Clone();
+		TManagedPtr<FLayout> pResult = Source->Clone();
 		int32 DestBlockIndex = 0;
 		for (int32 BlockIndexInSource = 0; BlockIndexInSource < pResult->Blocks.Num(); ++BlockIndexInSource)
 		{
@@ -140,10 +139,9 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	inline TSharedPtr<FLayout> LayoutMerge(const FLayout* pA, const FLayout* pB )
+	inline TManagedPtr<FLayout> LayoutMerge(const FLayout* pA, const FLayout* pB )
 	{
-		TSharedPtr<FLayout> pResult = pA->Clone();
+		TManagedPtr<FLayout> pResult = pA->Clone();
 
 		for ( const FLayoutBlock& Block: pB->Blocks )
 		{

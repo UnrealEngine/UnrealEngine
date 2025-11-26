@@ -53,11 +53,11 @@ FCustomizableObjectCompileRunnable::FCustomizableObjectCompileRunnable(UE::Mutab
 }
 
 
-TSharedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceReferenced(int32 ID)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::LoadImageResourceReferenced(int32 ID)
 {
 	MUTABLE_CPUPROFILER_SCOPE(LoadResourceReferenced);
 
-	TSharedPtr<UE::Mutable::Private::FImage> Image;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Image;
 	if (!ReferencedTextures.IsValidIndex(ID))
 	{
 		// The id is not valid for this CO
@@ -69,7 +69,7 @@ TSharedPtr<UE::Mutable::Private::FImage> FCustomizableObjectCompileRunnable::Loa
 	FMutableSourceTextureData& TextureData = ReferencedTextures[ID];
 
 	// In the editor the src data can be directly accessed
-	Image = MakeShared<UE::Mutable::Private::FImage>();
+	Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
 	int32 MipmapsToSkip = 0;
 	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip);
 
@@ -142,12 +142,12 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 	}
 
 	CompilerOptions->SetReferencedResourceCallback(
-		[this](int32 ID, TSharedPtr<TSharedPtr<UE::Mutable::Private::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
+		[this](int32 ID, TSharedPtr<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage>> ResolvedImage, bool bRunImmediatlyIfPossible)
 		{
 			UE::Tasks::FTask LaunchTask = UE::Tasks::Launch(TEXT("LoadImageReferenceTasks"),
 				[ID,ResolvedImage,this]()
 				{
-					TSharedPtr<UE::Mutable::Private::FImage> Result = LoadImageResourceReferenced(ID);
+					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = LoadImageResourceReferenced(ID);
 					*ResolvedImage = Result;
 				},
 				LowLevelTasks::ETaskPriority::BackgroundLow
@@ -156,7 +156,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			return LaunchTask;
 		},
 
-		[this](int32 ID, const FString& MorphNameRef, TSharedPtr<TSharedPtr<UE::Mutable::Private::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible) -> UE::Tasks::FTask
+		[this](int32 ID, const FString& MorphNameRef, TSharedPtr<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>> ResolvedMesh, bool bRunImmediatlyIfPossible) -> UE::Tasks::FTask
 		{
 			MUTABLE_CPUPROFILER_SCOPE(LoadMeshReferenceTasks);
 
@@ -184,7 +184,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					// If we are shutting down, we are not allowed to try to load anything.
 					if (IsEngineExitRequested())
 					{
-						*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+						*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 						CompletionEvent.Trigger();
 						return;
 					}
@@ -192,7 +192,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 					TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
 					if (!Compiler)
 					{
-						*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+						*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 						CompletionEvent.Trigger();
 						return;
 					}
@@ -300,7 +300,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 				}
 				else
 				{
-					*ResolvedMesh = MakeShared<UE::Mutable::Private::FMesh>();
+					*ResolvedMesh = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 					CompletionEvent.Trigger();
 				}
 			}

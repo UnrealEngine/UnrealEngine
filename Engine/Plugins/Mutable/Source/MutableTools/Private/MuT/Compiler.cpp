@@ -745,7 +745,7 @@ namespace UE::Mutable::Private
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageIds);
 
-			TArray<TSharedPtr<const FImage>> AllMips = MoveTemp(Program.ConstantImageLODsPermanent);
+			TArray<TManagedPtr<const FImage>> AllMips = MoveTemp(Program.ConstantImageLODsPermanent);
 			Program.ConstantImageLODsPermanent = {};
 			Program.ConstantImageLODsPermanent.Reserve(AllMips.Num());
 
@@ -753,7 +753,7 @@ namespace UE::Mutable::Private
 			ParallelFor(AllMips.Num(),
 				[EmbeddedDataBytesLimit, &Program, &AllMips, &RomDatas](uint32 MipIndex)
 				{
-					TSharedPtr<const FImage>& Resource = AllMips[MipIndex];
+					TManagedPtr<const FImage>& Resource = AllMips[MipIndex];
 
 					// Serialize to find out final size of this rom
 					FOutputSizeStream SizeStream;
@@ -890,7 +890,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Meshes
-		TArray<TSharedPtr<const FMesh>> AllMeshes = MoveTemp(Program.ConstantMeshesPermanent);
+		TArray<TManagedPtr<const FMesh>> AllMeshes = MoveTemp(Program.ConstantMeshesPermanent);
 		Program.ConstantMeshesPermanent = {};
 		Program.ConstantMeshesPermanent.Reserve(AllMeshes.Num());
 
@@ -924,7 +924,7 @@ namespace UE::Mutable::Private
 			ParallelFor(AllMeshes.Num(),
 				[EmbeddedDataBytesLimit, &AllMeshes , &Program, &RomDatas](uint32 ResourceIndex)
 				{
-					TSharedPtr<const FMesh>& ResData = AllMeshes[ResourceIndex];
+					TManagedPtr<const FMesh>& ResData = AllMeshes[ResourceIndex];
 
 					// Serialize to memory, to find out final size of this rom
 					const FMesh* Resource = ResData.Get();

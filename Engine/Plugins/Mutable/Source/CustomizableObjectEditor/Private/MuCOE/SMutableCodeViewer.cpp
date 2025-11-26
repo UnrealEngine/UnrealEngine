@@ -2733,7 +2733,7 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 					else
 					{
 						int32 DebuggerIndexOffset = InProgram.ConstantMeshesPermanent.Num();
-						for (const TPair<uint32, TSharedPtr<const UE::Mutable::Private::FMesh>>& Entry : InProgram.ConstantMeshesStreamed)
+						for (const TPair<uint32, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>>& Entry : InProgram.ConstantMeshesStreamed)
 						{
 							if (Entry.Key == ResourceIndex.Index)
 							{
@@ -2887,7 +2887,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Layout:
 	{
 		check(PreviewLayoutViewer);
-		TSharedPtr<const UE::Mutable::Private::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> MutableLayout = System->GetPrivate()->BuildLayout(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewLayoutViewer->SetLayout(MutableLayout);
 		break;
 	}
@@ -2895,7 +2895,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Image:
 	{
 		check(PreviewImageViewer);
-		TSharedPtr<const UE::Mutable::Private::FImage> MutableImage = System->GetPrivate()->BuildImage(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->GetPrivate()->BuildImage(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, MipsToSkip);
 		PreviewImageViewer->SetImage(MutableImage, 0);
 		break;
 	}
@@ -2903,7 +2903,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Mesh:
 	{
 		check(PreviewMeshViewer);
-		TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System->GetPrivate()->BuildMesh(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress, UE::Mutable::Private::EMeshContentFlags::AllFlags);
 		PreviewMeshViewer->SetMesh(MutableMesh);
 		break;
 	}
@@ -2911,7 +2911,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::Instance:
 	{
 		check(PreviewInstanceViewer);
-		TSharedPtr<const UE::Mutable::Private::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> MutableInstance = System->GetPrivate()->BuildInstance(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewInstanceViewer->SetInstance(MutableInstance, MutableModel, PreviewParameters, *System);
 		break;
 	}
@@ -2943,7 +2943,7 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	case UE::Mutable::Private::EDataType::String:
 	{
 		check(PreviewStringViewer);
-		TSharedPtr<const UE::Mutable::Private::String> MutableString = System->GetPrivate()->BuildString(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::String> MutableString = System->GetPrivate()->BuildString(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		const FText MutableText = FText::FromString(FString(MutableString->GetValue()));
 		PreviewStringViewer->SetString(MutableText);
 		break;
@@ -3058,21 +3058,21 @@ void SMutableCodeViewer::PreviewMutableString(const FString& InString)
 }
 
 
-void SMutableCodeViewer::PreviewMutableImage(TSharedPtr<const UE::Mutable::Private::FImage> InImagePtr)
+void SMutableCodeViewer::PreviewMutableImage(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr)
 {
 	PrepareImageViewer();
 	PreviewImageViewer->SetImage(InImagePtr,0);
 }
 
 
-void SMutableCodeViewer::PreviewMutableMesh(TSharedPtr<const UE::Mutable::Private::FMesh> InMeshPtr)
+void SMutableCodeViewer::PreviewMutableMesh(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr)
 {
 	PrepareMeshViewer();
 	PreviewMeshViewer->SetMesh(InMeshPtr);
 }
 
 
-void SMutableCodeViewer::PreviewMutableLayout(TSharedPtr<const UE::Mutable::Private::FLayout> Layout)
+void SMutableCodeViewer::PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout)
 {
 	PrepareLayoutViewer();
 	PreviewLayoutViewer->SetLayout(Layout);
@@ -3092,7 +3092,7 @@ void SMutableCodeViewer::PreviewMutableProjector(const UE::Mutable::Private::FPr
 }
 
 
-void SMutableCodeViewer::PreviewMutableSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton)
+void SMutableCodeViewer::PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton)
 {
 	if (!PreviewSkeletonViewer)
 	{
@@ -3118,7 +3118,7 @@ void SMutableCodeViewer::PreviewMutableCurve(const FRichCurve& Curve)
 }
 
 // TODO: Implement physics viewer
-void SMutableCodeViewer::PreviewMutablePhysics(TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics)
+void SMutableCodeViewer::PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics)
 {
 	UE_LOG(LogMutable, Warning, TEXT("Previewer for Mutable Physics not yet implemented"))
 }

@@ -602,13 +602,6 @@ namespace OpImageMipmapInternal
     }
 
 
-	void FImageOperator::ImageMipmap_ReleaseScratch(FScratchImageMipmap& Scratch)
-	{
-		ReleaseImage(Scratch.Uncompressed);
-		ReleaseImage(Scratch.UncompressedMips);
-		ReleaseImage(Scratch.CompressedMips);
-	}
-
 	void FImageOperator::ImageMipmap(FScratchImageMipmap& Scratch, int32 CompressionQuality, FImage* DestImage, const FImage* BaseImage,
 		int32 StartLevel, int32 NumLODs, const FMipmapGenerationSettings& Settings, bool bGenerateOnlyTail)
 	{
@@ -751,7 +744,6 @@ namespace OpImageMipmapInternal
 
 		ImageMipmap_PrepareScratch(Dest, StartLevel, LevelCount, Scratch);
 		ImageMipmap(Scratch, CompressionQuality, Dest, Base, StartLevel, LevelCount, Settings, bGenerateOnlyTail);
-		ImageMipmap_ReleaseScratch(Scratch);
 	}
 
 	/** 

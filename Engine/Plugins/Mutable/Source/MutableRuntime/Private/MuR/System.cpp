@@ -234,7 +234,7 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    TSharedPtr<const FInstance> FSystem::BeginUpdate_GameThread(FInstance::FID InInstanceID,
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(FInstance::FID InInstanceID,
                                      const TSharedPtr<const FParameters>& InParams,
                                      const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -272,11 +272,11 @@ namespace UE::Mutable::Private
 
     	CodeRunnerBegin Runner(*this, LiveInstance->Model, InParams, InLodMask);
     	
-    	TSharedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(RootAt, 0));
+    	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(RootAt, 0));
     	if (!Result)
 		{
 			// In case of failure return an empty instance, to prevent following code to have to check it every time
-			Result = MakeShared<FInstance>();
+			Result = MakeManaged<FInstance>();
 		}
 
     	m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
@@ -291,7 +291,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TSharedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(FInstance::FID InInstanceID,
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(FInstance::FID InInstanceID,
 		const TSharedPtr<const FParameters>& InParams,
 		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -367,7 +367,7 @@ namespace UE::Mutable::Private
 
 		m_pD->RunCode(LiveInstance->ExternalResourceProvider, LiveInstance->Model, InParams.Get(), RootAt, InLodMask);
 
-		TSharedPtr<const FInstance> Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+		TManagedPtr<const FInstance> Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
 
 		// Debug check to see if we managed the op-hit-counts correctly
 		LiveInstance->Cache->CheckHitCountsCleared();
@@ -377,7 +377,7 @@ namespace UE::Mutable::Private
     	if (!Result)
 		{
 			// In case of failure return an empty instance, to prevent following code to have to check it every time
-			Result = MakeShared<FInstance>();
+			Result = MakeManaged<FInstance>();
 		}
 
 		m_pD->WorkingMemoryManager.EndRunnerThread();
@@ -394,13 +394,13 @@ namespace UE::Mutable::Private
 	}
 
 
-    TSharedRef<FImage> BlackImage()
+    TManagedRef<FImage> BlackImage()
     {
-    	return MakeShared<UE::Mutable::Private::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+    	return MakeManaged<UE::Mutable::Private::FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
     }
 	
 
-	TSharedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
+	TManagedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -410,8 +410,6 @@ namespace UE::Mutable::Private
 			return BlackImage();
     	}
     	
-		TSharedPtr<const FImage> pResult;
-
 		// Find the live instance
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
@@ -419,21 +417,20 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		pResult = m_pD->BuildImage(LiveInstance->ExternalResourceProvider, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip);
+		TManagedPtr<const FImage> Result = m_pD->BuildImage(LiveInstance->ExternalResourceProvider, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip);
 
-		// We always need to return something valid.
-		if (!pResult)
+		if (!Result)
 		{
-			pResult = BlackImage();
+			Result = BlackImage();
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
     	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
     	
-		return pResult;
+		return Result;
 	}
 
-	UE::Tasks::TTask<TSharedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
+	UE::Tasks::TTask<TManagedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -441,9 +438,9 @@ namespace UE::Mutable::Private
     	if (!ImageId)
     	{
     		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> TSharedPtr<const FImage>
+			[]() -> TManagedPtr<const FImage>
 			{
-				return MakeShared<FImage>();
+				return MakeManaged<FImage>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -460,9 +457,9 @@ namespace UE::Mutable::Private
     	if (GetOpDataType(OpType) != EDataType::Image)
     	{
     		return UE::Tasks::Launch(TEXT("FSystem::GetImageInvalid"),
-			[]() -> TSharedPtr<const FImage>
+			[]() -> TManagedPtr<const FImage>
 			{
-				return MakeShared<FImage>();
+				return MakeManaged<FImage>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -501,19 +498,19 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
     	
 		return UE::Tasks::Launch(TEXT("FSystem::GetImageResultTask"),
-		[Context, SystemPrivate = m_pD, RootAddress, MipsToSkip]() -> TSharedPtr<const FImage>
+		[Context, SystemPrivate = m_pD, RootAddress, MipsToSkip]() -> TManagedPtr<const FImage>
 		{
-			TSharedPtr<const FImage> Result;
+			TManagedPtr<const FImage> Result;
 
 			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
 			if (!Context->Runner->bUnrecoverableError)
 			{
-				Result = SystemPrivate->WorkingMemoryManager.LoadImage(FCacheAddress(RootAddress, 0, MipsToSkip), true);
+				Result = SystemPrivate->WorkingMemoryManager.LoadImage(FCacheAddress(RootAddress, 0, MipsToSkip));
 			}
 
 			if (!Result)
 			{
-				Result = MakeShared<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
+				Result = MakeManaged<FImage>(16, 16, 1, EImageFormat::RGBA_UByte, EInitializationType::Black);
 			}
 
 			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -696,14 +693,14 @@ namespace UE::Mutable::Private
 	}	
 
 	
-    TSharedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+    TManagedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
 
 		if (!MeshId)
 		{
-			return MakeShared<FMesh>();
+			return MakeManaged<FMesh>();
 		}
 
 		// Find the live instance
@@ -713,7 +710,7 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
-		TSharedPtr<const FMesh> Result = m_pD->BuildMesh(
+		TManagedPtr<const FMesh> Result = m_pD->BuildMesh(
 			LiveInstance->ExternalResourceProvider,
 			LiveInstance->Model,
 			LiveInstance->OldParameters.Get(),
@@ -723,7 +720,7 @@ namespace UE::Mutable::Private
 		// If the mesh is null it means empty, but we still need to return a valid one
 		if (!Result)
 		{
-			Result = MakeShared<FMesh>();
+			Result = MakeManaged<FMesh>();
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
@@ -733,7 +730,7 @@ namespace UE::Mutable::Private
 	}
 	
 
-    UE::Tasks::TTask<TSharedPtr<const FMesh>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+    UE::Tasks::TTask<TManagedPtr<const FMesh>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -741,9 +738,9 @@ namespace UE::Mutable::Private
 		if (!MeshId)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
-			[]() -> TSharedPtr<const FMesh>
+			[]() -> TManagedPtr<const FMesh>
 			{
-				return MakeShared<FMesh>();
+				return MakeManaged<FMesh>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -760,9 +757,9 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) != EDataType::Mesh)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMeshInvalid"),
-			[]() -> TSharedPtr<const FMesh>
+			[]() -> TManagedPtr<const FMesh>
 			{
-				return MakeShared<FMesh>();
+				return MakeManaged<FMesh>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -803,14 +800,14 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetMeshResultTask"),
-		[Context, SystemPrivate = m_pD, RootAddress, MeshContentFilter]() -> TSharedPtr<const FMesh>
+		[Context, SystemPrivate = m_pD, RootAddress, MeshContentFilter]() -> TManagedPtr<const FMesh>
 		{
-			TSharedPtr<const FMesh> Result;
+			TManagedPtr<const FMesh> Result;
 
 			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
 			if (!Context->Runner->bUnrecoverableError)
 			{
-				Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter)), true);
+				Result = SystemPrivate->WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, static_cast<uint8>(MeshContentFilter)));
 			}
 			
 			SystemPrivate->WorkingMemoryManager.EndRunnerThread();
@@ -825,7 +822,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	UE::Tasks::TTask<TSharedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
+	UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
@@ -833,9 +830,9 @@ namespace UE::Mutable::Private
 		if (!SkeletalMeshId)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-			[]() -> TSharedPtr<const FSkeletalMesh>
+			[]() -> TManagedPtr<const FSkeletalMesh>
 			{
-				return MakeShared<FSkeletalMesh>();
+				return MakeManaged<FSkeletalMesh>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -852,9 +849,9 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
-				[]() -> TSharedPtr<const FSkeletalMesh>
+				[]() -> TManagedPtr<const FSkeletalMesh>
 				{
-					return MakeShared<FSkeletalMesh>();
+					return MakeManaged<FSkeletalMesh>();
 				},
 				UE::Tasks::Prerequisites(Prerequisite),
 				UE::Tasks::ETaskPriority::Inherit,
@@ -894,9 +891,9 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshResultTask"),
-		[Context, SystemPrivate = m_pD, RootAddress, SkeletalMeshContentFilter]() -> TSharedPtr<const FSkeletalMesh>
+		[Context, SystemPrivate = m_pD, RootAddress, SkeletalMeshContentFilter]() -> TManagedPtr<const FSkeletalMesh>
 		{
-			TSharedPtr<const FSkeletalMesh> Result;
+			TManagedPtr<const FSkeletalMesh> Result;
 
 			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
 			if (!Context->Runner->bUnrecoverableError)
@@ -916,7 +913,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	UE::Tasks::TTask<TSharedPtr<const FMaterial>> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMaterialId& MaterialId)
+	UE::Tasks::TTask<TManagedPtr<const FMaterial>> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMaterialId& MaterialId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
@@ -924,9 +921,9 @@ namespace UE::Mutable::Private
 		if (!MaterialId)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> TSharedPtr<const FMaterial>
+			[]() -> TManagedPtr<const FMaterial>
 			{
-				return MakeShared<FMaterial>();
+				return MakeManaged<FMaterial>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -943,9 +940,9 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) != EDataType::Material)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetMaterialInvalid"),
-			[]() -> TSharedPtr<const FMaterial>
+			[]() -> TManagedPtr<const FMaterial>
 			{
-				return MakeShared<FMaterial>();
+				return MakeManaged<FMaterial>();
 			},
 			UE::Tasks::Prerequisites(Prerequisite),
 			UE::Tasks::ETaskPriority::Inherit,
@@ -985,9 +982,9 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit);
 		
 		return UE::Tasks::Launch(TEXT("FSystem::GetMaterialResultTask"),
-		[Context, SystemPrivate = m_pD, RootAddress]() -> TSharedPtr<const FMaterial>
+		[Context, SystemPrivate = m_pD, RootAddress]() -> TManagedPtr<const FMaterial>
 		{
-			TSharedPtr<const FMaterial> Result;
+			TManagedPtr<const FMaterial> Result;
 
 			SystemPrivate->bUnrecoverableError = Context->Runner->bUnrecoverableError;
 			if (!Context->Runner->bUnrecoverableError)
@@ -1059,23 +1056,6 @@ namespace UE::Mutable::Private
 			FLiveInstance& Instance = m_pD->WorkingMemoryManager.LiveInstances[Index];
 			if (Instance.InstanceID == instanceID)
 			{
-				// Make sure all the resources cached in the instance are removed from the tracking list
-				for (const FProgramCache::TResourceResult<FImage>& Data : Instance.Cache->ImageResults)
-				{
-					if (Data.Value)
-					{
-						m_pD->WorkingMemoryManager.CacheResources.Remove(Data.Value);
-					}
-				}
-
-				for (const FProgramCache::TResourceResult<FMesh>& Data : Instance.Cache->MeshResults)
-				{
-					if (Data.Value)
-					{
-						m_pD->WorkingMemoryManager.CacheResources.Remove(Data.Value);
-					}
-				}
-
 				m_pD->WorkingMemoryManager.LiveInstances.RemoveAtSwap(Index);
 				break;
 			}
@@ -1396,11 +1376,11 @@ namespace UE::Mutable::Private
 	}
 
 	
-	TSharedPtr<const FImage> FSystem::Private::BuildImage(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at, int32 MipsToSkip)
+	TManagedPtr<const FImage> FSystem::Private::BuildImage(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at, int32 MipsToSkip)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
-		TSharedPtr<const FImage> Result;
+		TManagedPtr<const FImage> Result;
 
 		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Image)
@@ -1408,7 +1388,7 @@ namespace UE::Mutable::Private
 			RunCode(ExternalResourceProvider, pModel, Params, at, FSystem::AllLODs, uint8(MipsToSkip));
 			if (!bUnrecoverableError)
 			{
-				Result = WorkingMemoryManager.LoadImage(FCacheAddress(at, 0, MipsToSkip), true);
+				Result = WorkingMemoryManager.LoadImage(FCacheAddress(at, 0, MipsToSkip));
 			}			
 		}
 
@@ -1418,11 +1398,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<const FMesh> FSystem::Private::BuildMesh(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAddress, EMeshContentFlags MeshContentFilter)
+	TManagedPtr<const FMesh> FSystem::Private::BuildMesh(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAddress, EMeshContentFlags MeshContentFilter)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
-		TSharedPtr<const FMesh> Result;
+		TManagedPtr<const FMesh> Result;
 
 		UE::Mutable::Private::EOpType OpType = Model->GetPrivate()->Program.GetOpType(RootAddress);
 
@@ -1432,8 +1412,8 @@ namespace UE::Mutable::Private
 			RunCode(ExternalResourceProvider, Model, Params, RootAddress, FSystem::AllLODs, ExecutionOptions);
 			if (!bUnrecoverableError)
 			{
-				Result = WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions), true);
-			}	
+				Result = WorkingMemoryManager.LoadMesh(FCacheAddress(RootAddress, 0, ExecutionOptions));
+			}
 		}
 
 		WorkingMemoryManager.EndRunnerThread();
@@ -1442,11 +1422,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<const FInstance> FSystem::Private::BuildInstance(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
+	TManagedPtr<const FInstance> FSystem::Private::BuildInstance(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
-		TSharedPtr<const FInstance> Result;
+		TManagedPtr<const FInstance> Result;
 
 		UE::Mutable::Private::EOpType OpType = pModel->GetPrivate()->Program.GetOpType(at);
 		if (GetOpDataType(OpType) == EDataType::Instance)
@@ -1464,12 +1444,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	TSharedPtr<const FLayout> FSystem::Private::BuildLayout(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
+	TManagedPtr<const FLayout> FSystem::Private::BuildLayout(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
-		TSharedPtr<const FLayout> Result;
+		TManagedPtr<const FLayout> Result;
 
 		if (pModel->GetPrivate()->Program.States[0].Root)
 		{
@@ -1491,11 +1470,11 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	TSharedPtr<const String> FSystem::Private::BuildString(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
+	TManagedPtr<const String> FSystem::Private::BuildString(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>& pModel, const FParameters* Params, OP::ADDRESS at)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
-		TSharedPtr<const String> Result;
+		TManagedPtr<const String> Result;
 
 		if (pModel->GetPrivate()->Program.States[0].Root)
 		{
@@ -1572,9 +1551,16 @@ namespace UE::Mutable::Private
 		// located. Keep the localized memory computation for now.   
 		const uint32 RomBytes = GetRomBytes();
 		const uint32 CacheBytes = GetCacheBytes();
-		const uint32 TrackedCacheBytes = GetTrackedCacheBytes();
-		const uint32 PoolBytes = GetPooledBytes();
-		const uint32 TempBytes = GetTempBytes();
+		uint32 HeapBytes = 0;
+	
+		for (const CodeRunner::FScheduledOpData& Data : CurrentRunner->HeapData)
+		{
+			if (Data.Resource)
+			{
+				HeapBytes += Data.Resource->GetDataSize();
+			}
+		}
+
 
 		// Get allocator counters.
 		const SSIZE_T ImageAllocBytes	 = MemoryCounters::FImageMemoryCounter::Get().load(std::memory_order_relaxed);
@@ -1585,14 +1571,10 @@ namespace UE::Mutable::Private
 		SSIZE_T TotalBytes = ImageAllocBytes + MeshAllocBytes + StreamAllocBytes + InternalAllocBytes;
 
 		UE_LOG(LogMutableCore, Log, 
-			TEXT("Mem KB: ImageAlloc %7" SIZE_T_FMT ", MeshAlloc %7" SIZE_T_FMT ", StreamAlloc %7" SIZE_T_FMT ", InternalAlloc %7" SIZE_T_FMT ",  AllocTotal %7" SIZE_T_FMT " / %7" INT64_FMT ". \
-				  Resources MemLoc: Temp %7d, Pool %7d, Cache0+1 %7d (%7d), Rom %7d."),
-			ImageAllocBytes/1024, MeshAllocBytes/1024, StreamAllocBytes/1024, InternalAllocBytes/1024, TotalBytes/1024, BudgetBytes/1024,  
-			TempBytes/1024, PoolBytes/1024, CacheBytes/1024, TrackedCacheBytes/1024, RomBytes/1024);
+			TEXT("Mem KB: ImageAlloc %7d, MeshAlloc %7d, StreamAlloc %7d, InternalAlloc %7d, AllocTotal %7d / %7d")
+			TEXT("Resources MemLoc: Cache0+1 %7d, Rom %7d, Heap %7d"),
+			ImageAllocBytes/1024, MeshAllocBytes/1024, StreamAllocBytes/1024, InternalAllocBytes/1024, TotalBytes/1024, BudgetBytes/1024, CacheBytes/1024, RomBytes/1024, HeapBytes/1024);
 
-		TRACE_COUNTER_SET(MutableRuntime_MemTemp,	  TempBytes);
-		TRACE_COUNTER_SET(MutableRuntime_MemPool,     PoolBytes);
-		TRACE_COUNTER_SET(MutableRuntime_MemCache,    TrackedCacheBytes);
 		TRACE_COUNTER_SET(MutableRuntime_MemRom,      RomBytes);
 		TRACE_COUNTER_SET(MutableRuntime_MemInternal, InternalAllocBytes);
 		TRACE_COUNTER_SET(MutableRuntime_MemMesh,     MeshAllocBytes);
@@ -1660,7 +1642,6 @@ namespace UE::Mutable::Private
     }
 
 
-	//---------------------------------------------------------------------------------------------
 	int64 FWorkingMemoryManager::GetCurrentMemoryBytes() const
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetCurrentMemoryBytes);
@@ -1673,8 +1654,6 @@ namespace UE::Mutable::Private
 		return TotalBytes;
 	}
 
-
-	//---------------------------------------------------------------------------------------------
 	bool FWorkingMemoryManager::IsMemoryBudgetFull() const
 	{
 		// If we have 0 budget it means we have unlimited budget
@@ -1689,20 +1668,6 @@ namespace UE::Mutable::Private
 		return CurrentBytes > BudgetThresholdBytes;
 	}
 
-	namespace Private
-	{
-		enum class EBudgetBelowSearchFlags : uint8
-		{
-			None = 0,
-			Keep = 1 << 1,
-			Visited = 1 << 2,
-			FirstOccurance = 1 << 3
-		};
-
-		ENUM_CLASS_FLAGS(EBudgetBelowSearchFlags);
-	}
-
-    //---------------------------------------------------------------------------------------------
 	bool FWorkingMemoryManager::EnsureBudgetBelow( uint64 AdditionalMemory )
     {
 		MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow);
@@ -1718,23 +1683,8 @@ namespace UE::Mutable::Private
 		// Add the extra memory that we are trying to allocate when we return.
 		TotalBytes += AdditionalMemory;
 
-
         bool bFinished = TotalBytes <= BudgetBytes;
-
-		// Try to free pooled resources first
-		if (!bFinished)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreePooled);
-			while (PooledImages.Num() && !bFinished)
-			{
-				// TODO: Actually advancing index if possible after swap may be better to remove the oldest in the pool first.
-				int32 PooledResourceSize = PooledImages[0]->GetDataSize();
-				TotalBytes -= PooledResourceSize;				
-				PooledImages.RemoveAtSwap(0);
-				bFinished = TotalBytes <= BudgetBytes;
-			}
-		}
-		
+	
 		// Try to free loaded roms
 		if (!bFinished)
 		{
@@ -1749,6 +1699,7 @@ namespace UE::Mutable::Private
 			TArray<TPair<float, FRomRef>> Candidates;
 			Candidates.Reserve(512);
 
+			SSIZE_T RomBytes = 0;
 			for (FModelCacheEntry& ModelCache : CachePerModel)
 			{
 				TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin();
@@ -1766,6 +1717,8 @@ namespace UE::Mutable::Private
 						const FRomDataRuntime& Rom = Program.Roms[RomIndex];
 						check(Program.IsRomLoaded(RomIndex));
 						check(Rom.ResourceType == (uint32)*Iter);
+
+						RomBytes += CacheModel->GetPrivate()->Program.GetRomBytes(RomIndex);
 
 						// We cannot unload a rom if some operation is expecting it.
 						const bool bIsRomLocked = ModelCache.PendingOpsPerRom.IsValidIndex(RomIndex) && 
@@ -1787,29 +1740,93 @@ namespace UE::Mutable::Private
 			auto CompareCandidates = [](const TPair<float, FRomRef>& A, const TPair<float, FRomRef>& B) { return A.Key < B.Key; };
 			Candidates.Heapify(CompareCandidates);
 
+			SSIZE_T CandidatesRomBytes = 0;
+			for (const TPair<float, FRomRef>& Entry : Candidates)
+			{
+				CandidatesRomBytes += Entry.Value.Model->GetPrivate()->Program.GetRomBytes(Entry.Value.RomIndex);
+			}
+		
 			while (!bFinished && Candidates.Num())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_UnloadRom);
 
-				TPair<float, FRomRef> Candidate;
-				Candidates.HeapPop(Candidate, CompareCandidates, EAllowShrinking::No);
+				TPair<float, FRomRef> Candidate = Candidates.HeapTop();
 
 				// UE_LOG(LogMutableCore,Log, "Unloading rom because of memory budget: %d.", lowestPriorityRom);
 				int32 UnloadedSize = 0;
 				Candidate.Value.Model->GetPrivate()->Program.UnloadRom(Candidate.Value.RomIndex, &UnloadedSize);
 				TotalBytes -= UnloadedSize;
 				bFinished = TotalBytes <= BudgetBytes;
+
+				if (!bFinished)
+				{
+					Candidates.HeapPopDiscard(CompareCandidates, EAllowShrinking::No);
+				}
 			}
 		}
-	
+
+		auto TryRemoveFromCache = [&bFinished, &TotalBytes, Budget = BudgetBytes](FProgramCache& Cache)
+		{
+			int32 ImageRemovedBytes = 0;
+
+			for (const TManagedWeakPtr<const FImage>& ImageResult : Cache.ImageResults)
+			{
+				TManagedPtr<const FImage> StrongImagePtr = ImageResult.Pin();
+				if (!StrongImagePtr)
+				{
+					continue;
+				}
+
+				int32 ImageDataSize = StrongImagePtr->GetDataSize();
+				if (StrongImagePtr.TryDeleteObject())
+				{
+					ImageRemovedBytes += ImageDataSize;
+				}
+
+				bFinished = TotalBytes - ImageRemovedBytes <= Budget;
+
+				if (bFinished)
+				{
+					break;
+				}
+			}
+
+			TotalBytes -= ImageRemovedBytes;
+			if (bFinished)
+			{
+				return;
+			}
+
+			int32 MeshRemovedBytes = 0;
+			for (const TManagedWeakPtr<const FMesh>& MeshResult : Cache.MeshResults)
+			{
+				TManagedPtr<const FMesh> StrongMeshPtr = MeshResult.Pin();
+				if (!StrongMeshPtr)
+				{
+					continue;
+				}
+
+				int32 MeshDataSize = StrongMeshPtr->GetDataSize();
+				if (StrongMeshPtr.TryDeleteObject())
+				{
+					MeshRemovedBytes += MeshDataSize;
+				}
+
+				bFinished = TotalBytes - MeshRemovedBytes <= Budget;
+
+				if (bFinished)
+				{
+					break;
+				}
+			}
+
+			TotalBytes -= MeshRemovedBytes;
+		};
+
 		// Try to free cache 1 memory
 		if (!bFinished)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached);
-
-			TSet<const FResource*> RemovedResources;
-			RemovedResources.Reserve(1024);
-			
+			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached);	
 			// From other live instances first
 			for (const FLiveInstance& Instance : LiveInstances)
 			{
@@ -1819,91 +1836,14 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
+				MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_GatherAndRemove_Other);
 				// Gather all data in the cache for this instance
+
+				TryRemoveFromCache(*Instance.Cache);
+
+				if (bFinished)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_GatherAndRemove_Other);
-
-					RemovedResources.Reset();
-					int32 ImageRemovedBytes = 0;
-					for (const FProgramCache::TResourceResult<FImage>& ImageResult : Instance.Cache->ImageResults)
-					{
-						if (!ImageResult.Value)
-						{
-							continue;
-						}
-
-						if (!RemovedResources.Find(ImageResult.Value.Get()))
-						{
-							ImageRemovedBytes += ImageResult.Value->GetDataSize();
-							bFinished = TotalBytes - ImageRemovedBytes <= BudgetBytes;
-
-							RemovedResources.Add(ImageResult.Value.Get());
-							CacheResources.Remove(ImageResult.Value);
-						}
-
-						if (bFinished)
-						{
-							break;
-						}
-					}
-
-					if (ImageRemovedBytes > 0)
-					{
-						for (const FProgramCache::TResourceResult<FImage>& ImageResult : Instance.Cache->ImageResults)
-						{
-							if (RemovedResources.Find(ImageResult.Value.Get()))
-							{
-								Instance.Cache->SetUnused(Instance.Cache->OpExecutionData[ImageResult.OpAddress]);
-							}
-						}
-					}
-
-					TotalBytes -= ImageRemovedBytes;
-					if (bFinished)
-					{
-						break;
-					}
-
-					int32 MeshRemovedBytes = 0;
-					RemovedResources.Reset();
-					for (const FProgramCache::TResourceResult<FMesh>& MeshResult : Instance.Cache->MeshResults)
-					{
-						if (!MeshResult.Value)
-						{
-							continue;
-						}
-
-						if (!RemovedResources.Find(MeshResult.Value.Get()))
-						{
-							MeshRemovedBytes = MeshResult.Value->GetDataSize();
-							bFinished = TotalBytes - MeshRemovedBytes <= BudgetBytes;
-
-							RemovedResources.Add(MeshResult.Value.Get());
-							CacheResources.Remove(MeshResult.Value);
-						}
-
-						if (bFinished)
-						{
-							break;
-						}
-					}
-
-					if (MeshRemovedBytes > 0)
-					{
-						for (const FProgramCache::TResourceResult<FMesh>& MeshResult : Instance.Cache->MeshResults)
-						{
-							if (RemovedResources.Find(MeshResult.Value.Get()))
-							{
-								Instance.Cache->SetUnused(Instance.Cache->OpExecutionData[MeshResult.OpAddress]);
-							}
-						}
-					}
-
-					TotalBytes -= MeshRemovedBytes;
-					if (bFinished)
-					{
-						break;
-					}
+					break;
 				}
 			}
 		}
@@ -1913,162 +1853,10 @@ namespace UE::Mutable::Private
 		if (!bFinished && CurrentInstanceCache)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_Current);
-			// This removes images first, not sure if this can become a problem.
-			
-			using namespace Private;
-			using ESearchFlags = EBudgetBelowSearchFlags;
-			
-			auto SearchResourcesToRemove = 
-			[
-				TotalBytes = TotalBytes, 
-				BudgetBytes = BudgetBytes, 
-				CurrentInstanceCache = CurrentInstanceCache.Get()
-			](const auto& ResourceRange, TArray<ESearchFlags>& SearchFlags) -> int32
-			{
-				MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_Current_SearchResources);
 
-				int32 RemovedBytes = 0;
-
-				const int32 NumResources = ResourceRange.Num();
-				for (int32 ResourceIndex = 0; ResourceIndex < NumResources; ++ResourceIndex)
-				{
-					// Check if visited.
-					if (EnumHasAnyFlags(SearchFlags[ResourceIndex], ESearchFlags::Visited))
-					{
-						continue;
-					}
-	
-					// Null values will not have any flag set.
-					if (!ResourceRange[ResourceIndex].Value)
-					{
-						continue;
-					}
-
-					SearchFlags[ResourceIndex] = (ESearchFlags::Visited | ESearchFlags::FirstOccurance);
-					
-					if (CurrentInstanceCache->OpExecutionData[ResourceRange[ResourceIndex].OpAddress].OpHitCount > 0)
-					{
-						// Mark all occurences as visited to keep. 
-						for (int32 I = ResourceIndex; I < NumResources; ++I)
-						{
-							if (ResourceRange[I].Value == ResourceRange[ResourceIndex].Value)
-							{
-								EnumAddFlags(SearchFlags[I], (ESearchFlags::Visited | ESearchFlags::Keep));
-							}
-						}
-					}
-					else
-					{
-						int32 I = ResourceIndex + 1;
-						for (; I < NumResources; ++I)
-						{
-							// Mark as visted.
-							if (ResourceRange[I].Value == ResourceRange[ResourceIndex].Value)
-							{
-								EnumAddFlags(SearchFlags[I], ESearchFlags::Visited);	
-								if (CurrentInstanceCache->OpExecutionData[ResourceRange[I].OpAddress].OpHitCount > 0)
-								{
-									// Still used, next step will mark to keep.
-									break;
-								}
-							}
-						}
-
-						if (I < NumResources)
-						{
-							// The image is still used, mark all occurences as visited and keep.
-							for (int32 J = ResourceIndex; J < NumResources; ++J)
-							{
-								if (ResourceRange[J].Value == ResourceRange[ResourceIndex].Value)
-								{
-									EnumAddFlags(SearchFlags[J], (ESearchFlags::Visited | ESearchFlags::Keep));	
-								}
-							}
-						}
-						else
-						{
-							// The resource is not used, see if we can stop searching. 
-							// In that case all occurences have been marked as visited.
-							RemovedBytes += ResourceRange[ResourceIndex].Value->GetDataSize();
-
-							if (TotalBytes - RemovedBytes <= BudgetBytes)
-							{
-								return RemovedBytes;
-							}
-						}
-					}
-				}
-
-				return RemovedBytes;
-			};
-
-			const int32 MaxNumResources = FMath::Max(CurrentInstanceCache->ImageResults.Num(), CurrentInstanceCache->MeshResults.Num());
-			TArray<ESearchFlags> SearchFlags;
-			SearchFlags.SetNumUninitialized(MaxNumResources);
-			
-			if (!bFinished)
-			{
-				FMemory::Memzero(SearchFlags.GetData(), MaxNumResources*sizeof(ESearchFlags));
-				
-				const TArrayView<FProgramCache::TResourceResult<FImage>>& Images = MakeArrayView(CurrentInstanceCache->ImageResults);
-				const int32 RemovedBytes = SearchResourcesToRemove(Images, SearchFlags); 
-				
-				if (RemovedBytes > 0)
-				{	
-					MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_Current_FreeResources);
-			
-					const int32 NumImages = Images.Num();
-					for (int32 I = 0; I < NumImages; ++I)
-					{
-						// Remove the first occurence of any visited not to keep. 
-						if (SearchFlags[I] == (ESearchFlags::FirstOccurance | ESearchFlags::Visited))
-						{
-							CacheResources.Remove(Images[I].Value);
-						}
-					
-						// Set unused all references visited not marked to keep. 
-						if ((SearchFlags[I] & (ESearchFlags::Visited | ESearchFlags::Keep)) == ESearchFlags::Visited)
-						{
-							CurrentInstanceCache->SetUnused(CurrentInstanceCache->OpExecutionData[Images[I].OpAddress]);
-						}
-					}	
-				}
-
-				TotalBytes -= RemovedBytes;
-				bFinished = TotalBytes <= BudgetBytes;
-			}
-			
-			if (!bFinished)
-			{
-				FMemory::Memzero(SearchFlags.GetData(), MaxNumResources*sizeof(ESearchFlags));
-				
-				TArrayView<FProgramCache::TResourceResult<FMesh>> Meshes = MakeArrayView(CurrentInstanceCache->MeshResults);
-				const int32 RemovedBytes = SearchResourcesToRemove(Meshes, SearchFlags); 
-
-				if (RemovedBytes > 0)
-				{	
-					MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_Current_FreeResources);
-					
-					const int32 NumMeshes = Meshes.Num();
-					for (int32 I = 0; I < NumMeshes; ++I)
-					{
-						// Remove the first occurence of any visited not to keep. 
-						if (SearchFlags[I] == (ESearchFlags::FirstOccurance | ESearchFlags::Visited))
-						{
-							CacheResources.Remove(Meshes[I].Value);
-						}
-						
-						if ((SearchFlags[I] & (ESearchFlags::Visited | ESearchFlags::Keep)) == ESearchFlags::Visited)
-						{
-							CurrentInstanceCache->SetUnused(CurrentInstanceCache->OpExecutionData[Meshes[I].OpAddress]);
-						}
-					}
-				}
-
-				TotalBytes -= RemovedBytes;
-				bFinished = TotalBytes <= BudgetBytes;
-			}
+			TryRemoveFromCache(*CurrentInstanceCache);
 		}
+
 
 		if (!bFinished)
 		{

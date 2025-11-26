@@ -139,7 +139,7 @@ namespace UE::Mutable::Private
 	}
 
 
-    void FTable::SetCell(int32 Column, uint32 RowId, const TSharedPtr<FImage>& Value, const void* ErrorContext)
+    void FTable::SetCell(int32 Column, uint32 RowId, const UE::Mutable::Private::TManagedPtr<FImage>& Value, const void* ErrorContext)
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );
@@ -152,7 +152,7 @@ namespace UE::Mutable::Private
 	}
 
 
-    void FTable::SetCell( int32 Column, uint32 RowId, const TSharedPtr<FMesh>& Value, const void* ErrorContext )
+    void FTable::SetCell( int32 Column, uint32 RowId, const UE::Mutable::Private::TManagedPtr<FMesh>& Value, const void* ErrorContext )
 	{
 		int32 Row = m_pD->FindRow(RowId);
 		check( Row>=0 );

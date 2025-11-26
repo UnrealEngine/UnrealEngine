@@ -907,7 +907,7 @@ namespace
 			const EImageFormat BaseUncompressedFormat = GetUncompressedFormat(InBase->GetFormat());
 			const EImageFormat DestFormat = Dest->GetFormat();
 			
-			TSharedPtr<FImage> TempImage;
+			TManagedPtr<FImage> TempImage;
 			FImage* DecompressedDest = Dest;
 			if (DestFormat != BaseUncompressedFormat)
 			{
@@ -931,14 +931,12 @@ namespace
 				bool bSuccess = false;
 				ImagePixelFormat(bSuccess, ImageCompressionQuality, Dest, DecompressedDest);
 				check(bSuccess);
-
-				ReleaseImage(TempImage);
 			}
 		}
 		else
 		{
 			const FImage* Base = InBase;
-			TSharedPtr<FImage> BaseReformat;
+			TManagedPtr<FImage> BaseReformat;
 			
 			// Shouldn't happen! But if it does...
 			const EImageFormat SourceFormat = Base->GetFormat();
@@ -952,7 +950,7 @@ namespace
 			const EImageFormat BaseFormat = Base->GetFormat();
 
 			// First resize X
-			TSharedPtr<FImage> Temp;
+			TManagedPtr<FImage> Temp;
 			if (DestSize[0] > BaseSize[0])
 			{
 				Temp = CreateImage(DestSize[0], BaseSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
@@ -973,24 +971,21 @@ namespace
 			if (BaseReformat)
 			{
 				check(Base == BaseReformat.Get());
-				ReleaseImage(BaseReformat);
 				BaseReformat = nullptr;
 				Base = nullptr;
 			}
 
 			// Now resize Y
-			TSharedPtr<FImage> Temp2;
+			TManagedPtr<FImage> Temp2;
 			if (DestSize[1] > BaseSize[1])
 			{
 				Temp2 = CreateImage(DestSize[0], DestSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
 				ImageMagnifyY(Temp2.Get(), Temp.Get());
-				ReleaseImage(Temp);
 			}
 			else if (DestSize[1] < BaseSize[1])
 			{
 				Temp2 = CreateImage(DestSize[0], DestSize[1], 1, BaseFormat, EInitializationType::NotInitialized);
 				ImageMinifyY(Temp2.Get(), Temp.Get());
-				ReleaseImage(Temp);
 			}
 			else
 			{
@@ -1002,13 +997,11 @@ namespace
 			// Reset format if it was changed to scale
 			if (SourceFormat != UncompressedFormat)
 			{
-				TSharedPtr<FImage> OldTemp = Temp2;
+				TManagedPtr<FImage> OldTemp = Temp2;
 				Temp2 = ImagePixelFormat(ImageCompressionQuality, Temp2.Get(), SourceFormat);
-				ReleaseImage(OldTemp);
 			}
 
 			Dest->CopyMove(Temp2.Get());
-			ReleaseImage(Temp2);
 			Temp2 = nullptr;
 		}
 		

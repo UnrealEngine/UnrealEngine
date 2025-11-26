@@ -200,7 +200,7 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 }
 
 
-void SMutableMeshViewer::SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh)
+void SMutableMeshViewer::SetMesh(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& InMesh)
 {
 	if (InMesh != MutableMesh)
 	{
@@ -219,7 +219,7 @@ void SMutableMeshViewer::SetMesh(const TSharedPtr<const UE::Mutable::Private::FM
 			OnMeshChanged();
 
 			// Skeleton slate viewer update
-			if (TSharedPtr<const UE::Mutable::Private::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
+			if (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> MutableSkeleton = MutableMesh->GetSkeleton())
 			{
 				MutableSkeletonViewer->SetSkeleton(MutableSkeleton);
 

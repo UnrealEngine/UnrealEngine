@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 		static UE_API void Serialise(const FExtensionData* Data, FOutputArchive& Archive);
-		static UE_API TSharedPtr<FExtensionData> StaticUnserialise(FInputArchive& Archive);
+		static UE_API TManagedPtr<FExtensionData> StaticUnserialise(FInputArchive& Archive);
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;

@@ -536,13 +536,13 @@ namespace UE::Mutable::Private
             if (n->GetOpType()==EOpType::IM_CONSTANT)
             {
 				ASTOpConstantResource* Typed = static_cast<ASTOpConstantResource*>(n.get());
-                TSharedPtr<const FImage> pOld = StaticCastSharedPtr<const FImage>(Typed->GetValue());
+				TManagedPtr<const FImage> pOld = StaticCastManagedPtr<const FImage>(Typed->GetValue());
 
 				FImageOperator ImOp = FImageOperator::GetDefault( Options->GetPrivate()->ImageFormatFunc );
 
 				// See if there is a better format for this image
 				FVector4f PlainColor;
-				if ( pOld->IsPlainColour(PlainColor) )
+				if (pOld->IsPlainColour(PlainColor))
 				{
 					// It is more efficient to just have an instruction for it instead, to avoid the overhead
 					// of data loading. 
@@ -560,23 +560,23 @@ namespace UE::Mutable::Private
 					ASTOp::Replace(n, NewPlain);
 
 				}
-				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UBitRLE] )
-                {
-                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UBitRLE );
+				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UBitRLE])
+				{
+					TManagedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UBitRLE );
 
-                    // Only replace if the compression was worth!
-                    int32 oldSize = pOld->GetDataSize();
+					// Only replace if the compression was worth!
+					int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
-                    if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
-                    {
+					if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
+					{
 						Typed->SetValue(pNew);
-                    }
-                }
-                else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE] )
-                {
-                    TSharedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UByteRLE );
+					}
+				}
+				else if (ImageFormatAccumulator.SupportedFormats[Typed][(int32)EImageFormat::L_UByteRLE])
+				{
+					TManagedPtr<FImage> pNew = ImOp.ImagePixelFormat( ImageCompressionQuality, pOld.Get(), EImageFormat::L_UByteRLE );
 
-                    // Only replace if the compression was worth!
+					// Only replace if the compression was worth!
 					int32 oldSize = pOld->GetDataSize();
 					int32 newSize = pNew->GetDataSize();
                     if (float(oldSize) > float(newSize) * OptimizeOptions.MinRLECompressionGain)
@@ -596,7 +596,7 @@ namespace UE::Mutable::Private
 		for (const TPair<Ptr<ASTOpConstantResource>, uint64>& Entry : MeshSemanticsAccumulator.RequiredSemanticsPerConstant)
 		{
 			ASTOpConstantResource* Op = Entry.Key.get();
-			TSharedPtr<FMesh> Mesh = static_cast<const FMesh*>(Op->GetValue().Get())->Clone();
+			TManagedPtr<FMesh> Mesh = StaticCastManagedPtr<const FMesh>(Op->GetValue())->Clone();
 			MeshRemoveUnusedBufferSemantics(Mesh.Get(), Entry.Value);
 			Op->SetValue(Mesh);
 		}

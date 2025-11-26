@@ -150,7 +150,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExternal> GenerateMutableSou
 
 		ExternalParameterNode->Name = TypeNodeExternalParameter->GetParameterName(&GenerationContext.MacroNodesStack);
 		ExternalParameterNode->UID = GenerationContext.GetNodeIdUnique(Node).ToString();
-		ExternalParameterNode->DefaultValue = MakeShared<FInstancedStruct>(TypeNodeExternalParameter->DefaultValue);
+		ExternalParameterNode->DefaultValue = UE::Mutable::Private::MakeManaged<FInstancedStruct>(TypeNodeExternalParameter->DefaultValue);
 
 		GenerationContext.ExternalTypeParameterDefaultValues.Add(TypeNodeExternalParameter->GetParameterName(), TypeNodeExternalParameter->DefaultValue);
 		GenerationContext.ExternalTypeParameterTypes.Add(TypeNodeExternalParameter->GetParameterName(), TypeNodeExternalParameter->DefaultValue.GetScriptStruct());

@@ -4,7 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
-#include "MuR/Ptr.h"
+#include "MuR/ManagedPointer.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
@@ -169,7 +169,7 @@ public:
 	// Keep strong references to meshes and other UObjects involved in the conversion
 	TArray<TStrongObjectPtr<UObject>> ReferencedObjects;
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result;
 };
 
 #endif

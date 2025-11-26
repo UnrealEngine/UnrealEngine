@@ -50,7 +50,7 @@ private:
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> MutableRoot;
 	TArray<FError> ArrayErrors;
 
-	TSharedPtr<UE::Mutable::Private::FImage> LoadImageResourceReferenced(int32 ID);
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> LoadImageResourceReferenced(int32 ID);
 
 public:
 

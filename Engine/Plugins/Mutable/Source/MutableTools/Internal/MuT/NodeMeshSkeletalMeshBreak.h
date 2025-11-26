@@ -15,7 +15,7 @@ namespace UE::Mutable::Private
 	class NodeMeshSkeletalMeshBreak : public NodeMesh
 	{
 	public:
-		TSharedPtr<FMesh> ReferenceMesh;
+		TManagedPtr<FMesh> ReferenceMesh;
 
 		TArray<Ptr<NodeLayout>> Layouts;
 

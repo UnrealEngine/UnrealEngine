@@ -53,7 +53,7 @@ namespace UE::Mutable::Private
 
 		bOutSuccess = true;
 
-		TSharedPtr<const FSkeleton> Skeleton = BaseMesh->GetSkeleton();
+		TManagedPtr<const FSkeleton> Skeleton = BaseMesh->GetSkeleton();
 		if (!Skeleton)
 		{
 			bOutSuccess = false;

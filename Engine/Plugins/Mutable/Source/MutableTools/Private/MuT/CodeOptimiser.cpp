@@ -203,7 +203,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TSharedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TManagedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
@@ -212,7 +212,7 @@ namespace UE::Mutable::Private
 					ConstantOp->Type = EOpType::ME_CONSTANT;
 					ConstantOp->SetValue(MeshBuild);
 					Result = ConstantOp;
-				  }
+				}
 				break;
 			}
 
@@ -220,14 +220,14 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TSharedPtr<const FImage> pImage = System->GetPrivate()->BuildImage(nullptr, Model, LocalParams.Get(), at, 0);
+				TManagedPtr<const FImage> ImageResult = System->GetPrivate()->BuildImage(nullptr, Model, LocalParams.Get(), at, 0);
 
-				if (pImage)
+				if (ImageResult)
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
 					ConstantOp->SourceDataDescriptor = SourceDataDescriptor;
 					ConstantOp->Type = EOpType::IM_CONSTANT;
-					ConstantOp->SetValue(pImage);
+					ConstantOp->SetValue(ImageResult);
 					Result = ConstantOp;
 				}
 				break;
@@ -237,14 +237,14 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TSharedPtr<const FLayout> pLayout = System->GetPrivate()->BuildLayout(nullptr, Model, LocalParams.Get(), at);
+				TManagedPtr<const FLayout> LayoutResult = System->GetPrivate()->BuildLayout(nullptr, Model, LocalParams.Get(), at);
 
-				if (pLayout)
+				if (LayoutResult)
 				{
-					UE::Mutable::Private::Ptr<ASTOpConstantResource> constantOp = new ASTOpConstantResource();
-					constantOp->Type = EOpType::LA_CONSTANT;
-					constantOp->SetValue( pLayout);
-					Result = constantOp;
+					UE::Mutable::Private::Ptr<ASTOpConstantResource> ConstantOp = new ASTOpConstantResource();
+					ConstantOp->Type = EOpType::LA_CONSTANT;
+					ConstantOp->SetValue(LayoutResult);
+					Result = ConstantOp;
 				}
 				break;
 			}
@@ -537,7 +537,7 @@ namespace UE::Mutable::Private
 						// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
 						if (bIsReference)
 						{
-							TSharedPtr< TSharedPtr<FImage> > ResolveImage = MakeShared<TSharedPtr<FImage>>();
+							TSharedPtr< TManagedPtr<FImage> > ResolveImage = MakeShared<TManagedPtr<FImage>>();
 
 							constexpr bool bRunImmediatlyIfPossible = false;
 							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedImageResourceProvider(ImageID, ResolveImage, bRunImmediatlyIfPossible);
@@ -586,7 +586,7 @@ namespace UE::Mutable::Private
 						// Instead of generating the constant we resolve the reference, which also replaces the ASTOp.
 						if (bIsReference)
 						{
-							TSharedPtr< TSharedPtr<FMesh> > ResolveMesh = MakeShared<TSharedPtr<FMesh>>();
+							TSharedPtr< TManagedPtr<FMesh> > ResolveMesh = MakeShared<TManagedPtr<FMesh>>();
 
 							constexpr bool bRunImmediatlyIfPossible = false;
 							UE::Tasks::FTask ReferenceCompletion = InOptions->OptimisationOptions.ReferencedMeshResourceProvider(MeshID, MeshMorph, ResolveMesh, bRunImmediatlyIfPossible);
@@ -848,11 +848,11 @@ namespace UE::Mutable::Private
 	{
 		UE::Mutable::Private::Ptr<ASTOp> AddMeshOp;
 		TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>> ContributingMeshes;
-		TSharedPtr<FSkeleton> FinalSkeleton;
+		TManagedPtr<FSkeleton> FinalSkeleton;
 
 		FAddMeshSkeleton( const UE::Mutable::Private::Ptr<ASTOp>& InAddMeshOp,
 						  TArray<UE::Mutable::Private::Ptr<ASTOpConstantResource>>& InContributingMeshes,
-						  const TSharedPtr<FSkeleton>& InFinalSkeleton )
+						  const TManagedPtr<FSkeleton>& InFinalSkeleton )
 		{
 			AddMeshOp = InAddMeshOp;
 			ContributingMeshes = MoveTemp(InContributingMeshes);
@@ -902,11 +902,11 @@ namespace UE::Mutable::Private
 					});
 
 					// Create a mesh just with the unified skeleton
-					TSharedPtr<FSkeleton> FinalSkeleton = MakeShared<FSkeleton>();
+					TManagedPtr<FSkeleton> FinalSkeleton = MakeManaged<FSkeleton>();
 					for (const auto& meshAt: subtreeMeshes)
 					{
-						TSharedPtr<const FMesh> pMesh = StaticCastSharedPtr<const FMesh>(meshAt->GetValue());
-						TSharedPtr<const FSkeleton> SourceSkeleton = pMesh ? pMesh->GetSkeleton() : nullptr;
+						TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(meshAt->GetValue());
+						TManagedPtr<const FSkeleton> SourceSkeleton = pMesh ? pMesh->GetSkeleton() : nullptr;
 						if (SourceSkeleton)
 						{
 							ExtendSkeleton(FinalSkeleton.Get(),SourceSkeleton.Get());
@@ -932,10 +932,10 @@ namespace UE::Mutable::Private
 				{
 					if (Rep.ContributingMeshes.Contains(at))
 					{
-						TSharedPtr<const FMesh> pMesh = StaticCastSharedPtr<const FMesh>(typedOp->GetValue());
+						TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(typedOp->GetValue());
 						pMesh->CheckIntegrity();
 
-						TSharedPtr<FMesh> NewMesh = MakeShared<FMesh>();
+						TManagedPtr<FMesh> NewMesh = MakeManaged<FMesh>();
 						bool bOutSuccess = false;
 						MeshRemapSkeleton(NewMesh.Get(), pMesh.Get(), Rep.FinalSkeleton, bOutSuccess);
 
@@ -1060,7 +1060,7 @@ namespace UE::Mutable::Private
 				if (n->GetOpType()==EOpType::ME_CONSTANT)
 				{
 					ASTOpConstantResource* typed = static_cast<ASTOpConstantResource*>(n.get());
-					auto pMesh = StaticCastSharedPtr<const FMesh>(typed->GetValue());
+					TManagedPtr<const FMesh> pMesh = StaticCastManagedPtr<const FMesh>(typed->GetValue());
 					pMesh->ResetStaticFormatFlags();
 					typed->SetValue(pMesh);
 				}

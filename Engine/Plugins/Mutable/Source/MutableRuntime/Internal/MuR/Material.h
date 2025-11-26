@@ -51,10 +51,10 @@ namespace UE::Mutable::Private
 
 		//! Serialisation
 		static UE_API void Serialise(const FMaterial* MaterialPtr, FOutputArchive& Arch);
-		static UE_API TSharedPtr<FMaterial> StaticUnserialise(FInputArchive& Arch);
+		static UE_API TManagedPtr<FMaterial> StaticUnserialise(FInputArchive& Arch);
 
         //! Clone this material
-		UE_API TSharedPtr<FMaterial> Clone() const;
+		UE_API TManagedPtr<FMaterial> Clone() const;
 
 		// Resource interface
 		virtual int32 GetDataSize() const override { return 0; };
@@ -71,7 +71,7 @@ namespace UE::Mutable::Private
 
 		struct FImageParameterData 
 		{
-			TVariant<OP::ADDRESS, TSharedPtr<const FImage>> ImageParameter;
+			TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter;
 			int32 ImagePropertyIndex;
 
 			inline void Serialise(FOutputArchive& arch) const;

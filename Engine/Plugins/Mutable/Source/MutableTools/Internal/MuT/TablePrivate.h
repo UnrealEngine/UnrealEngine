@@ -25,8 +25,8 @@ namespace UE::Mutable::Private
 		int32 Int;
 		float Scalar;
 		FVector4f Color;
-		TSharedPtr<FImage> Image;
-		TSharedPtr<FMesh> Mesh;
+		TManagedPtr<FImage> Image;
+		TManagedPtr<FMesh> Mesh;
 		FString String;
 
 		const void* ErrorContext;

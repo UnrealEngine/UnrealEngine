@@ -791,11 +791,11 @@ private:
 	 */
 
 public:
-	void PreviewMutableImage (TSharedPtr<const UE::Mutable::Private::FImage> InImagePtr);
-	void PreviewMutableMesh (TSharedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
-	void PreviewMutableLayout(TSharedPtr<const UE::Mutable::Private::FLayout> Layout);
-	void PreviewMutableSkeleton(TSharedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
-	void PreviewMutablePhysics(TSharedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
+	void PreviewMutableImage (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr);
+	void PreviewMutableMesh (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
+	void PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout);
+	void PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
+	void PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
 	void PreviewMutableString(const FString& InString);
 	void PreviewMutableProjector(const UE::Mutable::Private::FProjector* Projector);
 	void PreviewMutableMatrix(const FMatrix44f& Mat);

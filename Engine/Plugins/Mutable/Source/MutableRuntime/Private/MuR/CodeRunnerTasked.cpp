@@ -64,26 +64,38 @@ namespace UE::Mutable::Private
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasks, TEXT("MutableRuntime/IssuedTasks"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_IssuedTasksOnHold, TEXT("MutableRuntime/IssuedHoldTasks"));
 
-	void CodeRunner::AddChildren(const FScheduledOp& dep)
+	void CodeRunner::AddChildren(TConstArrayView<FScheduledOp> Deps)
 	{
-		FCacheAddress at(dep);
-		if (dep.At && !GetMemory().IsValid(at))
+		for (const FScheduledOp& Dep : Deps)
 		{
-			if (ScheduledStagePerOp.get(at) <= dep.Stage)
+			FCacheAddress At(Dep);
+	
+			// We need to increase hit count unconditionally for Full execution. 
+			if (Dep.Type == FScheduledOp::EType::Full)
 			{
-#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
-				FScheduledOp& AddedOp = OpenTasks.Add_GetRef(dep);
-				AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
-#else
-				OpenTasks.Add(dep);
-#endif
-				ScheduledStagePerOp[at] = dep.Stage + 1;
+				System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(At);
 			}
-		}
 
-		if (dep.Type == FScheduledOp::EType::Full)
-		{
-			System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(at);
+			if (!Dep.At)
+			{
+				continue;
+			}
+
+			bool bSuccess = GetMemory().AquireCachedResult(At);
+
+			if (!bSuccess)
+			{
+				if (ScheduledStagePerOp.get(At) <= Dep.Stage)
+				{
+#if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
+					FScheduledOp& AddedOp = OpenTasks.Add_GetRef(Dep);
+					AddedOp.StackDepth = FPlatformStackWalk::CaptureStackBackTrace(&AddedOp.ScheduleCallstack[0], FScheduledOp::CallstackMaxDepth);
+#else
+					OpenTasks.Add(Dep);
+#endif
+					ScheduledStagePerOp[At] = Dep.Stage + 1;
+				}
+			}
 		}
 	}
 
@@ -239,7 +251,7 @@ namespace UE::Mutable::Private
 			while (!OpenTasks.IsEmpty())
 			{
 				// Get a new task to run
-				FScheduledOp item;
+				FScheduledOp Item;
 				switch (ExecutionStrategy)
 				{
 				//case EExecutionStrategy::MinimizeMemory:
@@ -253,27 +265,26 @@ namespace UE::Mutable::Private
 				case EExecutionStrategy::None:
 				default:
 					// Just get one.
-					item = OpenTasks.Pop(EAllowShrinking::No);
+					Item = OpenTasks.Pop(EAllowShrinking::No);
 					break;
 
 				}
 
 				// Special processing in case it is an ImageDesc operation
-				if (item.Type == FScheduledOp::EType::ImageDesc)
+				if (Item.Type == FScheduledOp::EType::ImageDesc)
 				{
-					RunCodeImageDesc(item, Params);
+					RunCodeImageDesc(Item, Params);
 					continue;
 				}
 
-				// Don't run it if we already have the result.
-				FCacheAddress cat(item);
-				if (GetMemory().IsValid(cat))
+				FCacheAddress CachedAddress(Item);
+				if (GetMemory().AquireCachedResult(CachedAddress))
 				{
 					continue;
 				}
 
-				// See if we can schedule this item concurrently
-				TSharedPtr<FIssuedTask> IssuedTask = IssueOp(item);
+				// See if we can schedule this Item concurrently
+				TSharedPtr<FIssuedTask> IssuedTask = IssueOp(Item);
 				if (IssuedTask)
 				{
 					if (ShouldIssueTask())
@@ -294,24 +305,24 @@ namespace UE::Mutable::Private
 				{
 					// Run immediately
 					bool bFailed = false;
-					RunCode(item, Params, Model, LODMask, bFailed);
+					RunCode(Item, Params, Model, LODMask, bFailed);
 					if (bFailed)
 					{
 						return AbortRun();
 					}
 
-					if (ScheduledStagePerOp[item] == item.Stage + 1)
+					if (ScheduledStagePerOp[Item] == Item.Stage + 1)
 					{
 						// We completed everything that was requested, clear it. Otherwise if needed again it is not going to be rebuilt.
 						// \TODO: track operations that are run more than once?.
-						ScheduledStagePerOp[item] = 0;
+						ScheduledStagePerOp[Item] = 0;
 					}
 				}
 
 				if (ProfileContext)
 				{
 					++ProfileContext->NumRunOps;
-					++ProfileContext->RunOpsPerType[int32(Model->GetPrivate()->Program.GetOpType(item.At))];
+					++ProfileContext->RunOpsPerType[int32(Model->GetPrivate()->Program.GetOpType(Item.At))];
 				}
 			}
 
@@ -332,33 +343,19 @@ namespace UE::Mutable::Private
 
 			// Look for a closed task with dependencies satisfied and move them to the open task list.
 			bool bSomeWasReady = false;
-			for (int32 Index = 0; Index < ClosedTasks.Num(); )
+			
+			for (int32 Index = 0; Index < ClosedTasks.Num();)
 			{
-				bool Ready = true;
-				for ( const FCacheAddress& Dep: ClosedTasks[Index].Deps )
+				if (GetMemory().TryAquireCachedResultSet(ClosedTasks[Index].Deps))
 				{
-					bool bDependencyFailed = false;
-					bDependencyFailed = Dep.At && !GetMemory().IsValid(Dep);
-					
-					if (bDependencyFailed)
-					{
-						Ready = false;
-						break;
-					}
-				}
-
-				if (Ready)
-				{
-					bSomeWasReady = true;
-					FTask Task = ClosedTasks[Index];
+					OpenTasks.Push(ClosedTasks[Index].Op);
 					ClosedTasks.RemoveAt(Index, EAllowShrinking::No); // with swap? would change order of execution.
-					OpenTasks.Push(Task.Op);
+					bSomeWasReady = true;
 				}
 				else
 				{
 					++Index;
 				}
-
 			}
 
 			UpdateTraces();
@@ -369,7 +366,7 @@ namespace UE::Mutable::Private
 			{
 				// Log the task graph
 				for (int32 Index = 0; Index < ClosedTasks.Num(); ++Index)
-				{
+				{	
 					FString TaskDesc = FString::Printf(TEXT("Closed task %d-%d-%d depends on : "), ClosedTasks[Index].Op.At, ClosedTasks[Index].Op.ExecutionIndex, ClosedTasks[Index].Op.Stage );
 					for (const FCacheAddress& Dep : ClosedTasks[Index].Deps)
 					{
@@ -515,9 +512,9 @@ namespace UE::Mutable::Private
 	private:
 		int32 ImageCompressionQuality = 0;
 		OP::ImageLayerArgs Args;
-		TSharedPtr<const FImage> Blended;
-		TSharedPtr<const FImage> Mask;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Blended;
+		TManagedPtr<const FImage> Mask;
+		TManagedPtr<FImage> Result;
 		EImageFormat InitialFormat = EImageFormat::None;
 	};
 
@@ -530,7 +527,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TSharedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		Blended = Runner->LoadImage({ Args.blended, Op.ExecutionIndex, Op.ExecutionOptions });
@@ -543,8 +540,9 @@ namespace UE::Mutable::Private
 		// Shortcuts
 		if (!Base)
 		{
-			Runner->Release(Blended);
-			Runner->Release(Mask);
+			Blended = nullptr;
+			Mask = nullptr;
+
 			Runner->StoreImage(Op, Base);
 			return false;
 		}
@@ -552,8 +550,9 @@ namespace UE::Mutable::Private
 		bool bValid = Base->GetSizeX() > 0 && Base->GetSizeY() > 0;
 		if (!bValid || !Blended)
 		{
-			Runner->Release(Blended);
-			Runner->Release(Mask);
+			Blended = nullptr;
+			Mask = nullptr;
+
 			Runner->StoreImage(Op, Base);
 			return false;
 		}
@@ -566,31 +565,28 @@ namespace UE::Mutable::Private
 		if (IsCompressedFormat(InitialFormat))
 		{
 			EImageFormat UncompressedFormat = GetUncompressedFormat(InitialFormat);
-			TSharedPtr<FImage> Formatted = Runner->CreateImage( Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized );
+			TManagedPtr<FImage> Formatted = Runner->CreateImage( Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized );
 			bool bSuccess = false;
 			ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Base.Get());
 			check(bSuccess); // Decompression cannot fail
-			Runner->Release(Base);
 			Base = Formatted;
 		}
 
 		bool bMustHaveSameFormat = !(Args.flags & (OP::ImageLayerArgs::F_BASE_RGB_FROM_ALPHA | OP::ImageLayerArgs::F_BLENDED_RGB_FROM_ALPHA));
 		if (Blended && InitialFormat != Blended->GetFormat() && bMustHaveSameFormat)
 		{
-			TSharedPtr<FImage> Formatted = Runner->CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
+			TManagedPtr<FImage> Formatted = Runner->CreateImage(Blended->GetSizeX(), Blended->GetSizeY(), Blended->GetLODCount(), Base->GetFormat(), EInitializationType::NotInitialized);
 			bool bSuccess = false;
 			ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Blended.Get());
 			check(bSuccess); // Decompression cannot fail
-			Runner->Release(Blended);
 			Blended = Formatted;
 		}
 
 		if (Base->GetSize() != Blended->GetSize())
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ImageResize_EmergencyFix);
-			TSharedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Blended->GetFormat(), EInitializationType::NotInitialized);
+			TManagedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Blended->GetFormat(), EInitializationType::NotInitialized);
 			ImOp.ImageResizeLinear(Resized.Get(), ImageCompressionQuality, Blended.Get());
-			Runner->Release(Blended);
 			Blended = Resized;
 
 		}
@@ -600,9 +596,8 @@ namespace UE::Mutable::Private
 			if (Base->GetSize() != Mask->GetSize())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ImageResize_EmergencyFix);
-				TSharedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
 				ImOp.ImageResizeLinear(Resized.Get(), ImageCompressionQuality, Mask.Get());
-				Runner->Release(Mask);
 				Mask = Resized;
 
 			}
@@ -615,23 +610,22 @@ namespace UE::Mutable::Private
 				int32 LevelCount = Base->GetLODCount();
 
 				// Uncompress mask to avoid excessive RLE-compression and decompression in the following ops.
-				TSharedPtr<FImage> UncompressedMask = Runner->CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), GetUncompressedFormat(Mask->GetFormat()), EInitializationType::NotInitialized);
+				TManagedPtr<FImage> UncompressedMask = Runner->CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), GetUncompressedFormat(Mask->GetFormat()), EInitializationType::NotInitialized);
 				bool bSuccess = false;
 				ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, UncompressedMask.Get(), Mask.Get());
 
-				TSharedPtr<FImage> MaskFix = UncompressedMask;
+				TManagedPtr<FImage> MaskFix = UncompressedMask;
 				MaskFix->DataStorage.SetNumLODs(LevelCount);
 
 				FMipmapGenerationSettings Settings{};
 				ImOp.ImageMipmap(ImageCompressionQuality, MaskFix.Get(), MaskFix.Get(), StartLevel, LevelCount, Settings);
 
-				Runner->Release(Mask);
 				Mask = MaskFix;
 			}
 		}
 
 		// Create destination data
-		Result = Runner->CloneOrTakeOver(Base);
+		Result = Runner->CloneOrTakeOver(MoveTemp(Base));
 		return true;
 	}
 
@@ -780,22 +774,21 @@ namespace UE::Mutable::Private
 	bool FImageLayerTask::Complete( CodeRunner* Runner )
 	{
 		// This runs in the Runner thread
-		Runner->Release(Blended);
-		Runner->Release(Mask);
 
+		Blended = nullptr;
+		Mask    = nullptr;
 		// If no shortcut was taken
 		if (Result)
 		{
 			if (InitialFormat != Result->GetFormat())
 			{
-				TSharedPtr<FImage> Formatted = Runner->CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), InitialFormat, EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Formatted = Runner->CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), InitialFormat, EInitializationType::NotInitialized);
 				bool bSuccess = false;
 
 				FImageOperator ImOp = MakeImageOperator(Runner);
 				ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Result.Get());
 				check(bSuccess);
 
-				Runner->Release(Result);
 				Result = Formatted;
 			}
 
@@ -826,8 +819,8 @@ namespace UE::Mutable::Private
 		int32 ImageCompressionQuality = 0;
 		OP::ImageLayerColourArgs Args;
 		FVector4f Color;
-		TSharedPtr<const FImage> Mask;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Mask;
+		TManagedPtr<FImage> Result;
 		EImageFormat InitialFormat = EImageFormat::None;
 	};
 
@@ -840,7 +833,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TSharedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
 		check(!Base || Base->GetFormat() < EImageFormat::Count);
 
 		Color = Runner->LoadColor({ Args.colour, Op.ExecutionIndex, 0 });
@@ -853,7 +846,7 @@ namespace UE::Mutable::Private
 		// Shortcuts
 		if (!Base)
 		{
-			Runner->Release(Mask);
+			Mask = nullptr;
 			Runner->StoreImage(Op, Base);
 			return false;
 		}
@@ -861,7 +854,7 @@ namespace UE::Mutable::Private
 		bool bValid = Base->GetSizeX() > 0 && Base->GetSizeY() > 0;
 		if (!bValid)
 		{
-			Runner->Release(Mask);
+			Mask = nullptr;
 			Runner->StoreImage(Op, Base);
 			return false;
 		}
@@ -878,22 +871,20 @@ namespace UE::Mutable::Private
 				static_cast<EBlendType>(Args.blendType) == EBlendType::BT_NORMAL_COMBINE) // TODO Optimize. BT_NORMAL_COMBINE (ImageLayerCombineColour with mask) does not support formats such as RLE. Hence why we are changing the format here.
 			{
 				MUTABLE_CPUPROFILER_SCOPE(EmergencyFix_Format);
-				TSharedPtr<FImage> Formatted = Runner->CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Formatted = Runner->CreateImage(Mask->GetSizeX(), Mask->GetSizeY(), Mask->GetLODCount(), EImageFormat::L_UByte, EInitializationType::NotInitialized);
 
 				bool bSuccess = false;
 				ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Mask.Get());
 				check(bSuccess); // Decompression cannot fail
 
-				Runner->Release(Mask);
 				Mask = Formatted;
 			}
 			
 			if (Base->GetSize() != Mask->GetSize())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(EmergencyFix_Size);
-				TSharedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Resized = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), 1, Mask->GetFormat(), EInitializationType::NotInitialized);
 				ImOp.ImageResizeLinear(Resized.Get(), ImageCompressionQuality, Mask.Get() );
-				Runner->Release(Mask);
 				Mask = Resized;
 			}
 
@@ -903,7 +894,7 @@ namespace UE::Mutable::Private
 				int32 StartLevel = Mask->GetLODCount() - 1;
 				int32 LevelCount = Base->GetLODCount();
 
-				TSharedPtr<FImage> MaskFix = Runner->CloneOrTakeOver(Mask);
+				TManagedPtr<FImage> MaskFix = Runner->CloneOrTakeOver(MoveTemp(Mask));
 				MaskFix->DataStorage.SetNumLODs(LevelCount);
 
 				FMipmapGenerationSettings Settings{};
@@ -914,7 +905,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Create destination data
-		Result = Runner->CloneOrTakeOver(Base);
+		Result = Runner->CloneOrTakeOver(MoveTemp(Base));
 		return true;
 	}
 
@@ -1046,7 +1037,7 @@ namespace UE::Mutable::Private
 	bool FImageLayerColourTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
-		Runner->Release(Mask);
+		Mask = nullptr;
 
 		// If no shortcut was taken
 		if (Result)
@@ -1078,8 +1069,8 @@ namespace UE::Mutable::Private
 		int ImageCompressionQuality = 0;
 		OP::ImagePixelFormatArgs Args;
 		EImageFormat TargetFormat = EImageFormat::None;
-		TSharedPtr<const FImage> Base;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Base;
+		TManagedPtr<FImage> Result;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
 	};
 
@@ -1099,6 +1090,7 @@ namespace UE::Mutable::Private
 		if (!Base)
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
@@ -1106,6 +1098,7 @@ namespace UE::Mutable::Private
 		if (!bValid)
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
@@ -1120,6 +1113,7 @@ namespace UE::Mutable::Private
 		if (TargetFormat == EImageFormat::None || TargetFormat == Base->GetFormat())
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
@@ -1146,7 +1140,7 @@ namespace UE::Mutable::Private
 	bool FImagePixelFormatTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
-		Runner->Release(Base);
+		Base = nullptr;
 
 		// If no shortcut was taken
 		if (Result)
@@ -1174,8 +1168,8 @@ namespace UE::Mutable::Private
 		int32 ImageCompressionQuality = 0;
 		int32 StartLevel = -1;
 		OP::ImageMipmapArgs Args;
-		TSharedPtr<const FImage> Base;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Base;
+		TManagedPtr<FImage> Result;
 		FImageOperator::FScratchImageMipmap Scratch;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
 	};
@@ -1196,6 +1190,7 @@ namespace UE::Mutable::Private
 		if (!Base)
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
@@ -1203,6 +1198,7 @@ namespace UE::Mutable::Private
 		if (!bValid)
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
@@ -1225,13 +1221,13 @@ namespace UE::Mutable::Private
 		if (LevelCount == Base->GetLODCount())
 		{
 			Runner->StoreImage(Op, Base);
+			Base = nullptr;
 			return false;
 		}
 
 		StartLevel = Base->GetLODCount() - 1;
 		
-		Result = Runner->CloneOrTakeOver(Base);
-		Base = nullptr;
+		Result = Runner->CloneOrTakeOver(MoveTemp(Base));
 
 		Result->DataStorage.SetNumLODs(LevelCount);
 
@@ -1260,13 +1256,11 @@ namespace UE::Mutable::Private
 	bool FImageMipmapTask::Complete(CodeRunner* Runner)
 	{
 		FImageOperator ImOp = MakeImageOperator(Runner);
-		ImOp.ImageMipmap_ReleaseScratch(Scratch);
 
-		// This runs in the Runner thread
-		if (Base)
-		{
-			Runner->Release(Base);
-		}
+		Scratch.Uncompressed = nullptr;
+		Scratch.UncompressedMips = nullptr;
+		Scratch.CompressedMips = nullptr;
+		Base = nullptr;
 
 		// If no shortcut was taken
 		if (Result)
@@ -1279,9 +1273,6 @@ namespace UE::Mutable::Private
 	}
 
 
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
-	//---------------------------------------------------------------------------------------------
 	class FImageSwizzleTask : public CodeRunner::FIssuedTask
 	{
 	public:
@@ -1296,8 +1287,8 @@ namespace UE::Mutable::Private
 
 	private:
 		OP::ImageSwizzleArgs Args;
-		TSharedPtr<const FImage> Sources[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Sources[MUTABLE_OP_MAX_SWIZZLE_CHANNELS];
+		TManagedPtr<FImage> Result;
 	};
 
 
@@ -1330,8 +1321,9 @@ namespace UE::Mutable::Private
 		{
 			for (int32 SourceIndex = 0; SourceIndex < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++SourceIndex)
 			{
-				Runner->Release(Sources[SourceIndex]);
+				Sources[SourceIndex] = nullptr;
 			}
+
 			Runner->StoreImage(Op, nullptr);
 
 			return false;
@@ -1352,12 +1344,11 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ImageFormat_ForSwizzle);
 
 				EImageFormat UncompressedFormat = GetUncompressedFormat(Sources[SourceIndex]->GetFormat());
-				TSharedPtr<FImage> Formatted = Runner->CreateImage(Sources[SourceIndex]->GetSizeX(), Sources[SourceIndex]->GetSizeY(), 1, UncompressedFormat, EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Formatted = Runner->CreateImage(Sources[SourceIndex]->GetSizeX(), Sources[SourceIndex]->GetSizeY(), 1, UncompressedFormat, EInitializationType::NotInitialized);
 				bool bSuccess = false;
 				int32 ImageCompressionQuality = 4; // TODO
 				ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Sources[SourceIndex].Get());
 				check(bSuccess); // Decompression cannot fail
-				Runner->Release(Sources[SourceIndex]);
 				Sources[SourceIndex] = Formatted;
 				ResultLODs = 1;
 			}
@@ -1371,9 +1362,8 @@ namespace UE::Mutable::Private
 			if (Sources[SourceIndex] && ResultSize != Sources[SourceIndex]->GetSize())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ImageResize_ForSwizzle);
-				TSharedPtr<FImage> Resized = Runner->CreateImage(ResultSize.X, ResultSize.Y, 1, Sources[SourceIndex]->GetFormat(), EInitializationType::NotInitialized);
+				TManagedPtr<FImage> Resized = Runner->CreateImage(ResultSize.X, ResultSize.Y, 1, Sources[SourceIndex]->GetFormat(), EInitializationType::NotInitialized);
 				ImOp.ImageResizeLinear(Resized.Get(), 0, Sources[SourceIndex].Get());
-				Runner->Release(Sources[SourceIndex]);
 				Sources[SourceIndex] = Resized;
 				ResultLODs = 1;
 			}
@@ -1398,16 +1388,17 @@ namespace UE::Mutable::Private
 		// This runs in a worker thread
 		MUTABLE_CPUPROFILER_SCOPE(FImageSwizzleTask);
 
-		ImageSwizzle(Result.Get(), Sources, Args.sourceChannels);
+		ImageSwizzle(Result.Get(), Sources, Args.sourceChannels);	
 	}
 
 
 	bool FImageSwizzleTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
+
 		for (int32 SourceIndex = 0; SourceIndex < MUTABLE_OP_MAX_SWIZZLE_CHANNELS; ++SourceIndex)
 		{
-			Runner->Release(Sources[SourceIndex]);
+			Sources[SourceIndex] = nullptr;
 		}
 
 		// \TODO: If Result LODs differ from Source[0]'s, rebuild mips?
@@ -1438,7 +1429,7 @@ namespace UE::Mutable::Private
 
 	private:
 		const OP::ImageSaturateArgs Args;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<FImage> Result;
 		float Factor;
 	};
 
@@ -1457,7 +1448,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FImageSaturateTask_Prepare);
 		bOutFailed = false;
 
-		TSharedPtr<const FImage> Source = Runner->LoadImage(FCacheAddress(Args.Base, Op));
+		TManagedPtr<const FImage> Source = Runner->LoadImage(FCacheAddress(Args.Base, Op));
 		Factor = Runner->LoadScalar(FScheduledOp::FromOpAndOptions(Args.Factor, Op, 0));
 
 		if (!Source)
@@ -1473,7 +1464,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-		Result = Runner->CloneOrTakeOver(Source);
+		Result = Runner->CloneOrTakeOver(MoveTemp(Source));
 		return true;
 	}
 
@@ -1521,8 +1512,8 @@ namespace UE::Mutable::Private
 	private:
 		int32 ImageCompressionQuality = 0;
 		OP::ImageResizeArgs Args;
-		TSharedPtr<const FImage> Base;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Base;
+		TManagedPtr<FImage> Result;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
 	};
 
@@ -1543,10 +1534,7 @@ namespace UE::Mutable::Private
 		destSize[1] = FMath::Max(destSize[1] >> MipsToSkip, 1);
 
 		Base = Runner->LoadImage(FCacheAddress(Args.Source, Op));
-		if (!Base 
-			|| 
-			( Base->GetSizeX()==destSize[0] && Base->GetSizeY()==destSize[1] )
-			)
+		if (!Base || (Base->GetSizeX() == destSize[0] && Base->GetSizeY() == destSize[1]))
 		{
 			Runner->StoreImage(Op, Base);
 			return false;
@@ -1610,7 +1598,7 @@ namespace UE::Mutable::Private
 	bool FImageResizeTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
-		Runner->Release(Base);
+		Base = nullptr;
 
 		// If didn't take a shortcut and set it already
 		if (Result)
@@ -1641,8 +1629,8 @@ namespace UE::Mutable::Private
 	private:
 		OP::ImageResizeRelArgs Args;
 		int32 ImageCompressionQuality=0;
-		TSharedPtr<const FImage> Base;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FImage> Base;
+		TManagedPtr<FImage> Result;
 		FImageSize DestSize;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
 	};
@@ -1657,9 +1645,9 @@ namespace UE::Mutable::Private
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
 		Base = Runner->LoadImage(FCacheAddress(Args.Source, Op));
-		if (!Base)
+		if (!Base->DataStorage.NumLODs)
 		{
-			Runner->StoreImage(Op, Base);
+			Runner->StoreImage(Op, Base.ToStrongRef());
 			return false;
 		}
 
@@ -1688,7 +1676,7 @@ namespace UE::Mutable::Private
 		if (Base->IsReference())
 		{
 			// We are trying to resize an external reference. This shouldn't happen, but be deffensive.
-			Runner->StoreImage(Op, Base);
+			Runner->StoreImage(Op, Base.ToStrongRef());
 			return false;
 		}
 
@@ -1721,7 +1709,7 @@ namespace UE::Mutable::Private
 	bool FImageResizeRelTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
-		Runner->Release(Base);
+		Base = nullptr;
 
 		// If didn't take a shortcut and set it already
 		if (Result)
@@ -1750,7 +1738,7 @@ namespace UE::Mutable::Private
 		virtual bool Complete(CodeRunner* Runner) override;
 
 	private:
-		TSharedPtr<FImage> Result;
+		TManagedPtr<FImage> Result;
 		OP::ImageInvertArgs Args;
 	};
 
@@ -1761,12 +1749,12 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FImageInvertTask_Prepare);
 		bOutFailed = false;
 
-		TSharedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Source = Runner->LoadImage({ Args.Base, Op.ExecutionIndex, Op.ExecutionOptions });
 
 		if (Source)
 		{
 			// Create destination data
-			Result = Runner->CloneOrTakeOver(Source);
+			Result = Runner->CloneOrTakeOver(MoveTemp(Source));
 		}
 
 		return true;
@@ -1801,7 +1789,7 @@ namespace UE::Mutable::Private
 	class FImageComposeTask : public CodeRunner::FIssuedTask
 	{
 	public:
-		FImageComposeTask(const FScheduledOp& InOp, const OP::ImageComposeArgs& InArgs, const TSharedPtr<const FLayout>& InLayout)
+		FImageComposeTask(const FScheduledOp& InOp, const OP::ImageComposeArgs& InArgs, const TManagedPtr<const FLayout>& InLayout)
 			: FIssuedTask(InOp), Args(InArgs), Layout(InLayout)
 		{}
 
@@ -1813,10 +1801,10 @@ namespace UE::Mutable::Private
 	private:
 		int32 ImageCompressionQuality = 0;
 		OP::ImageComposeArgs Args;
-		TSharedPtr<const FLayout> Layout;
-		TSharedPtr<const FImage> Block;
-		TSharedPtr<const FImage> Mask;
-		TSharedPtr<FImage> Result;
+		TManagedPtr<const FLayout> Layout;
+		TManagedPtr<const FImage> Block;
+		TManagedPtr<const FImage> Mask;
+		TManagedPtr<FImage> Result;
 		box<FIntVector2> Rect;
 		FImageOperator::FImagePixelFormatFunc ImagePixelFormatFunc;
 	};
@@ -1830,7 +1818,7 @@ namespace UE::Mutable::Private
 
 		ImageCompressionQuality = Runner->Settings.ImageCompressionQuality;
 
-		TSharedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
+		TManagedPtr<const FImage> Base = Runner->LoadImage({ Args.base, Op.ExecutionIndex, Op.ExecutionOptions });
 
 		int32 RelBlockIndex = Layout->FindBlock(Args.BlockId);
 
@@ -1864,14 +1852,14 @@ namespace UE::Mutable::Private
 
 		if (!(Block && Rect.size[0] && Rect.size[1] && Block->GetSizeX() && Block->GetSizeY()))
 		{
-			Runner->Release(Block);
-			Runner->Release(Mask);
+			Block = nullptr;
+			Mask = nullptr;
 			Runner->StoreImage(Op, Base);
 			return false;
 		}
 
 		// Create destination data
-		Result = Runner->CloneOrTakeOver(Base);
+		Result = Runner->CloneOrTakeOver(MoveTemp(Base));
 		Result->Flags = 0;
 
 		bool useMask = Args.mask != 0;
@@ -1890,9 +1878,8 @@ namespace UE::Mutable::Private
 
 				// This now happens more often since the generation of specific mips on request. For this reason
 				// this warning is usually acceptable.
-				TSharedPtr<FImage> Resized = Runner->CreateImage(Rect.size[0], Rect.size[1], 1, Block->GetFormat(), EInitializationType::NotInitialized );
+				TManagedPtr<FImage> Resized = Runner->CreateImage(Rect.size[0], Rect.size[1], 1, Block->GetFormat(), EInitializationType::NotInitialized );
 				ImOp.ImageResizeLinear(Resized.Get(), ImageCompressionQuality, Block.Get());
-				Runner->Release(Block);
 				Block = Resized;
 			}
 
@@ -1904,20 +1891,18 @@ namespace UE::Mutable::Private
 
 				if (Result->GetFormat() != Format)
 				{
-					TSharedPtr<FImage> Formatted = Runner->CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), Format, EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Formatted = Runner->CreateImage(Result->GetSizeX(), Result->GetSizeY(), Result->GetLODCount(), Format, EInitializationType::NotInitialized);
 					bool bSuccess = false;
 					ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Result.Get());
 					check(bSuccess); // Decompression cannot fail
-					Runner->Release(Result);
 					Result = Formatted;
 				}
 				if (Block->GetFormat() != Format)
 				{
-					TSharedPtr<FImage> Formatted = Runner->CreateImage(Block->GetSizeX(), Block->GetSizeY(), Block->GetLODCount(), Format, EInitializationType::NotInitialized);
+					TManagedPtr<FImage> Formatted = Runner->CreateImage(Block->GetSizeX(), Block->GetSizeY(), Block->GetLODCount(), Format, EInitializationType::NotInitialized);
 					bool bSuccess = false;
 					ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Block.Get());
 					check(bSuccess); // Decompression cannot fail
-					Runner->Release(Block);
 					Block = Formatted;
 				}
 			}
@@ -1959,8 +1944,8 @@ namespace UE::Mutable::Private
 	bool FImageComposeTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the mutable Runner thread
-		Runner->Release(Block);
-		Runner->Release(Mask);
+		Block = nullptr;
+		Mask = nullptr;
 
 		// If we didn't take a shortcut
 		if (Result)
@@ -2141,7 +2126,7 @@ namespace UE::Mutable::Private
 					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
 					FInputArchive Arch(&Stream);
 
-					TSharedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
+					TManagedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
 
 					Program.SetMeshRomValue(RomIndex, Value);
 				}
@@ -2313,7 +2298,7 @@ namespace UE::Mutable::Private
 					FInputArchive Arch(&Stream);
 
 					// TODO: Try to reuse buffer from PooledImages.
-					TSharedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
+					TManagedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
 
 					Program.SetImageRomValue(RomIndex, Value);
 				}
@@ -2380,7 +2365,7 @@ namespace UE::Mutable::Private
 		uint8 MipmapsToSkip;
 		CodeRunner::FExternalResourceId Id;
 
-		TSharedPtr<FImage> Result;
+		TManagedPtr<FImage> Result;
 		
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2406,7 +2391,7 @@ namespace UE::Mutable::Private
 		// the task and the later will always outlive the former. 
 		
 		// Probably we could simply pass a reference to the result image. 
-		TFunction<void (TSharedPtr<FImage>)> ResultCallback = [this](TSharedPtr<FImage> InResult)
+		TFunction<void (TManagedPtr<FImage>)> ResultCallback = [this](TManagedPtr<FImage> InResult)
 		{
 			Result = InResult;
 		};
@@ -2451,7 +2436,7 @@ namespace UE::Mutable::Private
 		int32 SectionIndex = 0;
 		uint32 MeshID = 0;
 
-		TSharedPtr<FMesh> Result;
+		TManagedPtr<FMesh> Result;
 
 		TFunction<void()> ExternalCleanUpFunc;
 	};
@@ -2479,7 +2464,7 @@ namespace UE::Mutable::Private
 		// the task and the later will always outlive the former. 
 
 		// Probably we could simply pass a reference to the result mesh. 
-		TFunction<void(TSharedPtr<FMesh>)> ResultCallback = [this](TSharedPtr<FMesh> InResult)
+		TFunction<void(TManagedPtr<FMesh>)> ResultCallback = [this](TManagedPtr<FMesh> InResult)
 			{
 				Result = InResult;
 			};
@@ -2500,7 +2485,7 @@ namespace UE::Mutable::Private
 
 		Result->MeshIDPrefix = MeshID;
 		Runner->StoreMesh(Op, Result);
-
+		
 		bool bSuccess = true;
 		return bSuccess;
 	}
@@ -2585,15 +2570,13 @@ namespace UE::Mutable::Private
 			{
 				OP::ImageParameterConvertArgs Args = Program.GetOpArgs<OP::ImageParameterConvertArgs>(Item.At);
 			
-				TSharedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
+				TManagedPtr<const FImage> Image = LoadImage(FCacheAddress(Args.ImageParameter, Item));
 
 				const uint8 MipmapsToSkip = Item.ExecutionOptions;
 
 				FExternalResourceId FullId;
 				FullId.ImageParameter = Image->PassthroughObject.Get();
 				Issued = MakeShared<FImageExternalLoadTask>(Item, MipmapsToSkip, FullId);
-
-				Release(Image);
 			}
 
 			break;
@@ -2655,7 +2638,7 @@ namespace UE::Mutable::Private
 			{
 				OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MeshSkeletalMeshBreakArgs>(Item.At);
 
-				TSharedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
+				TManagedPtr<const FSkeletalMesh> SkeletalMesh = LoadSkeletalMesh(FCacheAddress(Args.SkeletalMeshParameter, Item));
 
 				int32 LODIndex = Args.LOD;
 				int32 SectionIndex = Args.Section;
@@ -2767,7 +2750,7 @@ namespace UE::Mutable::Private
 				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && Item.Stage == 2))
 			{
 				OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(Item.At);
-				TSharedPtr<const FLayout> ComposeLayout = StaticCastSharedPtr<const FLayout>( HeapData[Item.CustomState].Resource);
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>( HeapData[Item.CustomState].Resource);
 				Issued = MakeShared<FImageComposeTask>(Item, Args, ComposeLayout);
 			}
 			break;

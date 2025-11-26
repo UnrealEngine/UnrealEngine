@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		TSharedPtr<const FExtensionData> Value;
+		TManagedPtr<const FExtensionData> Value;
 
 	public:
 
@@ -34,7 +34,10 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 
 		/** Deprecated. Access Value attribute directly. */
-		void SetValue(const TSharedPtr<const FExtensionData>& In) { Value = In; }
+		void SetValue(const TSharedPtr<const FExtensionData>& In) 
+		{
+			Value = MakeManaged<FExtensionData>(*In);
+		}
 
 	protected:
 

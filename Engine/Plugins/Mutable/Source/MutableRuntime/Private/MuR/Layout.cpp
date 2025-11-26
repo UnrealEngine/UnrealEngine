@@ -22,19 +22,19 @@ namespace UE::Mutable::Private {
 	}
 
 
-	TSharedPtr<FLayout> FLayout::StaticUnserialise( FInputArchive& Arch )
+	TManagedRef<FLayout> FLayout::StaticUnserialise( FInputArchive& Arch )
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		TSharedPtr<FLayout> Result = MakeShared<FLayout>();
+		TManagedRef<FLayout> Result = MakeManaged<FLayout>();
 		Arch >> *Result;
 		return Result;
 	}
 
 
-	TSharedPtr<FLayout> FLayout::Clone() const
+	TManagedPtr<FLayout> FLayout::Clone() const
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		TSharedPtr<FLayout> Result = MakeShared<FLayout>();
+		TManagedPtr<FLayout> Result = MakeManaged<FLayout>();
 		Result->Size = Size;
 		Result->MaxSize = MaxSize;
 		Result->Blocks = Blocks;

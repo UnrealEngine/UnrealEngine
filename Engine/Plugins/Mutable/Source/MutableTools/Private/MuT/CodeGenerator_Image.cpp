@@ -227,7 +227,7 @@ namespace UE::Mutable::Private
 		Result.bCanMulticompose = false;
 
         // TODO: check duplicates
-        TSharedPtr<const FImage> pImage = InNode->Image;
+        TManagedPtr<const FImage> pImage = InNode->Image;
 
         if (!pImage)
         {
@@ -1439,7 +1439,7 @@ namespace UE::Mutable::Private
 			FMeshGenerationResult MeshResult = MeshTask.GetResult();
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			
-			TSharedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(Node->Layout) ? MeshResult.GeneratedLayouts[Node->Layout].Layout : nullptr;
+			TManagedPtr<const FLayout> Layout = MeshResult.GeneratedLayouts.IsValidIndex(Node->Layout) ? MeshResult.GeneratedLayouts[Node->Layout].Layout : nullptr;
 			if (Layout && Layout->Blocks.IsValidIndex(LayoutBlockIndex))
 			{
 				GeneratedLayoutBlockId = Layout->Blocks[LayoutBlockIndex].Id;
@@ -1474,7 +1474,7 @@ namespace UE::Mutable::Private
                 Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
                 cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
-				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
 				CreateMeshOptimisedForWrappingProjection(FormatMeshResult.Get(), Node->Layout);
 
                 cop->SetValue(FormatMeshResult);
@@ -1506,7 +1506,7 @@ namespace UE::Mutable::Private
                 cop->Type = EOpType::ME_CONSTANT;
 				cop->SourceDataDescriptor = CurrentMeshToProjectOp->GetSourceDataDescriptor();
 
-				TSharedPtr<FMesh> FormatMeshResult = MakeShared<FMesh>();
+				TManagedPtr<FMesh> FormatMeshResult = MakeManaged<FMesh>();
                 CreateMeshOptimisedForProjection(FormatMeshResult.Get(), Node->Layout);
 
                 cop->SetValue(FormatMeshResult);
@@ -1526,7 +1526,7 @@ namespace UE::Mutable::Private
         else
         {
             // This argument is required
-            TSharedPtr<const FMesh> TempMesh = MakeShared<FMesh>();
+            TManagedPtr<const FMesh> TempMesh = MakeManaged<FMesh>();
             Ptr<ASTOpConstantResource> cop = new ASTOpConstantResource();
             cop->Type = EOpType::ME_CONSTANT;
             cop->SetValue(TempMesh);
@@ -1912,7 +1912,7 @@ namespace UE::Mutable::Private
 			[this, InNode, Options, &bCanMulticompose](const NodeImageTable& node, int32 colIndex, int32 row, FErrorLog* LocalErrorLog)
 			{
 				const FTableValue& CellData = node.Table->GetPrivate()->Rows[row].Values[colIndex];
-				TSharedPtr<FImage> pImage = CellData.Image;
+				TManagedPtr<FImage> pImage = CellData.Image;
 
 				Ptr<ASTOp> ImageOp;
 
@@ -2028,14 +2028,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
+	TManagedPtr<FImage> CodeGenerator::GenerateMissingImage(EImageFormat Format)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMissingImage);
 
 		// Make a checkered debug image
 		const FImageSize Size(16, 16);
 
-		TSharedPtr<FImage> GeneratedImage = MakeShared<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
+		TManagedPtr<FImage> GeneratedImage = MakeManaged<FImage>(Size[0], Size[1], 1, Format, EInitializationType::NotInitialized);
 
 		switch (Format)
 		{
@@ -2122,7 +2122,7 @@ namespace UE::Mutable::Private
 		ErrorLog->Add( Msg, ELMT_ERROR, ErrorContext);
 
 		// Make a checkered debug image
-		TSharedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
+		TManagedPtr<FImage> GeneratedImage = GenerateMissingImage( format );
 
 		Ptr<NodeImageConstant> pNode = new NodeImageConstant();
 		pNode->Image = GeneratedImage;
@@ -2192,13 +2192,13 @@ namespace UE::Mutable::Private
 			Ptr<ASTOp> InLayoutOp, 
 			const FImageGenerationOptions& InBaseImageOptions,
 			const NodeImagePtrConst& NodeImage, 
-			TSharedPtr<const FLayout> SourceLayout, 
+			TManagedPtr<const FLayout> SourceLayout, 
 			const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc)
 	{
 		Ptr<ASTOp> Result = InBaseImageOp;
 
 		// Single block layout to generate the entire SourceImage
-		TSharedPtr<FLayout> AuxLayout = SourceLayout->Clone();
+		TManagedPtr<FLayout> AuxLayout = SourceLayout->Clone();
 		AuxLayout->Blocks.SetNum(1);
 		AuxLayout->Blocks[0].Min = FIntVector2::ZeroValue;
 		AuxLayout->Blocks[0].Size = AuxLayout->Size;

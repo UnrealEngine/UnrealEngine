@@ -267,7 +267,7 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 		{
 			// If the image format is not supported in the editor platform (for instance, it is a mobile-specific format)
 			// convert the mutable image to a generic format so that it can be previewed.
-			TSharedPtr<const UE::Mutable::Private::FImage> ImageToConvert = MutableImage;
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> ImageToConvert = MutableImage;
 
 			// \TODO: This test is a bit weak
 			if (MutableImage->GetFormat() >= UE::Mutable::Private::EImageFormat::ASTC_4x4_RGB_LDR
@@ -305,13 +305,14 @@ void SMutableImageViewer::Tick(const FGeometry& AllottedGeometry, const double I
 }
 
 
-void SMutableImageViewer::SetImage(const TSharedPtr<const UE::Mutable::Private::FImage>& InMutableImage, int32 CurrentLOD)
+void SMutableImageViewer::SetImage(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>& InMutableImage, int32 CurrentLOD)
 {
 	MutableImage = InMutableImage;
 	CurrentVisibleLOD = CurrentLOD;
 	bIsPendingUpdate = true;
 
 	constexpr bool bDebugDump = false;
+
 	if (bDebugDump && InMutableImage)
 	{
 		static int32 SImageCount = 0;

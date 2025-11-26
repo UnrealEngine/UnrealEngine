@@ -14,7 +14,7 @@ namespace UE::Mutable::Private
 	struct FResourceEntry
 	{
 		uint32 Hash = 0;
-		TSharedPtr<const T> Value;
+		TManagedPtr<const T> Value;
 
 		bool operator==(const FResourceEntry& Entry) const
 		{
@@ -32,7 +32,7 @@ namespace UE::Mutable::Private
 	bool Deduplicate(TMap<FResourceEntry<T>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
 	{
 		uint32 Hash = OpResource->GetValueHash();
-		TSharedPtr<const T> Value = StaticCastSharedPtr<const T>(OpResource->GetValue());
+		TManagedPtr<const T> Value = StaticCastManagedPtr<const T>(OpResource->GetValue());
 
 		FResourceEntry<T> Entry(Hash, Value);
 		

@@ -415,19 +415,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<const FLayout> CodeGenerator::GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix)
+	TManagedPtr<const FLayout> CodeGenerator::GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix)
 	{
 		// This can run in any thread.
 		UE::TUniqueLock Lock(GenerateLayoutConstantState.Mutex);
 		
-		TSharedPtr<const FLayout>* CachedLayout = GenerateLayoutConstantState.GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
+		TManagedPtr<const FLayout>* CachedLayout = GenerateLayoutConstantState.GeneratedLayouts.Find({ SourceLayout,MeshIDPrefix });
 
 		if (CachedLayout)
 		{
 			return *CachedLayout;
 		}
 
-		TSharedPtr<FLayout> GeneratedLayout = SourceLayout->BuildRuntimeLayout(MeshIDPrefix);
+		TManagedPtr<FLayout> GeneratedLayout = SourceLayout->BuildRuntimeLayout(MeshIDPrefix);
 
 		check(GeneratedLayout->Blocks.IsEmpty() || GeneratedLayout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);
 		GenerateLayoutConstantState.GeneratedLayouts.Add({ SourceLayout,MeshIDPrefix }, GeneratedLayout);
@@ -438,7 +438,7 @@ namespace UE::Mutable::Private
 
 	Ptr<ASTOp> CodeGenerator::GenerateImageBlockPatch(Ptr<ASTOp> InBlockOp,
 		const NodeModifierSurfaceEdit::FTexture& Patch,
-		TSharedPtr<FImage> PatchMask,
+		TManagedPtr<FImage> PatchMask,
 		Ptr<ASTOp> conditionAd,
 		const FImageGenerationOptions& ImageOptions )
 	{
@@ -791,10 +791,10 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
+	TManagedPtr<FImage> CodeGenerator::GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture& Patch, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells )
 	{
 		// Create a patching mask for the block
-		TSharedPtr<FImage> PatchMask;
+		TManagedPtr<FImage> PatchMask;
 
 		FIntVector2 SourceTextureSize = { GridSize[0] * BlockPixelsX, GridSize[1] * BlockPixelsY };
 
@@ -817,7 +817,7 @@ namespace UE::Mutable::Private
 				FInt32Point BlockSize = BlockRectInPixels.Size();
 				if (!PatchMask)
 				{
-					PatchMask = MakeShared<FImage>(BlockSize[0], BlockSize[1], 1, UE::Mutable::Private::EImageFormat::L_UByte, UE::Mutable::Private::EInitializationType::Black);
+					PatchMask = MakeManaged<FImage>(BlockSize[0], BlockSize[1], 1, UE::Mutable::Private::EImageFormat::L_UByte, UE::Mutable::Private::EInitializationType::Black);
 				}
 
 				uint8* Pixels = PatchMask->GetMipData(0);
@@ -1971,7 +1971,7 @@ namespace UE::Mutable::Private
 				check(OriginalMeshNode);
 
 				// Request morphed skeletal mesh
-				TSharedPtr< TSharedPtr<FMesh> > ResolveMorphedMesh = MakeShared<TSharedPtr<FMesh>>();
+				TSharedPtr< TManagedPtr<FMesh> > ResolveMorphedMesh = MakeShared<TManagedPtr<FMesh>>();
 
 				UE::Tasks::FTask TargetMeshTask;
 				if (OriginalMeshNode->GetType() == NodeMeshConstant::GetStaticType())
@@ -2025,7 +2025,7 @@ namespace UE::Mutable::Private
 							if (OriginalMeshCopy->GetType() == NodeMeshConstant::GetStaticType())
 							{
 								// Target mesh
-								TSharedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
+								TManagedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
 								if (!TargetMesh)
 								{
 									return LastMeshResults;
@@ -2162,7 +2162,7 @@ namespace UE::Mutable::Private
 				// TODO: Optimize by formatting and keeping only UVs
 				check(OriginalMeshNode);
 
-				TSharedPtr< TSharedPtr<FMesh> > ResolveOriginalMesh = MakeShared<TSharedPtr<FMesh>>();
+				TSharedPtr< TManagedPtr<FMesh> > ResolveOriginalMesh = MakeShared<TManagedPtr<FMesh>>();
 
 				UE::Tasks::FTask TargetMeshTask;
 				if (OriginalMeshNode->GetType() == NodeMeshConstant::GetStaticType())
@@ -2190,7 +2190,7 @@ namespace UE::Mutable::Private
 				const NodeModifierMeshClipWithUVMask* TypedClipNode = static_cast<const NodeModifierMeshClipWithUVMask*>(Modifier.Node);
 
 				Ptr<ASTOp> MaskImage;
-				TSharedPtr<const FLayout> Layout;
+				TManagedPtr<const FLayout> Layout;
 				if (TypedClipNode->ClipMask)
 				{
 					FImageGenerationOptions ClipOptions(StaticOptions.ComponentId, StaticOptions.LODIndex);
@@ -2219,7 +2219,7 @@ namespace UE::Mutable::Private
 						
 						if (OriginalMeshCopy->GetType() == NodeMeshConstant::GetStaticType())
 						{
-							TSharedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
+							TManagedPtr<FMesh> TargetMesh = *ResolveOriginalMesh;
 							if (!TargetMesh)
 							{
 								return FMeshGenerationResult();
@@ -2594,7 +2594,7 @@ namespace UE::Mutable::Private
 				if (MatchingEdit->PatchImage.get())
 				{
 					// Does the current block need to be patched? Find out by building a mask.
-					TSharedPtr<FImage> PatchMask = GenerateImageBlockPatchMask(*MatchingEdit, GridSize, LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, RectInCells);
+					TManagedPtr<FImage> PatchMask = GenerateImageBlockPatchMask(*MatchingEdit, GridSize, LayoutBlockDesc.BlockPixelsX, LayoutBlockDesc.BlockPixelsY, RectInCells);
 
 					if (PatchMask)
 					{
@@ -2702,7 +2702,7 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				TSharedPtr<const FLayout> ExtendLayout = ExtraLayouts[LayoutIndex].Layout;
+				TManagedPtr<const FLayout> ExtendLayout = ExtraLayouts[LayoutIndex].Layout;
 
 				Ptr<ASTOp> LastBase = LastImageOp;
 

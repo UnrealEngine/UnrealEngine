@@ -8,12 +8,12 @@
 
 namespace UE::Mutable::Private
 {
-	bool FImageOperator::ImageCrop(TSharedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* InBase, const box< FIntVector2 >& Rect)
+	bool FImageOperator::ImageCrop(TManagedPtr<FImage>& OutCropped, int32 CompressionQuality, const FImage* InBase, const box< FIntVector2 >& Rect)
 	{
 		check(InBase);
 
-		TSharedPtr<FImage> BaseReformat;
-		TSharedPtr<FImage> Cropped = OutCropped;
+		TManagedPtr<FImage> BaseReformat;
+		TManagedPtr<FImage> Cropped = OutCropped;
 
 		EImageFormat BaseFormat = InBase->GetFormat();
 		EImageFormat UncompressedFormat = GetUncompressedFormat(BaseFormat);
@@ -86,13 +86,9 @@ namespace UE::Mutable::Private
 
 		if (BaseFormat != UncompressedFormat)
 		{
-			ReleaseImage(BaseReformat);
-
 			bool bSuccess = false;
 			ImagePixelFormat(bSuccess, CompressionQuality, OutCropped.Get(), Cropped.Get());
 			check(bSuccess);
-
-			ReleaseImage(Cropped);
 		}
 
 		return true;

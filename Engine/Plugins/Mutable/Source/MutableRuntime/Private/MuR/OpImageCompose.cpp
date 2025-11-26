@@ -40,15 +40,12 @@ namespace UE::Mutable::Private
 			MUTABLE_CPUPROFILER_SCOPE(ImageCompose_SubBlock_Fix);
 			EImageFormat UncompressedFormat = GetUncompressedFormat(OriginalFormat);
 			constexpr int32 Quality = 0;
-			TSharedPtr<FImage> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
-			TSharedPtr<FImage> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
+			TManagedPtr<FImage> TempBase = ImagePixelFormat(Quality, Base, UncompressedFormat);
+			TManagedPtr<FImage> TempBlock = ImagePixelFormat(Quality, Block, UncompressedFormat);
 			ImageCompose(TempBase.Get(), TempBlock.Get(), Rect);
-			ReleaseImage(TempBlock);
-			TSharedPtr<FImage> NewBase = ImagePixelFormat(Quality, TempBase.Get(), OriginalFormat);
-			ReleaseImage(TempBase);
+			TManagedPtr<FImage> NewBase = ImagePixelFormat(Quality, TempBase.Get(), OriginalFormat);
 			// ImageCompose above may have reduced the LODs because of the block lods.
 			Base->CopyMove(NewBase.Get());
-			ReleaseImage(NewBase);
 			return;
 		}
 		else

@@ -240,9 +240,10 @@ namespace UE::Mutable::Private
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FRichCurveKey);
 
 
-	//---------------------------------------------------------------------------------------------
-	template< typename T >
-	inline void operator<< (FOutputArchive& Arch, const TSharedPtr<const T>& Ptr)
+	template < 
+		typename T 
+	>
+	inline void operator<< (FOutputArchive& Arch, const TManagedPtr<const T>& Ptr)
 	{
 		if (!Ptr)
 		{
@@ -266,8 +267,10 @@ namespace UE::Mutable::Private
 		}
 	}
 
-	template< typename T >
-	inline void operator>> (FInputArchive& Arch, TSharedPtr<const T>& Ptr)
+	template< 
+		typename T
+	>
+	inline void operator>> (FInputArchive& Arch, TManagedPtr<const T>& Ptr)
 	{
 		int32 Id;
 		Arch >> Id;
@@ -280,7 +283,7 @@ namespace UE::Mutable::Private
 		{
 			if (Id < Arch.History.Num())
 			{
-				Ptr = StaticCastSharedPtr<T>(Arch.History[Id]);
+				Ptr = StaticCastManagedPtr<T>(Arch.History[Id]);
 
 				// If the pointer was null it means the position in history is used, but not set yet
 				// option 1: we have a smart pointer loop which is very bad.
@@ -295,13 +298,12 @@ namespace UE::Mutable::Private
 				//check( Id == Arch.>History.Num() );
 				Arch.History.SetNum(Id + 1, EAllowShrinking::No);
 
-				TSharedPtr<T> Temp = T::StaticUnserialise(Arch);
+				TManagedPtr<T> Temp = T::StaticUnserialise(Arch);
 				Ptr = Temp;
 				Arch.History[Id] = Temp;
 			}
 		}
 	}
-
 
 	//---------------------------------------------------------------------------------------------
 	template< typename T >

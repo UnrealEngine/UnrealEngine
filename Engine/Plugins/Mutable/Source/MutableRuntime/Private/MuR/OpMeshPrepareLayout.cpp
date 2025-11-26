@@ -510,7 +510,7 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		TSharedPtr<FLayout> Layout = InLayout.Clone();
+		TManagedPtr<FLayout> Layout = InLayout.Clone();
 
 		// The layout must have block ids.
 		check(Layout->Blocks.IsEmpty() || Layout->Blocks[0].Id != FLayoutBlock::InvalidBlockId);

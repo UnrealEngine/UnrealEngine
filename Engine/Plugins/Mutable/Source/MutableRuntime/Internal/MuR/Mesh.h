@@ -19,6 +19,8 @@
 #include "MuR/PassthroughObject.h"
 #include "Templates/Tuple.h"
 
+#include "MuR/ManagedPointer.h"
+
 #include "UObject/StrongObjectPtr.h"
 
 #include <type_traits>
@@ -235,20 +237,20 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TSharedPtr<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
+		static UE_API TManagedRef<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr);
 
         /** Deep clone this mesh. */
-        UE_API TSharedPtr<FMesh> Clone() const;
+        UE_API TManagedPtr<FMesh> Clone() const;
 		
 		/** Clone with flags allowing to not include some parts in the cloned mesh */
-		UE_API TSharedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
+		UE_API TManagedPtr<FMesh> Clone(EMeshCopyFlags Flags) const;
 
 		/** Copy form another mesh. */
 		UE_API void CopyFrom(const FMesh& From, EMeshCopyFlags Flags = EMeshCopyFlags::AllFlags);
 
         /** Serialisation */
         static UE_API void Serialise(const FMesh* InMesh, FOutputArchive& Arch );
-        static UE_API TSharedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
+        static UE_API TManagedPtr<FMesh> StaticUnserialise(FInputArchive& Arch);
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;
@@ -317,34 +319,34 @@ namespace UE::Mutable::Private
         //! \{
 
         //!
-        UE_API void AddLayout( TSharedPtr<const FLayout> );
+        UE_API void AddLayout( TManagedPtr<const FLayout> );
 
         //!
         UE_API int32 GetLayoutCount() const;
 
         //!
-		UE_API TSharedPtr<const FLayout> GetLayout( int32 Index) const;
+		UE_API TManagedPtr<const FLayout> GetLayout( int32 Index) const;
 
         //!
-        UE_API void SetLayout( int32 Index, TSharedPtr<const FLayout> );
+        UE_API void SetLayout( int32 Index, TManagedPtr<const FLayout> );
         //! \}
 
         //! \name Skeleton information
         //! \{
 
-        UE_API void SetSkeleton(TSharedPtr<const FSkeleton> );
-		UE_API TSharedPtr<const FSkeleton> GetSkeleton() const;
+        UE_API void SetSkeleton(const TManagedPtr<const FSkeleton>&);
+		UE_API TManagedPtr<const FSkeleton> GetSkeleton() const;
 
         //! \}
 
         //! \name PhysicsBody information
         //! \{
 
-        UE_API void SetPhysicsBody(TSharedPtr<const FPhysicsBody> );
-		UE_API TSharedPtr<const FPhysicsBody> GetPhysicsBody() const;
+        UE_API void SetPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
+		UE_API TManagedPtr<const FPhysicsBody> GetPhysicsBody() const;
 
-		UE_API int32 AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody>);
-		UE_API TSharedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
+		UE_API int32 AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>&);
+		UE_API TManagedPtr<const FPhysicsBody> GetAdditionalPhysicsBody(int32 I) const;
 		//int32 GetAdditionalPhysicsBodyExternalId(int32 I) const;
 
         //! \}
@@ -439,6 +441,7 @@ namespace UE::Mutable::Private
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;
 
+		TManagedPtr<int32> A = nullptr;
 		/** 
 		 * Prefix for the unique IDs related to this mesh (vertices and layout blocks). Useful if the mesh stores them in an implicit, or relative way. 
 		 * See MeshVertexIdIterator for details.
@@ -465,17 +468,17 @@ namespace UE::Mutable::Private
 		 * This skeleton and physicsbody are not owned and may be used by other meshes, so it cannot be modified
 		 * once the mesh has been fully created.
 		 */
-		TSharedPtr<const FSkeleton> Skeleton;
-		TSharedPtr<const FPhysicsBody> PhysicsBody;
+		TManagedPtr<const FSkeleton> Skeleton;
+		TManagedPtr<const FPhysicsBody> PhysicsBody;
     	
 		/** Additional physics bodies referenced by the mesh that don't merge. */
-		TArray<TSharedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
+		TArray<TManagedPtr<const FPhysicsBody>> AdditionalPhysicsBodies;
 
 		/** 
 		 * Texture Layout blocks attached to this mesh. They are const because they could be shared with
 		 * other meshes, so they need to be cloned and replaced if a modification is needed.
 		 */
-		TArray<TSharedPtr<const FLayout>> Layouts;		
+		TArray<TManagedPtr<const FLayout>> Layouts;		
 
 		TArray<FString> Tags;
 

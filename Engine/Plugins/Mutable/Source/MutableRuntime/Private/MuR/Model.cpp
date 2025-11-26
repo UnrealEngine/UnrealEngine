@@ -151,7 +151,7 @@ namespace UE::Mutable::Private
 		FOutputMemoryStream MemStream(16 * 1024 * 1024);
 
 		// Save images and unload from memory
-		for (TPair<uint32, TSharedPtr<const FImage>>& Entry: Program.ConstantImageLODsStreamed )
+		for (TPair<uint32, TManagedPtr<const FImage>>& Entry: Program.ConstantImageLODsStreamed )
 		{
 			int32 RomIndex = Entry.Key;
 			const FRomDataRuntime& RomData = Program.Roms[RomIndex];
@@ -180,7 +180,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Save meshes and unload from memory
-		for (TPair<uint32, TSharedPtr<const FMesh>>& ResData : Program.ConstantMeshesStreamed)
+		for (TPair<uint32, TManagedPtr<const FMesh>>& ResData : Program.ConstantMeshesStreamed)
 		{
 			int32 RomIndex = ResData.Key;
 			const FRomDataRuntime& RomData = Program.Roms[RomIndex];

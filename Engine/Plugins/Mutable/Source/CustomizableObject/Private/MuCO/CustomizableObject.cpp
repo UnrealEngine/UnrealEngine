@@ -2252,7 +2252,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 				break;
 				
 			case UE::Mutable::Private::EParameterType::InstancedStruct:
-				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamInstancedStructType>(MakeShared<FInstancedStruct>(LocalModelResources->ExternalTypeParameterDefaultValues[Parameter.Name]));
+				Parameter.DefaultValue.Set<UE::Mutable::Private::FParamInstancedStructType>(UE::Mutable::Private::MakeManaged<FInstancedStruct>(LocalModelResources->ExternalTypeParameterDefaultValues[Parameter.Name]));
 				break;
 				
 			case UE::Mutable::Private::EParameterType::Matrix:
@@ -3366,7 +3366,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		int32 ConstantImageLODStreamed = Program.ConstantImageLODsStreamed.GetAllocatedSize();
 
 		int32 PermanentImages = 0;
-		for (const TSharedPtr<const UE::Mutable::Private::FImage>& Entry : Program.ConstantImageLODsPermanent)
+		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>& Entry : Program.ConstantImageLODsPermanent)
 		{
 			if (Entry)
 			{
@@ -3381,7 +3381,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		int32 ConstantMeshesStreamed = Program.ConstantMeshesStreamed.GetAllocatedSize();
 
 		int32 PermanentMeshes = 0;
-		for (const TSharedPtr<const UE::Mutable::Private::FMesh>& Entry : Program.ConstantMeshesPermanent)
+		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& Entry : Program.ConstantMeshesPermanent)
 		{
 			if (Entry)
 			{
@@ -3397,13 +3397,13 @@ void UCustomizableObjectPrivate::LogMemory()
 		}
 
 		int32 SkeletonsTotal = Program.ConstantSkeletons.GetAllocatedSize();
-		for (const TSharedPtr<const UE::Mutable::Private::FSkeleton>& Entry : Program.ConstantSkeletons)
+		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton>& Entry : Program.ConstantSkeletons)
 		{
 			SkeletonsTotal += sizeof(UE::Mutable::Private::FSkeleton) + Entry->DebugBoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
 		}
 
 		int32 PhysicsTotal = Program.ConstantPhysicsBodies.GetAllocatedSize();
-		for (const TSharedPtr<const UE::Mutable::Private::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
+		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
 		{
 			PhysicsTotal += sizeof(UE::Mutable::Private::FPhysicsBody) + Entry->BoneIds.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
 			for (const UE::Mutable::Private::FPhysicsBodyAggregate& Body : Entry->Bodies)

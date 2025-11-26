@@ -3,6 +3,7 @@
 #pragma once
 
 
+#include "MuR/ManagedPointer.h"
 #include "TextureAdapter.generated.h"
 
 
@@ -36,6 +37,6 @@ namespace UE::Mutable
 		FTextureAdapter& operator=(FTextureAdapter&& Other) = delete;
 		
 	private:
-		TSharedPtr<Private::FImage> Image;
+		Private::TManagedPtr<Private::FImage> Image;
 	};
 }

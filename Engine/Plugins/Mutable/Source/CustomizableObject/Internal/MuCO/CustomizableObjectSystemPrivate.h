@@ -107,16 +107,16 @@ void ReconstructMorphTargets(const UE::Mutable::Private::FMesh& Mesh, const TArr
  *  @param MutableDataStreamer Streamer to request the blocks.
  *  @param Mesh Mutable mesh to obtain which blocks to load.
  *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+void LoadMorphTargetsData(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
-void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
+void LoadMorphTargetsMetadata(const FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FMorphTargetMeshData>& StreamingResult);
 
 
 /** Request the Mutable Data Streamer to load Cloth blocks. Does not stream them.
  *  @param MutableDataStreamer Streamer to request the blocks.
  *  @param Mesh Mutable mesh to obtain which blocks to load.
  *  @param StreamingResult Key is the block. Value is the container where the data will be deserialized once streamed. */
-void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const TSharedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult);
+void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable::Private::TManagedRef<const UE::Mutable::Private::FMesh>& Mesh, TMap<uint32, FClothingMeshData>& StreamingResult);
 
 
 /** End a Customizable Object Instance Update. All code paths of an update have to end here. */
@@ -333,7 +333,7 @@ struct FInstanceUpdateData
 		
 		UE::Mutable::Private::EImageFormat Format = UE::Mutable::Private::EImageFormat::None;
 
-		TSharedPtr<const UE::Mutable::Private::FImage> Image;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Image;
 
 		TArray<int32> ConstantImagesNeededToGenerate;
 
@@ -376,7 +376,7 @@ struct FInstanceUpdateData
 		uint16 ScalarCount = 0;
 				
 		UE::Mutable::Private::FMaterialId MaterialId;
-		TSharedPtr<const UE::Mutable::Private::FMaterial> Material;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> Material;
 	};
 	
 	struct FSurface
@@ -393,7 +393,7 @@ struct FInstanceUpdateData
 	struct FLOD
 	{		
 		UE::Mutable::Private::FMeshId MeshId;
-		TSharedPtr<const UE::Mutable::Private::FMesh> Mesh;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> Mesh;
 
 		/** Range in the Surfaces array */
 		uint16 FirstSurface = 0;
@@ -429,8 +429,7 @@ struct FInstanceUpdateData
 		uint32 OverlayMaterialIndex = INDEX_NONE;
 		
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
-		
-		TSharedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh> SkeletalMesh;
 	};
 
 	TArray<TSharedRef<FComponent>> Components;
@@ -478,7 +477,7 @@ struct FInstanceUpdateData
 
 	struct FNamedExtensionData
 	{
-		TSharedPtr<const UE::Mutable::Private::FExtensionData> Data;
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FExtensionData> Data;
 		FName Name;
 	};
 	TArray<FNamedExtensionData> ExtendedInputPins;
@@ -611,7 +610,7 @@ public:
 	int32 MipsToSkip = 0;
 
 	UE::Mutable::Private::FInstance::FID InstanceID = 0; // Redundant
-	TSharedPtr<const UE::Mutable::Private::FInstance> MutableInstance;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> MutableInstance;
 
 	TSharedPtr<UE::Mutable::Private::FModel> Model;
 	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
@@ -980,7 +979,7 @@ private:
 
 
 /** Set OnlyLOD to -1 to generate all mips */
-CUSTOMIZABLEOBJECT_API TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(TSharedPtr<const UE::Mutable::Private::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
+CUSTOMIZABLEOBJECT_API TUniquePtr<FTexturePlatformData> MutableCreateImagePlatformData(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage, int32 OnlyLOD, uint16 FullSizeX, uint16 FullSizeY);
 
 
 /** Return true if Streaming is enabled for the given Object. */

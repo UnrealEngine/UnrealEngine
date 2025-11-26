@@ -76,13 +76,13 @@ namespace UE::Mutable::Private
 	namespace
 	{
  		/** Adds a constant mesh data to a program and returns its constant index. */
-		int32 AddConstantMesh(FProgram& Program, const TSharedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
+		int32 AddConstantMesh(FProgram& Program, const TManagedPtr<const FMesh>& MeshData, FLinkerOptions& Options)
 		{
-			auto AddMeshToProgram = [&Options, &Program](const TSharedPtr<FMesh>& Mesh)
+			auto AddMeshToProgram = [&Options, &Program](const TManagedPtr<FMesh>& Mesh)
 			{
 				// Use a map-based deduplication
 				int32 MeshIndex = -1;
-				TSharedPtr<const FMesh> MeshKey = Mesh;
+				TManagedPtr<const FMesh> MeshKey = Mesh;
 				const int32* MeshIndexPtr = Options.MeshConstantMap.Find(MeshKey);
 				if (!MeshIndexPtr)
 				{
@@ -114,7 +114,7 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithIndexBuffers  |
 						EMeshCopyFlags::WithLayouts;
 
-				TSharedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
+				TManagedPtr<FMesh> MeshGeometryData = MeshData->Clone(GeometryDataCopyFlags);
 
 				// Copy geometry related additional buffers.
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
@@ -141,7 +141,7 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithPoses  |
 						EMeshCopyFlags::WithBoneMap;
 
-				TSharedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
+				TManagedPtr<FMesh> MeshPoseData = MeshData->Clone(PoseDataCopyFlags);
 
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
 				{
@@ -165,7 +165,7 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithAdditionalPhysics |
 						EMeshCopyFlags::WithPhysicsBody;
 
-				TSharedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
+				TManagedPtr<FMesh> MeshPhysicsData = MeshData->Clone(PhysicsDataCopyFlags);
 			
 				// Copy components related additional buffers.
 				for (const TPair<EMeshBufferType, FMeshBufferSet>& AdditionalBuffer : MeshData->AdditionalBuffers)
@@ -194,7 +194,7 @@ namespace UE::Mutable::Private
 						EMeshCopyFlags::WithSkeletonIDs      |
 						EMeshCopyFlags::WithStreamedResources;
 
-				TSharedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
+				TManagedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);
 			
 				// Add a descriptor MeshBufferSet to the metadata part to have formating info.
 				{
@@ -255,7 +255,7 @@ namespace UE::Mutable::Private
 		}   
 
 		/** Adds a constant image data to a program and returns its constant index. */
-		uint32 AddConstantImage(FProgram& Program, const TSharedPtr<const FImage>& Image, FLinkerOptions& Options)
+		uint32 AddConstantImage(FProgram& Program, const TManagedPtr<const FImage>& Image, FLinkerOptions& Options)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(AddConstantImage);
 
@@ -283,7 +283,7 @@ namespace UE::Mutable::Private
 				return Program.ConstantImages.Add(LODRange);
 			}
 
-			auto AddImageToProgram = [&Program, &Options](const TSharedPtr<FImage>& Image) -> int32
+			auto AddImageToProgram = [&Program, &Options](const TManagedPtr<FImage>& Image) -> int32
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Deduplicate);
 				const int32* FoundStoreIndex = Options.ImageConstantMipMap.Find(Image);
@@ -338,7 +338,7 @@ namespace UE::Mutable::Private
 					? EImageFormat::RGBA_UByte
 					: ImageUnCompressedFormat;
 
-			TSharedPtr<const FImage> RawImage = Image;
+			TManagedPtr<const FImage> RawImage = Image;
 			if (ImageUnCompressedFormat != Image->GetFormat())
 			{
 				int32 FirstLODToDecompress = FMath::Min(Image->GetLODCount() - 1, LOD);
@@ -364,13 +364,13 @@ namespace UE::Mutable::Private
 			const int32 RawImageLOD = LOD;
 			if (LOD < LODsToStore)
 			{
-				TSharedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+				TManagedPtr<FImage> ImageToStore = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
 				ImageToStore->DataStorage.SetNumLODs(LODRange.NumLODsInTail);
 				++LOD;
 				
 				for (; LOD < LODsToStore; ++LOD)
 				{
-					TSharedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
+					TManagedPtr<FImage> SrcLODImage = ImOp.ExtractMip(RawImage.Get(), LOD - RawImageLOD);
 
 					const int32 DestLOD = LOD - FirstLODToStoreInTail;
 					
@@ -409,11 +409,11 @@ namespace UE::Mutable::Private
 					OP::MeshConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(Value)->Clone();
+					TManagedPtr<FMesh> MeshValue = StaticCastManagedPtr<const FMesh>(Value)->Clone();
 					check(MeshValue);
 
 					Args.Skeleton = -1;
-					if (TSharedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
+					if (TManagedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
 					{
 						Args.Skeleton = Program.AddConstant(MeshSkeleton);
 						MeshValue->SetSkeleton(nullptr);
@@ -438,7 +438,7 @@ namespace UE::Mutable::Private
 					OP::ResourceConstantArgs Args;
 					FMemory::Memzero(Args);
 					
-					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(Value);
+					TManagedPtr<const FImage> pTyped = StaticCastManagedPtr<const FImage>(Value);
 					check(pTyped);
 
 					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
@@ -471,7 +471,7 @@ namespace UE::Mutable::Private
 					OP::ResourceConstantArgs Args;
 					FMemory::Memzero(Args);
 					
-					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(Value);
+					TManagedPtr<const FLayout> pTyped = StaticCastManagedPtr<const FLayout>(Value);
 					check(pTyped);
 					Args.value = Program.AddConstant(pTyped);
 
@@ -488,13 +488,13 @@ namespace UE::Mutable::Private
 					OP::MaterialConstantArgs Args;
 					FMemory::Memzero(Args);
 
-					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(Value)->Clone();
+					TManagedPtr<FMaterial> MaterialValue = StaticCastManagedPtr<const FMaterial>(Value)->Clone();
 					check(MaterialValue);
 
 					// Store linked child images into the material constant
 					for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 					{
-						TVariant<OP::ADDRESS, TSharedPtr<const FImage>> NewImage;
+						TVariant<OP::ADDRESS, TManagedPtr<const FImage>> NewImage;
 						NewImage.Set<OP::ADDRESS>(ImageOperation.Value->linkedAddress);
 
 						FMaterial::FImageParameterData ImageParameterData;
@@ -533,7 +533,7 @@ namespace UE::Mutable::Private
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache to avoid disk loading
-			TSharedPtr<const FImage> ConstImage = StaticCastSharedPtr<const FImage>(Value);
+			TManagedPtr<const FImage> ConstImage = StaticCastManagedPtr<const FImage>(Value);
 			if (ensure(ConstImage))
 			{
 				Result.m_format = ConstImage->GetFormat();
@@ -563,7 +563,7 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> pLayout = StaticCastSharedPtr<const FLayout>(Value);
+			TManagedPtr<const FLayout> pLayout = StaticCastManagedPtr<const FLayout>(Value);
 			check(pLayout);
 
 			if (pLayout)
@@ -615,7 +615,7 @@ namespace UE::Mutable::Private
 		if (Type == EOpType::IM_CONSTANT)
 		{
 			// TODO: cache
-			TSharedPtr<const FImage> pMask = StaticCastSharedPtr<const FImage>(Value);
+			TManagedPtr<const FImage> pMask = StaticCastManagedPtr<const FImage>(Value);
 			pMask->GetNonBlackRect(maskUsage);
 			return true;
 		}
@@ -633,7 +633,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> pImage = StaticCastSharedPtr<const FImage>(Value);
+			TManagedPtr<const FImage> pImage = StaticCastManagedPtr<const FImage>(Value);
 			if (pImage->GetSizeX() <= 0 || pImage->GetSizeY() <= 0)
 			{
 				res = true;
@@ -686,14 +686,14 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	TSharedPtr<const FResource> ASTOpConstantResource::GetValue() const
+	TManagedPtr<const FResource> ASTOpConstantResource::GetValue() const
 	{
 		return Value;
 	}
 
 
 	//-------------------------------------------------------------------------------------------------
-	void ASTOpConstantResource::SetValue(const TSharedPtr<const FResource>& InValue)
+	void ASTOpConstantResource::SetValue(const TManagedPtr<const FResource>& InValue)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ASTOpConstantResource_SetValue);
 
@@ -701,8 +701,8 @@ namespace UE::Mutable::Private
 		{
 		case EOpType::IM_CONSTANT:
 		{
-			TSharedPtr<const FImage> Resource = StaticCastSharedPtr<const FImage>(InValue);
-
+			TManagedPtr<const FImage> Resource = StaticCastManagedPtr<const FImage>(InValue);
+			
 			FOutputHashStream stream;
 			{
 				MUTABLE_CPUPROFILER_SCOPE(Serialize);
@@ -718,7 +718,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::ME_CONSTANT:
 		{
-			TSharedPtr<const FMesh> Resource = StaticCastSharedPtr<const FMesh>(InValue);
+			TManagedPtr<const FMesh> Resource = StaticCastManagedPtr<const FMesh>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -735,7 +735,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::LA_CONSTANT:
 		{
-			TSharedPtr<const FLayout> Resource = StaticCastSharedPtr<const FLayout>(InValue);
+			TManagedPtr<const FLayout> Resource = StaticCastManagedPtr<const FLayout>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -752,7 +752,7 @@ namespace UE::Mutable::Private
 		
 		case EOpType::MI_CONSTANT:
 		{
-			TSharedPtr<const FMaterial> Resource = StaticCastSharedPtr<const FMaterial>(InValue);
+			TManagedPtr<const FMaterial> Resource = StaticCastManagedPtr<const FMaterial>(InValue);
 
 			FOutputHashStream stream;
 			{
@@ -780,7 +780,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ImageSizeExpression> Res = new ImageSizeExpression;
 			Res->type = ImageSizeExpression::ISET_CONSTANT;
-			TSharedPtr<const FImage> Const = StaticCastSharedPtr<const FImage>(Value);
+			TManagedPtr<const FImage> Const = StaticCastManagedPtr<const FImage>(Value);
 			Res->size = Const->GetSize();
 			return Res;
 		}
@@ -809,7 +809,7 @@ namespace UE::Mutable::Private
 		ASTOp::EClosedMeshTest Result = EClosedMeshTest::Unknown;
 		if (Type == EOpType::ME_CONSTANT)
 		{
-			TSharedPtr<const FMesh> Mesh = StaticCastSharedPtr<const FMesh>(Value);
+			TManagedPtr<const FMesh> Mesh = StaticCastManagedPtr<const FMesh>(Value);
 			if (Mesh)
 			{
 				if (Mesh->IsClosed())

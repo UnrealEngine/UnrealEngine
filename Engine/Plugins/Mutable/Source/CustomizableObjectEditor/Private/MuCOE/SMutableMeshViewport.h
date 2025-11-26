@@ -22,7 +22,7 @@ struct FGeometry;
 class SMutableMeshViewport : public SEditorViewport , public FGCObject
 {
 	SLATE_BEGIN_ARGS(SMutableMeshViewport) {}
-    	SLATE_ARGUMENT_DEFAULT(TSharedPtr<const UE::Mutable::Private::FMesh>, Mesh) { nullptr };
+    	SLATE_ARGUMENT_DEFAULT(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>, Mesh) { nullptr };
     SLATE_END_ARGS()
     
 public:
@@ -32,7 +32,7 @@ public:
     /** Set the Mutable Mesh to be used for this widget
      * @param InMesh - The mutable mesh to be displayed
      */
-    void SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh);
+    void SetMesh(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& InMesh);
 
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -52,7 +52,7 @@ protected:
 private:
 
 	/** The mutable mesh being displayed */
-	TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = nullptr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = nullptr;
 
 	/*
 	 *	UI  

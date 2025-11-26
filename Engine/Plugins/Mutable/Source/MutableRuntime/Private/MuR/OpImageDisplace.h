@@ -57,7 +57,7 @@ namespace UE::Mutable::Private
 			FMemory::Memset(Buffer.GetData(), ZeroOffset, Buffer.Num());
 		}
 
-		TSharedPtr<FImage> NextMask = MaskImage->Clone();
+		TManagedPtr<FImage> NextMask = MaskImage->Clone();
 
 		for (int32 B = 0; B < InBorder; ++B)
 		{

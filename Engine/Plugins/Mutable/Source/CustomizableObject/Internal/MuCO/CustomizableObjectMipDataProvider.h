@@ -94,7 +94,7 @@ struct FMutableImageOperationData
 
 	TSharedPtr<FMutableUpdateImageContext> UpdateContext;
 
-	TSharedPtr<const UE::Mutable::Private::FImage> Result;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> Result;
 
 	TArray<FMutableMipUpdateLevel> Levels;
 

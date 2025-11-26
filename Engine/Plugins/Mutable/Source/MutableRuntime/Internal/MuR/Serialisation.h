@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "MuR/ManagedPointer.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/MutableMath.h"
@@ -175,7 +176,7 @@ namespace UE::Mutable::Private
 		FInputStream* Stream = nullptr;
 
 		/** Already read pointers. */
-		TArray< TSharedPtr<void> > History;
+		TArray< TManagedPtr<void> > History;
 
     };
 
@@ -388,8 +389,8 @@ namespace UE::Mutable::Private
     	// Do Nothing. UObjects values are saved in the CO.	
 	}
 
-	MUTABLERUNTIME_API void operator<<(FOutputArchive& Arch, const TSharedPtr<const FInstancedStruct>& V);
-	MUTABLERUNTIME_API void operator>>(FInputArchive& Arch, TSharedPtr<const FInstancedStruct>& V);
+	MUTABLERUNTIME_API void operator<<(FOutputArchive& Arch, const TManagedPtr<const FInstancedStruct>& V);
+	MUTABLERUNTIME_API void operator>>(FInputArchive& Arch, TManagedPtr<const FInstancedStruct>& V);
 }
 
 

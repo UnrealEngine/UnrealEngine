@@ -9,10 +9,10 @@
 
 namespace UE::Mutable::Private
 {
-    TSharedPtr<FInstance> FInstance::Clone() const
+    TManagedPtr<FInstance> FInstance::Clone() const
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		TSharedPtr<FInstance> Result = MakeShared<FInstance>();
+		TManagedPtr<FInstance> Result = MakeManaged<FInstance>();
 
         *Result = *this;
 
@@ -207,7 +207,7 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
 	}
 
 	
-	void FInstance::GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const
+	void FInstance::GetExtensionData(int32 Index, TManagedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const
 	{
 		check(ExtensionData.IsValidIndex(Index));
 
@@ -365,7 +365,7 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
 	}
 
 
-	void FInstance::SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name)
+	void FInstance::SetExtensionData(const TManagedRef<const FExtensionData>& Data, FName Name)
 	{
 		NamedExtensionData& Entry = ExtensionData.AddDefaulted_GetRef();
 		Entry.Data = Data;

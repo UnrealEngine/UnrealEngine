@@ -1027,13 +1027,13 @@ namespace UnrealConversionUtils
 	}
 
 	
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, TSharedPtr<UE::Mutable::Private::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result, const TSharedRef<FBoneNames>& BoneNames)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
 		if (!SkeletalMesh)
 		{
-			return UE::Tasks::MakeCompletedTask<TSharedPtr<UE::Mutable::Private::FMesh>>();
+			return UE::Tasks::MakeCompletedTask<UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh>>();
 		}
 		
 		struct FMeshConversionContext
@@ -1198,7 +1198,8 @@ namespace UnrealConversionUtils
 					}
 
 					// Create the skeleton, poses, and BoneMap for this mesh
-					TSharedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = MakeShared<UE::Mutable::Private::FSkeleton>();
+					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
+							UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();
 					Result->SetSkeleton(MutableSkeleton);
 
 					const int32 NumRequiredBones = RequiredBones.Num();

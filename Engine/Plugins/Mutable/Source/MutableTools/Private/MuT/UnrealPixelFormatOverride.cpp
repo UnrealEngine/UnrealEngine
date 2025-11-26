@@ -208,7 +208,7 @@ void MutableToImageCore(const UE::Mutable::Private::FImage* InMutable, FImage& C
 {
 	MUTABLE_CPUPROFILER_SCOPE(MutableToImageCore);
 
-	TSharedPtr<UE::Mutable::Private::FImage> TempMutable;
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> TempMutable;
 
 	ERawImageFormat::Type CoreImageFormat;
 	switch (InMutable->GetFormat())

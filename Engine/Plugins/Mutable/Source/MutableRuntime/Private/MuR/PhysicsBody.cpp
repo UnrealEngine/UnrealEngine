@@ -14,11 +14,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FPhysicsBody> FPhysicsBody::StaticUnserialise(FInputArchive& Arch)
+	TManagedPtr<FPhysicsBody> FPhysicsBody::StaticUnserialise(FInputArchive& Arch)
 	{
-		TSharedPtr<FPhysicsBody> pResult = MakeShared<FPhysicsBody>();
-		Arch >> *pResult;
-		return pResult;
+		TManagedPtr<FPhysicsBody> Result = MakeManaged<FPhysicsBody>();
+		Arch >> *Result;
+		return Result;
 	}
 
 
@@ -160,20 +160,20 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FPhysicsBody> FPhysicsBody::Clone() const
+	TManagedPtr<FPhysicsBody> FPhysicsBody::Clone() const
 	{
-		TSharedPtr<FPhysicsBody> pResult = MakeShared<FPhysicsBody>();
+		TManagedPtr<FPhysicsBody> Result = MakeManaged<FPhysicsBody>();
 
-		pResult->CustomId = CustomId;
+		Result->CustomId = CustomId;
 
-		pResult->Bodies = Bodies;
-		pResult->BoneIds = BoneIds;
-		pResult->BodiesCustomIds = BodiesCustomIds;
+		Result->Bodies = Bodies;
+		Result->BoneIds = BoneIds;
+		Result->BodiesCustomIds = BodiesCustomIds;
 
-		pResult->bBodiesModified = bBodiesModified;
+		Result->bBodiesModified = bBodiesModified;
 
 
-		return pResult;
+		return Result;
 	}
 
 	void FPhysicsBody::SetCustomId(int32 InCustomId)

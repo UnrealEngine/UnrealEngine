@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "StructUtils/InstancedStruct.h"
 #include "Value.h"
+#include "MuR/ManagedPointer.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "Operation.generated.h"
 

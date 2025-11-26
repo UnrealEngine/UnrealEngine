@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 	private:
 
 		//!
-		TSharedPtr<const FResource> Value;
+		TManagedPtr<const FResource> Value;
 
 		//! Value hash
 		uint64 ValueHash;
@@ -49,10 +49,10 @@ namespace UE::Mutable::Private
 		uint64 GetValueHash() const;
 
 		//! Get a pointer to the stored value.
-		TSharedPtr<const FResource> GetValue() const;
+		TManagedPtr<const FResource> GetValue() const;
 
 		/** Set the value to store in this op.	*/
-		void SetValue(const TSharedPtr<const FResource>& Value);
+		void SetValue(const TManagedPtr<const FResource>& Value);
 
 
 		// ASTOp interface

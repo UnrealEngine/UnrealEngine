@@ -52,6 +52,6 @@ namespace UE::Mutable
 		MUTABLERUNTIME_API bool SetTexture(const Private::FParameterKey& ParameterKey, const TValueConst<FTextureAdapter>* Value);
 	
 	private:
-		TSharedPtr<Private::FMaterial> Material;
+		Private::TManagedPtr<Private::FMaterial> Material;
 	};
 }

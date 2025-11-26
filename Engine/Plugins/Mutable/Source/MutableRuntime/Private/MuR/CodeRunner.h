@@ -20,6 +20,8 @@
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
+#include "Containers/StaticArray.h"
+#include "Concepts/SameAs.h"
 
 namespace UE::Mutable::Private::MemoryCounters
 {
@@ -77,6 +79,7 @@ namespace  UE::Mutable::Private
 			uint32 RunOpsPerType[int32(EOpType::COUNT)] = {};
 		};
 
+	public:
         /** Type of data sometimes stored in the code runner heap to pass info between operation stages. */
         struct FScheduledOpData
         {
@@ -120,11 +123,11 @@ namespace  UE::Mutable::Private
 
 			};
 
-			TSharedPtr<const FResource> Resource;
+			TManagedPtr<const FResource> Resource;
         };
-
+	protected:
 		// Assertion to know when FScheduledOpData size changes. It is ok to modifiy if needed. 
-		static_assert(sizeof(FScheduledOpData) == 4*4+sizeof(TSharedPtr<FResource>), "FScheduledOpData size changed.");
+		static_assert(sizeof(FScheduledOpData) == 4*4+sizeof(TManagedPtr<FResource>), "FScheduledOpData size changed.");
     	
         TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
@@ -164,21 +167,21 @@ namespace  UE::Mutable::Private
 		};
 
 		/** Load an external image asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
-		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TSharedPtr<FImage>)>& ResultCallback);
+		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalImageAsync(FExternalResourceId Id, uint8 MipmapsToSkip, TFunction<void(TManagedPtr<FImage>)>& ResultCallback);
  	    UE::Mutable::Private::FExtendedImageDesc GetExternalImageDesc(UTexture* Id);
 
 		/** Load an external mesh asynchronously, returns an event to wait for complition and a cleanup function that must be called once the event has completed. */
-		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TSharedPtr<FMesh>)>& ResultCallback);
+		TTuple<UE::Tasks::FTask, TFunction<void()>> LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback);
 
 		/** Settings that may affect the execution of some operations, like image conversion quality. */
 		FSettings Settings;
-
-    protected:
+	public:
         /** 
 		 * Heap of intermediate data pushed by some instructions and referred by others.
          * It is not released until no operations are pending.
 		 */
 		TArray<FScheduledOpData> HeapData;
+    protected:
 		
 		/** Image descriptor intermediate results. */
 		TMap<OP::ADDRESS, FExtendedImageDesc> ImageDescResults;
@@ -200,36 +203,18 @@ namespace  UE::Mutable::Private
 		struct FTask
 		{
 			FTask() {}
-			FTask(const FScheduledOp& InOp) : Op(InOp) {}
-			FTask(const FScheduledOp& InOp, const FScheduledOp& InDep0) : Op(InOp) 
-			{ 
-				if (InDep0.At) Deps.Add(InDep0); 
-			}
-			FTask(const FScheduledOp& InOp, const FScheduledOp& InDep0, const FScheduledOp& InDep1) : Op(InOp) 
-			{ 
-				if (InDep0.At) Deps.Add(InDep0); 
-				if (InDep1.At) Deps.Add(InDep1); 
-			}
-			FTask(const FScheduledOp& InOp, const FScheduledOp& InDep0, const FScheduledOp& InDep1, const FScheduledOp& InDep2) : Op(InOp) 
-			{ 
-				if (InDep0.At) Deps.Add(InDep0); 
-				if (InDep1.At) Deps.Add(InDep1); 
-				if (InDep2.At) Deps.Add(InDep2); 
-			}
-			FTask(const FScheduledOp& InOp, const FScheduledOp& InDep0, const FScheduledOp& InDep1, const FScheduledOp& InDep2, const FScheduledOp& InDep3) : Op(InOp) 
-			{ 
-				if (InDep0.At) Deps.Add(InDep0); 
-				if (InDep1.At) Deps.Add(InDep1); 
-				if (InDep2.At) Deps.Add(InDep2); 
-				if (InDep3.At) Deps.Add(InDep3); 
-			}
-			FTask(const FScheduledOp& InOp, const FScheduledOp& InDep0, const FScheduledOp& InDep1, const FScheduledOp& InDep2, const FScheduledOp& InDep3, const FScheduledOp& InDep4) : Op(InOp) 
-			{ 
-				if (InDep0.At) Deps.Add(InDep0); 
-				if (InDep1.At) Deps.Add(InDep1); 
-				if (InDep2.At) Deps.Add(InDep2); 
-				if (InDep3.At) Deps.Add(InDep3); 
-				if (InDep4.At) Deps.Add(InDep4); 
+			FTask(const FScheduledOp& InOp, TConstArrayView<FScheduledOp> InDeps) 
+				: Op(InOp) 
+			{
+				Deps.Reserve(InDeps.Num());
+
+				for (const FScheduledOp& Dep : InDeps)
+				{
+					if (Dep.At)
+					{
+						Deps.Add(Dep);
+					}
+				}
 			}
 
 			FScheduledOp Op;
@@ -319,91 +304,44 @@ namespace  UE::Mutable::Private
 			TArray<int32> RomIndices;
 		};
 
-		void AddOp(const FScheduledOp& op)
+		template <
+			typename... DepsTypes
+			UE_REQUIRES(UE::CSameAs<typename TDecay<DepsTypes>::Type, FScheduledOp> && ...)
+		>
+		void AddOp(const FScheduledOp& Op, DepsTypes&&... InDeps)
 		{
-			// It has no dependencies, so add it directly to the open tasks list.
-			OpenTasks.Add(op);
-			ScheduledStagePerOp[op] = op.Stage + 1;
-		}
-
-		void AddOp(const FScheduledOp& op,
-			const FScheduledOp& dep0)
-		{
-			ClosedTasks.Add(FTask(op, dep0));
-			ScheduledStagePerOp[op] = op.Stage + 1;
-			AddChildren(dep0);
-		}
-
-		void AddOp(const FScheduledOp& op,
-			const FScheduledOp& dep0,
-			const FScheduledOp& dep1)
-		{
-			ClosedTasks.Add(FTask(op, dep0, dep1));
-			ScheduledStagePerOp[op] = op.Stage + 1;
-			AddChildren(dep0);
-			AddChildren(dep1);
-		}
-
-		void AddOp(const FScheduledOp& op,
-			const FScheduledOp& dep0,
-			const FScheduledOp& dep1,
-			const FScheduledOp& dep2)
-		{
-			ClosedTasks.Add(FTask(op, dep0, dep1, dep2));
-			ScheduledStagePerOp[op] = op.Stage + 1;
-			AddChildren(dep0);
-			AddChildren(dep1);
-			AddChildren(dep2);
-		}
-
-		void AddOp(const FScheduledOp& op,
-			const FScheduledOp& dep0,
-			const FScheduledOp& dep1,
-			const FScheduledOp& dep2,
-			const FScheduledOp& dep3)
-		{
-			ClosedTasks.Add(FTask(op, dep0, dep1, dep2, dep3));
-			ScheduledStagePerOp[op] = op.Stage + 1;
-			AddChildren(dep0);
-			AddChildren(dep1);
-			AddChildren(dep2);
-			AddChildren(dep3);
-		}
-
-		void AddOp(const FScheduledOp& op,
-			const FScheduledOp& dep0,
-			const FScheduledOp& dep1,
-			const FScheduledOp& dep2,
-			const FScheduledOp& dep3,
-			const FScheduledOp& dep4)
-		{
-			ClosedTasks.Add(FTask(op, dep0, dep1, dep2, dep3, dep4));
-			ScheduledStagePerOp[op] = op.Stage + 1;
-			AddChildren(dep0);
-			AddChildren(dep1);
-			AddChildren(dep2);
-			AddChildren(dep3);
-			AddChildren(dep4);
-		}
-
-		void AddOp(const FScheduledOp& Op, TArrayView<const FScheduledOp> Deps)
-		{
-			FTask Task(Op);
-
-			Task.Deps.Reserve(Deps.Num());
-			for (const FScheduledOp& D : Deps)
+			constexpr int32 NumDeps = sizeof...(DepsTypes);
+			
+			if constexpr (NumDeps == 0)
 			{
-				Task.Deps.Add(D);
+				OpenTasks.Add(Op);
+				ScheduledStagePerOp[Op] = Op.Stage + 1;
+			}
+			else
+			{
+				FScheduledOp DepsStorage[NumDeps] = {InDeps...};
+
+				ClosedTasks.Add(FTask(Op, TConstArrayView<FScheduledOp>(DepsStorage, NumDeps)));
+				ScheduledStagePerOp[Op] = Op.Stage + 1;
+				AddChildren(DepsStorage);
+			}
+			
+		}
+
+		void AddOp(const FScheduledOp& Op, TArrayView<const FScheduledOp> InDeps)
+		{
+			if (!InDeps.Num())
+			{
+				OpenTasks.Add(Op);
+				ScheduledStagePerOp[Op] = Op.Stage + 1;
+			}
+			else
+			{
+				ClosedTasks.Emplace(Op, InDeps);
+				ScheduledStagePerOp[Op] = Op.Stage + 1;
+				AddChildren(InDeps);
 			}
 
-			ClosedTasks.Add(MoveTemp(Task));
-
-			ScheduledStagePerOp[Op] = Op.Stage + 1;
-
-			for (const FScheduledOp& D : Deps)
-			{
-				AddChildren(D);
-			}
 		}
 
     	/** Calculate an approximation of memory used by streaming buffers in this class. */
@@ -472,12 +410,12 @@ namespace  UE::Mutable::Private
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
 		}
 
-		inline TSharedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
+		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetMaterial(From);
 		}
 
-		inline TSharedPtr<const String> LoadString(const FCacheAddress& From)
+		inline TManagedPtr<const String> LoadString(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetString(From);
 		}
@@ -487,37 +425,37 @@ namespace  UE::Mutable::Private
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetProjector(From);
 		}
 
-		inline TSharedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
+		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.LoadMesh(From);
 		}
 
-    	inline TSharedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
+    	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetSkeletalMesh(From);
 		}
     	
-		inline TSharedPtr<const FImage> LoadImage(const FCacheAddress& From)
+		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.LoadImage(From);
 		}
 
-		inline TSharedPtr<const FLayout> LoadLayout(const FCacheAddress& From)
+		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetLayout(From);
 		}
 
-		inline TSharedPtr<const FInstance> LoadInstance(const FCacheAddress& From)
+		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstance(From);
 		}
 
-		inline TSharedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From)
+		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetExtensionData(From);
 		}
     	
-    	inline TSharedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From)
+    	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From)
 		{
 			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstancedStruct(From);
 		}
@@ -542,7 +480,7 @@ namespace  UE::Mutable::Private
 			System->WorkingMemoryManager.CurrentInstanceCache->SetScalar(To, Value);
 		}
 
-		inline void StoreString(const FCacheAddress& To, TSharedPtr<const String> Value)
+		inline void StoreString(const FCacheAddress& To, TManagedPtr<const String> Value)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetString(To, Value);
 		}
@@ -557,7 +495,7 @@ namespace  UE::Mutable::Private
 			System->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
 		}
 
-		inline void StoreMaterial(const FCacheAddress& To, TSharedPtr<const FMaterial> Value)
+		inline void StoreMaterial(const FCacheAddress& To, TManagedPtr<const FMaterial> Value)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetMaterial(To, Value);
 		}
@@ -567,88 +505,67 @@ namespace  UE::Mutable::Private
 			System->WorkingMemoryManager.CurrentInstanceCache->SetProjector(To, Value);
 		}
 
-		inline void StoreMesh(const FCacheAddress& To, TSharedPtr<const FMesh> Resource)
+		inline void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
 		{
 			System->WorkingMemoryManager.StoreMesh(To, Resource);
 		}
 
-    	inline void StoreSkeletalMesh(const FCacheAddress& To, TSharedPtr<const FSkeletalMesh> Resource)
+    	inline void StoreSkeletalMesh(const FCacheAddress& To, TManagedPtr<const FSkeletalMesh> Resource)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetSkeletalMesh(To, Resource);
 		}
     	
-		inline void StoreImage(const FCacheAddress& To, TSharedPtr<const FImage> Resource)
+		inline void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
 		{
 			System->WorkingMemoryManager.StoreImage(To, Resource);
 		}
 
-		inline void StoreLayout(const FCacheAddress& To, TSharedPtr<const FLayout> Resource)
+		inline void StoreLayout(const FCacheAddress& To, const TManagedPtr<const FLayout>& Resource)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetLayout(To, Resource);
 		}
 
-		inline void StoreInstance(const FCacheAddress& To, TSharedPtr<const FInstance> Resource)
+		inline void StoreInstance(const FCacheAddress& To, const TManagedPtr<const FInstance>& Resource)
 		{
 			System->WorkingMemoryManager.CurrentInstanceCache->SetInstance(To, Resource);
 		}
 
-		inline void StoreExtensionData(const FCacheAddress& To, TSharedPtr<const FExtensionData> Resource)
+		inline void StoreExtensionData(const FCacheAddress& To, const TManagedPtr<const FExtensionData>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource.ToStrongRef());
 		}
 
-		inline void StoreInstancedStruct(const FCacheAddress& To, TSharedPtr<const FInstancedStruct> Resource)
+		inline void StoreInstancedStruct(const FCacheAddress& To, const TManagedPtr<const FInstancedStruct>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetInstancedStruct(To, Resource);
+			System->WorkingMemoryManager.CurrentInstanceCache->SetInstancedStruct(To, Resource.ToStrongRef());
 		}
     	
-		inline TSharedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
+		inline TManagedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
 		{
-			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);
-			return MoveTemp(Result);
+			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);
+			return Result;
 		}
 
-		TSharedPtr<FImage> CreateImageLike(const FImage* Ref, EInitializationType Init)
+		TManagedPtr<FImage> CreateImageLike(const FImage* Ref, EInitializationType Init)
 		{
-			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
-			return MoveTemp(Result);
+			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
+			return Result;
 		}
 
-		/** Ref will be nulled and relesed in any case. */
-		inline TSharedPtr<FImage> CloneOrTakeOver(TSharedPtr<const FImage>& Ref)
+		inline TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Ref)
 		{
-			TSharedPtr<FImage> Result = System->WorkingMemoryManager.CloneOrTakeOver(Ref);
-			return MoveTemp(Result);
+			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CloneOrTakeOver(MoveTemp(Ref));
+			return Result;
 		}
 
-		inline void Release(TSharedPtr<const FImage>& Resource)
-		{
-			return System->WorkingMemoryManager.Release(Resource);
-		}
-
-		inline void Release(TSharedPtr<FImage>& Resource)
-		{
-			return System->WorkingMemoryManager.Release(Resource);
-		}
-
-		[[nodiscard]] inline TSharedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
+		[[nodiscard]] inline TManagedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
 		{
 			return System->WorkingMemoryManager.CreateMesh(BudgetReserveSize);
 		}
 
-		[[nodiscard]] inline TSharedPtr<FMesh> CloneOrTakeOver(TSharedPtr<const FMesh>& Ref)
+		[[nodiscard]] inline TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Ref)
 		{
-			return System->WorkingMemoryManager.CloneOrTakeOver(Ref);
-		}
-
-		inline void Release(TSharedPtr<const FMesh>& Resource)
-		{
-			System->WorkingMemoryManager.Release(Resource);
-		}
-
-		inline void Release(TSharedPtr<FMesh>& Resource)
-		{
-			System->WorkingMemoryManager.Release(Resource);
+			return System->WorkingMemoryManager.CloneOrTakeOver(MoveTemp(Ref));
 		}
 
     	template<typename T>
@@ -747,7 +664,8 @@ namespace  UE::Mutable::Private
     	
     	FRomLoadOps RomLoadOps = FRomLoadOps(*this);
     	    	
-		void AddChildren(const FScheduledOp& dep);
+		void AddChildren(TArrayView<const FScheduledOp> Deps);
+		//void AddChildren(const FScheduledOp& Deps);
 
 		/** Try to create a concurrent task for the given op. Return null if not possible. */
 		TSharedPtr<FIssuedTask> IssueOp(FScheduledOp item);

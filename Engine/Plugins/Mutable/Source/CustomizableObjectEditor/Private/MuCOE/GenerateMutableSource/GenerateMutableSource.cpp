@@ -292,7 +292,7 @@ void FMutableGraphGenerationContext::Log(const FText& Message, const UObject* Co
 }
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> FMutableGraphGenerationContext::FindGeneratedMesh( const FGeneratedMeshData::FKey& Key )
 {
 	for (const FGeneratedMeshData& d : GeneratedMeshes)
 	{
@@ -743,11 +743,14 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshApplyPose> CreateNodeMes
 {
 	check(ArrayBoneName.Num() == ArrayTransform.Num());
 
-	TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = MakeShared<UE::Mutable::Private::FMesh>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> MutableMesh = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FMesh>();
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> PoseNodeMesh = new UE::Mutable::Private::NodeMeshConstant;
 	PoseNodeMesh->Value = MutableMesh;
 
-	TSharedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = MakeShared<UE::Mutable::Private::FSkeleton>();
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FSkeleton> MutableSkeleton = 
+			UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FSkeleton>();
+
 	MutableMesh->SetSkeleton(MutableSkeleton);
 	MutableMesh->SetBonePoseCount(ArrayBoneName.Num());
 	MutableSkeleton->SetBoneCount(ArrayBoneName.Num());
@@ -1724,7 +1727,7 @@ UE::Mutable::Private::FImageDesc GenerateImageDescriptor(UTexture* Texture)
 }
 
 
-TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture, FMutableGraphGenerationContext& GenerationContext, bool bIsReference)
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateImageConstant);
 
@@ -1791,12 +1794,12 @@ TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture
 	}
 	
 	// Compile-time references that are left should be resolved immediately (should only happen in editor).
-	TSharedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<UTexture>(Id), ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<UTexture>(Id), ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
 	return Result;
 }
 
 
-TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
+UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 	const FMutableSourceMeshData& Source,
 	FMutableGraphGenerationContext& GenerationContext)
 {
@@ -1822,7 +1825,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 
 	Id = Entry->ID;
 
-	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id));
+	UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id));
 	return Result;
 }
 

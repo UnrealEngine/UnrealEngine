@@ -20,7 +20,7 @@ namespace UE::Mutable::Private
 	struct FSourceLayoutBlock
 	{
 		/** Optional mask image that selects the vertices to include in the block. */
-		TSharedPtr<FImage> Mask;
+		TManagedPtr<FImage> Mask;
 
 		FIntVector2 Min = { 0, 0 };
 		FIntVector2 Size = { 0, 0 };
@@ -75,13 +75,13 @@ namespace UE::Mutable::Private
 		// Own interface
 
 		/** */
-		TSharedPtr<FLayout> BuildRuntimeLayout(uint32 BlockIDPrefix) const;
+		TManagedPtr<FLayout> BuildRuntimeLayout(uint32 BlockIDPrefix) const;
 
 		/** Generate the blocks of a layout using the UV of the meshes. 
 		* A list of existing blocks may be provided to specify starting blocks that shouldn't be modified unless it is mandatory because they contain partial face islands. 
 		*/
-		UE_API void GenerateLayoutBlocks(const TSharedPtr<FMesh>&, int32 LayoutIndex );
-		UE_API void GenerateLayoutBlocksFromUVIslands(const TSharedPtr<FMesh>&, int32 LayoutIndex);
+		UE_API void GenerateLayoutBlocks(const TManagedPtr<FMesh>&, int32 LayoutIndex );
+		UE_API void GenerateLayoutBlocksFromUVIslands(const TManagedPtr<FMesh>&, int32 LayoutIndex);
 
 	protected:
 

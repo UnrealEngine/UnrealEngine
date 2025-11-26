@@ -112,7 +112,7 @@ namespace UE::Mutable::Private
 	void CodeGenerator::GenerateMaterial_Constant(const FMaterialGenerationOptions& Options, FMaterialGenerationResult& Result, const NodeMaterialConstant* Node)
 	{
 		// Constant Material Resource
-		TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
 		MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(Node->MaterialId);
 		MaterialResource->ColorParameters = Node->ColorValues;
 		MaterialResource->ScalarParameters = Node->ScalarValues;
@@ -267,7 +267,7 @@ namespace UE::Mutable::Private
 				{
 					// TODO(Max): UE-314401
 					// Constant Material Resource
-					TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
+					TManagedPtr<FMaterial> MaterialResource = MakeManaged<FMaterial>();
 					MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(MaterialId);
 
 					// Constant Material Operation
@@ -434,7 +434,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
 		ConstantMaterial->Type = EOpType::MI_CONSTANT;
 
-		TSharedPtr<FMaterial> GenerateMaterial = MakeShared<FMaterial>();
+		TManagedPtr<FMaterial> GenerateMaterial = MakeManaged<FMaterial>();
 		GenerateMaterial->PassthroughObject = {};
 
 		// Store the constant material
@@ -606,7 +606,7 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					TSharedPtr<const FLayout> pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout;
+					TManagedPtr<const FLayout> pLayout = MeshResults.GeneratedLayouts[LayoutIndex].Layout;
 					check(pLayout);
 
 					// Image

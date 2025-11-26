@@ -9,17 +9,17 @@ namespace UE::Mutable
 {
 	FValue CopyOrMove(FValueConst&& ValueConst)
 	{
-		if (ValueConst.Ptr.IsUnique())
+		if (ValueConst.Ptr.IsUniqueReference())
 		{
 			FValue Value;
-			Value.Ptr = ConstCastSharedPtr<FInstancedStruct>(ValueConst.Ptr); 
+			Value.Ptr = Private::ConstCastManagedPtr<FInstancedStruct>(ValueConst.Ptr); 
 
 			return MoveTemp(Value);
 		}
 		else
 		{
 			FValue Value;
-			Value.Ptr = MakeShared<FInstancedStruct>(*ValueConst.Ptr); 
+			Value.Ptr = Private::MakeManaged<FInstancedStruct>(*ValueConst.Ptr); 
 
 			return MoveTemp(Value);
 		}

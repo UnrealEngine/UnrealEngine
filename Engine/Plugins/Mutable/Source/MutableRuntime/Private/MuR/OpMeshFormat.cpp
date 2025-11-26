@@ -698,7 +698,7 @@ namespace UE::Mutable::Private
 		Result->SetPhysicsBody(Source->GetPhysicsBody());
 
 		Result->Layouts.Empty();
-		for (const TSharedPtr<const FLayout>& Layout : Source->Layouts)
+		for (const TManagedPtr<const FLayout>& Layout : Source->Layouts)
 		{
 			Result->Layouts.Add(Layout->Clone());
 		}

@@ -6,12 +6,12 @@ namespace UE::Mutable::Private
 {
 	bool DeduplicateFMaterial(TMap<TPassthroughObjectPtr<UMaterialInterface>, Ptr<ASTOpConstantResource>>& Ops, const Ptr<ASTOpConstantResource>& OpResource)
 	{
-		TSharedPtr<const FMaterial> CurrentValue = StaticCastSharedPtr<const FMaterial>(OpResource->GetValue());
+		TManagedPtr<const FMaterial> CurrentValue = StaticCastManagedPtr<const FMaterial>(OpResource->GetValue());
 		
 		if (Ptr<ASTOpConstantResource>* CachedOpResource = Ops.Find(CurrentValue->PassthroughObject))
 		{
-			TSharedPtr<const FMaterial> CachedOpResourceValue = StaticCastSharedPtr<const FMaterial>(CachedOpResource->get()->GetValue());
-			TSharedPtr<FMaterial> ClonedCachedOpResourceValue = CachedOpResourceValue->Clone();
+			TManagedPtr<const FMaterial> CachedOpResourceValue = StaticCastManagedPtr<const FMaterial>(CachedOpResource->get()->GetValue());
+			TManagedPtr<FMaterial> ClonedCachedOpResourceValue = CachedOpResourceValue->Clone();
 			
 			// Append onto the already processed ASTOp the parameters found in the ASTOp being processed
 			ClonedCachedOpResourceValue->ImageParameters.Append(CurrentValue->ImageParameters);

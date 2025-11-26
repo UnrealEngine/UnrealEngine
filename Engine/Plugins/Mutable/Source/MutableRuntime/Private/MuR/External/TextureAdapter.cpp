@@ -4,18 +4,17 @@
 
 #include "MuR/Image.h"
 
-
 namespace UE::Mutable
 {
 	FTextureAdapter::FTextureAdapter()
 	{
-		Image = MakeShared<Private::FImage>();		
+		Image = Private::MakeManaged<Private::FImage>();		
 	}
 
 
 	FTextureAdapter::FTextureAdapter(const FTextureAdapter& Other)
 	{
-		Image = MakeShared<Private::FImage>();
+		Image = Private::MakeManaged<Private::FImage>();
 		Image->Copy(Other.Image.Get());
 	}
 

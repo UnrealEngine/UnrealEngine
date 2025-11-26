@@ -150,7 +150,7 @@ namespace UE::Mutable::Private
 		// This should always be valid, but if the state is Unloaded it won't be usable.
 		//
 		// Avoid storing references to this Data in Memory while the state is Unloaded.
-		TSharedPtr<const FExtensionData> Data;
+		TManagedPtr<const FExtensionData> Data;
 
 		enum class ELoadState : uint8
 		{
@@ -297,13 +297,13 @@ namespace UE::Mutable::Private
 		/** Constant image mip data is split in 2 sets: ConstantImageLODsPermanent constains data that is always loaded. 
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
-		TArray<TSharedPtr<const FImage>> ConstantImageLODsPermanent;
+		TArray<TManagedPtr<const FImage>> ConstantImageLODsPermanent;
 
 		/** Constant image mip data is split in 2 sets: ConstantImageLODsStreamed constains data that is streamed in and out. 
 		* Index with FConstantResourceIndex::Index, when Streamable is 1.
 		* This part is empty for an unused Model, and shouldn't be serialised.
 		*/
-		TMap<uint32, TSharedPtr<const FImage>> ConstantImageLODsStreamed;
+		TMap<uint32, TManagedPtr<const FImage>> ConstantImageLODsStreamed;
 
 		/** Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs. */
 		TArray<FConstantResourceIndex> ConstantImageLODIndices;
@@ -320,13 +320,13 @@ namespace UE::Mutable::Private
 		/** Constant mesh data is split in 2 sets: ConstantMeshesPermanent constains data that is always loaded.
 		* Index with FConstantResourceIndex::Index, when Streamable is 0.
 		*/
-		TArray<TSharedPtr<const FMesh>> ConstantMeshesPermanent;
+		TArray<TManagedPtr<const FMesh>> ConstantMeshesPermanent;
 
 		/** Constant mesh data is split in 2 sets: ConstantMeshesStreamed constains data that is streamed in and out.
 		* Index with FConstantResourceIndex::Index, when Streamable is 1.
 		* This part is empty for an unused Model, and shouldn't be serialised.
 		*/
-		TMap<uint32, TSharedPtr<const FMesh>> ConstantMeshesStreamed;
+		TMap<uint32, TManagedPtr<const FMesh>> ConstantMeshesStreamed;
 
 		/** Constant FExtensionData */
 		TArray<FExtensionDataConstant> ConstantExtensionData;
@@ -341,7 +341,7 @@ namespace UE::Mutable::Private
 		TArray<TArray<uint64>> ConstantUInt64Lists;
 
         /** Constant layout data */
-		TArray<TSharedPtr<const FLayout>> ConstantLayouts;
+		TArray<TManagedPtr<const FLayout>> ConstantLayouts;
 
         /** Constant projectors */
 		TArray<FProjector> ConstantProjectors;
@@ -356,10 +356,10 @@ namespace UE::Mutable::Private
 		TArray<FRichCurve> ConstantCurves;
 
         /** Constant skeletons */
-		TArray<TSharedPtr<const FSkeleton>> ConstantSkeletons;
+		TArray<TManagedPtr<const FSkeleton>> ConstantSkeletons;
 
 		/** Constant Physics Bodies */
-		TArray<TSharedPtr<const FPhysicsBody>> ConstantPhysicsBodies;
+		TArray<TManagedPtr<const FPhysicsBody>> ConstantPhysicsBodies;
 
         /** FParameters of the model. */
         /** The value stored here is the default value. */
@@ -380,7 +380,7 @@ namespace UE::Mutable::Private
 
 
 		/** Constant Material Data */
-		TArray<TSharedPtr<const FMaterial>> ConstantMaterials;
+		TArray<TManagedPtr<const FMaterial>> ConstantMaterials;
 
     	TSharedPtr<const IExternalOperationProvider> ExternalOperationProvider;
     	
@@ -494,7 +494,7 @@ namespace UE::Mutable::Private
 			{
 			case uint32(ERomDataType::Image):
 			{
-				TSharedPtr<const FImage> Data;
+				TManagedPtr<const FImage> Data;
 				ConstantImageLODsStreamed.RemoveAndCopyValue(RomIndex, Data);
 				if (OutDataSize && Data)
 				{
@@ -504,7 +504,7 @@ namespace UE::Mutable::Private
 			}
 			case uint32(ERomDataType::Mesh):
 			{
-				TSharedPtr<const FMesh> Data;
+				TManagedPtr<const FMesh> Data;
 				ConstantMeshesStreamed.RemoveAndCopyValue(RomIndex, Data);
 				if (OutDataSize && Data)
 				{
@@ -519,7 +519,39 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		FORCEINLINE void SetMeshRomValue(uint32 RomIndex, const TSharedPtr<FMesh>& Value)
+		FORCEINLINE SSIZE_T GetRomBytes(int32 RomIndex)
+		{
+			SSIZE_T Result = 0;
+			switch (Roms[RomIndex].ResourceType)
+			{
+			case uint32(ERomDataType::Image):
+			{
+				TManagedPtr<const FImage>* Data = ConstantImageLODsStreamed.Find(RomIndex);
+				if (Data)
+				{
+					Result = (*Data)->GetDataSize();
+				}
+				break;
+			}
+			case uint32(ERomDataType::Mesh):
+			{
+				TManagedPtr<const FMesh>* Data = ConstantMeshesStreamed.Find(RomIndex);
+				if (Data)
+				{
+					Result = (*Data)->GetDataSize();
+				}
+				break;
+			}
+			//TODO(Max): Make materials loadable and unloadable from a rom
+			default:
+				check(false);
+				break;
+			}
+
+			return Result;
+		}
+
+		FORCEINLINE void SetMeshRomValue(uint32 RomIndex, const TManagedPtr<FMesh>& Value)
 		{
 			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Mesh));
 			check(!ConstantMeshesStreamed.Contains(RomIndex));
@@ -528,7 +560,7 @@ namespace UE::Mutable::Private
 			ConstantMeshesStreamed.Add(RomIndex, Value);
 		}
 
-		FORCEINLINE void SetImageRomValue(uint32 RomIndex, const TSharedPtr<FImage>& Value)
+		FORCEINLINE void SetImageRomValue(uint32 RomIndex, const TManagedPtr<FImage>& Value)
 		{
 			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Image));
 			check(!ConstantImageLODsStreamed.Contains(RomIndex));
@@ -537,7 +569,7 @@ namespace UE::Mutable::Private
 			ConstantImageLODsStreamed.Add(RomIndex, Value);
 		}
 
-		OP::ADDRESS AddConstant(TSharedPtr<const FExtensionData> Data)
+		OP::ADDRESS AddConstant(TManagedPtr<const FExtensionData> Data)
 		{
 			// Ensure unique
 			for (int32 Index = 0; Index < ConstantExtensionData.Num(); Index++)
@@ -555,7 +587,7 @@ namespace UE::Mutable::Private
 			return ConstantExtensionData.Num() - 1;
 		}
 
-		OP::ADDRESS AddConstant( TSharedPtr<const FLayout> pLayout )
+		OP::ADDRESS AddConstant( TManagedPtr<const FLayout> pLayout )
         {
             // Ensure unique
             for (int32 i=0; i<ConstantLayouts.Num(); ++i)
@@ -571,7 +603,7 @@ namespace UE::Mutable::Private
             return index;
         }
 
-        OP::ADDRESS AddConstant( TSharedPtr<const FSkeleton> Skeleton )
+        OP::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton )
         {
             // Ensure unique
             for ( int32 i=0; i<ConstantSkeletons.Num(); ++i)
@@ -590,22 +622,19 @@ namespace UE::Mutable::Private
             return index;
         }
 
-        OP::ADDRESS AddConstant(TSharedPtr<const FPhysicsBody> pPhysicsBody )
+        OP::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody)
         {
             // Ensure unique
-            for (int32 i=0; i<ConstantPhysicsBodies.Num(); ++i)
+            for (int32 i = 0; i < ConstantPhysicsBodies.Num(); ++i)
             {
-                if ( ConstantPhysicsBodies[i]==pPhysicsBody
-                     ||
-                     *ConstantPhysicsBodies[i]==*pPhysicsBody
-                     )
+                if (ConstantPhysicsBodies[i] == PhysicsBody || *ConstantPhysicsBodies[i] == *PhysicsBody )
                 {
                     return (OP::ADDRESS)i;
                 }
             }
 
-            OP::ADDRESS index = OP::ADDRESS( ConstantPhysicsBodies.Num() );
-            ConstantPhysicsBodies.Add( pPhysicsBody );
+            OP::ADDRESS index = OP::ADDRESS(ConstantPhysicsBodies.Num());
+            ConstantPhysicsBodies.Add(PhysicsBody);
             return index;
         }
 
@@ -693,11 +722,11 @@ namespace UE::Mutable::Private
             return index;
         }
 
-		OP::ADDRESS AddConstant(const TSharedPtr<const FMaterial>& Material)
+		OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material)
 		{
 			for (int32 Index=0; Index<ConstantMaterials.Num(); ++Index)
 			{
-				if (ConstantMaterials[Index]== Material || *ConstantMaterials[Index] == *Material)
+				if (ConstantMaterials[Index] == Material || *ConstantMaterials[Index] == *Material)
 				{
 					return static_cast<OP::ADDRESS>(Index);
 				}
@@ -708,9 +737,9 @@ namespace UE::Mutable::Private
 			return Index;
 		}
 
-		inline TSharedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const
+		inline TManagedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const
 		{
-			TSharedPtr<const FImage> Mip;
+			TManagedPtr<const FImage> Mip;
 			if (!Index.Streamable)
 			{
 				if (ConstantImageLODsPermanent.IsValidIndex(Index.Index))
@@ -720,7 +749,7 @@ namespace UE::Mutable::Private
 			}
 			else
 			{
-				const TSharedPtr<const FImage>* Found = ConstantImageLODsStreamed.Find(Index.Index);
+				const TManagedPtr<const FImage>* Found = ConstantImageLODsStreamed.Find(Index.Index);
 				if (Found)
 				{
 					Mip = *Found;
@@ -732,7 +761,7 @@ namespace UE::Mutable::Private
 
         /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary. */
 		template <typename CreateImageFunc>
-        void GetConstant(uint32 ConstantIndex, TSharedPtr<const FImage>& Result, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
+        void GetConstant(uint32 ConstantIndex, TManagedPtr<const FImage>& Result, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
         {
 			const int32 NumLODs = ConstantImages[ConstantIndex].LODCount;
 
@@ -745,7 +774,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ComposeConstantImage);
 
-				TSharedPtr<FImage> ResultImage = nullptr;
+				TManagedPtr<FImage> ResultImage = nullptr;
 
 				int32 LOD = ReallySkippedLODs;
 
@@ -753,7 +782,7 @@ namespace UE::Mutable::Private
 				for (; LOD <= FirstTailLOD; ++LOD)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(Search_FisrtValid);
-					 TSharedPtr<const FImage> FirstValidLODImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
+					TManagedPtr<const FImage> FirstValidLODImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
 					
 					if (FirstValidLODImage)
 					{
@@ -788,7 +817,7 @@ namespace UE::Mutable::Private
 				for (; LOD < FirstTailLOD; ++LOD, ++DestLOD)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(NonTailLODs);
-					TSharedPtr<const FImage> Image = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
+					TManagedPtr<const FImage> Image = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + LOD]);
 
 					if (bFormatNeedsDataResize)
 					{
@@ -807,7 +836,7 @@ namespace UE::Mutable::Private
 				if (LOD < NumLODs)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(TailLODs);
-					TSharedPtr<const FImage> TailLODsImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + FirstTailLOD]);
+					TManagedPtr<const FImage> TailLODsImage = GetImageLOD(ConstantImageLODIndices[FirstLODIndexIndex + FirstTailLOD]);
 
 					if (!ensureAlwaysMsgf(TailLODsImage, TEXT("Missing tail image rom, setting image to black.")))
 					{
@@ -880,7 +909,7 @@ namespace UE::Mutable::Private
         void GetConstant(
 				uint32 MeshConstantIndex, 
 				int32 SkeletonConstantIndex, 
-				TSharedPtr<const FMesh>& OutMesh, 
+				TManagedPtr<const FMesh>& OutMesh, 
 				EMeshContentFlags FilterContentFlags, 
 				CreateMeshFunc&& CreateMesh) const
         {
@@ -888,8 +917,8 @@ namespace UE::Mutable::Private
 
 			FMeshContentRange MeshContentRange = ConstantMeshes[MeshConstantIndex];
 
-			TSharedPtr<const FMesh> EmptyMesh = nullptr;
-			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TSharedPtr<const FMesh>
+			TManagedPtr<const FMesh> EmptyMesh = nullptr;
+			auto GetMeshAtResourceIndex = [&](FConstantResourceIndex ResourceIndex) -> TManagedPtr<const FMesh>
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_GetMesh)
 
@@ -902,14 +931,14 @@ namespace UE::Mutable::Private
 
 					if (!EmptyMesh)
 					{
-						EmptyMesh = MakeShared<FMesh>();
+						EmptyMesh = MakeManaged<FMesh>();
 					}
 					
 					return EmptyMesh;
 				}
 				else
 				{
-					const TSharedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(ResourceIndex.Index);
+					const TManagedPtr<const FMesh>* Found = ConstantMeshesStreamed.Find(ResourceIndex.Index);
 					if (Found)
 					{
 						return *Found;
@@ -917,17 +946,17 @@ namespace UE::Mutable::Private
 
 					if (!EmptyMesh)
 					{
-						EmptyMesh = MakeShared<FMesh>();
+						EmptyMesh = MakeManaged<FMesh>();
 					}
 
 					return EmptyMesh;
 				}
 			};
 
-			TSharedPtr<const FMesh> GeometryMesh = nullptr;
-			TSharedPtr<const FMesh> PoseMesh     = nullptr;
-			TSharedPtr<const FMesh> PhysicsMesh  = nullptr;
-			TSharedPtr<const FMesh> MetaDataMesh = nullptr;
+			TManagedPtr<const FMesh> GeometryMesh = nullptr;
+			TManagedPtr<const FMesh> PoseMesh     = nullptr;
+			TManagedPtr<const FMesh> PhysicsMesh  = nullptr;
+			TManagedPtr<const FMesh> MetaDataMesh = nullptr;
 
 			int32 MeshRomCurrentIndex = MeshContentRange.GetFirstIndex();
 			if (EnumHasAnyFlags(FilterContentFlags, EMeshContentFlags::GeometryData) &&
@@ -970,7 +999,7 @@ namespace UE::Mutable::Private
 			MeshBudgetReserve += PhysicsMesh  ? PhysicsMesh->GetDataSize()  : 0;
 			MeshBudgetReserve += MetaDataMesh ? MetaDataMesh->GetDataSize() : 0;
 
-			TSharedPtr<FMesh> Result = nullptr;
+			TManagedPtr<FMesh> Result = nullptr;
 			if (GeometryMesh)
 			{
 				MUTABLE_CPUPROFILER_SCOPE(GetConstant_Mesh_Geoemtry)
@@ -1074,7 +1103,7 @@ namespace UE::Mutable::Private
 			OutMesh = Result;
 		}
 
-		void GetExtensionDataConstant(int32 ConstantIndex, TSharedPtr<const FExtensionData>& Result) const
+		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const
 		{
 			const FExtensionDataConstant& Constant = ConstantExtensionData[ConstantIndex];
 

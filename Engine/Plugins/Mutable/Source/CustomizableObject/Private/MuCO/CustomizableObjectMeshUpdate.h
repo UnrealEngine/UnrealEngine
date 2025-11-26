@@ -41,7 +41,7 @@ struct FMutableUpdateMeshContext
 	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
 
 	// Meshes generated per LOD
-	TArray<TSharedPtr<const UE::Mutable::Private::FMesh>> Meshes;
+	TArray<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> Meshes;
 
 	/** Serialized data per block. */
 	TMap<uint32, FMorphTargetMeshData> MorphTargetMeshData;

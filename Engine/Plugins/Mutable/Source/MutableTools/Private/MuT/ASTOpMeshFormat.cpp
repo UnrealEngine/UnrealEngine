@@ -127,9 +127,6 @@ FSourceDataDescriptor ASTOpMeshFormat::GetSourceDataDescriptor(FGetSourceDataDes
 }
 
 
-//---------------------------------------------------------------------------------------------
-//---------------------------------------------------------------------------------------------
-//---------------------------------------------------------------------------------------------
 UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Apply(const ASTOpMeshFormat* root)
 {
 	Root = root;
@@ -151,16 +148,16 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Apply(const ASTOpMeshFormat
 
 namespace
 {
-	TSharedPtr<const FMesh> FindBaseMeshConstant(UE::Mutable::Private::Ptr<ASTOp> at)
+	TManagedPtr<const FMesh> FindBaseMeshConstant(UE::Mutable::Private::Ptr<ASTOp> at)
 	{
-		TSharedPtr<const FMesh> res;
+		TManagedPtr<const FMesh> Result;
 
 		switch (at->GetOpType())
 		{
 		case EOpType::ME_CONSTANT:
 		{
 			const ASTOpConstantResource* typed = static_cast<const ASTOpConstantResource*>(at.get());
-			res = StaticCastSharedPtr<const FMesh>(typed->GetValue());
+			Result = StaticCastManagedPtr<const FMesh>(typed->GetValue());
 			break;
 		}
 
@@ -168,14 +165,14 @@ namespace
 			check(false);
 		}
 
-		check(res);
+		check(Result);
 
-		return res;
+		return Result;
 	}
 
 
 	// Make a mesh format suitable to morph a particular other format.
-	TSharedPtr<FMesh> MakeMorphTargetFormat(TSharedPtr<const FMesh> pTargetFormat)
+	TManagedPtr<FMesh> MakeMorphTargetFormat(TManagedPtr<const FMesh> pTargetFormat)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MakeMorphTargetFormat);
 
@@ -215,7 +212,7 @@ namespace
 		}
 
 
-		TSharedPtr<FMesh> pTargetMorphFormat = MakeShared<FMesh>();
+		TManagedPtr<FMesh> pTargetMorphFormat = MakeManaged<FMesh>();
 		pTargetMorphFormat->GetVertexBuffers().SetBufferCount(1);
 
 		pTargetMorphFormat->GetVertexBuffers().SetBuffer(0, offset,
@@ -229,7 +226,7 @@ namespace
 		return pTargetMorphFormat;
 	}
 
-    TSharedPtr<const FMesh> EnsureFormatHasSkinningBuffers(TSharedPtr<const FMesh>& FormatMesh)
+    TManagedPtr<const FMesh> EnsureFormatHasSkinningBuffers(TManagedPtr<const FMesh>& FormatMesh)
     {
         const FMeshBufferSet& FormatMeshVertexBuffers = FormatMesh->GetVertexBuffers();
     
@@ -246,7 +243,7 @@ namespace
             return FormatMesh;
         }
 
-		TSharedPtr<FMesh> NewMesh = FormatMesh->Clone();
+		TManagedPtr<FMesh> NewMesh = FormatMesh->Clone();
         FMeshBufferSet& MeshBuffers = NewMesh->GetVertexBuffers();
         
         FMeshBuffer& Buffer = MeshBuffers.Buffers.AddDefaulted_GetRef();
@@ -353,8 +350,8 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 		NewOp->Base = Visit(NewOp->Base.child(), currentFormatOp);
 
 		// Reformat the morph targets to match the new format.
-		TSharedPtr<const FMesh> pTargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
-		TSharedPtr<const FMesh> pTargetMorphFormat = MakeMorphTargetFormat(pTargetFormat);
+		TManagedPtr<const FMesh> pTargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
+		TManagedPtr<const FMesh> pTargetMorphFormat = MakeMorphTargetFormat(pTargetFormat);
 
 		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
 		NewFormatConstant->Type = EOpType::ME_CONSTANT;
@@ -385,7 +382,7 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 
 	case EOpType::ME_APPLYPOSE:
 	{
-		TSharedPtr<const FMesh> TargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
+		TManagedPtr<const FMesh> TargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
         TargetFormat = EnsureFormatHasSkinningBuffers(TargetFormat);
 
 		Ptr<ASTOpMeshApplyPose> NewOp = UE::Mutable::Private::Clone<ASTOpMeshApplyPose>(at);

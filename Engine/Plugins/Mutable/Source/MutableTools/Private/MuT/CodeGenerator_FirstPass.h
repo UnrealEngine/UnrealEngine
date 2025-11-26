@@ -29,6 +29,8 @@
 #include "MuT/ErrorLog.h"
 #include "Async/Mutex.h"
 
+#include "MuR/ManagedPointer.h"
+
 namespace UE::Mutable::Private
 {
 	class FLayout;
@@ -37,7 +39,7 @@ namespace UE::Mutable::Private
 	/** */
 	struct FGeneratedLayout
 	{
-		TSharedPtr<const FLayout> Layout;
+		TManagedPtr<const FLayout> Layout;
 		Ptr<const NodeLayout> Source;
 
 		FORCEINLINE bool operator==(const FGeneratedLayout& Other) const

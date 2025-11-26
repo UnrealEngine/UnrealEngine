@@ -17,12 +17,12 @@ void FExtensionData::Serialise(const FExtensionData* Data, FOutputArchive& Archi
 
 
 //---------------------------------------------------------------------------------------------
-TSharedPtr<FExtensionData> FExtensionData::StaticUnserialise(FInputArchive& Archive)
+TManagedPtr<FExtensionData> FExtensionData::StaticUnserialise(FInputArchive& Archive)
 {
 	MUTABLE_CPUPROFILER_SCOPE(ExtensionDataUnserialise);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-	TSharedPtr<FExtensionData> Result = MakeShared<FExtensionData>();
+	TManagedPtr<FExtensionData> Result = MakeManaged<FExtensionData>();
 	Archive >> *Result;
 
 	return Result;

@@ -29,12 +29,12 @@ void FMesh::Serialise(const FMesh* MeshPtr, FOutputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
+TManagedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 {
     MUTABLE_CPUPROFILER_SCOPE(MeshUnserialise)
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-    TSharedPtr<FMesh> Result = MakeShared<FMesh>();
+    TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
     Arch >> *Result;
 
     //Result->m_pD->CheckIntegrity();
@@ -43,9 +43,9 @@ TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr)
+TManagedRef<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr)
 {
-	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
+	TManagedRef<FMesh> Result = MakeManaged<FMesh>();
 	Result->PassthroughObject = PasstroughObjectPtr;
 	
 	return Result;
@@ -70,19 +70,19 @@ const FString& FMesh::GetReferencedMorph() const
 }
 
 
-TSharedPtr<FMesh> FMesh::Clone() const
+TManagedPtr<FMesh> FMesh::Clone() const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	return Clone(EMeshCopyFlags::AllFlags);
 }
 
 
-TSharedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
+TManagedPtr<FMesh> FMesh::Clone(EMeshCopyFlags InFlags) const
 {
     //MUTABLE_CPUPROFILER_SCOPE(MeshClone);
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
+	TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
 
 	Result->CopyFrom(*this, InFlags);
 
@@ -332,37 +332,37 @@ void FMesh::MakeIdsExplicit()
 }
 
 
-TSharedPtr<const FSkeleton> FMesh::GetSkeleton() const
+TManagedPtr<const FSkeleton> FMesh::GetSkeleton() const
 {
     return Skeleton;
 }
 
 
-void FMesh::SetSkeleton(TSharedPtr<const FSkeleton> InSkeleton)
+void FMesh::SetSkeleton(const TManagedPtr<const FSkeleton>& InSkeleton)
 {
     Skeleton = InSkeleton;
 }
 
 
-TSharedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
+TManagedPtr<const FPhysicsBody> FMesh::GetPhysicsBody() const
 {
     return PhysicsBody;
 }
 
 
-void FMesh::SetPhysicsBody(TSharedPtr<const FPhysicsBody> InPhysicsBody)
+void FMesh::SetPhysicsBody(const TManagedPtr<const FPhysicsBody>& InPhysicsBody)
 {
     PhysicsBody = InPhysicsBody;
 }
 
 
-int32 FMesh::AddAdditionalPhysicsBody(TSharedPtr<const FPhysicsBody> Body)
+int32 FMesh::AddAdditionalPhysicsBody(const TManagedPtr<const FPhysicsBody>& Body)
 {
 	return AdditionalPhysicsBodies.Add(Body);
 }
 
 
-TSharedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
+TManagedPtr<const FPhysicsBody> FMesh::GetAdditionalPhysicsBody(int32 Index) const
 {
 	check(AdditionalPhysicsBodies.IsValidIndex(Index));
 
@@ -464,7 +464,7 @@ uint32 FMesh::GetSurfaceId(int32 SurfaceIndex) const
 }
 
 
-void FMesh::AddLayout(TSharedPtr<const FLayout> InLayout)
+void FMesh::AddLayout(TManagedPtr<const FLayout> InLayout)
 {
 	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
     Layouts.Add(InLayout);
@@ -477,7 +477,7 @@ int32 FMesh::GetLayoutCount() const
 }
 
 
-TSharedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
+TManagedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 
@@ -485,7 +485,7 @@ TSharedPtr<const FLayout> FMesh::GetLayout(int32 LayoutIndex) const
 }
 
 
-void FMesh::SetLayout(int32 LayoutIndex, TSharedPtr<const FLayout> InLayout)
+void FMesh::SetLayout(int32 LayoutIndex, TManagedPtr<const FLayout> InLayout)
 {
     check(Layouts.IsValidIndex(LayoutIndex));
 

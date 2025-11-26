@@ -47,14 +47,14 @@ class SMutableMeshViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMutableMeshViewer) {}
-		SLATE_ARGUMENT_DEFAULT(TSharedPtr<const UE::Mutable::Private::FMesh>, Mesh){nullptr};
+		SLATE_ARGUMENT_DEFAULT(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>, Mesh){nullptr};
 	SLATE_END_ARGS()
 
 	/** Builds the widget */
 	void Construct(const FArguments& InArgs);
 
 	/** Set the Mutable Mesh to be used for this widget */
-	void SetMesh(const TSharedPtr<const UE::Mutable::Private::FMesh>& InMesh);
+	void SetMesh(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& InMesh);
 
 	
 	/** Generate a new SListView for all the ChannelElements provided.
@@ -74,7 +74,7 @@ private:
 	TSharedRef<ITableRow> GenerateTagRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Data backend for the widget. It represents the mesh that is being "displayed" */
-	TSharedPtr<const UE::Mutable::Private::FMesh> MutableMesh = nullptr;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = nullptr;
 
 	/** Splitter used to separate the two sides of the slate (tables and viewport) */
 	TSharedPtr<SSplitter> SpaceSplitter;

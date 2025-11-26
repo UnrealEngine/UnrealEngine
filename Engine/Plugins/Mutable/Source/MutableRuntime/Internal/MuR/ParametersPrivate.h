@@ -263,7 +263,7 @@ namespace Private
 	using FParamStringType = Private::TIndirectObject<FString>;
 	using FParamMatrixType = Private::TIndirectObject<FMatrix44f>;
 	using FParamMaterialType = TStrongObjectPtr<UMaterialInterface>;
-	using FParamInstancedStructType = TSharedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
+	using FParamInstancedStructType = TManagedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
 	
 	using FParameterValue = TVariant<
 		FParamBoolType,

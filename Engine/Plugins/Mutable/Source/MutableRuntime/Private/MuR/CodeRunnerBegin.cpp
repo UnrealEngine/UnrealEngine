@@ -159,7 +159,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void CodeRunnerBegin::StoreInstance(const FCacheAddressInline& To, const TSharedPtr<const FInstance>& Value)
+	void CodeRunnerBegin::StoreInstance(const FCacheAddressInline& To, const TManagedPtr<const FInstance>& Value)
 	{
 		if (!To.At)
 		{
@@ -169,14 +169,14 @@ namespace UE::Mutable::Private
 		Executed.Add(To);
 
 		FStackValue StackValue;
-		StackValue.Set<TSharedPtr<const FInstance>>(Value);
+		StackValue.Set<TManagedPtr<const FInstance>>(Value);
 		Stack.Push(StackValue);
 
 		ResultsInstance.Add(To, Value);
 	}
 
 
-	void CodeRunnerBegin::StoreString(const FCacheAddressInline& To, const TSharedPtr<const String>& Value)
+	void CodeRunnerBegin::StoreString(const FCacheAddressInline& To, const TManagedPtr<const String>& Value)
 	{
 		if (!To.At)
 		{
@@ -186,14 +186,14 @@ namespace UE::Mutable::Private
 		Executed.Add(To);
 
 		FStackValue StackValue;
-		StackValue.Set<TSharedPtr<const String>>(Value);
+		StackValue.Set<TManagedPtr<const String>>(Value);
 		Stack.Push(StackValue);
 
 		ResultsString.Add(To, Value);
 	}
 
 
-	void CodeRunnerBegin::StoreExtensionData(const FCacheAddressInline& To, const TSharedPtr<const FExtensionData>& Value)
+	void CodeRunnerBegin::StoreExtensionData(const FCacheAddressInline& To, const TManagedPtr<const FExtensionData>& Value)
 	{
 		if (!To.At)
 		{
@@ -203,7 +203,7 @@ namespace UE::Mutable::Private
 		Executed.Add(To);
 
 		FStackValue StackValue;
-		StackValue.Set<TSharedPtr<const FExtensionData>>(Value);
+		StackValue.Set<TManagedPtr<const FExtensionData>>(Value);
 		Stack.Push(StackValue);
 
 		ResultsExtensionData.Add(To, Value);
@@ -254,40 +254,40 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<const FInstance> CodeRunnerBegin::LoadInstance(const FCacheAddressInline& To)
+	TManagedPtr<const FInstance> CodeRunnerBegin::LoadInstance(const FCacheAddressInline& To)
 	{
 		if (!To.At)
 		{
 			return nullptr;	
 		}
 			
-		return Stack.Pop().Get<TSharedPtr<const FInstance>>();
+		return Stack.Pop().Get<TManagedPtr<const FInstance>>();
 	}
 
 
-	TSharedPtr<const String> CodeRunnerBegin::LoadString(const FCacheAddressInline& To)
+	TManagedPtr<const String> CodeRunnerBegin::LoadString(const FCacheAddressInline& To)
 	{
 		if (!To.At)
 		{
 			return nullptr;	
 		}
 		
-		return Stack.Pop().Get<TSharedPtr<const String>>();
+		return Stack.Pop().Get<TManagedPtr<const String>>();
 	}
 
 
-	TSharedPtr<const FExtensionData> CodeRunnerBegin::LoadExtensionData(const FCacheAddressInline& To)
+	TManagedPtr<const FExtensionData> CodeRunnerBegin::LoadExtensionData(const FCacheAddressInline& To)
 	{
 		if (!To.At)
 		{
 			return nullptr;	
 		}
 		
-		return Stack.Pop().Get<TSharedPtr<const FExtensionData>>();
+		return Stack.Pop().Get<TManagedPtr<const FExtensionData>>();
 	}
 
 
-	TSharedPtr<const FInstance> CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
+	TManagedPtr<const FInstance> CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunnerBegin::RunCode);
 		
@@ -324,7 +324,7 @@ namespace UE::Mutable::Private
 				case EDataType::Instance:
 					{
 						FStackValue Value;
-						Value.Set<TSharedPtr<const FInstance>>(ResultsInstance[Item]);
+						Value.Set<TManagedPtr<const FInstance>>(ResultsInstance[Item]);
 					
 						Stack.Push(Value);
 						break;
@@ -333,7 +333,7 @@ namespace UE::Mutable::Private
 				case EDataType::String:
 					{
 						FStackValue Value;
-						Value.Set<TSharedPtr<const String>>(ResultsString[Item]);
+						Value.Set<TManagedPtr<const String>>(ResultsString[Item]);
 					
 						Stack.Push(Value);
 						break;
@@ -342,7 +342,7 @@ namespace UE::Mutable::Private
 				case EDataType::ExtensionData:
 					{
 						FStackValue Value;
-						Value.Set<TSharedPtr<const FExtensionData>>(ResultsExtensionData[Item]);
+						Value.Set<TManagedPtr<const FExtensionData>>(ResultsExtensionData[Item]);
 					
 						Stack.Push(Value);
 						break;
@@ -568,7 +568,7 @@ namespace UE::Mutable::Private
 									break;
 								
 								case EDataType::ExtensionData:
-									StoreExtensionData(Item, MakeShared<FExtensionData>());
+									StoreExtensionData(Item, MakeManaged<FExtensionData>());
 									break;
 
 								case EDataType::Scalar:
@@ -718,20 +718,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.instance)
 							{
 								InInstance = LoadInstance(Args.instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 							
 							if (Args.value)
@@ -770,20 +770,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.Instance)
 							{
 								InInstance = LoadInstance(Args.Instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 
 
@@ -820,20 +820,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.Instance)
 							{
 								InInstance = LoadInstance(Args.Instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 
 							if (Args.Material)
@@ -869,20 +869,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.Instance)
 							{
 								InInstance = LoadInstance(Args.Instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 
 							if (Args.Material)
@@ -919,25 +919,25 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.instance)
 							{
 								InInstance = LoadInstance(Args.instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 
 							if (Args.value)
 							{
-								TSharedPtr<const FInstance> pComp = LoadInstance(Args.value);
+								TManagedPtr<const FInstance> pComp = LoadInstance(Args.value);
 
 								int32 NewComponentIndex = Instance->AddComponent();
 
@@ -977,20 +977,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.instance)
 							{
 								InInstance = LoadInstance(Args.instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 							
 							StoreInstance( Item, Instance );
@@ -1020,25 +1020,25 @@ namespace UE::Mutable::Private
 		            
 		            case 1:
 		            {
-		            	TSharedPtr<const FInstance> InInstance;
+		            	TManagedPtr<const FInstance> InInstance;
 		            	if (Args.instance)
 		            	{
 		            		InInstance = LoadInstance(Args.instance);
 		            	}
 
-		            	TSharedPtr<FInstance> Instance;
+		            	TManagedPtr<FInstance> Instance;
 		            	if (InInstance)
 		            	{
-		            		Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+		            		Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 		            	}
 		            	else
 		            	{
-		            		Instance = MakeShared<FInstance>();
+		            		Instance = MakeManaged<FInstance>();
 		            	}
 
 		                // Empty surfaces are ok, they still need to be created, because they may contain
 		                // additional information like internal or external IDs
-		            	TSharedPtr<const FInstance> Value;
+		            	TManagedPtr<const FInstance> Value;
 		            	if (Args.value)
 		            	{
 		            		Value = LoadInstance(Args.value);
@@ -1113,7 +1113,7 @@ namespace UE::Mutable::Private
 		            case 1:
 		            {
 		                // Assemble result
-						TSharedPtr<FInstance> Result = MakeShared<FInstance>();
+						TManagedPtr<FInstance> Result = MakeManaged<FInstance>();
 						int32 ComponentIndex = Result->AddComponent();
 
 		                for (uint8 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
@@ -1131,7 +1131,7 @@ namespace UE::Mutable::Private
 								
 								if (bIsSelectedLod)
 		                        {
-									TSharedPtr<const FInstance> LOD = LoadInstance(LODAddress);
+									TManagedPtr<const FInstance> LOD = LoadInstance(LODAddress);
 
 		                            // In a degenerated case, the returned pLOD may not have an LOD inside
  									if (!LOD->Components.IsEmpty() &&
@@ -1170,20 +1170,20 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.instance)
 							{
 								InInstance = LoadInstance(Args.instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 							
 							if (Args.value)
@@ -1220,29 +1220,29 @@ namespace UE::Mutable::Private
 
 					case 1:
 						{
-							TSharedPtr<const FInstance> InInstance;
+							TManagedPtr<const FInstance> InInstance;
 							if (Args.Instance)
 							{
 								InInstance = LoadInstance(Args.Instance);
 							}
 
-							TSharedPtr<FInstance> Instance;
+							TManagedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(InInstance));
 							}
 							else
 							{
-								Instance = MakeShared<FInstance>();
+								Instance = MakeManaged<FInstance>();
 							}
 							
-							if (TSharedPtr<const FExtensionData> ExtensionData = LoadExtensionData(Args.ExtensionData))
+							if (TManagedPtr<const FExtensionData> ExtensionData = LoadExtensionData(Args.ExtensionData))
 							{
 								const OP::ADDRESS NameAddress = Args.ExtensionDataName;
 								check(NameAddress < (uint32)Program.ConstantStrings.Num());
 								const FString& NameString = Program.ConstantStrings[NameAddress];
 
-								Instance->SetExtensionData(ExtensionData.ToSharedRef(), FName(NameString));
+								Instance->SetExtensionData(ExtensionData.ToStrongRef(), FName(NameString));
 							}
 
 							StoreInstance(Item, Instance);
@@ -1520,7 +1520,7 @@ namespace UE::Mutable::Private
 					OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
 					// Assume the ROM has been loaded previously
-					TSharedPtr<const FExtensionData> SourceConst;
+					TManagedPtr<const FExtensionData> SourceConst;
 					Program.GetExtensionDataConstant(Args.value, SourceConst);
 
 					check(SourceConst);
@@ -1537,7 +1537,7 @@ namespace UE::Mutable::Private
 
 					const FString& Result = Program.ConstantStrings[Args.value];
 
-					TSharedPtr<const String> Value = MakeShared<String>(Result);
+					TManagedPtr<const String> Value = MakeManaged<String>(Result);
 
 					StoreString(Item, Value);
 					break;
@@ -1556,7 +1556,7 @@ namespace UE::Mutable::Private
 					FString Result;
 					Params->GetStringValue(Args.variable, Result, Index.Get());
 
-					TSharedPtr<const String> Value = MakeShared<String>(Result);
+					TManagedPtr<const String> Value = MakeManaged<String>(Result);
 					
 					StoreString(Item, Value);
 					break;
@@ -2581,6 +2581,6 @@ namespace UE::Mutable::Private
 
 		check(Stack.Num() <= 1);
 
-		return Stack.Num() ? LoadInstance(Root) : MakeShared<FInstance>();
+		return Stack.Num() ? LoadInstance(Root) : MakeManaged<FInstance>();
 	}
 }

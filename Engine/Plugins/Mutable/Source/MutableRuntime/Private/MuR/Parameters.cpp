@@ -972,7 +972,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex) const
+	TManagedPtr<const FInstancedStruct> FParameters::GetInstancedStructValue(int32 Index, const FRangeIndex* RangeIndex) const
 	{
     	check(Index >= 0 && Index < (int32)m_pD->Values.Num());
     	check(GetType(Index) == EParameterType::InstancedStruct);
@@ -1009,7 +1009,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	void FParameters::SetInstancedStructValue(int32 Index, const TSharedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex)
+	void FParameters::SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex)
 	{
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 

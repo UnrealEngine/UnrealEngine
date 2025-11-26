@@ -3,7 +3,7 @@
 #pragma once
 
 #include "StructUtils/InstancedStruct.h"
-
+#include "MuR/ManagedPointer.h"
 
 struct FInstancedStruct;
 
@@ -31,7 +31,7 @@ namespace UE::Mutable
 		static FValue New()
 		{
 			FValue Value;
-			Value.Ptr = MakeShared<FInstancedStruct>();
+			Value.Ptr = Private::MakeManaged<FInstancedStruct>();
 			Value.Ptr->InitializeAs(T::StaticStruct());
 
 			return Value;
@@ -54,7 +54,7 @@ namespace UE::Mutable
 
 		FValue(const UScriptStruct* ScriptStruct)
 		{
-			Ptr = MakeShared<FInstancedStruct>();
+			Ptr = Private::MakeManaged<FInstancedStruct>();
 			Ptr->InitializeAs(ScriptStruct);
 		}
 		
@@ -73,7 +73,7 @@ namespace UE::Mutable
 	private:
 		FValue() = default;
 		
-		TSharedPtr<FInstancedStruct> Ptr;
+		Private::TManagedPtr<FInstancedStruct> Ptr;
 	};
 
 
@@ -88,7 +88,7 @@ namespace UE::Mutable
 		static FValueConst New()
 		{
 			FValueConst Value;
-			Value.Ptr = MakeShared<const FInstancedStruct>();
+			Value.Ptr = Private::MakeManaged<const FInstancedStruct>();
 			Value.Ptr->InitializeAs(T::StaticStruct());
 
 			return Value;
@@ -126,7 +126,7 @@ namespace UE::Mutable
 	private:
 		FValueConst() = default;
 		
-		TSharedPtr<const FInstancedStruct> Ptr;
+		Private::TManagedPtr<const FInstancedStruct> Ptr;
 	};
 
 	
@@ -143,7 +143,7 @@ namespace UE::Mutable
 		static TValue New()
 		{
 			TValue Value;
-			Value.Ptr = MakeShared<FInstancedStruct>();
+			Value.Ptr = Private::MakeManaged<FInstancedStruct>();
 			Value.Ptr->InitializeAs(T::StaticStruct());
 
 			return Value;
@@ -166,7 +166,7 @@ namespace UE::Mutable
 
 		TValue(const UScriptStruct* ScriptStruct)
 		{
-			Ptr = MakeShared<FInstancedStruct>();
+			Ptr = Private::MakeManaged<FInstancedStruct>();
 			Ptr->InitializeAs(ScriptStruct);
 		}
 		
@@ -183,7 +183,7 @@ namespace UE::Mutable
 	private:
 		TValue() = default;
 		
-		TSharedPtr<FInstancedStruct> Ptr; // TODO GMT Extension TVariant Lazy	
+		Private::TManagedPtr<FInstancedStruct> Ptr; // TODO GMT Extension TVariant Lazy	
 	};
 	
 
@@ -199,7 +199,7 @@ namespace UE::Mutable
 		static TValueConst New()
 		{
 			TValueConst Value;
-			Value.Ptr = MakeShared<const FInstancedStruct>();
+			Value.Ptr = Private::MakeManaged<const FInstancedStruct>();
 			Value.Ptr->InitializeAs(T::StaticStruct());
 
 			return Value;
@@ -238,7 +238,7 @@ namespace UE::Mutable
 	private:
 		TValueConst() = default;
 		
-		TSharedPtr<const FInstancedStruct> Ptr;
+		Private::TManagedPtr<const FInstancedStruct> Ptr;
 	};
 	
 	
@@ -255,14 +255,14 @@ namespace UE::Mutable
 		if (ValueConst.Ptr.IsUnique())
 		{
 			TValue<T> Value;
-			Value.Ptr = ConstCastSharedPtr<FInstancedStruct>(ValueConst.Ptr); 
+			Value.Ptr = Private::ConstCastManagedPtr<FInstancedStruct>(ValueConst.Ptr); 
 
 			return MoveTemp(Value);
 		}
 		else
 		{
 			TValue<T> Value;
-			Value.Ptr = MakeShared<FInstancedStruct>(*ValueConst.Ptr); 
+			Value.Ptr = Private::MakeManaged<FInstancedStruct>(*ValueConst.Ptr); 
 
 			return MoveTemp(Value);
 		}

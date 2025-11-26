@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 		static UE_API FNodeType StaticType;
 
 	public:
-		TSharedPtr<const FInstancedStruct> DefaultValue;
+		TManagedPtr<const FInstancedStruct> DefaultValue;
 		
 		FString Name;
 		FString UID;

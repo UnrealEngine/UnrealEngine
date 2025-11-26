@@ -101,7 +101,7 @@ namespace UE::Mutable::Private
 
 		TArray<FVertexBoneInfo> VertexInfo;
 
-        TSharedPtr<const FSkeleton> BaseSkeleton = pBase->GetSkeleton();
+        TManagedPtr<const FSkeleton> BaseSkeleton = pBase->GetSkeleton();
 
 		TBitArray<> AffectedBoneMapIndices;
 		const int32 BaseBoneIndex = BaseSkeleton && BoneId ? BaseSkeleton->FindBone(*BoneId) : INDEX_NONE;

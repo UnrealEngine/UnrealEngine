@@ -78,7 +78,7 @@ public:
 
 	SLATE_BEGIN_ARGS(SMutableImageViewer) {}
 		SLATE_ATTRIBUTE(FIntPoint, GridSize)
-		SLATE_ARGUMENT(TSharedPtr<const UE::Mutable::Private::FImage>, Image)
+		SLATE_ARGUMENT(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>, Image)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -89,7 +89,7 @@ public:
 	// Own interface
 
 	/** Set the image to show in the widget. */
-	void SetImage(const TSharedPtr<const UE::Mutable::Private::FImage>& Image, int32 VisibleLOD );
+	void SetImage(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>& Image, int32 VisibleLOD );
 
 private:
 
@@ -100,7 +100,7 @@ private:
 	TAttribute<FIntPoint> GridSize;
 
 	/** */
-	TSharedPtr<const UE::Mutable::Private::FImage> MutableImage;
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage;
 
 	/** Mipmap shown in the widget. 0 is the biggest one. */
 	int32 CurrentVisibleLOD=0;

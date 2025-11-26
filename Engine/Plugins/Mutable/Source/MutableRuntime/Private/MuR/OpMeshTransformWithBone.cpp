@@ -24,7 +24,7 @@ void MeshTransformWithBoneInline(FMesh* Mesh, const FMatrix44f& Transform, const
 	}
 
 
-	TSharedPtr<const FSkeleton> BaseSkeleton = Mesh->GetSkeleton();
+	TManagedPtr<const FSkeleton> BaseSkeleton = Mesh->GetSkeleton();
 
 	const int32 BaseBoneIndex = BaseSkeleton ? BaseSkeleton->FindBone(InBoneName.Id) : INDEX_NONE;
 	if (BaseBoneIndex == INDEX_NONE)

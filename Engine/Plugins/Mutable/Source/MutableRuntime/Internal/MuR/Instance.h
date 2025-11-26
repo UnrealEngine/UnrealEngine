@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/ManagedPointer.h"
 #include "MuR/ResourceID.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/ExtensionData.h"
@@ -67,7 +68,7 @@ namespace UE::Mutable::Private
 	
 	struct NamedExtensionData
 	{
-		TSharedPtr<const FExtensionData> Data;
+		UE::Mutable::Private::TManagedPtr<const FExtensionData> Data;
 		FName Name;
 	};
 
@@ -85,7 +86,7 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 		
         //! Clone this instance
-		UE_API TSharedPtr<FInstance> Clone() const;
+		UE_API UE::Mutable::Private::TManagedPtr<FInstance> Clone() const;
 
 		// Resource interface
 		UE_API int32 GetDataSize() const override;
@@ -180,7 +181,7 @@ namespace UE::Mutable::Private
 		//! \param Index Index of the ExtensionData to fetch
 		//! \param OutExtensionData Receives the ExtensionData
 		//! \param OutName Receives the name associated with the ExtensionData. Guaranteed to be a valid string of non-zero length.
-		UE_API void GetExtensionData(int32 Index, TSharedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
+		UE_API void GetExtensionData(int32 Index, TManagedPtr<const FExtensionData>& OutExtensionData, FName& OutName) const;
 		
 		int32 AddComponent();
 		
@@ -202,7 +203,7 @@ namespace UE::Mutable::Private
 		
 		void AddOverrideMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId);
 
-		void SetExtensionData(const TSharedRef<const FExtensionData>& Data, FName Name);
+		void SetExtensionData(const TManagedRef<const FExtensionData>& Data, FName Name);
 		
 		TArray<FInstanceComponent, TInlineAllocator<1>> Components;
 

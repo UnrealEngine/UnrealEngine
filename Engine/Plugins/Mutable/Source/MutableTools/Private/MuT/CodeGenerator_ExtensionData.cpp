@@ -67,11 +67,11 @@ class Node;
 		Ptr<ASTOpConstantExtensionData> Op = new ASTOpConstantExtensionData();
 		OutResult.Op = Op;
 
-		TSharedPtr<const FExtensionData> Data = Constant->Value;
+		TManagedPtr<const FExtensionData> Data = Constant->Value;
 		if (!Data)
 		{
 			// Data can't be null, so make an empty one
-			Data = MakeShared<FExtensionData>();
+			Data = MakeManaged<FExtensionData>();
 			
 			// Log an error message
 			ErrorLog->Add("Constant extension data not set", ELMT_WARNING, Constant->GetMessageContext());

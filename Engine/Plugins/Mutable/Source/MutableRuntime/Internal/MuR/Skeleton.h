@@ -58,11 +58,11 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 
         //! Deep clone this skeleton.
-        UE_API TSharedPtr<FSkeleton> Clone() const;
+        UE_API TManagedPtr<FSkeleton> Clone() const;
 
 		//! Serialisation
         static UE_API void Serialise( const FSkeleton*, FOutputArchive& );
-        static UE_API TSharedPtr<FSkeleton> StaticUnserialise( FInputArchive& );
+        static UE_API TManagedPtr<FSkeleton> StaticUnserialise( FInputArchive& );
 
 
 		//-----------------------------------------------------------------------------------------

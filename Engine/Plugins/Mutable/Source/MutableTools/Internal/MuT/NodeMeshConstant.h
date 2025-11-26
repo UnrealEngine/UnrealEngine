@@ -23,7 +23,7 @@ namespace UE::Mutable::Private
 
 		FSourceDataDescriptor SourceDataDescriptor;
 
-		TSharedPtr<FMesh> Value;
+		UE::Mutable::Private::TManagedPtr<FMesh> Value;
 
 		TArray<Ptr<NodeLayout>> Layouts;
 

@@ -87,7 +87,7 @@ namespace UE::Mutable::Private
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	
-	using FStackValue = TVariant<bool, int32, float, TSharedPtr<const String>, TSharedPtr<const FExtensionData>, TSharedPtr<const FInstance>>;
+	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FExtensionData>, TManagedPtr<const FInstance>>;
 
 	class FStack : public TArray<FStackValue, TInlineAllocator<32>>
 	{
@@ -100,7 +100,7 @@ namespace UE::Mutable::Private
 	public:
 		CodeRunnerBegin(FSystem& InSystem, const TSharedPtr<const FModel>& InModel, const TSharedPtr<const FParameters>& InParams, uint32 InLodMask);
 
-		TSharedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
+		TManagedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
 
 		FWorkingMemoryManager& GetMemory() const;
 		
@@ -114,11 +114,11 @@ namespace UE::Mutable::Private
 		
 		void StoreBool(const FCacheAddressInline& To, bool Value);
 		
-		void StoreInstance(const FCacheAddressInline& To, const TSharedPtr<const FInstance>& Value);
+		void StoreInstance(const FCacheAddressInline& To, const TManagedPtr<const FInstance>& Value);
 		
-		void StoreString(const FCacheAddressInline& To, const TSharedPtr<const String>& Value);
+		void StoreString(const FCacheAddressInline& To, const TManagedPtr<const String>& Value);
 		
-		void StoreExtensionData(const FCacheAddressInline& To, const TSharedPtr<const FExtensionData>& Value);
+		void StoreExtensionData(const FCacheAddressInline& To, const TManagedPtr<const FExtensionData>& Value);
 
 		void StoreNone(const FCacheAddressInline& To);
 
@@ -128,11 +128,11 @@ namespace UE::Mutable::Private
 
 		bool LoadBool(const FCacheAddressInline& To);
 		
-		TSharedPtr<const FInstance> LoadInstance(const FCacheAddressInline& To);
+		TManagedPtr<const FInstance> LoadInstance(const FCacheAddressInline& To);
 
-		TSharedPtr<const String> LoadString(const FCacheAddressInline& To);
+		TManagedPtr<const String> LoadString(const FCacheAddressInline& To);
 
-		TSharedPtr<const FExtensionData> LoadExtensionData(const FCacheAddressInline& To);
+		TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddressInline& To);
 		
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
@@ -151,8 +151,8 @@ namespace UE::Mutable::Private
 		TMap<FCacheAddressInline, float> ResultsFloat;
 		TMap<FCacheAddressInline, bool> ResultsBool;
 		TMap<FCacheAddressInline, int32> ResultsInt;
-		TMap<FCacheAddressInline, TSharedPtr<const FInstance>> ResultsInstance;
-		TMap<FCacheAddressInline, TSharedPtr<const String>> ResultsString;
-		TMap<FCacheAddressInline, TSharedPtr<const FExtensionData>> ResultsExtensionData;
+		TMap<FCacheAddressInline, TManagedPtr<const FInstance>> ResultsInstance;
+		TMap<FCacheAddressInline, TManagedPtr<const String>> ResultsString;
+		TMap<FCacheAddressInline, TManagedPtr<const FExtensionData>> ResultsExtensionData;
 	};
 }

@@ -360,7 +360,7 @@ namespace UE::Mutable::Private
 			*/
 			struct FGeneratedConstantMesh
 			{
-				TSharedPtr<FMesh> Mesh;
+				TManagedPtr<FMesh> Mesh;
 				Ptr<ASTOp> LastMeshOp;
 			};
 			TMap<uint64, TArray<FGeneratedConstantMesh>> GeneratedConstantMeshes;
@@ -487,7 +487,7 @@ namespace UE::Mutable::Private
 
 			/** Layout block that we are trying to generate if any. */
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
-			TSharedPtr<const FLayout> LayoutToApply;
+			TManagedPtr<const FLayout> LayoutToApply;
 
 			/**(Optional) Parameter Descriptor of the material where this image belongs. */
 			FParameterDesc MaterialParameter;
@@ -578,7 +578,7 @@ namespace UE::Mutable::Private
     	void GenerateCrop(const FImageGenerationOptions& Options, FImageGenerationResult& Result, const NodeImage&);
 
 		/** */
-		TSharedPtr<FImage> GenerateMissingImage(EImageFormat);
+		TManagedPtr<FImage> GenerateMissingImage(EImageFormat);
 
 		/** */
 		Ptr<ASTOp> GenerateMissingImageCode(const TCHAR* strWhere, EImageFormat, const void* errorContext, const FImageGenerationOptions& Options);
@@ -593,13 +593,13 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> GenerateImageSize(Ptr<ASTOp>, UE::Math::TIntVector2<int32>);
 
 		/** */
-		Ptr<ASTOp> GenerateImageMulticompose(Ptr<ASTOp> BaseOp, Ptr<ASTOp> LayoutOp, const FImageGenerationOptions& Options, const NodeImagePtrConst& NodeImage, TSharedPtr<const FLayout> SourceLayout, const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc );
+		Ptr<ASTOp> GenerateImageMulticompose(Ptr<ASTOp> BaseOp, Ptr<ASTOp> LayoutOp, const FImageGenerationOptions& Options, const NodeImagePtrConst& NodeImage, TManagedPtr<const FLayout> SourceLayout, const CodeGenerator::FLayoutBlockDesc& InLayoutBlockDesc );
 
 		/** Generate a layout block-sized image with a mask including all pixels in the blocks defined in the patch node. */
-		TSharedPtr<FImage> GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
+		TManagedPtr<FImage> GenerateImageBlockPatchMask(const NodeModifierSurfaceEdit::FTexture&, FIntPoint GridSize, int32 BlockPixelsX, int32 BlockPixelsY, box<FIntVector2> RectInCells);
 
 		/** Generate all the operations to apply the block patching on top of the BlockOp, and masking with PatchMask. */
-		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, TSharedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
+		Ptr<ASTOp> GenerateImageBlockPatch(Ptr<ASTOp> BlockOp, const NodeModifierSurfaceEdit::FTexture&, TManagedPtr<FImage> PatchMask, Ptr<ASTOp> ConditionOp, const FImageGenerationOptions&);
 
 		//-----------------------------------------------------------------------------------------
 		// Materials	
@@ -631,7 +631,7 @@ namespace UE::Mutable::Private
 
 			/** Layout block that we are trying to generate if any. */
 			uint64 LayoutBlockId = FLayoutBlock::InvalidBlockId;
-			TSharedPtr<const FLayout> LayoutToApply;
+			TManagedPtr<const FLayout> LayoutToApply;
 		};
 
 		/** */
@@ -842,7 +842,7 @@ namespace UE::Mutable::Private
 
 				FORCEINLINE bool operator==(const FGeneratedLayoutKey& Other) const = default;
 			};
-			TMap<FGeneratedLayoutKey, TSharedPtr<const FLayout>> GeneratedLayouts;
+			TMap<FGeneratedLayoutKey, TManagedPtr<const FLayout>> GeneratedLayouts;
 		};
 		FGenerateLayoutConstantState GenerateLayoutConstantState;
 
@@ -867,7 +867,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOp> GenerateLayoutOpsAndResult(const FMeshGenerationDynamicOptions&, Ptr<ASTOp> LastMeshOp, const TArray<Ptr<NodeLayout>>& OriginalLayouts, uint32 MeshId, FMeshGenerationResult& OutResult);
 
     	//!
-    	TSharedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
+    	TManagedPtr<const FLayout> GenerateLayout(Ptr<const NodeLayout> SourceLayout, uint32 MeshIDPrefix);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh

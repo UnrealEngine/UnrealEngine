@@ -96,13 +96,13 @@ namespace UE::Mutable::Private
     }
 
 
-	void operator<<(FOutputArchive& Arch, const TSharedPtr<const FInstancedStruct>& V)
+	void operator<<(FOutputArchive& Arch, const TManagedPtr<const FInstancedStruct>& V)
 	{
 		// Do Nothing. UStructs values are saved in the CO.	
 	}
 
 
-	void operator>>(FInputArchive& Arch, TSharedPtr<const FInstancedStruct>& V)
+	void operator>>(FInputArchive& Arch, TManagedPtr<const FInstancedStruct>& V)
 	{
 		// Do Nothing. UStructs values are saved in the CO.	
 	}

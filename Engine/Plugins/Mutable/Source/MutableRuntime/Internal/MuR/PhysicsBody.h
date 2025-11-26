@@ -151,11 +151,11 @@ namespace UE::Mutable::Private
 	{
 	public:
 		
-		UE_API TSharedPtr<FPhysicsBody> Clone() const;
+		UE_API TManagedPtr<FPhysicsBody> Clone() const;
 
 		//! Serialisation
         static UE_API void Serialise( const FPhysicsBody*, FOutputArchive& );
-		static UE_API TSharedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
+		static UE_API TManagedPtr<FPhysicsBody> StaticUnserialise( FInputArchive& );
 
         //bool operator==( const PhysicsBody& Other ) const;
 

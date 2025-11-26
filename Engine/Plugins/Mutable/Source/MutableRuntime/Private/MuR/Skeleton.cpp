@@ -15,17 +15,17 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FSkeleton> FSkeleton::StaticUnserialise(FInputArchive& Arch)
+	TManagedPtr<FSkeleton> FSkeleton::StaticUnserialise(FInputArchive& Arch)
 	{
-		TSharedPtr<FSkeleton> Result = MakeShared<FSkeleton>();
+		TManagedPtr<FSkeleton> Result = MakeManaged<FSkeleton>();
 		Arch >> *Result;
 		return Result;
 	}
 
 
-	TSharedPtr<FSkeleton> FSkeleton::Clone() const
+	TManagedPtr<FSkeleton> FSkeleton::Clone() const
 	{
-		TSharedPtr<FSkeleton> Result = MakeShared<FSkeleton>();
+		TManagedPtr<FSkeleton> Result = MakeManaged<FSkeleton>();
 
 		Result->BoneIds = BoneIds;
 		Result->BoneParents = BoneParents;

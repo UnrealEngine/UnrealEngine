@@ -19,8 +19,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		//!
-		TSharedPtr<const FExtensionData> Value;
+		TManagedPtr<const FExtensionData> Value;
 
 	public:
 
