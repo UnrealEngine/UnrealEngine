@@ -960,7 +960,12 @@ namespace UnrealGameSync
 			// 
 			// MoreToolsContextMenu
 			// 
-			MoreToolsContextMenu.Items.AddRange(new ToolStripItem[] { MoreActionsContextMenu_CustomToolSeparator, MoreToolsContextMenu_UpdateTools, MoreToolsContextMenu_CleanWorkspace });
+			MoreToolsContextMenu.Items.AddRange(new ToolStripItem[]
+			{
+				MoreActionsContextMenu_CustomToolSeparator, 
+				MoreToolsContextMenu_UpdateTools, 
+				MoreToolsContextMenu_CleanWorkspace
+			});
 			MoreToolsContextMenu.Name = "MoreActionsContextMenu";
 			MoreToolsContextMenu.Size = new Size(202, 54);
 			// 

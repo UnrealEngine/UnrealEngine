@@ -3,7 +3,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Text;
 using System.Windows.Forms;
+using Microsoft.VisualStudio.OLE.Interop;
 
 namespace UnrealGameSync.Controls
 {
@@ -54,7 +58,7 @@ namespace UnrealGameSync.Controls
 			ViewDataGrid.DataSource = _views;
 
 			CategoriesCheckList.MouseMove += CheckedListBox_MouseMove;
-			
+
 			CategoriesCheckList.MouseLeave += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
 			CategoriesCheckList.MouseWheel += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
 			CategoriesCheckList.MouseDown += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
@@ -104,7 +108,7 @@ namespace UnrealGameSync.Controls
 			}
 		}
 
-		void Views_AddingNew(object?sender, AddingNewEventArgs e)
+		void Views_AddingNew(object? sender, AddingNewEventArgs e)
 		{
 			e.NewObject = new ViewItem(false, "change me");
 		}
@@ -141,17 +145,9 @@ namespace UnrealGameSync.Controls
 			dialog.ShowDialog(ParentForm);
 		}
 
-		public void SetView(string preset, string[] presetViews, string[] views)
+		public void SetView(string[] views)
 		{
 			_views.Clear();
-
-			if (!String.IsNullOrWhiteSpace(preset))
-			{
-				foreach (string presetView in presetViews)
-				{
-					_views.Add(new ViewItem(true,$"{presetView} [Preset: {preset} - Locked]"));
-				}
-			}
 
 			foreach (string view in views)
 			{
@@ -202,13 +198,89 @@ namespace UnrealGameSync.Controls
 					continue;
 				}
 
-				if ( String.IsNullOrEmpty( item.Value ) == false )
+				if (String.IsNullOrEmpty(item.Value) == false)
 				{
 					views.Add(item.Value);
 				}
 			}
 
 			return views.ToArray();
+		}
+		private void CopyCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			try
+			{
+				if (!_views.Any())
+				{
+					return;
+				}
+
+				StringBuilder sb = new StringBuilder();
+
+				foreach (ViewItem item in _views)
+				{
+					if (String.IsNullOrEmpty(item.Value) == false)
+					{
+						sb.AppendLine(item.Value);
+					}
+				}
+
+				string? text = sb.ToString();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				Clipboard.SetText(sb.ToString());
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		private async void PasteCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			try
+			{
+				string text = Clipboard.GetText();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				_views.Clear();
+
+				HashSet<string> uniques = new HashSet<string>();
+
+				using StringReader reader = new StringReader(text);
+
+				while (reader.Peek() != -1)
+				{
+					string? line = await reader.ReadLineAsync();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+
+					uniques.Add(line);
+					
+				}
+
+				foreach (string unique in uniques)
+				{
+					_views.Add(new ViewItem(false, unique));
+				}
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		private void ClearCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			_views.Clear();
 		}
 	}
 }

@@ -3,8 +3,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Windows.Forms;
+using System.Xml;
 
 namespace UnrealGameSync.Controls
 {
@@ -26,6 +30,7 @@ namespace UnrealGameSync.Controls
 		}
 
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
+		private readonly List<ViewItem> _presetViews = new List<ViewItem>();
 
 		private readonly ISet<string> _baseContentPaths = new HashSet<string>();
 
@@ -63,8 +68,17 @@ namespace UnrealGameSync.Controls
 			string? currentToolTip = SyncBaseContentToolTip.GetToolTip(SyncBaseContentCheckBox);
 			if (String.IsNullOrEmpty(currentToolTip))
 			{
-				currentToolTip = String.Join('\n', BaseContentPaths);
-				SyncBaseContentToolTip.ToolTipTitle = "Base Content Paths";
+				if (SyncBaseContentCheckBox.Enabled)
+				{
+					currentToolTip = BaseContentPaths.Any() 
+						? String.Join('\n', BaseContentPaths) 
+						: "No Base Content paths configured.";
+					SyncBaseContentToolTip.ToolTipTitle = "Base Content Paths";
+				}
+				else
+				{
+					currentToolTip = "Base Content is disabled for this project."
+				}
 			}
 
 			SyncBaseContentToolTip.SetToolTip(SyncBaseContentCheckBox, currentToolTip);
@@ -73,11 +87,11 @@ namespace UnrealGameSync.Controls
 		private void CheckedListBox_MouseMove(object? sender, MouseEventArgs e)
 		{
 			int index = CategoriesCheckList.IndexFromPoint(e.Location);
-			
+
 			if (index == _categoriesCheckListHoverIndex)
 			{
 				return;
-				
+
 			}
 
 			if (index >= 0 && index < CategoriesCheckList.Items.Count)
@@ -158,6 +172,7 @@ namespace UnrealGameSync.Controls
 				foreach (string presetView in presetViews)
 				{
 					_views.Add(new ViewItem(true, $"{presetView} [Preset: {preset} - Locked]"));
+					_presetViews.Add(new ViewItem(true, $"{presetView} [Preset: {preset} - Locked]"));
 				}
 			}
 
@@ -218,19 +233,97 @@ namespace UnrealGameSync.Controls
 
 			return views.ToArray();
 		}
+
 		private void CopyViewsToClipBoard_Click(object sender, EventArgs e)
 		{
-			StringBuilder sb = new StringBuilder();
-
-			foreach (ViewItem item in _views)
+			try
 			{
-				if (String.IsNullOrEmpty(item.Value) == false)
+				if (!_views.Any())
 				{
-					sb.AppendLine(item.Value);
+					return;
+				}
+
+				StringBuilder sb = new StringBuilder();
+
+				foreach (ViewItem item in _views)
+				{
+					if (String.IsNullOrEmpty(item.Value) == false)
+					{
+						sb.AppendLine(item.Value);
+					}
+				}
+
+				string? text = sb.ToString();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				Clipboard.SetText(sb.ToString());
+			}
+			catch
+			{
+				// ignored
+			}
+		}
+
+		private async void PasteCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			try
+			{
+				string text = Clipboard.GetText();
+				if (String.IsNullOrWhiteSpace(text))
+				{
+					return;
+				}
+
+				_views.Clear();
+
+				HashSet<string> uniques = new HashSet<string>();
+
+				foreach (ViewItem presetView in _presetViews)
+				{
+					_views.Add(presetView);
+				}
+
+				using StringReader reader = new StringReader(text);
+
+				while (reader.Peek() != -1)
+				{
+					string? line = await reader.ReadLineAsync();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+
+					if (_presetViews.Any(pv => pv.Value.Equals(line, StringComparison.OrdinalIgnoreCase)))
+					{
+						continue;
+					}
+
+					uniques.Add(line);
+				}
+
+				foreach (string unique in uniques)
+				{
+					_views.Add(new ViewItem(false, unique));
 				}
 			}
+			catch
+			{
+				// ignored
+			}
+		}
 
-			Clipboard.SetText(sb.ToString());
+		private void ClearCustomViewsToClipboard_Click(object sender, EventArgs e)
+		{
+			_views.Clear();
+
+			foreach (ViewItem presetView in _presetViews)
+			{
+				_views.Add(presetView);
+			}
+
 		}
 	}
 }

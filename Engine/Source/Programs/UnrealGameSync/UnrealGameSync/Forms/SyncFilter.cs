@@ -31,6 +31,11 @@ namespace UnrealGameSync
 			{
 				if (String.IsNullOrWhiteSpace(Preset))
 				{
+					if (IsReadOnly)
+					{
+						return $"{CategoryName} (Read Only)";
+					}
+
 					return CategoryName;
 				}
 
@@ -85,8 +90,8 @@ namespace UnrealGameSync
 			List<string> roleViews = role != null ? role.Views.ToList() : new List<string>();
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
-			GlobalControl.SetView(_roleName, roleViews.ToArray(), GlobalFilter.View.ToArray());
-			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
+			GlobalControl.SetView(GlobalFilter.View.ToArray());
+			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, null, syncCategories);
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
 			WorkspaceControl.SetView(_roleName, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
@@ -111,7 +116,7 @@ namespace UnrealGameSync
 
 			WorkspaceControl.SyncBaseContentCheckBox.Size = new System.Drawing.Size(0,0);
 			WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
-			WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
+			WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
 
 			WorkspaceControl.BaseContentPaths.Clear();
 			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
@@ -129,13 +134,11 @@ namespace UnrealGameSync
 					}
 
 					WorkspaceControl.SyncBaseContentCheckBox.Enabled = true;
-					WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
 				}
 			}
 			else
 			{
 				WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
-				WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
 			}
 		}
 
@@ -174,10 +177,6 @@ namespace UnrealGameSync
 
 			Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
 
-			GlobalControl.SetView(preset, roleViews.ToArray(), GlobalFilter.View.ToArray());
-			WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
-			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
-
 			WorkspaceControl.SetView(preset, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
 			SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
@@ -192,16 +191,32 @@ namespace UnrealGameSync
 		private void GlobalControl_CategoriesCheckList_ItemCheck(object? sender, ItemCheckEventArgs e)
 		{
 			// do not allow changing the value of locked categories
-			if (sender is System.Windows.Forms.CheckedListBox listBox)
+			if (sender is not System.Windows.Forms.CheckedListBox listBox)
 			{
-				if (listBox.Items[e.Index] is CheckListItem item && item.Locked)
-				{
-					e.NewValue = e.CurrentValue;
-					return;
-				}
+				return;
 			}
 
-			WorkspaceControl.CategoriesCheckList.SetItemCheckState(e.Index, e.NewValue);
+			if (listBox.Items[e.Index] is not CheckListItem item)
+			{
+				return;
+			}
+
+			if (item.Locked)
+			{
+				e.NewValue = e.CurrentValue;
+				return;
+			}
+
+			// only report to the workspace the values that are not locked
+			if (WorkspaceControl.CategoriesCheckList.Items[e.Index] is not CheckListItem workspaceItem || workspaceItem.Locked || workspaceItem.IsReadOnly)
+			{
+				return;
+			}
+
+			if (item.UniqueId.Equals(workspaceItem.UniqueId))
+			{
+				WorkspaceControl.CategoriesCheckList.SetItemCheckState(e.Index, e.NewValue);
+			}
 		}
 
 		private void WorkspaceControl_CategoriesCheckList_ItemCheck(object? sender, ItemCheckEventArgs e)
