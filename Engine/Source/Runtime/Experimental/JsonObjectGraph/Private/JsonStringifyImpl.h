@@ -73,9 +73,10 @@ private:
 #endif// WITH_TEXT_ARCHIVE_SUPPORT
 
 	void WritePackageSummary();
+	void WriteCustomVersions();
+	void WritePackageMetadata();
 
 	bool IsDeltaEncoding() const;
-	bool ShouldWritePackageSummary() const;
 
 	const FJsonStringifyOptions& WriteOptions;
 
@@ -111,6 +112,7 @@ private:
 	TArray<const UObject*> RootObjects;
 	TSet<const UObject*> ObjectsToExport;
 	TSet<const UObject*> ObjectsExported;
+	const UPackage* RootPackage;
 
 	TArray<FCustomVersion> Versions;
 };
