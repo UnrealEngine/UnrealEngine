@@ -596,7 +596,7 @@ void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool
 {
 	if (InternalIndex == ObjectIndexForOOBAttachment)
 	{
-		ensure(InternalIndex != ObjectIndexForOOBAttachment);
+		ensure(false);
 		return;
 	}
 	
