@@ -36,7 +36,6 @@ namespace uba
 		virtual ~NetworkBackendTcp();
 		virtual void Shutdown(void* connection) override;
 		virtual bool Send(Logger& logger, void* connection, const void* data, u32 dataSize, SendContext& sendContext, const tchar* sendHint) override;
-		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
 		virtual void SetRecvCallbacks(void* connection, void* context, u32 headerSize, RecvHeaderCallback* h, RecvBodyCallback* b, const tchar* recvHint) override;
 		virtual void SetRecvTimeout(void* connection, u32 timeoutMs, void* context, RecvTimeoutCallback* callback) override;
 		virtual void SetThreadedSend(void* connection) override;
@@ -49,6 +48,10 @@ namespace uba
 		virtual bool Connect(Logger& logger, const tchar* ip, const ConnectedFunc& connectedFunc, u16 port = DefaultPort, bool* timedOut = nullptr) override;
 		virtual bool Connect(Logger& logger, const sockaddr& remoteSocketAddr, const ConnectedFunc& connectedFunc, bool* timedOut = nullptr, const tchar* nameHint = nullptr) override;
 		virtual void DeleteConnection(void* connection) override;
+
+		virtual void SetDataSentCallback(void* connection, void* context, DataSentCallback* callback) override;
+		virtual void SetDataReceivedCallback(void* connection, void* context, DataReceivedCallback* callback) override;
+		virtual void TraverseConnections(const Function<void(void*)>& func) override;
 
 		virtual void SetSendBufferSize(void* connection, u32 bytes) override;
 		virtual void SetRecvBufferSize(void* connection, u32 bytes) override;
