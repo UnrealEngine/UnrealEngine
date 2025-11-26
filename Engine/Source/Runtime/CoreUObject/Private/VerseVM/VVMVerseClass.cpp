@@ -1283,8 +1283,8 @@ bool UVerseClass::CanMemberFunctionBeCalledFromGameplaySystems(FName FuncName)
 {
 #if WITH_VERSE_BPVM
 	for (UVerseClass* Class = this;
-			Class != nullptr;
-			Class = Cast<UVerseClass>(Class->GetSuperClass()))
+		 Class != nullptr;
+		 Class = Cast<UVerseClass>(Class->GetSuperClass()))
 	{
 		if (const FName* MangledFuncName = Class->DisplayNameToUENameFunctionMap.Find(FuncName))
 		{
