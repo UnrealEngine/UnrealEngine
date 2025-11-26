@@ -183,22 +183,26 @@ ID3D12Device* FD3D12Device::GetDevice()
 	return GetParentAdapter()->GetD3DDevice();
 }
 
-#if D3D12_RHI_RAYTRACING
+#if D3D12_MAX_DEVICE_INTERFACE >= 5
 ID3D12Device5* FD3D12Device::GetDevice5()
 {
 	return GetParentAdapter()->GetD3DDevice5();
 }
+#endif //D3D12_MAX_DEVICE_INTERFACE >= 5
 
+#if D3D12_MAX_DEVICE_INTERFACE >= 7
 ID3D12Device7* FD3D12Device::GetDevice7()
 {
 	return GetParentAdapter()->GetD3DDevice7();
 }
+#endif //D3D12_MAX_DEVICE_INTERFACE >= 7
 
+#if D3D12_MAX_DEVICE_INTERFACE >= 9
 ID3D12Device9* FD3D12Device::GetDevice9()
 {
 	return GetParentAdapter()->GetD3DDevice9();
 }
-#endif // D3D12_RHI_RAYTRACING
+#endif // D3D12_MAX_DEVICE_INTERFACE >= 9
 
 #if D3D12_SUPPORTS_DXGI_DEBUG
 typedef HRESULT(WINAPI *FDXGIGetDebugInterface1)(UINT, REFIID, void **);

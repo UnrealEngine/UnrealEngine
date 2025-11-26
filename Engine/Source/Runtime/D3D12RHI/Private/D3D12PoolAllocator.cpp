@@ -142,9 +142,8 @@ void FD3D12MemoryPool::Init()
 			ID3D12Pageable* HeapResource = AllocationStrategy == EResourceAllocationStrategy::kPlacedResource
 				? BackingHeap->GetHeap()
 				: BackingResource->GetPageable();
-			D3D12_RESIDENCY_PRIORITY HeapPriority = D3D12_RESIDENCY_PRIORITY_HIGH;
-			FD3D12Device* NodeDevice = Adapter->GetDevice(GPUIndex);
-			NodeDevice->GetDevice5()->SetResidencyPriority(1, &HeapResource, &HeapPriority);
+			const D3D12_RESIDENCY_PRIORITY HeapPriority = D3D12_RESIDENCY_PRIORITY_HIGH;
+			Adapter->SetResidencyPriority(HeapResource, HeapPriority, GPUIndex, PoolSize);
 		}
 	}
 #endif // D3D12_RHI_RAYTRACING
@@ -541,7 +540,7 @@ void FD3D12PoolAllocator::AllocateResource(
 		&& ResourceLocation.GetAllocatorType() != FD3D12ResourceLocation::AT_Pool)
 	{
 		ID3D12Pageable* HeapResource = ResourceLocation.GetResource()->GetPageable();
-		Adapter->SetResidencyPriority(HeapResource, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex);
+		Adapter->SetResidencyPriority(HeapResource, D3D12_RESIDENCY_PRIORITY_HIGH, GPUIndex, InSize);
 	}
 #endif // D3D12_RHI_RAYTRACING
 }

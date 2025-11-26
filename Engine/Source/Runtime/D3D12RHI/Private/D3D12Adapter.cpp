@@ -2191,25 +2191,55 @@ void FD3D12Adapter::DumpTrackedAllocationData(FOutputDevice& OutputDevice, bool 
 
 #endif // TRACK_RESOURCE_ALLOCATIONS
 
-void FD3D12Adapter::SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDENCY_PRIORITY HeapPriority, uint32 GPUIndex)
+void FD3D12Adapter::SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDENCY_PRIORITY HeapPriority, uint32 GPUIndex, TOptional<uint64> ResourceSize)
 {
-#if D3D12_RHI_RAYTRACING // ID3D12Device5 is currently tied to DXR support
+#if D3D12_MAX_DEVICE_INTERFACE >= 5
+
 	// GUID for our custom private data that holds the current priority
-	static const GUID DataGuid = GUID{ 0xB365961D, 0xA209, 0x4475, { 0x84, 0x9B, 0xDA, 0xFF, 0x90, 0x91, 0x2E, 0xB1 } };
+	checkf(GPUIndex <= 0xFF, TEXT("GPUIndex value must fit into a byte, as it's packed into private data ID"));
+
+	FD3D12Device* NodeDevice = GetDevice(GPUIndex);
+	ID3D12Device5* D3DDevice5 = NodeDevice->GetDevice5();
+	if (!D3DDevice5)
+	{
+		return;
+	}
+
+	const GUID DataGuid = GUID{ 0xB365961D, 0xA209, 0x4475, { 0x84, 0x9B, 0xDA, 0xFF, 0x90, 0x91, 0x2E, uint8(GPUIndex) } };
 
 	const uint32 DataSize = uint32(sizeof(HeapPriority));
 	uint32 ExistingDataSize = DataSize;
 	D3D12_RESIDENCY_PRIORITY ExistingPriority = (D3D12_RESIDENCY_PRIORITY)0;
 
-	HRESULT Result = Pageable->GetPrivateData(DataGuid, &ExistingDataSize, &ExistingPriority);
+	const HRESULT Result = Pageable->GetPrivateData(DataGuid, &ExistingDataSize, &ExistingPriority);
+	const bool bExistingDataValid = SUCCEEDED(Result) && ExistingDataSize == DataSize;
 
-	if (!SUCCEEDED(Result) || ExistingDataSize != DataSize || ExistingPriority != HeapPriority)
+	uint32 SizeGroup = 0;
+
+	if (ResourceSize.IsSet())
 	{
-		FD3D12Device* NodeDevice = GetDevice(GPUIndex);
-		NodeDevice->GetDevice5()->SetResidencyPriority(1, &Pageable, &HeapPriority);
+		// To further prioritize among resources within the same coarse bucket,
+		// the lowest 16-bits of the priority are set to the size of the resource divided by 10MB
+		// (saturating to 0xFFFF for very large heaps). This additional prioritization
+		// favors larger heaps and resources. This matches the prioritization done by default
+		// for high priority buckets by windows, except here it is done for all buckets (not just high priority).
+		// See https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency#default-priority-algorithm
+		SizeGroup = uint32(FMath::Min<uint64>((*ResourceSize >> 20u) / 10u, 0xFFFFu));
+	}
+	else if (bExistingDataValid)
+	{
+		// Keep the previously set resource size bits if not explicitly provided
+		SizeGroup = uint32(ExistingPriority) & 0xFFFFu;
+	}
+
+	HeapPriority = D3D12_RESIDENCY_PRIORITY((uint32(HeapPriority) & 0xFFFF0000u) | SizeGroup);
+	
+	if (!bExistingDataValid || ExistingPriority != HeapPriority)
+	{
+		D3DDevice5->SetResidencyPriority(1, &Pageable, &HeapPriority);
 		Pageable->SetPrivateData(DataGuid, DataSize, &HeapPriority);
 	}
-#endif // D3D12_RHI_RAYTRACING
+#endif // D3D12_MAX_DEVICE_INTERFACE >= 5
 }
 
 void FD3D12Adapter::CreateTransition(
