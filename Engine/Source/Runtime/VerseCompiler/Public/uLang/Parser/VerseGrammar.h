@@ -1776,7 +1776,7 @@ private:
 			return Target.OnFinish(*this);
 	}
 
-	result_t<nothing> InvokeParens(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+	result_t<nothing> InvokeParens(invoke& Target, const cursor& BlockStart) {
 		// Paren := '(' List ')' Space
 		cursor PostfixStart = Cursor;
 		EatToken();
@@ -1804,7 +1804,7 @@ private:
 		return Invoke(Target, Cursor);
     }
 
-	result_t<nothing> InvokeLess(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+	result_t<nothing> InvokeLess(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		// Specs := [ScanKey "with" Key] '<' Scan Choose Space '>' Space (Specs | !Specs)
 		auto PostfixToken = Cursor.Token;
 		text CallToken;
@@ -1859,7 +1859,7 @@ private:
 		});
 	}
 
-	result_t<nothing> InvokeBlock(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+	result_t<nothing> InvokeBlock(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		// Block := Brace | DotSpace Space Def Space | (DotSpace | ':') Space Ind List Ded
 		bool Fails=false;
 		GRAMMAR_LET(Block0,Block(u8"macro invocation",Target,BlockStart,TokenLeading,Fails));
@@ -1874,7 +1874,7 @@ private:
 		return Target.OnFinish(*this); // For In, '.' QualIdent.
     }
 
-	result_t<nothing> InvokeDoThen(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+	result_t<nothing> InvokeDoThen(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		// Do   := ScanKey "do"    Key (KeyBlock | Def)
 		// Then := ScanKey "then"  Key (KeyBlock | Def)
 		auto PostfixToken = Cursor.Token;
@@ -1885,7 +1885,7 @@ private:
 		return InvokeClause(Target,1,BlockStart,Block0,Cursor);
     }
 
-    result_t<nothing> InvokeUntil(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+    result_t<nothing> InvokeUntil(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
         // Until := ScanKey "until" Key (KeyBlock | Def) | ..
 		auto PostfixToken = Cursor.Token;
         EatToken();
@@ -1895,7 +1895,7 @@ private:
         return InvokeClause(Target,2,BlockStart,Block0,Cursor);
     }
 
-    result_t<nothing> InvokeCatch(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+    result_t<nothing> InvokeCatch(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		// Until := .. | ScanKey "catch" Key Invoke
 		// Chain more catches only if !Target.FirstCall. Update AllowTokens to reenable catch.
 		EatToken();
@@ -1911,7 +1911,7 @@ private:
 		return nothing();
     }
 
-    result_t<nothing> InvokeElse(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+    result_t<nothing> InvokeElse(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		// Else := ScanKey "else" Key (ScanKey If | !(ScanKey If) (KeyBlock | Def))
 		auto PostfixToken = Cursor.Token;
 		EatToken();
@@ -1935,7 +1935,7 @@ private:
     }
 
     template <token PostfixToken>
-    result_t<nothing> InvokeSeq(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+    result_t<nothing> InvokeSeq(invoke& Target, const cursor& BlockStart, const capture_t& TokenLeading) {
 		auto PostfixStart = Cursor;
 		if(!Target.Clauses[0] || Target.FirstCall) {
 			// If we have <m;c>, <m(a);c>, <m<a>;c>, <m{a}<b>;c>, introduce a new block and recurse back.
@@ -1997,7 +1997,7 @@ private:
 		}
 	}
 
-    result_t<nothing> InvokeNewLine(invoke& Target, cursor BlockStart, capture_t TokenLeading) {
+    result_t<nothing> InvokeNewLine(invoke& Target, const cursor& BlockStart, capture_t& TokenLeading) {
 		GRAMMAR_LET(ScanToken,ScanKey(TokenLeading,
 			Target.AllowPostfixes&token_set{u8"catch",u8"do",u8"else",u8"then",u8"until",u8"with",u8"{",u8">",u8":>",u8",",u8";"}));
 		if(ScanToken)
@@ -2020,7 +2020,7 @@ private:
 		// Definitely starting a new potential clause.
 		switch (nat8(Cursor.Token)) {
 		case token(u8"("): {
-            return InvokeParens(Target, BlockStart, TokenLeading);
+            return InvokeParens(Target, BlockStart);
 		}
 		case token(u8"<"): case token(u8"with"): {
             return InvokeLess(Target, BlockStart, TokenLeading);
@@ -2405,34 +2405,168 @@ private:
 		Err(); // Should never occur due to structure of the precedence table.
 	}
 
-	result_t<nothing> Postfix(text /*What*/,prec Prec,expr& Target,error_t(parser::*/*OnTokenError*/)(text)=&parser::S71,error_t(parser::*/*OnPrecError*/)(text,text)=&parser::S60) {
+    result_t<nothing> PostfixBinaryOperator(const token PostfixToken, expr& Target) {
+		// Mul     := Prefix  { Space ('*' | '/' | '&'       ) Scan  Prefix  }
+		// Add     := Mul     { Space ('+' | '-'             ) Scan  Mul     }
+		// To      := Add     [ Space ("to" Key | ".." | "->") Scan  To      ]
+		// Choose  := To      [ Space ('|'                   ) Scan  Choose  ]
+		// Greater := Choose  [ Space ('>'  | ">="           ) Scan  Greater ]
+		// Less    := Greater [ Space ('<'  | "<="           ) Scan  &(Choose Space !'>' !'>=') Less]
+		// NotEq   := Less    { Space ('<>'                  ) Scan  Choose  }
+		// Eq      := NotEq   { Space ('='                   ) Scan  NotEq   }
+		// And     := Not     { Space ("and" Key             ) Scan  And     }
+		// Or      := And     { Space ("or"  Key             ) Scan  Or      }
+		Target.MarkupTag=u8"";
+		EatToken();
+		capture_t Leading;
+		GRAMMAR_RUN(Scan(Leading));
+		return WhenExpr(PostfixToken->Symbol,PostfixToken->PostfixRightPrec(),PostfixToken->PostfixRightPrec(),&Target,Leading,[&](expr& Right)->result_t<nothing> {
+			return UpdateFrom(Target,Right.Trailing,Gen.InfixToken(
+				SnipFinished(Target.Start,Right),PostfixToken->PostfixMode,
+				ApplyTrailing(Target),PostfixToken->Symbol,*Right
+			));
+		},PostfixToken->PostfixAllowMask);
+    }
+
+    result_t<nothing> PostfixRef(const token PostfixToken, expr& Target) {
+		// Call    := Base {Space Postfix}
+		// Postfix := .. | ('^' | '?' | "ref" | ..)
+		Target.MarkupTag=u8"";
+		EatToken();
+		return UpdateSpaceTrailing(Target,Gen.PostfixToken(
+			Snip(Target.Start),PostfixToken->PostfixMode,
+			ApplyTrailing(Target),PostfixToken->Symbol));
+    }
+
+    result_t<nothing> PostfixLeftBracket(const cursor& PostfixStart, expr& Target) {
+		// Call    := Base {Space Postfix}
+		// Postfix := .. | (.. | '[' List ']' ..)
+		Target.MarkupTag=u8"";
+		EatToken();
+		GRAMMAR_LET(Block0,List(u8"]",&parser::S83,Cursor,capture_t(),punctuation::Brackets,Cursor));
+		GRAMMAR_RUN(RequireClose(Target.Start,u8"[",u8"]",&parser::S83));
+		Block0.BlockSnippet=Snip(PostfixStart);
+		return UpdateSpaceTrailing(Target,Gen.Call(
+			Snip(Target.Start),mode::Closed,
+			ApplyTrailing(Target),Block0));
+    }
+
+    result_t<nothing> PostfixAttribute(const token PostfixToken, expr& Target) {
+		// Expr := Fun {'@' Space Call} StopExpr | ..
+		EatToken();
+		GRAMMAR_LET(Leading,Space());
+		return WhenExpr(PostfixToken->Symbol,prec::Call,prec::Call,&Target,Leading,[&](expr& Right)->result_t<nothing> {
+			return UpdateFrom(Target,Right.Trailing,Gen.PostfixAttribute(
+				SnipFinished(Target.Start,Right),
+				ApplyTrailing(Target),*Right));
+		});
+    }
+
+    result_t<nothing> PostfixAtOf(const cursor& PostfixStart, const token PostfixToken, expr& Target) {
+    	// Postfix := .. | ("at"|"of") Key (KeyBlock | Fun)
+		Target.MarkupTag=u8"";
+		EatToken();
+		GRAMMAR_LET(PunctuationLeading,Space());
+		GRAMMAR_LET(Right,KeyBlock(prec::Fun,Target,PostfixStart,capture_t(),PostfixToken->Symbol,PunctuationLeading));
+		return UpdateFrom(Target,Right.BlockTrailing,Gen.Call(
+			SnipFinished(Target.Start,Right),PostfixToken->PostfixMode,
+			ApplyTrailing(Target),Right));
+    }
+
+    result_t<nothing> PostfixArrow(const token PostfixToken, expr& Target) {
+		// Def  := .. { .. | Space ":=" Space (BraceInd | Def) | ..} | ..
+		// Fun  := Def {Space ("=>" Space | "next" Key) (BraceInd | Fun) } StopFun
+		EatToken();
+		GRAMMAR_LET(Right,BraceInd(PostfixToken->Symbol,PostfixToken->PostfixRightPrec(),Target));
+		return UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
+			SnipFinished(Target.Start,Right),
+			ApplyTrailing(Target),PostfixToken->Symbol,Right));
+    }
+
+    result_t<nothing> PostfixDotBlock(capture_t& TokenLeading, const token PostfixToken, expr& Target) {
+		// Postfix := .. | (.. | ScanKey '.' QualIdent)
+    	Target.MarkupTag=u8"";
+		EatToken();
+		Gen.CaptureAppend(Target.Trailing.TrailingCapture,TokenLeading);
+		GRAMMAR_LET(Id,QualIdent(u8".",Target,false));
+		return UpdateSpaceTrailing(Target,Gen.InfixToken(
+			Snip(Target.Start),PostfixToken->PostfixMode,
+			ApplyTrailing(Target),PostfixToken->Symbol,Id));
+    }
+
+    result_t<nothing> PostfixIs(const cursor& PostfixStart, capture_t& TokenLeading, expr& Target) {
+		// Def := .. (.. | ScanKey "is" Key (KeyBlock | Def) | ..)
+		EatToken();
+		GRAMMAR_LET(PunctuationLeading,Space());
+		GRAMMAR_LET(Right,KeyBlock(prec::Def,Target,PostfixStart,TokenLeading,u8"is",PunctuationLeading));
+		return UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
+			SnipFinished(Target.Start,Right),
+			ApplyTrailing(Target),u8"is",Right));
+    }
+
+    result_t<nothing> PostfixWhere(const cursor& PostfixStart, capture_t& TokenLeading, const token PostfixToken, expr& Target) {
+		// Def := .. (.. | Space "where" Key (KeyBlock | Defs) | ..)
+		// Fun := Def { Space ('over' | 'upon' | 'while') Key (KeyBlock | Defs) | ..) StopFun
+		EatToken();
+		GRAMMAR_LET(Right,KeyBlockDefs(Target,PostfixStart,TokenLeading,PostfixToken->Symbol));
+		return UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
+			SnipFinished(Target.Start,Right),
+			ApplyTrailing(Target),PostfixToken->Symbol,Right));
+    }
+
+    result_t<nothing> PostfixMacroInvoke(const cursor& PostfixStart, capture_t& TokenLeading, const token PostfixToken, prec Prec, expr& Target) {
+		// Invoke := [Specs] (Paren [Specs] (Block | Do) | Block [[Specs] Do]) (Until | !Until)
+		// Def    := (Or | ..) {&In Def | ..}
+		invoke InvokeTarget{u8"macro invocation",Target,Target.Start,token::None(),token_set{u8"do"},token_set{u8"until",u8"catch"}};
+		GRAMMAR_RUN(Invoke(InvokeTarget,PostfixStart,TokenLeading));
+		if(Cursor.Pos==PostfixStart.Pos && InPrefixes.Has(PostfixToken)) {
+			if(Prec>prec::Def) {
+				Cursor=PostfixStart; //backtrack NewLine's ScanToken
+				return Target.OnFinish(*this);
+            }
+			// Parse Def and generate a tokenless definition of Target.
+			GRAMMAR_RUN(WhenExpr(PostfixToken->Symbol,prec::Def,prec::Def,&Target,capture_t(),[&](expr& InExpr) {
+				auto InBlock=SingletonBlock(InExpr.Start,InExpr);
+				return UpdateFrom(Target,InBlock.BlockTrailing,Gen.InfixBlock(
+					SnipFinished(Target.Start,InExpr),
+					ApplyTrailing(Target),u8"",InBlock));
+			}));
+		}
+        return nothing{};
+    }
+
+    result_t<nothing> Postfix(text /*What*/,prec Prec,expr& Target,error_t(parser::*/*OnTokenError*/)(text)=&parser::S71,error_t(parser::*/*OnPrecError*/)(text,text)=&parser::S60) {
 		while(!Target.Finished) {
-			auto PostfixStart = Cursor;
-			auto TokenLeading = capture_t();
-			auto PostfixToken = Cursor.Token;
+			cursor PostfixStart = Cursor;
+			capture_t TokenLeading = {};
+			token PostfixToken = Cursor.Token;
 		token_leading_loop:
 			GRAMMAR_ASSERT(CheckToken());
 			if(!(Prec<=PostfixToken->PostfixTokenPrec || (Target.MarkupStart && MarkupPostfixes.Has(PostfixToken)))) {
-			finished_postfix:
 				Cursor=PostfixStart; //backtrack NewLine's ScanToken
 				return Target.OnFinish(*this);
 			}
 			if(!Target.AllowPostfixes.Has(Cursor.Token)) // Immediate error disallowing e.g. a<=b>c per grammar.
 				return S61(PostfixToken->Symbol);
 			switch(nat8(Cursor.Token)) {
-			case token(u8"&"):
+			case token(u8"&"): {
 				if(Cursor[1]=='&') 
 					return S62();
-				goto binary_operator;
-			case token(u8"|"):
+                GRAMMAR_RUN(PostfixBinaryOperator(PostfixToken, Target));
+				continue;
+            }
+			case token(u8"|"): {
 				if(Cursor[1]=='|') 
 					return S62();
-				goto binary_operator;
-			case token(u8">"):
+                GRAMMAR_RUN(PostfixBinaryOperator(PostfixToken, Target));
+				continue;
+            }
+			case token(u8">"): {
 				if(Target.MarkupStart)
 					goto markup_postfix;
-				goto binary_operator; // Else continue on as greater operator.
-			binary_operator:
+                GRAMMAR_RUN(PostfixBinaryOperator(PostfixToken, Target));
+				continue;
+            }
 			case token(u8"*"):  case token(u8"/"):
 			case token(u8"+"):  case token(u8"-"):  
 			case token(u8"to"): case token(u8".."): case token(u8"->"):
@@ -2440,95 +2574,34 @@ private:
 			case token(u8"<="):
 			case token(u8"<>"):
 			case token(u8"="):
-			case token(u8"and"): /*case token(u8"&&"):*/
-			case token(u8"or"):  /*case token(u8"||"):*/ {
-				// Mul     := Prefix  { Space ('*' | '/' | '&'       ) Scan  Prefix  }
-				// Add     := Mul     { Space ('+' | '-'             ) Scan  Mul     }
-				// To      := Add     [ Space ("to" Key | ".." | "->") Scan  To      ]
-				// Choose  := To      [ Space ('|'                   ) Scan  Choose  ]
-				// Greater := Choose  [ Space ('>'  | ">="           ) Scan  Greater ]
-				// Less    := Greater [ Space ('<'  | "<="           ) Scan  &(Choose Space !'>' !'>=') Less]
-				// NotEq   := Less    { Space ('<>'                  ) Scan  Choose  }
-				// Eq      := NotEq   { Space ('='                   ) Scan  NotEq   }
-				// And     := Not     { Space ("and" Key             ) Scan  And     }
-				// Or      := And     { Space ("or"  Key             ) Scan  Or      }
-				Target.MarkupTag=u8"";
-				EatToken();
-				capture_t Leading;
-				GRAMMAR_RUN(Scan(Leading));
-				GRAMMAR_RUN(WhenExpr(PostfixToken->Symbol,PostfixToken->PostfixRightPrec(),PostfixToken->PostfixRightPrec(),&Target,Leading,[&](expr& Right)->result_t<nothing> {
-					return UpdateFrom(Target,Right.Trailing,Gen.InfixToken(
-						SnipFinished(Target.Start,Right),PostfixToken->PostfixMode,
-						ApplyTrailing(Target),PostfixToken->Symbol,*Right
-					));
-				},PostfixToken->PostfixAllowMask));
+            case token(u8"and"):
+            case token(u8"or"): {
+                GRAMMAR_RUN(PostfixBinaryOperator(PostfixToken, Target));
 				continue;
 			}
 			case token(u8"^"): case token(u8"?"): case token(u8"ref"): {
-				// Call    := Base {Space Postfix}
-				// Postfix := .. | ('^' | '?' | "ref" | ..)
-				Target.MarkupTag=u8"";
-				EatToken();
-				GRAMMAR_RUN(UpdateSpaceTrailing(Target,Gen.PostfixToken(
-					Snip(Target.Start),PostfixToken->PostfixMode,
-					ApplyTrailing(Target),PostfixToken->Symbol)));
+                GRAMMAR_RUN(PostfixRef(PostfixToken, Target));
 				continue;
 			}
 			case token(u8"["): {
-				// Call    := Base {Space Postfix}
-				// Postfix := .. | (.. | '[' List ']' ..)
-				Target.MarkupTag=u8"";
-				EatToken();
-				GRAMMAR_LET(Block0,List(u8"]",&parser::S83,Cursor,capture_t(),punctuation::Brackets,Cursor));
-				GRAMMAR_RUN(RequireClose(Target.Start,u8"[",u8"]",&parser::S83));
-				Block0.BlockSnippet=Snip(PostfixStart);
-				GRAMMAR_RUN(UpdateSpaceTrailing(Target,Gen.Call(
-					Snip(Target.Start),mode::Closed,
-					ApplyTrailing(Target),Block0)));
+                GRAMMAR_RUN(PostfixLeftBracket(PostfixStart, Target));
 				continue;
 			}
 			case token(u8"@"): {
-				// Expr := Fun {'@' Space Call} StopExpr | ..
-				EatToken();
-				GRAMMAR_LET(Leading,Space());
-				GRAMMAR_RUN(WhenExpr(PostfixToken->Symbol,prec::Call,prec::Call,&Target,Leading,[&](expr& Right)->result_t<nothing> {
-					return UpdateFrom(Target,Right.Trailing,Gen.PostfixAttribute(
-						SnipFinished(Target.Start,Right),
-						ApplyTrailing(Target),*Right));
-				}));
+                GRAMMAR_RUN(PostfixAttribute(PostfixToken, Target));
 				continue;
 			}
 			case token(u8"at"): case token(u8"of"): {
-				// Postfix := .. | ("at"|"of") Key (KeyBlock | Fun)
-				Target.MarkupTag=u8"";
-				EatToken();
-				GRAMMAR_LET(PunctuationLeading,Space());
-				GRAMMAR_LET(Right,KeyBlock(prec::Fun,Target,PostfixStart,capture_t(),PostfixToken->Symbol,PunctuationLeading));
-				GRAMMAR_RUN(UpdateFrom(Target,Right.BlockTrailing,Gen.Call(
-					SnipFinished(Target.Start,Right),PostfixToken->PostfixMode,
-					ApplyTrailing(Target),Right)));
+                GRAMMAR_RUN(PostfixAtOf(PostfixStart, PostfixToken, Target));
 				continue;
 			}
 			case token(u8"=>"): case token(u8":="): case token(u8"next"): {
-				// Def  := .. { .. | Space ":=" Space (BraceInd | Def) | ..} | ..
-				// Fun  := Def {Space ("=>" Space | "next" Key) (BraceInd | Fun) } StopFun
-				EatToken();
-				GRAMMAR_LET(Right,BraceInd(PostfixToken->Symbol,PostfixToken->PostfixRightPrec(),Target));
-				GRAMMAR_RUN(UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
-					SnipFinished(Target.Start,Right),
-					ApplyTrailing(Target),PostfixToken->Symbol,Right)));
+                GRAMMAR_RUN(PostfixArrow(PostfixToken, Target));
 				continue;
 			}
 			case token(u8"."): {
-				// Postfix := .. | (.. | ScanKey '.' QualIdent)
 				if(!IsSpace(Cursor[1]) /*&& !IsEnding(Cursor[1])*/) {
-					Target.MarkupTag=u8"";
-					EatToken();
-					Gen.CaptureAppend(Target.Trailing.TrailingCapture,TokenLeading);
-					GRAMMAR_LET(Id,QualIdent(u8".",Target,false));
-					GRAMMAR_RUN(UpdateSpaceTrailing(Target,Gen.InfixToken(
-						Snip(Target.Start),PostfixToken->PostfixMode,
-						ApplyTrailing(Target),PostfixToken->Symbol,Id)));
+                    GRAMMAR_RUN(PostfixDotBlock(TokenLeading, PostfixToken, Target));
 					continue;
 				}
 				[[fallthrough]]; // Else it's a macro invocation handled below.
@@ -2536,53 +2609,30 @@ private:
 			case token(u8"{"): case token(u8":"): case token(u8"<"): case token(u8"("):
 			case token(u8"in"): case token(u8"with"): 
 			case token(u8":>"): case token(u8";"): case token(u8","): markup_postfix: {
-				// Invoke := [Specs] (Paren [Specs] (Block | Do) | Block [[Specs] Do]) (Until | !Until)
-				// Def    := (Or | ..) {&In Def | ..}
-				invoke InvokeTarget{u8"macro invocation",Target,Target.Start,token::None(),token_set{u8"do"},token_set{u8"until",u8"catch"}};
-				GRAMMAR_RUN(Invoke(InvokeTarget,PostfixStart,TokenLeading));
-				if(Cursor.Pos==PostfixStart.Pos && InPrefixes.Has(PostfixToken)) {
-					if(Prec>prec::Def)
-						goto finished_postfix;
-					// Parse Def and generate a tokenless definition of Target.
-					GRAMMAR_RUN(WhenExpr(PostfixToken->Symbol,prec::Def,prec::Def,&Target,capture_t(),[&](expr& InExpr) {
-						auto InBlock=SingletonBlock(InExpr.Start,InExpr);
-						return UpdateFrom(Target,InBlock.BlockTrailing,Gen.InfixBlock(
-							SnipFinished(Target.Start,InExpr),
-							ApplyTrailing(Target),u8"",InBlock));
-					}));
-				}
-				continue;
+                GRAMMAR_RUN(PostfixMacroInvoke(PostfixStart, TokenLeading, PostfixToken, Prec, Target));
+                continue;
 			}
 			case token(u8"is"): {
-				// Def := .. (.. | ScanKey "is" Key (KeyBlock | Def) | ..)
-				EatToken();
-				GRAMMAR_LET(PunctuationLeading,Space());
-				GRAMMAR_LET(Right,KeyBlock(prec::Def,Target,PostfixStart,TokenLeading,u8"is",PunctuationLeading));
-				GRAMMAR_RUN(UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
-					SnipFinished(Target.Start,Right),
-					ApplyTrailing(Target),u8"is",Right)));
+                GRAMMAR_RUN(PostfixIs(PostfixStart, TokenLeading, Target));
 				continue;
 			}
 			case token(u8"over"): case token(u8"when"): case token(u8"where"): case token(u8"while"): {
-				// Def := .. (.. | Space "where" Key (KeyBlock | Defs) | ..)
-				// Fun := Def { Space ('over' | 'upon' | 'while') Key (KeyBlock | Defs) | ..) StopFun
-				EatToken();
-				GRAMMAR_LET(Right,KeyBlockDefs(Target,PostfixStart,TokenLeading,PostfixToken->Symbol));
-				GRAMMAR_RUN(UpdateFrom(Target,Right.BlockTrailing,Gen.InfixBlock(
-					SnipFinished(Target.Start,Right),
-					ApplyTrailing(Target),PostfixToken->Symbol,Right)));
+                GRAMMAR_RUN(PostfixWhere(PostfixStart, TokenLeading, PostfixToken, Target));
 				continue;
 			}
-			case token::NewLine():
+			case token::NewLine(): {
 				GRAMMAR_SET(PostfixToken,ScanKey(TokenLeading,token_set{u8"is",u8"with",u8"{",u8">",u8":>",u8".",u8",",u8";"}));
 				goto token_leading_loop;
-			case token(u8"=="):
+            }
+			case token(u8"=="): {
 				return S65();
-			case token(u8"+="): case token(u8"-="): case token(u8"*="): case token(u8"/="):
+            }
+			case token(u8"+="): case token(u8"-="): case token(u8"*="): case token(u8"/="): {
 				return S66(PostfixToken->Symbol);
-			default:
+            }
+			default: {
 				Err(); // Should be unreachable due to precedence.
-			}
+			}}
 		}
 		return nothing{};
 	}
