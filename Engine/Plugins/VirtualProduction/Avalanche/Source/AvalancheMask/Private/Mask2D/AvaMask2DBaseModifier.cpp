@@ -678,7 +678,6 @@ void UAvaMask2DBaseModifier::RemoveFromActor(AActor* InActor)
 	MaterialCollectionHandleData.Remove(InActor);
 	MaterialCollectionHandles.Remove(InActor);
 	
-	UE::AvaMask::Internal::RemoveComponentByInterface<UGeometryMaskReadInterface>(InActor);
 	UE::AvaMask::Internal::RemoveComponentByInterface<UGeometryMaskWriteInterface>(InActor);
 	if (UAvaGizmoComponent* FoundComponent = InActor->FindComponentByClass<UAvaGizmoComponent>())
 	{

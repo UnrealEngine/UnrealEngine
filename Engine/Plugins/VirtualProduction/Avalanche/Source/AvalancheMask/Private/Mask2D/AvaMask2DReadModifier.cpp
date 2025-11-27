@@ -8,7 +8,6 @@
 #include "Engine/Engine.h"
 #include "GeometryMaskCanvas.h"
 #include "GeometryMaskCanvasResource.h"
-#include "GeometryMaskReadComponent.h"
 #include "Handling/AvaHandleUtilities.h"
 #include "Handling/AvaObjectHandleSubsystem.h"
 #include "Handling/IAvaMaskMaterialCollectionHandle.h"
@@ -161,16 +160,6 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 			MaterialCollectionHandle->ApplyModifiedState(ApplyParameters, *MaterialCollectionData);
 		}
 
-		if (UGeometryMaskReadComponent* ReadComponent = FindOrAddMaskComponent<UGeometryMaskReadComponent>(InActor))
-		{
-			FGeometryMaskReadParameters Parameters = ReadComponent->GetParameters();
-			Parameters.CanvasName = Channel;
-			Parameters.ColorChannel = Canvas->GetColorChannel();
-			Parameters.bInvert = bInverted;
-
-			ReadComponent->SetParameters(Parameters);
-		}
-
 		// Only check for valid materials here, after ApplyModifiedState has occured once
 		if (!MaterialCollectionHandle->ValidateMaterials(OutFailReason))
 		{
@@ -224,7 +213,9 @@ void UAvaMask2DReadModifier::SetupMaskComponent(UActorComponent* InComponent)
 
 	if (IGeometryMaskReadInterface* MaskReader = Cast<IGeometryMaskReadInterface>(InComponent))
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SetupMaskReadComponent(MaskReader);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	UAvaMask2DBaseModifier::SetupMaskComponent(InComponent);

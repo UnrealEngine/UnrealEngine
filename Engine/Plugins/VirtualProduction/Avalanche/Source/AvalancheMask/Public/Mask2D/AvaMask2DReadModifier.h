@@ -62,7 +62,10 @@ protected:
 
 	void OnBaseOpacityChanged();
 
+	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
 	virtual void SetupMaskComponent(UActorComponent* InComponent) override;
+
+	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
 	void SetupMaskReadComponent(IGeometryMaskReadInterface* InMaskReader);
 
 	UE_DEPRECATED(5.7, "Use ApplyRead that takes in a fail reason")
