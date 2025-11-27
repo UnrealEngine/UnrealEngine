@@ -653,7 +653,7 @@ protected:
 	UE_API virtual void BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const;
 
 	// Called pre programmatic variable population to allow population of compile context in a const manner. May be used by external assets querying our VM.
-	UE_API virtual void BuildProgrammaticVariablesContext(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) const {}
+	virtual void BuildProgrammaticVariablesContext(const FRigVMCompileSettings& InSettings, FAnimNextGetVariableCompileContext& OutCompileContext) const {}
 
 	// Called during compilation to generate internal variables used for natively-callable RigVM functions
 	UE_API void BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const;
@@ -666,6 +666,9 @@ protected:
 
 	// Serialization/post-load fixup for old data
 	void UpgradeDataInterfaces();
+
+	// Conditionally calls PatchFunctionReferencesOnLoad and PatchFunctionsOnLoad on the RigVMClient	
+	void ConditionalPatchFunctionsOnLoad();
 
 	void SetVMRecompilationRequired(bool bInIsRequired);
 
@@ -781,6 +784,7 @@ protected:
 	bool bSuspendCompilationNotifications = false;
 	bool bSuspendCompilerReports = false;
 	bool bUpgradeDataInterfacesOnLoad = false;
+	bool bFunctionsPatched = false;
 };
 
 #undef UE_API

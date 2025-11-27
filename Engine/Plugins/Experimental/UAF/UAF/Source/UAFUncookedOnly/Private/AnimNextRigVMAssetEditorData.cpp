@@ -363,10 +363,7 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 
 	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
 
-	GetRigVMClient()->PatchFunctionReferencesOnLoad();
-	TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader> OldHeaders;
-	TArray<FName> BackwardsCompatiblePublicFunctions;
-	GetRigVMClient()->PatchFunctionsOnLoad(this, BackwardsCompatiblePublicFunctions, OldHeaders);
+	ConditionalPatchFunctionsOnLoad();
 
 	// Register function references at RigVMBuildData
 	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
@@ -794,6 +791,7 @@ URigVMGraph* UAnimNextRigVMAssetEditorData::GetRigVMGraphForEditorObject(UObject
 
 FRigVMGraphFunctionStore* UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionStore()
 {
+	ConditionalPatchFunctionsOnLoad();
 	return &GraphFunctionStore;
 }
 
@@ -3438,6 +3436,19 @@ void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
 				}
 			}
 		}
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
+{
+	if (!bFunctionsPatched)
+	{
+		ensure(!HasAnyFlags(RF_NeedPostLoad));
+		bFunctionsPatched = true;
+		GetRigVMClient()->PatchFunctionReferencesOnLoad();
+		TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader> OldHeaders;
+		TArray<FName> BackwardsCompatiblePublicFunctions;
+		GetRigVMClient()->PatchFunctionsOnLoad(this, BackwardsCompatiblePublicFunctions, OldHeaders);
 	}
 }
 
