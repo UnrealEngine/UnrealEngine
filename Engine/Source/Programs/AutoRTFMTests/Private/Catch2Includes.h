@@ -56,7 +56,7 @@ THIRD_PARTY_INCLUDES_END
                 catchAssertionHandler.handleExpr( Expr ); \
                 CATCH_INTERNAL_STOP_WARNINGS_SUPPRESSION \
             } INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-            INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+            catchAssertionHandler.complete(); \
         }); \
     } while( (void)0, (false) && static_cast<const bool&>( !!(__VA_ARGS__) ) )
 
@@ -71,7 +71,7 @@ THIRD_PARTY_INCLUDES_END
             INTERNAL_CATCH_TRY { \
                 catchAssertionHandler.handleExpr( Expr ); \
             } INTERNAL_CATCH_CATCH( catchAssertionHandler ) \
-            INTERNAL_CATCH_REACT( catchAssertionHandler ) \
+            catchAssertionHandler.complete(); \
         }); \
     } while(false)
 

@@ -5,6 +5,7 @@
 #include "ObjectLifetimeHelper.h"
 #include <algorithm>
 #include <vector>
+#include <random>
 
 using TrivialPool4 = AutoRTFM::TPool<int, 4>;
 using TrivialPool64 = AutoRTFM::TPool<int, 64>;
@@ -13,7 +14,7 @@ using NonTrivialPool64 = AutoRTFM::TPool<AutoRTFMTestUtils::FObjectLifetimeHelpe
 
 TEMPLATE_TEST_CASE("Pool", "",  TrivialPool4, TrivialPool64, NonTrivialPool4, NonTrivialPool64)
 {
-	std::mt19937 Rand(0x1234);
+	Catch::SimplePcg32 Rand(0x1234);
 	TestType Pool;
 	using TItem = typename TestType::FItem;
 

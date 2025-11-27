@@ -349,7 +349,12 @@ namespace LowLevelTests
 				}
 			}
 
-			return UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, 1);
+			bool Reserved = UnrealDeviceReservation.TryReserveDevices(RequiredDeviceTypes, 1);
+			if (!Reserved)
+			{
+				Gauntlet.Horde.ReportInvalidatingIssue(Gauntlet.Horde.GauntletHordeStepMessage.NotEnoughDevices, "The test was unable to secure enough devices to run.");
+			}
+			return Reserved;
 		}
 
 		/// <summary>
@@ -406,6 +411,8 @@ namespace LowLevelTests
 					{
 						Log.Info("Failed to install low level tests app onto device {DeviceName}: {Exception}", Device.Name, Ex.ToString());
 					}
+
+					Gauntlet.Horde.ReportInvalidatingIssue(Gauntlet.Horde.GauntletHordeStepMessage.InstallationFailed, "Unable to install application for session.");
 
 
 					UnrealDeviceReservation.ReleaseDevices();
@@ -775,6 +782,7 @@ namespace LowLevelTests
 				Log.VeryVerbose("Output Executable: {0}", Path.GetRelativePath(InBuildPath, Executable));
 				return Path.GetRelativePath(InBuildPath, Executable);
 			}
+			Gauntlet.Horde.ReportInvalidatingIssue(Gauntlet.Horde.GauntletHordeStepMessage.BuildNotFound, "The test was unable to find the necessary executables.");
 			throw new AutomationException("Cannot find low level test executable for {0} in build path {1} for {2} using regex \"{3}\"", InPlatform, InBuildPath, InTestApp, FileRegEx);
 		}
 
@@ -1017,6 +1025,7 @@ namespace LowLevelTests
 
 				// Set reporting options, filters etc
 				CachedConfig.CommandLineParams.AddRawCommandline("--durations=no");
+				CachedConfig.CommandLineParams.AddRawCommandline("--order=decl");
 				if (CachedConfig.Platform == UnrealTargetPlatform.Android)
 				{
 					CachedConfig.CommandLineParams.AddRawCommandline("--reporter=console");

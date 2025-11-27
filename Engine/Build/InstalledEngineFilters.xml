@@ -358,7 +358,9 @@
 		
 		<!-- Catch2 -->
 		Engine/Source/ThirdParty/Catch2/v3.4.0/...
+		Engine/Source/ThirdParty/Catch2/v3.11.0/...
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
+		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs
@@ -435,11 +437,13 @@
 			
 		<!-- Catch2 -->
 		Engine/Source/ThirdParty/Catch2/v3.4.0/...
+		Engine/Source/ThirdParty/Catch2/v3.11.0/...
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
+		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs
-		
+
 		<!-- debug tools -->
 		Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms
 	</Property>
@@ -518,7 +522,9 @@
 			
 		<!-- Catch2 -->
 		Engine/Source/ThirdParty/Catch2/v3.4.0/...
+		Engine/Source/ThirdParty/Catch2/v3.11.0/...
 		Engine/Source/ThirdParty/Catch2/Catch2_v3.4.0.tps
+		Engine/Source/ThirdParty/Catch2/Catch2_v3.11.0.tps
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs

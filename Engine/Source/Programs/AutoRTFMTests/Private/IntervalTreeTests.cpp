@@ -4,6 +4,7 @@
 #include "Catch2Includes.h"
 #include <cstdint>
 #include <limits>
+#include <random>
 
 struct FInterval final
 {
@@ -46,7 +47,7 @@ struct FTreeIntervals
 // Populates Tree with at most MaxUsed random intervals across the entire uintptr_t interval range.
 static FTreeIntervals BuildIntervals(int Seed, size_t MaxUsed)
 {
-	std::mt19937 Rand(Seed);
+	Catch::SimplePcg32 Rand(Seed);
 	std::vector<FInterval> Free{MaxInterval};
 	std::vector<FInterval> Used;
 

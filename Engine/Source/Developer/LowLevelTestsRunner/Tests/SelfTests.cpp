@@ -5,12 +5,13 @@
 #include "TestHarness.h"
 
 #include <catch2/catch_active_test.hpp>
+
 #include <string>
 
 TEST_CASE("LowLevelTestsRunner::SelfTests::Skip", "[SelfTests]")
 {
 	SKIP("SKIP is expected to work all the time.");
-	FAIL("Test wasn't skipped.");
+	CHECK(false);// should never reach this
 }
 
 TEST_CASE("LowLevelTestsRunner::SelfTests::GetCurrentTestCaseInfo", "[SelfTests][GetCurrentTestCaseInfo]")

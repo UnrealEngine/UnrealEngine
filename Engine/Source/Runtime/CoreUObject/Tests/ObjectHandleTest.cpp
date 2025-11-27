@@ -670,13 +670,14 @@ TEST_CASE_METHOD(FObjectHandleTestBase, "CoreUObject::FObjectHandle::Type Safety
 	CHECK(ToRawPtr(TestLateResolveUnsafeConstObjectPtr) == nullptr);
 	CHECK(ToRawPtr(TestLateResolveSafeInvalidObjectPtr) == nullptr);
 	CHECK(ToRawPtr(TestLateResolveUnsafeInvalidObjectPtr) == nullptr);
-	{
-		SKIP(); // comment this out to run the tests below (they should assert as they will not be resolved)
-		(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeObjectPtrArray);
-		(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeConstObjectPtrArray);
-		(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeObjectPtrArray);
-		(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeConstObjectPtrArray);
-	}
+
+	SKIP(); // comment this out to run the tests below (they should assert as they will not be resolved)
+	CHECK(true); // Catch2 bug, will mark code past SKIP as unreachable at compile time. This small hack silences the error.
+
+	(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeObjectPtrArray);
+	(void)ToRawPtrTArrayUnsafe(TestLateResolveSafeConstObjectPtrArray);
+	(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeObjectPtrArray);
+	(void)ToRawPtrTArrayUnsafe(TestLateResolveUnsafeConstObjectPtrArray);
 #endif
 }
 #endif

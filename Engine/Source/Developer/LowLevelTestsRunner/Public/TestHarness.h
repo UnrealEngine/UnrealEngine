@@ -70,6 +70,12 @@ THIRD_PARTY_INCLUDES_START
 #pragma warning(disable: 4583) // 'type': destructor is not implicitly called
 #endif
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_version_macros.hpp>
+
+#if CATCH_VERSION_MAJOR >= 3 && CATCH_VERSION_MINOR >= 11
+#include <catch2/internal/catch_unreachable.hpp>
+#endif
+
 #ifdef _MSC_VER
 #pragma warning(pop)
 #pragma pack(pop)

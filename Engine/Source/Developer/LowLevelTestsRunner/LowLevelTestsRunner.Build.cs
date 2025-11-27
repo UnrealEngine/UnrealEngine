@@ -13,10 +13,16 @@ namespace UnrealBuildTool.Rules
 			bUseUnity = false;
 			bRequiresImplementModule = false;
 
+#if WITH_CATCH2
+			string Catch2Version = Catch2.Catch2Version;
+#else
+			string Catch2Version = "v3.11.0";
+#endif
+
 			PublicIncludePaths.AddRange(
 				new string[]
 				{
-					Path.Combine(Target.UEThirdPartySourceDirectory, "Catch2", "v3.4.0", "src")
+					Path.Combine(Target.UEThirdPartySourceDirectory, "Catch2", Catch2Version, "src")
 				}
 			);
 

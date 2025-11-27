@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
+#define WITH_CATCH2
+
 using UnrealBuildTool;
 using System.IO;
 using UnrealBuildBase;
+using System.Linq;
 
 public class Catch2 : ModuleRules
 {
-	public static readonly string Version = "v3.4.0";
+	private static string Version = "v3.11.0";
 
 	protected virtual bool IsDebugConfig
 	{
@@ -15,6 +17,23 @@ public class Catch2 : ModuleRules
 		{
 			return Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT;
 		}
+	}
+
+	public static string Catch2Version
+	{
+		get
+		{
+			return Version;
+		}
+	}
+
+	/// <summary>
+	/// Select a sepecific Catch2 version. Default version is always latest.
+	/// </summary>
+	/// <param name="WithVersion"></param>
+	public static void OverrideCatch2Version(string WithVersion)
+	{
+		Version = WithVersion;
 	}
 
 	/// <summary>
@@ -35,7 +54,7 @@ public class Catch2 : ModuleRules
 
 	bool IsPlatformExtension()
 	{
-		return !(Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) || 
+		return !(Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop) ||
 				 Target.Platform == UnrealTargetPlatform.Android ||
 				 Target.Platform == UnrealTargetPlatform.IOS);
 	}
@@ -69,6 +88,18 @@ public class Catch2 : ModuleRules
 			else if (Target.Platform == UnrealTargetPlatform.Linux)
 			{
 				Arch = "x86_64-unknown-linux-gnu";
+			}
+			else if (Target.Platform == UnrealTargetPlatform.Mac && Version == "v3.11.0")
+			{
+				RelativeLibPath = UnrealTargetPlatform.Mac.ToString();
+				if (Target.Architecture == UnrealArch.Arm64)
+				{
+					Arch = "arm64";
+				}
+				else if (Target.Architecture == UnrealArch.X64)
+				{
+					Arch = "x86_64";
+				}
 			}
 			else if (Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
