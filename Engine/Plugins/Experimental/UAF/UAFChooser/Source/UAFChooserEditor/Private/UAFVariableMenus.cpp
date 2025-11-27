@@ -49,162 +49,165 @@ namespace UE::UAF::ChooserEditor
 				{
 					for (const TObjectPtr<UAnimNextSharedVariables>& SharedVariables : UAFSharedVariablesContext->SharedVariablesAssets)
 					{
-						const UStruct* PropertyBagStruct = SharedVariables->GetVariableDefaults().GetPropertyBagStruct();
-						UStruct* Struct = const_cast<UStruct*>(PropertyBagStruct);
-						
-						// Show struct properties.
-						MenuBuilder.AddSubMenu(
-							SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
-							FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, Struct, ContextIndex, Parameter, ContextClassOwner, SharedVariables](FMenuBuilder& MenuBuilder)
-							{
-								// Make first chain element representing the index in the context array.
-								TArray<TSharedPtr<FBindingChainElement>> BindingChain;
-								BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextIndex));
-							
-								FPropertyBindingWidgetArgs Args;
-								Args.bAllowPropertyBindings = true;
-							
-								
-								Args.bAllowUObjectFunctions = true;
-								Args.bAllowOnlyThreadSafeFunctions = true;
-							
-								auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
-								{
-									if (InBindingChain.Num() > 2)
-									{
-										// for now, we only support binding directly to UAF variables (eg not members of structs)
-										// so filter out anything with a deeper binding chain
-										return false;
-									}
-										
-									if (TypeFilter == "" || Property == nullptr)
-									{
-										return true;
-									}
-									if (TypeFilter == "struct")
-									{
-										// special case for struct of any type
-										return CastField<FStructProperty>(Property) != nullptr;
-									}
-									if (TypeFilter == "object")
-									{
-										// special case for objects references of any type
-										return CastField<FObjectPropertyBase>(Property) != nullptr;
-									}
-									if (TypeFilter == "double")
-									{
-										// special case for doubles to bind to either floats or doubles
-										return Property->GetCPPType() == "float" || Property->GetCPPType() == "double" || Property->GetCPPType() == "int32";
-									}
-									else if (TypeFilter == "enum")
-									{
-										// special case for enums, to find properties of type EnumProperty or ByteProperty which have an Enum
-								
-										if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
-										{
-											return true;
-										}
-										else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(Property))
-										{
-											return ByteProperty->Enum != nullptr;
-										}
-										return false;
-									}
-									else if (TypeFilter == "bool")
-									{
-										// special case for bools, because CPPType == "bool" doesn't catch: uint8 bBool : 1
-								
-										if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
-										{
-											return true;
-										}
-										return false;
-									}
-							
-									const FString CPPType = Property->GetCPPType();
-							
-									return CPPType == TypeFilter || CPPType == AlternateTypeFilter;
-								};
-							
-								// allow struct bindings to bind context structs directly
-								Args.OnCanBindToContextStructWithIndex = FOnCanBindToContextStructWithIndex::CreateLambda([TypeFilter](UStruct* StructType, int32 StructIndex)
-								{
-									if (StructType)
-									{
-										if (TypeFilter == "struct" && !StructType->IsChildOf(UObject::StaticClass()))
-										{
-											// struct bindings can bind any type of struct
-											return true;
-										}
-										else
-										{
-											const FString CPPName = StructType->GetPrefixCPP() +  StructType->GetName();
-											return CPPName  == TypeFilter;
-										}
-									}
-									return false;
-								});
-							
-								Args.OnCanBindPropertyWithBindingChain = FOnCanBindPropertyWithBindingChain::CreateLambda(CanBindProperty);
-							
-								Args.OnCanBindFunction = FOnCanBindFunction::CreateLambda([CanBindProperty](UFunction* Function)
-								{
-									if (Function->NumParms !=1)
-									{
-										// only allow binding object member functions which have no parameters
-										return false;
-									}
-							
-									if (FProperty* ReturnProperty = Function->GetReturnProperty())
-									{
-										return CanBindProperty(ReturnProperty, {});
-									}
-								
-									return false;
-								});
-							
-								Args.OnCanBindToClass = FOnCanBindToClass::CreateLambda([](UClass* InClass)
-								{
-									return true;
-								});
-							
-								Args.OnCanBindToSubObjectClass = FOnCanBindToSubObjectClass::CreateLambda([](UClass* InClass)
-									{
-										// CanBindToSubObjectClass does the opposite of what it's name says.  True means don't allow bindings
-										// don't allow binding to any object propertoes (forcing use of thread safe functions to access objects)
-										return true;
-									});
-							
-								Args.OnCanAcceptPropertyOrChildrenWithBindingChain = FOnCanAcceptPropertyOrChildrenWithBindingChain::CreateLambda([](FProperty* InProperty, TConstArrayView<FBindingChainElement> BindingChain)
-									{
-										// Make only blueprint visible properties visible for binding.
-										return true;// InProperty->HasAnyPropertyFlags(CPF_BlueprintVisible);
-									});
-				
-							
-								Args.OnAddBinding = FOnAddBinding::CreateLambda( 
-								[Parameter, TransactionObject, ContextClassOwner, SharedVariables](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
-								{
-									if (Parameter)
-									{
-										const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
-										TransactionObject->Modify(true);
-																
-										if (!Parameter->GetPtr<PropertyType>())
-										{
-											Parameter->InitializeAs(PropertyType::StaticStruct());
-										}
+						if (SharedVariables)
+						{
+							const UStruct* PropertyBagStruct = SharedVariables->GetVariableDefaults().GetPropertyBagStruct();
+							UStruct* Struct = const_cast<UStruct*>(PropertyBagStruct);
 
-										PropertyType& Property = Parameter->GetMutable<PropertyType>();
+							// Show struct properties.
+							MenuBuilder.AddSubMenu(
+								SNew(STextBlock).Text(FText::FromName(SharedVariables->GetFName())),
+								FNewMenuDelegate::CreateLambda([TypeFilter, AlternateTypeFilter, TransactionObject, Struct, ContextIndex, Parameter, ContextClassOwner, SharedVariables](FMenuBuilder& MenuBuilder)
+									{
+										// Make first chain element representing the index in the context array.
+										TArray<TSharedPtr<FBindingChainElement>> BindingChain;
+										BindingChain.Emplace(MakeShared<FBindingChainElement>(nullptr, ContextIndex));
 
-										Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
+										FPropertyBindingWidgetArgs Args;
+										Args.bAllowPropertyBindings = true;
+
+
+										Args.bAllowUObjectFunctions = true;
+										Args.bAllowOnlyThreadSafeFunctions = true;
+
+										auto CanBindProperty = [TypeFilter, AlternateTypeFilter, TransactionObject](FProperty* Property, TConstArrayView<FBindingChainElement> InBindingChain)
+											{
+												if (InBindingChain.Num() > 2)
+												{
+													// for now, we only support binding directly to UAF variables (eg not members of structs)
+													// so filter out anything with a deeper binding chain
+													return false;
+												}
+
+												if (TypeFilter == "" || Property == nullptr)
+												{
+													return true;
+												}
+												if (TypeFilter == "struct")
+												{
+													// special case for struct of any type
+													return CastField<FStructProperty>(Property) != nullptr;
+												}
+												if (TypeFilter == "object")
+												{
+													// special case for objects references of any type
+													return CastField<FObjectPropertyBase>(Property) != nullptr;
+												}
+												if (TypeFilter == "double")
+												{
+													// special case for doubles to bind to either floats or doubles
+													return Property->GetCPPType() == "float" || Property->GetCPPType() == "double" || Property->GetCPPType() == "int32";
+												}
+												else if (TypeFilter == "enum")
+												{
+													// special case for enums, to find properties of type EnumProperty or ByteProperty which have an Enum
+
+													if (const FEnumProperty* EnumProperty = CastField<const FEnumProperty>(Property))
+													{
+														return true;
+													}
+													else if (const FByteProperty* ByteProperty = CastField<const FByteProperty>(Property))
+													{
+														return ByteProperty->Enum != nullptr;
+													}
+													return false;
+												}
+												else if (TypeFilter == "bool")
+												{
+													// special case for bools, because CPPType == "bool" doesn't catch: uint8 bBool : 1
+
+													if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+													{
+														return true;
+													}
+													return false;
+												}
+
+												const FString CPPType = Property->GetCPPType();
+
+												return CPPType == TypeFilter || CPPType == AlternateTypeFilter;
+											};
+
+										// allow struct bindings to bind context structs directly
+										Args.OnCanBindToContextStructWithIndex = FOnCanBindToContextStructWithIndex::CreateLambda([TypeFilter](UStruct* StructType, int32 StructIndex)
+											{
+												if (StructType)
+												{
+													if (TypeFilter == "struct" && !StructType->IsChildOf(UObject::StaticClass()))
+													{
+														// struct bindings can bind any type of struct
+														return true;
+													}
+													else
+													{
+														const FString CPPName = StructType->GetPrefixCPP() + StructType->GetName();
+														return CPPName == TypeFilter;
+													}
+												}
+												return false;
+											});
+
+										Args.OnCanBindPropertyWithBindingChain = FOnCanBindPropertyWithBindingChain::CreateLambda(CanBindProperty);
+
+										Args.OnCanBindFunction = FOnCanBindFunction::CreateLambda([CanBindProperty](UFunction* Function)
+											{
+												if (Function->NumParms != 1)
+												{
+													// only allow binding object member functions which have no parameters
+													return false;
+												}
+
+												if (FProperty* ReturnProperty = Function->GetReturnProperty())
+												{
+													return CanBindProperty(ReturnProperty, {});
+												}
+
+												return false;
+											});
+
+										Args.OnCanBindToClass = FOnCanBindToClass::CreateLambda([](UClass* InClass)
+											{
+												return true;
+											});
+
+										Args.OnCanBindToSubObjectClass = FOnCanBindToSubObjectClass::CreateLambda([](UClass* InClass)
+											{
+												// CanBindToSubObjectClass does the opposite of what it's name says.  True means don't allow bindings
+												// don't allow binding to any object propertoes (forcing use of thread safe functions to access objects)
+												return true;
+											});
+
+										Args.OnCanAcceptPropertyOrChildrenWithBindingChain = FOnCanAcceptPropertyOrChildrenWithBindingChain::CreateLambda([](FProperty* InProperty, TConstArrayView<FBindingChainElement> BindingChain)
+											{
+												// Make only blueprint visible properties visible for binding.
+												return true;// InProperty->HasAnyPropertyFlags(CPF_BlueprintVisible);
+											});
+
+
+										Args.OnAddBinding = FOnAddBinding::CreateLambda(
+											[Parameter, TransactionObject, ContextClassOwner, SharedVariables](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
+											{
+												if (Parameter)
+												{
+													const FScopedTransaction Transaction(NSLOCTEXT("ContextPropertyWidget", "Change Property Binding", "Change Property Binding"));
+													TransactionObject->Modify(true);
+
+													if (!Parameter->GetPtr<PropertyType>())
+													{
+														Parameter->InitializeAs(PropertyType::StaticStruct());
+													}
+
+													PropertyType& Property = Parameter->GetMutable<PropertyType>();
+
+													Property.Variable = FAnimNextVariableReference::FromName(InBindingChain.Last().Field.GetFName(), SharedVariables);
+												}
+											});
+
+										const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
+										PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
 									}
-								}); 
-							
-								const IPropertyAccessEditor& PropertyAccessEditor = IModularFeatures::Get().GetModularFeature<IPropertyAccessEditor>("PropertyAccessEditor");
-								PropertyAccessEditor.FillPropertyMenu(MenuBuilder, Args, NAME_None, Struct, BindingChain);
-							}
-						));
+								));
+						}
 					}
 				}
 			}
