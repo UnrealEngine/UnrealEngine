@@ -350,32 +350,48 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 
 	for(const UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
 	{
-		const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(Entry);
-		if(Variable == nullptr)
+		auto AddBindingForEntry = [bInThreadSafe, &Module, &BindingGroups](const IAnimNextRigVMVariableInterface* InVariable)
 		{
-			continue;
-		}
+			TConstStructView<FAnimNextVariableBindingData> Binding = InVariable->GetBinding();
+			if(!Binding.IsValid() || !Binding.Get<FAnimNextVariableBindingData>().IsValid())
+			{
+				return;
+			}
 
-		TConstStructView<FAnimNextVariableBindingData> Binding = Variable->GetBinding();
-		if(!Binding.IsValid() || !Binding.Get<FAnimNextVariableBindingData>().IsValid())
+			if(Binding.Get<FAnimNextVariableBindingData>().IsThreadSafe() != bInThreadSafe)
+			{
+				return;
+			}
+
+			TSharedPtr<IVariableBindingType> BindingType = Module.FindVariableBindingType(Binding.GetScriptStruct());
+			if(!BindingType.IsValid())
+			{
+				return;
+			}
+
+			TArray<IVariableBindingType::FBindingGraphInput>& Group = BindingGroups.FindOrAdd(BindingType.Get());
+			FRigVMTemplateArgumentType RigVMArg = InVariable->GetType().ToRigVMTemplateArgument();
+			Group.Add({ InVariable->GetVariableName(), RigVMArg.GetBaseCPPType(), RigVMArg.CPPTypeObject, Binding});
+		};
+		
+		if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(Entry))
 		{
-			continue;
+			AddBindingForEntry(Variable);
 		}
-
-		if(Binding.Get<FAnimNextVariableBindingData>().IsThreadSafe() != bInThreadSafe)
+		else if (const UAnimNextSharedVariablesEntry* SharedVariables = Cast<UAnimNextSharedVariablesEntry>(Entry))
 		{
-			continue;
+			if (const UAnimNextRigVMAsset* SharedVariablesAsset = SharedVariables->GetAsset())
+			{
+				const UAnimNextRigVMAssetEditorData* SharedVariablesEditorData = GetEditorData<const UAnimNextRigVMAssetEditorData>(SharedVariablesAsset);
+				for(const UAnimNextRigVMAssetEntry* SharedVariablesEntry : SharedVariablesEditorData->Entries)
+				{
+					if(const IAnimNextRigVMVariableInterface* SharedVariable = Cast<IAnimNextRigVMVariableInterface>(SharedVariablesEntry))
+					{
+						AddBindingForEntry(SharedVariable);
+					}
+				}
+			}
 		}
-
-		TSharedPtr<IVariableBindingType> BindingType = Module.FindVariableBindingType(Binding.GetScriptStruct());
-		if(!BindingType.IsValid())
-		{
-			continue;
-		}
-
-		TArray<IVariableBindingType::FBindingGraphInput>& Group = BindingGroups.FindOrAdd(BindingType.Get());
-		FRigVMTemplateArgumentType RigVMArg = Variable->GetType().ToRigVMTemplateArgument();
-		Group.Add({ Variable->GetVariableName(), RigVMArg.GetBaseCPPType(), RigVMArg.CPPTypeObject, Binding});
 	}
 
 	const bool bHasBindings = BindingGroups.Num() > 0;

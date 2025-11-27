@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 
+class IAnimNextRigVMVariableInterface;
 struct FRigVMCompileSettings;
 class IPropertyHandle;
 class URigVMController;
@@ -74,6 +75,9 @@ private:
 
 	// Get the tooltip text for the specified instance ID
 	virtual FText GetTooltipText(TConstStructView<FAnimNextVariableBindingData> InBindingData) const = 0;
+
+	// Validate the binding data
+	virtual bool Validate(TConstStructView<FAnimNextVariableBindingData> InBindingData, FText& OutError) const = 0;
 
 	// Transforms the inputs into graph fragments. Called to convert variable bindings (derived from FAnimNextVariableBindingData) into intermediate
 	// RigVM graphs for consumption by the compiler  
