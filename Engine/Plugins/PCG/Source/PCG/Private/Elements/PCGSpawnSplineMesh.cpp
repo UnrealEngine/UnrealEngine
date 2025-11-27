@@ -313,6 +313,10 @@ bool FPCGSpawnSplineMeshElement::ExecuteInternal(FPCGContext* InContext) const
 				{
 					IterState.ComponentOverrides.UpdateTemplateObject(SplineMeshComponent);
 					IterState.ComponentOverrides.Apply(IterState.ElementIndex);
+
+					// Since the component overrides can override the component tags, we need to ensure that the default tags are still present
+					SplineMeshComponent->ComponentTags.AddUnique(SourceComponent->GetFName());
+					SplineMeshComponent->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
 				}
 
 				// Apply tags on the Spline Mesh Component

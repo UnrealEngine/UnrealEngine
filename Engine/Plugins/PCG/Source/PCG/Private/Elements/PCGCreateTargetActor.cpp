@@ -487,6 +487,20 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 			return true;
 		}
 
+#if WITH_EDITOR
+		if (!Settings->ActorLabel.IsEmpty())
+		{
+			GeneratedActor->SetActorLabel(Settings->ActorLabel);
+		}
+#endif
+
+		// Always attach if root actor is provided
+		PCGHelpers::AttachToParent(GeneratedActor, TargetActor, Settings->RootActor.Get() ? EPCGAttachOptions::Attached : Settings->AttachOptions, Context);
+
+		// Apply property overrides to the GeneratedActor
+		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, GeneratedActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
+
+		// Finally add tags
 		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
 
 		if (!Settings->CommaSeparatedActorTags.IsEmpty())
@@ -506,19 +520,6 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			GeneratedActor->Tags.AddUnique(Tag);
 		}
-
-#if WITH_EDITOR
-		if (!Settings->ActorLabel.IsEmpty())
-		{
-			GeneratedActor->SetActorLabel(Settings->ActorLabel);
-		}
-#endif
-
-		// Always attach if root actor is provided
-		PCGHelpers::AttachToParent(GeneratedActor, TargetActor, Settings->RootActor.Get() ? EPCGAttachOptions::Attached : Settings->AttachOptions, Context);
-
-		// Apply property overrides to the GeneratedActor
-		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, GeneratedActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
 	}
 	
 	for (UFunction* Function : PCGHelpers::FindUserFunctions(GeneratedActor->GetClass(), Settings->PostProcessFunctionNames, { UPCGFunctionPrototypes::GetPrototypeWithNoParams() }, Context))

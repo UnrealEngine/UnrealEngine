@@ -106,15 +106,6 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 
 		check(IsInGameThread());
 		USplineComponent* SplineComponent = NewObject<USplineComponent>(TargetActor, *SplineComponentToSpawn);
-		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
-		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
-		for (const FName& Tag : Settings->TagsToAddOnComponents)
-		{
-			SplineComponent->ComponentTags.AddUnique(Tag);
-		}
-
-		// Also propagate the tags on the tagged data to the component.
-		Algo::Transform(InputData.Tags, SplineComponent->ComponentTags, [](const FString& Tag) { return FName(Tag); });
 
 		SplineComponent->RegisterComponent();
 		TargetActor->AddInstanceComponent(SplineComponent);
@@ -143,6 +134,18 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 			// Apply 0, will be the default values for the spline
 			DescriptorOverride.Apply(0);
 		}
+
+		// Add tags, both the default ones (source name + PCG Generated) and the ones from the override pin.
+		// We do this after the override in the case that the override was writing the tags.
+		SplineComponent->ComponentTags.Add(SourceComponent->GetFName());
+		SplineComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
+		for (const FName& Tag : Settings->TagsToAddOnComponents)
+		{
+			SplineComponent->ComponentTags.AddUnique(Tag);
+		}
+
+		// Also propagate the tags on the tagged data to the component.
+		Algo::Transform(InputData.Tags, SplineComponent->ComponentTags, [](const FString& Tag) { return FName(Tag); });
 
 		// Execute PostProcess Functions
 		if (TargetActor)
