@@ -729,6 +729,17 @@ namespace UE::Learning
 #endif
 		}
 
+		static inline void Mean(float& OutMean, const TLearningArrayView<1, const float> In)
+		{
+			const int32 Num = In.Num();
+
+			OutMean = 0.0f;
+			for (int32 Idx = 0; Idx < Num; Idx++)
+			{
+				OutMean += (In[Idx] - OutMean) / (Idx + 1);
+			}
+		}
+
 		static inline void MeanStd(float& OutMean, float& OutStd, const TLearningArrayView<1, const float> In)
 		{
 			const int32 Num = In.Num();
@@ -3362,6 +3373,22 @@ namespace UE::Learning
 								In.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
 								FilterWidthFrames);
 						}
+					}
+				});
+		}
+
+		void Mean(TLearningArrayView<1, float> OutMean, const FFrameAttribute& In)
+		{
+			ReduceOp(In, [&OutMean](
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = In.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::Mean(OutMean[ChannelIdx], In.GetChannelAttributeData(ChannelIdx));
 					}
 				});
 		}

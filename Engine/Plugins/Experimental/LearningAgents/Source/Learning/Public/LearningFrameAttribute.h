@@ -416,6 +416,9 @@ namespace UE::Learning
 		/** Applies a Majority Vote filter to the ranges of values in the frame attribute. */
 		UE_API void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames);
 
+		/** Computes the mean across all frames. OutMean should be size of the number of channels */
+		UE_API void Mean(TLearningArrayView<1, float> OutMean, const FFrameAttribute& In);
+
 		/** Computes the mean and std across all frames. OutMean and OutStd should be size of the number of channels */
 		UE_API void MeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutStd, const FFrameAttribute& In);
 
