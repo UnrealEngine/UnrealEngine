@@ -26,7 +26,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 
-#define LOCTEXT_NAMESPACE "SmartObjectEditor"
+#define LOCTEXT_NAMESPACE "PropertyBindingExtension"
 
 struct FStateTreeBlueprintPropertyRef;
 struct FStateTreeEditorNode;
