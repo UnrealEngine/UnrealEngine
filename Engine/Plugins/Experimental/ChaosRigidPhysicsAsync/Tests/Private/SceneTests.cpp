@@ -3,315 +3,358 @@
 #include "Chaos/Collision/ContactPoint.h"
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
+#include "ChaosRigidPhysicsAsyncTest.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
+#include "Framework/Threading.h"
+#include "HAL/Thread.h"
 #include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
+#include "RigidPhysics/RigidScene.h"
+
+#if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::LowLevelTest
 {
-	class FTestRigidSceneModifier : public UE::Physics::IRigidSceneModifier
+	using namespace Chaos;
+	using namespace Chaos::Rigids::Async;
+	using namespace UE::Physics;
+
+	TEST_CASE("SceneLockTest", "[Chaos][API][Scene][unit]")
 	{
-	public:
-		virtual void SimPreTick(UE::Physics::TRigidScenePtr<UE::Physics::FSimContextRW>& Context) override final
-		{
-			if (SimPreTickFunc)
+		FRigidFactoryAsync SceneFactory;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+
+		// Create a thread that will lock the physics scene.
+		// We initially lock ThreadRunningLock on the main thread to prevent the thread from executing.
+		// The main thread unlocks ThreadRunningLock after it has locked the scene, at which point the thread will try to lock the scene and will wait.
+		// After verifying that the thread is waiting, the main thread unlocks the scene and allows the thread to run.
+		// The thread then locks the scene and incrmement the ThreadLockCount.
+		// The main thread will then wait until ThreadRunningLock is unlocked again before exiting, by which time the thread should been able to lock the scene.
+		FCriticalSection ThreadRunningLock = FCriticalSection();
+		std::atomic_bool bThreadRunning = false;
+		std::atomic_int ThreadLockCount = 0;
+		const auto& ThreadFunc =
+			[SceneHandle, &ThreadRunningLock, &bThreadRunning, &ThreadLockCount]()
 			{
-				SimPreTickFunc(Context);
-			}
-		}
+#if PHYSICS_THREAD_CONTEXT
+				FGameThreadContextScope GTScope(true);
+#endif
 
-		TFunction<void(UE::Physics::TRigidScenePtr<UE::Physics::FSimContextRW>&)> SimPreTickFunc;
-	};
+				ThreadRunningLock.Lock();
 
+				bThreadRunning = true;
 
-	TEST_CASE("ChaosAsyncExample", "[Chaos][API][Scene][unit]")
-	{
-		using namespace Chaos;
-		using namespace Chaos::Rigids::Async;
-		using namespace UE::Physics;
-
-		float Dt = 1.0f / 60.0f;
-
-		SECTION("CreateSceneAndBodyExample")
-		{
-			// Create an async physics scene
-			FRigidFactoryAsync Factory;
-			FRigidSceneHandle SceneHandle = Factory.CreateRigidScene(FRigidSceneSettingsAsync());
-
-			// Create a rigid body
-			FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-
-			// Not Allowed from ReadOnly scene handle
-			//FRigidBodyHandle BodyHandle2 = SceneHandle.LockRO().CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-
-			// Set body position from the game thread
-			if (TRigidBodyPtr<FGameContextRW> BodyPtr = BodyHandle.LockRW())
-			{
-				BodyPtr->InitTransform(FTransform(FVector(0.0, 0.0, 100.0)));
-			}
-
-			// Tick physics for a while
-			for (int TickIndex = 0; TickIndex< 100; ++TickIndex)
-			{
-				SceneHandle.LockRW()->Tick(Dt);
-			}
-
-			// Destroy the body
-			SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-
-			// Destroy the scene
-			Factory.DestroyRigidScene(SceneHandle);
-		}
-
-		SECTION("CallbackExample")
-		{
-			// Create an async physics scene
-			FRigidFactoryAsync Factory;
-			FRigidSceneHandle SceneHandle = Factory.CreateRigidScene(FRigidSceneSettingsAsync());
-
-			// Create a rigid body
-			FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-			SceneHandle.LockRW()->RegisterRigidBody(BodyHandle);
-
-			// An example callback
-			FTestRigidSceneModifier SceneModifier;
-			SceneModifier.SimPreTickFunc =
-				[BodyHandle](TRigidScenePtr<FSimContextRW>& Scene)
+				if (FRigidContextGameRW Context = SceneHandle.LockRW())
 				{
-					// Pinning the handle with the specified scene restricts the API to only legal functions
-					if (TRigidBodyPtr<FSimContextRW> PTBodyPtr = BodyHandle.Pin(Scene))
-					{
-						// TODO: Still calls the GT functions so it asserts in SingleParticlePhysicsProxy
-						PTBodyPtr->InitTransform(FTransform(FVector(0.0, 0.0, 100.0)));
-					}
-				};
+					++ThreadLockCount;
+				}
 
-			SceneHandle.LockRW()->RegisterModifier(&SceneModifier);
+				FPlatformProcess::YieldThread();
 
-			// Tick physics for a while
-			for (int TickIndex = 0; TickIndex < 100; ++TickIndex)
+				ThreadRunningLock.Unlock();
+			};
+
+		// Start the thread but make it wait until we lock the scene before it continues
+		ThreadRunningLock.Lock();
+		FThread Thread(TEXT("TestThread"), ThreadFunc);
+
+		// Lock the scene on the main thread and then start the background thread.
+		// The thread should be blocked on SceneHandle.LockRW() until we are done here. 
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			// Allow the background thread to run
+			ThreadRunningLock.Unlock();
+
+			// Wait until the thread is running
+			while (!bThreadRunning)
 			{
-				SceneHandle.LockRW()->Tick(Dt);
+				FPlatformProcess::YieldThread();
 			}
 
-			SceneHandle.LockRW()->UnregisterModifier(&SceneModifier);
+			// Wait a bit longer - the thread should not be able to get the physics lock
+			// TODO_CHAOSAPI: Can we check the thread/lock state to explicitly verify that the 
+			// background thread is waiting on the lock?
+			FPlatformProcess::Sleep(0.1f);
 
-			// Destroy the body
-			SceneHandle.LockRW()->UnregisterRigidBody(BodyHandle);
-			SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-
-			// Destroy the scene
-			Factory.DestroyRigidScene(SceneHandle);
+			// If this fails, then the above SceneHandle.LockRW() did not work
+			CHECK(ThreadLockCount == 0);
 		}
+
+		// Now the thread should get the lock and increment the counter
+		ThreadRunningLock.Lock();
+
+		// If this fails, then the thread never gained the lock
+		CHECK(ThreadLockCount > 0);
+
+		ThreadRunningLock.Unlock();
+
+		// Terminate the thread
+		Thread.Join();
+
+		SceneFactory.DestroyScene(SceneHandle);
 	}
 
 
-	TEST_CASE("ChaosAsync", "[Chaos][API][Scene][unit]")
+	TEST_CASE("CreateSceneAndBodies", "[Chaos][API][Scene][unit]")
 	{
-		using namespace Chaos;
-		using namespace Chaos::Rigids::Async;
-		using namespace UE::Physics;
-
 		float Dt = 1.0f / 60.0f;
 
-		SECTION("CreateScene")
+		FRigidFactoryAsync SceneFactory;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		REQUIRE(SceneHandle.LockRO());
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
-			FRigidFactoryAsync Factory;
+			REQUIRE(Context.GetScene().IsValid());
+		}
 
-			FRigidSceneSettingsAsync SceneSettings;
-			FRigidSceneHandle SceneHandle = Factory.CreateRigidScene(SceneSettings);
-
-			SECTION("TickScene")
+		SECTION("EmptyBodyHandlesAreInvalid")
+		{
+			// Empty RigidBodyHandle
+			FRigidBodyHandle BodyHandle;
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
 			{
-				SceneHandle.LockRW()->Tick(Dt);
-				SceneHandle.LockRW()->Tick(Dt);
-			}
-
-			SECTION("CreateAndDestroyBody")
-			{
-				// Empty RigidBodyHandle
-				FRigidBodyHandle BodyHandle;
-
 				// Handle should be invalid (explicit and implicit checks)
-				CHECK(!BodyHandle.LockRO().IsValid());
-				CHECK(!BodyHandle.LockRO());
+				CHECK_FALSE(BodyHandle.Pin(Context).IsValid());
+				CHECK_FALSE(BodyHandle.Pin(Context));
+			}
+		}
 
-				// Create a body
-				BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
+		SECTION("AddBodies")
+		{
+			FRigidBodyHandle StaticBodyHandle;
+			FRigidBodyHandle DynamicBodyHandle;
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
+			{
+				StaticBodyHandle = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Static);
+				DynamicBodyHandle = Context->CreateBody(FRigidDebugName::Make(TEXT("Body2")), ERigidMovementType::Dynamic);
+				REQUIRE(StaticBodyHandle.Pin(Context));
+				REQUIRE(DynamicBodyHandle.Pin(Context));
 
-				// Body Handle should be valid
-				CHECK(BodyHandle.LockRO().IsValid());
-				CHECK(!!BodyHandle.LockRO());
+				// Check that we created objects of the correct type
+				CHECK(StaticBodyHandle.Pin(Context)->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
+				CHECK(DynamicBodyHandle.Pin(Context)->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
 
-				SceneHandle.LockRW()->Tick(Dt);
-				SceneHandle.LockRW()->Tick(Dt);
-
-				// Destroy the body
-				SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-
-				// RigidBody handle should is invalid (internally the container will 
-				// still be valid but the BodyId will not)
-				CHECK(!BodyHandle.LockRO().IsValid());
-				CHECK(!BodyHandle.LockRO());
+				// Activate Bodies
+				StaticBodyHandle.Pin(Context)->Activate();
+				DynamicBodyHandle.Pin(Context)->Activate();
+				CHECK(StaticBodyHandle.Pin(Context)->IsActive());
+				CHECK(DynamicBodyHandle.Pin(Context)->IsActive());
 			}
 
-			SECTION("BodyHandleDuplication")
+			SECTION("TickSystemWithBodies")
+			{
+				if (FRigidContextGameRW Context = SceneHandle.LockRW())
+				{
+					Context.GetScene()->Tick(Dt);
+
+					// Dynamic body should have moved under gravity
+					if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = DynamicBodyHandle.Pin(Context))
+					{
+						FVector BodyLocation = BodyPtr->GetTransform().GetLocation();
+						CHECK(BodyLocation.Z < 0.0f);
+					}
+				}
+			}
+
+			SECTION("ChangeBodyState")
+			{
+				if (FRigidContextGameRW Context = SceneHandle.LockRW())
+				{
+					if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = DynamicBodyHandle.Pin(Context))
+					{
+						BodyPtr->InitTransform(FTransform(FVector(100,0,0)));
+						CHECK(BodyPtr->GetTransform().GetTranslation().X == 100.0f);
+					}
+				}
+			}
+
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
+			{
+				// Deactivate Bodies
+				StaticBodyHandle.Pin(Context)->Deactivate();
+				DynamicBodyHandle.Pin(Context)->Deactivate();
+				CHECK_FALSE(StaticBodyHandle.Pin(Context)->IsActive());
+				CHECK_FALSE(DynamicBodyHandle.Pin(Context)->IsActive());
+
+				// Destroy Bodies
+				Context->DestroyBody(StaticBodyHandle.Pin(Context));
+				Context->DestroyBody(DynamicBodyHandle.Pin(Context));
+				CHECK_FALSE(StaticBodyHandle.Pin(Context));
+				CHECK_FALSE(DynamicBodyHandle.Pin(Context));
+			}
+		}
+
+		SECTION("BodyHandleCopy")
+		{
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
 			{
 				// Create a body
-				FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-				CHECK(!!BodyHandle.LockRO());
+				FRigidBodyHandle BodyHandle = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Dynamic);
+				CHECK(BodyHandle.Pin(Context));
 
-				// Create a duplicate body handle - it should also be valid
+				// Create a duplicate body handle - it should also be valid and reference the same body object
 				FRigidBodyHandle BodyHandleDupe = BodyHandle;
-				CHECK(!!BodyHandleDupe.LockRO());
+				CHECK(BodyHandleDupe.Pin(Context));
+				CHECK(BodyHandleDupe.Pin(Context).Get() == BodyHandle.Pin(Context).Get());
 
-				SceneHandle.LockRW()->Tick(Dt);
-				SceneHandle.LockRW()->Tick(Dt);
+				Context->Tick(Dt);
 
 				// Destroy the body
-				SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
+				Context->DestroyBody(BodyHandle.Pin(Context));
 
 				// Body handle should is invalid (references destroyed body)
-				CHECK(!BodyHandle.LockRO());
-				CHECK(!BodyHandleDupe.LockRO());
+				CHECK_FALSE(BodyHandle.Pin(Context));
+				CHECK_FALSE(BodyHandleDupe.Pin(Context));
 			}
-
-			SECTION("SetBodyTransform")
-			{
-				FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-				FRigidBodyHandle BodyHandleDupe = BodyHandle;
-
-				// Get write access to the body
-				if (TRigidBodyPtr<FGameContextRW> BodyPtr = BodyHandle.LockRW())
-				{
-					REQUIRE(!!BodyPtr);
-
-					// Body starts at the origin
-					FVector3d InitialBodyX = BodyPtr->GetTransform().GetTranslation();
-					CHECK(InitialBodyX == FVector(0,0,0));
-
-					// Move body
-					FVector3d NewBodyX = FVector(100,0,0);
-					BodyPtr->InitTransform(FTransform(NewBodyX));
-
-					// Check body has moved and the duplicated handle agrees
-					FVector3d FinalBodyX = BodyPtr->GetTransform().GetTranslation();
-					CHECK(FinalBodyX == NewBodyX);
-					CHECK(BodyHandleDupe.LockRO()->GetTransform().GetTranslation() == FinalBodyX);
-				}
-
-				SceneHandle.LockRW()->Tick(Dt);
-				SceneHandle.LockRW()->Tick(Dt);
-
-				// Destroy the body
-				SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-			}
-
-			SECTION("InvalidBodyHandleAssertsOnUse")
-			{
-				// Create a body and immediately destroy it
-				FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-				CHECK(!!BodyHandle.LockRO());
-
-				SceneHandle.LockRW()->Tick(Dt);
-
-				SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-				CHECK(!BodyHandle.LockRO());
-
-				// Get write access to the body - will generate invalid handle
-				TRigidBodyPtr<FGameContextRW> BodyPtrRW = BodyHandle.LockRW();
-				CHECK(!BodyPtrRW);
-
-				// These calls assert but there's no way to safely verify that happens
-				// because we don't use exceptions and check() uses __debugbreak
-				//CHECK_THROWS(BodyPtrRW->GetTransform());
-				//CHECK_THROWS(BodyPtrRW->SetTransform(FTransform::Identity));
-			}
-
-			SECTION("SceneModifierIsCalled")
-			{
-				std::atomic<int32> SceneModifierCallCount = 0;
-				FTestRigidSceneModifier SceneModifier;
-				SceneModifier.SimPreTickFunc =
-					[&SceneModifierCallCount](TRigidScenePtr<FSimContextRW>& Context)
-					{
-						++SceneModifierCallCount;
-					};
-
-				SceneHandle.LockRW()->RegisterModifier(&SceneModifier);
-
-				SceneHandle.LockRW()->Tick(Dt);
-				CHECK(SceneModifierCallCount == 1);
-
-				SceneHandle.LockRW()->Tick(Dt);
-				CHECK(SceneModifierCallCount == 2);
-
-				SceneHandle.LockRW()->UnregisterModifier(&SceneModifier);
-
-				SceneHandle.LockRW()->Tick(Dt);
-				CHECK(SceneModifierCallCount == 2);
-			}
-
-			SECTION("SceneModifierBodyHandles")
-			{
-				const FVector3d GTBodyX = FVector(100, 0, 0);
-				const FVector3d PTBodyX = FVector(200, 0, 0);
-
-				FRigidBodyHandle BodyHandle = SceneHandle.LockRW()->CreateRigidBody(MakeRigidName(TEXT("Body")), ERigidMovementType::Dynamic);
-				SceneHandle.LockRW()->RegisterRigidBody(BodyHandle);
-
-				BodyHandle.LockRW()->InitTransform(FTransform(GTBodyX));
-				CHECK(BodyHandle.LockRO()->GetTransform().GetTranslation() == GTBodyX);
-
-				// We don't want to particles to move on their own...
-				BodyHandle.LockRW()->SetGravityScale(0.0f);
-
-				// A BeginTick SceneModifier that changes the body position to PTBodyX
-				FTestRigidSceneModifier SceneModifier;
-				SceneModifier.SimPreTickFunc =
-					[BodyHandle, GTBodyX, PTBodyX](TRigidScenePtr<FSimContextRW>& Scene)
-					{
-						TRigidBodyPtr<FSimContextRW> PTBodyPtr = BodyHandle.Pin(Scene);
-						CHECK(PTBodyPtr.IsValid());
-
-						if (PTBodyPtr.IsValid())
-						{
-							// Make sure GT position change is reflected on PT
-							CHECK(PTBodyPtr->GetTransform().GetTranslation() == GTBodyX);
-
-							// Change the position of the body
-							PTBodyPtr->InitTransform(FTransform(PTBodyX));
-							CHECK(PTBodyPtr->GetTransform().GetTranslation() == PTBodyX);
-						}
-					};
-
-				SceneHandle.LockRW()->RegisterModifier(&SceneModifier);
-
-				// Tick the scene - modifier will be called
-				SceneHandle.LockRW()->Tick(Dt);
-
-				// Modifier should have moved the body, and the results
-				// should have synched back to the GT
-				CHECK(BodyHandle.LockRO()->GetTransform().GetTranslation() == PTBodyX);
-
-				// Put the body back
-				BodyHandle.LockRW()->InitTransform(FTransform(GTBodyX));
-				CHECK(BodyHandle.LockRO()->GetTransform().GetTranslation() == GTBodyX);
-
-				// Tick the scene - modifier will be called
-				SceneHandle.LockRW()->Tick(Dt);
-
-				// Modifier should have moved the body again
-				CHECK(BodyHandle.LockRO()->GetTransform().GetTranslation() == PTBodyX);
-
-				// Clean up
-				SceneHandle.LockRW()->UnregisterModifier(&SceneModifier);
-				SceneHandle.LockRW()->UnregisterRigidBody(BodyHandle);
-				SceneHandle.LockRW()->DestroyRigidBody(BodyHandle);
-			}
-
-			Factory.DestroyRigidScene(SceneHandle);
 		}
+
+		SceneFactory.DestroyScene(SceneHandle);
+	} // TEST_CASE
+
+	class FTestRigidSceneModifier : public IRigidSceneModifier
+	{
+	public:
+		virtual void PreSimulate(const FRigidContextGameRW& Context) override final
+		{
+			if (PreSimFunc)
+			{
+				PreSimFunc(Context);
+			}
+		}
+
+		virtual void PreTick(const FRigidContextSimRW& Context) override final
+		{
+			if (PreTickFunc)
+			{
+				PreTickFunc(Context);
+			}
+		}
+
+		TFunction<void(const FRigidContextGameRW&)> PreSimFunc;
+		TFunction<void(const FRigidContextSimRW&)> PreTickFunc;
+	};
+
+	TEST_CASE("CallbacksAreCalled", "[Chaos][API][Scene][unit]")
+	{
+		float Dt = 1.0f / 60.0f;
+
+		std::atomic<int32> PreSimCallCount = 0;
+		std::atomic<int32> PreTickCallCount = 0;
+		FTestRigidSceneModifier SceneModifier;
+		SceneModifier.PreSimFunc = 
+			[&PreSimCallCount](const FRigidContextGameRW& Context)
+			{
+				++PreSimCallCount;
+			};
+		SceneModifier.PreTickFunc =
+			[&PreTickCallCount](const FRigidContextSimRW& Context)
+			{
+				++PreTickCallCount;
+			};
+
+		FRigidFactoryAsync SceneFactory;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			Context->RegisterModifier(&SceneModifier);
+
+			Context->Tick(Dt);
+			CHECK(PreSimCallCount == 1);
+			CHECK(PreTickCallCount == 1);
+
+			Context->Tick(Dt);
+			CHECK(PreSimCallCount == 2);
+			CHECK(PreTickCallCount == 2);
+
+			Context->UnregisterModifier(&SceneModifier);
+
+			Context->Tick(Dt);
+			CHECK(PreSimCallCount == 2);
+			CHECK(PreTickCallCount == 2);
+		}
+
+		SceneFactory.DestroyScene(SceneHandle);
+	};
+
+	// Change the position of Dynamic bodies from GT and PT callbacks 
+	// and  verify that the changes are visible on the GT.
+	// NOTE: InitTransform is currently not supported on the PT for 
+	// Static and Kinematic bodies - the changes do not replicate
+	// back to the GT.
+	TEST_CASE("GameAndPhysicsThreadCallbacks", "[Chaos][API][Scene][unit]")
+	{
+		float Dt = 1.0f / 60.0f;
+
+		FRigidBodyHandle BodyHandle1;
+		FRigidBodyHandle BodyHandle2;
+		FTestRigidSceneModifier SceneModifier;
+
+		// GT Callback - Change the position of Body1
+		SceneModifier.PreSimFunc =
+			[&BodyHandle1](const FRigidContextGameRW& Context)
+			{
+				CHECK(BodyHandle1.Pin(Context));
+				if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = BodyHandle1.Pin(Context))
+				{
+					// Make sure this is a GT body
+					REQUIRE(BodyPtr->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
+
+					BodyPtr->InitTransform(FTransform(FVector(200.0, 0.0, 0.0)));
+					CHECK(BodyPtr->GetTransform().GetLocation().X == 200.0);
+				}
+			};
+
+		// PT Callback - Change the position of Body2
+		SceneModifier.PreTickFunc =
+			[&BodyHandle2](const FRigidContextSimRW& Context)
+			{
+				CHECK(BodyHandle2.Pin(Context));
+				if (TRigidBodyPtr<FRigidContextSimRW> BodyPtr = BodyHandle2.Pin(Context))
+				{
+					// Make sure this is a PT body
+					REQUIRE(BodyPtr->GetTypeId() == FRigidBodyAsyncPT::GetStaticTypeId());
+
+					BodyPtr->InitTransform(FTransform(FVector(100.0, 0.0, 0.0)));
+					CHECK(BodyPtr->GetTransform().GetLocation().X == 100.0);
+				}
+			};
+
+		// Create an async physics scene
+		FRigidFactoryAsync SceneFactory;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			Context->RegisterModifier(&SceneModifier);
+
+			TRigidBodyPtr<FRigidContextGameRW> BodyPtr1 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Dynamic);
+			BodyPtr1->Activate();
+			BodyHandle1 = BodyPtr1;
+
+			TRigidBodyPtr<FRigidContextGameRW> BodyPtr2 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body2")), ERigidMovementType::Dynamic);
+			BodyPtr2->Activate();
+			BodyHandle2 = BodyPtr2;
+
+			CHECK(BodyPtr1->GetTransform().GetLocation().X == 0.0);
+			CHECK(BodyPtr2->GetTransform().GetLocation().X == 0.0);
+
+			Context->Tick(Dt);
+
+			// Both bodies were moved in callbacks
+			CHECK(BodyPtr1->GetTransform().GetLocation().X == 200.0);
+			CHECK(BodyPtr2->GetTransform().GetLocation().X == 100.0);
+
+			Context->DestroyBody(MoveTemp(BodyPtr1));
+			Context->DestroyBody(MoveTemp(BodyPtr2));
+		}
+
+		// Destroy the scene
+		SceneFactory.DestroyScene(SceneHandle);
 	}
 
 } // Chaos::LowLevelTest
+
+#endif

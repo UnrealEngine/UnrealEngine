@@ -7,6 +7,9 @@ using UnrealBuildTool;
  {
      public ChaosRigidPhysicsAsyncTestsTarget(TargetInfo Target) : base(Target)
      {
+		bTestsRequireEngine = true;
+		bTestsRequireCoreUObject = true;
+
 		bCompileAgainstEngine = true;
 		bCompileAgainstCoreUObject = true;
 		bMockEngineDefaults = true;

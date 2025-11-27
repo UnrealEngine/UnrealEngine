@@ -5,7 +5,6 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-#include "Async/TaskGraphInterfaces.h"
 #include "Chaos/ObjectPool.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
@@ -16,8 +15,7 @@
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysics/RigidAccessor.h"
-#include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidScene.h"
 
 namespace Chaos::Rigids::Async
 {
@@ -32,57 +30,66 @@ namespace Chaos::Rigids::Async
 	//
 	//
 
-	class UE_INTERNAL FRigidSceneAsyncGT : public UE::Physics::IRigidScene, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
+	class UE_INTERNAL FRigidSceneAsyncGT : public UE::Physics::FRigidScene, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
 	{
 	public:
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(const FRigidSceneSettingsAsync& InSceneSettings);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(FPBDRigidsSolver* InSolver);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(
+			const UE::Physics::FRigidDebugName& InName,
+			const FRigidSceneSettingsAsync& InSceneSettings);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(
+			const UE::Physics::FRigidDebugName& InName,
+			FPBDRigidsSolver* InSolver);
 		virtual ~FRigidSceneAsyncGT();
+
+		//
+		// Begin IRigidLockable
+		//
+	protected:
+		UE_INTERNAL virtual void Lock(UE::Physics::ERigidLockType InLockType) const override final;
+		UE_INTERNAL virtual void Unlock(UE::Physics::ERigidLockType InLockType) const override final;
+		//
+		// End IRigidLockable
+		//
 
 		//
 		// IRIGIDSCENE BEGIN
 		//
 	public:
-		virtual void Lock(UE::Physics::EContextLockType InLockType) override final;
-		virtual void Unlock(UE::Physics::EContextLockType InLockType) override final;
-		virtual FRigidBodyAsyncGT* CreateRigidBody(const UE::Physics::FRigidNamePtr& InName, UE::Physics::ERigidMovementType InMovementType) override final;
-		virtual void DestroyRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual void RegisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual void UnregisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual FRigidBodyContainerAsyncGT* GetRigidBodyContainer(const UE::Physics::FRigidBodyContainerId& InBodyContainerId) override final;
-		virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
-		virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
-		virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
-		virtual void Tick(float Dt) override final;
-
-	protected:
-		virtual const char* GetTypeName() const override final;
-
+		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
+		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
+		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
+		UE_INTERNAL virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
+		UE_INTERNAL virtual void Tick(float Dt) override final;
+		UE_INTERNAL virtual FRigidBodyAsyncGT* CreateBody(const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType) override final;
+		UE_INTERNAL virtual void DestroyBody(UE::Physics::IRigidBody* InBody) override final;
 		//
 		// IRIGIDSCENE END
 		//
 
 	public:
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API UE::Physics::FRigidSceneHandle GetSceneHandle() const;
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Startup();
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Shutdown();
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateBody(FRigidBodyAsyncGT* InBody);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateBody(FRigidBodyAsyncGT* InBody);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void OnRigidBodyTransformUpdated(FRigidBodyAsyncGT* Body);
 
 	private:
-		UE::Physics::FRigidSceneHandle GetHandle();
 		void CheckGameReadLocked() const;
 		void CheckGameWriteLocked() const;
+		void ConstructScene();
+		void DestructScene();
 		void OnPreSimulate(FReal Dt);
 		void OnPostSimulate(FReal Dt);
 		void UpdateRigidBodyInAccelerationStructure(FRigidBodyAsyncGT* Body);
+
+		UE::Physics::FRigidDebugName Name;
 
 		FRigidSceneSettingsAsync SceneSettings;
 
 		FPBDRigidsSolver* Solver;
 		ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>* SpatialAcceleration;
 
-		UE::Physics::FRigidSceneHandle SceneHandle;
-		FRigidBodyContainerAsyncGT SingleBodyContainer;
+		TUniquePtr<FRigidBodyPoolAsyncGT> BodyPool;
 
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
 
@@ -96,28 +103,28 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidSceneAsyncPT : public UE::Physics::IRigidScene
 	{
 	public:
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncPT(const UE::Physics::FRigidBodyContainerId& InSingleBodyContainerId);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncPT(const UE::Physics::FRigidDebugName& InName, const UE::Physics::FRigidBodyContainerHandle& InBodyPoolHandle);
+
+		//
+		// Begin IRigidLockable
+		//
+	protected:
+		UE_INTERNAL virtual void Lock(UE::Physics::ERigidLockType InLockType) const override final;
+		UE_INTERNAL virtual void Unlock(UE::Physics::ERigidLockType InLockType) const override final;
+		//
+		// End IRigidLockable
+		//
 
 		//
 		// IRIGIDSCENE BEGIN
 		//
-
 	public:
-		virtual void Lock(UE::Physics::EContextLockType InLockType) override final;
-		virtual void Unlock(UE::Physics::EContextLockType InLockType) override final;
-		virtual FRigidBodyAsyncPT* CreateRigidBody(const UE::Physics::FRigidNamePtr& InName, UE::Physics::ERigidMovementType InMovementType) override final;
-		virtual void DestroyRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual void RegisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual void UnregisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle) override final;
-		virtual FRigidBodyContainerAsyncPT* GetRigidBodyContainer(const UE::Physics::FRigidBodyContainerId& InBodyContainerId) override final;
-		virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
-		virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
-		virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
-		virtual void Tick(float Dt) override final;
-
-	protected:
-		virtual const char* GetTypeName() const override final;
-
+		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
+		UE_INTERNAL virtual UE::Physics::IRigidBodyContainer* GetBodyContainer(const UE::Physics::FRigidObjectId& InBodyContainerId) const override final;
+		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
+		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
+		UE_INTERNAL virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
+		UE_INTERNAL virtual void Tick(float Dt) override final;
 		//
 		// IRIGIDSCENE END
 		//
@@ -126,10 +133,10 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API UE::Physics::FRigidSceneHandle GetSceneHandle() const;
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Startup(UE::Physics::FRigidSceneHandle InSceneHandle, FPBDRigidsSolver* InSolver);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Shutdown();
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateRigidBody(const FRigidBodyIdAsync& InBodyId, FSingleParticlePhysicsProxy* Proxy);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DestroyRigidBody(const UE::Physics::FRigidBodyId& InBodyId);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void RegisterRigidBody(const UE::Physics::FRigidBodyId& InBodyId);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void UnregisterRigidBody(const UE::Physics::FRigidBodyId& InBodyId);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DestroyBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 
 	private:
 		void CheckGameContext() const;
@@ -138,11 +145,11 @@ namespace Chaos::Rigids::Async
 		void OnPreTick(FReal Dt);
 		void OnPostTick(FReal Dt);
 
+		UE::Physics::FRigidDebugName Name;
 		UE::Physics::FRigidSceneHandle SceneHandle;
 		FPBDRigidsSolver* Solver;
-		FRigidBodyContainerAsyncPT SingleBodyContainer;
+		TUniquePtr<FRigidBodyPoolAsyncPT> BodyPool;
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
-		UE::Physics::FSimContextRW Context;
 	};
 }
 

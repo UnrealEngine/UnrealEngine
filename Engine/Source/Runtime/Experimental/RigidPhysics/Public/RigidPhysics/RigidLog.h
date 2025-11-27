@@ -7,7 +7,7 @@
 
 #include "Logging/StructuredLog.h"
 
-RIGIDPHYSICS_API DECLARE_LOG_CATEGORY_EXTERN(LogChaosRB, Log, All);
+RIGIDPHYSICS_API DECLARE_LOG_CATEGORY_EXTERN(LogRigidPhysics, Log, All);
 
 namespace UE::Physics::Private
 {
@@ -16,7 +16,7 @@ namespace UE::Physics::Private
 	{
 		// This warning means a function is being called in a context where it is not supported.
 		// E.g., Calling SetMass from the physics thread.
-		UE_LOGFMT(LogChaosRB, Warning, "{0} not supported on {1}", FuncName, TypeName);
+		UE_LOGFMT(LogRigidPhysics, Warning, "{0} not supported on {1}", FuncName, TypeName);
 	}
 }
 

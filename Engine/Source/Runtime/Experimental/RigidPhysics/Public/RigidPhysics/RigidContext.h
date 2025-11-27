@@ -1,100 +1,119 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
 #include "RigidPhysics/RigidFwd.h"
-#include "RigidPhysics/RigidLog.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+#include "RigidPhysics/RigidLockable.h"
+#include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/RigidScene.h"
+
 namespace UE::Physics
 {
-	// The game callback phase.
-	enum class EContextGamePhase
-	{
-		None,
-		PreSimulate,
-		PostSimulate,
-		//...
-	};
-
-	// The simulation callback phase.
-	enum class EContextSimPhase
-	{
-		None,
-		PreTick,
-		PostTick,
-		//...
-	};
-
-	enum class ERigidMovementType
-	{
-		Static,
-		Kinematic,
-		Dynamic
-	};
-
-	class IRigidContext
+	// A Context holds a lock (RW or RO) and converts object handles
+	// to context-specific object pointers.
+	template<ERigidContextType ContextTypeParam, ERigidLockType LockTypeParam>
+	class TRigidContext
 	{
 	public:
-		IRigidContext() {}
-		virtual ~IRigidContext() {}
-	};
+		static const ERigidContextType ContextType = ContextTypeParam;
+		static const ERigidLockType LockType = LockTypeParam;
+		static const bool bWriteEnabled = (LockType == ERigidLockType::ReadWrite);
 
+		using FContext = TRigidContext<ContextType, LockType>;
 
-
-	template<EContextLockType LockTypeParam>
-	class RIGIDPHYSICS_API TGameContext : public IRigidContext
-	{
-	public:
-		static const EContextEnv ContextEnv = EContextEnv::Game;
-		static const EContextLockType LockType = LockTypeParam;
-		static const EContextSimPhase SimPhase = EContextSimPhase::None;
-		static const bool bWriteEnabled = (LockType == EContextLockType::ReadWrite);
-
-		TGameContext(EContextGamePhase InGamePhase)
-			: GamePhase(InGamePhase)
+		UE_INTERNAL TRigidContext(IRigidScene* InScene)
 		{
+			if (InScene != nullptr)
+			{
+				InScene->Lock(LockType);
+				ScenePtr.Init(InScene);
+			}
 		}
 
-		EContextGamePhase GetGamePhase() const
+		~TRigidContext()
 		{
-			return GamePhase;
+			if (ScenePtr.IsValid())
+			{
+				ScenePtr.Get()->Unlock(LockType);
+			}
+		}
+
+		bool IsValid() const
+		{
+			return ScenePtr.IsValid();
+		}
+
+		operator bool() const
+		{
+			return IsValid();
+		}
+
+		// Expose Scene API on Context
+		const TRigidScenePtrImpl<FContext>* operator->() const requires (!FContext::bWriteEnabled)
+		{
+			return ScenePtr.operator->();
+		}
+
+		TRigidScenePtrImpl<FContext>* operator->() const requires (FContext::bWriteEnabled)
+		{
+			return ScenePtr.operator->();
+		}
+
+		UE_INTERNAL const TRigidScenePtr<FContext>& GetScene() const
+		{
+			return ScenePtr;
 		}
 
 	private:
-		EContextGamePhase GamePhase;
+		TRigidScenePtr<FContext> ScenePtr;
 	};
 
-	using FGameContextRO = TGameContext<EContextLockType::ReadOnly>;
-	using FGameContextRW = TGameContext<EContextLockType::ReadWrite>;
 
+	//
+	// Functions below are here to prevent circular dependencies
+	//
 
-	class RIGIDPHYSICS_API FSimContextRW : public IRigidContext
+	template<typename ContextType>
+	inline ContextType FRigidSceneHandle::Lock() const
 	{
-	public:
-		static const EContextEnv ContextEnv = EContextEnv::Sim;
-		static const EContextLockType LockType = EContextLockType::None;
-		static const bool bWriteEnabled = true;
+#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
+		// NOTE: In order to support the UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED=0 optimization
+		// SceneHandles cannot be used after the scene has expired. The onus is on the 
+		// user to ensure that this is the case, but when we have handle safety
+		// enabled we can assert on this. Without the weak pointer, there's no way 
+		// to know that the raw pointer held in SceneWrapper points to a deleted object.
+		check(SceneRaw == SceneWeak.Pin().Get());
+#endif
+		return ContextType(SceneRaw);
+	}
 
-		FSimContextRW()
-			: SimPhase(EContextSimPhase::None)
+	template<typename ContextType>
+	inline TRigidBodyContainerPtr<ContextType> FRigidBodyContainerHandle::Pin(const ContextType& InContext) const
+	{
+		// NOTE: we don't use our copy of SceneHandle here (or anywhere!)
+		if (InContext.IsValid())
 		{
+			return InContext.GetScene()->GetBodyContainer(BodyContainerId);
 		}
+		return nullptr;
+	}
 
-		EContextSimPhase GetSimPhase() const
+	template<typename ContextType>
+	inline TRigidBodyPtr<ContextType> FRigidBodyHandle::Pin(const ContextType& InContext) const
+	{
+		if (InContext.IsValid())
 		{
-			return SimPhase;
+			if (TRigidBodyContainerPtr<ContextType> BodyContainer = InContext.GetScene()->GetBodyContainer(BodyContainerHandle.GetId()))
+			{
+				return BodyContainer->GetBody(BodyId);
+			}
 		}
-
-		void SetSimPhase(EContextSimPhase InSimPhase)
-		{
-			SimPhase = InSimPhase;
-		}
-
-	private:
-		EContextSimPhase SimPhase = EContextSimPhase::None;
-	};
+		return TRigidBodyPtr<ContextType>();
+	}
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

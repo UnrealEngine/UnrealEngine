@@ -3,12 +3,14 @@
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidFwdAsync.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidContext.h"
 
+#if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::LowLevelTest
 {
@@ -25,18 +27,18 @@ namespace Chaos::LowLevelTest
 		FTransform Transform = FTransform::Identity;
 
 		FRigidFactoryAsync Factory;
-		FRigidSceneHandle SceneHandle = Factory.CreateRigidScene(FRigidSceneSettingsAsync());
+		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
 
 		// Create the bodies
 		TArray<FRigidBodyHandle> BodyHandles;
 
-		if (TRigidScenePtr<FGameContextRW> Scene = SceneHandle.LockRW())
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
 			BodyHandles.Reserve(NumBodies);
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
-				TRigidBodyPtr<FGameContextRW> Body = Scene->CreateRigidBody(MakeRigidName(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
-				Scene->RegisterRigidBody(Body);
+				TRigidBodyPtr<FRigidContextGameRW> Body = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				Body->Activate();
 
 				BodyHandles.Add(Body);
 			}
@@ -48,26 +50,28 @@ namespace Chaos::LowLevelTest
 			FVector Pos = Transform.GetTranslation() + FVector(100, 0, 0);
 			Transform.SetTranslation(Pos);
 
-			for (FRigidBodyHandle BodyHandle : BodyHandles)
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
 			{
-				if (TRigidBodyPtr<FGameContextRW> Body = BodyHandle.LockRW())
+				for (FRigidBodyHandle BodyHandle : BodyHandles)
 				{
-					Body->InitTransform(Transform);
+					if (TRigidBodyPtr<FRigidContextGameRW> Body = BodyHandle.Pin(Context))
+					{
+						Body->InitTransform(Transform);
+					}
 				}
 			}
 		}
 
-		if (TRigidScenePtr<FGameContextRW> Scene = SceneHandle.LockRW())
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
 			for (FRigidBodyHandle BodyHandle : BodyHandles)
 			{
-				Scene->UnregisterRigidBody(BodyHandle);
-				Scene->DestroyRigidBody(BodyHandle);
+				Context->DestroyBody(BodyHandle.Pin(Context));
 			}
 		}
 		BodyHandles.Reset();
 
-		Factory.DestroyRigidScene(SceneHandle);
+		Factory.DestroyScene(SceneHandle);
 	}
 
 	// This test is only intended to be run with an attached sampling profiler.
@@ -117,22 +121,26 @@ namespace Chaos::LowLevelTest
 		using namespace Chaos::Rigids::Async;
 		using namespace UE::Physics;
 
+#if UE_RIGIDPHYSICS_CHECK_ENABLED
+		UE_LOG(LogRigidPhysics, Error, TEXT("Benchmarks with asserts enabled will not give best results"));
+#endif
+
 		int32 NumBodies = 10000;
 		FTransform Transform = FTransform::Identity;
 
 		FRigidFactoryAsync Factory;
-		FRigidSceneHandle SceneHandle = Factory.CreateRigidScene(FRigidSceneSettingsAsync());
+		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
 
 		// Create the bodies
 		TArray<FRigidBodyHandle> BodyHandles;
 
-		if (TRigidScenePtr<FGameContextRW> Scene = SceneHandle.LockRW())
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
 			BodyHandles.Reserve(NumBodies);
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
-				TRigidBodyPtr<FGameContextRW> Body = Scene->CreateRigidBody(MakeRigidName(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
-				Scene->RegisterRigidBody(Body);
+				TRigidBodyPtr<FRigidContextGameRW> Body = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				Body->Activate();
 
 				BodyHandles.Add(Body);
 			}
@@ -145,9 +153,12 @@ namespace Chaos::LowLevelTest
 
 			for (FRigidBodyHandle BodyHandle : BodyHandles)
 			{
-				if (TRigidBodyPtr<FGameContextRW> Body = BodyHandle.LockRW())
+				if (FRigidContextGameRW Context = SceneHandle.LockRW())
 				{
-					Body->InitTransform(Transform);
+					if (TRigidBodyPtr<FRigidContextGameRW> Body = BodyHandle.Pin(Context))
+					{
+						Body->InitTransform(Transform);
+					}
 				}
 			}
 		};
@@ -157,12 +168,12 @@ namespace Chaos::LowLevelTest
 			// Change transform to prevent early-out
 			Transform.SetTranslation(Transform.GetTranslation() + FVector(100, 0, 0));
 
-			if (TRigidScenePtr<FGameContextRW> Scene = SceneHandle.LockRW())
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
 			{
 				for (FRigidBodyHandle BodyHandle : BodyHandles)
 				{
 					// Pin does not add a lock - we are already in a scene lock
-					if (TRigidBodyPtr<FGameContextRW> Body = BodyHandle.Pin(Scene))
+					if (TRigidBodyPtr<FRigidContextGameRW> Body = BodyHandle.Pin(Context))
 					{
 						Body->InitTransform(Transform);
 					}
@@ -170,17 +181,16 @@ namespace Chaos::LowLevelTest
 			}
 		};
 
-		if (TRigidScenePtr<FGameContextRW> Scene = SceneHandle.LockRW())
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
 			for (FRigidBodyHandle BodyHandle : BodyHandles)
 			{
-				Scene->UnregisterRigidBody(BodyHandle);
-				Scene->DestroyRigidBody(BodyHandle);
+				Context->DestroyBody(BodyHandle.Pin(Context));
 			}
 		}
 		BodyHandles.Reset();
 
-		Factory.DestroyRigidScene(SceneHandle);
+		Factory.DestroyScene(SceneHandle);
 	}
 
 	TEST_CASE("ChaosAPIBenchmark BodyHandle Lock ProxyComparison", "[!benchmark][ChaosAPIBenchmark]")
@@ -236,3 +246,5 @@ namespace Chaos::LowLevelTest
 	}
 
 }
+
+#endif

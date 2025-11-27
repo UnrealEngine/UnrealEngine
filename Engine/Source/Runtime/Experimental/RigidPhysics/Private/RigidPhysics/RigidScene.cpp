@@ -2,53 +2,64 @@
 #include "RigidPhysics/RigidScene.h"
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidLog.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-DEFINE_LOG_CATEGORY(LogChaosRB);
-
 namespace UE::Physics
 {
-	template class TGameContext<EContextLockType::None>;
-	template class TGameContext<EContextLockType::ReadOnly>;
-	template class TGameContext<EContextLockType::ReadWrite>;
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidScene, IRigidLockable);
 
-	IRigidScene::IRigidScene()
+	FRigidSceneHandle::FRigidSceneHandle()
+		: SceneRaw(nullptr)
 	{
 	}
 
-	IRigidScene::~IRigidScene()
+	FRigidSceneHandle::FRigidSceneHandle(FRigidScene* InScene)
+		: SceneRaw(InScene)
+#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
+		, SceneWeak(InScene)
+#endif
 	{
 	}
 
+	void FRigidSceneHandle::Reset()
+	{
+		SceneRaw = nullptr;
+#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
+		SceneWeak.Reset();
+#endif
+	}
 
-	IRigidBodyContainer::IRigidBodyContainer(const FRigidBodyContainerTypeId& InTypeId)
-		: TypeId(InTypeId)
+	IRigidScene* FRigidSceneHandle::Get() const
+	{
+		return SceneRaw;
+	}
+
+	FRigidContextGameRO FRigidSceneHandle::LockRO() const
+	{
+		return Lock<FRigidContextGameRO>();
+	}
+
+	FRigidContextGameRW FRigidSceneHandle::LockRW() const
+	{
+		return Lock<FRigidContextGameRW>();
+	}
+
+	FRigidScene::FRigidScene()
+	{
+		// TODO_CHAOSAPI: registry slack should be a parameter
+		BodyContainerRegistry = MakeUnique<FRigidBodyContainerRegistry>(10);
+	}
+
+	FRigidScene::~FRigidScene()
 	{
 	}
 
-	IRigidBodyContainer::~IRigidBodyContainer()
+	IRigidBodyContainer* FRigidScene::GetBodyContainer(const FRigidObjectId& InBodyContainerId) const
 	{
-	}
-
-	const FRigidBodyContainerTypeId& IRigidBodyContainer::GetTypeId() const
-	{
-		return TypeId;
-	}
-
-	bool IRigidBodyContainer::IsCastableTo(const FRigidBodyContainerTypeId& InTypeId) const
-	{
-		return GetTypeId() == InTypeId;
-	}
-
-
-	IRigidBody::IRigidBody()
-	{
-	}
-
-	IRigidBody::~IRigidBody()
-	{
+		return BodyContainerRegistry->FindObject(InBodyContainerId);
 	}
 }
 

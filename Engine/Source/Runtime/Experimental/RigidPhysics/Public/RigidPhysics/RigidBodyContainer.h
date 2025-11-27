@@ -5,245 +5,127 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-#include "Misc/Crc.h"
+#include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidObjectId.h"
+#include "RigidPhysics/RigidObjectPtr.h"
+#include "RigidPhysics/RigidObjectRegistry.h"
 #include "RigidPhysics/RigidScene.h"
-#include "Templates/SharedPointer.h"
+#include "RigidPhysics/RigidTyped.h"
 
 namespace UE::Physics
 {
-	// A type ID for a rigid body containers. There will be multiple types of
-	// container, and this can grow over time. Initially we will have:
-	// SingleBodyContainer, GeometryCollection, ClusterUnion.
-	class FRigidBodyContainerTypeId
-	{
-	public:
-		FRigidBodyContainerTypeId(const TCHAR* InTypeName)
-			: TypeId(FCrc::StrCrc32(InTypeName))
-			, TypeName(InTypeName)
-		{
-		}
-
-		friend bool operator==(const FRigidBodyContainerTypeId& L, const FRigidBodyContainerTypeId& R) = default;
-		friend bool operator<(const FRigidBodyContainerTypeId& L, const FRigidBodyContainerTypeId& R)
-		{
-			return L.TypeId < R.TypeId;
-		}
-
-	private:
-		uint64 TypeId;
-		const TCHAR* TypeName;
-	};
-
-
-	// A container ID. All containers are registered with with RigidScene and can be found
-	// from their ID (usually from a FRigidBodyContainerHandle).
-	class FRigidBodyContainerId
-	{
-	public:
-		FRigidBodyContainerId()
-		{
-			IntId = -1;
-		}
-
-		explicit FRigidBodyContainerId(uint64 InId)
-		{
-			IntId = InId;
-		}
-
-		void Reset()
-		{
-			IntId = -1;
-		}
-
-		friend bool operator==(const FRigidBodyContainerId& L, const FRigidBodyContainerId& R) = default;
-		friend bool operator<(const FRigidBodyContainerId& L, const FRigidBodyContainerId& R)
-		{
-			return L.IntId < R.IntId;
-		}
-		friend uint32 GetTypeHash(const FRigidBodyContainerId& BodyContainerId)
-		{ 
-			return GetTypeHash(BodyContainerId.IntId);
-		}
-
-	private:
-		friend class Private::FRigidAccessor;
-
-		uint64 IntId;
-	};
-
-
 	// The interface for rigid body containers. There will be several implementations of this API. E.g., synchronous
 	// physics, asynchronous physics, immediate physics, remote physics, etc. 
-	class RIGIDPHYSICS_API IRigidBodyContainer
+	class UE_INTERNAL IRigidBodyContainer : public IRigidTyped
 	{
 	public:
-		IRigidBodyContainer(const FRigidBodyContainerTypeId& InTypeId);
-		virtual ~IRigidBodyContainer();
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(RIGIDPHYSICS_API, IRigidBodyContainer);
 
-		const FRigidBodyContainerTypeId& GetTypeId() const;
-
-		bool IsCastableTo(const FRigidBodyContainerTypeId& InTypeId) const;
-
-		// Downcast to the specified container type
-		template<typename T>
-		T* TryAsA()
+		UE_INTERNAL IRigidBodyContainer()
 		{
-			if (IsCastableTo(T::StaticRigidBodyContainerTypeId()))
-			{
-				return static_cast<T&>(*this);
-			}
+		}
+
+		UE_INTERNAL virtual ~IRigidBodyContainer()
+		{
+		}
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual FRigidBodyContainerHandle GetHandle() const = 0;
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual int32 GetNumBodies() const = 0;
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
 			return nullptr;
 		}
 
-		virtual FRigidBodyContainerId GetContainerId() const = 0;
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyBody(IRigidBody* InBody)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
 
-		virtual IRigidScene* GetScene() const = 0;
-
-		virtual IRigidBody* GetRigidBody(const FRigidBodyId& BodyId) const = 0;
-
-	private:
-		FRigidBodyContainerTypeId TypeId;
 	};
 
+	class UE_INTERNAL FRigidBodyContainer : public IRigidBodyContainer
+	{
+	public:
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainer();
+		UE_INTERNAL RIGIDPHYSICS_API virtual ~FRigidBodyContainer();
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const override final;
+
+	protected:
+		FRigidBodyRegistry* GetBodyRegistry() const
+		{
+			return BodyRegistry.Get();
+		}
+
+	private:
+		TUniquePtr<FRigidBodyRegistry> BodyRegistry;
+	};
 
 	// Utility wrapper around IRigidBodyContainer that adds Context and allows
-	// TRigidBodyContainerPtr to have pointer semantics
+	// TRigidBodyContainerPtr to have pointer semantics without exposing IRigidBodyContainer
 	template<typename ContextType>
-	class TRigidBodyContainerPtrImpl
+	class UE_INTERNAL TRigidBodyContainerPtrImpl
 	{
 	public:
 		using FContext = ContextType;
-		using FRigidScenePtr = TRigidScenePtr<ContextType>;
+		using FInterface = IRigidBodyContainer;
+		using FHandle = FRigidBodyContainerHandle;
+		using FRigidScenePtr = TRigidScenePtr<FContext>;
 
-		TRigidBodyContainerPtrImpl(IRigidBodyContainer* InBodyContainer)
+		UE_INTERNAL TRigidBodyContainerPtrImpl(IRigidBodyContainer* InBodyContainer)
 			: BodyContainerRaw(InBodyContainer)
-			, SceneLock()
 		{
 		}
 
 		virtual ~TRigidBodyContainerPtrImpl()
 		{
-			Reset();
 		}
 
-		void Reset()
+		UE_INTERNAL void Reset()
 		{
 			BodyContainerRaw = nullptr;
 		}
 
-		bool IsValid() const
+		UE_INTERNAL bool IsValid() const
 		{
 			return (BodyContainerRaw != nullptr);
 		}
 
-		// Get the type ID of this container
-		const FRigidBodyContainerTypeId& GetContainerTypeId() const
+		const FRigidTypeId& GetTypeId() const
 		{
-			UE_RIGIDPHYSICS_CHECK(IsValid());
 			return BodyContainerRaw->GetTypeId();
 		}
 
-		// Get the ID of this container
-		FRigidBodyContainerId GetContainerId() const
+		FRigidObjectId GetId() const
 		{
-			UE_RIGIDPHYSICS_CHECK(IsValid());
-			return BodyContainerRaw->GetContainerId();
+			return BodyContainerRaw->GetId();
+		}
+
+		FRigidBodyContainerHandle GetHandle() const;
+
+		bool IsInScene() const
+		{
+			return BodyContainerRaw->IsInScene();
+		}
+
+		int32 GetNumBodies() const
+		{
+			return BodyContainerRaw->GetNumBodies();
 		}
 
 		// Impl in RigidBody.h
-		TRigidBodyPtr<FContext> GetRigidBody(const FRigidBodyId& BodyId) const;
+		TRigidBodyPtr<FContext> GetBody(const FRigidObjectId& InBodyId) const;
+		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType) const;
+		void DestroyBody(TRigidBodyPtr<FContext>&& InBodyPtr);
 
 	private:
-		friend class TRigidBodyContainerPtr<ContextType>;
-
-		TRigidBodyContainerPtrImpl(const TRigidBodyContainerPtrImpl& R)
-			: BodyContainerRaw(R.BodyContainerRaw)
-			, SceneLock(R.SceneLock)
-		{
-		}
-
-		// We are passed a transient lock, so we must store it
-		void Lock(FRigidScenePtr&& InScene)
-		{
-			SceneLock = MoveTemp(InScene);
-		}
-
 		// Pointer to implementation, object depends on Context type
 		IRigidBodyContainer* BodyContainerRaw;
-
-		// Holds a lock on the scene if set
-		FRigidScenePtr SceneLock;
-	};
-
-
-	// A context-aware IRigidBodyContainer pointer that simply forwards all context-legal operations to IRigidBodyContainer. 
-	// Provides access to a restricted RigidBodyContainer API where the restrictions depend on the context 
-	// (template-parameter), and attempts to call disallowed functions (in the context) produce compiler errors.
-	// 
-	// Uses pointer semantics and may be "null". Check IsValid() before dereferencing. Also implicitly casts 
-	// to boolean for validity checks.
-	// 
-	// Cannot be copied or stored - use FRigidBodyContainerHandle for that.
-	template<typename ContextType>
-	class TRigidBodyContainerPtr
-	{
-	public:
-		using FContext = ContextType;
-		using FRigidBodyContainerPtrImpl = TRigidBodyContainerPtrImpl<FContext>;
-		using FRigidScenePtr = TRigidScenePtr<ContextType>;
-
-		TRigidBodyContainerPtr()
-			: BodyContainerImpl(nullptr)
-		{
-		}
-
-		~TRigidBodyContainerPtr()
-		{
-		}
-
-		void Reset()
-		{
-			BodyContainerImpl.Reset();
-		}
-
-		bool IsValid() const
-		{
-			return BodyContainerImpl.IsValid();
-		}
-
-		operator bool() const
-		{
-			return IsValid();
-		}
-
-		const FRigidBodyContainerPtrImpl* operator->() const
-		{
-			return &BodyContainerImpl;
-		}
-
-	protected:
-		friend class Private::FRigidAccessor;
-		friend class FRigidBodyContainerHandle;
-		friend class TRigidScenePtrImpl<FContext>;
-
-		TRigidBodyContainerPtr(IRigidBodyContainer* InBodyContainer)
-			: BodyContainerImpl(InBodyContainer)
-		{
-		}
-
-		TRigidBodyContainerPtr(const TRigidBodyContainerPtr& R)
-			: BodyContainerImpl(R.BodyContainerImpl)
-		{
-		}
-
-		// We are passed a transient lock, so we must store it
-		TRigidBodyContainerPtr& Lock(FRigidScenePtr&& InScene)
-		{
-			BodyContainerImpl.Lock(MoveTemp(InScene));
-			return *this;
-		}
-
-		FRigidBodyContainerPtrImpl BodyContainerImpl;
 	};
 
 
@@ -254,79 +136,46 @@ namespace UE::Physics
 		{
 		}
 
-		FRigidBodyContainerHandle(FRigidSceneHandle InSceneHandle, const FRigidBodyContainerId& InBodyContainerId)
-			: SceneHandle(InSceneHandle)
-			, BodyContainerId(InBodyContainerId)
+		UE_INTERNAL FRigidBodyContainerHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId)
+			: BodyContainerId(InBodyContainerId)
+			, SceneHandle(InSceneHandle)
 		{
 		}
 
 		void Reset()
 		{
-			SceneHandle.Reset();
 			BodyContainerId.Reset();
+			SceneHandle.Reset();
 		}
 
-		const FRigidSceneHandle& GetSceneHandle() const
-		{
-			return SceneHandle;
-		}
-
-		const FRigidBodyContainerId& GetContainerId() const
+		const FRigidObjectId& GetId() const
 		{
 			return BodyContainerId;
 		}
 
-		// Get a pointer to the container and hold a read-lock on the scene for the duration of the pointer.
-		TRigidBodyContainerPtr<FGameContextRO> LockRO() const
-		{
-			// NOTE: Passing a transient lock to Lock()
-			return Lock(SceneHandle.LockRO());
-		}
-
-		// Get a pointer to the container and hold a write-lock on the scene for the duration of the pointer.
-		TRigidBodyContainerPtr<FGameContextRW> LockRW() const
-		{
-			// NOTE: Passing a transient lock to Lock()
-			return Lock(SceneHandle.LockRW());
-		}
-
-		// Get a pointer to the GameContext rigid body container. This does not hold a lock on the scene,
-		// which is assumed to be locked externally with a TRigidScenePtr whose lifetime
-		// exceeds this pointer's. Using this pointer after the external lock is released will 
-		// cause race conditions and random crashes.
+		// Convert the handle to a pointer in the specified context
+		// Impl in RigidContext.h
 		template<typename ContextType>
-		TRigidBodyContainerPtr<ContextType> Pin(const TRigidScenePtr<ContextType>& InScene) const
-		{
-			if (InScene.IsValid())
-			{
-				return InScene->GetRigidBodyContainer(BodyContainerId);
-			}
-			return TRigidBodyContainerPtr<ContextType>();
-		}
+		TRigidBodyContainerPtr<ContextType> Pin(const ContextType& InContext) const;
 
 		friend bool operator==(const FRigidBodyContainerHandle& L, const FRigidBodyContainerHandle& R) = default;
 		friend bool operator!=(const FRigidBodyContainerHandle& L, const FRigidBodyContainerHandle& R) = default;
 
 	private:
-		friend class Private::FRigidAccessor;
+		FRigidObjectId BodyContainerId;
 
-		// Rvalue version is private and deleted to prevent users from being able to Pin with a
-		// lock whose lifetime is limited to the scope of the call. Do not implement this 
-		// as it could easily be used incorrectly. See Lock() instead.
-		template<typename ContextType>
-		TRigidBodyContainerPtr<ContextType> Pin(TRigidScenePtr<ContextType>&& InScene) const = delete;
-
-		// NOTE: Receiving a transient lock, so we must store it in TRigidBodyContainerPtr.
-		template<typename ContextType>
-		TRigidBodyContainerPtr<ContextType> Lock(TRigidScenePtr<ContextType>&& InScene) const
-		{
-			return Pin(InScene).Lock(MoveTemp(InScene));
-		}
-
-
+		// NOTE: This is deliberately not exposed through a GetSceneHandle() method
+		// We don't really need the scene handle because it is provided by the Context
+		// in Pin(). It is only needed for the debugger visualizers.
+		// TODO_CHAOSAPI: Make this shipping only?
 		FRigidSceneHandle SceneHandle;
-		FRigidBodyContainerId BodyContainerId;
 	};
+
+	template<typename ContextType>
+	FRigidBodyContainerHandle TRigidBodyContainerPtrImpl<ContextType>::GetHandle() const
+	{
+		return BodyContainerRaw->GetHandle();
+	}
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

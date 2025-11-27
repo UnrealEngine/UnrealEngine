@@ -3,49 +3,75 @@
 
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
-#include "RigidPhysics/RigidAccessor.h"
 #include "RigidPhysics/RigidBody.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::Rigids::Async
 {
-	FRigidBodyAsyncGT::FRigidBodyAsyncGT(
-		FRigidBodyContainerAsyncGT* InContainer, 
-		FSingleParticlePhysicsProxy* InProxy, 
-		const FRigidBodyIdAsync& InBodyId)
-		: Container(InContainer)
-		, Proxy(InProxy)
-		, BodyId(InBodyId)
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidBodyAsyncGT, UE::Physics::IRigidBody);
+
+	FRigidBodyAsyncGT::FRigidBodyAsyncGT(FRigidBodyPoolAsyncGT* InContainer, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType)
+		: BodyId()
+		, BodyContainer(InContainer)
+		, Proxy(nullptr)
 	{
+		using namespace UE::Physics;
+		UE_RIGIDPHYSICS_CHECK(BodyContainer != nullptr);
+
+		TUniquePtr<FGeometryParticle> Particle = nullptr;
+		if (InMovementType == ERigidMovementType::Static)
+		{
+			Particle = FGeometryParticle::CreateParticle();
+		}
+		else
+		{
+			TUniquePtr<FPBDRigidParticle> RigidParticle = FPBDRigidParticle::CreateParticle();
+			if (InMovementType == ERigidMovementType::Kinematic)
+			{
+				RigidParticle->SetObjectState(EObjectStateType::Kinematic);
+			}
+			Particle = MoveTemp(RigidParticle);
+		}
+
+		UE_RIGIDPHYSICS_CHECK(Particle != nullptr);
+		if (Particle != nullptr)
+		{
+#if CHAOS_DEBUG_NAME
+			Particle->SetDebugName(InName.SharedValue());
+#endif
+
+			// Create a default shape for testing
+			// TODO_CHAOS_API: Pass body settings into factory functions
+			FImplicitObjectPtr Geom = FImplicitObjectPtr(new FImplicitBox3(FVec3(-50), FVec3(50)));
+			FImplicitObjectPtr Union = new FImplicitObjectUnion(TArray<FImplicitObjectPtr>({ Geom }));
+			Particle->SetGeometry(Union);
+
+			Proxy = FSingleParticlePhysicsProxy::Create(MoveTemp(Particle));
+		}
 	}
 
 	FRigidBodyAsyncGT::~FRigidBodyAsyncGT()
 	{
+		UE_RIGIDPHYSICS_CHECK(!IsActive());
+
+		// If we were never deactivated, our proxy will not have been destroyed. See Deactivate().
+		if (Proxy != nullptr)
+		{
+			delete Proxy;
+		}
 	}
 
-	const char* FRigidBodyAsyncGT::GetTypeName() const
+	UE::Physics::FRigidBodyHandle FRigidBodyAsyncGT::GetHandle() const
 	{
-		return "RigidBodyAsyncGT";
+		using namespace UE::Physics;
+
+		return FRigidBodyHandle(BodyContainer->GetHandle(), BodyId);
 	}
 
-	UE::Physics::FRigidBodyId FRigidBodyAsyncGT::GetBodyId() const
+	void FRigidBodyAsyncGT::SetId(const UE::Physics::FRigidObjectId& InId)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
-		// NOTE: Cannot use Proxy UniqueIdx - not assigned until RegisterObject
-		// so we must create yet another ID!
-		return GetBodyIdAsync().AsRigidBodyId();
-	}
-
-	UE::Physics::FRigidBodyHandle FRigidBodyAsyncGT::GetBodyHandle() const
-	{
-		check(IsValid());
-		return UE::Physics::FRigidBodyHandle(Container->GetContainerHandle(), GetBodyId());
-	}
-
-	FRigidSceneAsyncGT* FRigidBodyAsyncGT::GetSceneAsync() const
-	{
-		return Container->GetSceneAsync();
+		BodyId = InId;
 	}
 
 	bool FRigidBodyAsyncGT::IsValid() const
@@ -53,12 +79,65 @@ namespace Chaos::Rigids::Async
 		return (Proxy != nullptr) && (Proxy->GetParticle_LowLevel() != nullptr);
 	}
 
-	bool FRigidBodyAsyncGT::IsInScene() const
+	const FSingleParticlePhysicsProxy* FRigidBodyAsyncGT::GetProxy() const
 	{
-		// TODO_CHAOSAPI: need a better way to know if we're in the scene
+		return Proxy;
+	}
+
+	FSingleParticlePhysicsProxy* FRigidBodyAsyncGT::GetProxy()
+	{
+		return Proxy;
+	}
+
+	const FRigidBodyHandle_External& FRigidBodyAsyncGT::GetProxyAPI() const
+	{
+		UE_RIGIDPHYSICS_CHECK(IsValid());
+		return Proxy->GetGameThreadAPI();
+	}
+
+	FRigidBodyHandle_External& FRigidBodyAsyncGT::GetProxyAPI()
+	{
+		UE_RIGIDPHYSICS_CHECK(IsValid());
+		return Proxy->GetGameThreadAPI();
+	}
+
+	FRigidSceneAsyncGT* FRigidBodyAsyncGT::GetScene() const
+	{
+		UE_RIGIDPHYSICS_CHECK(BodyContainer != nullptr);
+		return BodyContainer->GetScene();
+	}
+
+	bool FRigidBodyAsyncGT::IsActive() const
+	{
+		// TODO_CHAOSAPI: need a better way to know if we're active in the scene
 		// This works for now because UniqueIdx is set in FPBDRigidsSolver::RegisterObject 
 		// and GetMarkDeleted() is true after FPBDRigidsSolver::UnregisterObject.
 		return (Proxy != nullptr) && !Proxy->GetMarkedDeleted() && (Proxy->GetParticle_LowLevel() != nullptr) && Proxy->GetParticle_LowLevel()->UniqueIdx().IsValid();
+	}
+
+	void FRigidBodyAsyncGT::Activate()
+	{
+		// Cannot re-activate after deactivate because the proxy is destroyed by UnregisterObject
+		// TODO_CHAOSAPI: Fix this - Proxy lifetime should be shared and PT should only control
+		// lifetime of PT elements.
+		if (Proxy != nullptr)
+		{
+			if (FRigidSceneAsyncGT* Scene = GetScene())
+			{
+				Scene->ActivateBody(this);
+			}
+		}
+	}
+
+	void FRigidBodyAsyncGT::Deactivate()
+	{
+		if (FRigidSceneAsyncGT* Scene = GetScene())
+		{
+			Scene->DeactivateBody(this);
+
+			// Cannot re-activate after deactivate because the proxy is destroyed by UnregisterObject.
+			Proxy = nullptr;
+		}
 	}
 
 	bool FRigidBodyAsyncGT::IsStatic() const
@@ -90,7 +169,7 @@ namespace Chaos::Rigids::Async
 
 	void FRigidBodyAsyncGT::UpdateTransform(const FTransform& InTransform)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 
 		FRigidBodyHandle_External& ProxyAPI = GetProxyAPI();
 		if (!IsKinematic() && !IsSleeping() && FVec3::IsNearlyEqual(InTransform.GetLocation(), ProxyAPI.X(), SMALL_NUMBER) && FRotation3::IsNearlyEqual(InTransform.GetRotation(), ProxyAPI.R(), SMALL_NUMBER))
@@ -111,29 +190,23 @@ namespace Chaos::Rigids::Async
 		ProxyAPI.SetX(InTransform.GetTranslation());
 		ProxyAPI.SetR(InTransform.GetRotation());
 		ProxyAPI.UpdateShapeBounds();
-
-		// Notify container (e.g., update the spatial acceleration or other dependents)
-		if (Container != nullptr)
-		{
-			Container->OnRigidBodyTransformUpdated(this);
-		}
 	}
 
 	void FRigidBodyAsyncGT::SetKinematicTarget(const FTransform& InTransform)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		GetProxyAPI().SetKinematicTarget(FKinematicTarget::MakePositionTarget(InTransform.GetTranslation(), InTransform.GetRotation()));
 	}
 
 	FTransform FRigidBodyAsyncGT::GetTransform() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		return FTransform(GetProxyAPI().R(), GetProxyAPI().X());
 	}
 
 	FBounds3d FRigidBodyAsyncGT::GetBounds() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		FConstGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();
 		FAABB3 Bounds;
 		if (GetProxyAPI().GetGeometry()->HasBoundingBox())
@@ -149,13 +222,13 @@ namespace Chaos::Rigids::Async
 
 	double FRigidBodyAsyncGT::GetMass() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		return GetProxyAPI().M();
 	}
 
 	void FRigidBodyAsyncGT::SetMass(double InMass)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		GetProxyAPI().SetM(InMass);
 	}
 
@@ -170,6 +243,7 @@ namespace Chaos::Rigids::Async
 
 	void FRigidBodyAsyncGT::SetGravityScale(float InScale)
 	{ 
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		GetProxyAPI().SetGravityEnabled(InScale > 0.0f);
 	}
 
@@ -182,13 +256,13 @@ namespace Chaos::Rigids::Async
 
 namespace Chaos::Rigids::Async
 {
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidBodyAsyncPT, UE::Physics::IRigidBody);
+
 	FRigidBodyAsyncPT::FRigidBodyAsyncPT(
-		FRigidBodyContainerAsyncPT* InContainer, 
-		FSingleParticlePhysicsProxy* InProxy, 
-		const FRigidBodyIdAsync& InBodyId)
-		: Container(InContainer)
+		const UE::Physics::FRigidBodyHandle& InBodyHandle,
+		FSingleParticlePhysicsProxy* InProxy)
+		: Handle(InBodyHandle)
 		, Proxy(InProxy)
-		, BodyId(InBodyId)
 	{
 	}
 
@@ -196,34 +270,15 @@ namespace Chaos::Rigids::Async
 	{
 	}
 
-	const char* FRigidBodyAsyncPT::GetTypeName() const
+	UE::Physics::FRigidBodyHandle FRigidBodyAsyncPT::GetHandle() const
 	{
-		return "RigidBodyAsyncPT";
-	}
-
-	UE::Physics::FRigidBodyId FRigidBodyAsyncPT::GetBodyId() const
-	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
-		return GetBodyIdAsync().AsRigidBodyId();
-	}
-
-	UE::Physics::FRigidBodyHandle FRigidBodyAsyncPT::GetBodyHandle() const
-	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
-		return UE::Physics::FRigidBodyHandle(Container->GetContainerHandle(), GetBodyId());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
+		return Handle;
 	}
 
 	bool FRigidBodyAsyncPT::IsValid() const
 	{
 		return (Proxy != nullptr) && (Proxy->GetHandle_LowLevel() != nullptr);
-	}
-
-	bool FRigidBodyAsyncPT::IsInScene() const
-	{
-		// TODO_CHAOSAPI: Asymmetry - proxies are destroyed on remove from scene
-		// so once we are in the scene we will always be in the scene until destroyed
-		// TODO_CHAOSAPI: need a better way to know if we're in the scene
-		return (Proxy != nullptr) && (Proxy->GetHandle_LowLevel() != nullptr) && (Proxy->GetHandle_LowLevel()->PhysicsProxy() != nullptr);
 	}
 
 	bool FRigidBodyAsyncPT::IsStatic() const
@@ -248,35 +303,43 @@ namespace Chaos::Rigids::Async
 
 	void FRigidBodyAsyncPT::InitTransform(const FTransform& InTransform)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
-		if (FPBDRigidsSolver* Solver = Proxy->GetSolver<FPBDRigidsSolver>())
-		{
-			// NOTE: The Chaos Proxy API does not do everything required when changing
-			// properties on the particle. E.g., marking dirty, etc.
-			// Here'what should be in GetProxyAPI()->SetX()/SetR()
-			FGeometryParticleHandle* ParticleHandle = Proxy->GetHandle_LowLevel();
-			Solver->GetEvolution()->SetParticleTransform(ParticleHandle, InTransform.GetTranslation(), InTransform.GetRotation(), /*bIsTeleport*/true);
-			Solver->GetEvolution()->DirtyParticle(*ParticleHandle);
-		}
+		SetTransform(InTransform,  /*bIsTeleport*/true);
 	}
 
 	void FRigidBodyAsyncPT::UpdateTransform(const FTransform& InTransform)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		SetTransform(InTransform,  /*bIsTeleport*/false);
+	}
+
+	void FRigidBodyAsyncPT::SetTransform(const FTransform& InTransform, bool bIsTeleport)
+	{
+		UE_RIGIDPHYSICS_CHECK(IsValid());
+		if (!IsDynamic())
+		{
+			// TODO_CHAOSAPI: Statics are assumed to be controlled only by the GT. We should track changes that need 
+			// to be sent back to the GT (this is also true for various properties like EtherDrag, and not just on Statics).
+			UE_LOGFMT(
+				LogRigidPhysics, Error, 
+				"InitTransform and UpdateTransform on Static or Kinematic Body '{0}' not supported on the Physics Thread. Transform would diverge from Game Thread.", 
+				GetProxyAPI()->DebugName().IsValid()? **GetProxyAPI()->DebugName() : TEXT("Unknown")
+				);
+			return;
+		}
+
 		if (FPBDRigidsSolver* Solver = Proxy->GetSolver<FPBDRigidsSolver>())
 		{
 			// NOTE: The Chaos Proxy API does not do everything required when changing
 			// properties on the particle. E.g., marking dirty, etc.
 			// Here'what should be in GetProxyAPI()->SetX()/SetR()
 			FGeometryParticleHandle* ParticleHandle = Proxy->GetHandle_LowLevel();
-			Solver->GetEvolution()->SetParticleTransform(ParticleHandle, InTransform.GetTranslation(), InTransform.GetRotation(), /*bIsTeleport*/false);
+			Solver->GetEvolution()->SetParticleTransform(ParticleHandle, InTransform.GetTranslation(), InTransform.GetRotation(), bIsTeleport);
 			Solver->GetEvolution()->DirtyParticle(*ParticleHandle);
 		}
 	}
 
 	void FRigidBodyAsyncPT::SetKinematicTarget(const FTransform& InTransform)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		if (FPBDRigidsSolver* Solver = Proxy->GetSolver<FPBDRigidsSolver>())
 		{
 			FGeometryParticleHandle* ParticleHandle = Proxy->GetHandle_LowLevel();
@@ -287,28 +350,28 @@ namespace Chaos::Rigids::Async
 
 	FTransform FRigidBodyAsyncPT::GetTransform() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		FConstGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();
 		return FTransform(ParticleHandle->Q(), ParticleHandle->P());
 	}
 
 	FBounds3d FRigidBodyAsyncPT::GetBounds() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		FConstGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();
 		return FBounds3d(ParticleHandle->WorldSpaceInflatedBounds().Min(), ParticleHandle->WorldSpaceInflatedBounds().Max());
 	}
 
 	double FRigidBodyAsyncPT::GetMass() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		FConstGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();
 		return ParticleHandle->M();
 	}
 
 	void FRigidBodyAsyncPT::SetMass(double InMass)
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsValid());
+		UE_RIGIDPHYSICS_CHECK(IsValid());
 		ensure(false);
 		// TODO_CHAOSAPI: Not yet supported on the PT because the mass will not make it back to GT.
 		//FGenericParticleHandle ParticleHandle = Proxy->GetHandle_LowLevel();

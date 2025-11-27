@@ -1,62 +1,88 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
+#include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::Rigids::Async
 {
-	FRigidSceneAsyncGT::FRigidSceneAsyncGT(const FRigidSceneSettingsAsync& InSceneSettings)
-		: SceneSettings(InSceneSettings)
+	FRigidSceneAsyncGT::FRigidSceneAsyncGT(
+		const UE::Physics::FRigidDebugName& InName,
+		const FRigidSceneSettingsAsync& InSceneSettings)
+		: UE::Physics::FRigidScene()
+		, Name(InName)
+		, SceneSettings(InSceneSettings)
 		, Solver(nullptr)
 		, SpatialAcceleration(nullptr)
-		, SingleBodyContainer(UE::Physics::FRigidBodyContainerId(0))
+		, BodyPool()
 		, SceneModifiers()
 		, ScenePT()
 		, bOwnsSolver(false)
 	{
-		ScenePT = MakeUnique<FRigidSceneAsyncPT>(UE::Physics::FRigidBodyContainerId(0));
+		ConstructScene();
 	}
 
-	FRigidSceneAsyncGT::FRigidSceneAsyncGT(FPBDRigidsSolver* InSolver)
-		: SceneSettings()
+	FRigidSceneAsyncGT::FRigidSceneAsyncGT(
+		const UE::Physics::FRigidDebugName& InName,
+		FPBDRigidsSolver* InSolver)
+		: UE::Physics::FRigidScene()
+		, Name(InName)
+		, SceneSettings()
 		, Solver(InSolver)
 		, SpatialAcceleration(nullptr)
-		, SingleBodyContainer(UE::Physics::FRigidBodyContainerId(0))
+		, BodyPool()
 		, SceneModifiers()
 		, ScenePT()
 		, bOwnsSolver(false)
 	{
-		ScenePT = MakeUnique<FRigidSceneAsyncPT>(UE::Physics::FRigidBodyContainerId(0));
+		ConstructScene();
 	}
 
 	FRigidSceneAsyncGT::~FRigidSceneAsyncGT()
 	{
 		check(Solver == nullptr);
+
+		DestructScene();
 	}
 
-	UE::Physics::FRigidSceneHandle FRigidSceneAsyncGT::GetSceneHandle() const
+	void FRigidSceneAsyncGT::ConstructScene()
 	{
-		return SceneHandle;
+		using namespace UE::Physics;
+
+		BodyPool = MakeUnique<FRigidBodyPoolAsyncGT>(this, Name);
+
+		FRigidObjectId BodyPoolId = GetBodyContainerRegistry()->AddObject(BodyPool.Get());
+		BodyPool->SetId(BodyPoolId);
+
+		ScenePT = MakeUnique<FRigidSceneAsyncPT>(Name, BodyPool->GetHandle());
+	}
+
+	void FRigidSceneAsyncGT::DestructScene()
+	{
+		using namespace UE::Physics;
+
+		ScenePT.Reset();
+
+		GetBodyContainerRegistry()->RemoveObject(BodyPool->GetHandle().GetId());
+		BodyPool->SetId(FRigidObjectId());
+
+		BodyPool.Reset();
 	}
 
 	void FRigidSceneAsyncGT::Startup()
 	{
 		using namespace UE::Physics;
 
-		SceneHandle = FRigidSceneHandle(AsShared());
-
 		if (Solver == nullptr)
 		{
 			// NOTE: Not using full Async for now - it works but it complicates testing (time shift and interpolation)
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
-			Solver = Module->CreateSolver(/*Owner=*/nullptr, /*AsyncDt*/-1, EThreadingMode::TaskGraph, SceneSettings.SceneName);
+			Solver = Module->CreateSolver(/*Owner=*/nullptr, /*AsyncDt*/-1, EThreadingMode::TaskGraph, FName(*Name.Value()));
 			bOwnsSolver = true;
 		}
 
-		SingleBodyContainer.Init(this, Solver);
-
-		ScenePT->Startup(SceneHandle, Solver);
+		ScenePT->Startup(GetHandle(), Solver);
 	}
 
 	void FRigidSceneAsyncGT::Shutdown()
@@ -82,120 +108,115 @@ namespace Chaos::Rigids::Async
 		}
 	}
 
-	void FRigidSceneAsyncGT::Lock(UE::Physics::EContextLockType InLockType)
+	UE::Physics::FRigidSceneHandle FRigidSceneAsyncGT::GetHandle() const
+	{
+		return UE::Physics::FRigidSceneHandle(const_cast<FRigidSceneAsyncGT*>(this));
+	}
+
+	void FRigidSceneAsyncGT::Lock(UE::Physics::ERigidLockType InLockType) const
 	{
 		using namespace UE::Physics;
 
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInGameThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
 		if (Solver != nullptr)
 		{
 			switch (InLockType)
 			{
-			case EContextLockType::ReadOnly:
+			case ERigidLockType::ReadOnly:
 				Solver->GetExternalDataLock_External().ReadLock();
 				break;
-			case EContextLockType::ReadWrite:
+			case ERigidLockType::ReadWrite:
 				Solver->GetExternalDataLock_External().WriteLock();
 				break;
 			}
 		}
 	}
 
-	void FRigidSceneAsyncGT::Unlock(UE::Physics::EContextLockType InLockType)
+	void FRigidSceneAsyncGT::Unlock(UE::Physics::ERigidLockType InLockType) const
 	{
 		using namespace UE::Physics;
 
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInGameThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
 		if (Solver != nullptr)
 		{
 			switch (InLockType)
 			{
-			case EContextLockType::ReadOnly:
+			case ERigidLockType::ReadOnly:
 				Solver->GetExternalDataLock_External().ReadUnlock();
 				break;
-			case EContextLockType::ReadWrite:
+			case ERigidLockType::ReadWrite:
 				Solver->GetExternalDataLock_External().WriteUnlock();
 				break;
 			}
 		}
 	}
 
-	FRigidBodyAsyncGT* FRigidSceneAsyncGT::CreateRigidBody(const UE::Physics::FRigidNamePtr& InName, UE::Physics::ERigidMovementType InMovementType)
+	void FRigidSceneAsyncGT::ActivateBody(FRigidBodyAsyncGT* InBody)
 	{
+		if (!InBody->IsActive())
+		{
+			UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
+
+			// NOTE: Solver handles GT and PT Particles but we need to create a wrapper on the PT.
+			Solver->RegisterObject(InBody->GetProxy());
+
+			// NOTE: Currently this does nothing because Solver->RegisterObject will activate the particle
+			// via the dirty proxy mechanism.
+			Solver->EnqueueCommandImmediate(
+				[BodyHandle = InBody->GetHandle(), this]()
+				{
+					ScenePT->ActivateBody(BodyHandle);
+				});
+		}
+	}
+
+	void FRigidSceneAsyncGT::DeactivateBody(FRigidBodyAsyncGT* InBody)
+	{
+		if (InBody->IsActive())
+		{
+			UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
+
+			Solver->EnqueueCommandImmediate(
+				[BodyHandle = InBody->GetHandle(), this]()
+				{
+					ScenePT->DeactivateBody(BodyHandle);
+				});
+
+			// NOTE: Solver handles GT and PT
+			Solver->UnregisterObject(InBody->GetProxy());
+		}
+	}
+
+	FRigidBodyAsyncGT* FRigidSceneAsyncGT::CreateBody(const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType)
+	{
+		using namespace UE::Physics;
 		CheckGameWriteLocked();
 
-		FRigidBodyAsyncGT* BodyGT = SingleBodyContainer.CreateRigidBody(InName, InMovementType);
+		FRigidBodyAsyncGT* BodyGT = BodyPool->CreateBody(InName, InMovementType);
 
 		Solver->EnqueueCommandImmediate(
-			[this, BodyId = BodyGT->GetBodyIdAsync(), Proxy = BodyGT->Proxy]()
+			[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
 			{
-				ScenePT->CreateRigidBody(BodyId, Proxy);
+				ScenePT->CreateBodyPT(BodyHandle, Proxy);
 			});
 
 		return BodyGT;
 	}
 
-	void FRigidSceneAsyncGT::DestroyRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
+	void FRigidSceneAsyncGT::DestroyBody(UE::Physics::IRigidBody* InBody)
 	{
+		using namespace UE::Physics;
 		CheckGameWriteLocked();
 
-		if (BodyHandle.GetContainerHandle().GetContainerId() == SingleBodyContainer.GetContainerId())
-		{
-			UE::Physics::FRigidBodyId BodyId = BodyHandle.GetBodyId();
+		Solver->EnqueueCommandImmediate(
+			[this, BodyHandle = InBody->GetHandle()]()
+			{
+				ScenePT->DestroyBodyPT(BodyHandle);
+			});
 
-			SingleBodyContainer.DestroyRigidBody(BodyId);
-
-			Solver->EnqueueCommandImmediate(
-				[BodyId, this]()
-				{
-					ScenePT->DestroyRigidBody(BodyId);
-				});
-		}
-	}
-
-	void FRigidSceneAsyncGT::RegisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
-	{
-		CheckGameWriteLocked();
-
-		if (BodyHandle.GetContainerHandle().GetContainerId() == SingleBodyContainer.GetContainerId())
-		{
-			SingleBodyContainer.AddRigidBodyToScene(BodyHandle.GetBodyId());
-
-			Solver->EnqueueCommandImmediate(
-				[BodyId = BodyHandle.GetBodyId(), this]()
-				{
-					ScenePT->RegisterRigidBody(BodyId);
-				});
-		}
-	}
-
-	void FRigidSceneAsyncGT::UnregisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
-	{
-		CheckGameWriteLocked();
-
-		if (BodyHandle.GetContainerHandle().GetContainerId() == SingleBodyContainer.GetContainerId())
-		{
-			SingleBodyContainer.RemoveRigidBodyFromScene(BodyHandle.GetBodyId());
-
-			Solver->EnqueueCommandImmediate(
-				[BodyId = BodyHandle.GetBodyId(), this]()
-				{
-					ScenePT->UnregisterRigidBody(BodyId);
-				});
-		}
-	}
-
-	FRigidBodyContainerAsyncGT* FRigidSceneAsyncGT::GetRigidBodyContainer(const UE::Physics::FRigidBodyContainerId& InBodyContainerId)
-	{
-		CheckGameReadLocked();
-
-		if (InBodyContainerId == SingleBodyContainer.GetContainerId())
-		{
-			return &SingleBodyContainer;
-		}
-		return nullptr;
+		BodyPool->DestroyBody(InBody);
 	}
 
 	void FRigidSceneAsyncGT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -248,11 +269,6 @@ namespace Chaos::Rigids::Async
 		}
 	}
 
-	const char* FRigidSceneAsyncGT::GetTypeName() const
-	{ 
-		return "FRigidSceneAsyncGT";
-	}
-
 	void FRigidSceneAsyncGT::OnRigidBodyTransformUpdated(FRigidBodyAsyncGT* Body)
 	{
 		UpdateRigidBodyInAccelerationStructure(Body);
@@ -266,35 +282,31 @@ namespace Chaos::Rigids::Async
 			return;
 		}
 
-		if (Body->IsInScene())
+		if (Body->GetProxy() != nullptr)
 		{
-			FGeometryParticle* Particle = Body->GetProxy()->GetParticle_LowLevel();
-
-			if (SpatialAcceleration != nullptr)
+			if (FGeometryParticle* Particle = Body->GetProxy()->GetParticle_LowLevel())
 			{
-				const FBounds3d Bounds = Body->GetBounds();
-				const FAABB3 WorldBounds = FAABB3(Bounds.Min, Bounds.Max);
-				const bool bHasBounds = !WorldBounds.IsFull();
+				if (SpatialAcceleration != nullptr)
+				{
+					const FBounds3d Bounds = Body->GetBounds();
+					const FAABB3 WorldBounds = FAABB3(Bounds.Min, Bounds.Max);
+					const bool bHasBounds = !WorldBounds.IsFull();
 
-				FAccelerationStructureHandle AccelerationHandle(Particle);
-				SpatialAcceleration->UpdateElementIn(AccelerationHandle, WorldBounds, bHasBounds, Body->GetProxyAPI().SpatialIdx());
-			}
+					FAccelerationStructureHandle AccelerationHandle(Particle);
+					SpatialAcceleration->UpdateElementIn(AccelerationHandle, WorldBounds, bHasBounds, Body->GetProxyAPI().SpatialIdx());
+				}
 
-			if (Solver != nullptr)
-			{
-				Solver->UpdateParticleInAccelerationStructure_External(Particle, EPendingSpatialDataOperation::Update);
+				if (Solver != nullptr)
+				{
+					Solver->UpdateParticleInAccelerationStructure_External(Particle, EPendingSpatialDataOperation::Update);
+				}
 			}
 		}
 	}
 
-	UE::Physics::FRigidSceneHandle FRigidSceneAsyncGT::GetHandle()
-	{
-		return UE::Physics::FRigidSceneHandle(AsShared());
-	}
-
 	void FRigidSceneAsyncGT::CheckGameReadLocked() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInGameThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
 		// TODO_CHAOSAPI: Check read or write lock
 		//if (Solver != nullptr)
@@ -305,7 +317,7 @@ namespace Chaos::Rigids::Async
 
 	void FRigidSceneAsyncGT::CheckGameWriteLocked() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInGameThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
 		// TODO_CHAOSAPI: Check write lock
 		//if (Solver != nullptr)
@@ -320,12 +332,10 @@ namespace Chaos::Rigids::Async
 
 		CheckGameWriteLocked();
 
-		FGameContextRW Context = FGameContextRW(EContextGamePhase::PreSimulate);
-		TRigidScenePtr<FGameContextRW> ScenePtr = UE::Physics::Private::FRigidAccessor::MakeRigidScenePtr(Context, this);
-
+		FRigidContextGameRW Context = FRigidContextGameRW(this);
 		for (IRigidSceneModifier* SceneModifier : SceneModifiers)
 		{
-			SceneModifier->PreSimulate(ScenePtr);
+			SceneModifier->PreSimulate(Context);
 		}
 	}
 
@@ -335,12 +345,10 @@ namespace Chaos::Rigids::Async
 
 		CheckGameWriteLocked();
 
-		FGameContextRW Context = FGameContextRW(EContextGamePhase::PostSimulate);
-		TRigidScenePtr<FGameContextRW> ScenePtr = UE::Physics::Private::FRigidAccessor::MakeRigidScenePtr(Context, this);
-
+		FRigidContextGameRW Context = FRigidContextGameRW(this);
 		for (IRigidSceneModifier* SceneModifier : SceneModifiers)
 		{
-			SceneModifier->PostSimulate(ScenePtr);
+			SceneModifier->PostSimulate(Context);
 		}
 	}
 }
@@ -348,63 +356,25 @@ namespace Chaos::Rigids::Async
 
 namespace Chaos::Rigids::Async
 {
-	FRigidSceneAsyncPT::FRigidSceneAsyncPT(const UE::Physics::FRigidBodyContainerId& InSingleBodyContainerId)
-		: Solver(nullptr)
-		, SingleBodyContainer(InSingleBodyContainerId)
+	FRigidSceneAsyncPT::FRigidSceneAsyncPT(const UE::Physics::FRigidDebugName& InName, const UE::Physics::FRigidBodyContainerHandle& InBodyPoolHandle)
+		: Name(InName)
+		, Solver(nullptr)
 		, SceneModifiers()
-		, Context()
+	{
+		BodyPool = MakeUnique<FRigidBodyPoolAsyncPT>(InName, InBodyPoolHandle);
+	}
+
+	void FRigidSceneAsyncPT::Lock(UE::Physics::ERigidLockType InLockType) const
 	{
 	}
 
-	void FRigidSceneAsyncPT::Lock(UE::Physics::EContextLockType InLockType)
+	void FRigidSceneAsyncPT::Unlock(UE::Physics::ERigidLockType InLockType) const
 	{
-		CheckSimContext();
-		// Locking not required on the physics thread.
-		// All parallel access patterns are controlled by the physics thread itself.
-		// No callbacks are called in parallel (yet).
 	}
 
-	void FRigidSceneAsyncPT::Unlock(UE::Physics::EContextLockType InLockType)
+	UE::Physics::FRigidSceneHandle FRigidSceneAsyncPT::GetHandle() const
 	{
-		CheckSimContext();
-		// No lock - see Lock() for comments.
-	}
-
-	// TODO_CHAOSAPI: PT and GT APIs are diverging - perhaps IRigidScene needs to be split
-	// Or we need to handle particle creation and registeration from the PT...
-	FRigidBodyAsyncPT* FRigidSceneAsyncPT::CreateRigidBody(const UE::Physics::FRigidNamePtr& InName, UE::Physics::ERigidMovementType InMovementType)
-	{
-		CheckSimContext();
-		checkf(false, TEXT("Not supported from physics thread"));
-		return nullptr;
-	}
-
-	void FRigidSceneAsyncPT::DestroyRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
-	{
-		CheckSimContext();
-		checkf(false, TEXT("Not supported from physics thread"));
-	}
-
-	void FRigidSceneAsyncPT::RegisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
-	{
-		CheckSimContext();
-		checkf(false, TEXT("Not supported from physics thread"));
-	}
-
-	void FRigidSceneAsyncPT::UnregisterRigidBody(const UE::Physics::FRigidBodyHandle& BodyHandle)
-	{
-		CheckSimContext();
-		checkf(false, TEXT("Not supported from physics thread"));
-	}
-
-	FRigidBodyContainerAsyncPT* FRigidSceneAsyncPT::GetRigidBodyContainer(const UE::Physics::FRigidBodyContainerId& InBodyContainerId)
-	{
-		CheckSimContext();
-		if (InBodyContainerId == SingleBodyContainer.GetContainerId())
-		{
-			return &SingleBodyContainer;
-		}
-		return nullptr;
+		return SceneHandle;
 	}
 
 	void FRigidSceneAsyncPT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -433,11 +403,6 @@ namespace Chaos::Rigids::Async
 		checkf(false, TEXT("Not supported from physics thread"));
 	}
 
-	const char* FRigidSceneAsyncPT::GetTypeName() const
-	{ 
-		return "FRigidSceneAsyncPT";
-	}
-
 	UE::Physics::FRigidSceneHandle FRigidSceneAsyncPT::GetSceneHandle() const
 	{
 		CheckSimContext();
@@ -451,8 +416,6 @@ namespace Chaos::Rigids::Async
 		SceneHandle = InSceneHandle;
 
 		Solver = InSolver;
-
-		SingleBodyContainer.Init(this, Solver);
 
 		Solver->GetEvolution()->SetPreIntegrateCallback(
 			[this](FReal Dt)
@@ -478,40 +441,48 @@ namespace Chaos::Rigids::Async
 		}
 	}
 
-	void FRigidSceneAsyncPT::CreateRigidBody(const FRigidBodyIdAsync& InBodyId, FSingleParticlePhysicsProxy* Proxy)
+	void FRigidSceneAsyncPT::ActivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle)
+	{
+		CheckSimContext();
+	}
+
+	void FRigidSceneAsyncPT::DeactivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle)
+	{
+		CheckSimContext();
+	}
+
+	void FRigidSceneAsyncPT::CreateBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy)
 	{
 		CheckSimContext();
 
-		SingleBodyContainer.CreateRigidBody(InBodyId, Proxy);
+		BodyPool->CreateBodyPT(InBodyHandle, Proxy);
 	}
 
-	void FRigidSceneAsyncPT::DestroyRigidBody(const UE::Physics::FRigidBodyId& InBodyId)
+	void FRigidSceneAsyncPT::DestroyBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle)
 	{
-		SingleBodyContainer.DestroyRigidBody(InBodyId);
+		BodyPool->DestroyBodyPT(InBodyHandle);
 	}
 
-	void FRigidSceneAsyncPT::RegisterRigidBody(const UE::Physics::FRigidBodyId& InBodyId)
-	{
-		CheckSimContext();
-		// Nothing to do because RegisterObject handle GT and PT
-		// See FRigidSceneAsyncGT::RegisterRigidBody
-	}
-
-	void FRigidSceneAsyncPT::UnregisterRigidBody(const UE::Physics::FRigidBodyId& InBodyId)
+	UE::Physics::IRigidBodyContainer* FRigidSceneAsyncPT::GetBodyContainer(const UE::Physics::FRigidObjectId& InBodyContainerId) const
 	{
 		CheckSimContext();
-		// Nothing to do because UnegisterObject handle GT and PT
-		// See FRigidSceneAsyncGT::UnregisterRigidBody
+
+		if (InBodyContainerId == BodyPool->GetHandle().GetId())
+		{
+			return BodyPool.Get();
+		}
+
+		return nullptr;
 	}
 
 	void FRigidSceneAsyncPT::CheckGameContext() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInGameThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 	}
 
 	void FRigidSceneAsyncPT::CheckSimContext() const
 	{
-		CHAOSRIGIDPHYSICSASYNC_CHECK(IsInPhysicsThreadContext());
+		UE_RIGIDPHYSICS_CHECK(IsInPhysicsThreadContext());
 	}
 
 	void FRigidSceneAsyncPT::OnPreTick(FReal Dt)
@@ -520,18 +491,14 @@ namespace Chaos::Rigids::Async
 
 		CheckSimContext();
 
-		Context.SetSimPhase(EContextSimPhase::PreTick);
-
-		TRigidScenePtr<FSimContextRW> ScenePtr = Private::FRigidAccessor::MakeRigidScenePtr(Context, this);
+		FRigidContextSimRW Context = FRigidContextSimRW(this);
 		for (IRigidSceneModifier* SceneModifier : SceneModifiers)
 		{
-			SceneModifier->SimPreTick(ScenePtr);
+			SceneModifier->PreTick(Context);
 		}
 
 		// Handle legacy modifiers
 		Solver->OnEvolutionPreIntegrate(Dt);
-
-		Context.SetSimPhase(EContextSimPhase::None);
 	}
 
 	void FRigidSceneAsyncPT::OnPostTick(FReal Dt)
@@ -540,18 +507,14 @@ namespace Chaos::Rigids::Async
 
 		CheckSimContext();
 
-		Context.SetSimPhase(EContextSimPhase::PostTick);
-
-		TRigidScenePtr<FSimContextRW> ScenePtr = Private::FRigidAccessor::MakeRigidScenePtr(Context, this);
+		FRigidContextSimRW Context = FRigidContextSimRW(this);
 		for (IRigidSceneModifier* SceneModifier : SceneModifiers)
 		{
-			SceneModifier->SimPostTick(ScenePtr);
+			SceneModifier->PostTick(Context);
 		}
 
 		// Handle legacy modifiers
 		Solver->OnEvolutionPostIntegrate(Dt);
-
-		Context.SetSimPhase(EContextSimPhase::None);
 	}
 
 }

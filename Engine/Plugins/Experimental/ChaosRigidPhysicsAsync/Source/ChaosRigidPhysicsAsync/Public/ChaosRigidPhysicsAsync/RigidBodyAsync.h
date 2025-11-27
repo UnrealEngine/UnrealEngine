@@ -10,52 +10,10 @@
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "RigidPhysics/RigidAccessor.h"
 #include "RigidPhysics/RigidBody.h"
 
 namespace Chaos::Rigids::Async
 {
-	// Utility class to standardize conversion from FRigidBodyID (uint64) to 
-	// ints for BodyIndex and Epoch, as used by the Async Body Container.
-	class UE_INTERNAL FRigidBodyIdAsync
-	{
-	public:
-		FRigidBodyIdAsync(int32 InBodyIndex, int32 InEpoch)
-			: BodyIndex(InBodyIndex)
-			, Epoch(InEpoch)
-		{
-		}
-
-		explicit FRigidBodyIdAsync(const UE::Physics::FRigidBodyId& BodyId)
-			: BodyIndex(INDEX_NONE)
-			, Epoch(INDEX_NONE)
-		{
-			uint64 Id = Private::FRigidAccessor::GetRigidBodyIdInt(BodyId);
-			BodyIndex = (int32)(Id & 0xFFFFFFFF);
-			Epoch = (int32)((Id >> 32) & 0xFFFFFFFF);
-		}
-
-		UE::Physics::FRigidBodyId AsRigidBodyId() const
-		{
-			uint64 Id = ((uint64)BodyIndex | ((uint64)Epoch << 32));
-			return UE::Physics::FRigidBodyId(Id);
-		}
-
-		int32 GetBodyIndex() const
-		{
-			return BodyIndex;
-		}
-
-		int32 GetEpoch() const
-		{
-			return Epoch;
-		}
-
-	private:
-		int32 BodyIndex;
-		int32 Epoch;
-	};
-
 	//
 	//
 	// RIGID BODY GT/PT
@@ -73,90 +31,62 @@ namespace Chaos::Rigids::Async
 
 	class UE_INTERNAL FRigidBodyAsyncGT : public UE::Physics::IRigidBody
 	{
-	private:
-		inline FRigidBodyHandle_External& GetProxyAPI()
-		{ 
-			return Proxy->GetGameThreadAPI();
-		}
-		
-		inline const FRigidBodyHandle_External& GetProxyAPI() const
-		{
-			return Proxy->GetGameThreadAPI();
-		}
-
 	public:
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidBodyAsyncGT);
 
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncGT(
-			FRigidBodyContainerAsyncGT* InContainer, 
-			FSingleParticlePhysicsProxy* InProxy, 
-			const FRigidBodyIdAsync& InBodyId);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncGT(FRigidBodyPoolAsyncGT* InContainer, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType);
 
 		virtual ~FRigidBodyAsyncGT();
 
 		//
-		// IRIGIDBODY BEGIN
+		// Begin IRigidBody
+		//
+		UE_INTERNAL virtual UE::Physics::FRigidBodyHandle GetHandle() const override final;
+		UE_INTERNAL virtual bool IsActive() const override final;
+		UE_INTERNAL virtual void Activate() override final;
+		UE_INTERNAL virtual void Deactivate() override final;
+		UE_INTERNAL virtual bool IsStatic() const override final;
+		UE_INTERNAL virtual bool IsKinematic() const override final;
+		UE_INTERNAL virtual bool IsDynamic() const override final;
+		UE_INTERNAL virtual bool IsSleeping() const override final;
+		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual FTransform GetTransform() const override final;
+		UE_INTERNAL virtual FBounds3d GetBounds() const override final;
+		UE_INTERNAL virtual double GetMass() const override final;
+		UE_INTERNAL virtual void SetMass(double InMass) override final;
+		//UE_INTERNAL virtual void SetCCDEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetMACDEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetSmoothEdgeCollisionsEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetMaxLinearVelocity(float InMax) override final {  }
+		//UE_INTERNAL virtual void SetMaxAngularVelocity(float InMax) override final {  }
+		//UE_INTERNAL virtual void SetInertiaConditioningEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetGyroscopicTorqueEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetGravityGroup(int32 InId) override final {  }
+		UE_INTERNAL virtual void SetGravityScale(float InScale) override final;
+		//UE_INTERNAL virtual void SetWakeEventsEnabled(bool bInEnabled) override final {  }
+		//UE_INTERNAL virtual void SetNumPositionIterations(int32 InNum) override final {  }
+		//UE_INTERNAL virtual void SetNumVelocityIterations(int32 InNum) override final {  }
+		//UE_INTERNAL virtual void SetNumProjectionIterations(int32 InNum) override final {  }
+		//UE_INTERNAL virtual void SetIsSleeping(bool bInSleeping) override final {  }
+		//
+		// End IRigidBody
 		//
 
-		virtual const char* GetTypeName() const override final;
-		virtual UE::Physics::FRigidBodyId GetBodyId() const override final;
-		virtual UE::Physics::FRigidBodyHandle GetBodyHandle() const override final;
-		virtual bool IsValid() const override final;
-		virtual bool IsInScene() const override final;
-		virtual bool IsStatic() const override final;
-		virtual bool IsKinematic() const override final;
-		virtual bool IsDynamic() const override final;
-		virtual bool IsSleeping() const override final;
-		virtual void InitTransform(const FTransform& InTransform) override final;
-		virtual void UpdateTransform(const FTransform& InTransform) override final;
-		virtual void SetKinematicTarget(const FTransform& InTransform) override final;
-		virtual FTransform GetTransform() const override final;
-		virtual FBounds3d GetBounds() const override final;
-		virtual double GetMass() const override final;
-		virtual void SetMass(double InMass) override final;
-		//virtual void SetCCDEnabled(bool bInEnabled) override final {  }
-		//virtual void SetMACDEnabled(bool bInEnabled) override final {  }
-		//virtual void SetSmoothEdgeCollisionsEnabled(bool bInEnabled) override final {  }
-		//virtual void SetMaxLinearVelocity(float InMax) override final {  }
-		//virtual void SetMaxAngularVelocity(float InMax) override final {  }
-		//virtual void SetInertiaConditioningEnabled(bool bInEnabled) override final {  }
-		//virtual void SetGyroscopicTorqueEnabled(bool bInEnabled) override final {  }
-		//virtual void SetGravityGroup(int32 InId) override final {  }
-		virtual void SetGravityScale(float InScale) override final;
-		//virtual void SetWakeEventsEnabled(bool bInEnabled) override final {  }
-		//virtual void SetNumPositionIterations(int32 InNum) override final {  }
-		//virtual void SetNumVelocityIterations(int32 InNum) override final {  }
-		//virtual void SetNumProjectionIterations(int32 InNum) override final {  }
-		//virtual void SetIsSleeping(bool bInSleeping) override final {  }
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API bool IsValid() const;
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void SetId(const UE::Physics::FRigidObjectId& InId);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API const FSingleParticlePhysicsProxy* GetProxy() const;
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FSingleParticlePhysicsProxy* GetProxy();
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API const FRigidBodyHandle_External& GetProxyAPI() const;
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyHandle_External& GetProxyAPI();
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT* GetScene() const;
 
-		//
-		// IRIGIDBODY END
-		//
-
-		UE_INTERNAL FRigidBodyIdAsync GetBodyIdAsync() const
-		{
-			return BodyId;
-		}
-
-		UE_INTERNAL const FSingleParticlePhysicsProxy* GetProxy() const
-		{
-			return Proxy;
-		}
-		
-		UE_INTERNAL FSingleParticlePhysicsProxy* GetProxy()
-		{
-			return Proxy;
-		}
 
 	private:
-		friend class FRigidSceneAsyncGT;
-		friend class FRigidBodyContainerAsyncGT;
-
-		FRigidSceneAsyncGT* GetSceneAsync() const;
-
-		FRigidBodyContainerAsyncGT* Container;
+		UE::Physics::FRigidObjectId BodyId;
+		FRigidBodyPoolAsyncGT* BodyContainer;
 		FSingleParticlePhysicsProxy* Proxy;
-		
-		FRigidBodyIdAsync BodyId;
 	};
 
 
@@ -174,50 +104,40 @@ namespace Chaos::Rigids::Async
 		}
 
 	public:
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidBodyAsyncPT);
+
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidBodyAsyncPT(
-			FRigidBodyContainerAsyncPT* InContainer, 
-			FSingleParticlePhysicsProxy* InProxy, 
-			const FRigidBodyIdAsync& InBodyId);
+			const UE::Physics::FRigidBodyHandle& InBodyHandle,
+			FSingleParticlePhysicsProxy* InProxy);
 
 		virtual ~FRigidBodyAsyncPT();
 
 		//
-		// IRIGIDBODY BEGIN
+		// Begin IRigidBody
+		//
+		UE_INTERNAL virtual UE::Physics::FRigidBodyHandle GetHandle() const override final;
+		UE_INTERNAL virtual bool IsStatic() const override final;
+		UE_INTERNAL virtual bool IsKinematic() const override final;
+		UE_INTERNAL virtual bool IsDynamic() const override final;
+		UE_INTERNAL virtual bool IsSleeping() const override final;
+		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
+		UE_INTERNAL virtual FTransform GetTransform() const override final;
+		UE_INTERNAL virtual FBounds3d GetBounds() const override final;
+		UE_INTERNAL virtual double GetMass() const override final;
+		UE_INTERNAL virtual void SetMass(double InMass) override final;
+		//
+		// End IRigidBody
 		//
 
-		virtual const char* GetTypeName() const override final;
-		virtual UE::Physics::FRigidBodyId GetBodyId() const override final;
-		virtual UE::Physics::FRigidBodyHandle GetBodyHandle() const override final;
-		virtual bool IsValid() const override final;
-		virtual bool IsInScene() const override final;
-		virtual bool IsStatic() const override final;
-		virtual bool IsKinematic() const override final;
-		virtual bool IsDynamic() const override final;
-		virtual bool IsSleeping() const override final;
-		virtual void InitTransform(const FTransform& InTransform) override final;
-		virtual void UpdateTransform(const FTransform& InTransform) override final;
-		virtual void SetKinematicTarget(const FTransform& InTransform) override final;
-		virtual FTransform GetTransform() const override final;
-		virtual FBounds3d GetBounds() const override final;
-		virtual double GetMass() const override final;
-		virtual void SetMass(double InMass) override final;
-
-		//
-		// IRIGIDBODY END
-		//
-
-		UE_INTERNAL FRigidBodyIdAsync GetBodyIdAsync() const
-		{
-			return BodyId;
-		}
+		UE_INTERNAL bool IsValid() const;
 
 	private:
-		friend class FRigidBodyContainerAsyncPT;
+		UE_INTERNAL void SetTransform(const FTransform& InTransform, bool bIsTeleport);
 
-		FRigidBodyContainerAsyncPT* Container;
+		UE::Physics::FRigidBodyHandle Handle;
 		FSingleParticlePhysicsProxy* Proxy;
-
-		FRigidBodyIdAsync BodyId;
 	};
 
 }
