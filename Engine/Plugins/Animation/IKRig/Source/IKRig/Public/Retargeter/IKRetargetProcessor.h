@@ -599,19 +599,32 @@ private:
 	
 	enum class ERetargetOpPhase : uint8
 	{
-		ParentBeforeChildren,
-		Main,
-		ChildAfterParent
+		// initialization
+		InitializeBeforeChildren,
+		Initialize,
+		PostInitializeProcessor,
+		PostInitializeOp,
+		
+		// runtime
+		RunBeforeChildren,
+		Run,
+		RunAfterParent
 	};
 
 	struct FRetargetOpCall
 	{
-		FRetargetOpCall(const ERetargetOpPhase InPhase,	FIKRetargetOpBase* InOp) : Phase(InPhase), Op(InOp) {}
+		FRetargetOpCall(const ERetargetOpPhase InPhase, FOpEntry* InOpEntry) : Phase(InPhase), OpEntry(InOpEntry) {}
+		FIKRetargetOpBase* GetOp();
+		FIKRetargetOpBase* GetParentOp();
+		
 		ERetargetOpPhase Phase;
-		FIKRetargetOpBase* Op;
+	private:
+		FOpEntry* OpEntry;
 	};
 
 	void BuildExecutionStack(int32 InLOD, TArray<FRetargetOpCall>& OutStack);
+
+	void BuildInitializationStack(TArray<FRetargetOpCall>& OutStack);
 
 	void InitializeOpEntries();
 	TArray<FOpEntry> OpEntries;

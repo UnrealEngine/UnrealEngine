@@ -344,7 +344,6 @@ void UIKRetargeterController::AddDefaultOps() const
 	AddRetargetOp(FIKRetargetFKChainsOp::StaticStruct());
 	const int32 RunIKIndex = AddRetargetOp(FIKRetargetRunIKRigOp::StaticStruct());
 	const FName RunIKOpName = GetOpName(RunIKIndex);
-	AddRetargetOp(FIKRetargetIKChainsOp::StaticStruct(), RunIKOpName);
 	AddRetargetOp(FIKRetargetRootMotionOp::StaticStruct());
 	AddRetargetOp(FIKRetargetCurveRemapOp::StaticStruct());
 }
