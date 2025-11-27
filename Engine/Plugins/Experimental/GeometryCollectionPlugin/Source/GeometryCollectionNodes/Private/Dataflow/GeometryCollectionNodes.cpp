@@ -56,6 +56,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPrintStringDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FLogStringDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxRatioDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBoundingBoxAverageExtentsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandBoundingBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetBoxLengthsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FExpandVectorDataflowNode);
@@ -233,7 +235,7 @@ void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 {
 	if (Out->IsA(&BoundingBox) || Out->IsA(&Center) || Out->IsA(&Dimensions))
 	{
-		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 
 		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
 		const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
@@ -241,6 +243,75 @@ void FBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		SetValue(Context, BoundingBoxInCollectionSpace, &BoundingBox);
 		SetValue(Context, BoundingBoxInCollectionSpace.GetCenter(), &Center);
 		SetValue(Context, BoundingBoxInCollectionSpace.GetSize(), &Dimensions);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FBoundingBoxRatioDataflowNode::FBoundingBoxRatioDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&ReferenceBoxSize);
+
+	RegisterOutputConnection(&BoundingBox);
+	RegisterOutputConnection(&Dimensions);
+	RegisterOutputConnection(&BoxRatio);
+}
+
+void FBoundingBoxRatioDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&BoundingBox) || Out->IsA(&BoxRatio) || Out->IsA(&Dimensions))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const float InReferenceBoxSize = GetValue(Context, &ReferenceBoxSize);
+		const double ReferenceBoxVolume = InReferenceBoxSize * InReferenceBoxSize * InReferenceBoxSize;
+
+		GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
+		const FBox& BoundingBoxInCollectionSpace = BoundsFacade.GetBoundingBoxInCollectionSpace();
+		const FVector OutBoxDimension = BoundingBoxInCollectionSpace.GetSize();
+		const double BoxVolume = OutBoxDimension.X * OutBoxDimension.Y * OutBoxDimension.Z;
+
+		const float OutBoxRatio = static_cast<float>(BoxVolume / FMath::Max(ReferenceBoxVolume, UE_SMALL_NUMBER));
+
+		SetValue(Context, BoundingBoxInCollectionSpace, &BoundingBox);
+		SetValue(Context, OutBoxDimension, &Dimensions);
+		SetValue(Context, OutBoxRatio, &BoxRatio);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FBoundingBoxAverageExtentsDataflowNode::FBoundingBoxAverageExtentsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BoundingBox);
+
+	RegisterOutputConnection(&AverageExtents);
+	RegisterOutputConnection(&AverageHalfExtents);
+	RegisterOutputConnection(&MinLength);
+	RegisterOutputConnection(&MaxLength);
+	RegisterOutputConnection(&LengthRatio);
+}
+
+void FBoundingBoxAverageExtentsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&AverageExtents) || Out->IsA(&AverageHalfExtents) || Out->IsA(&MinLength) || Out->IsA(&MaxLength) || Out->IsA(&LengthRatio))
+	{
+		const FBox& InBox = GetValue(Context, &BoundingBox);
+		const FVector BoxSize = InBox.GetSize();
+
+		const float OutAverageExtents = (BoxSize.X + BoxSize.Y + BoxSize.Z) / 3.f;
+		const float OutAverageHalfExtents = OutAverageExtents * 0.5f;
+		const float OutMinLength = BoxSize.GetMin();
+		const float OutMaxLength = BoxSize.GetMax();
+		const float OutLengthRatio = (OutMinLength / FMath::Max(OutMaxLength, UE_SMALL_NUMBER));
+
+		SetValue(Context, OutAverageExtents, &AverageExtents);
+		SetValue(Context, OutAverageHalfExtents, &AverageHalfExtents);
+		SetValue(Context, OutMinLength, &MinLength);
+		SetValue(Context, OutMaxLength, &MaxLength);
+		SetValue(Context, OutLengthRatio, &LengthRatio);
 	}
 }
 
@@ -264,6 +335,18 @@ void FGetBoxLengthsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
+
+FExpandBoundingBoxDataflowNode::FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&BoundingBox);
+	RegisterOutputConnection(&Min);
+	RegisterOutputConnection(&Max);
+	RegisterOutputConnection(&Center);
+	RegisterOutputConnection(&HalfExtents);
+	RegisterOutputConnection(&Volume);
+}
 
 void FExpandBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
@@ -291,6 +374,7 @@ void FExpandBoundingBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////
 
 void FExpandVectorDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {

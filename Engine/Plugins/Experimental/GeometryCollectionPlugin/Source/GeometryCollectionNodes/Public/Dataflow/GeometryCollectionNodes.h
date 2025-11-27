@@ -195,9 +195,44 @@ public:
 };
 
 /**
- *
- * Description for this node
- *
+ * Get the bounding box a collection and compute its box ratio from a reference size
+ * The reference size is the length of a perfect cube representing a reference volume
+ * 
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBoundingBoxRatioDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxRatioDataflowNode, "GetCollectionBoundingBoxRatio", "Utilities|Box", "Collection Reference Resolution Bounds Size Dimensions Extents Center")
+
+public:
+	FBoundingBoxRatioDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to compute the bounding box and ratio from */
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	/** Reference box size to use to compute the ratio */
+	UPROPERTY(EditAnywhere, Category = "Proximity", meta = (DataflowInput, ClampMin = "0", UIMin = "0", Units = cm))
+	float ReferenceBoxSize = 100;
+
+	/** Geometric bounding box of the input collection */
+	UPROPERTY(meta = (DataflowOutput))
+	FBox BoundingBox = FBox(ForceInit);
+
+	/** Dimensions of the resulting bounding box in centimers */
+	UPROPERTY(meta = (DataflowOutput))
+	FVector Dimensions = FVector::ZeroVector;
+
+	UPROPERTY(meta = (DataflowOutput))
+	float BoxRatio = 1.0;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Compute the boudning sphere of the geometrry of a collection 
  */
 USTRUCT(meta = (DataflowGeometryCollection))
 struct FBoundingSphereDataflowNode : public FDataflowNode
@@ -289,12 +324,48 @@ public:
 
 };
 
+/**
+ * Get the bounding box average extents information
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FBoundingBoxAverageExtentsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FBoundingBoxAverageExtentsDataflowNode, "GetBoxAverageExtents", "Utilities|Box", "BoundingBox size extent ratio length min max")
 
+public:
+	FBoundingBoxAverageExtentsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Bounding box to get the information from */
+	UPROPERTY(meta = (DataflowInput))
+	FBox BoundingBox = FBox(ForceInit);;
+
+	/** Average of the 3 axis extents */
+	UPROPERTY(meta = (DataflowOutput))
+	float AverageExtents = 0.f;
+
+	/** Average of the 3 axis half extents */
+	UPROPERTY(meta = (DataflowOutput))
+	float AverageHalfExtents = 0.f;
+
+	/** Minimum edge length of the box */
+	UPROPERTY(meta = (DataflowOutput))
+	float MinLength = 0.f;
+
+	/** Maximum edge length of the box */
+	UPROPERTY(meta = (DataflowOutput))
+	float MaxLength = 0.f;
+
+	/** Ratio of the min edge length over the max edge length */
+	UPROPERTY(meta = (DataflowOutput))
+	float LengthRatio = 1.f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
- *
- * Description for this node
- *
+ * Break a bounding box into individual components ( Min/Max corners, Center, HalfExtents and Volume )
  */
 USTRUCT()
 struct FExpandBoundingBoxDataflowNode : public FDataflowNode
@@ -303,37 +374,33 @@ struct FExpandBoundingBoxDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FExpandBoundingBoxDataflowNode, "BreakBox", "Utilities|Box", "Bounds Bounding Expand Min Max Center Half Extents Volume")
 
 public:
+	/** Bounding box to get the information from */
 	UPROPERTY(meta = (DataflowInput, DisplayName = "Box"))
 	FBox BoundingBox = FBox(ForceInit);;
 
+	/** Minimum corner ofthe bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Min = FVector(0.0);
 
+	/** Maximum corner ofthe bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Max = FVector(0.0);
 
+	/** Center point of the bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector Center = FVector(0.0);
 
+	/** Distances from the center to any corner along the three axis */
 	UPROPERTY(meta = (DataflowOutput))
 	FVector HalfExtents = FVector(0.0);
 
+	/** Total volume of the bounding box */
 	UPROPERTY(meta = (DataflowOutput))
 	float Volume = 0.0;
 
-	FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&BoundingBox);
-		RegisterOutputConnection(&Min);
-		RegisterOutputConnection(&Max);
-		RegisterOutputConnection(&Center);
-		RegisterOutputConnection(&HalfExtents);
-		RegisterOutputConnection(&Volume);
-	}
+	FExpandBoundingBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 /**

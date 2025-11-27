@@ -24,6 +24,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionUtilityNodes)
 
+
+#define LOCTEXT_NAMESPACE "GeometryCollectionUtilityNodes"
+
 namespace UE::Dataflow
 {
 
@@ -45,6 +48,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRecomputeNormalsInGeometryCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FResampleGeometryCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FValidateGeometryCollectionDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FComputeVolumeStatsDataflowNode);
 	}
 }
 
@@ -960,7 +964,7 @@ FUpdateVolumeAttributesDataflowNode::FUpdateVolumeAttributesDataflowNode(const U
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
-	RegisterOutputConnection(&Collection);
+	RegisterOutputConnection(&Collection, &Collection);
 }
 
 void FUpdateVolumeAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -975,6 +979,151 @@ void FUpdateVolumeAttributesDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}
 }
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
+namespace ComputeVolumeStatsDataflowNode::Private
+{
+	static const FName VolumeAttributeName("Volume");
+	static const FName TransformToConvexIndicesAttributeName("TransformToConvexIndices");
+
+	static float ComputeGeometryVolume(const FManagedArrayCollection& InCollection, int32 TransformIndex)
+	{
+		float OutVolume = 0.f;
+		if (const TManagedArray<float>* VolumeAttributePtr = InCollection.FindAttribute<float>(VolumeAttributeName, FTransformCollection::TransformGroup))
+		{
+			if (VolumeAttributePtr->IsValidIndex(TransformIndex))
+			{
+				OutVolume = (*VolumeAttributePtr)[TransformIndex];
+			}
+		}
+		return OutVolume;
+	}
+
+	static float ComputeConvexVolume(FGeometryCollection& InCollection, int32 TransformIndex)
+	{
+		float ConvexVolume = 0;
+
+		// we want a fully non optimized encompassing convex, we don't care about overlaps as well
+		constexpr double FractionAllowRemove = 0.f;
+		constexpr double SimplificationDistanceThreshold = 0.0f; // no simplification
+		constexpr double CanExceedFraction = 1000000; // arbitrary large number since we don't want thegeneration to fail
+		constexpr EConvexOverlapRemoval OverlapRemovalMethod = EConvexOverlapRemoval::None; // no overlap removal
+		constexpr double OverlapRemovalShrinkPercent = 0.0f;
+
+		FGeometryCollectionConvexUtility::FGeometryCollectionConvexData ConvexData =
+			FGeometryCollectionConvexUtility::CreateNonOverlappingConvexHullData(
+				&InCollection,
+				FractionAllowRemove,
+				SimplificationDistanceThreshold,
+				CanExceedFraction,
+				OverlapRemovalMethod,
+				OverlapRemovalShrinkPercent
+			);
+
+		if (const TManagedArray<TSet<int32>>* TransformToConvexIndicesAttributePtr = InCollection.FindAttribute<TSet<int32>>(TransformToConvexIndicesAttributeName, FTransformCollection::TransformGroup))
+		{
+			if (TransformToConvexIndicesAttributePtr->IsValidIndex(TransformIndex))
+			{
+				// we should normally have only one convex but for safety let's sum up all the convex that may have been generated for this transform index
+				ConvexVolume = 0;
+
+				const TSet<int32>& ConvexIndices = (*TransformToConvexIndicesAttributePtr)[TransformIndex];
+				for (const int32 ConvexIndex : ConvexIndices)
+				{
+					if (ConvexData.ConvexHull.IsValidIndex(ConvexIndex))
+					{
+						if (const Chaos::FConvexPtr ConvexPtr = ConvexData.ConvexHull[ConvexIndex])
+						{
+							ConvexVolume += ConvexPtr->GetVolume();
+						}
+					}
+				}
+			}
+		}
+		return ConvexVolume;
+	}
+}
+
+FComputeVolumeStatsDataflowNode::FComputeVolumeStatsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformIndex);
+
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&GeometryVolume);
+	RegisterOutputConnection(&ConvexVolume);
+	RegisterOutputConnection(&VolumeRatio);
+	RegisterOutputConnection(&VolumePercentage);
+}
+
+void FComputeVolumeStatsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) || 
+		Out->IsA(&GeometryVolume) || 
+		Out->IsA(&ConvexVolume) || 
+		Out->IsA(&VolumeRatio) || 
+		Out->IsA(&VolumePercentage)
+		)
+	{
+		float OutGeometryVolume = 0.f;
+		float OutConvexVolume = 0.f;
+
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>()))
+		{
+			const int32 NumTransforms = GeomCollection->NumElements(FGeometryCollection::TransformGroup);
+
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(*GeomCollection);
+
+			const int32 RootIndex = HierarchyFacade.GetRootIndex();
+			int32 InTransformIndex = GetValue(Context, &TransformIndex, TransformIndex);
+			if (InTransformIndex < 0 || InTransformIndex >= NumTransforms)
+			{
+				InTransformIndex = RootIndex;
+				const FText Message = FText::Format(LOCTEXT("ComputeVolumeStats_InvalidTransformIndexUsingRoot", "Invalid Transform Index, trying to use root index : {0}"), FText::AsNumber(InTransformIndex));
+				Context.Warning(Message, this, Out);
+			}
+			if (InTransformIndex < 0 || InTransformIndex >= NumTransforms)
+			{
+				const FText Message = FText::Format(LOCTEXT("ComputeVolumeStats_InvalidTransformAndRootIndex", "Invalid Transform and root Index : {0}"), FText::AsNumber(InTransformIndex));
+				Context.Error(Message, this, Out);
+			}
+			else
+			{
+				// make sure we have a volume attribute 
+				FGeometryCollectionConvexUtility::SetVolumeAttributes(GeomCollection.Get());
+				if (!GeomCollection->HasAttribute(ComputeVolumeStatsDataflowNode::Private::VolumeAttributeName, FGeometryCollection::TransformGroup))
+				{
+					const FText Message = LOCTEXT("ComputeVolumeStats_NoVolumeAttribute", "Could not generate volume attribute");
+					Context.Error(Message, this, Out);
+				}
+				else
+				{
+					OutGeometryVolume = ComputeVolumeStatsDataflowNode::Private::ComputeGeometryVolume(*GeomCollection, InTransformIndex);
+					OutConvexVolume = ComputeVolumeStatsDataflowNode::Private::ComputeConvexVolume(*GeomCollection, InTransformIndex);
+				}
+			}
+		}
+		else
+		{
+			const FText Message = LOCTEXT("ComputeVolumeStats_GeometryCollectionCopyFail", "Failed to make a Geometry collection out of the input collection");
+			Context.Error(Message, this, Out);
+		}
+
+		const float OutVolumeRatio = OutGeometryVolume / FMath::Max(OutConvexVolume, UE_SMALL_NUMBER);
+		const float OutVolumePercentage = OutVolumeRatio * 100.0f;
+	
+		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, OutGeometryVolume, &GeometryVolume);
+		SetValue(Context, OutConvexVolume, &ConvexVolume);
+		SetValue(Context, OutVolumeRatio, &VolumeRatio);
+		SetValue(Context, OutVolumePercentage, &VolumePercentage);
+	}
+}
+
+
 
 /* --------------------------------------------------------------------------------------------------------------------------- */
 
@@ -1245,3 +1394,5 @@ void FValidateGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

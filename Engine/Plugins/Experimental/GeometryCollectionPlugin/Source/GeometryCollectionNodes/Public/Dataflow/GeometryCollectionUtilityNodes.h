@@ -768,13 +768,53 @@ USTRUCT(meta = (DataflowGeometryCollection))
 struct FUpdateVolumeAttributesDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FUpdateVolumeAttributesDataflowNode, "UpdateVolumeAttributes", "GeometryCollection|Utilities", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FUpdateVolumeAttributesDataflowNode, "UpdateVolumeAttributes", "GeometryCollection|Utilities", "collection")
 
 public:
-	UPROPERTY(meta = (DataflowInput, DataflowOutput))
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection, DataflowIntrinsic))
 	FManagedArrayCollection Collection;
 
 	FUpdateVolumeAttributesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ * Compute information about the volume of a collection specific transform or root
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FComputeVolumeStatsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FComputeVolumeStatsDataflowNode, "ComputeVolumeStatsData", "GeometryCollection|Utilities", "collection empty space percent size convex geometry")
+
+public:
+	FComputeVolumeStatsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to collect the stats from */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection, DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Selection to consider , if set to -1 or not a valid transform in the collection, the root will be considered */
+	UPROPERTY(meta = (DataflowInput))
+	int32 TransformIndex = INDEX_NONE;
+
+	/** Volume of the geometry in cm3 */
+	UPROPERTY(meta = (DataflowOutput));
+	float GeometryVolume = 0.f;
+
+	/** Volume of the single wrapping convex around the geometry in cm3 */
+	UPROPERTY(meta = (DataflowOutput));
+	float ConvexVolume = 0.f;
+
+	/** Ratio of the geometry volume in relation to the wrapping convex volume ( GeometryVolume / ConvexVolume ) */
+	UPROPERTY(meta = (DataflowOutput));
+	float VolumeRatio = 1.0f;
+
+	/** Percentage of the geometry volume in relation to the wrapping convex volume ( GeometryVolume / ConvexVolume * 100 ) */
+	UPROPERTY(meta = (DataflowOutput));
+	float VolumePercentage = 100.f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
