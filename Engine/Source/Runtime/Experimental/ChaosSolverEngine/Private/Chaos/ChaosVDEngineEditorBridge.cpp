@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ChaosVDEngineEditorBridge.h"
 
@@ -21,6 +21,8 @@
 #include "TraceDataRelayTransport.h"
 #include "UObject/Package.h"
 
+
+bool FChaosVDEngineEditorBridge::bIsInstantiated = false;
 
 bool FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage(float DummyDeltaTime)
 {
@@ -184,7 +186,13 @@ FChaosVDEngineEditorBridge::FChaosVDEngineEditorBridge(): FEngineEditorBridge(Lo
 FChaosVDEngineEditorBridge& FChaosVDEngineEditorBridge::Get()
 {
 	static FChaosVDEngineEditorBridge CVDEngineEditorBridge;
+	bIsInstantiated = true;
 	return CVDEngineEditorBridge;
+}
+
+bool FChaosVDEngineEditorBridge::IsInstantiated()
+{
+	return bIsInstantiated;
 }
 
 void FChaosVDEngineEditorBridge::BuildRecordingStatusInternal(UE::TraceBasedDebuggers::FRecordingStatusMessage& OutStatusMessage) const

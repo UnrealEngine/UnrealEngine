@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EngineEditorBridge.h"
 
@@ -72,18 +72,17 @@ void FEngineEditorBridge::SetDataRelayTransportInstance(const TSharedPtr<IDataRe
 }
 
 FEngineEditorBridge::FEngineEditorBridge(const FLogCategoryBase& LogCategory)
-	: LogCategory(LogCategory)
+	: RemoteSessionsManager(SharedRemoteSessionsManager.IsValid() ? SharedRemoteSessionsManager.Pin().ToSharedRef() : MakeShared<FRemoteSessionsManager>())
+	, LogCategory(LogCategory)
 {
-}
-
-void FEngineEditorBridge::Initialize()
-{
-	RemoteSessionsManager = SharedRemoteSessionsManager.IsValid() ? SharedRemoteSessionsManager.Pin().ToSharedRef() : MakeShared<FRemoteSessionsManager>();
 	if (!SharedRemoteSessionsManager.IsValid())
 	{
 		SharedRemoteSessionsManager = RemoteSessionsManager;
 	}
+}
 
+void FEngineEditorBridge::Initialize()
+{
 	// Allow derived classes to perform their initialization
 	OnInitializeInternal();
 
@@ -96,10 +95,7 @@ void FEngineEditorBridge::RegisterRemoteSessionsHandler(TSharedRef<IRemoteSessio
 {
 	ensureMsgf(!RemoteSessionsHandler.IsValid(), TEXT("Handler already registered."));
 	RemoteSessionsHandler = Handler;
-	if (TSharedPtr<FRemoteSessionsManager> SessionsManager = GetSessionsManager())
-	{
-		SessionsManager->RegisterExternalHandler(Handler);
-	}
+	GetSessionsManager()->RegisterExternalHandler(Handler);
 }
 
 void FEngineEditorBridge::TearDown()
@@ -117,10 +113,7 @@ void FEngineEditorBridge::TearDown()
 
 	if (RemoteSessionsHandler)
 	{
-		if (TSharedPtr<FRemoteSessionsManager> SessionsManager = GetSessionsManager())
-		{
-			SessionsManager->UnregisterExternalHandler(RemoteSessionsHandler.ToSharedRef());
-		}
+		GetSessionsManager()->UnregisterExternalHandler(RemoteSessionsHandler.ToSharedRef());
 	}
 
 	bIsInitialized = false;

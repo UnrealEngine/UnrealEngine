@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -52,6 +52,9 @@ public:
 
 	CHAOSSOLVERENGINE_API static FChaosVDEngineEditorBridge& Get();
 
+	/** @return Whether the static instance has been created (i.e., Get() was called and teardown is required) */
+	CHAOSSOLVERENGINE_API static bool IsInstantiated();
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use GetSessionsManager instead")
 	TSharedPtr<FChaosVDRemoteSessionsManager> GetRemoteSessionsManager()
@@ -104,6 +107,7 @@ private:
 #endif
 
 	FTSTicker::FDelegateHandle DeferredShowMessageOnScreenHandle;
+	static bool bIsInstantiated;
 };
 
 #else

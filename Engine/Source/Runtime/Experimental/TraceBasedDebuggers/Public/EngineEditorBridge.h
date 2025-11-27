@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -92,7 +92,7 @@ private:
 	TSharedPtr<IDataRelayTransport> RelayTraceDataTransportInstance;
 
 	static TWeakPtr<FRemoteSessionsManager> SharedRemoteSessionsManager;
-	TSharedPtr<FRemoteSessionsManager> RemoteSessionsManager;
+	TSharedRef<FRemoteSessionsManager> RemoteSessionsManager;
 	/** Handler created by derived classes to handle more message types */
 	TSharedPtr<IRemoteSessionsHandler> RemoteSessionsHandler;
 

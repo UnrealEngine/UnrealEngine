@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ChaosSolverEnginePlugin.h"
 
@@ -38,7 +38,7 @@ void FChaosSolverEnginePlugin::StartupModule()
 	{
 		FChaosVDEngineEditorBridge::Get().Initialize();
 	});
-#endif
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 
 }
 
@@ -49,10 +49,11 @@ void FChaosSolverEnginePlugin::ShutdownModule()
 #endif
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
-	FChaosVDEngineEditorBridge::Get().TearDown();
-#endif
-
+	// Calling Teardown only if the bridge was instantiated since we don't
+	// want calling 'Get()' which will create the global instance during the shutdown.
+	if (FChaosVDEngineEditorBridge::IsInstantiated())
+	{
+		FChaosVDEngineEditorBridge::Get().TearDown();
+	}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 }
-
-
-
