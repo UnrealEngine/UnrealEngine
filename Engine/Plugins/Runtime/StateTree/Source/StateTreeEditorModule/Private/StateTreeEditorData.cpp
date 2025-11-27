@@ -1538,16 +1538,28 @@ EStateTreeVisitor UStateTreeEditorData::VisitStructBoundPropertyFunctions(FGuid 
 				return EStateTreeVisitor::Break;
 			}
 
-			FStateTreeBindableStructDesc Desc;
-			Desc.Struct = FunctionNode->GetInstance().GetStruct();
 			if (const UStruct* NodeStruct = FunctionNode->Node.GetScriptStruct())
 			{
+				FStateTreeBindableStructDesc Desc;
+				Desc.Struct = FunctionNode->GetInstance().GetStruct();
 				Desc.ID = FunctionNode->ID;
 				Desc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
 				Desc.Name = FName(NodeStruct->GetDisplayNameText().ToString());
 				Desc.StatePath = FString::Printf(TEXT("%s/%s"), *StatePath, *UE::StateTree::Editor::PropertyFunctionStateName);
 
 				if (InFunc(*FunctionNode, Desc, FunctionNode->GetInstance()) == EStateTreeVisitor::Break)
+				{
+					return EStateTreeVisitor::Break;
+				}
+
+				FStateTreeBindableStructDesc NodeDesc;
+				NodeDesc.Struct = FunctionNode->GetNode().GetScriptStruct();
+				NodeDesc.ID = FunctionNode->GetNodeID();
+				NodeDesc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
+				NodeDesc.Name = FName(NodeStruct->GetDisplayNameText().ToString());
+				NodeDesc.StatePath = FString::Printf(TEXT("%s/%s"), *StatePath, *UE::StateTree::Editor::PropertyFunctionStateName);
+
+				if (InFunc(*FunctionNode, NodeDesc, FunctionNode->GetNode()) == EStateTreeVisitor::Break)
 				{
 					return EStateTreeVisitor::Break;
 				}
