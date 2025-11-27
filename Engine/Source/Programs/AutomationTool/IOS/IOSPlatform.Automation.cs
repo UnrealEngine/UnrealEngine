@@ -1236,6 +1236,7 @@ public class IOSPlatform : ApplePlatform
 				// For now, update the app launch implementation to use devicectl. Windows may need to switch to a different 3rd party implementation.
 				Program = "xcrun";
 				Arguments = "devicectl device process launch";
+				Arguments += " -e '{\\\"APP_DISTRIBUTOR_ID_OVERRIDE\\\": \\\"com.apple.AppStore\\\"}'";
 				Arguments += " --terminate-existing";	// if it's already running on device, kill it first
 				Arguments += " --console";	// attach to the console so we can get log output
 				Arguments += " --device " + Params.DeviceNames[0];

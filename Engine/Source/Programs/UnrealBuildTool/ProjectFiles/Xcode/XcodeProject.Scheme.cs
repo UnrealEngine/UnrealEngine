@@ -195,6 +195,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				Content.WriteLine("            ReferencedContainer = \"container:" + ProjectName + ".xcodeproj\">");
 				Content.WriteLine("         </BuildableReference>");
 				Content.WriteLine("      </BuildableProductRunnable>");
+				Content.WriteLine("      <AdditionalOptions>");
+				Content.WriteLine("        <AdditionalOption");
+				Content.WriteLine("          key = \"APP_DISTRIBUTOR_ID_OVERRIDE\"");
+				Content.WriteLine("          value = \"com.apple.AppStore\"");
+				Content.WriteLine("          isEnabled = \"YES\">");
+				Content.WriteLine("        </AdditionalOption>");
+				Content.WriteLine(".     </AdditionalOptions>");
 				if (String.IsNullOrEmpty(OldCommandLineArguments))
 				{
 					if (bHasEditorConfiguration && !String.IsNullOrEmpty(GameProjectPath))
