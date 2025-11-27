@@ -1372,10 +1372,7 @@ public:
 	UNREALED_API float GetFarClipPlaneOverride() const;
 	
 	/** Override the far clipping plane. Set to a negative value to disable the override. */
-	UNREALED_API void OverrideFarClipPlane(const float InFarPlane);
-
-	/** Accessor for whether orthographic control should be enabled. */
-	bool SupportsManualOrthographicDepthControl() const; 
+	UNREALED_API void OverrideFarClipPlane(const float InFarPlane); 
 
 	/** Get the orthographic near plane override for this viewport. */
 	UNREALED_API TOptional<double> GetOrthographicNearPlaneOverride() const;

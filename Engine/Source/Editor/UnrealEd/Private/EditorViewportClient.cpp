@@ -130,12 +130,6 @@ static TAutoConsoleVariable<int32> CVarEditorViewGPUMirrorTest(
 	TEXT("difficult, due to lack of interactivity, and multiple scene renders happening per frame.\n"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarEditorViewportManualOrthographicDepthControl(
-	TEXT("r.Editor.ManualOrthoDepth"),
-	1,
-	TEXT("Enable or disable the new orthographic depth tools."),
-	ECVF_RenderThreadSafe);
-
 static bool GetDefaultLowDPIPreviewValue()
 {
 	static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
@@ -1023,39 +1017,36 @@ void FEditorViewportClient::FocusViewportOnBox( const FBox& BoundingBox, bool bI
 		}
 		else
 		{
-			if (SupportsManualOrthographicDepthControl())
+			const FVector StartingLocation = ViewTransform.GetLocation();
+			const FVector Forward = GetForwardVector();
+				
+			// Adjust the camera by the current forward instantly
+			const FVector LocationDelta = Position - StartingLocation;
+			const FVector ForwardLocationDelta = LocationDelta.ProjectOnToNormal(Forward);
+			ViewTransform.SetLocation(StartingLocation + ForwardLocationDelta);
+				
+			// Adjust the near & far planes so that they remain fixed in world space
+			const double ForwardDelta = ForwardLocationDelta.Dot(Forward);
+				
+			if (OrthographicNearPlane.IsSet())
 			{
-				const FVector StartingLocation = ViewTransform.GetLocation();
-				const FVector Forward = GetForwardVector();
+				OrthographicNearPlane = OrthographicNearPlane.GetValue() - ForwardDelta;
+			}
 				
-				// Adjust the camera by the current forward instantly
-				const FVector LocationDelta = Position - StartingLocation;
-				const FVector ForwardLocationDelta = LocationDelta.ProjectOnToNormal(Forward);
-				ViewTransform.SetLocation(StartingLocation + ForwardLocationDelta);
+			if (OrthographicFarPlane.IsSet())
+			{
+				OrthographicFarPlane = OrthographicFarPlane.GetValue() - ForwardDelta;
+			}
 				
-				// Adjust the near & far planes so that they remain fixed in world space
-				const double ForwardDelta = ForwardLocationDelta.Dot(Forward);
-				
-				if (OrthographicNearPlane.IsSet())
-				{
-					OrthographicNearPlane = OrthographicNearPlane.GetValue() - ForwardDelta;
-				}
-				
+			if (GetClipToSelectionOnFocus())
+			{
+				// Shift the orthographic near view plane back so that it is just before the object
+				OrthographicNearPlane = -Radius;
+					
+				// Ensure the orthographic far view plane can display the object
 				if (OrthographicFarPlane.IsSet())
 				{
-					OrthographicFarPlane = OrthographicFarPlane.GetValue() - ForwardDelta;
-				}
-				
-				if (GetClipToSelectionOnFocus())
-				{
-					// Shift the orthographic near view plane back so that it is just before the object
-					OrthographicNearPlane = -Radius;
-					
-					// Ensure the orthographic far view plane can display the object
-					if (OrthographicFarPlane.IsSet())
-					{
-						OrthographicFarPlane = FMath::Max(OrthographicFarPlane.GetValue(), Radius);
-					}
+					OrthographicFarPlane = FMath::Max(OrthographicFarPlane.GetValue(), Radius);
 				}
 			}
 		
@@ -1449,75 +1440,48 @@ FSceneView* FEditorViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, c
 			FMatrix::FReal ZOffset = UE_OLD_WORLD_MAX;
 			
 			//Only lit mode render passes require the restricted depth, so wireframe and unlit can just use the standard path
-			if (!(ViewFamily->EngineShowFlags.Wireframe || ViewFamily->EngineShowFlags.UnlitViewmode))
+			bool bShouldCalculateDepthRange = ViewFamily->ViewMode > VMI_Unlit;
+
+			FMinimalViewInfo CalculatePlanesViewInfo;
+			CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
+			CalculatePlanesViewInfo.AspectRatio = AspectRatio;
+			CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+			CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
+			CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
+			CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = bShouldCalculateDepthRange;
+			CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
+			CalculatePlanesViewInfo.bUpdateOrthoPlanes = bShouldCalculateDepthRange;
+
+			CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
+			CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
+			CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
+
+			SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
+
+			if (OrthographicNearPlane.IsSet())
 			{
-				if (SupportsManualOrthographicDepthControl())
-				{
-					FMinimalViewInfo CalculatePlanesViewInfo;
-					CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-					CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-					CalculatePlanesViewInfo.bConstrainAspectRatio = false;
+				CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
+			}
+			else if (!bShouldCalculateDepthRange)
+			{
+				CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
+			}
 
-					CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
-					CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-					CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-					CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-					CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-					CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = false;
-					CalculatePlanesViewInfo.OrthoNearClipPlane = -UE_OLD_WORLD_MAX;
-					CalculatePlanesViewInfo.OrthoFarClipPlane = UE_OLD_WORLD_MAX;
+			if (OrthographicFarPlane.IsSet())
+			{
+				CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
+			}
+			else if (!bShouldCalculateDepthRange)
+			{
+				CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
+			}
 
-					SDepthBar::FDepthSpace DepthSpace(GetViewLocation(), GetForwardVector(), GetWorldBounds());
-
-					if (OrthographicNearPlane.IsSet())
-					{
-						CalculatePlanesViewInfo.OrthoNearClipPlane = OrthographicNearPlane.GetValue();
-					}
-					else if (!ViewFamily->EngineShowFlags.Wireframe)
-					{
-						CalculatePlanesViewInfo.OrthoNearClipPlane = DepthSpace.GetAlignedMin();
-					}
-
-					if (OrthographicFarPlane.IsSet())
-					{
-						CalculatePlanesViewInfo.OrthoFarClipPlane = OrthographicFarPlane.GetValue();
-					}
-					else if (!ViewFamily->EngineShowFlags.Wireframe)
-					{
-						CalculatePlanesViewInfo.OrthoFarClipPlane = DepthSpace.GetAlignedMax();
-					}
-
-					ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
-					const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
-					if (Denominator > 0.0f)
-					{
-						ZScale = 1.0f / Denominator;
-						ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
-					}
-				}
-				else
-				{
-					FMinimalViewInfo CalculatePlanesViewInfo;
-					CalculatePlanesViewInfo.Rotation = ViewInitOptions.ViewRotationMatrix.Rotator();
-					CalculatePlanesViewInfo.AspectRatio = AspectRatio;
-					CalculatePlanesViewInfo.bConstrainAspectRatio = false;
-
-					CalculatePlanesViewInfo.ProjectionMode = ECameraProjectionMode::Orthographic;
-					CalculatePlanesViewInfo.OrthoWidth = OrthoWidth;
-					CalculatePlanesViewInfo.bAutoCalculateOrthoPlanes = true;
-					CalculatePlanesViewInfo.AutoPlaneShift = 0.0f;
-					CalculatePlanesViewInfo.bUpdateOrthoPlanes = true;
-					CalculatePlanesViewInfo.bUseCameraHeightAsViewTarget = true;
-					CalculatePlanesViewInfo.OrthoNearClipPlane = OrthoWidth * -CVarOrthoEditorDebugClipPlaneScale.GetValueOnAnyThread();
-					CalculatePlanesViewInfo.OrthoFarClipPlane = FarPlane - NearPlane + CalculatePlanesViewInfo.OrthoNearClipPlane;
-
-					CalculatePlanesViewInfo.AutoCalculateOrthoPlanes(ViewInitOptions);
-					if (ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo))
-					{
-						ZScale = 1.0f / (CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane);
-						ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
-					}
-				}
+			ViewInitOptions.UpdateOrthoPlanes(CalculatePlanesViewInfo);
+			const float Denominator = CalculatePlanesViewInfo.OrthoFarClipPlane - CalculatePlanesViewInfo.OrthoNearClipPlane;
+			if (Denominator > 0.0f)
+			{
+				ZScale = 1.0f / Denominator;
+				ZOffset = -CalculatePlanesViewInfo.OrthoNearClipPlane;
 			}
 			
 			ViewInitOptions.ProjectionMatrix = FReversedZOrthoMatrix(
@@ -6041,11 +6005,6 @@ float FEditorViewportClient::GetFarClipPlaneOverride() const
 void FEditorViewportClient::OverrideFarClipPlane(const float InFarPlane)
 {
 	FarPlane = InFarPlane;
-}
-
-bool FEditorViewportClient::SupportsManualOrthographicDepthControl() const
-{
-	return CVarEditorViewportManualOrthographicDepthControl.GetValueOnAnyThread() > 0;
 }
 
 TOptional<double> FEditorViewportClient::GetOrthographicNearPlaneOverride() const

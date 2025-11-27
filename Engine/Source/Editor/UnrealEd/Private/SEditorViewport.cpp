@@ -364,7 +364,7 @@ void SEditorViewport::Tick( const FGeometry& AllottedGeometry, const double InCu
 {
 	LastTickTime = FPlatformTime::Seconds();
 	
-	if (!bShowDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() &&
+	if (!bShowDepthBar && Client->IsOrtho() &&
 		(Client->GetOrthographicNearPlaneOverride().IsSet() || Client->GetOrthographicFarPlaneOverride().IsSet()))
 	{
 		bShowDepthBar = true;
@@ -809,7 +809,7 @@ void SEditorViewport::OnFocusAndClipViewportToSelection()
 
 EVisibility SEditorViewport::OnGetDepthBarVisibility() const
 {
-	if (bHasSpaceForDepthBar && Client->SupportsManualOrthographicDepthControl() && Client->IsOrtho() && bShowDepthBar)
+	if (bHasSpaceForDepthBar && Client->IsOrtho() && bShowDepthBar)
 	{
 		return EVisibility::Visible;
 	}
