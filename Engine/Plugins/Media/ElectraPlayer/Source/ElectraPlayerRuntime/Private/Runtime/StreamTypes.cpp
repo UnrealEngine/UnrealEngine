@@ -606,6 +606,12 @@ namespace Electra
 						HumanReadableCodecName = TEXT("Avid DNxHD");
 						return true;
 					}
+
+					case ElectraDecodersUtil::Make4CC('a','p','v','1'):
+					{
+						HumanReadableCodecName = TEXT("Advanced Professional Video (APV)");
+						return true;
+					}
 				}
 				HumanReadableCodecName = Printable4CC(GetCodec4CC());
 				return true;

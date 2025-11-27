@@ -37,19 +37,24 @@ namespace Electra
 			//-------------------------------------------------------------------------
 			// Parent box query methods
 			//
+			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> GetParentBox() const
+			{
+				return ParentBox.Pin();
+			}
+
 			template<typename T>
 			TSharedPtr<T, ESPMode::ThreadSafe> FindParentBox(uint32 InType) const
 			{
-				TSharedPtr<T, ESPMode::ThreadSafe> Parent = StaticCastSharedPtr<T>(ParentBox.Pin());
+				TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Parent = ParentBox.Pin();
 				while(Parent.IsValid())
 				{
 					if (Parent->GetType() == InType)
 					{
-						return Parent;
+						return StaticCastSharedPtr<T>(Parent);
 					}
-					Parent = StaticCastSharedPtr<T>(Parent->ParentBox.Pin());
+					Parent = Parent->ParentBox.Pin();
 				}
-				return Parent;
+				return nullptr;
 			}
 
 			//-------------------------------------------------------------------------
@@ -85,6 +90,36 @@ namespace Electra
 				return nullptr;
 			}
 
+			template<typename T, typename Predicate>
+			TSharedPtr<T, ESPMode::ThreadSafe> FindBoxRecursiveByPredicate(uint32 InType, Predicate InPredicate, int32 InMaxDepth=8) const
+			{
+				// First pass, check all children if they are of the type
+				for(int32 i=0,iMax=Children.Num(); i<iMax; ++i)
+				{
+					if (Children[i]->GetType() == InType)
+					{
+						TSharedPtr<T, ESPMode::ThreadSafe> Elem = StaticCastSharedPtr<T>(Children[i]);
+						if (::Invoke(InPredicate, Elem))
+						{
+							return Elem;
+						}
+					}
+				}
+				// Second pass, check children recursively
+				if (InMaxDepth > 0)
+				{
+					for(int32 i=0, iMax=Children.Num(); i<iMax; ++i)
+					{
+						TSharedPtr<T, ESPMode::ThreadSafe> Box = Children[i]->FindBoxRecursiveByPredicate<T, Predicate>(InType, InPredicate, InMaxDepth - 1);
+						if (Box.IsValid())
+						{
+							return Box;
+						}
+					}
+				}
+				return nullptr;
+			}
+
 
 			// Returns all instances of a given box type from the direct children of THIS BOX ONLY.
 			template<typename T>
@@ -95,6 +130,29 @@ namespace Electra
 					if (Children[i]->GetType() == InType)
 					{
 						OutAllBoxes.Emplace(StaticCastSharedPtr<T>(Children[i]));
+					}
+				}
+			}
+
+			template<typename T, typename Predicate>
+			void GetAllBoxInstancesByPredicate(TArray<TSharedPtr<T, ESPMode::ThreadSafe>>& OutAllBoxes, uint32 InType, Predicate InPredicate, int32 InMaxDepth=8) const
+			{
+				for(int32 i=0,iMax=Children.Num(); i<iMax; ++i)
+				{
+					if (Children[i]->GetType() == InType)
+					{
+						TSharedPtr<T, ESPMode::ThreadSafe> Elem = StaticCastSharedPtr<T>(Children[i]);
+						if (::Invoke(InPredicate, Elem))
+						{
+							OutAllBoxes.Emplace(Elem);
+						}
+					}
+				}
+				if (InMaxDepth > 0)
+				{
+					for(int32 i=0, iMax=Children.Num(); i<iMax; ++i)
+					{
+						Children[i]->GetAllBoxInstancesByPredicate<T, Predicate>(OutAllBoxes, InType, InPredicate, InMaxDepth - 1);
 					}
 				}
 			}

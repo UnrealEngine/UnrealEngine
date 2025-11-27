@@ -845,7 +845,7 @@ namespace Electra
 
 
 		/**
-		 * `stsz` box
+		 * `stsz` / `stz2` box
 		 * ISO/IEC 14496-12:2022 - 8.7.3 Sample size boxes
 		 */
 		class FMP4BoxSTSZ : public FMP4BoxBase
@@ -854,6 +854,13 @@ namespace Electra
 			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 			{ return MakeShareable<FMP4BoxSTSZ>(new FMP4BoxSTSZ(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxSTSZ() = default;
+			uint32 GetType() const override
+			{
+				// This class handles both `stsz` and `stz2`.
+				// Since `stz2` is rare and most of the time we expect `stsz` we always return
+				// this type, so user code does not need to worry about the difference.
+				return MakeBoxAtom('s','t','s','z');
+			}
 			ELECTRABASE_API uint32 GetNumberOfSamples();
 			ELECTRABASE_API uint32 GetSizeOfSample(uint32 InIndex);
 		protected:
@@ -1024,7 +1031,7 @@ namespace Electra
 			 * Returns the fragment duration in the timescale of the `mvhd` box.
 			 * This is just the value as stored in the box. You need to apply the timescale yourself.
 			 */
-			ELECTRABASE_API uint64 GetFragmentDuration();
+			ELECTRABASE_API int64 GetFragmentDuration();
 		protected:
 			FMP4BoxMEHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
@@ -1191,6 +1198,7 @@ namespace Electra
 			ELECTRABASE_API const TArray<uint32>& GetSampleFlags();
 			ELECTRABASE_API bool HasSampleCompositionTimeOffsets();
 			ELECTRABASE_API const TArray<int32>& GetSampleCompositionTimeOffsets();
+			ELECTRABASE_API int64 GetTotalDuration();
 		protected:
 			FMP4BoxTRUN(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)

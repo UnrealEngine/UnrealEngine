@@ -350,6 +350,7 @@ private:
 		};
 		FDecoderProviderInfo DecoderProviderInfo;
 		TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
+		TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
 		TSharedPtr<Electra::UtilitiesMP4::FMP4Track, ESPMode::ThreadSafe> MP4Track;
 		TWeakPtr<FTrackInfo, ESPMode::ThreadSafe> ReferencedTimecodeTrack;
 		uint32 TrackID = 0;
@@ -435,8 +436,7 @@ private:
 	TQueue<FWorkerThreadMessage, EQueueMode::Mpsc> WorkMessages;
 	FString LastErrorMessage;
 	bool bAbort = false;
-	TArray<Electra::UtilitiesMP4::FMP4BoxTreeParser> ParsedRootBoxes;
-
+	TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>> ParsedRootBoxes;
 	TArray<TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>> Tracks;
 	TArray<TArray<int32>> UsableTrackArrayIndicesByType;
 

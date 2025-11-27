@@ -519,7 +519,14 @@ public:
 	inline FTimeValue operator / (int32 Scale) const
 	{
 		FTimeValue Result(*this);
-		Result.HNS /= Scale;
+		if (Scale)
+		{
+			Result.HNS /= Scale;
+		}
+		else
+		{
+			Result.SetToPositiveInfinity();
+		}
 		return Result;
 	}
 
@@ -671,6 +678,20 @@ public:
 	FTimeFraction& SetFromND(int64 InNumerator, uint32 InDenominator)
 	{
 		Numerator = InNumerator;
+		Denominator = InDenominator;
+		bIsValid = true;
+		return *this;
+	}
+
+	FTimeFraction& SetNumerator(int64 InNumerator)
+	{
+		Numerator = InNumerator;
+		bIsValid = true;
+		return *this;
+	}
+
+	FTimeFraction& SetDenominator(uint32 InDenominator)
+	{
 		Denominator = InDenominator;
 		bIsValid = true;
 		return *this;

@@ -45,11 +45,46 @@ namespace Electra
 				int64 DTSShiftAtZeroPoint = 0;
 				uint32 TrackID = 0;
 				uint32 NumTotalSamples = 0;
+				uint32 NumMoovSamples = 0;
 			};
 
 		public:
-			static TSharedPtr<FMP4Track, ESPMode::ThreadSafe> Create(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox)
-			{ return MakeShareable<FMP4Track>(new FMP4Track(InTrakBox)); }
+			class FFragmentInfo
+			{
+			public:
+				struct FTrackTrafs
+				{
+					TSharedPtr<FMP4BoxMOOF, ESPMode::ThreadSafe> MoofBox;
+					TSharedPtr<FMP4BoxTRAF, ESPMode::ThreadSafe> TrafBox;
+					TSharedPtr<FMP4BoxTFHD, ESPMode::ThreadSafe> TfhdBox;
+					TArray<TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>> TrunBoxes;
+					uint32 AbsoluteFirstSampleNumber = 0;
+					int64 FirstTrackTotalDTS = 0;
+					int64 LastTrackTotalDTSAndDur = 0;
+					int64 Duration = 0;
+					uint32 NumSamples = 0;
+				};
+				TArray<TSharedPtr<FTrackTrafs, ESPMode::ThreadSafe>> TrackFragments;
+				TSharedPtr<FMP4BoxTKHD, ESPMode::ThreadSafe> TkhdBox;
+				TSharedPtr<FMP4BoxMDHD, ESPMode::ThreadSafe> MdhdBox;
+				TSharedPtr<FMP4BoxTREX, ESPMode::ThreadSafe> TrexBox;
+				uint32 NumTotalFragmentSamples = 0;
+
+				bool HasBeenPrepared() const
+				{ return bHasBeenPrepared;}
+				ELECTRABASE_API bool Prepare(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox, const TSharedPtr<FMP4BoxMVEX, ESPMode::ThreadSafe>& InMvexBox, const TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>>& InAllRootBoxes);
+				ELECTRABASE_API int64 GetTotalDuration();
+			private:
+				void CalculateDurations();
+				int64 BaseTrackDuration = 0;
+				int64 SumOfFragmentDurations = 0;
+				uint32 NumBaseTrackSamples = 0;
+				bool bDidCalculateDuration = false;
+				bool bHasBeenPrepared = false;
+			};
+
+			static TSharedPtr<FMP4Track, ESPMode::ThreadSafe> Create(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox, const TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo)
+			{ return MakeShareable<FMP4Track>(new FMP4Track(InTrakBox, InFragmentInfo)); }
 			virtual ~FMP4Track() = default;
 
 			ELECTRABASE_API bool Prepare(FTimeFraction InFullMovieDuration, FTimeFraction InAdjustedMovieDuration);
@@ -138,10 +173,71 @@ namespace Electra
 				TSharedPtr<FIterator, ESPMode::ThreadSafe> Clone()
 				{ return MakeShareable(new FIterator(*this)); }
 			protected:
+				class FTrunIterator
+				{
+				public:
+					FTrunIterator() = default;
+					void SetFragmentInfo(const TSharedPtr<FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo);
+					bool IsSetup() const
+					{ return FragmentInfo.IsValid(); }
+
+					bool StartAt(uint32 InSampleNum);
+					bool Prev();
+					bool Next();
+
+					int64 GetStartDTS() const
+					{ return TrunStartDTS; }
+					uint32 GetAbsoluteSampleNumber() const
+					{ return FirstAbsoluteSampleNumber + (uint32)SampleNumber; }
+					int64 GetAbsoluteOffset() const
+					{ return AbsoluteSampleByteOffset; }
+					int32 GetSampleNumber() const
+					{ return SampleNumber; }
+					int64 GetSampleSize() const
+					{ return SampleSize; }
+					int64 GetDTS() const
+					{ return DTS; }
+					int64 GetPTS() const
+					{ return PTS; }
+					int64 GetDuration() const
+					{ return Duration; }
+					bool IsSyncSample() const
+					{ return (SampleFlags & 0x00010000U) == 0; }
+				private:
+					void Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun);
+					void Update(const TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe>& InTraf);
+					TSharedPtr<FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
+					uint32 TrexDefaultSampleDescriptionIndex = 0;
+					uint32 TrexDefaultSampleDuration = 0;
+					uint32 TrexDefaultSampleSize = 0;
+					uint32 TrexDefaultSampleFlags = 0;
+
+					int64 TrunStartDTS = 0;
+					int64 BaseOffset = 0;
+					int64 DataOffset = 0;
+					uint32 FirstAbsoluteSampleNumber = 0;
+					uint32 DefaultSampleDescriptionIndex = 0;
+					uint32 DefaultSampleDuration = 0;
+					uint32 DefaultSampleSize = 0;
+					uint32 DefaultSampleFlags = 0;
+					int32 TrafNumber = -1;
+					int32 TrunNumber = -1;
+					int32 SampleNumber = -1;
+
+					uint32 SampleFlags = 0;
+					int64 AbsoluteSampleByteOffset = 0;
+					int64 SampleSize = 0;
+					int64 DTS = 0;
+					int64 PTS = 0;
+					int64 Duration = 0;
+				};
+
 				FIterator() = default;
 				FIterator(const FIterator& InOther) = default;
+				FIterator& operator = (const FIterator&) = delete;
 				friend class FMP4Track;
 
+				void StartAt(uint32 InFrameNumber);
 				void Update();
 
 				TWeakPtr<FMP4Track, ESPMode::ThreadSafe> Track;
@@ -154,6 +250,13 @@ namespace Electra
 				FSTCOBoxIterator stcoIt;
 				FSBGPBoxIterator rapIt;
 				uint32 SampleNumber = 0;
+
+				struct FFragmentVars
+				{
+					FTrunIterator TrunIterator;
+					bool bInFragments = false;
+				};
+				FFragmentVars FragmentVars;
 
 				FTimeFraction CurrentDTS;
 				FTimeFraction CurrentPTS;
@@ -191,10 +294,13 @@ namespace Electra
 			{ return Convs.FullMovieDuration; }
 
 		protected:
-			FMP4Track(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox) : TrakBox(InTrakBox)
+			FMP4Track(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox, const TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo)
+				: TrakBox(InTrakBox)
+				, FragmentInfo(InFragmentInfo)
 			{ }
 
 			TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe> TrakBox;
+			TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
 
 			TSharedPtr<FMP4BoxTKHD, ESPMode::ThreadSafe> TkhdBox;
 			TSharedPtr<FMP4BoxELST, ESPMode::ThreadSafe> ElstBox;

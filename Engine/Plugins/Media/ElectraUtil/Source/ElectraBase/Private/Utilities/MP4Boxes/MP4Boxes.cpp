@@ -1383,8 +1383,12 @@ namespace Electra
 		struct FMP4BoxSTSZ::FParsed
 		{
 			const uint32* SizeArray32 = nullptr;
+			const uint16* SizeArray16 = nullptr;
+			const uint8* SizeArray8 = nullptr;
+			const uint8* SizeArray4 = nullptr;
 			uint32 NumberOfSamples = 0;
 			uint32 ConstantSampleSize = 0;
+			uint32 FieldSize = 0;
 			uint32 Flags = 0;
 			uint8 Version = 0;
 		};
@@ -1397,9 +1401,34 @@ namespace Electra
 			Parsed = MakePimpl<FParsed>();
 			FMP4AtomReader ar(BoxInfo.Data);
 			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
-			ar.Read(Parsed->ConstantSampleSize);
-			ar.Read(Parsed->NumberOfSamples);
-			Parsed->SizeArray32 = (const uint32*) ar.GetCurrentDataPointer();
+			if (BoxInfo.Type == MakeBoxAtom('s','t','s','z'))
+			{
+				ar.Read(Parsed->ConstantSampleSize);
+				ar.Read(Parsed->NumberOfSamples);
+				if (Parsed->ConstantSampleSize == 0)
+				{
+					Parsed->SizeArray32 = (const uint32*) ar.GetCurrentDataPointer();
+				}
+			}
+			else
+			{
+				ar.Read(Parsed->FieldSize);
+				check((Parsed->FieldSize >> 8) == 0);
+				check(Parsed->FieldSize == 4 || Parsed->FieldSize == 8 || Parsed->FieldSize == 16);
+				ar.Read(Parsed->NumberOfSamples);
+				if (Parsed->FieldSize == 16)
+				{
+					Parsed->SizeArray16 = (const uint16*) ar.GetCurrentDataPointer();
+				}
+				else if (Parsed->FieldSize == 8)
+				{
+					Parsed->SizeArray8 = (const uint8*) ar.GetCurrentDataPointer();
+				}
+				else if (Parsed->FieldSize == 4)
+				{
+					Parsed->SizeArray4 = (const uint8*) ar.GetCurrentDataPointer();
+				}
+			}
 		}
 
 		uint32 FMP4BoxSTSZ::GetNumberOfSamples()
@@ -1410,7 +1439,32 @@ namespace Electra
 		uint32 FMP4BoxSTSZ::GetSizeOfSample(uint32 InIndex)
 		{
 			ParseIfRequired();
-			return Parsed->ConstantSampleSize ? Parsed->ConstantSampleSize : InIndex < Parsed->NumberOfSamples ? GetFromBigEndian(Parsed->SizeArray32[InIndex]) : 0;
+			if (InIndex >= Parsed->NumberOfSamples)
+			{
+				return 0;
+			}
+			if (Parsed->SizeArray32)
+			{
+				return GetFromBigEndian(Parsed->SizeArray32[InIndex]);
+			}
+			else if (Parsed->ConstantSampleSize)
+			{
+				return Parsed->ConstantSampleSize;
+			}
+			else if (Parsed->SizeArray16)
+			{
+				return GetFromBigEndian(Parsed->SizeArray16[InIndex]);
+			}
+			else if (Parsed->SizeArray8)
+			{
+				return Parsed->SizeArray8[InIndex];
+			}
+			else if (Parsed->SizeArray4)
+			{
+				uint8 sz = Parsed->SizeArray4[InIndex >> 1];
+				return (InIndex & 1) == 0 ? (sz >> 4) : (sz & 15);
+			}
+			return 0;
 		}
 
 /****************************************************************************************************************************************************/
@@ -1698,6 +1752,11 @@ namespace Electra
 			if (Parsed->Version == 1)
 			{
 				ar.Read(Parsed->FragmentDuration);
+				if (Parsed->FragmentDuration > 0x7fffffffffffffffULL)
+				{
+					Parsed->FragmentDuration = 0x7fffffffffffffffULL;
+					UE_LOG(LogElectraBase, Warning, TEXT("`mehd` version 1 fragment duration cannot be represented as a signed value. Why is it so large?"));
+				}
 			}
 			else
 			{
@@ -1707,10 +1766,10 @@ namespace Electra
 			}
 		}
 
-		uint64 FMP4BoxMEHD::GetFragmentDuration()
+		int64 FMP4BoxMEHD::GetFragmentDuration()
 		{
 			ParseIfRequired();
-			return Parsed->FragmentDuration;
+			return (int64) Parsed->FragmentDuration;
 		}
 
 /****************************************************************************************************************************************************/
@@ -1954,6 +2013,7 @@ namespace Electra
 			TArray<uint32> SampleSizes;
 			TArray<uint32> SampleFlags;
 			TArray<int32> SampleCompositionTimeOffsets;
+			int64 TotalDuration = 0;
 			uint32 SampleCount = 0;
 			uint32 FirstSampleFlags = 0;
 			uint32 Flags = 0;
@@ -2000,7 +2060,10 @@ namespace Electra
 				{
 					if ((Parsed->Flags & 0x100) != 0)
 					{
-						ar.Read(Parsed->SampleDurations[i]);
+						uint32 dur;
+						ar.Read(dur);
+						Parsed->SampleDurations[i] = dur;
+						Parsed->TotalDuration += dur;
 					}
 					if ((Parsed->Flags & 0x200) != 0)
 					{
@@ -2103,6 +2166,11 @@ namespace Electra
 		{
 			ParseIfRequired();
 			return Parsed->SampleCompositionTimeOffsets;
+		}
+		int64 FMP4BoxTRUN::GetTotalDuration()
+		{
+			ParseIfRequired();
+			return Parsed->TotalDuration;
 		}
 
 /****************************************************************************************************************************************************/
@@ -2502,7 +2570,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('m','d','i','a'), &FMP4BoxMDIA::Create);
 			FactoryMap.Add(MakeBoxAtom('m','d','h','d'), &FMP4BoxMDHD::Create);
 			FactoryMap.Add(MakeBoxAtom('h','d','l','r'), &FMP4BoxHDLR::Create);
-			FactoryMap.Add(MakeBoxAtom('e','l','n','g'), &FMP4BoxHDLR::Create);
+			FactoryMap.Add(MakeBoxAtom('e','l','n','g'), &FMP4BoxELNG::Create);
 			FactoryMap.Add(MakeBoxAtom('m','i','n','f'), &FMP4BoxMINF::Create);
 			FactoryMap.Add(MakeBoxAtom('d','i','n','f'), &FMP4BoxDINF::Create);
 			FactoryMap.Add(MakeBoxAtom('d','r','e','f'), &FMP4BoxDREF::Create);
@@ -2515,6 +2583,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('s','d','t','p'), &FMP4BoxSDTP::Create);
 			FactoryMap.Add(MakeBoxAtom('s','t','s','c'), &FMP4BoxSTSC::Create);
 			FactoryMap.Add(MakeBoxAtom('s','t','s','z'), &FMP4BoxSTSZ::Create);
+			FactoryMap.Add(MakeBoxAtom('s','t','z','2'), &FMP4BoxSTSZ::Create);
 			FactoryMap.Add(MakeBoxAtom('s','t','c','o'), &FMP4BoxSTCO::Create);
 			FactoryMap.Add(MakeBoxAtom('c','o','6','4'), &FMP4BoxSTCO::Create);
 			FactoryMap.Add(MakeBoxAtom('s','a','i','z'), &FMP4BoxSAIZ::Create);

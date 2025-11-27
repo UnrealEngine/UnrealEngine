@@ -244,21 +244,24 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	ParsedRootBoxes.SetNum(RootBoxes.Num());
 	for(int32 i=0; i<RootBoxes.Num(); ++i)
 	{
-		if (!ParsedRootBoxes[i].ParseBoxTree(RootBoxes[i]))
+		Electra::UtilitiesMP4::FMP4BoxTreeParser tp;
+		if (!tp.ParseBoxTree(RootBoxes[i]))
 		{
 			LastErrorMessage = FString::Printf(TEXT("Failed to parse the file's box structure."));
 			return;
 		}
+		ParsedRootBoxes[i] = tp.GetBoxTree();
 	}
+	auto FindRootBox = [&](uint32 InType) -> TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>
+	{
+		auto rb = ParsedRootBoxes.FindByPredicate([Type=InType](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>& In) { return In->GetType() == Type;});
+		return rb ? *rb : nullptr;
+	};
 
 	// We need the `moov` box now to determine what is inside this file.
 	// Yes, we looked at the presence of it above already as a quick reject before parsing the boxes.
 	// Now we need it for real and we know that it needs to be there, so here we go
-	TSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV, ESPMode::ThreadSafe> MoovBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV>(
-															(ParsedRootBoxes.FindByPredicate([](const Electra::UtilitiesMP4::FMP4BoxTreeParser& In)
-															{
-																return In.GetBoxTree()->GetType() == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v');
-															})->GetBoxTree()));
+	TSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV, ESPMode::ThreadSafe> MoovBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOV>(FindRootBox(Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v')));
 	// Get the `mvhd` box for the duration of the movie and the timescale other values are measured in.
 	auto MvhdBox = MoovBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMVHD>(Electra::UtilitiesMP4::MakeBoxAtom('m','v','h','d'), 0);
 	if (!MvhdBox.IsValid())
@@ -266,14 +269,43 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		LastErrorMessage = FString::Printf(TEXT("No `mvhd` box found. This is not a usable mp4/mov file."));
 		return;
 	}
+
+	// Check if this is a fragmented file. We do not look for `sidx` or `mfra` boxes since these are purely optional.
+	TSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOF, ESPMode::ThreadSafe> FirstMoofBox = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxMOOF>(FindRootBox(Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','f')));
+	auto MvexBox = MoovBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMVEX>(Electra::UtilitiesMP4::MakeBoxAtom('m','v','e','x'), 0);
+	if (FirstMoofBox && !MvexBox)
+	{
+		LastErrorMessage = FString::Printf(TEXT("No `mvex` box present in a file containing `moof` fragment boxes."));
+		return;
+	}
+	const bool bIsFragmented = MvexBox || FirstMoofBox;
+
 	MovieDuration = MvhdBox->GetDuration();
 	if (!MovieDuration.IsValid())
 	{
 		LastErrorMessage = FString::Printf(TEXT("Duration in `mvhd` box is set to indefinite or is not valid. This is not a usable mp4/mov file."));
 		return;
 	}
+	// If there is a movie extends header box we take the movie duration from there.
+	if (bIsFragmented && MvexBox)
+	{
+		auto MehdBox = MvexBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMEHD>(Electra::UtilitiesMP4::MakeBoxAtom('m','e','h','d'), 0);
+		/*
+			From ISO/IEC 14496-12:2022 section 8.8.2.1
+				If movie fragments are present but there is no MediaExtendsHeaderBox
+				and the movie duration is 0, the movie duration should be interpreted as indefinite duration.
+		*/
+		if (MehdBox)
+		{
+			MovieDuration.SetNumerator(MehdBox->GetFragmentDuration());
+		}
+		else if (MovieDuration.GetNumerator() == 0)
+		{
+			LastErrorMessage = FString::Printf(TEXT("Duration in `mvhd` box is set to zero in a fragmented file that is missing a `mehd` box. This is not a usable mp4/mov file."));
+			return;
+		}
+	}
 	Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
-
 
 	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
 	check(FactoryModule);
@@ -294,14 +326,22 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	int64 ShortestSupportedTrackDuration = TNumericLimits<int64>::Max();
 	for(int32 i=0; i<AllTracks.Num(); ++i)
 	{
-		Tracks[i] = MakeShared<FTrackInfo>();
-		Tracks[i]->TrackBox = AllTracks[i];
+		const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& ThisTrakBox(AllTracks[i]);
 
-		auto Tkhd = AllTracks[i]->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxTKHD>(Electra::UtilitiesMP4::MakeBoxAtom('t','k','h','d'), 1);
+		Tracks[i] = MakeShared<FTrackInfo>();
+		Tracks[i]->TrackBox = ThisTrakBox;
+
+		auto Tkhd = ThisTrakBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxTKHD>(Electra::UtilitiesMP4::MakeBoxAtom('t','k','h','d'), 1);
+		auto Mdhd = ThisTrakBox->FindBoxRecursive<Electra::UtilitiesMP4::FMP4BoxMDHD>(Electra::UtilitiesMP4::MakeBoxAtom('m','d','h','d'), 3);
 		if (!Tkhd)
 		{
-			// If not found the file is broken.
 			LastErrorMessage = FString::Printf(TEXT("No `tkhd` box found on track %d. This file cannot be used."), i);
+			Tracks.Empty();
+			return;
+		}
+		if (!Mdhd)
+		{
+			LastErrorMessage = FString::Printf(TEXT("No `mdhd` box found on track %d. This file cannot be used."), i);
 			Tracks.Empty();
 			return;
 		}
@@ -318,17 +358,39 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		}
 
 		// This track's duration must not be indefinite.
-		if (Tkhd->GetDuration() == TNumericLimits<int64>::Max())
+		int64 TrackDuration = Tkhd->GetDuration();
+		if (TrackDuration == TNumericLimits<int64>::Max())
 		{
 			UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u has indefinite duration, ignoring this track."), TrackID);
 			continue;
 		}
 
+		// If the file is fragmented we collect all the track fragment boxes for this track.
+		if (bIsFragmented)
+		{
+			Tracks[i]->FragmentInfo = MakeShared<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>();
+			if (!Tracks[i]->FragmentInfo->Prepare(ThisTrakBox, MvexBox, ParsedRootBoxes))
+			{
+				UE_LOG(LogElectraProtron, Warning, TEXT("Fragmented track #%u could not be prepared, ignoring this track."), TrackID);
+				continue;
+			}
+
+			// The summed duration is in media timescale, so we need to transform it into movie timescale.
+			Electra::FTimeFraction MediaDur(Tracks[i]->FragmentInfo->GetTotalDuration(), Mdhd->GetTimescale());
+			TrackDuration = MediaDur.GetAsTimebase(MovieDuration.GetDenominator());
+			// It is possible that the movie duration is only describing the content contained in the moov box.
+			// If that is smaller than the track duration, update the movie duration with the track duration.
+			if (MovieDuration.GetNumerator() < TrackDuration)
+			{
+				MovieDuration.SetNumerator(TrackDuration);
+			}
+		}
+
 		// Take note of the track with the longest duration (any track, even unsupported ones)
-		LongestTrackDuration = LongestTrackDuration < Tkhd->GetDuration() ? Tkhd->GetDuration() : LongestTrackDuration;
+		LongestTrackDuration = LongestTrackDuration < TrackDuration ? TrackDuration : LongestTrackDuration;
 
 		ElectraProtronUtils::FCodecInfo& CodecInfo(Tracks[i]->CodecInfo);
-		GetTrackCodecInfo(CodecInfo, AllTracks[i], TrackID);
+		GetTrackCodecInfo(CodecInfo, ThisTrakBox, TrackID);
 
 		// Timecode tracks are inherently usable.
 		if (CodecInfo.Type == ElectraProtronUtils::FCodecInfo::EType::Timecode)
@@ -405,9 +467,9 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 				Tracks[i]->DecoderProviderInfo.Implementation = Factory->GetProviderInformation().GetImplementation();
 				Tracks[i]->DecoderProviderInfo.Vendor = Factory->GetProviderInformation().GetVendor();
 				// Take note of the supported track with the longest duration.
-				LongestSupportedTrackDuration = LongestSupportedTrackDuration < Tkhd->GetDuration() ? Tkhd->GetDuration() : LongestSupportedTrackDuration;
+				LongestSupportedTrackDuration = LongestSupportedTrackDuration < TrackDuration ? TrackDuration : LongestSupportedTrackDuration;
 				// Likewise for the shortest.
-				ShortestSupportedTrackDuration = ShortestSupportedTrackDuration > Tkhd->GetDuration() ? Tkhd->GetDuration() : ShortestSupportedTrackDuration;
+				ShortestSupportedTrackDuration = ShortestSupportedTrackDuration > TrackDuration ? TrackDuration : ShortestSupportedTrackDuration;
 			}
 			else
 			{
@@ -428,23 +490,13 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	}
 	Electra::FTimeFraction EntireMovieDuration(MovieDuration);
 
-#if 0
-	// Check that the movie duration is not larger than the longest supported track.
-	if (LongestSupportedTrackDuration > 0 && MvhdDur > LongestSupportedTrackDuration)
-	{
-		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the longest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)LongestSupportedTrackDuration);
-		MovieDuration.SetFromND(LongestSupportedTrackDuration, MovieDuration.GetDenominator());
-		Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
-	}
-#else
-	// Check that the movie duration is not larger than the longest supported track.
+	// Check that the movie duration is not larger than the shortest supported track.
 	if (ShortestSupportedTrackDuration < TNumericLimits<int64>::Max() && MvhdDur > ShortestSupportedTrackDuration)
 	{
 		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
 		MovieDuration.SetFromND(ShortestSupportedTrackDuration, MovieDuration.GetDenominator());
 		Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
 	}
-#endif
 
 	// If there are timecode tracks, find which tracks references them.
 	// If there are none, then - if there is only a single timecode track - we apply it to all other tracks.
@@ -605,7 +657,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		{
 			continue;
 		}
-		Tracks[i]->MP4Track = Electra::UtilitiesMP4::FMP4Track::Create(Tracks[i]->TrackBox);
+		Tracks[i]->MP4Track = Electra::UtilitiesMP4::FMP4Track::Create(Tracks[i]->TrackBox, Tracks[i]->FragmentInfo);
 		if (!Tracks[i]->MP4Track->Prepare(EntireMovieDuration, MovieDuration))
 		{
 			LastErrorMessage = Tracks[i]->MP4Track->GetLastError();
@@ -627,7 +679,12 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			// Read the first sample.
 			int64 SampleSize = It->GetSampleSize();
 			int64 SampleFileOffset = It->GetSampleFileOffset();
-			check(SampleSize == 4);		// If that triggers this is not a tmcd sample.
+			if (SampleSize != 4)
+			{
+				// Not a tmcd sample.
+				LastErrorMessage = FString::Printf(TEXT("Invalid timecode sample size."));
+				return;
+			}
 			TArray<uint32> TimecodeBuffer;
 			TimecodeBuffer.SetNumUninitialized(Align(SampleSize, sizeof(uint32)));
 			int64 NumRead = Reader->ReadData(TimecodeBuffer.GetData(), SampleSize, SampleFileOffset, Electra::IBaseDataReader::FCancellationCheckDelegate::CreateLambda([&](){return bAbort;}));
@@ -1016,7 +1073,7 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 
 FVariant FElectraProtronPlayer::FImpl::GetMediaInfo(FName InInfoName)
 {
-	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate || 
+	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate ||
 		InInfoName == ElectraProtronOptionNames::KeyframeInterval || InInfoName == ElectraProtronOptionNames::VideoDecoderProvider)
 	{
 		auto ci = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video);
