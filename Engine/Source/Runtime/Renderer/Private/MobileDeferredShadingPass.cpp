@@ -872,8 +872,7 @@ static void RenderLocalLight(
 	const FCachedLightMaterial& DefaultLightMaterial,
 	const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos)
 {
-	uint8 LightingChannelMask = LightSceneInfo.Proxy->GetLightingChannelMask();
-	if (!LightSceneInfo.ShouldRenderLight(View) || LightingChannelMask == 0)
+	if (!LightSceneInfo.ShouldRenderLight(View) || LightSceneInfo.Proxy->GetLightingChannelMask() == 0)
 	{
 		return;
 	}
@@ -904,9 +903,6 @@ static void RenderLocalLight(
 	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
 	const FSphere LightBounds = LightSceneInfo.Proxy->GetBoundingSphere();
-
-	const uint32 LightingChannel = GetLightingChannel(LightingChannelMask);
-	const uint8 LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
 
 	FDeferredLightVS::FPermutationDomain PermutationVectorVS;
 	PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(true);
@@ -942,38 +938,47 @@ static void RenderLocalLight(
 
 	for (int32 PassIndex = 0; PassIndex < NumPasses; PassIndex++)
 	{
-		const bool bEnableShadingModelSupport = (PassIndex > 0);
-		SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View, LightBounds, LightingChannel, bEnableShadingModelSupport);
-
-		FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FEnableShadingModelSupport>(bEnableShadingModelSupport);
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FSpotLightShadowDim>(bShouldCastShadow);
-		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
-		FCachedLightMaterial LightMaterial;
-		TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
-		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
-
-		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
-		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-
-		const uint8 StencilRef = PassShadingModelStencilValue(bEnableShadingModelSupport) | STENCIL_LIGHTING_CHANNELS_MASK(LightingChannelStencilValue);
-
-		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
-
-		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
-
-		SetShaderParametersMixedPS(RHICmdList, PixelShader, PassParameters, View, LightMaterial.MaterialProxy, *LightMaterial.Material);
-
-		if (LightType == LightType_Point || LightType == LightType_Rect)
+		// Clamp mask to 3 channels
+		uint8 LightingChannelMask = (LightSceneInfo.Proxy->GetLightingChannelMask() & 0x7);
+		while (LightingChannelMask != 0)
 		{
-			StencilingGeometry::DrawSphere(RHICmdList);
-		}
-		else // LightType_Spot
-		{
-			StencilingGeometry::DrawCone(RHICmdList);
+			const uint32 LightingChannel = GetLightingChannel(LightingChannelMask);
+			const uint8 LightingChannelStencilValue = GetLightingChannelStencilValue(LightingChannel);
+			LightingChannelMask &= ~(1u << LightingChannel);
+
+			const bool bEnableShadingModelSupport = (PassIndex > 0);
+			SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View, LightBounds, LightingChannel, bEnableShadingModelSupport);
+
+			FMobileRadialLightFunctionPS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FEnableShadingModelSupport>(bEnableShadingModelSupport);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FRadialLightTypeDim>(LightType);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FSpotLightShadowDim>(bShouldCastShadow);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
+			FCachedLightMaterial LightMaterial;
+			TShaderRef<FMobileRadialLightFunctionPS> PixelShader;
+			GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader);
+
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();
+			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+
+			const uint8 StencilRef = PassShadingModelStencilValue(bEnableShadingModelSupport) | STENCIL_LIGHTING_CHANNELS_MASK(LightingChannelStencilValue);
+
+			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
+
+			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
+
+			SetShaderParametersMixedPS(RHICmdList, PixelShader, PassParameters, View, LightMaterial.MaterialProxy, *LightMaterial.Material);
+
+			if (LightType == LightType_Point || LightType == LightType_Rect)
+			{
+				StencilingGeometry::DrawSphere(RHICmdList);
+			}
+			else // LightType_Spot
+			{
+				StencilingGeometry::DrawCone(RHICmdList);
+			}
 		}
 	}
 }
