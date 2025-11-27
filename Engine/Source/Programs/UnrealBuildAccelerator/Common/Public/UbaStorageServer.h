@@ -5,6 +5,8 @@
 #include "UbaNetworkServer.h"
 #include "UbaStorage.h"
 
+#define UBA_TRACK_FETCH_STORE_HINTS 0
+
 namespace uba
 {
 	struct StorageServerCreateInfo : StorageCreateInfo
@@ -90,7 +92,12 @@ namespace uba
 			Atomic<u64> recvCasTime = 0;
 			u64 fileSize = 0;
 			u64 actualSize = 0;
+
+			#if UBA_TRACK_FETCH_STORE_HINTS
+			TString hint;
+			#endif
 		};
+
 		ReaderWriterLock m_activeStoresLock;
 		UnorderedMap<u16, ActiveStore> m_activeStores;
 
@@ -108,6 +115,10 @@ namespace uba
 			const u8* memoryBegin = nullptr;
 			const u8* memoryPos = nullptr;
 			bool ownsMapping = false;
+
+			#if UBA_TRACK_FETCH_STORE_HINTS
+			TString hint;
+			#endif
 
 			void Release(StorageServer& server, const tchar* reason);
 		};

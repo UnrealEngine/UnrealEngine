@@ -101,6 +101,7 @@ namespace uba
 			u64 lastWriteTime = 0;
 			u64 storedSize = InvalidValue;
 			bool createIndependentMapping = false;
+			bool dropCasAfterUse = false;
 		};
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
@@ -126,6 +127,7 @@ namespace uba
 		bool allowDeleteVerified = false;
 		bool allowDeferredDeletes = true;
 		bool skipCleanupOnShutdown = false;
+		bool allowUnDropOfCas = true;
 		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
 		u8 casCompressor = 0;
 		u8 casCompressionLevel = 0;
@@ -195,10 +197,15 @@ namespace uba
 		void ReportFileInfoWeak(const StringKey& fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize);
 		bool HasBeenSeen(const CasKey& casKey);
 
+		struct WriteCasResult : WriteResult
+		{
+			bool dropAfterUse = false;
+		};
+
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override;
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
-		bool WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed);
-		bool WriteCasFile(WriteResult& out, const tchar* fileName, const CasKey& casKey);
+		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed);
+		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
 		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize = InvalidValue, u64 lastWriteTime = 0);
 		void CasEntryAccessed(const CasKey& casKey);
@@ -311,6 +318,7 @@ namespace uba
 		bool m_allowDeleteVerified = false;
 		bool m_allowDeferredDeletes = true;
 		bool m_skipCleanupOnShutdown = false;
+		bool m_allowUnDropOfCas = true;
 		bool m_writeToDisk;
 
 		MutexHandle m_exclusiveMutex = InvalidMutexHandle;

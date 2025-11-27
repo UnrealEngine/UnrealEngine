@@ -1831,6 +1831,7 @@ namespace uba
 				out.lastWriteTime = entry.lastWriteTime;
 				out.storedSize = entry.storedSize;
 				out.createIndependentMapping = entry.createIndependentMapping;
+				out.dropCasAfterUse = true; // TODO: Make this an option. This will throw away cas files after they have been used
 				return true;
 			});
 

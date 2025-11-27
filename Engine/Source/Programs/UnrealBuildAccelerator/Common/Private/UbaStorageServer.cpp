@@ -310,10 +310,7 @@ namespace uba
 		casEntry.exists = false;
 		casEntry.dropped = false;
 
-		m_server.AddWork([this, memoryHandle, size = casEntry.memorySize](const WorkContext& context)
-			{
-				m_casDataBuffer.CloseIndependent(memoryHandle, size, TC("ReleaseCasEntryNoLock"));
-			}, 1, TC("ReleaseCasEntryNoLock"));
+		m_casDataBuffer.CloseIndependent(memoryHandle, casEntry.memorySize, TC("ReleaseCasEntryNoLock"));
 	}
 
 	void StorageServer::ReleaseActiveRefCount(const CasKey& casKey, u32 clientId)
@@ -872,6 +869,10 @@ namespace uba
 				fetch.casEntry = &casEntry;
 				fetch.sendCasTime = GetTime() - start;
 
+				#if UBA_TRACK_FETCH_STORE_HINTS
+				fetch.hint = logHint.ToString();
+				#endif
+
 				return true;
 			}
 			case StorageMessageType_FetchSegment:
@@ -1103,6 +1104,10 @@ namespace uba
 				firstStore->fileAccessor = fileAccessor;
 				firstStore->recvCasTime = GetTime() - start;
 
+				#if UBA_TRACK_FETCH_STORE_HINTS
+				firstStore->hint = hint.ToString();
+				#endif
+
 				if (m_trace)
 					m_trace->FileStoreBegin(clientId, casKey, fileSize, hint, m_traceStore);
 
@@ -1216,6 +1221,11 @@ namespace uba
 					s.casEntry = firstStore->casEntry;
 					s.totalWritten = firstStore->totalWritten.load();
 					s.recvCasTime = firstStore->recvCasTime.load();
+
+					#if UBA_TRACK_FETCH_STORE_HINTS
+					s.hint = firstStore->hint;
+					#endif
+
 				}
 				return true;
 			}

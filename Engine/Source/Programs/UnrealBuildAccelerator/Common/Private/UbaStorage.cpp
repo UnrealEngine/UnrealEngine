@@ -43,6 +43,7 @@ namespace uba
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsBool(allowDeferredDeletes, TC("AllowDeferredDeletes"));
 		table.GetValueAsBool(skipCleanupOnShutdown, TC("SkipCleanupOnShutdown"));
+		table.GetValueAsBool(allowUnDropOfCas, TC("AllowUnDropOfCas"));
 		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 		table.GetValueAsU32(deleteCasBatchSize, TC("DeleteCasBatchSize"));
@@ -354,7 +355,7 @@ namespace uba
 		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
-	bool StorageImpl::WriteCasFileNoCheck(WriteResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
+	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
@@ -370,11 +371,12 @@ namespace uba
 					return false;
 				out.sourceStoredSize = externalMapping.storedSize;
 				out.isIndependent = externalMapping.createIndependentMapping;
+				out.dropAfterUse = externalMapping.dropCasAfterUse;
 				if (externalMapping.createIndependentMapping)
 				{
 					CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
 					out.memoryOffset = 0;
-					return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, casFile);
+					return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName);//casFile);
 				}
 				else
 					return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
@@ -462,7 +464,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFile(WriteResult& out, const tchar* fileName, const CasKey& casKey)
+	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey)
 	{
 		UBA_ASSERT(IsCompressed(casKey) == m_storeCompressed);
 		StringBuffer<> casFile;
@@ -567,7 +569,11 @@ namespace uba
 		}
 
 		// File is requested by server itself to provide to someone remote. We have to un-drop the cas in case it was marked as dropped
-		casEntry.dropped = false;
+		if (casEntry.dropped && m_allowUnDropOfCas)
+		{
+			m_logger.Info(TC("Un-dropped cas for %s (%s). Cas will leak in memory"), fileName, BytesToText(fileSize).str);
+			casEntry.dropped = false;
+		}
 
 		if (casEntry.verified)
 			if (casEntry.exists)
@@ -630,7 +636,7 @@ namespace uba
 		casEntry.verified = true;
 		casEntry.exists = false;
 
-		WriteResult res;
+		WriteCasResult res;
 		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey)))
 			return false;
 
@@ -908,6 +914,7 @@ namespace uba
 		m_allowDeleteVerified = info.allowDeleteVerified;
 		m_allowDeferredDeletes = info.allowDeferredDeletes;
 		m_skipCleanupOnShutdown = info.skipCleanupOnShutdown;
+		m_allowUnDropOfCas = info.allowUnDropOfCas;
 		m_writeToDisk = info.writeToDisk;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
@@ -1955,12 +1962,10 @@ namespace uba
 
 		casEntry.verified = true;
 		deferredLock.Leave();
-		WriteResult res;
-		{
-			//TrackHintScope ths(*TrackWorkScope::GetActiveScope(), TCV("WriteCasFile"));
-			if (!WriteCasFile(res, deferredCreation.data, casKey))
-				return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
-		}
+		WriteCasResult res;
+		if (!WriteCasFile(res, deferredCreation.data, casKey))
+			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
+		casEntry.dropped = res.dropAfterUse;
 
 		if (res.sourceStoredSize != deferredFileSize) // TODO: Should also check last written time
 			m_logger.Warning(TC("Deferred cas %s was deferred with source file size %llu but was read with source file size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.sourceStoredSize, deferredCreation.data);
@@ -1980,6 +1985,10 @@ namespace uba
 		{
 			*out = &casEntry;
 			++casEntry.refCount;
+		}
+		else if (res.dropAfterUse)
+		{
+			m_logger.Warning(TC("Cas is set to drop-after-use but it is not being used in this call so it will leak %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 		}
 
 		casEntryLock.Leave();
@@ -2027,7 +2036,7 @@ namespace uba
 		casEntry.verified = true;
 		if (!fileName)
 			return false;
-		WriteResult res;
+		WriteCasResult res;
 		if (!WriteCasFile(res, fileName, casKey))
 			return false;
 		casEntry.exists = true;
