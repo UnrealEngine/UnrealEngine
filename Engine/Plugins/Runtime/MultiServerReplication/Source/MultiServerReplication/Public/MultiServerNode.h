@@ -16,8 +16,7 @@ class AMultiServerBeaconHostObject;
 class AMultiServerBeaconClient;
 class UMultiServerPeerConnection;
 
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnMultiServerConnectedEvent, const FString&, const FString&, AMultiServerBeaconClient*);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnAllServersConnectedEvent, UMultiServerNode*);
+DECLARE_DELEGATE_ThreeParams(FOnMultiServerConnected, const FString&, const FString&, AMultiServerBeaconClient*);
 
 /* Parameters for initializing a UMultiServerNode */
 struct FMultiServerNodeCreateParams
@@ -35,7 +34,7 @@ struct FMultiServerNodeCreateParams
 	uint16 ListenPort = 0;
 
 	/** The number of servers we're expecting in the cluster */
-	uint32 NumServers = 1;
+	uint32 NumServers = 0;
 
 	/** List of addresses of other nodes to attempt to connect to. */
 	TArray<FString> PeerAddresses;
@@ -44,7 +43,7 @@ struct FMultiServerNodeCreateParams
 	TSubclassOf<AMultiServerBeaconClient> UserBeaconClass;
 
 	/** Callback invoked when a connection to a remote node is established. */
-	FOnMultiServerConnectedEvent OnMultiServerConnected;
+	FOnMultiServerConnected OnMultiServerConnected;
 };
 
 /**
@@ -80,15 +79,15 @@ public:
 
 	bool RegisterServer(const FMultiServerNodeCreateParams& Params);
 
-	AMultiServerBeaconClient* GetBeaconClientForRemotePeer(FStringView RemotePeerId) const;
+	AMultiServerBeaconClient* GetBeaconClientForRemotePeer(FStringView RemotePeerId);
 
 	template<class T>
-	T* GetBeaconClientForRemotePeer(FStringView RemotePeerId) const;
+	T* GetBeaconClientForRemotePeer(FStringView RemotePeerId);
 
-	AMultiServerBeaconClient* GetBeaconClientForURL(const FString& InURL) const;
+	AMultiServerBeaconClient* GetBeaconClientForURL(const FString& InURL);
 
 	template<class T>
-	T* GetBeaconClientForURL(const FString& InURL) const;
+	T* GetBeaconClientForURL(const FString& InURL);
 
 	FString GetLocalPeerId() const { return LocalPeerId; }
 
@@ -101,25 +100,12 @@ public:
 
 	void ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operation) const;
 
-	/** How many acknolwedged connections do we have? */
-	uint32 GetConnectionCount() const;
-
-	/** How many connections are we expecting? */
-	uint32 GetNumExpectedConnections() const { return (NumExpectedServers > 0) ? NumExpectedServers - 1 : 0; }
-
-	/** Notify this MultiServerNode that a Beacon has connected to it */
-	void NotifyMultiServerConnected(const FString& LocalServerId, const FString& ConnectedRemoteServerId, AMultiServerBeaconClient* ConnectionToServer);
-
-	/** Allow users to register a delegate for when all servers are connected */
-	TMulticastDelegateRegistration<void(UMultiServerNode*)>& OnAllServersConnected()
-	{
-		return OnAllServersConnectedEvent;
-	}
+	int32 GetConnectionCount() const;
 
 private:
-	FOnAllServersConnectedEvent OnAllServersConnectedEvent;
+	friend AMultiServerBeaconClient;
 
-	FOnMultiServerConnectedEvent OnMultiServerConnectedEvent;
+	FOnMultiServerConnected OnMultiServerConnected;
 
 	FString LocalPeerId;
 
@@ -140,7 +126,7 @@ private:
 
 	TSubclassOf<AMultiServerBeaconClient> UserBeaconClass;
 
-	// How many servers are we expecting (including ourselves). This should be at least 1.
+	// How many servers are we expecting? Used for AreAllServersConnected.
 	uint32 NumExpectedServers = 1;
 
 	// Multi-server nodes handle ticking of their NetDrivers directly instead of letting the world tick them.
@@ -162,13 +148,14 @@ private:
 };
 
 template<class T>
-T* UMultiServerNode::GetBeaconClientForRemotePeer(FStringView RemotePeerId) const
+T* UMultiServerNode::GetBeaconClientForRemotePeer(FStringView RemotePeerId)
 {
 	return Cast<T>(GetBeaconClientForRemotePeer(RemotePeerId));
 }
 
 template<class T>
-T* UMultiServerNode::GetBeaconClientForURL(const FString& InURL) const
+T* UMultiServerNode::GetBeaconClientForURL(const FString& InURL)
+
 {
 	return Cast<T>(GetBeaconClientForURL(InURL));
 }
