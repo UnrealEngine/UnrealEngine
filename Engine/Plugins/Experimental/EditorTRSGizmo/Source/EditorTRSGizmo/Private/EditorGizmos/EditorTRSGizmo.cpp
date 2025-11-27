@@ -6028,7 +6028,7 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 		const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
 		DragDir -= DragDirToRemove;
 
-		double DeltaAngle = FMath::DegreesToRadians(FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir));
+		double DeltaAngle = FMath::DegreesToRadians(FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * Interaction.RotateInteraction.PullMultiplier);
 		SnapRotateAngleDelta(DeltaAngle, EAxisList::X); // Only snapping a single angle, so axis list doesn't matter
 
 		// Reapply the (potentially) snapped delta angle
