@@ -436,7 +436,7 @@ namespace UE::UAF
 
 	uint32 FAttributeBindingData::Release() const
 	{
-		const uint32 RefsBeforeRelease = FRefCountedObject::Release();
+		const uint32 RefsBeforeRelease = UE::Private::FQueryableRefCountedObject::Release();
 		if (RefsBeforeRelease == NumInternalReferences + 1)
 		{
 			// Our last external reference has been released, release our internal references to free the memory
@@ -449,12 +449,12 @@ namespace UE::UAF
 	void FAttributeBindingData::ResetInternalReferences()
 	{
 		// Add an extra reference to keep this container alive during destruction
-		FRefCountedObject::AddRef();
+		UE::Private::FQueryableRefCountedObject::AddRef();
 
 		DefaultAttributeValuesByName.Empty();
 
 		// We are done with destruction, destroy ourselves now
-		FRefCountedObject::Release();
+		UE::Private::FQueryableRefCountedObject::Release();
 	}
 
 	FAttributeBindingDataPtr MakeAttributeBindingData(const UAbstractSkeletonSetBinding& Binding)

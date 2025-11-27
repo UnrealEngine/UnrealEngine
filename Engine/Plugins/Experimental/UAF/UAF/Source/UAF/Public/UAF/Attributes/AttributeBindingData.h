@@ -18,7 +18,7 @@ namespace UE::UAF
 
 	// Our baked abstract skeleton binding data
 	// This class is ref counted and all named/typed sets increment/decrement its ref count
-	class FAttributeBindingData : public FRefCountedObject
+	class FAttributeBindingData : public UE::Private::FQueryableRefCountedObject
 	{
 	public:
 		using NamedSetMapType = TSortedMap<FName, FAttributeNamedSet*, FDefaultAllocator, FNameFastLess>;

@@ -65,21 +65,66 @@ namespace UE::Private
 
 CORE_API void CheckRefCountIsNonZero();
 
-template <typename AtomicType>
+enum class ERefCountIsQueryable : bool
+{
+	Yes = true,
+	No = false,
+};
+
+template <typename IntType, ERefCountIsQueryable Queryable> struct TQueryableTransactionalType;
+
+template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCountIsQueryable::Yes>
+{
+	TQueryableTransactionalType(IntType Init) : Payload(Init) {}
+
+	IntType operator++(int)
+	{
+		return Payload++;
+	}
+
+	IntType operator--(int)
+	{
+		return Payload--;
+	}
+
+	operator IntType() const
+	{
+		return Payload;
+	}
+private:
+	IntType Payload = 0;
+};
+
+template <typename IntType> struct TQueryableTransactionalType<IntType, ERefCountIsQueryable::No>
+{
+	TQueryableTransactionalType(IntType Init) {}
+
+	operator IntType() const
+	{
+		return 0;
+	}
+};
+
+template <typename IntType, ERefCountIsQueryable Queryable = ERefCountIsQueryable::Yes>
 class TTransactionalAtomicRefCount
 {
 public:
 	template <auto DeleteFn>
-	AtomicType AddRef() const
+	IntType AddRef() const
 	{
-		AtomicType Refs;
+		if (!AutoRTFM::IsClosed())
+		{
+			return ++RefCount;
+		}
+
+		IntType Refs;
 
 		UE_AUTORTFM_OPEN
 		{
 			Refs = RefCount++;
 		};
 
-		// If we are inside a transaction, a rollback must undo our refcount bump.
+		// As we are inside a transaction, the rollback must undo our refcount bump.
 		// In general, this is best handled by Release(). However, there is one case 
 		// that needs to be handled with special care. A brand-new object has a
 		// refcount of zero, and a rollback must return it to this zero-refcount state.
@@ -104,11 +149,11 @@ public:
 			};
 		}
 
-		return Refs + 1;
+		return Refs + 1 - TransactionallyDeferredReleaseCount;
 	}
 
 	template <auto DeleteFn>
-	AtomicType Release() const
+	IntType Release() const
 	{
 #if DO_GUARD_SLOW
 		if (RefCount == 0)
@@ -117,59 +162,70 @@ public:
 		}
 #endif
 
-		AtomicType RefsToReturn;
-
 		if (AutoRTFM::IsClosed())
 		{
-			// We return the active number of references minus one to maintain the existing
-			// Release() behavior as closely as possible while inside a transaction, even 
-			// though we are deferring reference count changes until commit time.
-			// Be advised that GetRefCount() would reveal our trickery, since it
-			// always returns the true refcount.
+			IntType Refs;
+
 			UE_AUTORTFM_OPEN
 			{
-				RefsToReturn = AtomicType(RefCount.load(std::memory_order_relaxed)) - 1;
+				TransactionallyDeferredReleaseCount++;
+				Refs = RefCount.load(std::memory_order_relaxed) - TransactionallyDeferredReleaseCount;
+			};
+
+			UE_AUTORTFM_ONABORT(this)
+			{
+				// TODO: degrade this to a `checkSlow` once time has passed.
+				check(TransactionallyDeferredReleaseCount > 0);
+				TransactionallyDeferredReleaseCount--;
 			};
 
 			// Refcount changes and frees are deferred until the transaction is concluded.
 			UE_AUTORTFM_ONCOMMIT(this)
 			{
+				// TODO (SOL-7350): degrade this to a `checkSlow` once time has passed.
+				check(TransactionallyDeferredReleaseCount > 0);
+				TransactionallyDeferredReleaseCount--;
 				ImmediatelyRelease<DeleteFn>();
 			};
+
+			return Refs;
 		}
 		else
 		{
-			RefsToReturn = ImmediatelyRelease<DeleteFn>() - 1;
+			return ImmediatelyRelease<DeleteFn>() - 1;
 		}
-
-		return RefsToReturn;
 	}
 
-	AtomicType GetRefCount() const
+	// This is equivalent to https://en.cppreference.com/w/cpp/memory/shared_ptr/use_count
+	// This loads with a relaxed memory ordering because a 'live' reference count is
+	// unstable by nature and so there's no benefit to try and enforce memory ordering
+	// around the reading of it.
+	IntType GetRefCount() const
 	{
-		// This is equivalent to https://en.cppreference.com/w/cpp/memory/shared_ptr/use_count
-		// 
-		// Inside of an AutoRTFM transaction, the returned refcount value may be higher than you'd
-		// expect, because all Release calls are deferred until the transaction commit time.
-		AtomicType Refs;
-		UE_AUTORTFM_OPEN
+		if (AutoRTFM::IsClosed())
 		{
-			// A 'live' reference count is unstable by nature and so there's no benefit
-			// to try and enforce memory ordering around the reading of it.
-			Refs = RefCount.load(std::memory_order_relaxed);
-		};
-		return Refs;
+			IntType Refs;
+			UE_AUTORTFM_OPEN
+			{
+				Refs = RefCount.load(std::memory_order_relaxed) - TransactionallyDeferredReleaseCount;
+			};
+			return Refs;
+		}
+		else
+		{
+			return RefCount.load(std::memory_order_relaxed);
+		}
 	}
 
 private:
 	template <auto DeleteFn>
-	AtomicType ImmediatelyRelease() const
+	IntType ImmediatelyRelease() const
 	{
 		// fetch_sub returns the refcount _before_ it was decremented. std::memory_order_acq_rel is
 		// used so that, if we do end up executing the destructor, it's not possible for side effects 
 		// from executing the destructor to end up being visible before we've determined that the 
 		// reference count is actually zero.
-		AtomicType RefsBeforeRelease = RefCount.fetch_sub(1, std::memory_order_acq_rel);
+		IntType RefsBeforeRelease = RefCount.fetch_sub(1, std::memory_order_acq_rel);
 
 #if DO_GUARD_SLOW
 		// A check-failure is issued if an object is over-released.
@@ -178,17 +234,58 @@ private:
 			CheckRefCountIsNonZero();
 		}
 #endif
+
 		// We immediately free the object if its refcount has become zero.
 		if (RefsBeforeRelease == 1)
 		{
 			DeleteFn(this);
 		}
+
 		return RefsBeforeRelease;
 	}
 
-	mutable std::atomic<AtomicType> RefCount = 0;
+	mutable std::atomic<IntType> RefCount = 0;
+	mutable TQueryableTransactionalType<IntType, Queryable> TransactionallyDeferredReleaseCount = 0;
 };
 
+/**
+ * Please do not use this, long term we want it to go away. Being able to query the reference count can
+ * easily lead into really gnarly bugs and we generally don't want this sort of paradigm to be used more
+ * widely. But there are a few places where it is currently being legitimately used so we'll provide a
+ * queryable variant to let us deprecate the return of the reference count from `FRefCountedObject` asap.
+ */
+class FQueryableRefCountedObject : UE::Private::TTransactionalAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>
+{
+public:
+	FQueryableRefCountedObject() = default;
+	virtual ~FQueryableRefCountedObject() = default;
+
+	FQueryableRefCountedObject(const FQueryableRefCountedObject& Rhs) = delete;
+	FQueryableRefCountedObject& operator=(const FQueryableRefCountedObject& Rhs) = delete;
+
+	uint32 AddRef() const
+	{
+		return Super::AddRef<DeleteThis>();
+	}
+
+	uint32 Release() const
+	{
+		return Super::Release<DeleteThis>();
+	}
+
+	uint32 GetRefCount() const
+	{
+		return Super::GetRefCount();
+	}
+
+private:
+	using Super = UE::Private::TTransactionalAtomicRefCount<uint32, UE::Private::ERefCountIsQueryable::Yes>;
+
+	static void DeleteThis(const Super* This)
+	{
+		delete static_cast<const FQueryableRefCountedObject*>(This);
+	}
+};
 }
 
 /** A virtual interface for ref counted objects to implement. */
@@ -245,6 +342,8 @@ private:
 class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FRefCountBase : public FRefCountedObject {};
 
 class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FThreadSafeRefCountedObject : public FRefCountedObject {};
+
+
 
 /**
  * ERefCountingMode is used select between either 'fast' or 'thread safe' ref-counting types.
