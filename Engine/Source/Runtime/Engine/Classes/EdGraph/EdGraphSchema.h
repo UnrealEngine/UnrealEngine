@@ -977,6 +977,13 @@ class UEdGraphSchema : public UObject
 	ENGINE_API virtual FText GetPinDisplayName(const UEdGraphPin* Pin) const;
 
 	/**
+	 * Returns true if this schema is using fuzzy string matching for searches 
+	 * 
+	 * @param InCurrentAction				The current graph action to calculate the weight of.
+	 */
+	virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const { return false; }
+
+	/**
 	 * Calculate the weight priority of a given action for the context menu. 
 	 * 
 	 * @param InCurrentAction				The current graph action to calculate the weight of. Higher weight = higher preference

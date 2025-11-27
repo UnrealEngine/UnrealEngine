@@ -1320,16 +1320,20 @@ void SGraphActionMenu::ScoreAndAddActions(int32 StartingIndex)
 		bool bShowAction = true;
 		float EachWeight = TNumericLimits<float>::Lowest();
 
-		const FString& SearchText = CurrentAction->GetFullSearchText();
-		for (int32 FilterIndex = 0; (FilterIndex < FilterTerms.Num()) && bShowAction; ++FilterIndex)
+		// only filter out per strict rule if the schema doesn't rely on fuzzy filter weights
+		if (!ActionSchema->AllowsFuzzyActionFiltering(*CurrentAction))
 		{
-			const bool bMatchesTerm = (SearchText.Contains(FilterTerms[FilterIndex], ESearchCase::CaseSensitive) || (SearchText.Contains(SanitizedFilterTerms[FilterIndex], ESearchCase::CaseSensitive) == true));
-			bShowAction = bMatchesTerm;
-		}
+			const FString& SearchText = CurrentAction->GetFullSearchText();
+			for (int32 FilterIndex = 0; (FilterIndex < FilterTerms.Num()) && bShowAction; ++FilterIndex)
+			{
+				const bool bMatchesTerm = (SearchText.Contains(FilterTerms[FilterIndex], ESearchCase::CaseSensitive) || (SearchText.Contains(SanitizedFilterTerms[FilterIndex], ESearchCase::CaseSensitive) == true));
+				bShowAction = bMatchesTerm;
+			}
 
-		if (!bShowAction)
-		{
-			continue;
+			if (!bShowAction)
+			{
+				continue;
+			}
 		}
 
 		bool bAddedAndSelected = false;

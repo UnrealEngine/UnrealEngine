@@ -30,6 +30,7 @@
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
 #include "RigVMEditorAsset.h"
 #include "RigVMDeveloperTypeUtils.h"
+#include "Algo/LevenshteinDistance.h"
 #if WITH_RIGVMLEGACYEDITOR
 #include "BlueprintEditor.h"
 #else
@@ -1064,6 +1065,113 @@ bool URigVMEdGraphSchema::CanPromotePinToVariable(const UEdGraphPin& Pin, bool b
 bool URigVMEdGraphSchema::SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const
 {
 	return false;
+}
+
+float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms,
+	const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const
+{
+	TArray<FString> SanitizedFilterTerms = InSanitizedFilterTerms;
+	for (FString& SanitizedFilterTerm : SanitizedFilterTerms)
+	{
+		SanitizedFilterTerm.ToLowerInline();
+	}
+	TArray<FString> MenuDescriptions = InCurrentAction.GetMenuDescriptionArray();
+	for (FString& MenuDescription : MenuDescriptions)
+	{
+		MenuDescription.ToLowerInline();
+	}
+	TArray<FString> MenuDescriptionsReversed = MenuDescriptions;
+	Algo::Reverse(MenuDescriptionsReversed);
+	
+	const TArray<FString>& Keywords = InCurrentAction.GetSearchKeywordsArray();
+
+	auto LevenshteinSingle = [](const FStringView& A, const FStringView& B) -> float
+	{
+		float WorstCase = static_cast<float>(A.Len() + B.Len());
+		WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
+		return 1.0f - (static_cast<float>(Algo::LevenshteinDistance(A, B)) / WorstCase);
+	};
+
+	// returns the maximum weight for a given clause within an array of candidates
+	auto LevenshteinSingleMaxInArray = [LevenshteinSingle](const FString& A, const TArrayView<const FString>& B) -> float
+	{
+		float Weight = 0.f;
+		for (const FString& ElementInB : B)
+		{
+			Weight = FMath::Max(Weight, LevenshteinSingle(A, ElementInB));
+		}
+		return Weight;
+	};
+
+	// returns the maximum weight for an array of clauses within an array of candidates
+	auto LevenshteinMaxInArray = [LevenshteinSingleMaxInArray](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
+	{
+		float Weight = 0.f;
+		for (const FString& ElementInA : A)
+		{
+			Weight = FMath::Max(Weight, LevenshteinSingleMaxInArray(ElementInA, B));
+		}
+		return Weight;
+	};
+
+	// returns the maximum weight for all clauses for a matching array of candidates
+	auto LevenshteinSameSizeArrays = [LevenshteinSingle](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
+	{
+		if (A.Num() != B.Num() || A.IsEmpty() || B.IsEmpty())
+		{
+			return 0.f;
+		}
+		float Weight = 0.f;
+		for (int32 Index = 0; Index < A.Num(); Index++)
+		{
+			Weight += LevenshteinSingle(A[Index], B[Index]);
+		}
+		return Weight / static_cast<float>(A.Num());
+	};
+
+	// returns the maximum weight of an array of clauses for any matching subarrays within a larger array of candidates
+	auto LevenshteinArbitraryArrays = [LevenshteinSameSizeArrays](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
+	{
+		if (A.IsEmpty() || B.IsEmpty() || A.Num() > B.Num())
+		{
+			return 0.f;
+		}
+		float Weight = 0.f;
+		for (int32 Offset = 0; Offset <= B.Num() - A.Num(); Offset++)
+		{
+			const TArrayView<const FString> PartOfB = B.Slice(Offset, A.Num());
+			Weight = FMath::Max(Weight, LevenshteinSameSizeArrays(A, PartOfB));
+		}
+		return Weight;
+	};
+
+	const FString JoinedSanitizedFilterTerms = RigVMStringUtils::JoinStrings(SanitizedFilterTerms, TEXT(""));
+	const FString JoinedMenuDescriptions = RigVMStringUtils::JoinStrings(MenuDescriptions, TEXT(""));
+
+	// build up the score with a set of priorities
+	float Score = 0.f;
+	
+	// exact match start has the highest weight
+	if (JoinedMenuDescriptions.StartsWith(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
+	{
+		Score += 2048.f;
+	}
+	// string contained somewhere second highest weight
+	if (JoinedMenuDescriptions.Contains(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
+	{
+		Score += 1024.f;
+	}
+	
+	// fuzzy match with the joined string
+	Score += 512.f * LevenshteinSingle(JoinedSanitizedFilterTerms, JoinedMenuDescriptions);
+	// fuzzy match within the menu descriptions
+	Score += 256.f * FMath::Max(LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptions), LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptionsReversed));
+	// fuzzy match within the keywords
+	Score += 64.f * LevenshteinMaxInArray(SanitizedFilterTerms, Keywords);
+	// additional weight based on the distance in the number of terms and the number of menu descriptions (get transform vs get transform array)
+	Score += 32.f * (1.f - (FMath::Max(0.f, static_cast<float>(MenuDescriptions.Num() - SanitizedFilterTerms.Num())) / static_cast<float>(FMath::Max3(MenuDescriptions.Num(), SanitizedFilterTerms.Num(), 1))));
+
+	return Score;
 }
 
 bool URigVMEdGraphSchema::SupportsPinType(const UScriptStruct* ScriptStruct) const
