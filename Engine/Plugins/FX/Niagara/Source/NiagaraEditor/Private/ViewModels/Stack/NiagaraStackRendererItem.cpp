@@ -659,7 +659,8 @@ void UNiagaraStackRendererItem::RefreshIssues(TArray<FStackIssue>& NewIssues)
 		RendererProperties->GetRendererFeedback(GetEmitterViewModel()->GetEmitter(), Errors, Warnings, Infos);
 
 		// Query feedback from the material validation system
-		if (UMaterialEditorValidationSubsystem* MaterialValidationSubsystem = GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>())
+		UMaterialEditorValidationSubsystem* MaterialValidationSubsystem = GEditor ? GEditor->GetEditorSubsystem<UMaterialEditorValidationSubsystem>() : nullptr;
+		if (MaterialValidationSubsystem)
 		{
 			TArray<UMaterialInterface*> RendererMaterials;
 			RendererProperties->GetUsedMaterials(nullptr, RendererMaterials);
