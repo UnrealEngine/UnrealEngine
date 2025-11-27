@@ -10,6 +10,8 @@
 #include "VVMBytecode.h"
 #include "VVMClass.h"
 #include "VVMContext.h"
+#include "VVMPackage.h"
+#include "VVMRef.h"
 #include "VVMValue.h"
 #include "VVMWriteBarrier.h"
 // IWYU pragma: end_keep

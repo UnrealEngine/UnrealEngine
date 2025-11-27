@@ -9,6 +9,7 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
+#include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMTransaction.h"
@@ -19,7 +20,6 @@
 namespace Verse
 {
 struct FOp;
-struct VBatchedRefs;
 
 struct VFailureContext : VCell
 	, TIntrusiveTree<VFailureContext>

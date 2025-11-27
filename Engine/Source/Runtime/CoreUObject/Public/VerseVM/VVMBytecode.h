@@ -10,6 +10,7 @@
 #include "VVMBytecodeOps.h"
 #include "VVMLocation.h"
 #include "VVMMarkStackVisitor.h"
+#include "VVMUniqueString.h"
 #include "VVMVerse.h"
 
 // NOTE: (yiliang.siew) Silence these warnings for now in the cases below.
