@@ -122,7 +122,7 @@ void AMultiServerBeaconClient::ClientPeerConnected_Implementation(const FString&
 
 	if (OwningNode)
 	{
-		OwningNode->OnMultiServerConnected.ExecuteIfBound(OwningNode->GetLocalPeerId(), NewRemotePeerId, this);
+		OwningNode->NotifyMultiServerConnected(OwningNode->GetLocalPeerId(), NewRemotePeerId, this);
 	}
 }
 
@@ -204,7 +204,7 @@ void AMultiServerBeaconClient::ServerSetRemotePeerId_Implementation(const FStrin
 
 	if (OwningNode)
 	{
-		OwningNode->OnMultiServerConnected.ExecuteIfBound(OwningNode->GetLocalPeerId(), NewRemoteId, this);
+		OwningNode->NotifyMultiServerConnected(OwningNode->GetLocalPeerId(), NewRemoteId, this);
 	}
 }
 

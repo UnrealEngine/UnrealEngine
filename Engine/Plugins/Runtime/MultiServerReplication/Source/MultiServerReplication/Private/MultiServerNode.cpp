@@ -12,6 +12,7 @@
 #include "Engine/NetDriver.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
+#include "TimerManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MultiServerNode)
 
@@ -46,18 +47,8 @@ bool UMultiServerNode::AreAllServersConnected() const
 		return true;
 	}
 
-	// We are doing a bit more logic than "connected" and instead ensuring the Peer ID has been exchanged
-	uint32 NumAcknowledgedPeers = 0;
-	ForEachBeaconClient([&NumAcknowledgedPeers](AMultiServerBeaconClient* BeaconClient)
-	{
-		if (!BeaconClient->GetRemotePeerId().IsEmpty())
-		{
-			NumAcknowledgedPeers++;
-		}
-	});
-
-	const bool bAllPeersAreAcknowledged = NumAcknowledgedPeers >= (NumExpectedServers - 1);
-	return bAllPeersAreAcknowledged;
+	const bool bAllPeersAcknowledged = GetConnectionCount() >= GetNumExpectedConnections();
+	return bAllPeersAcknowledged;
 }
 
 UMultiServerNode* UMultiServerNode::Create(const FMultiServerNodeCreateParams& Params)
@@ -67,7 +58,6 @@ UMultiServerNode* UMultiServerNode::Create(const FMultiServerNodeCreateParams& P
 
 	if (bResult)
 	{
-		NewNode->NumExpectedServers = Params.NumServers;
 		NewNode->RegisterTickEvents();
 		return NewNode;
 	}
@@ -101,10 +91,10 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 		return false;
 	}
 
+	NumExpectedServers = Params.NumServers;
 	LocalPeerId = Params.LocalPeerId;
 	UserBeaconClass = Params.UserBeaconClass;
-
-	OnMultiServerConnected = Params.OnMultiServerConnected;
+	OnMultiServerConnectedEvent = Params.OnMultiServerConnected;
 
 	if (Params.ListenPort == 0)
 	{
@@ -235,6 +225,14 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 		}
 	}
 
+	if (NumExpectedServers <= 1)
+	{
+		Params.World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+			{
+				OnAllServersConnectedEvent.Broadcast(this);
+			}));
+	}
+
 	return true;
 }
 
@@ -282,7 +280,7 @@ void UMultiServerNode::InternalTickFlush(float DeltaSeconds)
 		});
 }
 
-AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForRemotePeer(FStringView RemotePeerId)
+AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForRemotePeer(FStringView RemotePeerId) const
 {
 	// See if we are the host of the target server
 	UNetDriver* HostNetDriver = BeaconHost ? BeaconHost->GetNetDriver() : nullptr;
@@ -317,7 +315,7 @@ AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForRemotePeer(FString
 	return nullptr;
 }
 
-AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForURL(const FString& InURL)
+AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForURL(const FString& InURL) const
 {
 	FURL URL(nullptr, ToCStr(InURL), TRAVEL_Absolute);
 
@@ -383,7 +381,8 @@ void UMultiServerNode::ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operatio
 {
 	TSet<UNetDriver*> UniqueNetDrivers;
 
-	if (UNetDriver* HostNetDriver = BeaconHost->GetNetDriver())
+	UNetDriver* HostNetDriver = BeaconHost ? BeaconHost->GetNetDriver() : nullptr;
+	if (HostNetDriver)
 	{
 		UniqueNetDrivers.Add(HostNetDriver);
 	}
@@ -409,14 +408,28 @@ void UMultiServerNode::ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operatio
 	}
 }
 
-int32 UMultiServerNode::GetConnectionCount() const
+uint32 UMultiServerNode::GetConnectionCount() const
 {
-	int32 ConnectionCount = 0;
+	uint32 ConnectionCount = 0;
 
-	const_cast<UMultiServerNode*>(this)->ForEachBeaconClient([&ConnectionCount](AMultiServerBeaconClient*)
+	const_cast<UMultiServerNode*>(this)->ForEachBeaconClient([&ConnectionCount](AMultiServerBeaconClient* BeaconClient)
+	{
+		if (!BeaconClient->GetRemotePeerId().IsEmpty())
 		{
 			ConnectionCount++;
-		});
+		}
+	});
 
 	return ConnectionCount;
+}
+
+void UMultiServerNode::NotifyMultiServerConnected(const FString& LocalServerId, const FString& ConnectedRemoteServerId, AMultiServerBeaconClient* ConnectionToServer)
+{
+	OnMultiServerConnectedEvent.Broadcast(LocalServerId, ConnectedRemoteServerId, ConnectionToServer);
+
+	// If this was the last server to connect, now we're all connected
+	if (GetConnectionCount() == GetNumExpectedConnections())
+	{
+		OnAllServersConnectedEvent.Broadcast(this);
+	}
 }
