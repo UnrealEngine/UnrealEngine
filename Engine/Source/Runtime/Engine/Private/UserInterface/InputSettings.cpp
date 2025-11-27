@@ -174,7 +174,7 @@ void UInputSettings::AddInternationalConsoleKey()
 				break;
 
 			case LANG_GERMAN:
-				DefaultConsoleKey = EKeys::Caret;
+				DefaultConsoleKey = FInputKeyManager::Get().GetKeyFromCodes(VK_OEM_5, 0);
 				break;
 
 			case LANG_ITALIAN:
@@ -198,7 +198,7 @@ void UInputSettings::AddInternationalConsoleKey()
 
 			if (DefaultConsoleKey != EKeys::Tilde && DefaultConsoleKey.IsValid())
 			{
-				ConsoleKeys.Add(DefaultConsoleKey);
+				ConsoleKeys.AddUnique(DefaultConsoleKey);
 			}
 		}
 	}
