@@ -208,11 +208,22 @@ void UChaosFallingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;
+
+	FVector TargetAngularVelocity = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
+	if (DeltaSeconds > UE_SMALL_NUMBER)
+	{
+		const FQuat InitialQuat = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
+		FQuat TgtQuat = TargetOrient.Quaternion();
+		TgtQuat.EnforceShortestArcWith(InitialQuat);
+		const FQuat QuatRotation = TgtQuat * InitialQuat.Inverse();
+		const FVector AngularDisplacement = QuatRotation.ToRotationVector();
+		TargetAngularVelocity = FMath::RadiansToDegrees(AngularDisplacement / DeltaSeconds);
+	}
 	
 	OutputSyncState.MoveDirectionIntent = ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector;
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,
 		TargetOrient,
 		TargetVel,
-		ProposedMove.AngularVelocityDegrees);
+		TargetAngularVelocity);
 }
