@@ -585,6 +585,11 @@ FString FFileManagerGeneric::GetFilenameOnDisk(const TCHAR* Filename)
 	return GetLowLevel().GetFilenameOnDisk(Filename);
 }
 
+bool FFileManagerGeneric::IsSymlink(const TCHAR* Filename)
+{
+	return GetLowLevel().IsSymlink(Filename) == ESymlinkResult::Symlink;
+}
+
 FString FFileManagerGeneric::DefaultConvertToRelativePath( const TCHAR* Filename )
 {
 	//default to the full absolute path of this file

@@ -2444,6 +2444,44 @@ bool FPathExistence::IsReadOnly()
 	return bIsReadOnly;
 }
 
+bool TryFixSymlinkCapitalization(FString& LocalAbsPath, FString& CorrectedCapitalization)
+{
+	// try to find the last junction / symlink 
+	FString Path = FString(FPathViews::GetPath(LocalAbsPath));
+	while (!Path.IsEmpty() && !IFileManager::Get().IsSymlink(*Path))
+	{
+		Path = FString(FPathViews::GetPath(Path));
+	}
+
+	// We couldn't find a symlink on the path, we don't know why the capitalization is wrong.
+	if (Path.IsEmpty())
+	{
+		return false;
+	}
+
+	FStringView LocalAbsPathAfterJunction(LocalAbsPath);
+	LocalAbsPathAfterJunction = LocalAbsPathAfterJunction.RightChop(Path.Len());
+
+	FStringView CorrectedCapitalizationAfterJunction(CorrectedCapitalization);
+	CorrectedCapitalizationAfterJunction = CorrectedCapitalizationAfterJunction.RightChop(CorrectedCapitalizationAfterJunction.Len() - LocalAbsPathAfterJunction.Len());
+
+	// we expect something like: [junction]/foo/bar.uasset <-> [fullpath]/Foo/BAR.uasset
+	if (!LocalAbsPathAfterJunction.Equals(CorrectedCapitalizationAfterJunction, ESearchCase::IgnoreCase))
+	{
+		//unexpected but no need for a separate error
+		return false;
+	}
+
+	int LocalAbsPathIt = LocalAbsPath.Len() - 1;
+	int CorrectedCapitalizationIt = CorrectedCapitalization.Len() - 1;
+	for (int i = 0; i < LocalAbsPathAfterJunction.Len(); ++i)
+	{
+		LocalAbsPath[LocalAbsPathIt--] = CorrectedCapitalization[CorrectedCapitalizationIt--];
+	}
+
+	return true;
+}
+
 void FPathExistence::LoadExistenceData()
 {
 	if (bHasExistenceData)
@@ -2458,11 +2496,14 @@ void FPathExistence::LoadExistenceData()
 		{
 			LocalAbsPath = MoveTemp(CorrectedCapitalization);
 		}
-		else
+		else // if the case insensitive comparison above failed, there might be junction / symlink in the path
 		{
-			UE_LOG(LogAssetRegistry, Warning,
-				TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
-				*LocalAbsPath, *CorrectedCapitalization);
+			if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
+			{
+				UE_LOG(LogAssetRegistry, Warning,
+					TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
+					*LocalAbsPath, *CorrectedCapitalization);
+			}
 		}
 
 		ModificationTime = StatData.ModificationTime;
@@ -2483,11 +2524,14 @@ void FPathExistence::LoadExistenceData()
 			{
 				LocalAbsPath = MoveTemp(CorrectedCapitalization);
 			}
-			else
+			else // if the case insensitive comparison above failed, there might be junction / symlink in the path
 			{
-				UE_LOG(LogAssetRegistry, Warning,
-					TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
-					*LocalAbsPath, *CorrectedCapitalization);
+				if (!TryFixSymlinkCapitalization(LocalAbsPath, CorrectedCapitalization))
+				{
+					UE_LOG(LogAssetRegistry, Warning,
+						TEXT("FPathExistence failed to gather correct capitalization from disk for %s, because GetFilenameOnDisk returned non-matching filename '%s'."),
+						*LocalAbsPath, *CorrectedCapitalization);
+				}
 			}
 			PathType = EType::MissingButDirExists;
 		}

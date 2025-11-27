@@ -99,6 +99,7 @@ public:
 	CORE_API void GetTimeStampPair(const TCHAR* PathA, const TCHAR* PathB, FDateTime& OutTimeStampA, FDateTime& OutTimeStampB);
 	CORE_API bool SetTimeStamp( const TCHAR* Filename, FDateTime Timestamp ) override;
 	CORE_API virtual FString GetFilenameOnDisk(const TCHAR* Filename) override;
+	CORE_API virtual bool IsSymlink(const TCHAR* Filename) override;
 
 	CORE_API virtual uint32	Copy( const TCHAR* Dest, const TCHAR* Src, bool Replace = 1, bool EvenIfReadOnly = 0, bool Attributes = 0, FCopyProgress* Progress = nullptr, EFileRead ReadFlags = FILEREAD_None, EFileWrite WriteFlags = FILEWRITE_None ) override;
 	CORE_API virtual bool	MakeDirectory( const TCHAR* Path, bool Tree=0 ) override;

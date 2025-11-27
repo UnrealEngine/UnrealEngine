@@ -288,4 +288,13 @@ public:
 	* @return	Filename with the same case as in the filesystem.
 	*/
 	virtual FString GetFilenameOnDisk(const TCHAR* Filename) = 0;
+
+	/**
+	* Returns if the given path is a symlink. Depending on the OS this can be a soft link, hard link or a junction.
+	*
+	* @param Path	Path to check if it's a symlink
+	*
+	* @return	True if symlink, false if not or the symlink check is not implemented. 
+	*/
+	virtual bool IsSymlink(const TCHAR* Path) = 0;
 };

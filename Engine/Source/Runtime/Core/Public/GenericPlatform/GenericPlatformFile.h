@@ -464,8 +464,15 @@ public:
 	/** For case insensitive filesystems, returns the full path of the file with the same case as in the filesystem */
 	virtual FString GetFilenameOnDisk(const TCHAR* Filename) = 0;
 
-	/** Return true if the file is a symbolic link */
-	virtual ESymlinkResult IsSymlink(const TCHAR* Filename) { return ESymlinkResult::Unimplemented; }
+	/** Return ESymlinkResult::Symlink if the file is a symbolic link, if unimplemented, try to go down a level */
+	virtual ESymlinkResult IsSymlink(const TCHAR* Filename) 
+	{ 
+		if (GetLowerLevel())
+		{
+			return GetLowerLevel()->IsSymlink(Filename);
+		}
+		return ESymlinkResult::Unimplemented; 
+	}
 
 	/**
 	 * Determine if the file has been downloaded from a web browser, based on platform-specific metadata.
