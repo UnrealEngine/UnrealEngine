@@ -113,7 +113,7 @@ void FHttpHostBuilder::AddFromEndpoint(const FAnsiStringView HostUrl, const FAns
 	const THttpUniquePtr<IHttpConnectionPool> LocalConnectionPool = IHttpManager::Get().CreateConnectionPool(ConnectionPoolParams);
 	FHttpClientParams DefaultClientParams;
 	// we want to keep this timeout fairly low in case the host is not reachable
-	DefaultClientParams.ConnectTimeout = 5000;
+	DefaultClientParams.ConnectTimeoutMs = 5000;
 	THttpUniquePtr<IHttpClient> LocalClient = LocalConnectionPool->CreateClient(DefaultClientParams);
 
 	FHttpRequestParams RequestParams;

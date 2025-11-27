@@ -2440,7 +2440,7 @@ FHttpClientParams FHttpCacheStore::GetDefaultClientParams() const
 {
 	FHttpClientParams ClientParams;
 	ClientParams.DnsCacheTimeout = 15;
-	ClientParams.ConnectTimeout = 3 * 1000;
+	ClientParams.ConnectTimeoutMs = 3 * 1000;
 	ClientParams.LowSpeedLimit = 1024;
 	ClientParams.LowSpeedTime = 10;
 	ClientParams.TlsLevel = EHttpTlsLevel::All;

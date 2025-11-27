@@ -1804,13 +1804,14 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 	bool bReady = false;
 	{
-		// Issue a synchronous health/ready request with a limited idle time
+		// Issue a synchronous health/ready request with a limited total time
 		FHttpClientParams ReadinessClientParams;
 		ReadinessClientParams.Version = EHttpVersion::V2;
 		ReadinessClientParams.MaxRequests = 1;
 		ReadinessClientParams.MinRequests = 1;
-		ReadinessClientParams.LowSpeedLimit = 1;
-		ReadinessClientParams.LowSpeedTime = 5; // 5 second idle time limit for the initial readiness check
+		// 5 second total time limit for the initial readiness check request in non-buildmachine use cases
+		// 120 second (2 min) total time limit for buildmachine use cases
+		ReadinessClientParams.TotalTimeoutMs = GIsBuildMachine ? 120000 : 5000;
 		ReadinessClientParams.bBypassProxy = Params.bBypassProxy;
 		THttpUniquePtr<IHttpClient> ReadinessClient = ConnectionPool->CreateClient(ReadinessClientParams);
 		THttpUniquePtr<IHttpRequest> ReadinessRequest = ReadinessClient->TryCreateRequest({});

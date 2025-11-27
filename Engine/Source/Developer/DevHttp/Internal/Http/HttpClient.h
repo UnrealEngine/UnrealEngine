@@ -186,7 +186,10 @@ struct FHttpClientParams final
 	uint32 DnsCacheTimeout = 60;
 
 	/** Connection timeout in milliseconds. Use 0 for the default timeout. */
-	uint32 ConnectTimeout = 0;
+	uint32 ConnectTimeoutMs = 0;
+
+	/** Total timeout in milliseconds. Use 0 for no timeout. */
+	uint32 TotalTimeoutMs = 0;
 
 	/** Average transfer speed in bytes/s below which a request will abort. Use 0 to disable. */
 	uint32 LowSpeedLimit = 0;
