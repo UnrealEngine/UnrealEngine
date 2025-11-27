@@ -2175,18 +2175,14 @@ bool UAvaShapeDynamicMeshBase::RegisterMesh(FAvaShapeMeshData& NewMeshData)
 	return true;
 }
 
-const FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 MeshIndex) const
+const FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 InMeshIndex) const
 {
-	const FAvaShapeMeshData* Value = MeshDatas.Find(MeshIndex);
-
-	return Value;
+	return MeshDatas.Find(InMeshIndex);
 }
 
-FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 MeshIndex)
+FAvaShapeMeshData* UAvaShapeDynamicMeshBase::GetMeshData(int32 InMeshIndex)
 {
-	FAvaShapeMeshData* Value = MeshDatas.Find(MeshIndex);
-
-	return Value;
+	return MeshDatas.Find(InMeshIndex);
 }
 
 bool UAvaShapeDynamicMeshBase::IsMeshVisible(int32 MeshIndex)

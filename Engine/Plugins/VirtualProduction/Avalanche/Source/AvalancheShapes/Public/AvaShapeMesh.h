@@ -116,9 +116,19 @@ struct FAvaShapeMeshData
 		return MeshName;
 	}
 
+	EMaterialType GetMaterialType() const
+	{
+		return MaterialType;
+	}
+
 	UMaterialInterface* GetMaterial() const
 	{
 		return Material;
+	}
+
+	const FAvaShapeParametricMaterial& GetParametricMaterial() const
+	{
+		return ParametricMaterial;
 	}
 
 protected:

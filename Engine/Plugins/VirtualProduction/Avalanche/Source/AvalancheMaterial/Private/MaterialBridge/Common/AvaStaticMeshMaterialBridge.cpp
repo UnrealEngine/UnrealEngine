@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialBridge/Common/AvaStaticMeshMaterialBridge.h"
-#include "MaterialBridge/AvaMaterialBridgeLog.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialBridge/AvaMaterialBridgeLog.h"
+#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
 
 namespace UE::Ava
 {
@@ -12,13 +16,14 @@ const UStruct* FStaticMeshMaterialBridge::OnGetBridgedType() const
 	return UStaticMesh::StaticClass();
 }
 
-EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
+EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FReadSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
 	const UStaticMesh& StaticMesh = InContext.MaterialContainer.Get<const UStaticMesh>();
 
-	// If static mesh is compiling and visitor does not want to wait on materials, bail out.
-	// NOTE: Only LockedProperties needs to be checked for EStaticMeshAsyncProperties::StaticMaterials, but there's currently no option to check for it directly.
-	if (StaticMesh.IsCompiling() && !InOptions.bTryWaitOnContainerCompletion)
+	// When static mesh is compiling GetStaticMaterials() waits until LockedProperties does not have EStaticMeshAsyncProperties::StaticMaterials set.
+	// If static mesh is compiling and caller does not want to wait on materials, bail out.
+	// NOTE: Ideally only EStaticMeshAsyncProperties::StaticMaterials needs to be checked in LockedProperties, but there's currently no option to check for it directly.
+	if (StaticMesh.IsCompiling() && InOptions.bTrySkipWaitOnContainerCompletion)
 	{
 		if (InOptions.OnContainerPendingCompletion.IsBound())
 		{
@@ -34,7 +39,7 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& In
 	{
 		// Base Material
 		{
-			const FSlot Slot(StaticMaterial.MaterialInterface);
+			const FReadSlot Slot(StaticMaterial.MaterialInterface);
 			if (InFunc(InContext, Slot) == EControlFlow::Break)
 			{
 				return EControlFlow::Break;
@@ -43,13 +48,64 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& In
 
 		// Overlay Material
 		{
-			const FSlot Slot(StaticMaterial.OverlayMaterialInterface);
+			const FReadSlot Slot(StaticMaterial.OverlayMaterialInterface);
 			if (InFunc(InContext, Slot) == EControlFlow::Break)
 			{
 				return EControlFlow::Break;
 			}
 		}
 	}
+	return EControlFlow::Continue;
+}
+
+EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FWriteSlotContext& InContext, TFunctionRef<EControlFlow(const FWriteSlotContext&, FWriteSlot&)> InFunc, const FWriteSlotOptions& InOptions) const
+{
+	UStaticMesh& StaticMesh = InContext.MaterialContainer.GetMutable<UStaticMesh>();
+
+	// When static mesh is compiling GetStaticMaterials() waits until LockedProperties does not have EStaticMeshAsyncProperties::StaticMaterials set.
+	// If static mesh is compiling and caller does not want to wait on materials, bail out.
+	// NOTE: Ideally only EStaticMeshAsyncProperties::StaticMaterials needs to be checked in LockedProperties, but there's currently no option to check for it directly.
+	if (StaticMesh.IsCompiling() && InOptions.bTrySkipWaitOnContainerCompletion)
+	{
+		if (InOptions.OnContainerPendingCompletion.IsBound())
+		{
+			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Bridge could not access material slots of static mesh '%s'. Mesh is currently compiling."), *StaticMesh.GetName());
+			return InOptions.OnContainerPendingCompletion.Execute(InContext);
+		}
+
+		UE_LOG(LogAvaMaterialBridge, Warning, TEXT("Material Bridge could not access material slots of static mesh '%s'. Mesh is currently compiling."), *StaticMesh.GetName());
+		return EControlFlow::Continue;
+	}
+
+	for (FStaticMaterial& StaticMaterial : StaticMesh.GetStaticMaterials())
+	{
+		// Base Material
+		{
+			FWriteSlot Slot(StaticMaterial.MaterialInterface);
+
+			const EControlFlow ControlFlow = InFunc(InContext, Slot);
+			StaticMaterial.MaterialInterface = Slot.GetMaterial();
+
+			if (ControlFlow == EControlFlow::Break)
+			{
+				return EControlFlow::Break;
+			}
+		}
+
+		// Overlay Material
+		{
+			FWriteSlot Slot(StaticMaterial.OverlayMaterialInterface);
+
+			const EControlFlow ControlFlow = InFunc(InContext, Slot);
+			StaticMaterial.OverlayMaterialInterface = Slot.GetMaterial();
+
+			if (ControlFlow == EControlFlow::Break)
+			{
+				return EControlFlow::Break;
+			}
+		}
+	}
+
 	return EControlFlow::Continue;
 }
 

@@ -25,11 +25,14 @@ struct FMaterialBridgeReadSlotOptions
 	/** The registry to use to visit any materials of sub objects. Defaults to the global registry. */
 	TNotNull<const FMaterialBridgeRegistry*> MaterialBridgeRegistry;
 
-	/** Callback when a container is not yet complete and cannot access its materials. Only called when bTryWaitOnContainerCompletion is false. */
+	/** Delegate called when a container is not yet complete and cannot access its materials. Only called when bTrySkipWaitOnContainerCompletion is true. */
 	TDelegate<EControlFlow(const FMaterialBridgeReadSlotContext&)> OnContainerPendingCompletion;
 
-	/** Whether to try to wait for container completion to access its materials */
-	bool bTryWaitOnContainerCompletion = true;
+	/**
+	 * Whether to try to skip wait for container completion to access its materials.
+	 * 'Try' because there is no guarantee that all material containers have an API that determines whether accessing a material will cause a wait.
+	 */
+	bool bTrySkipWaitOnContainerCompletion = false;
 };
 
 /** Short-lived context information when accessing a material slot for read  */

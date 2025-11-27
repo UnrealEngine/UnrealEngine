@@ -2,7 +2,12 @@
 
 #include "MaterialBridge/Common/AvaActorMaterialBridge.h"
 #include "GameFramework/Actor.h"
+#include "MaterialBridge/AvaMaterialBridgeLog.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
 
 namespace UE::Ava::Private
 {
@@ -31,6 +36,41 @@ EControlFlow ForEachBridgedComponent(const AActor& InActor, TNotNull<const FMate
 
 } // UE::Ava::Private
 
+void FAvaActorMaterialContainerStateComponent::SetComponent(UActorComponent* InComponent)
+{
+	if (InComponent)
+	{
+		ComponentWeak = InComponent;
+		Path = InComponent->GetPathName(InComponent->GetOwner());
+	}
+	else
+	{
+		ComponentWeak.Reset();
+		Path.Reset();
+	}
+}
+
+UActorComponent* FAvaActorMaterialContainerStateComponent::ResolveComponent(const AActor* InActor) const
+{
+	UActorComponent* Component = ComponentWeak.Get();
+	if (Component || !InActor)
+	{
+		return Component;
+	}
+
+	if (Path.IsEmpty())
+	{
+		Component = InActor->GetRootComponent();
+	}
+	else
+	{
+		Component = FindObject<UActorComponent>(const_cast<AActor*>(InActor), *Path);	
+	}
+
+	ComponentWeak = Component;
+	return Component;
+}
+
 namespace UE::Ava
 {
 
@@ -39,7 +79,7 @@ const UStruct* FActorMaterialBridge::OnGetBridgedType() const
 	return AActor::StaticClass();
 }
 
-EControlFlow FActorMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
+EControlFlow FActorMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FReadSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
 	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
 
@@ -49,6 +89,69 @@ EControlFlow FActorMaterialBridge::OnAccessSlots(const FReadSlotContext& InConte
 			return InMaterialBridge->AccessSlots(FReadSlotContext(InComponent, &InContext), InFunc, InOptions);
 		});
 
+}
+
+EControlFlow FActorMaterialBridge::OnAccessSlots(const FWriteSlotContext& InContext, TFunctionRef<EControlFlow(const FWriteSlotContext&, FWriteSlot&)> InFunc, const FWriteSlotOptions& InOptions) const
+{
+	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
+
+	return Private::ForEachBridgedComponent(Actor, InOptions.MaterialBridgeRegistry,
+		[&InContext, &InFunc, &InOptions](TNotNull<UActorComponent*> InComponent, TNotNull<const FMaterialBridge*> InMaterialBridge)->EControlFlow
+		{
+			return InMaterialBridge->AccessSlots(FWriteSlotContext(InComponent, &InContext), InFunc, InOptions);
+		});
+}
+
+TSubScriptStructOf<FAvaMaterialContainerState> FActorMaterialBridge::OnGetContainerStateType() const
+{
+	return FContainerState::StaticStruct();
+}
+
+void FActorMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+{
+	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
+	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
+
+	// Call ApplyState on existing component data that still point to valid component
+	for (const FAvaActorMaterialContainerStateComponent& ComponentData : ContainerState.Components)
+	{
+		UActorComponent* const Component = ComponentData.ResolveComponent(&Actor);
+		if (!Component)
+		{
+			continue;
+		}
+
+		const FMaterialBridge* const MaterialBridge = InOptions.MaterialBridgeRegistry->GetMaterialBridge(FConstDataView(Component));
+		if (!MaterialBridge)
+		{
+			continue;
+		}
+
+		FApplyStateContext ApplyContext(Component, &InContext);
+		MaterialBridge->ApplyState(ApplyContext, ComponentData.ContainerState, InOptions);
+	}
+}
+
+void FActorMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+{
+	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
+
+	FContainerState& ContainerState = InContainerState.Get<FContainerState>();
+	ContainerState.Components.Reset();
+
+	Private::ForEachBridgedComponent(Actor, InOptions.MaterialBridgeRegistry,
+		[&InContext, &InOptions, &ContainerState](TNotNull<UActorComponent*> InComponent, TNotNull<const FMaterialBridge*> InMaterialBridge)->EControlFlow
+		{
+			FAvaActorMaterialContainerStateComponent ComponentData;
+			ComponentData.SetComponent(InComponent);
+
+			FStoreStateContext StoreContext(InComponent, &InContext);
+			if (InMaterialBridge->StoreState(StoreContext, &ComponentData.ContainerState, InOptions))
+			{
+				ContainerState.Components.Add(MoveTemp(ComponentData));
+			}
+			return EControlFlow::Continue;
+		});
 }
 
 } // UE::Ava

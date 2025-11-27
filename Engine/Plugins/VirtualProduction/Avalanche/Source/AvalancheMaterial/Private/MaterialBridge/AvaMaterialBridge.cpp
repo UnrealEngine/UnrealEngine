@@ -3,6 +3,9 @@
 #include "MaterialBridge/AvaMaterialBridge.h"
 #include "MaterialBridge/AvaMaterialBridgeLog.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/AvaMaterialContainerState.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
 
 namespace UE::Ava
 {
@@ -10,6 +13,7 @@ namespace UE::Ava
 void FMaterialBridge::Initialize(uint32 InPriority)
 {
 	BridgedType = OnGetBridgedType();
+	ContainerStateType = OnGetContainerStateType();
 	Priority = InPriority;
 }
 
@@ -32,13 +36,75 @@ bool FMaterialBridge::IsMaterialContainerSupported(FConstDataView InMaterialCont
 	return false;
 }
 
-EControlFlow FMaterialBridge::AccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
+EControlFlow FMaterialBridge::AccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FReadSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
 	if (InContext.MaterialContainer.IsValidFor(BridgedType))
 	{
 		return OnAccessSlots(InContext, InFunc, InOptions);
 	}
 	return EControlFlow::Continue;
+}
+
+EControlFlow FMaterialBridge::AccessSlots(const FWriteSlotContext& InContext, TFunctionRef<EControlFlow(const FWriteSlotContext&, FWriteSlot&)> InFunc, const FWriteSlotOptions& InOptions) const
+{
+	if (InContext.MaterialContainer.IsValidFor(BridgedType))
+	{
+		return OnAccessSlots(InContext, InFunc, InOptions);
+	}
+	return EControlFlow::Continue;
+}
+
+bool FMaterialBridge::CanCreateContainerState() const
+{
+	return !!ContainerStateType;
+}
+
+FInstancedStruct FMaterialBridge::CreateContainerState() const
+{
+	if (CanCreateContainerState())
+	{
+		return FInstancedStruct(ContainerStateType);
+	}
+	return FInstancedStruct();
+}
+
+bool FMaterialBridge::ApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+{
+	if (InContainerState.IsValid() && InContainerState.GetScriptStruct() == ContainerStateType)
+	{
+		OnApplyState(InContext, InContainerState, InOptions);
+		return true;
+	}
+	return false;
+}
+
+bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TNotNull<FInstancedStruct*> InOutContainerState, const FStoreStateOptions& InOptions) const
+{
+	if (!InOutContainerState->IsValid() || InOutContainerState->GetScriptStruct() != ContainerStateType)
+	{
+		FInstancedStruct NewContainerState = CreateContainerState();
+		if (!NewContainerState.IsValid())
+		{
+			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Container State (Type: '%s') for Material Bridge (Bridged Type: '%s') could not be created.")
+				, *GetNameSafe(ContainerStateType)
+				, *GetNameSafe(BridgedType));
+			return false;
+		}
+
+		*InOutContainerState = MoveTemp(NewContainerState);
+	}
+	// Call the overload where state data is passed in as a FStructView 
+	return StoreState(InContext, *InOutContainerState, InOptions);
+}
+
+bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+{
+	if (InContainerState.IsValid() && InContainerState.GetScriptStruct() == ContainerStateType)
+	{
+		OnStoreState(InContext, InContainerState, InOptions);
+		return true;
+	}
+	return false;
 }
 
 } // UE::Ava

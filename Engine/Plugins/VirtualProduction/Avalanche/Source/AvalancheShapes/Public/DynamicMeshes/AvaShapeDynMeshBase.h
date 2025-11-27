@@ -221,7 +221,10 @@ public:
 	AVALANCHESHAPES_API TSet<int32> GetMeshesIndexes() const;
 
 	/** find a registered mesh and gets a pointer to it */
-	FAvaShapeMeshData* GetMeshData(int32 MeshIndex);
+	FAvaShapeMeshData* GetMeshData(int32 InMeshIndex);
+
+	/** find a registered mesh and gets a pointer to it */
+	const FAvaShapeMeshData* GetMeshData(int32 InMeshIndex) const;
 
 	const TMap<int32, FAvaShapeMeshData>& GetMeshDatas() const
 	{
@@ -416,9 +419,6 @@ protected:
 	TArray<FAvaSnapPoint> LocalSnapPoints;
 
 private:
-	/** find a registered mesh and gets a const pointer to it */
-	const FAvaShapeMeshData* GetMeshData(int32 MeshIndex) const;
-
 	FAvaShapeMesh* GetMesh(int32 MeshIndex);
 
 	/** Update render state (materials) */

@@ -3,7 +3,9 @@
 #include "MaterialCache/AvaMaterialCacheHelper.h"
 #include "AvaDataView.h"
 #include "MaterialBridge/AvaMaterialBridge.h"
+#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
 #include "MaterialCache/AvaMaterialCacheLog.h"
 #include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "MaterialShared.h"
@@ -552,7 +554,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 
 	// Options to not wait for the container to have materials available and instead get a callback
 	FMaterialBridgeReadSlotOptions ReadSlotOptions;
-	ReadSlotOptions.bTryWaitOnContainerCompletion = false;
+	ReadSlotOptions.bTrySkipWaitOnContainerCompletion = true;
 	ReadSlotOptions.OnContainerPendingCompletion.BindLambda([&InObjectData](const FMaterialBridgeReadSlotContext& InContext)->EControlFlow
 		{
 			if (const UObject* Container = InContext.MaterialContainer.GetPtr<const UObject>())
@@ -568,7 +570,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 
 	// Gather all materials for object
 	MaterialBridge->AccessSlots(FMaterialBridgeReadSlotContext(InObject),
-		[&AddIncompleteMaterial](const FMaterialBridgeReadSlotContext& InContext, const FMaterialBridgeSlot& InSlot)->EControlFlow
+		[&AddIncompleteMaterial](const FMaterialBridgeReadSlotContext& InContext, const FMaterialBridgeReadSlot& InSlot)->EControlFlow
 		{
 			UMaterialInterface* const SlotMaterial = InSlot.GetMaterial();
 			if (!SlotMaterial)

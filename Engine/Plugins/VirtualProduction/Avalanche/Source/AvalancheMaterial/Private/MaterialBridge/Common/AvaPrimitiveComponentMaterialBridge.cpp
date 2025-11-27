@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialBridge/Common/AvaPrimitiveComponentMaterialBridge.h"
-#include "AvaDataView.h"
 #include "Components/PrimitiveComponent.h"
+#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
+#include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
+#include "Misc/EnumerateRange.h"
 
 namespace UE::Ava
 {
@@ -12,16 +18,13 @@ const UStruct* FPrimitiveComponentMaterialBridge::OnGetBridgedType() const
 	return UPrimitiveComponent::StaticClass();
 }
 
-EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FSlot&)> InFunc, const FReadSlotOptions& InOptions) const
+EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FReadSlot&)> InFunc, const FReadSlotOptions& InOptions) const
 {
 	const UPrimitiveComponent& Component = InContext.MaterialContainer.Get<const UPrimitiveComponent>();
 
-	const int32 MaterialCount = Component.GetNumMaterials();
-
-	for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
+	for (int32 MaterialIndex = 0; MaterialIndex < Component.GetNumMaterials(); ++MaterialIndex)
 	{
-		const FSlot Slot(Component.GetMaterial(MaterialIndex));
-
+		const FReadSlot Slot(Component.GetMaterial(MaterialIndex));
 		if (InFunc(InContext, Slot) == EControlFlow::Break)
 		{
 			return EControlFlow::Break;
@@ -29,6 +32,57 @@ EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FReadSlotCon
 	}
 
 	return EControlFlow::Continue;
+}
+
+EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FWriteSlotContext& InContext, TFunctionRef<EControlFlow(const FWriteSlotContext&, FWriteSlot&)> InFunc, const FWriteSlotOptions& InOptions) const
+{
+	UPrimitiveComponent& Component = InContext.MaterialContainer.GetMutable<UPrimitiveComponent>();
+
+	for (int32 MaterialIndex = 0; MaterialIndex < Component.GetNumMaterials(); ++MaterialIndex)
+	{
+		FWriteSlot Slot(Component.GetMaterial(MaterialIndex));
+		const EControlFlow ControlFlow = InFunc(InContext, Slot);
+
+		if (Component.GetMaterial(MaterialIndex) != Slot.GetMaterial())
+		{
+			Component.SetMaterial(MaterialIndex, Slot.GetMaterial());
+		}
+		if (ControlFlow == EControlFlow::Break)
+		{
+			return EControlFlow::Break;
+		}
+	}
+	return EControlFlow::Continue;
+}
+
+TSubScriptStructOf<FAvaMaterialContainerState> FPrimitiveComponentMaterialBridge::OnGetContainerStateType() const
+{
+	return FContainerState::StaticStruct();
+}
+
+void FPrimitiveComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+{
+	UPrimitiveComponent& Component = InContext.MaterialContainer.GetMutable<UPrimitiveComponent>();
+
+	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
+
+	for (TEnumerateRef<const TObjectPtr<UMaterialInterface>> Material : EnumerateRange(ContainerState.Materials))
+	{
+		Component.SetMaterial(Material.GetIndex(), *Material);
+	}
+}
+
+void FPrimitiveComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+{
+	const UPrimitiveComponent& Component = InContext.MaterialContainer.Get<const UPrimitiveComponent>();
+	FContainerState& ContainerState = InContainerState.Get<FContainerState>();
+
+	ContainerState.Materials.SetNum(Component.GetNumMaterials());
+
+	for (TEnumerateRef<TObjectPtr<UMaterialInterface>> Material : EnumerateRange(ContainerState.Materials))
+	{
+		*Material = Component.GetMaterial(Material.GetIndex());
+	}
 }
 
 } // UE::Ava
