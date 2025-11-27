@@ -375,6 +375,8 @@ namespace Private
 		if (NumBonesToOrientAndScaleRetarget > 0)
 		{
 			const TArray<FTransform>& AuthoredOnRefSkeleton = RetargetTransforms;
+			
+			// TODO need to use Reference pose from SkeletalMesh its ref-skeleton (when available) to prevent incorrect proportion changes
 			const TArray<FTransform>& TargetRefSkeleton = TargetSkeleton->GetRefLocalPoses();
 			
 			for (const BoneTrackPair& BonePair : OrientAndScaleRetargetingPairs)
