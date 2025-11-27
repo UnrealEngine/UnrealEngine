@@ -411,9 +411,9 @@ void UAsyncNavWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGenera
 	}
 }
 
-void UAsyncNavWalkingMode::Activate(const FMoverEventContext& Context)
+void UAsyncNavWalkingMode::Activate()
 {
-	Super::Activate(Context);
+	Super::Activate();
 	
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{

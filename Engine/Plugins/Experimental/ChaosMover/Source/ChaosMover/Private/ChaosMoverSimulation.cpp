@@ -751,7 +751,7 @@ void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FM
 	if (IsCharacterConstraintEnabled())
 	{
 		DisableCharacterConstraint();
-		StateMachine.SetModeImmediately(TimeStep, StateMachine.GetDefaultModeName());
+		StateMachine.SetModeImmediately(StateMachine.GetDefaultModeName());		
 	}
 
 	// Invalidate floor results. Should there be a way to indicate which blackboard results to invalidate for which type of operation, like rewind, teleport, etc?

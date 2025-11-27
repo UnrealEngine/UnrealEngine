@@ -73,6 +73,8 @@ namespace UE::ChaosMover
 
 	void FMoverStateMachine::ClearAllMovementModes()
 	{
+		Modes.Empty();
+
 		for (TPair<FName,TWeakObjectPtr<UBaseMovementMode>>& Element : Modes)
 		{
 			TStrongObjectPtr<UBaseMovementMode> Mode = Element.Value.Pin();
@@ -82,7 +84,6 @@ namespace UE::ChaosMover
 				Mode->OnUnregistered();
 			}
 		}
-		Modes.Empty();
 
 		ConstructDefaultModes();	// Note that we're resetting to our defaults so we keep the null movement mode
 	}
@@ -160,10 +161,10 @@ namespace UE::ChaosMover
 		}
 	}
 
-	void FMoverStateMachine::SetModeImmediately(const FMoverTimeStep& TimeStep, FName DesiredModeName, bool bShouldReenter)
+	void FMoverStateMachine::SetModeImmediately(FName DesiredModeName, bool bShouldReenter)
 	{
 		QueueNextModeInternal(DesiredModeName, bShouldReenter, /*bIsFromRollback*/ false);
-		AdvanceToNextMode(TimeStep);
+		AdvanceToNextMode();
 	}
 
 	void FMoverStateMachine::ClearQueuedMode()
@@ -349,7 +350,7 @@ namespace UE::ChaosMover
 			QueueNextMode(WorkingSubstepStartData.SyncState.MovementMode);
 		}
 
-		AdvanceToNextMode(TimeStep);
+		AdvanceToNextMode();
 
 		int SubStepCount = 0;
 		const int32 MaxConsecutiveFullRefundedSubsteps = GetDefault<UMoverDeveloperSettings>()->MaxTimesToRefundSubstep;
@@ -399,7 +400,7 @@ namespace UE::ChaosMover
 				if (CurrentModeName != OutputState.SyncState.MovementMode)
 				{
 					bModeSetFromInstantEffect = true;
-					SetModeImmediately(SubTimeStep, OutputState.SyncState.MovementMode);
+					SetModeImmediately(OutputState.SyncState.MovementMode);
 					WorkingSubstepStartData.SyncState.MovementMode = CurrentModeName;
 				}
 			}
@@ -448,7 +449,7 @@ namespace UE::ChaosMover
 
 			if (bHasLayeredMoveContributions && !CombinedLayeredMove.PreferredMode.IsNone() && !bModeSetFromInstantEffect)
 			{
-				SetModeImmediately(SubTimeStep, CombinedLayeredMove.PreferredMode);
+				SetModeImmediately(CombinedLayeredMove.PreferredMode);
 				OutputState.SyncState.MovementMode = CurrentModeName;
 			}
 
@@ -587,7 +588,7 @@ namespace UE::ChaosMover
 			}
 
 			// Switch modes if necessary (note that this will allow exit/enter on the same state)
-			AdvanceToNextMode(SubTimeStep);
+			AdvanceToNextMode();
 			OutputState.SyncState.MovementMode = CurrentModeName;
 
 			for (TSharedPtr<FMovementModifierBase> Modifier : ActiveModifiers)
@@ -621,7 +622,7 @@ namespace UE::ChaosMover
 			{
 				if (CurrentModeName != OutputState.SyncState.MovementMode)
 				{
-					SetModeImmediately(TimeStep, OutputState.SyncState.MovementMode);
+					SetModeImmediately(OutputState.SyncState.MovementMode);
 				}
 			}
 		}
@@ -785,19 +786,13 @@ namespace UE::ChaosMover
 		ClearQueuedMode();
 	}
 
-	void FMoverStateMachine::AdvanceToNextMode(const FMoverTimeStep& TimeStep)
+	void FMoverStateMachine::AdvanceToNextMode()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_AdvanceToNextMode);
 
 		TStrongObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition = QueuedModeTransitionWeakPtr.Pin();
 		if (QueuedModeTransition)
 		{
-			TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin();
-			if (!ensure(SimStrongObjPtr))
-			{
-				return;
-			}
-
 			const FName NextModeName = QueuedModeTransition->GetNextModeName();
 
 			if (NextModeName != NAME_None)
@@ -814,22 +809,13 @@ namespace UE::ChaosMover
 						const FName PreviousModeName = CurrentModeName;
 						CurrentModeName = NextModeName;
 
-						FMoverEventContext MoverEventContext;
-						MoverEventContext.EventTimeMs = TimeStep.BaseSimTimeMs;
-						MoverEventContext.bIsDuringResimulation = TimeStep.bIsResimulating;
-						MoverEventContext.ServerFrame = TimeStep.ServerFrame;
-						MoverEventContext.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
-
 						if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
 						{
-							if (TStrongObjectPtr<UBaseMovementMode> PreviousMode = Modes[PreviousModeName].Pin())
-							{
-								PreviousMode->Deactivate(MoverEventContext);
-							}
+							Modes[PreviousModeName]->Deactivate();
 						}
 
 						// Track last mode change in the blackboard
-						if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = SimStrongObjPtr->GetRollbackBlackboard_Mutable())
+						if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = Simulation->GetRollbackBlackboard_Mutable())
 						{
 							FMovementModeChangeRecord ModeChangeRecord;
 							ModeChangeRecord.ModeName = CurrentModeName;
@@ -840,16 +826,16 @@ namespace UE::ChaosMover
 							RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
 						}
 
-						if (TStrongObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName].Pin())
-						{	
-							CurrentMode->Activate(MoverEventContext);
-						}
+						Modes[CurrentModeName]->Activate();
 
 						// Notify the simulation of a mode change so it can react accordingly
-						TSharedPtr<FMovementModeChangedEventData> ModeChangedEventPtr = MakeShared<FMovementModeChangedEventData>(InternalSimTime, PreviousModeName, NextModeName);
-						ModeChangedEventPtr->Context.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
+						if (TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin())
+						{
+							TSharedPtr<FMovementModeChangedEventData> ModeChangedEventPtr = MakeShared<FMovementModeChangedEventData>(InternalSimTime, PreviousModeName, NextModeName);
+							ModeChangedEventPtr->Context.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
 
-						SimStrongObjPtr->AddEvent(ModeChangedEventPtr);
+							SimStrongObjPtr->AddEvent(ModeChangedEventPtr);
+						}
 					}
 				}
 			}
@@ -887,7 +873,7 @@ namespace UE::ChaosMover
 			const FScheduledInstantMovementEffect& ScheduledEffect = QueuedInstantEffects[EffectIndex].ScheduledEffect;
 			if (ScheduledEffect.ShouldExecuteAtFrame(TimeStep.ServerFrame))
 			{
-				bInstantMovementEffectApplied |= ScheduledEffect.Effect.IsValid() && ScheduledEffect.Effect->ApplyMovementEffect_Async(EffectParams_Async, OutputState);
+				bInstantMovementEffectApplied |= ScheduledEffect.Effect->ApplyMovementEffect_Async(EffectParams_Async, OutputState);
 
 #if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
@@ -900,17 +886,17 @@ namespace UE::ChaosMover
 				// We remove this effect since it has been applied
 				QueuedInstantEffects.RemoveAt(EffectIndex);
 			}
+#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 			else
 			{
 				EffectIndex++;
-#if !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 				if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 				{
 					UE_LOG(LogChaosMover, Verbose, TEXT("(%s) SKIPPING Instant Effect scheduled for frame %d at frame %d: %s"),
 						*ToString(SimInputs->OwningActor->GetNetMode()), ScheduledEffect.ExecutionServerFrame, TimeStep.ServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect->ToSimpleString() : TEXT("INVALID INSTANT EFFECT"));
 				}
-#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 			}
+#endif // !defined(BUILD_SHIPPING) || !BUILD_SHIPPING
 		}
 
 		return bInstantMovementEffectApplied;

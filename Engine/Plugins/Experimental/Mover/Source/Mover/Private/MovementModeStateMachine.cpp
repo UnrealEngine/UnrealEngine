@@ -73,13 +73,7 @@ void UMovementModeStateMachine::ClearAllMovementModes()
 {
 	if (Modes.Contains(CurrentModeName))
 	{
-		FMoverEventContext MoverEventContext;
-		MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
-		MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
-		MoverEventContext.bIsDuringResimulation = false;
-		MoverEventContext.bIsCausedByRollback = false;
-
-		Modes[CurrentModeName]->Deactivate(MoverEventContext);
+		Modes[CurrentModeName]->Deactivate();		
 	}
 
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)
@@ -733,7 +727,6 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 {
 	const FName NextModeName = QueuedModeTransition->GetNextModeName();
 	const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
-	const bool bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
 
 	ClearQueuedMode();
 
@@ -747,15 +740,9 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		const FName PreviousModeName = CurrentModeName;
 		CurrentModeName = NextModeName;
 
-		FMoverEventContext MoverEventContext;
-		MoverEventContext.EventTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
-		MoverEventContext.ServerFrame = CurrentBaseTimeStep.ServerFrame;
-		MoverEventContext.bIsDuringResimulation = CurrentBaseTimeStep.bIsResimulating;
-		MoverEventContext.bIsCausedByRollback = bIsCausedByRollback;
-
 		if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
 		{
-			Modes[PreviousModeName]->Deactivate(MoverEventContext);
+			Modes[PreviousModeName]->Deactivate();
 		}
 
 		// signal movement mode change event
@@ -772,7 +759,7 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 			RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
 		}
 
-		Modes[CurrentModeName]->Activate(MoverEventContext);
+		Modes[CurrentModeName]->Activate();
 
 		MoverComp->OnMovementModeChanged.Broadcast(PreviousModeName, NextModeName);
 	}
