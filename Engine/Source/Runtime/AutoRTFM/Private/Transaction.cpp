@@ -375,6 +375,16 @@ void FTransaction::CommitNested()
 		Parent->WriteLog.Push(Write);
 	}
 
+	// Similarly we need to merge the hit-sets to the parent, skipping those
+	// that are on the parent transaction's stack.
+	for (FHitSetEntry Entry : HitSet)
+	{
+		if (!Parent->IsOnStack(reinterpret_cast<void*>(Entry.Address)))
+		{
+			Parent->HitSet.FindOrTryInsert(Entry);
+		}
+	}
+
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
 	// process (because our transaction nest didn't `PushOnCommitHandler`)
 	// we need to move these to the parent now to handle them.

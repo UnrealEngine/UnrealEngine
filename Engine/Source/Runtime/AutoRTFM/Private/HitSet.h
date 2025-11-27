@@ -13,13 +13,17 @@ namespace AutoRTFM
 {
 	struct FHitSetEntry
 	{
+		static constexpr size_t AddressBits = 48;
+		static constexpr size_t SizeBits = 12;
+		static constexpr size_t FlagsBits = 4;
+
 		// The address of the write.
-		uintptr_t Address : 48;
+		uintptr_t Address : AddressBits;
 		// Size of the write.
-		uintptr_t Size : 12;
+		uintptr_t Size : SizeBits;
 		// Flags applied to the write.
-		uintptr_t Flags : 4;
-		
+		uintptr_t Flags : FlagsBits;
+
 		UE_AUTORTFM_FORCEINLINE uintptr_t Payload() const
 		{
 			// Note: Clang optimizes this away to a reinterpret cast.
@@ -42,13 +46,12 @@ namespace AutoRTFM
 		// recording meaningless hits, against the potential to hit again.
 		static constexpr size_t MaxSize = 16;
 
+		// TODO: Revisit a good max capacity for the hitset.
+		static constexpr uint64_t MaxCapacity = static_cast<uint64_t>(128 * 1024 * 1024) / sizeof(FHitSetEntry);
 	private:
 		static constexpr uint8_t LinearProbeDepth = 32;
 		static constexpr uint8_t LogInitialCapacity = 6;
 		static constexpr uint64_t InitialCapacity = static_cast<uint64_t>(1) << LogInitialCapacity;
-
-		// TODO: Revisit a good max capacity for the hitset.
-		static constexpr uint64_t MaxCapacity = static_cast<uint64_t>(128 * 1024 * 1024) / sizeof(FHitSetEntry);
 
 		static_assert(LinearProbeDepth <= InitialCapacity);
 	public:
@@ -82,7 +85,7 @@ namespace AutoRTFM
 				switch (InsertNoResize(Entry.Payload()))
 				{
 				default:
-					AutoRTFM::InternalUnreachable();
+					InternalUnreachable();
 				case EInsertResult::Inserted:
 					return false;
 				case EInsertResult::Exists:
@@ -95,6 +98,55 @@ namespace AutoRTFM
 					continue;
 				}
 			}
+		}
+
+		// Returns true if the HitSet contains the given entry, without mutation.
+		UE_AUTORTFM_FORCEINLINE bool Contains(FHitSetEntry Entry) const
+		{
+			uintptr_t Raw = Entry.Payload();
+			const uintptr_t Hash = FibonacciHash(Raw);
+
+			// The first index will always be in the range of capacity because we
+			// are using a fibonacci hash.
+			{
+				const uintptr_t Value = Payload[Hash];
+				if (0 == Value)
+				{
+					return false;
+				}
+				if (Raw == Value)
+				{
+					return true;
+				}
+				// Otherwise we need to do a linear probe...
+			}
+
+			const uintptr_t Mask = Capacity() - 1;
+
+			// Clang goes way over the top with loop unrolling, and makes this code noticeably
+			// slower as a result. So we disable it!
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
+			for (uint8_t D = 1; D < LinearProbeDepth; D++)
+			{
+				// Capacity is always a power of 2, so we can just mask out the bits.
+				const uintptr_t I = (Hash + D) & Mask;
+
+				const uintptr_t Value = Payload[I];
+				if (0 == Value)
+				{
+					return false;
+				}
+				if (Raw == Value)
+				{
+					return true;
+				}
+
+				// Otherwise we need to keep going with our linear probe...
+			}
+
+			return false;
 		}
 
 		UE_AUTORTFM_FORCEINLINE bool IsEmpty() const
@@ -127,6 +179,59 @@ namespace AutoRTFM
 		{
 			return Count;
 		}
+
+		struct FIterator
+		{
+			FIterator(uintptr_t const * Ptr, size_t EntriesRemaining)
+				: Ptr{Ptr}, EntriesRemaining{EntriesRemaining}
+			{
+				SkipEmpty();
+			}
+
+			FHitSetEntry operator*() const
+			{
+				FHitSetEntry Out;
+				memcpy(&Out, Ptr, sizeof(Out));
+				return Out;
+			}
+
+			FIterator& operator++()
+			{
+				if (EntriesRemaining)
+				{
+					EntriesRemaining--;
+					Ptr++;
+					SkipEmpty();
+				}
+				return *this;
+			}
+
+			bool operator==(FIterator Other) const
+			{
+				return Other.Ptr == Ptr;
+			}
+
+			bool operator!=(FIterator Other) const
+			{
+				return Other.Ptr != Ptr;
+			}
+
+		private:
+			void SkipEmpty()
+			{
+				while (EntriesRemaining > 0 && *Ptr == 0)
+				{
+					EntriesRemaining--;
+					Ptr++;
+				}
+			}
+
+			const uintptr_t* Ptr;
+			size_t EntriesRemaining;
+		};
+		
+		FIterator begin() const { return FIterator(Payload, Capacity()); }
+		FIterator end() const { return FIterator(Payload + Capacity(), 0); }
 
 	private:
 		uintptr_t SmallPayload[InitialCapacity]{};
@@ -246,6 +351,8 @@ namespace AutoRTFM
 		// succeeded (EG. the key was not already in the set).
 		UE_AUTORTFM_FORCEINLINE EInsertResult InsertNoResize(const uintptr_t Raw)
 		{
+			AUTORTFM_ASSERT_DEBUG(Raw != 0);
+
 			const uintptr_t Hash = FibonacciHash(Raw);
 
 			// The first index will always be in the range of capacity because we
@@ -265,7 +372,7 @@ namespace AutoRTFM
 
 			const uintptr_t Mask = Capacity() - 1;
 
-			// Clang goes way over the top with loop unrolling, and makes this code noticably
+			// Clang goes way over the top with loop unrolling, and makes this code noticeably
 			// slower as a result. So we disable it!
 #ifdef __clang__
 #pragma clang loop unroll(disable)
