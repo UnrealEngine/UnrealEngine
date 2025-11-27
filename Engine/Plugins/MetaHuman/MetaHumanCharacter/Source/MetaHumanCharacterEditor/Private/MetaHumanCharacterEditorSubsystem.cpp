@@ -770,11 +770,25 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 		.OuterForGeneratedAssets = this,
 		.PreviewMaterial = InCharacter->PreviewMaterialType,
 	};
-	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataForCharacter(InCharacter,
-																						   EditorDataForCharacterCreationParams,
-																						   InCharacter->SynthesizedFaceTextures,
-																						   InCharacter->BodyTextures,
-																						   FaceTextureSynthesizerLoadTask);
+	
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData;
+	{
+		// Use temporaries for these maps, so that the Character isn't modified during 
+		// CreateEditorDataForCharacter, as this can cause unexpected behavior.
+		TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> TempSynthesizedFaceTextures;
+		TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> TempBodyTextures;
+
+		CharacterData = CreateEditorDataForCharacter(
+			InCharacter,
+			EditorDataForCharacterCreationParams,
+			TempSynthesizedFaceTextures,
+			TempBodyTextures,
+			FaceTextureSynthesizerLoadTask);
+
+		InCharacter->SynthesizedFaceTextures = MoveTemp(TempSynthesizedFaceTextures);
+		InCharacter->BodyTextures = MoveTemp(TempBodyTextures);
+	}
+
 	if (CharacterData.IsValid())
 	{
 		CharacterDataMap.Add(InCharacter, CharacterData.ToSharedRef());
@@ -1094,7 +1108,10 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	// Updates face from state with updates from body state applied
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
 	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
-	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
+	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures.
+	//
+	// Functions called after this expect FaceTextureSynthesizer to be initialized, so this wait 
+	// must be done even if FaceTextureSynthesizer isn't used in this function itself.
 	InFaceTextureSynthesizerLoadTask.Wait();
 	if (!InCharacter->HasHighResolutionTextures())
 	{
@@ -1143,20 +1160,17 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 
 	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
 	bool bTexturesHaveBeenRegenerated = false;
+	
+	// This may recreate textures, so need to wait here as they're used below
+	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
 
 	// Build a texture set considering any overrides in the skin settings
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
 														 {
-															 .Face = InCharacter->GetValidFaceTextures(),
-															 .Body = InCharacter->BodyTextures
+															 .Face = OutSynthesizedFaceTextures,
+															 .Body = OutBodyTextures
 														 });
-
-	// Wait for any async tasks to complete, if requested by the caller
-	if (InParams.bBlockUntilComplete)
-	{
-		WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
-	}
 
 	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
 	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
@@ -1165,6 +1179,9 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
+
+	// InParams.bBlockUntilComplete is not currently used, because all async tasks should be done 
+	// by the end of this function anyway.
 
 	return CharacterData;
 }
@@ -1589,14 +1606,14 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// TODO: If user doesn't set the preview material type to be Editable (aka still uses gray textures) then "editable"
 				// materials and textures will still get exported, but the texture data buffer will be null causing the texture
 				// source to be empty, effectively making textures black on reload.
-
-				const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
-				TextureDataFuture.Wait();
-
+				
 				// Textures generated for the assembly should contain the source data
 				ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
 				if (!Pair.Value->Source.IsValid())
 				{
+					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
+					TextureDataFuture.Wait();
+
 					// Initialize the source from the original data if needed
 					Pair.Value->Source.Init(FImageView(
 						const_cast<void*>(TextureDataFuture.Get().GetData()), // ImageView expects non-const, but Source.Init uses const void*

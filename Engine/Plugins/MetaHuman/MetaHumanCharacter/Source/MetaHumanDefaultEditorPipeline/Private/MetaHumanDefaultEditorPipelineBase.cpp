@@ -913,7 +913,6 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 				UTexture2D* TextureToRemove = GeneratedAssets.SynthesizedFaceTextures[TextureType];
 				GeneratedAssets.RemoveAssetMetadata(TextureToRemove);
 				GeneratedAssets.SynthesizedFaceTextures.Remove(TextureType);
-				TextureToRemove->MarkAsGarbage();
 			}
 		}
 
@@ -970,7 +969,6 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 			{
 				// Clean up textures that have been generated with metadata
 				GeneratedAssets.BodyTextures.Remove(TextureType);
-				TextureToRemove->MarkAsGarbage();
 			}
 		}
 	}
@@ -3073,7 +3071,6 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 				UTexture2D* AnimatedMapToRemove = *FoundAnimatedMap;
 				InGeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
 				InGeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
-				AnimatedMapToRemove->MarkAsGarbage();
 			}
 			else if (!bHasLoggedOnce)
 			{
@@ -3103,7 +3100,6 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 			UTexture2D* CavityMap = *FoundCavityMap;
 			InGeneratedAssets.RemoveAssetMetadata(CavityMap);
 			InGeneratedAssets.SynthesizedFaceTextures.Remove(EFaceTextureType::Cavity);
-			CavityMap->MarkAsGarbage();
 		}
 	}
 }
