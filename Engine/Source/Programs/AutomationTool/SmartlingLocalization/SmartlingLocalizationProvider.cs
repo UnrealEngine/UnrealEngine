@@ -416,7 +416,7 @@ namespace EpicGames.SmartlingLocalization
 			}
 			else
 			{
-				Logs.Add($"[WARNING] Failed in uploading: '{FileToUpload.FullName}' ({EpicLocale})");
+				Logs.Add($"[FAILED] Failed in uploading: '{FileToUpload.FullName}' ({EpicLocale})");
 				await AppendRequestErrorsToLog(UploadResponse, Logs);
 			}
 			return Logs;
