@@ -597,11 +597,7 @@ TSharedRef<SDockTab> FChooserTableEditor::SpawnTableTab( const FSpawnTabArgs& Ar
 			]
 			+ SVerticalBox::Slot().FillHeight(1)
 			[
-				SNew(SScrollBox).Orientation(Orient_Horizontal)
-				+ SScrollBox::Slot()
-				[
 					ChooserTableView
-				]
 			]
 		];
 }

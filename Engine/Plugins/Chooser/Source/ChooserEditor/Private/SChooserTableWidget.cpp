@@ -257,6 +257,8 @@ namespace UE::ChooserEditor
 		
 		HeaderRow = SNew(SHeaderRow);
 		UpdateTableColumns();
+
+		TSharedRef VerticalScrollbar = SNew(SScrollBar);
 		
 		TableView = SNew(SListView<TSharedPtr<FChooserTableRow>>)
 					.OnKeyDownHandler_Lambda([Commands = InArgs._Commands](const FGeometry&, const FKeyEvent& Event)
@@ -274,6 +276,8 @@ namespace UE::ChooserEditor
 					.OnContextMenuOpening(this, &SChooserTableWidget::GenerateRowContextMenu)
 					.OnGenerateRow(this, &SChooserTableWidget::GenerateTableRow)
 					.HeaderRow(HeaderRow)
+					.ConsumeMouseWheel(EConsumeMouseWheel::Always)
+					.ExternalScrollbar(VerticalScrollbar)
 					.OnSelectionChanged_Lambda([this](TSharedPtr<FChooserTableRow>,  ESelectInfo::Type SelectInfo)
     				{
 						TArray<TSharedPtr<FChooserTableRow>> SelectedItems;
@@ -288,10 +292,18 @@ namespace UE::ChooserEditor
 
 		ChildSlot
 		[
-			SNew(SScrollBox).Orientation(Orient_Horizontal)
-			+ SScrollBox::Slot()
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
 			[
-				TableView.ToSharedRef()
+				SNew(SScrollBox).Orientation(Orient_Horizontal)//.ConsumeMouseWheel(EConsumeMouseWheel::Never)
+					+ SScrollBox::Slot()
+				[
+						TableView.ToSharedRef()
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				VerticalScrollbar
 			]
 		];
 	}
