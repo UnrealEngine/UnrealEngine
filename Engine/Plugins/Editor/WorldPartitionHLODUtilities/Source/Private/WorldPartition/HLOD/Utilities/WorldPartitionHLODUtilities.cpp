@@ -818,7 +818,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 	const bool bForceBuild = bIsDirty || InBuildParams.bForceBuild;
 
-	const UWorldPartitionHLODSourceActors* SourceActors = InHLODActor->GetSourceActors();
+	const UWorldPartitionHLODSourceActors* SourceActors = HLODActor->GetSourceActors();
 	check(SourceActors);
 	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
 
