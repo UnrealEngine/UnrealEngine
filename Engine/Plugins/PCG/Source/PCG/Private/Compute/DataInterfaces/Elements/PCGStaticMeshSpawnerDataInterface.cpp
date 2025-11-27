@@ -927,32 +927,34 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)
 {
-	if (PrimitiveDescriptors.IsEmpty())
-	{
-		return true;
-	}
-
-	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
-
 	FPCGSpawnerPrimitives* Primitives = InBinding->FindMeshSpawnerPrimitives(GetProducerKernel());
 	if (!Primitives)
 	{
 		return true;
 	}
 
-	// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
-	for (const FPCGProceduralISMComponentDescriptor& Desc : PrimitiveDescriptors)
-	{
-		if (ensure(Desc.StaticMesh.IsValid()) && Desc.StaticMesh->IsCompiling())
-		{
-			return false;
-		}
-	}
+	const UPCGStaticMeshSpawnerSettings* Settings = CastChecked<UPCGStaticMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	TSharedPtr<IPCGPrimitiveFactoryISMBase> Factory;
 
 	if (!Primitives->PrimitiveFactory)
 	{
+		// If we have no descriptors, we can early out. Only checked when the primitive factory is not initialized,
+		// as we're moving the descritors into the factory (which will emtpy PrimitiveDescriptors)
+		if (PrimitiveDescriptors.IsEmpty())
+		{
+			return true;
+		}
+
+		// Ensure SMs are compiled, required to prevent ensure when partially built SM is accessed later in FastGeo code.
+		for (const FPCGProceduralISMComponentDescriptor& Desc : PrimitiveDescriptors)
+		{
+			if (ensure(Desc.StaticMesh.IsValid()) && Desc.StaticMesh->IsCompiling())
+			{
+				return false;
+			}
+		}
+
 		bool bCreateComponentless = false;
 
 		if (PCGStaticMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread() && PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory())
