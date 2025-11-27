@@ -2,6 +2,7 @@
 
 #pragma once
 
+#if WITH_TRACE_BASED_DEBUGGERS
 #include "Containers/Ticker.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TraceDataRelayTransport.h"
@@ -141,11 +142,7 @@ public:
 
 	FRelayTraceDataWriter* GetRelayTraceWriterInstance() const
 	{
-#if WITH_TRACE_BASED_DEBUGGERS
 		return RelayWriter.Get();
-#else
-		return nullptr;
-#endif
 	}
 
 protected:
@@ -210,9 +207,7 @@ private:
 	FDelegateHandle OnConnectionDelegateHandle;
 	FDelegateHandle OnTraceStoppedDelegateHandle;
 
-#if WITH_TRACE_BASED_DEBUGGERS
 	TUniquePtr<FRelayTraceDataWriter> RelayWriter;
-#endif
 
 	FSimpleMulticastDelegate TraceConnectionDetailsUpdatedDelegate;
 	FSimpleDelegate ExternalRelayOverflowHandlerDelegate;
@@ -234,3 +229,4 @@ private:
 } // UE::TraceBasedDebuggers
 
 #undef UE_API
+#endif //WITH_TRACE_BASED_DEBUGGERS

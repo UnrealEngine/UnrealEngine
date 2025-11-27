@@ -2,6 +2,8 @@
 
 #include "TraceBasedDebuggerRuntime.h"
 
+#if WITH_TRACE_BASED_DEBUGGERS
+
 #include "Misc/CommandLine.h"
 #include "RelayTraceDataWriter.h"
 #include "RemoteSessionsManager.h"
@@ -223,7 +225,6 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 				break;
 			}
 
-#if WITH_TRACE_BASED_DEBUGGERS
 			if (RelayWriter && !RelayWriter->IsClosed())
 			{
 				UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempting to relay trace, but there is a relay writer still open"), __func__);
@@ -239,7 +240,6 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 			RelayWriter->SetMaxAllowedPendingBytes(FMath::Clamp(CVarMaxPendingBytesInRelayWriter->GetInt(), MinBufferSizeLimit, std::numeric_limits<int32>::max()));
 
 			bIsRecording = FTraceAuxiliary::Relay(reinterpret_cast<UPTRINT>(RelayWriter.Get()), FRelayTraceDataWriter::WriteHelper, FRelayTraceDataWriter::CloseHelper, nullptr, &TracingOptions);
-#endif
 
 			if (bIsRecording)
 			{
@@ -285,9 +285,7 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		FMessageDialog::Open(EAppMsgType::Ok, FText::FormatOrdered(LOCTEXT("StartRecordingFailedMessage", "Failed to start recording. \n\n{0}"), FailureReason));
 #endif
 
-#if WITH_TRACE_BASED_DEBUGGERS
 		RelayWriter = nullptr;
-#endif
 
 		// Allow derived classes to perform additional actions on failure
 		OnRecordingStartFailedInternal(FailureReason);
@@ -324,12 +322,11 @@ void FRuntimeModule::StopRecording()
 
 	ClearRelayDataPumpDelegates();
 
-#if WITH_TRACE_BASED_DEBUGGERS
+
 	if (RelayWriter)
 	{
 		RelayWriter->Close();
 	}
-#endif
 
 	bIsRecording = false;
 	AccumulatedRecordingTime = 0.0f;
@@ -343,12 +340,10 @@ int64 FRuntimeModule::GetBufferedDataBytesSize() const
 {
 	FGuardedInt64 RelaySendBufferSize(0);
 
-#if WITH_TRACE_BASED_DEBUGGERS
 	if (RelayWriter)
 	{
 		RelaySendBufferSize += RelayWriter->GetQueuedBytesNum();
 	}
-#endif
 
 	if (ExternalRelayBufferSizeProviderDelegate.IsBound())
 	{
@@ -467,17 +462,14 @@ void FRuntimeModule::HandleRelayOverflow()
 
 void FRuntimeModule::RelayTraceData() const
 {
-#if WITH_TRACE_BASED_DEBUGGERS
 	if (ensure(ExternalRelayExecutorDelegate.IsBound() && RelayWriter.IsValid()))
 	{
 		ExternalRelayExecutorDelegate.Execute(*RelayWriter);
 	}
-#endif
 }
 
 void FRuntimeModule::SetupRelayDataPumpDelegates()
 {
-#if WITH_TRACE_BASED_DEBUGGERS
 	if (!ensure(RelayWriter))
 	{
 		return;
@@ -485,18 +477,15 @@ void FRuntimeModule::SetupRelayDataPumpDelegates()
 
 	RelayWriter->OnNewDataAvailable().BindRaw(this, &FRuntimeModule::RelayTraceData);
 	RelayWriter->OnDataOverflow().BindRaw(this, &FRuntimeModule::HandleRelayOverflow);
-#endif
 }
 
 void FRuntimeModule::ClearRelayDataPumpDelegates()
 {
-#if WITH_TRACE_BASED_DEBUGGERS
 	if (RelayWriter)
 	{
 		RelayWriter->OnNewDataAvailable().Unbind();
 		RelayWriter->OnDataOverflow().Unbind();
 	}
-#endif
 }
 
 bool FRuntimeModule::RecordingTimerTick(float DeltaTime)
@@ -655,3 +644,4 @@ void FRuntimeModule::OnEnableRequiredTraceChannelsInternal()
 } // UE::TraceBasedDebuggers
 
 #undef LOCTEXT_NAMESPACE
+#endif // WITH_TRACE_BASED_DEBUGGERS

@@ -160,6 +160,7 @@ struct FChaosVDSessionData
 	TMap<FString, FChaosVDDataChannelState> DataChannelsStatesByName;
 };
 
+#if WITH_TRACE_BASED_DEBUGGERS
 /**
  * Remote sessions handler to handle ChaosVD specific message types.
  */
@@ -170,6 +171,7 @@ struct FChaosVDRemoteSessionsHandler : UE::TraceBasedDebuggers::IRemoteSessionsH
 	UE_API virtual void OnBuildingFullSessionInfoResponseMessage(UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage&) override;
 	UE_API virtual void OnHandlingFullSessionInfoResponseMessage(const UE::TraceBasedDebuggers::FFullSessionInfoResponseMessage&, const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>&) override;
 };
+#endif //WITH_TRACE_BASED_DEBUGGERS
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
