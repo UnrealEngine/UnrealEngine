@@ -641,7 +641,7 @@ void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRemoved(const FRigVMClient* 
 		if(!bSuspendPythonMessagesForRigVMClient)
 		{
 			const FString AssetName = RigVMGraph->GetSchema()->GetSanitizedName(GetName(), true, false);
-			RigVMPythonUtils::Print(AssetName, FString::Printf(TEXT("asset.add_graph('%s')"), *RigVMGraph->GetName()));
+			RigVMPythonUtils::Print(AssetName, FString::Printf(TEXT("asset.remove_graph('%s')"), *RigVMGraph->GetName()));
 		}
 #endif
 	}
