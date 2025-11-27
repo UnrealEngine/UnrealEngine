@@ -80,7 +80,7 @@ public:
 	PCG_API void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
 	PCG_API void OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, const TSet<FName>& InRemovedTags, bool bInNoRefreshOwner, TArrayView<const FBox> InBounds);
 
-	PCG_API void NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject = nullptr);
+	PCG_API void NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject = nullptr);
 
 	static void BuildPartitionActorRecords(APCGWorldActor* PCGWorldActor, UWorldPartition* WorldPartition, TMap<FPCGGridCellDescriptor, FGuid>& OutPartitionActorRecords, TSet<FGuid>& OutInvalidPartitionActors);
 
@@ -198,7 +198,7 @@ private:
 	/** Unregister tracking when a execution source is removed or keys are unregistered */
 	void UnregisterTracking(IPCGGraphExecutionSource* InExecutionSource, const TSet<FPCGSelectionKey>* OptionalKeysToUntrack);
 
-	void OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject = nullptr);
+	void OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject = nullptr);
 
 	/** Build initial records for existing partition actors */
 	void BuildPartitionActorRecords();

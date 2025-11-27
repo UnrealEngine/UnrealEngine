@@ -214,7 +214,7 @@ bool FPCGComponentChangeHandler::ShouldDiscardComponent(UPCGComponent* InCompone
 
 	if (!InComponent
 		|| CurrentChange->ChangedObjects.Contains(InComponent)
-		|| (Change->bInNoRefreshOwner && CurrentChange->ChangedObjects.Contains(InComponent->GetOwner()))
+		|| (Change->bNoRefreshOwner && CurrentChange->ChangedObjects.Contains(InComponent->GetOwner()))
 		|| InComponent->IsCleaningUp()
 		|| InComponent->IsAnyObjectManagedByResource(CurrentChange->ChangedObjects)
 		|| (CurrentChange->ChangedObjectDynamicTrackingPriority.IsSet() && InComponent->GetExecutionState().GetDynamicTrackingPriority() < CurrentChange->ChangedObjectDynamicTrackingPriority.GetValue()))
@@ -276,7 +276,7 @@ void FPCGComponentChangeHandler::EndChangeHandling(bool bSkipRefresh)
 
 		const bool bOwnerHasChanged = Component->GetOwner() == Change->ChangedObject;
 
-		if ((!Change->bInNoRefreshOwner || !bOwnerHasChanged) && (!Component->bOnlyTrackItself || bOwnerHasChanged))
+		if ((!Change->bNoRefreshOwner || !bOwnerHasChanged) && (!Component->bOnlyTrackItself || bOwnerHasChanged))
 		{
 			const AActor* Actor = Cast<AActor>(Change->ChangedObject);
 

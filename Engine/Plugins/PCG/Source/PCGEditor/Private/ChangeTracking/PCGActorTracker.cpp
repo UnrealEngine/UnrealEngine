@@ -289,7 +289,7 @@ void FPCGActorTracker::OnActorAdded_Internal(const AActor* InActor, bool bShould
 	DelayedChangedActors.Emplace(InActor, { nullptr, PCGActorTracker::ActorAdded });
 }
 
-void FPCGActorTracker::OnActorChanged_Internal(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType)
+void FPCGActorTracker::OnActorChanged_Internal(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID)
 {
 	// Currently delayed, return
 	if (DelayedChangedActors.Contains(InActor))
@@ -300,26 +300,26 @@ void FPCGActorTracker::OnActorChanged_Internal(const AActor* InActor, const UObj
 	// Should still be delayed, add to delayed actors, return
 	if (ShouldDelayActor(InActor))
 	{
-		DelayedChangedActors.Emplace(InActor, { InOriginatingChangeObject, InChangeType });
+		DelayedChangedActors.Emplace(InActor, { InOriginatingChangeObject, InChangeID });
 		return;
 	}
 
 	// Call Recursive method
-	OnActorChanged_Recursive(InActor, InOriginatingChangeObject, InChangeType);
+	OnActorChanged_Recursive(InActor, InOriginatingChangeObject, InChangeID);
 }
 
-void FPCGActorTracker::OnActorChanged_Recursive(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType)
+void FPCGActorTracker::OnActorChanged_Recursive(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID)
 {
 	check(!DelayedChangedActors.Contains(InActor));
 
 	// Process actors recursively
-	auto OnActorChanged = [this, InOriginatingChangeObject, InChangeType](const AActor* InActor, auto&& OnActorChangedRecursive) -> void
+	auto OnActorChanged = [this, InOriginatingChangeObject, InChangeID](const AActor* InActor, auto&& OnActorChangedRecursive) -> void
 	{
 		if (InActor)
 		{
 			FActorPreviousData* PreviousData = ActorToPreviousDataMap.Find(InActor);
 			
-			OnActorChanged_Impl(InActor, InOriginatingChangeObject, InChangeType, PreviousData);
+			OnActorChanged_Impl(InActor, InOriginatingChangeObject, InChangeID, PreviousData);
 
 			if (PreviousData)
 			{
@@ -337,7 +337,7 @@ void FPCGActorTracker::OnActorChanged_Recursive(const AActor* InActor, const UOb
 	OnActorChanged(InActor, OnActorChanged);
 }
 
-void FPCGActorTracker::OnActorChanged_Impl(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType, FActorPreviousData* InPreviousData)
+void FPCGActorTracker::OnActorChanged_Impl(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID, FActorPreviousData* InPreviousData)
 {
 	check(InActor);
 	
@@ -347,7 +347,7 @@ void FPCGActorTracker::OnActorChanged_Impl(const AActor* InActor, const UObject*
 	}
 
 	// Discard everything related to self for actor added/deleted
-	const bool bNoRefreshOwner = InChangeType == PCGActorTracker::ActorAdded || InChangeType == PCGActorTracker::ActorDeleted;
+	const bool bNoRefreshOwner = InChangeID == PCGActorTracker::ActorAdded || InChangeID == PCGActorTracker::ActorDeleted;
 
 	ensure(InActor->GetWorld() == Owner->GetWorld());
 
@@ -470,9 +470,9 @@ void FPCGActorTracker::OnObjectModified(UObject* InObject)
 	StorePreviousData(Actor, StorePreviousData);
 }
 
-bool FPCGActorTracker::OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject)
+bool FPCGActorTracker::OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject)
 {
-	if (InChangeType != PCGActorTracker::ActorChanged)
+	if (InChangeID != PCGActorTracker::ActorChanged)
 	{
 		return false;
 	}
@@ -483,7 +483,7 @@ bool FPCGActorTracker::OnNotifyObjectChanged(const UObject* InObject, const FPCG
 		return true;
 	}
 
-	OnActorChanged_Internal(Actor, InOriginatingChangeObject, InChangeType);
+	OnActorChanged_Internal(Actor, InOriginatingChangeObject, InChangeID);
 	return true;
 }
 

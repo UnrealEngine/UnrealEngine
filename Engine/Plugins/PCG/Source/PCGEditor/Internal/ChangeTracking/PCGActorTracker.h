@@ -33,7 +33,7 @@ public:
 	virtual void Tick() override;
 
 	virtual bool OnObjectPropertyChanged(const UObject* InObject, FPropertyChangedEvent& InEvent) override;
-	virtual bool OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject) override;
+	virtual bool OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject) override;
 
 private:
 	// Typedef to store the previous position and previous tags of changed actors.
@@ -49,9 +49,9 @@ private:
 	void OnActorLoaded(AActor& InActor);
 	void OnActorAdded(AActor* InActor);
 	void OnActorAdded_Internal(const AActor* InActor, bool bShouldDirty);
-	void OnActorChanged_Internal(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType);
-	void OnActorChanged_Recursive(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType);
-	void OnActorChanged_Impl(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeType, FActorPreviousData* InPreviousData);
+	void OnActorChanged_Internal(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID);
+	void OnActorChanged_Recursive(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID);
+	void OnActorChanged_Impl(const AActor* InActor, const UObject* InOriginatingChangeObject, const FPCGTrackingChangeID& InChangeID, FActorPreviousData* InPreviousData);
 	void OnActorUnloaded(AActor& InActor);
 	void OnActorDeleted(AActor* InActor);
 	void OnActorDeleted_Internal(const AActor* InActor, bool bShouldDirty);

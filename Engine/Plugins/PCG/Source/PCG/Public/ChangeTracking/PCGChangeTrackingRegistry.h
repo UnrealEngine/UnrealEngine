@@ -32,7 +32,7 @@ public:
 	virtual bool OnObjectPropertyChanged(const UObject* InObject, FPropertyChangedEvent& InEvent) { return false; }
 
 	// Can be implemented to react to other tracker events (currently used to send out Landscape tracker event to Actor tracker).
-	virtual bool OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject) { return false; }
+	virtual bool OnNotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject) { return false; }
 
 	// Called from FPCGTrackingManager::OnSelectionKeyChanged to allow skipping the execution source refresh
 	virtual bool ShouldSkipRefresh(const UObject* InChangedObject) { return false; }
@@ -61,7 +61,7 @@ public:
 		// Tracked keys that match the ChangedObject or OriginatingChangedObject
 		TArray<FPCGSelectionKey> MatchedKeys;
 		// Flag passed down to FPCGTrackingManager::OnSelectionKeyChanged
-		bool bInNoRefreshOwner = false;
+		bool bNoRefreshOwner = false;
 	};
 
 	virtual ~IPCGChangeHandler() = default;

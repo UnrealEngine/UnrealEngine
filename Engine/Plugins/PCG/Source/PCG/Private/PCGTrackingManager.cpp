@@ -1411,7 +1411,7 @@ void FPCGTrackingManager::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 	OnObjectChanged(InObject, PCGTrackingManager::ObjectChanged, /*InOriginatingChangeObject=*/ InObject);
 }
 
-void FPCGTrackingManager::OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject)
+void FPCGTrackingManager::OnObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTrackingManager::OnObjectChanged);
 
@@ -1433,23 +1433,23 @@ void FPCGTrackingManager::OnObjectChanged(const UObject* InObject, const FPCGTra
 		return;
 	}
 
-	const bool bNoRefreshOwner = InChangeType == PCGTrackingManager::ExecutionSourceGenerated;
+	const bool bNoRefreshOwner = InChangeID == PCGTrackingManager::ExecutionSourceGenerated;
 
 	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(InObject);
 	OnSelectionKeyChanged(SelectionKey, InOriginatingChangeObject, {}, bNoRefreshOwner, {FBox(EForceInit::ForceInit)});
 }
 
-void FPCGTrackingManager::NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeType, const UObject* InOriginatingChangeObject)
+void FPCGTrackingManager::NotifyObjectChanged(const UObject* InObject, const FPCGTrackingChangeID& InChangeID, const UObject* InOriginatingChangeObject)
 {
 	for (TUniquePtr<IPCGChangeTracker>& ChangeTracker : ChangeTrackers)
 	{
-		if (ChangeTracker->OnNotifyObjectChanged(InObject, InChangeType, InOriginatingChangeObject))
+		if (ChangeTracker->OnNotifyObjectChanged(InObject, InChangeID, InOriginatingChangeObject))
 		{
 			return;
 		}
 	}
 
-	OnObjectChanged(InObject, InChangeType, InOriginatingChangeObject);
+	OnObjectChanged(InObject, InChangeID, InOriginatingChangeObject);
 }
 
 void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelectionKey)
@@ -1481,7 +1481,7 @@ void FPCGTrackingManager::OnSelectionKeyChanged(const FPCGSelectionKey& InSelect
 	TSharedRef<IPCGChangeHandler::FPCGChangeHandlerChange> Change = MakeShared<IPCGChangeHandler::FPCGChangeHandlerChange>();
 	Change->ChangedObject = InSelectionKey.GetObjectFromPath();
 	Change->OriginatingChangeObject = InOriginatingChangeObject;
-	Change->bInNoRefreshOwner = bInNoRefreshOwner;
+	Change->bNoRefreshOwner = bInNoRefreshOwner;
 	
 	auto Gather = [InSelectionKey, InOriginatingSelectionKey, &InRemovedTags, &Change](const TMap<FPCGSelectionKey, TSet<IPCGGraphExecutionSource*>>& InMap, TSet<IPCGGraphExecutionSource*>& OutSet)
 	{
