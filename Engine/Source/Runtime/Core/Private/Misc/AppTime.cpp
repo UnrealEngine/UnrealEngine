@@ -3,7 +3,7 @@
 #include "Misc/AppTime.h"
 #include "CoreGlobals.h"
 
-FAppTime FAppTime::GameThreadInstance;
+CORE_API FAppTime FAppTime::GameThreadInstance;
 thread_local TSharedPtr<const FAppTime> FAppTime::TLSInstance;
 
 [[nodiscard]] CORE_API TSharedPtr<const FAppTime> FAppTime::Fork()

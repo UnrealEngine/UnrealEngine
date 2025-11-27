@@ -267,7 +267,7 @@ public:
 	}
 
 private:
-	static FAppTime GameThreadInstance;
+	static CORE_API FAppTime GameThreadInstance;
 	static thread_local TSharedPtr<const FAppTime> TLSInstance;
 
 	[[nodiscard]] static CORE_API TSharedPtr<const FAppTime> Fork();
