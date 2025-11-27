@@ -40,6 +40,7 @@ struct FFabDownloadStats
 	float DownloadSpeed = 0.0f;
 
 	bool bIsSuccess = false;
+	bool bIsCached = false;
 
 	TArray<FString> DownloadedFiles;
 };
