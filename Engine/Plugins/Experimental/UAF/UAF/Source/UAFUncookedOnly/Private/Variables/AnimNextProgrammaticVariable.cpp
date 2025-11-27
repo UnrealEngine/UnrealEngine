@@ -63,7 +63,7 @@ bool FAnimNextProgrammaticVariable::SetDefaultValueFromString(const FString& InD
 		return false;
 	}
 
-	return false;
+	return true;
 }
 
 const FInstancedPropertyBag& FAnimNextProgrammaticVariable::GetPropertyBag() const
