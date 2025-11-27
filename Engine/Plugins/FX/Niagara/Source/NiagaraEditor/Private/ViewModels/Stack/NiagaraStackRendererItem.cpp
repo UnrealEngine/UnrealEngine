@@ -237,6 +237,8 @@ bool UNiagaraStackRendererItem::AddMissingVariable(const FVersionedNiagaraEmitte
 	AssignmentGroup.StartNodes.Add(NewAssignmentNode);
 	AssignmentGroup.EndNode = NewAssignmentNode;
 
+	check(StackNodeGroups.Num() >= 2);
+
 	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroup = StackNodeGroups[StackNodeGroups.Num() - 1];
 	FNiagaraStackGraphUtilities::FStackNodeGroup& OutputGroupPrevious = StackNodeGroups[StackNodeGroups.Num() - 2];
 	FNiagaraStackGraphUtilities::ConnectStackNodeGroup(AssignmentGroup, OutputGroupPrevious, OutputGroup);
