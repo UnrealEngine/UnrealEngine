@@ -244,6 +244,21 @@ void CopyCubemapToIlluminanceMeterCubemapPS(
 
 uint MipIndex;
 uint NumMips;
+uint SourceMipIndex;
+
+float4 SampleCubemap(float3 Coordinates, uint InMipIndex)
+{
+	return TextureCubeSampleLevel(SourceCubemapTexture, SourceCubemapSampler, Coordinates, InMipIndex);
+}
+
+float4 SampleCubemap(float3 Coordinates)
+{
+#ifdef USE_COMPUTE
+	return SampleCubemap(Coordinates, 0);
+#else
+	return SampleCubemap(Coordinates, SourceMipIndex);
+#endif
+}
 
 #ifdef USE_COMPUTE
 int FaceThreadGroupSize;
@@ -296,7 +311,7 @@ void DownsamplePS(
 		float2( 0,  1),
 	};
 
-	OutColor = SourceCubemapTexture.SampleLevel(SourceCubemapSampler, CubeCoordinates, 0 );
+	OutColor = SampleCubemap(CubeCoordinates);
 
 	UNROLL
 	for( uint i = 0; i < 8; i++ )
@@ -306,7 +321,7 @@ void DownsamplePS(
 		float3 SampleDir = CubeCoordinates;
 		SampleDir += TangentX * ( Offsets[i].x * SampleOffset );
 		SampleDir += TangentY * ( Offsets[i].y * SampleOffset );
-		OutColor += SourceCubemapTexture.SampleLevel(SourceCubemapSampler, SampleDir, 0 ) * Weight;
+		OutColor += SampleCubemap(SampleDir) * Weight;
 	}
 
 	OutColor *= rcp( 1.0 + 1.0 + 2.0 );
@@ -482,29 +497,6 @@ void ComputeCubeMaxLuminancePS(out float4 OutColor : SV_Target0)
 }
 
 #endif
-
-float4 SampleCubemap(float3 Coordinates, uint InMipIndex)
-{
-	return TextureCubeSampleLevel(SourceCubemapTexture, SourceCubemapSampler, Coordinates, InMipIndex);
-}
-
-uint SourceMipIndex;
-float4 SampleCubemap(float3 Coordinates)
-{
-	return SampleCubemap(Coordinates, SourceMipIndex);
-}
-
-void DownsamplePS_Mobile(
-	float4 SvPosition : SV_POSITION,
-	out float4 OutColor : SV_Target0
-)
-{
-	float2 UV = SvPosition.xy * SvPositionToUVScale;
-	float2 ScaledUVs = UV * 2 - 1;
-	float3 CubeCoordinates = GetCubemapVector(ScaledUVs, CubeFace);
-
-	OutColor = SampleCubemap(CubeCoordinates);
-}
 
 #if SHADING_PATH_MOBILE
 // There's a precision problem in OpenGL because the default precision in the Pixel Shader is set to half, even for constant values, use Hammersley16 instead.

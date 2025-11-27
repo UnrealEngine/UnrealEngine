@@ -120,6 +120,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCubeShaderParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, SourceCubemapSampler)
 	SHADER_PARAMETER(FVector2f, SvPositionToUVScale)
 	SHADER_PARAMETER(int32, CubeFace)
+	SHADER_PARAMETER(int32, SourceMipIndex)
 	SHADER_PARAMETER(int32, MipIndex)
 	SHADER_PARAMETER(int32, NumMips)
 	RENDER_TARGET_BINDING_SLOTS()
@@ -323,15 +324,23 @@ void CreateCubeMips(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDG
 	// Downsample all the mips, each one reads from the mip above it
 	for (int32 MipIndex = 1; MipIndex < NumMips; MipIndex++)
 	{
+		const int32 SourceMipIndex = (MipIndex - 1);
 		const int32 MipSize = 1 << (NumMips - MipIndex - 1);
 		const FIntRect ViewRect(0, 0, MipSize, MipSize);
+
+		FRDGTextureSRVDesc SourceSRVDesc = FRDGTextureSRVDesc::CreateForMipLevel(CubemapTexture, SourceMipIndex);
+		if (GRHISupportsTextureViews == false)
+		{
+			SourceSRVDesc = FRDGTextureSRVDesc::Create(CubemapTexture);
+		}
 
 		for (int32 CubeFace = 0; CubeFace < CubeFace_MAX; CubeFace++)
 		{
 			auto* PassParameters = GraphBuilder.AllocParameters<FCubeDownsamplePS::FParameters>();
-			PassParameters->SourceCubemapTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(CubemapTexture, MipIndex - 1));
+			PassParameters->SourceCubemapTexture = GraphBuilder.CreateSRV(SourceSRVDesc);
 			PassParameters->SourceCubemapSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->CubeFace = CubeFace;
+			PassParameters->SourceMipIndex = (GRHISupportsTextureViews ? 0 : SourceMipIndex);
 			PassParameters->MipIndex = MipIndex;
 			PassParameters->NumMips = NumMips;
 			PassParameters->SvPositionToUVScale = FVector2f(1.0f / MipSize, 1.0f / MipSize);
