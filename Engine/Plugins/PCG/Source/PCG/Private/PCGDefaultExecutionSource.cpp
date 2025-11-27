@@ -188,7 +188,7 @@ void UPCGDefaultExecutionSource::Generate()
 		FPCGScheduleGraphParams GraphParams{
 			/*InGraph=*/ GetGraph(),
 			/*InExecutionSource=*/ this,
-			/*InPreGraphElement=*/ MakeShared<FPCGInputForwardingElement>(FPCGDataCollection{}),
+			/*InPreGraphElement=*/ nullptr,
 			/*InInputElement=*/ MakeShared<FPCGInputForwardingElement>(FPCGDataCollection{}),
 			/*InExternalDependencies*/ {},
 			/*InFromStack*/ nullptr,

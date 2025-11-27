@@ -26,6 +26,7 @@ struct FAssetData;
 struct FPCGCompilerDiagnostics;
 class UPCGGraphInterface;
 class UPCGGraphCompilationData;
+class UPCGUserParametersData;
 #if WITH_EDITOR
 class UPCGEditorGraph;
 struct FEdGraphPinType;
@@ -130,6 +131,9 @@ public:
 
 	/** A graph interface is equivalent to another graph interface if they are the same (same ptr), or if they have the same graph. Will be overridden when graph instance supports overrides. */
 	UE_API virtual bool IsEquivalent(const UPCGGraphInterface* Other) const;
+
+	/** Construct a data that will contain a copy of the UserParameters, in order to freeze them while executing a graph. */
+	UE_API UPCGUserParametersData* ConstructUserParametersData(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	FOnPCGGraphChanged OnGraphChangedDelegate;

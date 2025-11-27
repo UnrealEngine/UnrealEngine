@@ -13,6 +13,7 @@
 #include "PCGSubsystem.h"
 #include "PCGWorldActor.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Data/PCGUserParametersData.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGAsync.h"
@@ -305,9 +306,27 @@ FPCGTaskId FPCGGraphExecutor::ScheduleGraph(const FPCGScheduleGraphParams& InPar
 		check(ScheduledTask.Tasks.Num() >= 2 && ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2].Node == nullptr);
 		FPCGGraphTask& PreGraphTask = ScheduledTask.Tasks[ScheduledTask.Tasks.Num() - 2];
 
-		if(InParams.PreGraphElement.IsValid())
+		if (InParams.PreGraphElement.IsValid())
 		{
 			PreGraphTask.Element = InParams.PreGraphElement;
+		}
+		else if (InParams.ExecutionSource->GetExecutionState().GetGraph() != InParams.Graph)
+		{
+			const UPCGGraphInterface* OverrideGraph = InParams.ExecutionSource->GetExecutionState().GetGraphInstance();
+			if (!OverrideGraph)
+			{
+				OverrideGraph = InParams.ExecutionSource->GetExecutionState().GetGraph();
+			}
+
+			if (OverrideGraph)
+			{
+				PreGraphTask.Element = MakeShared<FPCGPreGraphElement>(OverrideGraph);
+			}
+		}
+
+		if (!PreGraphTask.Element)
+		{
+			PreGraphTask.Element = GetPreGraphElement();
 		}
 
 		for (FPCGTaskId ExternalDependency : InParams.ExternalDependencies)
@@ -2708,6 +2727,8 @@ void FPCGGraphExecutor::AddReferencedObjects(FReferenceCollector& Collector)
 
 FPCGElementPtr FPCGGraphExecutor::GetFetchInputElement()
 {
+	PCG::TScopeLock Lock(DefaultElementsLock);
+	
 	if (!FetchInputElementPtr)
 	{
 		FetchInputElementPtr = MakeShared<FPCGFetchInputElement>();
@@ -2718,6 +2739,8 @@ FPCGElementPtr FPCGGraphExecutor::GetFetchInputElement()
 
 FPCGElementPtr FPCGGraphExecutor::GetPreGraphElement()
 {
+	PCG::TScopeLock Lock(DefaultElementsLock);
+	
 	if (!PreGraphElementPtr)
 	{
 		PreGraphElementPtr = MakeShared<FPCGPreGraphElement>();
@@ -2909,6 +2932,28 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 
 	ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
 
+	// Also emplace in the output a copy of the user parameters. Check in priority: Graph override, graph instance on the execution source and graph on the execution source.
+	const UPCGGraphInterface* Graph = GraphOverride.Get();
+
+	if (!Graph)
+	{
+		Graph = ExecutionSource->GetExecutionState().GetGraphInstance();
+	}
+	
+	if (!Graph)
+	{
+		Graph = ExecutionSource->GetExecutionState().GetGraph();
+	}
+	
+	if (const UPCGUserParametersData* UserParametersData = Graph ? Graph->ConstructUserParametersData(Context) : nullptr)
+	{
+		FPCGTaggedData& TaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
+		TaggedData.Data = UserParametersData;
+		TaggedData.Tags.Add(PCG::Private::UserParameterTagData);
+		// Mark this data pinless, since it is internal data, not meant to be shown in the graph editor.
+		TaggedData.bPinlessData = true;
+	}
+
 	return true;
 }
 
@@ -3006,6 +3051,11 @@ bool FPCGFetchInputElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	return true;
+}
+
+FPCGPreGraphElement::FPCGPreGraphElement(const UPCGGraphInterface* InGraphOverride)
+	: GraphOverride(InGraphOverride)
+{
 }
 
 FPCGGenericElement::FPCGGenericElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator)

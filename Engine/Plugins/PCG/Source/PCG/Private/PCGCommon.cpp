@@ -324,6 +324,17 @@ namespace PCGPointCustomPropertyNames
 	const FName ScaledLocalSizeName = TEXT("ScaledLocalSize");
 }
 
+namespace PCGAttributeNameConstants
+{
+	const FLazyName ActorReferenceAttribute = "ActorReference";
+	const FLazyName ComponentReferenceAttribute = "ComponentReference";
+}
+
+namespace PCG::Private
+{
+	const FString UserParameterTagData = TEXT("PCGUserParametersTagData");
+}
+
 namespace PCGPinConstants
 {
 	const FName DefaultInputLabel = TEXT("In");

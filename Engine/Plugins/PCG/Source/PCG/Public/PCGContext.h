@@ -142,7 +142,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Access the stack via GetStack()")
 	const FPCGStack* Stack = nullptr;
 
-	bool CanExecuteOnlyOnMainThread() const { return bOverrideSettingsOnMainThread; } 
+	bool CanExecuteOnlyOnMainThread() const { return bMustRunOnMainThread; }
+	void RequestToRunOnMainThread() { bMustRunOnMainThread = true; }
 
 	UE_API const UPCGSettingsInterface* GetInputSettingsInterface() const;
 	
@@ -295,7 +296,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API bool IsCacheEnabled();
 	UE_API void StoreInCache(const FPCGStoreInCacheParams& Params, const FPCGDataCollection& InOutput);
 	UE_API bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutOutput) const;
-	
+
+	/**
+	 * Get the context setup for this thread, can be null. It is set within an element execution, but it is the responsibility of the
+	 * implementer to set this context (with FPCGContextScope) when starting new async tasks.
+	 */
 	UE_API static FPCGContext* GetContextForThread();
 
 protected:
@@ -333,8 +338,8 @@ private:
 	// List of params that were in effect overriden
 	TArray<const FPCGSettingsOverridableParam*> OverriddenParams;
 
-	// If the settings need to be overridden on the main thread (because we have to load objects)
-	bool bOverrideSettingsOnMainThread = false;
+	// If the element must run on the main thread (like if the settings need to be overridden on the main thread, because we have to load objects))
+	bool bMustRunOnMainThread = false;
 
 	// List of objects created by the PCG Elements, we need to track them so we can remove their Async flags when storing results on main thread
 	// so that they can be considered as existing on the main thread (and get properly GCed)

@@ -8,6 +8,7 @@
 #include "PCGSubsystem.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGSpatialData.h"
+#include "Graph/PCGGraphExecutor.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
@@ -642,7 +643,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 							FPCGTaskId SubgraphTaskId = Context->ScheduleGraph(FPCGScheduleGraphParams(
 								Graph,
 								Context->ExecutionSource.Get(),
-								MakeShared<FPCGTrivialElement>(),// TODO: prepare user parameters like in subgraph/loop
+								MakeShared<FPCGPreGraphElement>(GraphInterface),
 								MakeShared<FPCGInputForwardingElement>(SubgraphInputData),
 								/*Dependencies=*/{},
 								&InvocationStack,
@@ -1083,8 +1084,7 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 						Subsystem->RegisterOrUpdateExecutionSource(PCGComponent);
 					}
 
-					// TODO: use ScheduleGraph if we want to pass user parameters
-					FPCGTaskId SubgraphTaskId = PCGComponent->GenerateLocalGetTaskId(/*bForce=*/true);
+					FPCGTaskId SubgraphTaskId = Subsystem ? Subsystem->ScheduleGraph(PCGComponent, {}) : PCGComponent->GenerateLocalGetTaskId(/*bForce=*/true);
 					if (SubgraphTaskId != InvalidPCGTaskId)
 					{
 						Context->SubgraphTaskIds.Add(SubgraphTaskId);

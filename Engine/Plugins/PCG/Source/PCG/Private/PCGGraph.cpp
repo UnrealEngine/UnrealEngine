@@ -11,6 +11,7 @@
 #include "PCGPin.h"
 #include "PCGSubgraph.h"
 #include "PCGSubsystem.h"
+#include "Data/PCGUserParametersData.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Elements/PCGHiGenGridSize.h"
 #include "Elements/PCGUserParameterGet.h"
@@ -321,6 +322,19 @@ bool UPCGGraphInterface::IsEquivalent(const UPCGGraphInterface* Other) const
 	}
 
 	return true;
+}
+
+UPCGUserParametersData* UPCGGraphInterface::ConstructUserParametersData(FPCGContext* InContext) const
+{
+	const FInstancedPropertyBag* UserParameters = GetUserParametersStruct();
+	if (!UserParameters)
+	{
+		return nullptr;
+	}
+
+	UPCGUserParametersData* UserParamData = FPCGContext::NewObject_AnyThread<UPCGUserParametersData>(InContext);
+	UserParamData->UserParameters = UserParameters->GetValue();
+	return UserParamData;
 }
 
 #if WITH_EDITOR

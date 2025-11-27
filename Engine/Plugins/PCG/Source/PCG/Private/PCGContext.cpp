@@ -278,13 +278,13 @@ void FPCGContext::InitializeSettings(bool bSkipPostLoad)
 								if (!ObjectPath.ResolveObject())
 								{
 									// We have an override value that is not loaded. We need to schedule the task on the main thread.
-									bOverrideSettingsOnMainThread = true;
+									RequestToRunOnMainThread();
 									break;
 								}
 							}
 						}
 
-						if (bOverrideSettingsOnMainThread)
+						if (CanExecuteOnlyOnMainThread())
 						{
 							break;
 						}
@@ -343,8 +343,8 @@ void FPCGContext::OverrideSettings()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGContext::OverrideSettings);
 
 	// If we have to be on the main thread check it there. It is necessary for overrides of hard references that are not yet loaded. We can reset the flag afterwards.
-	check(!bOverrideSettingsOnMainThread || IsInGameThread());
-	bOverrideSettingsOnMainThread = false;
+	check(!bMustRunOnMainThread || IsInGameThread());
+	bMustRunOnMainThread = false;
 
 	// Use original settings to avoid recomputing OverridableParams() everytime
 	const UPCGSettings* OriginalSettings = GetOriginalSettings<UPCGSettings>();

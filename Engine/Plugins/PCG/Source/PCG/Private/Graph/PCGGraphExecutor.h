@@ -361,6 +361,9 @@ private:
 	/** Monotonically increasing id. Should be reset once all tasks are executed, should be protected by the ScheduleLock */
 	FPCGTaskId NextTaskId = 0;
 
+	/** To protect element creation. */
+	PCG::FLock DefaultElementsLock;
+
 	std::atomic<bool> bNeedToExecuteTasksEnded = false;
 	std::atomic<int32> NewReadyTaskCount = 0;
 
@@ -396,15 +399,27 @@ protected:
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
+/**
+ * Potential first task executed in a graph that will do some verifications to make sure the graph can be executed.
+ * Will also execute some pre task logic provided by the ExecutionSource (ExecutePreGraph) and will freeze the user parameters
+ * of the graph for them to be accessed in multi-thread through the graph execution.
+ * Note that by default, the user parameters are pulled from the ExecutionSource graph, but in a case where we schedule a different graph
+ * than the one on the ExecutionSource, the PreGraph element can be setup with a graph override.
+ */
 class FPCGPreGraphElement : public IPCGElement
 {
 public:
+	FPCGPreGraphElement(const UPCGGraphInterface* InGraphOverride = nullptr);
+	
 	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+
+private:
+	TWeakObjectPtr<const UPCGGraphInterface> GraphOverride;
 };
 
 class FPCGGenericElement : public IPCGElement

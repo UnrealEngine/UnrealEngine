@@ -690,16 +690,11 @@ void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettin
 		}
 		else if (const FInstancedPropertyBag* InstancedPropertyBag = SubgraphInterface->GetUserParametersStruct())
 		{
-			// FIXME: Copy is done there.
 			UserParamData->UserParameters = InstancedPropertyBag->GetValue();
-		}
-		else
-		{
-			// Do nothing, we still want to have a User Parameter Data to indicate we are in a subgraph context.
 		}
 
 		// Hook up user parameter data from upstream
-		TArray<FPCGTaggedData> UpstreamUserParameterData = Context->InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCGBaseSubgraphConstants::UserParameterTagData);
+		TArray<FPCGTaggedData> UpstreamUserParameterData = Context->InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCG::Private::UserParameterTagData);
 		if (!UpstreamUserParameterData.IsEmpty())
 		{
 #if WITH_EDITOR
@@ -715,7 +710,7 @@ void FPCGSubgraphElement::PrepareSubgraphUserParameters(const UPCGSubgraphSettin
 
 		FPCGTaggedData& TaggedData = OutputData.TaggedData.Emplace_GetRef();
 		TaggedData.Data = UserParamData;
-		TaggedData.Tags.Add(PCGBaseSubgraphConstants::UserParameterTagData);
+		TaggedData.Tags.Add(PCG::Private::UserParameterTagData);
 		// Mark this data pinless, since it is internal data, not meant to be shown in the graph editor.
 		TaggedData.bPinlessData = true;
 	}

@@ -307,6 +307,17 @@ namespace PCGValueConstants
 	constexpr int32 DefaultSeed = 42;
 }
 
+namespace PCGAttributeNameConstants
+{
+	extern PCG_API const FLazyName ActorReferenceAttribute;
+	extern PCG_API const FLazyName ComponentReferenceAttribute;
+}
+
+namespace PCG::Private
+{
+	extern PCG_API const FString UserParameterTagData;
+}
+
 namespace PCGPinConstants
 {
 	extern PCG_API const FName DefaultInputLabel;
@@ -715,7 +726,7 @@ struct FPCGScheduleGraphParams
 	// PCG execution source associated with this task. Can be null.
 	IPCGGraphExecutionSource* ExecutionSource = nullptr;
 
-	// First task to run.
+	// First task to run. If null, will fallback on the default FPCGPreGraphElement.
 	FPCGElementPtr PreGraphElement;
 
 	// Task to run as an input to the provided graph.

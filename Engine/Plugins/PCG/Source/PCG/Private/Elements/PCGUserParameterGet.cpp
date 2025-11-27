@@ -16,6 +16,7 @@
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 
+#include "Algo/NoneOf.h"
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
@@ -41,7 +42,7 @@ namespace PCGUserParameterGet
 			const UPCGGraphInterface* GraphInterface = nullptr;
 
 			// First we will read from the input if we find an input for this graph, set by the subgraph element, then use it.
-			TArray<FPCGTaggedData> UserParameterData = InContext.InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCGBaseSubgraphConstants::UserParameterTagData);
+			TArray<FPCGTaggedData> UserParameterData = InContext.InputData.GetTaggedTypedInputs<UPCGUserParametersData>(PCG::Private::UserParameterTagData);
 			if (!UserParameterData.IsEmpty())
 			{
 	#if WITH_EDITOR
@@ -62,6 +63,8 @@ namespace PCGUserParameterGet
 
 						UpstreamData = UpstreamData->UpstreamData.Get();
 					}
+
+					return Layouts;
 				}
 				else
 				{
@@ -70,7 +73,13 @@ namespace PCGUserParameterGet
 				}
 			}
 
-			// We gather the outer graph of this node, to make sure it matches our interface.
+			// We gather the outer graph of this node, to make sure it matches our interface. It must happen on the game thread
+			if (!ensure(IsInGameThread()))
+			{
+				PCGE_LOG_C(Error, LogOnly, &InContext, LOCTEXT("NoUserParameterData", "Internal error, PCG User Parameters Data is absent and we are not executing on the game thread"));
+				return {};
+			}
+
 			const UPCGGraph* GraphFromNode = Cast<UPCGGraph>(InContext.Node->GetOuter());
 			check(GraphFromNode);
 			FConstStructView GraphFromNodeParameters = GraphFromNode->GetUserParametersStruct() ? GraphFromNode->GetUserParametersStruct()->GetValue() : FConstStructView{};
@@ -534,6 +543,14 @@ bool UPCGGenericUserParameterGetSettings::ConvertNode(const FPCGPreconfiguredInf
 	return false;
 }
 
+bool FPCGUserParameterGetElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
+{
+	// If we have no user parameter data as input, we'll have to access the parameters on the component/graph directly, which is not thread safe
+	// If there is no context, we can't check the inputs, so do the assumption it is possible to run on another thread, and we'll ask to come back to
+	// the main thread on execute in the unlikely possibility that the parameters are not there. 
+	return Context ? Algo::NoneOf(Context->InputData.TaggedData, [](const FPCGTaggedData& InData) { return InData.Data.IsA<UPCGUserParametersData>(); }) : false;
+}
+
 //////////////////////////////////////////////
 
 bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
@@ -541,6 +558,15 @@ bool FPCGUserParameterGetElement::ExecuteInternal(FPCGContext* Context) const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGUserParameterGetElement::Execute);
 
 	check(Context);
+	// If we have no user parameter data as input, we'll have to access the parameters on the component/graph directly, which is not thread safe
+	if (CanExecuteOnlyOnMainThread(Context) && !IsInGameThread())
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("ForcedBackOnMainThread", "Get Graph Parameter node is forced back on the main thread because it doesn't have UPCGUserParametersData as (implicit) input.\n"
+			"If the graph was scheduled manually through the Subsystem, make sure that you provide no PreTask element, or compute the UserParameterData in it."), Context);
+		Context->RequestToRunOnMainThread();
+		return false;
+	}
+	
 	const UPCGUserParameterGetSettings* Settings = Context->GetInputSettings<UPCGUserParameterGetSettings>();
 	const UPCGGenericUserParameterGetSettings* GenericSettings = Context->GetInputSettings<UPCGGenericUserParameterGetSettings>();
 	check(Settings || GenericSettings);

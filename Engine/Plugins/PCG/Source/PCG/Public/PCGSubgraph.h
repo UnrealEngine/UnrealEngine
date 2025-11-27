@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCommon.h"
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGSettings.h"
@@ -14,7 +15,8 @@
 
 namespace PCGBaseSubgraphConstants
 {
-	static const FString UserParameterTagData = TEXT("PCGUserParametersTagData");
+	UE_DEPRECATED(5.8, "Use PCG::Private::UserParameterTagData")
+	inline const FString& UserParameterTagData = PCG::Private::UserParameterTagData;
 }
 
 UCLASS(MinimalAPI, Abstract)
