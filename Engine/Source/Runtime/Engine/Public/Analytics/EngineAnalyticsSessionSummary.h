@@ -59,6 +59,9 @@ private:
 	/** Invoked when the engine is crashing.. */
 	ENGINE_API void OnCrashing();
 
+	/** Invoked when the engine fatally hung */
+	ENGINE_API void OnHung();
+
 	/** Invoked when the engine is requested to terminate. */
 	ENGINE_API void OnTerminate();
 

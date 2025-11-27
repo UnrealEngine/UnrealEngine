@@ -166,6 +166,10 @@ public:
 	// Callback when an error (crash) has occurred
 	static CORE_API TMulticastDelegate<void()> OnHandleSystemError;
 
+	// Callback when a fatal hang has occurred.
+	// WARNING: Use AddRaw/AddStatic for this delegate. Other bindings could be unsafe and cause deadlocks, e.g. AddUObject invoked during GC.
+	static CORE_API TMulticastDelegate<void()> OnHandleSystemHang;
+
 	// Called when an actor label is changed
 	static CORE_API TMulticastDelegate<void(AActor*)> OnActorLabelChanged;
 

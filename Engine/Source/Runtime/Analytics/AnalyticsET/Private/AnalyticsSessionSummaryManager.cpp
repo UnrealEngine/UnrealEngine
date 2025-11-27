@@ -148,17 +148,20 @@ const TCHAR* LexToString(EAnalyticsSessionShutdownType ShutdownTypeCode)
 	case EAnalyticsSessionShutdownType::Shutdown:
 		return TEXT("Shutdown");
 
-	case EAnalyticsSessionShutdownType::Crashed:
-		return TEXT("Crashed");
-
 	case EAnalyticsSessionShutdownType::Terminated:
 		return TEXT("Terminated");
 
 	case EAnalyticsSessionShutdownType::Debugged:
 		return TEXT("Debugger");
 
+	case EAnalyticsSessionShutdownType::Crashed:
+		return TEXT("Crashed");
+
 	case EAnalyticsSessionShutdownType::Abnormal:
 		return TEXT("AbnormalShutdown");
+
+	case EAnalyticsSessionShutdownType::Hang:
+		return TEXT("Hang");
 
 	case EAnalyticsSessionShutdownType::Unknown:
 	default:

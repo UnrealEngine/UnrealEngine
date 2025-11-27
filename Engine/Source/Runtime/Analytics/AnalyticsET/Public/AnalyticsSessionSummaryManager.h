@@ -28,6 +28,7 @@ enum class EAnalyticsSessionShutdownType : int32
 	Crashed,
 	Abnormal,
 	Unknown,
+	Hang,
 };
 
 /**

@@ -253,6 +253,7 @@ void FORCENOINLINE FThreadHeartBeat::OnHang(double HangDuration, uint32 ThreadTh
 		if (bHangsAreFatal)
 		{
 			GLog->Panic();
+			FCoreDelegates::OnHandleSystemHang.Broadcast();
 		}
 		else
 		{

@@ -1137,6 +1137,7 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 		*ThreadName, HangDuration, LINE_TERMINATOR, *StackTrimmed, LINE_TERMINATOR);
 	
 	GLog->Panic();
+	FCoreDelegates::OnHandleSystemHang.Broadcast();
 	ReportHang(*ErrorMessage, StackFrames, NumStackFrames, ThreadThatHung);
 	if (FApp::CanEverRender())
 	{

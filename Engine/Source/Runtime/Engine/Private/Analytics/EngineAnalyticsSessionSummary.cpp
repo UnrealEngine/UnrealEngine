@@ -34,7 +34,8 @@ namespace EngineAnalyticsProperties
 	static const TAnalyticsProperty<FString> UserActivity        = TEXT("CurrentUserActivity");
 	static const TAnalyticsProperty<int32>  MonitorExitCode      = TEXT("MonitorExitCode");
 	static const TAnalyticsProperty<float> AverageFPS            = TEXT("AverageFPS");
-	static const TAnalyticsProperty<bool> IsTerminating          = TEXT("IsTerminating");
+	static const TAnalyticsProperty<bool> IsTerminating			 = TEXT("IsTerminating");
+	static const TAnalyticsProperty<bool> IsHang				 = TEXT("IsHang");
 	static const TAnalyticsProperty<bool> WasShutdown            = TEXT("WasShutdown");
 	static const TAnalyticsProperty<bool> IsCrashing             = TEXT("IsCrash");
 	static const TAnalyticsProperty<bool> IsGpuCrash             = TEXT("GPUCrash");
@@ -109,15 +110,15 @@ namespace EngineAnalyticsProperties
 		{
 			return false;
 		}
-		else if (static_cast<EAnalyticsSessionShutdownType>(ProposedShutdownType) == EAnalyticsSessionShutdownType::Debugged) // Debugger can overwrite Shutdown|Terminated|Abnormal
+		else if (static_cast<EAnalyticsSessionShutdownType>(ProposedShutdownType) == EAnalyticsSessionShutdownType::Debugged) // Debugger can overwrite Shutdown|Terminated|Abnormal|Hang
 		{
 			return true;
 		}
-		else if (static_cast<EAnalyticsSessionShutdownType>(*ActualShutdownType) == EAnalyticsSessionShutdownType::Debugged) // Shutdown|Terminated|Abnormal cannot overwrite the debugger.
+		else if (static_cast<EAnalyticsSessionShutdownType>(*ActualShutdownType) == EAnalyticsSessionShutdownType::Debugged) // Shutdown|Terminated|Abnormal|Hang cannot overwrite the debugger.
 		{
 			return false;
 		}
-		return true; // Shutdown|Terminate|Abnormal can overwrite each other.
+		return true; // Shutdown|Terminate|Abnormal|Hang can overwrite each other.
 	}
 } // namespace EngineAnalyticsProperties
 
@@ -202,6 +203,7 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 	EngineAnalyticsProperties::UserActivity.Set(GetStore(), EngineAnalyticsProperties::GetUserActivityString(FUserActivityTracking::GetUserActivity()));
 	EngineAnalyticsProperties::AverageFPS.Set(GetStore(), EngineAnalyticsProperties::GetAverageFPS());
 	EngineAnalyticsProperties::IsTerminating.Set(GetStore(),  false);
+	EngineAnalyticsProperties::IsHang.Set(GetStore(), false);
 	EngineAnalyticsProperties::WasShutdown.Set(GetStore(), false);
 	EngineAnalyticsProperties::IsCrashing.Set(GetStore(), false);
 	EngineAnalyticsProperties::IsGpuCrash.Set(GetStore(), false);
@@ -217,6 +219,7 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 
 	// Listen to interesting events.
 	FCoreDelegates::OnHandleSystemError.AddRaw(this, &FEngineAnalyticsSessionSummary::OnCrashing); // WARNING: Don't assume this function is only called from game thread.
+	FCoreDelegates::OnHandleSystemHang.AddRaw(this, &FEngineAnalyticsSessionSummary::OnHung); // WARNING: Don't assume this function is only called from game thread.
 	FCoreDelegates::GetApplicationWillTerminateDelegate().AddRaw(this, &FEngineAnalyticsSessionSummary::OnTerminate); // WARNING: Don't assume this function is only called from game thread.
 	FCoreDelegates::IsVanillaProductChanged.AddRaw(this, &FEngineAnalyticsSessionSummary::OnVanillaStateChanged);
 	FCoreDelegates::OnUserLoginChangedEvent.AddRaw(this, &FEngineAnalyticsSessionSummary::OnUserLoginChanged);
@@ -231,6 +234,7 @@ void FEngineAnalyticsSessionSummary::Shutdown()
 		ShutdownInternal();
 
 		FCoreDelegates::OnHandleSystemError.RemoveAll(this);
+		FCoreDelegates::OnHandleSystemHang.RemoveAll(this);
 		FCoreDelegates::GetApplicationWillTerminateDelegate().RemoveAll(this);
 		FCoreDelegates::IsVanillaProductChanged.RemoveAll(this);
 		FCoreDelegates::OnUserLoginChangedEvent.RemoveAll(this);
@@ -281,6 +285,13 @@ void FEngineAnalyticsSessionSummary::OnCrashing()
 
 	// Flush the store if possible but don't wait forever to avoid deadlocking if the crash affects the store ability to complete its background task.
 	UpdateSessionProgress(/*bFlushAsync*/false, /*FlushTimeout*/FTimespan::FromMilliseconds(100), /*bCrashing*/true);
+}
+
+void FEngineAnalyticsSessionSummary::OnHung()
+{
+	EngineAnalyticsProperties::IsHang.Set(GetStore(), true);
+	EngineAnalyticsProperties::ShutdownType.Set(GetStore(), (int32)EAnalyticsSessionShutdownType::Hang, EngineAnalyticsProperties::ShouldOverwriteShutdownType);
+	UpdateSessionProgress(/*bFlushAsync*/false, /*FlushTimeout*/FTimespan::FromMilliseconds(100));
 }
 
 void FEngineAnalyticsSessionSummary::OnTerminate()
