@@ -116,12 +116,13 @@ namespace UnrealBuildTool
 
 			Logger.LogInformation("Using 'git status' to determine working set for adaptive non-unity build ({RootDir}).", RootDir);
 
+			string Arguments = "--no-optional-locks status --porcelain";
 			BackgroundProcess = new()
 			{
 				StartInfo = new()
 				{
 					FileName = GitPath,
-					Arguments = "--no-optional-locks status --porcelain",
+					Arguments = Arguments,
 					WorkingDirectory = RootDir.FullName,
 					RedirectStandardOutput = true,
 					RedirectStandardError = true,
@@ -138,6 +139,7 @@ namespace UnrealBuildTool
 			}
 			catch
 			{
+				Logger.LogInformation($"Failed to start git process using command line {GitPath} {Arguments}");
 				BackgroundProcess.Dispose();
 				BackgroundProcess = null;
 			}
@@ -148,6 +150,8 @@ namespace UnrealBuildTool
 				{
 					return true;
 				}
+
+				using ITimelineEvent _ = Timeline.ScopeEvent("GitWait");
 
 				if (BackgroundProcess.WaitForExit(500) == false)
 				{
