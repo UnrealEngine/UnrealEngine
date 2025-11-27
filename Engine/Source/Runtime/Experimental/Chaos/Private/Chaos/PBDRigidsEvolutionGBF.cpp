@@ -247,7 +247,7 @@ namespace Chaos
 		const int32 NumCollisionsPerBlock = 2000;
 		const int32 MinCollisionsPerBlock = 100;
 
-		const bool bIsMultithreaded = (FApp::ShouldUseThreadingForPerformance() && !GSingleThreadedPhysics);
+		const bool bIsMultithreaded = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics);
 		if (!bIsMultithreaded)
 		{
 			return NumCollisionsPerBlock;
@@ -1058,7 +1058,7 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	};
 	
 
-	if (GSingleThreadedPhysics)
+	if (bSingleWorkerPhysics)
 	{
 		// In single threaded mode keep same logic with three batches inside PendingDataArrays: 
 		// 0 Dirty particles from the PushData
@@ -1135,7 +1135,7 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 		}
 	};
 
-	if (GSingleThreadedPhysics)
+	if (bSingleWorkerPhysics)
 	{
 		DirtyKinAsync();
 		// done with update, let's clear the tracking structures
@@ -1283,7 +1283,7 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 		}
 	};
 
-	if (GSingleThreadedPhysics)
+	if (bSingleWorkerPhysics)
 	{
 		KinematicTargetsLambda(0, NumParticles, 0);
 	}

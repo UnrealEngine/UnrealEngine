@@ -20,6 +20,7 @@ namespace Chaos
 	 */
 	bool CHAOS_API ShouldExecuteTasksInParallel(int32 InTaskNum);
 
+	CHAOS_API extern bool bSingleWorkerPhysics;
 	CHAOS_API extern int32 MaxNumWorkers;
 	CHAOS_API extern int32 SmallBatchSize;
 	CHAOS_API extern int32 LargeBatchSize;

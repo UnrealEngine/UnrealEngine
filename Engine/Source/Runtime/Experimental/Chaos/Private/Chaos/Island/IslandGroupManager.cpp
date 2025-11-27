@@ -23,7 +23,6 @@ DECLARE_CYCLE_STAT(TEXT("FPBDRigidsEvolutionGBF::Scatter::Constraints"), STAT_Ev
 
 namespace Chaos
 {
-	extern int32 GSingleThreadedPhysics;
 
 	namespace CVars
 	{
@@ -66,7 +65,7 @@ namespace Chaos
 		{
 			// Check for use of the "-onethread" command line arg, and physics threading disabled (GetNumWorkerThreads() is not affected by these)
 			// @todo(chaos): is the number of worker threads a good indicator of how many threads we get in the solver loop? (Currently uses ParallelFor)
-			NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !GSingleThreadedPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 0;
+			NumWorkerThreads = (FApp::ShouldUseThreadingForPerformance() && !bSingleWorkerPhysics) ? FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers) : 0;
 			const int32 MaxIslandGroups = (CVars::GIslandGroupsMaxWorkers > 0) ? CVars::GIslandGroupsMaxWorkers : TNumericLimits<int32>::Max();
 			const int32 NumIslandGroups = FMath::Clamp(FMath::CeilToInt32(FReal(NumWorkerThreads) * CVars::GIslandGroupsWorkerMultiplier), 1, MaxIslandGroups);
 
@@ -560,7 +559,7 @@ namespace Chaos
 	#endif
 
 			// @todo(chaos): Remove SolveParallelFor when SolveParallelTasks has been thoroughly tested
-			const bool bSingleThreaded = GSingleThreadedPhysics || (IslandGroups.Num() == 1);
+			const bool bSingleThreaded = bSingleWorkerPhysics || (IslandGroups.Num() == 1);
 			const int32 ParallelMode = bSingleThreaded ? 0 : CVars::GIslandGroupsParallelMode;
 			switch (ParallelMode)
 			{

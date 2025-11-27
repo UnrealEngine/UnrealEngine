@@ -7,7 +7,10 @@
 
 namespace Chaos
 {
+	// If GSingleThreadedPhysics is 1 physics simulation runs on the Game Thread in single thread 
 	CHAOS_API int32 GSingleThreadedPhysics = 0;
+	// If bSingleWorkerPhysics is true physics simulation run only on one thread on the Physics Thread
+	CHAOS_API bool bSingleWorkerPhysics = false;
 	CHAOS_API int32 InnerParallelForBatchSize = 0;
 	CHAOS_API int32 MinRangeBatchSize = 0;
 	CHAOS_API int32 MaxNumWorkers = 100;
@@ -28,6 +31,7 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarSmallBatchSize(TEXT("p.Chaos.SmallBatchSize"), SmallBatchSize, TEXT("Small batch size for chaos parallel loops"));
 	FAutoConsoleVariableRef CVarLargeBatchSize(TEXT("p.Chaos.LargeBatchSize"), LargeBatchSize, TEXT("Large batch size for chaos parallel loops"));
 	FAutoConsoleVariableRef CVarMinParallelTaskSize(TEXT("p.Chaos.MinParallelTaskSize"), MinParallelTaskSize, TEXT("Minimum number of tasks required to start parallel task execution on worker threads, set this higher to encourage single threaded execution"));
+	FAutoConsoleVariableRef CVarSingleWorkerPhysics(TEXT("p.Chaos.SingleWorkerPhysics"), bSingleWorkerPhysics, TEXT("Run Chaos on a single thread"));
 }
 
 void Chaos::InnerPhysicsParallelFor(int32 Num, TFunctionRef<void(int32)> InCallable, bool bForceSingleThreaded)
@@ -85,12 +89,11 @@ void Chaos::PhysicsParallelFor(int32 InNum, TFunctionRef<void(int32)> InCallable
 		InCallable(Idx);
 	};
 
-	const bool bSingleThreaded = !!GSingleThreadedPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded;
+	const bool bSingleThreaded = bSingleWorkerPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded;
 	const EParallelForFlags Flags = (bSingleThreaded ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None);
 	const int32 MinBatchSize = ((MaxNumWorkers > 0) && (InNum > MaxNumWorkers)) ? FMath::DivideAndRoundUp(InNum, MaxNumWorkers) : 1;
 
 	ParallelFor(TEXT("PhysicsParallelFor"), InNum, MinBatchSize, PassThrough, Flags);
-	//::ParallelFor(InNum, PassThrough, !!GSingleThreadedPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded);
 }
 
 void Chaos::PhysicsParallelForRange(int32 InNum, TFunctionRef<void(int32, int32)> InCallable, const int32 InMinBatchSize, bool bForceSingleThreaded)
@@ -156,7 +159,7 @@ void Chaos::PhysicsParallelForRange(int32 InNum, TFunctionRef<void(int32, int32)
 #endif
 		InCallable(RangeIndex[ThreadId], RangeIndex[ThreadId + 1]);
 	};
-	::ParallelFor(RangeIndex.Num() - 1, PassThrough, !!GSingleThreadedPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded);
+	::ParallelFor(RangeIndex.Num() - 1, PassThrough, bSingleWorkerPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded);
 }
 
 void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32, int32)> InContextCreator, TFunctionRef<void(int32, int32)> InCallable, bool bForceSingleThreaded)
@@ -182,7 +185,7 @@ void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32
 		InCallable(Idx, ContextIndex);
 	};
 
-	const bool bSingleThreaded = !!GSingleThreadedPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded;
+	const bool bSingleThreaded = bSingleWorkerPhysics || bDisablePhysicsParallelFor || bForceSingleThreaded;
 	const EParallelForFlags Flags = bSingleThreaded ? (EParallelForFlags::ForceSingleThread) : (EParallelForFlags::None);
 	const int32 MinBatchSize = ((MaxNumWorkers > 0) && (InNum > MaxNumWorkers)) ? FMath::DivideAndRoundUp(InNum, MaxNumWorkers) : 1;
 
@@ -198,7 +201,7 @@ void Chaos::PhysicsParallelForWithContext(int32 InNum, TFunctionRef<int32 (int32
 
 bool Chaos::ShouldExecuteTasksInParallel(int32 InTaskNum)
 {
-	if (GSingleThreadedPhysics)
+	if (bSingleWorkerPhysics)
 	{
 		// Single threaded physics should not run in parallel
 		return false;

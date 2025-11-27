@@ -93,7 +93,7 @@ namespace Chaos
 
 		void FCollisionConstraintAllocator::ProcessNewNonCcdConstraints(const TArray<FPBDCollisionConstraint*>& NewConstraints, TArray<FPBDCollisionConstraint*>& AllCCDConstraints)
 		{
-			int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
+			int32 NumTasks = bSingleWorkerPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
 			NumTasks = FMath::Max(FMath::Min(NumTasks, NewConstraints.Num()), 1);
 
 			const int32 NumConstraints = NewConstraints.Num();
@@ -159,7 +159,7 @@ namespace Chaos
 
 		void FCollisionConstraintAllocator::ProcessNewCcdConstraints()
 		{
-			int32 NumTasks = !!GSingleThreadedPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
+			int32 NumTasks = bSingleWorkerPhysics ? 1 : FMath::Min(FTaskGraphInterface::Get().GetNumWorkerThreads(), Chaos::MaxNumWorkers);
 			NumTasks = FMath::Max(FMath::Min(NumTasks, ActiveCCDConstraints.Num()), 1);
 
 			const int32 NumConstraints = ActiveCCDConstraints.Num();

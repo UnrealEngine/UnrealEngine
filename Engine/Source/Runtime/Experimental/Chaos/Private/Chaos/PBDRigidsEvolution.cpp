@@ -637,7 +637,7 @@ namespace Chaos
 
 		};
 
-		if (!GSingleThreadedPhysics)
+		if (!bSingleWorkerPhysics)
 		{
 			TaskDispatcher.PruneInternalPendingData(HasToBeUpdated);
 		}
