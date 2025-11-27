@@ -96,7 +96,10 @@ void FEngineEditorBridge::RegisterRemoteSessionsHandler(TSharedRef<IRemoteSessio
 {
 	ensureMsgf(!RemoteSessionsHandler.IsValid(), TEXT("Handler already registered."));
 	RemoteSessionsHandler = Handler;
-	GetSessionsManager()->RegisterExternalHandler(Handler);
+	if (TSharedPtr<FRemoteSessionsManager> SessionsManager = GetSessionsManager())
+	{
+		SessionsManager->RegisterExternalHandler(Handler);
+	}
 }
 
 void FEngineEditorBridge::TearDown()
