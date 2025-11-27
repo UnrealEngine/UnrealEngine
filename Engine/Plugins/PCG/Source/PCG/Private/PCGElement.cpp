@@ -569,8 +569,6 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		}
 	}
 
-	// Output data Crc
-	if (Context->IsCacheEnabled())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
 
@@ -581,12 +579,6 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 
 		// Compute Crc from output data which will include output pin labels.
 		Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
-	}
-	else
-	{
-		// We check if Crcs are valid in some parts of the code which can be useful for catching bugs, so add valid 0 Crcs here.
-		// Assumption is that these Crcs will be unused if caching is disabled.
-		Context->OutputData.SetZeroCrcs();
 	}
 
 #if WITH_EDITOR

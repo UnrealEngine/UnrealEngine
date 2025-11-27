@@ -317,7 +317,6 @@ struct FPCGDataCollection
 
 	/** Computes CRCs for all data items. */
 	UE_API void ComputeCrcs(bool bFullDataCrc);
-	UE_API void SetZeroCrcs();
 
 	/** Add data and CRC to collection. */
 	UE_API void AddData(const FPCGTaggedData& InData, const FPCGCrc& InDataCrc);
