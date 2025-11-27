@@ -24,5 +24,10 @@ namespace EpicGames.Perforce
 		/// Short output; do not output the revision number or file type. This option is more efficient, particularly when using the -a (all-workspaces) option at large sites.
 		/// </summary>
 		ShortOutput = 2,
+
+		/// <summary>
+		/// List files opened exclusively
+		/// </summary>
+		Exclusive = 4,
 	}
 }

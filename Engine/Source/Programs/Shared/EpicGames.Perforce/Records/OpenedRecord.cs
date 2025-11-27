@@ -50,13 +50,13 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Open action, if opened in your workspace
 		/// </summary>
-		[PerforceTag("action")]
+		[PerforceTag("action", Optional = true)]
 		public FileAction Action { get; set; }
 
 		/// <summary>
 		/// Change containing the open file
 		/// </summary>
-		[PerforceTag("change")]
+		[PerforceTag("change", Optional = true)]
 		public int Change { get; set; }
 
 		/// <summary>

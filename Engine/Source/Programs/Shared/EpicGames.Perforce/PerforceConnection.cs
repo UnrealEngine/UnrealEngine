@@ -2774,6 +2774,10 @@ namespace EpicGames.Perforce
 			{
 				arguments.Add($"-a");
 			}
+			if ((options & OpenedOptions.Exclusive) != 0)
+			{
+				arguments.Add($"-x");
+			}
 			if (changeNumber == PerforceReflection.DefaultChange)
 			{
 				arguments.Add($"-cdefault");
