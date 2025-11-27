@@ -64,9 +64,10 @@ void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	if (VM.GetContext().IsValid())
 	{
 		// TODO: Implement with new attribute runtime
-		constexpr bool bIsAdditive = false;
-		constexpr bool bInitializeWithDefaultValues = true;
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues)));
+		FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
 		return;
 	}
 

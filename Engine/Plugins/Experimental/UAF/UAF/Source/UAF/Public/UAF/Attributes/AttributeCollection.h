@@ -145,11 +145,21 @@ namespace UE::UAF
 		// Note that care must be taken when changing the value space as all values within the collection must be migrated accordingly
 		UE_API void SetValueSpace(FValueSpace ValueSpace);
 
+		// Sets the space our values line in and default initializes this collection
+		// For local/component space, we initialize with the reference pose
+		// For additive space, we initialize with the additive identity
+		// Other spaces initialize to their identity
+		// Note that only bound values are default initialized
+		UE_API void InitWithValueSpace(FValueSpace ValueSpace);
+
 		// Returns whether or not the space our values live in is additive
 		[[nodiscard]] UE_API bool IsAdditive() const;
 
 		// Resets the collection with the specified named set
 		UE_API void Reset(const FAttributeNamedSetPtr& NamedSet);
+
+		// Clears the collection of any content
+		UE_API void Empty();
 
 		// Returns the allocator function this collection was initialized with
 		[[nodiscard]] UE_API FReallocFun GetAllocator() const;

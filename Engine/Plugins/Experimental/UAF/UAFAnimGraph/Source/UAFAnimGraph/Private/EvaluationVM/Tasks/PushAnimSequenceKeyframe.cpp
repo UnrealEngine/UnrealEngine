@@ -34,11 +34,12 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 	
+	const FAttributeEvaluationContext& VMContext = VM.GetContext();
+
 	if(const UAnimSequence* AnimSequencePtr = AnimSequence.Get())
 	{
 		const bool bExtractRootMotion = bExtractTrajectory;
 		const FAnimExtractContext ExtractionContext(SampleTime, bExtractRootMotion, DeltaTimeRecord, bLooping);
-		const FAttributeEvaluationContext& VMContext = VM.GetContext();
 
 		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
 		const EAdditiveAnimationType AdditiveType = AnimSequencePtr->GetAdditiveAnimType();
@@ -46,9 +47,6 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 
 		if (VMContext.IsValid())
 		{
-			constexpr bool bInitializeWithDefaultValues = true;
-			FAttributeCollectionStack Collection = VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues);
-
 			FValueSpace ValueSpace;
 			if (bIsAdditive && AdditiveType == AAT_RotationOffsetMeshSpace)
 			{
@@ -58,7 +56,9 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 			{
 				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
 			}
-			Collection.SetValueSpace(ValueSpace);
+
+			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			Collection.InitWithValueSpace(ValueSpace);
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
 			FDecompressionTools::GetAnimationCurves(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
@@ -126,12 +126,18 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	}
 	else
 	{
-		constexpr bool bIsAdditive = false;
-		FKeyframeState Keyframe = VM.MakeReferenceKeyframe(bIsAdditive);
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+		if (VMContext.IsValid())
+		{
+			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-		constexpr bool bInitializeWithDefaultValues = true;
-		FAttributeCollectionStack Collection = VM.MakeAttributeCollection(bIsAdditive, bInitializeWithDefaultValues);
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+		}
+		else
+		{
+			constexpr bool bIsAdditive = false;
+			FKeyframeState Keyframe = VM.MakeReferenceKeyframe(bIsAdditive);
+			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(MoveTemp(Keyframe)));
+		}
 	}
 }

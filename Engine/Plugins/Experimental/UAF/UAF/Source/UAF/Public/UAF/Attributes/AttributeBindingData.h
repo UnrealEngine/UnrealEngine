@@ -6,6 +6,7 @@
 #include "Templates/RefCounting.h"
 #include "UAF/Attributes/AttributeNamedSet.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
+#include "UObject/WeakObjectPtr.h"
 
 #define UE_API UAF_API
 
@@ -123,6 +124,9 @@ namespace UE::UAF
 
 		// Default attribute values for each named set
 		TMap<FName, FAttributeCollectionPtr> DefaultAttributeValuesByName;
+
+		// The source binding asset used to create this binding data
+		TWeakObjectPtr<const UAbstractSkeletonSetBinding> BindingAsset;
 
 		// The number of internal references for the purposes of reference counting
 		uint32 NumInternalReferences = 0;

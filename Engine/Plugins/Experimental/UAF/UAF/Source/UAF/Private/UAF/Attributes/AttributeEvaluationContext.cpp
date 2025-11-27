@@ -15,15 +15,15 @@ namespace UE::UAF
 			return;
 		}
 
-		if (FAttributeBindingDataPtr InBindingData = InSetBinding->GetAttributeBindingData())
+		if (const FAttributeBindingDataPtr& InBindingData = InSetBinding->GetAttributeBindingData())
 		{
 			if (FAttributeNamedSetPtr InNamedSet = InBindingData->FindNamedSet(InSetName))
 			{
 				SetBinding = InSetBinding;
 				Skeleton = InSetBinding->GetSkeleton();
 				BindingData = InBindingData;
-				NamedSet = InNamedSet;
-				DefaultAttributeValues = InNamedSet->GetDefaultAttributeValues();
+				NamedSet = MoveTemp(InNamedSet);
+				DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
 			}
 		}
 	}

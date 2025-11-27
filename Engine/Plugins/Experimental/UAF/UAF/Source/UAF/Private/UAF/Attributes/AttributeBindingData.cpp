@@ -366,13 +366,19 @@ namespace UE::UAF
 
 						(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
 					}
+
+					// Our set map has a reference to a typed set
+					NumInternalReferences++;
 				}
 
-				DefaultAttributeValuesByName.Add(SetName, DefaultAttributeValues);
-			}
+				DefaultAttributeValuesByName.Add(SetName, MoveTemp(DefaultAttributeValues));
 
-			NumInternalReferences += DefaultAttributeValuesByName.Num();
+				// Our collection has a reference to a named set
+				NumInternalReferences++;
+			}
 		}
+
+		BindingAsset = &Binding;
 	}
 
 	int32 FAttributeBindingData::NumNamedSets() const
@@ -436,14 +442,14 @@ namespace UE::UAF
 
 	uint32 FAttributeBindingData::Release() const
 	{
-		const uint32 RefsBeforeRelease = UE::Private::FQueryableRefCountedObject::Release();
-		if (RefsBeforeRelease == NumInternalReferences + 1)
+		const uint32 RefsAfterRelease = UE::Private::FQueryableRefCountedObject::Release();
+		if (RefsAfterRelease == NumInternalReferences)
 		{
 			// Our last external reference has been released, release our internal references to free the memory
 			const_cast<FAttributeBindingData*>(this)->ResetInternalReferences();
 		}
 
-		return RefsBeforeRelease;
+		return RefsAfterRelease;
 	}
 
 	void FAttributeBindingData::ResetInternalReferences()

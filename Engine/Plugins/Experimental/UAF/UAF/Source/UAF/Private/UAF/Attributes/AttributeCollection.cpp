@@ -77,29 +77,7 @@ namespace UE::UAF
 
 	FAttributeCollection::~FAttributeCollection()
 	{
-		if (SetMaps != nullptr)
-		{
-			for (int32 MapIndex = 0; MapIndex < SetMapCount; ++MapIndex)
-			{
-				ReleaseAttributeSetMap(SetMaps[MapIndex].Map);
-			}
-
-			(*ReallocFun)(reinterpret_cast<uint8*>(SetMaps), sizeof(FSetMapEntry) * SetMapCapacity, 0);
-			SetMaps = nullptr;
-			SetMapCount = 0;
-		}
-
-		if (Maps != nullptr)
-		{
-			for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
-			{
-				ReleaseAttributeMap(Maps[MapIndex].Map);
-			}
-
-			(*ReallocFun)(reinterpret_cast<uint8*>(Maps), sizeof(FMapEntry) * MapCapacity, 0);
-			Maps = nullptr;
-			MapCount = 0;
-		}
+		Empty();
 	}
 
 	FAttributeCollection& FAttributeCollection::operator=(const FAttributeCollection& Other)
@@ -109,7 +87,7 @@ namespace UE::UAF
 			checkf(ReallocFun != nullptr, TEXT("When we copy from another collection, we retain our original allocator"));
 
 			// Free anything we might be holding
-			this->~FAttributeCollection();
+			Empty();
 
 			NamedSet = Other.NamedSet;
 			ValueSpace = Other.ValueSpace;
@@ -162,7 +140,7 @@ namespace UE::UAF
 			checkf(ReallocFun == Other.ReallocFun, TEXT("When we move from another collection, our allocators must match"));
 
 			// Free anything we might be holding
-			this->~FAttributeCollection();
+			Empty();
 
 			NamedSet = MoveTemp(Other.NamedSet);
 			ValueSpace = Other.ValueSpace;
@@ -204,6 +182,54 @@ namespace UE::UAF
 		ValueSpace = InValueSpace;
 	}
 
+	void FAttributeCollection::InitWithValueSpace(FValueSpace InValueSpace)
+	{
+		if (!NamedSet)
+		{
+			// Nothing to initialize if we have no named set
+			return;
+		}
+
+		// Empty the collection
+		Reset(NamedSet);
+
+		const bool bIsAdditive = InValueSpace.IsAdditive();
+
+		bool bIsInitialized = false;
+		if (!bIsAdditive)
+		{
+			const EValueSpaceType SpaceType = InValueSpace.GetType();
+			switch (SpaceType)
+			{
+			case EValueSpaceType::Local:
+				// From local space reference pose
+				*this = *NamedSet->GetDefaultAttributeValues();
+				bIsInitialized = true;
+				break;
+			case EValueSpaceType::Component:
+				// From component space reference pose
+				checkf(false, TEXT("Not yet supported"));
+				break;
+			}
+		}
+
+		if (!bIsInitialized)
+		{
+			for (auto It = NamedSet->CreateTypedSetIterator(); It; ++It)
+			{
+				const FAttributeTypedSetPtr TypedSet = *It;
+
+				// By default, attributes map to values of their type
+				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet->GetType());
+
+				FAttributeSetMap* Copy = AddSetMap(MappingKey);
+				Copy->FillWithIdentity(bIsAdditive);
+			}
+		}
+
+		ValueSpace = InValueSpace;
+	}
+
 	bool FAttributeCollection::IsAdditive() const
 	{
 		return ValueSpace.IsAdditive();
@@ -225,6 +251,38 @@ namespace UE::UAF
 		MapCount = 0;
 
 		NamedSet = InNamedSet;
+		ValueSpace = FValueSpace();
+	}
+
+	void FAttributeCollection::Empty()
+	{
+		if (SetMaps != nullptr)
+		{
+			for (int32 MapIndex = 0; MapIndex < SetMapCount; ++MapIndex)
+			{
+				ReleaseAttributeSetMap(SetMaps[MapIndex].Map);
+			}
+
+			(*ReallocFun)(reinterpret_cast<uint8*>(SetMaps), sizeof(FSetMapEntry) * SetMapCapacity, 0);
+			SetMaps = nullptr;
+			SetMapCount = 0;
+			SetMapCapacity = 0;
+		}
+
+		if (Maps != nullptr)
+		{
+			for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
+			{
+				ReleaseAttributeMap(Maps[MapIndex].Map);
+			}
+
+			(*ReallocFun)(reinterpret_cast<uint8*>(Maps), sizeof(FMapEntry) * MapCapacity, 0);
+			Maps = nullptr;
+			MapCount = 0;
+			MapCapacity = 0;
+		}
+
+		NamedSet = nullptr;
 		ValueSpace = FValueSpace();
 	}
 
@@ -258,7 +316,8 @@ namespace UE::UAF
 
 		// We don't know the concrete type of the set map, use indirection to construct it
 		constexpr bool bConstructSetMap = true;
-		return *AddSetMapImpl(Args, bConstructSetMap);
+		FAttributeSetMap** SetMap = AddSetMapImpl(Args, bConstructSetMap);
+		return SetMap != nullptr ? *SetMap : nullptr;
 	}
 
 	FAttributeSetMap** FAttributeCollection::AddSetMapImpl(const FAttributeSetMap::FConstructArgs& Args, bool bConstructSetMap)
@@ -480,7 +539,8 @@ namespace UE::UAF
 
 		// We don't know the concrete type of the attribute map, use indirection to construct it
 		constexpr bool bConstructMap = true;
-		return *AddMapImpl(ValueType, bConstructMap);
+		FAttributeMap** Map = AddMapImpl(ValueType, bConstructMap);
+		return Map != nullptr ? *Map : nullptr;
 	}
 
 	FAttributeMap** FAttributeCollection::AddMapImpl(UScriptStruct* ValueType, bool bConstructMap)

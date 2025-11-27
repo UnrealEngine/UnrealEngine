@@ -198,9 +198,6 @@ namespace UE::UAF
 		// Returns an uninitialized keyframe with memory pre-allocated
 		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
-		// Returns an attribute collection sized for the current evaluation mask and LOD
-		[[nodiscard]] UE_API FAttributeCollectionStack MakeAttributeCollection(bool bAdditive, bool bInitialize) const;
-
 		// Returns the VM context that controls what state we produce
 		[[nodiscard]] UE_API const FAttributeEvaluationContext& GetContext() const;
 

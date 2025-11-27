@@ -9,7 +9,7 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UObject/UObjectGlobals.h"
 
-namespace
+namespace UE::UAF::Private
 {
 	struct FCachedUAFSkeletonUserData
 	{
@@ -160,6 +160,8 @@ namespace
 
 UUAFSkeletonUserData* UUAFSkeletonUserData::FromSkeleton(USkeleton& Skeleton)
 {
+	using namespace UE::UAF::Private;
+
 	UUAFSkeletonUserData* UserData = Cast<UUAFSkeletonUserData>(Skeleton.GetAssetUserDataOfClass(UUAFSkeletonUserData::StaticClass()));
 	if (UserData != nullptr && UserData->GetSetBinding() != nullptr)
 	{

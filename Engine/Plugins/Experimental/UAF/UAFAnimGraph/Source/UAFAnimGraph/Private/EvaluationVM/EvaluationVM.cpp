@@ -130,42 +130,6 @@ namespace UE::UAF
 		return Keyframe;
 	}
 
-	FAttributeCollectionStack FEvaluationVM::MakeAttributeCollection(bool bAdditive, bool bInitialize) const
-	{
-		if (!InternalContext.IsValid())
-		{
-			return FAttributeCollectionStack();
-		}
-
-		FAttributeCollectionStack Collection(InternalContext.GetNamedSet());
-
-		// TODO: How to handle additive attributes? We need to store an alternate set of default values
-		// Perhaps that should be a parameter we pass to AddSetMap, an initialization space (or to the collection)
-		// and when we create the map, instead of copying defaults, we default construct instead using that space to decide on our value
-
-		// Iterate over our named set attribute types and initialize our collection with its default values
-		for (auto It = InternalContext.GetNamedSet()->CreateTypedSetIterator(); It; ++It)
-		{
-			FAttributeTypedSetPtr TypedSet = *It;
-			UScriptStruct* AttributeType = TypedSet->GetType();
-
-			// By default, attributes map to values of their type
-			const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType);
-
-			FAttributeSetMap* Copy = Collection.AddSetMap(MappingKey);
-
-			if (bInitialize)
-			{
-				if (const FAttributeSetMap* DefaultValuesMap = InternalContext.GetDefaultAttributeValues()->FindSetMap(MappingKey))
-				{
-					DefaultValuesMap->CopyTo(*Copy);
-				}
-			}
-		}
-
-		return Collection;
-	}
-
 	const FAttributeEvaluationContext& FEvaluationVM::GetContext() const
 	{
 		return InternalContext;

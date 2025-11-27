@@ -14,6 +14,9 @@ USTRUCT(BlueprintType)
 struct FBoneTransformAnimationAttribute : public FTransformAnimationAttribute
 {
 	GENERATED_BODY()
+
+	// Allow promotion from plain transform to bone transform
+	using FTransformAnimationAttribute::operator=;
 };
 
 namespace UE::Anim

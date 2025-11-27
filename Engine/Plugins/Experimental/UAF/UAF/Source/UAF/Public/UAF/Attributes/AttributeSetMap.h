@@ -6,6 +6,7 @@
 #include "Templates/MemoryOps.h"
 #include "UAF/Attributes/AttributeMappingKey.h"
 #include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/Attributes/IndirectAllocator.h"
 
 #define UE_API UAF_API
@@ -60,6 +61,9 @@ namespace UE::UAF
 
 		// Returns a copy of this set map using the specified allocator
 		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const = 0;
+
+		// Initializes every value to its identity, optionally additive
+		virtual void FillWithIdentity(bool bIsAdditive) = 0;
 
 		// Copies the content of this set map into another
 		// Both must have matching typed sets and value types
@@ -135,6 +139,9 @@ namespace UE::UAF
 
 		// Returns a copy of this set map using the specified allocator
 		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const override;
+
+		// Initializes every value to its identity, optionally additive
+		virtual void FillWithIdentity(bool bIsAdditive) override;
 
 		// Copies the content of this set map into another
 		// Both must have matching typed sets and value types
@@ -272,6 +279,38 @@ namespace UE::UAF
 		}
 
 		return Copy;
+	}
+
+	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::FillWithIdentity(bool bIsAdditive)
+	{
+		InValueType Identity{};
+
+		if constexpr (std::is_base_of_v<FTransformAnimationAttribute, InValueType>)
+		{
+			// Transforms have a special additive identity
+			if (bIsAdditive)
+			{
+				Identity = FTransformAnimationAttribute{ FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector) };
+			}
+			else
+			{
+				Identity = FTransformAnimationAttribute{ FTransform(FQuat::Identity, FVector::ZeroVector, FVector::OneVector) };
+			}
+		}
+		else
+		{
+			// Everything else uses the default value
+		}
+
+		InValueType* ValuePtr = GetData();
+		InValueType* ValuePtrEnd = ValuePtr + NumValues;
+		while (ValuePtr < ValuePtrEnd)
+		{
+			*ValuePtr = Identity;
+
+			ValuePtr++;
+		}
 	}
 
 	template<class InValueType>
