@@ -270,7 +270,7 @@ public:
 
 	inline UWorld* GetWorld() const { return World; }
 	inline UNiagaraSystem* GetSystem() const { return System; }
-	inline USceneComponent* GetAttachComponent() { return AttachComponent.Get(); }
+	inline USceneComponent* GetAttachComponent() const { return WeakAttachComponent.Get(); }
 	inline FNiagaraUserRedirectionParameterStore* GetOverrideParameters() { return OverrideParameters; }
 	inline const FNiagaraUserRedirectionParameterStore* GetOverrideParameters() const { return OverrideParameters; }
 	[[nodiscard]] TArrayView<FNiagaraEmitterInstanceRef> GetEmitters() { return Emitters; }
@@ -517,7 +517,7 @@ private:
 	UWorld* World;
 	UNiagaraSystem* System = nullptr;
 	FNiagaraUserRedirectionParameterStore* OverrideParameters;
-	TWeakObjectPtr<USceneComponent> AttachComponent;
+	TWeakObjectPtr<USceneComponent> WeakAttachComponent;
 	TUniquePtr<INiagaraSceneComponentUtils> SceneComponentUtils;
 
 	FTransform WorldTransform;
