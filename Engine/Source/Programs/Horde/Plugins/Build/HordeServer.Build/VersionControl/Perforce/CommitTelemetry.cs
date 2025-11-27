@@ -14,7 +14,7 @@ namespace HordeServer.VersionControl.Perforce
 		/// <summary>
 		/// Default event name for the CommitTelemetry.
 		/// </summary>
-		public static readonly string DefaultEventName = "State.Change.Dev";
+		public static readonly string DefaultEventName = "State.Change";
 
 		/// <summary>
 		/// Current schema version.
