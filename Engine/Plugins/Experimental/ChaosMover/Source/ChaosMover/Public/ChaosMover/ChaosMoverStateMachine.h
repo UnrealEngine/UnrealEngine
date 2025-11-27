@@ -40,7 +40,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API void SetDefaultMode(FName NewDefaultModeName);
 
 		CHAOSMOVER_API void QueueNextMode(FName DesiredNextModeName, bool bShouldReenter = false);
-		CHAOSMOVER_API void SetModeImmediately(FName DesiredModeName, bool bShouldReenter = false);
+		CHAOSMOVER_API void SetModeImmediately(const FMoverTimeStep& TimeStep, FName DesiredModeName, bool bShouldReenter = false);
 		CHAOSMOVER_API void ClearQueuedMode();
 
 		CHAOSMOVER_API void OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
@@ -116,7 +116,7 @@ namespace UE::ChaosMover
 
 	private:
 		void ConstructDefaultModes();
-		void AdvanceToNextMode();
+		void AdvanceToNextMode(const FMoverTimeStep& TimeStep);
 		void FlushQueuedMovesToGroup(FLayeredMoveGroup& Group);
 		void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);
 		void FlushModifierCancellationsToGroup(FMovementModifierGroup& ActiveModifierGroup);

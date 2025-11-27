@@ -61,7 +61,7 @@ void UBaseMovementMode::OnUnregistered()
 	K2_OnUnregistered();
 }
 
-void UBaseMovementMode::Activate()
+void UBaseMovementMode::Activate(const FMoverEventContext& Context)
 {
 	if (!bSupportsAsync)
 	{
@@ -69,7 +69,7 @@ void UBaseMovementMode::Activate()
 	}
 }
 
-void UBaseMovementMode::Deactivate()
+void UBaseMovementMode::Deactivate(const FMoverEventContext& Context)
 {
 	if (!bSupportsAsync)
 	{

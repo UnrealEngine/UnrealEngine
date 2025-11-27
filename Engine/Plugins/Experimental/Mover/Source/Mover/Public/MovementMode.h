@@ -47,8 +47,8 @@ public:
 	UE_API virtual void OnUnregistered();
 	
 	// These functions are called immediately when the state machine switches modes
-	UE_API virtual void Activate();
-	UE_API virtual void Deactivate();
+	UE_API virtual void Activate(const FMoverEventContext& Context);
+	UE_API virtual void Deactivate(const FMoverEventContext& Context);
 
 	// These functions are called when the sync state is changed on the game thread
 	// and a new mode is activated/deactivated
