@@ -13,6 +13,8 @@
 #include "Elements/Framework/TypedElementQueryContext.h"
 #include "Styling/SlateIconFinder.h"
 
+#define UE_API TEDSTABLEVIEWER_API
+
 #define LOCTEXT_NAMESPACE "TEDSFilter"
 
 namespace UE::Editor::DataStorage
@@ -33,17 +35,17 @@ namespace UE::Editor::DataStorage
 		return false;
 	}
 
-	struct TEDSTABLEVIEWER_API FTedsFilterData
+	struct FTedsFilterData
 	{
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+		UE_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery);
 
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
+		UE_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
 		
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+		UE_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, const Queries::TQueryFunction<bool>& InFilterQuery);
 
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TQueryFunction<bool>& InFilterQuery);
+		UE_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TQueryFunction<bool>& InFilterQuery);
 
 		/*
 		 * Require that the template type cannot be one of the pre-defined FilterQuery types so it will pass to the defined
@@ -80,8 +82,8 @@ namespace UE::Editor::DataStorage
 				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
 		{}
 
-		FTedsFilterData(const FTedsFilterData&);
-		~FTedsFilterData(); 
+		UE_API FTedsFilterData(const FTedsFilterData&);
+		UE_API ~FTedsFilterData(); 
 		
 		FName FilterName;
 		FText FilterDisplayName;
@@ -205,3 +207,5 @@ namespace UE::Editor::DataStorage
 } // namespace UE::Editor::DataStorage
 
 #undef LOCTEXT_NAMESPACE
+
+#undef UE_API

@@ -6,6 +6,8 @@
 #include "AssetThumbnail.h"
 #include "AssetRegistry/AssetData.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 struct FDisplayedPropertyData
 {
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldDisplayProperty, const FAssetData&)
@@ -32,7 +34,7 @@ struct FTaggedAssetBrowserDetailsDisplayDatabase
 
 DECLARE_DELEGATE_OneParam(FOnAssetTagActivated, const FName& UserAssetTag);
 
-class USERASSETTAGSEDITOR_API SUserAssetTag : public SCompoundWidget
+class SUserAssetTag : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SUserAssetTag)
 	{
@@ -42,10 +44,10 @@ class USERASSETTAGSEDITOR_API SUserAssetTag : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	// TODO (ME) Add Domain Info for global lookup for additional info such as tooltip, description etc
-	void Construct(const FArguments& InArgs, const FName& UserAssetTag);
+	UE_API void Construct(const FArguments& InArgs, const FName& UserAssetTag);
 
 private:
-	FReply OnClicked() const;
+	UE_API FReply OnClicked() const;
 
 private:
 	FName UserAssetTag;
@@ -53,7 +55,7 @@ private:
 	TOptional<FText> OnAssetTagActivatedTooltip;
 };
 
-class USERASSETTAGSEDITOR_API SUserAssetTagRow : public SCompoundWidget
+class SUserAssetTagRow : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SUserAssetTagRow)
 		{
@@ -62,14 +64,14 @@ class USERASSETTAGSEDITOR_API SUserAssetTagRow : public SCompoundWidget
 		SLATE_ARGUMENT(TOptional<FText>, OnAssetTagActivatedTooltip)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const FAssetData& Asset);
+	UE_API void Construct(const FArguments& InArgs, const FAssetData& Asset);
 };
 
 /**
  * The default widget for the right hand side of the tagged asset browser, showing details of the selected assets.
  * It requires previous configuration using the FUserAssetTag
  */
-class USERASSETTAGSEDITOR_API SUserAssetTagBrowserSelectedAssetDetails : public SCompoundWidget
+class SUserAssetTagBrowserSelectedAssetDetails : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGenerateWidget, const FAssetData& AssetData)
@@ -95,10 +97,10 @@ public:
 	SLATE_END_ARGS()
 	
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs, const FAssetData& Asset);
+	UE_API void Construct(const FArguments& InArgs, const FAssetData& Asset);
 
 private:
-	FReply CopyAssetPathToClipboard() const;
+	UE_API FReply CopyAssetPathToClipboard() const;
 	
 private:
 	FAssetData AssetData;
@@ -108,11 +110,13 @@ private:
 	FOnAssetTagActivated OnAssetTagActivated;
 	TOptional<FText> OnAssetTagActivatedTooltip;
 
-	TSharedRef<SWidget> CreateAssetThumbnailWidget();
-	TSharedRef<SWidget> CreateTitleWidget();
-	TSharedRef<SWidget> CreateTypeWidget();
-	TSharedRef<SWidget> CreatePathWidget();
-	TSharedRef<SWidget> CreateDescriptionWidget();
-	TSharedRef<SWidget> CreateOptionalPropertiesList();
-	TSharedRef<SWidget> CreateAssetTagRow();
+	UE_API TSharedRef<SWidget> CreateAssetThumbnailWidget();
+	UE_API TSharedRef<SWidget> CreateTitleWidget();
+	UE_API TSharedRef<SWidget> CreateTypeWidget();
+	UE_API TSharedRef<SWidget> CreatePathWidget();
+	UE_API TSharedRef<SWidget> CreateDescriptionWidget();
+	UE_API TSharedRef<SWidget> CreateOptionalPropertiesList();
+	UE_API TSharedRef<SWidget> CreateAssetTagRow();
 };
+
+#undef UE_API

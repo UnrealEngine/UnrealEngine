@@ -359,7 +359,7 @@ public:
 	NIAGARAEDITOR_API UNiagaraStackFunctionInput* GetSharedLinkedValueInput();
 
 	/** Gets whether or not this input was created by another input to display and edit a shared linked value. */
-	NIAGARAEDITOR_API bool GetIsSharedLinkedValueInput() const { return bIsSharedLinkedValueInput; }
+	bool GetIsSharedLinkedValueInput() const { return bIsSharedLinkedValueInput; }
 
 	/** Moves the current value of this input, to a shared parameter and then changes the value of this input to link to that new parameter.  If a target usage is provided
 		the shared input parameter will be added to that script, otherwise the shared parameter will be added to a transient parameter in the current script. */
@@ -379,7 +379,7 @@ protected:
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeDynamicInputVersionFix();
 
 	/** Sets whether or not this input was created by another input to display and edit a shared linked value. */
-	NIAGARAEDITOR_API void SetIsSharedLinkedValueInput(bool bInIsSharedLinkedValueInput) { bIsSharedLinkedValueInput = bInIsSharedLinkedValueInput; }
+	void SetIsSharedLinkedValueInput(bool bInIsSharedLinkedValueInput) { bIsSharedLinkedValueInput = bInIsSharedLinkedValueInput; }
 
 private:
 	struct FInputValues

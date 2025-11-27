@@ -26,7 +26,7 @@ protected:
 	UE_API virtual void InterpretDistortionParameters() override;
 	UE_API virtual FString GetDistortionShaderPath() const override;
 	UE_API virtual void ExecuteDistortionShader(class FRDGBuilder& GraphBuilder, const FLensDistortionState& InCurrentState, float InverseOverscan, float CameraOverscan, const FVector2D& SensorSize, FRDGTextureRef& OutDistortionMap) const override;
-	UE_API virtual bool IsForwardDistorting() const override { return false; }
+	virtual bool IsForwardDistorting() const override { return false; }
 	//~ End ULensDistortionModelHandlerBase interface
 
 private:

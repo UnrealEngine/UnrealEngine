@@ -883,15 +883,15 @@ class UMovieGraphModifierBase : public UObject
 public:
 	/** Applies this modifier in the provided world. Called once per layer. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
+	virtual void ApplyModifier(const UWorld* World) PURE_VIRTUAL(UMovieGraphModifierBase::ApplyModifier, );
 
 	/** Undoes the effects of this modifier. The modifier is responsible for tracking changes that it makes. Called once per layer. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
+	virtual void UndoModifier() PURE_VIRTUAL(UMovieGraphModifierBase::UndoModifier, );
 
 	/** Gets the name of this modifier. Typically used for UI display purposes. */
 	UFUNCTION(BlueprintCallable, Category = "Modifier")
-	MOVIERENDERPIPELINECORE_API virtual FText GetModifierName() PURE_VIRTUAL(UMovieGraphModifierBase::GetModifierName, return FText::GetEmpty(););
+	virtual FText GetModifierName() PURE_VIRTUAL(UMovieGraphModifierBase::GetModifierName, return FText::GetEmpty(););
 };
 
 /**

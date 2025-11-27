@@ -187,7 +187,7 @@ struct FMetasoundGraphSchemaAction_NewInput : public FMetasoundGraphSchemaAction
 
 	UE_API virtual const FLinearColor& GetIconColor() const override;
 
-	UE_API virtual FString GetUniqueStableFavoriteKey() const override
+	virtual FString GetUniqueStableFavoriteKey() const override
 	{
 		return NodeID.ToString();
 	}
@@ -237,7 +237,7 @@ struct FMetasoundGraphSchemaAction_NewOutput : public FMetasoundGraphSchemaActio
 
 	UE_API virtual const FLinearColor& GetIconColor() const override;
 
-	UE_API virtual FString GetUniqueStableFavoriteKey() const override
+	virtual FString GetUniqueStableFavoriteKey() const override
 	{
 		return NodeID.ToString();
 	}
@@ -292,7 +292,7 @@ struct FMetasoundGraphSchemaAction_NewVariableNode : public FMetasoundGraphSchem
 
 	UE_API virtual const FLinearColor& GetIconColor() const override;
 
-	UE_API virtual FString GetUniqueStableFavoriteKey() const override
+	virtual FString GetUniqueStableFavoriteKey() const override
 	{
 		return VariableID.ToString();
 	}

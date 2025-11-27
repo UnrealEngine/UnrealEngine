@@ -7,7 +7,9 @@
 #include "Filters/SAssetFilterBar.h"
 #include "Widgets/SCompoundWidget.h"
 
-class USERASSETTAGSEDITOR_API STaggedAssetBrowserContent : public SCompoundWidget
+#define UE_API USERASSETTAGSEDITOR_API
+
+class STaggedAssetBrowserContent : public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FAssetData&)
@@ -20,11 +22,11 @@ public:
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
-	void SetARFilter(FARFilter InFilter);
+	UE_API void SetARFilter(FARFilter InFilter);
 
-	TArray<FAssetData> GetCurrentSelection() const;
+	UE_API TArray<FAssetData> GetCurrentSelection() const;
 private:	
 	FRefreshAssetViewDelegate RefreshAssetViewDelegate;
 	FSyncToAssetsDelegate SyncToAssetsDelegate;
@@ -33,3 +35,5 @@ private:
 
 	FAssetPickerConfig InitialAssetPickerConfig;
 };
+
+#undef UE_API

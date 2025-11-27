@@ -6,6 +6,8 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "ViewportClickInteraction.generated.h"
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 namespace UE::InteractiveTools
 {
 enum class EViewportClickButton : uint8
@@ -23,19 +25,19 @@ struct FViewportClick;
 /**
  *
  */
-UCLASS(Abstract)
-class EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportClickInteraction
+UCLASS(MinimalAPI, Abstract)
+class UViewportClickInteraction
 	: public UViewportInteraction
 	, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
-	UViewportClickInteraction();
+	UE_API UViewportClickInteraction();
 
 	// ~Begin IClickBehaviorTarget
-	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& InClickPos) override;
-	virtual void OnClicked(const FInputDeviceRay& InClickPos) override;
+	UE_API virtual FInputRayHit IsHitByClick(const FInputDeviceRay& InClickPos) override;
+	UE_API virtual void OnClicked(const FInputDeviceRay& InClickPos) override;
 	// ~End IClickBehaviorTarget
 
 	FKey MouseButton = EKeys::LeftMouseButton;
@@ -44,10 +46,12 @@ protected:
 	/** Override this function to provide custom functionality */
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) {}
 
-	virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input);
+	UE_API virtual FDeviceButtonState GetActiveMouseButtonState(const FInputDeviceState& Input);
 
-	FKey GetMouseKey() const;
-	virtual EInputEvent GetMouseEvent() const;
+	UE_API FKey GetMouseKey() const;
+	UE_API virtual EInputEvent GetMouseEvent() const;
 
 	TWeakObjectPtr<USingleClickInputBehavior> SingleClickInputBehaviorWeak;
 };
+
+#undef UE_API

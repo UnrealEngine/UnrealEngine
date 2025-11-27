@@ -68,7 +68,7 @@ public:
 	/** Gets the current hotspots across any of our track areas */
 	UE_API TSharedPtr<ITrackAreaHotspot> GetHotspot() const;
 
-	UE_API void HandleDataHierarchyChanged() {}
+	void HandleDataHierarchyChanged() {}
 
 protected:
 

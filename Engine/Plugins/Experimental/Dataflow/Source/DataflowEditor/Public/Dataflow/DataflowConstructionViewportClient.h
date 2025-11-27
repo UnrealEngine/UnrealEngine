@@ -49,7 +49,7 @@ public:
 	UE_API FString GetOverlayString() const;
 
 	/** Return the widget mode only used for tooling */
-	UE_API UE::Widget::EWidgetMode GetToolWidgetMode() const {return WidgetMode;}
+	UE::Widget::EWidgetMode GetToolWidgetMode() const {return WidgetMode;}
 
 protected:
 

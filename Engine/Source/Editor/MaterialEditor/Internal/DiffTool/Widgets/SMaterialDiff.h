@@ -9,6 +9,8 @@
 #include "SBlueprintDiff.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class FBlueprintDifferenceTreeEntry;
 class UEdGraph;
 class UMaterialGraph;
@@ -24,7 +26,7 @@ struct FMaterialDiffResultItem : public FDiffResultItem
 };
 
 /* Visual Diff between two Material Graphs */
-class MATERIALEDITOR_API SMaterialDiff : public SCompoundWidget
+class SMaterialDiff : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMaterialDiff) {}
@@ -36,82 +38,82 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SMaterialDiff() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SMaterialDiff() override;
 
 	/** Called when a new Graph is clicked on by user */
-	void OnGraphChanged(FMaterialToDiff* Diff);
+	UE_API void OnGraphChanged(FMaterialToDiff* Diff);
 
 	/** Called when user clicks on a new graph list item */
-	void OnGraphSelectionChanged(TSharedPtr<FMaterialToDiff> Item, ESelectInfo::Type SelectionType);
+	UE_API void OnGraphSelectionChanged(TSharedPtr<FMaterialToDiff> Item, ESelectInfo::Type SelectionType);
 
 	/** Called when user clicks on an entry in the listview of differences */
-	void OnDiffListSelectionChanged(TSharedPtr<FMaterialDiffResultItem> TheDiff);
+	UE_API void OnDiffListSelectionChanged(TSharedPtr<FMaterialDiffResultItem> TheDiff);
 
 	/** Helper function for generating an empty widget */
-	static TSharedRef<SWidget> DefaultEmptyPanel();
+	static UE_API TSharedRef<SWidget> DefaultEmptyPanel();
 
 	/** Helper function to create a window that holds a diff widget */
-	static TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, TObjectPtr<UMaterialGraph> OldMaterialGraph, TObjectPtr<UMaterialGraph> NewMaterialGraph, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, TObjectPtr<UMaterialGraph> OldMaterialGraph, TObjectPtr<UMaterialGraph> NewMaterialGraph, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
 
 	/** Helper function to create a window that holds a diff widget (default window title) */
-	static TSharedPtr<SWindow> CreateDiffWindow(TObjectPtr<UMaterialGraph> OldMaterialGraph, TObjectPtr<UMaterialGraph> NewMaterialGraph, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(TObjectPtr<UMaterialGraph> OldMaterialGraph, TObjectPtr<UMaterialGraph> NewMaterialGraph, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWindowClosedEvent, TSharedRef<SMaterialDiff>)
 	FOnWindowClosedEvent OnWindowClosedEvent;
 
 protected:
 	/** Called when user clicks button to go to next difference */
-	void NextDiff();
+	UE_API void NextDiff();
 
 	/** Called when user clicks button to go to prev difference */
-	void PrevDiff();
+	UE_API void PrevDiff();
 
 	/** Called to determine whether we have a list of differences to cycle through */
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	UE_API bool HasNextDiff() const;
+	UE_API bool HasPrevDiff() const;
 
 	/** User toggles the option to show/hide preview viewports */
-	void ToggleViewport();
+	UE_API void ToggleViewport();
 
 	/** Get the image to show for the toggle viewport option */
-	FSlateIcon GetViewportImage() const;
+	UE_API FSlateIcon GetViewportImage() const;
 
 	/** Find the FMaterialToDiff that displays the graph with GraphPath relative path */
-	FMaterialToDiff* FindGraphToDiffEntry(const FString& GraphPath);
+	UE_API FMaterialToDiff* FindGraphToDiffEntry(const FString& GraphPath);
 
 	/** Bring these revisions of graph into focus on main display */
-	void FocusOnMaterialGraphRevisions(FMaterialToDiff* Diff);
+	UE_API void FocusOnMaterialGraphRevisions(FMaterialToDiff* Diff);
 
 	/** User toggles the option to lock the views between the two material graphs */
-	void OnToggleLockView();
+	UE_API void OnToggleLockView();
 
 	/** User toggles the option to change the split view mode betwwen vertical and horizontal */
-	void OnToggleSplitViewMode();
+	UE_API void OnToggleSplitViewMode();
 
 	/** Get the image to show for the toggle lock option */
-	FSlateIcon GetLockViewImage() const;
+	UE_API FSlateIcon GetLockViewImage() const;
 
 	/** Get the image to show for the toggle split view mode option */
-	FSlateIcon GetSplitViewModeImage() const;
+	UE_API FSlateIcon GetSplitViewModeImage() const;
 
 	/** Reset the graph editor, called when user switches graphs to display */
-	void ResetGraphEditors();
+	UE_API void ResetGraphEditors();
 
 	/** Material Graph to diff, is added to panel */
 	TSharedPtr<FMaterialToDiff> MaterialGraphToDiff;
 
 	/** Get Graph editor associated with this Graph */
-	FMaterialDiffPanel& GetDiffPanelForNode(UEdGraphNode& Node);
+	UE_API FMaterialDiffPanel& GetDiffPanelForNode(UEdGraphNode& Node);
 
 	/** Event handler that updates the graph view when user selects a new graph */
-	void HandleGraphChanged(const FString& GraphPath);
+	UE_API void HandleGraphChanged(const FString& GraphPath);
 
 	/** Function used to generate the list of differences and the widgets needed to calculate that list */
-	void GenerateDifferencesList();
+	UE_API void GenerateDifferencesList();
 
 	/** Called when editor may need to be closed */
-	void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
+	UE_API void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
 
 	struct FMaterialGraphDiffControl
 	{
@@ -123,22 +125,22 @@ protected:
 		TSharedPtr<IDiffControl> DiffControl;
 	};
 
-	FMaterialGraphDiffControl GenerateMaterialGraphPanel();
+	UE_API FMaterialGraphDiffControl GenerateMaterialGraphPanel();
 
-	TSharedRef<SOverlay> GenerateMaterialGraphWidgetForPanel(FMaterialDiffPanel& OutDiffPanel) const;
-	TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget, const FText& InRevisionText) const;
+	UE_API TSharedRef<SOverlay> GenerateMaterialGraphWidgetForPanel(FMaterialDiffPanel& OutDiffPanel) const;
+	UE_API TSharedRef<SBox> GenerateRevisionInfoWidgetForPanel(TSharedPtr<SWidget>& OutGeneratedWidget, const FText& InRevisionText) const;
 
 	/** Accessor and event handler for toggling between diff view modes - only GraphMode for now: */
-	void SetCurrentMode(FName NewMode);
+	UE_API void SetCurrentMode(FName NewMode);
 
 	FName GetCurrentMode() const { return CurrentMode; }
 
-	void OnModeChanged(const FName& InNewViewMode) const;
+	UE_API void OnModeChanged(const FName& InNewViewMode) const;
 
-	void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
+	UE_API void UpdateTopSectionVisibility(const FName& InNewViewMode) const;
 
-	void SetCurrentWidgetIndex(int32 Index);
-	int32 GetCurrentWidgetIndex() const;
+	UE_API void SetCurrentWidgetIndex(int32 Index);
+	UE_API int32 GetCurrentWidgetIndex() const;
 
 	FName CurrentMode;
 
@@ -183,3 +185,5 @@ protected:
 
 	FDelegateHandle AssetEditorCloseDelegate;
 };
+
+#undef UE_API

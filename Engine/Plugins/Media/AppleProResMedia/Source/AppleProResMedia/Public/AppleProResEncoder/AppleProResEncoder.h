@@ -15,6 +15,8 @@
 
 #include "AppleProResEncoder.generated.h"
 
+#define UE_API APPLEPRORESMEDIA_API
+
 UENUM(BlueprintType)
 enum class EAppleProResEncoderCodec : uint8
 {
@@ -131,7 +133,7 @@ struct FAppleProResEncoderOptions
 	uint32 AudioChannelCount;
 };
 
-class APPLEPRORESMEDIA_API FAppleProResEncoder
+class FAppleProResEncoder
 {
 public:
 	struct FTimecodePayload : IImagePixelDataPayload
@@ -140,31 +142,31 @@ public:
 	};
 
 public:
-	FAppleProResEncoder(const FAppleProResEncoderOptions& InOptions);
-	~FAppleProResEncoder();
+	UE_API FAppleProResEncoder(const FAppleProResEncoderOptions& InOptions);
+	UE_API ~FAppleProResEncoder();
 
 	/** Call to initialize the Sink Writer. This must be done before attempting to write data to it. */
-	bool Initialize();
+	UE_API bool Initialize();
 
 	/** Finalize the video file and finish writing it to disk. Called by the destructor if not automatically called. */
-	void Finalize();
+	UE_API void Finalize();
 
 	/** Appends a new frame onto the output file. */
-	bool WriteFrame(const FImagePixelData* InPixelData);
+	UE_API bool WriteFrame(const FImagePixelData* InPixelData);
 	
 	/** Appends a new audio sample onto the audio stream. */
-	bool WriteAudioSample(const TArrayView<int16>& InAudioSamples);
+	UE_API bool WriteAudioSample(const TArrayView<int16>& InAudioSamples);
 
 	/** Gets the options that the encoder was initialized with. */
-	const FAppleProResEncoderOptions& GetOptions() const;
+	UE_API const FAppleProResEncoderOptions& GetOptions() const;
 
 	bool IsInitialized() const { return bInitialized; }
 
 private:
-	bool InitializeVideoTrack();
-	bool InitializeTimecodeTrack();
-	bool InitializeAudioTrack();
-	void ReleaseAndClearResources();
+	UE_API bool InitializeVideoTrack();
+	UE_API bool InitializeTimecodeTrack();
+	UE_API bool InitializeAudioTrack();
+	UE_API void ReleaseAndClearResources();
 
 private:
 	FAppleProResEncoderOptions Options;
@@ -196,3 +198,5 @@ private:
 	int32 TargetCompressedFrameSize;
 	uint32 AudioSamplesPerFrame;
 };
+
+#undef UE_API

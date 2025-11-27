@@ -49,7 +49,7 @@ private:
 	// UTakeRecorderSource
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
 	UE_API virtual TArray<UTakeRecorderSource*> PostRecording(class ULevelSequence* InSequence, class ULevelSequence* InRootSequence, const bool bCancelled) override;
-	UE_API virtual bool SupportsTakeNumber() const override { return false; }
+	virtual bool SupportsTakeNumber() const override { return false; }
 	UE_API virtual FText GetDisplayTextImpl() const override;
 	UE_API virtual FText GetAddSourceDisplayTextImpl() const override;		
 	UE_API virtual bool CanAddSource(UTakeRecorderSources* InSources) const override;

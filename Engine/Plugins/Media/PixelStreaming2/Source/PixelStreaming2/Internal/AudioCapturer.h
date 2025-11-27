@@ -20,7 +20,7 @@ namespace UE::PixelStreaming2
 	{
 	public:
 		UE_API FAudioPatchMixer(uint8 NumChannels, uint32 SampleRate, float SampleSizeSeconds);
-		UE_API virtual ~FAudioPatchMixer() = default;
+		virtual ~FAudioPatchMixer() = default;
 
 		UE_API uint32 GetMaxBufferSize() const;
 		UE_API uint8  GetNumChannels() const;

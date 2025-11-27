@@ -288,7 +288,7 @@ class UPropertyBagDetailsExtension : public UObject
 	GENERATED_BODY()
 
 public:
-	UE_API virtual TSharedRef<FPropertyBagInstanceDataDetails> CreateInstanceDataDetails(const FPropertyBagInstanceDataDetails::FConstructParams& Params) const
+	virtual TSharedRef<FPropertyBagInstanceDataDetails> CreateInstanceDataDetails(const FPropertyBagInstanceDataDetails::FConstructParams& Params) const
 	{
 		return MakeShared<FPropertyBagInstanceDataDetails>(Params);
 	}

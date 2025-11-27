@@ -21,7 +21,7 @@ class UBrownConradyDULensDistortionModelHandler : public UBrownConradyUDLensDist
 protected:
 	//~ Begin ULensDistortionModelHandlerBase interface
 	UE_API virtual void InitializeHandler() override;
-	UE_API virtual bool IsForwardDistorting() const override { return false; }
+	virtual bool IsForwardDistorting() const override { return false; }
 	UE_API virtual FVector2D ComputeDistortedUV(const FVector2D& InScreenUV) const override;
 	UE_API virtual FVector2D ComputeUndistortedUV(const FVector2D& InScreenUV) const override;
 	UE_API virtual void InitDistortionMaterials() override;

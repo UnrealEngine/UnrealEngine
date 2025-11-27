@@ -120,7 +120,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_DEPRECATED(5.6, "Use FindBinding taking FPropertyBindingPath instead")
-	UE_API const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const
+	const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const
 	{
 		return static_cast<const FStateTreePropertyPathBinding*>(FindBinding(TargetPath, SearchMode));
 	}

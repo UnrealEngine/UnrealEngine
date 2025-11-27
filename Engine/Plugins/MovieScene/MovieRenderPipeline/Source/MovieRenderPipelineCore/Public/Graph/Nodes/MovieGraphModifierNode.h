@@ -52,21 +52,21 @@ class IMovieGraphModifierNodeInterface : public IInterface
 public:
 	/** Gets all modifiers that will be applied with this modifier node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual TArray<UMovieGraphModifierBase*> GetAllModifiers() const
+	virtual TArray<UMovieGraphModifierBase*> GetAllModifiers() const
 	{
 		return {};
 	}
 
 	/** Gets whether this modifier node supports/uses collections. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual bool SupportsCollections() const
+	virtual bool SupportsCollections() const
 	{
 		return true;
 	}
 
 	/** Gets the enable state (within this modifier) of the collection with the given name. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual bool IsCollectionEnabled(const FName& InCollectionName) const
+	virtual bool IsCollectionEnabled(const FName& InCollectionName) const
 	{
 		return true;
 	}
@@ -76,28 +76,28 @@ public:
 	 * node. Collections that are added to the modifier are enabled by default.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual void SetCollectionEnabled(const FName& InCollectionName, const bool bIsCollectionEnabled)
+	virtual void SetCollectionEnabled(const FName& InCollectionName, const bool bIsCollectionEnabled)
 	{
 		
 	}
 
 	/** Gets all collections that will be affected by the modifiers used by this node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual TArray<FName> GetAllCollections() const
+	virtual TArray<FName> GetAllCollections() const
 	{
 		return {};
 	}
 
 	/** Adds a collection identified by the given name which will be affected by the modifiers on this node. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual void AddCollection(const FName& InCollectionName)
+	virtual void AddCollection(const FName& InCollectionName)
 	{
 		
 	}
 
 	/** Removes a collection identified by the given name. Returns true if the collection was found and removed successfully, else false. */
 	UFUNCTION(BlueprintCallable, Category = "Modifiers")
-	UE_API virtual bool RemoveCollection(const FName& InCollectionName)
+	virtual bool RemoveCollection(const FName& InCollectionName)
 	{
 		return false;
 	}

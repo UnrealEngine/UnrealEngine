@@ -11,13 +11,15 @@
 #include "DiffTool/MaterialInstanceDiffPanel.h"
 #include "Widgets/SCompoundWidget.h"
 
+#define UE_API MATERIALEDITOR_API
+
 class SDetailsSplitter;
 class FBlueprintDifferenceTreeEntry;
 
 enum class EAssetEditorCloseReason : uint8;
 
 /* Visual Diff between two Material Instances */
-class MATERIALEDITOR_API SMaterialInstanceDiff : public SCompoundWidget
+class SMaterialInstanceDiff : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMaterialInstanceDiff) {}
@@ -28,46 +30,46 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
-	virtual ~SMaterialInstanceDiff() override;
+	UE_API void Construct(const FArguments& InArgs);
+	UE_API virtual ~SMaterialInstanceDiff() override;
 
 	/** Called when user clicks on an entry in the listview of differences */
-	void OnDiffListSelectionChanged(TSharedPtr<FMaterialDiffResultItem> TheDiff);
+	UE_API void OnDiffListSelectionChanged(TSharedPtr<FMaterialDiffResultItem> TheDiff);
 
 	/** Helper function for generating an empty widget */
-	static TSharedRef<SWidget> DefaultEmptyPanel();
+	static UE_API TSharedRef<SWidget> DefaultEmptyPanel();
 
 	/** Helper function to create a window that holds a diff widget */
-	static TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, TObjectPtr<UMaterialInstance>  OldMaterialInstance, TObjectPtr<UMaterialInstance>  NewMaterialInstance, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(FText WindowTitle, TObjectPtr<UMaterialInstance>  OldMaterialInstance, TObjectPtr<UMaterialInstance>  NewMaterialInstance, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision);
 
 	/** Helper function to create a window that holds a diff widget (default window title) */
-	static TSharedPtr<SWindow> CreateDiffWindow(TObjectPtr<UMaterialInstance>  OldMaterialInstance, TObjectPtr<UMaterialInstance>  NewMaterialInstance, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
+	static UE_API TSharedPtr<SWindow> CreateDiffWindow(TObjectPtr<UMaterialInstance>  OldMaterialInstance, TObjectPtr<UMaterialInstance>  NewMaterialInstance, const FRevisionInfo& OldRevision, const FRevisionInfo& NewRevision, const UClass* ObjectClass);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnWindowClosedEvent, TSharedRef<SMaterialInstanceDiff>)
 	FOnWindowClosedEvent OnWindowClosedEvent;
 
 protected:
 	/** Called when user clicks button to go to next difference */
-	void NextDiff();
+	UE_API void NextDiff();
 
 	/** Called when user clicks button to go to prev difference */
-	void PrevDiff();
+	UE_API void PrevDiff();
 
 	/** Called to determine whether we have a list of differences to cycle through */
-	bool HasNextDiff() const;
-	bool HasPrevDiff() const;
+	UE_API bool HasNextDiff() const;
+	UE_API bool HasPrevDiff() const;
 
 	/** User toggles the option to show/hide preview viewports */
-	void ToggleViewport();
+	UE_API void ToggleViewport();
 
 	/** Get the image to show for the toggle viewport option */
-	FSlateIcon GetViewportImage() const;
+	UE_API FSlateIcon GetViewportImage() const;
 
 	/** Function used to generate the list of differences and the widgets needed to calculate that list */
-	void GenerateDifferencesList();
+	UE_API void GenerateDifferencesList();
 
 	/** Called when editor may need to be closed */
-	void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
+	UE_API void OnCloseAssetEditor(UObject* Asset, EAssetEditorCloseReason CloseReason);
 
 	struct FMaterialInstanceDiffControl
 	{
@@ -81,14 +83,14 @@ protected:
 		TSharedPtr<IDiffControl> DiffControl;
 	};
 
-	FMaterialInstanceDiffControl GenerateMaterialInstancePanel();
+	UE_API FMaterialInstanceDiffControl GenerateMaterialInstancePanel();
 
 	/** Accessor and event handler for toggling between diff view modes - only details mode for now: */
-	void SetCurrentMode(FName NewMode);
+	UE_API void SetCurrentMode(FName NewMode);
 
 	FName GetCurrentMode() const { return CurrentMode; }
 
-	void OnModeChanged(const FName& InNewViewMode) const;
+	UE_API void OnModeChanged(const FName& InNewViewMode) const;
 
 	FName CurrentMode;
 
@@ -121,3 +123,5 @@ protected:
 
 	FDelegateHandle AssetEditorCloseDelegate;
 };
+
+#undef UE_API

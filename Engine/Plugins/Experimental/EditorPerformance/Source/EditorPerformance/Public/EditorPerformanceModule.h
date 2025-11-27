@@ -60,7 +60,7 @@ public:
 	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;
 
 	DECLARE_EVENT(FEditorPerformanceModule, FPerformanceStateChangedEvent);
-	UE_API FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
+	FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
 
 private:
 	TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	

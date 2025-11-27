@@ -48,7 +48,7 @@ public:
 	 * Validates and applies the schema restrictions on the StateTree.
 	 * This is before the engine validation. The EditorData will be correctly set.
 	 */
-	UE_API virtual void PreValidate(TNotNull<UStateTree*> StateTree)
+	virtual void PreValidate(TNotNull<UStateTree*> StateTree)
 	{
 	}
 

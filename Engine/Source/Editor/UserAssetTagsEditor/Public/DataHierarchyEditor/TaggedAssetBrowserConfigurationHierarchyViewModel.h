@@ -6,6 +6,8 @@
 #include "DataHierarchyViewModelBase.h"
 #include "TaggedAssetBrowserConfigurationHierarchyViewModel.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 class UTaggedAssetBrowserSection;
 class UTaggedAssetBrowserFilterBase;
 class UTaggedAssetBrowserFilter_All;
@@ -16,41 +18,41 @@ class UTaggedAssetBrowserConfiguration;
 /**
  * The view model for Data Hierarchy Editor integration to author filter views for a Tagged Asset Browser.
  */
-UCLASS()
-class USERASSETTAGSEDITOR_API UTaggedAssetBrowserConfigurationHierarchyViewModel : public UDataHierarchyViewModelBase
+UCLASS(MinimalAPI)
+class UTaggedAssetBrowserConfigurationHierarchyViewModel : public UDataHierarchyViewModelBase
 {
 	GENERATED_BODY()
 
 public:
-	void Initialize(UTaggedAssetBrowserConfiguration& InAsset);
+	UE_API void Initialize(UTaggedAssetBrowserConfiguration& InAsset);
 	UTaggedAssetBrowserConfiguration* GetConfigurationAsset() const { return ConfigurationAsset.Get(); }
 	
-	virtual UHierarchyRoot* GetHierarchyRoot() const override;
-	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
+	UE_API virtual UHierarchyRoot* GetHierarchyRoot() const override;
+	UE_API virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 
 	/** We don't need a sources panel or root as we only add new elements. */
 	virtual bool SupportsSourcePanel() const override { return false; }
 
 	/** We specify our custom section class */
-	virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const override;
+	UE_API virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const override;
 
 	/** We disables categories */
 	virtual TSubclassOf<UHierarchyCategory> GetCategoryDataClass() const override { return nullptr; }
 
 	/** The types to add in the UI are specified here. We differentiate between standalone and extension elements. */
-	virtual TArray<TSubclassOf<UHierarchyElement>> GetAdditionalTypesToAddInUi() const override;
+	UE_API virtual TArray<TSubclassOf<UHierarchyElement>> GetAdditionalTypesToAddInUi() const override;
 
 	/** If we select nothing, we select the root. The custom root view model points at the asset for editing in the details panel. */
 	virtual bool SelectRootInsteadOfNone() const override { return true; }
 private:
-	TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> GetAdditionalTypesToAddInUi_Standalone() const;
-	TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> GetAdditionalTypesToAddInUi_Extension() const;
+	UE_API TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> GetAdditionalTypesToAddInUi_Standalone() const;
+	UE_API TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> GetAdditionalTypesToAddInUi_Extension() const;
 
-	void EmptyCache(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	UE_API void EmptyCache(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 
 protected:
-	virtual void InitializeInternal() override;
-	virtual void FinalizeInternal() override;
+	UE_API virtual void InitializeInternal() override;
+	UE_API virtual void FinalizeInternal() override;
 protected:
 	TWeakObjectPtr<UTaggedAssetBrowserConfiguration> ConfigurationAsset;
 	mutable TOptional<TArray<TSubclassOf<UHierarchyElement>>> AdditionalTypesCache;
@@ -114,3 +116,5 @@ namespace UE::UserAssetTags::ViewModels
 		virtual void RenameInternal(FName NewName) override;
 	};
 }
+
+#undef UE_API

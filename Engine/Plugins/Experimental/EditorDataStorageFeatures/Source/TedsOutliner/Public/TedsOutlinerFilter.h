@@ -15,17 +15,17 @@ namespace UE::Editor::Outliner
 	using namespace UE::Editor::DataStorage::Queries;
 	class FTedsOutlinerImpl;
 
-	struct TEDSOUTLINER_API FTedsFilterData
+	struct FTedsFilterData
 	{
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+		TEDSOUTLINER_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, const QueryHandle& InFilterQuery);
 
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
+		TEDSOUTLINER_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const QueryHandle& InFilterQuery);
 		
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
+		TEDSOUTLINER_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery);
 
-		FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery);
+		TEDSOUTLINER_API FTedsFilterData(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery);
 
 		/*
 		 * Require that the template type cannot be one of the pre-defined FilterQuery types so it will pass to the defined
@@ -62,8 +62,8 @@ namespace UE::Editor::Outliner
 				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
 		{}
 
-		FTedsFilterData(const FTedsFilterData&);
-		~FTedsFilterData(); 
+		TEDSOUTLINER_API FTedsFilterData(const FTedsFilterData&);
+		TEDSOUTLINER_API ~FTedsFilterData(); 
 		
 		FName FilterName;
 		FText FilterDisplayName;

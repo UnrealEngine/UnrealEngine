@@ -780,7 +780,7 @@ public:
 	UE_API USkinWeightsPaintToolProperties* GetWeightToolProperties() const;
 
 	// get access to the mesh being edited
-	UE_API FDynamicMesh3& GetMesh() {return EditedMesh;};
+	FDynamicMesh3& GetMesh() {return EditedMesh;};
 
 	// get the set of bones whose weights are actually locked, taking into account bBypassAllLocks
 	UE_API const TSet<int32>& GetFinalLockedBoneIndices();

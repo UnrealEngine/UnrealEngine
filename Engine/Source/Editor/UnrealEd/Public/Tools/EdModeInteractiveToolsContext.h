@@ -375,7 +375,7 @@ public:
 	 * Mark Editor Modes Tools for Drag Tools Support
 	 */
 	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
-	UE_API void SetDragToolsEnabled(bool bInEnabled) { SetViewportInteractionsEnabled(bInEnabled); }
+	void SetDragToolsEnabled(bool bInEnabled) { SetViewportInteractionsEnabled(bInEnabled); }
 
 	/**
 	 * Enable ITF Input tools support (e.g. Viewport Interactions as camera movement and selection)
@@ -390,7 +390,7 @@ public:
 	 * Enable/Disable support by using SetDragToolsEnabled(...)
 	 */
 	UE_DEPRECATED(5.8, "Drag tools have been merged with VIewport Interactions")
-	UE_API bool UsesDragTools() const { return UsesViewportInteractions(); } 
+	bool UsesDragTools() const { return UsesViewportInteractions(); } 
 
 	/**
 	 * Are Viewport Interactions supported? e.g. camera movements, commands, clicking, etc
@@ -431,7 +431,7 @@ protected:
 	 * Activating Drag Tools if current Mode Manager requires them
 	 */
 	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
-	UE_API void RegisterDragTools() {};
+	void RegisterDragTools() {};
 
 	/**
 	 * Activating Viewport Interactions if current Mode Manager requires them
@@ -442,7 +442,7 @@ protected:
 	 * Deactivating Drag Tools
 	 */
 	UE_DEPRECATED(5.8, "Drag tools have been merged with viewport interactions.")
-	UE_API void UnregisterDragTools() {};
+	void UnregisterDragTools() {};
 
 	/**
 	 * Deactivating Viewport Interactions

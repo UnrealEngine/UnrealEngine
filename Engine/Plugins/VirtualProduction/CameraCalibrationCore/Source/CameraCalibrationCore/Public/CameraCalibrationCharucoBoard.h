@@ -85,7 +85,7 @@ public:
 
 	/** Get the generated Charuco board texture */
 	UFUNCTION(BlueprintCallable, Category = "Calibration")
-	UE_API UTexture2D* GetCharucoBoardTexture() const { return CharucoBoardTexture; }
+	UTexture2D* GetCharucoBoardTexture() const { return CharucoBoardTexture; }
 
 	/** Get the total number of corners in the Charuco board */
 	UFUNCTION(BlueprintCallable, Category = "Calibration")

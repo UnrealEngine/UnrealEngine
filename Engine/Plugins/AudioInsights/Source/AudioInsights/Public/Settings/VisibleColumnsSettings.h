@@ -28,7 +28,7 @@ struct FVisibleColumnsSettings
 
 	// Override in derived class to enable finding properties by name in the derived USTRUCT
 	// E.g. return StaticStruct()->FindPropertyByName(PropertyName);
-	UE_API virtual const FProperty* FindProperty(const FName& PropertyName) const { return nullptr; }
+	virtual const FProperty* FindProperty(const FName& PropertyName) const { return nullptr; }
 };
 
 #undef UE_API

@@ -27,8 +27,8 @@ public:
 	UE_API UViewportCameraTranslateInteraction();
 
 	//~ Begin IKeyInputBehaviorTarget
-	UE_API virtual void OnKeyPressed(const FKey& InKeyID) override {}
-	UE_API virtual void OnKeyReleased(const FKey& InKeyID) override {}
+	virtual void OnKeyPressed(const FKey& InKeyID) override {}
+	virtual void OnKeyReleased(const FKey& InKeyID) override {}
 	UE_API virtual void OnForceEndCapture() override;
 	//~ End IKeyInputBehaviorTarget
 

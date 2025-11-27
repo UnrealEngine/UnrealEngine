@@ -61,7 +61,7 @@ private:
 	virtual FEditorViewportClient* GetViewportClient() const override {return nullptr;}
 	UE_API virtual void Setup() override;
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
-	UE_API virtual bool CanAccept() const override { return bWeightsHaveChanged; }
+	virtual bool CanAccept() const override { return bWeightsHaveChanged; }
 	UE_API virtual void ToggleBoneManipulation(bool bEnable);
 	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	//~ End USkinWeightsPaintTool interface

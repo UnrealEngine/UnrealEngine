@@ -6,6 +6,8 @@
 #include "FrontendFilterBase.h"
 #include "TaggedAssetBrowserMenuFilters.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 /** A helper struct passed into filters for initialization, since some filters require contextual knowledge to filter correctly. */
 struct FTaggedAssetBrowserContext
 {
@@ -24,38 +26,38 @@ struct FTaggedAssetBrowserContext
  *
  *  While filters are generally part of the hierarchy, sections can also specify additional filters
  */
-UCLASS(Abstract, EditInlineNew)
-class USERASSETTAGSEDITOR_API UTaggedAssetBrowserFilterBase : public UHierarchyItem
+UCLASS(MinimalAPI, Abstract, EditInlineNew)
+class UTaggedAssetBrowserFilterBase : public UHierarchyItem
 {
 	GENERATED_BODY()
 	
 public:	
 	/** The filter has a chance to initialize itself with contextual data to actually work. */
-	void Initialize(const FTaggedAssetBrowserContext& InContext);
+	UE_API void Initialize(const FTaggedAssetBrowserContext& InContext);
 
-	FName GetIdentifier() const;
+	UE_API FName GetIdentifier() const;
 
 	/** The string to display for this filter. */
 	virtual FString ToString() const override { return GetClass()->GetDisplayNameText().ToString(); }
 	/** The tooltip to display for this filter. */
 	virtual FText GetTooltip() const { return GetClass()->GetToolTipText(); }
 	/** The optional icon to display for this filter. */
-	virtual FSlateIcon GetIcon() const;
+	UE_API virtual FSlateIcon GetIcon() const;
 	/** The optional widgets to display for this filter's row. */
 	virtual void CreateAdditionalWidgets(TSharedPtr<SHorizontalBox> ExtensionBox) { }
 	
-	const FSlateBrush* GetIconBrush() const;
+	UE_API const FSlateBrush* GetIconBrush() const;
 
 	/** How this filter should modify the AR filter, when selected. */
-	void ModifyARFilter(FARFilter& Filter) const;
+	UE_API void ModifyARFilter(FARFilter& Filter) const;
 	/** An additional check for each asset that passes the AR filter. */
-	bool ShouldFilterAsset(const FAssetData& InAssetData) const;
+	UE_API bool ShouldFilterAsset(const FAssetData& InAssetData) const;
 	
 	/** Used for search purposes. Override this to add your own implementation for your custom filter. */
-	virtual bool DoesFilterMatchTextQuery(const FText& Text);
+	UE_API virtual bool DoesFilterMatchTextQuery(const FText& Text);
 
 	/** If this filter is selected in the Tagged Asset Browser. */
-	bool IsSelectedFilter() const;
+	UE_API bool IsSelectedFilter() const;
 private:
 	/** Implementation of your own initialization when the Tagged Asset Browser starts using this filter. */
 	virtual void InitializeInternal(const FTaggedAssetBrowserContext& InContext) { }
@@ -74,3 +76,5 @@ protected:
 };
 
 uint32 GetTypeHash(const UTaggedAssetBrowserFilterBase& Filter);
+
+#undef UE_API

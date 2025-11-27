@@ -6,6 +6,8 @@
 #include "EditorConfigBase.h"
 #include "LocalFavoriteUserAssetTagsConfig.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 USTRUCT()
 struct FPerTypeFavoriteUserAssetTags
 {
@@ -17,21 +19,21 @@ struct FPerTypeFavoriteUserAssetTags
 /**
  * 
  */
-UCLASS(EditorConfig="FavoriteUserAssetTags")
-class USERASSETTAGSEDITOR_API ULocalFavoriteUserAssetTagsConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig="FavoriteUserAssetTags")
+class ULocalFavoriteUserAssetTagsConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 
 public:
-	static ULocalFavoriteUserAssetTagsConfig* Get();
-	static void Shutdown();
+	static UE_API ULocalFavoriteUserAssetTagsConfig* Get();
+	static UE_API void Shutdown();
 	
 	TMap<FSoftClassPath, FPerTypeFavoriteUserAssetTags>& GetFavoriteUserAssetTagsMutable() { return FavoriteUserAssetTagsPerClass; }
 	
 	const TMap<FSoftClassPath, FPerTypeFavoriteUserAssetTags>& GetFavoriteUserAssetTags() const { return FavoriteUserAssetTagsPerClass; }
 
-	TSet<FName> GetFavoriteUserAssetTagsForClass(const UClass* Class);
-	void ToggleFavoriteUserAssetTag(const UClass* Class, FName InUserAssetTag);
+	UE_API TSet<FName> GetFavoriteUserAssetTagsForClass(const UClass* Class);
+	UE_API void ToggleFavoriteUserAssetTag(const UClass* Class, FName InUserAssetTag);
 private:
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FSoftClassPath, FPerTypeFavoriteUserAssetTags> FavoriteUserAssetTagsPerClass;
@@ -39,5 +41,7 @@ private:
 	UPROPERTY(meta=(EditorConfig))
 	int32 MaxRecentUserAssetTags = 10;
 		
-	static TStrongObjectPtr<ULocalFavoriteUserAssetTagsConfig> Instance;
+	static UE_API TStrongObjectPtr<ULocalFavoriteUserAssetTagsConfig> Instance;
 };
+
+#undef UE_API

@@ -8,7 +8,7 @@
 #include "ChooserInitializer.generated.h"
 
 USTRUCT()
-struct CHOOSEREDITOR_API FChooserInitializer
+struct FChooserInitializer
 {
 	GENERATED_BODY()
 	virtual ~FChooserInitializer() = default;

@@ -8,6 +8,8 @@
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "UserAssetTagsEditorConfig.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 USTRUCT()
 struct FPerUserAssetTagProviderViewOptions
 {
@@ -32,23 +34,23 @@ struct FUserAssetTagProviderViewOptions
 /**
  * 
  */
-UCLASS(EditorConfig=UserAssetTags)
-class USERASSETTAGSEDITOR_API UUserAssetTagsEditorConfig : public UEditorConfigBase
+UCLASS(MinimalAPI, EditorConfig=UserAssetTags)
+class UUserAssetTagsEditorConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 
 public:
-	void ToggleSortByAlphabet();
-	bool ShouldSortByAlphabet() const;
+	UE_API void ToggleSortByAlphabet();
+	UE_API bool ShouldSortByAlphabet() const;
 	
-	bool IsProviderEnabled(const UClass* ProviderClass) const;
-	void ToggleProviderEnabled(const UClass* ProviderClass);
+	UE_API bool IsProviderEnabled(const UClass* ProviderClass) const;
+	UE_API void ToggleProviderEnabled(const UClass* ProviderClass);
 	
-	EUserAssetTagProviderMenuType GetProviderMenuType(const UClass* ProviderClass) const;
-	void SetProviderMenuType(const UClass* ProviderClass, EUserAssetTagProviderMenuType InMenuType);
+	UE_API EUserAssetTagProviderMenuType GetProviderMenuType(const UClass* ProviderClass) const;
+	UE_API void SetProviderMenuType(const UClass* ProviderClass, EUserAssetTagProviderMenuType InMenuType);
 
-	static UUserAssetTagsEditorConfig* Get();
-	static void Shutdown();
+	static UE_API UUserAssetTagsEditorConfig* Get();
+	static UE_API void Shutdown();
 private:
 	UPROPERTY(meta=(EditorConfig))
 	bool bSortByAlphabet = false;
@@ -56,5 +58,7 @@ private:
 	UPROPERTY(meta=(EditorConfig))
 	FUserAssetTagProviderViewOptions ProviderViewOptions;
 private:
-    static TStrongObjectPtr<UUserAssetTagsEditorConfig> Instance;
+    static UE_API TStrongObjectPtr<UUserAssetTagsEditorConfig> Instance;
 };
+
+#undef UE_API

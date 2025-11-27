@@ -6,6 +6,8 @@
 #include "UObject/Object.h"
 #include "TaggedAssetBrowserConfiguration.generated.h"
 
+#define UE_API USERASSETTAGSEDITOR_API
+
 class UTaggedAssetBrowserFilterBase;
 class UTaggedAssetBrowserFilterRoot;
 
@@ -41,13 +43,13 @@ struct FTaggedAssetBrowserConfigurationData_Extension : public FTaggedAssetBrows
 };
 
 /** The actual configuration asset. Contains a hierarchy root that lets you add new elements and has drag & drop support via Data Hierarchy Editor. */
-UCLASS()
-class USERASSETTAGSEDITOR_API UTaggedAssetBrowserConfiguration : public UObject
+UCLASS(MinimalAPI)
+class UTaggedAssetBrowserConfiguration : public UObject
 {
 	GENERATED_BODY()
 public:
 
-	UTaggedAssetBrowserConfiguration();
+	UE_API UTaggedAssetBrowserConfiguration();
 
 	/** Used for saving filter state and various menus. Should be unique. Is also used for extension identification. */
 	UPROPERTY(EditAnywhere, Category="Configuration", AssetRegistrySearchable)
@@ -68,6 +70,7 @@ public:
 	TObjectPtr<UTaggedAssetBrowserFilterRoot> FilterRoot;
 
 protected:
-	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 };
 
+#undef UE_API

@@ -107,7 +107,7 @@ class UMovieGraphOutputBurnInNode : public UMovieGraphBurnInNode
 	GENERATED_BODY()
 
 public:
-	UE_API UMovieGraphOutputBurnInNode() = default;
+	UMovieGraphOutputBurnInNode() = default;
 
 	// UMovieGraphSettingNode Interface
 	virtual FString GetNodeInstanceName() const override;

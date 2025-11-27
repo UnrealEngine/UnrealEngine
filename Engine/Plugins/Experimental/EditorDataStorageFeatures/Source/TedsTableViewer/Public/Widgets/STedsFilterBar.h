@@ -6,6 +6,8 @@
 #include "TedsQueryStackInterfaces.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 
+#define UE_API TEDSTABLEVIEWER_API
+
 namespace UE::Editor::DataStorage
 {
 	namespace QueryStack
@@ -26,7 +28,7 @@ namespace UE::Editor::DataStorage
 	*
 	* Use MakeAddFilterButton() to make the button that summons the dropdown showing all the filters
 	*/
-	class TEDSTABLEVIEWER_API STedsFilterBar : public SBasicFilterBar<FTedsRowHandle&>
+	class STedsFilterBar : public SBasicFilterBar<FTedsRowHandle&>
 	{
 		using FOnFilterChanged = typename SBasicFilterBar<FTedsRowHandle&>::FOnFilterChanged;
 		DECLARE_DELEGATE(FOnPostFiltersChanged);
@@ -75,52 +77,52 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 
 		/** Constructs this widget with InArgs */
-		void Construct(const FArguments& InArgs);
+		UE_API void Construct(const FArguments& InArgs);
 
 		/** Override tick so that filters are only recompiled once if multiple were added at once */
-		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 		/** Add an array of new Filters to the menu post-initialization, will overwrite any filters with the same name */
-		TSharedRef<FTedsFilter> AddFilter(FTedsFilterData& InFilterData);
+		UE_API TSharedRef<FTedsFilter> AddFilter(FTedsFilterData& InFilterData);
 		/** Add a new Filter to the menu post-initialization, will overwrite any filters with the same name */
-		void AddFilters(const TArray<FTedsFilterData>& InFiltersData);
+		UE_API void AddFilters(const TArray<FTedsFilterData>& InFiltersData);
 		/** Remove a Filter from the menu and remove any place it may be referenced */
-		void DeleteFilter(const FName& InFilterName);
+		UE_API void DeleteFilter(const FName& InFilterName);
 		/** Remove all Filters from the menu and all references */
-		void DeleteAllFilters();
+		UE_API void DeleteAllFilters();
 		/** Set a new array of Common filters to appear in that section */
-		void SetCommonFilters(const TArray<FName>& InFilters);
+		UE_API void SetCommonFilters(const TArray<FName>& InFilters);
 		
 		/** 
 		 * Remove all filters and replace them with a new array of filters with an option to persist their state (is pinned & is active) for new
 		 * filters with the same FName identifier
 		 */
-		void ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates = true);
+		UE_API void ReplaceFilters(const TArray<FTedsFilterData>& InFilters, const bool bPersistFilterStates = true);
 		
 		// Add an external query description to the FilterBar
-		void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);
-		void RemoveExternalQuery(const FName& QueryName);
+		UE_API void AddExternalQuery(const FName& QueryName, const QueryHandle& InQueryHandle);
+		UE_API void RemoveExternalQuery(const FName& QueryName);
 
 		// Append all external queries into the given query description
-		void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
+		UE_API void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
 
 		// Add an external query function to the FilterBar
-		void AddExternalQueryFunction(const FName& QueryName, const Queries::TQueryFunction<bool>& InQueryFunction);
-		void RemoveExternalQueryFunction(const FName& QueryName);
+		UE_API void AddExternalQueryFunction(const FName& QueryName, const Queries::TQueryFunction<bool>& InQueryFunction);
+		UE_API void RemoveExternalQueryFunction(const FName& QueryName);
 
 		// Add an external class query function to the FilterBar (uses OR) 
-		void AddClassQueryFunction(const FName& ClassName, const Queries::TQueryFunction<bool>& InClassQueryFunction);
-		void RemoveClassQueryFunction(const FName& ClassName);
+		UE_API void AddClassQueryFunction(const FName& ClassName, const Queries::TQueryFunction<bool>& InClassQueryFunction);
+		UE_API void RemoveClassQueryFunction(const FName& ClassName);
 
 	protected:
-		void RecompileQueries();
+		UE_API void RecompileQueries();
 		
-		virtual void PopulateAddFilterMenu(UToolMenu* InMenu);
-		virtual void PopulateCommonFilterSections(UToolMenu* InMenu);
-		virtual void PopulateCustomFilters(UToolMenu* InMenu);
+		UE_API virtual void PopulateAddFilterMenu(UToolMenu* InMenu);
+		UE_API virtual void PopulateCommonFilterSections(UToolMenu* InMenu);
+		UE_API virtual void PopulateCustomFilters(UToolMenu* InMenu);
 	
 	private:
-		virtual TSharedRef<SWidget> MakeAddFilterMenu() override;
+		UE_API virtual TSharedRef<SWidget> MakeAddFilterMenu() override;
 
 		ICoreProvider* Storage = nullptr;
 
@@ -171,3 +173,5 @@ namespace UE::Editor::DataStorage
 		bool bMarkDirty = false;
 	};
 }
+
+#undef UE_API

@@ -673,7 +673,7 @@ public:
 	 * Override to specify what should happen when a context menu is requested
 	 * @param HitProxyElement the clicked element
 	 */
-	UNREALED_API virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) {}
+	virtual void SummonContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) {}
 
 	/**
 	 * Called when mouse movement tracking begins

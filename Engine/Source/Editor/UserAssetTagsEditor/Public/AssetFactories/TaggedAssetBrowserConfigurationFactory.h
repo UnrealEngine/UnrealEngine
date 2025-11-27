@@ -6,12 +6,16 @@
 #include "Factories/Factory.h"
 #include "TaggedAssetBrowserConfigurationFactory.generated.h"
 
-UCLASS()
-class USERASSETTAGSEDITOR_API UTaggedAssetBrowserConfigurationFactory : public UFactory
+#define UE_API USERASSETTAGSEDITOR_API
+
+UCLASS(MinimalAPI)
+class UTaggedAssetBrowserConfigurationFactory : public UFactory
 {
 	GENERATED_BODY()
 
-	UTaggedAssetBrowserConfigurationFactory();
+	UE_API UTaggedAssetBrowserConfigurationFactory();
 	
-	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
+	UE_API virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
+
+#undef UE_API

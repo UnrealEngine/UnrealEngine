@@ -20,7 +20,7 @@ namespace UE::Editor::DataStorage::QueryStack
 	public:
 		
 		UE_API FTopLevelRowsNode(const ICoreProvider* InStorage, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyData, TSharedPtr<IRowNode> InParent);
-		UE_API virtual ~FTopLevelRowsNode() override = default;
+		virtual ~FTopLevelRowsNode() override = default;
 		
 		/** Retrieve access to the rows used by this node. */
 		virtual FRowHandleArrayView GetRows() const override;

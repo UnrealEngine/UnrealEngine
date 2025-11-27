@@ -144,7 +144,7 @@ public:
 	UE_API virtual CHashPtr				TileHash(uint32 TileX, uint32 TileY) const override;
 
 	UE_API virtual bool					IsLateBound(uint32 TileX, uint32 TileY) const override;
-	UE_API virtual bool					IsBlob() const override { return true; }
+	virtual bool					IsBlob() const override { return true; }
 
 	UE_API virtual JobPtrW					GeneratingJob() const override;
 	UE_API virtual const BufferDescriptor* GetDescriptor() const override;

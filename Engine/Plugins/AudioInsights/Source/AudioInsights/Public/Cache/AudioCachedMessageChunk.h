@@ -15,7 +15,7 @@ namespace UE::Audio::Insights
 	public:
 		using TCachePagedArray = TraceServices::TPagedArray<TSharedPtr<class IAudioCachedMessage>>;
 
-		UE_API FAudioCachedMessageChunk(TraceServices::FSlabAllocator& InAllocator, const uint32 InChunkSize)
+		FAudioCachedMessageChunk(TraceServices::FSlabAllocator& InAllocator, const uint32 InChunkSize)
 			: Allocator(InAllocator)
 			, MaxChunkSize(InChunkSize)
 		{ }

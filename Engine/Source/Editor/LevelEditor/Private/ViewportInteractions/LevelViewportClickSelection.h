@@ -6,46 +6,50 @@
 #include "ViewportInteractions/ViewportClickInteraction.h"
 #include "LevelViewportClickSelection.generated.h"
 
+#define UE_API LEVELEDITOR_API
+
 /**
  * Left-mouse click in level editor viewport, for elements selection
  */
-UCLASS()
-class LEVELEDITOR_API ULevelViewportClickSelection : public UViewportClickInteraction
+UCLASS(MinimalAPI)
+class ULevelViewportClickSelection : public UViewportClickInteraction
 {
 	GENERATED_BODY()
 
 public:
-	ULevelViewportClickSelection();
+	UE_API ULevelViewportClickSelection();
 
 protected:
-	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
+	UE_API virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
 };
 
 /**
  * Right-mouse click in level editor viewport, for selecting + summoning context menu
  */
-UCLASS()
-class LEVELEDITOR_API ULevelViewportClickContextMenu : public ULevelViewportClickSelection
+UCLASS(MinimalAPI)
+class ULevelViewportClickContextMenu : public ULevelViewportClickSelection
 {
 	GENERATED_BODY()
 
 public:
-	ULevelViewportClickContextMenu();
+	UE_API ULevelViewportClickContextMenu();
 };
 
 /**
  * Left-mouse double click
  */
-UCLASS()
-class LEVELEDITOR_API ULevelViewportDoubleClick : public ULevelViewportClickSelection
+UCLASS(MinimalAPI)
+class ULevelViewportDoubleClick : public ULevelViewportClickSelection
 {
 	GENERATED_BODY()
 
 public:
-	ULevelViewportDoubleClick();
+	UE_API ULevelViewportDoubleClick();
 
 	virtual EInputEvent GetMouseEvent() const override
 	{
 		return IE_DoubleClick;
 	}
 };
+
+#undef UE_API
