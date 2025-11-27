@@ -6491,9 +6491,15 @@ namespace UnrealGameSync
 				else
 				{
 					HashSet<Guid> stepSet = new HashSet<Guid> { step.UniqueId };
-
+					
+					bool UsingPreCompiledExecutables = GetSelectedArchiveChannels(GetArchiveChannels()).Any(channel => channel.Type == IArchiveChannel.EditorArchiveType);
+					int RequirementCount = step.Requires.Count;
+					if (!UsingPreCompiledExecutables)
+					{
+						RequirementCount += step.LocalCompileRequires.Count;
+					}
 					ConfigFile projectConfigFile = _workspace.ProjectConfigFile;
-					if (projectConfigFile != null && step.Requires.Count > 0)
+					if (projectConfigFile != null && RequirementCount > 0)
 					{
 						Stack<Guid> stack = new Stack<Guid>(stepSet);
 						while (stack.Count > 0)
@@ -6507,6 +6513,16 @@ namespace UnrealGameSync
 									if (stepSet.Add(requiresId))
 									{
 										stack.Push(requiresId);
+									}
+								}
+								if (!UsingPreCompiledExecutables)
+								{
+									foreach (Guid requiresId in nextStep.LocalCompileRequires)
+									{
+										if (stepSet.Add(requiresId))
+										{
+											stack.Push(requiresId);
+										}
 									}
 								}
 							}
