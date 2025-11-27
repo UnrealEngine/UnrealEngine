@@ -1582,9 +1582,9 @@ UGizmoElementTorus* UTransformGizmo::MakeRotateAxis(ETransformGizmoPartIdentifie
 	RotateAxisElement->SetCenter(FVector::ZeroVector);
 	RotateAxisElement->SetNumSegments(Style.RotateAxisNumSegments);
 	RotateAxisElement->SetNumInnerSlices(Style.RotateAxisInnerSlices);
-	RotateAxisElement->SetAxis0(TorusAxis0);
-	RotateAxisElement->SetAxis1(TorusAxis1);
-	const FVector TorusNormal = RotateAxisElement->GetAxis0() ^ RotateAxisElement->GetAxis1();
+	RotateAxisElement->SetAxisBitangent(TorusAxis0);
+	RotateAxisElement->SetAxisTangent(TorusAxis1);
+	const FVector TorusNormal = RotateAxisElement->GetAxisTangent() ^ RotateAxisElement->GetAxisBitangent();
 	RotateAxisElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 	RotateAxisElement->SetPartialStartAngle(0.0f);
 	RotateAxisElement->SetPartialEndAngle(UE_PI);
@@ -1631,8 +1631,8 @@ UGizmoElementCircle* UTransformGizmo::MakeRotateCircleHandle(ETransformGizmoPart
 	UGizmoElementCircle* CircleElement = NewObject<UGizmoElementCircle>();
 	CircleElement->SetPartIdentifier(static_cast<uint32>(InPartId));
 	CircleElement->SetCenter(FVector::ZeroVector);
-	CircleElement->SetAxis0(FVector::UpVector);
-	CircleElement->SetAxis1(-FVector::RightVector);
+	CircleElement->SetAxisBitangent(FVector::UpVector);
+	CircleElement->SetAxisTangent(-FVector::RightVector);
 	CircleElement->SetLineColor(InColor);
 	CircleElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 	CircleElement->SetViewAlignNormal(-FVector::ForwardVector);

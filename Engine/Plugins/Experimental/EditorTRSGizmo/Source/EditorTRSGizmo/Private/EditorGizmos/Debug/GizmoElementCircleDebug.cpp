@@ -42,8 +42,8 @@ void UGizmoElementCircleDebug::DrawElementHitGeometry(const UGizmoElementBase* I
 
 	const float PixelHitDistanceThreshold = CircleElement->GetPixelHitDistanceThreshold();
 	const double Radius = CircleElement->GetRadius();
-	const FVector Axis0 = CircleElement->GetAxis0();
-	const FVector Axis1 = CircleElement->GetAxis1();
+	const FVector Axis0 = CircleElement->GetAxisBitangent();
+	const FVector Axis1 = CircleElement->GetAxisTangent();
 
 	const FVector WorldCenter = CurrentRenderState.LocalToWorldTransform.GetLocation();
 	const FVector WorldAxis0 = CurrentRenderState.LocalToWorldTransform.TransformVectorNoScale(Axis0);

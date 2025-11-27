@@ -42,8 +42,8 @@ void UGizmoElementTorusDebug::DrawElementHitGeometry(const UGizmoElementBase* In
 
 	const double Radius = TorusElement->GetRadius() * CurrentRenderState.LocalToWorldTransform.GetScale3D().X;
 	const double InnerRadius = TorusElement->GetInnerRadius() * CurrentRenderState.LocalToWorldTransform.GetScale3D().X;
-	const FVector Axis0 = TorusElement->GetAxis1(); // yeah, really
-	const FVector Axis1 = TorusElement->GetAxis0();
+	const FVector Axis0 = TorusElement->GetAxisBitangent();
+	const FVector Axis1 = TorusElement->GetAxisTangent();
 	const FVector Normal = Axis0 ^ Axis1;
 	const double PartialStartAngle = TorusElement->GetPartialStartAngle();
 	const double PartialEndAngle = TorusElement->GetPartialEndAngle();

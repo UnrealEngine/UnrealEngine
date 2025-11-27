@@ -317,8 +317,8 @@ void UGizmoElementTranslateGroup::Setup(
 	{
 		OriginElement = NewObject<UGizmoElementCircle>();
 		OriginElement->SetCenter(FVector::ZeroVector);
-		OriginElement->SetAxis0(FVector::RightVector);
-		OriginElement->SetAxis1(FVector::UpVector);
+		OriginElement->SetAxisTangent(FVector::RightVector);
+		OriginElement->SetAxisBitangent(FVector::UpVector);
 		OriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
 		OriginElement->SetViewAlignAxis(FVector::UpVector);
 		OriginElement->SetViewAlignNormal(-FVector::ForwardVector);
@@ -349,8 +349,8 @@ void UGizmoElementTranslateGroup::Setup(
 	{
 		DeltaOriginElement = NewObject<UGizmoElementCircle>();
 		DeltaOriginElement->SetCenter(FVector::ZeroVector);
-		DeltaOriginElement->SetAxis0(FVector::RightVector);
-		DeltaOriginElement->SetAxis1(FVector::UpVector);
+		DeltaOriginElement->SetAxisTangent(FVector::RightVector);
+		DeltaOriginElement->SetAxisBitangent(FVector::UpVector);
 		DeltaOriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointScreen);
 		DeltaOriginElement->SetViewAlignNormal(-FVector::ForwardVector);
 

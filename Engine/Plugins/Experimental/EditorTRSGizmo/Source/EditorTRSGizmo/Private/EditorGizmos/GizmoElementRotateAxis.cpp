@@ -346,8 +346,8 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 		// Element Transform
 		if (InSettings.bDrawElementTransform)
 		{
-			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxis0());
-			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxis1());
+			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisBitangent());
+			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisTangent());
 			FVector Normal = Axis1 ^ Axis0;
 
 			DrawAxis(Normal, FLinearColor::Red);
@@ -476,8 +476,8 @@ void UGizmoElementRotateAxis::Setup(
 		AxisRingElement = NewObject<UGizmoElementTorus>();
 		AxisRingElement->SetPartIdentifier(InPartId);
 		AxisRingElement->SetCenter(FVector::ZeroVector);
-		AxisRingElement->SetAxis0(SideAxis);
-		AxisRingElement->SetAxis1(UpAxis);
+		AxisRingElement->SetAxisBitangent(UpAxis);
+		AxisRingElement->SetAxisTangent(SideAxis);
 		AxisRingElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 		AxisRingElement->SetPartialStartAngle(0.0f);
 		AxisRingElement->SetPartialEndAngle(UE_PI);
@@ -508,8 +508,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		DeltaArcElement = NewObject<UGizmoElementArc>();
 		DeltaArcElement->SetCenter(FVector::ZeroVector);
-		DeltaArcElement->SetAxis0(SideAxis);
-		DeltaArcElement->SetAxis1(UpAxis);
+		DeltaArcElement->SetAxisTangent(SideAxis);
+		DeltaArcElement->SetAxisBitangent(UpAxis);
 		DeltaArcElement->SetPartialType(EGizmoElementPartialType::Partial);
 		DeltaArcElement->SetPartialStartAngle(0.0f);
 		DeltaArcElement->SetPartialEndAngle(0.0f);
@@ -547,8 +547,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		OriginElement = NewObject<UGizmoElementCircle>();
 		OriginElement->SetCenter(FVector::ZeroVector);
-		OriginElement->SetAxis0(FVector::RightVector);
-		OriginElement->SetAxis1(FVector::UpVector);
+		OriginElement->SetAxisTangent(FVector::RightVector);
+		OriginElement->SetAxisBitangent(FVector::UpVector);
 		OriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 		OriginElement->SetViewAlignNormal(-FVector::ForwardVector);
 
@@ -693,8 +693,8 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 	{
 		ScaledRadius = DeltaArcElement->GetRadius();
 
-		const FVector AxisNormal = DeltaArcElement->GetAxis1() ^ DeltaArcElement->GetAxis0();
-		DeltaNextNormal = DeltaArcElement->GetAxis1().RotateAngleAxisRad(CurrentAngle, AxisNormal);
+		const FVector AxisNormal = DeltaArcElement->GetAxisBitangent() ^ DeltaArcElement->GetAxisTangent();
+		DeltaNextNormal = DeltaArcElement->GetAxisBitangent().RotateAngleAxisRad(CurrentAngle, AxisNormal);
 
 		FMath::GetMinMax(StartAngle, ClampedCurrentAngle);
 

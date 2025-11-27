@@ -66,8 +66,12 @@ FVector UGizmoElementCircleBase::GetCenter() const
 
 void UGizmoElementCircleBase::SetAxis0(const FVector& InAxis0)
 {
-	Axis0 = InAxis0;
-	Axis0.Normalize();
+	SetAxisTangent(InAxis0);
+}
+
+void UGizmoElementCircleBase::SetAxisBitangent(const FVector& InAxisTangent)
+{
+	Axis0 = InAxisTangent.GetSafeNormal();
 }
 
 FVector UGizmoElementCircleBase::GetAxis0() const
@@ -75,15 +79,29 @@ FVector UGizmoElementCircleBase::GetAxis0() const
 	return Axis1;
 }
 
+FVector UGizmoElementCircleBase::GetAxisBitangent() const
+{
+	return Axis0;
+}
+
 void UGizmoElementCircleBase::SetAxis1(const FVector& InAxis1)
 {
-	Axis1 = InAxis1;
-	Axis1.Normalize();
+	SetAxisTangent(InAxis1);
+}
+
+void UGizmoElementCircleBase::SetAxisTangent(const FVector& InAxisBitangent)
+{
+	Axis1 = InAxisBitangent.GetSafeNormal();
 }
 
 FVector UGizmoElementCircleBase::GetAxis1() const
 {
 	return Axis0;
+}
+
+FVector UGizmoElementCircleBase::GetAxisTangent() const
+{
+	return Axis1;
 }
 
 void UGizmoElementCircleBase::SetRadius(double InRadius)

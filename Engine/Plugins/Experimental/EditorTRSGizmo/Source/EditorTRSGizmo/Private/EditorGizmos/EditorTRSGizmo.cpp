@@ -2649,9 +2649,9 @@ UGizmoElementTorus* UEditorTRSGizmo::MakeRotateAxis(ETransformGizmoPartIdentifie
 	RotateAxisElement->SetCenter(FVector::ZeroVector);
 	RotateAxisElement->SetNumSegments(Style.RotateStyle.AxisStyle.NumSegments);
 	RotateAxisElement->SetNumInnerSlices(Style.RotateStyle.AxisStyle.NumInnerSlices);
-	RotateAxisElement->SetAxis0(TorusAxis0);
-	RotateAxisElement->SetAxis1(TorusAxis1);
-	const FVector TorusNormal = RotateAxisElement->GetAxis0() ^ RotateAxisElement->GetAxis1();
+	RotateAxisElement->SetAxisBitangent(TorusAxis0);
+	RotateAxisElement->SetAxisTangent(TorusAxis1);
+	const FVector TorusNormal = RotateAxisElement->GetAxisTangent() ^ RotateAxisElement->GetAxisBitangent();
 	RotateAxisElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 	RotateAxisElement->SetPartialStartAngle(0.0f);
 	RotateAxisElement->SetPartialEndAngle(UE_PI);
@@ -2798,9 +2798,8 @@ UGizmoElementArc* UEditorTRSGizmo::MakeRotateAxisArc(ETransformGizmoPartIdentifi
 	RotateArcElement->SetPartIdentifier(static_cast<uint32>(InPartId), true);
 	RotateArcElement->SetCenter(FVector::ZeroVector);
 	RotateArcElement->SetNumSegments(Style.RotateStyle.AxisStyle.NumSegments);
-	RotateArcElement->SetAxis0(InAxis0);
-	RotateArcElement->SetAxis1(InAxis1);
-	const FVector Normal = RotateArcElement->GetAxis0() ^ RotateArcElement->GetAxis1();
+	RotateArcElement->SetAxisBitangent(InAxis0);
+	RotateArcElement->SetAxisTangent(InAxis1);
 	RotateArcElement->SetPartialType(EGizmoElementPartialType::Partial);
 	RotateArcElement->SetViewAlignType(EGizmoElementViewAlignType::None);
 
@@ -2846,8 +2845,8 @@ UGizmoElementCircle* UEditorTRSGizmo::MakeArcballCircleHandle(ETransformGizmoPar
 	Element->SetPartIdentifier(static_cast<uint32>(InPartId), true);
 	Element->SetHitPriority(-10); // Ensure this element is hit after all other candidates are considered
 	Element->SetCenter(FVector::ZeroVector);
-	Element->SetAxis0(FVector::UpVector);
-	Element->SetAxis1(-FVector::RightVector);
+	Element->SetAxisBitangent(FVector::UpVector);
+	Element->SetAxisTangent(-FVector::RightVector);
 	Element->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 	Element->SetViewAlignNormal(-FVector::ForwardVector);
 
