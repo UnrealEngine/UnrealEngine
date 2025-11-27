@@ -14,15 +14,12 @@
 
 void Main(
 #if !MATERIALBLENDING_SOLID || OUTPUT_PIXEL_DEPTH_OFFSET
-	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position,
-#endif
-
-#if !MATERIALBLENDING_SOLID || OUTPUT_PIXEL_DEPTH_OFFSET
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants
 	, float4 PixelPosition : TEXCOORD6 //-- Not used currently
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS
 	, float3 PixelPositionExcludingWPO : TEXCOORD7
 #endif
+	, in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
 	, in FStereoPSInput StereoInput
 	OPTIONAL_IsFrontFace
 	OPTIONAL_OutDepthConservative,

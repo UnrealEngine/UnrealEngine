@@ -12,8 +12,6 @@
 
 struct FDepthOnlyVSToPS
 {
-	INVARIANT_OUTPUT float4 Position : SV_POSITION;
-
 	#if !MATERIALBLENDING_SOLID || OUTPUT_PIXEL_DEPTH_OFFSET
 		FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 		float4 PixelPosition : TEXCOORD6;
@@ -22,6 +20,8 @@ struct FDepthOnlyVSToPS
 	#if USE_RAW_WORLD_POSITION
 		float3 PixelPositionExcludingWPO : TEXCOORD7;
 	#endif
+
+	INVARIANT_OUTPUT float4 Position : SV_POSITION; // Put last to help with VS deduplications with other VS like the basepass ones
 };
 
 #define FDepthOnlyVSOutput FDepthOnlyVSToPS
