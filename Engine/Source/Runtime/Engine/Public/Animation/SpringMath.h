@@ -7,7 +7,11 @@
 #include "Math/Quat.h"
 
 // Collection of useful spring methods which can be used for damping, simulating characters etc.
+// 
 // Reference https://theorangeduck.com/page/spring-roll-call
+//		     https://theorangeduck.com/page/scalar-velocity
+//			 https://theorangeduck.com/page/dead-blending
+//			 https://theorangeduck.com/page/propagating-velocities-through-animation-systems
 
 struct SpringMath
 {
@@ -16,7 +20,46 @@ private:
 	{
 		return 4.0f / FMath::Max(SmoothingTime, UE_KINDA_SMALL_NUMBER);
 	}
-	
+
+	/** Divides one scale by another, clamping the Rhs to be greater than some minimum */
+	static inline FVector ScaleDivMax(FVector Lhs, FVector Rhs)
+	{
+		return FVector(
+			Lhs.X / FMath::Max(Rhs.X, UE_SMALL_NUMBER),
+			Lhs.Y / FMath::Max(Rhs.Y, UE_SMALL_NUMBER),
+			Lhs.Z / FMath::Max(Rhs.Z, UE_SMALL_NUMBER));
+	}
+
+	/** Takes the log of a scale, clamping the scale to ensure it is greater than zero */
+	static inline FVector ScaleLog(FVector V)
+	{
+		return FVector(
+			FMath::Loge(FMath::Max(V.X, UE_SMALL_NUMBER)),
+			FMath::Loge(FMath::Max(V.Y, UE_SMALL_NUMBER)),
+			FMath::Loge(FMath::Max(V.Z, UE_SMALL_NUMBER)));
+	}
+
+	/** Computes the exponent of a scale, ensuring the value is not too large to prevent it exploding */
+	static inline FVector ScaleExp(FVector V, double Max = 10.0)
+	{
+		return FVector(
+			FMath::Exp(FMath::Min(V.X, Max)),
+			FMath::Exp(FMath::Min(V.Y, Max)),
+			FMath::Exp(FMath::Min(V.Z, Max)));
+	}
+
+	/** Performs an Eerp on scales (interpolation in the multiplicative space) */
+	static inline FVector ScaleEerp(FVector A, FVector B, double Alpha)
+	{
+		return ScaleExp(FMath::Lerp(ScaleLog(A), ScaleLog(B), Alpha));
+	}
+
+	/** Gets the version of angle A which is closest to reference angle B */
+	static inline float AngleGetShortestArcWith(float A, float B)
+	{
+		return FMath::FindDeltaAngleRadians(B, A) + B;
+	}
+
 public:
 	/** Convert a smoothing time to a half life
 	 * 
@@ -67,7 +110,7 @@ public:
 	 * 
 	 * @tparam T The type to be damped 
 	 * @param InOutX The value to be damped
-	 * @param InOutV The speed of the value to be damped
+	 * @param InOutV The velocity of the value to be damped
 	 * @param TargetX The goal to damp towards
 	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
 	 * @param DeltaTime Timestep in seconds
@@ -93,7 +136,7 @@ public:
 	/** Specialized angle version of CriticalSpringDamper that handles angle wrapping.
 	 *
 	 * @param InOutAngleRadians The value to be damped
-	 * @param InOutAngularVelocityRadians The speed of the value to be damped
+	 * @param InOutAngularVelocityRadians The velocity of the value to be damped
 	 * @param TargetAngleRadians The goal to damp towards
 	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutAngleRadians to TargetAngleRadians
 	 * @param DeltaTime Timestep in seconds
@@ -138,9 +181,7 @@ public:
 		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-		FQuat Diff = InOutRotation * TargetRotation.Inverse();
-		Diff.EnforceShortestArcWith(FQuat::Identity);
-		FVector J0 = Diff.ToRotationVector();
+		FVector J0 = (InOutRotation * TargetRotation.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector();
 		FVector J1 = InOutAngularVelocityRadians + J0 * Y;
 
 		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
@@ -149,12 +190,147 @@ public:
 		InOutAngularVelocityRadians = EyDt * (InOutAngularVelocityRadians - J1 * Y * DeltaTime);
 	}
 
+	/** Specialized scale version of CriticalSpringDamper, uses FVector for scalar velocity
+	 *
+	 * @param InOutScale The value to be damped
+	 * @param InOutScalarVelocity The scales velocity of the scale
+	 * @param TargetScale The target scale to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutScale to TargetScale
+	 * @param DeltaTime
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalSpringDamperScale(
+		FVector& InOutScale,
+		FVector& InOutScalarVelocity,
+		const FVector& TargetScale,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		FVector J0 = ScaleLog(ScaleDivMax(InOutScale, TargetScale));
+		FVector J1 = InOutScalarVelocity + J0 * Y;
+
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutScale = ScaleExp(EyDt * (J0 + J1 * DeltaTime))* TargetScale;
+		InOutScalarVelocity = EyDt * (InOutScalarVelocity - J1 * Y * DeltaTime);
+	}
+
+	/** Simplified version of CriticalSpringDamper where the target is assumed to be 0. This decays the value InOutX towards zero
+	 * with the motion of a critically damped spring. The velocity of InOutX is stored in InOutV.
+	 *
+	 * @tparam T The type to be decayed
+	 * @param InOutX The value to be decayed
+	 * @param InOutV The velocity of the value to be decayed
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to zero
+	 * @param DeltaTime Timestep in seconds
+	 */
+	template <typename T>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalDecay(
+		T& InOutX,
+		T& InOutV,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		T J0 = InOutX;
+		T J1 = InOutV + J0 * Y;
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutX = EyDt * (J0 + J1 * DeltaTime);
+		InOutV = EyDt * (InOutV - J1 * Y * DeltaTime);
+	}
+
+	/** Specialized angle version of CriticalDecay that handles angle wrapping.
+	 *
+	 * @param InOutAngleRadians The value to be decayed
+	 * @param InOutAngularVelocityRadians The velocity of the value to be decayed
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutAngleRadians to TargetAngleRadians
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalDecayAngle(
+		float& InOutAngleRadians,
+		float& InOutAngularVelocityRadians,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float J0 = InOutAngleRadians;
+		float J1 = InOutAngularVelocityRadians + J0 * Y;
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutAngleRadians = EyDt * (J0 + J1 * DeltaTime);
+		InOutAngularVelocityRadians = EyDt * (InOutAngularVelocityRadians - J1 * Y * DeltaTime);
+	}
+
+	/** Specialized quaternion version of CriticalDecay, uses FVector for angular velocity
+	 *
+	 * @param InOutRotation The value to be decayed
+	 * @param InOutAngularVelocityRadians The angular velocity of the rotation in radians
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
+	 * @param DeltaTime
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalDecayQuat(
+		FQuat& InOutRotation,
+		FVector& InOutAngularVelocityRadians,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		FVector J0 = InOutRotation.GetShortestArcWith(FQuat::Identity).ToRotationVector();
+		FVector J1 = InOutAngularVelocityRadians + J0 * Y;
+
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutRotation = FQuat::MakeFromRotationVector(EyDt * (J0 + J1 * DeltaTime));
+		InOutAngularVelocityRadians = EyDt * (InOutAngularVelocityRadians - J1 * Y * DeltaTime);
+	}
+
+	/** Specialized scale version of CriticalDecay
+	 *
+	 * @param InOutScale The value to be decayed
+	 * @param InOutScalarVelocity The scalar velocity of the scale
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
+	 * @param DeltaTime
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalDecayScale(
+		FVector& InOutScale,
+		FVector& InOutScalarVelocity,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		FVector J0 = ScaleLog(InOutScale);
+		FVector J1 = InOutScalarVelocity + J0 * Y;
+
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutScale = ScaleExp(EyDt * (J0 + J1 * DeltaTime));
+		InOutScalarVelocity = EyDt * (InOutScalarVelocity - J1 * Y * DeltaTime);
+	}
+
 	/** A double spring damper that interpolates the value InOutX towards TargetX via some intermediate state - producing a more S-shaped curve. 
 	 * The velocity of InOutX is stored in InOutV.
 	 *
 	 * @tparam T The type to be damped
 	 * @param InOutX The value to be damped
-	 * @param InOutV The speed of the value to be damped
+	 * @param InOutV The velocity of the value to be damped
 	 * @param InOutXi The value of the intermediate state
 	 * @param InOutVi The velocity of the intermediate state
 	 * @param TargetX The goal to damp towards
@@ -163,14 +339,14 @@ public:
 	 */
 	template <typename T>
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-		static void CriticalDoubleSpringDamper(
-			T& InOutX,
-			T& InOutV,
-			T& InOutXi,
-			T& InOutVi,
-			T TargetX,
-			float SmoothingTime,
-			float DeltaTime)
+	static void CriticalDoubleSpringDamper(
+		T& InOutX,
+		T& InOutV,
+		T& InOutXi,
+		T& InOutVi,
+		T TargetX,
+		float SmoothingTime,
+		float DeltaTime)
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		CriticalSpringDamper(InOutXi, InOutVi, TargetX, SmoothingTime / 2.0f, DeltaTime);
@@ -181,7 +357,7 @@ public:
 	/** Specialized angle version of CriticalDoubleSpringDamper that handles angle wrapping.
 	 *
 	 * @param InOutAngleRadians The value to be damped
-	 * @param InOutAngularVelocityRadians The speed of the value to be damped
+	 * @param InOutAngularVelocityRadians The velocity of the value to be damped
 	 * @param InOutIntermediateAngleRadians The value of the intermediate state
 	 * @param InOutIntermediateAngularVelocityRadians The velocity of the intermediate state
 	 * @param TargetAngleRadians The goal to damp towards
@@ -189,14 +365,14 @@ public:
 	 * @param DeltaTime Timestep in seconds
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-		static void CriticalDoubleSpringDamperAngle(
-			float& InOutAngleRadians,
-			float& InOutAngularVelocityRadians,
-			float& InOutIntermediateAngleRadians,
-			float& InOutIntermediateAngularVelocityRadians,
-			float TargetAngleRadians,
-			float SmoothingTime,
-			float DeltaTime)
+	static void CriticalDoubleSpringDamperAngle(
+		float& InOutAngleRadians,
+		float& InOutAngularVelocityRadians,
+		float& InOutIntermediateAngleRadians,
+		float& InOutIntermediateAngularVelocityRadians,
+		float TargetAngleRadians,
+		float SmoothingTime,
+		float DeltaTime)
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		CriticalSpringDamperAngle(InOutIntermediateAngleRadians, InOutIntermediateAngularVelocityRadians, TargetAngleRadians, SmoothingTime / 2.0f, DeltaTime);
@@ -215,18 +391,44 @@ public:
 	 * @param DeltaTime
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-		static void CriticalDoubleSpringDamperQuat(
-			FQuat& InOutRotation,
-			FVector& InOutAngularVelocityRadians,
-			FQuat& InOutIntermediateRotation,
-			FVector& InOutIntermediateAngularVelocityRadians,
-			const FQuat& TargetRotation,
-			float SmoothingTime,
-			float DeltaTime)
+	static void CriticalDoubleSpringDamperQuat(
+		FQuat& InOutRotation,
+		FVector& InOutAngularVelocityRadians,
+		FQuat& InOutIntermediateRotation,
+		FVector& InOutIntermediateAngularVelocityRadians,
+		const FQuat& TargetRotation,
+		float SmoothingTime,
+		float DeltaTime)
 	{
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		CriticalSpringDamperQuat(InOutIntermediateRotation, InOutIntermediateAngularVelocityRadians, TargetRotation, SmoothingTime / 2.0f, DeltaTime);
 		CriticalSpringDamperQuat(InOutRotation, InOutAngularVelocityRadians, InOutIntermediateRotation, SmoothingTime / 2.0f, DeltaTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+
+	/** Specialized scale version of CriticalDoubleSpringDamper
+	 *
+	 * @param InOutScale The value to be damped
+	 * @param InOutScalarVelocity The scalar velocity of the scale
+	 * @param InOutIntermediateScale The value of the intermediate state
+	 * @param InOutIntermediateScalarVelocity The velocity of the intermediate state
+	 * @param TargetScale The target scale to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutScale to TargetScale
+	 * @param DeltaTime
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CriticalDoubleSpringDamperScale(
+		FVector& InOutScale,
+		FVector& InOutScalarVelocity,
+		FVector& InOutIntermediateScale,
+		FVector& InOutIntermediateScalarVelocity,
+		const FVector& TargetScale,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalSpringDamperScale(InOutIntermediateScale, InOutIntermediateScalarVelocity, TargetScale, SmoothingTime / 2.0f, DeltaTime);
+		CriticalSpringDamperScale(InOutScale, InOutScalarVelocity, InOutIntermediateScale, SmoothingTime / 2.0f, DeltaTime);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	}
 
@@ -585,14 +787,14 @@ public:
 	 * @param InOutRotation			The value to be smoothed
 	 * @param InTargetRotation		The target to smooth towards
 	 * @param InDeltaTime			Time interval
-	 * @param InSmoothingTime		Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 * @param SmoothingTime			Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	static constexpr void ExponentialSmoothingApproxQuat(FQuat& InOutRotation, const FQuat& InTargetRotation, const float InDeltaTime, const float InSmoothingTime)
+	static constexpr void ExponentialSmoothingApproxQuat(FQuat& InOutRotation, const FQuat& InTargetRotation, const float InDeltaTime, const float SmoothingTime)
 	{
-		if (InSmoothingTime > UE_KINDA_SMALL_NUMBER)
+		if (SmoothingTime > UE_KINDA_SMALL_NUMBER)
 		{
-			InOutRotation = FQuat::Slerp(InOutRotation, InTargetRotation, 1.0f - FMath::InvExpApprox(InDeltaTime / InSmoothingTime));
+			InOutRotation = FQuat::Slerp(InOutRotation, InTargetRotation, 1.0f - FMath::InvExpApprox(InDeltaTime / SmoothingTime));
 		}
 		else
 		{
@@ -606,18 +808,947 @@ public:
 	 * @param InOutAngleRadians		The angle to be smoothed
 	 * @param InTargetAngleRadians	The target to smooth towards
 	 * @param InDeltaTime			Time interval
-	 * @param InSmoothingTime		Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 * @param SmoothingTime			Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-	static constexpr void ExponentialSmoothingApproxAngle(float& InOutAngleRadians, const float& InTargetAngleRadians, const float InDeltaTime, const float InSmoothingTime)
+	static constexpr void ExponentialSmoothingApproxAngle(float& InOutAngleRadians, const float& InTargetAngleRadians, const float InDeltaTime, const float SmoothingTime)
 	{
-		if (InSmoothingTime > UE_KINDA_SMALL_NUMBER)
+		if (SmoothingTime > UE_KINDA_SMALL_NUMBER)
 		{
-			InOutAngleRadians += FMath::FindDeltaAngleRadians(InOutAngleRadians, InTargetAngleRadians) * (1.0f - FMath::InvExpApprox(InDeltaTime / InSmoothingTime));
+			InOutAngleRadians += FMath::FindDeltaAngleRadians(InOutAngleRadians, InTargetAngleRadians) * (1.0f - FMath::InvExpApprox(InDeltaTime / SmoothingTime));
 		}
 		else
 		{
 			InOutAngleRadians = InTargetAngleRadians;
 		}
 	}
+
+	/** Specialized scale damper, similar to FMath::ExponentialSmoothingApprox but for scales.
+	 *  Smooths a value using exponential damping towards a target.
+	 *
+	 * @param InOutScale			The value to be smoothed
+	 * @param InTargetScale			The target to smooth towards
+	 * @param InDeltaTime			Time interval
+	 * @param SmoothingTime			Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static constexpr void ExponentialSmoothingApproxScale(FVector& InOutScale, const FVector& InTargetScale, const float InDeltaTime, const float SmoothingTime)
+	{
+		if (SmoothingTime > UE_KINDA_SMALL_NUMBER)
+		{
+			InOutScale = ScaleEerp(InOutScale, InTargetScale, 1.0f - FMath::InvExpApprox(InDeltaTime / SmoothingTime));
+		}
+		else
+		{
+			InOutScale = InTargetScale;
+		}
+	}
+
+	/** Tracks the velocity of the input value InValue via finite difference, updating InOutValue and InOutVelocity in place.
+	 *
+	 * @param InOutValue			Updates to be the same as InValue
+	 * @param InOutVelocity			Updates to be the velocity of InValue computed via finite difference
+	 * @param InValue				Input value
+	 * @param InDeltaTime			Time interval
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static constexpr void TrackVelocity(TValue& InOutValue, TValue& InOutVelocity, const TValue& InValue, float DeltaTime)
+	{
+		InOutVelocity = DeltaTime > UE_SMALL_NUMBER ? (InValue - InOutValue) / DeltaTime : TValue(0.0);
+		InOutValue = InValue;
+	}
+
+	/** Tracks the velocity of the input rotation InValue via finite difference, updating InOutValue and InOutVelocity in place.
+	 *
+	 * @param InOutValue			Updates to be the same as InValue
+	 * @param InOutVelocity			Updates to be the velocity of InValue computed via finite difference (in rad/s)
+	 * @param InValue				Input rotation
+	 * @param InDeltaTime			Time interval
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static constexpr void TrackVelocityQuat(FQuat& InOutValue, FVector& InOutVelocity, FQuat InValue, float DeltaTime)
+	{
+		InOutVelocity = DeltaTime > UE_SMALL_NUMBER ? (InValue * InOutValue.Inverse()).GetShortestArcWith(FQuat::Identity).ToRotationVector() / DeltaTime : FVector::ZeroVector;
+		InOutValue = InValue;
+	}
+
+	/** Tracks the velocity of the input angle InValue via finite difference, updating InOutValue and InOutVelocity in place.
+	 *
+	 * @param InOutValue			Updates to be the same as InValue
+	 * @param InOutVelocity			Updates to be the velocity of InValue computed via finite difference (in rad/s)
+	 * @param InValue				Input angle
+	 * @param InDeltaTime			Time interval
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static constexpr void TrackVelocityAngle(float& InOutValue, float& InOutVelocity, float InValue, float DeltaTime)
+	{
+		InOutVelocity = DeltaTime > UE_SMALL_NUMBER ? FMath::FindDeltaAngleRadians(InOutValue, InValue) / DeltaTime : 0.0f;
+		InOutValue = InValue;
+	}
+
+	/** Tracks the velocity of the input scale InValue via finite difference, updating InOutValue and InOutVelocity in place.
+	 *
+	 * @param InOutValue			Updates to be the same as InValue
+	 * @param InOutVelocity			Updates to be the velocity of InValue computed via finite difference
+	 * @param InValue				Input scale
+	 * @param InDeltaTime			Time interval
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static constexpr void TrackVelocityScale(FVector& InOutValue, FVector& InOutVelocity, FVector InValue, float DeltaTime)
+	{
+		InOutVelocity = DeltaTime > UE_SMALL_NUMBER ? ScaleLog(ScaleDivMax(InValue, InOutValue)) / DeltaTime : FVector::ZeroVector;
+		InOutValue = InValue;
+	}
+
+	/** Applies a spring inertialization to the input value (and velocity), updating them in place by adding the appropriate offset given the time
+	 * since transition.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeApply(
+		TValue& InOutValue,
+		TValue& InOutVelocity,
+		const TValue& InValueOffset,
+		const TValue& InVelocityOffset,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		TValue ValueOffset = InValueOffset;
+		TValue VelocityOffset = InVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecay<TValue>(ValueOffset, VelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutValue += ValueOffset;
+		InOutVelocity += VelocityOffset;
+	}
+
+	/** Transitions a spring inertialization, computing a new offset value.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeTransition(
+		TValue& InOutValueOffset,
+		TValue& InOutVelocityOffset,
+		const TValue& InSrcValue,
+		const TValue& InSrcVelocity,
+		const TValue& InDstValue,
+		const TValue& InDstVelocity,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		TValue ValueOffset = InOutValueOffset;
+		TValue VelocityOffset = InOutVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecay<TValue>(ValueOffset, VelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutValueOffset = InSrcValue + ValueOffset - InDstValue;
+		InOutVelocityOffset = InSrcVelocity + VelocityOffset - InDstVelocity;
+	}
+
+	/** Specialization of SpringInertializeApply for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeApplyQuat(
+		FQuat& InOutRotation,
+		FVector& InOutAngularVelocity,
+		const FQuat& InRotationOffset,
+		const FVector& InAngularVelocityOffset,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		FQuat RotationOffset = InRotationOffset;
+		FVector AngularVelocityOffset = InAngularVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayQuat(RotationOffset, AngularVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutRotation = RotationOffset * InOutRotation;
+		InOutAngularVelocity += AngularVelocityOffset;
+	}
+
+	/** Specialization of SpringInertializeTransition for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeTransitionQuat(
+		FQuat& InOutRotationOffset,
+		FVector& InOutAngularVelocityOffset,
+		const FQuat& InSrcRotation,
+		const FVector& InSrcAngularVelocity,
+		const FQuat& InDstRotation,
+		const FVector& InDstAngularVelocity,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		FQuat RotationOffset = InOutRotationOffset;
+		FVector AngularVelocityOffset = InOutAngularVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayQuat(RotationOffset, AngularVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutRotationOffset = InSrcRotation * RotationOffset * InDstRotation.Inverse();
+		InOutAngularVelocityOffset = InSrcAngularVelocity + AngularVelocityOffset - InDstAngularVelocity;
+	}
+
+	/** Specialization of SpringInertializeApply for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeApplyAngle(
+		float& InOutAngle,
+		float& InOutAngularVelocity,
+		float InAngleOffset,
+		float InAngularVelocityOffset,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		float AngleOffset = InAngleOffset;
+		float AngularVelocityOffset = InAngularVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayAngle(AngleOffset, AngularVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutAngle += AngleOffset;
+		InOutAngularVelocity += AngularVelocityOffset;
+	}
+
+	/** Specialization of SpringInertializeTransition for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeTransitionAngle(
+		float& InOutAngleOffset,
+		float& InOutAngularVelocityOffset,
+		float InSrcAngle,
+		float InSrcAngularVelocity,
+		float InDstAngle,
+		float InDstAngularVelocity,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		float AngleOffset = InOutAngleOffset;
+		float AngularVelocityOffset = InOutAngularVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayAngle(AngleOffset, AngularVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutAngleOffset = FMath::FindDeltaAngleRadians(InDstAngle, InSrcAngle + AngleOffset);
+		InOutAngularVelocityOffset = InSrcAngularVelocity + AngularVelocityOffset - InDstAngularVelocity;
+	}
+
+	/** Specialization of SpringInertializeApply for scales.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeApplyScale(
+		FVector& InOutScale,
+		FVector& InOutScalarVelocity,
+		const FVector& InScaleOffset,
+		const FVector& InScalarVelocityOffset,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		FVector ScaleOffset = InScaleOffset;
+		FVector ScalarVelocityOffset = InScalarVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayScale(ScaleOffset, ScalarVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutScale = ScaleOffset * InOutScale;
+		InOutScalarVelocity += ScalarVelocityOffset;
+	}
+
+	/** Specialization of SpringInertializeTransition for Scales
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void SpringInertializeTransitionScale(
+		FVector& InOutScaleOffset,
+		FVector& InOutScalarVelocityOffset,
+		const FVector& InSrcScale,
+		const FVector& InSrcScalarVelocity,
+		const FVector& InDstScale,
+		const FVector& InDstScalarVelocity,
+		float TimeSinceTransition,
+		float SmoothingTime)
+	{
+		FVector ScaleOffset = InOutScaleOffset;
+		FVector ScalarVelocityOffset = InOutScalarVelocityOffset;
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CriticalDecayScale(ScaleOffset, ScalarVelocityOffset, SmoothingTime, TimeSinceTransition);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutScaleOffset = ScaleDivMax(InSrcScale * ScaleOffset, InDstScale);
+		InOutScalarVelocityOffset = InSrcScalarVelocity + ScalarVelocityOffset - InDstScalarVelocity;
+	}
+
+	/** Compute the cubic weights required to inertialize out an offset and velocity offset for a given time and blend time */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline void CubicDecayWeights(float& OutW0, float& OutW1, float& OutW2, float& OutW3, const float Time, const float BlendTime)
+	{
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float T = FMath::Clamp(Time / NonZeroBlendTime, 0.0f, 1.0f);
+		OutW0 = 2.0f * T * T * T - 3.0f * T * T + 1.0f;
+		OutW1 = (T * T * T - 2.0f * T * T + T) * BlendTime;
+		OutW2 = (6.0f * T * T - 6.0f * T) / NonZeroBlendTime;
+		OutW3 = 3.0f * T * T - 4.0f * T + 1.0f;
+	}
+
+	/** Applies a cubic inertialization to the input value (and velocity), updating them in place by adding the appropriate offset given the time
+	 * since transition.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeApply(
+		TValue& InOutValue,
+		TValue& InOutVelocity,
+		const TValue& InValueOffset,
+		const TValue& InVelocityOffset,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutValue += W0 * InValueOffset + W1 * InVelocityOffset;
+		InOutVelocity += W2 * InValueOffset + W3 * InVelocityOffset;
+	}
+
+	/** Transitions a cubic inertialization, computing a new offset value.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeTransition(
+		TValue& InOutValueOffset,
+		TValue& InOutVelocityOffset,
+		const TValue& InSrcValue,
+		const TValue& InSrcVelocity,
+		const TValue& InDstValue,
+		const TValue& InDstVelocity,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		TValue Value = InSrcValue + W0 * InOutValueOffset + W1 * InOutVelocityOffset;
+		TValue Velocity = InSrcVelocity + W2 * InOutValueOffset + W3 * InOutVelocityOffset;
+
+		InOutValueOffset = Value - InDstValue;
+		InOutVelocityOffset = Velocity - InDstVelocity;
+	}
+
+	/** Specialization of CubicInertializeApply for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Blend over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeApplyQuat(
+		FQuat& InOutRotation,
+		FVector& InOutAngularVelocity,
+		const FQuat& InRotationOffset,
+		const FVector& InAngularVelocityOffset,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutRotation = FQuat::MakeFromRotationVector(W0 * InRotationOffset.ToRotationVector() + W1 * InAngularVelocityOffset) * InOutRotation;
+		InOutAngularVelocity += W2 * InRotationOffset.ToRotationVector() + W3 * InAngularVelocityOffset;
+	}
+
+	/** Specialization of CubicInertializeTransition for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeTransitionQuat(
+		FQuat& InOutRotationOffset,
+		FVector& InOutAngularVelocityOffset,
+		const FQuat& InSrcRotation,
+		const FVector& InSrcAngularVelocity,
+		const FQuat& InDstRotation,
+		const FVector& InDstAngularVelocity,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		FQuat Value = FQuat::MakeFromRotationVector(W0 * InOutRotationOffset.ToRotationVector() + W1 * InOutAngularVelocityOffset) * InSrcRotation;
+		FVector Velocity = InSrcAngularVelocity + W2 * InOutRotationOffset.ToRotationVector() + W3 * InOutAngularVelocityOffset;
+
+		InOutRotationOffset = (Value * InDstRotation.Inverse()).GetShortestArcWith(FQuat::Identity);
+		InOutAngularVelocityOffset = Velocity - InDstAngularVelocity;
+	}
+
+	/** Specialization of CubicInertializeApply for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Blend over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeApplyAngle(
+		float& InOutAngle,
+		float& InOutAngularVelocity,
+		float InAngleOffset,
+		float InAngularVelocityOffset,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutAngle += W0 * InAngleOffset + W1 * InAngularVelocityOffset;
+		InOutAngularVelocity += W2 * InAngleOffset + W3 * InAngularVelocityOffset;
+	}
+
+	/** Specialization of CubicInertializeTransition for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeTransitionAngle(
+		float& InOutAngleOffset,
+		float& InOutAngularVelocityOffset,
+		float InSrcAngle,
+		float InSrcAngularVelocity,
+		float InDstAngle,
+		float InDstAngularVelocity,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float Value = InSrcAngle + W0 * InOutAngleOffset + W1 * InOutAngularVelocityOffset;
+		float Velocity = InSrcAngularVelocity + W2 * InOutAngleOffset + W3 * InOutAngularVelocityOffset;
+
+		InOutAngleOffset = FMath::FindDeltaAngleRadians(InDstAngle, Value);
+		InOutAngularVelocityOffset = Velocity - InDstAngularVelocity;
+	}
+
+	/** Specialization of CubicInertializeApply for scales.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueOffset			Offset value at the time of transition
+	 * @param InVelocityOffset		Offset velocity at the time of transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Blend over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeApplyScale(
+		FVector& InOutScale,
+		FVector& InOutScalarVelocity,
+		const FVector& InScaleOffset,
+		const FVector& InScalarVelocityOffset,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		InOutScale = ScaleExp(W0 * ScaleLog(InScaleOffset) + W1 * InScalarVelocityOffset) * InOutScale;
+		InOutScalarVelocity += W2 * ScaleLog(InScaleOffset) + W3 * InScalarVelocityOffset;
+	}
+
+	/** Specialization of CubicInertializeTransition for scales.
+	 *
+	 * @param InOutValueOffset		Offset value to update
+	 * @param InOutVelocityOffset	Offset velocity to update
+	 * @param InSrcValue			Value of the source (value transitioning from)
+	 * @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	 * @param InDstValue			Value of the destination (value transitioning to)
+	 * @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void CubicInertializeTransitionScale(
+		FVector& InOutScaleOffset,
+		FVector& InOutScalarVelocityOffset,
+		const FVector& InSrcScale,
+		const FVector& InSrcScalarVelocity,
+		const FVector& InDstScale,
+		const FVector& InDstScalarVelocity,
+		float TimeSinceTransition,
+		float BlendTime)
+	{
+		float W0 = 0.0f, W1 = 0.0f, W2 = 0.0f, W3 = 0.0f;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		CubicDecayWeights(W0, W1, W2, W3, TimeSinceTransition, BlendTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		FVector Value = ScaleExp(W0 * ScaleLog(InOutScaleOffset) + W1 * InOutScalarVelocityOffset) * InSrcScale;
+		FVector Velocity = InSrcScalarVelocity + W2 * ScaleLog(InOutScaleOffset) + W3 * InOutScalarVelocityOffset;
+
+		InOutScaleOffset = ScaleDivMax(Value, InDstScale);
+		InOutScalarVelocityOffset = Velocity - InDstScalarVelocity;
+	}
+
+	/** Extrapolates a value and velocity in place assuming some decay rate on the velocity.
+	 *
+	 * @param InOutValue			Value to extrapolate from
+	 * @param InOutVelocity			Velocity to extrapolate with
+	 * @param Time					Amount of time to extrapolate forward
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline void DeadBlendExtrapolate(
+		TValue& InOutValue,
+		TValue& InOutVelocity,
+		const float Time,
+		const float SmoothingTime)
+	{
+		float NonZeroSmoothingTime = FMath::Max(SmoothingTime, UE_SMALL_NUMBER);
+		float Decay = FMath::InvExpApprox(Time / NonZeroSmoothingTime);
+		InOutValue = InOutValue + ((InOutVelocity * NonZeroSmoothingTime) * (1.0f - Decay));
+		InOutVelocity = InOutVelocity * Decay;
+	}
+
+	/** Specialization of DeadBlendExtrapolate for quaternions. Angular velocities are stored in rad/s.
+	 *
+	 * @param InOutValue			Value to extrapolate from
+	 * @param InOutVelocity			Velocity to extrapolate with
+	 * @param Time					Amount of time to extrapolate forward
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline void DeadBlendExtrapolateQuat(
+		FQuat& InOutValue,
+		FVector& InOutVelocity,
+		const float Time,
+		const float SmoothingTime)
+	{
+		float NonZeroSmoothingTime = FMath::Max(SmoothingTime, UE_SMALL_NUMBER);
+		float Decay = FMath::InvExpApprox(Time / NonZeroSmoothingTime);
+		InOutValue = InOutValue * FQuat::MakeFromRotationVector((InOutVelocity * NonZeroSmoothingTime) * (1.0f - Decay));
+		InOutVelocity = InOutVelocity * Decay;
+	}
+
+	/** Specialization of DeadBlendExtrapolate for scales.
+	 *
+	 * @param InOutValue			Value to extrapolate from
+	 * @param InOutVelocity			Velocity to extrapolate with
+	 * @param Time					Amount of time to extrapolate forward
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline void DeadBlendExtrapolateScale(
+		FVector& InOutValue,
+		FVector& InOutVelocity,
+		const float Time,
+		const float SmoothingTime)
+	{
+		float NonZeroSmoothingTime = FMath::Max(SmoothingTime, UE_SMALL_NUMBER);
+		float Decay = FMath::InvExpApprox(Time / NonZeroSmoothingTime);
+		InOutValue = InOutValue * ScaleExp((InOutVelocity * NonZeroSmoothingTime) * (1.0f - Decay));
+		InOutVelocity = InOutVelocity * Decay;
+	}
+
+	/** Applies a dead blend to the input value (and velocity), updating them in place by blending them with an extrapolation of the value and velocity at the
+	 * point of the last transition. 
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueTransition		Value at the time of the last transition
+	 * @param InVelocityTransition	Velocity at the time of the last transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to blend out the extrapolation. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendApply(
+		TValue& InOutValue,
+		TValue& InOutVelocity,
+		const TValue& InValueTransition,
+		const TValue& InVelocityTransition,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		TValue ExtrapolatedValue = InValueTransition, ExtrapolatedVelocity = InVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolate(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		InOutValue = FMath::Lerp(ExtrapolatedValue, InOutValue, Alpha);
+		InOutVelocity = FMath::Lerp(ExtrapolatedVelocity, InOutVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * ((InOutValue - ExtrapolatedValue) / NonZeroBlendTime);
+	}
+
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	 *
+	 * @param InOutValueTransition		Value at the point of transition
+	 * @param InOutVelocityTransition	Velocity at the point of transition
+	 * @param InSrcValue				Value of the source (value transitioning from)
+	 * @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	 * @param TimeSinceTransition		Time since the last transition
+	 * @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	template <typename TValue>
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendTransition(
+		TValue& InOutValueTransition,
+		TValue& InOutVelocityTransition,
+		const TValue& InSrcValue,
+		const TValue& InSrcVelocity,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		TValue ExtrapolatedValue = InOutValueTransition, ExtrapolatedVelocity = InOutVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolate(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		InOutValueTransition = FMath::Lerp(ExtrapolatedValue, InSrcValue, Alpha);
+		InOutVelocityTransition = FMath::Lerp(ExtrapolatedVelocity, InSrcVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * ((InSrcValue - ExtrapolatedValue) / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendApply for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueTransition		Value at the time of the last transition
+	 * @param InVelocityTransition	Velocity at the time of the last transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to blend out the extrapolation. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendApplyQuat(
+		FQuat& InOutValue,
+		FVector& InOutVelocity,
+		const FQuat& InValueTransition,
+		const FVector& InVelocityTransition,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		FQuat ExtrapolatedValue = InValueTransition; FVector ExtrapolatedVelocity = InVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolateQuat(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		FQuat Direction = (InValueTransition * InOutValue.Inverse()).GetShortestArcWith(FQuat::Identity);
+		FVector Diff = (InOutValue * ExtrapolatedValue.Inverse()).GetShortestArcWith(Direction).ToRotationVector();
+		
+		InOutValue = FQuat::MakeFromRotationVector(Diff * Alpha) * ExtrapolatedValue;
+		InOutVelocity = FMath::Lerp(ExtrapolatedVelocity, InOutVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (Diff / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendTransition for quaternions. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueTransition		Value at the point of transition
+	 * @param InOutVelocityTransition	Velocity at the point of transition
+	 * @param InSrcValue				Value of the source (value transitioning from)
+	 * @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	 * @param TimeSinceTransition		Time since the last transition
+	 * @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendTransitionQuat(
+		FQuat& InOutValueTransition,
+		FVector& InOutVelocityTransition,
+		const FQuat& InSrcValue,
+		const FVector& InSrcVelocity,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		FQuat ExtrapolatedValue = InOutValueTransition; FVector ExtrapolatedVelocity = InOutVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolateQuat(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		FQuat Direction = (InOutValueTransition * InSrcValue.Inverse()).GetShortestArcWith(FQuat::Identity);
+		FVector Diff = (InSrcValue * ExtrapolatedValue.Inverse()).GetShortestArcWith(Direction).ToRotationVector();
+	
+		InOutValueTransition = FQuat::MakeFromRotationVector(Diff * Alpha) * ExtrapolatedValue;
+		InOutVelocityTransition = FMath::Lerp(ExtrapolatedVelocity, InSrcVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (Diff / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendApply for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueTransition		Value at the time of the last transition
+	 * @param InVelocityTransition	Velocity at the time of the last transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to blend out the extrapolation. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendApplyAngle(
+		float& InOutValue,
+		float& InOutVelocity,
+		const float& InValueTransition,
+		const float& InVelocityTransition,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		float ExtrapolatedValue = InValueTransition, ExtrapolatedVelocity = InVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolate(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		float Direction = FMath::FindDeltaAngleRadians(ExtrapolatedValue, InValueTransition);
+		float Diff = AngleGetShortestArcWith(FMath::FindDeltaAngleRadians(ExtrapolatedValue, InOutValue), Direction);
+
+		InOutValue = (Diff * Alpha) + ExtrapolatedValue;
+		InOutVelocity = FMath::Lerp(ExtrapolatedVelocity, InOutVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (Diff / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendTransition for angles. Stores velocities in rad/s.
+	 *
+	 * @param InOutValueTransition		Value at the point of transition
+	 * @param InOutVelocityTransition	Velocity at the point of transition
+	 * @param InSrcValue				Value of the source (value transitioning from)
+	 * @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	 * @param TimeSinceTransition		Time since the last transition
+	 * @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendTransitionAngle(
+		float& InOutValueTransition,
+		float& InOutVelocityTransition,
+		const float& InSrcValue,
+		const float& InSrcVelocity,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		float ExtrapolatedValue = InOutValueTransition, ExtrapolatedVelocity = InOutVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolate(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		float Direction = FMath::FindDeltaAngleRadians(ExtrapolatedValue, InOutValueTransition);
+		float Diff = AngleGetShortestArcWith(FMath::FindDeltaAngleRadians(ExtrapolatedValue, InSrcValue), Direction);
+
+		InOutValueTransition = (Diff * Alpha) + ExtrapolatedValue;
+		InOutVelocityTransition = FMath::Lerp(ExtrapolatedVelocity, InSrcVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (Diff / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendApply for scales.
+	 *
+	 * @param InOutValue			The value to apply the inertialization to
+	 * @param InOutVelocity			The velocity to apply the inertialization to
+	 * @param InValueTransition		Value at the time of the last transition
+	 * @param InVelocityTransition	Velocity at the time of the last transition
+	 * @param TimeSinceTransition	Time since the last transition
+	 * @param BlendTime				Timescale over which to blend out the extrapolation. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime			Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendApplyScale(
+		FVector& InOutValue,
+		FVector& InOutVelocity,
+		const FVector& InValueTransition,
+		const FVector& InVelocityTransition,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		FVector ExtrapolatedValue = InValueTransition, ExtrapolatedVelocity = InVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolateScale(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		InOutValue = ScaleEerp(ExtrapolatedValue, InOutValue, Alpha);
+		InOutVelocity = FMath::Lerp(ExtrapolatedVelocity, InOutVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (ScaleLog(ScaleDivMax(InOutValue, ExtrapolatedValue)) / NonZeroBlendTime);
+	}
+
+	/** Specialization of DeadBlendTransition for scales.
+	 *
+	 * @param InOutValueTransition		Value at the point of transition
+	 * @param InOutVelocityTransition	Velocity at the point of transition
+	 * @param InSrcValue				Value of the source (value transitioning from)
+	 * @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	 * @param TimeSinceTransition		Time since the last transition
+	 * @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	 * @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	 */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static void DeadBlendTransitionScale(
+		FVector& InOutValueTransition,
+		FVector& InOutVelocityTransition,
+		const FVector& InSrcValue,
+		const FVector& InSrcVelocity,
+		float TimeSinceTransition,
+		float BlendTime,
+		float SmoothingTime)
+	{
+		FVector ExtrapolatedValue = InOutValueTransition, ExtrapolatedVelocity = InOutVelocityTransition;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		DeadBlendExtrapolateScale(ExtrapolatedValue, ExtrapolatedVelocity, TimeSinceTransition, SmoothingTime);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float NonZeroBlendTime = FMath::Max(BlendTime, UE_SMALL_NUMBER);
+		float Alpha = FMath::Clamp(TimeSinceTransition / NonZeroBlendTime, 0.0f, 1.0f);
+
+		InOutValueTransition = ScaleEerp(ExtrapolatedValue, InSrcValue, Alpha);
+		InOutVelocityTransition = FMath::Lerp(ExtrapolatedVelocity, InSrcVelocity, Alpha) + 
+			(TimeSinceTransition < BlendTime) * (ScaleLog(ScaleDivMax(InSrcValue, ExtrapolatedValue)) / NonZeroBlendTime);
+	}
+
 };

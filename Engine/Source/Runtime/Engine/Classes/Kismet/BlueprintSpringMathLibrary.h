@@ -6,6 +6,25 @@
 
 #include "BlueprintSpringMathLibrary.generated.h"
 
+/** A simple struct that stores velocities for an FTransform. */
+USTRUCT(BlueprintType, Experimental)
+struct FSpringTransformVelocity
+{
+	GENERATED_BODY()
+
+	// Change in Location over time in cm/s
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Transform", meta= (ForceUnits = "cm/s"))
+	FVector LinearVelocity = FVector::ZeroVector;
+
+	// Change in rotation over time in deg/s
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Transform", meta = (ForceUnits = "deg/s"))
+	FVector AngularVelocity = FVector::ZeroVector;
+
+	// Change in scale over time
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Transform")
+	FVector ScalarVelocity = FVector::ZeroVector;
+};
+
 UCLASS(MinimalAPI, Experimental, meta=(BlueprintThreadSafe))
 class UBlueprintSpringMathLibrary : public UBlueprintFunctionLibrary
 {
@@ -85,6 +104,30 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void CriticalSpringDampRotator(UPARAM(ref) FRotator& InOutRotation, UPARAM(ref) FVector& InOutAngularVelocity, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Interpolates the value InOutScale towards TargetScale with the motion of a critically damped spring.
+	 *
+	 * @param InOutScale The value to be damped
+	 * @param InOutScalarVelocity The speed of the value to be damped
+	 * @param TargetScale The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutScale to TargetScale
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalSpringDampScale(UPARAM(ref) FVector& InOutScale, UPARAM(ref) FVector& InOutScalarVelocity, const FVector& TargetScale, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Interpolates the value InOutTransform towards TargetTransform with the motion of a critically damped spring.
+	 *
+	 * @param InOutTransform The value to be damped
+	 * @param InOutVelocity The speed of the value to be damped
+	 * @param TargetTransform The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutTransform to TargetTransform
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalSpringDampTransform(UPARAM(ref) FTransform& InOutTransform, UPARAM(ref) FSpringTransformVelocity& InOutVelocity, const FTransform& TargetTransform, float DeltaTime, float SmoothingTime = 0.2f);
 
 
 	// Double Spring //
@@ -172,6 +215,34 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
 	static ENGINE_API void CriticalDoubleSpringDampRotator(UPARAM(ref) FRotator& InOutRotation, UPARAM(ref) FVector& InOutAngularVelocity, UPARAM(ref) FRotator& InOutIntermediateRotation, UPARAM(ref) FVector& InOutIntermediateAngularVelocity, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Interpolates the value InOutScale towards TargetScale using a critically damped spring via an intermediate state - producing a more S-shaped curve.
+	 *
+	 * @param InOutScale The value to be damped
+	 * @param InOutScalarVelocity The speed of the value to be damped
+	 * @param InOutIntermediateScale The intermediate state of the double spring
+	 * @param InOutIntermediateScalarVelocity The intermediate velocity of the double spring
+	 * @param TargetScale The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutScale to TargetScale
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampScale(UPARAM(ref) FVector& InOutScale, UPARAM(ref) FVector& InOutScalarVelocity, UPARAM(ref) FVector& InOutIntermediateScale, UPARAM(ref) FVector& InOutIntermediateScalarVelocity, const FVector& TargetScale, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Interpolates the value InOutTransform towards TargetTransform using a critically damped spring via an intermediate state - producing a more S-shaped curve.
+	 *
+	 * @param InOutTransform The value to be damped
+	 * @param InOutVelocity The speed of the value to be damped
+	 * @param InOutIntermediateTransform The intermediate state of the double spring
+	 * @param InOutIntermediateVelocity The intermediate velocity of the double spring
+	 * @param TargetTransform The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutTransform to TargetTransform
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CriticalDoubleSpringDampTransform(UPARAM(ref) FTransform& InOutTransform, UPARAM(ref) FSpringTransformVelocity& InOutVelocity, UPARAM(ref) FTransform& InOutIntermediateTransform, UPARAM(ref) FSpringTransformVelocity& InOutIntermediateTransformVelocity, const FTransform& TargetTransform, float DeltaTime, float SmoothingTime = 0.2f);
 
 
 	// Velocity Spring //
@@ -302,6 +373,32 @@ public:
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API FRotator DampRotator(const FRotator& Rotation, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime = 0.2f);
 
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/**
+	 * Smooths a scale using exponential damping towards a target.
+	 *
+	 *
+	 * @param  Scale The scale to be smoothed
+	 * @param  TargetScale The target to smooth towards
+	 * @param  DeltaTime Time interval
+	 * @param  SmoothingTime Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector DampScale(const FVector& Scale, const FVector& TargetScale, float DeltaTime, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/**
+	 * Smooths a transform using exponential damping towards a target.
+	 *
+	 *
+	 * @param  Transform The transform to be smoothed
+	 * @param  TargetTransform The target to smooth towards
+	 * @param  DeltaTime Time interval
+	 * @param  SmoothingTime Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FTransform DampTransform(const FTransform& Transform, const FTransform& TargetTransform, float DeltaTime, float SmoothingTime = 0.2f);
+
 
 	// Character //
 
@@ -338,6 +435,7 @@ public:
 
 	// Conversion Methods //
 
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Convert from smoothing time to spring strength.
 	* 
 	* @param SmoothingTime The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate.
@@ -346,6 +444,7 @@ public:
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API float ConvertSmoothingTimeToStrength(float SmoothingTime);
 
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Convert from spring strength to smoothing time.
  	* 
  	* @param Strength The spring strength. This corresponds to the undamped frequency of the spring in hz.
@@ -354,6 +453,7 @@ public:
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API float ConvertStrengthToSmoothingTime(float Strength);
 
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Convert a halflife to a smoothing time
  	* 
  	* @param HalfLife The half life of the spring. How long it takes the value to get halfway towards the target.
@@ -362,6 +462,7 @@ public:
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API float ConvertHalfLifeToSmoothingTime(float HalfLife);
 
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Convert a smoothing time to a half life
  	* 
  	* @param SmoothingTime The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate. 
@@ -369,4 +470,726 @@ public:
  	*/
 	UFUNCTION(BlueprintPure, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API float ConvertSmoothingTimeToHalfLife(float SmoothingTime);
+
+
+	// Velocity Tracking //
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityFloat(UPARAM(ref) float& InOutValue, UPARAM(ref) float& InOutVelocity, float InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityVector(UPARAM(ref) FVector& InOutValue, UPARAM(ref) FVector& InOutVelocity, FVector InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityVector2D(UPARAM(ref) FVector2D& InOutValue, UPARAM(ref) FVector2D& InOutVelocity, FVector2D InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityQuat(UPARAM(ref) FQuat& InOutValue, UPARAM(ref) FVector& InOutVelocity, FQuat InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityRotator(UPARAM(ref) FRotator& InOutValue, UPARAM(ref) FVector& InOutVelocity, FRotator InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityAngle(UPARAM(ref) float& InOutValue, UPARAM(ref) float& InOutVelocity, float InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityScale(UPARAM(ref) FVector& InOutValue, UPARAM(ref) FVector& InOutVelocity, FVector InValue, float DeltaTime);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Update the value and velocity using the finite difference  */
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void TrackVelocityTransform(UPARAM(ref) FTransform& InOutValue, UPARAM(ref) FSpringTransformVelocity& InOutVelocity, FTransform InValue, float DeltaTime);
+
+	// Spring Inertialization //
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a float value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float SpringInertializeApplyToFloat(float InValue, float InValueOffset, float InVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionFloat(UPARAM(ref) float& InOutValueOffset, UPARAM(ref) float& InOutVelocityOffset, float InSrcValue, float InSrcVelocity, float InDstValue, float InDstVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a vector value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector SpringInertializeApplyToVector(FVector InValue, FVector InValueOffset, FVector InVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionVector(UPARAM(ref) FVector& InOutValueOffset, UPARAM(ref) FVector& InOutVelocityOffset, FVector InSrcValue, FVector InSrcVelocity, FVector InDstValue, FVector InDstVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a Vector2D value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector2D SpringInertializeApplyToVector2D(FVector2D InValue, FVector2D InValueOffset, FVector2D InVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param SmoothingTime			Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionVector2D(UPARAM(ref) FVector2D& InOutValueOffset, UPARAM(ref) FVector2D& InOutVelocityOffset, FVector2D InSrcValue, FVector2D InSrcVelocity, FVector2D InDstValue, FVector2D InDstVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a quaternion, applying the appropriate offset given the time since transition.
+	*
+	* @param InRotation					The rotation to apply the inertialization to
+	* @param InRotationOffset			Offset rotation at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The rotation with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FQuat SpringInertializeApplyToQuat(FQuat InRotation, FQuat InRotationOffset, FVector InAngularVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutRotationOffset		Offset rotation to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcRotation				Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstRotation				Rotation of the destination (rotation transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionQuat(UPARAM(ref) FQuat& InOutRotationOffset, UPARAM(ref) FVector& InOutAngularVelocityOffset, FQuat InSrcRotation, FVector InSrcAngularVelocity, FQuat InDstRotation, FVector InDstAngularVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a rotator, applying the appropriate offset given the time since transition.
+	*
+	* @param InRotation					The rotation to apply the inertialization to
+	* @param InRotationOffset			Offset rotation at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The rotation with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FRotator SpringInertializeApplyToRotator(FRotator InRotation, FRotator InRotationOffset, FVector InAngularVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutRotationOffset		Offset rotation to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcRotation				Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstRotation				Rotation of the destination (rotation transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionRotator(UPARAM(ref) FRotator& InOutRotationOffset, UPARAM(ref) FVector& InOutAngularVelocityOffset, FRotator InSrcRotation, FVector InSrcAngularVelocity, FRotator InDstRotation, FVector InDstAngularVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a angle, adding the appropriate offset given the time since transition.
+	*
+	* @param InAngle					The angle to apply the inertialization to
+	* @param InAngleOffset				Offset angle at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The angle with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float SpringInertializeApplyToAngle(float InAngle, float InAngleOffset, float InAngularVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutAngleOffset			Offset angle to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcAngle					Angle of the source (angle transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstAngle					Angle of the destination (angle transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionAngle(UPARAM(ref) float& InOutAngleOffset, UPARAM(ref) float& InOutAngularVelocityOffset, float InSrcAngle, float InSrcAngularVelocity, float InDstAngle, float InDstAngularVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a scale, applying the appropriate offset given the time since transition.
+	*
+	* @param InScale					The scale to apply the inertialization to
+	* @param InScaleOffset				Offset scale at the time of transition
+	* @param InScalarVelocityOffset		Offset scalar velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The scale with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector SpringInertializeApplyToScale(FVector InScale, FVector InScaleOffset, FVector InScalarVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutScaleOffset			Offset scale to update
+	* @param InOutScalarVelocityOffset	Offset scalar velocity to update
+	* @param InSrcScale					Scale of the source (scale transitioning from)
+	* @param InSrcScalarVelocity		Scalar velocity of the source (scalar velocity transitioning from)
+	* @param InDstScale					Scale of the destination (scale transitioning to)
+	* @param InDstScalarVelocity		Scalar velocity of the destination (scalar velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionScale(UPARAM(ref) FVector& InOutScaleOffset, UPARAM(ref) FVector& InOutScalarVelocityOffset, FVector InSrcScale, FVector InSrcScalarVelocity, FVector InDstScale, FVector InDstScalarVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a spring inertialization to a transform, applying the appropriate offset given the time since transition.
+	*
+	* @param InTransform				The transform to apply the inertialization to
+	* @param InTransformOffset			Offset transform at the time of transition
+	* @param InVelocityOffset			Offset velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The transform with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FTransform SpringInertializeApplyToTransform(FTransform InTransform, FTransform InTransformOffset, FSpringTransformVelocity InVelocityOffset, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a spring inertialization, updating the appropriate offsets.
+	*
+	* @param InOutTransformOffset		Offset transform to update
+	* @param InOutVelocityOffset		Offset velocity to update
+	* @param InSrcTransform				Transform of the source (transform transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param InDstTransform				Transform of the destination (transform transitioning to)
+	* @param InDstVelocity				Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param SmoothingTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void SpringInertializeTransitionTransform(UPARAM(ref) FTransform& InOutTransformOffset, UPARAM(ref) FSpringTransformVelocity& InOutVelocityOffset, FTransform InSrcTransform, FSpringTransformVelocity InSrcVelocity, FTransform InDstTransform, FSpringTransformVelocity InDstVelocity, float TimeSinceTransition, float SmoothingTime = 0.2f);
+
+	// Cubic Inertialization //
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a float value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float CubicInertializeApplyToFloat(float InValue, float InValueOffset, float InVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionFloat(UPARAM(ref) float& InOutValueOffset, UPARAM(ref) float& InOutVelocityOffset, float InSrcValue, float InSrcVelocity, float InDstValue, float InDstVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a vector value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector CubicInertializeApplyToVector(FVector InValue, FVector InValueOffset, FVector InVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionVector(UPARAM(ref) FVector& InOutValueOffset, UPARAM(ref) FVector& InOutVelocityOffset, FVector InSrcValue, FVector InSrcVelocity, FVector InDstValue, FVector InDstVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a Vector2D value, adding the appropriate offset given the time since transition.
+	*
+	* @param InValue				The value to apply the inertialization to
+	* @param InValueOffset			Offset value at the time of transition
+	* @param InVelocityOffset		Offset velocity at the time of transition
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return						The value with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector2D CubicInertializeApplyToVector2D(FVector2D InValue, FVector2D InValueOffset, FVector2D InVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutValueOffset		Offset value to update
+	* @param InOutVelocityOffset	Offset velocity to update
+	* @param InSrcValue				Value of the source (value transitioning from)
+	* @param InSrcVelocity			Velocity of the source (velocity transitioning from)
+	* @param InDstValue				Value of the destination (value transitioning to)
+	* @param InDstVelocity			Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition	Time since the last transition
+	* @param BlendTime				Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionVector2D(UPARAM(ref) FVector2D& InOutValueOffset, UPARAM(ref) FVector2D& InOutVelocityOffset, FVector2D InSrcValue, FVector2D InSrcVelocity, FVector2D InDstValue, FVector2D InDstVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a quaternion, applying the appropriate offset given the time since transition.
+	*
+	* @param InRotation					The rotation to apply the inertialization to
+	* @param InRotationOffset			Offset rotation at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The rotation with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FQuat CubicInertializeApplyToQuat(FQuat InRotation, FQuat InRotationOffset, FVector InAngularVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutRotationOffset		Offset rotation to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcRotation				Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstRotation				Rotation of the destination (rotation transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionQuat(UPARAM(ref) FQuat& InOutRotationOffset, UPARAM(ref) FVector& InOutAngularVelocityOffset, FQuat InSrcRotation, FVector InSrcAngularVelocity, FQuat InDstRotation, FVector InDstAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a rotator, applying the appropriate offset given the time since transition.
+	*
+	* @param InRotation					The rotation to apply the inertialization to
+	* @param InRotationOffset			Offset rotation at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The rotation with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FRotator CubicInertializeApplyToRotator(FRotator InRotation, FRotator InRotationOffset, FVector InAngularVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutRotationOffset		Offset rotation to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcRotation				Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstRotation				Rotation of the destination (rotation transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionRotator(UPARAM(ref) FRotator& InOutRotationOffset, UPARAM(ref) FVector& InOutAngularVelocityOffset, FRotator InSrcRotation, FVector InSrcAngularVelocity, FRotator InDstRotation, FVector InDstAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to an angle, applying the appropriate offset given the time since transition.
+	*
+	* @param InAngle					The angle to apply the inertialization to
+	* @param InAngleOffset				Offset angle at the time of transition
+	* @param InAngularVelocityOffset	Offset angular velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The angle with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float CubicInertializeApplyToAngle(float InAngle, float InAngleOffset, float InAngularVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutAngleOffset			Offset angle to update
+	* @param InOutAngularVelocityOffset	Offset angular velocity to update
+	* @param InSrcAngle					Angle of the source (angle transitioning from)
+	* @param InSrcAngularVelocity		Angular velocity of the source (angular velocity transitioning from)
+	* @param InDstAngle					Angle of the destination (angle transitioning to)
+	* @param InDstAngularVelocity		Angular velocity of the destination (angular velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionAngle(UPARAM(ref) float& InOutAngleOffset, UPARAM(ref) float& InOutAngularVelocityOffset, float InSrcAngle, float InSrcAngularVelocity, float InDstAngle, float InDstAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a scale, applying the appropriate offset given the time since transition.
+	*
+	* @param InScale					The scale to apply the inertialization to
+	* @param InScaleOffset				Offset scale at the time of transition
+	* @param InScalarVelocityOffset		Offset scalar velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The scale with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector CubicInertializeApplyToScale(FVector InScale, FVector InScaleOffset, FVector InScalarVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutScaleOffset			Offset scale to update
+	* @param InOutScalarVelocityOffset	Offset scalar velocity to update
+	* @param InSrcScale					Scale of the source (scale transitioning from)
+	* @param InSrcScalarVelocity		Scalar velocity of the source (scalar velocity transitioning from)
+	* @param InDstScale					Scale of the destination (scale transitioning to)
+	* @param InDstScalarVelocity		Scalar velocity of the destination (scalar velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionScale(UPARAM(ref) FVector& InOutScaleOffset, UPARAM(ref) FVector& InOutScalarVelocityOffset, FVector InSrcScale, FVector InSrcScalarVelocity, FVector InDstScale, FVector InDstScalarVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a cubic inertialization to a transform, applying the appropriate offset given the time since transition.
+	*
+	* @param InTransform				The transform to apply the inertialization to
+	* @param InTransformOffset			Offset transform at the time of transition
+	* @param InVelocityOffset			Offset velocity at the time of transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @return							The transform with appropriate offset applied
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FTransform CubicInertializeApplyToTransform(FTransform InTransform, FTransform InTransformOffset, FSpringTransformVelocity InVelocityOffset, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a cubic inertialization, updating the appropriate offsets.
+	*
+	* @param InOutTransformOffset		Offset transform to update
+	* @param InOutVelocityOffset		Offset velocity to update
+	* @param InSrcTransform				Transform of the source (transform transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param InDstTransform				Transform of the destination (transform transitioning to)
+	* @param InDstVelocity				Velocity of the destination (velocity transitioning to)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void CubicInertializeTransitionTransform(UPARAM(ref) FTransform& InOutTransformOffset, UPARAM(ref) FSpringTransformVelocity& InOutVelocityOffset, FTransform InSrcTransform, FSpringTransformVelocity InSrcVelocity, FTransform InDstTransform, FSpringTransformVelocity InDstVelocity, float TimeSinceTransition, float BlendTime = 0.2f);
+
+	// Dead Blending //
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a float value, blending it with an extrapolation of the value and velocity at the point of the last transition.
+	*
+	* @param InValue					The value to apply the dead blend to
+	* @param InValueTransition			The value at the time of the last transition
+	* @param InVelocityTransition		The velocity at the time of the last transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return							The blended value
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float DeadBlendApplyToFloat(float InValue, float InValueTransition, float InVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutValueTransition		Value at the point of transition
+	* @param InOutVelocityTransition	Velocity at the point of transition
+	* @param InSrcValue					Value of the source (value transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionFloat(UPARAM(ref) float& InOutValueTransition, UPARAM(ref) float& InOutVelocityTransition, float InSrcValue, float InSrcVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a vector value, blending it with an extrapolation of the value and velocity at the point of the last transition.
+	*
+	* @param InValue					The value to apply the dead blend to
+	* @param InValueTransition			The value at the time of the last transition
+	* @param InVelocityTransition		The velocity at the time of the last transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return							The blended value
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector DeadBlendApplyToVector(FVector InValue, FVector InValueTransition, FVector InVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutValueTransition		Value at the point of transition
+	* @param InOutVelocityTransition	Velocity at the point of transition
+	* @param InSrcValue					Value of the source (value transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionVector(UPARAM(ref) FVector& InOutValueTransition, UPARAM(ref) FVector& InOutVelocityTransition, FVector InSrcValue, FVector InSrcVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a Vector2D value, blending it with an extrapolation of the value and velocity at the point of the last transition.
+	*
+	* @param InValue					The value to apply the dead blend to
+	* @param InValueTransition			The value at the time of the last transition
+	* @param InVelocityTransition		The velocity at the time of the last transition
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return							The blended value
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector2D DeadBlendApplyToVector2D(FVector2D InValue, FVector2D InValueTransition, FVector2D InVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutValueTransition		Value at the point of transition
+	* @param InOutVelocityTransition	Velocity at the point of transition
+	* @param InSrcValue					Value of the source (value transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionVector2D(UPARAM(ref) FVector2D& InOutValueTransition, UPARAM(ref) FVector2D& InOutVelocityTransition, FVector2D InSrcValue, FVector2D InSrcVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a quaternion, blending it with an extrapolation of the rotation and velocity at the point of the last transition.
+	*
+	* @param InRotation						The rotation to apply the dead blend to
+	* @param InRotationTransition			The rotation at the time of the last transition
+	* @param InAngularVelocityTransition	The angular velocity at the time of the last transition
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return								The blended rotation
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FQuat DeadBlendApplyToQuat(FQuat InRotation, FQuat InRotationTransition, FVector InAngularVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutRotationTransition		Rotation at the point of transition
+	* @param InOutAngularVelocityTransition	Angular velocity at the point of transition
+	* @param InSrcRotation					Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity			Angular velocity of the source (angular velocity transitioning from)
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionQuat(UPARAM(ref) FQuat& InOutRotationTransition, UPARAM(ref) FVector& InOutAngularVelocityTransition, FQuat InSrcRotation, FVector InSrcAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a rotator, blending it with an extrapolation of the rotation and velocity at the point of the last transition.
+	*
+	* @param InRotation						The rotation to apply the dead blend to
+	* @param InRotationTransition			The rotation at the time of the last transition
+	* @param InAngularVelocityTransition	The angular velocity at the time of the last transition
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return								The blended rotation
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FRotator DeadBlendApplyToRotator(FRotator InRotation, FRotator InRotationTransition, FVector InAngularVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutRotationTransition		Rotation at the point of transition
+	* @param InOutAngularVelocityTransition	Angular velocity at the point of transition
+	* @param InSrcRotation					Rotation of the source (rotation transitioning from)
+	* @param InSrcAngularVelocity			Angular velocity of the source (angular velocity transitioning from)
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionRotator(UPARAM(ref) FRotator& InOutRotationTransition, UPARAM(ref) FVector& InOutAngularVelocityTransition, FRotator InSrcRotation, FVector InSrcAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to an angle, blending it with an extrapolation of the angle and velocity at the point of the last transition.
+	*
+	* @param InAngle						The angle to apply the dead blend to
+	* @param InAngleTransition				The angle at the time of the last transition
+	* @param InAngularVelocityTransition	The angular velocity at the time of the last transition
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return								The blended angle
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API float DeadBlendApplyToAngle(float InAngle, float InAngleTransition, float InAngularVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutAngleTransition			Angle at the point of transition
+	* @param InOutAngularVelocityTransition	Angular velocity at the point of transition
+	* @param InSrcAngle						Angle of the source (angle transitioning from)
+	* @param InSrcAngularVelocity			Angular velocity of the source (angular velocity transitioning from)
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionAngle(UPARAM(ref) float& InOutAngleTransition, UPARAM(ref) float& InOutAngularVelocityTransition, float InSrcAngle, float InSrcAngularVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a scale, blending it with an extrapolation of the scale and velocity at the point of the last transition.
+	*
+	* @param InScale						The scale to apply the dead blend to
+	* @param InScaleTransition				The scale at the time of the last transition
+	* @param InScalarVelocityTransition		The scalar velocity at the time of the last transition
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return								The blended scale
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FVector DeadBlendApplyToScale(FVector InScale, FVector InScaleTransition, FVector InScalarVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutScaleTransition			Scale at the point of transition
+	* @param InOutScalarVelocityTransition	Scalar velocity at the point of transition
+	* @param InSrcScale						Scale of the source (scale transitioning from)
+	* @param InSrcScalarVelocity			Scalar velocity of the source (scalar velocity transitioning from)
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionScale(UPARAM(ref) FVector& InOutScaleTransition, UPARAM(ref) FVector& InOutScalarVelocityTransition, FVector InSrcScale, FVector InSrcScalarVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Applies a dead blend to a transform, blending it with an extrapolation of the transform and velocity at the point of the last transition.
+	*
+	* @param InTransform					The transform to apply the dead blend to
+	* @param InTransformTransition			The transform at the time of the last transition
+	* @param InVelocityTransition			The velocity at the time of the last transition
+	* @param TimeSinceTransition			Time since the last transition
+	* @param BlendTime						Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime					Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	* @return								The blended transform
+	*/
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API FTransform DeadBlendApplyToTransform(FTransform InTransform, FTransform InTransformTransition, FSpringTransformVelocity InVelocityTransition, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Transitions a dead blend, computing the new value and velocity at the point of transition.
+	*
+	* @param InOutTransformTransition	Transform at the point of transition
+	* @param InOutVelocityTransition	Velocity at the point of transition
+	* @param InSrcTransform				Transform of the source (transform transitioning from)
+	* @param InSrcVelocity				Velocity of the source (velocity transitioning from)
+	* @param TimeSinceTransition		Time since the last transition
+	* @param BlendTime					Timescale over which to apply the offset. Larger values result in longer blend times. Can be zero.
+	* @param SmoothingTime				Decay rate of the extrapolated velocity. Smaller values make the velocity decay faster.
+	*/
+	UFUNCTION(BlueprintCallable, meta = (Category = "Math|Spring|Experimental"))
+	static ENGINE_API void DeadBlendTransitionTransform(UPARAM(ref) FTransform& InOutTransformTransition, UPARAM(ref) FSpringTransformVelocity& InOutVelocityTransition, FTransform InSrcTransform, FSpringTransformVelocity InSrcVelocity, float TimeSinceTransition, float BlendTime = 0.2f, float SmoothingTime = 0.2f);
+
 };
