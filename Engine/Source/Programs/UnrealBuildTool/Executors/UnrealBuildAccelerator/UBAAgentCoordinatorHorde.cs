@@ -969,7 +969,8 @@ namespace UnrealBuildTool
 
 		public void Stop()
 		{
-			if (!_cancellationToken.IsCancellationRequested)
+			// Check for whether we can be cancelled, as if remote execution is disabled, then we'll have a default CancellationToken.
+			if (!_cancellationToken.IsCancellationRequested && _cancellationToken.CanBeCanceled)
 			{
 				_logger.LogWarning("Cancellation should have been set");
 			}
@@ -977,7 +978,8 @@ namespace UnrealBuildTool
 
 		public async Task CloseAsync()
 		{
-			if (!_cancellationToken.IsCancellationRequested)
+			// Check for whether we can be cancelled, as if remote execution is disabled, then we'll have a default CancellationToken.
+			if (!_cancellationToken.IsCancellationRequested && _cancellationToken.CanBeCanceled)
 			{
 				_logger.LogWarning("Cancellation should have been set");
 			}

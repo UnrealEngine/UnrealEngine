@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using EpicGames.Core;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -86,12 +88,17 @@ namespace UnrealBuildTool
 		[CommandLine("-UBAForceRemote")]
 		public bool bForceBuildAllRemote { get; set; } = false;
 
+		private bool _allowRetry = true;
 		/// <summary>
 		/// When set to true, actions that fail locally with certain error codes will retry without uba.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBANoRetry", Value = "false")]
-		public bool bAllowRetry { get; set; } = true;
+		public bool bAllowRetry
+		{
+			get => bForcedRetry ? true : _allowRetry;
+			set => _allowRetry = value;
+		}
 
 		/// <summary>
 		/// When set to true, all actions that fail locally with UBA will be retried without UBA.
@@ -256,12 +263,17 @@ namespace UnrealBuildTool
 		[CommandLine("-UBANoCustomMalloc", Value = "true")]
 		public bool bDisableCustomAlloc { get; set; } = false;
 
+		private string _zone = String.Empty;
 		/// <summary>
 		/// The zone to use for UBA.
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBAZone=")]
-		public string Zone { get; set; } = String.Empty;
+		public string Zone
+		{
+			get => bDisableRemote ? "local" : _zone;
+			set => _zone = value;
+		}
 
 		/// <summary>
 		/// Set to true to enable encryption when transferring files over the network.
@@ -338,5 +350,76 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBACompressionLevel")]
 		public string CompressionLevel { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Processor count multiplier for local execution. Can be below 1 to reserve CPU for other tasks.
+		/// When using the local executor (not XGE), run a single action on each CPU core. Note that you can set this to a larger value
+		/// to get slightly faster build times in many cases, but your computer's responsiveness during compiling may be much worse.
+		/// This value is ignored if the CPU does not support hyper-threading.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public double ProcessorCountMultiplier { get; set; } = 1.0;
+
+		/// <summary>
+		/// Free memory per action in bytes, used to limit the number of parallel actions if the machine is memory starved.
+		/// Set to 0 to disable free memory checking.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public double MemoryPerActionBytes { get; set; } = 1.5 * 1024 * 1024 * 1024;
+
+		/// <summary>
+		/// The priority to set for spawned processes.
+		/// Valid Settings: Idle, BelowNormal, Normal, AboveNormal, High
+		/// Default: BelowNormal or Normal for an Asymmetrical processor as BelowNormal can cause scheduling issues.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public ProcessPriorityClass ProcessPriority { get; set; } = Utils.IsAsymmetricalProcessor() ? ProcessPriorityClass.Normal : ProcessPriorityClass.BelowNormal;
+
+		/// <summary>
+		/// When enabled, will stop compiling targets after a compile error occurs.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bStopCompilationAfterErrors { get; set; } = false;
+
+		/// <summary>
+		/// When set, will stop compiling targets after a set number of errors occurs.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public int StopCompilationAfterNumErrors { get; set; } = Int32.MaxValue;
+
+		/// <summary>
+		/// Whether to show compilation times along with worst offenders or not.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bShowCompilationTimes { get; set; } = Unreal.IsBuildMachine();
+
+		/// <summary>
+		/// Whether to show compilation times for each executed action
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bShowPerActionCompilationTimes { get; set; } = Unreal.IsBuildMachine();
+
+		/// <summary>
+		/// Whether to log command lines for actions being executed
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bLogActionCommandLines { get; set; } = false;
+
+		/// <summary>
+		/// Add target names for each action executed
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bPrintActionTargetNames { get; set; } = false;
+
+		/// <summary>
+		/// Whether to show CPU utilization after the work is complete.
+		/// </summary>
+		[XmlConfigFile(Category = "ParallelExecutor")]
+		public bool bShowCPUUtilization { get; set; } = Unreal.IsBuildMachine();
+
+		/// <summary>
+		/// Whether UBA can retry actions natively if they fail when detoured locally
+		/// </summary>
+		public bool CanRetryNatively { get; set; } = true;
 	}
 }

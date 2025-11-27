@@ -22,7 +22,9 @@ namespace UnrealBuildTool
 {
 	sealed class SNDBS : ActionExecutor
 	{
-		public override string Name => "SNDBS";
+		internal const string ExecutorName = "SNDBS";
+
+		public override string Name => ExecutorName;
 
 		private static readonly string? ProgramFilesx86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
 		private static readonly string? SCERoot = Environment.GetEnvironmentVariable("SCE_ROOT_DIR");
