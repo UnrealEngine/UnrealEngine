@@ -7,7 +7,9 @@
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGHelpers.h"
 
+#include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
+#include "Algo/NoneOf.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -38,17 +40,23 @@ bool FPCGMoveResourceParams::Accepts(const UObject* InObject) const
 	{
 		return false;
 	}
-	else if (RequiredTags.IsEmpty()) // Always accept if there are no requirements
+	else if (RequiredTags.IsEmpty() && ExcludedTags.IsEmpty()) // Always accept if there are no requirements
 	{
 		return true;
 	}
 	else if (const AActor* Actor = Cast<AActor>(InObject))
 	{
-		return Algo::AllOf(RequiredTags, [Actor](FName Tag) { return Actor->Tags.Contains(Tag); });
+		auto TestActorTags = [Actor](FName Tag) { return Actor->Tags.Contains(Tag); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestActorTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestActorTags));
 	}
 	else if (const UActorComponent* Component = Cast<UActorComponent>(InObject))
 	{
-		return Algo::AllOf(RequiredTags, [Component](FName Tag) { return Component->ComponentHasTag(Tag); });
+		auto TestComponentTags = [Component](FName Tag) { return Component->ComponentHasTag(Tag); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestComponentTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestComponentTags));
 	}
 	else
 	{
@@ -63,13 +71,16 @@ bool FPCGMoveResourceParams::Accepts(const FPCGTaggedData& InData) const
 	{
 		return false;
 	}
-	else if (RequiredTags.IsEmpty())
+	else if (RequiredTags.IsEmpty() && ExcludedTags.IsEmpty())
 	{
 		return true;
 	}
 	else
 	{
-		return Algo::AllOf(RequiredTags, [&InData](FName Tag) { return InData.Tags.Contains(Tag.ToString()); });
+		auto TestDataTags = [&InData](FName Tag) { return InData.Tags.Contains(Tag.ToString()); };
+
+		return (RequiredTags.IsEmpty() || Algo::AllOf(RequiredTags, TestDataTags)) &&
+			(ExcludedTags.IsEmpty() || Algo::NoneOf(ExcludedTags, TestDataTags));
 	}
 }
 

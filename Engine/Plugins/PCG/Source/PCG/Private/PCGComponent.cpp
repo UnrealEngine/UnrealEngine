@@ -1129,31 +1129,46 @@ AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 		return nullptr;
 	}
 
+	// Create target actor if needed.
 	UWorld* World = GetWorld();
+	AActor* NewActor = nullptr;
+
+	if (!Params.Target)
+	{
+		FActorSpawnParameters ActorSpawnParams;
+		UClass* SpawnClass = Params.GetTemplateClass<AActor>() ? Params.GetTemplateClass<AActor>().Get() : AActor::StaticClass();
+
+		const FName DefaultName = Params.DefaultName == NAME_None ? TEXT("PCGStamp") : Params.DefaultName;
+
+		ActorSpawnParams.Name = DefaultName;
+		ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+		ActorSpawnParams.OverrideLevel = GetOwner()->GetLevel();
+
+		UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, SpawnClass, GetOwner()->GetTransform(), ActorSpawnParams);
 	
-	FActorSpawnParameters ActorSpawnParams;
-	UClass* SpawnClass = Params.GetTemplateClass<AActor>() ? Params.GetTemplateClass<AActor>().Get() : AActor::StaticClass();
-	const FString DefaultName(TEXT("PCGStamp"));
-	ActorSpawnParams.Name = *DefaultName;
-	ActorSpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
-	ActorSpawnParams.OverrideLevel = GetOwner()->GetLevel();
+		if (Params.bAttachToParent)
+		{
+			SpawnDefaultActorParams.Parent = GetOwner();
+		}
 
-	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(World, SpawnClass, GetOwner()->GetTransform(), ActorSpawnParams);
+	#if WITH_EDITOR
+		SpawnDefaultActorParams.DataLayerInstances = GetOwner()->GetDataLayerInstances();
+		SpawnDefaultActorParams.HLODLayer = GetOwner()->GetHLODLayer();
+	#endif
 
-#if WITH_EDITOR
-	SpawnDefaultActorParams.DataLayerInstances = GetOwner()->GetDataLayerInstances();
-	SpawnDefaultActorParams.HLODLayer = GetOwner()->GetHLODLayer();
-#endif
+		// First create a new actor that will be the new owner of all the resources
+		NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
+	#if WITH_EDITOR
+		if (NewActor)
+		{
+			FActorLabelUtilities::SetActorLabelUnique(NewActor, GetOwner()->GetActorLabel() + TEXT("_") + DefaultName.ToString());
+			NewActor->SetFolderPath(GetOwner()->GetFolderPath());
+		}
+	#endif
 
-	// First create a new actor that will be the new owner of all the resources
-	AActor* NewActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
-#if WITH_EDITOR
-	FActorLabelUtilities::SetActorLabelUnique(NewActor, GetOwner()->GetActorLabel() + TEXT("_") + DefaultName);
-	NewActor->SetFolderPath(GetOwner()->GetFolderPath());
-#endif
-
-	// Affect newly created actor as the target actor for the subsequent resource move.
-	Params.Target = NewActor;
+		// Affect newly created actor as the target actor for the subsequent resource move.
+		Params.Target = NewActor;
+	}
 
 	// Then move all resources linked to this component to this actor
 	bool bHasMovedResources = MoveResourcesToNewActor(Params, /*bCreateChild=*/false);
@@ -1176,7 +1191,7 @@ AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 			DirtyGenerated(EPCGComponentDirtyFlag::Input, /*bDispatchToLocalComponents=*/true);
 #endif
 		}
-		else
+		else if(NewActor)
 		{
 			NewActor->Destroy();
 			NewActor = nullptr;
@@ -1367,7 +1382,11 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 
 		CreatedChildActor = UPCGActorHelpers::SpawnDefaultActor(SpawnDefaultActorParams);
 #if WITH_EDITOR
-		FActorLabelUtilities::SetActorLabelUnique(CreatedChildActor, DefaultName);
+
+		if (CreatedChildActor)
+		{
+			FActorLabelUtilities::SetActorLabelUnique(CreatedChildActor, DefaultName);
+		}
 
 		if (TargetActor->GetFolderPath() != NAME_None)
 		{

@@ -35,8 +35,14 @@ struct FPCGMoveResourceParams
 	const UObject* ExpectedPreviousOwner = nullptr;
 	/** Conjunction of tags required to move a resource to the target. */
 	TArray<FName> RequiredTags;
+	/** Disjunction of tags that would disqualify moving a resource to the target. */
+	TArray<FName> ExcludedTags;
 	/** If there is generated data on the source objects, it will be moved using the same requirements, into the target collection. */
 	FPCGDataCollection* TargetDataCollection = nullptr;
+	/** Controls whether the created target should be 'attached' to the original object. */
+	bool bAttachToParent = false;
+	/** Name Override, can be left empty. */
+	FName DefaultName = NAME_None;
 
 	template<typename ObjectType>
 	TSubclassOf<ObjectType> GetTemplateClass() const
