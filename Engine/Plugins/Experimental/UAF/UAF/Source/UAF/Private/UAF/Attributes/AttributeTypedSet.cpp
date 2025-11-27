@@ -296,7 +296,7 @@ namespace UE::UAF
 		AttributeKeys.Reserve(NumAttributes);
 		AttributeKeys.AddUninitialized(NumAttributes);
 		AttributeNames.Reserve(NumAttributes);
-		AttributeNames.AddUninitialized(NumAttributes);
+		AttributeNames.AddDefaulted(NumAttributes);
 		AttributeNameToIndexMap.Reserve(NumAttributes);
 		AttributeNameToIndexMap.AddUninitialized(NumAttributes);
 		ParentAttributeIndices.Reserve(NumAttributes);
