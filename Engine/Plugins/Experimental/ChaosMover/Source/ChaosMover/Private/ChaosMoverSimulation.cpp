@@ -471,7 +471,10 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 		// Velocity
 		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
-		ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
+		if (CharacterMode.ShouldCharacterRemainUpright())
+		{
+			ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
+		}
 	}
 	else
 	{

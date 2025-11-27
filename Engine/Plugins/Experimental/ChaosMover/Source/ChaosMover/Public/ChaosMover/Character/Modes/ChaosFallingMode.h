@@ -95,6 +95,12 @@ public:
 	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite)
 	bool bAlwaysClampRequestedVelocityToMaxSpeed = false;
 
+	/**
+	 * Whether the character can apply angular velocity to respond to stick input
+	 */
+	UPROPERTY(Category = Mover, EditAnywhere, BlueprintReadWrite)
+	bool bShouldApplyAngularVelocityToTarget = true;
+
 protected:
 
 	/*

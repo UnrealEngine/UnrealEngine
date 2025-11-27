@@ -21,7 +21,7 @@ UChaosFallingMode::UChaosFallingMode(const FObjectInitializer& ObjectInitializer
 	, AirControlPercentage(0.4f)
 	, FallingDeceleration(200.0f)
 	, FallingLateralFriction(0.0f)
-	, FallingAngularFriction(0.1f)
+	, FallingAngularFriction(30.0f)
 	, OverTerminalSpeedFallingDeceleration(800.0f)
 	, TerminalMovementPlaneSpeed(1500.0f)
 	, bShouldClampTerminalVerticalSpeed(true)
@@ -96,7 +96,7 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	FRotator IntendedOrientation_WorldSpace;
 
 	// If there's no intent from input to change orientation, use the current orientation integrated with the current angular velocity
-	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero())
+	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero() || !bShouldApplyAngularVelocityToTarget)
 	{
 		IntendedOrientation_WorldSpace = StartingSyncState->GetOrientation_WorldSpace();
 
@@ -115,11 +115,14 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	}
 	else
 	{
-		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
-
 		if (ShouldCharacterRemainUpright())
 		{
+			IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
 			IntendedOrientation_WorldSpace = FRotator(FQuat::FindBetweenVectors(IntendedOrientation_WorldSpace.RotateVector(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir) * IntendedOrientation_WorldSpace.Quaternion());
+		}
+		else
+		{
+			IntendedOrientation_WorldSpace = StartingSyncState->GetOrientation_WorldSpace();
 		}
 	}
 
