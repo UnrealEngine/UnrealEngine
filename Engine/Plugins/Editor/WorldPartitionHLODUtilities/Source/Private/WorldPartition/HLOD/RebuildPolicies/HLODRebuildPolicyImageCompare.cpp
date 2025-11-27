@@ -134,7 +134,7 @@ static void PerformSceneWarmup(UWorld* InCaptureWorld, const TArray<UActorCompon
 						}
 
 						UMaterialInstance* MaterialInstance = Cast<UMaterialInstance>(MaterialInterface);
-						MaterialInterface = MaterialInstance ? MaterialInstance->Parent : nullptr;
+						MaterialInterface = MaterialInstance ? MaterialInstance->Parent.Get() : nullptr;
 					};
 				}
 			}
