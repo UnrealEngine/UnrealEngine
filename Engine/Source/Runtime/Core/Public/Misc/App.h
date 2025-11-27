@@ -558,7 +558,7 @@ public:
 	 */
 	static double GetFixedDeltaTime()
 	{
-		return FAppTime::Get().FixedDeltaTime;
+		return FAppTime::GetFixedDeltaTime();
 	}
 	
 	/**
@@ -568,7 +568,7 @@ public:
 	 */
 	static bool UseFixedTimeStep()
 	{
-		return FAppTime::Get().bUseFixedTimeStep;
+		return FAppTime::UseFixedTimeStep();
 	}
 
 	/**
@@ -578,7 +578,7 @@ public:
 	 */
 	static double GetCurrentTime()
 	{
-		return FAppTime::Get().CurrentTime;
+		return FAppTime::GetCurrentTime();
 	}
 
 	/**
@@ -588,7 +588,7 @@ public:
 	 */
 	static double GetLastTime()
 	{
-		return FAppTime::Get().LastTime;
+		return FAppTime::GetLastTime();
 	}
 
 	/**
@@ -598,7 +598,7 @@ public:
 	 */
 	static double GetDeltaTime()
 	{
-		return FAppTime::Get().DeltaTime;
+		return FAppTime::GetDeltaTime();
 	}
 
 	/**
@@ -608,7 +608,7 @@ public:
 	 */
 	static double GetIdleTime()
 	{
-		return FAppTime::Get().IdleTime;
+		return FAppTime::GetIdleTime();
 	}
 
 	/**
@@ -618,7 +618,7 @@ public:
 	 */
 	static double GetGameTime()
 	{
-		return FAppTime::Get().GameTime;
+		return FAppTime::GetGameTime();
 	}
 
 	/**
@@ -628,7 +628,7 @@ public:
 	 */
 	static double GetIdleTimeOvershoot()
 	{
-		return FAppTime::Get().IdleTimeOvershoot;
+		return FAppTime::GetIdleTimeOvershoot();
 	}
 
 	/**
@@ -639,7 +639,7 @@ public:
 	 */
 	static FTimecode GetTimecode()
 	{
-		return FAppTime::Get().GetTimecode();
+		return FAppTime::GetTimecode();
 	}
 
 	/**
@@ -650,7 +650,7 @@ public:
 	 */
 	static FFrameRate GetTimecodeFrameRate()
 	{
-		return FAppTime::Get().GetTimecodeFrameRate();
+		return FAppTime::GetTimecodeFrameRate();
 	}
 
 	/**
@@ -662,7 +662,7 @@ public:
 	 */
 	static TOptional<FQualifiedFrameTime> GetCurrentFrameTime()
 	{
-		return FAppTime::Get().CurrentFrameTime;
+		return FAppTime::GetCurrentFrameTime();
 	}
 
 	/**
@@ -673,9 +673,7 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetFixedDeltaTime(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.FixedDeltaTime = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetFixedDeltaTime(Seconds);
 	}
 
 	/**
@@ -686,10 +684,9 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetUseFixedTimeStep(bool bVal)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.bUseFixedTimeStep = bVal;
-		FAppTime::Set(Time);
+		FAppTime::SetUseFixedTimeStep(bVal);
 	}
+
 	/**
 	 * Sets current time in seconds.
 	 *
@@ -698,19 +695,16 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetCurrentTime(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.CurrentTime = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetCurrentTime(Seconds);
 	}
 
 	/** Updates Last time to CurrentTime. */
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void UpdateLastTime()
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.LastTime = Time.CurrentTime;
-		FAppTime::Set(Time);
+		FAppTime::UpdateLastTime();
 	}
+
 	/**
 	 * Sets time delta in seconds.
 	 *
@@ -719,10 +713,9 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetDeltaTime(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.DeltaTime = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetDeltaTime(Seconds);
 	}
+
 	/**
 	 * Sets idle time in seconds.
 	 *
@@ -731,10 +724,9 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetIdleTime(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.IdleTime = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetIdleTime(Seconds);
 	}
+
 	/**
 	 * Sets overall game time in seconds.
 	 *
@@ -743,10 +735,9 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetGameTime(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.GameTime = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetGameTime(Seconds);
 	}
+
 	/**
 	 * Sets idle time overshoot in seconds (the time beyond the wait time we requested for the frame). Only valid when IdleTime is > 0.
 	 *
@@ -755,9 +746,7 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetIdleTimeOvershoot(double Seconds)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.IdleTimeOvershoot = Seconds;
-		FAppTime::Set(Time);
+		FAppTime::SetIdleTimeOvershoot(Seconds);
 	}
 
 	/**
@@ -768,18 +757,14 @@ public:
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void SetCurrentFrameTime(FQualifiedFrameTime InFrameTime)
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.CurrentFrameTime = InFrameTime;
-		FAppTime::Set(Time);
+		FAppTime::SetCurrentFrameTime(InFrameTime);
 	}
 
 	/** Invalidate the current frame time. It will reset the TOptional. */
 	// UE_DEPRECATED(5.8, "@todo delta time refactor - deprecate this function")
 	static void InvalidateCurrentFrameTime()
 	{
-		FAppTime Time = FAppTime::Get();
-		Time.CurrentFrameTime.Reset();
-		FAppTime::Set(Time);
+		FAppTime::InvalidateCurrentFrameTime();
 	}
 
 	/**
