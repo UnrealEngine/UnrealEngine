@@ -398,7 +398,11 @@ void UInterchangeGenericTexturePipeline::AdjustSettingsForContext(const FInterch
 			HidePropertiesOfCategory(OuterMostPipeline, this, HideCategoryName);
 		}
 	}
+	
 #endif //WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+	bIsReimport = ContextParams.ReimportAsset != nullptr;
+#endif
 }
 
 #if WITH_EDITOR
