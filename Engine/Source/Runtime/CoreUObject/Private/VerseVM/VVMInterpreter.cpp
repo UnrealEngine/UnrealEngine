@@ -4022,7 +4022,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult CreateFieldSuspensionImpl(OpType& Op)
 	{
-		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
 	}
 
 	template <typename OpType>
@@ -4390,7 +4390,7 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		return FastFailSuspensionHelper(
 			Op,
-			[&](auto Op, auto NextPC) {
+			[&](auto& Op, auto NextPC) {
 				return ArrayIndexFastFailImpl(Op, NextPC, CurrentTask, CurrentAwaitPC);
 			});
 	}
@@ -4406,7 +4406,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult QueryFastFailSuspensionImpl(OpType& Op)
 	{
-		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return QueryFastFailImpl(Op, NextPC); });
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return QueryFastFailImpl(Op, NextPC); });
 	}
 
 	template <typename OpType>
@@ -4434,7 +4434,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult TypeCastFastFailSuspensionImpl(OpType& Op)
 	{
-		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return TypeCastFastFailImpl(Op, NextPC); });
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return TypeCastFastFailImpl(Op, NextPC); });
 	}
 
 	template <typename OpType>
@@ -4448,36 +4448,36 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	FOpResult EqFastFailSuspensionImpl(OpType& Op)
 	{
-		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return EqFastFailImpl(Op, NextPC); });
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return EqFastFailImpl(Op, NextPC); });
 	}
 
-#define DECLARE_COMPARISON_OP_IMPL(OpName)                                                                           \
-	template <typename OpType>                                                                                       \
-	FOpResult OpName##Impl(OpType& Op)                                                                               \
-	{                                                                                                                \
-		VValue LeftSource = GetOperand(Op.LeftSource);                                                               \
-		VValue RightSource = GetOperand(Op.RightSource);                                                             \
-		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource);                                              \
-		if (Result.IsReturn())                                                                                       \
-		{                                                                                                            \
-			/* success returns the left - value */                                                                   \
-			Def(GetTrailFor(Op), Op.Dest, LeftSource);                                                               \
-		}                                                                                                            \
-		return Result;                                                                                               \
-	}                                                                                                                \
-                                                                                                                     \
-	template <typename OpType>                                                                                       \
-	FOpResult OpName##FastFailImpl(OpType& Op, FOp*& NextPC)                                                         \
-	{                                                                                                                \
-		return FastFailHelper(Op, NextPC, Op.Lhs, Op.Rhs, [&](VValue Lhs, VValue Rhs) {                              \
-			return FOpResult{OpName##FastFailImplHelper(Lhs, Rhs) ? FOpResult::Return : FOpResult::Fail, Lhs};       \
-		});                                                                                                          \
-	}                                                                                                                \
-                                                                                                                     \
-	template <typename OpType>                                                                                       \
-	FOpResult OpName##FastFailSuspensionImpl(OpType& Op)                                                             \
-	{                                                                                                                \
-		return FastFailSuspensionHelper(Op, [&](auto Op, auto NextPC) { return OpName##FastFailImpl(Op, NextPC); }); \
+#define DECLARE_COMPARISON_OP_IMPL(OpName)                                                                            \
+	template <typename OpType>                                                                                        \
+	FOpResult OpName##Impl(OpType& Op)                                                                                \
+	{                                                                                                                 \
+		VValue LeftSource = GetOperand(Op.LeftSource);                                                                \
+		VValue RightSource = GetOperand(Op.RightSource);                                                              \
+		FOpResult Result = OpName##ImplHelper(LeftSource, RightSource);                                               \
+		if (Result.IsReturn())                                                                                        \
+		{                                                                                                             \
+			/* success returns the left - value */                                                                    \
+			Def(GetTrailFor(Op), Op.Dest, LeftSource);                                                                \
+		}                                                                                                             \
+		return Result;                                                                                                \
+	}                                                                                                                 \
+                                                                                                                      \
+	template <typename OpType>                                                                                        \
+	FOpResult OpName##FastFailImpl(OpType& Op, FOp*& NextPC)                                                          \
+	{                                                                                                                 \
+		return FastFailHelper(Op, NextPC, Op.Lhs, Op.Rhs, [&](VValue Lhs, VValue Rhs) {                               \
+			return FOpResult{OpName##FastFailImplHelper(Lhs, Rhs) ? FOpResult::Return : FOpResult::Fail, Lhs};        \
+		});                                                                                                           \
+	}                                                                                                                 \
+                                                                                                                      \
+	template <typename OpType>                                                                                        \
+	FOpResult OpName##FastFailSuspensionImpl(OpType& Op)                                                              \
+	{                                                                                                                 \
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return OpName##FastFailImpl(Op, NextPC); }); \
 	}
 
 	DECLARE_COMPARISON_OP_IMPL(Neq)
