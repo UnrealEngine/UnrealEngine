@@ -352,7 +352,7 @@ void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, 
 
 	FInstancedStructNetSerializerConfig* Config = const_cast<FInstancedStructNetSerializerConfig*>(static_cast<const FInstancedStructNetSerializerConfig*>(Args.NetSerializerConfig));
 
-	if (Source.IsValid())
+	if (Source.IsValid() && !Context.IsInitializingDefaultState())
 	{
 		const UScriptStruct* Struct = Source.GetScriptStruct();
 
@@ -405,7 +405,6 @@ void FInstancedStructNetSerializer::Quantize(FNetSerializationContext& Context, 
 	Reset(Context, Config, Target);
 }
 
-// $IRIS TODO : Consider implementing Apply to avoid unnecessary memory operations.
 void FInstancedStructNetSerializer::Dequantize(FNetSerializationContext& Context, const FNetDequantizeArgs& Args)
 {
 	const QuantizedType& Source = *reinterpret_cast<QuantizedType*>(Args.Source);

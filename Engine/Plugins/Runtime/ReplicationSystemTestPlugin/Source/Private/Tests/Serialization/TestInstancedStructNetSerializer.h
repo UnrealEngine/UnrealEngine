@@ -135,6 +135,11 @@ protected:
 	virtual void RegisterReplicationFragments(UE::Net::FFragmentRegistrationContext& Fragments, UE::Net::EFragmentRegistrationFlags RegistrationFlags) override;
 
 public:
+	UInstancedStructNetSerializerTestObject();
+
+	UPROPERTY(Replicated, Transient)
+	FInstancedStruct ConstructorInitializedInstancedStruct;
+
 	UPROPERTY(Replicated, Transient)
 	FInstancedStruct InstancedStruct;
 
