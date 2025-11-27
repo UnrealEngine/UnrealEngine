@@ -15,10 +15,15 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class AppleExports
 	{
+#pragma warning disable CA1823 // unused private fields - This will be removed in a future version
+#pragma warning disable IDE0052 //  unused private member - This will be removed in a future version
 		[Obsolete("Modern Xcode is now the only option")]
 		private static readonly bool bForceModernXcode = Environment.CommandLine.Contains("-modernxcode", StringComparison.OrdinalIgnoreCase);
 		[Obsolete("Legacy Xcode is no longer supported")]
 		private static readonly bool bForceLegacyXcode = Environment.CommandLine.Contains("-legacy xcode", StringComparison.OrdinalIgnoreCase);
+#pragma warning restore IDE0052
+#pragma warning restore CA1823
+
 		private static readonly bool bNoEntitlements = Environment.CommandLine.Contains("-noEntitlements", StringComparison.OrdinalIgnoreCase);
 
 		private static DirectoryReference? _MobileProvisionDir;

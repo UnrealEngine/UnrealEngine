@@ -29,8 +29,6 @@ namespace UnrealBuildTool
 		}
 		bool bForDistribution = false;
 
-		private static readonly DirectoryReference MobileProvisionDirRef = AppleExports.GetProvisionDirectory();
-
 		public class VersionUtilities
 		{
 			public static string? BuildDirectory

@@ -270,12 +270,6 @@ namespace UnrealBuildTool
 			Arguments.Add("-headerpad_max_install_names");
 		}
 
-		private void AppendMacLine(StreamWriter Writer, string Format, params object[] Arg)
-		{
-			string PreLine = String.Format(Format, Arg);
-			Writer.Write(PreLine + "\n");
-		}
-
 		public static string LoadEngineDisplayVersion(bool bIgnorePatchVersion = false)
 		{
 			BuildVersion? Version;
@@ -807,11 +801,6 @@ namespace UnrealBuildTool
 			return OutputFile;
 		}
 
-		static string FormatCopyCommand(string SourceFile, string TargetFile)
-		{
-			return String.Format("rsync --checksum \"{0}\" \"{1}\"", SourceFile, TargetFile);
-		}
-
 		/// <summary>
 		/// Generates debug info for a given executable
 		/// </summary>
@@ -893,59 +882,6 @@ namespace UnrealBuildTool
 			GenDebugAction.bCanExecuteRemotely = false;
 
 			return OutputFile;
-		}
-
-		/// <summary>
-		/// Creates app bundle for a given executable
-		/// </summary>
-		/// <param name="LinkEnvironment"></param>
-		/// <param name="Executable">FileItem describing the executable to generate app bundle for</param>
-		/// <param name="Graph">List of actions to be executed. Additional actions will be added to this list.</param>
-		FileItem FinalizeAppBundle(LinkEnvironment LinkEnvironment, FileItem Executable, IActionGraphBuilder Graph)
-		{
-			// Make a file item for the source and destination files
-			string FullDestPath = Executable.AbsolutePath.Substring(0, Executable.AbsolutePath.IndexOf(".app") + 4);
-			FileItem DestFile = FileItem.GetItemByPath(FullDestPath);
-
-			// Make the compile action
-			Action FinalizeAppBundleAction = Graph.CreateAction(ActionType.CreateAppBundle);
-			FinalizeAppBundleAction.WorkingDirectory = GetMacDevSrcRoot(); // Path.GetFullPath(".");
-			FinalizeAppBundleAction.CommandPath = BuildHostPlatform.Current.Shell;
-			FinalizeAppBundleAction.CommandDescription = "";
-
-			// make path to the script
-			FileItem BundleScript = FileItem.GetItemByFileReference(FileReference.Combine(LinkEnvironment.IntermediateDirectory!, "FinalizeAppBundle.sh"));
-
-			FinalizeAppBundleAction.CommandArguments = "\"" + BundleScript.AbsolutePath + "\"";
-			FinalizeAppBundleAction.PrerequisiteItems.Add(Executable);
-			FinalizeAppBundleAction.ProducedItems.Add(DestFile);
-			FinalizeAppBundleAction.StatusDescription = String.Format("Finalizing app bundle: {0}.app", Path.GetFileName(Executable.AbsolutePath));
-			FinalizeAppBundleAction.bCanExecuteRemotely = false;
-
-			return DestFile;
-		}
-
-		FileItem CopyBundleResource(UEBuildBundleResource Resource, FileItem Executable, DirectoryReference BundleDirectory, IActionGraphBuilder Graph)
-		{
-			Action CopyAction = Graph.CreateAction(ActionType.CreateAppBundle);
-			CopyAction.WorkingDirectory = GetMacDevSrcRoot(); // Path.GetFullPath(".");
-			CopyAction.CommandPath = BuildHostPlatform.Current.Shell;
-			CopyAction.CommandDescription = "";
-
-			string BundlePath = BundleDirectory.FullName;
-			string SourcePath = Path.Combine(Path.GetFullPath("."), Resource.ResourcePath!);
-			string TargetPath = Path.Combine(BundlePath, "Contents", Resource.BundleContentsSubdir!, Path.GetFileName(Resource.ResourcePath)!);
-
-			FileItem TargetItem = FileItem.GetItemByPath(TargetPath);
-
-			CopyAction.CommandArguments = String.Format("-c \"cp -f -R \\\"{0}\\\" \\\"{1}\\\"; touch -c \\\"{2}\\\"\"", SourcePath, Path.GetDirectoryName(TargetPath)!.Replace('\\', '/') + "/", TargetPath.Replace('\\', '/'));
-			CopyAction.PrerequisiteItems.Add(Executable);
-			CopyAction.ProducedItems.Add(TargetItem);
-			CopyAction.bShouldOutputStatusDescription = Resource.bShouldLog;
-			CopyAction.StatusDescription = String.Format("Copying {0} to app bundle", Path.GetFileName(Resource.ResourcePath));
-			CopyAction.bCanExecuteRemotely = false;
-
-			return TargetItem;
 		}
 
 		private static readonly Dictionary<ReadOnlyTargetRules, DirectoryReference> BundleContentsDirectories = new();

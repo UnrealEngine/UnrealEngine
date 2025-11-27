@@ -1641,6 +1641,5 @@ namespace UnrealBuildTool
 				OutputFiles.AddRange(PostBuildSyncAction.ProducedItems);
 			}
 		}
-
 	}
 }
