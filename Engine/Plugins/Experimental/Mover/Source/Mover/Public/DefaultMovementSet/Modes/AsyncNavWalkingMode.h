@@ -29,7 +29,7 @@ class UAsyncNavWalkingMode : public UBaseMovementMode
 public:
 	UE_API UAsyncNavWalkingMode();
 
-	UE_API virtual void Activate() override;
+	UE_API virtual void Activate(const FMoverEventContext& Context) override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 

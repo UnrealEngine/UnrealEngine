@@ -416,18 +416,18 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UNavWalkingMode::Activate()
+void UNavWalkingMode::Activate(const FMoverEventContext& Context)
 {
-	Super::Activate();
+	Super::Activate(Context);
 	SetCollisionForNavWalking(true);
 
 	NavDataInterface = GetNavData();
 }
 
-void UNavWalkingMode::Deactivate()
+void UNavWalkingMode::Deactivate(const FMoverEventContext& Context)
 {
 	SetCollisionForNavWalking(false);
-	Super::Deactivate();
+	Super::Deactivate(Context);
 }
 
 const INavigationDataInterface* UNavWalkingMode::GetNavData() const
