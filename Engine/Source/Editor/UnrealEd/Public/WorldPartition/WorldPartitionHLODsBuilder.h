@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/EnumClassFlags.h"
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
 #include "WorldPartition/WorldPartitionBuilder.h"
 #include "WorldPartition/WorldPartitionBuilderHelpers.h"
 #include "WorldPartitionHLODsBuilder.generated.h"
@@ -77,7 +78,7 @@ protected:
 
 	void AllowExternalDataLayerInjection(const UWorld* InWorld, const UExternalDataLayerAsset* InExternalDataLayerAsset, bool& bOutAllowInjection);
 
-	bool EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash);
+	EHLODRebuildPolicyDecision EvaluateHLODBuildConditions(class AWorldPartitionHLOD* HLODActor, const FHLODRebuildPolicyDataSet& InOldData, const FHLODRebuildPolicyDataSet& InNewData);
 	void CopyParentBranchHLODFile(UPackage* HLODActorPackage);
 
 private:

@@ -15,6 +15,7 @@
 #include "Dialogs/DlgPickPath.h"
 #include "Editor.h"
 #include "Engine/Selection.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserDataModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -26,6 +27,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 
@@ -46,12 +48,25 @@ void FWorldPartitionHLODDetailsCustomization::CustomizeDetails(IDetailLayoutBuil
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()
 		[
-			SNew(SButton)
-			.HAlign(EHorizontalAlignment::HAlign_Center)
-			.VAlign(EVerticalAlignment::VAlign_Center)
-			.Text(LOCTEXT("BuildHLODButtonText", "Build HLOD"))
-			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnBuildHLOD)
-			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.Text(LOCTEXT("BuildHLODButtonText", "Build HLOD"))
+				.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnBuildHLOD)
+				.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SButton)
+				.HAlign(EHorizontalAlignment::HAlign_Center)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.Text(LOCTEXT("ForceBuildHLODButtonText", "Force Build HLOD"))
+				.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnForceBuildHLOD)
+				.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanBuildHLOD)
+			]
 		]
 		+ SVerticalBox::Slot()
 		[
@@ -104,6 +119,16 @@ bool FWorldPartitionHLODDetailsCustomization::CanBuildHLOD() const
 
 FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLOD()
 {
+	return OnBuildHLODInternal(/*bForceBuild=*/false);
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnForceBuildHLOD()
+{
+	return OnBuildHLODInternal(/*bForceBuild=*/true);
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceBuild)
+{
 	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
 
 	// Gather all components
@@ -137,19 +162,33 @@ FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLOD()
 	FScopedSlowTask Progress(SelectedHLODActors.Num(), LOCTEXT("BuildingHLODsforActors", "Building HLODs for actors..."));
 	Progress.MakeDialog(true);
 
+	int32 NumHLODActorsUpdated = 0;
+
 	// Build HLODs
 	for (int32 Index = 0; Index < SelectedHLODActors.Num(); ++Index)
 	{
-		Progress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index+1, SelectedHLODActors.Num()));
+		Progress.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("BuildingHLODsforActorProgress", "Building HLODs ({0}/{1})"), Index + 1, SelectedHLODActors.Num()));
 		if (Progress.ShouldCancel())
 		{
 			break;
 		}
 
 		AWorldPartitionHLOD* HLODActor = SelectedHLODActors[Index];
-		HLODActor->BuildHLOD(true);
+		bool bUpdated = HLODActor->BuildHLOD(bForceBuild);
+		NumHLODActorsUpdated += bUpdated ? 1 : 0;
 	};
-	
+
+	// Toast
+	FNotificationInfo Notification(LOCTEXT("HLODBuildCompleted", "HLOD Build Completed"));
+	Notification.Image = FAppStyle::GetBrush(TEXT("Icons.Info"));
+	Notification.bFireAndForget = true;
+	Notification.ExpireDuration = 3.0f;
+	Notification.bUseThrobber = true;
+
+	FText NumHLODActorsUpdatedText = NumHLODActorsUpdated > 0 ? FText::AsNumber(NumHLODActorsUpdated) : LOCTEXT("NoHLODActorUpdated", "No");
+	Notification.SubText = FText::Format(LOCTEXT("NumHLODActorsUpdated", "{0} HLOD {1}|plural(one=actor,other=actors) updated"), NumHLODActorsUpdatedText, NumHLODActorsUpdated);
+	FSlateNotificationManager::Get().AddNotification(Notification);
+
 	// Force refresh the UI so that any change to the selected actors are properly shown to the user
 	GEditor->NoteSelectionChange();
 

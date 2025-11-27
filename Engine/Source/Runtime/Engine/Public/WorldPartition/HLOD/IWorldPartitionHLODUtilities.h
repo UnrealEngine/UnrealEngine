@@ -10,6 +10,7 @@
 
 #if WITH_EDITOR
 
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 
@@ -59,6 +60,13 @@ struct FHLODCreationParams
 	FBox CellBounds;
 };
 
+struct FHLODBuildParams
+{
+	AWorldPartitionHLOD* HLODActor = nullptr;
+	bool bForceBuild = false;
+	bool bTestOnly = false;
+};
+
 /**
  * Tools for building HLODs in WorldPartition
  */
@@ -73,25 +81,16 @@ public:
 	 * @param	InCreationContext	HLOD creation context object
 	 * @param	InCreationParams	HLOD creation parameters object
 	 * @param	InActors			The actors for which we'll build an HLOD representation
-	 * @param	InDataLayers		The data layers to assign to the newly created HLOD actors
 	 */
 	virtual TArray<AWorldPartitionHLOD*> CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors) = 0;
 
 	/**
 	 * Build HLOD for the specified AWorldPartitionHLOD actor.
 	 *
-	 * @param 	InHLODActor		The HLOD actor for which we'll build the HLOD
-	 * @return An hash that represent the content used to build this HLOD.
+	 * @param 	InBuildParams		Parameters to use for the HLOD build
+	 * @return True if the HLOD actor was updated, false otherwise.
 	 */
-	virtual uint32 BuildHLOD(AWorldPartitionHLOD* InHLODActor) = 0;
-
-	/**
-	 * Compute the HLOD hash for the specified AWorldPartitionHLOD actor.
-	 *
-	 * @param 	InHLODActor		The HLOD actor for which we'll compute the hash
-	 * @return An hash that represent the content used to build this HLOD.
-	 */
-	virtual uint32 ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor) = 0;
+	virtual bool BuildHLOD(const FHLODBuildParams& InBuildParams) = 0;
 
 	/**
 	 * Retrieve the HLOD Builder class to use for the given HLODLayer.
@@ -112,26 +111,32 @@ public:
 	/**
 	 * HLOD build evaluator delegate
 	 * @param HLODActor			The HLOD actor to be rebuilt.
-	 * @param OldHash			The previously stored hash of the inputs to the HLOD build.
-	 * @param NewHash			The newly computed hash of the inputs to the HLOD build.
-	 * @return true if the HLOD build should be performed, false otherwise.
+	 * @param OldPolicyDataSet	The previously stored policy data set of the inputs to the HLOD build.
+	 * @param NewPolicyDataSet	The newly computed policy data set of the inputs to the HLOD build.
+	 * @return The HLOD rebuild decision
 	 */
-	UE_EXPERIMENTAL(5.7, "Experimental API, HLOD build evaluator logic may be moved in a future release.")
-	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FHLODBuildEvaluator, AWorldPartitionHLOD*, uint32, uint32);
+	DECLARE_DELEGATE_RetVal_ThreeParams(EHLODRebuildPolicyDecision, FHLODBuildEvaluator, AWorldPartitionHLOD*, const FHLODRebuildPolicyDataSet&, const FHLODRebuildPolicyDataSet&);
 
 	/**
 	 * Provide a delegate that will be used to evaluate whether an HLOD build should be performed.
 	 * @param The evaluator delegate.
 	 */
-	UE_EXPERIMENTAL(5.7, "Experimental API, HLOD build evaluator logic may be moved in a future release.")
 	virtual void SetHLODBuildEvaluator(FHLODBuildEvaluator BuildEvaluatorDelegate) = 0;
-
 
 	UE_DEPRECATED(5.2, "Use the overload that passes the DataLayersInstances via InCreationParams")
 	virtual TArray<AWorldPartitionHLOD*> CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors, const TArray<const UDataLayerInstance*>& InDataLayerInstances)
 	{
 		const_cast<FHLODCreationParams&>(InCreationParams).DataLayerInstances = InDataLayerInstances;
 		return CreateHLODActors(InCreationContext, InCreationParams, InActors);
+	}
+
+	UE_DEPRECATED(5.8, "Use the overload that passes a FHLODBuildParams")
+	virtual bool BuildHLOD(AWorldPartitionHLOD* InHLODActor) final
+	{
+		FHLODBuildParams Params;
+		Params.HLODActor = InHLODActor;
+		Params.bForceBuild = false;
+		return BuildHLOD(Params);
 	}
 };
 #endif

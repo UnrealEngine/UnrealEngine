@@ -27,6 +27,8 @@ private:
 
 	bool CanBuildHLOD() const;
 	FReply OnBuildHLOD();
+	FReply OnForceBuildHLOD();
+	FReply OnBuildHLODInternal(bool bForceBuild);
 
 	static bool CanExportHLODAssets(const AWorldPartitionHLOD* HLODActor);
 	bool CanExportAssets() const;

@@ -1772,24 +1772,31 @@ struct FScopedLogSuppression
 private:
 	FString LogCommand;
 };
-bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLOD* HLODActor, uint32 OldHash, uint32 NewHash)
+
+EHLODRebuildPolicyDecision UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLOD* HLODActor, const FHLODRebuildPolicyDataSet& InOldData, const FHLODRebuildPolicyDataSet& InNewData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions);
 
-	BuildEvaluationStats::FStats& EvaluationStats = BuildEvaluationStats::StatsByHLODLayer.FindOrAdd(HLODActor->GetSourceActors()->GetHLODLayer()->GetFName());
+	FName HLODLayerStatsName = NAME_None;
+	if (ensure(HLODActor->GetSourceActors() && HLODActor->GetSourceActors()->GetHLODLayer()))
+	{
+		HLODLayerStatsName = HLODActor->GetSourceActors()->GetHLODLayer()->GetFName();
+	}
+
+	BuildEvaluationStats::FStats& EvaluationStats = BuildEvaluationStats::StatsByHLODLayer.FindOrAdd(HLODLayerStatsName);
 
 	FScopedDurationTimer TimerEvaluate(EvaluationStats.TimeEvaluate);
 
 	EvaluationStats.Evaluated++;
 
-	bool bShouldPerformBuild = OldHash != NewHash;
-	EvaluationStats.Built += bShouldPerformBuild ? 1 : 0;
+	EHLODRebuildPolicyDecision RebuildDecision = UHLODRebuildPolicy::Evaluate(HLODActor, InOldData, InNewData);
+	EvaluationStats.Built += RebuildDecision == EHLODRebuildPolicyDecision::ApproveRebuild ? 1 : 0;
 
-	// Parent branch hash comparison can't be performed without SCC
+	// Parent branch comparison can't be performed without SCC
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Source control is disabled"));
-		return bShouldPerformBuild;
+		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Source control is disabled"));
+		return RebuildDecision;
 	}
 
 	// Current Branch
@@ -1797,8 +1804,8 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	int32 CurrentBranchIndex = ISourceControlModule::Get().GetProvider().GetStateBranchIndex(CurrentBranch);
 	if (CurrentBranchIndex == INDEX_NONE)
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve current branch index"));
-		return bShouldPerformBuild;
+		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Couldn't retrieve current branch index"));
+		return RebuildDecision;
 	}
 	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Current Branch: %s"), *CurrentBranch);
 
@@ -1807,8 +1814,8 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	FString ParentBranch;
 	if (!ISourceControlModule::Get().GetProvider().GetStateBranchAtIndex(ParentBranchIndex, ParentBranch))
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve parent branch"));
-		return bShouldPerformBuild;
+		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Couldn't retrieve parent branch"));
+		return RebuildDecision;
 	}
 	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Parent Branch: %s"), *ParentBranch);
 
@@ -1821,8 +1828,8 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	ECommandResult::Type WhereResult = ISourceControlModule::Get().GetProvider().Execute(WhereOperation, LocalFilePathCurrent, EConcurrency::Synchronous);
 	if (WhereResult != ECommandResult::Succeeded || WhereOperation->GetFiles().IsEmpty())
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't retrieve depot file path"));
-		return bShouldPerformBuild;
+		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Couldn't retrieve depot file path"));
+		return RebuildDecision;
 	}
 	const FString DepotFilePathCurrent = WhereOperation->GetFiles()[0].RemotePath;
 	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Depot File Path (Current): %s"), *DepotFilePathCurrent);
@@ -1831,8 +1838,8 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	FString DepotFilePathParent = DepotFilePathCurrent;
 	if (!DepotFilePathParent.RemoveFromStart(CurrentBranch))
 	{
-		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't map current depot file path to the parent branch file path"));
-		return bShouldPerformBuild;
+		UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Couldn't map current depot file path to the parent branch file path"));
+		return RebuildDecision;
 	}
 	DepotFilePathParent = ParentBranch + DepotFilePathParent;
 	UE_LOG(LogWorldPartitionHLODsBuilder, VeryVerbose, TEXT("Depot File Path (Parent): %s"), *DepotFilePathParent);
@@ -1850,15 +1857,15 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 		DownloadCommand->SetEnableInfoLogging(false);
 		if (ISourceControlModule::Get().GetProvider().Execute(DownloadCommand, DepotFilePathParent, EConcurrency::Synchronous) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping hash comparison with parent branch: Couldn't download file from parent branch"));
+			UE_LOG(LogWorldPartitionHLODsBuilder, Verbose, TEXT("Skipping comparison with parent branch: Couldn't download file from parent branch"));
 			EvaluationStats.NotFoundInParentBranch++;
-			return bShouldPerformBuild;
+			return RebuildDecision;
 		}
 		EvaluationStats.DataSyncedBytes += IFileManager::Get().FileSize(*LocalFilePathParent);
 	}
 
-	// Retrieve the parent hash
-	TOptional<uint32> ParentHash;
+	// Compare against the parent branch
+	TOptional<EHLODRebuildPolicyDecision> ParentRebuildDecision;
 
 	{
 		// Since we are copying the package from another (parent) branch, there's always the possibility that the package 
@@ -1891,7 +1898,7 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 				const FHLODActorDesc& ParentHLODActorDesc = *(static_cast<FHLODActorDesc*>(ParentActorDesc.Get()));
 				if (CurrentHLODActorDesc.EqualsUnbuilt(ParentHLODActorDesc))
 				{
-					ParentHash = FoundActor->GetHLODHash();
+					ParentRebuildDecision = UHLODRebuildPolicy::Evaluate(FoundActor, FoundActor->GetHLODRebuildPolicyDataSet(), InNewData);
 				}
 			}
 
@@ -1899,17 +1906,17 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 		}
 	}
 
-	const bool bOldHashMatch = OldHash == NewHash;
-	const bool bParentHashMatch = ParentHash.IsSet() && ParentHash.GetValue() == NewHash;
-	EvaluationStats.ReusedFromParentBranch += bParentHashMatch ? 1 : 0;
+	const bool bOldHLODMatch = RebuildDecision == EHLODRebuildPolicyDecision::RejectRebuild;
+	const bool bParentHLODMatch = ParentRebuildDecision.IsSet() && ParentRebuildDecision.GetValue() == EHLODRebuildPolicyDecision::RejectRebuild;
+	EvaluationStats.ReusedFromParentBranch += bParentHLODMatch ? 1 : 0;
 
-	// Abort build if old vs new hash match, or if the parent branch hlod has the same hash
-	const bool bAbortBuild = bOldHashMatch || bParentHashMatch;
+	// Abort build if old vs new HLOD match, or if the parent vs new match
+	const bool bAbortBuild = bOldHLODMatch || bParentHLODMatch;
 
 	// Copy parent if:
-	// -> Hash changed but matches parent (safe to reuse)
-	// -> Hash matches old and parent, but file content differs (check MD5)... we want identical data as much as possible to reduce patch sizes between versions
-	const bool bCopyParent = bParentHashMatch && (!bOldHashMatch || FMD5Hash::HashFile(*LocalFilePathCurrent) != FMD5Hash::HashFile(*LocalFilePathParent));
+	// -> Actor changed, but matches parent (safe to reuse)
+	// -> Content match in old vs parent, but file content differs (check MD5)... we want identical data as much as possible to reduce patch sizes between versions
+	const bool bCopyParent = bParentHLODMatch && (!bOldHLODMatch || FMD5Hash::HashFile(*LocalFilePathCurrent) != FMD5Hash::HashFile(*LocalFilePathParent));
 	if (bCopyParent)
 	{
 		ParentBranchHLODFileToCopy = LocalFilePathParent;
@@ -1921,13 +1928,13 @@ bool UWorldPartitionHLODsBuilder::EvaluateHLODBuildConditions(AWorldPartitionHLO
 	}
 
 		
-	EvaluationStats.Built -= bShouldPerformBuild && bAbortBuild ? 1 : 0;
+	EvaluationStats.Built -= RebuildDecision == EHLODRebuildPolicyDecision::ApproveRebuild && bAbortBuild ? 1 : 0;
 
 	UE_CLOG(bCopyParent, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - Copying HLOD actor file from parent branch: \"%s\""), *DepotFilePathParent);
-	UE_CLOG(!bCopyParent && bParentHashMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - Identical to actor file in parent branch: \"%s\""), *DepotFilePathParent);
-	UE_CLOG(!bParentHashMatch && bOldHashMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - HLOD actor doesn't need to be rebuilt: \"%s\""), *HLODActor->GetActorLabel());
+	UE_CLOG(!bCopyParent && bParentHLODMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - Identical to actor file in parent branch: \"%s\""), *DepotFilePathParent);
+	UE_CLOG(!bParentHLODMatch && bOldHLODMatch, LogWorldPartitionHLODsBuilder, Display, TEXT("Skipping HLOD build - HLOD actor doesn't need to be rebuilt: \"%s\""), *HLODActor->GetActorLabel());
 	
-	return !bAbortBuild;
+	return bAbortBuild ? EHLODRebuildPolicyDecision::RejectRebuild : EHLODRebuildPolicyDecision::ApproveRebuild;
 }
 
 void UWorldPartitionHLODsBuilder::CopyParentBranchHLODFile(UPackage* HLODActorPackage)

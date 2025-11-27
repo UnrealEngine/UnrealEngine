@@ -9,10 +9,10 @@
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/HLOD/HLODStats.h"
 #include "WorldPartition/HLOD/HLODBuilder.h"
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODObject.h"
 
 #if WITH_EDITOR
-#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #endif // WITH_EDITOR
 
@@ -20,6 +20,7 @@
 
 class UHLODLayer;
 class UWorldPartitionHLODSourceActors;
+class UHLODRebuildPolicyData;
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODHash, Log, All);
 
@@ -115,10 +116,8 @@ public:
 	double GetMinVisibleDistance() const { return MinVisibleDistance; }
 	void SetMinVisibleDistance(double InMinVisibleDistance) { MinVisibleDistance = InMinVisibleDistance; }
 
-	ENGINE_API void BuildHLOD(bool bForceBuild = false);
-	ENGINE_API uint32 ComputeHLODHash() const;
-	ENGINE_API uint32 GetHLODHash() const;
-	ENGINE_API void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent);
+	ENGINE_API bool BuildHLOD(bool bForceBuild = false);
+	ENGINE_API bool ShouldBuildHLOD() const;
 
 	ENGINE_API int64 GetStat(FName InStatName) const;
 	void SetStat(FName InStatName, int64 InStatValue) { HLODStats.Add(InStatName, InStatValue); }
@@ -128,8 +127,20 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "World Partition", meta = (DevelopmentOnly))
 	ENGINE_API TArray<UObject*> ExportHLODAssets(const struct FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const;
-
+	
 	ENGINE_API void UpdateHLODBuildReportHeader();
+	ENGINE_API void UpdateHLODBuildReportContent();
+
+	ENGINE_API const FHLODRebuildPolicyDataSet& GetHLODRebuildPolicyDataSet() const;
+	ENGINE_API void SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDataSet& InHLODRebuildPolicyDataSet);
+
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	ENGINE_API uint32 GetHLODHash() const { return HLODHash_DEPRECATED; }
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	ENGINE_API uint32 ComputeHLODHash() const { return 0; }
+	UE_DEPRECATED(5.8, "Hash data is now stored in a UHLODRebuildPolicyData object.")
+	ENGINE_API void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent) {}
+	UE_DEPRECATED(5.8, "Use override with no parameter.")
 	ENGINE_API void UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent);
 
 private:
@@ -176,7 +187,6 @@ protected:
 	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const override { return false; }
 	virtual bool IsActorLabelEditable() const override { return false; }
-	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	//~ End AActor Interface.
 
@@ -200,13 +210,13 @@ private:
 	double MinVisibleDistance;
 
 	UPROPERTY()
-	uint32 HLODHash;
-
-	UPROPERTY()
 	TMap<FName, int64> HLODStats;
 
 	UPROPERTY()
 	FString HLODBuildReport;
+
+	UPROPERTY(DuplicateTransient)
+	TArray<TObjectPtr<UHLODRebuildPolicyData>> HLODRebuildPolicyDataSet;
 #endif
 
 	UPROPERTY()
@@ -233,6 +243,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UHLODLayer> SubActorsHLODLayer_DEPRECATED;
+
+	UPROPERTY()
+	uint32 HLODHash_DEPRECATED;
 #endif
 
 #if WITH_EDITOR

@@ -12,7 +12,6 @@
 #include "WorldPartition/HLOD/CustomHLODActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
-#include "WorldPartition/HLOD/HLODHashBuilder.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
@@ -53,32 +52,6 @@ TAutoConsoleVariable<bool> CVarHLODUseLegacy32BitNameHash(
 	false,
 	TEXT("Force the use of 32-bit hashing to use when generating HLOD actor names. Switching to 64-bit will result in new names/new actor files."),
 	ECVF_ReadOnly);
-
-static void ComputeHLODHash(FHLODHashBuilder& InHashBuilder, const AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents)
-{
-	// Base key, changing this will force a rebuild of all HLODs
-	FString HLODBaseKey = TEXT("0D33837AB1A04CC2AEEB04C5C217DE96");
-	InHashBuilder.HashField(HLODBaseKey, TEXT("HLODBaseKey"));
-
-	// HLOD Source Actors
-	if (ensure(InHLODActor->GetSourceActors()))
-	{
-		InHLODActor->GetSourceActors()->ComputeHLODHash(InHashBuilder);
-	}
-	
-	// Min Visible Distance
-	InHashBuilder.HashField(InHLODActor->GetMinVisibleDistance(), TEXT("MinVisibleDistance"));
-
-	// ISM Component Class
-	TSubclassOf<UHLODInstancedStaticMeshComponent> HLODISMComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
-	if (HLODISMComponentClass != UHLODInstancedStaticMeshComponent::StaticClass())
-	{
-		InHashBuilder.HashField(HLODISMComponentClass->GetPathName(), TEXT("HLODISMComponentClass"));
-	}
-
-	// Append all components hashes
-	UHLODBuilder::ComputeHLODHash(InHashBuilder, InSourceComponents);
-}
 
 struct FPerHLODLayerKey
 {
@@ -798,11 +771,14 @@ void UnloadSourceActors(ULevelStreaming* InLevelStreaming)
 		// Destroy the package world and remove it from root
 		UPackage* Package = Level->GetPackage();
 		UWorld* PackageWorld = UWorld::FindWorldInPackage(Package);
-		PackageWorld->DestroyWorld(false);
+		if (ensure(PackageWorld))
+		{
+			PackageWorld->DestroyWorld(false);
+		}
 	}
 }
 
-uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
+bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildParams)
 {
 	FAutoScopedDurationTimer TotalTimeScope;
 
@@ -810,6 +786,8 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	int64 LoadTimeMS = 0;
 	int64 BuildTimeMS = 0;
 	int64 TotalTimeMS = 0;
+
+	AWorldPartitionHLOD* HLODActor = InBuildParams.HLODActor;
 	
 	// Load actors relevant to HLODs
 	bool bIsDirty = false;
@@ -828,7 +806,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	{
 		FAutoScopedDurationTimer LoadTimeScope;
 
-		bool bLoadSucceeded = LoadSourceActors(InHLODActor, TempWorld, bIsDirty);
+		bool bLoadSucceeded = LoadSourceActors(HLODActor, TempWorld, bIsDirty);
 		if (!ensure(bLoadSucceeded))
 		{
 			UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors"));
@@ -838,37 +816,45 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 		LoadTimeMS = FMath::RoundToInt(LoadTimeScope.GetTime() * 1000);
 	}
 
+	const bool bForceBuild = bIsDirty || InBuildParams.bForceBuild;
+
 	const UWorldPartitionHLODSourceActors* SourceActors = InHLODActor->GetSourceActors();
 	check(SourceActors);
 	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
-	FHLODHashBuilder HashBuilder;
-	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
 
-	uint32 NewHLODHash = HashBuilder.GetCrc();
-	uint32 OldHLODHash = bIsDirty ? 0 : InHLODActor->GetHLODHash();
+	FHLODRebuildPolicyDataSet OldRebuildPolicyDataSet = bForceBuild ? FHLODRebuildPolicyDataSet() : HLODActor->GetHLODRebuildPolicyDataSet();
+	FHLODRebuildPolicyDataSet NewRebuildPolicyDataSet = UHLODRebuildPolicy::ComputeDataForRebuildPolicies(HLODActor, HLODRelevantComponents, /*bInForComparison=*/true);
+	EHLODRebuildPolicyDecision RebuildDecision;
 
 	if (HLODBuildEvaluatorDelegate.IsBound())
 	{
-		bool bMustPerformBuild = HLODBuildEvaluatorDelegate.Execute(InHLODActor, OldHLODHash, NewHLODHash);
-		if (!bMustPerformBuild)
-		{
-			return OldHLODHash;
-		}
+		RebuildDecision = HLODBuildEvaluatorDelegate.Execute(HLODActor, OldRebuildPolicyDataSet, NewRebuildPolicyDataSet);
 	}
-	else if (OldHLODHash == NewHLODHash)
+	else
 	{
-		UE_LOG(LogHLODBuilder, Verbose, TEXT("HLOD actor \"%s\" doesn't need to be rebuilt."), *InHLODActor->GetActorLabel());
-		return OldHLODHash;
+		RebuildDecision = UHLODRebuildPolicy::Evaluate(HLODActor, OldRebuildPolicyDataSet, NewRebuildPolicyDataSet);
+	}
+
+	if (RebuildDecision != EHLODRebuildPolicyDecision::ApproveRebuild)
+	{
+		UE_LOG(LogHLODBuilder, Verbose, TEXT("HLOD actor \"%s\" doesn't need to be rebuilt."), *HLODActor->GetActorLabel());
+		return false;
+	}
+
+	// At this point, we know the HLOD would need to be rebuilt
+	if (InBuildParams.bTestOnly)
+	{
+		return true;
 	}
 
 	// Clear stats as we're about to refresh them
-	InHLODActor->ResetStats();
+	HLODActor->ResetStats();
 
 	// Rename previous assets found in the HLOD actor package.
 	// Move the previous asset(s) to the transient package, to avoid any object reuse during the build
 	{
 	    TArray<UObject*> ObjectsToRename;
-	    ForEachObjectWithOuter(InHLODActor->GetPackage(), [&ObjectsToRename](UObject* Obj)
+	    ForEachObjectWithOuter(HLODActor->GetPackage(), [&ObjectsToRename](UObject* Obj)
 	    {
 		    if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
 		    {
@@ -887,9 +873,9 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	}
 
 	// Gather stats from the input to our HLOD build
-	GatherInputStats(InHLODActor, HLODRelevantComponents);
+	GatherInputStats(HLODActor, HLODRelevantComponents);
 	
-	const UHLODLayer* HLODLayer = InHLODActor->GetSourceActors()->GetHLODLayer();
+	const UHLODLayer* HLODLayer = HLODActor->GetSourceActors()->GetHLODLayer();
 	TSubclassOf<UHLODBuilder> HLODBuilderClass = GetHLODBuilderClass(HLODLayer);
 
 	if (HLODBuilderClass)
@@ -902,12 +888,12 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 			HLODBuilder->SetHLODBuilderSettings(HLODLayer->GetHLODBuilderSettings());
 
 			FHLODBuildContext HLODBuildContext;
-			HLODBuildContext.World = InHLODActor->GetWorld();
+			HLODBuildContext.World = HLODActor->GetWorld();
 			HLODBuildContext.SourceComponents = HLODRelevantComponents;
-			HLODBuildContext.AssetsOuter = InHLODActor->GetPackage();
-			HLODBuildContext.AssetsBaseName = InHLODActor->GetActorLabel();
-			HLODBuildContext.MinVisibleDistance = InHLODActor->GetMinVisibleDistance();
-			HLODBuildContext.WorldPosition = InHLODActor->GetHLODBounds().GetCenter();
+			HLODBuildContext.AssetsOuter = HLODActor->GetPackage();
+			HLODBuildContext.AssetsBaseName = HLODActor->GetActorLabel();
+			HLODBuildContext.MinVisibleDistance = HLODActor->GetMinVisibleDistance();
+			HLODBuildContext.WorldPosition = HLODActor->GetHLODBounds().GetCenter();
 
 			const TSubclassOf<UWorldPartitionHLODModifier> HLODModifierClass = HLODLayer->GetHLODModifierClass();
 			UWorldPartitionHLODModifier* HLODModifier = HLODModifierClass.Get() ? NewObject<UWorldPartitionHLODModifier>(GetTransientPackage(), HLODModifierClass) : nullptr;
@@ -933,7 +919,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 
 			if (BuildResult.HLODComponents.IsEmpty())
 			{
-				UE_LOG(LogHLODBuilder, Log, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *InHLODActor->GetActorLabel());
+				UE_LOG(LogHLODBuilder, Log, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *HLODActor->GetActorLabel());
 				for (UActorComponent* SourceComponent : HLODBuildContext.SourceComponents)
 				{
 					UE_LOG(LogHLODBuilder, Log, TEXT("\t* %s"), *SourceComponent->GetPathName());
@@ -975,7 +961,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 						if (StaticMesh->GetPackage() == HLODBuildContext.AssetsOuter)
 						{
 							// Set up ray tracing far fields for always loaded HLODs
-							if (!InHLODActor->GetIsSpatiallyLoaded() && StaticMesh->bSupportRayTracing)
+							if (!HLODActor->GetIsSpatiallyLoaded() && StaticMesh->bSupportRayTracing)
 							{
 								StaticMeshComponent->bRayTracingFarField = true;
 							}
@@ -1043,56 +1029,25 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 				}
 			}
 
-			InHLODActor->SetInputStats(BuildResult.InputStats);
-			InHLODActor->SetHLODComponents(BuildResult.HLODComponents);
+			HLODActor->SetInputStats(BuildResult.InputStats);
+			HLODActor->SetHLODComponents(BuildResult.HLODComponents);
 		}
 	}
 
 	// Gather stats pertaining to the assets generated during this build
-	GatherOutputStats(InHLODActor);
+	GatherOutputStats(HLODActor);
 
 	TotalTimeMS = FMath::RoundToInt(TotalTimeScope.GetTime() * 1000);
 
 	// Build timings stats
-	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeLoadMilliseconds, LoadTimeMS);
-	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeBuildMilliseconds, BuildTimeMS);
-	InHLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeTotalMilliseconds, TotalTimeMS);
+	HLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeLoadMilliseconds, LoadTimeMS);
+	HLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeBuildMilliseconds, BuildTimeMS);
+	HLODActor->SetStat(FWorldPartitionHLODStats::BuildTimeTotalMilliseconds, TotalTimeMS);
 
-	// Update HLOD hash and provide the detailed hash report to help future investigation into what caused HLODs to be rebuilt.
-	InHLODActor->SetHLODHash(NewHLODHash, HashBuilder.BuildHashReport());
+	FHLODRebuildPolicyDataSet UpdatedRebuildPolicyDataSet = UHLODRebuildPolicy::ComputeDataForRebuildPolicies(HLODActor, HLODRelevantComponents, /*bInForComparison=*/false);
+	HLODActor->SetHLODRebuildPolicyDataSet(UpdatedRebuildPolicyDataSet);
 
-	return NewHLODHash;
-}
-
-uint32 FWorldPartitionHLODUtilities::ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor)
-{
-	const bool bInformEngineOfWorld = false;
-	const bool bAddToRoot = true;
-	UPackage* TempPackage = NewObject<UPackage>(nullptr, *MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/BuildHLODPackage")).ToString(), RF_Transient);
-	UWorld* TempWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, TEXT("BuildHLODWorld"), TempPackage, bAddToRoot);
-	check(TempWorld);
-
-	ON_SCOPE_EXIT
-	{
-		TempWorld->DestroyWorld(bInformEngineOfWorld);
-	};
-
-	// Load actors relevant to HLODs
-	bool bIsDirty = false;
-	bool bLoadSucceeded = LoadSourceActors(InHLODActor, TempWorld, bIsDirty);
-	if (!ensure(bLoadSucceeded))
-	{
-		UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::ComputeHLODHash() - Failed to load source actors"));
-		return 0;
-	}
-
-	const UWorldPartitionHLODSourceActors* SourceActors = InHLODActor->GetSourceActors();
-	check(SourceActors);
-	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
-
-	FHLODHashBuilder HashBuilder;
-	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
-	return HashBuilder.GetCrc();
+	return true;
 }
 
 void FWorldPartitionHLODUtilities::SetHLODBuildEvaluator(IWorldPartitionHLODUtilities::FHLODBuildEvaluator BuildEvaluatorDelegate)

@@ -11,12 +11,11 @@ class FWorldPartitionHLODUtilities : public IWorldPartitionHLODUtilities
 {
 public:
 	virtual TArray<AWorldPartitionHLOD*> CreateHLODActors(FHLODCreationContext& InCreationContext, const FHLODCreationParams& InCreationParams, const TArray<IStreamingGenerationContext::FActorInstance>& InActors) override;
-	virtual uint32 BuildHLOD(AWorldPartitionHLOD* InHLODActor) override;
-	virtual uint32 ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor) override;
+	virtual bool BuildHLOD(const FHLODBuildParams& InBuildParams) override;
 	virtual TSubclassOf<UHLODBuilder> GetHLODBuilderClass(const UHLODLayer* InHLODLayer) override;
 	virtual UHLODBuilderSettings* CreateHLODBuilderSettings(UHLODLayer* InHLODLayer) override;
 	virtual void SetHLODBuildEvaluator(IWorldPartitionHLODUtilities::FHLODBuildEvaluator BuildEvaluatorDelegate) override;
 
 protected:
-	IWorldPartitionHLODUtilities::FHLODBuildEvaluator HLODBuildEvaluatorDelegate;	
+	IWorldPartitionHLODUtilities::FHLODBuildEvaluator HLODBuildEvaluatorDelegate;
 };

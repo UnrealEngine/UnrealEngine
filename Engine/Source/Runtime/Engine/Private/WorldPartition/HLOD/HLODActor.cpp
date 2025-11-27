@@ -70,7 +70,6 @@ AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitial
 	SetNetUpdateFrequency(1.f);
 
 #if WITH_EDITORONLY_DATA
-	HLODHash = 0;
 	HLODBounds = FBox(EForceInit::ForceInit);
 #endif
 
@@ -578,30 +577,19 @@ int64 AWorldPartitionHLOD::GetStat(FName InStatName) const
 	return HLODStats.FindRef(InStatName);
 }
 
-uint32 AWorldPartitionHLOD::GetHLODHash() const
+bool AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 {
-	return HLODHash;
-}
+	bool bBuiltHLOD = false;
 
-void AWorldPartitionHLOD::SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent)
-{
-	HLODHash = InHLODHash;
-	UpdateHLODBuildReportContent(InHLODBuildReportContent);
-}
-
-void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
-{
 	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::BeginBuild, this });
 
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
 	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 	{
-		if (bForceBuild)
-		{
-			HLODHash = 0;
-		}
-
-		WPHLODUtilities->BuildHLOD(this);
+		FHLODBuildParams BuildParams;
+		BuildParams.HLODActor = this;
+		BuildParams.bForceBuild = bForceBuild;
+		bBuiltHLOD = WPHLODUtilities->BuildHLOD(BuildParams);
 	}
 
 	// When generating WorldPartition HLODs, we have the renderer initialized.
@@ -611,28 +599,30 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	BuildActorTextureStreamingData(this, EMaterialQualityLevel::High, GMaxRHIFeatureLevel);
 
 	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::EndBuild, this });
+
+	return bBuiltHLOD;
 }
 
-uint32 AWorldPartitionHLOD::ComputeHLODHash() const
+bool AWorldPartitionHLOD::ShouldBuildHLOD() const
 {
-	uint32 ComputedHLODHash = 0;
+	bool bDirty = false;
+
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
 	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 	{
-		ComputedHLODHash = WPHLODUtilities->ComputeHLODHash(this);
+		FHLODBuildParams BuildParams;
+		BuildParams.HLODActor = const_cast<AWorldPartitionHLOD*>(this);
+		BuildParams.bForceBuild = false;
+		BuildParams.bTestOnly = true;
+		bDirty = WPHLODUtilities->BuildHLOD(BuildParams);
 	}
-	return ComputedHLODHash;
+
+	return bDirty;
 }
 
 FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDelegate()
 {
 	return HLODBuildEventDelegate;
-}
-
-void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
-{
-	Super::GetAssetRegistryTags(Context);
-	Context.AddTag(UObject::FAssetRegistryTag(NAME_HLODHash_AssetTag, LexToString(HLODHash), UObject::FAssetRegistryTag::TT_Hidden));
 }
 
 const TCHAR* HLOD_REPORT_BEGIN = TEXT("### HLOD_REPORT_BEGIN ###");
@@ -675,7 +665,6 @@ FString AWorldPartitionHLOD::GenerateHLODBuildReportHeaderString() const
 
 	BuildReportHeader << HLODActorDetailsSectionHeader << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * HLOD Actor Descriptor:   ") << LINE_TERMINATOR << TEXT("\t") << ActorDesc << LINE_TERMINATOR; // Will log on multiple lines
-	BuildReportHeader << TEXT(" * HLOD Actor Build Hash:   ") << FString::Printf(TEXT("%08X"), HLODHash) << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * HLOD Actor IsStandalone: ") << (IsStandalone() ? TEXT("1") : TEXT("0")) << LINE_TERMINATOR;
 
 	return FString(BuildReportHeader);
@@ -728,7 +717,7 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportHeader()
 	HLODBuildReport += BuildReportContent;
 }
 
-void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent)
+void AWorldPartitionHLOD::UpdateHLODBuildReportContent()
 {
 	HLODBuildReport.Reset();
 
@@ -739,8 +728,17 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuil
 	HLODBuildReport += LINE_TERMINATOR;
 	HLODBuildReport += HLODBuildDetailsSectionHeader;
 	HLODBuildReport += LINE_TERMINATOR;
-	HLODBuildReport += InHLODBuildReportContent.TrimEnd();
-	HLODBuildReport += LINE_TERMINATOR;
+
+	for (const TObjectPtr<UHLODRebuildPolicyData> HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	{
+		FString HLODPolicyDataString = HLODRebuildPolicyData->ToString();
+		if (!HLODPolicyDataString.IsEmpty())
+		{
+			HLODBuildReport += HLODRebuildPolicyData->ToString().TrimEnd();
+			HLODBuildReport += LINE_TERMINATOR;
+		}
+	}
+
 	HLODBuildReport += HLOD_REPORT_END;
 	HLODBuildReport += LINE_TERMINATOR;
 }
@@ -983,6 +981,23 @@ TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsPa
 	OutErrorMessage = TEXT("");
 
 	return ExportedAssets;
+}
+
+const FHLODRebuildPolicyDataSet& AWorldPartitionHLOD::GetHLODRebuildPolicyDataSet() const
+{
+	return HLODRebuildPolicyDataSet;
+}
+
+void AWorldPartitionHLOD::SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDataSet& InHLODRebuildPolicyDataSet)
+{
+	HLODRebuildPolicyDataSet = InHLODRebuildPolicyDataSet;
+
+	for (UHLODRebuildPolicyData* HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	{
+		HLODRebuildPolicyData->Rename(nullptr, this, REN_None);
+	}
+
+	UpdateHLODBuildReportContent();
 }
 
 #endif // WITH_EDITOR

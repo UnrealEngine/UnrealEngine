@@ -1,0 +1,134 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "WorldPartition/HLOD/HLODRebuildPolicy.h"
+#include "WorldPartition/HLOD/HLODActor.h"
+#include "Algo/RemoveIf.h"
+
+UHLODRebuildPolicyData::UHLODRebuildPolicyData(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+UHLODRebuildPolicy::UHLODRebuildPolicy(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+#if WITH_EDITOR
+
+TArray<TSubclassOf<UHLODRebuildPolicy>> UHLODRebuildPolicy::GetRebuildPoliciesClasses()
+{
+	TArray<TSubclassOf<UHLODRebuildPolicy>> HLODRebuildPoliciesClasses;
+
+	auto AddPolicyClass = [&HLODRebuildPoliciesClasses](const FSoftObjectPath& ObjectPath)
+	{
+		UObject* FoundObject = ObjectPath.TryLoad(nullptr, LOAD_Quiet);
+		if (FoundObject)
+		{
+			TSubclassOf<UHLODRebuildPolicy> PolicyClass = Cast<UClass>(FoundObject);
+			if (PolicyClass)
+			{
+				HLODRebuildPoliciesClasses.AddUnique(PolicyClass);
+			}
+			else
+			{
+				UE_LOG(LogHLODBuilder, Warning, TEXT("Invalid rebuild policy class specified: %s"), *ObjectPath.ToString());
+			}
+		}
+		else
+		{
+			UE_LOG(LogHLODBuilder, Warning, TEXT("Rebuild policy class not found: %s"), *ObjectPath.ToString());
+		}
+	};
+
+	for (const FSoftObjectPath& HLODRebuildPolicyClassPath : UHLODRebuildPolicy::StaticClass()->GetDefaultObject<UHLODRebuildPolicy>()->HLODRebuildPolicies)
+	{
+		AddPolicyClass(HLODRebuildPolicyClassPath);
+	}
+
+	if (HLODRebuildPoliciesClasses.IsEmpty())
+	{
+		AddPolicyClass(FSoftObjectPath(TEXT("/Script/WorldPartitionHLODUtilities.HLODRebuildPolicyHashCompare")));
+	}
+
+	return HLODRebuildPoliciesClasses;
+}
+
+FHLODRebuildPolicyDataSet UHLODRebuildPolicy::ComputeDataForRebuildPolicies(const AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents, const bool bInForComparison)
+{
+	FHLODRebuildPolicyDataSet HLODRebuildPolicyDataSet;
+
+	for (TSubclassOf<UHLODRebuildPolicy> HLODRebuildPolicyClass : GetRebuildPoliciesClasses())
+	{
+		UHLODRebuildPolicy* UHLODRebuildPolicyCDO = HLODRebuildPolicyClass.GetDefaultObject();
+		check(UHLODRebuildPolicyCDO);
+
+		UHLODRebuildPolicyData* OldData = nullptr;
+		if (bInForComparison)
+		{
+			const FHLODRebuildPolicyDataSet& BaselineHLODRebuildPolicyDataSet = InHLODActor->GetHLODRebuildPolicyDataSet();
+			const TObjectPtr<UHLODRebuildPolicyData>* OldDataPtr = BaselineHLODRebuildPolicyDataSet.FindByPredicate([UHLODRebuildPolicyCDO](const TObjectPtr<UHLODRebuildPolicyData>& Entry) { return Entry.IsA(UHLODRebuildPolicyCDO->GetRebuildPolicyDataType()); });
+			OldData = OldDataPtr ? *OldDataPtr : nullptr;
+		}
+		
+		UHLODRebuildPolicyData* NewData = UHLODRebuildPolicyCDO->ComputeDataForRebuildPolicy(InHLODActor, InSourceComponents, OldData);
+		if (NewData)
+		{
+			HLODRebuildPolicyDataSet.Emplace(NewData);
+		}
+	}
+
+	return HLODRebuildPolicyDataSet;
+}
+
+EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLOD* InHLODActor, const FHLODRebuildPolicyDataSet& InOldData, const FHLODRebuildPolicyDataSet& InNewData)
+{
+	EHLODRebuildPolicyDecision FinalDecision = EHLODRebuildPolicyDecision::None;
+
+	UE_LOG(LogHLODBuilder, Log, TEXT("Evaluating HLOD rebuild policies..."));
+
+	for (TSubclassOf<UHLODRebuildPolicy> HLODRebuildPolicyClass : GetRebuildPoliciesClasses())
+	{
+		UHLODRebuildPolicy* UHLODRebuildPolicyCDO = HLODRebuildPolicyClass.GetDefaultObject();
+		check(UHLODRebuildPolicyCDO);
+
+		// Find old data
+		const TObjectPtr<UHLODRebuildPolicyData>* OldHLODRebuildPolicyDataPtr = InOldData.FindByPredicate([UHLODRebuildPolicyCDO](const TObjectPtr<UHLODRebuildPolicyData>& Entry) { return Entry.IsA(UHLODRebuildPolicyCDO->GetRebuildPolicyDataType()); });
+		const UHLODRebuildPolicyData* OldHLODRebuildPolicyData = OldHLODRebuildPolicyDataPtr ? *OldHLODRebuildPolicyDataPtr : nullptr;
+
+		// Find new Data
+		const TObjectPtr<UHLODRebuildPolicyData>* NewHLODRebuildPolicyDataPtr = InNewData.FindByPredicate([UHLODRebuildPolicyCDO](const TObjectPtr<UHLODRebuildPolicyData>& Entry) { return Entry.IsA(UHLODRebuildPolicyCDO->GetRebuildPolicyDataType()); });
+		const UHLODRebuildPolicyData* NewHLODRebuildPolicyData = NewHLODRebuildPolicyDataPtr ? *NewHLODRebuildPolicyDataPtr : nullptr;
+
+		if (!NewHLODRebuildPolicyData)
+		{
+			continue;
+		}
+		
+		FString Reason;
+		EHLODRebuildPolicyDecision Decision = UHLODRebuildPolicyCDO->Evaluate(InHLODActor, OldHLODRebuildPolicyData, NewHLODRebuildPolicyData, Reason);
+
+		FString PolicyName = UHLODRebuildPolicyCDO->GetClass()->GetName();
+		FString DecisionString = StaticEnum<EHLODRebuildPolicyDecision>()->GetNameStringByValue(static_cast<int64>(Decision));
+		
+		UE_CLOG( Reason.IsEmpty(), LogHLODBuilder, Log, TEXT(" * %s -> %s"), *PolicyName, *DecisionString);
+		UE_CLOG(!Reason.IsEmpty(), LogHLODBuilder, Log, TEXT(" * %s -> %s (%s)"), *PolicyName, *DecisionString, *Reason);
+		
+		if (Decision != EHLODRebuildPolicyDecision::None)
+		{
+			FinalDecision = Decision;
+		}
+
+		// If the build was rejected, stop processing
+		if (FinalDecision == EHLODRebuildPolicyDecision::RejectRebuild)
+		{
+			break;
+		}
+	}
+
+	return FinalDecision;
+}
+
+#endif
