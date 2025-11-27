@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGSettingsWithDynamicInputs.h"
+#include "PCGMergeElement.h"
 
 #include "PCGMergeAttributes.generated.h"
 
@@ -37,6 +38,9 @@ public:
 	virtual void AddDefaultDynamicInputPin() override;
 #endif // WITH_EDITOR
 	//~End UPCGDynamicSettings interface
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	EPCGMergeTagsMode MergeTagsMode = EPCGMergeTagsMode::MergeAllTags;
 };
 
 class FPCGMergeAttributesElement : public IPCGElement

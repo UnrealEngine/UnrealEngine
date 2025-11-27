@@ -74,13 +74,20 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	TArray<FPCGTaggedData> Sources;
+	int NumSourcesOnFirstPin = -1;
 	for (FName PinLabel : Settings->GetNodeDefinedPinLabels())
 	{
 		Sources.Append(Context->InputData.GetInputsByPin(PinLabel));
+
+		if (NumSourcesOnFirstPin == -1)
+		{
+			NumSourcesOnFirstPin = Sources.Num();
+		}
 	}
 
-	for (const FPCGTaggedData& Source : Sources)
+	for (int SourceIndex = 0; SourceIndex < Sources.Num(); ++SourceIndex)
 	{
+		const FPCGTaggedData& Source = Sources[SourceIndex];
 		const UPCGParamData* SourceData = Cast<const UPCGParamData>(Source.Data);
 
 		if (!SourceData)
@@ -100,6 +107,14 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 		if (!MergedOutput)
 		{
 			MergedOutput = &Outputs.Add_GetRef(Source);
+
+			if (Settings->MergeTagsMode == EPCGMergeTagsMode::None ||
+				(Settings->MergeTagsMode == EPCGMergeTagsMode::SelectTagsFromFirstData && SourceIndex != 0) ||
+				(Settings->MergeTagsMode == EPCGMergeTagsMode::MergeTagsFromFirstPin && SourceIndex >= NumSourcesOnFirstPin))
+			{
+				MergedOutput->Tags.Reset();
+			}
+
 			continue;
 		}
 		
@@ -130,7 +145,11 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 		MergedAttributeSet->Metadata->SetAttributes(SourceEntryKeys, SourceMetadata, EntryKeys, Context);
 
 		// - Merge tags too (to be in line with the Merge points node)
-		MergedOutput->Tags.Append(Source.Tags);
+		if (Settings->MergeTagsMode == EPCGMergeTagsMode::MergeAllTags ||
+			(Settings->MergeTagsMode == EPCGMergeTagsMode::MergeTagsFromFirstPin && SourceIndex < NumSourcesOnFirstPin))
+		{
+			MergedOutput->Tags.Append(Source.Tags);
+		}
 	}
 
 	return true;

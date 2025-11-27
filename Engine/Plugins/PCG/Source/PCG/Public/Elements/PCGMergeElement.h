@@ -6,6 +6,15 @@
 
 #include "PCGMergeElement.generated.h"
 
+UENUM(BlueprintType)
+enum class EPCGMergeTagsMode : uint8
+{
+	MergeAllTags,
+	MergeTagsFromFirstPin,
+	SelectTagsFromFirstData,
+	None
+};
+
 /** Merges multiple data sources (currently only points supported) into a single output. */
 UCLASS(MinimalAPI, BlueprintType, Classgroup = (Procedural))
 class UPCGMergeSettings : public UPCGSettingsWithDynamicInputs
@@ -41,6 +50,9 @@ public:
 	/** Controls whether the resulting merge data will have any metadata */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bMergeMetadata = true;
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
+	EPCGMergeTagsMode MergeTagsMode = EPCGMergeTagsMode::MergeAllTags;
 };
 
 class FPCGMergeElement : public IPCGElement
