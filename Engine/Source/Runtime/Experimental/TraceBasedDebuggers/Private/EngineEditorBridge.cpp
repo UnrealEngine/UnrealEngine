@@ -117,7 +117,10 @@ void FEngineEditorBridge::TearDown()
 
 	if (RemoteSessionsHandler)
 	{
-		GetSessionsManager()->UnregisterExternalHandler(RemoteSessionsHandler.ToSharedRef());
+		if (TSharedPtr<FRemoteSessionsManager> SessionsManager = GetSessionsManager())
+		{
+			SessionsManager->UnregisterExternalHandler(RemoteSessionsHandler.ToSharedRef());
+		}
 	}
 
 	bIsInitialized = false;
