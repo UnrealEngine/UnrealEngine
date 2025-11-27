@@ -27,8 +27,10 @@ class UGameFeaturesProjectPolicies;
 class IPlugin;
 class FJsonObject;
 struct FWorldContext;
+struct FGameFeaturePluginStateInfo;
 struct FGameFeaturePluginStateRange;
 struct FGameFeaturePluginStateMachineProperties;
+struct FGameFeatureProtocolMetadata;
 struct FInstallBundleReleaseRequestInfo;
 enum class EInstallBundleResult : uint32;
 enum class EInstallBundleRequestFlags : uint32;
@@ -767,7 +769,7 @@ public:
 
 	static UE_API const TSet<FString>& GetDlcPlugins();
 
-	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl);
+	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl) const;
 	UE_API void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
 
 	/**
@@ -1016,6 +1018,153 @@ private:
 	bool bInitializedPolicyManager = false;
 
 	static UE_API TSet<FString> DlcPlugins;
+
+
+private:
+	/**
+	 * State machine execution functions hoisted from UGameFeaturePluginStateMachine etc as a refactor
+	 * to enable more batch & parallel processing.
+	 * These fields could be further factored out into another class.
+	 * These methods are marked const until we make changes that hoist state out into the subsystem.
+	 */
+
+	/** Initializes the state machine and assigns the URL for the plugin it manages. This sets the machine to the 'UnknownStatus' state. */
+	void InitStateMachine(UGameFeaturePluginStateMachine* This, FGameFeaturePluginIdentifier InPluginIdentifier, const FGameFeatureProtocolOptions& InProtocolOptions);
+
+	/** Asynchronously transitions the state machine to the destination state range and reports when it is done. 
+	  * DestinationState must be of type EGameFeaturePluginStateType::Destination.
+	  * If returns true and OnFeatureStateTransitionComplete is not called immediately, OutCallbackHandle will be set
+	  * Returns false and does not callback if a transition is already in progress and the destination range is not compatible with the current range. */
+	bool SetDestination(
+		UGameFeaturePluginStateMachine* This,
+		FGameFeaturePluginStateRange InDestination,
+		TDelegate<void(UGameFeaturePluginStateMachine*, const UE::GameFeatures::FResult&)> OnFeatureStateTransitionComplete,
+		FDelegateHandle* OutCallbackHandle = nullptr);
+
+	/** Cancel the current transition if possible */
+	bool TryCancel(UGameFeaturePluginStateMachine* This, TDelegate<void(UGameFeaturePluginStateMachine*)> OnFeatureStateTransitionCanceled, FDelegateHandle* OutCallbackHandle = nullptr) const;
+
+	/** Update the current PluginURL data for this plugin if possible. Returns false if this update fails or
+		if the supplied InPluginURL matches the existing URL data for this plugin.**/
+	UE::GameFeatures::FResult TryUpdatePluginProtocolOptions(UGameFeaturePluginStateMachine* This, const FGameFeatureProtocolOptions& InOptions, bool& bOutDidUpdate) const;
+
+	/** Remove any pending callback from SetDestination */
+	void RemovePendingTransitionCallback(UGameFeaturePluginStateMachine* This, FDelegateHandle InHandle) const;
+
+	/** Remove any pending callback from SetDestination */
+	void RemovePendingTransitionCallback(UGameFeaturePluginStateMachine* This, FDelegateUserObject DelegateObject) const;
+
+	/** Remove any pending callback from TryCancel */
+	void RemovePendingCancelCallback(UGameFeaturePluginStateMachine* This, FDelegateHandle InHandle) const;
+
+	/** Remove any pending callback from TryCancel */
+	void RemovePendingCancelCallback(UGameFeaturePluginStateMachine* This, FDelegateUserObject DelegateObject) const;
+
+	/** Returns the PluginIdentifier used to identify this plugin uniquely to the GameFeaturePlugin Subsystem */
+	const FGameFeaturePluginIdentifier& GetPluginIdentifier(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns the name of the game feature. Before StatusKnown, this returns the URL. */
+	const FString& GetGameFeatureName(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns the URL */
+	const FString& GetPluginURL(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns protocol medata */
+	const FGameFeatureProtocolMetadata& GetProtocolMetadata(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns any protocol options */
+	const FGameFeatureProtocolOptions& GetProtocolOptions(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns protocol options suitable for reuse by another state machine */
+	FGameFeatureProtocolOptions RecycleProtocolOptions(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns the plugin name if known (plugin must have been registered to know the name). */
+	const FString& GetPluginName(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns the uplugin filename of the game feature. Before StatusKnown, this returns false. */
+	bool GetPluginFilename(const UGameFeaturePluginStateMachine* This, FString& OutPluginFilename) const;
+
+	/** Returns the enum state for this machine */
+	EGameFeaturePluginState GetCurrentState(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns the state range this machine is trying to move to */
+	FGameFeaturePluginStateRange GetDestination(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns information about the current state */
+	const FGameFeaturePluginStateInfo& GetCurrentStateInfo(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if attempting to reach a new destination state */
+	bool IsRunning(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if the state is at least StatusKnown so we can query info about the game feature plugin */
+	bool IsStatusKnown(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if the plugin is available to download/load. Only call if IsStatusKnown is true */
+	bool IsAvailable(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if the plugin is in an error state */
+	bool IsInErrorState(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Whether this machine is allowed to be asynchronous */
+	bool AllowAsyncLoading(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if the plugin will stream dependencies after installing. Only call if IsStatusKnown is true */
+	bool HasAssetStreamingDependencies(const UGameFeaturePluginStateMachine* This) const;
+
+	void SetWasLoadedAsBuiltIn(UGameFeaturePluginStateMachine* This);
+
+	bool WasLoadedAsBuiltIn(const UGameFeaturePluginStateMachine* This) const;
+
+	/** If the plugin is activated already, we will retrieve its game feature data */
+	UGameFeatureData* GetGameFeatureDataForActivePlugin(UGameFeaturePluginStateMachine* This) const;
+	const UGameFeatureData* GetGameFeatureDataForActivePlugin(const UGameFeaturePluginStateMachine* This) const;
+
+	/** If the plugin is registered already, we will retrieve its game feature data */
+	UGameFeatureData* GetGameFeatureDataForRegisteredPlugin(UGameFeaturePluginStateMachine* This, bool bCheckForRegistering = false) const;
+	const UGameFeatureData* GetGameFeatureDataForRegisteredPlugin(const UGameFeaturePluginStateMachine* This, bool bCheckForRegistering = false) const;
+
+	const FGameFeaturePluginStateMachineProperties& GetProperties(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Returns true if the state machine is in an unrecoverable error state. */
+	bool IsErrorStateUnrecoverable(const UGameFeaturePluginStateMachine* This) const;
+
+	/** Sets that the state machine is in an unrecoverable error. Used when the GFD is missing as that can't be recovered from. */
+	void SetUnrecoverableError(UGameFeaturePluginStateMachine* This) const;
+
+	/** Request to exclude this plugin from batch processing, for e.g. if the plugin is a dependency and has batch processing enabled */
+	void ExcludeFromBatchProcessing(UGameFeaturePluginStateMachine* This);
+
+	/** Helper static function to trigger state specific batch processing functions */
+	static void BatchProcess(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> GFPSMs);	
+
+private:
+	/** Returns true if the specified state is not a transition state */
+	bool IsValidTransitionState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InState) const;
+
+	/** Returns true if the specified state is a destination state */
+	bool IsValidDestinationState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InDestinationState) const;
+
+	/** Returns true if the specified state is a error state */
+	bool IsValidErrorState(const UGameFeaturePluginStateMachine* This, EGameFeaturePluginState InDestinationState) const;
+
+	/** Processes the current state and looks for state transitions */
+	void UpdateStateMachine(UGameFeaturePluginStateMachine* This);
+
+	/** Update Progress for current state */
+	void UpdateCurrentStateProgress(UGameFeaturePluginStateMachine* This, float Progress) const;
+
+	/** Helper to register the state machine with the manager as a state machine in transiton */
+	void RegisterAsTransitioningStateMachine(UGameFeaturePluginStateMachine* This);
+
+	/** Helper to unregister the state machine with the manager as a state machine in transiton */
+	void UnregisterAsTransitioningStateMachine(UGameFeaturePluginStateMachine* This);
+	
+	/** Adds a batching request for current state if state can be batched */
+	void CheckAddBatchingRequestForCurrentState(UGameFeaturePluginStateMachine* This);
+
+	/** Cancels batching re1quest for current state if one exists */
+	void CheckAndCancelBatchingRequestForCurrentState(UGameFeaturePluginStateMachine* This);
+
 };
 
 #undef UE_API
