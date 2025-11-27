@@ -1024,7 +1024,7 @@ void FChaosVisualDebuggerTrace::TraceSceneQueryStart(const Chaos::FImplicitObjec
 
 	// In overlap queries, only the start position is valid
 	const bool bEvaluateBothPositions = QueryType != EChaosVDSceneQueryType::Overlap;
-	bool bIsRelevant = bEvaluateBothPositions ? (IsInRelevancyVolumeAtPosition(Start, GeometryOrientation) | IsInRelevancyVolumeAtPosition(End, GeometryOrientation))
+	bool bIsRelevant = bEvaluateBothPositions ? (IsInRelevancyVolumeAtPosition(Start, GeometryOrientation) || IsInRelevancyVolumeAtPosition(End, GeometryOrientation))
 												: IsInRelevancyVolumeAtPosition(Start, GeometryOrientation);
 
 	if (!bIsRelevant)
