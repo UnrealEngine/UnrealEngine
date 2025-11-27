@@ -199,7 +199,9 @@ struct FRigVMTemplateArgument
 		ETypeCategory_SingleObjectValue,
 		ETypeCategory_ArrayObjectValue,
 		ETypeCategory_ArrayArrayObjectValue,
-		ETypeCategory_Invalid
+		ETypeCategory_Invalid,
+		
+		ETypeCategory_Count,
 	};
 
 	// default constructor
@@ -369,7 +371,7 @@ private:
 		}
 		
 	private:
-		TArray<TArrayView<const TRigVMTypeIndex>> Types;
+		TArray<TArrayView<const TRigVMTypeIndex>, TInlineAllocator<(uint32)ETypeCategory::ETypeCategory_Count>> Types;
 	};
 };
 
@@ -462,6 +464,7 @@ public:
 
 	// returns an argument given a name (or nullptr)
 	RIGVM_API const FRigVMExecuteArgument* FindExecuteArgument(const FName& InArgumentName, const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const FRigVMExecuteArgument* FindExecuteArgument_NoLock(const FName& InArgumentName, const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const;
 
 	// returns the top level execute context struct this template uses
 	RIGVM_API const UScriptStruct* GetExecuteContextStruct() const;

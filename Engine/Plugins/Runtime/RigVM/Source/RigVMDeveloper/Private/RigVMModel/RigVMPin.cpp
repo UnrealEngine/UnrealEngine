@@ -70,6 +70,11 @@ bool URigVMPin::SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost,
 	return RigVMStringUtils::SplitPinPathAtStart(InPinPath, LeftMost, Right);
 }
 
+bool URigVMPin::SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right)
+{
+	return RigVMStringUtils::SplitPinPathAtStart(InPinPath, LeftMost, Right);
+}
+
 bool URigVMPin::SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FString& RightMost)
 {
 	return RigVMStringUtils::SplitPinPathAtEnd(InPinPath, Left, RightMost);
@@ -144,7 +149,7 @@ URigVMPin::URigVMPin()
 {
 }
 
-bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) const
+bool URigVMPin::NameEquals(FStringView InName, bool bFollowCoreRedirectors) const
 {
 	if(InName.Equals(GetName(), ESearchCase::IgnoreCase))
 	{
@@ -180,7 +185,7 @@ bool URigVMPin::NameEquals(const FString& InName, bool bFollowCoreRedirectors) c
 				return NameEquals(*RedirectedNamePtr->ToString(), false);
 			}
 
-			const FCoreRedirectObjectName OldObjectName(*InName, Struct->GetFName(), *Struct->GetOutermost()->GetPathName());
+			const FCoreRedirectObjectName OldObjectName(FName(InName), Struct->GetFName(), *Struct->GetOutermost()->GetPathName());
 			const FCoreRedirectObjectName NewObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldObjectName);
 			if (OldObjectName != NewObjectName)
 			{
@@ -2145,9 +2150,9 @@ TArray<URigVMPin*> URigVMPin::GetAllSubPinsRecursively() const
 	return AllSubPins;
 }
 
-URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
+URigVMPin* URigVMPin::FindSubPinView(FStringView InPinPath) const
 {
-	FString Left, Right;
+	FStringView Left, Right;
 	if (!URigVMPin::SplitPinPathAtStart(InPinPath, Left, Right))
 	{
 		Left = InPinPath;
@@ -2161,10 +2166,15 @@ URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
 			{
 				return Pin;
 			}
-			return Pin->FindSubPin(Right);
+			return Pin->FindSubPinView(Right);
 		}
 	}
 	return nullptr;
+}
+
+URigVMPin* URigVMPin::FindSubPin(const FString& InPinPath) const
+{
+	return FindSubPinView(InPinPath);
 }
 
 bool URigVMPin::IsLinkedTo(const URigVMPin* InPin) const

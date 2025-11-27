@@ -76,11 +76,6 @@ FText FRigVMDispatchFactory::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes
 
 FString FRigVMDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
-	if(FRigVMRegistry_RWLock::Get().IsArrayType(InTypeIndex))
-	{
-		static const FString EmptyArrayString = TEXT("()");
-		return EmptyArrayString;
-	}
 	if(InTypeIndex == RigVMTypeUtils::TypeIndex::Bool)
 	{
 		static const FString FalseString = TEXT("False");
@@ -100,35 +95,87 @@ FString FRigVMDispatchFactory::GetArgumentDefaultValue(const FName& InArgumentNa
 	{
 		return FName(NAME_None).ToString();
 	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FVector2D>())
+
+	FRigVMRegistry_RWLock::FConditionalReadScopeLock Lock(FRigVMRegistry_RWLock::Get());
+	FRigVMRegistry_NoLock& Registry = Lock.GetRegistry();
+	if(Registry.IsArrayType_NoLock(InTypeIndex))
 	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FVector2D::ZeroVector);
-		return DefaultValueString;
+		static const FString EmptyArrayString = TEXT("()");
+		return EmptyArrayString;
 	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FVector>())
+	
+	if (Registry.IsGlobalRegistry())
 	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FVector::ZeroVector); 
-		return DefaultValueString;
+		// GetTypeIndex_NoLock checks are expensive, so we can use a cached type index for the global registry here
+		static const TRigVMTypeIndex GlobalVector2DIndex = Registry.GetTypeIndex_NoLock<FVector2D>();
+		if(InTypeIndex == GlobalVector2DIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FVector2D::ZeroVector);
+			return DefaultValueString;
+		}
+		static const TRigVMTypeIndex GlobalVectorIndex = Registry.GetTypeIndex_NoLock<FVector>();
+		if(InTypeIndex == GlobalVectorIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FVector::ZeroVector); 
+			return DefaultValueString;
+		}
+		static const TRigVMTypeIndex GlobalRotatorIndex = Registry.GetTypeIndex_NoLock<FRotator>();
+		if(InTypeIndex == GlobalRotatorIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FRotator::ZeroRotator); 
+			return DefaultValueString;
+		}
+		static const TRigVMTypeIndex GlobalQuatIndex = Registry.GetTypeIndex_NoLock<FQuat>();
+		if(InTypeIndex == GlobalQuatIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FQuat::Identity); 
+			return DefaultValueString;
+		}
+		static const TRigVMTypeIndex GlobalTransformIndex = Registry.GetTypeIndex_NoLock<FTransform>();
+		if(InTypeIndex == GlobalTransformIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FTransform::Identity); 
+			return DefaultValueString;
+		}
+		static const TRigVMTypeIndex GlobalLinearColorIndex = Registry.GetTypeIndex_NoLock<FLinearColor>();
+		if(InTypeIndex == GlobalLinearColorIndex)
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FLinearColor::White); 
+			return DefaultValueString;
+		}
 	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FRotator>())
+	else
 	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FRotator::ZeroRotator); 
-		return DefaultValueString;
-	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FQuat>())
-	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FQuat::Identity); 
-		return DefaultValueString;
-	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FTransform>())
-	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FTransform::Identity); 
-		return DefaultValueString;
-	}
-	if(InTypeIndex == FRigVMRegistry_RWLock::Get().GetTypeIndex<FLinearColor>())
-	{
-		static FString DefaultValueString = GetDefaultValueForStruct(FLinearColor::White); 
-		return DefaultValueString;
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FVector2D>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FVector2D::ZeroVector);
+			return DefaultValueString;
+		}
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FVector>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FVector::ZeroVector); 
+			return DefaultValueString;
+		}
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FRotator>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FRotator::ZeroRotator); 
+			return DefaultValueString;
+		}
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FQuat>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FQuat::Identity); 
+			return DefaultValueString;
+		}
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FTransform>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FTransform::Identity); 
+			return DefaultValueString;
+		}
+		if(InTypeIndex == Registry.GetTypeIndex_NoLock<FLinearColor>())
+		{
+			static FString DefaultValueString = GetDefaultValueForStruct(FLinearColor::White); 
+			return DefaultValueString;
+		}
 	}
 	return FString();
 }

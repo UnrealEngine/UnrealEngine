@@ -524,7 +524,7 @@ ERigVMNodeDefaultValueOverrideState::Type URigVMNode::GetPinDefaultValueOverride
 
 URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 {
-	FString Left, Right;
+	FStringView Left, Right;
 	if (!URigVMPin::SplitPinPathAtStart(InPinPath, Left, Right))
 	{
 		Left = InPinPath;
@@ -542,7 +542,7 @@ URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 			{
 				return Pin;
 			}
-			return Pin->FindSubPin(Right);
+			return Pin->FindSubPinView(Right);
 		}
 	}
 
@@ -564,7 +564,7 @@ URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 				{
 					return Pin;
 				}
-				return Pin->FindSubPin(Right);
+				return Pin->FindSubPinView(Right);
 			}
 		}
 	}

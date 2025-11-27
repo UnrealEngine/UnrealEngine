@@ -628,7 +628,7 @@ TArray<TRigVMTypeIndex> FRigVMTemplateArgument::GetSupportedTypeIndices_NoLock(c
 	};
 #endif
 
-	TArray<TRigVMTypeIndex> SupportedTypes;
+	TSet<TRigVMTypeIndex> SupportedTypes;
 	if(InPermutationIndices.IsEmpty())
 	{
 		ForEachType([&](const TRigVMTypeIndex TypeIndex)
@@ -637,9 +637,9 @@ TArray<TRigVMTypeIndex> FRigVMTemplateArgument::GetSupportedTypeIndices_NoLock(c
 			if (TypeIndex != INDEX_NONE)
 			{
 #if UE_RIGVM_DEBUG_TYPEINDEX
-				SupportedTypes.AddUnique(UpdateTypeIndex(TypeIndex));
+				SupportedTypes.Add(UpdateTypeIndex(TypeIndex));
 #else
-				SupportedTypes.AddUnique(TypeIndex);
+				SupportedTypes.Add(TypeIndex);
 #endif
 			}
 			return true;
@@ -647,6 +647,7 @@ TArray<TRigVMTypeIndex> FRigVMTemplateArgument::GetSupportedTypeIndices_NoLock(c
 	}
 	else
 	{
+		SupportedTypes.Reserve(InPermutationIndices.Num());
 		for(const int32 PermutationIndex : InPermutationIndices)
 		{
 			// INDEX_NONE indicates deleted permutation
@@ -654,14 +655,14 @@ TArray<TRigVMTypeIndex> FRigVMTemplateArgument::GetSupportedTypeIndices_NoLock(c
 			if (TypeIndex != INDEX_NONE)
 			{
 #if UE_RIGVM_DEBUG_TYPEINDEX
-				SupportedTypes.AddUnique(UpdateTypeIndex(TypeIndex));
+				SupportedTypes.Add(UpdateTypeIndex(TypeIndex));
 #else
-				SupportedTypes.AddUnique(TypeIndex);
+				SupportedTypes.Add(TypeIndex);
 #endif
 			}
 		}
 	}
-	return SupportedTypes;
+	return SupportedTypes.Array();
 }
 
 #if WITH_EDITOR
@@ -1585,7 +1586,12 @@ const FRigVMExecuteArgument* FRigVMTemplate::GetExecuteArgument(int32 InIndex, c
 
 const FRigVMExecuteArgument* FRigVMTemplate::FindExecuteArgument(const FName& InArgumentName, const FRigVMDispatchContext& InContext) const
 {
-	const TArray<FRigVMExecuteArgument>& Args = GetExecuteArguments(InContext);
+	return FindExecuteArgument_NoLock(InArgumentName, InContext, FRigVMRegistryReadLock());
+}
+
+const FRigVMExecuteArgument* FRigVMTemplate::FindExecuteArgument_NoLock(const FName& InArgumentName, const FRigVMDispatchContext& InContext, const FRigVMRegistryHandle& InRegistry) const
+{
+	const TArray<FRigVMExecuteArgument>& Args = GetExecuteArguments_NoLock(InContext, InRegistry);
 	return Args.FindByPredicate([InArgumentName](const FRigVMExecuteArgument& Arg) -> bool
 	{
 		return Arg.Name == InArgumentName;
@@ -1930,11 +1936,12 @@ bool FRigVMTemplate::Resolve_NoLock(FTypeMap& InOutTypes, TArray<int32>& OutPerm
 			// Using a map to collect all permutations that we can keep/remove
 			// instead of removing them one by one, which can be costly
 			TMap<int32, bool> PermutationsToKeep;
-			PermutationsToKeep.Reserve(AllTypes.Num());
+			const int32 NumAllTypes = AllTypes.Num();
+			PermutationsToKeep.Reserve(NumAllTypes);
 
-			for (int32 PermutationIndex = 0; PermutationIndex < AllTypes.Num(); PermutationIndex++)
+			for (int32 PermutationIndex = 0; PermutationIndex < NumAllTypes; PermutationIndex++)
 			{
-				const TRigVMTypeIndex Type = AllTypes[PermutationIndex];
+				const TRigVMTypeIndex& Type = AllTypes[PermutationIndex];
 				if(!InRegistry->CanMatchTypes_NoLock(Type, *InputType, bAllowFloatingPointCasts))
 				{
 					PermutationsToKeep.Add(PermutationIndex, false);

@@ -20556,26 +20556,25 @@ void URigVMController::OverrideDefaultValueMember(const FString& InMemberName, c
 	InOutDefaultValue = FString::Printf(TEXT("(%s)"), *FString::Join(DefaultValues, TEXT(",")));	
 }
 
-void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, bool bSetupUndoRedo)
+void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, const TArray<int32>& InFilteredPermutationIndices, bool bSetupUndoRedo)
 {
-#if WITH_EDITOR
 	check(InNode);
-	
-	TArray<int32> FilteredPermutationIndices = InNode->GetResolvedPermutationIndices(false);
+
 	if(InNode->IsA<URigVMUnitNode>())
 	{
 		const FLinearColor PreviousColor = InNode->NodeColor;
-		InNode->NodeColor = InNode->GetTemplate()->GetColor(FilteredPermutationIndices);
+#if WITH_EDITOR
+		InNode->NodeColor = InNode->GetTemplate()->GetColor(InFilteredPermutationIndices);
+#endif
 		if(!InNode->NodeColor.Equals(PreviousColor, 0.01f))
 		{
 			Notify(ERigVMGraphNotifType::NodeColorChanged, InNode);
 		}
 	}
-#endif
 
 	for(URigVMPin* Pin : InNode->GetPins())
 	{
-		const FName DisplayName = InNode->GetDisplayNameForPin(Pin);
+		const FName DisplayName = InNode->GetDisplayNameForPin(Pin, InFilteredPermutationIndices);
 		if(Pin->DisplayName != DisplayName)
 		{
 			Pin->DisplayName = DisplayName;
@@ -20593,7 +20592,7 @@ void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, b
 			}
 			if(!Pin->IsValidDefaultValue(Pin->GetDefaultValue()))
 			{
-				const FString NewDefaultValue = InNode->GetInitialDefaultValueForPin(Pin->GetFName(), FilteredPermutationIndices);
+				const FString NewDefaultValue = InNode->GetInitialDefaultValueForPin(Pin->GetFName(), InFilteredPermutationIndices);
 				if(!NewDefaultValue.IsEmpty())
 				{
 					SetPinDefaultValue(Pin, NewDefaultValue, true, bSetupUndoRedo, false);
@@ -20601,6 +20600,12 @@ void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, b
 			}
 		}
 	}
+}
+
+void URigVMController::ResolveTemplateNodeMetaData(URigVMTemplateNode* InNode, bool bSetupUndoRedo)
+{
+	TArray<int32> FilteredPermutationIndices = InNode->GetResolvedPermutationIndices(false);
+	ResolveTemplateNodeMetaData(InNode, FilteredPermutationIndices, bSetupUndoRedo);
 }
 
 bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int32 InPermutationIndex, bool bSetupUndoRedo)
@@ -20626,9 +20631,10 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 	InNode->ResolvedPermutation = InPermutationIndex;
 	
 	// Figure out the permutation index from the pin types
+	TArray<int32> Permutations;
 	if (InPermutationIndex == INDEX_NONE)
 	{
-		TArray<int32> Permutations = InNode->GetResolvedPermutationIndices(false);
+		Permutations = InNode->GetResolvedPermutationIndices(false);
 
 		// If some float/double pin needs to change type, permutations might be empty
 		// Try running again allowing that change
@@ -21108,27 +21114,31 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	TArray<int32> ResolvedPermutations = InNode->GetResolvedPermutationIndices(true);
 	InNode->ResolvedPermutation = ResolvedPermutations.Num() == 1 ? ResolvedPermutations[0] : INDEX_NONE;
 
-	TArray<URigVMPin*> Pins = InNode->GetPins();
+	const TArray<URigVMPin*>& Pins = InNode->GetPins();
 	TArray<const FRigVMTemplateArgument*> Arguments;
-	Arguments.SetNumUninitialized(Pins.Num());
-	for(int32 PinIndex=0; PinIndex < Pins.Num(); ++PinIndex)
+	const int32 NumPins = Pins.Num();
+	Arguments.SetNumUninitialized(NumPins);
+	for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 	{
 		URigVMPin* Pin = Pins[PinIndex];
 		Arguments[PinIndex] = Template->FindArgument(Pin->GetFName());
 	}
 
 	// Remove invalid permutations
-	ResolvedPermutations.RemoveAll([&](const int32& Permutation)
 	{
-		for (const FRigVMTemplateArgument* Argument : Arguments)
+		FRigVMRegistryReadLock RegistryReadLock(Registry);
+		ResolvedPermutations.RemoveAllSwap([&](const int32& Permutation)
 		{
-			if (Argument && Argument->GetTypeIndex(Permutation) == INDEX_NONE)
+			for (const FRigVMTemplateArgument* Argument : Arguments)
 			{
-				return true;
+				if (Argument && Argument->GetTypeIndex_NoLock(Permutation, RegistryReadLock) == INDEX_NONE)
+				{
+					return true;
+				}
 			}
-		}
-		return false;
-	});
+			return false;
+		}, EAllowShrinking::No);
+	}
 
 	FRigVMDispatchContext DispatchContext;
 	if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(InNode))
@@ -21138,9 +21148,10 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 
 	// Find the types for each possible permutation
 	TMap<int32, TArray<TRigVMTypeIndex>> PinTypes; // permutation to pin types
+	PinTypes.Reserve(ResolvedPermutations.Num() * NumPins);
 	for (int32 ResolvedPermutation : ResolvedPermutations)
 	{
-		for(int32 PinIndex=0; PinIndex < Pins.Num(); ++PinIndex)
+		for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 		{
 			URigVMPin* Pin = Pins[PinIndex];
 			if (Pin->GetDirection() == ERigVMPinDirection::Hidden)
@@ -21176,7 +21187,7 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	// If reduction happens for multiple pins, we need to make sure that they reduce to the same permutation
 	// If possible, we want to respect the current pin type if its not wildcard
 	TArray<bool> WasReduced;
-	WasReduced.SetNumZeroed(Pins.Num());
+	WasReduced.SetNumZeroed(NumPins);
 
 	TMap<int32, TArray<TRigVMTypeIndex>> ReducedTypes = PinTypes;
 	TArray<TRigVMTypeIndex> FinalPinTypes;
@@ -21184,7 +21195,7 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	
 	// Reduce compatible types, try to find the permutation in the reduced types (from the proposed types)
 	FRigVMTemplateTypeMap AlreadyResolvedTypeMap;
-	for(int32 PinIndex=0; PinIndex < Pins.Num(); ++PinIndex)
+	for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 	{
 		if (WasReduced[PinIndex])
 		{
@@ -21229,8 +21240,8 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	{
 		ensureMsgf(!ReducedTypes.IsEmpty(), TEXT("Found incompatible preferred types"));
 	}
-	
-	for(int32 PinIndex=0; PinIndex < Pins.Num(); ++PinIndex)
+
+	for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 	{
 		URigVMPin* Pin = Pins[PinIndex];
 		if (Pin->GetDirection() == ERigVMPinDirection::Hidden)
@@ -21283,6 +21294,7 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 
 		// Remove reduced types which do not match this type
 		TArray<int32> PermutationToRemove;
+		PermutationToRemove.Reserve(ReducedTypes.Num());
 		for (TPair<int32, TArray<TRigVMTypeIndex>>& Pair : ReducedTypes)
 		{
 			if (Pair.Value[PinIndex] != FinalPinTypes[PinIndex])
@@ -21299,7 +21311,7 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	// First unresolve any pins that need unresolving, then resolve everything else
 	for (int32 UnresolveResolve=0; UnresolveResolve<2; ++UnresolveResolve)
 	{
-		for(int32 PinIndex=0; PinIndex < Pins.Num(); ++PinIndex)
+		for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 		{
 			URigVMPin* Pin = Pins[PinIndex];
 			if (UnresolveResolve == 0 && Pin->IsWildCard())

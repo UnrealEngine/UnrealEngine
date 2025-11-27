@@ -136,10 +136,12 @@ public:
 
 	// returns the display name for a pin
 	UE_API virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
+	UE_API FName GetDisplayNameForPin(const URigVMPin* InPin, const TArray<int32>& InPermutationIndices) const;
 
 	// Tries to reduce the input types to a single type, if all are compatible
 	// Will prioritize the InPreferredType if available
 	UE_API TRigVMTypeIndex TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType = TRigVMTypeIndex()) const;
+	UE_API TRigVMTypeIndex TryReduceTypesToSingle_NoLock(const TArray<TRigVMTypeIndex>& InTypes, const FRigVMRegistryHandle& InRegistry, const TRigVMTypeIndex PreferredType = TRigVMTypeIndex()) const;
 
 	UE_API virtual uint32 GetStructureHash() const override;
 

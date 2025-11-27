@@ -37,6 +37,7 @@ namespace RigVMStringUtils
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node" and "Color.R"
 	RIGVM_API bool SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right);
+	RIGVM_API bool SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right);
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node.Color" and "R"
 	RIGVM_API bool SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FString& RightMost);

@@ -2,6 +2,8 @@
 
 #include "RigVMStringUtils.h"
 
+#include "String/Split.h"
+
 FString RigVMStringUtils::JoinStrings(const FString& InStringA, const FString& InStringB, const TCHAR* InSeparator, const TCHAR* InPrefix, const TCHAR* InSuffix)
 {
 	const int32 SeparatorLen = FCString::Strlen(InSeparator);
@@ -156,6 +158,11 @@ FString RigVMStringUtils::JoinNodePath(const TArray<FString>& InParts)
 bool RigVMStringUtils::SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right)
 {
 	return InPinPath.Split(TEXT("."), &LeftMost, &Right, ESearchCase::IgnoreCase, ESearchDir::FromStart);
+}
+
+bool RigVMStringUtils::SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right)
+{
+	return UE::String::SplitFirst(InPinPath, TEXT("."), LeftMost, Right, ESearchCase::IgnoreCase);
 }
 
 bool RigVMStringUtils::SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FString& RightMost)

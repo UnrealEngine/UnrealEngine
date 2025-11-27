@@ -138,6 +138,7 @@ public:
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node" and "Color.R"
 	static UE_API bool SplitPinPathAtStart(const FString& InPinPath, FString& LeftMost, FString& Right);
+	static UE_API bool SplitPinPathAtStart(FStringView InPinPath, FStringView& LeftMost, FStringView& Right);
 
 	// Splits a PinPath at the start, so for example "Node.Color.R" becomes "Node.Color" and "R"
 	static UE_API bool SplitPinPathAtEnd(const FString& InPinPath, FString& Left, FString& RightMost);
@@ -160,7 +161,7 @@ public:
 	UE_API URigVMPin();
 
 	// returns true if the name of this pin matches a given name
-	UE_API bool NameEquals(const FString& InName, bool bFollowCoreRedirectors = false) const;
+	UE_API bool NameEquals(FStringView InName, bool bFollowCoreRedirectors = false) const;
 
 	// Returns a . separated path containing all names of the pin and its owners,
 	// this includes the node name, for example "Node.Color.R"
@@ -441,6 +442,7 @@ public:
 	// Returns a SubPin given a name / path or nullptr.
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
 	UE_API URigVMPin* FindSubPin(const FString& InPinPath) const;
+	UE_API URigVMPin* FindSubPinView(FStringView InPinPath) const;
 
 	// Returns true if this Pin is linked to another Pin
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
