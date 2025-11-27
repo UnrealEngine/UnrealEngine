@@ -225,8 +225,8 @@ struct FRetargetFKChainSettings
 	double TranslationAlpha = 1.0f;
 
 	IKRIG_API bool operator==(const FRetargetFKChainSettings& Other) const;
-	IKRIG_API FName GetName() const { return TargetChainName; };
-	IKRIG_API void SetName(const FName InName) { TargetChainName = InName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Retarget Chains Settings"))

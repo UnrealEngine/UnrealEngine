@@ -65,27 +65,27 @@ struct FPoseSearchFilter
 };
 
 // debug FPoseSearchFilter to test InitializeData / DeinitializeData by padding the data by 1 byte
-USTRUCT(Experimental)
-struct POSESEARCH_API FPoseSearchFilterPadding : public FPoseSearchFilter
+USTRUCT(MinimalAPI, Experimental)
+struct FPoseSearchFilterPadding : public FPoseSearchFilter
 {
 	GENERATED_BODY()
 
-	virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
 };
 
 // FPoseSearchFilterMaxPosition is invalid if the query for the associated UPoseSearchFeatureChannel_Position is too far from the candidate pose
-USTRUCT(Experimental)
-struct POSESEARCH_API FPoseSearchFilterMaxPosition : public FPoseSearchFilter
+USTRUCT(MinimalAPI, Experimental)
+struct FPoseSearchFilterMaxPosition : public FPoseSearchFilter
 {
 	GENERATED_BODY()
 
-	virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
-	virtual bool InitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float> QueryValues, UE::PoseSearch::FSearchContext& SearchContext) const override;
-	virtual void DeinitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, UE::PoseSearch::FSearchContext& SearchContext) const override;
-	virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata, TConstArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual bool InitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float> QueryValues, UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual void DeinitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata, TConstArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel) const override;
 	
 #if ENABLE_DRAW_DEBUG
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseValues, const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseValues, const UPoseSearchFeatureChannel* Channel) const override;
 #endif // ENABLE_DRAW_DEBUG
 
 	// During pose selection if the squared distance between query versus candidate poses for the associated 
@@ -103,18 +103,18 @@ private:
 };
 
 // FPoseSearchFilterWedge is invalid if the query for the associated UPoseSearchFeatureChannel_Position doesn't land in the defined wedge relative to the trajectory
-USTRUCT(Experimental)
-struct POSESEARCH_API FPoseSearchFilterWedge : public FPoseSearchFilter
+USTRUCT(MinimalAPI, Experimental)
+struct FPoseSearchFilterWedge : public FPoseSearchFilter
 {
 	GENERATED_BODY()
 
-	virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
-	virtual bool InitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float> QueryValues, UE::PoseSearch::FSearchContext& SearchContext) const override;
-	virtual void DeinitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, UE::PoseSearch::FSearchContext& SearchContext) const override;
-	virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata, TConstArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual int32 GetRequiredDataSize(const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual bool InitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, TConstArrayView<float> QueryValues, UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual void DeinitializeData(TArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel, UE::PoseSearch::FSearchContext& SearchContext) const override;
+	UE_API virtual bool IsFilterValid(TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues, int32 PoseIdx, const UE::PoseSearch::FPoseMetadata& Metadata, TConstArrayView<uint8> Data, const UPoseSearchFeatureChannel* Channel) const override;
 
 #if ENABLE_DRAW_DEBUG
-	virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseValues, const UPoseSearchFeatureChannel* Channel) const override;
+	UE_API virtual void DebugDraw(const UE::PoseSearch::FDebugDrawParams& DrawParams, TConstArrayView<float> PoseValues, const UPoseSearchFeatureChannel* Channel) const override;
 #endif // ENABLE_DRAW_DEBUG
 
 	UPROPERTY(EditAnywhere, Category = "Experimental|Filter", meta = (ClampToMinMaxLimits))

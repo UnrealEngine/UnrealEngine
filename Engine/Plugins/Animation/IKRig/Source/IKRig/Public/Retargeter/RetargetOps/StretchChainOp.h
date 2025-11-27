@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "Retargeter/IKRetargetChainMapping.h"
@@ -62,8 +62,8 @@ struct FRetargetStretchChainSettings
 	double ScaleChainLength = 1.0f;
 	
 	bool operator==(const FRetargetStretchChainSettings& Other) const;
-	UE_API FName GetName() const { return TargetChainName; };
-	UE_API void SetName(const FName InName) { TargetChainName = InName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stretch Chain Settings"))

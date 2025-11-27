@@ -39,7 +39,7 @@ public:
 		Swap(InOutVector.X,InOutVector.Y);
 	}
 	
-	static SIGNALPROCESSING_API int64 OrderToNumChannels(const int32 InOrder)
+	static int64 OrderToNumChannels(const int32 InOrder)
 	{
 		check(InOrder >= 0);
 		return (InOrder+1) * (InOrder+1);

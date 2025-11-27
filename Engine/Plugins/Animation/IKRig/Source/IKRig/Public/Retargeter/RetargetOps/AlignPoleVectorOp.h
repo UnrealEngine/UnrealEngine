@@ -87,8 +87,8 @@ struct FRetargetPoleVectorSettings
 	bool MaintainOffset = false;
 	
 	UE_API bool operator==(const FRetargetPoleVectorSettings& Other) const;
-	UE_API FName GetName() const { return TargetChainName; };
-	UE_API void SetName(const FName InName) { TargetChainName = InName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Alignment Settings"))

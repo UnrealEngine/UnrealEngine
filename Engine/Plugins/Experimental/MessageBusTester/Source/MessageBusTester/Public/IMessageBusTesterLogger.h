@@ -22,7 +22,7 @@ struct FMessageBusTesterLogEntry
 };
 
 
-class MESSAGEBUSTESTER_API IMessageBusTesterLogger
+class IMessageBusTesterLogger
 {
 public:
 

@@ -134,8 +134,8 @@ struct FRetargetIKChainSettings
 	double Extension = 1.0f;
 
 	UE_API bool operator==(const FRetargetIKChainSettings& Other) const;
-	UE_API FName GetName() const { return TargetChainName; };
-	UE_API void SetName(const FName InName) { TargetChainName = InName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** Custom serialization to handle loading old assets */
 	bool Serialize(FArchive& Ar);

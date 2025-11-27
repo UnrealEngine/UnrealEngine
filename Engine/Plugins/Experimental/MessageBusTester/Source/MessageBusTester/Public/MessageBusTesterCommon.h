@@ -104,8 +104,8 @@ struct FTesterDiscoveryMessage : public FTesterBaseMessage
 	GENERATED_BODY()
 
 public:
-	UE_API FTesterDiscoveryMessage() = default;
-	UE_API FTesterDiscoveryMessage(FTesterInstanceDescriptor&& InDescriptor)
+	FTesterDiscoveryMessage() = default;
+	FTesterDiscoveryMessage(FTesterInstanceDescriptor&& InDescriptor)
 		: Descriptor(MoveTemp(InDescriptor))
 	{}
 

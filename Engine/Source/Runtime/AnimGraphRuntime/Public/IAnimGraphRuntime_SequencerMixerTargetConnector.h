@@ -6,7 +6,7 @@
 
 struct FPoseContext;
 
-class ANIMGRAPHRUNTIME_API IAnimGraphRuntime_SequencerMixerTargetConnector : public IModularFeature
+class IAnimGraphRuntime_SequencerMixerTargetConnector : public IModularFeature
 {
 public:
 

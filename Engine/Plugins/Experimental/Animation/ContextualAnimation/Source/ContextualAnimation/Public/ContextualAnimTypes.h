@@ -631,7 +631,7 @@ struct FContextualAnimSceneBindings
 
 	UE_API void SetOverrideProvider(const TScriptInterface <IContextualAnimOverrideInterface>& Provider);
 	
-	UE_API const TScriptInterface <IContextualAnimOverrideInterface>& GetOverrideProvider() const { return OverrideProviderInterface;}
+	const TScriptInterface <IContextualAnimOverrideInterface>& GetOverrideProvider() const { return OverrideProviderInterface;}
 
 	/*
 	* Updates Each Bindings Overrides, Including Animation, Alignment IK, ETC 

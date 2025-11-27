@@ -36,8 +36,8 @@ struct FRetargetStrideWarpChainSettings
 	bool EnableStrideWarping = true;
 
 	UE_API bool operator==(const FRetargetStrideWarpChainSettings& Other) const;
-	UE_API FName GetName() const { return TargetChainName; };
-	UE_API void SetName(const FName InName) { TargetChainName = InName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Stride Warp Settings"))

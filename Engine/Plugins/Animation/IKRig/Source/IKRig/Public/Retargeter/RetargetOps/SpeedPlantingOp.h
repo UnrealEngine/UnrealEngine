@@ -27,9 +27,9 @@ struct FRetargetSpeedPlantingSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, BlueprintReadWrite, Category = "Plant IK by Speed", meta = (ClampMin = "0.0", ClampMax = "100.0", UIMin = "0.0", UIMax = "100.0"))
 	FName SpeedCurveName;
 
-	UE_API bool operator==(const FRetargetSpeedPlantingSettings& Other) const { return SpeedCurveName == Other.SpeedCurveName; };
-	UE_API FName GetName() const { return TargetChainName; };
-	UE_API void SetName(const FName InName) { TargetChainName = InName; };
+	bool operator==(const FRetargetSpeedPlantingSettings& Other) const { return SpeedCurveName == Other.SpeedCurveName; };
+	FName GetName() const { return TargetChainName; };
+	void SetName(const FName InName) { TargetChainName = InName; };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Speed Plant Settings"))

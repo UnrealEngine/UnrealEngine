@@ -9,7 +9,7 @@
 class URigMapperDefinition;
 enum class ERigMapperFeatureType : uint8;
 
-class UE_API FRigMapperUtils
+class FRigMapperUtils
 {
 public:
 	/**
@@ -20,7 +20,7 @@ public:
 	 * @param InFeatureType		Type of the feature being generated to include/replace as a prefix.
 	 * @return					Returns the unique name.
 	 */
-	static FString GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapperDefinition> InDefinition, FString InDesiredName, ERigMapperFeatureType InFeatureType);
+	static UE_API FString GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapperDefinition> InDefinition, FString InDesiredName, ERigMapperFeatureType InFeatureType);
 };
 
 #undef UE_API

@@ -327,9 +327,9 @@ public:
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::NullOutput; }
 
-	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override {};
+	virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override {};
 
-	UE_API virtual void AddNewInputLink(const FString& InNewInput) override {};
+	virtual void AddNewInputLink(const FString& InNewInput) override {};
 };
 
 USTRUCT(BlueprintType)
