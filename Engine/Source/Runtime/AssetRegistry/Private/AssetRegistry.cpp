@@ -6865,7 +6865,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 
 	auto IsInRequestedDir = [&Context](const FAssetData& AssetData)
 		{
-			TStringBuilder<128> PackageNameStr;
+			TStringBuilder<256> PackageNameStr;
 			AssetData.PackageName.ToString(PackageNameStr);
 			FStringView PackageName(PackageNameStr.ToString(), PackageNameStr.Len());
 
@@ -6879,14 +6879,7 @@ void FAssetRegistryImpl::ScanPathsSynchronous(FInterfaceWriteScopeLock* ScopeLoc
 			}
 
 			// If not found above, check if the asset was requested specifically
-			for (const FString& RequestedPackageFile : Context.PackageFiles)
-			{
-				if (PackageName.Equals(RequestedPackageFile, ESearchCase::IgnoreCase))
-				{
-					return true;
-				}
-			}
-			return false;
+			return Context.PackageFiles.ContainsByHash(GetTypeHash(PackageName), PackageName);
 		};
 
 	TSet<FSoftObjectPath> GatheredAssets;

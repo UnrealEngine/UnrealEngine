@@ -1006,7 +1006,7 @@ struct FScanPathContext
 
 	TArray<FString> PackageDirs;
 	TArray<FString> LocalDirs;
-	TArray<FString> PackageFiles;
+	TSet<FString> PackageFiles;
 	TArray<FString> LocalFiles;
 	TArray<FString> LocalPaths;
 	FEventContext& EventContext;
