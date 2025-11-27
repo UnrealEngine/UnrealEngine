@@ -210,6 +210,12 @@ public:
 
     mutable bool _bIsAccessorOfSomeClassVar = false; // HACK: using mutable here to set this after the fact
 
+    bool GetTrackLinkDependecies() const { return _bTrackLinkDependencies; }
+    void SetTrackLinkDependecies(bool bTrackLinkDependecies) { _bTrackLinkDependencies = bTrackLinkDependecies; }
+
+    bool GetDontCall() const { return _bDontCall; }
+    void SetDontCall(bool DontCall) const { _bDontCall = DontCall; }
+
     UE_API bool CanBeCalledFromPredicts() const;
 	UE_API const CFunction* GetPredictsCoercedOriginalFunction() const;
 
@@ -227,6 +233,13 @@ private:
     /// overridden function.  Note both this function and the coercion will have
     /// their overridden definition set.
     bool _bCoercedOverride{false};
+
+    /// `true` if this function must track link dependencies, i.e., it is used to create a default value in a class/interface. 
+    bool _bTrackLinkDependencies{ false };
+
+    /// Only used if _bTrackLinkDependencies is `true` and the function can not be found. 
+    /// Will be true for the default function of a data field with accessors in an interface read from a digest.
+    mutable bool _bDontCall{ false };
 
     /// Revision of the signature
     SemanticRevision _SignatureRevision;

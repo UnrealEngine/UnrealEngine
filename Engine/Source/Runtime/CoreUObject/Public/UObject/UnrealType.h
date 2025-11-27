@@ -749,9 +749,9 @@ private:
 
 		// in the future, these checks will be tested if the property is supposed be from a UClass
 		// need something for networking, since those are NOT live uobjects, just memory blocks
-		check(((UObject*)ContainerPtr)->IsValidLowLevel()); // Check its a valid UObject that was passed in
-		check(((UObject*)ContainerPtr)->GetClass() != NULL);
-		check(GetOwner<UClass>()); // Check that the outer of this property is a UClass (not another property)
+		checkf(((UObject*)ContainerPtr)->IsValidLowLevel(), TEXT("%s does not belong to a valid ContainerPtr"), *GetName()); // Check its a valid UObject that was passed in
+		checkf(((UObject*)ContainerPtr)->GetClass() != NULL, TEXT("Expected that %s belongs to a class, and %s is not a class"), *GetName(), *((UObject*)ContainerPtr)->GetName());
+		checkf(GetOwner<UClass>(), TEXT("%s does not belong to a class"), *GetName()); // Check that the outer of this property is a UClass (not another property)
 
 		// Check that the object we are accessing is of the class that contains this property
 		checkf(((UObject*)ContainerPtr)->IsA(GetOwner<UClass>()), TEXT("'%s' is of class '%s' however property '%s' belongs to class '%s'")

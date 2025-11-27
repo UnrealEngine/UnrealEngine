@@ -171,6 +171,7 @@ public:
 
     // Used for default value of data definitions in interfaces.
     TSPtr<CExpressionBase> DefaultValue;
+    TSPtr<CExpressionBase> DefaultFunction;
 
 private:
     TOptional<SAccessLevel> _VarAccessLevel;

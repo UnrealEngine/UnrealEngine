@@ -397,6 +397,14 @@ public:
 			{
 				return Accessors;
 			}
+			// TODO: This code scan the interface once for each possible inheritance path, could keep precomputed list of all interfaces instead.
+			for (TObjectPtr<UVerseClass> Interface : VerseClass->DirectInterfaces)
+			{
+				if (const FVerseClassVarAccessors* Accessors = Interface->FindAccessors(VarName))
+				{
+					return Accessors;
+				}
+			}
 
 			VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass());
 		}
