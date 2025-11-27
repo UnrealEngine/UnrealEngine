@@ -34,6 +34,7 @@
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "String/LexFromString.h"
 #include "Templates/Function.h"
 #include "ZenAsyncCbPackageReceiver.h"
 #include "ZenBackendUtils.h"
@@ -58,6 +59,8 @@ static TAutoConsoleVariable<bool> CVarZenCacheLimitSandboxProcessLifetime(
 
 namespace UE::DerivedData
 {
+// Defined in HttpCacheStore.cpp
+FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret);
 
 template<typename T>
 void ForEachBatch(const int32 BatchSize, const int32 TotalCount, T&& Fn)
@@ -93,6 +96,7 @@ struct FZenCacheStoreParams
 	TOptional<bool> bRemote;
 	bool bFlush = false;
 	bool bReadOnly = false;
+	bool bWriteOnly = false;
 	bool bBypassProxy = true;
 
 	void Parse(const TCHAR* NodeName, const TCHAR* Config);
@@ -1871,7 +1875,8 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 
 		DeactivateAtMs = Params.DeactivateAtMs;
 
-		ECacheStoreFlags Flags = ECacheStoreFlags::Query;
+		ECacheStoreFlags Flags = ECacheStoreFlags::None;
+		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
 		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 		Flags |= bLocal ? ECacheStoreFlags::Local : ECacheStoreFlags::None;
 		Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::None;
@@ -2219,10 +2224,6 @@ void FZenCacheStore::GetChunks(
 
 void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 {
-	auto RegisterInheritedCommandlineArg = [](const FStringView ArgName)
-	{
-		FCommandLine::RegisterArgument(ArgName, ECommandLineArgumentFlags::EditorContext | ECommandLineArgumentFlags::CommandletContext | ECommandLineArgumentFlags::Inherit);
-	};
 	Name = NodeName;
 
 	if (FString ServerId; FParse::Value(Config, TEXT("ServerID="), ServerId))
@@ -2239,32 +2240,18 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		}
 	}
 
-	FParse::Value(Config, TEXT("Host="), Host);
-
-	FString OverrideName;
-	if (FParse::Value(Config, TEXT("EnvHostOverride="), OverrideName))
-	{
-		FString HostEnv = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
-		if (!HostEnv.IsEmpty())
-		{
-			Host = HostEnv;
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment override for Host %s=%s"), NodeName, *OverrideName, *Host);
-		}
-	}
-
-	if (FParse::Value(Config, TEXT("CommandLineHostOverride="), OverrideName))
-	{
-		if (FParse::Value(FCommandLine::Get(), *(OverrideName + TEXT("=")), Host))
-		{
-			RegisterInheritedCommandlineArg(OverrideName);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for Host %s=%s"), NodeName, *OverrideName, *Host);
-		}
-	}
+	Host = ParseConfigParamWithOverrides(NodeName, Config, TEXT("Host"), Host, /*bIsSecret*/false);
 
 	FParse::Value(Config, TEXT("Namespace="), Namespace);
 	FParse::Value(Config, TEXT("StructuredNamespace="), Namespace);
 
-	FParse::Bool(Config, TEXT("ReadOnly="), bReadOnly);
+	LexFromString(bReadOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("ReadOnly"), ::LexToString(bReadOnly), /*bIsSecret*/false));
+	LexFromString(bWriteOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("WriteOnly"), ::LexToString(bWriteOnly), /*bIsSecret*/false));
+
+	if (bReadOnly && bWriteOnly)
+	{
+		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Both ReadOnly and WriteOnly specified.  This cache store will be inactive."), NodeName);
+	}
 
 	// Sandbox and flush configuration for use in Cold/Warm type use cases
 	FParse::Value(Config, TEXT("Sandbox="), Sandbox);

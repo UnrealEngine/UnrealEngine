@@ -51,6 +51,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "String/Find.h"
+#include "String/LexFromString.h"
 
 #if PLATFORM_MICROSOFT
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
@@ -2363,9 +2364,9 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 
 		if (StoreOwner)
 		{
-			const ECacheStoreFlags Flags = ECacheStoreFlags::Remote |
-											(Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store) |
-											(Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query);
+			ECacheStoreFlags Flags = ECacheStoreFlags::Remote;
+			Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
+			Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
 			TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 			StoreOwner->Add(this, Flags);
 			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
@@ -3309,51 +3310,29 @@ static void RegisterInheritedCommandLineArg(const FStringView ArgName)
 	FCommandLine::RegisterArgument(ArgName, ECommandLineArgumentFlags::EditorContext | ECommandLineArgumentFlags::CommandletContext | ECommandLineArgumentFlags::Inherit);
 }
 
-template <typename T>
-static bool ParseConfigValue(const TCHAR* Stream, const TCHAR* Match, T& OutValue)
+FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config, const TCHAR* ParamName, FStringView ExistingValue, bool bIsSecret)
 {
-	return FParse::Value(Stream, Match, OutValue);
-}
-
-template <>
-bool ParseConfigValue<bool>(const TCHAR* Stream, const TCHAR* Match, bool& OutValue)
-{
-	return FParse::Bool(Stream, Match, OutValue);
-}
-
-static bool ConvertStringToParamValue(const FString& InString, FString& OutString)
-{
-	OutString = InString;
-	return true;
-}
-
-static bool ConvertStringToParamValue(const FString& InString, bool& OutBool)
-{
-	OutBool = FCString::ToBool(*InString);
-	return true;
-}
-
-template <typename T>
-static void ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config, const TCHAR* ParamName, T& OutValue, bool bIsSecret)
-{
+	FString OutValue(ExistingValue);
 	FString OverrideName;
-	ParseConfigValue(Config, *WriteToString<32>(ParamName, TEXT("=")), OutValue);
-	if (ParseConfigValue(Config, *WriteToString<32>(TEXT("Env"), ParamName, TEXT("Override=")), OverrideName))
+	FParse::Value(Config, *WriteToString<32>(ParamName, TEXT("=")), OutValue);
+	if (FParse::Value(Config, *WriteToString<32>(TEXT("Env"), ParamName, TEXT("Override=")), OverrideName))
 	{
 		FString ParamEnv = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
-		if (!ParamEnv.IsEmpty() && ConvertStringToParamValue(ParamEnv, OutValue))
+		if (!ParamEnv.IsEmpty())
 		{
+			OutValue = ParamEnv;
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment override for %s %s=%s"), NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *ParamEnv);
 		}
 	}
-	if (ParseConfigValue(Config, *WriteToString<32>(TEXT("CommandLine"), ParamName, TEXT("Override=")), OverrideName))
+	if (FParse::Value(Config, *WriteToString<32>(TEXT("CommandLine"), ParamName, TEXT("Override=")), OverrideName))
 	{
-		if (ParseConfigValue(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OutValue))
+		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OutValue))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for %s %s=%s"), NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *WriteToString<32>(OutValue));
+			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for %s %s=%s"), NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *OutValue);
 		}
 	}
+	return OutValue;
 }
 
 void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
@@ -3383,7 +3362,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FString OverrideName;
 
 	// Host Params
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("Host"), Host, /*bIsSecret*/false);
+	Host = ParseConfigParamWithOverrides(NodeName, Config, TEXT("Host"), Host, /*bIsSecret*/false);
 
 	FParse::Value(Config, TEXT("DiscoveryHost="), DiscoveryHost);
 
@@ -3392,10 +3371,10 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("ResolveHostCanonicalName="), bResolveHostCanonicalName);
 
 	// Http version Params
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("HttpVersion"), HttpVersion, /*bIsSecret*/false);
+	HttpVersion = ParseConfigParamWithOverrides(NodeName, Config, TEXT("HttpVersion"), HttpVersion, /*bIsSecret*/false);
 
 	// Unix Socket Params
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("UnixSocketPath"), UnixSocketPath, /*bIsSecret*/false);
+	UnixSocketPath = ParseConfigParamWithOverrides(NodeName, Config, TEXT("UnixSocketPath"), UnixSocketPath, /*bIsSecret*/false);
 
 	// Namespace Params
 
@@ -3406,11 +3385,11 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("StructuredNamespace="), Namespace);
 
 	// OAuth Params
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProvider"), OAuthProvider, /*bIsSecret*/false);
+	OAuthProvider = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProvider"), OAuthProvider, /*bIsSecret*/false);
 
 	FParse::Value(Config, TEXT("OAuthClientId="), OAuthClientId);
 
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthSecret"), OAuthSecret, /*bIsSecret*/true);
+	OAuthSecret = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthSecret"), OAuthSecret, /*bIsSecret*/true);
 
 	// If the secret is a file path, read the secret from the file.
 	if (OAuthSecret.StartsWith(TEXT("file://")))
@@ -3427,11 +3406,11 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("OAuthScope="), OAuthScope);
 
 	// OAuth Provider Identifier
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProviderIdentifier"), OAuthProviderIdentifier, /*bIsSecret*/false);
+	OAuthProviderIdentifier = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthProviderIdentifier"), OAuthProviderIdentifier, /*bIsSecret*/false);
 
 	// OAuth Access
 	// TODO-BEGIN: Replace this with:
-	// ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthAccessToken"), OAuthAccessToken, /*bIsSecret*/true);
+	// OAuthAccessToken = ParseConfigParamWithOverrides(NodeName, Config, TEXT("OAuthAccessToken"), OAuthAccessToken, /*bIsSecret*/true);
 	if (!FParse::Value(Config, TEXT("OAuthAccessToken="), OAuthAccessToken))
 	{
 		if (FParse::Value(Config, TEXT("OAuthAccess="), OAuthAccessToken))
@@ -3460,9 +3439,9 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found OAuth access token in %s."), NodeName, *OverrideName);
 		}
 	}
-	if (ParseConfigValue(Config, TEXT("CommandLineOAuthAccessTokenOverride="), OverrideName))
+	if (FParse::Value(Config, TEXT("CommandLineOAuthAccessTokenOverride="), OverrideName))
 	{
-		if (ParseConfigValue(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OAuthAccessToken))
+		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OAuthAccessToken))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
 			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for OAuthAccess %s={SECRET}"), NodeName, *OverrideName);
@@ -3479,8 +3458,8 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("OAuthPinnedPublicKeys="), OAuthPinnedPublicKeys);
 
 	// Cache Params
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("ReadOnly"), bReadOnly, /*bIsSecret*/false);
-	ParseConfigParamWithOverrides(NodeName, Config, TEXT("WriteOnly"), bWriteOnly, /*bIsSecret*/false);
+	LexFromString(bReadOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("ReadOnly"), ::LexToString(bReadOnly), /*bIsSecret*/false));
+	LexFromString(bWriteOnly, ParseConfigParamWithOverrides(NodeName, Config, TEXT("WriteOnly"), ::LexToString(bWriteOnly), /*bIsSecret*/false));
 
 	if (bReadOnly && bWriteOnly)
 	{
