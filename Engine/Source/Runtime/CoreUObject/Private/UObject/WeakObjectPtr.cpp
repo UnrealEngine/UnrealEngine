@@ -258,6 +258,18 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 
 	if (ResolvedObject)
 	{
+		if (IsForceReturnObjectHandles())
+		{
+			// In this mode the result from ResolveObject() is actually an FObjectHandle which means it can also be a pointer to FRemoteObjectStub
+			FObjectHandle ResolvedHandle = *reinterpret_cast<FObjectHandle*>(&ResolvedObject);
+			checkf(IsInGameThread(), TEXT("Trying to dereference %s but when ForceReturnObjectHandles is active, weak object pointers can only be resolved on the game thread"), *ResolvedHandle.GetRemoteId().ToString());
+			static FUObjectItem TempObjectItem;
+			FMemory::Memzero(&TempObjectItem, sizeof(FUObjectItem));
+			TempObjectItem.SetRemoteId(ResolvedHandle.GetRemoteId());
+			TempObjectItem.SetObject(ResolvedObject);
+			return &TempObjectItem;
+		}
+
 		int32 NewIndex = GUObjectArray.ObjectToIndex(ResolvedObject);
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
 		checkf(ObjectItem->GetRemoteId() == RemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),

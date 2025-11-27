@@ -115,6 +115,11 @@ namespace UE::RemoteObject::Private
 			return InId.GetGlobalized();
 		}
 	};
+
+	/**
+	* Returns true if UE::RemoteObject::Handle::Resolve() functions are forced to return FObjectHandles instead of the actual UObject pointers
+	*/
+	bool IsForceReturnObjectHandles();
 }
 
 namespace UE::RemoteObject::Transfer::Private
