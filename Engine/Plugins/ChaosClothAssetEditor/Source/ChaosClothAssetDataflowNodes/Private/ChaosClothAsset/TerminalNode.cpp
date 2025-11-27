@@ -206,7 +206,7 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetTerminalNode_v
 		TSharedRef<FManagedArrayCollection> CollectionLodValue = MakeShared<FManagedArrayCollection>(GetValue<FManagedArrayCollection>(Context, GetConnectionReference(LodIndex)));
 
 		FCollectionClothFacade ClothFacade(CollectionLodValue);
-		if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
+		if (ClothFacade.HasValidRenderData() || ClothFacade.HasValidSimulationData())  // The cloth collection must at least have a mesh
 		{
 			FClothGeometryTools::CleanupAndCompactMesh(CollectionLodValue);
 			LastValidLodIndex = LodIndex;
