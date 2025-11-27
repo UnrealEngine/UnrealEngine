@@ -16,18 +16,22 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::O
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not add dependency for component of class [%s] - UAF Component is not valid."), *GetNameSafe(ComponentClass));
 		return;
 	}
 
 	AActor* Actor = AnimNextComponent->GetOwner();
 	if(Actor == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not add dependency for component of class [%s] - UAF Component has no valid owner."), *GetNameSafe(ComponentClass));
 		return;
 	}
 
 	UActorComponent* TargetComponent = Actor->GetComponentByClass(ComponentClass);
 	if(TargetComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Log, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not add dependency for component of class [%s] - [%s] does not have that component."),
+			*GetNameSafe(ComponentClass), *Actor->GetName());
 		return;
 	}
 
@@ -46,18 +50,22 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction::O
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not remove dependency for component of class [%s] - UAF Component is not valid."), *GetNameSafe(ComponentClass));
 		return;
 	}
 
 	AActor* Actor = AnimNextComponent->GetOwner();
 	if(Actor == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not remove dependency for component of class [%s] - UAF Component has no valid owner."), *GetNameSafe(ComponentClass));
 		return;
 	}
 
 	UActorComponent* TargetComponent = Actor->GetComponentByClass(ComponentClass);
 	if(TargetComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Log, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentClassPrimaryTickFunction: Could not remove dependency for component of class [%s] - [%s] does not have that component."),
+			*GetNameSafe(ComponentClass), *Actor->GetName());
 		return;
 	}
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraitCore/TraitEventRaising.h"
 #include "TraitCore/TraitEvent.h"
@@ -6,6 +6,7 @@
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitStackBinding.h"
 #include "Graph/UAFGraphInstanceComponent.h"
+#include "EngineLogs.h"
 
 namespace UE::UAF
 {
@@ -13,6 +14,7 @@ namespace UE::UAF
 	{
 		if (!StackBinding.IsValid() || !Event.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvent: Could not raise trait event - Either the stack binding or trait event are invalid."));
 			return;
 		}
 
@@ -33,6 +35,7 @@ namespace UE::UAF
 	{
 		if (!StackBinding.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvents: Could not raise trait events - The stack binding is invalid."));
 			return;
 		}
 

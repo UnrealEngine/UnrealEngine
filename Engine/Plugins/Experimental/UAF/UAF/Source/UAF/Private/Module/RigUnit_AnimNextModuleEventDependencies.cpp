@@ -44,6 +44,7 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 
 	if(Dependencies.Num() == 0)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("ApplyDependenciesHelper: Could not apply dependencies - No dependencies found."));
 		return;
 	}
 
@@ -60,6 +61,7 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 
 	if(!bTickFunctionFound)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("ApplyDependenciesHelper: Could not apply dependencies - No valid tick function found."));
 		return;
 	}
 
@@ -69,6 +71,7 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 		UObject* Object = WeakObject.Get();
 		if(Object == nullptr)
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("ApplyDependenciesHelper: Could not apply dependencies - Module Object is not valid."));
 			return;
 		}
 

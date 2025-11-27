@@ -67,6 +67,7 @@ bool FUAFAssetInstance::LayoutMatches(const FInstancedPropertyBag& InPropertyBag
 
 	if (Variables.NumInternalVariables != InPropertyBag.GetNumPropertiesInBag())
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FUAFAssetInstance::LayoutMatches: Number of internal variables does not match number of properties in PropertyBag."));
 		return false;
 	}
 
@@ -76,6 +77,7 @@ bool FUAFAssetInstance::LayoutMatches(const FInstancedPropertyBag& InPropertyBag
 	{
 		if (!Descs.IsValidIndex(InVariableIndex))
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFAssetInstance::LayoutMatches: Variable Index %d is not a valid index into the PropertyBag's description."), InVariableIndex);
 			bMatches = false;
 			return false;
 		}
@@ -83,6 +85,7 @@ bool FUAFAssetInstance::LayoutMatches(const FInstancedPropertyBag& InPropertyBag
 		const FPropertyBagPropertyDesc& Desc = Descs[InVariableIndex];
 		if (Desc.Name != InName)
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFAssetInstance::LayoutMatches: Variable name [%s] does not match the PropertyBag's entry name [%s]."), *InName.ToString(), *Desc.Name.ToString());
 			bMatches = false;
 			return false;
 		}
@@ -91,6 +94,7 @@ bool FUAFAssetInstance::LayoutMatches(const FInstancedPropertyBag& InPropertyBag
 			Desc.ContainerTypes.GetFirstContainerType() != InType.GetContainerType() ||
 			Desc.ValueTypeObject != InType.GetValueTypeObject())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFAssetInstance::LayoutMatches: Variable type does not match the type of the PropertyBag's entry."));
 			bMatches = false;
 			return false;
 		}

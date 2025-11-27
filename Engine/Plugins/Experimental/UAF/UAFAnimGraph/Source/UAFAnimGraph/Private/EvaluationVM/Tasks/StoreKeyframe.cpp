@@ -85,6 +85,7 @@ void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	{
 		// If there is no Keyframe, generate a reference key frame
 		KeyframeOut = MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false));
+		UE_LOG(LogAnimation, Log, TEXT("FAnimNextDuplicateTopKeyframeTask::Execute: There was no valid keyframe to duplicate. Pushing ref pose keyframe instead."));
 	}
 
 	// Push the copy or reference keyframe to the stack

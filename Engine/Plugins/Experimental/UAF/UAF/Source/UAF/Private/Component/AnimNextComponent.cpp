@@ -406,7 +406,7 @@ void UAnimNextComponent::AddModuleEventSubsequent(FName InEventName, UAnimNextCo
 	}
 	else if (OtherAnimNextComponent == this)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::AddModuleEventPrerequisite called using the same component"));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::AddModuleEventSubsequent called using the same component"));
 	}
 	else
 	{
@@ -418,11 +418,11 @@ void UAnimNextComponent::RemoveModuleEventPrerequisite(FName InEventName, UAnimN
 {
 	if (!OtherAnimNextComponent)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventPrerequisite called with null OtherAnimNextComponent"));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::RemoveModuleEventPrerequisite called with null OtherAnimNextComponent"));
 	}
 	else if (OtherAnimNextComponent == this)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventPrerequisite called using the same component"));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::RemoveModuleEventPrerequisite called using the same component"));
 	}
 	else
 	{
@@ -434,11 +434,11 @@ void UAnimNextComponent::RemoveModuleEventSubsequent(FName InEventName, UAnimNex
 {
 	if (!OtherAnimNextComponent)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventSubsequent called with null OtherAnimNextComponent"));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::RemoveModuleEventSubsequent called with null OtherAnimNextComponent"));
 	}
 	else if (OtherAnimNextComponent == this)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UAnimNextComponent::RemoveModuleEventSubsequent called using the same component"));
+		UE_LOG(LogAnimation, Warning, TEXT("UAFComponent::RemoveModuleEventSubsequent called using the same component"));
 	}
 	else
 	{

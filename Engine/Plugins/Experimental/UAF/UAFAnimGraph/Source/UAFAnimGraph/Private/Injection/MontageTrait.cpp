@@ -20,6 +20,7 @@
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframe.h"
 #include "EvaluationVM/Tasks/BlendKeyframesPerBone.h"
 #include "EvaluationVM/Tasks/ApplyAdditiveKeyframePerBone.h"
+#include "UAFLogging.h"
 
 namespace UE::UAF
 {
@@ -86,6 +87,7 @@ namespace UE::UAF
 		const FUAFMontageComponent* MontageComponent = InstanceData->MontageComponent;
 		if (MontageComponent == nullptr)
 		{
+			UAF_TRAIT_LOG(Warning, TEXT("FMontageTrait::PreUpdate: Could not update montages - There is no valid MontageComponent."));
 			return;
 		}
 
@@ -98,6 +100,7 @@ namespace UE::UAF
 		const FName CurrentSlotName = SharedData->GetSlotName(Binding);
 		if (CurrentSlotName.IsNone())
 		{
+			UAF_TRAIT_LOG(Warning, TEXT("FMontageTrait::PreUpdate: Could not update montages - Trait has not valid slot name."));
 			return;
 		}
 

@@ -62,6 +62,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 		// We have a single input, discard it since it must be the additive pose, either way something went wrong
 		// Push the reference pose since we'll expect a non-additive pose
 		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
+		UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
 		return;
 	}
 
@@ -69,6 +70,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 	{
 		// Additive must be additive type, push reference pose if not the case
 		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
+		UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 		return;
 	}
 

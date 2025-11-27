@@ -306,7 +306,7 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 
 	virtual ~FRigVMExecuteContext() = default;
 
-	void Log(const FRigVMLogSettings& InLogSettings, const FString& InMessage) const
+	virtual void Log(const FRigVMLogSettings& InLogSettings, const FString& InMessage) const
 	{
 		if(RuntimeSettings.LogFunction.IsValid())
 		{

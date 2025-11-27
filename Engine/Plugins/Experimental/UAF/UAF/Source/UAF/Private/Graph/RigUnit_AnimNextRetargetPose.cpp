@@ -10,6 +10,7 @@
 #include "Animation/SkeletonRemappingRegistry.h"
 #include "Animation/Skeleton.h"
 #include "Animation/SkeletonRemapping.h"
+#include "UAFLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRetargetPose)
 DEFINE_STAT(STAT_AnimNext_RigUnit_RetargetPose);
@@ -20,8 +21,15 @@ FRigUnit_AnimNextRetargetPose_Execute()
 
 	using namespace UE::UAF;
 
-	if(!TargetAnimGraphRefPose.ReferencePose.IsValid() || !Pose.LODPose.IsValid())
+	if(!TargetAnimGraphRefPose.ReferencePose.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not retarget pose - Target Ref Pose is not valid."));
+		return;
+	}
+
+	if (!Pose.LODPose.IsValid())
+	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not retarget pose - LOD Pose is not valid."));
 		return;
 	}
 

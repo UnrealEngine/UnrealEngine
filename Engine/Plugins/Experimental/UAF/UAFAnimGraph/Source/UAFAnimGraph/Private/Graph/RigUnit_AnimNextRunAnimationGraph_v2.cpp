@@ -17,6 +17,7 @@
 #include "TraceAnimNextGraphInstances.h"
 #include "Factory/AnimGraphFactory.h"
 #include "UAF/UAFSkeletonUserData.h"
+#include "UAFLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
 
@@ -31,6 +32,8 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	if (!ReferencePose.ReferencePose.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Ref Pose is invalid. [Asset: %s] [HostGraph: %s]"), 
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
@@ -56,6 +59,8 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	if(HostGraph == nullptr)
 	{
 		AnimationGraphComponent.ReleaseInstance(WorkData.WeakHost);
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - No valid host graph could be found. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 
@@ -84,6 +89,8 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	if(!WorkData.WeakHost.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run graph - Host Graph could not be allocated. [Asset: %s] [HostGraph: %s]"),
+			*GetNameSafe(Graph.Asset), *GetNameSafe(Graph.HostGraph));
 		return;
 	}
 

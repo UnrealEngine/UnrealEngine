@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "UAFLogging.h"
 
 FRigUnit_GenerateCharacterMovementComponentTrajectory_Execute()
 {
@@ -13,13 +14,14 @@ FRigUnit_GenerateCharacterMovementComponentTrajectory_Execute()
 
 	if (CharacterMovementComponent == nullptr)
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Failed to get Character Movement Component."));
 		return;
 	}
 
 	AActor* Owner = CharacterMovementComponent->GetOwner();
 	if (Owner == nullptr)
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("FRigUnit_GenerateCharacterMovementComponentTrajectory_Execute: Failed to get Character Movement Component's actor owner."));
+		UAF_RIGUNIT_LOG(Warning, TEXT("Failed to get Character Movement Component's actor owner."));
 		return;
 	}
 	

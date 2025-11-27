@@ -16,11 +16,13 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction::OnAddD
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction: Could not add dependency for component [%s] - UAF Component is not valid."), *GetNameSafe(Component));
 		return;
 	}
 
 	if(Component == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction: Could not add dependency - Component is not valid."));
 		return;
 	}
 
@@ -39,11 +41,13 @@ void FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction::OnRemo
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction: Could not remove dependency for component [%s] - UAF Component is not valid."), *GetNameSafe(Component));
 		return;
 	}
 	
 	if(Component == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorComponentPrimaryTickFunction: Could not remove dependency - Component is not valid."));
 		return;
 	}
 

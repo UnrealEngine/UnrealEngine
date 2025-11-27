@@ -19,22 +19,26 @@ namespace UE::UAF
 		check(IsInGameThread());
 		if (InHost == nullptr || !InReference.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FInjectionRequest::Inject: Failed to inject - Provided host or system reference are not valid."));
 			return false;	// Nothing to play
 		}
 
 		if (Status != EInjectionStatus::None)
 		{
+			UE_LOG(LogAnimation, Log, TEXT("FInjectionRequest::Inject: Failed to inject - Request is already playing, can not play again."));
 			return false;	// Already playing, cannot play again
 		}
 
 		if(!ValidateArgs(InRequestArgs))
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FInjectionRequest::Inject: Failed to inject - Args are not valid."));
 			return false;	// Invalid args
 		}
 
 		UWorld* World = InHost->GetWorld();
 		if(World == nullptr)
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FInjectionRequest::Inject: Failed to inject - No valid World to play in."));
 			return false;	// No world to play in
 		}
 
@@ -59,10 +63,12 @@ namespace UE::UAF
 		check(IsInGameThread());
 		if (!EnumHasAnyFlags(Status, EInjectionStatus::Playing))
 		{
+			UE_LOG(LogAnimation, Log, TEXT("FInjectionRequest::Uninject: Could not uninject - The request is not playing."));
 			return;	// Not playing
 		}
 		else if (EnumHasAnyFlags(Status, EInjectionStatus::Interrupted))
 		{
+			UE_LOG(LogAnimation, Log, TEXT("FInjectionRequest::Uninject: Could not uninject - The request has already been interrupted."));
 			return;	// We already got interrupted
 		}
 

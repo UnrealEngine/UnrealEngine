@@ -6,6 +6,7 @@
 #include "MoverComponent.h"
 #include "MoverPoseSearchTrajectoryPredictor.h"
 #include "PoseSearch/PoseSearchTrajectoryLibrary.h"
+#include "UAFLogging.h"
 
 FRigUnit_GenerateMoverTrajectory_Execute()
 {
@@ -30,7 +31,7 @@ FRigUnit_GenerateMoverTrajectory_Execute()
 	if (MoverComponent == nullptr)
 	{
 		// Cannot execute, abort
-		// Toreview: error / warning logging necessary?
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not generate trajectory - Mover component is not valid."));
 		return;
 	}
 

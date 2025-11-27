@@ -5,6 +5,7 @@
 #include "DefaultMovementSet/LayeredMoves/RootMotionAttributeLayeredMove.h"
 #include "MoverComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "UAFLogging.h"
 
 FRigUnit_MoverToggleRootMotion_Execute()
 {
@@ -13,6 +14,7 @@ FRigUnit_MoverToggleRootMotion_Execute()
 
 	if (!MoverComponent || !MoverComponent->HasBeenInitialized())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not toggle root motion - No valid mover component provided, or component has not been initialized yet."));
 		return;
 	}
 

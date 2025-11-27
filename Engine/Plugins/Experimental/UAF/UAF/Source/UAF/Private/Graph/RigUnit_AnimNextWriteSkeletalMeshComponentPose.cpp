@@ -12,6 +12,7 @@
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "UAFLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextWriteSkeletalMeshComponentPose)
 
@@ -37,25 +38,29 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 
 	if(OutputComponent == nullptr)
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - No valid skeletal mesh component found."));
 		return;
 	}
 
 	if(!Pose.LODPose.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - LOD Pose is not valid."));
 		return;
 	}
 
 	USkeletalMesh* SkeletalMesh = OutputComponent->GetSkeletalMeshAsset();
 	if(SkeletalMesh == nullptr)
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - No valid SkeletalMesh on [SK: %s][Owner: %s]"),
+			*OutputComponent->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
 		return;
 	}
 
 	// We cannot write to the skeletal mesh component if it is using anim BP
 	if(OutputComponent->bEnableAnimation)
 	{
-		UE_LOGFMT(LogAnimation, Warning, "UAF: Could not write to skeletal mesh component - bEnableAnimation is true [SK: {SkeletalMesh}][Owner: {Owner}]",
-			*SkeletalMesh->GetName(), OutputComponent->GetOuter() != nullptr ? *OutputComponent->GetOuter()->GetName() : TEXT("*NO OWNER*"));
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - bEnableAnimation is true[SK: %s][Owner: %s]"),
+			*OutputComponent->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
 		return;
 	}
 
@@ -66,8 +71,9 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	// You should remap the pose explicitly if this is what you need
 	if (&RefPose != &Pose.LODPose.GetRefPose())
 	{
-		UE_LOGFMT(LogAnimation, Warning, "UAF: Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: {SkeletalMesh}][Owner: {Owner}]",
-			*SkeletalMesh->GetName(), OutputComponent->GetOuter() != nullptr ? *OutputComponent->GetOuter()->GetName() : TEXT("*NO OWNER*"));
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: %s][Owner: %s]"),
+			*SkeletalMesh->GetName(), *GetNameSafe(OutputComponent->GetOuter()));
+
 		return;
 	}
 

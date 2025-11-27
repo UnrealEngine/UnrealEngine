@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/InjectionCallbackProxy.h"
 #include "Animation/AnimSequence.h"
@@ -33,6 +33,7 @@ bool UInjectionCallbackProxy::Inject(
 {
 	if (AnimNextComponent == nullptr)
 	{
+		UE_LOG(LogAnimation, Warning, TEXT("UInjectionCallbackProxy::Inject: Failed to inject - UAFComponent is not valid."));
 		return false;
 	}
 

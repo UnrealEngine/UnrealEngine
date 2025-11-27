@@ -40,6 +40,7 @@ void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& 
 		if (!Keyframe || !Keyframe->IsValid())
 		{
 			// No pose to convert
+			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToLocalSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
 			return;
 		}
 

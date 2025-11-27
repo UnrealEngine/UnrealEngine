@@ -14,6 +14,7 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Components/SceneComponent.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Logging/StructuredLog.h"
 
 namespace UE::UAF
 {
@@ -126,15 +127,16 @@ namespace UE::UAF
 
 		if (!ChildTraitHandle.IsValid())
 		{
+			UE_LOG(LogAnimation, Log, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid."));
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
 		}
 
-		if (!ensure(IsBound()))
+		if (!ensureMsgf(IsBound(), TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The execution context is not bound to a valid graph instance.")))
 		{
 			return FTraitPtr();	// The execution context must be bound to a valid graph instance
 		}
 
-		if (!ensure(GraphInstance.GetAnimationGraph() != nullptr))
+		if (!ensureMsgf(GraphInstance.GetAnimationGraph() != nullptr, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided graph instance has no valid animation graph.")))
 		{
 			return FTraitPtr();	// We need a valid graph instance to allocate into
 		}
@@ -145,12 +147,13 @@ namespace UE::UAF
 		const FNodeDescription& NodeDesc = GetNodeDescription(GraphInstance, ChildNodeHandle);
 		const FNodeTemplate* NodeTemplate = GetNodeTemplate(NodeDesc);
 
-		if (!ensure(NodeTemplate != nullptr))
+		if (!ensureMsgf(NodeTemplate != nullptr, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - Node template wasn't found, node descriptor might be corrupted")))
 		{
 			return FTraitPtr();	// Node template wasn't found, node descriptor is perhaps corrupted
 		}
 		else if (ChildTraitIndex >= NodeTemplate->GetNumTraits())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor."));
 			return FTraitPtr();	// The requested trait index doesn't exist on that node descriptor
 		}
 
@@ -211,15 +214,16 @@ namespace UE::UAF
 		
 		if (!ChildTraitHandle.IsValid())
 		{
+			UE_LOG(LogAnimation, Log, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid."));
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
 		}
 
-		if (!ensure(IsBound()))
+		if (!ensureMsgf(IsBound(), TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The execution context is not bound to a valid graph instance.")))
 		{
 			return FTraitPtr();	// The execution context must be bound to a valid graph instance
 		}
 
-		if (!ensure(ParentBinding.IsValid()))
+		if (!ensureMsgf(ParentBinding.IsValid(), TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided parent binding was not valid.")))
 		{
 			return FTraitPtr();	// We need a parent binding to know which graph instance to allocate into
 		}
@@ -233,12 +237,13 @@ namespace UE::UAF
 		const FNodeDescription& NodeDesc = GetNodeDescription(GraphInstance, ChildNodeHandle);
 		const FNodeTemplate* NodeTemplate = GetNodeTemplate(NodeDesc);
 
-		if (!ensure(NodeTemplate != nullptr))
+		if (!ensureMsgf(NodeTemplate != nullptr, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - Node template wasn't found, node descriptor might be corrupted")))
 		{
 			return FTraitPtr();	// Node template wasn't found, node descriptor is perhaps corrupted
 		}
 		else if (ChildTraitIndex >= NodeTemplate->GetNumTraits())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor."));
 			return FTraitPtr();	// The requested trait index doesn't exist on that node descriptor
 		}
 
@@ -313,7 +318,7 @@ namespace UE::UAF
 
 		FNodeInstance* NodeInstance = NodePtr.GetNodeInstance();
 
-		if (!ensure(IsBoundTo(NodeInstance->GetOwner())))
+		if (!ensureMsgf(IsBoundTo(NodeInstance->GetOwner()), TEXT("FExecutionContext::ReleaseNodeInstance: The execution context isn't bound to the right graph instance")))
 		{
 			return;	// The execution context isn't bound to the right graph instance
 		}
@@ -324,12 +329,13 @@ namespace UE::UAF
 
 		if (NodeInstance->RemoveReference())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::ReleaseNodeInstance: Could not release node instance - Node Instance still has references"));
 			return;	// Node instance still has references, we can't release it
 		}
 
 		const FNodeDescription& NodeDesc = GetNodeDescription(*NodeInstance);
 		const FNodeTemplate* NodeTemplate = GetNodeTemplate(NodeDesc);
-		if (!ensure(NodeTemplate != nullptr))
+		if (!ensureMsgf(NodeTemplate != nullptr, TEXT("FExecutionContext::ReleaseNodeInstance: Could not release node instance - Node template wasn't found, node descriptor is perhaps corrupted (we'll leak the node memory)")))
 		{
 			return;	// Node template wasn't found, node descriptor is perhaps corrupted (we'll leak the node memory)
 		}
@@ -384,10 +390,11 @@ namespace UE::UAF
 		if (!TraitPtr.IsValid())
 		{
 			OutStackBinding.Reset();
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::GetStack: Provided trait pointer was not valid."));
 			return false;
 		}
 
-		if (!ensure(IsBoundTo(TraitPtr.GetNodeInstance()->GetOwner())))
+		if (!ensureMsgf(IsBoundTo(TraitPtr.GetNodeInstance()->GetOwner()), TEXT("FExecutionContext::GetStack: The execution context isn't bound to the right graph instance")))
 		{
 			OutStackBinding.Reset();
 			return false;	// The execution context isn't bound to the right graph instance
@@ -401,6 +408,7 @@ namespace UE::UAF
 	{
 		if (!Binding.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PushScopedInterfaceImpl: Cannot push scoped interface - Provided trait binding is not valid."));
 			return;	// Don't queue invalid pointers
 		}
 
@@ -440,6 +448,7 @@ namespace UE::UAF
 	{
 		if (!Binding.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PopScopedInterfaceImpl: Cannot pop scoped interface - Provided trait binding is not valid."));
 			return false;
 		}
 
@@ -469,6 +478,7 @@ namespace UE::UAF
 	{
 		if (!StackBinding.IsValid())
 		{
+			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PopStackScopedInterfaces: Cannot pop scoped interfaces - Provided stack binding is not valid."));
 			return false;
 		}
 
@@ -624,4 +634,34 @@ namespace UE::UAF
 		return FTransform::Identity;
 	}
 #endif
+
+	void FExecutionContext::Log(ELogVerbosity::Type Verbosity, const FString& InMessage, const FString& TraitName)
+	{
+		const UObject* HostObject = GetHostObject();
+		const UObject* SystemOwner = HostObject ? HostObject->GetOuter() : nullptr;
+		const UObject* RootGraphAsset = IsBound() ? RootGraphInstance->GetAsset<UObject>() : nullptr;
+
+		switch (Verbosity)
+		{
+		case ELogVerbosity::Fatal:
+			UE_LOGFMT(LogAnimation, Fatal, "{TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		case ELogVerbosity::Error:
+			UE_LOGFMT(LogAnimation, Error, "{TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		case ELogVerbosity::Warning:
+			UE_LOGFMT(LogAnimation, Warning, "{TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		case ELogVerbosity::Display:
+			UE_LOGFMT(LogAnimation, Display, "{TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		case ELogVerbosity::Log:
+			UE_LOGFMT(LogAnimation, Log, "{TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		default:
+			UE_LOGFMT(LogAnimation, Error, "Unsupported log category used! Message: {TraitName}: {Message} - [Root Graph: {GraphPath}] [Owner: {OwnerPath}]", TraitName, InMessage, FSoftObjectPath(RootGraphAsset), FSoftObjectPath(SystemOwner));
+			break;
+		}
+	}
+
 }

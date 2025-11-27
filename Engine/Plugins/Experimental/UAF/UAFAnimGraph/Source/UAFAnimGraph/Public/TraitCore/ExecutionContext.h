@@ -213,6 +213,9 @@ namespace UE::UAF
 		// Get the debug draw interface
 		UE_API FRigVMDrawInterface* GetDebugDrawInterface() const;
 #endif
+		
+		void Log(ELogVerbosity::Type Verbosity, const FString& Message, const FString& TraitName);
+
 	private:
 		// No copy or move
 		FExecutionContext(const FExecutionContext&) = delete;

@@ -6,6 +6,7 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "Graph/SyncGroup_GraphInstanceComponent.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_SynchronizeUsingGroups.h"
+#include "UAFLogging.h"
 
 namespace UE::UAF
 {
@@ -56,6 +57,7 @@ namespace UE::UAF
 		if (!InstanceData->bHasTimelinePlayer)
 		{
 			// If we don't have a timeline player beneath us on the trait stack, there is nothing to synchronize
+			UAF_TRAIT_LOG(Warning, TEXT("FSynchronizeUsingGroupsTrait::PreUpdate: Could not synchronize - No valid timeline player beneath us on the trait stack."));
 			IUpdate::PreUpdate(Context, Binding, TraitState);
 			return;
 		}

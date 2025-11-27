@@ -40,6 +40,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 		if (!Keyframe || !Keyframe->IsValid())
 		{
 			// No pose to convert
+			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToMeshSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
 			return;
 		}
 

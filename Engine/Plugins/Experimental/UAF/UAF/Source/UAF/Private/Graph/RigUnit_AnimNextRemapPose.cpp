@@ -5,6 +5,7 @@
 #include "GenerationTools.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "UAFLogging.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRemapPose)
 DEFINE_STAT(STAT_AnimNext_RigUnit_RemapPose);
@@ -17,11 +18,13 @@ FRigUnit_AnimNextRemapPose_Execute()
 
 	if(!TargetAnimGraphRefPose.ReferencePose.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not remap pose - Target Ref Pose is not valid."));
 		return;
 	}
 	
 	if(!Pose.LODPose.IsValid())
 	{
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not remap pose - LOD Pose is not valid."));
 		return;
 	}
 

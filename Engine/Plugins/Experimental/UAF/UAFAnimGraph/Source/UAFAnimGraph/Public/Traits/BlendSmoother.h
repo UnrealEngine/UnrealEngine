@@ -125,7 +125,7 @@ namespace UE::UAF
 		virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 
 #if WITH_EDITOR
-		virtual bool IsHidden() const override { return false; } // overrdie the base, as it is hidden
+		virtual bool IsHidden() const override { return false; } // override the base, as it is hidden
 #endif
 	};
 }
