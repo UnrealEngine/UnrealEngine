@@ -729,12 +729,12 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportContent()
 	HLODBuildReport += HLODBuildDetailsSectionHeader;
 	HLODBuildReport += LINE_TERMINATOR;
 
-	for (const TObjectPtr<UHLODRebuildPolicyData> HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	for (const TObjectPtr<UHLODRebuildPolicyData>& HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
 	{
 		FString HLODPolicyDataString = HLODRebuildPolicyData->ToString();
 		if (!HLODPolicyDataString.IsEmpty())
 		{
-			HLODBuildReport += HLODRebuildPolicyData->ToString().TrimEnd();
+			HLODBuildReport += HLODPolicyDataString.TrimEnd();
 			HLODBuildReport += LINE_TERMINATOR;
 		}
 	}
@@ -992,7 +992,7 @@ void AWorldPartitionHLOD::SetHLODRebuildPolicyDataSet(const FHLODRebuildPolicyDa
 {
 	HLODRebuildPolicyDataSet = InHLODRebuildPolicyDataSet;
 
-	for (UHLODRebuildPolicyData* HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
+	for (TObjectPtr<UHLODRebuildPolicyData>& HLODRebuildPolicyData : HLODRebuildPolicyDataSet)
 	{
 		HLODRebuildPolicyData->Rename(nullptr, this, REN_None);
 	}
