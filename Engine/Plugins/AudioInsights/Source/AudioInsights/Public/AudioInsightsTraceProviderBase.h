@@ -119,11 +119,23 @@ namespace UE::Audio::Insights
 				return *StaticCastSharedRef<TProviderType>(Provider);
 			}
 
+			// Will cache a message, and add it to the provided OutMessageQueue for processing
 			template <TIsCacheableMessage T>
 			void CacheMessage(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
 			{
 				TSharedPtr<T> Message = MakeShared<T>(Context);
 				AddMessageToCache(MoveTemp(Message), OutMessageQueue);
+			}
+
+
+			// If processing is enabled, will add a message to the provided OutMessageQueue for processing, but will not cache it.
+			template <TIsCacheableMessage T>
+			void AddMessageToQueue(const FOnEventContext& Context, TAnalyzerMessageQueue<T>& OutMessageQueue)
+			{
+				if (ShouldProcessNewEvents())
+				{
+					OutMessageQueue.Enqueue(T(Context));
+				}
 			}
 
 		private:
