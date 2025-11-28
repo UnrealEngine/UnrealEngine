@@ -406,6 +406,9 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 
 	FRigVMClient* VMClient = EditorData->GetRigVMClient();
 	URigVMController* Controller = VMClient->GetOrCreateController(BindingGraph);
+
+	FRigVMControllerASTLinkCheckGuard LinkCheckGuard(Controller);
+
 	UScriptStruct* BindingsNodeType = bInThreadSafe ? FRigUnit_AnimNextExecuteBindings_WT::StaticStruct() : FRigUnit_AnimNextExecuteBindings_GT::StaticStruct();
 	URigVMNode* ExecuteBindingsNode = Controller->AddUnitNode(BindingsNodeType, FRigVMStruct::ExecuteName, FVector2D::ZeroVector, FString(), false);
 	if(ExecuteBindingsNode == nullptr)

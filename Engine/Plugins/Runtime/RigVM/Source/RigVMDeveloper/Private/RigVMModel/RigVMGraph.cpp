@@ -651,6 +651,18 @@ bool URigVMGraph::IsNameAvailable(const FString& InName) const
 	return true;
 }
 
+bool URigVMGraph::IsNameAvailable(FName InName) const
+{
+	for (const URigVMNode* Node : Nodes)
+	{
+		if (Node->GetFName() == InName)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 TSharedPtr<FScribbleGraphData> URigVMGraph::SetupScribbleGraph(bool bCreateIfMissing)
 {
 	if (!ScribbleGraph.IsValid())

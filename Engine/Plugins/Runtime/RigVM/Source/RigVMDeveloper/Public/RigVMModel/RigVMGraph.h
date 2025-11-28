@@ -249,6 +249,7 @@ private:
 	TArray<FRigVMGraphSection> SectionsMatchingTheSelection;
 
 	UE_API bool IsNameAvailable(const FString& InName) const;
+	UE_API bool IsNameAvailable(FName InName) const;
 
 	UPROPERTY()
 	FScribbleGraph ScribbleGraph;

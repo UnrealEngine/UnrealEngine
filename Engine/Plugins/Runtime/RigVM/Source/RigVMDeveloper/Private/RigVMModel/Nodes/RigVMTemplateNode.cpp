@@ -556,13 +556,16 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 	{
 		return FString();
 	}
-	
+
 	TArray<int32> PermutationIndices = InPermutationIndices;
 	if(PermutationIndices.IsEmpty())
 	{
 		PermutationIndices = GetResolvedPermutationIndices(false);
 	}
 
+	const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+	FRigVMRegistryReadLock RegistryReadLock(Registry);
+	
 	FString DefaultValue;
 	const FRigVMDispatchFactory* Factory = Template->GetDispatchFactory(); 
 	const FRigVMTemplateArgument* Argument = Template->FindArgument(InRootPinName);
@@ -573,7 +576,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 		{
 			FString NewDefaultValue;
 
-			const TRigVMTypeIndex TypeIndex = Argument->GetTypeIndex(PermutationIndex);
+			const TRigVMTypeIndex TypeIndex = Argument->GetTypeIndex_NoLock(PermutationIndex, RegistryReadLock);
 
 			// INDEX_NONE indicates deleted permutation
 			if (TypeIndex == INDEX_NONE)
@@ -585,7 +588,7 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			{
 				NewDefaultValue = Factory->GetArgumentDefaultValue(Argument->GetName(), TypeIndex);
 			}
-			else if(const FRigVMFunction* Permutation = Template->GetPermutation(PermutationIndex))
+			else if(const FRigVMFunction* Permutation = Template->GetPermutation_NoLock(PermutationIndex, RegistryReadLock))
 			{
 				const TSharedPtr<FStructOnScope> StructOnScope = MakeShareable(new FStructOnScope(Permutation->Struct));
 				const FRigVMStruct* DefaultStruct = (const FRigVMStruct*)StructOnScope->GetStructMemory();
@@ -596,13 +599,13 @@ FString URigVMTemplateNode::GetInitialDefaultValueForPin(const FName& InRootPinN
 			}
 			else
 			{
-				if (FRigVMRegistry::Get().IsArrayType(TypeIndex))
+				if (RegistryReadLock->IsArrayType_NoLock(TypeIndex))
 				{
 					NewDefaultValue = TEXT("()");
 				}
 				else
 				{
-					const FRigVMTemplateArgumentType& Type = FRigVMRegistry::Get().GetType(TypeIndex);
+					const FRigVMTemplateArgumentType& Type = RegistryReadLock->GetType_NoLock(TypeIndex);
 					if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Type.CPPTypeObject))
 					{
 						TArray<uint8, TAlignedHeapAllocator<16>> TempBuffer;

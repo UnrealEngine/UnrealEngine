@@ -1651,6 +1651,7 @@ private:
 	ERigVMPinDirection UserLinkDirection;
 	bool bEnableTypeCasting;
 	bool bAllowPrivateFunctions;
+	bool bSuspendASTLinkChecks;
 	TOptional<ERigVMPinDefaultValueType> OptionalDefaultValueType;
 
 	// temporary maps used for pin redirection
@@ -1731,6 +1732,7 @@ private:
 	friend struct FRigVMPinInfoArray;
 	friend class FRigVMControllerNotifGuard;
 	friend class FRigVMDefaultValueTypeGuard;
+	friend class FRigVMControllerASTLinkCheckGuard;
 	friend struct FRigVMClient;
 	friend struct FRigVMActionWrapper;
 	friend class URigVMSchema;
@@ -1784,6 +1786,29 @@ private:
 	URigVMController* Controller;
 	TOptional<ERigVMPinDefaultValueType> bPreviousDefaultValueType;
 };
+
+class FRigVMControllerASTLinkCheckGuard
+{
+public:
+
+	explicit FRigVMControllerASTLinkCheckGuard(URigVMController* InController, bool bInSuspendASTLinkChecks = true)
+		: Controller(InController)
+	{
+		bPreviousSuspendASTLinkChecks = Controller->bSuspendASTLinkChecks;
+		Controller->bSuspendASTLinkChecks = bInSuspendASTLinkChecks;
+	}
+
+	~FRigVMControllerASTLinkCheckGuard()
+	{
+		Controller->bSuspendASTLinkChecks = bPreviousSuspendASTLinkChecks;
+	}
+
+private:
+
+	URigVMController* Controller;
+	bool bPreviousSuspendASTLinkChecks;
+};
+
 
 USTRUCT()
 struct FRigVMController_CommonTypePerTemplate

@@ -916,7 +916,7 @@ FString URigVMSchema::GetValidNodeName(const URigVMGraph* InGraph, const FString
 	check(InGraph);
 
 	return GetUniqueName(*InPrefix, [&](const FName& InName) {
-		return InGraph->IsNameAvailable(InName.ToString());
+		return InGraph->IsNameAvailable(InName);
 	}, false, true).ToString();
 }
 

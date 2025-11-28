@@ -101,6 +101,7 @@ URigVMController::URigVMController()
 	, UserLinkDirection(ERigVMPinDirection::Invalid)
 	, bEnableTypeCasting(true)
 	, bAllowPrivateFunctions(false)
+	, bSuspendASTLinkChecks(false)
 	, bIsTransacting(false)
 	, bIsRunningUnitTest(false)
 	, bIsFullyResolvingTemplateNode(false)
@@ -124,6 +125,7 @@ URigVMController::URigVMController(const FObjectInitializer& ObjectInitializer)
 	, UserLinkDirection(ERigVMPinDirection::Invalid)
 	, bEnableTypeCasting(true)
 	, bAllowPrivateFunctions(false)
+	, bSuspendASTLinkChecks(false)
 	, bIsTransacting(false)
 	, bIsRunningUnitTest(false)
 	, bIsFullyResolvingTemplateNode(false)
@@ -12813,7 +12815,7 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 		FString FailureReason;
 
 		bool bCanLink = true;
-		if(bIsRestoringLinks)
+		if(bIsRestoringLinks || bSuspendASTLinkChecks)
 		{
 			bCanLink = URigVMPin::CanLink(OutputPin, InputPin, &FailureReason, nullptr, UserLinkDirection, bCreateCastNode);
 		}
@@ -21149,35 +21151,39 @@ bool URigVMController::UpdateTemplateNodePinTypes(URigVMTemplateNode* InNode, bo
 	// Find the types for each possible permutation
 	TMap<int32, TArray<TRigVMTypeIndex>> PinTypes; // permutation to pin types
 	PinTypes.Reserve(ResolvedPermutations.Num() * NumPins);
-	for (int32 ResolvedPermutation : ResolvedPermutations)
-	{
-		for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
-		{
-			URigVMPin* Pin = Pins[PinIndex];
-			if (Pin->GetDirection() == ERigVMPinDirection::Hidden)
-			{
-				PinTypes.FindOrAdd(ResolvedPermutation).Add(INDEX_NONE);
-				continue;
-			}
 
-			bool bAddedType = false;
-			TArray<TRigVMTypeIndex>& Types = PinTypes.FindOrAdd(ResolvedPermutation);
-			if (const FRigVMTemplateArgument* Argument = Arguments[PinIndex])
+	{
+		FRigVMRegistryReadLock RegistryReadLock(Registry);
+		for (int32 ResolvedPermutation : ResolvedPermutations)
+		{
+			for(int32 PinIndex=0; PinIndex < NumPins; ++PinIndex)
 			{
-				Types.Add(Argument->GetTypeIndex(ResolvedPermutation));
-				bAddedType = true;
-			}
-			else if (const FRigVMExecuteArgument* ExecuteArgument = Template->FindExecuteArgument(Pin->GetFName(), DispatchContext))
-			{
-				Types.Add(ExecuteArgument->TypeIndex);
-				bAddedType = true;
-			}
-			
-			if (!bAddedType)
-			{
-				// This is a pin with no argument
-				// Its marked as invalid, and will show wildcard type
-				Types.Add(INDEX_NONE);
+				URigVMPin* Pin = Pins[PinIndex];
+				if (Pin->GetDirection() == ERigVMPinDirection::Hidden)
+				{
+					PinTypes.FindOrAdd(ResolvedPermutation).Add(INDEX_NONE);
+					continue;
+				}
+
+				bool bAddedType = false;
+				TArray<TRigVMTypeIndex>& Types = PinTypes.FindOrAdd(ResolvedPermutation);
+				if (const FRigVMTemplateArgument* Argument = Arguments[PinIndex])
+				{
+					Types.Add(Argument->GetTypeIndex_NoLock(ResolvedPermutation, RegistryReadLock));
+					bAddedType = true;
+				}
+				else if (const FRigVMExecuteArgument* ExecuteArgument = Template->FindExecuteArgument_NoLock(Pin->GetFName(), DispatchContext, RegistryReadLock))
+				{
+					Types.Add(ExecuteArgument->TypeIndex);
+					bAddedType = true;
+				}
+				
+				if (!bAddedType)
+				{
+					// This is a pin with no argument
+					// Its marked as invalid, and will show wildcard type
+					Types.Add(INDEX_NONE);
+				}
 			}
 		}
 	}

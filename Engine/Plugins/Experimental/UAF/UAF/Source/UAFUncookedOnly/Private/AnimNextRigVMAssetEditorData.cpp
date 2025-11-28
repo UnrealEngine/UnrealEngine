@@ -891,6 +891,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 	URigVMGraph* WrapperGraph = NewObject<URigVMGraph>(this, NAME_None, RF_Transient);
 	URigVMController* Controller = VMClient->GetOrCreateController(WrapperGraph);
 	FRigVMControllerNotifGuard NotifGuard(Controller);
+	FRigVMControllerASTLinkCheckGuard LinkCheckGuard(Controller);
 	bool bAddedWrapperEvent = true;
 	TArray<FRigVMExternalVariable> ExternalVariables = Asset->GetExternalVariables();
 
