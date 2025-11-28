@@ -15,6 +15,7 @@
 #include <atomic>
 
 class FAsyncCompilationNotification;
+class FObjectCacheContextScope;
 class UStaticMesh;
 struct FAppendToClassSchemaContext;
 struct FSignedDistanceFieldBuildSectionData;
@@ -275,6 +276,9 @@ public:
 	/** Called once per frame, fetches completed tasks and applies them to the scene. */
 	ENGINE_API void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
 
+	/** Fetches completed tasks for a specific static mesh and applies them to the scene */
+	ENGINE_API void ProcessAsyncTasksForMesh(const UStaticMesh* InStaticMesh, bool bLimitExecutionTime = false);
+
 	/** Blocks until it is safe to shut down (worker threads are idle). */
 	ENGINE_API void Shutdown() override;
 
@@ -283,6 +287,9 @@ public:
 		FScopeLock Lock(&CriticalSection);
 		return ReferencedTasks.Num();
 	}
+
+	/** Returns the number of outstanding referenced tasks for a specific static mesh. */
+	ENGINE_API int32 GetNumOutstandingTasks(const UStaticMesh* InStaticMesh) const;
 
 	/** Get the name of the asset type this compiler handles */
 	ENGINE_API static FName GetStaticAssetTypeName();
@@ -298,11 +305,12 @@ private:
 	ENGINE_API void FinishAllCompilation() override;
 
 	void ProcessPendingTasks();
+	void ProcessPendingTasksForMesh(const UStaticMesh* InStaticMesh);
 
 	TUniquePtr<FQueuedThreadPool> ThreadPool;
 
-	/** Builds a single task with the given threadpool.  Called from the worker thread. */
-	void Build(FAsyncCardRepresentationTask* Task, class FQueuedThreadPool& ThreadPool);
+	/** Builds a single task. Called from the worker thread. */
+	void Build(FAsyncCardRepresentationTask* Task);
 
 	/** Change the priority of the background task. */
 	void RescheduleBackgroundTask(FAsyncCardRepresentationTask* InTask, EQueuedWorkPriority InPriority);
@@ -330,6 +338,11 @@ private:
 
 	/** Used to cancel tasks that are not needed anymore when garbage collection occurs */
 	void OnPostReachabilityAnalysis();
+
+#if WITH_EDITOR
+	/** Finishes a singular async task to completion and deletes its owner task */
+	void FinalizeAndDeleteTask(FAsyncCardRepresentationTask* InTask, FObjectCacheContextScope& InObjectCacheScope);
+#endif
 
 	/** Game-thread managed list of tasks in the async system. */
 	TSet<FAsyncCardRepresentationTask*> ReferencedTasks;

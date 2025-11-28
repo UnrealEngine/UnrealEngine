@@ -457,9 +457,7 @@ void FCardRepresentationAsyncQueue::OnPostReachabilityAnalysis()
 }
 void FAsyncCardRepresentationTaskWorker::DoWork()
 {
-	// Put on background thread to avoid interfering with game-thread bound tasks
-	FQueuedThreadPoolTaskGraphWrapper TaskGraphWrapper(ENamedThreads::AnyBackgroundThreadNormalTask);
-	GCardRepresentationAsyncQueue->Build(&Task, TaskGraphWrapper);
+	GCardRepresentationAsyncQueue->Build(&Task);
 }
 
 FName FCardRepresentationAsyncQueue::GetStaticAssetTypeName()
@@ -604,8 +602,7 @@ void FCardRepresentationAsyncQueue::RunImmediateTask(FAsyncCardRepresentationTas
 		FPlatformAtomics::InterlockedCompareExchangePointer((void**)&MeshUtilities, &FModuleManager::Get().LoadModuleChecked<IMeshUtilities>(TEXT("MeshUtilities")), nullptr);
 	}
 
-	// Thread pool argument isn't actually used by the function
-	Build(Task, *ThreadPool.Get());
+	Build(Task);
 
 	// Array protection when called from multiple threads
 	FScopeLock Lock(&CriticalSection);
@@ -625,6 +622,24 @@ void FCardRepresentationAsyncQueue::ProcessPendingTasks()
 		FAsyncCardRepresentationTask* Task = *It;
 		if (Task->GenerateSource == nullptr || 
 			Task->GenerateSource->IsCompiling() == false)
+		{
+			StartBackgroundTask(Task);
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FCardRepresentationAsyncQueue::ProcessPendingTasksForMesh(const UStaticMesh* InStaticMesh)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationAsyncQueue::ProcessPendingTasksForMesh);
+
+	FScopeLock Lock(&CriticalSection);
+
+	for (auto It = PendingTasks.CreateIterator(); It; ++It)
+	{
+		FAsyncCardRepresentationTask* Task = *It;
+		if ((Task->StaticMesh == InStaticMesh || Task->GenerateSource == InStaticMesh) &&
+			(Task->GenerateSource == nullptr || Task->GenerateSource->IsCompiling() == false))
 		{
 			StartBackgroundTask(Task);
 			It.RemoveCurrent();
@@ -671,10 +686,7 @@ void FCardRepresentationAsyncQueue::AddTask(FAsyncCardRepresentationTask* Task)
 
 	if (!bIsCompiling && !bUseAsyncBuild)
 	{
-		// To avoid deadlocks, we must queue the inner build tasks on another thread pool, so use the task graph.
-		// Put on background thread to avoid interfering with game-thread bound tasks
-		FQueuedThreadPoolTaskGraphWrapper TaskGraphWrapper(ENamedThreads::AnyBackgroundThreadNormalTask);
-		Build(Task, TaskGraphWrapper);
+		Build(Task);
 	}
 #else
 	UE_LOG(LogStaticMesh,Fatal,TEXT("Tried to build a card representation without editor support (this should have been done during cooking)"));
@@ -776,6 +788,27 @@ void FCardRepresentationAsyncQueue::MarkCompilationAsCanceled(TArrayView<UObject
 	}
 }
 
+int32 FCardRepresentationAsyncQueue::GetNumOutstandingTasks(const UStaticMesh* InStaticMesh) const
+{
+	FScopeLock Lock(&CriticalSection);
+	if (!ReferencedTasks.Num())
+	{
+		return 0;
+	}
+
+	int32 Count = 0;
+	for (auto It = ReferencedTasks.CreateConstIterator(); It; ++It)
+	{
+		const FAsyncCardRepresentationTask* Task = *It;
+		if (InStaticMesh == Task->GenerateSource || InStaticMesh == Task->StaticMesh)
+		{
+			++Count;
+		}
+	}
+
+	return Count;
+}
+
 void FCardRepresentationAsyncQueue::BlockUntilBuildComplete(UStaticMesh* InStaticMesh, bool bWarnIfBlocked)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationAsyncQueue::BlockUntilBuildComplete);
@@ -800,7 +833,7 @@ void FCardRepresentationAsyncQueue::BlockUntilBuildComplete(UStaticMesh* InStati
 	TSet<UStaticMesh*> RequiredFinishCompilation;
 	do 
 	{
-		ProcessAsyncTasks();
+		ProcessAsyncTasksForMesh(InStaticMesh);
 
 		bReferenced = false;
 
@@ -909,7 +942,7 @@ void FCardRepresentationAsyncQueue::BlockUntilAllBuildsComplete()
 	} 
 }
 
-void FCardRepresentationAsyncQueue::Build(FAsyncCardRepresentationTask* Task, FQueuedThreadPool& BuildThreadPool)
+void FCardRepresentationAsyncQueue::Build(FAsyncCardRepresentationTask* Task)
 {
 #if WITH_EDITOR
 	COOK_STAT(auto Timer = CardRepresentationCookStats::UsageStats.TimeSyncWork());
@@ -961,7 +994,7 @@ void FCardRepresentationAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 
 	ProcessPendingTasks();
 
-	FObjectCacheContextScope ObjectCacheScope;
+	FObjectCacheContextScope ObjectCacheScope; // Declared here for caching optimization purposes
 	const double MaxProcessingTime = 0.016f;
 	double StartTime = FPlatformTime::Seconds();
 	bool bMadeProgress = false;
@@ -987,66 +1020,7 @@ void FCardRepresentationAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 		}
 		bMadeProgress = true;
 
-		// We want to count each resource built from a DDC miss, so count each iteration of the loop separately.
-		COOK_STAT(auto Timer = CardRepresentationCookStats::UsageStats.TimeSyncWork());
-
-		if (Task->AsyncTask)
-		{
-			Task->AsyncTask->EnsureCompletion();
-			Task->AsyncTask.Reset();
-		}
-
-		// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg UProperty or serialized)
-		if (Task->StaticMesh && Task->bSuccess)
-		{
-			check(!Task->StaticMesh->IsCompiling());
-
-			FStaticMeshRenderData* RenderData = Task->StaticMesh->GetRenderData();
-			FCardRepresentationData* OldCardData = RenderData->LODResources[0].CardRepresentationData;
-
-			// Assign the new data, this is safe because the render threads makes a copy of the pointer at scene proxy creation time.
-			RenderData->LODResources[0].CardRepresentationData = Task->GeneratedCardRepresentation;
-
-			// Any already created render state needs to be dirtied
-			if (RenderData->IsInitialized())
-			{
-				for (IStaticMeshComponent* Component : ObjectCacheScope.GetContext().GetStaticMeshComponents(Task->StaticMesh))
-				{
-					IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
-
-					if (PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsRenderStateCreated())
-					{
-						PrimitiveComponent->MarkRenderStateDirty();
-					}
-				}
-			}
-
-			// Rendering thread may still be referencing the old one, use the deferred cleanup interface to delete it next frame when it is safe
-			BeginCleanup(OldCardData);
-
-			// Need also to update platform render data if it's being cached
-			FStaticMeshRenderData* PlatformRenderData = RenderData->NextCachedRenderData.Get();
-			while (PlatformRenderData)
-			{
-				if (PlatformRenderData->LODResources[0].CardRepresentationData)
-				{
-					*PlatformRenderData->LODResources[0].CardRepresentationData = *Task->GeneratedCardRepresentation;
-				}
-				PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
-			}
-
-			if (!MeshCardRepresentation::IsDebugMode())
-			{
-				TArray<uint8> DerivedData;
-				// Save built data to DDC
-				FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
-				Ar << *(Task->StaticMesh->GetRenderData()->LODResources[0].CardRepresentationData);
-				GetDerivedDataCacheRef().Put(*Task->DDCKey, DerivedData, Task->StaticMesh->GetPathName());
-				COOK_STAT(Timer.AddMiss(DerivedData.Num()));
-			}
-		}
-
-		delete Task;
+		FinalizeAndDeleteTask(Task, ObjectCacheScope);
 	}
 
 	if (bMadeProgress)
@@ -1055,6 +1029,128 @@ void FCardRepresentationAsyncQueue::ProcessAsyncTasks(bool bLimitExecutionTime)
 	}
 #endif
 }
+
+void FCardRepresentationAsyncQueue::ProcessAsyncTasksForMesh(const UStaticMesh* InStaticMesh, bool bLimitExecutionTime)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(FCardRepresentationAsyncQueue::ProcessAsyncTasksForMesh);
+
+	ProcessPendingTasksForMesh(InStaticMesh);
+
+	FObjectCacheContextScope ObjectCacheScope; // Declared here for mem/caching optimization purposes
+	const double MaxProcessingTime = 0.016f;
+	double StartTime = FPlatformTime::Seconds();
+	bool bMadeProgress = false;
+	while (!bLimitExecutionTime || (FPlatformTime::Seconds() - StartTime) < MaxProcessingTime)
+	{
+		FAsyncCardRepresentationTask* Task = nullptr;
+		{
+			// Try and find a task that matches the static mesh
+			FScopeLock Lock(&CriticalSection);
+			for (auto CompletedTaskIt = CompletedTasks.CreateIterator(); CompletedTaskIt; ++CompletedTaskIt)
+			{
+				FAsyncCardRepresentationTask* TaskToCheck = *CompletedTaskIt;
+
+				if (TaskToCheck != nullptr && (TaskToCheck->StaticMesh == InStaticMesh || TaskToCheck->GenerateSource == InStaticMesh))
+				{
+					Task = TaskToCheck;
+					CompletedTaskIt.RemoveCurrent();
+					verify(ReferencedTasks.Remove(Task));
+					break;
+				}
+			}
+		}
+
+		if (Task == nullptr)
+		{
+			break;
+		}
+		bMadeProgress = true;
+
+		FinalizeAndDeleteTask(Task, ObjectCacheScope);
+	}
+
+	if (bMadeProgress)
+	{
+		Notification->Update(GetNumRemainingAssets());
+	}
+#endif
+}
+
+#if WITH_EDITOR
+void FCardRepresentationAsyncQueue::FinalizeAndDeleteTask(FAsyncCardRepresentationTask* InTask, FObjectCacheContextScope& InObjectCacheScope)
+{
+	check(InTask);
+	check(IsInGameThread()); // Timer wont work properly outside of gamethread.
+
+	if (!InTask->bSuccess)
+	{
+		CancelAndDeleteTask(TSet<FAsyncCardRepresentationTask*>({ InTask }));
+		return;
+	}
+
+	// We want to count each resource built from a DDC miss, so count each iteration of the loop separately.
+	COOK_STAT(auto Timer = CardRepresentationCookStats::UsageStats.TimeSyncWork());
+
+	if (InTask->AsyncTask)
+	{
+		InTask->AsyncTask->EnsureCompletion();
+		InTask->AsyncTask.Reset();
+	}
+
+	// Editor 'force delete' can null any UObject pointers which are seen by reference collecting (eg UProperty or serialized)
+	if (InTask->StaticMesh && InTask->bSuccess)
+	{
+		check(!InTask->StaticMesh->IsCompiling());
+		
+		FStaticMeshRenderData* RenderData = InTask->StaticMesh->GetRenderData();
+		FCardRepresentationData* OldCardData = RenderData->LODResources[0].CardRepresentationData;
+
+		// Assign the new data, this is safe because the render threads makes a copy of the pointer at scene proxy creation time.
+		RenderData->LODResources[0].CardRepresentationData = InTask->GeneratedCardRepresentation;
+
+		// Any already created render state needs to be dirtied
+		if (RenderData->IsInitialized())
+		{
+			for (IStaticMeshComponent* Component : InObjectCacheScope.GetContext().GetStaticMeshComponents(InTask->StaticMesh))
+			{
+				IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
+
+				if (PrimitiveComponent->IsRegistered() && PrimitiveComponent->IsRenderStateCreated())
+				{
+					PrimitiveComponent->MarkRenderStateDirty();
+				}
+			}
+		}
+
+		// Rendering thread may still be referencing the old one, use the deferred cleanup interface to delete it next frame when it is safe
+		BeginCleanup(OldCardData);
+
+		// Need also to update platform render data if it's being cached
+		FStaticMeshRenderData* PlatformRenderData = RenderData->NextCachedRenderData.Get();
+		while (PlatformRenderData)
+		{
+			if (PlatformRenderData->LODResources[0].CardRepresentationData)
+			{
+				*PlatformRenderData->LODResources[0].CardRepresentationData = *InTask->GeneratedCardRepresentation;
+			}
+			PlatformRenderData = PlatformRenderData->NextCachedRenderData.Get();
+		}
+
+		if (!MeshCardRepresentation::IsDebugMode())
+		{
+			TArray<uint8> DerivedData;
+			// Save built data to DDC
+			FMemoryWriter Ar(DerivedData, /*bIsPersistent=*/ true);
+			Ar << *(InTask->StaticMesh->GetRenderData()->LODResources[0].CardRepresentationData);
+			GetDerivedDataCacheRef().Put(*InTask->DDCKey, DerivedData, InTask->StaticMesh->GetPathName());
+			COOK_STAT(Timer.AddMiss(DerivedData.Num()));
+		}
+	}
+
+	delete InTask;
+}
+#endif
 
 void FCardRepresentationAsyncQueue::Shutdown()
 {

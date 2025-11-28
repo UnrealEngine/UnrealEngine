@@ -25,6 +25,7 @@
 struct FAppendToClassSchemaContext;
 struct FAssetCompileData;
 class FAsyncCompilationNotification;
+class FObjectCacheContextScope;
 class FDistanceFieldVolumeData;
 class UStaticMesh;
 class UTexture2D;
@@ -374,6 +375,9 @@ public:
 	/** Called once per frame, fetches completed tasks and applies them to the scene. */
 	ENGINE_API void ProcessAsyncTasks(bool bLimitExecutionTime = false) override;
 
+	/** Fetches completed tasks for a specific static mesh and applies them to the scene */
+	ENGINE_API void ProcessAsyncTasksForMesh(const UStaticMesh* InStaticMesh, bool bLimitExecutionTime = false);
+
 	/** Blocks until it is safe to shut down (worker threads are idle). */
 	ENGINE_API void Shutdown() override;
 
@@ -382,6 +386,9 @@ public:
 		FScopeLock Lock(&CriticalSection);
 		return ReferencedTasks.Num();
 	}
+
+	/** Returns the number of outstanding referenced tasks for a specific static mesh. */
+	ENGINE_API int32 GetNumOutstandingTasks(const UStaticMesh* InStaticMesh) const;
 
 	/** Get the name of the asset type this compiler handles */
 	ENGINE_API static FName GetStaticAssetTypeName();
@@ -395,11 +402,12 @@ private:
 
 	friend FAsyncDistanceFieldTaskWorker;
 	void ProcessPendingTasks();
+	void ProcessPendingTasksForMesh(const UStaticMesh* InStaticMesh);
 
 	TUniquePtr<FQueuedThreadPool> ThreadPool;
 
-	/** Builds a single task with the given threadpool.  Called from the worker thread. */
-	void Build(FAsyncDistanceFieldTask* Task, class FQueuedThreadPool& ThreadPool);
+	/** Builds a single task. Called from the worker thread. */
+	void Build(FAsyncDistanceFieldTask* Task);
 
 	/** Change the priority of the background task. */
 	void RescheduleBackgroundTask(FAsyncDistanceFieldTask* InTask, EQueuedWorkPriority InPriority);
@@ -427,6 +435,11 @@ private:
 
 	/** Get notified when static mesh finish compiling */
 	void OnAssetPostCompile(const TArray<FAssetCompileData>& CompiledAssets);
+
+#if WITH_EDITOR
+	/** Finishes a singular async task to completion, but does not delete it */
+	void FinalizeAsyncTask(FAsyncDistanceFieldTask* InTask, FObjectCacheContextScope& InObjectCacheScope) const;
+#endif
 
 	/** Game-thread managed list of tasks in the async system. */
 	TSet<FAsyncDistanceFieldTask*> ReferencedTasks;
