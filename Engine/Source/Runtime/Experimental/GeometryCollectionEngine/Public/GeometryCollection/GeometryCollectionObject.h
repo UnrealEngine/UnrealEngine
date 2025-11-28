@@ -413,7 +413,7 @@ public:
 
 #if WITH_EDITOR
 	GEOMETRYCOLLECTIONENGINE_API static void AppendToClassSchema(FAppendToClassSchemaContext& Context);
-	GEOMETRYCOLLECTIONENGINE_API void EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC = true);
+	GEOMETRYCOLLECTIONENGINE_API void EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistent, bool bAllowCopyFromDDC = true);
 #endif
 
 	/** Accessors for internal geometry collection */
@@ -968,6 +968,17 @@ private:
 	FGuid LastBuiltRenderDataGuid;
 	//Used to determine whether we need to regenerate render data
 	FGuid RenderDataGuid;
+#endif
+
+#if WITH_EDITORONLY_DATA
+	/** 
+	 * Serialized version of RenderDataGuid. 
+	 * This is used to determine when the stored RenderData mismatches the current GC object state.
+	 * This can happen temporarily in editor during a undo/redo transaction when a GC component processing the PostUndo() before the GC object.
+	 * todo: Remove this fix and move all relevent state to the RenderData so that it is the only source of truth for render scene proxies.
+	 */
+	UPROPERTY()
+	FGuid ValidRenderDataGuid;
 #endif
 
 	// cached root index for faster queries

@@ -152,6 +152,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 #if WITH_EDITOR
 	SimulationDataGuid = StateGuid;
 	RenderDataGuid = StateGuid;
+	ValidRenderDataGuid = StateGuid;
 	bStripOnCook = GeometryCollectionAssetForceStripOnCook;
 #endif
 	PhysicsMaterial = GEngine? GEngine->DefaultPhysMaterial: nullptr;
@@ -1519,6 +1520,7 @@ void UGeometryCollection::RebuildRenderData()
 
 		PropagateMarkDirtyToComponents();
 		RenderDataGuid = StateGuid;
+		ValidRenderDataGuid = StateGuid;
 	}
 }
 
@@ -2041,7 +2043,7 @@ void UGeometryCollection::AppendToClassSchema(FAppendToClassSchemaContext& Conte
 	Context.Update(RenderDataVersionString.GetData(), RenderDataVersionString.Len() * sizeof(RenderDataVersionString[0]));
 }
 
-void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistant, bool bAllowCopyFromDDC)
+void UGeometryCollection::EnsureDataIsCooked(bool bInitResources, bool bIsTransacting, bool bIsPersistent, bool bAllowCopyFromDDC)
 {
 	EnsureSimulationDataIsCooked(bIsTransacting, bAllowCopyFromDDC);
 
@@ -2093,6 +2095,8 @@ void UGeometryCollection::EnsureRenderDataIsCooked(bool bInitResources)
 		}
 
 		LastBuiltRenderDataGuid = StateGuid;
+		RenderDataGuid = StateGuid;
+		ValidRenderDataGuid = StateGuid;
 	}
 }
 
@@ -2103,9 +2107,9 @@ void UGeometryCollection::PreSave(FObjectPreSaveContext SaveContext)
 #if WITH_EDITOR
 	constexpr bool bInitResources = false; 
 	constexpr bool bIsTransacting = false;
-	constexpr bool bIsPersistant = false; // note that this has no effect on the call below  
+	constexpr bool bIsPersistent = false; // note that this has no effect on the call below  
 	constexpr bool bAllowCopyFromDDC = false;
-	EnsureDataIsCooked(bInitResources, bIsTransacting, bIsPersistant, bAllowCopyFromDDC);
+	EnsureDataIsCooked(bInitResources, bIsTransacting, bIsPersistent, bAllowCopyFromDDC);
 #endif
 
 	Super::PreSave(SaveContext);
@@ -2204,12 +2208,20 @@ bool UGeometryCollection::IsReadyForFinishDestroy()
 
 bool UGeometryCollection::HasMeshData() const
 {
-	return RenderData != nullptr && RenderData->bHasMeshData;
+	return RenderData != nullptr &&
+#if WITH_EDITOR
+		RenderDataGuid == ValidRenderDataGuid &&
+#endif
+		RenderData->bHasMeshData;
 }
 
 bool UGeometryCollection::HasNaniteData() const
 {
-	return RenderData != nullptr && RenderData->bHasNaniteData;
+	return RenderData != nullptr && 
+#if WITH_EDITOR
+		RenderDataGuid == ValidRenderDataGuid &&
+#endif
+		RenderData->bHasNaniteData;
 }
 
 uint32 UGeometryCollection::GetNaniteResourceID() const
