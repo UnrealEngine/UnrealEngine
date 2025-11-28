@@ -179,7 +179,7 @@ private:
 
 		Stack[StackPtr] = const_cast<SWidget*>(InLeafNode.Get());
 
-		while (Stack[StackPtr] && StackPtr < (StackSize - 1))
+		while (Stack[StackPtr] && StackPtr < (StackSize - 1)) //-V781
 		{
 			++StackPtr;
 			Stack[StackPtr] = Stack[StackPtr - 1]->GetParentWidget().Get();
