@@ -187,6 +187,8 @@ namespace UE::Interchange::Private
 		}
 
 		FString GetCameraName(const ufbx_camera& Camera) const;
+		FString GetLightName(const ufbx_light& Light) const;
+
 
 		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey = TOptional<FString>());
 
@@ -443,6 +445,7 @@ namespace UE::Interchange::Private
 		FUniqueNames BoneNames;
 		FUniqueNames MeshNames;
 		FUniqueNames CameraNames;
+		FUniqueNames LightNames;
 		FUniqueNames MaterialNames;
 
 		// Cache of node Uids

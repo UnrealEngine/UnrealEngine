@@ -18,6 +18,7 @@
 #include "Fbx/InterchangeFbxMessages.h"
 #include "InterchangeHelper.h"
 #include "InterchangeCommonAnimationPayload.h"
+#include "InterchangeLightNode.h"
 
 #include "MeshDescription.h"
 #include "Misc/Paths.h"
@@ -40,6 +41,7 @@ FUfbxParser::FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsC
 	, BoneNames(*this)
 	, MeshNames(*this)
 	, CameraNames(*this)
+	, LightNames(*this)
 	, MaterialNames(*this)
 	{
 		NodeNames.DefaultName = TEXT("Node");
@@ -52,6 +54,8 @@ FUfbxParser::FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsC
 		MeshNames.DefaultName = TEXT("Mesh");
 
 		CameraNames.DefaultName = TEXT("Camera");
+
+		LightNames.DefaultName =  TEXT("Light");
 
 		MaterialNames.DefaultName = TEXT("Material");
 
@@ -300,6 +304,7 @@ void FUfbxParser::Reset()
 	BoneNames.Reset();
 	MeshNames.Reset();
 	CameraNames.Reset();
+	LightNames.Reset();
 	MaterialNames.Reset();
 
 	ElementIdToSceneNode.Reset();
@@ -417,6 +422,21 @@ FString FUfbxParser::GetCameraName(const ufbx_camera& Camera) const
 				CameraName = DefaultNamePrefix + TEXT("_") + FString::FromInt(Camera.typed_id);
 			}
 			return CameraName;
+		});
+}
+
+FString FUfbxParser::GetLightName(const ufbx_light& Light) const
+{
+	return LightNames.GetOrMake(Light.element, [&]
+		{
+			FString LightName = GetElementNameRaw(Light.element);
+
+			if (LightName.IsEmpty())
+			{
+				FString DefaultNamePrefix(UInterchangeBaseLightNode::StaticAssetTypeName());
+				LightName = DefaultNamePrefix + TEXT("_") + FString::FromInt(Light.typed_id);
+			}
+			return LightName;
 		});
 }
 
