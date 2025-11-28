@@ -33,6 +33,15 @@ namespace UE::Chaos::ClothAsset
 		/** Return the index of the model assigned to the render section, or INDEX_NONE when the model shouldn't be simulated. */
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelId) const = 0;
 
+		/**
+		 * Return the next SimulationGroupId when multiple group IDs are sharing the same simulated cloth,
+		 * or INDEX_NONE when SimulationGroupId is the last linked element.
+		 * Use GetSimulationGroupId() to get the initial ID, and call GetNextLinkedSimulationGroupId() with the previous ID
+		 * to retrieve the subsequent linked IDs.
+		 * This function allows for a single simulated cloth to update multiple simulation data slots.
+		 */
+		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const { return INDEX_NONE; }
+
 		/** Return the reference skeleton as passed to the component renderer. */
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const = 0;
 

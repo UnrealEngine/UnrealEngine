@@ -76,10 +76,18 @@ namespace UE::Chaos::ClothAsset
 		UE_API void PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization = false);
 		/** Prepare the simulation data. For specialized usage when not calling Tick_GameThread. */
         UE_API bool PreSimulate_GameThread(float DeltaTime);
-		/** Write data back onto the game thread once the simulation is done. For specialized usage when not calling Tick_GameThread. */
-		UE_API void PostSimulate_GameThread();
-		/** Post setup, required for when the simulation didn't run. For specialized usage when not calling Tick_GameThread. */
-		UE_API void PostProcess_GameThread();
+		/**
+		 * Write data back onto the game thread once the simulation is done.
+		 * For specialized usage when not calling Tick_GameThread.
+		 * @param OutClothSimulDataOverride An optional override to store the resulting simulation data, or nullptr to use the internally owned map insted.
+		 */
+		UE_API void PostSimulate_GameThread(TMap<int32, FClothSimulData>* OutClothSimulDataOverride = nullptr);
+		/**
+		 * Post setup, required for when the simulation didn't run.
+		 * For specialized usage when not calling Tick_GameThread.
+		 * @param OutClothSimulDataOverride An optional override to store the resulting simulation data, or nullptr to use the internally owned map insted.
+		 */
+		UE_API void PostProcess_GameThread(TMap<int32, FClothSimulData>* OutClothSimulDataOverride = nullptr);
 
 		/* Force a pending cloth reset. For specialized usage when not calling Tick_GameThread. */
 		UE_API void ForcePendingReset_GameThread();
@@ -113,17 +121,13 @@ namespace UE::Chaos::ClothAsset
 	protected:
 		UE_API void PostConstructorInternal(bool bAsyncInitialization);
 		UE_API void Tick();
-		UE_API void WriteSimulationData();
-		UE_DEPRECATED(5.6, "Use PreProcess_GameThread, PreSimulate_GameThread, PostSimulate_GameThread, and PostProcess_GameThread instead.")
-		UE_API bool SetupSimulationData(float DeltaTime);
+		UE_API void WriteSimulationData(TMap<int32, FClothSimulData>* OutClothSimulDataOverride = nullptr);
 		UE_API void InitializeConfigs();
-
-		UE_DEPRECATED(5.6, "This method will be made private. Use PreProcess_Internal instead.")
-		UE_API void FillSimulationContext(float DeltaTime, bool bIsInitialization = false);
 
 		UE_API void PreProcess_Internal(float DeltaTime);
 
 	private:
+		UE_API void FillSimulationContext(float DeltaTime, bool bIsInitialization = false);
 
 		// Begin proxy initialization. Can't be done in parallel.
 		UE_API void BeginInitialization_GameThread();

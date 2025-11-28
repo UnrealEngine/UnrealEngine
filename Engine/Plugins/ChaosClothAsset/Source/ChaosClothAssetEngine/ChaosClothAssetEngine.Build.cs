@@ -40,6 +40,7 @@ public class ChaosClothAssetEngine : ModuleRules
 				new string[]
 				{
 					"PropertyEditor",   // For adding the Cloth Component "Cloth Sim" section to the Details panel UI
+					"Slate",  // For Slate notifications
 					"StructUtilsEditor"
 				}
 			);

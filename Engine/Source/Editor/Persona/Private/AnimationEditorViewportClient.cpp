@@ -1396,21 +1396,25 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 		if (const IClothingSimulationInterface* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation())
 		{
 			// Cloth stats
+			if (ClothingSimulationInstances.Num() > 1)
+			{
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationInstance", "--- Simulation #{0} ---"), Index));
+			}
 			if (const int32 NumActiveCloths = ClothingSimulation->GetNumCloths())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "{0}>Active Cloths: {1}"), Index, NumActiveCloths));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumActiveCloths", "Active Cloths: {0}"), NumActiveCloths));
 			}
 			if (const int32 NumKinematicParticles = ClothingSimulation->GetNumKinematicParticles())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "{0}>Kinematic Particles: {1}"), Index, NumKinematicParticles));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumKinematicParticles", "Kinematic Particles: {0}"), NumKinematicParticles));
 			}
 			if (const int32 NumDynamicParticles = ClothingSimulation->GetNumDynamicParticles())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "#{0}>Dynamic Particles: {1}"), Index, NumDynamicParticles));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumDynamicParticles", "Dynamic Particles : {0}"), NumDynamicParticles));
 			}
 			if (const int32 NumIterations = ClothingSimulation->GetNumIterations())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "{0}:>Iterations: {1}"), Index, NumIterations));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("NumIterations", "Iterations: {0}"), NumIterations));
 			}
 			if (const float SimulationTime = ClothingSimulation->GetSimulationTime())
 			{
@@ -1422,11 +1426,11 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 				NumberFormatOptions.MaximumIntegralDigits = 6;
 				NumberFormatOptions.MinimumFractionalDigits = 2;
 				NumberFormatOptions.MaximumFractionalDigits = 2;
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "{0}>Simulation Time: {1}ms"), Index, FText::AsNumber(SimulationTime, &NumberFormatOptions)));
+				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("SimulationTime", "Simulation Time: {0}ms"), FText::AsNumber(SimulationTime, &NumberFormatOptions)));
 			}
 			if (ClothingSimulation->IsTeleported())
 			{
-				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("IsTeleported", "{0}>Simulation Teleport Activated"), Index));
+				TextValue = ConcatenateLine(TextValue, LOCTEXT("IsTeleported", "Simulation Teleport Activated"));
 			}
 		}
 	}

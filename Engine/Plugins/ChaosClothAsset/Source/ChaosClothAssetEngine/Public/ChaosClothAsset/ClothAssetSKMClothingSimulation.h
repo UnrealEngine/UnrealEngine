@@ -118,7 +118,7 @@ namespace UE::Chaos::ClothAsset
 		}
 		virtual TArray<const UChaosClothAssetBase*> GetAssets() const override;
 		virtual int32 GetSimulationGroupId(const UChaosClothAssetBase* Asset, int32 ModelIndex) const override;
-
+		virtual int32 GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const override;
 		virtual const FReferenceSkeleton* GetReferenceSkeleton() const override;
 		virtual EClothingTeleportMode GetClothTeleportMode() const override;
 		virtual bool IsSimulationEnabled() const override;

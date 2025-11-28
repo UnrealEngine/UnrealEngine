@@ -215,14 +215,8 @@ namespace UE::Chaos::ClothAsset
 	{
 		if (ClothSimulationProxy.IsValid())
 		{
-			ClothSimulationProxy->PostSimulate_GameThread();
-			ClothSimulationProxy->PostProcess_GameThread();
-
-			// TODO: Add a way to get the simulationdata without the unnecessary copy: GetCurrentSimulationData_GameThread(TMap<int32, FClothSimulData>& OutData)?
-			for (TMap<int32, FClothSimulData>::TConstIterator CurrentDataIter = ClothSimulationProxy->GetCurrentSimulationData_AnyThread().CreateConstIterator(); CurrentDataIter; ++CurrentDataIter)
-			{
-				InOutData.FindOrAdd(CurrentDataIter.Key()) = CurrentDataIter.Value();
-			}
+			ClothSimulationProxy->PostSimulate_GameThread(&InOutData);
+			ClothSimulationProxy->PostProcess_GameThread(&InOutData);
 		}
 	}
 
@@ -329,6 +323,32 @@ namespace UE::Chaos::ClothAsset
 		return INDEX_NONE;
 	}
 
+	int32 FSKMClothingSimulation::GetNextLinkedSimulationGroupId(int32 PrevSimulationGroupId) const
+	{
+		if (AssetClothSimulationProperties.IsValidIndex(PrevSimulationGroupId))
+		{
+			if (const UChaosClothAssetSKMClothingAsset* const ClothAssetSKMClothingAsset = AssetClothSimulationProperties[PrevSimulationGroupId].Key)
+			{
+				if (const UChaosClothAssetBase* const Asset = ClothAssetSKMClothingAsset->GetAsset())
+				{
+					const int32 ModelIndex = ClothAssetSKMClothingAsset->GetClothSimulationModelIndex();
+					for (int32 Index = PrevSimulationGroupId + 1; Index < AssetClothSimulationProperties.Num(); ++Index)
+					{
+						if (const UChaosClothAssetSKMClothingAsset* const NextClothAssetSKMClothingAsset = AssetClothSimulationProperties[Index].Key)
+						{
+							if (NextClothAssetSKMClothingAsset->GetAsset() == Asset &&
+								NextClothAssetSKMClothingAsset->GetClothSimulationModelIndex() == ModelIndex)
+							{
+								return Index;
+							}
+						}
+					}
+				}
+			}
+		}
+		return INDEX_NONE;
+	}
+
 	const FReferenceSkeleton* FSKMClothingSimulation::GetReferenceSkeleton() const
 	{
 		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
@@ -343,16 +363,19 @@ namespace UE::Chaos::ClothAsset
 
 	bool FSKMClothingSimulation::IsSimulationEnabled() const
 	{
+		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
 		return OwnerComponent->CanSimulateClothing();
 	}
 
 	bool FSKMClothingSimulation::IsSimulationSuspended() const
 	{
+		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
 		return OwnerComponent->IsClothingSimulationSuspended();
 	}
 
 	float FSKMClothingSimulation::GetClothGeometryScale() const
 	{
+		checkf(OwnerComponent, TEXT("No actors, owner component not set. Call CreateActor first."));
 		return OwnerComponent->ClothGeometryScale;
 	}
 

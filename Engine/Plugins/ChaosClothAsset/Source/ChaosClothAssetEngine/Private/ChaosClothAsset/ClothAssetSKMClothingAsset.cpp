@@ -11,9 +11,11 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Utils/ClothingMeshUtils.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "ClothingAsset.h"
 #endif  // #if WITH_EDITOR
 
@@ -203,9 +205,9 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 		CalculateLODHasAnySimulationMeshData();
 	}
 
-	if (bReregisterComponents)
+	if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
 	{
-		if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
+		if (bReregisterComponents)
 		{
 			for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
 			{
@@ -219,6 +221,26 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 				}
 			}
 		}  // TODO: Move UClothingAssetCommon::ReregisterComponentsUsingClothing() to a common place (in Utils/ClothingMeshUtils?)
+
+		// Warn asset model already in use
+		for (const UClothingAssetBase* const& MeshClothingAsset : OwnerMesh->GetMeshClothingAssets())
+		{
+			if (const UChaosClothAssetSKMClothingAsset* const Other = Cast<const UChaosClothAssetSKMClothingAsset>(MeshClothingAsset))
+			{
+				if (Other != this &&
+					Other->Asset == Asset &&
+					Other->ClothSimulationModelIndex == ClothSimulationModelIndex)
+				{
+					FNotificationInfo NotificationInfo(LOCTEXT("WarningUsingDuplicateAssetModel",
+						"This asset and simulation model is already set to another Clothing Data.\n"
+						"For performance reason, prefer binding a single Clothing Data to multiple LOD sections instead."));
+					NotificationInfo.ExpireDuration = 10.f;
+					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+					UE_LOG(LogChaosClothAsset, Warning, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+					break;
+				}
+			}
+		}
 	}
 }
 
