@@ -2198,6 +2198,8 @@ namespace uba
 			{
 				if (process.exitCode == ProcessCancelExitCode)
 					logger.Info(L"  ExitCode: Cancelled");
+				else if (process.exitCode >= 0xC0000000u)
+					logger.Info(L"  ExitCode: 0x%x", process.exitCode);
 				else
 					logger.Info(L"  ExitCode: %7u", process.exitCode);
 			}
