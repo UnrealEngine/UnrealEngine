@@ -133,8 +133,14 @@ public:
 	// Retrieves the value a meterial property is assigned to.
 	const MIR::FValue* GetPropertyValue(EMaterialProperty Property) const { return PropertyValues[Property]; }
 
-	// Returns a list of all environment define names this module requires to be enabled for shader compilation.
+	// Returns a list of all environment define names this module requires to be enabled for shader compilation. @massimo.tristano refactor this
 	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
+
+	// Temporary. @massimo.tristano refactor this
+	TArray<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
+
+	// Temporary. @massimo.tristano refactor this
+	void AddIntegerEnvironmentDefine(FName Name, int32 Value) { IntegerEnvironmentDefines.Emplace(Name, Value); }
 
 	// Provides access to the translated material statistics.
 	const FStatistics& GetStatistics() const { return Statistics; }
@@ -244,6 +250,9 @@ private:
 
 	// Environment define names for shader compilation in this module.
 	TSet<FName> EnvironmentDefines;
+
+	// Temporary array of integer defines. @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.
+	TArray<TPair<FName, int32>> IntegerEnvironmentDefines;
 
 	// Parameter collections referenced by this module.
 	TArray<UMaterialParameterCollection*> ParameterCollections;

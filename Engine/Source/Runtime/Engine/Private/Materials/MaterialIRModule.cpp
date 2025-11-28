@@ -26,6 +26,7 @@ void FMaterialIRModule::Empty()
 	FunctionHLSLs.Empty();
 	ParameterCollections.Empty();
 	EnvironmentDefines.Empty();
+	IntegerEnvironmentDefines.Empty();
 	UserStrings.Empty();
 	ParameterIdToData.Empty();
 	ParameterInfoToId.Empty();

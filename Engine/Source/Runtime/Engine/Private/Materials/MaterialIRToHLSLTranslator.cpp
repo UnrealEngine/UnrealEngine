@@ -2352,6 +2352,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		OutEnvironment.SetDefine(TEXT("IS_MATERIAL_SHADER"), true);
 		OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_OUTPUT"), CompilationOutput.bHasRuntimeVirtualTextureOutputNode != 0);
 
+		// @massimo.tristano refactor this
 		uint32 DynamicParametersMask = Module->GetStatistics().DynamicParticleParameterMask;
 		if (DynamicParametersMask)
 		{
@@ -2361,9 +2362,17 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 		// Set all defines that are defined by the module.
 		// Any conditional exemption via material properties, such as 'Material->IsUsedWithInstancedStaticMeshes()', are handled during the material IR analysis.
+		// @massimo.tristano refactor this
 		for (const FName& EnvironmentDefine : Module->GetEnvironmentDefines())
 		{
 			OutEnvironment.SetDefine(EnvironmentDefine, true);
+		}
+
+		// Temporary solution. Define the integer environment defines
+		// @massimo.tristano refactor this
+		for (const auto& Pair : Module->GetIntegerEnvironmentDefines())
+		{
+			OutEnvironment.SetDefine(Pair.Key, Pair.Value);
 		}
 
 		FMaterialShadingModelField ShadingModels = Module->GetCompiledShadingModels();
