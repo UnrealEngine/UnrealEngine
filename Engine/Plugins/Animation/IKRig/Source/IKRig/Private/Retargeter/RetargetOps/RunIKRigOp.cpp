@@ -18,9 +18,10 @@ struct FIKRigGoal;
 bool FIKRetargetRunIKRigChainSettings::operator==(const FIKRetargetRunIKRigChainSettings& Other) const
 {
 	return bEnableIK == Other.bEnableIK
+		&& FMath::IsNearlyEqualByULP(ChainPositionAlpha, Other.ChainPositionAlpha)
 		&& bOverrideGoalAlpha == Other.bOverrideGoalAlpha
-		&& FMath::IsNearlyEqualByULP(GoalPositionAlpha, Other.GoalPositionAlpha)
-		&& FMath::IsNearlyEqualByULP(GoalRotationAlpha, Other.GoalRotationAlpha);
+		&& FMath::IsNearlyEqualByULP(FinalPositionAlpha, Other.FinalPositionAlpha)
+		&& FMath::IsNearlyEqualByULP(FinalRotationAlpha, Other.FinalRotationAlpha);
 }
 
 const UClass* FIKRetargetRunIKRigOpSettings::GetControllerType() const
@@ -106,7 +107,7 @@ void FRunIKRigChain::Run(
 		return;
 	}
 
-	if (Settings->ChainAlpha > UE_KINDA_SMALL_NUMBER)
+	if (Settings->ChainPositionAlpha > UE_KINDA_SMALL_NUMBER)
 	{
 		// get relevant bone transforms
 		const int32 SourceStartBoneIndex = SourceBoneChain->BoneIndices[0];
@@ -132,10 +133,10 @@ void FRunIKRigChain::Run(
 		FVector GoalPosition = CurrentTargetStartLocation + (CurrentSourceEndDirectionNormalized * InitialTargetChainLength);
 		
 		// alpha and apply to the goal
-		Goal->Position = FMath::Lerp(Goal->Position, GoalPosition, Settings->ChainAlpha);
+		Goal->Position = FMath::Lerp(Goal->Position, GoalPosition, Settings->ChainPositionAlpha);
 	}
 
-	if (Settings->ChainAlpha > UE_KINDA_SMALL_NUMBER)
+	if (Settings->ChainRotationAlpha > UE_KINDA_SMALL_NUMBER)
 	{
 		// calc delta rotation of source relative to source retarget pose
 		const int32 SourceEndBoneIndex = SourceBoneChain->BoneIndices.Last();
@@ -149,7 +150,7 @@ void FRunIKRigChain::Run(
 		const FQuat NewGoalRotation = SourceDeltaRotation * InitialTargetEndGlobal.GetRotation();
 		
 		// alpha blend rotation and apply to goal
-		Goal->Rotation = FQuat::FastLerp(Goal->Rotation.Quaternion(), NewGoalRotation, Settings->ChainAlpha).GetNormalized().Rotator();
+		Goal->Rotation = FQuat::FastLerp(Goal->Rotation.Quaternion(), NewGoalRotation, Settings->ChainRotationAlpha).GetNormalized().Rotator();
 	}
 }
 
@@ -172,8 +173,8 @@ void FRunIKRigChain::SetGoalAlpha(FIKRigGoalContainer& InGoalContainer)
 	}
 
 	// NOTE: actual blending happens in the IK Rig processor
-	Goal->PositionAlpha = Settings->GoalPositionAlpha;
-	Goal->RotationAlpha = Settings->GoalRotationAlpha;
+	Goal->PositionAlpha = Settings->FinalPositionAlpha;
+	Goal->RotationAlpha = Settings->FinalRotationAlpha;
 }
 
 bool FIKRetargetRunIKRigOp::Initialize(
