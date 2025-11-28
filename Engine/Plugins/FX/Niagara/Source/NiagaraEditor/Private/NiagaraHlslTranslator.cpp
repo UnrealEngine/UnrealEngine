@@ -8952,7 +8952,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleCustomHlslNode(const FCustomHlsl
 		for (const FPin* Pin : Pins)
 		{
 			FNiagaraVariable PinVariable = GraphBridge::GetPinVariable(Pin, false /*bNeedsValue*/, ENiagaraStructConversion::UserFacing);
-			const uint32 PinVariableTypeHash = GetTypeHash(PinVariable);
+			const uint32 PinVariableTypeHash = GetPersistentTypeHash(PinVariable);
 			HashState.Update((const uint8*)&PinVariableTypeHash, sizeof(PinVariableTypeHash));
 		}
 

@@ -1424,9 +1424,16 @@ protected:
 	FNiagaraTypeDefinition TypeDef_DEPRECATED;
 #endif
 
+	// note that this implementation uses the hash of the variable's FName which is not consistent from run to run.  Use GetPersistentTypeHash()
+	// if the hash is being used in serialized data
 	friend inline uint32 GetTypeHash(const FNiagaraVariableBase& Var)
 	{
 		return HashCombine(GetTypeHash(Var.GetType()), GetTypeHash(Var.GetName()));
+	}
+
+	friend inline uint32 GetPersistentTypeHash(const FNiagaraVariableBase& Var)
+	{
+		return HashCombine(GetTypeHash(Var.GetType()), GetTypeHash(Var.GetName().ToString()));
 	}
 };
 
