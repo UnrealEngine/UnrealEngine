@@ -483,7 +483,7 @@ namespace UE::Physics
 	template<typename ContextType>
 	void TRigidBodyContainerPtrImpl<ContextType>::DestroyBody(TRigidBodyPtr<FContext>&& InBodyPtr)
 	{
-		BodyContainerRaw->DestroyBody(InBodyPtr.Ge());
+		BodyContainerRaw->DestroyBody(InBodyPtr.Get());
 	}
 
 	template<typename ContextType>
@@ -495,8 +495,11 @@ namespace UE::Physics
 	template<typename ContextType>
 	void TRigidScenePtrImpl<ContextType>::DestroyBody(TRigidBodyPtr<ContextType>&& InBody)
 	{
-		SceneRaw->DestroyBody(InBody.Get());
-		InBody.Reset();
+		if (InBody.IsValid())
+		{
+			SceneRaw->DestroyBody(InBody.Get());
+			InBody.Reset();
+		}
 	}
 
 }

@@ -77,10 +77,10 @@ namespace UE::Physics
 		RIGIDPHYSICS_API virtual ~IRigidTyped();
 
 		// Get the TypeId of this class
-		static const FRigidTypeId& GetStaticTypeId();
+		RIGIDPHYSICS_API static const FRigidTypeId& GetStaticTypeId();
 
 		// Get the leaf TypeId of this object
-		virtual const FRigidTypeId& GetTypeId() const;
+		RIGIDPHYSICS_API virtual const FRigidTypeId& GetTypeId() const;
 
 		const FString& GetTypeName() const
 		{

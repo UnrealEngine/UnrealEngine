@@ -98,6 +98,7 @@ namespace UE::Physics
 		// Extract the object interface (internal use only)
 		UE_INTERNAL FInterface* Get() const
 		{
+			CheckIsValid();
 			return Impl.Get();
 		}
 

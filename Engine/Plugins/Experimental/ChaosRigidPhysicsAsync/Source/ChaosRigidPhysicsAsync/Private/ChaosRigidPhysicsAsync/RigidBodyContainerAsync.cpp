@@ -100,6 +100,7 @@ namespace Chaos::Rigids::Async
 
 	FRigidBodyPoolAsyncPT::~FRigidBodyPoolAsyncPT()
 	{
+		// All bodies should have been destroyed before the pool is destroyed
 		check(BodyPool.GetNumAllocated() == 0);
 		check(IdToBodyMap.IsEmpty());
 	}
