@@ -186,6 +186,9 @@ protected:
 	static void EOS_CALL OnAudioDevicesChangedStatic(const EOS_RTCAudio_AudioDevicesChangedCallbackInfo* CallbackInfo);
 	void OnAudioDevicesChanged();
 
+	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
+	void LoadConfig();
+
 	// The current state of the connection.
 	enum class EConnectionState
 	{
