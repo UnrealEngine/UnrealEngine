@@ -133,6 +133,8 @@ protected:
 	virtual bool IsComponentTransformable(UActorComponent* InComponent, FString& OutReason) const { return true; }
 	/** Whether the fully transformed actor can be deleted by the transformer. */
 	virtual bool IsFullyTransformedActorDeletable(AActor* InActor, FString& OutReason) const { return true; }
+	/** Whether component mobility is supported by the transformer. */
+	bool IsComponentMobilitySupported(USceneComponent* InComponent, FString& OutReason) const;
 
 	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
