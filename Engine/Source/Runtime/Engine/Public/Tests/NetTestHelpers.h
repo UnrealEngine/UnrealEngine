@@ -227,6 +227,12 @@ struct FTestWorlds
 	/** Create a new client and connect it to the server. Returns the ClientID of the new client or INDEX_NONE if it failed to connect. */
 	ENGINE_API int32 ConnectNewClient();
 
+	/** Returns the ClientId associated with the passed world or INDEX_NONE if it's not a known client world. */
+	ENGINE_API int32 FindClientIdFromWorld(const UWorld* ClientWorld) const;
+
+	/** Returns the world context data for an existing client. */
+	ENGINE_API FTestWorldInstance::FContext GetClientContext(int32 ClientId) const;
+
 	/** Ticks all server & client worlds NumTick times synchronously. */
 	ENGINE_API void TickAll(int32 NumTicks=1);
 	ENGINE_API void TickServer();

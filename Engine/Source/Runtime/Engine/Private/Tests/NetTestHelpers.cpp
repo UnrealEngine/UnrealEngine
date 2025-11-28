@@ -402,6 +402,26 @@ int32 FTestWorlds::ConnectNewClient()
 	return bConnected ? (Clients.Num()-1) : INDEX_NONE;
 }
 
+int32 FTestWorlds::FindClientIdFromWorld(const UWorld* ClientWorld) const
+{
+	const int32 Index = Clients.IndexOfByPredicate([ClientWorld](const FTestWorldInstance& ClientInstance)
+	{
+		return ClientInstance.GetWorld() == ClientWorld;
+	});
+	
+	return Index;
+}
+
+FTestWorldInstance::FContext FTestWorlds::GetClientContext(int32 ClientId) const
+{
+	if (Clients.IsValidIndex(ClientId))
+	{
+		return Clients[ClientId].GetTestContext();
+	}
+
+	return {};
+}
+
 bool FTestWorlds::WaitForClientConnect(FTestWorldInstance& Client)
 {
 	bool bConnected = TickAllUntil([&Client]()
@@ -611,6 +631,12 @@ UObject* FTestWorlds::FindReplicatedObjectOnClient(UObject* ServerObject, uint32
 	if (!Clients.IsValidIndex(ClientIndex))
 	{
 		ensureMsgf(false, TEXT("FTestWorlds::FindReplicatedObjectOnClient received invalid ClientIndex: %u"), ClientIndex);
+		return nullptr;
+	}
+
+	if (!ServerObject)
+	{
+		ensureMsgf(false, TEXT("Expected valid pointer"));
 		return nullptr;
 	}
 
