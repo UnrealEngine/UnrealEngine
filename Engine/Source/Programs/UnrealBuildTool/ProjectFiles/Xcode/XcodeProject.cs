@@ -109,6 +109,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public void GenerateResponseFile()
 		{
 			StringBuilder ResponseFileContents = new();
+			ResponseFileContents.Append("-std=c++20 ");
 			ResponseFileContents.Append("-isystem");
 			ResponseFileContents.AppendJoin(" -isystem", SystemIncludePaths.Select(x => x.FullName.Contains(' ') ? $"\"{x.FullName}\"" : x.FullName));
 			ResponseFileContents.Append(" -I");
@@ -2901,7 +2902,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public override void WriteXcconfigFile(ILogger Logger)
 		{
 			// write out settings that for compiling natively
-			Xcconfig!.AppendLine("CLANG_CXX_LANGUAGE_STANDARD = c++17");
+			Xcconfig!.AppendLine("CLANG_CXX_LANGUAGE_STANDARD = c++20");
 			Xcconfig.AppendLine("GCC_WARN_INHIBIT_ALL_WARNINGS = YES");
 			Xcconfig.AppendLine("GCC_PRECOMPILE_PREFIX_HEADER = YES");
 			Xcconfig.AppendLine("GCC_OPTIMIZATION_LEVEL = 0");
