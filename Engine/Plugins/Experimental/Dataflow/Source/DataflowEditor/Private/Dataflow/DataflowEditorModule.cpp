@@ -323,7 +323,11 @@ void FDataflowEditorModule::ShutdownModule()
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowFreezeActionsName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowColorRampName);
 		PropertyModule->UnregisterCustomPropertyTypeLayout(DataflowLinearColorRampName);
-		PropertyModule->UnregisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName());
+
+		if (UObjectInitialized())
+		{
+			PropertyModule->UnregisterCustomClassLayout(UDataflowEditorVertexAttributePaintToolProperties::StaticClass()->GetFName());
+		}
 
 		UE::Dataflow::UnregisterAnyTypeCustomizations(*PropertyModule);
 	}
