@@ -704,9 +704,9 @@ namespace uba
 						{
 							Storage::RetrieveResult res;
 							storageServer.EnsureCasFile(casKey, TC("Dummy"));
-							if (!client.storageClient->RetrieveCasFile(res, AsCompressed(casKey, false), TC("")))
+							if (!client.storageClient->RetrieveCasFile(res, AsCompressed(casKey, false), {}, TC("")))
 								success = false;
-							if (!client.storageClient->RetrieveCasFile(res, casKey, TC("")))
+							if (!client.storageClient->RetrieveCasFile(res, casKey, {}, TC("")))
 								success = false;
 
 							#if 0
