@@ -28,10 +28,6 @@ enum class EAutoLoadProject
 	MAX UMETA(Hidden)
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnLoadAtStartupChanged, EAutoLoadProject)
-DECLARE_DELEGATE_OneParam(FOnSetLoadAtStartup, bool)
-DECLARE_DELEGATE_RetVal(bool, FOnGetLoadAtStartup)
-
 /**
  * Struct containing information on the MainSections in the HomeScreen
  */
@@ -54,29 +50,6 @@ struct FHomeScreenResourceCommunityEntry
 	FName IconBrushName;
 };
 
-struct FHomeScreenLoadAtStartupSetting
-{
-public:
-	FHomeScreenLoadAtStartupSetting() = default;
-	FHomeScreenLoadAtStartupSetting(FOnSetLoadAtStartup InOnSetLoadAtStartup, FOnGetLoadAtStartup InOnGetLoadAtStartup)
-		: OnSetLoadAtStartupDelegate(InOnSetLoadAtStartup)
-		, OnGetLoadAtStartupDelegate(InOnGetLoadAtStartup)
-	{
-	}
-
-public:
-	FOnLoadAtStartupChanged& OnLoadAtStartupChanged() { return OnLoadAtStartupChangedDelegate; }
-	void SetOnLoadAtStartup(bool InAutoLoadOption) const { OnSetLoadAtStartupDelegate.ExecuteIfBound(InAutoLoadOption); }
-	bool GetOnLoadAtStartup() const { return OnGetLoadAtStartupDelegate.IsBound() ? OnGetLoadAtStartupDelegate.Execute() : false; }
-
-private:
-	FOnLoadAtStartupChanged OnLoadAtStartupChangedDelegate;
-	FOnSetLoadAtStartup OnSetLoadAtStartupDelegate;
-	FOnGetLoadAtStartup OnGetLoadAtStartupDelegate;
-};
-
-DECLARE_DELEGATE_RetVal(FHomeScreenLoadAtStartupSetting&, FOnGetStartupSetting)
-
 /** Setting used to create the HomeScreen, if leaved empty the defaults are used instead */
 struct FHomeScreenWidgetSettings
 {
@@ -84,7 +57,6 @@ struct FHomeScreenWidgetSettings
 		: bAlwaysShowRecentList(false)
 		, RecentProjectListWidget(SNullWidget::NullWidget)
 		, UnrealLogoBrush(nullptr)
-		, OnGetStartupSetting()
 	{
 	}
 
@@ -113,9 +85,4 @@ struct FHomeScreenWidgetSettings
 	 * Brush representing the icon for the Unreal Logo.
 	 */
 	const FSlateBrush* UnrealLogoBrush;
-
-	/**
-	 * Used to grab the StartupSetting logic to use
-	 */
-	FOnGetStartupSetting OnGetStartupSetting;
 };
