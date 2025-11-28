@@ -3,6 +3,7 @@
 #include "ChaosVDCollisionChannelsInfoDataProcessor.h"
 
 #include "ChaosVDModule.h"
+#include "Containers/Ticker.h"
 
 
 FChaosVDCollisionChannelsInfoDataProcessor::FChaosVDCollisionChannelsInfoDataProcessor() : FChaosVDDataProcessorBase(FChaosVDCollisionChannelsInfoContainer::WrapperTypeName)
