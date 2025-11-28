@@ -32,6 +32,7 @@ namespace PCGExecutionSourceActionWidget
 			FPCGScheduleGenericParams Params(
 				/*InOperation=*/ [](FPCGContext*) -> bool
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(PCGExecutionSourceActionWidget::TriggerSelectionUpdateTask);
 					if (GEditor && GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 					{
 						// Since we might have been moving things around (component wise) we need to force a selection set change, 
