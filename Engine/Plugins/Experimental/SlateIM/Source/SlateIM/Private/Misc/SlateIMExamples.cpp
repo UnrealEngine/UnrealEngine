@@ -576,10 +576,22 @@ void FSlateIMTestWidget::DrawTables()
 			SlateIM::HAlign(HAlign_Fill);
 			SlateIM::MaxHeight(200.f);
 			SlateIM::BeginTable();
-			SlateIM::AddTableColumn(TEXT("Item"), TEXT("Item"));
-			SlateIM::HAlign(HAlign_Center);
+			SlateIM::BeginTableHeader();
+			SlateIM::NextTableColumn(TEXT("Item"));
+			// Makes clickable area fill the column header
+			SlateIM::Maximize();
+			SlateIM::Padding(FMargin(0));
+			SlateIM::BeginContextMenuAnchor();
+			SlateIM::Text(TEXT("Item"));
+			SlateIM::AddMenuSection(TEXT("Menu"));
+			SlateIM::AddMenuButton(TEXT("Click me!"));
+			SlateIM::EndContextMenuAnchor();
 			SlateIM::InitialTableColumnWidth(80.f);
+			SlateIM::Maximize();
+			SlateIM::HAlign(HAlign_Center);
 			SlateIM::AddTableColumn(TEXT("Button"), TEXT("Button"));
+			SlateIM::EndTableHeader();
+			SlateIM::BeginTableBody();
 			for (int32 i = 0; i < NumTableItems; ++i)
 			{
 				if (SlateIM::NextTableCell())
@@ -600,6 +612,7 @@ void FSlateIMTestWidget::DrawTables()
 					}
 				}
 			}
+			SlateIM::EndTableBody();
 			SlateIM::EndTable();
 		}
 		SlateIM::EndHorizontalStack();

@@ -106,6 +106,18 @@ namespace SlateIM
 			return RootName == Other.RootName && ContainerIndex == Other.ContainerIndex && WidgetIndex == Other.WidgetIndex;
 		}
 	};
+
+	struct FSlateIMAlignmentState
+	{
+		TOptional<FMargin> Padding;
+		TOptional<EHorizontalAlignment> HAlign;
+		TOptional<EVerticalAlignment> VAlign;
+		TOptional<bool> AutoSize;
+		TOptional<float> MinWidth;
+		TOptional<float> MinHeight;
+		TOptional<float> MaxWidth;
+		TOptional<float> MaxHeight;
+	};
 	
 	class FSlateIMManager
 	{
@@ -177,6 +189,32 @@ namespace SlateIM
 			);
 		}
 		void ResetAlignmentData();
+
+		FSlateIMAlignmentState SaveAlignmentState() const
+		{
+			return {
+				NextPadding,
+				NextHAlign,
+				NextVAlign,
+				NextAutoSize,
+				NextMinWidth,
+				NextMinHeight,
+				NextMaxWidth,
+				NextMaxHeight
+			};
+		}
+
+		void RestoreAlignmentState(const FSlateIMAlignmentState& AlignmentState)
+		{
+			NextPadding = AlignmentState.Padding;
+			NextHAlign = AlignmentState.HAlign;
+			NextVAlign = AlignmentState.VAlign;
+			NextAutoSize = AlignmentState.AutoSize;
+			NextMinWidth = AlignmentState.MinWidth;
+			NextMinHeight = AlignmentState.MinHeight;
+			NextMaxWidth = AlignmentState.MaxWidth;
+			NextMaxHeight = AlignmentState.MaxHeight;
+		}
 
 		void OnSlateIMModalOpened();
 		void OnSlateIMModalClosed();

@@ -4,11 +4,57 @@
 
 #include "ISlateIMContainer.h"
 #include "Misc/ISlateIMChild.h"
+#include "Widgets/Views/IItemsSource.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/STableRow.h"
 
 class SImTableView;
 
+/**
+ * Header
+ */
+class FSlateIMTableHeader : public ISlateIMContainer, public ISlateIMChild, public TSharedFromThis<FSlateIMTableHeader>
+{
+	SLATE_IM_TYPE_DATA(FSlateIMTableHeader, ISlateIMChild)
+	// Deadly diamond of death, but it's okay since ISlateIMContainer and ISlateIMChild don't have implementations for ISlateIMTypeChecking
+	// SLATE_IM_TYPE_DATA(FSlateIMTableHeader, ISlateIMContainer)
+
+public:
+	virtual FString GetDebugName() override { return GetTypeId().ToString(); }
+	virtual int32 GetNumChildren() override { return Children.Num(); }
+	virtual FSlateIMChild GetChild(int32 Index) override { return Children.IsValidIndex(Index) ? Children[Index] : nullptr; }
+	virtual FSlateIMChild GetContainer() override { return TSharedRef<ISlateIMChild>(AsShared()); }
+	virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
+	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
+
+	virtual TSharedPtr<SWidget> GetAsWidget() override;
+
+	TSharedPtr<SImTableView> GetOwningTable() const;
+	void SetOwningTable(const TSharedPtr<SImTableView>& InOwningTable);
+
+private:
+	TArray<FSlateIMChild> Children;
+	TSharedPtr<SImTableView> OwningTable;
+};
+
+class SImTableHeader : public SHeaderRow
+{
+	SLATE_DECLARE_WIDGET(SImTableHeader, SHeaderRow)
+
+public:
+	void Construct(const SHeaderRow::FArguments& InArgs, const TSharedRef<FSlateIMTableHeader> InHeader);
+
+	TSharedPtr<FSlateIMTableHeader> GetHeader() const;
+
+private:
+	TSharedPtr<FSlateIMTableHeader> Header;
+};
+
+
+
+/**
+ * Row
+ */
 class FSlateIMTableRow : public ISlateIMContainer, public ISlateIMChild, public TSharedFromThis<FSlateIMTableRow>
 {
 	SLATE_IM_TYPE_DATA(FSlateIMTableRow, ISlateIMChild)
@@ -34,6 +80,7 @@ public:
 	int32 GetColumnCount() const { return ColumnCount; }
 	void UpdateColumnCount(int32 NewColumnCount);
 
+	TSharedPtr<SImTableView> GetOwningTable() const;
 	void SetOwningTable(const TSharedPtr<SImTableView>& InOwningTable);
 
 	bool IsExpanded();
@@ -61,12 +108,48 @@ private:
 	TSharedPtr<FSlateIMTableRow> TableRow;
 };
 
-class SImTableHeader : public SHeaderRow
+
+
+/**
+ * Body
+ */
+class FSlateIMTableBody : public ISlateIMContainer, public ISlateIMChild, public TSharedFromThis<FSlateIMTableBody>
 {
-	SLATE_DECLARE_WIDGET(SImTableHeader, SHeaderRow)
+	SLATE_IM_TYPE_DATA(FSlateIMTableBody, ISlateIMChild)
+	// Deadly diamond of death, but it's okay since ISlateIMContainer and ISlateIMChild don't have implementations for ISlateIMTypeChecking
+	// SLATE_IM_TYPE_DATA(FSlateIMTableBody, ISlateIMContainer)
+
+public:
+	virtual FString GetDebugName() override { return GetTypeId().ToString(); }
+	virtual int32 GetNumChildren() override { return Children.Num(); }
+	virtual FSlateIMChild GetChild(int32 Index) override { return Children.IsValidIndex(Index) ? FSlateIMChild(Children[Index]) : nullptr; }
+	virtual FSlateIMChild GetContainer() override { return TSharedRef<ISlateIMChild>(AsShared()); }
+	virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
+	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
+	virtual TSharedPtr<SWidget> GetAsWidget() override { return nullptr; }
+
+	TSharedPtr<SImTableView> GetOwningTable() const;
+	void SetOwningTable(const TSharedPtr<SImTableView>& InOwningTable);
+
+	TSharedPtr<FSlateIMTableRow> GetRow(int32 Index);
+
+	bool IsTree() const;
+
+	const TArray<TSharedRef<FSlateIMTableRow>>& GetTableRows() const;
+
+private:
+	TArray<TSharedRef<FSlateIMTableRow>> Children;
+	TSharedPtr<SImTableView> OwningTable;
 };
 
-class SImTableView : public STreeView<TSharedRef<FSlateIMTableRow>>, public ISlateIMContainer
+// No direct widget representation
+
+
+
+/**
+ * Table
+ */
+class SImTableView : public ISlateIMContainer, public STreeView<TSharedRef<FSlateIMTableRow>>
 {
 	SLATE_DECLARE_WIDGET(SImTableView, STreeView<TSharedRef<FSlateIMTableRow>>)
 	SLATE_IM_TYPE_DATA(SImTableView, ISlateIMContainer)
@@ -74,7 +157,7 @@ class SImTableView : public STreeView<TSharedRef<FSlateIMTableRow>>, public ISla
 public:
 	void Construct(const FArguments& InArgs);
 
-	virtual int32 GetNumChildren() override { return TableRows.Num(); }
+	virtual int32 GetNumChildren() override { return 2; }
 	virtual FSlateIMChild GetChild(int32 Index) override;
 	virtual FSlateIMChild GetContainer() override { return AsShared(); }
 	virtual void RemoveUnusedChildren(int32 LastUsedChildIndex) override;
@@ -82,7 +165,14 @@ public:
 	
 	virtual float GetNumLiveWidgets() const override;
 
-	void AddColumn(const FName& ColumnID, const FStringView& ColumnLabel, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
+	TSharedPtr<FSlateIMTableHeader> GetHeader() const;
+	TSharedPtr<FSlateIMTableBody> GetBody() const;
+
+	void AddColumn(const FName& ColumnID, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
+
+	int32 GetColumnCount() const { return ColumnCount; }
+
+	void EndColumnUpdates();
 
 	void BeginTableUpdates();
 	void EndTableUpdates();
@@ -103,7 +193,7 @@ public:
 
 	void GatherChildren(TSharedRef<FSlateIMTableRow> Row, TArray<TSharedRef<FSlateIMTableRow>>& OutChildren) const;
 
-	TSharedPtr<FSlateIMTableRow> GetRow(int32 Index) { return TableRows.IsValidIndex(Index) ? TableRows[Index].ToSharedPtr() : nullptr; }
+	TSharedPtr<FSlateIMTableRow> GetRow(int32 Index);
 
 	int32 GetRowLinearizedIndex(const TSharedRef<FSlateIMTableRow>& Row) const;
 
@@ -111,10 +201,36 @@ public:
 	int32 FindColumnIndex(const FName& ColumnName) const;
 
 private:
-	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData, const FStringView& ColumnLabel = FStringView());
+	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
 
-	TArray<TSharedRef<FSlateIMTableRow>> TableRows;
-	TSharedPtr<SImTableHeader> Header;
+	// Because the row source is now in a different object which can change, use this intermediary object 
+	// to avoid issues updating the source.
+	struct FRowSource : public UE::Slate::ItemsSource::IItemsSource<TSharedRef<FSlateIMTableRow>>
+	{
+		SImTableView& OwningTable;
+
+		FRowSource(SImTableView& InOwningTable)
+			: OwningTable(InOwningTable)
+		{}
+
+		virtual const TArrayView<const TSharedRef<FSlateIMTableRow>> GetItems() const override
+		{
+			if (TSharedPtr<FSlateIMTableBody> BodyLocal = OwningTable.GetBody())
+			{
+				return BodyLocal->GetTableRows();
+			}
+
+			return {};
+		}
+
+		virtual bool IsSame(const void* RawPointer) const override
+		{
+			return this == RawPointer;
+		}
+	};
+
+	TSharedPtr<FSlateIMTableHeader> Header;
+	TSharedPtr<FSlateIMTableBody> Body;
 	const FTableRowStyle* RowStyle = nullptr;
 	int32 ColumnCount = 0;
 

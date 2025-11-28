@@ -190,12 +190,29 @@ namespace SlateIM
 	SLATEIM_API void EndTable();
 
 	/**
-	 * Add a column with a label. Call this before adding any content to the table.
-	 * 
+	 * Starts the header. Call this before adding any content to the table.
+	 */
+	SLATEIM_API void BeginTableHeader();
+
+	/**
+	 * Ends the table header.
+	 */
+	SLATEIM_API void EndTableHeader();
+
+	/**
+	 * Moves to the next column. Allows fine control of the column body.
+	 *
 	 * @param ColumnID The name to use as ID for the column
-	 * @param ColumnLabel (optional) The text label to display in the header for this column
 	 *
 	 * @note Table columns support SetToolTip, HAlign, and VAlign. See FixedTableColumnWidth() and InitialTableColumnWidth() for size options.
+	 */
+	SLATEIM_API void NextTableColumn(const FName& ColumnID);
+
+	/**
+	 * Adds a column and immediately ends it with the given label as its body.
+	 *
+	 * @param ColumnID The name to use as ID for the column
+	 * @param ColumnLabel Added a default label to the column
 	 */
 	SLATEIM_API void AddTableColumn(const FName& ColumnID, const FStringView& ColumnLabel = FStringView());
 
@@ -212,6 +229,16 @@ namespace SlateIM
 	 * @param Width The initial width of the column
 	 */
 	SLATEIM_API void InitialTableColumnWidth(float Width);
+
+	/**
+	 * Starts a table body.
+	 */
+	SLATEIM_API void BeginTableBody();
+
+	/**
+	 * Ends a table body.
+	 */
+	SLATEIM_API void EndTableBody();
 
 	/**
 	 * Begin the content for the next table cell. The column and row are tracked internally based on the number of columns.
@@ -325,6 +352,10 @@ namespace SlateIM
 	 * @param InMaxHeight The maximum height for the next slot
 	 */
 	SLATEIM_API void MaxHeight(float InMaxHeight);
+	/**
+	 * Set the alignments to Fill and removes autosize.
+	 */
+	SLATEIM_API void Maximize();
 #pragma endregion Slots
 
 #pragma region Widgets
