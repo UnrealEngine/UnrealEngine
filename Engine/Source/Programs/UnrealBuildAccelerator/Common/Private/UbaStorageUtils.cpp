@@ -34,6 +34,25 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	struct IndexContainer
+	{
+		struct iterator
+		{
+			iterator() : index(0) {}
+			iterator(u32 i) : index(i) {}
+			iterator operator++(int) { return iterator(index++); }
+			bool operator==(const iterator& o) const { return index == o.index; }
+			u32 index;
+		};
+		IndexContainer(u64 c) : count(u32(c)) {}
+		iterator begin() const { return iterator(0); }
+		iterator end() const { return iterator(count); }
+		u32 size() const { return count; }
+		u32 count;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	u8 GetCompressor(const tchar* str)
 	{
 		#define OODLE_COMPRESSOR(x) if (Equals(str, TC(#x))) return u8(OodleLZ_Compressor_##x);
@@ -341,22 +360,7 @@ namespace uba
 		u32 connectionCount = client.GetConnectionCount();
 		if (workManager && connectionCount > 1) // Use parallel send.. to make sure all sockets send buffers are fully utilized
 		{
-			struct Container
-			{
-				struct iterator
-				{
-					iterator() : index(0) {}
-					iterator(u32 i) : index(i) {}
-					iterator operator++(int) { return iterator(index++); }
-					bool operator==(const iterator& o) const { return index == o.index; }
-					u32 index;
-				};
-				Container(u64 c) : count(u32(c)) {}
-				iterator begin() const { return iterator(0); }
-				iterator end() const { return iterator(count); }
-				u32 size() { return count; }
-				u32 count;
-			} container(sendCount);
+			IndexContainer container(sendCount);
 
 			Atomic<bool> error = false;
 
@@ -462,7 +466,6 @@ namespace uba
 		u64 fileSize = memoryBlock.writtenSize - messageHeaderMaxSize;
 
 		u16 storeId = 0;
-		bool isFirst = true;
 		bool sendEnd = false;
 		u64 sendLeft = fileSize;
 		u64 sendPos = 0;
@@ -480,70 +483,88 @@ namespace uba
 		bool hasSendOneAtTheTimeLock = false;
 		auto lockGuard = MakeGuard([&]() { if (hasSendOneAtTheTimeLock) m_sendOneAtTheTimeLock.Leave(); });
 
-		while (sendLeft)
 		{
-			u64 writerStartOffset = messageHeader + (isFirst ? firstMessageOverHead : (sizeof(u16) + sizeof(u64)));
-			BinaryWriter writer(readData + sendPos - writerStartOffset, 0, client.GetMessageMaxSize());
-			NetworkMessage msg(client, StorageServiceId, isFirst ? StorageMessageType_StoreBegin : StorageMessageType_StoreSegment, writer);
-			if (isFirst)
-			{
-				writer.WriteCasKey(casKey);
-				writer.WriteU64(fileSize);
-				writer.WriteU64(sourceSize);
-				writer.WriteString(hint);
-			}
-			else
-			{
-				UBA_ASSERT(storeId != 0);
-				writer.WriteU16(storeId);
-				writer.WriteU64(sendPos);
-			}
-
+			u64 writerStartOffset = messageHeader + firstMessageOverHead;
+			BinaryWriter writer(readData - writerStartOffset, 0, client.GetMessageMaxSize());
+			NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreBegin, writer);
+			writer.WriteCasKey(casKey);
+			writer.WriteU64(fileSize);
+			writer.WriteU64(sourceSize);
+			writer.WriteString(hint);
 			u64 capacityLeft = writer.GetCapacityLeft();
 			u64 toWrite = Min(sendLeft, capacityLeft);
 			writer.AllocWrite(toWrite);
-
 			sendLeft -= toWrite;
 			sendPos += toWrite;
 
-			bool isDone = sendLeft == 0;
-
-			if (isFirst && !isDone && m_sendOneBigFileAtTheTime)
+			if (sendLeft != 0 && m_sendOneBigFileAtTheTime)
 			{
 				m_sendOneAtTheTimeLock.Enter();
 				hasSendOneAtTheTimeLock = true;
 			}
+			StackBinaryReader<128> reader;
+			if (!msg.Send(reader))
+				return false;
+			storeId = reader.ReadU16();
+			sendEnd = reader.ReadBool();
+		}
 
-			if (isFirst) // First message must always be acknowledged (provide a reader) to make sure there is an entry on server that can be waited on.
-			{
-				StackBinaryReader<128> reader;
-				if (!msg.Send(reader))
-					return false;
-				storeId = reader.ReadU16();
-				sendEnd = reader.ReadBool();
-				if (isDone)
-					break;
+		if (sendLeft != 0)
+		{
+			if (!storeId) // Zero means error
+				return m_logger.Error(TC("Server failed to start storing file %s (%s)"), CasKeyString(casKey).str, hint);
+			if (storeId == u16(~0)) // File already exists on server
+				return sendEndMessage(); //m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
 
-				if (!storeId) // Zero means error
-					return m_logger.Error(TC("Server failed to start storing file %s (%s)"), CasKeyString(casKey).str, hint);
+			u64 writerHeaderSize = messageHeader + (sizeof(u16) + sizeof(u64));
+			u64 writerCapacity = client.GetMessageMaxSize() - writerHeaderSize;
+			u64 sendCount = (sendLeft + writerCapacity - 1) / writerCapacity;
 
-				if (storeId == u16(~0)) // File already exists on server
+			auto SendSegment = [&](u64 index)
 				{
-					//m_logger.Info(TC("Server already has file %s (%s)"), CasKeyString(casKey).str, hint);
-					return sendEndMessage();
-				}
+					u64 segmentPos = sendPos + writerCapacity*index;
+					u8* writerStart = readData + segmentPos - writerHeaderSize;
+					u8 prevData[32];
+					memcpy(prevData, writerStart, writerHeaderSize);
 
-				isFirst = false;
+					BinaryWriter writer(writerStart, 0, client.GetMessageMaxSize());
+					NetworkMessage msg(client, StorageServiceId, StorageMessageType_StoreSegment, writer);
+					writer.WriteU16(storeId);
+					writer.WriteU64(segmentPos);
+					u64 toWrite = Min(fileSize - segmentPos, writerCapacity);
+					writer.AllocWrite(toWrite);
+					bool res = msg.Send();
+					memcpy(writerStart, prevData, writerHeaderSize);
+					return res;
+				};
+
+			// If we have more than one connection we can use parallel for to send to multiple connections at the same time.
+			u32 connectionCount = m_parallelSend && sendCount > 1 ? client.GetConnectionCount() : 1;
+			if (connectionCount > 1)
+			{
+				// We have to leapfrog every other message since the SendSegment modifies the memory just before the sent segment
+				for (u32 i=0;i!=2; ++i)
+				{
+					Atomic<bool> error;
+					IndexContainer container((sendCount+1)/2);
+					m_client.ParallelFor(connectionCount - 1, container, [&](const WorkContext&, auto& it)
+					{
+						u32 index = it.index*2+i;
+						if (index < sendCount)
+							if (!SendSegment(index))
+								error = true;
+					}, TCV("SendCompressedFile"));
+					if (error)
+						return false;
+				}
 			}
 			else
 			{
-				if (!msg.Send())
-					return false;
-				if (isDone)
-					break;
+				for (u64 i=0; i!=sendCount; ++i)
+					if (!SendSegment(i))
+						return false;
 			}
 		}
-
 
 		m_stats.sendCasBytesRaw += sourceSize;
 		m_stats.sendCasBytesComp += fileSize;

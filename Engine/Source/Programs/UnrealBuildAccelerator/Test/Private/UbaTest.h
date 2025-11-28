@@ -22,6 +22,7 @@ namespace uba
 	bool CreateTestFile(StringBufferBase& outFile, Logger& logger, StringView testRootDir, StringView fileName, StringView content, u32 attributes = DefaultAttributes());
 	bool DeleteTestFile(Logger& logger, StringView testRootDir, StringView fileName);
 	bool FileExists(Logger& logger, StringView dir, StringView fileName);
+	bool FilesEqual(Logger& logger, const tchar* file1, const tchar* file2);
 
 	using RunProcessFunction = Function<ProcessHandle(const ProcessStartInfo&)>;
 	using TestSessionFunction = Function<bool(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)>;

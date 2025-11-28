@@ -36,6 +36,7 @@ namespace uba
 		table.GetValueAsBool(sendCompressed, TC("SendCompressed"));
 		table.GetValueAsBool(allowProxy, TC("AllowProxy"));
 		table.GetValueAsBool(sendOneBigFileAtTheTime, TC("SendOneBigAtTheTime"));
+		table.GetValueAsBool(fileParallelSend, TC("FileParallelSend"));
 		table.GetValueAsBool(checkExistsOnServer, TC("CheckExistsOnServer"));
 		table.GetValueAsBool(resendCas, TC("ResendCas"));
 		table.GetValueAsU32(proxyConnectionCount, TC("ProxyConnectionCount"));
@@ -47,6 +48,7 @@ namespace uba
 	,	m_sendCompressed(info.sendCompressed)
 	,	m_allowProxy(info.allowProxy)
 	,	m_sendOneBigFileAtTheTime(info.sendOneBigFileAtTheTime)
+	,	m_fileParallelSend(info.fileParallelSend)
 	,	m_checkExistsOnServer(info.checkExistsOnServer)
 	,	m_resendCas(info.resendCas)
 	,	m_zone(info.zone)
@@ -999,6 +1001,7 @@ namespace uba
 			{
 				FileSender sender { m_logger, m_client, m_bufferSlots, Stats(), m_sendOneAtTheTimeLock, m_casCompressor, m_casCompressionLevel };
 				sender.m_sendOneBigFileAtTheTime = m_sendOneBigFileAtTheTime;
+				sender.m_parallelSend = m_fileParallelSend;
 				if (!sender.SendFileCompressed(casKey, fileName, fileMem, fileSize, hint))
 					return false;
 			}

@@ -42,6 +42,7 @@ namespace uba
 		u8 m_casCompressor = DefaultCompressor;
 		u8 m_casCompressionLevel = DefaultCompressionLevel;
 		bool m_sendOneBigFileAtTheTime = true;
+		bool m_parallelSend = false;
 		u64 m_bytesSent = 0;
 	};
 

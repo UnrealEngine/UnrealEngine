@@ -4,6 +4,7 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaStorageClient.h"
 #include "UbaStorageServer.h"
+#include "UbaTest.h"
 
 namespace uba
 {
@@ -308,10 +309,10 @@ namespace uba
 			return logger.Error(TC("Failed to connect"));
 		auto cg = MakeGuard([&]() { client.Disconnect(); });
 
-		StringBuffer<> fileName;
+		StringBuffer<> sourceFileName;
 		{
-			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
-			FileAccessor fileHandle(logger, fileName.data);
+			sourceFileName.Append(rootDir).Append(TCV("UbaTestFile"));
+			FileAccessor fileHandle(logger, sourceFileName.data);
 			if (!fileHandle.CreateWrite())
 				return logger.Error(TC("Failed to create file for write"));
 			u8 byte = 'H';
@@ -321,20 +322,23 @@ namespace uba
 				return false;
 		}
 
+		StringBuffer<> destFileName;
 		CasKey key;
 		auto store = [&]()
 			{
 				bool storeCompressed = true;
-				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, SharedMemoryHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
-					return logger.Error(TC("Failed to store file %s"), fileName.data);
+				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(sourceFileName), sourceFileName.data, SharedMemoryHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
+					return logger.Error(TC("Failed to store file %s"), sourceFileName.data);
 				return true;
 			};
 
 		auto copy = [&]()
 			{
-				fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
-				if (!storageServer.CopyOrLink(key, fileName.data, DefaultAttributes(), false, 1, {}, false, true))
-					return logger.Error(TC("Failed to copy cas to file %s"), fileName.data);
+				destFileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
+				if (!storageServer.CopyOrLink(key, destFileName.data, DefaultAttributes(), false, 1, {}, false, true))
+					return logger.Error(TC("Failed to copy cas to file %s"), destFileName.data);
+				if (!FilesEqual(logger, sourceFileName.data, destFileName.data))
+					return false;
 				return true;
 			};
 
@@ -356,8 +360,7 @@ namespace uba
 		if (!copy())
 			return false;
 
-		fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
-		if (!storageServer.StoreCasFile(key, fileName.data, {}, true))
+		if (!storageServer.StoreCasFile(key, sourceFileName.data, {}, true))
 			return false;
 
 		//client.Fetch
@@ -365,6 +368,31 @@ namespace uba
 			return false;
 		//if (!copy())
 		//	return false;
+
+		// Large file
+		{
+			sourceFileName.Clear().Append(rootDir).Append(TCV("UbaTestFile2"));
+			FileAccessor fileHandle(logger, sourceFileName.data);
+			if (!fileHandle.CreateWrite())
+				return logger.Error(TC("Failed to create file for write"));
+			
+			// 256*64*1024 = 16mb file
+			u32 data[16*1024];
+			for (u32 i=0;i!=256; ++i)
+			{
+				for (u32 j=0;j!=sizeof_array(data); ++j)
+					data[j] = u32(rand());
+				if (!fileHandle.Write(data, sizeof(data)))
+					return false;
+			}
+			if (!fileHandle.Close())
+				return false;
+		}
+
+		if (!store())
+			return false;
+		if (!copy())
+			return false;
 
 		return true;
 	}

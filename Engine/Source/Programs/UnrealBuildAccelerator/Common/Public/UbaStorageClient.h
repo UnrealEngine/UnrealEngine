@@ -25,6 +25,7 @@ namespace uba
 		bool sendCompressed = true;
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
+		bool fileParallelSend = false;
 		bool checkExistsOnServer = false; // There is no point having this enabled if server is not writing received cas files to disk (which is default)
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
@@ -69,6 +70,7 @@ namespace uba
 		bool m_sendCompressed;
 		bool m_allowProxy;
 		bool m_sendOneBigFileAtTheTime;
+		bool m_fileParallelSend;
 		bool m_checkExistsOnServer;
 		bool m_resendCas;
 

@@ -44,6 +44,19 @@ namespace uba
 		return FileExists(logger, testFileName.data);
 	}
 
+	bool FilesEqual(Logger& logger, const tchar* file1, const tchar* file2)
+	{
+		FileAccessor f1(logger, file1);
+		if (!f1.OpenMemoryRead())
+			return false;
+		FileAccessor f2(logger, file2);
+		if (!f2.OpenMemoryRead())
+			return false;
+		if (f1.GetSize() != f2.GetSize())
+			return false;
+		return memcmp(f1.GetData(), f2.GetData(), f1.GetSize()) == 0;
+	}
+
 	bool WrappedMain(int argc, tchar* argv[])
 	{
 		AddExceptionHandler();
