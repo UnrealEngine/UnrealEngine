@@ -134,7 +134,7 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 		]
 	];
 
-	RequestRefresh();
+	Refresh();
 }
 
 void FVariableBindingPropertyCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
