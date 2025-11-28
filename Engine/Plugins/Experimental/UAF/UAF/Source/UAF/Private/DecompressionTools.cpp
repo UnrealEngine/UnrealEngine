@@ -106,9 +106,6 @@ namespace Private
 	{
 		const FAttributeTypedSetPtr& BoneSet = OutBoneTransforms.GetTypedSet();
 		const int32 NumBoneTransforms = OutBoneTransforms.Num();
-
-		const FTransform RootRefTransform = OutBoneTransforms.GetData()->Value;
-
 		const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
 
 		const USkeleton* SourceSkeleton = DecompressionContext.GetSourceSkeleton();
@@ -139,11 +136,6 @@ namespace Private
 		if (bIsMeshSpaceAdditive)
 		{
 			AnimatedCompactRotations.Init(false, NumBoneTransforms);
-			//OutAnimationPoseData.Flags |= ELODPoseFlags::MeshSpaceAdditive;			// TODO: Should be set when we create the collection by the caller
-		}
-		else if (DecompressionContext.GetAdditiveType() == AAT_LocalSpaceBase)
-		{
-			//OutAnimationPoseData.Flags |= ELODPoseFlags::LocalSpaceAdditive;
 		}
 
 		// this is not guaranteed for AnimSequences though... If Root is not animated, Track will not exist.
@@ -224,15 +216,6 @@ namespace Private
 
 			if (!RotationScalePairs.IsEmpty())
 			{
-#if DEFAULT_SOA
-				// get the remaining bone atoms
-				//CompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, UE::Anim::FAnimPoseDecompressionData(RotationScalePairs, TranslationPairs, RotationScalePairs, OutAnimationPoseData.LocalTransformsView.Rotations, OutAnimationPoseData.LocalTransformsView.Translations, OutAnimationPoseData.LocalTransformsView.Scales3D));
-#else
-				// get the remaining bone atoms
-				//TArrayView<FTransform> OutPoseBones = OutAnimationPoseData.LocalTransforms.Transforms;
-				//CompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, RotationScalePairs, TranslationPairs, RotationScalePairs, OutPoseBones);
-#endif
-
 				static_assert(sizeof(FBoneTransformAnimationAttribute) == sizeof(FTransform), "Sizes should match since we coerce between the two");
 
 				TArrayView<FTransform> TransformsView(reinterpret_cast<FTransform*>(OutBoneTransforms.GetData()), NumBoneTransforms);
@@ -304,6 +287,16 @@ namespace Private
 			// Once pose has been extracted, snap root bone back to first frame if we are extracting root motion.
 			if ((ExtractionContext.bExtractRootMotion && RootMotionReset.bEnableRootMotion) || RootMotionReset.bForceRootLock)
 			{
+				// TODO: Speculatively fetching the reference pose isn't ideal, it might not even be needed
+				// It also doesn't make sense if the animation is additive, the reference root transform isn't in additive space
+				// and we have nothing to subtract it from, we should probably use the additive identity
+				const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
+				const FAttributeCollectionPtr ReferenceValues = NamedSet->GetDefaultAttributeValues();
+				const TAttributeSetMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->FindSetMap<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
+				check(ReferenceBoneTransforms != nullptr && !ReferenceBoneTransforms->IsEmpty());
+
+				const FTransform& RootRefTransform = ReferenceBoneTransforms->GetData()->Value;
+
 				FTransform RootTransform = OutBoneTransforms.GetData()->Value;
 				RootMotionReset.ResetRootBoneForRootMotion(RootTransform, RootRefTransform);
 				OutBoneTransforms.GetData()->Value = RootTransform;
