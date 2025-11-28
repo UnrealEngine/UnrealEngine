@@ -10,7 +10,7 @@
 #include "CollectionManagerTypes.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPlatformManager.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookSandbox.h"
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/MPCollector.h"

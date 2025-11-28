@@ -10,7 +10,7 @@
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPackagePreloader.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"

@@ -34,7 +34,7 @@
 #include "Cooker/CookPackageData.h"
 #include "Cooker/CookPackagePreloader.h"
 #include "Cooker/CookPlatformManager.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "Cooker/CookRequestCluster.h"
 #include "Cooker/CookRequests.h"
 #include "Cooker/CookSandbox.h"

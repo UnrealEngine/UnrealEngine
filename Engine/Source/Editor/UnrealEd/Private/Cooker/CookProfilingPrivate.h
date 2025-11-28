@@ -132,11 +132,18 @@ inline void ClearHierarchyTimers() {}
 #if ENABLE_COOK_STATS
 namespace DetailedCookStats
 {
-
+// Cook.Profile.Params
 extern FString CookProject;
 extern FString CookCultures;
 extern FString CookLabel;
 extern FString TargetPlatforms;
+extern bool IsCookAll;
+extern bool IsCookOnTheFly;
+extern bool IsIterativeCook;
+extern bool IsFastCook;
+extern bool IsUnversioned;
+
+// Cook.Profile
 extern double CookStartTime;
 extern double CookWallTimeSec;
 extern double StartupWallTimeSec;
@@ -156,20 +163,20 @@ extern double TickLoopTickCommandletStatsTimeSec;
 extern double TickLoopFlushRenderingCommandsTimeSec;
 extern double ShaderFlushTimeSec;
 extern double ValidationTimeSec;
-extern bool IsCookAll;
-extern bool IsCookOnTheFly;
-extern bool IsIterativeCook;
-extern bool IsFastCook;
-extern bool IsUnversioned;
 
-// Stats tracked through FAutoRegisterCallback
-extern std::atomic<int32> NumDetectedLoads;
+// CookOnTheFlyServer.Package.Load
 extern int32 NumRequestedLoads;
+extern std::atomic<int32> NumDetectedLoads;
+
+// CookOnTheFlyServer.Package.Save
 extern uint32 NumPackagesIncrementallySkipped;
-extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
+
+//"CookOnTheFlyServer.QueueSize"
 extern int32 PeakRequestQueueSize;
 extern int32 PeakLoadQueueSize;
 extern int32 PeakSaveQueueSize;
+
+extern TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
 
 void SendLogCookStats(ECookMode::Type CookMode);
 

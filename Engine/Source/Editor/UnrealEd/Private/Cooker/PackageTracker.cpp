@@ -5,7 +5,7 @@
 #include "CookOnTheFlyServerInterface.h"
 #include "CookPackageData.h"
 #include "CookPlatformManager.h"
-#include "CookProfiling.h"
+#include "CookProfilingPrivate.h"
 #include "Engine/Level.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"

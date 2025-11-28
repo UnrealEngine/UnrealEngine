@@ -299,7 +299,7 @@ public:
 	int64 TotalCount = 0;
 	double Efficiency = 0;
 
-	double GameThreadTimeSec;
+	double GameThreadTimeSec = 0;
 };
 
 struct FDerivedDataCacheResourceStatKeyFuncs : BaseKeyFuncs<FDerivedDataCacheResourceStat, FString, false>

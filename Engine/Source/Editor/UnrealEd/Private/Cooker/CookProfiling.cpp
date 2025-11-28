@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CookProfiling.h"
+#include "Cooker/CookProfiling.h" // Keep as first include to satisfy UBT
+#include "CookProfilingPrivate.h" 
 
 #include "Algo/GraphConvert.h"
 #include "Algo/Sort.h"
@@ -215,56 +216,422 @@ void ClearHierarchyTimers()
 #if ENABLE_COOK_STATS
 namespace DetailedCookStats
 {
+	// Cook.Profile.Params
 	FString CookProject;
 	FString CookCultures;
 	FString CookLabel;
 	FString TargetPlatforms;
-	double CookStartTime = 0.0;
-	double CookWallTimeSec = 0.0;
-	double StartupWallTimeSec = 0.0;
-	double StartCookByTheBookTimeSec = 0.0;
-	double TickCookOnTheSideTimeSec = 0.0;
-	double TickCookOnTheSideLoadPackagesTimeSec = 0.0;
-	double TickCookOnTheSideResolveRedirectorsTimeSec = 0.0;
-	double TickCookOnTheSideSaveCookedPackageTimeSec = 0.0;
-	double TickCookOnTheSidePrepareSaveTimeSec = 0.0;
-	double BlockOnAssetRegistryTimeSec = 0.0;
-	double GameCookModificationDelegateTimeSec = 0.0;
-	double TickLoopGCTimeSec = 0.0;
-	double TickLoopRecompileShaderRequestsTimeSec = 0.0;
-	double TickLoopShaderProcessAsyncResultsTimeSec = 0.0;
-	double TickLoopProcessDeferredCommandsTimeSec = 0.0;
-	double TickLoopTickCommandletStatsTimeSec = 0.0;
-	double TickLoopFlushRenderingCommandsTimeSec = 0.0;
-	double ShaderFlushTimeSec = 0.0;
-	double ValidationTimeSec = 0.0;
 	bool IsCookAll = false;
 	bool IsCookOnTheFly = false;
 	bool IsIterativeCook = false;
 	bool IsFastCook = false;
 	bool IsUnversioned = false;
 
+	// Cook.Profile
+	double CookStartTime;
+	double CookWallTimeSec;
+	double StartupWallTimeSec;
+	double StartCookByTheBookTimeSec;
+	double BlockOnAssetRegistryTimeSec;
+	double GameCookModificationDelegateTimeSec;
+	double TickCookOnTheSideTimeSec;
+	double TickCookOnTheSideLoadPackagesTimeSec;
+	double TickCookOnTheSideSaveCookedPackageTimeSec;
+	double TickCookOnTheSideResolveRedirectorsTimeSec;
+	double TickCookOnTheSidePrepareSaveTimeSec;
+	double TickLoopGCTimeSec;
+	double TickLoopRecompileShaderRequestsTimeSec;
+	double TickLoopShaderProcessAsyncResultsTimeSec;
+	double TickLoopProcessDeferredCommandsTimeSec;
+	double TickLoopTickCommandletStatsTimeSec;
+	double TickLoopFlushRenderingCommandsTimeSec;
+	double ShaderFlushTimeSec;
+	double ValidationTimeSec;
 
-	// Stats tracked through FAutoRegisterCallback
+	// CookOnTheFlyServer.Package.Load
+	int32 NumRequestedLoads = 0;
+	std::atomic<int32> NumDetectedLoads{ 0 };
+	
+	// CookOnTheFlyServer.Package.Save
+	uint32 NumPackagesIncrementallySkipped = 0;
+	
+	//"CookOnTheFlyServer.QueueSize"
 	int32 PeakRequestQueueSize = 0;
 	int32 PeakLoadQueueSize = 0;
 	int32 PeakSaveQueueSize = 0;
-	std::atomic<int32> NumDetectedLoads{ 0 };
-	int32 NumRequestedLoads = 0;
-	uint32 NumPackagesIncrementallySkipped = 0;
+	
 	TMap<FTopLevelAssetPath, uint32> NumPackagesIncrementallyModifiedByClass;
-	FCookStatsManager::FAutoRegisterCallback RegisterCookOnTheFlyServerStats([](FCookStatsManager::AddStatFuncRef AddStat)
+
+	FCookStatsManager::FAutoRegisterCallback RegisterStats([](FCookStatsManager::AddStatFuncRef AddStat)
 		{
-			AddStat(TEXT("Package.Load"), FCookStatsManager::CreateKeyValueArray(
-				TEXT("NumRequestedLoads"), NumRequestedLoads,
-				TEXT("NumPackagesLoaded"), NumDetectedLoads.load(),
-				TEXT("NumInlineLoads"), NumDetectedLoads - NumRequestedLoads));
-			AddStat(TEXT("Package.Save"), FCookStatsManager::CreateKeyValueArray(TEXT("NumPackagesIncrementallySkipped"), NumPackagesIncrementallySkipped));
-			AddStat(TEXT("CookOnTheFlyServer"), FCookStatsManager::CreateKeyValueArray(
-				TEXT("PeakRequestQueueSize"), PeakRequestQueueSize,
-				TEXT("PeakLoadQueueSize"), PeakLoadQueueSize,
-				TEXT("PeakSaveQueueSize"), PeakSaveQueueSize));
+
+#define COOK_PROFILE_STAT_TEXT(name) TEXT(#name), name
+
+			AddStat(TEXT("Cook.Profile.Params"),
+				FCookStatsManager::CreateKeyValueArray(
+					COOK_PROFILE_STAT_TEXT(CookProject),
+					COOK_PROFILE_STAT_TEXT(CookCultures),
+					COOK_PROFILE_STAT_TEXT(CookLabel),
+					COOK_PROFILE_STAT_TEXT(TargetPlatforms),
+					COOK_PROFILE_STAT_TEXT(IsCookAll),
+					COOK_PROFILE_STAT_TEXT(IsCookOnTheFly),
+					COOK_PROFILE_STAT_TEXT(IsIterativeCook),
+					COOK_PROFILE_STAT_TEXT(IsFastCook),
+					COOK_PROFILE_STAT_TEXT(IsUnversioned)
+					)
+			);
+
+			AddStat(TEXT("CookOnTheFlyServer.Package.Load"),
+				FCookStatsManager::CreateKeyValueArray(
+					TEXT("NumRequestedLoads"), NumRequestedLoads,
+					TEXT("NumPackagesLoaded"), NumDetectedLoads.load(),
+					TEXT("NumInlineLoads"), NumDetectedLoads - NumRequestedLoads
+				)
+			);
+
+			AddStat(TEXT("CookOnTheFlyServer.Package.Save"),
+				FCookStatsManager::CreateKeyValueArray(
+					TEXT("NumPackagesIncrementallySkipped"), NumPackagesIncrementallySkipped
+				)
+			);
+
+			AddStat(TEXT("CookOnTheFlyServer.QueueSize"),
+				FCookStatsManager::CreateKeyValueArray(
+					TEXT("PeakRequest"), PeakRequestQueueSize,
+					TEXT("PeakLoad"), PeakLoadQueueSize,
+					TEXT("PeakSave"), PeakSaveQueueSize
+				)
+			);
+
+			// Hierarchical profiling stats
+			const FString StatName(TEXT("Cook.Profile"));
+#define ADD_COOK_STAT_FLT(Path, Name) AddStat(StatName, FCookStatsManager::CreateKeyValueArray(TEXT("Path"), TEXT(Path), TEXT(#Name), Name))
+
+			ADD_COOK_STAT_FLT(" 0", CookWallTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 0", StartupWallTimeSec);
+			double CookProcessingTime = CookWallTimeSec - StartupWallTimeSec;
+			ADD_COOK_STAT_FLT(" 0. 1", CookProcessingTime);
+			ADD_COOK_STAT_FLT(" 0. 1. 1", StartCookByTheBookTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 1. 0", BlockOnAssetRegistryTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 1. 1", GameCookModificationDelegateTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 2", TickCookOnTheSideTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 2. 0", TickCookOnTheSideLoadPackagesTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 2. 1", TickCookOnTheSideSaveCookedPackageTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 2. 1. 0", TickCookOnTheSideResolveRedirectorsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 2. 2", TickCookOnTheSidePrepareSaveTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 3", TickLoopGCTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 4", TickLoopRecompileShaderRequestsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 5", TickLoopShaderProcessAsyncResultsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 6", TickLoopProcessDeferredCommandsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 7", TickLoopTickCommandletStatsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 8", TickLoopFlushRenderingCommandsTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 9", ShaderFlushTimeSec);
+			ADD_COOK_STAT_FLT(" 0. 1. 10", ValidationTimeSec);
 		});
+
+	void SendLogCookStats(ECookMode::Type CookMode)
+	{
+		if (IsCookingInEditor(CookMode))
+		{
+			return;
+		}
+
+		/** Used to store profile data for custom logging. */
+		struct FCookProfileData
+		{
+		public:
+			FCookProfileData(FString InPath, FString InKey, FString InValue) : Path(MoveTemp(InPath)), Key(MoveTemp(InKey)), Value(MoveTemp(InValue)) {}
+			FString Path;
+			FString Key;
+			FString Value;
+		};
+
+		// instead of printing the usage stats generically, we capture them so we can log a subset of them in an easy-to-read way.
+		TArray<FCookProfileData> CookProfileData;
+		TArray<FString> StatCategories;
+		TMap<FString, TArray<FCookStatsManager::StringKeyValue>> StatsInCategories;
+
+		/** this functor will take a collected cooker stat and log it out using some custom formatting based on known stats that are collected.. */
+		auto LogStatsFunc = [&CookProfileData, &StatCategories, &StatsInCategories]
+		(const FString& StatName, const TArray<FCookStatsManager::StringKeyValue>& StatAttributes)
+			{
+				// Some stats will use custom formatting to make a visibly pleasing summary.
+				bool bStatUsedCustomFormatting = false;
+
+				if (StatName == TEXT("DDC.Usage"))
+				{
+					// Don't even log this detailed DDC data. It's mostly only consumable by ingestion into pivot tools.
+					bStatUsedCustomFormatting = true;
+				}
+				else if (StatName.EndsWith(TEXT(".Usage"), ESearchCase::IgnoreCase))
+				{
+					// These are gathered through GatherResourceStats.
+					bStatUsedCustomFormatting = true;
+				}
+				else if (StatName == TEXT("DDC.Summary"))
+				{
+					bStatUsedCustomFormatting = true;
+				}
+				else if (StatName == TEXT("Cook.Profile"))
+				{
+					if (StatAttributes.Num() >= 2)
+					{
+						CookProfileData.Emplace(StatAttributes[0].Value, StatAttributes[1].Key, StatAttributes[1].Value);
+					}
+					bStatUsedCustomFormatting = true;
+				}
+
+				// if a stat doesn't use custom formatting, just spit out the raw info.
+				if (!bStatUsedCustomFormatting)
+				{
+					TArray<FCookStatsManager::StringKeyValue>& StatsInCategory = StatsInCategories.FindOrAdd(StatName);
+					if (StatsInCategory.Num() == 0)
+					{
+						StatCategories.Add(StatName);
+					}
+					StatsInCategory.Append(StatAttributes);
+				}
+			};
+
+		FDerivedDataCacheSummaryStats DDCSummaryStats;
+		GetDerivedDataCacheRef().GatherSummaryStats(DDCSummaryStats);
+
+		TArray<FDerivedDataCacheResourceStat> DDCResourceUsageStats;
+		GetDerivedDataCacheRef().GatherResourceStats(DDCResourceUsageStats);
+
+		FCookStatsManager::LogCookStats(LogStatsFunc);
+
+		TMap<FString, FDerivedDataCacheResourceStat> DDCStatsPerAssetType;
+		CookProfiling::CollectAccumulatedDDCStats(DDCResourceUsageStats, DDCStatsPerAssetType);
+
+		FString CookStatsFileName;
+		FString CookStatsJsonString;
+		TSharedPtr<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> CookStatsWriter{};
+		FStringBuilderBase Builder;
+		if (FParse::Value(FCommandLine::Get(), TEXT("-CookStatsFile="), CookStatsFileName))
+		{
+			uint32 MultiprocessId = UE::GetMultiprocessId();
+			if (MultiprocessId == 0)
+			{
+				CookStatsWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&CookStatsJsonString).ToSharedPtr();
+				CookStatsWriter->WriteObjectStart();
+			}
+			else
+			{
+				// Suppress the file creation on CookWorkers
+				// TODO: Replicate the information back to the CookDirector instead, UE-185774
+			}
+		}
+
+		UE_LOG(LogCookStats, Display, TEXT("Misc Cook Stats"));
+		UE_LOG(LogCookStats, Display, TEXT("==============="));
+		for (FString& StatCategory : StatCategories)
+		{
+			UE_LOG(LogCookStats, Display, TEXT("%s"), *StatCategory);
+			TArray<FCookStatsManager::StringKeyValue>& StatsInCategory = StatsInCategories.FindOrAdd(StatCategory);
+
+			// log each key/value pair, with the equal signs lined up.
+			for (const FCookStatsManager::StringKeyValue& StatKeyValue : StatsInCategory)
+			{
+				UE_LOG(LogCookStats, Display, TEXT("    %s=%s"), *StatKeyValue.Key, *StatKeyValue.Value);
+			}
+
+			if (CookStatsWriter)
+			{
+				CookStatsWriter->WriteObjectStart(StatCategory);
+				for (const FCookStatsManager::StringKeyValue& StatKeyValue : StatsInCategory)
+				{
+					CookStatsWriter->WriteValue(*StatKeyValue.Key, *StatKeyValue.Value);
+				}
+				CookStatsWriter->WriteObjectEnd();
+			}
+		}
+
+		// DDC Usage stats are custom formatted, and the above code just accumulated them into a TSet. Now log it with our special formatting for readability.
+		if (CookProfileData.Num() > 0)
+		{
+			UE_LOG(LogCookStats, Display, TEXT(""));
+			UE_LOG(LogCookStats, Display, TEXT("Cook Profile"));
+			UE_LOG(LogCookStats, Display, TEXT("============"));
+			for (const auto& ProfileEntry : CookProfileData)
+			{
+				UE_LOG(LogCookStats, Display, TEXT("%s.%s=%s"), *ProfileEntry.Path, *ProfileEntry.Key, *ProfileEntry.Value);
+			}
+
+			if (CookStatsWriter)
+			{
+				CookStatsWriter->WriteObjectStart("CookProfile");
+				for (const auto& ProfileEntry : CookProfileData)
+				{
+					CookStatsWriter->WriteObjectStart(ProfileEntry.Key);
+					CookStatsWriter->WriteValue(TEXT("Path"), ProfileEntry.Path);
+					CookStatsWriter->WriteValue(TEXT("Value"), ProfileEntry.Value);
+					CookStatsWriter->WriteObjectEnd();
+				}
+				CookStatsWriter->WriteObjectEnd();
+			}
+		}
+		if (DDCSummaryStats.Stats.Num() > 0)
+		{
+			UE_LOG(LogCookStats, Display, TEXT(""));
+			UE_LOG(LogCookStats, Display, TEXT("DDC Summary Stats"));
+			UE_LOG(LogCookStats, Display, TEXT("================="));
+			for (const auto& Attr : DDCSummaryStats.Stats)
+			{
+				UE_LOG(LogCookStats, Display, TEXT("%-16s=%10s"), *Attr.Key, *Attr.Value);
+			}
+
+			if (CookStatsWriter)
+			{
+				CookStatsWriter->WriteObjectStart("DDCSummaryStats");
+				for (const auto& Attr : DDCSummaryStats.Stats)
+				{
+					CookStatsWriter->WriteValue(*Attr.Key, *Attr.Value);
+				}
+				CookStatsWriter->WriteObjectEnd();
+			}
+		}
+
+		DumpDerivedDataBuildRemoteExecutorStats();
+
+		if (!DDCResourceUsageStats.IsEmpty())
+		{
+			Algo::SortBy(DDCResourceUsageStats, [](const FDerivedDataCacheResourceStat& Stat) { return Stat.BuildTimeSec + Stat.LoadTimeSec; }, TGreater());
+
+			UE_LOG(LogCookStats, Display, TEXT(""));
+			UE_LOG(LogCookStats, Display, TEXT("DDC Resource Stats"));
+			UE_LOG(LogCookStats, Display, TEXT("======================================================================================================="));
+			UE_LOG(LogCookStats, Display, TEXT("Asset Type                          Total Time (Sec)  GameThread Time (Sec)  Assets Built  MB Processed"));
+			UE_LOG(LogCookStats, Display, TEXT("----------------------------------  ----------------  ---------------------  ------------  ------------"));
+			for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
+			{
+				UE_LOG(LogCookStats, Display, TEXT("%-34s  %16.2f  %21.2f  %12d  %12.2f"),
+					*Stat.AssetType, Stat.LoadTimeSec + Stat.BuildTimeSec, Stat.GameThreadTimeSec,
+					Stat.BuildCount, Stat.LoadSizeMB + Stat.BuildSizeMB);
+			}
+
+			if (CookStatsWriter)
+			{
+				CookStatsWriter->WriteObjectStart("DDCResourceStats");
+				for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
+				{
+					CookStatsWriter->WriteObjectStart(*Stat.AssetType);
+					CookStatsWriter->WriteValue(TEXT("TotalTimeSec"), Stat.LoadTimeSec + Stat.BuildTimeSec);
+					CookStatsWriter->WriteValue(TEXT("GameThreadTimeSec"), Stat.GameThreadTimeSec);
+					CookStatsWriter->WriteValue(TEXT("AssetsBuilt"), Stat.BuildCount);
+					CookStatsWriter->WriteValue(TEXT("MBProcessed"), Stat.LoadSizeMB + Stat.BuildSizeMB);
+					CookStatsWriter->WriteObjectEnd();
+				}
+				CookStatsWriter->WriteObjectEnd();
+			}
+		}
+
+		if (!DDCStatsPerAssetType.IsEmpty())
+		{
+			UE_LOG(LogCookStats, Display, TEXT(""));
+			UE_LOG(LogCookStats, Display, TEXT("Accumulated DDC Resource Stats Per Asset Type"));
+			UE_LOG(LogCookStats, Display, TEXT("======================================================================================================="));
+
+			for (const TPair< FString, FDerivedDataCacheResourceStat>& Stat : DDCStatsPerAssetType)
+			{
+				UE_LOG(LogCookStats, Display, TEXT("%-34s  %16.2f  %21.2f  %12d  %12.2f"),
+					*Stat.Key, Stat.Value.LoadTimeSec + Stat.Value.BuildTimeSec, Stat.Value.GameThreadTimeSec,
+					Stat.Value.BuildCount, Stat.Value.LoadSizeMB + Stat.Value.BuildSizeMB);
+			}
+
+			if (CookStatsWriter)
+			{
+				CookStatsWriter->WriteObjectStart("DDCAccumulatedStats");
+				for (const TPair< FString, FDerivedDataCacheResourceStat>& Stat : DDCStatsPerAssetType)
+				{
+					CookStatsWriter->WriteObjectStart(*Stat.Key);
+					CookStatsWriter->WriteValue(TEXT("LoadTimeSec"), Stat.Value.LoadTimeSec);
+					CookStatsWriter->WriteValue(TEXT("LoadSizeMB"), Stat.Value.LoadSizeMB);
+					CookStatsWriter->WriteValue(TEXT("LoadCount"), Stat.Value.LoadCount);
+					CookStatsWriter->WriteValue(TEXT("BuildTimeSec"), Stat.Value.BuildTimeSec);
+					CookStatsWriter->WriteValue(TEXT("BuildSizeMB"), Stat.Value.BuildSizeMB);
+					CookStatsWriter->WriteValue(TEXT("BuildCount"), Stat.Value.BuildCount);
+					CookStatsWriter->WriteValue(TEXT("TotalCount"), Stat.Value.TotalCount);
+					CookStatsWriter->WriteValue(TEXT("Efficiency"), Stat.Value.Efficiency);
+					CookStatsWriter->WriteValue(TEXT("GameThreadTimeSec"), Stat.Value.GameThreadTimeSec);
+					CookStatsWriter->WriteValue(TEXT("TotalTimeSec"), Stat.Value.LoadTimeSec + Stat.Value.BuildTimeSec);
+					CookStatsWriter->WriteObjectEnd();
+				}
+				CookStatsWriter->WriteObjectEnd();
+			}
+		}
+
+		DumpBuildDependencyTrackerStats();
+
+		if (UE::Virtualization::IVirtualizationSystem::IsInitialized())
+		{
+			UE::Virtualization::IVirtualizationSystem::Get().DumpStats();
+		}
+
+		if (CookStatsWriter)
+		{
+			FShaderCompilerStats ShaderCompilerStats;
+			GShaderCompilingManager->GetLocalStats(ShaderCompilerStats);
+
+			TSharedPtr<FJsonObject> JsonShaderCompilerStats = ShaderCompilerStats.ToJson();
+			FJsonSerializer::Serialize(
+				MakeShared<FJsonValueObject>(JsonShaderCompilerStats),
+				TEXT("ShaderCompilerStats"),
+				CookStatsWriter.ToSharedRef(),
+				false
+			);
+		}
+
+		if (!CookStatsFileName.IsEmpty() && CookStatsWriter)
+		{
+			CookStatsWriter->WriteObjectEnd();
+			CookStatsWriter->Close();
+			TUniquePtr<FArchive> CookStatsJsonFile(IFileManager::Get().CreateFileWriter(*CookStatsFileName));
+			if (!CookStatsJsonFile)
+			{
+				UE_LOG(LogCookStats, Warning, TEXT("Could not write to CookStatsFile %s."), *CookStatsFileName);
+			}
+			else
+			{
+				CookStatsJsonFile->Serialize(TCHAR_TO_ANSI(*CookStatsJsonString), CookStatsJsonString.Len());
+				CookStatsJsonFile->Close();
+			}
+		}
+	}
+};
+
+void OutputIncrementalCookStats()
+{
+	using namespace DetailedCookStats;
+
+	uint32 NumPackagesIncrementallyModifiedByClassSum = 0;
+	TArray<TPair<FTopLevelAssetPath, uint32>> ClassAndNums = NumPackagesIncrementallyModifiedByClass.Array();
+	ClassAndNums.RemoveAllSwap(
+		[&NumPackagesIncrementallyModifiedByClassSum](const TPair<FTopLevelAssetPath, uint32>& Pair)
+		{
+			NumPackagesIncrementallyModifiedByClassSum += Pair.Value;
+			return Pair.Value == 0;
+		});
+	if (NumPackagesIncrementallyModifiedByClassSum > 0)
+	{
+		Algo::Sort(ClassAndNums,
+			[](const TPair<FTopLevelAssetPath, uint32>& A, const TPair<FTopLevelAssetPath, uint32>& B)
+			{
+				if (A.Value != B.Value)
+				{
+					return A.Value > B.Value;
+				}
+				return A.Key.Compare(B.Key) < 0;
+			});
+
+		UE_LOG(LogCookStats, Display, TEXT("Incrementally Modified Counts for Each Class:"));
+		UE_LOG(LogCookStats, Display, TEXT("\tTotal, %u"), NumPackagesIncrementallyModifiedByClassSum);
+		for (const TPair<FTopLevelAssetPath, uint32>& Pair : ClassAndNums)
+		{
+			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"),
+				Pair.Key.IsValid() ? *Pair.Key.ToString() : TEXT("<UnknownClass>"), Pair.Value);
+		}
+	}
 }
 #endif
 
@@ -915,7 +1282,7 @@ void DumpPackageReferencers(const TCHAR* DebugNameOfPackageList,
 
 		TStringBuilder<256> ReferencerName;
 		RootData.Vertex != InvalidVertex ? ProfileData.AppendVertexName(RootData.Vertex, ReferencerName)
-			: (void) ReferencerName.Append(TEXT("<Unknown>"));
+			: (void)ReferencerName.Append(TEXT("<Unknown>"));
 		LogAr.Logf(TEXT("\t%s"), *ReferencerName);
 		check(!RootData.Packages.IsEmpty()); // Creation of each rootdata includes adding a package to it.
 		Algo::Sort(RootData.Packages, [](FPackageDumpData* A, FPackageDumpData* B)
@@ -964,312 +1331,81 @@ void DumpPackageReferencers(const TCHAR* DebugNameOfPackageList,
 } // namespace UE::Cook
 
 #if ENABLE_COOK_STATS
-
-namespace DetailedCookStats
+namespace CookProfiling
 {
-
-FCookStatsManager::FAutoRegisterCallback RegisterCookStats([](FCookStatsManager::AddStatFuncRef AddStat)
-{
-	const FString StatName(TEXT("Cook.Profile"));
-	#define ADD_COOK_STAT_FLT(Path, Name) AddStat(StatName, FCookStatsManager::CreateKeyValueArray(TEXT("Path"), TEXT(Path), TEXT(#Name), Name))
-	ADD_COOK_STAT_FLT(" 0", CookWallTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 0", StartupWallTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 1", StartCookByTheBookTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 1. 0", BlockOnAssetRegistryTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 1. 1", GameCookModificationDelegateTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 2", TickCookOnTheSideTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 2. 0", TickCookOnTheSideLoadPackagesTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 2. 1", TickCookOnTheSideSaveCookedPackageTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 2. 1. 0", TickCookOnTheSideResolveRedirectorsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 2. 2", TickCookOnTheSidePrepareSaveTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 3", TickLoopGCTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 4", TickLoopRecompileShaderRequestsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 5", TickLoopShaderProcessAsyncResultsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 6", TickLoopProcessDeferredCommandsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 7", TickLoopTickCommandletStatsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 8", TickLoopFlushRenderingCommandsTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 9", ShaderFlushTimeSec);
-	ADD_COOK_STAT_FLT(" 0. 10", ValidationTimeSec);
-	FString CookParameters; // Empty value to write a header with name "CookParameters"
-	ADD_COOK_STAT_FLT(" 1", CookParameters);
-	ADD_COOK_STAT_FLT(" 1. 0", TargetPlatforms);
-	ADD_COOK_STAT_FLT(" 1. 1", CookProject);
-	ADD_COOK_STAT_FLT(" 1. 2", CookCultures);
-	ADD_COOK_STAT_FLT(" 1. 3", IsCookAll);
-	ADD_COOK_STAT_FLT(" 1. 4", IsCookOnTheFly);
-	ADD_COOK_STAT_FLT(" 1. 5", IsIterativeCook);
-	ADD_COOK_STAT_FLT(" 1. 6", IsUnversioned);
-	ADD_COOK_STAT_FLT(" 1. 7", CookLabel);
-	ADD_COOK_STAT_FLT(" 1. 8", IsFastCook);
-		
-	#undef ADD_COOK_STAT_FLT
-});
-
-void SendLogCookStats(ECookMode::Type CookMode)
-{
-	if (IsCookingInEditor(CookMode))
+	const char* AssetTypesToAccumulate[] =
 	{
-		return;
-	}
-
-	/** Used to store profile data for custom logging. */
-	struct FCookProfileData
-	{
-	public:
-		FCookProfileData(FString InPath, FString InKey, FString InValue) : Path(MoveTemp(InPath)), Key(MoveTemp(InKey)), Value(MoveTemp(InValue)) {}
-		FString Path;
-		FString Key;
-		FString Value;
+		"AnimationSequence",
+		"Audio",
+		"CardRepresentation",
+		"DistanceField",
+		"MaterialShader",
+		"MaterialTranslation",
+		"NiagaraScript",
+		"SkeletalMesh",
+		"StaticMesh",
+		"Texture",
+		"Other"
 	};
 
-	// instead of printing the usage stats generically, we capture them so we can log a subset of them in an easy-to-read way.
-	TArray<FDerivedDataCacheResourceStat> DDCResourceUsageStats;
-	TArray<FCookStatsManager::StringKeyValue> DDCSummaryStats;
-	TArray<FCookProfileData> CookProfileData;
-	TArray<FString> StatCategories;
-	TMap<FString, TArray<FCookStatsManager::StringKeyValue>> StatsInCategories;
-
-	/** this functor will take a collected cooker stat and log it out using some custom formatting based on known stats that are collected.. */
-	auto LogStatsFunc = [&DDCResourceUsageStats, &DDCSummaryStats, &CookProfileData, &StatCategories, &StatsInCategories]
-	(const FString& StatName, const TArray<FCookStatsManager::StringKeyValue>& StatAttributes)
+	void CollectAccumulatedDDCStats(
+		TArray<FDerivedDataCacheResourceStat> DDCResourceUsageStats,
+		TMap<FString, FDerivedDataCacheResourceStat>& StatsPerAssetType)
 	{
-		// Some stats will use custom formatting to make a visibly pleasing summary.
-		bool bStatUsedCustomFormatting = false;
-
-		if (StatName == TEXT("DDC.Usage"))
+		for (const char* KnownAssetType : CookProfiling::AssetTypesToAccumulate)
 		{
-			// Don't even log this detailed DDC data. It's mostly only consumable by ingestion into pivot tools.
-			bStatUsedCustomFormatting = true;
-		}
-		else if (StatName.EndsWith(TEXT(".Usage"), ESearchCase::IgnoreCase))
-		{
-			// These are gathered through GatherResourceStats.
-			bStatUsedCustomFormatting = true;
-		}
-		else if (StatName == TEXT("DDC.Summary"))
-		{
-			DDCSummaryStats.Append(StatAttributes);
-			bStatUsedCustomFormatting = true;
-		}
-		else if (StatName == TEXT("Cook.Profile"))
-		{
-			if (StatAttributes.Num() >= 2)
-			{
-				CookProfileData.Emplace(StatAttributes[0].Value, StatAttributes[1].Key, StatAttributes[1].Value);
-			}
-			bStatUsedCustomFormatting = true;
+			StatsPerAssetType.Add(KnownAssetType, FDerivedDataCacheResourceStat());
 		}
 
-		// if a stat doesn't use custom formatting, just spit out the raw info.
-		if (!bStatUsedCustomFormatting)
-		{
-			TArray<FCookStatsManager::StringKeyValue>& StatsInCategory = StatsInCategories.FindOrAdd(StatName);
-			if (StatsInCategory.Num() == 0)
-			{
-				StatCategories.Add(StatName);
-			}
-			StatsInCategory.Append(StatAttributes);
-		}
-	};
-
-	GetDerivedDataCacheRef().GatherResourceStats(DDCResourceUsageStats);
-
-	FCookStatsManager::LogCookStats(LogStatsFunc);
-
-	FString CookStatsFileName;
-	FString CookStatsJsonString;
-	TSharedPtr<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> CookStatsWriter{};
-	FStringBuilderBase Builder;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-CookStatsFile="), CookStatsFileName))
-	{
-		uint32 MultiprocessId = UE::GetMultiprocessId();
-		if (MultiprocessId == 0)
-		{
-			CookStatsWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&CookStatsJsonString).ToSharedPtr();
-			CookStatsWriter->WriteObjectStart();
-		}
-		else
-		{
-			// Suppress the file creation on CookWorkers
-			// TODO: Replicate the information back to the CookDirector instead, UE-185774
-		}
-	}
-
-	UE_LOG(LogCookStats, Display, TEXT("Misc Cook Stats"));
-	UE_LOG(LogCookStats, Display, TEXT("==============="));
-	for (FString& StatCategory : StatCategories)
-	{
-		UE_LOG(LogCookStats, Display, TEXT("%s"), *StatCategory);
-		TArray<FCookStatsManager::StringKeyValue>& StatsInCategory = StatsInCategories.FindOrAdd(StatCategory);
-
-		// log each key/value pair, with the equal signs lined up.
-		for (const FCookStatsManager::StringKeyValue& StatKeyValue : StatsInCategory)
-		{
-			UE_LOG(LogCookStats, Display, TEXT("    %s=%s"), *StatKeyValue.Key, *StatKeyValue.Value);
-		}
-
-		if (CookStatsWriter)
-		{
-			CookStatsWriter->WriteObjectStart(StatCategory);
-			for (const FCookStatsManager::StringKeyValue& StatKeyValue : StatsInCategory)
-			{
-				CookStatsWriter->WriteValue(*StatKeyValue.Key, *StatKeyValue.Value);
-			}
-			CookStatsWriter->WriteObjectEnd();
-		}
-	}
-
-	// DDC Usage stats are custom formatted, and the above code just accumulated them into a TSet. Now log it with our special formatting for readability.
-	if (CookProfileData.Num() > 0)
-	{
-		UE_LOG(LogCookStats, Display, TEXT(""));
-		UE_LOG(LogCookStats, Display, TEXT("Cook Profile"));
-		UE_LOG(LogCookStats, Display, TEXT("============"));
-		for (const auto& ProfileEntry : CookProfileData)
-		{
-			UE_LOG(LogCookStats, Display, TEXT("%s.%s=%s"), *ProfileEntry.Path, *ProfileEntry.Key, *ProfileEntry.Value);
-		}
-
-		if (CookStatsWriter)
-		{
-			CookStatsWriter->WriteObjectStart("CookProfile");
-			for (const auto& ProfileEntry : CookProfileData)
-			{
-				CookStatsWriter->WriteObjectStart(ProfileEntry.Key);
-				CookStatsWriter->WriteValue(TEXT("Path"), ProfileEntry.Path);
-				CookStatsWriter->WriteValue(TEXT("Value"), ProfileEntry.Value);
-				CookStatsWriter->WriteObjectEnd();
-			}
-			CookStatsWriter->WriteObjectEnd();
-		}
-	}
-	if (DDCSummaryStats.Num() > 0)
-	{
-		UE_LOG(LogCookStats, Display, TEXT(""));
-		UE_LOG(LogCookStats, Display, TEXT("DDC Summary Stats"));
-		UE_LOG(LogCookStats, Display, TEXT("================="));
-		for (const auto& Attr : DDCSummaryStats)
-		{
-			UE_LOG(LogCookStats, Display, TEXT("%-16s=%10s"), *Attr.Key, *Attr.Value);
-		}
-
-		if (CookStatsWriter)
-		{
-			CookStatsWriter->WriteObjectStart("DDCSummaryStats");
-			for (const auto& Attr : DDCSummaryStats)
-			{
-				CookStatsWriter->WriteValue(*Attr.Key, *Attr.Value);
-			}
-			CookStatsWriter->WriteObjectEnd();
-		}
-	}
-
-	DumpDerivedDataBuildRemoteExecutorStats();
-
-	if (!DDCResourceUsageStats.IsEmpty())
-	{
-		Algo::SortBy(DDCResourceUsageStats, [](const FDerivedDataCacheResourceStat& Stat) { return Stat.BuildTimeSec + Stat.LoadTimeSec; }, TGreater());
-
-		UE_LOG(LogCookStats, Display, TEXT(""));
-		UE_LOG(LogCookStats, Display, TEXT("DDC Resource Stats"));
-		UE_LOG(LogCookStats, Display, TEXT("======================================================================================================="));
-		UE_LOG(LogCookStats, Display, TEXT("Asset Type                          Total Time (Sec)  GameThread Time (Sec)  Assets Built  MB Processed"));
-		UE_LOG(LogCookStats, Display, TEXT("----------------------------------  ----------------  ---------------------  ------------  ------------"));
+		FDerivedDataCacheResourceStat* OtherAccumulator = StatsPerAssetType.Find("Other");
 		for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
 		{
-			UE_LOG(LogCookStats, Display, TEXT("%-34s  %16.2f  %21.2f  %12d  %12.2f"),
-				*Stat.AssetType, Stat.LoadTimeSec + Stat.BuildTimeSec, Stat.GameThreadTimeSec,
-				Stat.BuildCount, Stat.LoadSizeMB + Stat.BuildSizeMB);
-		}
+			FDerivedDataCacheResourceStat* Accumulator = StatsPerAssetType.Find(Stat.AssetType);
 
-		if (CookStatsWriter)
-		{
-			CookStatsWriter->WriteObjectStart("DDCResourceStats");
-			for (const FDerivedDataCacheResourceStat& Stat : DDCResourceUsageStats)
+			if (!Accumulator)
 			{
-				CookStatsWriter->WriteObjectStart(*Stat.AssetType);
-				CookStatsWriter->WriteValue(TEXT("TotalTimeSec"), Stat.LoadTimeSec + Stat.BuildTimeSec);
-				CookStatsWriter->WriteValue(TEXT("GameThreadTimeSec"), Stat.GameThreadTimeSec);
-				CookStatsWriter->WriteValue(TEXT("AssetsBuilt"), Stat.BuildCount);
-				CookStatsWriter->WriteValue(TEXT("MBProcessed"), Stat.LoadSizeMB + Stat.BuildSizeMB);
-				CookStatsWriter->WriteObjectEnd();
+				Accumulator = OtherAccumulator;
 			}
-			CookStatsWriter->WriteObjectEnd();
+
+			*Accumulator += Stat;
 		}
 	}
 
-	DumpBuildDependencyTrackerStats();
-
-	if (UE::Virtualization::IVirtualizationSystem::IsInitialized())
+	void CollectAttributesForAccumulatedDDCUsageStats(
+		TMap<FString, FDerivedDataCacheResourceStat> StatsPerAssetType,
+		TArray<FAnalyticsEventAttribute>& Attributes)
 	{
-		UE::Virtualization::IVirtualizationSystem::Get().DumpStats();
-	}
+		const FString BaseName = TEXT("DDCAccumulatedStats_");
+		Attributes.Reserve(StatsPerAssetType.Num() * 10); // pre allocate ten attributes per asset type
 
-	if (CookStatsWriter)
-	{
-		FShaderCompilerStats ShaderCompilerStats;
-		GShaderCompilingManager->GetLocalStats(ShaderCompilerStats);
-
-		TSharedPtr<FJsonObject> JsonShaderCompilerStats = ShaderCompilerStats.ToJson();
-		FJsonSerializer::Serialize(
-			MakeShared<FJsonValueObject>(JsonShaderCompilerStats),
-			TEXT("ShaderCompilerStats"),
-			CookStatsWriter.ToSharedRef(),
-			false
-		);
-	}
-
-	if (!CookStatsFileName.IsEmpty())
-	{
-		CookStatsWriter->WriteObjectEnd();
-		CookStatsWriter->Close();
-		TUniquePtr<FArchive> CookStatsJsonFile(IFileManager::Get().CreateFileWriter(*CookStatsFileName));
-		if (!CookStatsJsonFile)
+		for (auto& StatForAsset : StatsPerAssetType)
 		{
-			UE_LOG(LogCookStats, Warning, TEXT("Could not write to CookStatsFile %s."), *CookStatsFileName);
-		}
-		else
-		{
-			CookStatsJsonFile->Serialize(TCHAR_TO_ANSI(*CookStatsJsonString), CookStatsJsonString.Len());
-			CookStatsJsonFile->Close();
+			FDerivedDataCacheResourceStat& Stat = StatForAsset.Value;
+			FString AttrName = BaseName + StatForAsset.Key;
+			Attributes.Emplace(AttrName + TEXT("LoadTimeSec"), Stat.LoadTimeSec);
+			Attributes.Emplace(AttrName + TEXT("LoadSizeMB"), Stat.LoadSizeMB);
+			Attributes.Emplace(AttrName + TEXT("LoadCount"), Stat.LoadCount);
+			Attributes.Emplace(AttrName + TEXT("BuildTimeSec"), Stat.BuildTimeSec);
+			Attributes.Emplace(AttrName + TEXT("BuildSizeMB"), Stat.BuildSizeMB);
+			Attributes.Emplace(AttrName + TEXT("BuildCount"), Stat.BuildCount);
+			Attributes.Emplace(AttrName + TEXT("TotalCount"), Stat.TotalCount);
+			Attributes.Emplace(AttrName + TEXT("Efficiency"), Stat.Efficiency);
+			Attributes.Emplace(AttrName + TEXT("GameThreadTimeSec"), Stat.GameThreadTimeSec);
+			Attributes.Emplace(AttrName + TEXT("TotalTimeSec"), Stat.LoadTimeSec + Stat.BuildTimeSec);
 		}
 	}
-}
 
-} // namespace DetailedCookStats
-
-void OutputIncrementalCookStats()
-{
-	using namespace DetailedCookStats;
-
-	uint32 NumPackagesIncrementallyModifiedByClassSum = 0;
-	TArray<TPair<FTopLevelAssetPath, uint32>> ClassAndNums = NumPackagesIncrementallyModifiedByClass.Array();
-	ClassAndNums.RemoveAllSwap(
-		[&NumPackagesIncrementallyModifiedByClassSum](const TPair<FTopLevelAssetPath, uint32>& Pair)
-		{
-			NumPackagesIncrementallyModifiedByClassSum += Pair.Value;
-			return Pair.Value == 0;
-		});
-	if (NumPackagesIncrementallyModifiedByClassSum > 0)
+	void GatherAccumulatedDDCStats(
+		TArray<FAnalyticsEventAttribute>& Attributes)
 	{
-		Algo::Sort(ClassAndNums,
-			[](const TPair<FTopLevelAssetPath, uint32>& A, const TPair<FTopLevelAssetPath, uint32>& B)
-			{
-				if (A.Value != B.Value)
-				{
-					return A.Value > B.Value;
-				}
-				return A.Key.Compare(B.Key) < 0;
-			});
+		TArray<FDerivedDataCacheResourceStat> DDCResourceUsageStats;
+		GetDerivedDataCacheRef().GatherResourceStats(DDCResourceUsageStats);
 
-		UE_LOG(LogCookStats, Display, TEXT("Incrementally Modified Counts for Each Class:"));
-		UE_LOG(LogCookStats, Display, TEXT("\tTotal, %u"), NumPackagesIncrementallyModifiedByClassSum);
-		for (const TPair<FTopLevelAssetPath, uint32>& Pair : ClassAndNums)
-		{
-			UE_LOG(LogCookStats, Display, TEXT("\t%s, %u"),
-				Pair.Key.IsValid() ? *Pair.Key.ToString() : TEXT("<UnknownClass>"), Pair.Value);
-		}
+		TMap<FString, FDerivedDataCacheResourceStat> StatsPerAssetType;
+		CollectAccumulatedDDCStats(DDCResourceUsageStats, StatsPerAssetType);
+
+		CollectAttributesForAccumulatedDDCUsageStats(StatsPerAssetType, Attributes);
 	}
-}
+};
 
 #endif // ENABLE_COOK_STATS

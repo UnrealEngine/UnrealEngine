@@ -11,7 +11,7 @@
 #include "AutoRTFM.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/CookImportsChecker.h"
-#include "Cooker/CookProfiling.h"
+#include "Cooker/CookProfilingPrivate.h"
 #include "CookerSettings.h"
 #include "Editor.h"
 #include "EngineGlobals.h"
