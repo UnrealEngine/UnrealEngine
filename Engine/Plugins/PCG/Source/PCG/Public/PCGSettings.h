@@ -263,7 +263,8 @@ public:
 	/** For symmetry reason, do the same with output pins. For now forward just the call to OutputPinProperties */
 	UE_API TArray<FPCGPinProperties> AllOutputPinProperties() const;
 
-	/** If the node has any dynamic pins that can change based on input or settings */
+	/** If the node has any dynamic pins that can change type based on input types or settings. If true the default behavior 
+	* for the output pin types will be to take the union of types incident on primary input pin. */
 	virtual bool HasDynamicPins() const { return false; }
 
 	/** Whether this node can deactivate its output pins during execution, which can dynamically cull downstream nodes. */
