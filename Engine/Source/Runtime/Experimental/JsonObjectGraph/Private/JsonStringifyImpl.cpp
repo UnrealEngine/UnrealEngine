@@ -415,26 +415,31 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 	Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, Object->GetFlags() & RF_Load);
 	Writer->WriteObjectEnd();
 
-	// This is tricky, we have no good mechanism for detecting whether an object wants a structured
-	// serialization or a traditional stream serialization. So I've decided to 'try' the structured
-	// serializer and if it writes nothing we fall back to the stream (FArchive) serializer. Hopefully
-	// some day we get rid of FStructuredArchive as it does not spark joy.
+	// Native serializers may produce huge amounts of data that add a size and performance overhead.
+	// They can be optionally disabled in scenarios where this data is less important.
+	if (!(WriteOptions.Flags & EJsonStringifyFlags::DisableNativeSerializers))
+	{
+		// This is tricky, we have no good mechanism for detecting whether an object wants a structured
+		// serialization or a traditional stream serialization. So I've decided to 'try' the structured
+		// serializer and if it writes nothing we fall back to the stream (FArchive) serializer. Hopefully
+		// some day we get rid of FStructuredArchive as it does not spark joy.
 #if WITH_TEXT_ARCHIVE_SUPPORT
-	TArray<uint8> StructuredData = StructuredDataToJson(Object, Writer->GetIndentLevel());
-	if (!StructuredData.IsEmpty())
-	{
-		Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_STRUCTURED_DATA_KEY_TCHAR);
-		Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)StructuredData.GetData(), StructuredData.Num()));
-	}
-	else
-#endif
-	{
-		// no useful native structured data, write the native serial data:
-		TArray<uint8> SerialData = SerialDataToJson(Object, Writer->GetIndentLevel());
-		if (!SerialData.IsEmpty())
+		TArray<uint8> StructuredData = StructuredDataToJson(Object, Writer->GetIndentLevel());
+		if (!StructuredData.IsEmpty())
 		{
-			Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_SERIAL_DATA_KEY_TCHAR);
-			Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)SerialData.GetData(), SerialData.Num()));
+			Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_STRUCTURED_DATA_KEY_TCHAR);
+			Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)StructuredData.GetData(), StructuredData.Num()));
+		}
+		else
+#endif
+		{
+			// no useful native structured data, write the native serial data:
+			TArray<uint8> SerialData = SerialDataToJson(Object, Writer->GetIndentLevel());
+			if (!SerialData.IsEmpty())
+			{
+				Writer->WriteIdentifierPrefix(UE_JSON_OBJECT_SERIAL_DATA_KEY_TCHAR);
+				Writer->WriteJsonRaw(FAnsiStringView((ANSICHAR*)SerialData.GetData(), SerialData.Num()));
+			}
 		}
 	}
 
