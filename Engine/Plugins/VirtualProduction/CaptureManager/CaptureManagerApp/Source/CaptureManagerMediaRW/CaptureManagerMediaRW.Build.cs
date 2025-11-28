@@ -23,7 +23,8 @@ public class CaptureManagerMediaRW : ModuleRules
 			"OodleDataCompression",
 			"Json",
 			"JsonUtilities",
-			"DataIngestCore"
+			"DataIngestCore",
+			"CaptureDataUtils"
 		});
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)

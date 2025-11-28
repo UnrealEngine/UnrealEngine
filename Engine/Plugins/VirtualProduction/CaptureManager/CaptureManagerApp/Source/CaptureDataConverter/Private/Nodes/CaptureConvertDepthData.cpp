@@ -5,7 +5,7 @@
 #include "Async/TaskProgress.h"
 #include "Async/StopToken.h"
 
-#include "CaptureConvertUtils.h"
+#include "TakeDirectoryUtils.h"
 
 #include "CaptureManagerMediaRWModule.h"
 #include "CaptureCopyProgressReporter.h"
@@ -163,13 +163,16 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 
 		return MakeError(MoveTemp(Message));
 	}
+	
+	using namespace UE::CaptureData;
 
-	ImagesToCopy.Sort([](const FString& InLeft, const FString& InRight)
+	FRegexPattern Pattern = GetRegexPattern();
+	ImagesToCopy.Sort([&Pattern](const FString& InLeft, const FString& InRight)
 	{
 		FString Dummy;
 		FString LeftDigits, RightDigits;
-		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
-		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+		bool bSuccess = ExtractInfoFromFileName(Pattern, InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && ExtractInfoFromFileName(Pattern, InRight, Dummy, RightDigits, Dummy);
 
 		if (bSuccess)
 		{

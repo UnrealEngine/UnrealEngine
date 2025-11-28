@@ -8,7 +8,7 @@
 #include "CaptureManagerMediaRWModule.h"
 #include "CaptureCopyProgressReporter.h"
 
-#include "CaptureConvertUtils.h"
+#include "TakeDirectoryUtils.h"
 
 #include "IImageWrapperModule.h"
 
@@ -258,12 +258,15 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 		return MakeError(MoveTemp(Message));
 	}
 
-	ImagesToCopy.Sort([](const FString& InLeft, const FString& InRight)
+	using namespace UE::CaptureData;
+
+	FRegexPattern Pattern = GetRegexPattern();
+	ImagesToCopy.Sort([&Pattern](const FString& InLeft, const FString& InRight)
 	{
 		FString Dummy;
 		FString LeftDigits, RightDigits;
-		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
-		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+		bool bSuccess = ExtractInfoFromFileName(Pattern, InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && ExtractInfoFromFileName(Pattern, InRight, Dummy, RightDigits, Dummy);
 
 		if (bSuccess)
 		{

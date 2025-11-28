@@ -8,7 +8,7 @@
 #include "Async/StopToken.h"
 #include "Async/TaskProgress.h"
 
-#include "Nodes/CaptureConvertUtils.h"
+#include "TakeDirectoryUtils.h"
 
 #include "CaptureManagerMediaRWModule.h"
 #include "Nodes/CaptureCopyProgressReporter.h"
@@ -183,6 +183,8 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 
 	if (Video.PathType.IsSet() && Video.PathType.GetValue() == FTakeMetadata::FVideo::EPathType::Folder)
 	{
+		using namespace UE::CaptureData;
+
 		FString FilePattern = GetFileNameFormat(VideoFilePath);
 		if (FilePattern.IsEmpty())
 		{
@@ -402,12 +404,15 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 		return MakeError(MoveTemp(Message));
 	}
 
-	ImagesToCopy.Sort([](const FString& InLeft, const FString& InRight)
+	using namespace UE::CaptureData;
+
+	FRegexPattern Pattern = GetRegexPattern();
+	ImagesToCopy.Sort([&Pattern](const FString& InLeft, const FString& InRight)
 	{
 		FString Dummy;
 		FString LeftDigits, RightDigits;
-		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
-		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+		bool bSuccess = ExtractInfoFromFileName(Pattern, InLeft, Dummy, LeftDigits, Dummy);
+		bSuccess = bSuccess && ExtractInfoFromFileName(Pattern, InRight, Dummy, RightDigits, Dummy);
 
 		if (bSuccess)
 		{

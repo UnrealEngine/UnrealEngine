@@ -21,6 +21,7 @@ public class CaptureDataConverter : ModuleRules
 		{
 			"ContentBrowserData",
 			"CoreUObject",
+			"CaptureDataUtils",
 			"ImageWrapper",
 			"Json",
 			"DataIngestCore",

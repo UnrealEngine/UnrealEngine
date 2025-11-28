@@ -279,12 +279,9 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 	FFrameRate ImageFrameRate;
 	for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
 	{
-		int32 NumImageFrames = 0;
-		FIntVector2 ImageDimensions;
-
 		UImgMediaSource* ImageSequence = ImageSequences[Index];
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
+		CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(ImageSequence), TEXT("Image Sequence asset is invalid"));
 		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
 
 		ImageFrameRate = ImageSequence->FrameRateOverride;
@@ -299,10 +296,7 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData(E
 		{
 			UImgMediaSource* DepthSequence = DepthSequences[Index];
 
-			int32 NumDepthFrames = 0;
-			FIntVector2 DepthDimensions;
-
-			CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfoFromAsset(DepthSequence, DepthDimensions, NumDepthFrames), TEXT("Depth Sequence asset is invalid"));
+			CHECK_AND_PRINT_RET(FImageSequenceUtils::IsImageSequenceValid(DepthSequence), TEXT("Depth Sequence asset is invalid"));
 			CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
 
 			DepthFrameRate = DepthSequence->FrameRateOverride;

@@ -9,26 +9,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
-
-
-
-static bool ExtractInfoFromFileName(const FString& InFileName, FString& OutPrefix, FString& OutDigits, FString& OutExtension)
-{
-	FRegexPattern Pattern(TEXT("^(.*?)(\\d+)\\.(\\w+)$"));
-	FRegexMatcher Matcher(Pattern, InFileName);
-
-	if (Matcher.FindNext())
-	{
-		OutPrefix = Matcher.GetCaptureGroup(1);
-		OutDigits = Matcher.GetCaptureGroup(2);
-		OutExtension = Matcher.GetCaptureGroup(3);
-
-		return true;
-	}
-
-	return false;
-}
-
+#include "ProfilingDebugging/ScopedTimers.h"
+#include "TakeDirectoryUtils.h"
 
 
 bool FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(const UImgMediaSource* InImgSequence, FString& OutFullSequencePath, TArray<FString>& OutImageFiles)
@@ -43,7 +25,7 @@ bool FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(const UImgMediaS
 	return GetImageSequenceFilesFromPath(OutFullSequencePath, OutImageFiles);
 }
 
-bool FImageSequenceUtils::GetImageSequenceFilesFromPath(const FString& InFullSequencePath, TArray<FString>& OutImageFiles)
+bool FImageSequenceUtils::GetImageSequenceFilesFromPath(const FString& InFullSequencePath, TArray<FString>& OutImageFiles, bool bInSort)
 {
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
 	IFileManager& FileManager = IFileManager::Get();
@@ -62,21 +44,26 @@ bool FImageSequenceUtils::GetImageSequenceFilesFromPath(const FString& InFullSeq
 		return true;
 	});
 
-	// Temporary means of sorting filename for 5.7.2. Centralize this functionality in 5.8 with its use elsewhere in Mono and Stereo device.
-	OutImageFiles.Sort([](const FString& InLeft, const FString& InRight)
+	if (bInSort)
 	{
-		FString Dummy;
-		FString LeftDigits, RightDigits;
-		bool bSuccess = ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
-		bSuccess = bSuccess && ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
+		using namespace UE::CaptureData;
 
-		if (bSuccess)
+		FRegexPattern Pattern = GetRegexPattern();
+		OutImageFiles.Sort([&Pattern](const FString& InLeft, const FString& InRight)
 		{
-			return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
-		}
+			FString Dummy;
+			FString LeftDigits, RightDigits;
+			bool bSuccess = ExtractInfoFromFileName(Pattern, InLeft, Dummy, LeftDigits, Dummy);
+			bSuccess = bSuccess && ExtractInfoFromFileName(Pattern, InRight, Dummy, RightDigits, Dummy);
 
-		return InLeft < InRight;
-	});
+			if (bSuccess)
+			{
+				return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
+			}
+
+			return InLeft < InRight;
+		});
+	}
 
 	return !OutImageFiles.IsEmpty() && bIterateResult;
 }
@@ -94,7 +81,7 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromAsset(const class UImgMediaSou
 bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequencePath, FIntVector2& OutDimensions, int32& OutNumImages)
 {
 	TArray<FString> ImageFiles;
-	bool bFoundImages = GetImageSequenceFilesFromPath(InFullSequencePath, ImageFiles);
+	bool bFoundImages = GetImageSequenceFilesFromPath(InFullSequencePath, ImageFiles, false);
 
 	if (!bFoundImages)
 	{
@@ -121,4 +108,41 @@ bool FImageSequenceUtils::GetImageSequenceInfoFromPath(const FString& InFullSequ
 	}
 
 	return false;
+}
+
+// We consider that the image sequence is valid if it has at least one image
+bool FImageSequenceUtils::IsImageSequenceValid(const UImgMediaSource* InImgSequence)
+{
+	if (!InImgSequence)
+	{
+		return false;
+	}
+
+	FString FullImageSequencePath = InImgSequence->GetFullPath();
+
+	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	IFileManager& FileManager = IFileManager::Get();
+
+	bool bImageFound = false;
+
+	FileManager.IterateDirectory(*FullImageSequencePath, [&bImageFound, &ImageWrapperModule](const TCHAR* InFilenameOrDirectory, bool bInIsDirectory)
+	{
+		if (bInIsDirectory)
+		{
+			return true;
+		}
+
+		EImageFormat Format = ImageWrapperModule.GetImageFormatFromExtension(*FPaths::GetExtension(InFilenameOrDirectory));
+		if (Format == EImageFormat::Invalid)
+		{
+			return true;
+		}
+
+		bImageFound = true;
+
+		// Break the loop when we find the image
+		return false;
+	});
+
+	return bImageFound;
 }

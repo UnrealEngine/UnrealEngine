@@ -8,73 +8,14 @@
 #include "IImageWrapperModule.h"
 #include "Modules/ModuleManager.h"
 
+#include "TakeDirectoryUtils.h"
+
 #include "Internationalization/Regex.h"
 
 #define LOCTEXT_NAMESPACE "ImageSequenceReader"
 
 namespace UE::CaptureManager::Private
 {
-
-bool ExtractInfoFromFileName(const FString& InFileName, FString& OutPrefix, FString& OutDigits, FString& OutExtension)
-{
-	FRegexPattern Pattern(TEXT("^(.*?)(\\d+)\\.(\\w+)$"));
-	FRegexMatcher Matcher(Pattern, InFileName);
-
-	if (Matcher.FindNext())
-	{
-		OutPrefix = Matcher.GetCaptureGroup(1);
-		OutDigits = Matcher.GetCaptureGroup(2);
-		OutExtension = Matcher.GetCaptureGroup(3);
-
-		return true;
-	}
-
-	return false;
-}
-
-static TArray<FString> GetImageSequenceFilesFromPath(const FString& InFullSequencePath)
-{
-	TArray<FString> ImageFiles;
-
-	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-	IFileManager& FileManager = IFileManager::Get();
-
-	bool bIterateResult = FileManager.IterateDirectory(*InFullSequencePath, [&ImageFiles, &ImageWrapperModule](const TCHAR* InFilenameOrDirectory, bool bInIsDirectory)
-	{
-		if (!bInIsDirectory)
-		{
-			EImageFormat Format = ImageWrapperModule.GetImageFormatFromExtension(*FPaths::GetExtension(InFilenameOrDirectory));
-			if (Format != EImageFormat::Invalid)
-			{
-				ImageFiles.Add(InFilenameOrDirectory);
-			}
-		}
-
-		return true;
-	});
-
-	return ImageFiles;
-}
-
-static bool GetImageDimensionsFromPath(const FString& InImagePath, FIntPoint& OutDimensions)
-{
-	TArray<uint8> RawFileData;
-	if (FFileHelper::LoadFileToArray(RawFileData, *InImagePath))
-	{
-		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-		EImageFormat ImageFormat = ImageWrapperModule.DetectImageFormat(RawFileData.GetData(), RawFileData.Num());
-		TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-
-		if (ImageWrapper.IsValid() && ImageWrapper->SetCompressed(RawFileData.GetData(), RawFileData.Num()))
-		{
-			OutDimensions.X = ImageWrapper->GetWidth();
-			OutDimensions.Y = ImageWrapper->GetHeight();
-			return true;
-		}
-	}
-
-	return false;
-}
 
 static UE::CaptureManager::EMediaTexturePixelFormat ConvertFormat(ERGBFormat InFormat, int32 InBitDepth)
 {
@@ -130,7 +71,9 @@ TOptional<FText> FImageSequenceReader::Open(const FString& InDirectoryPath)
 		return Error;
 	}
 
-	ImagePaths = UE::CaptureManager::Private::GetImageSequenceFilesFromPath(InDirectoryPath);
+	using namespace UE::CaptureData;
+
+	ImagePaths = GetImageSequenceFilesFromPath(InDirectoryPath);
 
 	if (ImagePaths.IsEmpty())
 	{
@@ -140,23 +83,8 @@ TOptional<FText> FImageSequenceReader::Open(const FString& InDirectoryPath)
 		return Error;
 	}
 
-	ImagePaths.Sort([](const FString& InLeft, const FString& InRight)
-	{
-		FString Dummy;
-		FString LeftDigits, RightDigits;
-		bool bSuccess = UE::CaptureManager::Private::ExtractInfoFromFileName(InLeft, Dummy, LeftDigits, Dummy);
-		bSuccess = bSuccess && UE::CaptureManager::Private::ExtractInfoFromFileName(InRight, Dummy, RightDigits, Dummy);
-
-		if (bSuccess)
-		{
-			return FCString::Atoi(*LeftDigits) < FCString::Atoi(*RightDigits);
-		}
-
-		return InLeft < InRight;
-	});
-
 	check(ImagePaths.IsValidIndex(0));
-	UE::CaptureManager::Private::GetImageDimensionsFromPath(ImagePaths[0], Dimensions);
+	GetImageDimensionsFromPath(ImagePaths[0], Dimensions);
 
 	return {};
 }

@@ -210,18 +210,18 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	FString FirstCameraName = FirstCameraImageSource->GetName();
 	FString SecondCameraName = SecondCameraImageSource->GetName();
 
-	FIntVector2 ImageDimensions;
-	int32 FirstNumberOfImages = 0;
-	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, ImageDimensions, FirstNumberOfImages);
+	FIntVector2 FirstCameraImageDimensions;
+	int32 NumberOfImages = 0;
+	FImageSequenceUtils::GetImageSequenceInfoFromAsset(FirstCameraImageSource, FirstCameraImageDimensions, NumberOfImages);
 
-	int32 SecondNumberOfImages = 0;
-	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, ImageDimensions, SecondNumberOfImages);
+	FIntVector2 SecondCameraImageDimensions;
+	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, SecondCameraImageDimensions, NumberOfImages);
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
-	StereoCalibrator->AddCamera(FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
+	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
+	StereoCalibrator->AddCamera(FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
-	StereoCalibrator->AddCamera(SecondCameraName, ImageDimensions.X, ImageDimensions.Y);
+	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *SecondCameraName, SecondCameraImageDimensions.X, SecondCameraImageDimensions.Y);
+	StereoCalibrator->AddCamera(SecondCameraName, SecondCameraImageDimensions.X, SecondCameraImageDimensions.Y);
 
 	bCamerasConfigured = true;
 	return bCamerasConfigured;
