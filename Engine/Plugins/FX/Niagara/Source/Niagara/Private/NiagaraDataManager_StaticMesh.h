@@ -50,9 +50,9 @@ public:
 	Finds or creates shared data tracking info about the given mesh component for use later in Niagara.
 	Once no-one is holding this shared data pointer, the data will be cleaned up and invalid to access on the GPU.
 	Access is still safe but will fail.
-	You can have Niagara Components hold the reference util they complese using RegisterReferencingSystem().
+	You can have Niagara Components hold the reference until they complete using RegisterReferencingSystem().
 	*/
-	[[nodiscard]] NIAGARA_API FNiagaraSharedData_StaticMeshPtr GetOrCreateSharedMeshData(UStaticMeshComponent* ComponentToReference);	
+	[[nodiscard]] FNiagaraSharedData_StaticMeshPtr GetOrCreateSharedMeshData(UStaticMeshComponent* ComponentToReference);	
 
 private:
 	
@@ -65,7 +65,7 @@ private:
 };
 
 /** 
-Render thread proxy for UNiagaraDataMangaer_StaticMesh.
+Render thread proxy for UNiagaraDataManager_StaticMesh.
 Tracks link between PrimitiveIds for tracked static mesh components and associated FNiagaraSharedDataID_StaticMesh.
 The manager generates a buffer each frame allowing particles to use a FNiagaraSharedDataID_StaticMesh to access info about each static mesh component.
 */

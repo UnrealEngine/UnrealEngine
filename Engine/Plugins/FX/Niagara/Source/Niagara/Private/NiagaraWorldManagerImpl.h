@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NiagaraWorldManager.h"
+#include "NiagaraDataManager.h"
 
 template<typename T>
 T& FNiagaraWorldManager::GetOrCreateDataManager()
@@ -11,13 +12,13 @@ T& FNiagaraWorldManager::GetOrCreateDataManager()
 	T* Ret = nullptr;
 	if(TObjectPtr<UNiagaraDataManager>* Found = DataManagers.Find(ManagerName))
 	{
-		Ret = CastChecked<T>(Found->Get());
+		Ret = Cast<T>(Found->Get());
 	}
 
 	if(Ret == nullptr)
 	{
 		TObjectPtr<UNiagaraDataManager>& NewMan = DataManagers.Add(ManagerName);
-		NewMan = NewObject<T>(GetTransientPackage(), ManagerName);
+		NewMan = NewObject<T>(GetTransientPackageAsObject(), ManagerName);
 		NewMan->Init(this);
 		Ret = CastChecked<T>(NewMan.Get());
 	}

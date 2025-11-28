@@ -171,9 +171,14 @@ void FNiagaraDataManager_StaticMesh_RTProxy::PreTick(FNiagaraGpuComputeDataManag
 				}
 			}
 		}
-
+		
+		if(Buffer.Num() == 0)
+		{
+			Buffer.SetNum(1);
+		}
+			
 		MeshDataBuffer = CreateStructuredBuffer(Context.GetGraphBuilder(), TEXT("NiagaraSharedMeshDataBuffer"), MoveTemp(Buffer));
-		MeshDataBufferSRV = Context.GetGraphBuilder().CreateSRV(MeshDataBuffer);		
+		MeshDataBufferSRV = Context.GetGraphBuilder().CreateSRV(MeshDataBuffer);				
 	}
 }
 

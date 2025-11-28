@@ -15,3 +15,15 @@ void FNDCAccessContext::ForEachSpawnedSystem(TAction Func) const
 		}
 	}
 }
+
+template<typename TContainerType>
+void FNDCAccessContext::GetSpawnedSystems(TContainerType& Container)const
+{
+	for ( const FNDCSpawnedSystemRef& SysRef : SpawnedSystems )
+	{
+		if (UNiagaraComponent* Comp  = SysRef.Get())
+		{
+			Container.Add(Comp);
+		}
+	}
+}

@@ -21,7 +21,6 @@
 #include "NiagaraScalabilityManager.h"
 #include "NiagaraDebuggerCommon.h"
 #include "NiagaraDeferredMethodQueue.h"
-#include "NiagaraDataManager.h"
 
 #include "NiagaraWorldManager.generated.h"
 
@@ -33,6 +32,7 @@ class UNiagaraParameterCollectionInstance;
 class UNiagaraComponentPool;
 struct FNiagaraScalabilityState;
 class UNiagaraDataChannelHandler;
+class UNiagaraDataManager;
 
 enum class ENiagaraWorldManagerTickPass : int
 {

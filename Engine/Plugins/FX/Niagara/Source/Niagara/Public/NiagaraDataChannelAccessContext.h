@@ -170,6 +170,9 @@ struct FNDCAccessContext : public FNDCAccessContextBase
 	
 	template<typename TAction>
 	void ForEachSpawnedSystem(TAction Func) const;
+
+	template<typename TContainerType>
+	void GetSpawnedSystems(TContainerType& Container) const;
 };
 
 /** Special legacy access context type. Used only to facilitate legacy NDCs to be usable by the new API. */
@@ -215,7 +218,7 @@ struct TNDCAccessContextType
 {
 	TNDCAccessContextType() = default;
 	[[nodiscard]] explicit TNDCAccessContextType(UScriptStruct* InStruct)
-		: AccessContextStruct(InStruct->IsChildOf(FNDCAccessContextBase::StaticStruct()) ? InStruct : nullptr)
+		: AccessContextStruct(InStruct && InStruct->IsChildOf(FNDCAccessContextBase::StaticStruct()) ? InStruct : nullptr)
 	{
 		check(AccessContextStruct);
 	}

@@ -28,6 +28,7 @@
 #include "SceneView.h"
 #include "UObject/UObjectIterator.h"
 #include "Logging/StructuredLog.h"
+#include "NiagaraDataManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraWorldManager)
 
