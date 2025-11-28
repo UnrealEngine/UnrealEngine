@@ -34,6 +34,8 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 	UWorld* SourceWorld = HLODActor->GetWorld();
 
 	FLinkerInstancingContext InstancingContext;
+	InstancingContext.AddTag(ULevel::DontLoadExternalObjectsTag);
+	InstancingContext.AddTag(ULevel::DontLoadExternalFoldersTag);
 
 	// Don't do SoftObjectPath remapping for PersistentLevel actors because references can end up in different cells
 	InstancingContext.SetSoftObjectPathRemappingEnabled(false);
