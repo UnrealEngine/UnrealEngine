@@ -3,8 +3,9 @@
 #pragma once
 
 #include "HAL/Platform.h"
-#include "Math/UnrealMathUtility.h"
 #include "HAL/UnrealMemory.h"
+#include "Math/UnrealMathUtility.h"
+#include "Templates/AlignmentTemplates.h"
 
 
 #ifndef MIP_FIELD_ALLOCATOR_DEBUG
