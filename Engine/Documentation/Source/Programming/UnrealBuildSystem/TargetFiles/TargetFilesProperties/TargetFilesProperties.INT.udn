@@ -198,6 +198,8 @@ $ bUseChaosMemoryTracking (Boolean): Whether to compile in chaos memory tracking
 
 $ bCompileChaosVisualDebuggerSupport (Boolean): Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
 
+$ bCompileRewindDebuggerSupport (Boolean): Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
 $ bCompileAsioSSLSupport (Boolean): Whether to compile in ssl support in the third party asio module
 
 $ bCompileICU (Boolean): Whether to include ICU unicode/i18n support in Core.

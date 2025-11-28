@@ -445,6 +445,8 @@ $ OptimizeForSizeAndSpeed : List of modules to optimize for size and speed. This
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
 
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
+
 $ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### UnrealBuildAccelerator
@@ -548,6 +550,8 @@ $ bDisableHorde : Disable horde all together
 ### TestTargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileRewindDebuggerSupport : Whether to compile in RewindDebugger (RWD) support features to record traces for debug primitives and logs
 
 $ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
