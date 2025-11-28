@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMFalse.h"
+
 #include "Dom/JsonObject.h"
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMValueInline.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
