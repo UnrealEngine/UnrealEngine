@@ -945,6 +945,10 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 		{
 			bHasGeneratedPCGData |= !Component->GetGeneratedGraphOutput().TaggedData.IsEmpty();
 		}
+		if (APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(FoundActor))
+		{
+			bHasGeneratedPCGData |= !IsolatedActor->Data.GetAllInputs().IsEmpty();
+		}
 	}
 	else if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromProperty)
 	{
@@ -1022,6 +1026,39 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					}
 				}
 			}
+		}
+		
+		// If the Actor is an Isolated actor, we also want its own data.
+		if (APCGIsolatedActor* IsolatedActor = Cast<APCGIsolatedActor>(FoundActor))
+		{
+			for (const FPCGTaggedData& TaggedData : IsolatedActor->Data.GetAllInputs())
+			{
+				if (ensure(TaggedData.Data))
+				{
+					FPCGTaggedData& DuplicatedTaggedData = Outputs.Add_GetRef(TaggedData);
+
+					// In cases where the owner of the data (component -> owner) isn't in the main world, we MUST duplicate the data, otherwise we'll cause reference leaks in the cache.
+#if WITH_EDITOR
+					if (!SourceOwner || (FoundActor && FoundActor->GetLevel() != SourceOwner->GetWorld()->PersistentLevel))
+					{
+						DuplicatedTaggedData.Data = Cast<UPCGData>(StaticDuplicateObject(TaggedData.Data, GetTransientPackage()));
+					}
+#endif
+					
+					//todo_pcg Should we add the grid size tags from the owner'component?
+					//  DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(Component->GetGenerationGrid())));
+
+					// Add some logging if we have un-expected output pin
+					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))
+					{
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputPinPCGComponentData", 
+							"Isolated actor '{0}' has data from an unexpected output pin: '{1}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
+							FText::FromName(FoundActor->GetFName()),
+							FText::FromName(TaggedData.Pin)), Context);
+					}
+				}
+			}
+			
 		}
 	}
 	else if (FoundProperty)

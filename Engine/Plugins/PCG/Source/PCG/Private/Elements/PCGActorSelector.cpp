@@ -150,6 +150,48 @@ namespace PCGActorSelector
 			return FoundActors;
 		}
 
+		// And after filtering, check for adding isolated actors
+		auto UpdateFoundActorsWithIsolatedIfNeeded = [IncludeIsolatedActors = Settings.IncludeIsolatedActors](TArray<AActor*>& InOutFoundActors)
+		{
+			if (IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
+			{
+				int ActorIndex = 0;
+				while (ActorIndex < InOutFoundActors.Num())
+				{
+					TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(InOutFoundActors[ActorIndex]);
+
+					if (IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Include)
+					{
+						++ActorIndex;
+
+						if (IsolatedActors.Num() > 0)
+						{
+							AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+							InOutFoundActors.Insert(IsolatedActorsPtr, IsolatedActors.Num(), ActorIndex);
+							ActorIndex += IsolatedActors.Num();
+						}
+					}
+					else if (IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Only)
+					{
+						if (IsolatedActors.IsEmpty())
+						{
+							InOutFoundActors.RemoveAt(ActorIndex);
+						}
+						else
+						{
+							InOutFoundActors[ActorIndex++] = IsolatedActors[0];
+							if (IsolatedActors.Num() > 1)
+							{
+								AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
+								InOutFoundActors.Insert(IsolatedActorsPtr + 1, IsolatedActors.Num() - 1, ActorIndex);
+								ActorIndex += IsolatedActors.Num() - 1;
+							}
+						}
+					}
+				}
+			}				
+		};
+		
 		// In case of iterating over all actors in the world, call our filtering function and get out.
 		if (Settings.ActorFilter == EPCGActorFilter::AllWorldActors)
 		{
@@ -157,7 +199,8 @@ namespace PCGActorSelector
 			const TSubclassOf<AActor> ActorSelectionClass = Settings.ActorSelection == EPCGActorSelection::ByClass && Settings.ActorSelectionClass ? Settings.ActorSelectionClass.Get() : AActor::StaticClass();
 			// A potential optimization if we know the sought actors are collide-able could be to obtain overlaps via a collision query.
 			UPCGActorHelpers::ForEachActorInWorld(World, ActorSelectionClass, FilteringFunction);
-
+			UpdateFoundActorsWithIsolatedIfNeeded(FoundActors);
+			
 			// FoundActor is set by the FilteringFunction (captured)
 			return FoundActors;
 		}
@@ -240,44 +283,6 @@ namespace PCGActorSelector
 			}
 		}
 
-		if (Settings.IncludeIsolatedActors != EPCGIsolatedActorIncludeFlag::Ignore)
-		{
-			int ActorIndex = 0;
-			while (ActorIndex < ActorsToCheck.Num())
-			{
-				TArray<APCGIsolatedActor*> IsolatedActors = UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(ActorsToCheck[ActorIndex]);
-
-				if (Settings.IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Include)
-				{
-					++ActorIndex;
-
-					if (IsolatedActors.Num() > 0)
-					{
-						AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
-						ActorsToCheck.Insert(IsolatedActorsPtr, IsolatedActors.Num(), ActorIndex);
-						ActorIndex += IsolatedActors.Num();
-					}
-				}
-				else if (Settings.IncludeIsolatedActors == EPCGIsolatedActorIncludeFlag::Only)
-				{
-					if (IsolatedActors.IsEmpty())
-					{
-						ActorsToCheck.RemoveAt(ActorIndex);
-					}
-					else
-					{
-						ActorsToCheck[ActorIndex++] = IsolatedActors[0];
-						if (IsolatedActors.Num() > 1)
-						{
-							AActor** IsolatedActorsPtr = reinterpret_cast<AActor**>(IsolatedActors.GetData());
-							ActorsToCheck.Insert(IsolatedActorsPtr + 1, IsolatedActors.Num() - 1, ActorIndex);
-							ActorIndex += IsolatedActors.Num() - 1;
-						}
-					}
-				}
-			}
-		}
-
 		for (AActor* Actor : ActorsToCheck)
 		{
 			// FoundActor is set by the FilteringFunction (captured)
@@ -286,6 +291,8 @@ namespace PCGActorSelector
 				break;
 			}
 		}
+
+		UpdateFoundActorsWithIsolatedIfNeeded(FoundActors);
 
 		return FoundActors;
 	}
