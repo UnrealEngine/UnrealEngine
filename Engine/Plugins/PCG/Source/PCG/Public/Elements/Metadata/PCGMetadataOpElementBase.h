@@ -228,6 +228,12 @@ private:
 
 namespace PCGMetadataOps
 {
+	struct FInputStateData
+	{
+		TArray<TArray<FPCGTaggedData>> OperandPinData;
+		TArray<bool, TFixedAllocator<UPCGMetadataSettingsBase::MaxNumberOfInputs>> DefaultValueOverriddenPins;
+	};
+
 	struct FOperationData
 	{
 		int32 NumberOfElementsToProcess = -1;
@@ -245,14 +251,12 @@ namespace PCGMetadataOps
 		TArray<TUniquePtr<const IPCGAttributeAccessor>> InputAccessors;
 		TArray<TUniquePtr<IPCGAttributeAccessor>> OutputAccessors;
 
-		TArray<bool, TFixedAllocator<UPCGMetadataSettingsBase::MaxNumberOfInputs>> DefaultValueOverriddenPins;
-
 		template <int32 NbInputs, int32 NbOutputs>
 		void Validate();
 	};
 }
 
-class FPCGMetadataElementBase : public TPCGTimeSlicedElementBase<PCGTimeSlice::FEmptyStruct, PCGMetadataOps::FOperationData>
+class FPCGMetadataElementBase : public TPCGTimeSlicedElementBase<PCGMetadataOps::FInputStateData, PCGMetadataOps::FOperationData>
 {
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
@@ -285,7 +289,7 @@ protected:
 	template <typename InType1, typename InType2, typename InType3, typename InType4, typename... Callbacks>
 	bool DoQuaternaryOp(PCGMetadataOps::FOperationData& InOperationData, Callbacks&& ...InCallbacks) const;
 
-	/** To be called if we have no data to perform any operation, it will passthrough the input. */
+	/** To be called if we have no data to perform any operation, it will passthrough the input. The per execution state should be initialized before calling this, or performance issues might ensue if there is a large amount of inputs. */
 	void PassthroughInput(FPCGContext* Context, TArray<FPCGTaggedData>& Outputs, const int32 Index) const;
 };
 
