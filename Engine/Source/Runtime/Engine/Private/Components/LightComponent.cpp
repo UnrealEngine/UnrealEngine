@@ -538,7 +538,7 @@ bool ULightComponent::CastsDynamicShadow() const
 
 bool ULightComponent::TransmitsThroughSurfaces() const
 {
-	return bTransmission && CastsDynamicShadow() && !CastsStaticShadow();
+	return bTransmission && CastsDynamicShadow() && !HasStaticShadowing();
 }
 
 bool ULightComponent::GetContactShadowLengthInWS() const
