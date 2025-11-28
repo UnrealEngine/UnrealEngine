@@ -13,6 +13,7 @@
 
 #include "ChaosVDRecordingDetails.h"
 #include "RemoteSessionsManager.h"
+#include "SessionInfo.h"
 #include "ChaosVDRemoteSessionsManager.generated.h"
 
 #define UE_API CHAOSSOLVERENGINE_API

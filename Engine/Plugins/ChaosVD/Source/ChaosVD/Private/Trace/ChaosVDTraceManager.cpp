@@ -13,6 +13,7 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "RemoteSessionsManager.h"
+#include "SessionInfo.h"
 #include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/ChaosVDTraceModule.h"
 #include "Trace/StoreClient.h"

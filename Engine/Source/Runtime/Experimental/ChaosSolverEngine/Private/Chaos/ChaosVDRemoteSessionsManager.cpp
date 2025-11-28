@@ -7,6 +7,7 @@
 #include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "MessageEndpointBuilder.h"
+#include "SessionInfo.h"
 
 void FChaosVDRemoteSessionsHandler::OnCreatingMessageEndpoint(
 	const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager>& SessionsManager

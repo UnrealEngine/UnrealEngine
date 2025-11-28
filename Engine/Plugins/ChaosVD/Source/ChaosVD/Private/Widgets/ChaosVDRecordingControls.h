@@ -5,6 +5,7 @@
 #include "StatusBarSubsystem.h"
 #include "ChaosVDEngine.h"
 #include "RemoteSessionsManager.h"
+#include "SessionInfo.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 

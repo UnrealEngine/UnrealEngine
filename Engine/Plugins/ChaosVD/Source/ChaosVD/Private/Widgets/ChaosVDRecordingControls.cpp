@@ -20,6 +20,7 @@
 #include "SChaosVDNameListPicker.h"
 #include "SEnumCombo.h"
 #include "Settings/ChaosVDGeneralSettings.h"
+#include "SessionInfo.h"
 #include "SocketSubsystem.h"
 #include "StatusBarSubsystem.h"
 #include "ToolMenu.h"

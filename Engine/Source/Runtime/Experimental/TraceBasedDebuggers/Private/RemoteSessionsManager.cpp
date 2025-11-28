@@ -8,6 +8,7 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
+#include "SessionInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RemoteSessionsManager)
 
