@@ -838,22 +838,22 @@ void FSkeletalMeshObjectGPUSkin::UpdateSkinWeightBuffer(const TArrayView<const F
 			const FSkelMeshComponentLODInfo* CompLODInfo = InLODInfo.IsValidIndex(LODIndex) ? &InLODInfo[LODIndex] : nullptr;
 
 			SkelLOD.UpdateSkinWeights(CompLODInfo, BoneTransformStorageMode);
-
-			ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
-				[this](FRHICommandList& RHICmdList)
-			{
-				if (SkinCacheEntry)
-				{
-					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntry);
-				}
-
-				if (SkinCacheEntryForRayTracing)
-				{
-					FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryForRayTracing);
-				}
-			});
 		}
 	}
+	
+	ENQUEUE_RENDER_COMMAND(UpdateSkinCacheSkinWeightBuffer)(UE::RenderCommandPipe::SkeletalMesh,
+		[this](FRHICommandList& RHICmdList)
+	{
+		if (SkinCacheEntry)
+		{
+			FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntry);
+		}
+
+		if (SkinCacheEntryForRayTracing)
+		{
+			FGPUSkinCache::UpdateSkinWeightBuffer(SkinCacheEntryForRayTracing);
+		}
+	});
 }
 
 bool FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(const FDynamicSkelMeshObjectDataGPUSkin* Previous, const FDynamicSkelMeshObjectDataGPUSkin* Current)
