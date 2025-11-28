@@ -174,3 +174,10 @@ bool FFastGeoComponent::ShouldComponentAddToRenderScene() const
 	// If the detail mode setting allows it, add it to the scene.
 	return DetailMode <= GetCachedScalabilityCVars().DetailMode;
 }
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+bool FFastGeoComponent::ShouldPrecachePSOs() const
+{
+	return FApp::CanEverRender() && IsComponentPSOPrecachingEnabled() && !GetPSOPrecacheComponentData().IsPSOPrecacheCalled();
+}
+#endif

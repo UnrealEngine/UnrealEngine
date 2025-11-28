@@ -216,6 +216,9 @@ void UFastGeoContainer::Register()
 		UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
 		if (!PendingCreate.RenderState.ComponentsToProcess.IsEmpty())
 		{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+			check(bPrecachedPSOs);
+#endif
 			WorldSubsystem->PushAsyncCreateRenderStateJob(this);
 		}
 
@@ -644,11 +647,7 @@ void UFastGeoContainer::BeginDestroy()
 
 bool UFastGeoContainer::IsReadyForFinishDestroy()
 {
-	bool bResult = Super::IsReadyForFinishDestroy() && DestroyFence.IsFenceComplete();
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	bResult = bResult && PrecachePSOsTask.IsCompleted();
-#endif
-	return bResult;
+	return Super::IsReadyForFinishDestroy() && DestroyFence.IsFenceComplete();
 }
 
 void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentCluster)
@@ -782,39 +781,37 @@ void UFastGeoContainer::SerializeComponentClusters(FArchive& Ar)
 	Ar << HLODs;
 }
 
+void UFastGeoContainer::OnPrecachePSOs_Concurrent()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnPrecachePSOs_Concurrent);
+
+	check(IsComponentPSOPrecachingEnabled());
+
+	ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+	{
+		ComponentCluster.ForEachComponent<FFastGeoComponent>([](FFastGeoComponent& Component)
+		{
+			Component.PrecachePSOs_Concurrent();
+		});
+	});
+#endif
+}
+
 void UFastGeoContainer::PrecachePSOs()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_GameThread);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (bPrecachedPSOs)
+	if (!bPrecachedPSOs)
 	{
-		return;
-	}
-	bPrecachedPSOs = true;
+		bPrecachedPSOs = true;
 
-	if (IsComponentPSOPrecachingEnabled())
-	{
-		TArray<FFastGeoComponent*> Components;
-		ForEachComponentCluster([&Components](FFastGeoComponentCluster& ComponentCluster)
+		if (IsComponentPSOPrecachingEnabled())
 		{
-			ComponentCluster.ForEachComponent<FFastGeoComponent>([&Components](FFastGeoComponent& Component)
-			{
-				// Mark component so that IsPSOPrecaching() return true even if component's PSO task has not started
-				Component.MarkPrecachePSOsRequired();
-				Components.Add(&Component);
-			});
-		});
-
-		check(PrecachePSOsTask.IsCompleted());
-		PrecachePSOsTask = FastGeo::FAsyncTaskWithAssetRefs::Launch(TEXT("UFastGeoContainer::PrecachePSOs_Task"), Assets, [this, Components = MoveTemp(Components)]()
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_Task);
-			for (FFastGeoComponent* Component : Components)
-			{
-				Component->PrecachePSOs();
-			}
-		}, LowLevelTasks::ETaskPriority::BackgroundNormal);
+			UFastGeoWorldSubsystem* WorldSubsystem = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>();
+			WorldSubsystem->PushAsyncPrecachePSOsJob(this);
+		}
 	}
 #endif
 }

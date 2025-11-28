@@ -42,6 +42,12 @@ public:
 	void ProcessPendingRecreate();
 
 	/**
+	 * Start a job that will precache PSOs asynchronously for a specified FastGeo container.
+	 * @param FastGeo: FastGeo container.
+	 */
+	void PushAsyncPrecachePSOsJob(UFastGeoContainer* FastGeo);
+
+	/**
 	 * Start a job that will create render state asynchronously for a specified FastGeo container.
 	 * @param FastGeo: FastGeo container.
 	 */
@@ -101,6 +107,8 @@ private:
 	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
 
 	void PushAsyncDestroyContainer(UFastGeoContainer* FastGeo);
+
+	FFastGeoAsyncRenderStateJobQueue* GetOrCreateJobQueue();
 
 	UPROPERTY()
 	TSet<TObjectPtr<UFastGeoContainer>> PendingDestroyContainers;

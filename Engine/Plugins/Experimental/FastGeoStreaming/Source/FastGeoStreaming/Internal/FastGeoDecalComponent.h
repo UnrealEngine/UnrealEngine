@@ -27,12 +27,14 @@ public:
 	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
 	virtual void UpdateVisibility() override;
-	virtual void PrecachePSOs() override;
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
-#endif
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
+#endif
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual bool ShouldPrecachePSOs() const override;
+	virtual void PrecachePSOs_Concurrent() override;
+	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() override { return PSOPrecacheComponentData; }
+	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const override { return PSOPrecacheComponentData; }
 #endif
 	//~ End FFastGeoComponent interface
 
@@ -53,8 +55,7 @@ private:
 	FTimerHandle TimerHandle_DestroyDecalComponent;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	// Atomic int used to track the last PSO precache events
-	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
-	int32 LatestPSOPrecacheJobSet = 0;
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
 #endif
 };

@@ -37,6 +37,9 @@ void FFastGeoAsyncRenderStateJobQueue::AddJob(const FJob& Job)
 	{
 		switch (Job.Type)
 		{
+		case EJobType::PrecachePSOs:
+			Job.FastGeo->OnPrecachePSOsBegin_GameThread();
+			break;
 		case EJobType::CreateRenderState:
 			Job.FastGeo->OnCreateRenderStateBegin_GameThread();
 			break;
@@ -173,10 +176,16 @@ void FFastGeoAsyncRenderStateJobQueue::FJobSet::OnPostExecute_GameThread() const
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 {
-	if (const bool bPendingKill = FastGeo && !::IsValid(FastGeo); !bPendingKill)
+	if (::IsValid(FastGeo))
 	{
 		switch (Type)
 		{
+		case EJobType::PrecachePSOs:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::PrecachePSOs);
+			FastGeo->OnPrecachePSOs_Concurrent();
+		}
+		break;
 		case EJobType::CreateRenderState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::CreateRenderState);
@@ -195,10 +204,13 @@ void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 
 void FFastGeoAsyncRenderStateJobQueue::FJob::OnPostExecute_GameThread() const
 {
-	if (const bool bPendingKill = FastGeo && !::IsValid(FastGeo); !bPendingKill)
+	if (::IsValid(FastGeo))
 	{
 		switch (Type)
 		{
+		case EJobType::PrecachePSOs:
+			FastGeo->OnPrecachePSOsEnd_GameThread();
+			break;
 		case EJobType::CreateRenderState:
 			FastGeo->OnCreateRenderStateEnd_GameThread();
 			break;

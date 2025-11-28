@@ -148,10 +148,13 @@ public:
 
 	void InitializeDynamicProperties(bool bInitForPlay = false);
 
+	void OnPrecachePSOsBegin_GameThread() {}
+	void OnPrecachePSOsEnd_GameThread() {}
 	void OnCreateRenderStateBegin_GameThread();
 	void OnDestroyRenderStateBegin_GameThread();
 	void OnCreateRenderStateEnd_GameThread();
 	void OnDestroyRenderStateEnd_GameThread();
+	void OnPrecachePSOs_Concurrent();
 	void OnCreateRenderState_Concurrent();
 	void OnDestroyRenderState_Concurrent();
 
@@ -296,7 +299,6 @@ private:
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	bool bPrecachedPSOs = false;
-	UE::Tasks::TTask<void> PrecachePSOsTask;
 #endif
 
 	// Transient data

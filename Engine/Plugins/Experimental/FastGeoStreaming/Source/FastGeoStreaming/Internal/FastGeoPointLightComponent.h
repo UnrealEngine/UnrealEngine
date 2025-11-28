@@ -18,6 +18,12 @@ public:
 	FFastGeoPointLightComponentBase(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
 	virtual ~FFastGeoPointLightComponentBase() = default;
 
+	//~ Begin FFastGeoComponent interface
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual bool ShouldPrecachePSOs() const override;
+#endif
+	//~ End FFastGeoComponent interface
+
 protected:
 	//~ Begin FFastGeoComponent interface
 	bool ShouldComponentAddToRenderScene() const;

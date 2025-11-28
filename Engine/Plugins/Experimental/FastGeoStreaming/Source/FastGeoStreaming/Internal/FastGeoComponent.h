@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "PSOPrecacheFwd.h"
+#include "PSOPrecacheComponent.h"
 #include "IFastGeoElement.h"
 #include "FastGeoElementType.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
@@ -58,16 +59,18 @@ public:
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
 	virtual void UpdateVisibility() {}
-	virtual void MarkPrecachePSOsRequired() {}
-	virtual void PrecachePSOs() {}
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) {}
-#endif
 	virtual void OnAsyncCreatePhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
 	virtual void OnAsyncDestroyPhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
 	void OnAsyncCreatePhysicsStateEnd_GameThread();
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual bool ShouldPrecachePSOs() const;
+	virtual void PrecachePSOs_Concurrent() {}
+	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() = 0;
+	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const = 0;
+#endif
 
 	FFastGeoComponentCluster* GetOwnerComponentCluster() const;
 	UFastGeoContainer* GetOwnerContainer() const;

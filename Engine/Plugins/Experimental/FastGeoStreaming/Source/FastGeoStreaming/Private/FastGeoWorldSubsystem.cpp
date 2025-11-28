@@ -569,24 +569,34 @@ void UFastGeoWorldSubsystem::PushAsyncDestroyContainer(UFastGeoContainer* FastGe
 	}
 }
 
+FFastGeoAsyncRenderStateJobQueue* UFastGeoWorldSubsystem::GetOrCreateJobQueue()
+{
+	if (!AsyncRenderStateJobQueue.IsValid())
+	{
+		AsyncRenderStateJobQueue = MakeUnique<FFastGeoAsyncRenderStateJobQueue>(GetWorld()->Scene);
+	}
+	return AsyncRenderStateJobQueue.Get();
+}
+
+void UFastGeoWorldSubsystem::PushAsyncPrecachePSOsJob(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	check(FastGeo->GetWorld() == GetWorld());
+	GetOrCreateJobQueue()->AddJob({FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::PrecachePSOs});
+}
+
 void UFastGeoWorldSubsystem::PushAsyncCreateRenderStateJob(UFastGeoContainer* FastGeo)
 {
 	check(IsInGameThread());
-	if (!AsyncRenderStateJobQueue.IsValid())
-	{
-		AsyncRenderStateJobQueue = MakeUnique<FFastGeoAsyncRenderStateJobQueue>(FastGeo->GetWorld()->Scene);
-	}
-	AsyncRenderStateJobQueue->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::CreateRenderState });
+	check(FastGeo->GetWorld() == GetWorld());
+	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::CreateRenderState });
 }
 
 void UFastGeoWorldSubsystem::PushAsyncDestroyRenderStateJob(UFastGeoContainer* FastGeo)
 {
 	check(IsInGameThread());
-	if (!AsyncRenderStateJobQueue.IsValid())
-	{
-		AsyncRenderStateJobQueue = MakeUnique<FFastGeoAsyncRenderStateJobQueue>(FastGeo->GetWorld()->Scene);
-	}
-	AsyncRenderStateJobQueue->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::DestroyRenderState });
+	check(FastGeo->GetWorld() == GetWorld());
+	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::DestroyRenderState });
 }
 
 void UFastGeoWorldSubsystem::ProcessAsyncRenderStateJobs(bool bWaitForCompletion)

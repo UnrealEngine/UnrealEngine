@@ -5,7 +5,7 @@
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoRegisteredComponent.h"
 #include "FastGeoDestroyRenderStateContext.h"
-#include "FastGeoPSOPrecacheFinishedTask.h"
+#include "FastGeoPSOWeakPtrTraits.h"
 #include "Components/DecalComponent.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "Materials/MaterialInterface.h"
@@ -29,10 +29,6 @@ FFastGeoDecalComponent::FFastGeoDecalComponent(const FFastGeoDecalComponent& Oth
 	, bIsVisible(Other.bIsVisible)
 	, SceneProxyDesc(Other.SceneProxyDesc)
 	, SceneProxy(nullptr)
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	, LatestPSOPrecacheJobSetCompleted(0)
-	, LatestPSOPrecacheJobSet(0)
-#endif
 {
 }
 
@@ -169,7 +165,7 @@ FDeferredDecalProxy* FFastGeoDecalComponent::CreateSceneProxy(ESceneProxyCreatio
 	check(!SceneProxy);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 	{
 		OutError = ESceneProxyCreationError::WaitingPSOs;
 		return nullptr;
@@ -241,50 +237,37 @@ void FFastGeoDecalComponent::SetLifeSpan(const float InLifeSpan)
 	}
 }
 
-void FFastGeoDecalComponent::PrecachePSOs()
-{
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::PrecachePSOs);
+bool FFastGeoDecalComponent::ShouldPrecachePSOs() const
+{
+	return Super::ShouldPrecachePSOs() && SceneProxyDesc.DecalMaterial && !SceneProxyDesc.DecalMaterial->HasAnyFlags(RF_NeedPostLoad);
+}
 
-	if (!FApp::CanEverRender() || !IsComponentPSOPrecachingEnabled())
+void FFastGeoDecalComponent::PrecachePSOs_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoDecalComponent::PrecachePSOs_Concurrent);
+	if (!ShouldPrecachePSOs())
 	{
 		return;
 	}
 
-	if (SceneProxyDesc.DecalMaterial && !SceneProxyDesc.DecalMaterial->HasAnyFlags(RF_NeedPostLoad))
+	FPSOPrecacheParams PSOPrecacheParams;
+	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+	VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+
+	// Immediately create at high priority and thus doesn't need boosting anymore
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	FGraphEventArray PSOPrecacheCompileEvents = SceneProxyDesc.DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
+
+	// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
+	auto OnPrecacheFinishedGT = [this]()
 	{
-		FPSOPrecacheParams PSOPrecacheParams;
-		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
-		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
-
-		// Immediately create at high priority and thus doesn't need boosting anymore
-		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-		FGraphEventArray GraphEvents = SceneProxyDesc.DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
-
-		// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
-		if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		if (GetWorld())
 		{
-			LatestPSOPrecacheJobSet++;
-			if (GraphEvents.Num() > 0)
-			{
-				TGraphTask<FFastGeoPSOPrecacheFinishedTask>::CreateTask(&GraphEvents).ConstructAndDispatchWhenReady(this, LatestPSOPrecacheJobSet);
-			}
-			else
-			{
-				// No graph events to wait on, the job set can be considered complete.
-				LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
-			}
+			MarkRenderStateDirty(false);
 		}
-	}
-#endif
-}
+	};
 
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-void FFastGeoDecalComponent::OnPrecacheFinished(int32 JobSetThatJustCompleted)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
-	int32 CurrJobSetCompleted = LatestPSOPrecacheJobSetCompleted.load();
-	while (CurrJobSetCompleted < JobSetThatJustCompleted && !LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)) {}
-	MarkRenderStateDirty(false);
+	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, OnPrecacheFinishedGT);
 }
 #endif

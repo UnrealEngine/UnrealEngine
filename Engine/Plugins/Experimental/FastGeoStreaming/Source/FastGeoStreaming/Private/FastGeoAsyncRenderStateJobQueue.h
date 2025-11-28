@@ -15,6 +15,7 @@ struct FFastGeoAsyncRenderStateJobQueue
 
 	enum class EJobType
 	{
+		PrecachePSOs,
 		CreateRenderState,
 		DestroyRenderState
 	};

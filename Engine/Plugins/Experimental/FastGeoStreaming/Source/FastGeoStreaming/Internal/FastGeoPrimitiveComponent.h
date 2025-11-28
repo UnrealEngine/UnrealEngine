@@ -85,8 +85,6 @@ public:
 	virtual void NotifyRenderStateChanged();
 #endif
 	bool IsDrawnInGame() const;
-	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
-	bool IsPSOPrecaching() const;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	void SetCustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData);
 	void UpdateVisibility();
@@ -143,10 +141,15 @@ public:
 	virtual bool IsCollisionEnabled() const override;
 	virtual bool ShouldComponentAddToRenderScene() const override;
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) override;
-	virtual void MarkPrecachePSOsRequired() override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
 #endif
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual void PrecachePSOs_Concurrent() override;
+	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() override { return PSOPrecacheComponentData; }
+	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const override { return PSOPrecacheComponentData; }
+#endif
+	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	//~End FFastGeoComponent interface
 
 	//~ Begin Materials
@@ -206,30 +209,17 @@ protected:
 	/** Payload used to release BodyInstance resources in asynchronous mode (see OnAsyncDestroyPhysicsState). */
 	TOptional<FBodyInstance::FAsyncTermBodyPayload> AsyncTermBodyPayload;
 
+protected:
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}
+	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
+
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
+#endif
+
 private:
 	bool ShouldRenderProxyFallbackToDefaultMaterial() const;
-
-#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-public:
-	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted) override;
-
-protected:
-	void RequestRecreateRenderStateWhenPSOPrecacheFinished(const FGraphEventArray& PSOPrecacheCompileEvents);
-	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
-	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}
-
-	// Cached array of material PSO requests which can be used to boost the priority
-	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
-	// Atomic int used to track the last PSO precache events
-	std::atomic<int> LatestPSOPrecacheJobSetCompleted = 0;
-	int32 LatestPSOPrecacheJobSet = 0;
-	// Helper flag to check if PSOs have been precached already
-	std::atomic<bool> bPSOPrecacheCalled = false;
-	std::atomic<bool> bPSOPrecacheRequired = false;
-	// PSOs requested priority
-	std::atomic<EPSOPrecachePriority> PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
-#endif
 
 	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;

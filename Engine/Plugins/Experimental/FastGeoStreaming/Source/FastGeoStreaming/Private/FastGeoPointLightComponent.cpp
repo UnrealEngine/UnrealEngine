@@ -33,6 +33,13 @@ bool FFastGeoPointLightComponentBase::IsPointLightSupported() const
 	return true;
 }
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+bool FFastGeoPointLightComponentBase::ShouldPrecachePSOs() const
+{
+	return Super::ShouldPrecachePSOs() && IsPointLightSupported();
+}
+#endif
+
 const FFastGeoElementType FFastGeoPointLightComponent::Type(&FFastGeoPointLightComponentBase::Type);
 
 FFastGeoPointLightComponent::FFastGeoPointLightComponent(int32 InComponentIndex, FFastGeoElementType InType)

@@ -16,6 +16,7 @@ public:
 	static const FFastGeoElementType Type;
 
 	FFastGeoLocalLightComponent(int32 InComponentIndex = INDEX_NONE, FFastGeoElementType InType = Type);
+	FFastGeoLocalLightComponent(const FFastGeoLocalLightComponent& Other);
 	virtual ~FFastGeoLocalLightComponent() = default;
 
 	//~ Begin FFastGeoComponent interface
@@ -29,6 +30,13 @@ public:
 #endif
 	//~ End FFastGeoComponent interface
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	virtual bool ShouldPrecachePSOs() const override;
+	virtual void PrecachePSOs_Concurrent() override;
+	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() override { return PSOPrecacheComponentData; }
+	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const override { return PSOPrecacheComponentData; }
+#endif
+
 protected:
 	virtual FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() = 0;
 	virtual const FLocalLightSceneProxyDesc& GetLocalLightSceneProxyDesc() const = 0;
@@ -38,7 +46,7 @@ protected:
 	bool UpdateVisibilityInternal();
 
 private:
-	FLightSceneProxy* CreateSceneProxy();
+	FLightSceneProxy* CreateSceneProxy(ESceneProxyCreationError& OutError);
 
 	// Persistent data
 	bool bAffectsWorld = true;
@@ -47,4 +55,9 @@ private:
 	// Transient data
 	bool bIsVisible = true;
 	FLightSceneProxy* SceneProxy = nullptr;
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	/** All PSO related data for the component */
+	FPSOPrecacheComponentData PSOPrecacheComponentData;
+#endif
 };

@@ -2,6 +2,7 @@
 
 #include "FastGeoLocalLightComponent.h"
 #include "FastGeoWorldSubsystem.h"
+#include "FastGeoPSOWeakPtrTraits.h"
 #include "Components/LocalLightComponent.h"
 #include "PointLightSceneProxy.h"
 #include "PointLightSceneProxyDesc.h"
@@ -16,6 +17,15 @@ FFastGeoLocalLightComponent::FFastGeoLocalLightComponent(int32 InComponentIndex,
 	: Super(InComponentIndex, InType)
 	, bAffectsWorld(true)
 	, bSourceComponentIsVisible(true)
+	, bIsVisible(true)
+	, SceneProxy(nullptr)
+{
+}
+
+FFastGeoLocalLightComponent::FFastGeoLocalLightComponent(const FFastGeoLocalLightComponent& Other)
+	: Super(Other)
+	, bAffectsWorld(Other.bAffectsWorld)
+	, bSourceComponentIsVisible(Other.bSourceComponentIsVisible)
 	, bIsVisible(true)
 	, SceneProxy(nullptr)
 {
@@ -71,7 +81,8 @@ void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* C
 	bRenderStateDirty = false;
 
 	check(!SceneProxy);
-	SceneProxy = CreateSceneProxy();
+	ESceneProxyCreationError Error;
+	SceneProxy = CreateSceneProxy(Error);
 	if (SceneProxy)
 	{
 		check(bIsVisible);
@@ -84,16 +95,29 @@ void FFastGeoLocalLightComponent::CreateRenderState(FRegisterComponentContext* C
 		check(LightSceneDesc.SceneProxy);
 		ProxyState = EProxyCreationState::Created;
 	}
+	else if (Error == ESceneProxyCreationError::WaitingPSOs)
+	{
+		ProxyState = EProxyCreationState::Delayed;
+	}
 	else
 	{
 		ProxyState = EProxyCreationState::None;
 	}
 }
 
-FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy()
+FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy(ESceneProxyCreationError& OutError)
 {
 	check(ShouldComponentAddToRenderScene());
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	{
+		OutError = ESceneProxyCreationError::WaitingPSOs;
+		return nullptr;
+	}
+#endif
+
+	OutError = ESceneProxyCreationError::None;
 	FSceneInterface* Scene = GetScene();
 	check(Scene);
 	FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
@@ -104,7 +128,6 @@ FLightSceneProxy* FFastGeoLocalLightComponent::CreateSceneProxy()
 void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
-	check(SceneProxy || ProxyState == EProxyCreationState::None);
 	if (SceneProxy)
 	{
 		check(ProxyState == EProxyCreationState::Created);
@@ -115,6 +138,11 @@ void FFastGeoLocalLightComponent::DestroyRenderState(FFastGeoDestroyRenderStateC
 		SceneProxy = nullptr;
 		ProxyState = EProxyCreationState::None;
 		bRenderStateDirty = false;
+	}
+	else
+	{
+		check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
+		ProxyState = EProxyCreationState::None;
 	}
 }
 
@@ -141,3 +169,45 @@ bool FFastGeoLocalLightComponent::UpdateVisibilityInternal()
 #endif
 	return bIsVisible != bOldIsVisible;
 }
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+bool FFastGeoLocalLightComponent::ShouldPrecachePSOs() const
+{
+	if (!Super::ShouldPrecachePSOs())
+	{
+		return false;
+	}
+
+	const FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
+	return SceneProxyDesc.LightFunctionMaterial && !SceneProxyDesc.LightFunctionMaterial->HasAnyFlags(RF_NeedPostLoad);
+}
+
+void FFastGeoLocalLightComponent::PrecachePSOs_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoLocalLightComponent::PrecachePSOs_Concurrent);
+	if (!ShouldPrecachePSOs())
+	{
+		return;
+	}
+
+	FPSOPrecacheParams PSOPrecacheParams;
+	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+	VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+
+	// Immediately create at high priority and thus doesn't need boosting anymore
+	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+	FLocalLightSceneProxyDesc& SceneProxyDesc = GetLocalLightSceneProxyDesc();
+	FGraphEventArray PSOPrecacheCompileEvents = SceneProxyDesc.LightFunctionMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
+
+	// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
+	auto OnPrecacheFinishedGT = [this]()
+	{
+		if (GetWorld())
+		{
+			MarkRenderStateDirty(false);
+		}
+	};
+
+	PSOPrecacheComponentData.SetMaterialPSOPrecacheData(this, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents, OnPrecacheFinishedGT);
+}
+#endif
