@@ -211,7 +211,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKeyTmp, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	bool StorageClient::RetrieveCasFile(RetrieveResult& out, const CasKey& casKeyTmp, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		CasKey casKey = casKeyTmp;
 
@@ -370,6 +370,7 @@ namespace uba
 				NetworkMessage msg(*client, ServiceId, StorageMessageType_FetchBegin, writer);
 				writer.WriteByte(wantsProxy ? 1 : 0);
 				writer.WriteCasKey(casKey);
+				writer.WriteStringKey(keyHint);
 				writer.WriteString(hint);
 				BinaryReader reader(slot, 0, SendMaxSize);
 				if (!msg.Send(reader))
@@ -1111,7 +1112,7 @@ namespace uba
 							return;
 
 						CasKey casKey;
-						if (!CalculateCasKey(casKey, filePath.c_str()))
+						if (!CalculateCasKey(casKey, {}, filePath.c_str()))
 						{
 							m_logger.Error(TC("Failed to calculate cas key for %s"), filePath.c_str());
 							return;

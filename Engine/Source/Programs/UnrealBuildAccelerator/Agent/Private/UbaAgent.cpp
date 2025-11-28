@@ -184,7 +184,7 @@ namespace uba
 		for (auto file : g_ubaAgentBinaries)
 		{
 			Storage::RetrieveResult result;
-			if (!storageClient.RetrieveCasFile(result, keys[index++], file))
+			if (!storageClient.RetrieveCasFile(result, keys[index++], {}, file))
 				return false;
 			StringBuffer<256> fullFile(binDir);
 			fullFile.Append(file);

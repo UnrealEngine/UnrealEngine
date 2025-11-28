@@ -113,7 +113,7 @@ namespace uba
 		u32 m_sessionId = 0;
 		TString m_executingHost;
 
-		struct KnownInput { CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
+		struct KnownInput { StringKey file; CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
 		KnownInput* m_knownInputs = nullptr;
 		u32 m_knownInputsCount = 0;
 		Event m_knownInputsDone;
@@ -397,6 +397,7 @@ namespace uba
 
 							UBA_ASSERT(keysIndex < knownInputsCount);
 							auto& ki = keys[keysIndex++];
+							ki.file = fileNameKey;
 							ki.key = casKey;
 							ki.mappingAlignment = GetMemoryMapAlignment(fileName, true);
 							ki.allowProxy = rules->AllowStorageProxy(fileName);
@@ -1296,7 +1297,7 @@ namespace uba
 		CasKey casKey = reader.ReadCasKey();
 
 		Storage::RetrieveResult res;
-		bool success = m_storage.RetrieveCasFile(res, casKey, file.destination.c_str(), nullptr, 1, true, clientId);
+		bool success = m_storage.RetrieveCasFile(res, casKey, file.destinationKey, file.destination.c_str(), nullptr, 1, true, clientId);
 		auto writeResponse = MakeGuard([&]() { writer.WriteBool(success); });
 
 		if (!success)
@@ -1575,6 +1576,7 @@ namespace uba
 		{
 			if (!toSendCount--)
 				break;
+			writer.WriteStringKey(kv->file);
 			writer.WriteCasKey(kv->key);
 			writer.WriteU32(kv->mappingAlignment);
 			writer.WriteBool(kv->allowProxy);

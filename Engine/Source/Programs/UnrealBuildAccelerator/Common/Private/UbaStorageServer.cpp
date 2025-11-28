@@ -96,7 +96,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		UBA_ASSERT(!mappingBuffer);
 		UBA_ASSERT(casKey != CasKeyZero);
@@ -580,6 +580,7 @@ namespace uba
 
 				u64 start = GetTime();
 				casKey = reader.ReadCasKey();
+				StringKey keyHint = reader.ReadStringKey();
 				reader.ReadString(hint);
 
 				StringBuffer<16> temp;
@@ -614,7 +615,10 @@ namespace uba
 						// Last resort.. use hint to load file into cas (hint should be renamed since it is now a critical parameter)
 						// We better check the caskey first to make sure it is matching on the server
 
-						StringKey fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(hint) : ToStringKey(hint);
+						StringKey fileNameKey = keyHint;
+						if (keyHint == StringKeyZero)
+							fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(hint) : ToStringKey(hint);
+
 						CasKey checkedCasKey;
 						{
 							SCOPED_READ_LOCK(m_fileTableLookupLock, lookupLock);
@@ -631,7 +635,7 @@ namespace uba
 						if (checkedCasKey == CasKeyZero)
 						{
 							m_logger.Info(TC("Server did not find cas %s for %s in file table lookup. Recalculating cas key"), CasKeyString(casKey).str, hint.data);
-							if (!CalculateCasKey(checkedCasKey, hint.data))
+							if (!CalculateCasKey(checkedCasKey, fileNameKey, hint.data))
 							{
 								m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't calculate cas key for file"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
 								writer.WriteU16(0);

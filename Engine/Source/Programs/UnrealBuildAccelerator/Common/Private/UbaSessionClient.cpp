@@ -243,7 +243,7 @@ namespace uba
 		return outAttributes != 0;
 	}
 
-	bool SessionClient::RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, const tchar* hint, bool storeUncompressed, bool allowProxy)
+	bool SessionClient::RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, StringKey keyHint, const tchar* hint, bool storeUncompressed, bool allowProxy)
 	{
 		//StringBuffer<> workName;
 		//u32 len = TStrlen(hint);
@@ -259,7 +259,7 @@ namespace uba
 		//	storeUncompressed = !IsCompressed(casKey);
 
 		Storage::RetrieveResult result;
-		bool res = m_storage.RetrieveCasFile(result, tempKey, hint, nullptr, 1, allowProxy);
+		bool res = m_storage.RetrieveCasFile(result, tempKey, keyHint, hint, nullptr, 1, allowProxy);
 		outNewKey = result.casKey;
 		outSize = result.size;
 		return res;
@@ -347,7 +347,7 @@ namespace uba
 		bool storeUncompressed = true;
 		CasKey newKey;
 		u64 fileSize;
-		if (!RetrieveCasFile(newKey, fileSize, casKey, outVirtual.data, storeUncompressed))
+		if (!RetrieveCasFile(newKey, fileSize, casKey, {}, outVirtual.data, storeUncompressed))
 			UBA_ASSERTF(false, TC("Casfile not found for %s using %s"), outVirtual.data, CasKeyString(casKey).str);
 		StringBuffer<> destFile;
 		if (isAbsolute || fileName.Contains(TC(".."))) // This is not beautiful, but we need to keep some dlls in the sub folder (for cl.exe etc)
@@ -421,7 +421,7 @@ namespace uba
 				bool storeUncompressed = true;
 				u64 fileSize;
 				const tchar* moduleName = m.name.c_str();
-				if (!RetrieveCasFile(newCasKey, fileSize, m.casKey, moduleName, storeUncompressed))
+				if (!RetrieveCasFile(newCasKey, fileSize, m.casKey, {}, moduleName, storeUncompressed))
 				{
 					m_logger.Error(TC("Casfile not found for %s (%s)"), moduleName, CasKeyString(m.casKey).str);
 					success = false;
@@ -629,7 +629,7 @@ namespace uba
 				{
 					bool storeUncompressed = memoryMapAlignment == 0;
 					bool allowProxy = rules.AllowStorageProxy(fileName);
-					if (!RetrieveCasFile(newCasKey, fileSize, casKey, fileName.data, storeUncompressed, allowProxy))
+					if (!RetrieveCasFile(newCasKey, fileSize, casKey, fileNameKey, fileName.data, storeUncompressed, allowProxy))
 						return m_logger.Error(TC("Error retrieving cas entry %s (%s) (1)"), CasKeyString(casKey).str, fileName.data);
 
 					if (!m_storage.GetCasFileName(newName, newCasKey))
@@ -660,7 +660,7 @@ namespace uba
 						entry.handled = true;
 						Storage::RetrieveResult result;
 						bool allowProxy = rules.AllowStorageProxy(fileName);
-						if (!m_storage.RetrieveCasFile(result, casKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
+						if (!m_storage.RetrieveCasFile(result, casKey, fileNameKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
 							return m_logger.Error(TC("Error retrieving cas entry %s (%s) (2)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
 						entry.contentSize = result.size;
@@ -1322,9 +1322,9 @@ namespace uba
 			GetDirectoryOfCurrentModule(m_logger, dir);
 			u64 dirCount = dir.count;
 			dir.Append(PathSeparator).Append(UBA_AGENT_EXECUTABLE);
-			m_storage.CalculateCasKey(keys[0], dir.data);
+			m_storage.CalculateCasKey(keys[0], {}, dir.data);
 			dir.Resize(dirCount).Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
-			m_storage.CalculateCasKey(keys[1], dir.data);
+			m_storage.CalculateCasKey(keys[1], {}, dir.data);
 		}
 
 		writer.WriteCasKey(keys[0]);
@@ -1390,7 +1390,7 @@ namespace uba
 				{
 					TimerScope s(m_stats.storageRetrieve);
 					Storage::RetrieveResult result;
-					if (!m_storage.RetrieveCasFile(result, AsCompressed(detoursBinaryKey[i], false), UBA_DETOURS_LIBRARY))
+					if (!m_storage.RetrieveCasFile(result, AsCompressed(detoursBinaryKey[i], false), {}, UBA_DETOURS_LIBRARY))
 						return;
 				}
 				StringKey key;
@@ -1535,6 +1535,7 @@ namespace uba
 		{
 			while (knownInputsCount--)
 			{
+				StringKey knownFile = reader.ReadStringKey();
 				CasKey knownInputKey = reader.ReadCasKey();
 				u32 mappingAlignment = reader.ReadU32();
 				bool allowProxy = reader.ReadBool();
@@ -1542,11 +1543,11 @@ namespace uba
 				if (storeUncompressed)
 					knownInputKey = AsCompressed(knownInputKey, false);
 
-				m_client.AddWork([knownInputKey, allowProxy, this](const WorkContext&)
+				m_client.AddWork([knownInputKey, knownFile, allowProxy, this](const WorkContext&)
 					{
 						TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
 						Storage::RetrieveResult result;
-						bool res = m_storage.RetrieveCasFile(result, knownInputKey, TC("KnownInput"), nullptr, 1, allowProxy);
+						bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, 1, allowProxy);
 						(void)res;
 					}, 1, TC("KnownInput"));
 			}
@@ -2685,7 +2686,7 @@ namespace uba
 			#endif
 			Storage::RetrieveResult result;
 			StringBuffer<> throwaway;
-			if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
+			if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), {}, symbolsFile.data))
 				WriteBinFile(throwaway, symbolsFile, detoursSymbolsKey, KeyToString(StringKeyZero), DefaultAttributes());
 		}
 		return true;

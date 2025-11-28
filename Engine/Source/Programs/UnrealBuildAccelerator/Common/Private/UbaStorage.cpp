@@ -379,7 +379,10 @@ namespace uba
 					return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName);//casFile);
 				}
 				else
+				{
+					UBA_ASSERTF(!out.dropAfterUse, TC("External file mapping %s has dropAfterUse set but is not an independent mapping"), fileName);
 					return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
+				}
 			}
 		}
 
@@ -639,10 +642,17 @@ namespace uba
 		WriteCasResult res;
 		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey)))
 			return false;
-
+		casEntry.memoryHandle = res.memoryHandle;
+		casEntry.memoryOffset = res.memoryOffset;
+		casEntry.memorySize = res.storedSize;
+		casEntry.dropped = res.dropAfterUse;
 		casEntry.exists = true;
+
 		casEntryLock.Leave();
-		CasEntryWritten(casEntry, res.storedSize);
+
+		if (!res.memoryHandle.IsValid())
+			CasEntryWritten(casEntry, res.storedSize);
+
 		return true;
 	}
 
@@ -1428,7 +1438,7 @@ namespace uba
 						}
 						else
 						{
-							if (!CalculateCasKey(checkedKey, filePath.c_str()))
+							if (!CalculateCasKey(checkedKey, {}, filePath.c_str()))
 								return;
 							checkedKey = AsCompressed(checkedKey, false);
  						}
@@ -1515,7 +1525,7 @@ namespace uba
 									casKey = ((CompressedFileHeader*)file.GetData())->casKey;
 							}
 							if (casKey == CasKeyZero)
-								if (!CalculateCasKey(casKey, p.data()))
+								if (!CalculateCasKey(casKey, {}, p.data()))
 									m_logger.Warning(TC("Failed to calculate cas key for %s"), p.data());
 
 							if (casKey != fe.casKey)
@@ -1596,7 +1606,7 @@ namespace uba
 		return res;
 	}
 
-	bool StorageImpl::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	bool StorageImpl::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
 	{
 		UBA_ASSERT(false);
 		return false;
@@ -2181,8 +2191,19 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::CalculateCasKey(CasKey& out, const tchar* fileName)
+	bool StorageImpl::CalculateCasKey(CasKey& out, StringKey fileNameKey, const tchar* fileName)
 	{
+		ExternalFileMapping externalMapping;
+		if (m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
+		{
+			MemoryMappingScope scope(m_logger, m_sharedMemory);
+			u8* fileMem = scope.MapView(TC("CalculateCasKey"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
+			if (!fileMem)
+				return false;
+			out = CalculateCasKey(fileMem, externalMapping.size, true);
+			return out != CasKeyZero;
+		}
+
 		FileHandle fileHandle;
 		if (!OpenFileSequentialRead(m_logger, fileName, fileHandle))
 			return m_logger.Error(TC("[CalculateCasKey] OpenFileSequentialRead failed for %s (%s)"), fileName, LastErrorToText().data);
