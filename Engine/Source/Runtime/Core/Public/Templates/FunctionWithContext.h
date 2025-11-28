@@ -48,7 +48,7 @@ public:
 		requires (!std::is_same_v<std::decay_t<LambdaType>, TFunctionWithContext>) &&
 			std::is_invocable_r_v<ReturnType, std::decay_t<LambdaType>, ArgTypes...>
 		: Function(&Call<std::decay_t<LambdaType>>)
-		, Context(&Lambda)
+		, Context((void*)&Lambda)
 	{
 	}
 
@@ -59,7 +59,7 @@ public:
 			std::is_invocable_r_v<ReturnType, std::decay_t<LambdaType>, ArgTypes...>
 	{
 		Function = &Call<std::decay_t<LambdaType>>;
-		Context = &Lambda;
+		Context = (void*)&Lambda;
 		return *this;
 	}
 
