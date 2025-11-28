@@ -2154,7 +2154,7 @@ public:
 			}
 			if (PackageRef->HasPackage())
 			{
-				if (PackageRef->GetPackage()->bHasBeenFullyLoaded)
+				if (PackageRef->GetPackage()->bHasBeenFullyLoaded && !PackageRef->IsFailed())
 				{
 					const bool bSnapshotExportCount = false;
 					PackageRef->SetAllPublicExportsLoaded(bSnapshotExportCount);
