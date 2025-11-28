@@ -7,9 +7,13 @@
 
 class FImgMediaLoader;
 class FRgbaInputFile;
-class IImageWrapper;
-class IImageWrapperModule;
+struct FImageInfo;
+struct FImgMediaFrameInfo;
 
+namespace ERawImageFormat
+{
+	enum Type : uint8;
+}
 
 /**
  * Implements a reader for various image sequence formats.
@@ -21,10 +25,8 @@ public:
 
 	/**
 	 * Create and initialize a new instance.
-	 *
-	 * @param InImageWrapperModule The image wrapper module to use.
 	 */
-	FGenericImgMediaReader(IImageWrapperModule& InImageWrapperModule, const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
+	FGenericImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
 
 	/** Virtual destructor. */
 	virtual ~FGenericImgMediaReader() = default;
@@ -39,11 +41,12 @@ public:
 	virtual void UncancelFrame(int32 FrameNumber) override {};
 
 private:
+	/** Checks if the format is supported. */
+	bool IsSupportedFormat(const ERawImageFormat::Type InFormat) const;
 
-	TSharedPtr<IImageWrapper> LoadFrameImage(const FString& ImagePath, TArray64<uint8>& OutBuffer, FImgMediaFrameInfo& OutInfo);
+	/** Extract metadata from the loaded image. */
+	bool GetFrameInfoFromImage(const FString& ImagePath, const FImageInfo& Image, FImgMediaFrameInfo& OutInfo);
 
-	/** The image wrapper module. */
-	IImageWrapperModule& ImageWrapperModule;
 	/** Our parent loader. */
 	TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe> LoaderPtr;
 };

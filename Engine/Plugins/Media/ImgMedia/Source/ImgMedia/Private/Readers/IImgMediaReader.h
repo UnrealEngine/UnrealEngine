@@ -44,6 +44,9 @@ struct FImgMediaFrameInfo
 	/** Number of channels (RGB - 3 or RGBA - 4). */
 	SIZE_T NumChannels = 0;
 
+	/** Number of bytes per pixel. */
+	SIZE_T NumBytesPerPixel = 0;
+
 	/** Does this frame have tiles?. */
 	bool bHasTiles = false;
 

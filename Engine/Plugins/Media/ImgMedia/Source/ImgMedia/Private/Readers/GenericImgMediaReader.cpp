@@ -3,81 +3,83 @@
 #include "GenericImgMediaReader.h"
 #include "ImgMediaPrivate.h"
 
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
+#include "ImageUtils.h"
 #include "Loader/ImgMediaLoader.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
 
-TSharedPtr<IImageWrapper> FGenericImgMediaReader::LoadFrameImage(const FString& ImagePath, TArray64<uint8>& OutBuffer, FImgMediaFrameInfo& OutInfo)
+bool FGenericImgMediaReader::IsSupportedFormat(const ERawImageFormat::Type InFormat) const
 {
-	// load image into buffer
-	if (!FFileHelper::LoadFileToArray(OutBuffer, *ImagePath))
+	switch (InFormat)
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to load %s"), *ImagePath);
-		return nullptr;
+	case ERawImageFormat::BGRA8:
+	case ERawImageFormat::RGBA16:
+	case ERawImageFormat::RGBA16F:
+		return true;
+	default:
+		// Other formats do not currently have a EMediaTextureSampleFormat match.
+		return false;
 	}
+}
 
-	// determine image format
-	EImageFormat ImageFormat;
+bool FGenericImgMediaReader::GetFrameInfoFromImage(const FString& ImagePath, const FImageInfo& ImageInfo, FImgMediaFrameInfo& OutInfo)
+{
+	if (!IsSupportedFormat(ImageInfo.Format))
+	{
+		return false;
+	}
 
 	const FString Extension = FPaths::GetExtension(ImagePath).ToLower();
 
 	if (Extension == TEXT("bmp"))
 	{
-		ImageFormat = EImageFormat::BMP;
 		OutInfo.FormatName = TEXT("BMP");
 	}
 	else if ((Extension == TEXT("jpg")) || (Extension == TEXT("jpeg")))
 	{
-		ImageFormat = EImageFormat::JPEG;
 		OutInfo.FormatName = TEXT("JPEG");
 	}
 	else if (Extension == TEXT("png"))
 	{
-		ImageFormat = EImageFormat::PNG;
 		OutInfo.FormatName = TEXT("PNG");
 	}
 	else
 	{
 		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported file format in %s"), *ImagePath);
-		return nullptr;
+		return false;
 	}
 
-	// create image wrapper
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-
-	if (!ImageWrapper.IsValid() || !ImageWrapper->SetCompressed(OutBuffer.GetData(), OutBuffer.Num()))
+	if (ImageInfo.NumSlices > 1)
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to create image wrapper for %s"), *ImagePath);
-		return nullptr;
+		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported texture arrays or 3D textures in %s"), *ImagePath);
+		return false;
 	}
 
 	// get file info
 	const UImgMediaSettings* Settings = GetDefault<UImgMediaSettings>();
 	OutInfo.CompressionName = TEXT("");
-	OutInfo.Dim.X = ImageWrapper->GetWidth();
-	OutInfo.Dim.Y = ImageWrapper->GetHeight();
-	OutInfo.UncompressedSize = (SIZE_T)OutInfo.Dim.X * OutInfo.Dim.Y * 4;
+	OutInfo.Dim.X = ImageInfo.GetWidth();
+	OutInfo.Dim.Y = ImageInfo.GetHeight();
+	OutInfo.UncompressedSize = ImageInfo.GetImageSizeBytes();
 	OutInfo.NumMipLevels = 1;
 	OutInfo.FrameRate = Settings->DefaultFrameRate;
-	OutInfo.Srgb = true;
-	OutInfo.NumChannels = 4;
+	OutInfo.Srgb = (ImageInfo.GetGammaSpace() == EGammaSpace::sRGB);
+	OutInfo.NumChannels = ERawImageFormat::NumChannels(ImageInfo.Format);
+	OutInfo.NumBytesPerPixel = static_cast<SIZE_T>(ImageInfo.GetBytesPerPixel());
 	OutInfo.bHasTiles = false;
 	OutInfo.TileDimensions = OutInfo.Dim;
 	OutInfo.NumTiles = FIntPoint(1, 1);
 	OutInfo.TileBorder = 0;
 
-	return ImageWrapper;
+	return true;
 }
 
 /* FGenericImgMediaReader structors
  *****************************************************************************/
 
-FGenericImgMediaReader::FGenericImgMediaReader(IImageWrapperModule& InImageWrapperModule, const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader)
-	: ImageWrapperModule(InImageWrapperModule)
-	, LoaderPtr(InLoader)
+FGenericImgMediaReader::FGenericImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader)
+	: LoaderPtr(InLoader)
 { }
 
 
@@ -86,10 +88,13 @@ FGenericImgMediaReader::FGenericImgMediaReader(IImageWrapperModule& InImageWrapp
 
 bool FGenericImgMediaReader::GetFrameInfo(const FString& ImagePath, FImgMediaFrameInfo& OutInfo)
 {
-	TArray64<uint8> InputBuffer;
-	TSharedPtr<IImageWrapper> ImageWrapper = LoadFrameImage(ImagePath, InputBuffer, OutInfo);
+	FImage Image;
+	if(FImageUtils::LoadImage(*ImagePath, Image))
+	{
+		return GetFrameInfoFromImage(ImagePath, Image, OutInfo);
+	}
 
-	return ImageWrapper.IsValid();
+	return false;
 }
 
 
@@ -107,6 +112,7 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 	}
 
 	SIZE_T BufferDataOffset = 0;
+	const SIZE_T NumBytesPerPixel = Loader->GetNumBytesPerPixel();
 	const int32 NumMipLevels = Loader->GetNumMipLevels();
 	const FIntPoint BaseLevelDim = Loader->GetSequenceDim();
 	FIntPoint CurrenDim = BaseLevelDim;
@@ -125,27 +131,26 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 				// Load image.
 				const FString& ImagePath = Loader->GetImagePath(FrameId, CurrentMipLevel);
 
-				TArray64<uint8> InputBuffer;
-				FImgMediaFrameInfo Info;
-				TSharedPtr<IImageWrapper> ImageWrapper = LoadFrameImage(ImagePath, InputBuffer, Info);
+				FImage Image;
+				const bool bSuccess = FImageUtils::LoadImage(*ImagePath, Image);
 
-				if (!ImageWrapper.IsValid())
+				if (!bSuccess)
 				{
 					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to load image %s"), *ImagePath);
 					return false;
 				}
 
-				TArray64<uint8> RawData;
-				if (!ImageWrapper->GetRaw(ERGBFormat::BGRA, 8, RawData))
+				FImgMediaFrameInfo Info;
+				if (!GetFrameInfoFromImage(ImagePath, Image, Info))
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to get image data for %s"), *ImagePath);
+					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to obtain frame info, cancelling %s read."), *ImagePath);
 					return false;
 				}
 
 				// Create the full buffer for data.
 				if (!OutFrame->Data.IsValid())
 				{
-					SIZE_T AllocSize = (SIZE_T)Info.Dim.X * Info.Dim.Y * 4;
+					SIZE_T AllocSize = Image.GetSliceSizeBytes();
 					
 					if (NumMipLevels > 1)
 					{
@@ -155,7 +160,7 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 						Info.Dim = BaseLevelDim;
 						Info.NumMipLevels = NumMipLevels;
 
-						const SIZE_T SizeMip0 = (SIZE_T)BaseLevelDim.X * BaseLevelDim.Y * 4;
+						const SIZE_T SizeMip0 = (SIZE_T)BaseLevelDim.X * BaseLevelDim.Y * Image.GetBytesPerPixel();
 						Info.UncompressedSize = SizeMip0;
 						for (int32 Level = 1; Level < Info.NumMipLevels; Level++)
 						{
@@ -170,19 +175,39 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 					OutFrame->SetInfo(Info);
 					OutFrame->Data = MakeShareable(Buffer, [](void* ObjectToDelete) { FMemory::Free(ObjectToDelete); });
 					OutFrame->MipTilesPresent.Reset();
-					OutFrame->Format = EMediaTextureSampleFormat::CharBGRA;
-					OutFrame->Stride = Info.Dim.X * 4;
+					OutFrame->Stride = BaseLevelDim.X * NumBytesPerPixel;
+					switch (Image.Format)
+					{
+					case ERawImageFormat::BGRA8: OutFrame->Format = EMediaTextureSampleFormat::CharBGRA; break;
+					case ERawImageFormat::RGBA16: OutFrame->Format = EMediaTextureSampleFormat::RGBA16; break;
+					case ERawImageFormat::RGBA16F: OutFrame->Format = EMediaTextureSampleFormat::FloatRGBA; break;
+					default:
+						UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported image format, cancelling %s read."), *ImagePath);
+						return false;
+					}
+				}
+
+				if (Image.GetBytesPerPixel() != NumBytesPerPixel)
+				{
+					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Mismatched bytes per pixel, cancelling %s read."), *ImagePath);
+					return false;
+				}
+
+				if ((Image.GetWidth() != CurrenDim.X) || (Image.GetHeight() != CurrenDim.Y))
+				{
+					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Mismatched expected image size, cancelling %s read."), *ImagePath);
+					return false;
 				}
 
 				// Copy data to our buffer with the right mip level offset
-				FMemory::Memcpy((void*)((uint8*)OutFrame->Data.Get() + BufferDataOffset), RawData.GetData(), RawData.Num());
+				FMemory::Memcpy((void*)((uint8*)OutFrame->Data.Get() + BufferDataOffset), Image.GetPixelPointer(0, 0), Image.GetSliceSizeBytes());
 				OutFrame->MipTilesPresent.Emplace(CurrentMipLevel, CurrentSelection);
 				OutFrame->NumTilesRead++;
 			}
 		}
 
 		// Next level.
-		BufferDataOffset += (CurrenDim.X * CurrenDim.Y * 4);
+		BufferDataOffset += (CurrenDim.X * CurrenDim.Y * NumBytesPerPixel);
 		CurrenDim /= 2;
 	}
 

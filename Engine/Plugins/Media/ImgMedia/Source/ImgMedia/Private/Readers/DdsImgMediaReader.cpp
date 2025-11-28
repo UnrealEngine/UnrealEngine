@@ -3,8 +3,6 @@
 #include "DdsImgMediaReader.h"
 #include "ImgMediaPrivate.h"
 
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
 #include "ImageCoreUtils.h"
 #include "Loader/ImgMediaLoader.h"
 #include "Logging/StructuredLog.h"

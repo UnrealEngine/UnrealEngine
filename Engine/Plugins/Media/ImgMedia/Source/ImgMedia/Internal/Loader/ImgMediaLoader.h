@@ -17,7 +17,6 @@ class FImgMediaLoaderWork;
 class FImgMediaScheduler;
 class FImgMediaTextureSample;
 class FMediaTimeStamp;
-class IImageWrapperModule;
 class IImgMediaReader;
 class IQueuedWork;
 
@@ -131,15 +130,6 @@ public:
 	 * @see GetBusyTimeRanges, GetPendingTimeRanges
 	 */
 	void GetCompletedTimeRanges(TRangeSet<FTimespan>& OutRangeSet) const;
-
-	/**
-	 * Get the image frame at the specified time.
-	 *
-	 * @param Time The time of the image frame to get (relative to the beginning of the sequence).
-	 * @return The frame, or nullptr if the frame wasn't available yet.
-	 */
-	UE_DEPRECATED(5.4, "This method will be removed.")
-	TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> GetFrameSample(FTimespan Time);
 
 	/**
 	 * Get the information string for the currently loaded image sequence.
@@ -271,6 +261,14 @@ public:
 	{ 
 		return NumMipLevels; 
 	};
+
+	/**
+	 * Get the number of bytes per pixel for each image.
+	 */
+	SIZE_T GetNumBytesPerPixel() const
+	{
+		return NumBytesPerPixel;
+	}
 
 	/**
 	 * Get the minumum mip level to upscale to lower quality mips (-1 if disabled).
@@ -593,9 +591,6 @@ private:
 	/** The currently loaded image sequence frames. */
 	TLruCache<int32, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>> Frames;
 
-	/** The image wrapper module to use. */
-	IImageWrapperModule& ImageWrapperModule;
-
 	/**
 	 * Paths to each image for each mip map level in the currently opened sequence.
 	 * This is an array of mip levels, and each mip level is an array of image paths.
@@ -623,8 +618,11 @@ private:
 	/** Total number of frames to load. */
 	int32 NumFramesToLoad;
 
-	/** Stores num of mip levels if the sequence is made out of files that contain all mips in one file. */
+	/** Stores number of mip levels. */
 	int32 NumMipLevels;
+
+	/** Stores number of bytes per pixel for each image. */
+	SIZE_T NumBytesPerPixel;
 
 	/** Minumum mip level to upscale. */
 	TAtomic<int32> MinimumMipLevelToUpscale;

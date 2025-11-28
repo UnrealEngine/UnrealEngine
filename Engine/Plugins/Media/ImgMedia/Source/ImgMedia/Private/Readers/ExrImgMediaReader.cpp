@@ -358,6 +358,7 @@ bool FExrImgMediaReader::GetInfo(const FString& FilePath, FImgMediaFrameInfo& Ou
 	OutInfo.Srgb = false;
 	OutInfo.UncompressedSize = HeaderReader.GetUncompressedSize();
 	OutInfo.NumChannels = HeaderReader.GetNumChannels();
+	OutInfo.NumBytesPerPixel = sizeof(uint16) * OutInfo.NumChannels;
 	OutInfo.NumMipLevels = 1;
 
 	int32 CustomFormat = 0;

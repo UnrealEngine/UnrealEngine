@@ -228,6 +228,7 @@ namespace UE::ImgMedia
 		OutInfo.FrameRate = GetDefault<UImgMediaSettings>()->DefaultFrameRate;
 		OutInfo.Srgb = true;	// todo: Transfer function and color space info.
 		OutInfo.NumChannels = InMipInfos[0].NumComponents;
+		OutInfo.NumBytesPerPixel = OutInfo.NumChannels * 2; // todo: This assumes 16 bits per channel
 		OutInfo.bHasTiles = InMipInfos[0].NumTiles.X * InMipInfos[0].NumTiles.Y > 1;
 		OutInfo.TileDimensions = FIntPoint(InMipInfos[0].TileWidth, InMipInfos[0].TileHeight);
 		OutInfo.NumTiles = InMipInfos[0].NumTiles;

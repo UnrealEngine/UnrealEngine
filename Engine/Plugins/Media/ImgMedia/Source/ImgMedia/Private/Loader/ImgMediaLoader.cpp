@@ -170,12 +170,14 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	bool bInFillGapsInSequence,
 	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings)
 	: Frames(1)
-	, ImageWrapperModule(FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper"))
 	, Initialized(false)
 	, bFillGapsInSequence(bInFillGapsInSequence)
 	, TilingDescription()
 	, NumLoadAhead(0)
 	, NumLoadBehind(0)
+	, NumFramesToLoad(0)
+	, NumMipLevels(1)
+	, NumBytesPerPixel(0)
 	, Scheduler(InScheduler)
 	, GlobalCache(InGlobalCache)
 	, MipMapInfo(InMipMapInfo)
@@ -233,7 +235,7 @@ FImgMediaLoader::~FImgMediaLoader()
 uint64 FImgMediaLoader::GetBitRate() const
 {
 	FScopeLock Lock(&CriticalSection);
-	return SequenceDim.X * SequenceDim.Y * sizeof(uint16) * 8 * SequenceFrameRate.AsDecimal();
+	return SequenceDim.X * SequenceDim.Y * NumBytesPerPixel * 8 * SequenceFrameRate.AsDecimal();
 }
 
 
@@ -265,39 +267,6 @@ void FImgMediaLoader::GetCompletedTimeRanges(TRangeSet<FTimespan>& OutRangeSet) 
 	}
 	FrameNumbersToTimeRanges(CompletedFrames, OutRangeSet);
 }
-
-
-//note: use with V1 player version only!
-TSharedPtr<FImgMediaTextureSample, ESPMode::ThreadSafe> FImgMediaLoader::GetFrameSample(FTimespan Time)
-{
-	const uint32 FrameIndex = TimeToFrameNumber(Time);
-
-	if (FrameIndex == INDEX_NONE)
-	{
-		return nullptr;
-	}
-
-	FScopeLock ScopeLock(&CriticalSection);
-
-	const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* Frame = GetCachedFrame(FrameIndex);
-
-	if (Frame == nullptr)
-	{
-		return nullptr;
-	}
-
-	const FTimespan FrameStartTime = FrameNumberToTime(FrameIndex);
-	const FTimespan NextStartTime = FrameNumberToTime(FrameIndex + 1);
-
-	auto Sample = MakeShared<FImgMediaTextureSample, ESPMode::ThreadSafe>();
-
-	ImgMediaLoader::CheckAndUpdateImgDimensions(SequenceDim, Frame->Get()->GetDim());
-	
-	Sample->Initialize(*Frame->Get(), SequenceDim, FMediaTimeStamp(FrameStartTime, 0), NextStartTime - FrameStartTime, GetNumMipLevels(), TilingDescription, SourceColorSettings);
-
-	return Sample;
-}
-
 
 const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber, int32 MipLevel) const
 {
@@ -870,8 +839,9 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	}
 	else
 	{
-		Reader = MakeShareable(new FGenericImgMediaReader(ImageWrapperModule, AsShared()));
+		Reader = MakeShareable(new FGenericImgMediaReader(AsShared()));
 	}
+	
 	if (Reader.IsValid() == false)
 	{
 		UE_LOG(LogImgMedia, Error, TEXT("Reader is not valid for file %s."), *ImagePaths[0][0]);
@@ -904,6 +874,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 			return false;
 		}
 	}
+	
 	if (FirstFrameInfo.UncompressedSize == 0)
 	{
 		UE_LOG(LogImgMedia, Error, TEXT("The first image in sequence %s does not have a valid frame size"), *SequencePath);
@@ -917,6 +888,8 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	}
 
 	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, ImagePaths.Num());
+	NumBytesPerPixel = FirstFrameInfo.NumBytesPerPixel;
+
 	MinimumMipLevelToUpscale = -1;
 
 	SequenceDim = FirstFrameInfo.Dim;
@@ -1050,7 +1023,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 
 	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Found %i image files in %s"), this, FoundFiles.Num(), *SequencePath);
 
-	// Same list of extensions as FGenericImgMediaReader::LoadFrameImage() with the addition of exr
+	// Same list of extensions as FGenericImgMediaReader::GetFrameInfoFromImage() with the addition of exr & dds
 	TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
 	SupportedImageFileExtensions.Append(FTmvImgMediaReader::GetSupportedFileExtensions());
 
