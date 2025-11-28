@@ -9,7 +9,7 @@
 
 namespace UE::TraceBasedDebuggers
 {
-	FRelayTraceDataWriter::FRelayTraceDataWriter(const FLogCategoryBase& LogCategory)
+	FRelayTraceDataWriter::FRelayTraceDataWriter(const FLogCategoryAlias& LogCategory)
 		: LogCategory(LogCategory)
 	{
 	}

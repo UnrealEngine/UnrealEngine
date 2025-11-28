@@ -22,8 +22,14 @@ namespace UE::TraceBasedDebuggers
  */
 struct FRelayTraceDataWriter
 {
+#if NO_LOGGING
+	typedef FNoLoggingCategory FLogCategoryAlias;
+#else
+	typedef FLogCategoryBase FLogCategoryAlias;
+#endif
+
 	FRelayTraceDataWriter() = delete;
-	UE_API explicit FRelayTraceDataWriter(const FLogCategoryBase& LogCategory);
+	UE_API explicit FRelayTraceDataWriter(const FLogCategoryAlias& LogCategory);
 
 	UE_API ~FRelayTraceDataWriter();
 
@@ -109,7 +115,7 @@ private:
 
 	bool CanWriteData(uint32 NewDataSize) const;
 
-	const FLogCategoryBase& LogCategory;
+	const FLogCategoryAlias& LogCategory;
 	TSpscQueue<TUniquePtr<FBufferArchive>> PendingBunchesToRelay;
 	TUniquePtr<FBufferArchive> CurrentPendingBunch;
 	std::atomic<int32> PendingBunchesCount = 0;
