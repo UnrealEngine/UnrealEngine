@@ -9,6 +9,7 @@
 #define UE_API DATAFLOWEDITOR_API
 
 class UDataflow;
+class UDataflowInstanceInterface;
 
 namespace UE::DataflowAssetDefinitionHelpers
 {
@@ -16,7 +17,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 	// @return true is the asset is successfully created ( in that case OutDataflowAsset will containt the pointer to this asset )
 	DATAFLOWEDITOR_API bool CreateNewDataflowAsset(const UObject* BoundAsset, UObject*& OutDataflowAsset);
 
-	// Take an embedded dataflow asset from BoundAsset and make it shareable by being it's own seperate asset
+	// Take an embedded dataflow asset from BoundAsset and make it shareable by being its own separate asset
 	// If the Dataflow asset was already shareable , do nothing 
 	// @return true if the operation was a success ( in that case OutDataflowAsset will containt the pointer to the shareable Dataflow asset )
 	DATAFLOWEDITOR_API bool MakeShareableDataflowAsset(UObject* BoundAsset, UDataflow*& OutDataflowAsset);
@@ -43,6 +44,18 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	// Register a entry on the asset menu that will Re-Evaluate the assoiated dataflow for the selected asset
 	DATAFLOWEDITOR_API void RegisterReEvaluateDataflowAssetMenu(UClass* AssetClass);
+
+	// Create a new Dataflow based asset using the specified Dataflow template, an asset with an empty Dataflow if an empty path is provided, or an unbound asset if the path is nullptr.
+	// @note The Dataflow template is always duplicated to use with the new asset, even when not embedded.
+	// @return A new asset of type AssetClass that references a new Dataflow asset of the specified template.
+	DATAFLOWEDITOR_API UObject* FactoryCreateNew(
+		UClass* AssetClass,
+		UObject* Parent,
+		FName Name,
+		EObjectFlags Flags,
+		const FString* DataflowTemplatePath,
+		bool bEmbedDataflow,
+		const TCHAR* AssetPrefix);
 }
 
 #define DATAFLOW_REGISTER_ASSET_MENUS(AssetClassType) \

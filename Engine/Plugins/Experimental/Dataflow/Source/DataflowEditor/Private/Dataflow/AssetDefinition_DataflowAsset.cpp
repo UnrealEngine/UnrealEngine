@@ -3,27 +3,27 @@
 #include "Dataflow/AssetDefinition_DataflowAsset.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorModule.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowInstance.h"
 #include "Dialog/SMessageDialog.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "IContentBrowserSingleton.h"
 #include "Math/Color.h"
 #include "Misc/FileHelper.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
-
-#include "ContentBrowserMenuContexts.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_DataflowAsset)
 
 
 #define LOCTEXT_NAMESPACE "AssetActions_DataflowAsset"
-
 
 bool bCanEditDataflow = false;
 FAutoConsoleVariableRef CVarDataflowIsEditable(TEXT("p.Dataflow.IsEditable"), bCanEditDataflow, TEXT("Whether to allow edits of the dataflow [def:true]"));
@@ -364,6 +364,119 @@ namespace UE::DataflowAssetDefinitionHelpers
 				}));
 	}
 
+	UObject* FactoryCreateNew(
+		UClass* AssetClass,
+		UObject* Parent,
+		FName Name,
+		EObjectFlags Flags,
+		const FString* DataflowTemplatePath,
+		bool bEmbedDataflow,
+		const TCHAR* AssetPrefix)
+	{
+		UObject* const NewAsset = NewObject<UObject>(Parent, AssetClass, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
+		if (!NewAsset)
+		{
+			FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ErrorCreatingNewAsset",
+				"Failed to create a new asset {0}."), FText::FromName(Name)));
+			NotificationInfo.ExpireDuration = 10.f;
+			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+			UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+			return nullptr;
+		}
+		NewAsset->MarkPackageDirty();
+
+		if (!DataflowTemplatePath || !ensureMsgf(AssetClass->ImplementsInterface(UDataflowInstanceInterface::StaticClass()), TEXT("Only use UE::DataflowAssetDefinitionHelpers::FactoryCreateNew() with Dataflow asset types.")))
+		{
+			return NewAsset;
+		}
+
+		UDataflow* DataflowTemplate = nullptr;
+		if (!DataflowTemplatePath->IsEmpty())
+		{
+			DataflowTemplate = LoadObject<UDataflow>(nullptr, *DataflowTemplatePath);
+			if (!DataflowTemplate)
+			{
+				FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ErrorLoadingTemplate",
+					"Failed to load Dataflow template [{0}].\n"
+					"An empty Dataflow will be used to create new asset {1}."), FText::FromString(*DataflowTemplatePath), FText::FromName(Name)));
+				NotificationInfo.ExpireDuration = 10.f;
+				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+			}
+		}
+		if (!DataflowTemplate)
+		{
+			DataflowTemplate = NewObject<UDataflow>();  // Use empty Dataflow instead
+		}
+
+		if (bEmbedDataflow)
+		{
+			// Duplicate it and embed it into the new asset
+			if (UDataflow* const Dataflow = DuplicateObject(DataflowTemplate, NewAsset, TEXT("EmbeddedDataflow")))
+			{
+				// Mark as transactional
+				Dataflow->SetFlags(RF_Transactional);
+
+				// Set the Dataflow to the new asset
+				CastChecked<IDataflowInstanceInterface>(NewAsset)->GetDataflowInstance().SetDataflowAsset(Dataflow);
+			}
+			else
+			{
+				FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ErrorEmbeddingDataflow",
+					"Failed to embed a Dataflow into new asset {0}."), FText::FromName(Name)));
+				NotificationInfo.ExpireDuration = 10.f;
+				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+			}
+		}
+		else
+		{
+			// Create a new Dataflow asset
+			static const TCHAR* DataflowAssetPrefix = TEXT("DF_");
+			const FString DataflowPath = FPackageName::GetLongPackagePath(NewAsset->GetOutermost()->GetName());
+			const FString OutfitAssetName = NewAsset->GetName();
+			FString DataflowName = FString(DataflowAssetPrefix) +
+				(AssetPrefix && OutfitAssetName.StartsWith(AssetPrefix) ? OutfitAssetName.RightChop(FCString::Strlen(AssetPrefix)) : OutfitAssetName);
+			FString DataflowPackageName = FPaths::Combine(DataflowPath, DataflowName);
+			if (FindPackage(nullptr, *DataflowPackageName))
+			{
+				// If a Dataflow asset already exists with this name, make a unique name from it to avoid clobbering it
+				MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(DataflowPackageName)).ToString(DataflowPackageName);
+				DataflowName = FPaths::GetBaseFilename(DataflowPackageName);
+			}
+			if (UPackage* const DataflowPackage = CreatePackage(*DataflowPackageName))
+			{
+				// Load the outfit template into the new Dataflow asset
+				if (UDataflow* const Dataflow = DuplicateObject(DataflowTemplate, DataflowPackage, FName(DataflowName)))
+				{
+					// Mark as a transactional asset and notify creation
+					Dataflow->SetFlags(RF_Transactional | RF_Public | RF_Standalone);
+					Dataflow->MarkPackageDirty();
+					FAssetRegistryModule::AssetCreated(Dataflow);
+
+					// Set the Dataflow to the new asset
+					CastChecked<IDataflowInstanceInterface>(NewAsset)->GetDataflowInstance().SetDataflowAsset(Dataflow);
+				}
+				else
+				{
+					FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ErrorCreatingDataflow",
+						"Failed to create a new Dataflow for new asset {0}."), FText::FromName(Name)));
+					NotificationInfo.ExpireDuration = 10.f;
+					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+					UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+				}
+			}
+			else
+			{
+				FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("ErrorCreatingPackage",
+					"Failed to create a new Dataflow package for new asset {0}."), FText::FromName(Name)));
+				NotificationInfo.ExpireDuration = 10.f;
+				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+			}
+		}
+		return NewAsset;
+	}
 }
 
 

@@ -1,14 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/ClothAssetFactory.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "ChaosClothAsset/ClothAsset.h"
-#include "ChaosClothAsset/CollectionClothFacade.h"
-#include "Dataflow/DataflowObject.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
-#include "Misc/PackageName.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothAssetFactory)
+
+#define LOCTEXT_NAMESPACE "ChaosClothAssetFactory"
+
+DEFINE_LOG_CATEGORY_STATIC(LogChaosClothAssetFactory, Log, All);
+
+namespace UE::Chaos::ClothAsset::Private
+{
+	static TAutoConsoleVariable<bool> CVarCreateWithEmbeddedDataflow(
+		TEXT("p.ChaosClothAsset.CreateWithEmbeddedDataflow"),
+		true,
+		TEXT("Set how to create new Cloth Assets, either with embedded (default) or external (legacy) Dataflow assets.\n"));
+}
 
 UChaosClothAssetFactory::UChaosClothAssetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -22,38 +31,15 @@ UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Paren
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	UChaosClothAsset* const ClothAsset = NewObject<UChaosClothAsset>(Parent, Class, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
-	ClothAsset->MarkPackageDirty();
-
-	// Create a new Dataflow asset
-	const FString DataflowPath = FPackageName::GetLongPackagePath(ClothAsset->GetOutermost()->GetName());
-	const FString ClothAssetName = ClothAsset->GetName();
-	FString DataflowName = FString(TEXT("DF_")) + (ClothAssetName.StartsWith(TEXT("CA_")) ? ClothAssetName.RightChop(3) : ClothAssetName);
-	FString DataflowPackageName = FPaths::Combine(DataflowPath, DataflowName);
-	if (FindPackage(nullptr, *DataflowPackageName))
-	{
-		// If a Dataflow asset already exists with this name, make a unique name from it to avoid clobbering it
-		MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(DataflowPackageName)).ToString(DataflowPackageName);
-		DataflowName = FPaths::GetBaseFilename(DataflowPackageName);
-	}
-	UPackage* const DataflowPackage = CreatePackage(*DataflowPackageName);
-
-	// Load the cloth template into the new Dataflow asset
-	UDataflow* const Template = LoadObject<UDataflow>(DataflowPackage, TEXT("/ChaosClothAssetEditor/ClothAssetTemplate.ClothAssetTemplate"));
-	UDataflow* const Dataflow = DuplicateObject(Template, DataflowPackage, FName(DataflowName));
-
-	Dataflow->MarkPackageDirty();
-
-	// Notify the asset registry
-	FAssetRegistryModule::AssetCreated(Dataflow);
-
-	// Set the Dataflow to the cloth asset
-	ClothAsset->SetDataflow(Dataflow);
-
-	return ClothAsset;
+	static const FString TemplatePath = TEXT("/ChaosClothAssetEditor/ClothAssetTemplate.ClothAssetTemplate");
+	static const TCHAR* AssetPrefix = TEXT("CA_");
+	const bool bEmbedDataflow = Private::CVarCreateWithEmbeddedDataflow.GetValueOnAnyThread();
+	return UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(Class, Parent, Name, Flags, &TemplatePath, bEmbedDataflow, AssetPrefix);
 }
 
 FString UChaosClothAssetFactory::GetDefaultNewAssetName() const
 {
 	return FString(TEXT("CA_NewChaosClothAsset"));
 }
+
+#undef LOCTEXT_NAMESPACE

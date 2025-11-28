@@ -1,15 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosOutfitAsset/OutfitAssetFactory.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
-#include "Dataflow/DataflowObject.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dialog/SMessageDialog.h"
-#include "Misc/PackageName.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutfitAssetFactory)
 
 #define LOCTEXT_NAMESPACE "OutfitAssetFactory"
+
+DEFINE_LOG_CATEGORY_STATIC(LogChaosOutfitAssetFactory, Log, All);
+
+namespace UE::Chaos::OutfitAsset::Private
+{
+	static TAutoConsoleVariable<bool> CVarCreateWithEmbeddedDataflow(
+		TEXT("p.ChaosOutfitAsset.CreateWithEmbeddedDataflow"),
+		true,
+		TEXT("Set how to create new Outfit Assets, either with embedded (default) or external (legacy) Dataflow assets.\n"));
+}
 
 UChaosOutfitAssetFactory::UChaosOutfitAssetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -21,21 +30,7 @@ UChaosOutfitAssetFactory::UChaosOutfitAssetFactory(const FObjectInitializer& Obj
 
 UObject* UChaosOutfitAssetFactory::FactoryCreateNew(UClass* Class, UObject* Parent, FName Name, EObjectFlags Flags, UObject* /*Context*/, FFeedbackContext* /*Warn*/)
 {
-	UChaosOutfitAsset* const OutfitAsset = NewObject<UChaosOutfitAsset>(Parent, Class, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
-	OutfitAsset->MarkPackageDirty();
-
-	// Create a new Dataflow asset
-	const FString DataflowPath = FPackageName::GetLongPackagePath(OutfitAsset->GetOutermost()->GetName());
-	const FString OutfitAssetName = OutfitAsset->GetName();
-	FString DataflowName = FString(TEXT("DF_")) + (OutfitAssetName.StartsWith(TEXT("OA_")) ? OutfitAssetName.RightChop(3) : OutfitAssetName);
-	FString DataflowPackageName = FPaths::Combine(DataflowPath, DataflowName);
-	if (FindPackage(nullptr, *DataflowPackageName))
-	{
-		// If a Dataflow asset already exists with this name, make a unique name from it to avoid clobbering it
-		MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(DataflowPackageName)).ToString(DataflowPackageName);
-		DataflowName = FPaths::GetBaseFilename(DataflowPackageName);
-	}
-	UPackage* const DataflowPackage = CreatePackage(*DataflowPackageName);
+	using namespace UE::Chaos::OutfitAsset;
 
 	// Select the template
 	TSharedRef<SMessageDialog> SelectTemplateMessageDialog = SNew(SMessageDialog)
@@ -53,47 +48,32 @@ UObject* UChaosOutfitAssetFactory::FactoryCreateNew(UClass* Class, UObject* Pare
 					.SetToolTipText(LOCTEXT("SelectSimpleOutfitTemplateTooltip", "Add a Dataflow with a simple Cloth Asset aggregator graph. Allows to simulate multiple Cloth Assets from the same ChaosClothComponent."))
 					.SetPrimary(true),
 				SMessageDialog::FButton(LOCTEXT("SelectResizableOutfitTemplate", "Resizable Outfit"))
-					.SetToolTipText(LOCTEXT("SelectResizableOutfitTemplateTooltip", "Add a Dataflow that builds a single resizable garment from multiple Cloth Assets. Body sizes will have to be provided in addition to the mutiple Cloth Assets."))
+					.SetToolTipText(LOCTEXT("SelectResizableOutfitTemplateTooltip", "Add a Dataflow that builds a single resizable garment from multiple Cloth Assets. Body sizes will have to be provided in addition to the multiple Cloth Assets."))
 					.SetPrimary(false),
 				SMessageDialog::FButton(LOCTEXT("SelectResizingGraph", "Resizing Graph"))
 					.SetToolTipText(LOCTEXT("SelectResizingGraphTooltip", "Resizing graph to test a resizable Outfit Asset."))
 					.SetPrimary(false),
 			});
 
-	FString OutfitAssetTemplate;
+	const FString* TemplatePath;
+	static const FString EmptyOutfitTemplatePath(TEXT("/ChaosOutfitAsset/EmptyOutfitAssetTemplate.EmptyOutfitAssetTemplate"));
+	static const FString SimpleOutfitTemplatePath(TEXT("/ChaosOutfitAsset/OutfitAssetTemplate.OutfitAssetTemplate"));
+	static const FString ResizableOutfitTemplatePath(TEXT("/ChaosOutfitAsset/MakeResizableOutfitTemplate.MakeResizableOutfitTemplate"));
+	static const FString ResizingOutfitTemplatePath(TEXT("/ChaosOutfitAsset/ResizeOutfitTemplate.ResizeOutfitTemplate"));
 	switch (SelectTemplateMessageDialog->ShowModal())
 	{
 	default:
-	case 0:  // No Dataflow
-		break;
-	case 1:  // Empty Dataflow
-		OutfitAssetTemplate = TEXT("/ChaosOutfitAsset/EmptyOutfitAssetTemplate.EmptyOutfitAssetTemplate");
-		break;
-	case 2:  // Simple Outfit
-		OutfitAssetTemplate = TEXT("/ChaosOutfitAsset/OutfitAssetTemplate.OutfitAssetTemplate");
-		break;
-	case 3:  // Resizable Outfit
-		OutfitAssetTemplate = TEXT("/ChaosOutfitAsset/MakeResizableOutfitTemplate.MakeResizableOutfitTemplate");
-		break;
-	case 4:  // Resizing Graph
-		OutfitAssetTemplate = TEXT("/ChaosOutfitAsset/ResizeOutfitTemplate.ResizeOutfitTemplate");
-		break;
+	case 0: TemplatePath = nullptr; break;  // No Dataflow
+	case 1: TemplatePath = &EmptyOutfitTemplatePath; break;  // Empty Dataflow with terminal node
+	case 2: TemplatePath = &SimpleOutfitTemplatePath; break;  // Simple Outfit
+	case 3: TemplatePath = &ResizableOutfitTemplatePath; break;  // Resizable Outfit
+	case 4: TemplatePath = &ResizingOutfitTemplatePath; break;  // Resizing Graph
 	}
 
-	// Load the cloth template into the new Dataflow asset
-	UDataflow* const Template = OutfitAssetTemplate.IsEmpty() ? nullptr: LoadObject<UDataflow>(DataflowPackage, *OutfitAssetTemplate);
-	if (UDataflow* const Dataflow = Template ? DuplicateObject(Template, DataflowPackage, FName(DataflowName)) : nullptr)
-	{
-		Dataflow->MarkPackageDirty();
-
-		// Notify the asset registry
-		FAssetRegistryModule::AssetCreated(Dataflow);
-
-		// Set the Dataflow to the cloth asset
-		OutfitAsset->SetDataflow(Dataflow);
-	}
-
-	return OutfitAsset;
+	// Create a new asset using the provided template path
+	static const TCHAR* AssetPrefix = TEXT("OA_");
+	const bool bEmbedDataflow = Private::CVarCreateWithEmbeddedDataflow.GetValueOnAnyThread();
+	return UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(Class, Parent, Name, Flags, TemplatePath, bEmbedDataflow, AssetPrefix);
 }
 
 FString UChaosOutfitAssetFactory::GetDefaultNewAssetName() const
