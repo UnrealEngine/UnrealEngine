@@ -631,7 +631,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     generateTableTooltipRow(tooltipContent, "Date", `(UTC) ${original.toISOString() ?? "-"}`);
 
                                     if (isStepOutcome(entry)) {
-                                        generateTableTooltipRow(tooltipContent, "Duration", `{${entry.getDurationString?.() ?? "-"}`);
+                                        generateTableTooltipRow(tooltipContent, "Duration", `${entry.getDurationString?.() ?? "-"}`);
                                     }
 
                                     generateTableTooltipRow(tooltipContent, "State", `${entry?.state ?? "-"}`);
