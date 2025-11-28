@@ -93,7 +93,6 @@ struct FMultiEndpointHttpClientResponse
 	TArray<FAnsiString>			Headers;
 	FString						Reason;
 	HTTP::FTicketPerf::FSample	Sample;
-	uint64						DurationMilliseconds = 0;
 	uint32						StatusCode = 0;
 	uint32						RetryCount = 0;
 	int32						HostIndex = INDEX_NONE;
