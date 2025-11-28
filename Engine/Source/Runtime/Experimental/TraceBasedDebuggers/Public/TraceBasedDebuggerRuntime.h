@@ -22,9 +22,15 @@ DECLARE_DELEGATE_RetVal(uint64, FExternalRelayBufferQueueSizeDelegate)
 
 class FRuntimeModule
 {
+#if NO_LOGGING
+	typedef FNoLoggingCategory FLogCategoryAlias;
+#else
+	typedef FLogCategoryBase FLogCategoryAlias;
+#endif
+
 protected:
 	FRuntimeModule() = delete;
-	UE_API explicit FRuntimeModule(const FLogCategoryBase& InLogCategory, const FGuid& InDebuggerTypeID);
+	UE_API explicit FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGuid& InDebuggerTypeID);
 
 	UE_API virtual ~FRuntimeModule();
 
@@ -170,7 +176,7 @@ protected:
 	 */
 	FString HostAddressCommand = TEXT("DebuggerHost");
 
-	const FLogCategoryBase& LogCategory;
+	const FLogCategoryAlias& LogCategory;
 
 private:
 

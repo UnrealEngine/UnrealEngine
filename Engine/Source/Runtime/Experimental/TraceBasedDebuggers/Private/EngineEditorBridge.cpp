@@ -71,7 +71,7 @@ void FEngineEditorBridge::SetDataRelayTransportInstance(const TSharedPtr<IDataRe
 	RelayTraceDataTransportInstance = InExternalTraceRelayInstance;
 }
 
-FEngineEditorBridge::FEngineEditorBridge(const FLogCategoryBase& LogCategory)
+FEngineEditorBridge::FEngineEditorBridge(const FLogCategoryAlias& LogCategory)
 	: RemoteSessionsManager(SharedRemoteSessionsManager.IsValid() ? SharedRemoteSessionsManager.Pin().ToSharedRef() : MakeShared<FRemoteSessionsManager>())
 	, LogCategory(LogCategory)
 {

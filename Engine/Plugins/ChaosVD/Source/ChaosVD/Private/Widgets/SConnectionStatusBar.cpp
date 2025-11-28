@@ -6,6 +6,7 @@
 #include "ChaosVDRecordingDetails.h"
 #include "Components/HorizontalBox.h"
 #include "RemoteSessionsManager.h"
+#include "SessionInfo.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"

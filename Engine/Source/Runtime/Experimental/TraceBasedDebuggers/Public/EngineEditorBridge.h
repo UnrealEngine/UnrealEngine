@@ -27,8 +27,14 @@ class FEngineEditorBridge
 {
 public:
 
+#if NO_LOGGING
+	typedef FNoLoggingCategory FLogCategoryAlias;
+#else
+	typedef FLogCategoryBase FLogCategoryAlias;
+#endif
+
 	FEngineEditorBridge() = delete;
-	UE_API explicit FEngineEditorBridge(const FLogCategoryBase& LogCategory);
+	UE_API explicit FEngineEditorBridge(const FLogCategoryAlias& LogCategory);
 
 	virtual ~FEngineEditorBridge() = default;
 
@@ -96,7 +102,7 @@ private:
 	/** Handler created by derived classes to handle more message types */
 	TSharedPtr<IRemoteSessionsHandler> RemoteSessionsHandler;
 
-	const FLogCategoryBase& LogCategory;
+	const FLogCategoryAlias& LogCategory;
 
 	FTSTicker::FDelegateHandle RecordingStatusUpdateHandle;
 

@@ -35,7 +35,7 @@ static FAutoConsoleVariable CVarMaxPendingBytesInRelayWriter(
 	536870912,
 	TEXT("How many bytes the relay writer can hold before overflowing, triggering a close. Defaults to ~512MB"));
 
-FRuntimeModule::FRuntimeModule(const FLogCategoryBase& InLogCategory, const FGuid& InDebuggerTypeID)
+FRuntimeModule::FRuntimeModule(const FLogCategoryAlias& InLogCategory, const FGuid& InDebuggerTypeID)
 	: LogCategory(InLogCategory)
 	, DebuggerGuid(InDebuggerTypeID)
 {
