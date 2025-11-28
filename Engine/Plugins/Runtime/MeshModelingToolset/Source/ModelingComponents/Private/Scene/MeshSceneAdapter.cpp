@@ -1386,6 +1386,7 @@ static TUniquePtr<IMeshSpatialWrapper> SpatialWrapperFactory( const FMeshTypeCon
 		{
 #if WITH_EDITOR
 			bool bUseRenderMeshes = BuildOptions.bIgnoreStaticMeshSourceData || StaticMesh->GetOutermost()->bIsCookedForEditor;
+			bUseRenderMeshes &= StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->GetCurrentFirstLOD(0);
 #else
 			bool bUseRenderMeshes = true;
 #endif
