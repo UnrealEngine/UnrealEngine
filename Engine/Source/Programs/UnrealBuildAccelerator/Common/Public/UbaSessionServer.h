@@ -125,6 +125,7 @@ namespace uba
 		
 		struct ReceivedFile;
 		bool WriteReceivedFile(ReceivedFile& file, RemoteProcess* process, const ConnectionInfo& connectionInfo);
+		bool WriteReceivedFiles(RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo);
 
 		void TraceSessionUpdate();
 

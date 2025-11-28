@@ -1269,6 +1269,21 @@ namespace uba
 		return true;
 	}
 
+	bool SessionServer::WriteReceivedFiles(RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo)
+	{
+		TimerScope ts(writeFilesTimer);
+		Atomic<bool> writeSuccess = true;
+		m_server.ParallelFor(u32(process.m_receivedFiles.size()), process.m_receivedFiles, [&](const WorkContext&, auto& it)
+			{
+				if (!WriteReceivedFile(*it, &process, connectionInfo))
+					writeSuccess = false;
+				++writeFilesTimer.count;
+			}, AsView(TC("WriteReceivedFiles")));
+		--writeFilesTimer.count;
+		process.m_receivedFiles.clear();
+		return writeSuccess;
+	}
+
 	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 clientId = connectionInfo.GetId();
@@ -1635,19 +1650,8 @@ namespace uba
 
 		Timer writeFilesTimer;
 		if (exitCode == 0)
-		{
-			TimerScope ts(writeFilesTimer);
-			Atomic<bool> writeSuccess = true;
-			m_server.ParallelFor(u32(process.m_receivedFiles.size()), process.m_receivedFiles, [&](const WorkContext&, auto& it)
-				{
-					if (!WriteReceivedFile(*it, &process, connectionInfo))
-						writeSuccess = false;
-					++writeFilesTimer.count;
-				}, AsView(TC("WriteReceivedFiles")));
-			if (!writeSuccess)
+			if (!WriteReceivedFiles(process, writeFilesTimer, connectionInfo))
 				exitCode = UBA_EXIT_CODE(20);
-			--writeFilesTimer.count;
-		}
 
 		u32 id = process.m_processId;
 		Vector<ProcessLogLine> emptyLines;
@@ -1810,6 +1814,13 @@ namespace uba
 		}
 
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
+
+		Timer writeFilesTimer; // TODO: This should be added somewhere
+		if (prevExitCode == 0)
+			if (!WriteReceivedFiles(remoteProcess, writeFilesTimer, connectionInfo))
+				prevExitCode = UBA_EXIT_CODE(20);
+		//processStats.writeFiles = writeFilesTimer
+
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
 		NextProcessInfo nextProcess;
 		bool newProcess;
@@ -2212,7 +2223,7 @@ namespace uba
 		m_receivedFiles.erase(findIt);
 		lock2.Leave();
 
-		m_storage.DropCasFile(casKey, true, filePath.data);
+		m_storage.DropCasFile(casKey, true, filePath.data, true);
 		return true;
 	}
 

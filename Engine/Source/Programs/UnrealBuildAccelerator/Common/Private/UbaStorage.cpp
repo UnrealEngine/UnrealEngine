@@ -2126,9 +2126,14 @@ namespace uba
 			if (!StorageImpl::GetCasFileName(casFile, casKey))
 				return false;
 			if (reduceRefCount)
+			{
+				UBA_ASSERTF(casEntry.refCount > 0, TC("Reducing refcount of cas %s which already has 0 refcount (%s)"), casFile.data, hint);
 				--casEntry.refCount;
+			}
+			if (casEntry.refCount != 0)
+				return m_logger.Info(TC("Skipped dropping cas %s because refcount was not 0 (%s)"), casFile.data, hint).ToFalse();
 
-			UBA_ASSERTF(casEntry.refCount == 0, TC("Force deleting cas %s with refcount %u (%s)"), casFile.data, casEntry.refCount, hint);
+			//UBA_ASSERTF(casEntry.refCount == 0, TC("Force deleting cas %s with refcount %u (%s)"), casFile.data, casEntry.refCount, hint);
 			u64 sizeDeleted = 0;
 
 			if (casEntry.memoryHandle.IsValid())
