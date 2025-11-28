@@ -1831,7 +1831,7 @@ namespace uba
 				out.lastWriteTime = entry.lastWriteTime;
 				out.storedSize = entry.storedSize;
 				out.createIndependentMapping = entry.createIndependentMapping;
-				out.dropCasAfterUse = true; // TODO: Make this an option. This will throw away cas files after they have been used
+				out.dropCasAfterUse = entry.dropCasAfterUse; // TODO: Make this an option. This will throw away cas files after they have been used
 				return true;
 			});
 
@@ -2111,13 +2111,15 @@ namespace uba
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, sourceSize, 0, false);
 	}
 
-	bool Session::CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient)
+	bool Session::CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!CreateVirtualFileInternal(fileNameKey, fixedFilePath, memory, memorySize, transient))
 			return false;
+		if (!registerToDir)
+			return true;
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, memorySize, 0, false);
 	}
 
@@ -3692,6 +3694,7 @@ namespace uba
 		entry.lastWriteTime = 0; // TODO: Take lastwritetime of source file?
 		entry.createIndependentMapping = true; // We want independent mapping in casdb so they can be deleted
 		entry.isInvisible = transient;
+		entry.dropCasAfterUse = true;
 
 		StringBuffer<> mappingName;
 		GetMappingString(mappingName, memoryHandle, mappingOffset, entry.canBeFreed);

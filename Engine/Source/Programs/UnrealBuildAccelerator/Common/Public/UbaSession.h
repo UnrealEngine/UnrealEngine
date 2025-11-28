@@ -68,7 +68,7 @@ namespace uba
 		bool RefreshDirectory(const tchar* dirName, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
-		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient);
+		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir = true);
 		bool DeleteVirtualFile(const tchar* filePath);
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
 		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
@@ -298,6 +298,7 @@ namespace uba
 			u8 canBeFreed:1 = false;
 			u8 createIndependentMapping:1 = false;
 			u8 isInvisible:1 = false;
+			u8 dropCasAfterUse:1 = false;
 
 			#if UBA_DEBUG_TRACK_MAPPING
 			TString name;
