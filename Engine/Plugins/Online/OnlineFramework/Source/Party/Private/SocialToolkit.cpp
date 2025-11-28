@@ -723,7 +723,7 @@ void USocialToolkit::OnOwnerLoggedIn()
 
 				if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices")))
 				{
-					CVar->OnChangedDelegate().AddUObject(this, &USocialToolkit::HandlePresenceReadCVarChanged);
+					OnReadPresenceV2CVarChanged = CVar->OnChangedDelegate().AddUObject(this, &USocialToolkit::HandlePresenceReadCVarChanged);
 				}
 			}
 		}
@@ -788,6 +788,16 @@ void USocialToolkit::OnOwnerLoggedOut()
 			if (PresenceInterface.IsValid())
 			{
 				PresenceInterface->ClearOnPresenceReceivedDelegates(this);
+			}
+
+			if (OnReadPresenceV2CVarChanged.IsValid())
+			{
+				if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices")))
+				{
+					CVar->OnChangedDelegate().Remove(OnReadPresenceV2CVarChanged);
+				}
+
+				OnReadPresenceV2CVarChanged.Reset();
 			}
 
 			if (UE::Online::FOnlineEventDelegateHandle* Handle = OnPresenceUpdatedHandles.Find(SubsystemType))

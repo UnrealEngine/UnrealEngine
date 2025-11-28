@@ -314,6 +314,7 @@ private:	// Handlers
 #endif
 
 	TMap<ESocialSubsystem, UE::Online::FOnlineEventDelegateHandle> OnPresenceUpdatedHandles;
+	FDelegateHandle OnReadPresenceV2CVarChanged;
 
 protected:
 	UPROPERTY()

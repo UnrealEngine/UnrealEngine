@@ -44,6 +44,7 @@ class USocialUser : public UObject
 
 public:
 	UE_API USocialUser();
+	UE_API ~USocialUser();
 
 	UE_API void RegisterInitCompleteHandler(const FOnNewSocialUserInitialized& OnInitializationComplete);
 	bool IsInitialized() const { return bIsInitialized; }
@@ -282,6 +283,8 @@ private:
 	TMap<ESocialSubsystem, FSubsystemUserInfo> SubsystemInfoByType;
 
 	TArray<IOnlinePartyJoinInfoConstRef> ReceivedPartyInvites;
+
+	FDelegateHandle OnReadUserInfoV2CVarChanged;
 
 	// Initialization delegates that fire only when a specific user has finishing initializing
 	TArray<FOnNewSocialUserInitialized> UserInitializedEvents;
