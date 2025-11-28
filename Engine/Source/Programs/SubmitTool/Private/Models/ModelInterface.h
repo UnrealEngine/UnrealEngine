@@ -31,7 +31,6 @@ enum class ESubmitToolAppState : uint8 {
 	Errored = 3,
 	P4BlockingOperation = 4,
 	Submitting = 5,
-	SubmitLocked = 6,
 	Finished = 7,
 };
 
@@ -45,34 +44,23 @@ namespace SubmitToolAppState {
 		{ ESubmitToolAppState::Initializing, StateList {
 				ESubmitToolAppState::WaitingUserInput,
 				ESubmitToolAppState::P4BlockingOperation,
-				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked
+				ESubmitToolAppState::Errored
 		}},
 		{ ESubmitToolAppState::WaitingUserInput, StateList {
 				ESubmitToolAppState::Submitting,
 				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::P4BlockingOperation,
-				ESubmitToolAppState::SubmitLocked
+				ESubmitToolAppState::P4BlockingOperation
 		}},
 		{ ESubmitToolAppState::Errored, StateList {
-			ESubmitToolAppState::WaitingUserInput,
-			ESubmitToolAppState::SubmitLocked
+			ESubmitToolAppState::WaitingUserInput
 		}},
 		{ ESubmitToolAppState::P4BlockingOperation, StateList {
 				ESubmitToolAppState::WaitingUserInput,
 				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked,
 				ESubmitToolAppState::Finished
 		}},
 		{ ESubmitToolAppState::Submitting, StateList {
 				ESubmitToolAppState::WaitingUserInput,
-				ESubmitToolAppState::Errored,
-				ESubmitToolAppState::SubmitLocked,
-				ESubmitToolAppState::Finished
-		}},
-		{ ESubmitToolAppState::SubmitLocked, StateList {
-				ESubmitToolAppState::WaitingUserInput,
-				ESubmitToolAppState::SubmitLocked,
 				ESubmitToolAppState::Errored,
 				ESubmitToolAppState::Finished
 		}},
@@ -174,7 +162,6 @@ public:
 	static bool GetInputEnabled();
 	static void SetErrorState()														{ ChangeState(ESubmitToolAppState::Errored);}
 	static const ESubmitToolAppState GetState()										{ return SubmitToolState; }
-	bool IsSubmitBlocked() const													{ return SubmitToolState == ESubmitToolAppState::SubmitLocked; }
 	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(DeleteShelveCallback); }
 
 	void RequestPreflight(bool bForceStart = false);
@@ -201,11 +188,12 @@ public:
 	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
 
 	bool bIsUserInAllowlist = false;
+	bool bIsStreamLocked = false;
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
 
 	const FString& GetTitleMessage() const;
-	bool IsIntegrationRequired() const { return GetState() == ESubmitToolAppState::SubmitLocked; };
+	bool IsIntegrationRequired() const { return bIsStreamLocked; };
 	void RequestIntegration() const;
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
 	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }

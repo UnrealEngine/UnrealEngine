@@ -15,6 +15,14 @@ public:
 
 	static bool IsFileInHierarchy(const FString& InWildcard, const FString& InPath);
 
+	template <int32 BufferSize = 256, typename RangeType>
+	static FString StringBuilderJoin(const RangeType& InRange, const FString&& Delimiter)
+	{
+		TStringBuilder<BufferSize> Builder;
+		Builder.Join(InRange, Delimiter);
+		return Builder.ToString();
+	}
+
 private:
 	static TMap<FString, TMap<bool, TSet<FString>>> HierarchyWildcardsCache;
 };

@@ -16,8 +16,8 @@ class FSubmitToolServiceProvider;
 
 struct FPathLockdownResult
 {
-	FString GroupName;
-	FString Message;
+	TSet<FString> GroupNames;
+	TSet<FString> Messages;
 	bool bIsLocked;
 	bool bAllowlisted;
 };

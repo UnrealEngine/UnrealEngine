@@ -33,6 +33,7 @@
 #include "Logic/PreSubmitOperations/VirtualizationOperation.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "SubmitToolCoreUtils.h"
 
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
 FOnStateChanged FModelInterface::OnStateChanged;
@@ -493,7 +494,7 @@ bool FModelInterface::HasSubmitToolTag() const
 
 void FModelInterface::UpdateCLFromP4Async() const
 {
-	if (GetInputEnabled() || SubmitToolState == ESubmitToolAppState::Errored || SubmitToolState == ESubmitToolAppState::SubmitLocked)
+	if (GetInputEnabled() || SubmitToolState == ESubmitToolAppState::Errored)
 	{
 		ChangelistService->FetchChangelistDataAsync();
 	}
@@ -501,7 +502,7 @@ void FModelInterface::UpdateCLFromP4Async() const
 
 bool FModelInterface::GetInputEnabled()
 {
-	return SubmitToolState == ESubmitToolAppState::WaitingUserInput || SubmitToolState == ESubmitToolAppState::SubmitLocked;
+	return SubmitToolState == ESubmitToolAppState::WaitingUserInput;
 }
 
 void FModelInterface::RequestPreflight(bool bForceStart)
@@ -722,25 +723,25 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 						LocalList.Add(LocalFiles[i]);
 					}
 				}
-				FString LocalListString = FString::Join(LocalList, TEXT("\n - "));
+				FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
 				if (LocalFiles.Num() > MaxFilesToList)
 				{
 					LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
 				}
 
-				FString ShelveListString = FString::Join(ShelvedList, TEXT("\n - "));
+				FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
 				if (ShelvedFiles.Num() > MaxFilesToList)
 				{
 					ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
 				}
 			}
 
-			ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
+			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
 			DeleteShelvedFiles();
 		}
 		else
 		{
-			ChangeState(ESubmitToolAppState::Submitting, SubmitToolState == ESubmitToolAppState::SubmitLocked && bIsUserInAllowlist);
+			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
 			RevertUnchangedAndSubmit();
 		}
 	}
@@ -783,23 +784,24 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			{
 				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
 				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesDepotPaths()] {
-					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);
-					if (LockdownStatus.bIsLocked)
+					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);					
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
 					{
-						UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
-						UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
+						bIsStreamLocked = LockdownStatus.bIsLocked;
+						bIsUserInAllowlist = LockdownStatus.bAllowlisted;
+						TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.Messages, TEXT("\n"));
+						if (LockdownStatus.bIsLocked)
 						{
-							bIsUserInAllowlist = LockdownStatus.bAllowlisted;
-							TitleMessage = LockdownStatus.Message;
-							ChangeState(ESubmitToolAppState::SubmitLocked);
-						}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-					}
-					else
-					{
-						UE_LOG(LogSubmitTool, Error, TEXT("There are no files in CL %s, SUBMIT IS DISABLED"), *ChangelistService->GetCLID());
-						AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::Errored); });
-					}
-					});
+							UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
+							ChangeState(ESubmitToolAppState::WaitingUserInput);
+						}
+						else
+						{
+							UE_LOG(LogSubmitTool, Error, TEXT("There are no files in CL %s, SUBMIT IS DISABLED"), *ChangelistService->GetCLID());
+							ChangeState(ESubmitToolAppState::Errored);
+						}
+					}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+				});
 			}
 		}
 	}
@@ -841,20 +843,14 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetOpenedFilesDepotPaths()] {
 			FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(FilesDepotPaths);
-			if (LockdownStatus.bIsLocked)
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
 			{
-				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
-				{
-					bIsUserInAllowlist = LockdownStatus.bAllowlisted;
-					TitleMessage = LockdownStatus.Message;
-					ChangeState(ESubmitToolAppState::SubmitLocked);
-				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-			}
-			else
-			{
-				AsyncTask(ENamedThreads::GameThread, [] { ChangeState(ESubmitToolAppState::WaitingUserInput); });
-			}
-			});
+				bIsStreamLocked = LockdownStatus.bIsLocked;
+				bIsUserInAllowlist = LockdownStatus.bAllowlisted;
+				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.Messages, TEXT("\n"));
+				ChangeState(ESubmitToolAppState::WaitingUserInput);
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		});
 	}
 }
 
@@ -1219,7 +1215,7 @@ void FModelInterface::OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview
 
 			if (bApplied)
 			{
-				UE_LOG(LogSubmitTool, Log, TEXT("RB tag set to users that upvoted review '%d' Users: %s"), InReview->Id, *FString::Join(SwarmUserValues, TEXT(", ")));
+				UE_LOG(LogSubmitTool, Log, TEXT("RB tag set to users that upvoted review '%d' Users: %s"), InReview->Id, *FSubmitToolCoreUtils::StringBuilderJoin<128>(SwarmUserValues, TEXT(", ")));
 				UE_LOG(LogSubmitToolDebug, Log, TEXT("Re-running Tag validator after applying the #rb from swarm"));
 				ValidateCLDescription();
 			}

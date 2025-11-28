@@ -5,6 +5,7 @@
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logging/SubmitToolLog.h"
+#include "SubmitToolCoreUtils.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -91,7 +92,7 @@ FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>
 {	
 	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ArePathsInLockdown);
 
-	FPathLockdownResult GlobalResult{ FString(), FString(), false, true };
+	FPathLockdownResult GlobalResult{ TSet<FString>(), TSet<FString>(), false, true };
 
 	if (InPaths.IsEmpty())
 	{
@@ -112,8 +113,6 @@ FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>
 		AllowListState = bShouldParseDownloadedData ? EAllowListState::Downloaded : EAllowListState::Cached;
 	}
 
-	TSet<FString> UniqueGroups;
-	TSet<FString> UniqueMessages;
 	// Finally validate the paths
 	for(const FString& Path : InPaths)
 	{
@@ -121,18 +120,14 @@ FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>
 
 		if(Result.bIsLocked)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is locked down by %s.\n%s"), *Path, *Result.GroupName, *Result.Message);
+			UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is locked down by %s.\n%s"), *Path, *FSubmitToolCoreUtils::StringBuilderJoin<64>(Result.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(Result.Messages, TEXT("\n")));
 			GlobalResult.bAllowlisted &= Result.bAllowlisted;
 			GlobalResult.bIsLocked = Result.bIsLocked;
 
-			UniqueGroups.Add(Result.GroupName);
-			UniqueMessages.Add(Result.Message);
+			GlobalResult.GroupNames.Append(MoveTemp(Result.GroupNames));
+			GlobalResult.Messages.Append(MoveTemp(Result.Messages));
 		}
 	}
-
-	GlobalResult.GroupName = FString::Join(UniqueGroups, TEXT(" - "));
-	GlobalResult.Message = FString::Join(UniqueMessages, TEXT("\n"));
-
 
 	return GlobalResult;
 }
@@ -142,7 +137,7 @@ FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) 
 	FString PerforceUserName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, PerforceUserName);
 
-	FPathLockdownResult bOverallLockdownResult { FString(), FString(), false, true};
+	FPathLockdownResult bOverallLockdownResult { TSet<FString>(), TSet<FString>(), false, true};
 
 	for(const FAllowListData& data : AllowListData)
 	{
@@ -178,11 +173,12 @@ FPathLockdownResult FP4LockdownService::IsPathInLockdown(const FString& InPath) 
 
 		if (bIsLocked)
 		{
-			bOverallLockdownResult.GroupName = data.GroupName;
-			bOverallLockdownResult.Message = data.Message;
-			bOverallLockdownResult.bAllowlisted = bIsInOverrideAllowlist || data.AllowListers.Contains(PerforceUserName);
+			const bool bAllowlisted = bIsInOverrideAllowlist || data.AllowListers.Contains(PerforceUserName);
+			const FString Message = bAllowlisted ? FString::Printf(TEXT("[Allowlisted] %s"), *data.Message) : data.Message;
+			bOverallLockdownResult.GroupNames.Add(data.GroupName);
+			bOverallLockdownResult.Messages.Add(Message);
 			bOverallLockdownResult.bIsLocked = true;
-			break;
+			bOverallLockdownResult.bAllowlisted &= bAllowlisted;
 		}
 	}
 
