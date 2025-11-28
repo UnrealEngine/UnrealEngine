@@ -27,7 +27,7 @@ namespace UE::RemoteObject::Serialization
 	struct FRemoteObjectHeader
 	{
 		FName Name;
-		FRemoteObjectId RemoteId;
+		FPackedRemoteObjectPathName::FNameIndexType RemoteId;
 		TObjectPtr<UClass> Class;
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;
@@ -61,7 +61,7 @@ namespace UE::RemoteObject::Serialization
 	public:
 
 		FRemoteObjectConstructionOverrides() = default;
-		explicit FRemoteObjectConstructionOverrides(const TArray<FRemoteObjectHeader>& InObjectHeaders);
+		explicit FRemoteObjectConstructionOverrides(const FRemoteObjectData& ObjectData, const TArray<FRemoteObjectHeader>& InObjectHeaders);
 
 		/**
 		* Finds object construction overrides for an object that will be constricted with the specified Name and Outer

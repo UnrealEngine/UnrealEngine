@@ -28,10 +28,18 @@ struct FRemoteObjectBytes
 */
 struct FRemoteObjectData
 {
+	/** Tables containing lists of unique remote ids and FNames */
 	FRemoteObjectTables Tables;
+	/** List of unique pathnames (stored as a list of indices of unique FNames) */
 	TArray<FPackedRemoteObjectPathName> PathNames;
+	/** List of remote id indices of the objects serialized in this ObjectData struct (in the same order they were serialized so it matches the order of object headers after deserialization) */
+	TArray<FPackedRemoteObjectPathName::FNameIndexType> SerializedObjectIds;
+	/** Serialized object headers and data (properties) */
 	TArray<FRemoteObjectBytes> Bytes;
 
+	/**
+	* Returns the size of serialized data
+	*/
 	inline int32 GetNumBytes() const
 	{
 		int32 Num = 0;
@@ -40,6 +48,45 @@ struct FRemoteObjectData
 			Num += Chunk.Bytes.Num();
 		}
 		return Num;
+	}
+
+	/**
+	* Returns a unique remote object id based on its index the id tables
+	*/
+	inline FRemoteObjectId GetRemoteObjectId(FPackedRemoteObjectPathName::FNameIndexType IdIndex) const
+	{
+		return Tables.RemoteIds[IdIndex];
+	}
+
+	/**
+	* Returns a remote object id for the serialized object
+	* @param ObjectIndex Index of the serialized object
+	* @return Remote Object Id of the serialized object
+	*/
+	inline FRemoteObjectId GetSerializedObjectId(int32 ObjectIndex) const
+	{
+		return GetRemoteObjectId(SerializedObjectIds[ObjectIndex]);
+	}
+
+	/**
+	* Returns the root serialized object's remote id (the first serialized object's id)
+	* @return Remote Object Id of the root serialized object
+	*/
+	inline FRemoteObjectId GetRootSerializedObjectId() const
+	{
+		return SerializedObjectIds.Num() ? GetSerializedObjectId(0) : FRemoteObjectId();
+	}
+
+	/**
+	* Calls the specified function for each serialized object remote id
+	* @param Op Function to call (can be a lambda)
+	*/
+	inline void ForEachSerializedObjectId(TFunctionRef<void(FRemoteObjectId)> Op) const
+	{
+		for (FPackedRemoteObjectPathName::FNameIndexType Index : SerializedObjectIds)
+		{
+			Op(Tables.RemoteIds[Index]);
+		}
 	}
 };
 

@@ -2838,6 +2838,9 @@ struct FRemoteObjectData
 	TArray<FPackedRemoteObjectPathName> PathNames;
 
 	UPROPERTY()
+	TArray<uint16> SerializedObjectIds;
+
+	UPROPERTY()
 	TArray<FRemoteObjectBytes> Bytes;
 };
 
