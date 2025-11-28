@@ -22,6 +22,25 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
 
+static bool IsEncoderFFmpeg(const FString& InEncoderPath)
+{
+	// Get base filename without extension
+	const FString EncoderFileName = FPaths::GetBaseFilename(InEncoderPath);
+	return EncoderFileName.Equals(TEXT("ffmpeg"), ESearchCase::IgnoreCase);
+}
+
+static FString GetFFprobePath(const FString& InEncoderPath)
+{
+	check(IsEncoderFFmpeg(InEncoderPath));
+
+	// Get base filename with extension: e.g ffmpeg.exe
+	const FString EncoderFileName = FPaths::GetCleanFilename(InEncoderPath);
+	const FString RootPath = FPaths::GetPath(InEncoderPath);
+	const FString FFprobeFileName = EncoderFileName.Replace(TEXT("ffmpeg"), TEXT("ffprobe"), ESearchCase::IgnoreCase);
+	const FString FFprobePath = RootPath / FFprobeFileName;
+	return FFprobePath;
+}
+
 FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath)
 {
 	using namespace UE::CaptureManager;
@@ -77,24 +96,16 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 	if (Settings->bEnableThirdPartyEncoder)
 	{
 		FString EncoderPath = Settings->ThirdPartyEncoder.FilePath;
-		FString BinarySuffix;
-#if PLATFORM_WINDOWS
-		BinarySuffix = TEXT(".exe"); // Temporary means of resolving ffprobe binary for 5.7.2. Refactor in 5.8 to use common code with VideoDeviceThumbnailExtractor.cpp
-#endif
-		if (EncoderPath.EndsWith(TEXT("ffmpeg") + BinarySuffix))
+		FString FFprobePath = GetFFprobePath(EncoderPath);
+		if (FPaths::FileExists(FFprobePath))
 		{
-			EncoderPath.ReplaceInline(*(TEXT("ffmpeg") + BinarySuffix), *(TEXT("ffprobe") + BinarySuffix));
-
-			if (FPaths::FileExists(EncoderPath))
-			{
-				FExtractResult Result = ExtractInfoUsingFFProbe(InFilePath, EncoderPath);
-				return Result;
-			}
-			else
-			{
-				UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Could not extract timecode for '%s' using ffprobe. ffprobe could not be found at path %s. ffprobe is expected to be found in the same directory as ffmpeg"), *InFilePath, *EncoderPath);
-				return MakeError(ECaptureExtractInfoError::FfprobeNotFound);
-			}
+			FExtractResult Result = ExtractInfoUsingFFProbe(InFilePath, FFprobePath);
+			return Result;
+		}
+		else
+		{
+			UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Could not extract timecode for '%s' using ffprobe. ffprobe could not be found at path %s. ffprobe is expected to be found in the same directory as ffmpeg"), *InFilePath, *EncoderPath);
+			return MakeError(ECaptureExtractInfoError::FfprobeNotFound);
 		}
 	}
 	else
