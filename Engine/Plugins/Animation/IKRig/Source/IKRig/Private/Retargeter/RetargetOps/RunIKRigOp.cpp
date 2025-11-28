@@ -18,8 +18,9 @@ struct FIKRigGoal;
 bool FIKRetargetRunIKRigChainSettings::operator==(const FIKRetargetRunIKRigChainSettings& Other) const
 {
 	return bEnableIK == Other.bEnableIK
-		&& FMath::IsNearlyEqualByULP(PositionAlpha, Other.PositionAlpha)
-		&& FMath::IsNearlyEqualByULP(RotationAlpha, Other.RotationAlpha);
+		&& bOverrideGoalAlpha == Other.bOverrideGoalAlpha
+		&& FMath::IsNearlyEqualByULP(GoalPositionAlpha, Other.GoalPositionAlpha)
+		&& FMath::IsNearlyEqualByULP(GoalRotationAlpha, Other.GoalRotationAlpha);
 }
 
 const UClass* FIKRetargetRunIKRigOpSettings::GetControllerType() const
@@ -105,7 +106,7 @@ void FRunIKRigChain::Run(
 		return;
 	}
 
-	if (Settings->PositionAlpha > UE_KINDA_SMALL_NUMBER)
+	if (Settings->ChainAlpha > UE_KINDA_SMALL_NUMBER)
 	{
 		// get relevant bone transforms
 		const int32 SourceStartBoneIndex = SourceBoneChain->BoneIndices[0];
@@ -131,10 +132,10 @@ void FRunIKRigChain::Run(
 		FVector GoalPosition = CurrentTargetStartLocation + (CurrentSourceEndDirectionNormalized * InitialTargetChainLength);
 		
 		// alpha and apply to the goal
-		Goal->Position = FMath::Lerp(Goal->Position, GoalPosition, Settings->PositionAlpha);
+		Goal->Position = FMath::Lerp(Goal->Position, GoalPosition, Settings->ChainAlpha);
 	}
 
-	if (Settings->RotationAlpha > UE_KINDA_SMALL_NUMBER)
+	if (Settings->ChainAlpha > UE_KINDA_SMALL_NUMBER)
 	{
 		// calc delta rotation of source relative to source retarget pose
 		const int32 SourceEndBoneIndex = SourceBoneChain->BoneIndices.Last();
@@ -148,8 +149,31 @@ void FRunIKRigChain::Run(
 		const FQuat NewGoalRotation = SourceDeltaRotation * InitialTargetEndGlobal.GetRotation();
 		
 		// alpha blend rotation and apply to goal
-		Goal->Rotation = FQuat::FastLerp(Goal->Rotation.Quaternion(), NewGoalRotation, Settings->RotationAlpha).GetNormalized().Rotator();
+		Goal->Rotation = FQuat::FastLerp(Goal->Rotation.Quaternion(), NewGoalRotation, Settings->ChainAlpha).GetNormalized().Rotator();
 	}
+}
+
+void FRunIKRigChain::SetGoalAlpha(FIKRigGoalContainer& InGoalContainer)
+{
+	if (!bIsReady)
+	{
+		return;
+	}
+
+	if (!Settings->bOverrideGoalAlpha)
+	{
+		return;
+	}
+	
+	FIKRigGoal* Goal = InGoalContainer.FindGoalByName(TargetBoneChain->IKGoalName);
+	if (!ensure(Goal))
+	{
+		return;
+	}
+
+	// NOTE: actual blending happens in the IK Rig processor
+	Goal->PositionAlpha = Settings->GoalPositionAlpha;
+	Goal->RotationAlpha = Settings->GoalRotationAlpha;
 }
 
 bool FIKRetargetRunIKRigOp::Initialize(
@@ -271,8 +295,14 @@ void FIKRetargetRunIKRigOp::Run(
 #endif
 
 	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+	
+	// set main alpha on the goals
+	for (FRunIKRigChain& Chain : Chains)
+	{
+		Chain.SetGoalAlpha(GoalContainer);
+	}
 
-	// set the goals
+	// copy the goal container from the retargeter to the IK Rig processor
 	IKRigProcessor.ApplyGoalsFromOtherContainer(GoalContainer);
 	// trigger reinitialization if the goal container was modified such that it needs it
 	if (GoalContainer.NeedsInitialized())
