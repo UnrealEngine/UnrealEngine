@@ -6,7 +6,6 @@
 #include "Engine/Texture2D.h"
 #include "CaptureManagerMediaRWModule.h"
 #include "VideoLiveLinkDeviceLog.h"
-#include "Serialization/JsonSerializer.h"
 
 #include "Settings/CaptureManagerSettings.h"
 
@@ -16,6 +15,30 @@ DEFINE_LOG_CATEGORY(LogVideoLiveLinkDevice);
 
 namespace UE::CaptureManager
 {
+
+namespace Private
+{
+
+static bool IsEncoderFFmpeg(const FString& InEncoderPath)
+{
+	// Get base filename without extension
+	const FString EncoderFileName = FPaths::GetBaseFilename(InEncoderPath);
+	return EncoderFileName == TEXT("ffmpeg");
+}
+
+static FString GetFFprobePath(const FString& InEncoderPath) // Centralize this in 5.8 for use with CaptureExtractTimecode.cpp
+{
+	check(IsEncoderFFmpeg(InEncoderPath));
+
+	// Get base filename with extension: e.g ffmpeg.exe
+	const FString EncoderFileName = FPaths::GetCleanFilename(InEncoderPath);
+	const FString RootPath = FPaths::GetPath(InEncoderPath);
+	const FString FFprobeFileName = EncoderFileName.Replace(TEXT("ffmpeg"), TEXT("ffprobe"));
+	const FString FFprobePath = RootPath / FFprobeFileName;
+	return FFprobePath;
+}
+
+}
 
 FVideoDeviceThumbnailExtractor::FVideoDeviceThumbnailExtractor() = default;
 
@@ -27,53 +50,61 @@ TOptional<FTakeThumbnailData::FRawImage> FVideoDeviceThumbnailExtractor::Extract
 	int32 Width = 0;
 	int32 Height = 0;
 
-	// If the third party encoder is enabled, then always use ffmpeg to gather thumbnail data.
-	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
-	if (Settings->bEnableThirdPartyEncoder)
+	TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(InCurrentFile);
+	if (VideoReaderResult.HasValue())
 	{
-		Thumbnail = ObtainThumbnailFromThirdPartyEncoder(Settings->ThirdPartyEncoder.FilePath, InCurrentFile);
-
-		if (Thumbnail.IsEmpty())
+		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
+		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
+		if (TextureSampleResult.HasValue())
 		{
-			return {};
-		}
+			const UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
 
-		// As we specified the width during image creation we can derive
-		// the height from the final number of pixels in the image.
-		Width = ThirdPartyEncoderThumbnailWidth;
-		Height = Thumbnail.Num() / Width;
-	}
-	else // Otherwise attempt to use an appropriate video reader for the file 
-	{
-		TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(InCurrentFile);
-		if (VideoReaderResult.HasValue())
-		{
-			TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
-			TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
-			if (TextureSampleResult.HasValue())
+			if (Sample)
 			{
-				const UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
-
-				if (Sample)
-				{
-					Thumbnail = ConvertThumbnailFromSample(Sample);
-					Width = Sample->Dimensions.X;
-					Height = Sample->Dimensions.Y;
-				}
-			}
-			else
-			{
-				FText ErrorText = TextureSampleResult.StealError();
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't obtain the thumbnail from the video %s : %s"), *InCurrentFile, *ErrorText.ToString());
+				Thumbnail = ConvertThumbnailFromSample(Sample);
+				Width = Sample->Dimensions.X;
+				Height = Sample->Dimensions.Y;
 			}
 		}
 		else
 		{
-			FText ErrorText = VideoReaderResult.StealError();
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't open video file %s : %s"), *InCurrentFile, *ErrorText.ToString());
+			FText ErrorText = TextureSampleResult.StealError();
+			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't obtain the thumbnail from the video %s : %s"), *InCurrentFile, *ErrorText.ToString());
 		}
 	}
+	else
+	{
+		FText ErrorText = VideoReaderResult.StealError();
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't open video file %s : %s"), *InCurrentFile, *ErrorText.ToString());
+	}
 	
+	if (Thumbnail.IsEmpty())
+	{
+		const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
+		if (Settings->bEnableThirdPartyEncoder)
+		{
+			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Obtaining thumbnail using third party encoder"));
+
+			Thumbnail = ObtainThumbnailFromThirdPartyEncoder(Settings->ThirdPartyEncoder.FilePath, InCurrentFile);
+			TOptional<FIntPoint> DimensionsOpt = ObtainImageDimensionsFromThirdPartyEncoder(Settings->ThirdPartyEncoder.FilePath, InCurrentFile);
+
+			if (DimensionsOpt.IsSet())
+			{
+				FIntPoint Dimensions = MoveTemp(DimensionsOpt.GetValue());
+
+				Width = ThirdPartyEncoderThumbnailWidth;
+				Height = FMath::RoundToInt((static_cast<float>(Width) * Dimensions.Y) / Dimensions.X);
+
+				check(Thumbnail.Num() == Width * Height);
+			}
+			else
+			{
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't obtain frame dimensions of the video file %s"), *InCurrentFile);
+				return {};
+			}
+		}
+	}
+
 	if (Thumbnail.IsEmpty())
 	{
 		return {};
@@ -176,26 +207,77 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ObtainThumbnailFromThirdPartyEnco
 	FString ScaleArg = FString::Printf(TEXT("scale=%d:-1"), ThirdPartyEncoderThumbnailWidth);
 
 	FString CommandLineArgs = FString::Format(TEXT("-hide_banner -loglevel error -i \"{0}\" -map v:0 -vf \"thumbnail=2, {1}\" -frames:v 1 -f rawvideo -pix_fmt rgb24 -"), { InCurrentFile, ScaleArg });
-
+	
 	TArray<uint8> ThumbnailRawData = RunProcess(InEncoderPath, CommandLineArgs);
-	int32 ThumbnailNumBytes = ThumbnailRawData.Num();
-
-	constexpr int32 NumChannels = 3;
-	if (ThumbnailNumBytes % NumChannels != 0)
-	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Thumbnail raw data is malformed and the byte count is not a multiple of %d. Num bytes is %d"), NumChannels, ThumbnailNumBytes);
-		return TArray<FColor>();
-	}
 
 	TArray<FColor> ThumbnailRawColorData;
-	ThumbnailRawColorData.Reserve(ThumbnailNumBytes / NumChannels);
+	ThumbnailRawColorData.Reserve(ThumbnailRawData.Num() / 3);
 
-	for (int32 ValueIndex = 0; ValueIndex < ThumbnailNumBytes; ValueIndex += NumChannels)
+	for (int32 ValueIndex = 0; ValueIndex < ThumbnailRawData.Num(); ValueIndex += 3)
 	{
 		ThumbnailRawColorData.Add(FColor(ThumbnailRawData[ValueIndex], ThumbnailRawData[ValueIndex + 1], ThumbnailRawData[ValueIndex + 2]));
 	}
 
 	return ThumbnailRawColorData;
+}
+
+TOptional<FIntPoint> FVideoDeviceThumbnailExtractor::ObtainImageDimensionsFromThirdPartyEncoder(const FString& InEncoderPath, const FString& InCurrentFile)
+{
+	if (!Private::IsEncoderFFmpeg(InEncoderPath))
+	{
+		return {};
+	}
+
+	FString CommandLine = FString::Format(TEXT("-v error -select_streams v:0 -show_entries stream=width,height -of default=noprint_wrappers=1 \"{0}\""), { InCurrentFile });
+	FString EncoderPath = Private::GetFFprobePath(InEncoderPath);
+
+	if (!FPaths::FileExists(EncoderPath))
+	{
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Could not extract image dimenstions for '%s' using ffprobe. ffprobe could not be found at path %s. ffprobe is expected to be found in the same directory as ffmpeg"), *InCurrentFile, *InEncoderPath);
+		return {};
+	}
+
+	TArray<uint8> WidthAndHeight = RunProcess(EncoderPath, CommandLine);
+
+	if (WidthAndHeight.IsEmpty())
+	{
+		return {};
+	}
+
+	FString WidthAndHeightString = 
+		FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(WidthAndHeight.GetData()), WidthAndHeight.Num());
+
+	TArray<FString> Lines;
+	WidthAndHeightString.ParseIntoArrayLines(Lines);
+
+	FIntPoint Dimensions = FIntPoint::ZeroValue;
+	for (const FString& Line : Lines)
+	{
+		TArray<FString> KeyValue;
+		Line.ParseIntoArray(KeyValue, TEXT("="));
+
+		if (KeyValue.Num() >= 2)
+		{
+			const FString& Key = KeyValue[0];
+			const FString& Value = KeyValue[1];
+
+			if (Key.Equals(TEXT("width"), ESearchCase::IgnoreCase))
+			{
+				Dimensions.X = FCString::Atoi(*Value);
+			}
+			else if (Key.Equals(TEXT("height"), ESearchCase::IgnoreCase))
+			{
+				Dimensions.Y = FCString::Atoi(*Value);
+			}
+		}
+	}
+
+	if (Dimensions == FIntPoint::ZeroValue)
+	{
+		return {};
+	}
+
+	return Dimensions;
 }
 
 TArray<uint8> FVideoDeviceThumbnailExtractor::RunProcess(const FString& InProcessName, const FString& InProcessArgs)
@@ -243,13 +325,7 @@ TArray<uint8> FVideoDeviceThumbnailExtractor::RunProcess(const FString& InProces
 		return TArray<uint8>();
 	}
 
-	// Drain pipe of all remaining data
-	TArray<uint8> CommandOutput;
-	do {
-		CommandOutput = ReadFromPipe(ReadPipe);
-		FullCommandOutput.Append(CommandOutput);
-	} while (!CommandOutput.IsEmpty());
-
+	FullCommandOutput.Append(ReadFromPipe(ReadPipe));
 	return FullCommandOutput;
 }
 
