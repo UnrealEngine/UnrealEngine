@@ -73,80 +73,95 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 		static FName InvalidationPanelName = TEXT("SInvalidationPanel");
 
 		const TSharedPtr<SWidget> LiveWidget = WidgetInfo->GetLiveWidget();
-		TSharedPtr<SWidget> InvalidationPanel = LiveWidget;
-		while (InvalidationPanel && InvalidationPanel->GetType() != InvalidationPanelName)
+		if (LiveWidget && LiveWidget != SNullWidget::NullWidget)
 		{
-			InvalidationPanel = InvalidationPanel->GetParentWidget();
-		}
-
-		if (InvalidationPanel && StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->CanUseDynamicInvalidation()) // if we found an Invalidation Panel using Dynamic Invalidation
-		{
-			const bool CanCache = StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->GetCanCache();
-			// we always show a color block for the Dynamic Invalidation Panel, but for its children we only show the color if it can cache
-			const bool bShowCachingIndicator = CanCache || LiveWidget == InvalidationPanel; 
-			if (bShowCachingIndicator)
+			TSharedPtr<SWidget> InvalidationPanel = LiveWidget;
+			while (InvalidationPanel && InvalidationPanel->GetType() != InvalidationPanelName)
 			{
-				TPair<FLinearColor, FText> ColorAndTooltip;
-			
-				if (LiveWidget == InvalidationPanel)
-				{
-					if (!CanCache)
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(1.0f, 0.0f, 0.0f), // Red for disabled Dynamic Invalidation Panel
-							LOCTEXT("DynamicInvalidationPanel_Disabled", "Dynamic Invalidation Panel cannot cache")
-						};
-					}
-					else if (LiveWidget->SupportsInvalidationRecursive())
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(0.0f, 0.5f, 1.0f), // Blue for Dynamic Invalidation Panel that recursively supports invalidation
-							LOCTEXT("DynamicInvalidationPanel_SupportingInvalidationRecursive", "Dynamic Invalidation Panel is caching all its children")
-						} ;
-					}
-					else
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(1.f, 0.f, 1.f), // Magenta for Dynamic Invalidation Panel that is not able to recursively supports invalidation
-							LOCTEXT("DynamicInvalidationPanel_NotSupportingInvalidationRecursive", "Dynamic Invalidation Panel supports invalidation but not all its children do")
-						};
-					}
-				}
-				else
-				{
-					if (!LiveWidget->SupportsInvalidation())
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(1.0f, 0.0f, 0.0f), // Red for widgets not supporting invalidation
-							LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidation", "Widget does not support invalidation")
-						};
-					}
-					else if (LiveWidget->SupportsInvalidationRecursive())
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(0.0f, 1.0f, 0.0f), // Green for widgets recursively supporting invalidation
-							LOCTEXT("DynamicInvalidationPanel_WidgetSupportingInvalidationRecursive", "Widget and children all support invalidation")
-						};
-					}
-					else
-					{
-						ColorAndTooltip = TPair<FLinearColor, FText> {
-							FLinearColor(1.0f, .5f, 0.0f), // Orange for widgets supporting invalidation but having children that do not
-							LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidationRecursive", "Widget supports invalidation but not all its children do")
-						};
-					}
-				}
+				InvalidationPanel = InvalidationPanel->GetParentWidget();
+			}
 
+			TOptional<TPair<FLinearColor, FText>> IndicatorColorAndTooltip;
+			if (WidgetInfo->GetParentNode() && LiveWidget->GetParentWidget() != WidgetInfo->GetParentNode()->GetLiveWidget())
+			{
+				IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+					FLinearColor(0.5f, 0.0f, 0.f), // Dark Red for widget with wrong parent
+					LOCTEXT("DynamicInvalidationPanel_WidgetWithWrongParent", "Widget's 'GetParentWidget' is not its current parent.")
+				};
+			}
+			else if (InvalidationPanel && StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->CanUseDynamicInvalidation()) // if we found an Invalidation Panel using Dynamic Invalidation
+			{
+				const bool CanCache = StaticCastSharedPtr<SInvalidationPanel>(InvalidationPanel)->GetCanCache();
+				// we always show a color block for the Dynamic Invalidation Panel, but for its children we only show the color if it can cache
+				const bool bShowCachingIndicator = CanCache || LiveWidget == InvalidationPanel;
+				if (bShowCachingIndicator)
+				{
+					if (LiveWidget == InvalidationPanel)
+					{
+						if (!CanCache)
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(1.0f, 0.0f, 0.0f), // Red for disabled Dynamic Invalidation Panel
+								LOCTEXT("DynamicInvalidationPanel_Disabled", "Dynamic Invalidation Panel cannot cache")
+							};
+						}
+						else if (LiveWidget->SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue))
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(0.0f, 0.5f, 1.0f), // Blue for Dynamic Invalidation Panel that recursively supports invalidation
+								LOCTEXT("DynamicInvalidationPanel_SupportingInvalidationRecursive", "Dynamic Invalidation Panel is caching all its children")
+							} ;
+						}
+						else
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(1.f, 0.f, 1.f), // Magenta for Dynamic Invalidation Panel that is not able to recursively supports invalidation
+								LOCTEXT("DynamicInvalidationPanel_NotSupportingInvalidationRecursive", "Dynamic Invalidation Panel supports invalidation but not all its children do")
+							};
+						}
+					}
+					else
+					{
+						if (!LiveWidget->SupportsInvalidation())
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(1.0f, 0.0f, 0.0f), // Red for widgets not supporting invalidation
+								LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidation", "Widget Class does not support invalidation")
+							};
+						}
+						else if (LiveWidget->SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue))
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(0.0f, 1.0f, 0.0f), // Green for widgets recursively supporting invalidation
+								LOCTEXT("DynamicInvalidationPanel_WidgetSupportingInvalidationRecursive", "Widget and children all support invalidation")
+							};
+						}
+						else
+						{
+							IndicatorColorAndTooltip = TPair<FLinearColor, FText> {
+								FLinearColor(1.0f, .5f, 0.0f), // Orange for widgets supporting invalidation but having children that do not
+								LOCTEXT("DynamicInvalidationPanel_WidgetNotSupportingInvalidationRecursive", "Widget supports invalidation but not all its children do")
+							};
+						}
+					}
+				}
+			}
+
+			if (IndicatorColorAndTooltip.IsSet())
+			{
 				HorizontalBox->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SColorBlock)
-					.Size(FVector2D{10.0f, 10.0f})
-					.Color(ColorAndTooltip.Key)
-					.ToolTipText(ColorAndTooltip.Value)
-				];
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SColorBlock)
+						.Size(FVector2D{10.0f, 10.0f})
+						.Color(IndicatorColorAndTooltip.GetValue().Key)
+						.ToolTipText(FText::Format(LOCTEXT("DynamicInvalidationPanel_TooltipFormat", "{0}\nCached Result: {1}"),
+							IndicatorColorAndTooltip.GetValue().Value,
+							FText::FromString(LexToString(LiveWidget->Debug_GetCachedInvalidationResult()))
+						))
+					];
 			}
 		}
 #endif

@@ -992,7 +992,7 @@ bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidation(const TSharedPtr<c
 bool FWidgetReflectorNodeUtils::GetWidgetSupportsInvalidationRecursive(const TSharedPtr<const SWidget>& InWidget)
 {
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	return InWidget.IsValid() ? InWidget->SupportsInvalidationRecursive() : false;
+	return InWidget.IsValid() ? InWidget->SupportsInvalidationRecursive(SWidget::EInvalidationStrategy::UseCachedValue) : false;
 #else
 	return false;
 #endif

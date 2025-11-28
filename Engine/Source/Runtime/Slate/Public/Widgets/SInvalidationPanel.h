@@ -80,7 +80,7 @@ public:
 	 */
 	SLATE_API bool CanUseDynamicInvalidation() const;
 
-	SLATE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const override;
+	SLATE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const override;
 #endif
 
 	//~ SWidget overrides

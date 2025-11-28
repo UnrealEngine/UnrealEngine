@@ -929,7 +929,7 @@ struct TSlateDecl
 		_Widget->SetDebugInfo(InType, InFile, OnLine, sizeof(WidgetType));
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-		_Widget->bSupportsInvalidation = TWidgetTypeTraits<WidgetType>::SupportsInvalidation();
+		_Widget->SetClassSupportsInvalidation(TWidgetTypeTraits<WidgetType>::SupportsInvalidation());
 #endif
 	}
 

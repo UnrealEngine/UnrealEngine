@@ -730,6 +730,7 @@ void SWidget::AssignParentWidget(TSharedPtr<SWidget> InParent)
 
 	//@todo We should update inherited visibility and volatility here but currently we are relying on ChildOrder invalidation to do that for us
 
+	const TSharedPtr<SWidget> PreviousParent = ParentWidgetPtr.Pin();
 	ParentWidgetPtr = InParent;
 #if WITH_ACCESSIBILITY
 	if (FSlateApplicationBase::IsInitialized())
@@ -737,6 +738,12 @@ void SWidget::AssignParentWidget(TSharedPtr<SWidget> InParent)
 		FSlateApplicationBase::Get().GetAccessibleMessageHandler()->MarkDirty();
 	}
 #endif
+	if (PreviousParent.IsValid())
+	{
+		// We want to be sure that the previous parent gets a ChildOrder invalidation for Dynamic Invalidation,
+		// otherwise we might not be able to catch widgets having the wrong parents
+		PreviousParent->Invalidate(EInvalidateWidgetReason::ChildOrder);
+	}
 	if (InParent.IsValid())
 	{
 		InParent->Invalidate(EInvalidateWidgetReason::ChildOrder);
@@ -1279,6 +1286,14 @@ void SWidget::Invalidate(EInvalidateWidgetReason InvalidateReason)
 		InvalidateReason |= EInvalidateWidgetReason::Prepass;
 		InvalidateReason |= EInvalidateWidgetReason::Layout;
 	}
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	if (EnumHasAnyFlags(InvalidateReason, EInvalidateWidgetReason::ChildOrder))
+	{
+		// This is done here rather than in the FSlateInvalidationRoot to help catching all cases of widgets having wrong parents
+		InvalidateCachedSupportsInvalidation();
+	}
+#endif
 
 	// NB Advanced_InvalidateVolatility needs to be called to update the bCachedVolatility
 	const bool bVolatilityChanged = EnumHasAnyFlags(InvalidateReason, EInvalidateWidgetReason::Volatility) ? Advanced_InvalidateVolatility() : false;
@@ -1969,87 +1984,143 @@ bool SWidget::SupportsInvalidation() const
 	return bSupportsInvalidation;
 }
 
-UE_TRACE_EVENT_BEGIN(Cpu, SWidget_SupportsInvalidationRecursive, NoSync)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, WidgetClassName)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, CreatedInLocation)
-	UE_TRACE_EVENT_FIELD(bool, UseCachedValue)
-	UE_TRACE_EVENT_FIELD(bool, OldCanBeCached)
-UE_TRACE_EVENT_END()
-
-bool SWidget::SupportsInvalidationRecursive(bool bUseCachedValue) const
+bool SWidget::SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const
 {
+	if ((InInvalidationStrategy == EInvalidationStrategy::UseCachedValue) &
+		(CachedSupportsInvalidationRecursive != ECachedInvalidationResult::NeedsRefresh))
+	{
+		return CachedSupportsInvalidationRecursive == ECachedInvalidationResult::SupportsInvalidation;
+	}
+
 	if (!SupportsInvalidation())
 	{
-		CachedSupportsInvalidationRecursive = false;
+		check(CachedSupportsInvalidationRecursive == ECachedInvalidationResult::ClassNotSupportingInvalidation);
 		return false;
 	}
+	check(CachedSupportsInvalidationRecursive != ECachedInvalidationResult::ClassNotSupportingInvalidation);
 
-	// If the cached value was true, then all children supported invalidation and the widget would have been invalidated if needed.
-	// If the cached value was false, at least one of the descendant widget did not support invalidation and we therefore need to recheck everytime
-	if (CachedSupportsInvalidationRecursive && bUseCachedValue)
-	{
-		return true;
-	}
 
-#if UE_SLATE_TRACE_ENABLED
-	UE_TRACE_LOG_SCOPED_T(Cpu, SWidget_SupportsInvalidationRecursive, SlateChannel)
-		<< SWidget_SupportsInvalidationRecursive.WidgetClassName(*TypeOfWidget.ToString())
-		<< SWidget_SupportsInvalidationRecursive.CreatedInLocation(*CreatedInLocation.ToString())
-		<< SWidget_SupportsInvalidationRecursive.UseCachedValue(bUseCachedValue)
-		<< SWidget_SupportsInvalidationRecursive.OldCanBeCached(CachedSupportsInvalidationRecursive);
-#endif // UE_SLATE_TRACE_ENABLED
+	const ECachedInvalidationResult PreviousCachedValue = CachedSupportsInvalidationRecursive;
+	// Sets the value to Refreshing to avoid checking this widget multiple times
+	CachedSupportsInvalidationRecursive = ECachedInvalidationResult::Refreshing;
 
-	const bool OldCachedValue = CachedSupportsInvalidationRecursive;
-	CachedSupportsInvalidationRecursive = true;
-
-	const FChildren* Children = const_cast<SWidget*>(this)->GetAllChildren();
+	FChildren* Children = const_cast<SWidget*>(this)->GetAllChildren();
 	for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
 	{
-		const TSharedRef<const SWidget> ChildWidget = Children->GetChildAt(ChildIndex);
-		if (ChildWidget->ParentWidgetPtr != nullptr && !ChildWidget->SupportsInvalidationRecursive())
+		const TSharedRef<SWidget> ChildWidget = Children->GetChildAt(ChildIndex);
+		if (ChildWidget == SNullWidget::NullWidget)
 		{
-			CachedSupportsInvalidationRecursive = false;
+			continue;
+		}
+
+		if (!ChildWidget->ParentWidgetPtr.HasSameObject(this))
+		{
+			// Here the child  widget has another widget as parent, so we need to mark them as not supporting invalidation
+			CachedSupportsInvalidationRecursive = ECachedInvalidationResult::ChildrenNotSupportingInvalidation;
+			if (ChildWidget->CachedSupportsInvalidationRecursive != ECachedInvalidationResult::ClassNotSupportingInvalidation)
+			{
+				ChildWidget->CachedSupportsInvalidationRecursive = ECachedInvalidationResult::InvalidParent;
+			}
+			break;
+		}
+
+		// If we had an invalid parent but we don't have one anymore, we recheck if we are invalidation compatible, otherwise we use the cached value
+		const EInvalidationStrategy Strategy = ChildWidget->CachedSupportsInvalidationRecursive == ECachedInvalidationResult::InvalidParent ?
+			EInvalidationStrategy::RecomputeSelf : EInvalidationStrategy::UseCachedValue;
+
+		if (!ChildWidget->SupportsInvalidationRecursive(Strategy))
+		{
+			CachedSupportsInvalidationRecursive = ECachedInvalidationResult::ChildrenNotSupportingInvalidation;
 			break;
 		}
 	}
-	
-	// If the value has changed, we invalidate the parent
-	if (CachedSupportsInvalidationRecursive != OldCachedValue)
+
+	// If we have checked all the children and none of them were invalid, then we are supporting invalidation
+	if (CachedSupportsInvalidationRecursive == ECachedInvalidationResult::Refreshing)
 	{
-		if (const TSharedPtr<SWidget> ParentWidget = GetParentWidget())
+		CachedSupportsInvalidationRecursive = ECachedInvalidationResult::SupportsInvalidation;
+	}
+
+	// If the value has changed, we invalidate the parent unless it is currently recomputing
+	if (CachedSupportsInvalidationRecursive != PreviousCachedValue)
+	{
+		const TSharedPtr<SWidget> ParentWidget = GetParentWidget();
+		if (ParentWidget && ParentWidget->CachedSupportsInvalidationRecursive != ECachedInvalidationResult::Refreshing)
 		{
-			if (!CachedSupportsInvalidationRecursive)
+			if (CachedSupportsInvalidationRecursive != ECachedInvalidationResult::SupportsInvalidation)
 			{
 				// If we supported invalidation but we do not anymore, tell the parent they do not support invalidation anymore, no need for them to check
-				ParentWidget->SetSelfAndParentAsNotSupportingInvalidationRecursive();
+				ParentWidget->SetSelfAndParentsAsNotSupportingInvalidation();
 			}
 			else
 			{
-				// If we now support invalidation, ask the parent to recompute.
-				const bool bParentUseCachedValue = false;
-				bool bNowSupportsInvalidation = ParentWidget->SupportsInvalidationRecursive(bParentUseCachedValue);
+				// If we now support invalidation, ask the parent to recompute
+				ParentWidget->SupportsInvalidationRecursive(EInvalidationStrategy::RecomputeSelf);
 			}
 		}
 	}
 
-	return CachedSupportsInvalidationRecursive;
+	return CachedSupportsInvalidationRecursive == ECachedInvalidationResult::SupportsInvalidation;
 }
 
-void SWidget::SetSelfAndParentAsNotSupportingInvalidationRecursive()
+void SWidget::SetSelfAndParentsAsNotSupportingInvalidation()
 {
-	// if this widget was supporting invalidation and it does not anymore, it needs to tell its parent.
-	// Otherwise, its parent already knew so no need to do anything.
-	if (CachedSupportsInvalidationRecursive)
+	TSharedPtr<SWidget> Widget = (this == &SNullWidget::NullWidget.Get()) ? GetParentWidget() : AsShared();
+	while (Widget)
 	{
-		CachedSupportsInvalidationRecursive = false;
-		if (const TSharedPtr<SWidget> ParentWidget = GetParentWidget())
+		// If this widget was supporting invalidation and it does not anymore, it needs to tell its parent.
+		// Otherwise, its parent already knew so no need to do anything.
+		if (Widget->CachedSupportsInvalidationRecursive == ECachedInvalidationResult::SupportsInvalidation)
 		{
-			ParentWidget->SetSelfAndParentAsNotSupportingInvalidationRecursive();
+			Widget->CachedSupportsInvalidationRecursive = ECachedInvalidationResult::ChildrenNotSupportingInvalidation;
+			Widget = Widget->GetParentWidget();
+		}
+		else
+		{
+			return;
 		}
 	}
 }
 
-#endif
+UE_TRACE_EVENT_BEGIN(Cpu, SWidget_InvalidateCachedSupportsInvalidation, NoSync)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, CreatedInLocation)
+UE_TRACE_EVENT_END()
+
+void SWidget::InvalidateCachedSupportsInvalidation()
+{
+#if UE_SLATE_TRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, SWidget_InvalidateCachedSupportsInvalidation, SlateChannel)
+		<< SWidget_InvalidateCachedSupportsInvalidation.CreatedInLocation(*GetCreatedInLocation().ToString());
+#endif // UE_SLATE_TRACE_ENABLED
+
+	TSharedPtr<SWidget> Widget = (this == &SNullWidget::NullWidget.Get()) ? GetParentWidget() : AsShared();
+	while (Widget)
+	{
+		if ((Widget->CachedSupportsInvalidationRecursive == ECachedInvalidationResult::ClassNotSupportingInvalidation)
+			| (Widget->CachedSupportsInvalidationRecursive == ECachedInvalidationResult::NeedsRefresh))
+		{
+			return;
+		}
+
+		Widget->CachedSupportsInvalidationRecursive = ECachedInvalidationResult::NeedsRefresh;
+		if (GSlateIsOnFastUpdatePath & Widget->Advanced_IsInvalidationRoot())
+		{
+			// If we are currently in fast path, we want to stop and do a slow path as we might have invalid widgets that have been added
+			const_cast<FSlateInvalidationRoot*>(Widget->Advanced_AsInvalidationRoot())->InvalidateRootLayout(this);
+		}
+
+		Widget = Widget->GetParentWidget();
+	}
+}
+
+void SWidget::SetClassSupportsInvalidation(bool bClassSupportsInvalidation)
+{
+	bSupportsInvalidation = bClassSupportsInvalidation;
+	CachedSupportsInvalidationRecursive = bSupportsInvalidation ?
+		ECachedInvalidationResult::NeedsRefresh : ECachedInvalidationResult::ClassNotSupportingInvalidation;
+}
+
+#endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
 #if WITH_ACCESSIBILITY
 TSharedRef<FSlateAccessibleWidget> SWidget::CreateAccessibleWidget()

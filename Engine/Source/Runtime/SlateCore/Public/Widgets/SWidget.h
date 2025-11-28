@@ -1534,21 +1534,54 @@ public:
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
-	/** Returns true if this widget's class supports invalidation. */
+	/** Returns true if this widget's class supports invalidation. This value never changes. */
 	SLATECORE_API bool SupportsInvalidation() const;
+
+	enum class EInvalidationStrategy : uint8
+	{
+		/** Use the last cached value unless it needs refreshing. */
+		UseCachedValue,
+		/** Check again if this widget and its direct children support invalidation. */
+		RecomputeSelf,
+	};
+
+	enum class ECachedInvalidationResult : uint8
+	{
+		/** The last result has been invalidated and needs to be refreshed. This will happen in the next call to SupportsInvalidationRecursive. */
+		NeedsRefresh,
+		/** Used internally in SupportsInvalidationRecursive to avoid refreshing the same widget multiple times. */
+		Refreshing,
+		/** This widget and all its descendants support invalidation and have a valid parent. */
+		SupportsInvalidation,
+		/** The class of this widget does not support invalidation. This result never changes. */
+		ClassNotSupportingInvalidation,
+		/** Descendants of this widget are not supporting invalidation or have invalid parents. */
+		ChildrenNotSupportingInvalidation,
+		/**
+		 * This widget currently has an invalid parent, meaning it is a child of widget A but its Parent points to another Widget B (or null).
+		 * It is likely the case that this widget has been reused in multiple slots which is not allowed with invalidation.
+		 */
+		InvalidParent,
+	};
 
 	/**
 	 * Returns true if this widget and all of its children support invalidation.
-	 * This value is cached and reused unless bUseCachedValue is set to false.
+	 * This value is cached, and will be reused if InInvalidationStrategy is set to UseCachedValue.
 	 */
-	SLATECORE_API virtual bool SupportsInvalidationRecursive(bool bUseCachedValue = true) const;
+	SLATECORE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const;
 private:
-	/** Fast path to invalidate all parents when a descendant widget is not supporting invalidation.. */
-	SLATECORE_API void SetSelfAndParentAsNotSupportingInvalidationRecursive();
-;
-	/** The cached value of the last SupportsInvalidationRecursive call. */
-	mutable bool CachedSupportsInvalidationRecursive = false;
-#endif
+	/** Fast path to invalidate all ancestors when a descendant widget is not supporting invalidation. */
+	void SetSelfAndParentsAsNotSupportingInvalidation();
+
+	/** Sets this widget and its ancestors as needing to have their SupportsInvalidationRecursive refreshed. */
+	void InvalidateCachedSupportsInvalidation();
+
+	/** Store the value from the TWidgetTypeTraits<>::SupportsInvalidation just after the widget is created */
+	SLATECORE_API void SetClassSupportsInvalidation(bool bClassSupportsInvalidation);
+
+public:
+	ECachedInvalidationResult Debug_GetCachedInvalidationResult() const { return CachedSupportsInvalidationRecursive; }
+#endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION
 
 protected:
 	/**
@@ -1828,6 +1861,11 @@ protected:
 	EAccessibleBehavior AccessibleSummaryBehavior;
 #endif
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	/** The cached value of the last SupportsInvalidationRecursive call. */
+	mutable ECachedInvalidationResult CachedSupportsInvalidationRecursive = ECachedInvalidationResult::ChildrenNotSupportingInvalidation;
+#endif
+
 	/**
 	 * Set to true if all content of the widget should clip to the bounds of this widget.
 	 */
@@ -1997,3 +2035,38 @@ bool SetWidgetAttribute(SWidget& ThisWidget, TAttribute<TargetValueType>& Target
 
 	return false;
 }
+
+
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+inline const TCHAR* LexToString(SWidget::EInvalidationStrategy Strategy)
+{
+#define INVALIDATION_STRATEGY_LEXTOSTRING(Name) case SWidget::EInvalidationStrategy::Name: return TEXT(#Name);
+	switch (Strategy)
+	{
+		INVALIDATION_STRATEGY_LEXTOSTRING(UseCachedValue)
+		INVALIDATION_STRATEGY_LEXTOSTRING(RecomputeSelf)
+	default:
+		return TEXT("Unknown");
+	}
+#undef INVALIDATION_STRATEGY_LEXTOSTRING
+}
+
+inline const TCHAR* LexToString(SWidget::ECachedInvalidationResult Result)
+{
+#define INVALIDATION_RESULT_LEXTOSTRING(Name) case SWidget::ECachedInvalidationResult::Name: return TEXT(#Name);
+	switch (Result)
+	{
+		INVALIDATION_RESULT_LEXTOSTRING(NeedsRefresh)
+		INVALIDATION_RESULT_LEXTOSTRING(Refreshing)
+		INVALIDATION_RESULT_LEXTOSTRING(SupportsInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(ClassNotSupportingInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(ChildrenNotSupportingInvalidation)
+		INVALIDATION_RESULT_LEXTOSTRING(InvalidParent)
+	default:
+		return TEXT("Unknown");
+	}
+#undef INVALIDATION_RESULT_LEXTOSTRING
+}
+
+#endif // ~UE_SLATE_WITH_DYNAMIC_INVALIDATION

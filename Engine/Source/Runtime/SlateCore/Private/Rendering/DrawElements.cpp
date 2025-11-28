@@ -215,7 +215,10 @@ void FSlateWindowElementList::PushCachedElementData(FSlateCachedElementData& Cac
 
 void FSlateWindowElementList::PopCachedElementData()
 {
-	CachedElementDataListStack.Pop();
+	if (!CachedElementDataListStack.IsEmpty())
+	{
+		CachedElementDataListStack.Pop();
+	}
 }
 
 FSlateDrawElement& FSlateWindowElementList::AddUninitializedLookup(EElementType InElementType)
