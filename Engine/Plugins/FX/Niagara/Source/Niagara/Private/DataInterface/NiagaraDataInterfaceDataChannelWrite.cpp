@@ -1235,6 +1235,28 @@ void UNiagaraDataInterfaceDataChannelWrite::GetVMExternalFunction(const FVMExter
 	}
 }
 
+void UNiagaraDataInterfaceDataChannelWrite::InitAccessContext()
+{
+	UNiagaraDataChannel* NDC = Channel ? Channel->Get() : nullptr;
+	if (NDC)
+	{
+		const UScriptStruct* CtxStruct = NDC->GetAccessContextType().Get();
+		//Special case legacy type. We avoid creating an access context for this type here and just use the old search params path.
+		if (CtxStruct == FNDCAccessContextLegacy::StaticStruct())
+		{
+			AccessContext.Reset();
+		}
+		else if (AccessContext.IsValid() == false || CtxStruct != AccessContext.GetScriptStruct())
+		{
+			AccessContext.Init(NDC->GetAccessContextType());
+		}
+	}
+	else
+	{
+		AccessContext.Reset();
+	}
+}
+
 void UNiagaraDataInterfaceDataChannelWrite::Num(FVectorVMExternalFunctionContext& Context)
 {
 	VectorVM::FUserPtrHandler<FNDIDataChannelWriteInstanceData> InstData(Context);
