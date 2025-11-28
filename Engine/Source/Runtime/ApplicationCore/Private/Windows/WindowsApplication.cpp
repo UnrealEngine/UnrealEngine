@@ -4253,6 +4253,20 @@ void FWindowsApplication::SetHapticFeedbackValues(int32 ControllerId, int32 Hand
 	}
 }
 
+void FWindowsApplication::SetLightColor(int32 ControllerId, FColor Color)
+{
+	const FInputDeviceLightColorProperty Property(true, Color);
+
+	SetDeviceProperty(ControllerId, &Property);
+}
+
+void FWindowsApplication::ResetLightColor(int32 ControllerId)
+{
+	const FInputDeviceLightColorProperty Property(false, FColor::Black);
+
+	SetDeviceProperty(ControllerId, &Property);
+}
+
 void FWindowsApplication::SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property)
 {
 	if (FApp::UseVRFocus() && !FApp::HasVRFocus())
