@@ -88,16 +88,16 @@ namespace UE::Dataflow
 	{ 
 		if (ClassMap.Contains(Param.Type))
 		{
-			TUniquePtr<FDataflowNode> Node = ClassMap[Param.Type](Param);
-			if(Node->HasValidConnections())
+			TUniquePtr<FDataflowNode> NewNode = ClassMap[Param.Type](Param);
+			if(NewNode->HasValidConnections())
 			{
-				ParametersMap[Param.Type].ToolTip = Node->GetToolTip();
+				ParametersMap[Param.Type].ToolTip = NewNode->GetToolTip();
 
-				return Graph.AddNode(MoveTemp(Node));
+				return Graph.AddNode(TSharedPtr<FDataflowNode>(NewNode.Release()));
 			}
 			
 			const FText ErrorTitle = FText::FromString("Node Factory");
-			const FString ErrorMessageString = FString::Printf(TEXT("Cannot create Node %s. Node Type %s is not well defined."), *Node->GetName().ToString(), *Node->GetDisplayName().ToString());
+			const FString ErrorMessageString = FString::Printf(TEXT("Cannot create Node %s. Node Type %s is not well defined."), *NewNode->GetName().ToString(), *NewNode->GetDisplayName().ToString());
 			const FText ErrorMessage = FText::FromString(ErrorMessageString);
 			FMessageDialog::Debugf(ErrorMessage, ErrorTitle);
 		}

@@ -133,7 +133,7 @@ namespace UE::Dataflow
 
 		template<class T> TSharedPtr<T> NewNode(FGraph& Graph, const FNewNodeParameters& Param)
 		{
-			return Graph.AddNode(new T(Param.Name, Param.Guid));
+			return Graph.AddNode(MakeShared<T>(Param.Name, Param.Guid));
 		}
 
 		DATAFLOWCORE_API void RegisterDefaultNodes();

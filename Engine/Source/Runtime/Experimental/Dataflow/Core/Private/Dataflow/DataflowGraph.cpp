@@ -32,6 +32,92 @@ namespace UE::Dataflow
 		DisabledNodes.Reset();
 	}
 
+	const TArray<FGraph::FNodeSharedPtr>& FGraph::GetFilteredNodes(const FName& NodeFilter) const
+	{
+		static TArray<FNodeSharedPtr> EmptyNodes;
+		if (const TArray<FNodeSharedPtr>* FoundNodes = FilteredNodes.Find(NodeFilter))
+		{
+			return *FoundNodes;
+		}
+		return EmptyNodes;
+	}
+
+	FGraph::FNodeSharedPtr FGraph::AddNode(FNodeSharedPtr NewNode)
+	{
+		if (NewNode)
+		{
+			Nodes.AddUnique(NewNode);
+			for (const FName& RegisteredType : RegisteredFilters)
+			{
+				if (NewNode->IsA(RegisteredType))
+				{
+					FilteredNodes.FindOrAdd(RegisteredType).Add(NewNode);
+				}
+			}
+		}
+		return NewNode;
+	}
+
+	FGraph::FNodeSharedPtr FGraph::FindBaseNode(FGuid InGuid)
+	{
+		for (const FNodeSharedPtr& Node : Nodes)
+		{
+			if (Node && Node->GetGuid() == InGuid)
+			{
+				return Node;
+			}
+		}
+		return {};
+	}
+
+	FGraph::FConstNodeSharedPtr FGraph::FindBaseNode(FGuid InGuid) const
+	{
+		for (const FNodeSharedPtr& Node : Nodes)
+		{
+			if (Node && Node->GetGuid() == InGuid)
+			{
+				return Node;
+			}
+		}
+		return {};
+	}
+
+	FGraph::FNodeSharedPtr FGraph::FindBaseNode(FName InName)
+	{
+		for (const FNodeSharedPtr& Node : Nodes)
+		{
+			if (Node && Node->GetName().IsEqual(InName))
+			{
+				return Node;
+			}
+		}
+		return {};
+	}
+
+	FGraph::FConstNodeSharedPtr FGraph::FindBaseNode(FName InName) const
+	{
+		for (const FNodeSharedPtr& Node : Nodes)
+		{
+			if (Node && Node->GetName().IsEqual(InName))
+			{
+				return Node;
+			}
+		}
+		return {};
+	}
+
+	FGraph::FNodeSharedPtr FGraph::FindFilteredNode(const FName& NodeFilter, FName InName) const
+	{
+		for (const FNodeSharedPtr& Node : GetFilteredNodes(NodeFilter))
+		{
+			if (Node && Node->GetName().IsEqual(InName))
+			{
+				return Node;
+			}
+		}
+		return {};
+	}
+
 	void FGraph::RemoveNode(TSharedPtr<FDataflowNode> Node)
 	{
 		for (FDataflowOutput* Output : Node->GetOutputs())
@@ -66,7 +152,7 @@ namespace UE::Dataflow
 		{
 			if (Node->IsA(RegisteredType))
 			{
-				if(TArray< TSharedPtr<FDataflowNode> >* FoundNodes = FilteredNodes.Find(RegisteredType))
+				if(TArray<FNodeSharedPtr>* FoundNodes = FilteredNodes.Find(RegisteredType))
 				{
 					FoundNodes->Remove(Node);
 				}
