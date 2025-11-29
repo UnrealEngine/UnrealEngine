@@ -14,11 +14,17 @@ namespace CommonUIUtils
 		TEXT("Enables Mobile UI Text Scaling"),
 		ECVF_Default);
 
-	float UITextGlobalScaling = -1.0f;
-	FAutoConsoleVariableRef CVarUITextGlobalScaling(
-		TEXT("CommonUI.TextGlobalScaling"),
-		UITextGlobalScaling,
-		TEXT("Scaling to apply to all common ui texts (unless mobile UI text scaling is on). Ignored if 0 or lesser"));
+	float UISmallTextScaling = -1.0f;
+	FAutoConsoleVariableRef CVarUITextSmallTextScaling(
+		TEXT("CommonUI.SmallTextScaling"),
+		UISmallTextScaling,
+		TEXT("Scaling to apply to common ui texts smaller than the configured threshold (unless mobile UI text scaling is on). Ignored if 0 or lesser"));
+
+	float UISmallTextScalingThresholdMax = 15.0f;
+	FAutoConsoleVariableRef CVarUITextSmallTextScalingThresholdMax(
+		TEXT("CommonUI.SmallTextScalingThresholdMax"),
+		UISmallTextScalingThresholdMax,
+		TEXT("Maximum size on which small text Scaling will be applied."));
 
 	bool ShouldDisplayMobileUISizes()
 	{
@@ -30,7 +36,7 @@ namespace CommonUIUtils
 
 	bool ShouldScaleText()
 	{
-		return ShouldDisplayMobileUISizes() || UITextGlobalScaling > 0.0f;
+		return ShouldDisplayMobileUISizes() || UISmallTextScaling > 0.0f;
 	}
 
 	FString PrintAllOwningUserWidgets(const UWidget* Widget)

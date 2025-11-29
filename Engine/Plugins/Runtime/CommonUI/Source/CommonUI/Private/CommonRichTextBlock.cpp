@@ -132,9 +132,12 @@ public:
 			{
 				Scale = Owner->GetMobileTextBlockScale();
 			}
-			else if (CommonUIUtils::UITextGlobalScaling > 0.0f)
+			else if (CommonUIUtils::UISmallTextScaling > 0.0f)
 			{
-				Scale = CommonUIUtils::UITextGlobalScaling;
+				if (TextStyle.Font.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+				{
+					Scale = CommonUIUtils::UISmallTextScaling;
+				}
 			}
 			else
 			{
@@ -607,9 +610,12 @@ void UCommonRichTextBlock::ApplyTextBlockScale() const
 		{
 			Scale = GetMobileTextBlockScale();
 		}
-		else if (CommonUIUtils::UITextGlobalScaling > 0.0f)
+		else if (CommonUIUtils::UISmallTextScaling > 0.0f)
 		{
-			Scale = CommonUIUtils::UITextGlobalScaling;
+			if (GetCurrentDefaultTextStyle().Font.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+			{
+				Scale = CommonUIUtils::UISmallTextScaling;
+			}
 		}
 		else
 		{

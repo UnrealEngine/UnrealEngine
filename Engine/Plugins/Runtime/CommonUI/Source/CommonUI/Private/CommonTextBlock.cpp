@@ -638,9 +638,12 @@ void UCommonTextBlock::ApplyFontSizeMultiplier() const
 		{
 			FontInfo.Size *= GetMobileFontSizeMultiplier();
 		}
-		else if (CommonUIUtils::UITextGlobalScaling > 0.0f)
+		else if (CommonUIUtils::UISmallTextScaling > 0.0f)
 		{
-			FontInfo.Size *= CommonUIUtils::UITextGlobalScaling;
+			if (FontInfo.Size <= CommonUIUtils::UISmallTextScalingThresholdMax)
+			{
+				FontInfo.Size *= CommonUIUtils::UISmallTextScaling;
+			}
 		}
 		else
 		{
