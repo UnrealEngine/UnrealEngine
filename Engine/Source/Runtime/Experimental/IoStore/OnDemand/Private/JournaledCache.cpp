@@ -794,6 +794,8 @@ bool FDiskCache::Evict(uint64 Key)
 	const TPair<uint64, FMapEntry>& Element = DataMap.Get(Id);
 	MappedBytes -= Element.Value.Size;
 
+	FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(Element.Value.Size);
+
 	DataMap.Remove(Id);
 
 	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes, DataMap.Num());
@@ -938,8 +940,11 @@ void FDiskCache::Prune(uint64 DataBase, uint32 Size)
 			continue;
 		}
 
+		const int64 CandidateSize = Candidate.Size;
 		Iter.RemoveCurrent();
-		MappedBytes -= Candidate.Size;
+
+		MappedBytes -= CandidateSize;
+		FOnDemandIoBackendStats::Get()->OnCacheEvictedBytes(CandidateSize);
 
 		Overage = FMath::Max(Overage, B[1] - A[1]);
 		BytesRemoved += int32(B[1] - B[0]);
