@@ -28,25 +28,32 @@ void FAnimNode_LiveLinkProp::BuildPoseFromAnimData(const FLiveLinkSubjectFrameDa
 	//Get bones names
 	const TArray<FName>& SourceBoneNames = SkeletonData->GetBoneNames();
 
-	//Iterate through bones in LiveLink Data
-	for (int32 i = 0; i < SourceBoneNames.Num(); ++i)
+	if (SkeletonData->BoneNames.Num() == FrameData->Transforms.Num())
 	{
-		FName BoneName = SourceBoneNames[i];
-
-		FTransform BoneTransform = OffsetTransform*FrameData->Transforms[i];
-
-		BoneTransform.SetLocation(BoneTransform.GetLocation()+DynamicConstraintOffset);
-
-		int32 MeshIndex = Output.Pose.GetBoneContainer().GetPoseBoneIndexForBoneName(BoneName);
-		if (MeshIndex != INDEX_NONE)
+		//Iterate through bones in LiveLink Data
+		for (int32 i = 0; i < SourceBoneNames.Num(); ++i)
 		{
-			FCompactPoseBoneIndex CompactPoseBoneIndex = Output.Pose.GetBoneContainer().MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
-			if(CompactPoseBoneIndex != INDEX_NONE)
+			FName BoneName = SourceBoneNames[i];
+		
+			FTransform LiveLinkTransform = FrameData->Transforms[i];
+			LiveLinkTransform.SetLocation(FrameData->Transforms[i].GetLocation() * GlobalScale);
+
+			FTransform BoneTransform = OffsetTransform * LiveLinkTransform ;
+
+			BoneTransform.SetLocation(BoneTransform.GetLocation() + DynamicConstraintOffset);
+
+			int32 MeshIndex = Output.Pose.GetBoneContainer().GetPoseBoneIndexForBoneName(BoneName);
+			if (MeshIndex != INDEX_NONE)
 			{
-				Output.Pose[CompactPoseBoneIndex] = BoneTransform;
+				FCompactPoseBoneIndex CompactPoseBoneIndex = Output.Pose.GetBoneContainer().MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshIndex));
+				if(CompactPoseBoneIndex != INDEX_NONE)
+				{
+					Output.Pose[CompactPoseBoneIndex] = BoneTransform;
+				}
 			}
 		}
 	}
+	
 	CachedDeltaTime = 0.0f;
 }
 

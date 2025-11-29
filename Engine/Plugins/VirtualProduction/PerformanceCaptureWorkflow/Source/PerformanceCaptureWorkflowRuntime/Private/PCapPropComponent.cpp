@@ -102,6 +102,21 @@ void UPCapPropComponent::SetOffsetTransform(FTransform NewOffset)
 	}
 }
 
+void UPCapPropComponent::SetGlobalScale(float NewGlobalScale)
+{
+	GlobalScale = NewGlobalScale;
+	
+	//If there is a Skeletal Mesh controlled by an Anim Instance pass the new global scale
+	TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledComponent.GetComponent(GetOwner()));
+	if(IsValid(ControlledMesh))
+	{
+		if(UPCapPropLiveLinkAnimInstance* LiveLinkAnimInstance = Cast<UPCapPropLiveLinkAnimInstance>(ControlledMesh->GetAnimInstance()))
+		{
+			LiveLinkAnimInstance->SetGlobalScale(GlobalScale);
+		}
+	}
+}
+
 TArray<FName> UPCapPropComponent::GetAttachBones() const
 {
 	TArray<FName> FoundIKChainBones;
@@ -177,25 +192,27 @@ void UPCapPropComponent::DestroyComponent(bool bPromoteChildren)
 #if WITH_EDITOR
 void UPCapPropComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if(ControlledComponent.GetComponent(GetOwner()))
+	if(PropertyChangedEvent.Property != nullptr)
 	{
-		Cast<USceneComponent>(ControlledComponent.GetComponent(GetOwner()))->SetMobility(EComponentMobility::Movable);
+		if(ControlledComponent.GetComponent(GetOwner()))
+		{
+			Cast<USceneComponent>(ControlledComponent.GetComponent(GetOwner()))->SetMobility(EComponentMobility::Movable);
+		}
+		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, OffsetTransform))
+		{
+			SetOffsetTransform(OffsetTransform);
+		}
+		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, ControlledComponent))
+		{
+			ResetAnimInstance();
+			bIsDirty = true;
+		}
+		if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, SubjectName))
+		{
+			ResetAnimInstance();
+			bIsDirty = true;
+		}
 	}
-	if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, OffsetTransform))
-	{
-		SetOffsetTransform(OffsetTransform);
-	}
-	if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, ControlledComponent))
-	{
-		ResetAnimInstance();
-		bIsDirty = true;
-	}
-	if(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCapPropComponent, SubjectName))
-	{
-		ResetAnimInstance();
-		bIsDirty = true;
-	}
-
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
@@ -219,6 +236,9 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 			bIsControlledBySequencer = true;
 		}
 	}
+	
+	FTransform GlobalScaleTransform = FTransform::Identity;
+	GlobalScaleTransform.SetScale3D(FVector(GlobalScale, GlobalScale, GlobalScale));
 
 	if(!bIsControlledBySequencer)
 	{
@@ -243,15 +263,14 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 				if (bUseDynamicConstraint)
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale) + DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
 				}
 				else
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale), CachedLiveLinkTransform.GetScale3D());
 				}
 				
 				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
-
 			}
 			else if(LiveLinkClient.GetSubjectRole_AnyThread(SubjectName) == ULiveLinkTransformRole::StaticClass())
 			{
@@ -263,11 +282,11 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 				
 				if (bUseDynamicConstraint)
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale) + DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
 				}
 				else
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale), CachedLiveLinkTransform.GetScale3D());
 				}
 				
 				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
@@ -292,11 +311,11 @@ void UPCapPropComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 
 				if (bUseDynamicConstraint)
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation()+DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale) + DynamicConstraintOffset, CachedLiveLinkTransform.GetScale3D());
 				}
 				else
 				{
-					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),CachedLiveLinkTransform.GetLocation(), CachedLiveLinkTransform.GetScale3D());
+					FinalTransform.SetComponents(CachedLiveLinkTransform.GetRotation(),(CachedLiveLinkTransform.GetLocation() * GlobalScale), CachedLiveLinkTransform.GetScale3D());
 				}
 				
 				GetControlledComponent()->SetRelativeTransform(OffsetTransform * FinalTransform, false, nullptr, ETeleportType::None);
@@ -324,6 +343,9 @@ void UPCapPropComponent::InitiateAnimation()
 	TObjectPtr<USkeletalMeshComponent> ControlledMesh = Cast<USkeletalMeshComponent>(ControlledComponent.GetComponent(GetOwner()));
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 	
+	FTransform GlobalScaleTransform = FTransform::Identity;
+	GlobalScaleTransform.SetScale3D(FVector(GlobalScale, GlobalScale, GlobalScale));
+	
 	//If we are controlling a Skeletal Mesh and the Live Link data is of the animation role, initialize animation instance
 	if(IsValid(ControlledMesh) && LiveLinkClient.GetSubjectRole_AnyThread(SubjectName) == ULiveLinkAnimationRole::StaticClass())
 	{
@@ -340,6 +362,8 @@ void UPCapPropComponent::InitiateAnimation()
 				AnimInstance->SetSubject(SubjectName);
 				AnimInstance->EnableLiveLinkEvaluation(bEvaluateLiveLink);
 				AnimInstance->SetOffsetTransform(OffsetTransform);
+				AnimInstance->SetGlobalScale(GlobalScale);
+				AnimInstance->SetDynamicConstraintVector(FVector::ZeroVector);
 				bIsDirty=false;
 			}
 		}
