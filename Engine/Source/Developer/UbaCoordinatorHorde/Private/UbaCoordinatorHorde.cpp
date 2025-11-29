@@ -58,9 +58,10 @@ extern "C"
 		FCommandLine::Set(TEXT(""));
 		GWarn = FPlatformApplicationMisc::GetFeedbackContext();
 
+		FConfigCacheIni::InitializeConfigSystem();
+
 		if (info.logging)
 		{
-			FConfigCacheIni::InitializeConfigSystem();
 			static auto c = TUniquePtr<FOutputDeviceConsole>(FPlatformApplicationMisc::CreateConsoleOutputDevice());
 			GLogConsole = c.Get();
 			GLogConsole->Show(true);
