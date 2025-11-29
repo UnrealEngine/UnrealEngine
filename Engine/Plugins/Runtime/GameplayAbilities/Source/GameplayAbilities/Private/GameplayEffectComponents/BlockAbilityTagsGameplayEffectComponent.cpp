@@ -11,14 +11,22 @@ void UBlockAbilityTagsGameplayEffectComponent::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+#if WITH_EDITORONLY_DATA
+	EditorFriendlyName = TEXT("Block Abilities w/ Tags");
+#endif
+
+	// This code is meant to catch the case of newly constructed Components (not loaded Components).
+	// With asynchronous loading, we are not guaranteed the Parent object is loaded at this point.
+	// During loading, we'll call OnGameplayEffectChanged from UGameplayEffect::PostLoad().
+	if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
+	{
+		return;
+	}
+
 	// Try to find the parent and update the inherited tags.  We do this 'early' because this is the only function
 	// we can use for creation of the object (and this runs post-constructor).
 	const UBlockAbilityTagsGameplayEffectComponent* Parent = FindParentComponent(*this);
 	InheritableBlockedAbilityTagsContainer.UpdateInheritedTagProperties(Parent ? &Parent->InheritableBlockedAbilityTagsContainer : nullptr);
-
-#if WITH_EDITORONLY_DATA
-	EditorFriendlyName = TEXT("Block Abilities w/ Tags");
-#endif
 }
 
 void UBlockAbilityTagsGameplayEffectComponent::OnGameplayEffectChanged()

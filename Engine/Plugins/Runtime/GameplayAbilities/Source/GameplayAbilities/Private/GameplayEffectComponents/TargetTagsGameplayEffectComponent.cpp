@@ -11,14 +11,22 @@ void UTargetTagsGameplayEffectComponent::PostInitProperties()
 {
 	Super::PostInitProperties();
 
+#if WITH_EDITORONLY_DATA
+	EditorFriendlyName = TEXT("Target Tags (Granted to Actor)");
+#endif // WITH_EDITORONLY_DATA
+
+	// This code is meant to catch the case of newly constructed Components (not loaded Components).
+	// With asynchronous loading, we are not guaranteed the Parent object is loaded at this point.
+	// During loading, we'll call OnGameplayEffectChanged from UGameplayEffect::PostLoad().
+	if (IsInAsyncLoadingThread() || IsInParallelLoadingThread())
+	{
+		return;
+	}
+
 	// Try to find the parent and update the inherited tags.  We do this 'early' because this is the only function
 	// we can use for creation of the object (and this runs post-constructor).
 	const UTargetTagsGameplayEffectComponent* Parent = FindParentComponent(*this);
 	InheritableGrantedTagsContainer.UpdateInheritedTagProperties(Parent ? &Parent->InheritableGrantedTagsContainer : nullptr);
-
-#if WITH_EDITORONLY_DATA
-	EditorFriendlyName = TEXT("Target Tags (Granted to Actor)");
-#endif // WITH_EDITORONLY_DATA
 }
 
 void UTargetTagsGameplayEffectComponent::OnGameplayEffectChanged()
