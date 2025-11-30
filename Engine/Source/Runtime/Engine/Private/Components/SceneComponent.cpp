@@ -942,7 +942,7 @@ void USceneComponent::EndPlay(EEndPlayReason::Type Reason)
 		// Detach components which are in different streaming levels so that this level can be properly garbage collected.
 		// Note that we explicitly want to check the outer hierarchy and not the owning package because we want references that participate in GC.
 		UObject* Outermost = GetOutermostObject();
-		if (GetAttachParent() && GetAttachParent()->GetOutermostObject() != Outermost)
+		if (AttachParent && AttachParent->GetOutermostObject() != Outermost)
 		{
 			DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		}
@@ -3784,7 +3784,7 @@ void USceneComponent::OnRep_AttachParent()
 
 void USceneComponent::OnRep_AttachSocketName()
 {
-	if (GetAttachParent())
+	if (IsValid(AttachParent))
 	{
 		bNetUpdateAttachment = true;
 	}
@@ -3899,10 +3899,7 @@ void USceneComponent::PostRepNotifies()
 {
 	if (bNetUpdateAttachment)
 	{
-		USceneComponent* NetOldAttachParentSwapTemp = NetOldAttachParent;
-		NetOldAttachParent = GetAttachParent();
-		AttachParent = NetOldAttachParentSwapTemp;
-
+		Exchange(NetOldAttachParent, AttachParent);
 		Exchange(NetOldAttachSocketName, AttachSocketName);
 		
 		// Note: This is a local fix for JIRA UE-43355.
@@ -3920,7 +3917,7 @@ void USceneComponent::PostRepNotifies()
 		}
 
 		// Check if this is a detach
-		if (GetAttachParent() && !bShouldBeAttached)
+		if (AttachParent && !bShouldBeAttached)
 		{
 			ensureMsgf(NetOldAttachParent == nullptr, TEXT("Local modification of AttachParent detected for replicated component %s, disable replication or execute detachment on host."), *GetFullName());
 			DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
