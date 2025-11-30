@@ -156,6 +156,8 @@ namespace uba
 			logFile = logFileStr.c_str();
 		if (table.GetValueAsString(breadcrumbsStr, TC("Breadcrumbs")))
 			breadcrumbs = breadcrumbsStr.c_str();
+		if (table.GetValueAsString(overlayFilesStr, TC("OverlayFiles")))
+			overlayFiles = overlayFilesStr.c_str();
 
 		table.GetValueAsU32(priorityClass, TC("PriorityClass"));
 		table.GetValueAsBool(trackInputs, TC("TrackInputs"));

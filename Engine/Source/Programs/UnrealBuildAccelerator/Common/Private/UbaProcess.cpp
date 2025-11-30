@@ -252,6 +252,29 @@ namespace uba
 
 		if (m_parentProcess)
 			m_waitForParent.Create(EventResetType_Manual);
+		
+		if (!m_startInfo.overlayFilesStr.empty())
+		{
+			UBA_ASSERT(!m_parentProcess);
+
+			auto& sharedMemory = m_session.m_sharedMemory;
+			SharedMemoryHandle memHandle = sharedMemory.CreateHandle(m_session.m_logger, TC("OverlayFiles"));
+			sharedMemory.ExtendMemory(memHandle, 64*1024);
+			u8* mem = sharedMemory.MapView(memHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
+			
+			u32 overlaySize = 0;
+			bool res = m_session.InitOverlayFiles(mem, 64*1024, overlaySize, m_startInfo.overlayFilesStr);
+			sharedMemory.UnmapView(memHandle, mem);
+
+			if (!res)
+			{
+				sharedMemory.CloseHandle(m_session.m_logger, memHandle, TC("OverlayFiles"));
+				return false;
+			}
+
+			m_shared.overlayFilesHandle  = memHandle;
+			m_shared.overlayFilesSize = overlaySize;
+		}
 
 		UBA_ASSERT(m_startInfo.rules);
 
@@ -725,6 +748,9 @@ namespace uba
 			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
+			if (m_shared.overlayFilesHandle.IsValid())
+				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, m_shared.overlayFilesHandle, TC(""));
+			m_shared.overlayFilesHandle = {};
 		}
 
 		UBA_ASSERT(m_refCount);
@@ -915,6 +941,8 @@ namespace uba
 		writer.WriteU64(response.mappedFileTableHandle);
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
+		writer.WriteU64(m_shared.overlayFilesHandle.ToU64());
+		writer.WriteU32(m_shared.overlayFilesSize);
 
 		if (!m_startInfo.rootsHandle)
 		{
@@ -1500,10 +1528,23 @@ namespace uba
 
 		m_startTime = GetTime();
 
+		// Rewrite overlay.. and let reused process recreate dir table
+		if (!nextProcess.overlayFiles.empty())
+		{
+			UBA_ASSERT(m_shared.overlayFilesHandle.IsValid());
+			auto& sharedMemory = m_session.m_sharedMemory;
+			u8* mem = sharedMemory.MapView(m_shared.overlayFilesHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
+			memcpy(mem, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
+			sharedMemory.UnmapView(m_shared.overlayFilesHandle, mem);
+			m_shared.overlayFilesSize = u32(nextProcess.overlayFiles.size());
+		}
+
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);
 		writer.WriteString(nextProcess.description);
 		writer.WriteString(nextProcess.logFile);
+		writer.WriteU32(m_session.GetDirectoryTableSize());
+		writer.WriteU32(m_shared.overlayFilesSize);
 		return true;
 	}
 

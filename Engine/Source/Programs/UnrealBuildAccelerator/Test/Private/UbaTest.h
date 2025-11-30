@@ -24,7 +24,7 @@ namespace uba
 	bool FileExists(Logger& logger, StringView dir, StringView fileName);
 	bool FilesEqual(Logger& logger, const tchar* file1, const tchar* file2);
 
-	using RunProcessFunction = Function<ProcessHandle(const ProcessStartInfo&)>;
+	using RunProcessFunction = Function<ProcessHandle(ProcessStartInfo&)>;
 	using TestSessionFunction = Function<bool(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)>;
 	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, void* extraData = nullptr, bool enableDetour = true);
 	bool RunRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, bool deleteAll = true, bool serverShouldListen = true);

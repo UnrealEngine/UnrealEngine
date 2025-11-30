@@ -1485,6 +1485,7 @@ namespace uba
 	struct SessionClient::InternalProcessStartInfo : ProcessStartInfoHolder
 	{
 		u32 processId = 0;
+		Vector<u8> overlayFilesData;
 	};
 
 
@@ -1526,6 +1527,9 @@ namespace uba
 			InternalProcessStartInfo& info = out.back();
 			info.processId = processId;
 			info.Read(reader);
+
+			info.overlayFilesData.resize(reader.Read7BitEncoded());
+			reader.ReadBytes(info.overlayFilesData.data(), info.overlayFilesData.size());
 		}
 
 		u32 neededDirectoryTableSize = reader.ReadU32();
@@ -2185,6 +2189,18 @@ namespace uba
 							session.m_processFinished(&process);
 					};
 
+					if (!startInfo.overlayFilesData.empty())
+					{
+						UBA_ASSERT(startInfo.overlayFilesStr.empty());
+						SharedMemoryHandle memHandle = m_sharedMemory.CreateHandle(m_logger, TC("OverlayFiles"));
+						m_sharedMemory.ExtendMemory(memHandle, startInfo.overlayFilesData.size());
+						u8* mem = m_sharedMemory.MapView(memHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
+						memcpy(mem, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
+						m_sharedMemory.UnmapView(memHandle, mem);
+						process->m_shared.overlayFilesHandle = memHandle;
+						process->m_shared.overlayFilesSize = u32(startInfo.overlayFilesData.size());
+					}
+
 					if (!process->Start(startInfo, true, env, true)) // If false, exitFunction is not called
 					{
 						SendReturnProcess(rec->handle.GetId(), TC("Failed to find executable"));
@@ -2304,7 +2320,7 @@ namespace uba
 		lock2.Leave();
 		if (newMemPosition == m_dirtableParsedPosition)
 			return false;
-		m_directoryTable.ParseDirectoryTableNoLock(m_dirtableParsedPosition, newMemPosition);
+		m_directoryTable.ParseDirectoryTableNoLock(m_directoryTable.m_memory, m_dirtableParsedPosition, newMemPosition);
 		m_dirtableParsedPosition = newMemPosition;
 		return true;
 	}
@@ -2581,6 +2597,8 @@ namespace uba
 			outNextProcess.workingDir = reader.ReadString();
 			outNextProcess.description = reader.ReadString();
 			outNextProcess.logFile = reader.ReadString();
+			outNextProcess.overlayFiles.resize(reader.Read7BitEncoded());
+			reader.ReadBytes(outNextProcess.overlayFiles.data(), outNextProcess.overlayFiles.size());
 
 			if (m_logToFile || (!outNextProcess.logFile.empty() && m_shouldSendLogToServer))
 			{

@@ -1023,6 +1023,14 @@ namespace uba
 			outNextProcess.logFile = si.logFile;
 			outNextProcess.breadcrumbs = si.breadcrumbs;
 
+			if (*si.overlayFiles)
+			{
+				outNextProcess.overlayFiles.resize(16*1024);
+				u32 overlayFilesSize = 0;
+				m_session.InitOverlayFiles(outNextProcess.overlayFiles.data(), u32(outNextProcess.overlayFiles.size()), overlayFilesSize, si.overlayFilesStr);
+				outNextProcess.overlayFiles.resize(overlayFilesSize);
+			}
+
 			#if UBA_DEBUG
 			auto PrepPath = [this](StringBufferBase& out, const ProcessStartInfo& psi)
 				{

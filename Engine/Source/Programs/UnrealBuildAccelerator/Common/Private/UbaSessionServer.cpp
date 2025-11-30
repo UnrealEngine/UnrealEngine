@@ -1503,6 +1503,18 @@ namespace uba
 			writer.WriteU32(process->m_processId);
 			startInfo.Write(writer, applicationOverride);
 
+			if (!startInfo.overlayFilesStr.empty())
+			{
+				Vector<u8> data;
+				data.resize(16*1024);
+				u32 overlayFilesSize = 0;
+				InitOverlayFiles(data.data(), u32(data.size()), overlayFilesSize, startInfo.overlayFilesStr);
+				writer.Write7BitEncoded(overlayFilesSize);
+				writer.WriteBytes(data.data(), overlayFilesSize);
+			}
+			else
+				writer.Write7BitEncoded(0);
+
 			if (process->m_knownInputsDone.IsCreated())
 				processesWithKnownInputsToSend.push_back(process);
 
@@ -1841,6 +1853,8 @@ namespace uba
 			writer.WriteString(nextProcess.workingDir);
 			writer.WriteString(nextProcess.description);
 			writer.WriteString(nextProcess.logFile);
+			writer.Write7BitEncoded(nextProcess.overlayFiles.size());
+			writer.WriteBytes(nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
 		}
 		return true;
 	}
@@ -2377,7 +2391,13 @@ namespace uba
 		m_sharedMemory.TraceStats(m_trace, 30);
 		#endif
 
-#if 0
+		#if 0
+		StringBuffer<> str;
+		str.Appendf(TC("DirTable: %s, MapTable: %s"), BytesToText(m_directoryTable.m_memorySize).str, BytesToText(m_fileMappingTableSize).str);
+		m_trace.StatusUpdate(40, 7, str, LogEntryType_Info);
+		#endif
+
+		#if 0
 		m_fileMappingBuffer.TraceStatus(m_trace, 20, TC("Session"), 1);
 
 		m_trace.StatusUpdate(40, 1, TCV("Independents"), LogEntryType_Info);
@@ -2388,7 +2408,7 @@ namespace uba
 		m_trace.StatusUpdate(40, 7, str, LogEntryType_Info);
 
 		m_storage.TraceUpdate(m_trace, 300);
-#endif
+		#endif
 	}
 
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)

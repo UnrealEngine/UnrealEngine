@@ -69,7 +69,7 @@ namespace uba
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
 		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir = true);
-		bool DeleteVirtualFile(const tchar* filePath);
+		bool DeleteVirtualFile(const tchar* filePath, bool registerToDir);
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
 		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
 
@@ -110,6 +110,8 @@ namespace uba
 		bool DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle, bool reportError = true);
 		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, bool allowPathsWithoutRoot, const tchar* hint = TC(""));
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
+
+		bool InitOverlayFiles(u8* outMem, u32 capacity, u32& outSize, StringView overlayFiles);
 
 		// For testing
 		const u8* GetDirectoryTableMemory() { return m_directoryTableMem; }
@@ -615,6 +617,7 @@ namespace uba
 		TString description;
 		TString logFile;
 		TString breadcrumbs;
+		Vector<u8> overlayFiles;
 	};
 }
 

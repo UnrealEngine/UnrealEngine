@@ -59,7 +59,7 @@ namespace uba
 		if (!DeleteAllFiles(logger, workingDir.data, false))
 			return false;
 		workingDir.EnsureEndsWithSlash();
-		return testFunc(logger, session, workingDir.data, [&](const ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); }, extraData);
+		return testFunc(logger, session, workingDir.data, [&](ProcessStartInfo& pi) { return session.RunProcess(pi, true, enableDetour); }, extraData);
 	}
 
 	bool RunLocal(LoggerWithWriter& logger, const StringBufferBase& testRootDir, const TestSessionFunction& testFunc, void* extraData, bool enableDetour)
@@ -249,7 +249,7 @@ namespace uba
 		return SetupServerClientSession(logger, testRootDir, deleteAll, serverShouldListen, serverConfig,
 			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer, SessionClient& sessionClient)
 			{
-				return testFunc(logger, sessionServer, workingDir.data, [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); }, extraData);
+				return testFunc(logger, sessionServer, workingDir.data, [&](ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); }, extraData);
 			});
 	}
 
@@ -771,16 +771,36 @@ namespace uba
 #endif
 	}
 
+	struct RunCreateVirtualFileTestData
+	{
+		bool remote = false;
+		bool transient = false;
+		bool registerToDir = true;
+	};
+
 	bool RunCreateVirtualFileTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 	{
-		bool transient = *(bool*)extraData;
+		auto testData = *(RunCreateVirtualFileTestData*)extraData;
 
 		StringBuffer<> inFile(workingDir);
 		inFile.Append(TCV("VirtualFile.in"));
-		if (!session.CreateVirtualFile(inFile.data, "FOO", 3, transient))
+		if (!session.CreateVirtualFile(inFile.data, "FOO", 3, testData.transient, testData.registerToDir))
 			return false;
 		ProcessHandle ph;
-		if (!RunTestApp(logger, workingDir, runProcess, TC("-virtualFile"), &ph))
+
+
+		auto runProcess2 = [&](ProcessStartInfo& pi)
+			{
+				StringBuffer<> overlayFiles;
+				if (!testData.registerToDir)
+				{
+					overlayFiles.Append(inFile.data).Append(';').Append(inFile.data);
+					pi.overlayFiles = overlayFiles.data;
+				}
+				return testData.remote ? session.RunProcessRemote(pi) : session.RunProcess(pi, true, true);
+			};
+
+		if (!RunTestApp(logger, workingDir, runProcess2, TC("-virtualFile"), &ph))
 			return false;
 
 		StringBuffer<> outFile(workingDir);
@@ -791,7 +811,7 @@ namespace uba
 		if (!success)
 			return false;
 
-		if (!session.DeleteVirtualFile(inFile.data))
+		if (!session.DeleteVirtualFile(inFile.data, testData.registerToDir))
 			return false;
 
 		if (FileExists(logger, outFile.data))
@@ -828,11 +848,17 @@ namespace uba
 	{
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
-		bool transient = true;
-		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
+
+		RunCreateVirtualFileTestData testData { false };
+		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
 			return false;
-		transient = false;
-		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
+
+		testData.transient = true;
+		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
+			return false;
+
+		testData.registerToDir = false;
+		if (!RunLocal(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
 			return false;
 		return true;
 	}
@@ -842,11 +868,19 @@ namespace uba
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("ShouldWriteToDisk"), false);
 		config.AddTable(TC("Storage")).AddValue(TC("CreateIndependentMappings"), true);
-		bool transient = true;
-		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
+
+		RunCreateVirtualFileTestData testData { true };
+
+		testData.transient = true;
+		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
 			return false;
-		transient = false;
-		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &transient))
+			
+		testData.transient = false;
+		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
+			return false;
+
+		testData.registerToDir = false;
+		if (!RunRemote(logger, testRootDir, config, RunCreateVirtualFileTest, &testData))
 			return false;
 		return true;
 	}
@@ -909,7 +943,7 @@ namespace uba
 		return SetupServerSession(logger, testRootDir, true, true, config,
 			[&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
 			{
-				auto runProcess = [&](const ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); };
+				auto runProcess = [&](ProcessStartInfo& pi) { return sessionServer.RunProcessRemote(pi); };
 				if (!CreateTestFile(logger, workingDir, TCV("SpecialFile1"), TCV("0")))
 					return false;
 

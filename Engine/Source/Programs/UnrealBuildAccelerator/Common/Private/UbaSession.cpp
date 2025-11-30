@@ -509,6 +509,8 @@ namespace uba
 
 	bool Session::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset)
 	{
+		UBA_ASSERT(dir.parseOffset != 3);
+
 		if (dir.tableOffset != InvalidTableOffset && !isRefresh)
 		{
 			isRefresh = true;
@@ -1171,6 +1173,59 @@ namespace uba
 		return true;
 	}
 
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath, StringKey* outDirKey = nullptr, const tchar** outBaseFileName = nullptr)
+	{
+		StringBuffer<> workingDir;
+		if (!IsAbsolutePath(filePath))
+		{
+			GetCurrentDirectoryW(workingDir);
+			workingDir.EnsureEndsWithSlash();
+		}
+		FixPath(filePath, workingDir.data, workingDir.count, outFixedFilePath);
+
+		StringKey dirKey;
+		StringBuffer<> dirNameForHash;
+		const tchar* baseFileName = nullptr;
+		GetDirKey(dirKey, dirNameForHash, baseFileName, outFixedFilePath);
+		if (outDirKey)
+			*outDirKey = dirKey;
+		if (outBaseFileName)
+			*outBaseFileName = baseFileName;
+
+		if (CaseInsensitiveFs)
+			dirNameForHash.MakeLower();
+
+		outHasher.Update(dirNameForHash);
+
+		if (baseFileName)
+		{
+			StringBuffer<256> baseFileNameForHash;
+			baseFileNameForHash.Append(baseFileName);
+			if (CaseInsensitiveFs)
+				baseFileNameForHash.MakeLower();
+
+			outHasher.Update(baseFileNameForHash);
+		}
+
+		StringKey result = ToStringKey(outHasher);
+
+		#if UBA_DEBUG
+		StringBuffer<> testPath(outFixedFilePath);
+		if (CaseInsensitiveFs)
+			testPath.MakeLower();
+		StringKey testKey = ToStringKey(testPath);
+		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), outFixedFilePath.data);
+		#endif
+
+		return result;
+	}
+
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath, StringKey* outDirKey = nullptr, const tchar** outBaseFileName = nullptr)
+	{
+		StringKeyHasher hasher;
+		return GetKeyAndFixedName(outFixedFilePath, hasher, filePath, outDirKey, outBaseFileName);
+	}
+
 	bool Session::RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize, u64 lastWriteTime, bool invalidateStorage)
 	{
 		// Remote is not updating its own directory table
@@ -1235,7 +1290,7 @@ namespace uba
 			UBA_ASSERT(res); (void)res;
 			dirLock.Enter();
 		}
-		UBA_ASSERTF(dir.parseOffset == 1 || !m_shouldWriteToDisk, TC("Registering create file for write %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
+		UBA_ASSERTF(dir.parseOffset == 1 || (!m_shouldWriteToDisk && dir.parseOffset != 3), TC("Registering create file for write %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
 
 		if (fileNameKey == StringKeyZero)
 		{
@@ -1283,9 +1338,9 @@ namespace uba
 			BinaryReader reader(m_directoryTableMem + insres.first->second);
 			u32 oldAttr = reader.ReadFileAttributes();
 
-			if (isDirectory) // Ignore updating directories.. they should always be the same regardless
+			if (IsDirectory(oldAttr))  // Ignore updating directories.. they should always be the same regardless
 			{
-				UBA_ASSERT(IsDirectory(oldAttr));
+				UBA_ASSERT(isDirectory || !shouldWriteToDisk);
 				return true;
 			}
 			reader.ReadVolumeSerial();
@@ -1428,6 +1483,106 @@ namespace uba
 		dir.tableOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
 		return dirTable.m_memorySize;
+	}
+
+	bool Session::InitOverlayFiles(u8* outMem, u32 capacity, u32& outSize, StringView overlayFiles)
+	{
+		auto& dirTable = m_directoryTable;
+
+		BinaryWriter memWriter(outMem, 0, capacity);
+
+		UnorderedMap<StringKey, u32> dirOffsets;
+
+		tchar* it = const_cast<tchar*>(overlayFiles.data);
+		tchar* end = it + overlayFiles.count;
+		while (*it)
+		{
+			tchar* fileEnd = TStrchr(it, ';');
+			if (fileEnd)
+				*fileEnd = 0;
+			else
+				fileEnd = end;
+
+			StringKey dirKey;
+			const tchar* lastSlash = nullptr;
+			StringBuffer<> fixedFileName;
+			StringKey fileNameKey = GetKeyAndFixedName(fixedFileName, it, &dirKey, &lastSlash);
+
+			u64 fileSize = 0;
+			u64 lastWriteTime = 0;
+			{
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
+				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+				if (findIt == m_fileMappingTableLookup.end())
+					return false;
+				FileMappingEntry& entry = findIt->second;
+				mappingLookupLock.Leave();
+				fileSize = entry.contentSize;
+				lastWriteTime = entry.lastWriteTime;
+			}
+
+			auto dirOffsetIns = dirOffsets.try_emplace(dirKey);
+			if (dirOffsetIns.second)
+			{
+				StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
+
+				SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+				auto findIt = dirTable.m_lookup.find(dirKey);
+				if (findIt == dirTable.m_lookup.end())
+				{
+					lookupLock.Leave();
+					u32 res = WriteDirectoryEntries(dirKey, dirName);
+					UBA_ASSERTF(res, TC("Failed to write directory entries for %.*s"), dirName.count, dirName.data); (void)res;
+					lookupLock.Enter();
+					findIt = dirTable.m_lookup.find(dirKey);
+					if (findIt == dirTable.m_lookup.end())
+						return m_logger.Error(TC("OverlayFiles can only exist in existing directories (%.*s)"), fixedFileName.count, fixedFileName.data);
+				}
+				DirectoryTable::Directory& dir = findIt->second;
+				lookupLock.Leave();
+
+				SCOPED_WRITE_LOCK(dir.lock, dirLock);
+				if (dir.parseOffset != 3)
+				{
+					while (dir.parseOffset == 0)
+					{
+						dirLock.Leave();
+						Sleep(1);
+						dirLock.Enter();
+					}
+					dir.parseOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
+
+					#if UBA_DEBUG_TRACK_DIR
+					m_debugLogger->Info(TC("TRACKOVERL %.*s"), dirName.count, dirName.data);
+					#endif
+				}
+				dirOffsetIns.first->second = dir.tableOffset;
+			}
+
+
+			u8 temp[1024];
+			BinaryWriter writer(temp, 0, sizeof(temp));
+			writer.WriteStringKey(dirKey);
+			writer.Write7BitEncoded(dirOffsetIns.first->second); // Previous entry for same directory
+			writer.Write7BitEncoded(1); // Count
+			writer.WriteString(lastSlash + 1);
+			writer.WriteFileAttributes(DefaultAttributes());
+			writer.WriteVolumeSerial(0);
+			writer.WriteFileIndex(++m_fileIndexCounter);
+			writer.WriteFileTime(lastWriteTime);
+			writer.WriteFileSize(fileSize);
+			u64 written = writer.GetPosition();
+			memWriter.Write7BitEncoded(written); // Storage size
+			dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey) + OverlayTableOffset;
+			memWriter.WriteBytes(writer.GetData(), written);
+			if (fileEnd == end)
+				break;
+			*fileEnd = ';';
+			it = ++fileEnd;
+		}
+
+		outSize = u32(memWriter.GetPosition());
+		return true;
 	}
 
 	RootsHandle Session::RegisterRoots(const void* rootsData, uba::u64 rootsDataSize)
@@ -2006,55 +2161,6 @@ namespace uba
 		return h;
 	}
 
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath)
-	{
-		StringBuffer<> workingDir;
-		if (!IsAbsolutePath(filePath))
-		{
-			GetCurrentDirectoryW(workingDir);
-			workingDir.EnsureEndsWithSlash();
-		}
-		FixPath(filePath, workingDir.data, workingDir.count, outFixedFilePath);
-
-		StringKey dirKey;
-		StringBuffer<> dirNameForHash;
-		const tchar* baseFileName = nullptr;
-		GetDirKey(dirKey, dirNameForHash, baseFileName, outFixedFilePath);
-
-		if (CaseInsensitiveFs)
-			dirNameForHash.MakeLower();
-
-		outHasher.Update(dirNameForHash);
-
-		if (baseFileName)
-		{
-			StringBuffer<256> baseFileNameForHash;
-			baseFileNameForHash.Append(baseFileName);
-			if (CaseInsensitiveFs)
-				baseFileNameForHash.MakeLower();
-
-			outHasher.Update(baseFileNameForHash);
-		}
-
-		StringKey result = ToStringKey(outHasher);
-
-#if UBA_DEBUG
-		StringBuffer<> testPath(outFixedFilePath);
-		if (CaseInsensitiveFs)
-			testPath.MakeLower();
-		StringKey testKey = ToStringKey(testPath);
-		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), outFixedFilePath.data);
-#endif
-
-		return result;
-	}
-
-	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath)
-	{
-		StringKeyHasher hasher;
-		return GetKeyAndFixedName(outFixedFilePath, hasher, filePath);
-	}
-
 	bool Session::RefreshDirectory(const tchar* dirName, bool forceRegister)
 	{
 		UBA_ASSERT(!m_runningRemote);
@@ -2123,12 +2229,13 @@ namespace uba
 		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, memorySize, 0, false);
 	}
 
-	bool Session::DeleteVirtualFile(const tchar* filePath)
+	bool Session::DeleteVirtualFile(const tchar* filePath, bool registerToDir)
 	{
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		RegisterDeleteFile(key, fixedFilePath);
+		if (registerToDir)
+			RegisterDeleteFile(key, fixedFilePath);
 
 		SCOPED_FUTEX(m_virtualSourceFilesLock, virtualSourceFilesLock);
 		auto findIt = m_virtualSourceFiles.find(key); 
@@ -2137,6 +2244,16 @@ namespace uba
 		VirtualSourceFile vsf = findIt->second;
 		m_virtualSourceFiles.erase(findIt);
 		virtualSourceFilesLock.Leave();
+
+		SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+		auto findIt2 = m_fileMappingTableLookup.find(key);
+		if (findIt2 != m_fileMappingTableLookup.end())
+		{
+			UBA_ASSERTF(findIt2->second.refCount == 0, TC("Deleting virtual file %s which is in use"), filePath);
+			m_fileMappingTableLookup.erase(findIt2);
+		}
+		lookupLock.Leave();
+
 		m_sharedMemory.CloseHandle(m_logger, vsf.memoryHandle, TC("VirtualFile"));
 		return true;
 	}

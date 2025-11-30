@@ -51,6 +51,9 @@ namespace uba
 
 			breadcrumbsStr = si.breadcrumbs;
 			breadcrumbs = breadcrumbsStr.c_str();
+
+			overlayFilesStr = si.overlayFiles;
+			overlayFiles = overlayFilesStr.c_str();
 		}
 
 		void Write(BinaryWriter& writer, const StringView& applicationOverride)
@@ -116,6 +119,8 @@ namespace uba
 			logFile = logFileStr.c_str();
 			breadcrumbsStr = o.breadcrumbsStr;
 			breadcrumbs = breadcrumbsStr.c_str();
+			overlayFilesStr = o.overlayFiles;
+			overlayFiles = overlayFilesStr.c_str();
 
 			weight = o.weight;
 		}
@@ -130,6 +135,7 @@ namespace uba
 		TString workingDirStr;
 		TString logFileStr;
 		TString breadcrumbsStr;
+		TString overlayFilesStr;
 		float weight = 1.0f;
 
 		bool InternalExpand(const tchar* firstArgBegin, const tchar* firstArgEnd);

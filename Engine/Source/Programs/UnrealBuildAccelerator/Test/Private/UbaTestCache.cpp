@@ -289,7 +289,7 @@ namespace uba
 	}
 
 	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
-	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath);
+	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath, StringKey* outDirKey = nullptr, const tchar** outBaseFileName = nullptr);
 	void InvalidateCachedInfo(StorageImpl& storage, StringBufferBase& fileName)
 	{
 		StringBuffer<> fixedFilePath;

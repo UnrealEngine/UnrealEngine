@@ -8,6 +8,7 @@
 namespace uba
 {
 	enum : u64 { InvalidTableOffset = 0 };
+	enum : u64 { OverlayTableOffset = 256*1024*1024 };
 
 	class DirectoryTable
 	{
@@ -23,6 +24,55 @@ namespace uba
 			ParseDirectoryTable(tableSize);
 		}
 
+		void InitOverlay(const u8* mem, u32 tableSize)
+		{
+			m_overlayMemory = mem;
+			ParseDirectoryTableNoLock(mem, 0, tableSize, OverlayTableOffset);
+		}
+
+		void DeinitOverlay(const u8* oldMem, u32 size)
+		{
+			if (!size)
+				return;
+
+			m_overlayMemory = oldMem;
+			for (auto i=m_lookup.begin(), e=m_lookup.end(); i!=e;)
+			{
+				auto& dir = i->second;
+				if (dir.tableOffset < OverlayTableOffset)
+				{
+					++i;
+					continue;
+				}
+
+				while (true)
+				{
+					BinaryReader reader(GetReader(dir.tableOffset));
+					dir.tableOffset = u32(reader.Read7BitEncoded());
+					if (dir.tableOffset < OverlayTableOffset)
+						break;
+				}
+				if (dir.tableOffset == InvalidTableOffset)
+				{
+					i = m_lookup.erase(i);
+					continue;
+				}
+
+				dir.parseOffset = dir.tableOffset;
+
+				for (auto j=dir.files.begin(); j!=dir.files.end();)
+				{
+					if (j->second < OverlayTableOffset)
+						++j;
+					else
+						j = dir.files.erase(j);
+				}
+
+				++i;
+			}
+			m_overlayMemory = nullptr;
+		}
+
 		void ParseDirectoryTable(u32 size)
 		{
 			SCOPED_WRITE_LOCK(m_lookupLock, lock);
@@ -33,13 +83,13 @@ namespace uba
 		{
 			if (size <= m_memorySize)
 				return;
-			ParseDirectoryTableNoLock(m_memorySize, size);
+			ParseDirectoryTableNoLock(m_memory, m_memorySize, size);
 			m_memorySize = size;
 		}
 
-		void ParseDirectoryTableNoLock(u32 from, u32 to)
+		void ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, u32 additionalOffset = 0)
 		{
-			BinaryReader reader(m_memory, from, to);
+			BinaryReader reader(memory, from, to);
 			while (true)
 			{
 				u64 pos = reader.GetPosition();
@@ -49,7 +99,9 @@ namespace uba
 				u64 storageSize = reader.Read7BitEncoded();
 				StringKey dirKey = reader.ReadStringKey();
 				auto insres = m_lookup.try_emplace(dirKey, m_memoryBlock); // Note that this is allowed to overwrite
-				insres.first->second.tableOffset = u32(reader.GetPosition());
+				u32& tableOffset = insres.first->second.tableOffset;
+				UBA_ASSERTF(tableOffset < OverlayTableOffset || additionalOffset == OverlayTableOffset, TC("Can't add non-overlay directory items after overlay items"));
+				tableOffset = u32(reader.GetPosition()) + additionalOffset;
 				reader.Skip(storageSize - sizeof(dirKey));
 			}
 		}
@@ -68,9 +120,18 @@ namespace uba
 			dir.parseOffset = dir.tableOffset;
 		}
 
+		BinaryReader GetReader(u32 tableOffset)
+		{
+			if (tableOffset < OverlayTableOffset)
+				return BinaryReader(m_memory, tableOffset);
+			else
+				return { m_overlayMemory - OverlayTableOffset, tableOffset};
+		}
+
 		void PopulateDirectoryRecursive(const StringKeyHasher& hasher, u32 tableOffset, u32 parseOffset, EntryLookup& files)
 		{
-			BinaryReader reader(m_memory, tableOffset);
+			BinaryReader reader(GetReader(tableOffset));
+
 			u32 prevTableOffset = u32(reader.Read7BitEncoded());
 
 			u32 buffer[48*1024];
@@ -85,7 +146,7 @@ namespace uba
 					firstIsRoot = prevTableOffset == InvalidTableOffset;
 					break;
 				}
-				reader.SetPosition(prevTableOffset);
+				reader = GetReader(prevTableOffset);
 				prevTableOffset = u32(reader.Read7BitEncoded());
 				readerOffsets[count++] = u32(reader.GetPosition());
 				if (count == sizeof_array(buffer))
@@ -97,7 +158,7 @@ namespace uba
 
 			for (u32 i=count; i>0; --i)
 			{
-				reader.SetPosition(readerOffsets[i-1]);
+				reader = GetReader(readerOffsets[i-1]);
 				if (firstIsRoot)
 				{
 					firstIsRoot = false;
@@ -275,7 +336,7 @@ namespace uba
 			if (tableOffset & 0x80000000)
 			{
 				tableOffset = tableOffset & ~0x80000000;
-				BinaryReader reader(m_memory, tableOffset);
+				BinaryReader reader(GetReader(tableOffset));
 				u64 prevTableOffset = reader.Read7BitEncoded();
 				while (prevTableOffset != InvalidTableOffset)
 				{
@@ -294,7 +355,7 @@ namespace uba
 				return ~u32(0);
 			}
 
-			BinaryReader reader(m_memory, tableOffset);
+			BinaryReader reader(GetReader(tableOffset));
 			if (outFileName)
 				reader.ReadString(outFileName, fileNameCapacity);
 			else
@@ -358,7 +419,7 @@ namespace uba
 					if (fileIt != directory->files.end())
 					{
 						UBA_ASSERT(fileIt->second != ~0u);
-						BinaryReader reader(m_memory, fileIt->second);
+						BinaryReader reader(GetReader(fileIt->second));
 						StringBuffer<> fileName;
 						reader.ReadString(fileName);
 						out.Append(PathSeparator).Append(fileName);
@@ -433,6 +494,8 @@ namespace uba
 		ReaderWriterLock m_memoryLock;
 		const u8* m_memory = nullptr;
 		u32 m_memorySize = 0;
+
+		const u8* m_overlayMemory = nullptr;
 	};
 
 }

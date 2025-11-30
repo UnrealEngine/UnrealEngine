@@ -697,7 +697,7 @@ namespace uba
 
 		virtual bool IsInvisible(const StringView& fileName) const override
 		{
-			return fileName.EndsWith(TCV(".out"));
+			return fileName.EndsWith(TCV(".tmp")) || fileName.EndsWith(TCV(".out"));
 		}
 	};
 

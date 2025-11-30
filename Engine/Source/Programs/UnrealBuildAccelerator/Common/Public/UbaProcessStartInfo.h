@@ -45,6 +45,8 @@ namespace uba
 
 		const ApplicationRules* rules = nullptr;// Internal use (for now)
 		int uiLanguage = 1033;					// Internal use
+
+		const tchar* overlayFiles = TC("");   // Semi colon separated string containing paths to overlay files (files that are only visible to this process)
 	};
 
 	enum ProcessExitedResponse : u8

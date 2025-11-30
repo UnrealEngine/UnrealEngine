@@ -548,13 +548,13 @@ extern "C"
 	{
 		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);
 	}
-	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient)
+	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient, bool registerToDir)
 	{
-		return server->CreateVirtualFile(filename, memory, memorySize, transient);
+		return server->CreateVirtualFile(filename, memory, memorySize, transient, registerToDir);
 	}
-	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename)
+	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename, bool registerToDir)
 	{
-		return server->DeleteVirtualFile(filename);
+		return server->DeleteVirtualFile(filename, registerToDir);
 	}
 	bool SessionServer_GetOutputFileSize(uba::SessionServer* server, uba::u64& outSize, const uba::tchar* filename)
 	{
