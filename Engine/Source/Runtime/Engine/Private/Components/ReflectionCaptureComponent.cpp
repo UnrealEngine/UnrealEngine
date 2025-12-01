@@ -118,14 +118,13 @@ FReflectionCaptureMapBuildData* UReflectionCaptureComponent::GetMapBuildData() c
 	return NULL;
 }
 
-bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform)
+bool UReflectionCaptureComponent::IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform)
 {
 	const bool bEncodedHDRCubemapTextureRequired = (GIsEditor || IsMobilePlatform(ShaderPlatform))
 		// mobile forward renderer or translucensy in mobile deferred need encoded reflection texture when clustered reflections disabled
 		&& !MobileForwardEnableClusteredReflections(ShaderPlatform);
 	return bEncodedHDRCubemapTextureRequired;
 }
-
 
 void UReflectionCaptureComponent::PropagateLightingScenarioChange()
 {

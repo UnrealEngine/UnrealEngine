@@ -9,6 +9,7 @@
 #include "Templates/RefCounting.h"
 #include "Components/SceneComponent.h"
 #include "RenderCommandFence.h"
+#include "RHIShaderPlatform.h"
 #include "ReflectionCaptureComponent.generated.h"
 
 class FReflectionCaptureProxy;
@@ -94,6 +95,8 @@ class UReflectionCaptureComponent : public USceneComponent
 
 	ENGINE_API class FReflectionCaptureMapBuildData* GetMapBuildData() const;
 
+	ENGINE_API bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform);
+	
 	virtual void PropagateLightingScenarioChange() override;
 
 	ENGINE_API static int32 GetReflectionCaptureSize();

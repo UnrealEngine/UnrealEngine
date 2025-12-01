@@ -77,6 +77,12 @@ static FAutoConsoleVariableRef CVarSkylightCaptureLODDistanceScale(
 	TEXT("Negative values will be clamped to 1"),
 	ECVF_Scalability);
 
+static bool GTossReflectionCaptureDataOnGT = false;
+static FAutoConsoleVariableRef CVarTossReflectionCaptureDataOnGT(
+	TEXT("r.TossReflectionCaptureDataOnGT"),
+	GTossReflectionCaptureDataOnGT,
+	TEXT("Wether or not toss reflection capture data on GT if needed\n"));
+
 /** 
  * Mip map used by a Roughness of 0, counting down from the lowest resolution mip (MipCount - 1).  
  * This has been tweaked along with ReflectionCaptureRoughnessMipScale to make good use of the resolution in each mip, especially the highest resolution mips.
@@ -1464,8 +1470,11 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 
 			FScene* Scene = this;
 
+			bool bTossCaptureDataOnGT = CaptureComponent->IsEncodedHDRCubemapTextureRequired(GetShaderPlatform()) && GTossReflectionCaptureDataOnGT;
+			TWeakObjectPtr WeakCapture = CaptureComponent;
+
 			ENQUEUE_RENDER_COMMAND(UploadCaptureCommand)
-				([Scene, CaptureData, CaptureComponent](FRHICommandListImmediate& RHICmdList)
+				([Scene, CaptureData, CaptureComponent, WeakCapture, bTossCaptureDataOnGT](FRHICommandListImmediate& RHICmdList)
 			{
 				// After the final upload we cannot upload again because we tossed the source MapBuildData,
 				// After uploading it into the scene's texture array, to guaratee there's only one copy in memory.
@@ -1474,7 +1483,25 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 				{
 					UploadReflectionCapture_RenderingThread(RHICmdList, Scene, CaptureData, CaptureComponent);
 
-					CaptureData->OnDataUploadedToGPUFinal();
+					if (bTossCaptureDataOnGT)
+					{
+						AsyncTask(ENamedThreads::GameThread, [CaptureData, WeakCapture]()
+								  {
+									  if (WeakCapture.IsValid())
+									  {
+										  FReflectionCaptureData* CaptureDataLocal = WeakCapture.Get()->GetMapBuildData();
+										  check(CaptureDataLocal == CaptureData);
+										  if (CaptureDataLocal != nullptr)
+										  {
+										      CaptureDataLocal->OnDataUploadedToGPUFinal();
+										  }
+									  }
+								  });
+					}
+					else
+					{
+						CaptureData->OnDataUploadedToGPUFinal();
+					}
 				}
 				else
 				{
