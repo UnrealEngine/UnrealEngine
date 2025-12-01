@@ -363,7 +363,7 @@ public:
 
 	static void SetShaderDefines(FShaderCompilerEnvironment& OutEnvironment);
 
-	void UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder);
+	void UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily);
 
 	void BeginMarkPages(
 		FRDGBuilder& GraphBuilder,
@@ -381,11 +381,6 @@ public:
 	bool IsAllocated() const
 	{
 		return PhysicalPagePoolRDG != nullptr && PageTableRDG != nullptr;
-	}
-
-	bool ShouldCacheStaticSeparately() const
-	{
-		return UniformParameters.StaticCachedArrayIndex > 0;
 	}
 
 	bool HasSeparateDynamicHZB() const
@@ -490,7 +485,6 @@ public:
 	// NOTE: The underlying textures are owned by FVirtualShadowMapCacheManager.
 	// We just import and maintain a copy of the RDG reference for this frame here.
 	FRDGTextureRef PhysicalPagePoolRDG = nullptr;
-	TRefCountPtr<IPooledRenderTarget> HZBPhysicalArray = nullptr;
 	FRDGTextureRef HZBPhysicalArrayRDG = nullptr;
 	FRDGBufferRef PhysicalPageMetaDataRDG = nullptr;
 

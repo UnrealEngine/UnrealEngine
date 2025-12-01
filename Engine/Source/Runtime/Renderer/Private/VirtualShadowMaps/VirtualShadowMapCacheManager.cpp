@@ -1158,7 +1158,7 @@ void FVirtualShadowMapArrayCacheManager::FreePhysicalPool(FRDGBuilder& GraphBuil
 	}
 }
 
-TRefCountPtr<IPooledRenderTarget> FVirtualShadowMapArrayCacheManager::SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedHZBSize, int32 RequestedArraySize, const EPixelFormat Format)
+void FVirtualShadowMapArrayCacheManager::SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedHZBSize, int32 RequestedArraySize, const EPixelFormat Format)
 {
 	if (!HZBPhysicalPagePoolArray 
 		|| HZBPhysicalPagePoolArray->GetDesc().Extent != RequestedHZBSize 
@@ -1181,8 +1181,6 @@ TRefCountPtr<IPooledRenderTarget> FVirtualShadowMapArrayCacheManager::SetHZBPhys
 
 		Invalidate(GraphBuilder);
 	}
-
-	return HZBPhysicalPagePoolArray;
 }
 
 void FVirtualShadowMapArrayCacheManager::FreeHZBPhysicalPool(FRDGBuilder& GraphBuilder)
@@ -1196,20 +1194,8 @@ void FVirtualShadowMapArrayCacheManager::FreeHZBPhysicalPool(FRDGBuilder& GraphB
 
 void FVirtualShadowMapArrayCacheManager::Invalidate(FRDGBuilder& GraphBuilder)
 {
-	// Clear the cache
-	CacheEntries.Reset();
-
 	PrevBuffers = FVirtualShadowMapArrayFrameData();
-
 	//UE_LOG(LogRenderer, Display, TEXT("Virtual shadow map cache invalidated."));
-
-	// Clear the physical page metadata (on all GPUs)
-	if (PhysicalPageMetaData)
-	{
-		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-		FRDGBufferRef PhysicalPageMetaDataRDG = GraphBuilder.RegisterExternalBuffer(PhysicalPageMetaData);
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG), 0);
-	}
 }
 
 bool FVirtualShadowMapArrayCacheManager::IsCacheEnabled()

@@ -165,6 +165,7 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 	int PhysicalPageIndex = Index.x;
 	checkStructuredBufferAccessSlow(OutPhysicalPageMetaData, PhysicalPageIndex);
 	
+#if HAS_CACHE_DATA
 	FPhysicalPageMetaData PrevMetaData = OutPhysicalPageMetaData[PhysicalPageIndex];
 
 	FVSMPageOffset PrevGlobalPageOffset = FVSMPageOffset::Unpack(0u);
@@ -201,7 +202,6 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 
 	if (bKeepPage)
 	{
-#if HAS_CACHE_DATA
 		// Propogate any invalidation flags from the previous page requests to the physical page
 		const uint PrevFlags = PrevPageRequestFlags[PrevGlobalPageOffset.GetResourceAddress()];
 		const uint InvalidationFlags = PrevFlags & VSM_EXTENDED_FLAG_ANY_INVALIDATED;
@@ -210,13 +210,15 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 			// Add them to any previous flags
 			OutPhysicalPageMetaData[PhysicalPageIndex].Flags = PrevMetaData.Flags | InvalidationFlags;
 		}
-#endif
 	}
 	else
 	{
 		// Only need to zero out flags for it to be considered invalid
 		OutPhysicalPageMetaData[PhysicalPageIndex].Flags = 0;
 	}
+#else
+	OutPhysicalPageMetaData[PhysicalPageIndex].Flags = 0;
+#endif
 }
 
 int bDynamicPageInvalidation;

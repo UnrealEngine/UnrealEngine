@@ -296,7 +296,8 @@ public:
 	TRefCountPtr<FRDGPooledBuffer> GetPhysicalPageMetaData() const { return PhysicalPageMetaData; }
 
 	// Called by VirtualShadowMapArray to potentially resize the HZB physical pool
-	TRefCountPtr<IPooledRenderTarget> SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedSize, int32 RequestedArraySize, const EPixelFormat Format);
+	void SetHZBPhysicalPoolSize(FRDGBuilder& GraphBuilder, FIntPoint RequestedSize, int32 RequestedArraySize, const EPixelFormat Format);
+	TRefCountPtr<IPooledRenderTarget> GetHZBPhysicalPool() const { return HZBPhysicalPagePoolArray; }
 	void FreeHZBPhysicalPool(FRDGBuilder& GraphBuilder);
 
 	// Invalidate the cache for all shadows, causing any pages to be rerendered

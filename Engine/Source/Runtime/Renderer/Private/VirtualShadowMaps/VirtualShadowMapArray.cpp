@@ -869,6 +869,10 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
 	UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
 
+	// These get updated/allocated lazily after we know that we have VSMs present in the scene
+	UniformParameters.PhysicalPagePool = GSystemTextures.GetZeroUIntArrayAtomicCompatDummy(GraphBuilder);
+	HZBPhysicalArrayRDG = nullptr;
+
 	if (bShouldRetainCacheInfo)
 	{
 		// Always reserve slots for the single-page SMs.
@@ -937,14 +941,6 @@ void FVirtualShadowMapArray::Initialize(
 			}
 		}
 
-		// If enabled, ensure we have a properly-sized physical page pool
-		// We can do this here since the pool is independent of the number of shadow maps
-		const int PoolArraySize = bEnableNaniteVisualization ? 3 : (ShouldCacheStaticSeparately() ? 2 : 1);
-		CacheManager->SetPhysicalPoolSize(GraphBuilder, GetPhysicalPoolSize(), PoolArraySize, GetMaxPhysicalPages());
-		PhysicalPagePoolRDG = GraphBuilder.RegisterExternalTexture(CacheManager->GetPhysicalPagePool());
-		PhysicalPageMetaDataRDG = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPhysicalPageMetaData());
-		UniformParameters.PhysicalPagePool = PhysicalPagePoolRDG;
-
 		UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(CacheManager->UploadCachePrimitiveAsDynamic(GraphBuilder));
 	}
 	else
@@ -952,24 +948,8 @@ void FVirtualShadowMapArray::Initialize(
 		if (CacheManager)
 		{
 			CacheManager->FreePhysicalPool(GraphBuilder);
-		}
-		UniformParameters.PhysicalPagePool = GSystemTextures.GetZeroUIntArrayAtomicCompatDummy(GraphBuilder);
-	}
-
-	if (bShouldRetainCacheInfo && bUseHzbOcclusion)
-	{
-		const int HZBPoolArraySize = HasSeparateDynamicHZB() ? 2 : 1;
-		HZBPhysicalArray = CacheManager->SetHZBPhysicalPoolSize(GraphBuilder, GetHZBPhysicalPoolSize(), HZBPoolArraySize, PF_R32_FLOAT);
-		HZBPhysicalArrayRDG = GraphBuilder.RegisterExternalTexture(HZBPhysicalArray);
-	}
-	else
-	{
-		if (CacheManager)
-		{
 			CacheManager->FreeHZBPhysicalPool(GraphBuilder);
 		}
-		HZBPhysicalArray = nullptr;
-		HZBPhysicalArrayRDG = nullptr;
 	}
 
 	UpdateCachedUniformBuffers(GraphBuilder);
@@ -1062,7 +1042,8 @@ FIntPoint FVirtualShadowMapArray::GetHZBPhysicalPoolSize() const
 uint32 FVirtualShadowMapArray::GetTotalAllocatedPhysicalPages() const
 {
 	check(bInitialized);
-	return ShouldCacheStaticSeparately() ? (2U * UniformParameters.MaxPhysicalPages) : UniformParameters.MaxPhysicalPages;
+	// 2 array elements (static/dynamic)
+	return 2U * UniformParameters.MaxPhysicalPages;
 }
 
 TRDGUniformBufferRef<FVirtualShadowMapUniformParameters> FVirtualShadowMapArray::GetUncachedUniformBuffer(FRDGBuilder& GraphBuilder) const
@@ -1742,12 +1723,9 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 		);
 	}
 
-	// If separate static/dynamic caching is enabled, we may need to merge some pages after rendering
-	if (ShouldCacheStaticSeparately()
 #if !UE_BUILD_SHIPPING
-		&& CVarDebugSkipMergePhysical.GetValueOnRenderThread() == 0
+	if (CVarDebugSkipMergePhysical.GetValueOnRenderThread() == 0)
 #endif
-		)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::MergeStaticPhysicalPages");
 
@@ -2024,19 +2002,65 @@ void FVirtualShadowMapArray::AppendPhysicalPageList(FRDGBuilder& GraphBuilder, b
 	);
 }
 
-void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder)
+static TAutoConsoleVariable<int32> CVarVSMDynamicDeallocationMode(
+	TEXT("r.Shadow.Virtual.DynamicDeallocationMode"),
+	0,
+	TEXT("Controls the behavior of VSM resources being dynamically allocated/deallocated based on whether VSM shadows are present:\n")
+	TEXT("0 (default): Enables dynamic deallocation when MegaLights are also enabled, otherwise disabled\n")
+	TEXT("1: Enables dynamic deallocation always\n")
+	TEXT("2: Disables dynamic deallocation always\n")
+	TEXT("Dynamic deallocation can save memory if there are significant times when VSMs are not in use, but can add allocator churn."),
+	ECVF_RenderThreadSafe
+);
+
+static bool AllowVirtualShadowMapDynamicDeallocation(const FSceneViewFamily& ViewFamily)
 {
-	if (!IsEnabled())
+	int32 Mode = CVarVSMDynamicDeallocationMode.GetValueOnRenderThread();
+	return
+		(Mode == 1 ||
+		(Mode == 0 && MegaLights::IsEnabled(ViewFamily)));
+}
+
+void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily)
+{
+	if (!IsEnabled() ||
+		(GetNumShadowMaps() == 0 && NextData.IsEmpty()))
 	{
+		// If we get here with no shadow maps and no cached data even for unreferenced entries it means we legitimately have no
+		// useful shadow data. Optionally we can deallocate the buffers here to save VRAM. There's a potential for allocator churn
+		// so we only do this in situations that we expect there to be a good chance that we aren't using VSMs at all for some
+		// reasonable chunk of time (i.e. MegaLights in use, etc)
+		if (AllowVirtualShadowMapDynamicDeallocation(ViewFamily))
+		{
+			CacheManager->FreePhysicalPool(GraphBuilder);
+			CacheManager->FreeHZBPhysicalPool(GraphBuilder);
+		}
 		return;
 	}
 
-	// NOTE: This past MUST run on all GPUs, as we still need to propogate changes to the VSM IDs even if
+	// At this point, ensure we have a properly-sized physical page pool and HZB
+	{
+		// 2 elements normally (static/dynamic cache), one extra if we want to store nanite visualization outputs in light space
+		const int PoolArraySize = bEnableNaniteVisualization ? 3 : 2;
+		CacheManager->SetPhysicalPoolSize(GraphBuilder, GetPhysicalPoolSize(), PoolArraySize, GetMaxPhysicalPages());
+		PhysicalPagePoolRDG = GraphBuilder.RegisterExternalTexture(CacheManager->GetPhysicalPagePool());
+		PhysicalPageMetaDataRDG = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPhysicalPageMetaData());
+		UniformParameters.PhysicalPagePool = PhysicalPagePoolRDG;
+
+		if (bUseHzbOcclusion)
+		{
+			const int HZBPoolArraySize = HasSeparateDynamicHZB() ? 2 : 1;
+			CacheManager->SetHZBPhysicalPoolSize(GraphBuilder, GetHZBPhysicalPoolSize(), HZBPoolArraySize, PF_R32_FLOAT);
+			HZBPhysicalArrayRDG = GraphBuilder.RegisterExternalTexture(CacheManager->GetHZBPhysicalPool());
+		}
+	}
+
+	// NOTE: This pass MUST run on all GPUs, as we still need to propogate changes to the VSM IDs even if
 	// a given GPU may not do any rendering during this phase.
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
 	FUpdatePhysicalPageAddresses::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdatePhysicalPageAddresses::FParameters>();
-	PassParameters->VirtualShadowMap		= GetUniformBuffer(0);
+	PassParameters->VirtualShadowMap		= GetUncachedUniformBuffer(GraphBuilder);
 	PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
 
 	// Upload our prev -> next shadow data mapping (FNextVirtualShadowMapData) to the GPU
@@ -2046,12 +2070,13 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 
 	FUpdatePhysicalPageAddresses::FPermutationDomain PermutationVector;
 
-	TRefCountPtr<IPooledRenderTarget> PrevPageRequestFlags = CacheManager->GetPrevBuffers().PageRequestFlags;
-	if (PrevPageRequestFlags != nullptr)
+	const bool bCacheDataValid = CacheManager->IsCacheDataAvailable();
+	if (CacheManager->IsCacheDataAvailable())
 	{
+		TRefCountPtr<IPooledRenderTarget> PrevPageRequestFlags = CacheManager->GetPrevBuffers().PageRequestFlags;
 		PassParameters->PrevPageRequestFlags = GraphBuilder.RegisterExternalTexture(PrevPageRequestFlags, TEXT("Shadow.Virtual.PrevPageRequestFlags"));
 	}
-	PermutationVector.Set<FUpdatePhysicalPageAddresses::FHasCacheDataDim>(PrevPageRequestFlags != nullptr);
+	PermutationVector.Set<FUpdatePhysicalPageAddresses::FHasCacheDataDim>(bCacheDataValid);
 
 	SetStatsArgsAndPermutation<FUpdatePhysicalPageAddresses>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
@@ -2107,7 +2132,6 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 	if (GetNumShadowMaps() == 0)
 	{
-		// Nothing to do
 		return;
 	}
 
@@ -3893,7 +3917,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 		}
 
 		// Prev HZB requires previous page tables and similar
-		bool bPrevHZBValid = HZBPhysicalArray != nullptr && CacheManager->GetPrevBuffers().PageTable != nullptr;
+		bool bPrevHZBValid = HZBPhysicalArrayRDG != nullptr && CacheManager->GetPrevBuffers().PageTable != nullptr;
 
 		Nanite::FConfiguration CullingConfig = { 0 };
 		CullingConfig.bIsShadowPass = true;
@@ -3912,7 +3936,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 			RasterContext,
 			CullingConfig,
 			VirtualShadowViewRect,
-			bPrevHZBValid ? GraphBuilder.RegisterExternalTexture(HZBPhysicalArray) : nullptr,
+			bPrevHZBValid ? HZBPhysicalArrayRDG : nullptr,
 			this
 		);
 

@@ -792,7 +792,7 @@ void FShadowSceneRenderer::DispatchVirtualShadowMapViewAndCullingSetup(FRDGBuild
 	SCOPED_NAMED_EVENT(FShadowSceneRenderer_DispatchVirtualShadowMapViewAndCullingSetup, FColor::Orange);
 
 	// Unconditionally update GPU physical pages (on all GPUs) with new VSM IDs/addresses
-	VirtualShadowMapArray.UpdatePhysicalPageAddresses(GraphBuilder);
+	VirtualShadowMapArray.UpdatePhysicalPageAddresses(GraphBuilder, SceneRenderer.ViewFamily);
 
 	if (!VirtualShadowMapShadows.IsEmpty() && UseNanite(SceneRenderer.ShaderPlatform))
 	{
