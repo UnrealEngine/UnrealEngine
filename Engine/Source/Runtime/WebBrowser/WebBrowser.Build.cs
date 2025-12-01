@@ -17,6 +17,7 @@ public class WebBrowser : ModuleRules
 				"InputCore",
 				"Serialization",
 				"HTTP",
+				"Engine"
 			}
 		);
 
