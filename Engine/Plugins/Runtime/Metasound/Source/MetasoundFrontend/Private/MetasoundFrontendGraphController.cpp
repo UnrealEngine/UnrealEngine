@@ -376,6 +376,7 @@ namespace Metasound
 
 		bool FGraphController::RemoveVariable(const FGuid& InVariableID)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
 			{
 				if (FMetasoundFrontendVariable* Variable = FindFrontendVariable(InVariableID))
@@ -419,6 +420,7 @@ namespace Metasound
 			}
 
 			return false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		TArray<FVariableHandle> FGraphController::GetVariables()
@@ -782,10 +784,6 @@ namespace Metasound
 				GraphClass->GetDefaultInterface().Inputs.Reset();
 				GraphClass->GetDefaultInterface().Outputs.Reset();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				GraphClass->PresetOptions.InputsInheritingDefault.Reset();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 				OwningDocument->ClearInterfaceVersions();
 				OwningDocument->RemoveUnreferencedDependencies();
 
@@ -866,54 +864,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return NodeClass.Metadata.GetType() == EMetasoundFrontendClassType::Input;
 			};
 			return GetNodesByPredicate(IsInputNode);
-		}
-
-		const TSet<FName>& FGraphController::GetInputsInheritingDefault() const
-		{
-			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-			{
-				if (GraphClass->PresetOptions.bIsPreset)
-				{
-					return GraphClass->PresetOptions.InputsInheritingDefault;
-				}
-			}
-
-			return Invalid::GetInvalidNameSet();
-		}
-
-		bool FGraphController::SetInputInheritsDefault(FName InName, bool bInputInheritsDefault)
-		{
-			if (bInputInheritsDefault)
-			{
-				if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-				{
-					if (GraphClass->PresetOptions.bIsPreset)
-					{
-						return GraphClass->PresetOptions.InputsInheritingDefault.Add(InName).IsValidId();
-					}
-				}
-			}
-			else
-			{
-				if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-				{
-					if (GraphClass->PresetOptions.bIsPreset)
-					{
-						return GraphClass->PresetOptions.InputsInheritingDefault.Remove(InName) > 0;
-					}
-				}
-			}
-
-			return false;
-		}
-
-		void FGraphController::SetInputsInheritingDefault(TSet<FName>&& InNames)
-		{
-			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-			{
-				GraphClass->PresetOptions.bIsPreset = true;
-				GraphClass->PresetOptions.InputsInheritingDefault = MoveTemp(InNames);
-			}
 		}
 
 		bool FGraphController::ContainsOutputVertex(const FVertexName& InName, const FName& InTypeName) const
@@ -1538,19 +1488,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif // WITH_EDITOR
 
-		// This can be used to clear the current literal for a given input.
-		// @returns false if the input name couldn't be found.
-		bool FGraphController::ClearLiteralForInput(const FVertexName& InInputName, FGuid InVertexID)
-		{
-			if (FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithName(InInputName))
-			{
-				FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindDefaultChecked(Frontend::DefaultPageID);
-				DefaultLiteral.Clear();
-			}
-
-			return false;
-		}
-
 		FNodeHandle FGraphController::AddNode(const FNodeRegistryKey& InKey, FGuid InNodeGuid)
 		{
 			FConstClassAccessPtr Class = OwningDocument->FindOrAddClass(InKey);
@@ -1693,23 +1630,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			return false;
-		}
-
-		const FMetasoundFrontendGraphClassPresetOptions& FGraphController::GetGraphPresetOptions() const
-		{
-			if (const FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-			{
-				return GraphClass->PresetOptions;
-			}
-			return Invalid::GetInvalidGraphClassPresetOptions();
-		}
-
-		void FGraphController::SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions)
-		{
-			if (FMetasoundFrontendGraphClass* GraphClass = GraphClassPtr.Get())
-			{
-				GraphClass->PresetOptions = InPresetOptions;
-			}
 		}
 
 		const FMetasoundFrontendClassMetadata& FGraphController::GetGraphMetadata() const

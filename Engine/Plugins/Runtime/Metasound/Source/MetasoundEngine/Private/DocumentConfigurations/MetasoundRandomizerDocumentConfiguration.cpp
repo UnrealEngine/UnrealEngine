@@ -16,6 +16,8 @@
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundWave.h"
+#include "Sound/SoundWave.h"
+#include "UObject/SoftObjectPath.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaSound"
@@ -242,8 +244,8 @@ bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFron
 		{ .Name = "WavePlayer", .ClassName = PlayerClassName, .Location = FVector2D(500, 0) }
 	})
 
-	.Set(FDC::FNodeInputDefault { .Node = "Pitch", .Input = "Min", .Value = MakeFrontendLiteral(-12) })
-	.Set(FDC::FNodeInputDefault { .Node = "Pitch", .Input = "Max", .Value = MakeFrontendLiteral(12) })
+	.Set(FDC::FNodeInputDefault { .Node = "Pitch", .Input = "Min", .Value = MakeFrontendLiteral(FMath::Min(Pitch.X, Pitch.Y)) })
+	.Set(FDC::FNodeInputDefault { .Node = "Pitch", .Input = "Max", .Value = MakeFrontendLiteral(FMath::Max(Pitch.X, Pitch.Y)) })
 
 	// Connect Graph Inputs to Nodes
 	.Add<FDC::FEdgeFromInput>(
@@ -255,9 +257,9 @@ bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFron
 	// Connect Nodes Together
 	.Add<FDC::FEdge>(
 	{
-		{ .OutputNode = "RandomWave", .Output = "On Next",		.InputNode = "WavePlayer", .Input = "Play" },
-		{ .OutputNode = "RandomWave", .Output = "Value",		.InputNode = "WavePlayer", .Input = "Wave Asset" },
-		{ .OutputNode = "Pitch",	  .Output = "Value",		.InputNode = "WavePlayer", .Input = "Pitch Shift" },
+		{ .OutputNode = "RandomWave", .Output = "On Next",	.InputNode = "WavePlayer", .Input = "Play" },
+		{ .OutputNode = "RandomWave", .Output = "Value",	.InputNode = "WavePlayer", .Input = "Wave Asset" },
+		{ .OutputNode = "Pitch",	  .Output = "Value",	.InputNode = "WavePlayer", .Input = "Pitch Shift" },
 	})
 
 	// Connect Nodes to Graph Outputs
@@ -277,6 +279,19 @@ bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFron
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+TArray<const UClass*> FMetaSoundRandomizerDocumentConfiguration::GetSupportedAssetActionClasses() const
+{
+	return { USoundWave::StaticClass() };
+}
+
+void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+{
+	Sounds.Reset();
+	Algo::TransformIf(SelectedObjects, Sounds,
+		[](const UObject* Object) { return Object->IsA<USoundWave>(); }, // Has to match type exactly so procedural sounds, MetaSounds, etc. aren't used
+		[](UObject* Object) { return TObjectPtr<USoundWave>(CastChecked<USoundWave>(Object)); });
+}
+
 void FMetaSoundRandomizerDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	ConfigureDocument(OutBuilder, false);

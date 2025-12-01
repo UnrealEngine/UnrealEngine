@@ -4,6 +4,7 @@
 
 #include "Algo/Copy.h"
 #include "AssetRegistry/AssetData.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "JsonObjectConverter.h"
 #include "MetasoundAssetManagerTransactionPrivate.h"
 #include "MetasoundAssetTagCollections.h"
@@ -60,7 +61,7 @@ FMetaSoundDocumentInfo::FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface
 
 	if (!IsRunningCookCommandlet())
 	{
-		bIsPreset = (uint8)Document.RootGraph.PresetOptions.bIsPreset;
+		bIsPreset = (uint8)(Document.Configuration.GetPtr<FMetaSoundFrontendPresetDocumentConfiguration>() != nullptr);
 		DocumentVersion = Document.Metadata.Version.Number;
 
 		{

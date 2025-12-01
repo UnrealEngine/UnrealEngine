@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "AudioParameterControllerInterface.h"
+#include "Containers/ContainersFwd.h"
 #include "MetasoundLiteral.h"
 
 #include <type_traits>
@@ -178,31 +179,43 @@ private:
 
 namespace Metasound::Frontend
 {
-	template <typename ObjectType = UObject>
-	FMetasoundFrontendLiteral MakeFrontendLiteral(TConstArrayView<TObjectPtr<ObjectType>> ObjectPtrs)
-	{
-		TArray<UObject*> Objects;
-		Algo::Transform(ObjectPtrs, Objects,
-			[](const TObjectPtr<ObjectType> Obj) { return Obj.Get(); });
-
-		FMetasoundFrontendLiteral Value;
-		Value.Set(MoveTemp(Objects));
-		return Value;
-	}
-
-	template <typename LiteralType>
-	FMetasoundFrontendLiteral MakeFrontendLiteral(LiteralType InitValue)
-	{
-		FMetasoundFrontendLiteral Value;
-		Value.Set(MoveTemp(InitValue));
-		return Value;
-	}
-
 	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType.
 	UE_API EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType);
 
 	// Convenience function to convert EMetasoundFrontendLiteralType to Metasound::ELiteralType.
 	UE_API ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType);
+
+	template<typename ... ArgTypes>
+	FMetasoundFrontendLiteral MakeFrontendLiteral(ArgTypes&& ... InArgs)
+	{
+		FMetasoundFrontendLiteral Value;
+		if constexpr (sizeof...(InArgs) == 0)
+		{
+			Value.Set(FMetasoundFrontendLiteral::FDefault{ });
+		}
+		else if constexpr (sizeof...(InArgs) == 1)
+		{
+			Value.Set(Forward<ArgTypes>(InArgs)...);
+		}
+		else
+		{
+			static_assert(false, "MakeFrontendLiteral: Invalid num arguments");
+		}
+
+		return Value;
+	}
+
+	template <typename ObjectType = UObject>
+	FMetasoundFrontendLiteral MakeFrontendLiteral(TConstArrayView<TObjectPtr<ObjectType>> ObjectPtrs)
+	{
+		TArray<UObject*> Objects;
+		auto ObjPtrToPtr = [](const TObjectPtr<ObjectType> Obj) { return Obj.Get(); };
+		Algo::Transform(ObjectPtrs, Objects, ObjPtrToPtr);
+
+		FMetasoundFrontendLiteral Value;
+		Value.Set(MoveTemp(Objects));
+		return Value;
+	}
 }
 
 #undef UE_API

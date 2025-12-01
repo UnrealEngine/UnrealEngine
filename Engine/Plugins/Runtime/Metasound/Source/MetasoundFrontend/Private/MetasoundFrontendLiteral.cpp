@@ -917,22 +917,19 @@ void FMetasoundFrontendLiteral::Empty()
 	AsUObject.Empty();
 }
 
-namespace Metasound
+namespace Metasound::Frontend
 {
-	namespace Frontend
+	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
+	EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType)
 	{
-		// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
-		EMetasoundFrontendLiteralType GetMetasoundFrontendLiteralType(ELiteralType InLiteralType)
-		{
-			static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
-			return static_cast<EMetasoundFrontendLiteralType>(InLiteralType);
-		}
-
-		// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
-		ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType)
-		{
-			static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
-			return static_cast<ELiteralType>(InLiteralType);
-		}
+		static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
+		return static_cast<EMetasoundFrontendLiteralType>(InLiteralType);
 	}
-}
+
+	// Convenience function to convert Metasound::ELiteralType to EMetasoundFrontendLiteralType, the UEnum used for metasound documents.
+	ELiteralType GetMetasoundLiteralType(EMetasoundFrontendLiteralType InLiteralType)
+	{
+		static_assert(static_cast<uint8>(EMetasoundFrontendLiteralType::Invalid) == static_cast<uint8>(ELiteralType::Invalid), "Possible literal type enum mismatch");
+		return static_cast<ELiteralType>(InLiteralType);
+	}
+} // namespace Metasound::Frontend

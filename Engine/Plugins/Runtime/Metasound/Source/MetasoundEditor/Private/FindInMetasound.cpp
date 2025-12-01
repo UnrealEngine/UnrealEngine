@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FindInMetasound.h"
+
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
 #include "MetasoundEditorGraph.h"
@@ -305,6 +307,8 @@ namespace Metasound::Editor
 
 	FText FFindInMetasoundResult::GetValueText()
 	{
+		using namespace Frontend;
+
 		if (!ValueText.IsEmpty())
 		{
 			return ValueText;
@@ -335,14 +339,9 @@ namespace Metasound::Editor
 				// Check if input is an overridden default value (for presets) 
 				if (const UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(Member))
 				{
-					if (DocBuilder.IsPreset())
+					if (const FPresetVertexMetadata* VertexMetadata = DocBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(Input->NodeID))
 					{
-						const TSet<FName>* InputsInheritingDefault = DocBuilder.GetGraphInputsInheritingDefault();
-						FName NodeName = Input->GetMemberName();
-						if (InputsInheritingDefault && !InputsInheritingDefault->Contains(NodeName))
-						{
-							bIsOverriddenLiteral = true;
-						}
+						bIsOverriddenLiteral = VertexMetadata->bOverrideInheritedDefault;
 					}
 				}
 

@@ -9,7 +9,9 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Logging/TokenizedMessage.h"
 #include "MetasoundDocumentBuilderRegistry.h"
+#include "MetasoundEditorGraph.h"
 #include "MetasoundEditorSubsystem.h"
+#include "MetasoundFrontendGraphLayer.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "Misc/StringOutputDevice.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -18,6 +20,31 @@
 
 namespace Metasound::Editor
 {
+	namespace DocumentClipboardUtilsPrivate
+	{
+		class FMemberClipboardObjectTextFactory : public FCustomizableTextObjectFactory
+		{
+		public:
+			FMemberClipboardObjectTextFactory()
+				: FCustomizableTextObjectFactory(GWarn)
+			{
+			}
+
+			UMetasoundEditorGraphMember* Member = nullptr;
+
+		protected:
+			virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+			{
+				return InObjectClass->IsChildOf(UMetasoundEditorGraphMember::StaticClass());
+			}
+
+			virtual void ProcessConstructedObject(UObject* CreatedObject) override
+			{
+				Member = Cast<UMetasoundEditorGraphMember>(CreatedObject);
+			}
+		};
+	} // DocumentClipboardUtilsPrivate
+
 	void FDocumentClipboardUtils::ProcessPastedInputNodes(FMetaSoundFrontendDocumentBuilder& Builder, FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes)
 	{
 		using namespace Engine;
@@ -528,38 +555,6 @@ namespace Metasound::Editor
 		}
 	}
 
-	class FMemberClipboardObjectTextFactory : public FCustomizableTextObjectFactory
-	{
-	public:
-
-		FMemberClipboardObjectTextFactory()
-			: FCustomizableTextObjectFactory(GWarn)
-			, Member(nullptr)
-		{
-		}
-
-		class UMetasoundEditorGraphMember* Member;
-
-	protected:
-
-		virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
-		{
-			if (InObjectClass->IsChildOf(UMetasoundEditorGraphMember::StaticClass()))
-			{
-				return true;
-			}
-			return false;
-		}
-
-		virtual void ProcessConstructedObject(UObject* CreatedObject) override
-		{
-			if (CreatedObject->IsA<UMetasoundEditorGraphMember>())
-			{
-				Member = CastChecked<UMetasoundEditorGraphMember>(CreatedObject);
-			}
-		}
-	};
-
 	void FDocumentClipboardUtils::ProcessPastedNodeConnections(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes)
 	{
 		using namespace Frontend;
@@ -665,8 +660,114 @@ namespace Metasound::Editor
 		FPlatformApplicationMisc::ClipboardCopy(*Archive);
 	}
 
+	FMetasoundFrontendGraphLayer FDocumentClipboardUtils::CopySelectionToLayer(const FMetaSoundFrontendDocumentBuilder& Builder, const FGraphPanelSelectionSet& Selection)
+{
+		using namespace Engine;
+		using namespace Frontend;
+
+		FMetasoundFrontendGraphLayer Layer;
+		Layer.Graph.PageID = FGuid::NewGuid();
+
+		TSet<FGuid> NodeIDs;
+		TMap<FGuid, FMetasoundFrontendClass> DependenciesToAdd;
+		for (UObject* Object : Selection)
+		{
+			if (UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(Object))
+			{
+				const FMetasoundFrontendNode& FrontendNode = ExternalNode->GetFrontendNodeChecked();
+				if (const FMetasoundFrontendClass* Dependency = Builder.FindDependency(FrontendNode.ClassID))
+				{
+					Layer.Graph.Nodes.Add(FrontendNode);
+					NodeIDs.Add(FrontendNode.GetID());
+					DependenciesToAdd.Add(Dependency->ID, *Dependency);
+				}
+			}
+			else if (const UMetasoundEditorGraphInputNode* EdInputNode = Cast<UMetasoundEditorGraphInputNode>(Object))
+			{
+				if (const UMetasoundEditorGraphInput* EdInput = EdInputNode->Input)
+				{
+					const FMetasoundFrontendNode& TemplateNode = EdInputNode->GetFrontendNodeChecked();
+					{
+						if (const FMetasoundFrontendNode* InputNode = Builder.FindNode(EdInput->NodeID))
+						{
+							if (const FMetasoundFrontendClassInput* FrontendInput = Builder.FindGraphInput(EdInput->GetMemberName()))
+							{
+								const FMetasoundFrontendClass* TemplateDependency = Builder.FindDependency(TemplateNode.ClassID);
+								const FMetasoundFrontendClass* InputDependency = Builder.FindDependency(InputNode->ClassID);
+
+								if (TemplateDependency && InputDependency)
+								{
+									Layer.Graph.Nodes.Add(TemplateNode);
+									NodeIDs.Add(TemplateNode.GetID());
+
+									DependenciesToAdd.Add(TemplateDependency->ID, *TemplateDependency);
+									DependenciesToAdd.Add(InputDependency->ID, *InputDependency);
+
+									if (!NodeIDs.Contains(InputNode->GetID()))
+									{
+										Layer.Graph.Nodes.Add(*InputNode);
+										NodeIDs.Add(InputNode->GetID());
+										Layer.Inputs.Add(*FrontendInput);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			else if (const UMetasoundEditorGraphOutputNode* OutputNode = Cast<UMetasoundEditorGraphOutputNode>(Object))
+			{
+				const FMetasoundFrontendNode& FrontendNode = OutputNode->GetFrontendNodeChecked();
+				if (const FMetasoundFrontendClass* Dependency = Builder.FindDependency(FrontendNode.ClassID))
+				{
+					Layer.Graph.Nodes.Add(FrontendNode);
+					NodeIDs.Add(FrontendNode.GetID());
+					DependenciesToAdd.Add(Dependency->ID, *Dependency);
+
+					if (UMetasoundEditorGraphOutput* Output = OutputNode->Output)
+					{
+						if (const FMetasoundFrontendClassOutput* FrontendOutput = Builder.FindGraphOutput(Output->GetMemberName()))
+						{
+							Layer.Outputs.Add(*FrontendOutput);
+						}
+					}
+				}
+			}
+		}
+
+		for (const UObject* Object : Selection)
+		{
+			if (const UMetasoundEditorGraphNode* EditorNode = Cast<const UMetasoundEditorGraphNode>(Object))
+			{
+				if (EditorNode->IsA<UMetasoundEditorGraphVariableNode>())
+				{
+					continue;
+				}
+
+				const FMetasoundFrontendNode& FrontendNode = EditorNode->GetFrontendNodeChecked();
+				for (const FMetasoundFrontendVertex& Vertex : FrontendNode.Interface.Inputs)
+				{
+					const FMetasoundFrontendNode* OutputNode = nullptr;
+					if (const FMetasoundFrontendVertex* Output = Builder.FindNodeOutputConnectedToNodeInput(EditorNode->GetNodeID(), Vertex.VertexID, &OutputNode))
+					{
+						check(OutputNode);
+						if (NodeIDs.Contains(OutputNode->GetID()))
+						{
+							Layer.Graph.Edges.Add(FMetasoundFrontendEdge { OutputNode->GetID(), Output->VertexID, FrontendNode.GetID(), Vertex.VertexID });
+						}
+					}
+				}
+			}
+		}
+
+		DependenciesToAdd.GenerateValueArray(Layer.Dependencies);
+		return Layer;
+	}
+
 	const UMetasoundEditorGraphMember* FDocumentClipboardUtils::GetMemberFromClipboard()
 	{
+		using namespace DocumentClipboardUtilsPrivate;
+
 		// Get the text from the clipboard.
 		FString ClipboardText;
 		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
@@ -683,7 +784,7 @@ namespace Metasound::Editor
 
 	const bool FDocumentClipboardUtils::CanImportMemberFromText(const FString& TextToImport)
 	{
-		FMemberClipboardObjectTextFactory Factory;
-		return Factory.CanCreateObjectsFromText(TextToImport);
+		using namespace DocumentClipboardUtilsPrivate;
+		return FMemberClipboardObjectTextFactory().CanCreateObjectsFromText(TextToImport);
 	}
 } // namespace Metasound::Editor

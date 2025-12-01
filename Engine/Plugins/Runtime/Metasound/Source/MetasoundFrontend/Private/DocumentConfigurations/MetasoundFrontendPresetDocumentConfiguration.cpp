@@ -1,0 +1,142 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+
+#include "Algo/AnyOf.h"
+#include "MetasoundDataTypeGetTraits.h"
+#include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentBuilderRegistry.h"
+#include "MetasoundTrigger.h"
+
+
+#define LOCTEXT_NAMESPACE "MetaSound"
+
+namespace Metasound::Frontend::PresetDocConfigPrivate
+{
+	bool IsInheritableInputNode(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
+	{
+		const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID);
+		if (!Node)
+		{
+			return false;
+		}
+
+		const FMetasoundFrontendClass* Class = Builder.FindDependency(Node->ClassID);
+		if (!Class)
+		{
+			return false;
+		}
+
+		if (Class->Metadata.GetType() != EMetasoundFrontendClassType::Input)
+		{
+			return false;
+		}
+
+		const FMetasoundFrontendClassInput* Input = Builder.FindGraphInput(Node->Name);
+		if (!Input)
+		{
+			return false;
+		}
+
+		auto IsDefaultConstructed = [](const FMetasoundFrontendClassInputDefault& Default) { return Default.Literal.GetType() == EMetasoundFrontendLiteralType::None; };
+		if (Algo::AnyOf(Input->GetDefaults(), IsDefaultConstructed))
+		{
+			return false;
+		}
+
+		if (Input->TypeName == GetMetasoundDataTypeName<FTrigger>())
+		{
+			return false;
+		}
+
+		return true;
+	}
+} // namespace Metasound::Frontend::PresetDocConfigPrivate
+
+#if WITH_EDITORONLY_DATA
+bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure)
+{
+	using namespace Metasound::Frontend;
+
+	if (UObject* RefObject = Parent.GetObject())
+	{
+		if (RefObject->IsA(&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass()))
+		{
+			const FMetaSoundFrontendDocumentBuilder& ParentBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Parent);
+
+			OutBuilder.SetIsGraphEditable(false);
+
+			// Apply root graph transform
+			FRebuildPresetRootGraph RebuildPresetRootGraph(ParentBuilder);
+			return RebuildPresetRootGraph.Transform(OutBuilder);
+		}
+		else
+		{
+			if (bLogFailure)
+			{
+				UE_LOG(LogMetaSound, Error, TEXT("The referenced node type must match the base MetaSound class when converting builder '%s' to a preset (ex. source preset must reference another source)"), *OutBuilder.GetDebugName());
+			}
+		}
+	}
+	else if (bLogFailure)
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Preset '%s' generation failed: Referenced class not set."), *OutBuilder.GetDebugName());
+	}
+
+	return false;
+}
+#endif // WITH_EDITORONLY_DATA
+
+TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendPresetDocumentConfiguration::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID) const
+{
+	using namespace Metasound::Frontend;
+
+	// Presets only need ConfigVertexMetadata for inputs, so don't construct otherwise
+	if (PresetDocConfigPrivate::IsInheritableInputNode(Builder, NodeID))
+	{
+		return TInstancedStruct<FPresetVertexMetadata>::Make();
+	}
+
+	return { };
+}
+
+#if WITH_EDITOR
+TArray<const UClass*> FMetaSoundFrontendPresetDocumentConfiguration::GetSupportedAssetActionClasses() const
+{
+	return { };
+}
+
+void FMetaSoundFrontendPresetDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+{
+	for (UObject* SelectedObject : SelectedObjects)
+	{
+		if (&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass() == SelectedObject->GetClass())
+		{
+			Parent = SelectedObject;
+			return;
+		}
+	}
+}
+
+void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+{
+	ConfigureDocument(OutBuilder, false);
+}
+
+bool FMetaSoundFrontendPresetConfigurationVertexMetadata::IsDefaultEditable() const
+{
+	return bOverrideInheritedDefault;
+}
+#endif // WITH_EDITOR
+
+void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder)
+{
+	bOverrideInheritedDefault = false;
+}
+
+void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder)
+{
+	bOverrideInheritedDefault = true;
+}
+#undef LOCTEXT_NAMESPACE

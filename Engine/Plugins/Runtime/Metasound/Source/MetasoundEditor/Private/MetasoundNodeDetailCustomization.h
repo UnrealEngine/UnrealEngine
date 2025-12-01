@@ -6,6 +6,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDetailCustomization.h"
@@ -355,10 +356,6 @@ namespace Metasound
 
 			virtual EVisibility GetDefaultVisibility() const { return EVisibility::Visible; }
 			virtual TAttribute<bool> GetEnabled() const { return { }; }
-			virtual const TOptional<FResetToDefaultOverride>& GetResetOverride() const { return ResetOverride; }
-
-			UE_DEPRECATED(5.5, "Use GetEnabled attribute instead")
-			virtual bool IsDefaultEditable() const { return true; }
 
 			virtual bool IsInterfaceMember() const { return false; }
 
@@ -375,12 +372,12 @@ namespace Metasound
 			void OnNameCommitted(const FText& InNewName, ETextCommit::Type InTextCommit);
 
 		protected:
+			FMetaSoundFrontendDocumentBuilder* GetBuilder() const;
+
 			TWeakObjectPtr<UMetasoundEditorGraphMember> GraphMember;
 
 			TSharedPtr<SEditableTextBox> NameEditableTextBox;
 			FMetasoundDataTypeSelector DataTypeSelector;
-
-			TOptional<FResetToDefaultOverride> ResetOverride;
 
 			bool bIsNameInvalid = false;
 
@@ -404,6 +401,9 @@ namespace Metasound
 			ECheckBoxState OnGetConstructorPinCheckboxState(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember) const;
 			void OnConstructorPinStateChanged(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember, ECheckBoxState InNewState);
 
+			const Frontend::FDocumentConfigurationVertexMetadata* GetConstConfigMetadata() const;
+			Frontend::FDocumentConfigurationVertexMetadata* GetConfigMetadata() const;
+
 			TSharedPtr<SCheckBox> ConstructorPinCheckbox;
 
 #if WITH_EDITORONLY_DATA
@@ -423,13 +423,8 @@ namespace Metasound
 			
 			virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayout) override;
 			virtual TAttribute<bool> GetEnabled() const override;
-			virtual bool IsDefaultEditable() const override;
 
 		private:
-			bool GetInputInheritsDefault() const;
-			void SetInputInheritsDefault();
-			void ClearInputInheritsDefault();
-
 			TAttribute<bool> Enabled;
 		};
 

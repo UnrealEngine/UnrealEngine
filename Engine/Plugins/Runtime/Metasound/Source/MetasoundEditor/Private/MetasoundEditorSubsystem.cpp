@@ -2,6 +2,8 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "AudioPropertiesSheetAssetBase.h"
+#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "ISourceControlModule.h"
@@ -56,18 +58,12 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 
 		// Not about to follow this lack of const correctness down a multidecade in the works rabbit hole.
 		UClass& MetaSoundUClass = const_cast<UClass&>(InBuilder->GetBaseMetaSoundUClass());
-
-		UObject* NewMetaSound;
 		
 		// Duplicate referenced preset object to preserve object properties (ex. quality settings, soundwave properties)
-		if (InBuilder->IsPreset())
+		UObject* NewMetaSound = nullptr;
+		if (const FPresetDocumentConfiguration* PresetConfig = InBuilder->GetConstBuilder().GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>())
 		{
-			// Rebuild referenced classes to find referenced preset asset
-			FMetasoundAssetBase& InAsset = InBuilder->GetBuilder().GetMetasoundAsset();
-			InAsset.RebuildReferencedAssetClasses();
-
-			UObject* ReferencedObject = InBuilder->GetReferencedPresetAsset();
-			NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, ReferencedObject);
+			NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, PresetConfig->Parent.GetObject());
 		}
 		else
 		{
@@ -100,9 +96,9 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 			// Apply template SoundWave settings 
 			{
 				// Template SoundWave settings only apply to sources
-				// and will override settings from a preset's referenced asset settings
-				const bool bIsSource = &MetaSoundUClass == UMetaSoundSource::StaticClass();
-				if (TemplateSoundWave != nullptr && bIsSource)
+				// and will override settings from a template SoundWave's values
+				const bool bIsSound = MetaSoundUClass.IsChildOf(USoundWave::StaticClass());
+				if (TemplateSoundWave && bIsSound)
 				{
 					SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(NewMetaSound), *TemplateSoundWave);
 				}
@@ -142,8 +138,13 @@ UMetasoundEditorGraphMemberDefaultLiteral* UMetaSoundEditorSubsystem::CreateMemb
 	FName InMemberName,
 	TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const
 {
-	using namespace Metasound::Engine;
-	// Create brand new member metadata
+	return CreateMemberMetadata(Builder, LiteralClass);
+}
+
+UMetasoundEditorGraphMemberDefaultLiteral* UMetaSoundEditorSubsystem::CreateMemberMetadata(
+	FMetaSoundFrontendDocumentBuilder& Builder,
+	TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const
+{
 	return NewObject<UMetasoundEditorGraphMemberDefaultLiteral>(&Builder.CastDocumentObjectChecked<UObject>(), LiteralClass, FName(), RF_Transactional, nullptr);
 }
 
@@ -179,7 +180,7 @@ bool UMetaSoundEditorSubsystem::BindMemberMetadata(
 			}
 		}
 
-		NewLiteral = CreateMemberMetadata(Builder, InMember.GetMemberName(), LiteralClass);
+		NewLiteral = CreateMemberMetadata(Builder, LiteralClass);
 	}
 
 	if (NewLiteral)
@@ -234,7 +235,7 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundEditorSubsystem::FindOrCreateGraphIn
 				TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass = GetLiteralClassForType(TypeName);
 
 				// Create new literal and setup
-				UMetasoundEditorGraphMemberDefaultLiteral* NewLiteral = CreateMemberMetadata(DocBuilder, InputName, LiteralClass);
+				UMetasoundEditorGraphMemberDefaultLiteral* NewLiteral = CreateMemberMetadata(DocBuilder, LiteralClass);
 				if (NewLiteral)
 				{
 					NewLiteral->MemberID = GraphInputNodeHandle.NodeID;
@@ -309,64 +310,70 @@ const TArray<TSharedRef<FExtender>>& UMetaSoundEditorSubsystem::GetToolbarExtend
 	return EditorToolbarExtenders;
 }
 
-void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound, const bool bClearDocument)
+void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InParentMetaSound, const bool bClearDocument)
 {
-	using namespace Metasound;
 	using namespace Metasound::Editor;
-	using namespace Metasound::Frontend;
 
-	TScriptInterface<IMetaSoundDocumentInterface> DocInterface = &InNewMetaSound;
-
-	// Must force 'FinishBuilding' and use local builder as re-initializing document via
-	// 'InitDocument' call below can lead to stale builder entries in the registry when renaming.
-	const FMetasoundFrontendClassName InitClassName = DocInterface->GetConstDocument().RootGraph.Metadata.GetClassName();
-	const FTopLevelAssetPath AssetPath = DocInterface->GetAssetPathChecked();
-	IDocumentBuilderRegistry::GetChecked().FinishBuilding(InitClassName, AssetPath);
-
-	FMetaSoundFrontendDocumentBuilder Builder = FMetaSoundFrontendDocumentBuilder(DocInterface);
-	if (bClearDocument)
+	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> PresetConfig = TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
+	PresetConfig.GetMutable<FMetaSoundFrontendPresetDocumentConfiguration>().Parent = InParentMetaSound;
+	InitAsset(InNewMetaSound, FInitAssetArgs
 	{
-		TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(Builder.GetConstDocumentChecked());
-		Builder.ClearDocument(ModifyDelegates);
-	}
-	Builder.InitDocument();
+		.DocumentConfiguration = MoveTemp(PresetConfig),
+		.SelectedObjects = { InParentMetaSound }
+	});
 
-	Builder.InitNodeLocations();
-
-	constexpr bool bForceNodeCreation = true;
-	FInputNodeTemplate::GetChecked().Inject(Builder, bForceNodeCreation);
-
-	const FString& Author = GetDefaultAuthor();
-	Builder.SetAuthor(Author);
-
-	// Initialize asset as a preset
-	if (InReferencedMetaSound)
+	Metasound::Editor::IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetaSoundEditor");
+	if (MetaSoundEditorModule.IsRestrictedMode())
 	{
-		// Ensure the referenced MetaSound is registered already
-		RegisterGraphWithFrontend(*InReferencedMetaSound);
-
-		// Initialize preset with referenced Metasound 
-		TScriptInterface<IMetaSoundDocumentInterface> ReferencedDocInterface = InReferencedMetaSound;
-		const FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(ReferencedDocInterface);
-		Builder.ConvertToPreset(ReferenceBuilder);
-		
-		if (&DocInterface->GetBaseMetaSoundUClass() == UMetaSoundSource::StaticClass())
+		if (USoundWave* MetaSoundWave = Cast<USoundWave>(&InNewMetaSound))
 		{
-			// If in restricted mode, copy source soundwave settings from referenced MetaSound 
-			// (In non restricted mode, soundwave settings are automatically copied over by creating the new asset using duplicate) 
-			Metasound::Editor::IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetaSoundEditor");
-			if (MetaSoundEditorModule.IsRestrictedMode())
+			if (USoundWave* ParentWave = Cast<USoundWave>(InParentMetaSound))
 			{
-				SetSoundWaveSettingsFromTemplate(*CastChecked<USoundWave>(&InNewMetaSound), *CastChecked<USoundWave>(InReferencedMetaSound));
+				FGraphBuilder::RegisterGraphWithFrontend(InNewMetaSound);
+				SetSoundWaveSettingsFromTemplate(*MetaSoundWave, *ParentWave);
 			}
 		}
 	}
 }
 
-void UMetaSoundEditorSubsystem::InitEdGraph(UObject& InMetaSound)
+void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UMetaSoundEditorSubsystem::FInitAssetArgs InitAssetArgs)
 {
+	using namespace Metasound;
+	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
-	Metasound::Editor::FGraphBuilder::BindEditorGraph(IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InMetaSound));
+
+	{
+		TScriptInterface<IMetaSoundDocumentInterface> DocInterface = &InNewMetaSound;
+
+		// Must force 'FinishBuilding' and use local builder as re-initializing document via
+		// 'InitDocument' call below can lead to stale builder entries in the registry when renaming.
+		const FMetasoundFrontendClassName InitClassName = DocInterface->GetConstDocument().RootGraph.Metadata.GetClassName();
+		const FTopLevelAssetPath AssetPath = DocInterface->GetAssetPathChecked();
+		IDocumentBuilderRegistry::GetChecked().FinishBuilding(InitClassName, AssetPath);
+
+		FMetaSoundFrontendDocumentBuilder DocBuilder(DocInterface);
+
+		TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(DocBuilder.GetConstDocumentChecked());
+		DocBuilder.ClearDocument(ModifyDelegates);
+
+		DocBuilder.InitDocument();
+		DocBuilder.InitNodeLocations();
+
+		constexpr bool bForceNodeCreation = true;
+		FInputNodeTemplate::GetChecked().Inject(DocBuilder, bForceNodeCreation);
+
+		const FString& Author = GetDefaultAuthor();
+		DocBuilder.SetAuthor(Author);
+	}
+
+	// Must be called in new context after asset is initialized as blank document as configurations use a registered builder
+	if (FMetaSoundFrontendDocumentConfiguration* DocConfig = InitAssetArgs.DocumentConfiguration.GetMutablePtr())
+	{
+		FMetaSoundFrontendDocumentBuilder& DocBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InNewMetaSound);
+		DocBuilder.SetDocumentConfiguration(MoveTemp(InitAssetArgs.DocumentConfiguration));
+		DocConfig->OnAssetInitialized(MoveTemp(InitAssetArgs.SelectedObjects), DocBuilder);
+		DocBuilder.ConfigureDocument(true /* bLogFailure */);
+	}
 }
 
 bool UMetaSoundEditorSubsystem::IsPageAuditionPlatformCookTarget(FName InPageName) const

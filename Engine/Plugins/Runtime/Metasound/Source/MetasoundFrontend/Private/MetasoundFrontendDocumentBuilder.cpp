@@ -9,7 +9,8 @@
 #include "Algo/Sort.h"
 #include "Algo/Transform.h"
 #include "AudioParameter.h"
-#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Interfaces/MetasoundFrontendInterfaceBindingRegistry.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAssetBase.h"
@@ -18,7 +19,6 @@
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentCache.h"
-#include "MetasoundFrontendDocumentConfiguration.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
@@ -33,6 +33,7 @@
 #include "MetasoundTrace.h"
 #include "MetasoundVariableNodes.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFrontendDocumentBuilder)
 
@@ -810,13 +811,19 @@ const FMetasoundFrontendDocument& UMetaSoundBuilderDocument::GetConstDocument() 
 	return Document;
 }
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+TStructView<FMetaSoundFrontendDocumentConfiguration> FMetaSoundFrontendDocumentBuilder::GetDocumentConfiguration() const
+{
+	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>& Config = GetDocumentChecked().Configuration;
+	return Config;
+}
+#endif // WITH_EDITOR
+
 TConstStructView<FMetaSoundFrontendDocumentConfiguration> FMetaSoundFrontendDocumentBuilder::GetConstDocumentConfiguration() const
 {
 	const TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>& Config = GetConstDocumentChecked().Configuration;
 	return Config;
 }
-#endif // WITH_EDITORONLY_DATA
 
 EMetasoundFrontendClassAccessFlags UMetaSoundBuilderDocument::GetDefaultAccessFlags() const
 {
@@ -1281,7 +1288,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphInput(F
 
 		DocumentDelegates->InterfaceDelegates.OnInputAdded.Broadcast(NewIndex);
 #if WITH_EDITORONLY_DATA
-		if (FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetMutablePtr())
+		if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 		{
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			DocConfig->AddVertexMetadata(*this, NewNode->GetID());
@@ -1401,7 +1408,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphOutput(
 		DocumentDelegates->InterfaceDelegates.OnOutputAdded.Broadcast(NewIndex);
 
 #if WITH_EDITORONLY_DATA
-		if (FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetMutablePtr())
+		if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 		{
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			DocConfig->AddVertexMetadata(*this, NewOutput.NodeID);
@@ -2365,8 +2372,6 @@ void FMetaSoundFrontendDocumentBuilder::ClearDocument(TSharedRef<Metasound::Fron
 	GraphClass.GetDefaultInterface().SetOutputStyle({ });
 #endif // WITH_EDITOR
 
-	GraphClass.PresetOptions.InputsInheritingDefault.Empty();
-
 	// Removing graph pages is not necessary when editor only data is not available as graph mutation
 	// is only supported in builds with editor data loaded. Otherwise, anything calling ClearDocument
 	// should only be a transient, non serialized asset graph which does not support page mutation.
@@ -2515,7 +2520,6 @@ bool FMetaSoundFrontendDocumentBuilder::ConformObjectToDocument()
 	return GetDocumentInterfaceChecked().ConformObjectToDocument();
 }
 
-#if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument(bool bLogFailure)
 {
 	using namespace Metasound::Frontend;
@@ -2534,20 +2538,34 @@ bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument(bool bLogFailure)
 		if (DocConfig->ConfigureDocument(*this, bLogFailure))
 		{
 			GetDocumentInterfaceChecked().ConformObjectToDocument();
+
+#if WITH_EDITORONLY_DATA
+			FInputNodeTemplate::GetChecked().Inject(*this);
+#endif // WITH_EDITORONLY_DATA
+
 			bInDocConfigScope = false;
 			return true;
 		}
 
 		TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(*DocumentDelegates);
 		ClearDocument(ModifyDelegates);
-	}
 
-	SetIsGraphEditable(true);
+		// Add required interfaces to ensure document is left in valid state (ex. MetaSound sources
+		// need the source interface to properly initialize a null-rendering MetaSound generator.)
+		TArray<FMetasoundFrontendVersion> InitVersions = ISearchEngine::Get().FindUClassDefaultInterfaceVersions(GetBuilderClassPath());
+		FModifyInterfaceOptions Options({ }, MoveTemp(InitVersions));
+		ModifyInterfaces(MoveTemp(Options));
+	}
+#if WITH_EDITORONLY_DATA
+	else
+	{
+		SetIsGraphEditable(true);
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	bInDocConfigScope = false;
 	return false;
 }
-#endif // WITH_EDITORONLY_DATA
 
 bool FMetaSoundFrontendDocumentBuilder::ContainsDependencyOfType(EMetasoundFrontendClassType ClassType) const
 {
@@ -2574,12 +2592,12 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertFromPreset()
 
 	if (IsPreset())
 	{
-		GetDocumentChecked().RootGraph.PresetOptions = { };
+		// Don't process the null configuration in order to "freeze" the current document state and not clear it.
+		GetDocumentChecked().Configuration.Reset();
 
-#if WITH_EDITOR
-		FMetasoundFrontendGraphStyle& Style = FindBuildGraphChecked().Style;
-		Style.bIsGraphEditable = true;
-#endif // WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+		SetIsGraphEditable(true);
+#endif // WITH_EDITORONLY_DATA?
 
 		DocumentDelegates->OnDocumentConfigurationChanged.Broadcast(FDocumentConfigChangedArgs { });
 		return true;
@@ -2598,28 +2616,13 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertToPreset(const FMetaSoundFrontend
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	TSharedRef<FDocumentModifyDelegates> ModifyDelegatesRef = ModifyDelegates.IsValid() ? ModifyDelegates->AsShared() : MakeShared<FDocumentModifyDelegates>(InReferencedDocumentBuilder.GetConstDocumentChecked());
-	ClearDocument(ModifyDelegatesRef);
+	using FPresetConfigStruct = TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration>;
+	FPresetConfigStruct NewConfig = FPresetConfigStruct::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
+	NewConfig.GetMutable().Parent = &InReferencedDocumentBuilder.CastDocumentObjectChecked<UObject>();
+	SetDocumentConfiguration(MoveTemp(NewConfig));
+	ConfigureDocument(true /* bLogFailure */);
 
-	FMetasoundFrontendGraphClass& PresetAssetRootGraph = GetDocumentChecked().RootGraph;
-	// Mark all inputs as inherited by default
-	{
-		PresetAssetRootGraph.PresetOptions.InputsInheritingDefault.Reset();
-		auto GetInputName = [](const FMetasoundFrontendClassInput& Input) { return Input.Name; };
-		Algo::Transform(PresetAssetRootGraph.GetDefaultInterface().Inputs, PresetAssetRootGraph.PresetOptions.InputsInheritingDefault, GetInputName);
-		PresetAssetRootGraph.PresetOptions.bIsPreset = true;
-	}
-
-	// Apply root graph transform
-	FRebuildPresetRootGraph RebuildPresetRootGraph(InReferencedDocumentBuilder);
-	if (RebuildPresetRootGraph.Transform(*this))
-	{
-		DocumentInterface->ConformObjectToDocument();
-		DocumentDelegates->OnDocumentConfigurationChanged.Broadcast(FDocumentConfigChangedArgs { });
-		return true;
-	}
-
-	return false;
+	return true;
 }
 
 TOptional<Metasound::FAnyDataReference> FMetaSoundFrontendDocumentBuilder::CreateDataReference(
@@ -2633,18 +2636,6 @@ TOptional<Metasound::FAnyDataReference> FMetaSoundFrontendDocumentBuilder::Creat
 
 	return IDataTypeRegistry::Get().CreateDataReference(DataType, AccessType, InLiteral, InOperatorSettings);
 };
-
-void FMetaSoundFrontendDocumentBuilder::SetPresetFlags(bool bIsPreset)
-{
-	FMetasoundFrontendGraphClass& RootGraph = GetDocumentChecked().RootGraph;
-	RootGraph.PresetOptions.bIsPreset = bIsPreset;
-	RootGraph.IterateGraphPages([&](FMetasoundFrontendGraph& PresetAssetGraph)
-	{
-#if WITH_EDITORONLY_DATA
-		PresetAssetGraph.Style.bIsGraphEditable = !bIsPreset;
-#endif // WITH_EDITORONLY_DATA
-	});
-}
 
 #if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::DiffAgainstRegistryInterface(const FGuid& InNodeID, const FGuid& InPageID, bool bInUseHighestMinorVersion, Metasound::Frontend::FClassInterfaceUpdates& OutInterfaceUpdates, bool bInForceRegenerateClassInterfaceOverride) const
@@ -3748,12 +3739,6 @@ TArray<const FMetasoundFrontendNode*> FMetaSoundFrontendDocumentBuilder::GetGrap
 
 const TSet<FName>* FMetaSoundFrontendDocumentBuilder::GetGraphInputsInheritingDefault() const
 {
-	FMetasoundFrontendGraphClassPresetOptions& PresetOptions = GetDocumentChecked().RootGraph.PresetOptions;
-	if (PresetOptions.bIsPreset)
-	{
-		return &PresetOptions.InputsInheritingDefault;
-	}
-
 	return nullptr;
 }
 
@@ -3776,39 +3761,15 @@ FMetasoundAssetBase& FMetaSoundFrontendDocumentBuilder::GetMetasoundAsset() cons
 FMetasoundAssetBase* FMetaSoundFrontendDocumentBuilder::GetReferencedPresetAsset() const
 {
 	using namespace Metasound::Frontend;
-	if (!IsPreset())
-	{
-		return nullptr;
-	}
 
-	// Find the single external node which is the referenced preset asset, 
-	// and find the asset with its registry key 
-	auto FindExternalNode = [this](const FMetasoundFrontendNode& Node)
+	if (const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>())
 	{
-		const FMetasoundFrontendClass* Class = FindDependency(Node.ClassID);
-		check(Class);
-		return Class->Metadata.GetType() == EMetasoundFrontendClassType::External;
-	};
-	const FMetasoundFrontendNode* Node = FindConstBuildGraphChecked().Nodes.FindByPredicate(FindExternalNode);
-	if (Node != nullptr)
-	{
-		const FMetasoundFrontendClass* NodeClass = FindDependency(Node->ClassID);
-		check(NodeClass);
-		const FMetaSoundAssetKey NodeAssetKey(NodeClass->Metadata);
-		const TArray<FMetasoundAssetBase*> ReferencedAssets = GetMetasoundAsset().GetReferencedAssets();
-		for (FMetasoundAssetBase* RefAsset : ReferencedAssets)
+		if (UObject* Parent = PresetConfig->Parent.GetObject())
 		{
-			TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = RefAsset->GetOwningAsset();
-			if (RefDocInterface.GetObject() != nullptr)
-			{
-				const FMetaSoundAssetKey AssetKey(RefDocInterface->GetConstDocument().RootGraph.Metadata);
-				if (AssetKey == NodeAssetKey)
-				{
-					return RefAsset;
-				}
-			}
+			return IMetaSoundAssetManager::GetChecked().GetAsAsset(*Parent);
 		}
 	}
+
 	return nullptr;
 }
 
@@ -4225,7 +4186,7 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 		// Add default interfaces for given UClass
 		{
 			TArray<FMetasoundFrontendVersion> InitVersions = ISearchEngine::Get().FindUClassDefaultInterfaceVersions(GetBuilderClassPath());
-			FModifyInterfaceOptions Options({ }, InitVersions);
+			FModifyInterfaceOptions Options({ }, MoveTemp(InitVersions));
 			ModifyInterfaces(MoveTemp(Options));
 		}
 
@@ -4500,7 +4461,9 @@ bool FMetaSoundFrontendDocumentBuilder::IsInterfaceDeclared(const FMetasoundFron
 
 bool FMetaSoundFrontendDocumentBuilder::IsPreset() const
 {
-	return GetConstDocumentChecked().RootGraph.PresetOptions.bIsPreset;
+	using namespace Metasound::Frontend;
+
+	return IsDocumentConfiguredBy<FPresetDocumentConfiguration>();
 }
 
 Metasound::Frontend::EInvalidEdgeReason FMetaSoundFrontendDocumentBuilder::IsValidEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID) const
@@ -4988,6 +4951,11 @@ void FMetaSoundFrontendDocumentBuilder::Reload(TSharedPtr<Metasound::Frontend::F
 #if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault)
 {
+	return RemoveGraphInputDefault(InputName, InPageID);
+}
+
+bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName, const FGuid& InPageID)
+{
 	using namespace Metasound;
 
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
@@ -5002,14 +4970,6 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInputDefault(FName InputName,
 		if (bRemovedDefault)
 		{
 			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
-
-			if (bClearInheritsDefault)
-			{
-				constexpr bool bInputInheritsDefault = false;
-				constexpr bool bForceUpdate = true;
-				SetGraphInputInheritsDefault(InputName, bInputInheritsDefault, bForceUpdate);
-			}
-
 			return true;
 		}
 	}
@@ -5262,9 +5222,9 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInput(FName InputName, bool b
 		if (bNodesRemoved)
 		{
 #if WITH_EDITORONLY_DATA
-			if (FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetMutablePtr())
+			if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 			{
-				DocConfig->RemoveMetadata(NodeID);
+				DocConfig->RemoveVertexMetadata(NodeID);
 			}
 #endif // WITH_EDITORONLY_DATA
 
@@ -5286,10 +5246,6 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInput(FName InputName, bool b
 			ClearMemberMetadata(NodeID);
 			Document.Metadata.ModifyContext.AddMemberIDModified(NodeID);
 #endif // WITH_EDITORONLY_DATA
-
-			constexpr bool bInputInheritsDefault = false;
-			constexpr bool bForceUpdate = true;
-			SetGraphInputInheritsDefault(InputName, bInputInheritsDefault, bForceUpdate);
 
 			const bool bDependencyReferenced = IsDependencyReferenced(ClassID);
 			if (bDependencyReferenced || RemoveDependency(ClassID))
@@ -5836,6 +5792,7 @@ FMetaSoundFrontendDocumentBuilder::FNodeInstanceReplacementData FMetaSoundFronte
 bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -5849,10 +5806,13 @@ bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 
 		DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
 
-		// Set the input as inheriting default for presets
-		// (No-ops if MetaSound isn't preset or is already set to inherit default).
-		constexpr bool bInputInheritsDefault = true;
-		SetGraphInputInheritsDefault(InputName, bInputInheritsDefault);
+		if (FDocumentVertexConfiguration* Config = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
+		{
+			if (FMetaSoundFrontendDocumentConfigurationVertexMetadata* VertexMetadata = Config->FindVertexMetadata(Input.NodeID))
+			{
+				VertexMetadata->OnDefaultReset(*this);
+			}
+		}
 
 		Document.Metadata.ModifyContext.AddMemberIDModified(Input.NodeID);
 		return true;
@@ -5927,7 +5887,6 @@ bool FMetaSoundFrontendDocumentBuilder::SetBuildPageID(const FGuid& InBuildPageI
 }
 #endif // WITH_EDITORONLY_DATA
 
-#if WITH_EDITORONLY_DATA
 void FMetaSoundFrontendDocumentBuilder::SetDocumentConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> InConfig)
 {
 	using namespace Metasound::Frontend;
@@ -5936,6 +5895,7 @@ void FMetaSoundFrontendDocumentBuilder::SetDocumentConfiguration(TInstancedStruc
 	DocumentDelegates->OnDocumentConfigurationChanged.Broadcast({ });
 }
 
+#if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputAdvancedDisplay(const FName InputName, const bool InAdvancedDisplay)
 {
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -6138,6 +6098,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FMetasoundFrontendLiteral InDefaultLiteral, const FGuid* InPageID)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -6165,10 +6126,10 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FM
 			}
 			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
 
-			// Set the input as no longer inheriting default
-			constexpr bool bInputInheritsDefault = false;
-			constexpr bool bForceUpdate = true;
-			SetGraphInputInheritsDefault(InputName, bInputInheritsDefault, bForceUpdate);
+			if (const FDocumentConfigurationVertexMetadata* ConfigVertexMetadata = FindConstVertexMetadata<FDocumentConfigurationVertexMetadata>(Input.NodeID))
+			{
+				const_cast<FMetaSoundFrontendDocumentConfigurationVertexMetadata*>(ConfigVertexMetadata)->OnDefaultUpdated(*this);
+			}
 
 			return true;
 		}
@@ -6181,6 +6142,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FM
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, TArray<FMetasoundFrontendClassInputDefault> Defaults)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
 	auto NameMatchesInput = [&InputName](const FMetasoundFrontendClassInput& Input) { return Input.Name == InputName; };
 	FMetasoundFrontendDocument& Document = GetDocumentChecked();
@@ -6200,10 +6162,14 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, T
 			Input.SetDefaults(MoveTemp(Defaults));
 			DocumentDelegates->InterfaceDelegates.OnInputDefaultChanged.Broadcast(Index);
 
-			// Set the input as no longer inheriting default
-			constexpr bool bInputInheritsDefault = false;
-			constexpr bool bForceUpdate = true;
-			SetGraphInputInheritsDefault(InputName, bInputInheritsDefault, bForceUpdate);
+			if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
+			{
+				if (FDocumentConfigurationVertexMetadata* VertexMetadata = DocConfig->FindVertexMetadata(Input.NodeID))
+				{
+					VertexMetadata->OnDefaultUpdated(*this);
+				}
+			}
+
 			return true;
 		}
 		UE_LOG(LogMetaSound, Error, TEXT("Attempting to set graph input of type '%s' with unsupported literal type(s)"), *Input.TypeName.ToString());
@@ -6250,38 +6216,12 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDisplayName(FName InputName
 
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputInheritsDefault(FName InName, bool bInputInheritsDefault, bool bForceUpdate)
 {
-	FMetasoundFrontendGraphClassPresetOptions& PresetOptions = GetDocumentChecked().RootGraph.PresetOptions;
-	if (!PresetOptions.bIsPreset && !bForceUpdate)
-	{
-		return false;
-	}
-
-	bool bValueChanged;
-	if (bInputInheritsDefault)
-	{
-		bValueChanged = PresetOptions.InputsInheritingDefault.Add(InName).IsValidId();
-	}
-	else
-	{
-		bValueChanged = PresetOptions.InputsInheritingDefault.Remove(InName) > 0;
-	}
-
-	if (bValueChanged)
-	{
-		if (const int32* Index = DocumentCache->GetInterfaceCache().FindInputIndex(InName))
-		{
-			DocumentDelegates->InterfaceDelegates.OnInputInheritsDefaultChanged.Broadcast(*Index);
-		}
-	}
-
-	return bValueChanged;
+	return false;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputsInheritingDefault(TSet<FName>&& InNames)
 {
-	FMetasoundFrontendGraphClassPresetOptions& PresetOptions = GetDocumentChecked().RootGraph.PresetOptions;
-	PresetOptions.InputsInheritingDefault = MoveTemp(InNames);
-	return true;
+	return false;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::SetGraphInputName(FName InputName, FName NewName)

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
 #include "Metasound.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
@@ -16,6 +17,7 @@
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/Archive.h"
+#include "StructUtils/StructView.h"
 #include "UObject/AssetRegistryTagsContext.h"
 
 #if WITH_EDITORONLY_DATA
@@ -71,15 +73,24 @@ namespace Metasound::Engine
 			}
 		}
 
-		template <typename TMetaSoundObject>
-		static void PostEditUndo(TMetaSoundObject& InMetaSound)
+		static void PostEditUndo(TScriptInterface<IMetaSoundDocumentInterface>& InDocInterface)
 		{
-			InMetaSound.GetModifyContext().SetForceRefreshViews();
+			using namespace Frontend;
 
-			const FMetasoundFrontendClassName& ClassName = InMetaSound.GetConstDocument().RootGraph.Metadata.GetClassName();
-			Frontend::IDocumentBuilderRegistry::GetChecked().ReloadBuilder(ClassName);
+			InDocInterface->GetConstDocument().Metadata.ModifyContext.SetForceRefreshViews();
 
-			if (UMetasoundEditorGraphBase* Graph = Cast<UMetasoundEditorGraphBase>(InMetaSound.GetGraph()))
+			const FMetasoundFrontendClassName& ClassName = InDocInterface->GetConstDocument().RootGraph.Metadata.GetClassName();
+			IDocumentBuilderRegistry& BuilderRegistry = IDocumentBuilderRegistry::GetChecked();
+			
+			BuilderRegistry.ReloadBuilder(ClassName);
+
+			FMetaSoundFrontendDocumentBuilder& Builder = BuilderRegistry.FindOrBeginBuilding(InDocInterface);
+
+#if WITH_EDITORONLY_DATA
+			Builder.ConfigureDocument();
+#endif // WITH_EDITORONLY_DATA
+
+			if (UMetasoundEditorGraphBase* Graph = Cast<UMetasoundEditorGraphBase>(Builder.GetMetasoundAsset().GetGraph()))
 			{
 				Graph->RegisterGraphWithFrontend();
 			}

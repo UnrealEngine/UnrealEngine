@@ -7,7 +7,7 @@
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
 #include "Containers/Set.h"
-#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IAudioParameterTransmitter.h"
@@ -635,15 +635,17 @@ FText FMetasoundAssetBase::GetDisplayName(FString&& InTypeName) const
 {
 	using namespace Metasound::Frontend;
 
-	FConstGraphHandle GraphHandle = GetRootGraphHandle();
-	const bool bIsPreset = !GraphHandle->GetGraphStyle().bIsGraphEditable;
-
-	if (!bIsPreset)
+	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(GetOwningAsset());
+	TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config = DocInterface->GetConstDocument().Configuration;
+	if (Config.IsValid())
 	{
-		return FText::FromString(MoveTemp(InTypeName));
+		const UScriptStruct* Struct = Config.GetScriptStruct();
+		check(Struct);
+		return FText::Format(LOCTEXT("DocConfigDisplayNameFormat", "{0} ({1})"), FText::FromString(MoveTemp(InTypeName)), Struct->GetDisplayNameText());
 	}
 
-	return FText::Format(LOCTEXT("PresetDisplayNameFormat", "{0} (Preset)"), FText::FromString(MoveTemp(InTypeName)));
+	return FText::FromString(MoveTemp(InTypeName));
+
 }
 #endif // WITH_EDITOR
 

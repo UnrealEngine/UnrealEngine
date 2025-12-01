@@ -29,6 +29,12 @@ class UMetaSoundEditorSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
+	struct FInitAssetArgs
+	{
+		TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> DocumentConfiguration;
+		TArray<UObject*> SelectedObjects;
+	};
+
 	// Binds literal editor Metadata to the given member.  If the literal already exists, adds literal
 	// reference to given member (asserts that existing literal is of similar subclass provided).  If 
 	// it does not exist, or an optional template object is provided, metadata is generated then bound.
@@ -54,11 +60,8 @@ public:
 		EMetaSoundBuilderResult& OutResult,
 		UPARAM(DisplayName = "Template SoundWave") const USoundWave* TemplateSoundWave = nullptr);
 
-	// Creates new member metadata for a member of a given builder, copying data from the referenced asset in the case of preset inherited inputs
-	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(
-		FMetaSoundFrontendDocumentBuilder& Builder,
-		FName InMemberName,
-		TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
+	UE_DEPRECATED(5.8, "Functionality is now private")
+	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(FMetaSoundFrontendDocumentBuilder& Builder, FName InMemberName, TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
 
 	// Returns a builder for the given MetaSound asset. Returns null if provided a transient MetaSound. For finding builders for transient
 	// MetaSounds, use the UMetaSoundBuilderSubsystem's API (FindPatchBuilder, FindSourceBuilder, FindBuilderByName etc.)
@@ -80,13 +83,12 @@ public:
 		UPARAM(DisplayName = "Location") const FVector2D& InLocation,
 		EMetaSoundBuilderResult& OutResult);
 
-	// Initialize the UObject asset
-	// with an optional MetaSound to be referenced if the asset is a preset
-	// and optionally clearing the existing MetaSound document (for the case of duplicated assets) 
-	UE_API void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
+	// Initialize the UObject asset with an optional MetaSound document configuration to be applied.
+	// Optionally clears the existing MetaSound document (for the case of duplicated assets)
+	UE_API void InitAsset(UObject& InNewMetaSound, FInitAssetArgs InitAssetArgs = { });
 
-	UE_DEPRECATED(5.5, "EdGraph is now transiently generated and privately managed for asset editor use only.")
-	UE_API void InitEdGraph(UObject& InMetaSound);
+	UE_DEPRECATED(5.8, "Use overload that is passed optional initialization arguments. Call SetSoundWaveSettingsFromTemplate directly if desired.")
+	UE_API void InitAsset(UObject& InNewMetaSound, UObject* InReferencedMetaSound = nullptr, const bool bClearDocument = false);
 
 	// Returns whether or not a page with the given name both exists and is set as
 	// a valid, cooked target for the currently set audition platform in editor.
@@ -129,14 +131,17 @@ public:
 	// Returns all currently toolbar extenders registered to be displayed within the MetaSound Asset Editor.
 	UE_API const TArray<TSharedRef<FExtender>>& GetToolbarExtenders() const;
 
+	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
+	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
+
 	static UE_API UMetaSoundEditorSubsystem& GetChecked();
 	static UE_API const UMetaSoundEditorSubsystem& GetConstChecked();
 
 private:
+	UE_API UMetasoundEditorGraphMemberDefaultLiteral* CreateMemberMetadata(FMetaSoundFrontendDocumentBuilder& Builder, TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const;
+
 	UE_API bool SetFocusedPageInternal(FName PageName, const FGuid& InPageID, UMetaSoundBuilderBase& Builder, bool bOpenEditor, bool bPostTransaction) const;
 
-	// Copy over sound wave settings such as attenuation, modulation, and sound class from the template sound wave to the MetaSound
-	UE_API void SetSoundWaveSettingsFromTemplate(USoundWave& NewMetasound, const USoundWave& TemplateSoundWave) const;
 
 	// Editor Toolbar Extenders
 	TArray<TSharedRef<FExtender>> EditorToolbarExtenders;

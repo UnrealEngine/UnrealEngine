@@ -2,7 +2,7 @@
 
 #include "ViewModels/MetaSoundViewModel.h"
 
-#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Logging/StructuredLog.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendPages.h"
@@ -50,6 +50,8 @@ void UMetaSoundViewModel::InitializeMetaSound(const TScriptInterface<IMetaSoundD
 
 void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 {
+	using namespace Metasound::Frontend;
+
 	Reset();
 
 	if (!InBuilder)
@@ -61,9 +63,7 @@ void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 	Builder = InBuilder;
 
 	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = InBuilder->GetConstBuilder();
-	const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
-
-	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, FrontendDocument.RootGraph.PresetOptions.bIsPreset);
+	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, DocumentBuilder.IsDocumentConfiguredBy<FPresetDocumentConfiguration>());
 
 	CreateMemberViewModels();
 	SetIsInitialized(true);
@@ -139,11 +139,19 @@ void UMetaSoundViewModel::SetInputDefaultLiteral(const FName& InputName, const F
 
 void UMetaSoundViewModel::SetInputOverridesDefault(const FName& InputName, const bool bOverridesDefault) const
 {
+	using namespace Metasound::Frontend;
+
 	if (Builder)
 	{
-		const bool bInheritsDefaultValue = !bOverridesDefault;
 		FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetBuilder();
-		DocumentBuilder.SetGraphInputInheritsDefault(InputName, bInheritsDefaultValue);
+
+		if (const FMetasoundFrontendClassInput* Input = DocumentBuilder.FindGraphInput(InputName))
+		{
+			if (FPresetVertexMetadata* PresetMetadata = DocumentBuilder.FindVertexMetadata<FPresetVertexMetadata>(Input->NodeID))
+			{
+				PresetMetadata->bOverrideInheritedDefault = bOverridesDefault;
+			}
+		}
 	}
 }
 
@@ -384,6 +392,8 @@ void UMetaSoundViewModel::CreateMemberViewModels()
 
 UMetaSoundInputViewModel* UMetaSoundViewModel::CreateInputViewModel(const FMetasoundFrontendClassInput& InInput)
 {
+	using namespace Metasound::Frontend;
+
 	if (UMetaSoundInputViewModel* InputViewModel = NewObject<UMetaSoundInputViewModel>(this, GetInputViewModelClass()))
 	{
 		FName PageName;
@@ -405,8 +415,11 @@ UMetaSoundInputViewModel* UMetaSoundViewModel::CreateInputViewModel(const FMetas
 		if (Builder)
 		{
 			const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Builder->GetConstBuilder();
-			const FMetasoundFrontendDocument& FrontendDocument = DocumentBuilder.GetConstDocumentChecked();
-			bInheritsDefault = FrontendDocument.RootGraph.PresetOptions.InputsInheritingDefault.Contains(InInput.Name);
+			bInheritsDefault = false;
+			if (const FPresetVertexMetadata* VertexMetadata = DocumentBuilder.FindConstVertexMetadata<FPresetVertexMetadata>(InInput.NodeID))
+			{
+				bInheritsDefault = !VertexMetadata->bOverrideInheritedDefault;
+			}
 		}
 
 		InputViewModel->OnInputNameChanged(InInput.Name);

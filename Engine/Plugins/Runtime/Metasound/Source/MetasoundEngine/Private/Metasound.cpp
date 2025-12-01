@@ -158,7 +158,9 @@ void UMetaSoundPatch::PostDuplicate(EDuplicateMode::Type InDuplicateMode)
 void UMetaSoundPatch::PostEditUndo()
 {
 	Super::PostEditUndo();
-	Metasound::Engine::FAssetHelper::PostEditUndo(*this);
+
+	TScriptInterface<IMetaSoundDocumentInterface> DocInterface(this);
+	Metasound::Engine::FAssetHelper::PostEditUndo(DocInterface);
 }
 
 EDataValidationResult UMetaSoundPatch::IsDataValid(FDataValidationContext& Context) const

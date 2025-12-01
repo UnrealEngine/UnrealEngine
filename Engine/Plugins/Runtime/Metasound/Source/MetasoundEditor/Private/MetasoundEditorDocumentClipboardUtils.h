@@ -12,6 +12,10 @@
 #include "UObject/NameTypes.h"
 #include "UObject/NoExportTypes.h"
 
+// Forward Declarations
+
+struct FMetasoundFrontendGraphLayer;
+
 
 namespace Metasound::Editor
 {
@@ -28,6 +32,8 @@ namespace Metasound::Editor
 
 		/** Copy MetasoundMember to Clipboard*/
 		static void CopyMemberToClipboard(class UMetasoundEditorGraphMember* Content);
+
+		static FMetasoundFrontendGraphLayer CopySelectionToLayer(const FMetaSoundFrontendDocumentBuilder& Builder, const FGraphPanelSelectionSet& Selection);
 
 		/** Return MetasoundMember that is in Clipboard, if any*/
 		static const UMetasoundEditorGraphMember* GetMemberFromClipboard();

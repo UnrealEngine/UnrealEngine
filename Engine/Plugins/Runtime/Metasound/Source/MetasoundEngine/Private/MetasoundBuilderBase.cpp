@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -604,56 +605,68 @@ void UMetaSoundBuilderBase::ConnectGraphInputToNode(const FName& GraphInputName,
 
 void UMetaSoundBuilderBase::ConvertFromPreset(EMetaSoundBuilderResult& OutResult)
 {
-	const bool bSuccess = Builder.ConvertFromPreset();
-	OutResult = bSuccess ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+	using namespace Metasound::Frontend;
+	if (Builder.IsDocumentConfiguredBy<FPresetDocumentConfiguration>())
+	{
+		Builder.SetDocumentConfiguration({ });
+		Builder.ConfigureDocument();
+
+#if WITH_EDITORONLY_DATA
+		Builder.SetIsGraphEditable(true);
+#endif // WITH_EDITORONLY_DATA
+
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+		return;
+	}
+
+	OutResult = EMetaSoundBuilderResult::Failed;
 }
 
-void UMetaSoundBuilderBase::ConvertToPreset(const TScriptInterface<IMetaSoundDocumentInterface>& ReferencedNodeClass, EMetaSoundBuilderResult& OutResult)
+void UMetaSoundBuilderBase::ConvertToPreset(const TScriptInterface<IMetaSoundDocumentInterface>& ParentNodeClass, EMetaSoundBuilderResult& OutResult)
 {
 	using namespace Metasound::Frontend;
 
-	const IMetaSoundDocumentInterface* ReferencedInterface = ReferencedNodeClass.GetInterface();
-	if (!ReferencedInterface)
+	const IMetaSoundDocumentInterface* ParentInterface = ParentNodeClass.GetInterface();
+	if (!ParentInterface)
 	{
 		OutResult = EMetaSoundBuilderResult::Failed;
 		return;
 	}
 	
 	// Ensure the referenced node class isn't transient
-	if (Cast<UMetaSoundBuilderDocument>(ReferencedInterface))
+	if (Cast<UMetaSoundBuilderDocument>(ParentInterface))
 	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Transient document builders cannot be referenced when converting builder '%s' to a preset. Build the referenced node class an asset first or use an existing asset instead"), *GetName());
+		UE_LOG(LogMetaSound, Warning, TEXT("Transient document builders cannot be referenced when converting builder '%s' to a preset. Build the parent node class as an asset first or use an existing asset instead"), *GetName());
 		OutResult = EMetaSoundBuilderResult::Failed;
 		return;
 	}
 
-	// Ensure the referenced node class is a matching object type 
-	const UClass& BaseMetaSoundClass = ReferencedInterface->GetBaseMetaSoundUClass();
-	UObject* ReferencedObject = ReferencedNodeClass.GetObject();
-	if (!ReferencedObject || (ReferencedObject && !ReferencedObject->IsA(&BaseMetaSoundClass)))
+	// Ensure the parent node class is a matching object type
+	const UClass& BaseMetaSoundClass = ParentInterface->GetBaseMetaSoundUClass();
+	UObject* ParentObject = ParentNodeClass.GetObject();
+	if (!ParentObject || (ParentObject && !ParentObject->IsA(&BaseMetaSoundClass)))
 	{
 		UE_LOG(LogMetaSound, Warning, TEXT("The referenced node type must match the base MetaSound class when converting builder '%s' to a preset (ex. source preset must reference another source)"), *GetName());
 		OutResult = EMetaSoundBuilderResult::Failed;
 		return;
 	}
 
-	// Ensure the referenced node is registered
-	if (FMetasoundAssetBase* ReferencedMetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(ReferencedObject))
+	// Ensure the parent node class is registered
+	if (FMetasoundAssetBase* ParentMetaSoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(ParentObject))
 	{
 		Metasound::Frontend::FMetaSoundAssetRegistrationOptions RegOptions;
 		RegOptions.PageOrder = UMetaSoundSettings::GetPageOrder();
-		ReferencedMetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
+		ParentMetaSoundAsset->UpdateAndRegisterForExecution(RegOptions);
 	}
-#if WITH_EDITORONLY_DATA
-	const FMetaSoundFrontendDocumentBuilder& ReferencedBuilder = Metasound::Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(ReferencedObject);
-#else
-	const FMetaSoundFrontendDocumentBuilder& ReferencedBuilder = FMetaSoundFrontendDocumentBuilder(ReferencedObject);
-#endif // WITH_EDITORONLY_DATA
-	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(ReferencedInterface->GetConstDocument());
+
+	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(ParentInterface->GetConstDocument());
 	InitDelegates(*DocumentDelegates);
-	const bool bConvertToPreset = Builder.ConvertToPreset(ReferencedBuilder, DocumentDelegates);
-	ConformObjectToDocument();
-	OutResult = bConvertToPreset ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+
+	TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration> NewPresetConfig = TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration>::Make();
+	NewPresetConfig.GetMutable().Parent = ParentObject;
+
+	Builder.SetDocumentConfiguration(MoveTemp(NewPresetConfig));
+	OutResult = Builder.ConfigureDocument() ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
 void UMetaSoundBuilderBase::DisconnectNodes(const FMetaSoundBuilderNodeOutputHandle& NodeOutputHandle, const FMetaSoundBuilderNodeInputHandle& NodeInputHandle, EMetaSoundBuilderResult& OutResult)
@@ -1000,15 +1013,13 @@ int32 UMetaSoundBuilderBase::GetLastTransactionRegistered() const
 UObject* UMetaSoundBuilderBase::GetReferencedPresetAsset() const
 {
 	using namespace Metasound::Frontend;
-	if (!IsPreset())
+	const FPresetDocumentConfiguration* PresetConfig = GetConstBuilder()
+		.GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>();
+	if (PresetConfig)
 	{
-		return nullptr;
+		return PresetConfig->Parent.GetObject();
 	}
 
-	if (FMetasoundAssetBase* Asset = Builder.GetReferencedPresetAsset())
-	{
-		return Asset->GetOwningAsset();
-	}
 	return nullptr;
 }
 
@@ -1061,7 +1072,7 @@ bool UMetaSoundBuilderBase::InterfaceIsDeclared(FName InterfaceName) const
 
 bool UMetaSoundBuilderBase::IsPreset() const
 {
-	return Builder.IsPreset();
+	return Builder.IsDocumentConfiguredBy<FMetaSoundFrontendPresetDocumentConfiguration>();
 }
 
 bool UMetaSoundBuilderBase::NodesAreConnected(const FMetaSoundBuilderNodeOutputHandle& OutputHandle, const FMetaSoundBuilderNodeInputHandle& InputHandle) const

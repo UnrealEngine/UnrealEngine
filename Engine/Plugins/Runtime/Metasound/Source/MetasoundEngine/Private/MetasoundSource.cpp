@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDeviceManager.h"
 #include "Containers/Ticker.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -391,22 +392,47 @@ public:
 	FAudioParameterCollector& operator=(FAudioParameterCollector&&) = delete;
 
 	// Merge in parameters from this preset.
-	void CollectPresetOverrides(const TSet<Metasound::FVertexName>& InInputsInheritingDefault, const Metasound::TSortedVertexNameMap<FRuntimeInput>& InInputMap)
+	void CollectPresetOverrides(const FMetasoundFrontendDocument& Document, const Metasound::TSortedVertexNameMap<FRuntimeInput>& InInputMap)
 	{
 		using namespace Metasound;
+		using namespace Metasound::Frontend;
+
+		const FPresetDocumentConfiguration* PresetConfig = Document.Configuration.GetPtr<FPresetDocumentConfiguration>();
+		if (!PresetConfig)
+		{
+			return;
+		}
+
+		if (InInputMap.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<const FMetasoundFrontendClassInput*> ClassInputs;
+		Algo::Transform(Document.RootGraph.GetDefaultInterface().Inputs, ClassInputs, [](const FMetasoundFrontendClassInput& Input) { return &Input; });
 
 		for (const TPair<FVertexName, FRuntimeInput>& Pair : InInputMap)
 		{
 			// Avoid adding parameters which already exist in the ParameterArray
 			int32 InsertPos = Algo::LowerBoundBy(Parameters, Pair.Key, FProjection(), FSortPredicate());
-			const bool bDoesNotAlreadyExist = (InsertPos >= Parameters.Num()) || (Pair.Key != Parameters[InsertPos].ParamName);
 
+			const bool bDoesNotAlreadyExist = (InsertPos >= Parameters.Num()) || (Pair.Key != Parameters[InsertPos].ParamName);
 			if (bDoesNotAlreadyExist)
 			{
-				// Avoid adding parameters which are NOT overriding a default. 
-				if (!InInputsInheritingDefault.Contains(Pair.Key))
+				auto IsInput = [&Pair](const FMetasoundFrontendClassInput* Input) { return Input->Name == Pair.Key; };
+				const int32 ClassIndex = ClassInputs.IndexOfByPredicate(IsInput);
+				if (ClassIndex != INDEX_NONE)
 				{
-					Parameters.Insert(Pair.Value.DefaultParameter, InsertPos);
+					// Avoid adding parameters which are NOT overriding a default.
+					const FGuid& NodeID = ClassInputs[ClassIndex]->NodeID;
+					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(NodeID))
+					{
+						if (VertexMetadata->bOverrideInheritedDefault)
+						{
+							Parameters.Insert(Pair.Value.DefaultParameter, InsertPos);
+						}
+					}
+					ClassInputs.RemoveAtSwap(ClassIndex, EAllowShrinking::No);
 				}
 			}
 		}
@@ -456,7 +482,9 @@ const FMetasoundFrontendDocument& UMetaSoundSource::GetConstDocument() const
 void UMetaSoundSource::PostEditUndo()
 {
 	Super::PostEditUndo();
-	Metasound::Engine::FAssetHelper::PostEditUndo(*this);
+
+	TScriptInterface<IMetaSoundDocumentInterface> DocInterface(this);
+	Metasound::Engine::FAssetHelper::PostEditUndo(DocInterface);
 }
 
 void UMetaSoundSource::PreDuplicate(FObjectDuplicationParameters& DupParams)
@@ -499,7 +527,7 @@ bool UMetaSoundSource::CanEditChange(const FProperty* InProperty) const
 	{
 		const TArray<FName> Platforms = FDataDrivenPlatformInfoRegistry::GetSortedPlatformNames(EPlatformInfoType::AllPlatformInfos);
 		const int32 DefaultBlockRate = BlockRateOverride.GetDefault();
-		const float DefaultSampleRate = BlockRateOverride.GetDefault();
+		const float DefaultSampleRate = SampleRateOverride.GetDefault();
 
 		if (DefaultBlockRate > 0 && DefaultSampleRate > 0)
 		{
@@ -824,12 +852,11 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 	auto FindByName = [&Name = QualitySetting](const FMetaSoundQualitySettings& Q) -> bool { return Q.Name == Name; };
 	Resolved = Settings->GetQualitySettings().FindByPredicate(FindByName);
 
-
 	// 2. If that failed, try by guid (if its been renamed in the settings, we can still find it).
 	if (!Resolved && QualitySettingGuid.IsValid())
 	{
 		auto FindByGuid = [&Guid = QualitySettingGuid](const FMetaSoundQualitySettings& Q) -> bool { return Q.UniqueId == Guid; };
-		Resolved = Settings->GetQualitySettings().FindByPredicate(FindByName);
+		Resolved = Settings->GetQualitySettings().FindByPredicate(FindByGuid);
 	}
 
 	// 3. If still failed to resolve, use defaults and warn.
@@ -846,7 +873,7 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 			// Default doesn't point to anything, use first one in the list.
 			QualitySetting = Settings->GetQualitySettings()[0].Name;
 			QualitySettingGuid = Settings->GetQualitySettings()[0].UniqueId;
-		}				
+		}
 	}
 
 	// Refresh the guid/name now we've resolved to correctly reflect.
@@ -855,7 +882,6 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 		QualitySetting = Resolved->Name;
 		QualitySettingGuid = Resolved->UniqueId;
 	}
-
 #endif //WITH_EDITORONLY_DATA
 }
 
@@ -1881,8 +1907,9 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder)
 {
 	using namespace Metasound;
+	using namespace Metasound::Frontend;
 
-	constexpr bool bCreateUObjectProxies = true; 
+	constexpr bool bCreateUObjectProxies = true;
 	RuntimeInputData.InputMap = CreateRuntimeInputMap(bCreateUObjectProxies, InPageOrder);
 
 	// Determine if preset graph inflation is possible 
@@ -1893,17 +1920,26 @@ void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder
 	// 
 	// Operator caching of base preset graphs fail when there are constructor inputs because
 	// constructor inputs set on the preset cannot be updated after the base operator is 
-	// cached. 
-	auto IsOverriddenConstructorInput = [&InputsInheritingDefault=RootMetasoundDocument.RootGraph.PresetOptions.InputsInheritingDefault](const TPair<FVertexName, FRuntimeInput>& Pair) 
-	{
-		if (Pair.Value.AccessType == EMetasoundFrontendVertexAccessType::Value)
-		{
-			return !InputsInheritingDefault.Contains(Pair.Key);
-		}
-		return false;
-	};
+	// cached.
 
-	bIsPresetGraphInflationSupported = RootMetasoundDocument.RootGraph.PresetOptions.bIsPreset && !Algo::AnyOf(RuntimeInputData.InputMap, IsOverriddenConstructorInput);
+	bIsPresetGraphInflationSupported = false;
+	if (const FPresetDocumentConfiguration* PresetConfig = RootMetasoundDocument.Configuration.GetPtr<FPresetDocumentConfiguration>())
+	{
+		auto IsOverriddenConstructorInput = [this, &PresetConfig](const FMetasoundFrontendClassInput& Input)
+		{
+			if (const FRuntimeInput* RuntimeInput = RuntimeInputData.InputMap.Find(Input.Name))
+			{
+				if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID))
+				{
+					return VertexMetadata->bOverrideInheritedDefault && RuntimeInput->AccessType == EMetasoundFrontendVertexAccessType::Value;
+				}
+			}
+			return false;
+		};
+
+		const TArray<FMetasoundFrontendClassInput>& Inputs = RootMetasoundDocument.RootGraph.GetDefaultInterface().Inputs;
+		bIsPresetGraphInflationSupported = !Algo::AnyOf(Inputs, IsOverriddenConstructorInput);
+	}
 
 	RuntimeInputData.bIsValid.store(true);
 }
@@ -1973,7 +2009,7 @@ TSharedPtr<const Metasound::IGraph> UMetaSoundSource::FindFirstNoninflatableGrap
 	auto OnGraphInflation = [&InOutParameterCollector](const UMetaSoundSource& InInflatedSource)
 	{
 		// Any preset overrides on this object need to be baked in to the parameters
-		InOutParameterCollector.CollectPresetOverrides(InInflatedSource.RootMetasoundDocument.RootGraph.PresetOptions.InputsInheritingDefault, InInflatedSource.RuntimeInputData.InputMap);
+		InOutParameterCollector.CollectPresetOverrides(InInflatedSource.RootMetasoundDocument, InInflatedSource.RuntimeInputData.InputMap);
 	};
 
 	const UMetaSoundSource& NoninflatableSource = FindFirstNoninflatableSource(InOutEnvironment, OnGraphInflation);

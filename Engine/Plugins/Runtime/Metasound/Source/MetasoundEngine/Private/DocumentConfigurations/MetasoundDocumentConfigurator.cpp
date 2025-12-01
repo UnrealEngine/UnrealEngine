@@ -2,23 +2,776 @@
 
 #include "DocumentConfigurations/MetasoundDocumentConfigurator.h"
 
+#include "Algo/Transform.h"
+#include "AudioParameter.h"
+#include "Templates/Function.h"
+#include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
-#include "Algo/Transform.h"
+#include "MetasoundFrontendLiteral.h"
+#include "MetasoundFrontendSearchEngine.h"
+#include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "UObject/SoftObjectPath.h"
 
 
 #if WITH_EDITORONLY_DATA
 namespace Metasound::Engine
 {
+	namespace ConfigCodeReflectorPrivate
+	{
+		struct FConfigClassInfo
+		{
+			const FMetasoundFrontendClass* Class = nullptr;
+		};
+
+		struct FConfigNodeInfo
+		{
+			FString InstanceName;
+			const FMetasoundFrontendNode* Node = nullptr;
+		};
+
+		template <typename EntryType>
+		void FormatLiteralArray(const FMetasoundFrontendLiteral& Literal, FStringBuilderBase& OutBuilder)
+		{
+			if (Literal.GetArrayNum() == 0)
+			{
+				OutBuilder += TEXT(" )");
+				return;
+			}
+
+			OutBuilder += TEXT("\n\t\t{");
+
+			TArray<EntryType> ArrayEntries;
+			ensure(Literal.TryGet(ArrayEntries));
+			for (EntryType& Entry : ArrayEntries)
+			{
+				OutBuilder.Append(LexToString(Entry));
+			}
+
+			OutBuilder += TEXT("\n\t\t})\n\t");
+		}
+
+		template <typename EntryType>
+		void FormatLiteralArray(const FMetasoundFrontendLiteral& Literal, FStringBuilderBase& OutBuilder, TFunctionRef<FString(EntryType&)> GetEntryString)
+		{
+			if (Literal.GetArrayNum() == 0)
+			{
+				OutBuilder += TEXT(" )");
+				return;
+			}
+
+			OutBuilder += TEXT("\n\t\t{");
+
+			TArray<EntryType> ArrayEntries;
+			ensure(Literal.TryGet(ArrayEntries));
+			for (EntryType& Entry : ArrayEntries)
+			{
+				const FString EntryString = GetEntryString(Entry);
+				OutBuilder.Appendf(TEXT("\n\t\t\t%s,"), *EntryString);
+			}
+
+			OutBuilder += TEXT("\n\t\t})\n\t");
+		}
+
+		class FConfigReflector
+		{
+			// non-const to enable harvesting input defaults via move semantics.
+			// Otherwise, structure left alone through reflection execution.
+			FMetasoundFrontendGraphLayer Layer;
+
+			TArray<FMetasoundFrontendClassOutput> InterfaceOutputs;
+
+			TSet<FString> NodeInstanceNames;
+
+			TMap<FGuid, FName> TemplateNodeIDToInputName;
+			TMap<FGuid, FConfigClassInfo> ClassIDToInfo;
+			TMap<FGuid, FConfigNodeInfo> NodeIDToInfo;
+
+			FStringBuilderBase NodeCode;
+			FStringBuilderBase NodeInputDefaultsCode;
+
+			FStringBuilderBase InterfaceCode;
+
+			FStringBuilderBase InputCode;
+
+#if WITH_EDITORONLY_DATA
+			FStringBuilderBase InputNodeCode; // Input Template nodes
+#endif // WITH_EDITORONLY_DATA
+
+			FStringBuilderBase OutputCode;
+			FStringBuilderBase OutputEdgesCode;
+
+			FStringBuilderBase EdgesCode;
+
+			void CacheDependencies()
+			{
+				Algo::Transform(Layer.Dependencies, ClassIDToInfo, [](const FMetasoundFrontendClass& Dependency)
+				{
+					return TPair<FGuid, FConfigClassInfo>(Dependency.ID, FConfigClassInfo { &Dependency });
+				});
+			}
+
+			FName FindConnectedInputName(const FGuid& InTemplateNodeID)
+			{
+				for (const FMetasoundFrontendEdge& Edge : Layer.Graph.Edges)
+				{
+					if (Edge.ToNodeID == InTemplateNodeID)
+					{
+						auto IsInput = [&Edge](const FMetasoundFrontendClassInput& Input)
+						{
+							return Input.NodeID == Edge.FromNodeID;
+						};
+						if (const FMetasoundFrontendClassInput* Input = Layer.Inputs.FindByPredicate(IsInput))
+						{
+							return Input->Name;
+						}
+					}
+				}
+
+				return NAME_None;
+			}
+
+#if WITH_EDITORONLY_DATA
+			void CacheInputNodes()
+			{
+				using namespace Frontend;
+
+				for (const FMetasoundFrontendNode& Node: Layer.Graph.Nodes)
+				{
+					if (const FConfigClassInfo* ClassInfo = ClassIDToInfo.Find(Node.ClassID))
+					{
+						if (ClassInfo->Class->Metadata.GetClassName() == FInputNodeTemplate::GetChecked().GetClassName())
+						{
+							const FName InputName = FindConnectedInputName(Node.GetID());
+							if (!InputName.IsNone())
+							{
+								TemplateNodeIDToInputName.Add(Node.GetID(), InputName);
+							}
+						}
+					}
+				}
+			}
+#endif // WITH_EDITORONLY_DATA
+
+			const FMetasoundFrontendClassOutput* FindOutput(const FGuid& InNodeID) const
+			{
+				auto IsOutput = [&InNodeID](const FMetasoundFrontendClassOutput& Output) { return Output.NodeID == InNodeID; };
+				if (const FMetasoundFrontendClassOutput* Output = Layer.Outputs.FindByPredicate(IsOutput))
+				{
+					return Output;
+				}
+
+				if (const FMetasoundFrontendClassOutput* Output = InterfaceOutputs.FindByPredicate(IsOutput))
+				{
+					return Output;
+				}
+
+				return nullptr;
+			}
+
+			static void FormatDefaultCode(const FMetasoundFrontendLiteral& Literal, FStringBuilderBase& OutBuilder)
+			{
+				OutBuilder.Append(TEXT("MakeFrontendLiteral("));
+
+				auto FormatAsLoadedPath = [](const FString& InPathString)
+				{
+					return FString::Printf(TEXT("FSoftObjectPath(TEXT(\"%s\")).TryLoad()"), *InPathString);
+				};
+
+				switch (Literal.GetType())
+				{
+					case EMetasoundFrontendLiteralType::Boolean:
+					case EMetasoundFrontendLiteralType::Integer:
+					{
+						OutBuilder.Appendf(TEXT("%s) "), *Literal.ToString());
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::Float:
+					{
+						float Value = 0.f;
+						ensure(Literal.TryGet(Value));
+						OutBuilder.Appendf(TEXT("%sf) "), *FString::SanitizeFloat(Value));
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::String:
+					{
+						OutBuilder.Appendf(TEXT("TEXT(\"%s\")) "), *Literal.ToString());
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::UObject:
+					{
+						OutBuilder.Appendf(TEXT("%s) "), *FormatAsLoadedPath(Literal.ToString()));
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::BooleanArray:
+					{
+						FormatLiteralArray<bool>(Literal, OutBuilder);
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::IntegerArray:
+					{
+						FormatLiteralArray<int32>(Literal, OutBuilder);
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::FloatArray:
+					{
+						FormatLiteralArray<float>(Literal, OutBuilder, [&](float& Value)
+						{
+							return FString::SanitizeFloat(Value);
+						});
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::StringArray:
+					{
+						FormatLiteralArray<FString>(Literal, OutBuilder);
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::UObjectArray:
+					{
+						FormatLiteralArray<UObject*>(Literal, OutBuilder, [&](UObject*& Object)
+						{
+							const FSoftObjectPath Path(Object);
+							return FormatAsLoadedPath(Path.ToString());
+						});
+					}
+					break;
+
+					case EMetasoundFrontendLiteralType::None:
+					case EMetasoundFrontendLiteralType::NoneArray:
+					case EMetasoundFrontendLiteralType::Invalid:
+					{
+						OutBuilder += TEXT(")");
+					}
+					default:
+					break;
+				}
+			}
+
+			// Edges from inputs are not distinct in reflected code as inputs are characterized
+			// visually by template nodes which are included in the typical edge addition case.
+			void ReflectEdges()
+			{
+				if (Layer.Graph.Edges.IsEmpty())
+				{
+					return;
+				}
+
+				bool bHasNodeEdges = false;
+				EdgesCode = TEXT("\n// Edges\n");
+				EdgesCode += TEXT(".Add<FDC::FEdge>(\n{\n");
+
+				bool bHasOutputEdges = false;
+				OutputEdgesCode = TEXT("\n// Output Edges\n");
+				OutputEdgesCode += TEXT(".Add<FDC::FEdgeToOutput>(\n{\n");
+
+				for (const FMetasoundFrontendEdge& Edge : Layer.Graph.Edges)
+				{
+					// Edges between template nodes and inputs are "hidden" to mirror
+					// design characterized in editor layer and make config code more
+					// readable. Edges between associated inputs and template nodes
+					// are therefore added via the Add(FInput) function and not here,
+					// so this case early outs.
+					if (TemplateNodeIDToInputName.Contains(Edge.ToNodeID))
+					{
+						continue;
+					}
+
+					if (const FConfigNodeInfo* FromNodeInfo = NodeIDToInfo.Find(Edge.FromNodeID))
+					{
+						const FMetasoundFrontendNode* FromNode = FromNodeInfo->Node;
+						check(FromNode);
+
+						auto IsFromVertex = [&Edge](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == Edge.FromVertexID; };
+						const FMetasoundFrontendVertex* FromVertex = FromNode->Interface.Outputs.FindByPredicate(IsFromVertex);
+						if (!FromVertex)
+						{
+							continue;
+						}
+
+						if (const FConfigNodeInfo* ToNodeInfo = NodeIDToInfo.Find(Edge.ToNodeID))
+						{
+							auto GetClassInfoIfOfType = [this](const FConfigNodeInfo& NodeInfo, EMetasoundFrontendClassType Type) -> const FConfigClassInfo*
+							{
+								check(NodeInfo.Node);
+								if (const FConfigClassInfo* ClassInfo = ClassIDToInfo.Find(NodeInfo.Node->ClassID))
+								{
+									const FMetasoundFrontendClass* Class = ClassInfo->Class;
+									check(Class);
+									if (Class && Class->Metadata.GetType() == Type)
+									{
+										return ClassInfo;
+									}
+								}
+								return nullptr;
+							};
+							if (const FConfigClassInfo* ClassInfo = GetClassInfoIfOfType(*ToNodeInfo, EMetasoundFrontendClassType::Output))
+							{
+								if (const FMetasoundFrontendClassOutput* Output = FindOutput(Edge.ToNodeID))
+								{
+									bHasOutputEdges = true;
+									OutputEdgesCode.Appendf(
+										TEXT("\t{ .Node = \"%s\", .NodeOutput = \"%s\", .GraphOutput = \"%s\" },\n"),
+										*ToNodeInfo->InstanceName,
+										*FromVertex->Name.ToString(),
+										*Output->Name.ToString()
+									);
+								}
+								continue;
+							}
+
+							const FMetasoundFrontendNode* ToNode = ToNodeInfo->Node;
+							check(ToNode);
+
+							auto IsToVertex = [&Edge](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == Edge.ToVertexID; };
+							const FMetasoundFrontendVertex* ToVertex = ToNode->Interface.Inputs.FindByPredicate(IsToVertex);
+							if (!ToVertex)
+							{
+								continue;
+							}
+
+							bHasNodeEdges = true;
+							EdgesCode.Appendf(
+								TEXT("\t{ .OutputNode = \"%s\", .Output = \"%s\", .InputNode = \"%s\", .Input = \"%s\" },\n"),
+								*FromNodeInfo->InstanceName,
+								*FromVertex->Name.ToString(),
+								*ToNodeInfo->InstanceName,
+								*ToVertex->Name.ToString()
+							);
+						}
+					}
+				}
+
+				auto FinishEdgeCode = [](bool bHadContent, FStringBuilderBase& CodeBuilder)
+				{
+					if (bHadContent)
+					{
+						CodeBuilder += TEXT("})");
+					}
+					else
+					{
+						CodeBuilder = { };
+					}
+				};
+
+				FinishEdgeCode(bHasNodeEdges, EdgesCode);
+				FinishEdgeCode(bHasOutputEdges, OutputEdgesCode);
+			}
+
+			void ReflectInterfaces()
+			{
+				using namespace Frontend;
+
+				if (Layer.Inputs.IsEmpty() && Layer.Outputs.IsEmpty())
+				{
+					return;
+				}
+
+				TSet<FMetasoundFrontendVersion> Interfaces;
+
+				IInterfaceRegistry& InterfaceRegistry = IInterfaceRegistry::Get();
+
+				auto GetMemberInterface = [&InterfaceRegistry](FName MemberName) -> TOptional<FMetasoundFrontendVersion>
+				{
+					FName InterfaceNamespace;
+					FName ParamName;
+					Audio::FParameterPath::SplitName(MemberName, InterfaceNamespace, ParamName);
+
+					if (!InterfaceNamespace.IsNone())
+					{
+						FMetasoundFrontendVersion InterfaceVersion;
+						const bool bFoundVersion = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceNamespace, InterfaceVersion);
+						if (bFoundVersion)
+						{
+							return InterfaceVersion;
+						}
+					}
+
+					return { };
+				};
+
+				for (int32 Index = Layer.Inputs.Num() - 1; Index >= 0; --Index)
+				{
+					FMetasoundFrontendClassInput& Input = Layer.Inputs[Index];
+					TOptional<FMetasoundFrontendVersion> InterfaceVersion = GetMemberInterface(Input.Name);
+					if (InterfaceVersion.IsSet() && InterfaceRegistry.ContainsInput(InterfaceVersion.GetValue(), Input))
+					{
+						Interfaces.Add(InterfaceVersion.GetValue());
+						Layer.Inputs.RemoveAtSwap(Index, EAllowShrinking::No);
+					}
+				}
+				Layer.Inputs.Shrink();
+
+				for (int32 Index = Layer.Outputs.Num() - 1; Index >= 0; --Index)
+				{
+					FMetasoundFrontendClassOutput& Output = Layer.Outputs[Index];
+					TOptional<FMetasoundFrontendVersion> InterfaceVersion = GetMemberInterface(Output.Name);
+					if (InterfaceVersion.IsSet() && InterfaceRegistry.ContainsOutput(InterfaceVersion.GetValue(), Output))
+					{
+						Interfaces.Add(InterfaceVersion.GetValue());
+						InterfaceOutputs.Add(MoveTemp(Layer.Outputs[Index]));
+						Layer.Outputs.RemoveAtSwap(Index, EAllowShrinking::No);
+					}
+				}
+				Layer.Outputs.Shrink();
+
+				if (!Interfaces.IsEmpty())
+				{
+					InterfaceCode = TEXT("\n// Interfaces\n");
+					InterfaceCode += TEXT(".Add<FDC::FInterface>(\n{\n");
+					for (const FMetasoundFrontendVersion& Version : Interfaces)
+					{
+						InterfaceCode += FString::Format(TEXT("\t{ .Version = { .Name = \"{0}\", .Number = { .Major = {1}, .Minor = {2} } } },\n"),
+						{
+							*Version.Name.ToString(),
+							Version.Number.Major,
+							Version.Number.Minor
+						});
+					}
+
+					InterfaceCode += TEXT("})");
+				}
+			}
+
+			void ReflectInputs()
+			{
+				if (Layer.Inputs.IsEmpty())
+				{
+					return;
+				}
+
+				InputCode = TEXT("\n// Inputs\n");
+				InputCode += TEXT(".Add<FDC::FInput>(\n{\n");
+
+				FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
+				for (FMetasoundFrontendClassInput& Input : Layer.Inputs)
+				{
+					// Configurations/MetaSound Builder Subsystem currently do not support pages,
+					// so attempt to harvest literal with Default PageID.  Otherwise, take any value
+					// (i.e. undefined behavior).
+					FMetasoundFrontendLiteral InitValue = FMetasoundFrontendLiteral::GetInvalid();
+					Input.IterateDefaults([&InitValue](const FGuid& PageID, FMetasoundFrontendLiteral& Literal)
+					{
+						if (PageID == Frontend::DefaultPageID || !InitValue.IsValid())
+						{
+							InitValue = MoveTemp(Literal);
+						}
+					});
+
+					InputCode += TEXT("\t{ ");
+					{
+						InputCode.Appendf(TEXT(".Name = \"%s\", "), *Input.Name.ToString());
+						InputCode.Appendf(TEXT(".DataType = \"%s\", "), *Input.TypeName.ToString());
+						InputCode.Appendf(TEXT(".DefaultValue = ")); FormatDefaultCode(InitValue, InputCode);
+						InputCode.Appendf(TEXT(".bIsConstructorInput = %s"), Input.AccessType == EMetasoundFrontendVertexAccessType::Value ? TEXT("true") : TEXT("false"));
+					}
+					InputCode += TEXT("},\n");
+
+				}
+
+				InputCode += TEXT("})");
+			}
+
+			void ReflectNodeInputDefaults()
+			{
+				FStringBuilderBase LiteralsCode;
+
+				for (const FMetasoundFrontendNode& Node : Layer.Graph.Nodes)
+				{
+					if (const FConfigNodeInfo* NodeInfo = NodeIDToInfo.Find(Node.GetID()))
+					{
+						for (const FMetasoundFrontendVertexLiteral& VertexLiteral : Node.InputLiterals)
+						{
+							auto IsVertexWithID = [&VertexLiteral](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == VertexLiteral.VertexID; };
+							if (const FMetasoundFrontendVertex* InputVertex = Node.Interface.Inputs.FindByPredicate(IsVertexWithID))
+							{
+								LiteralsCode += TEXT("\t{ ");
+								{
+									LiteralsCode.Appendf(TEXT(".Node = \"%s\", "), *NodeInfo->InstanceName);
+									LiteralsCode.Appendf(TEXT(".Input = \"%s\", "), *InputVertex->Name.ToString());
+									LiteralsCode.Appendf(TEXT(".Value = ")); FormatDefaultCode(VertexLiteral.Value, LiteralsCode);
+								}
+								LiteralsCode += TEXT("},\n");
+							}
+						}
+					}
+				}
+
+				FStringView LiteralsView = LiteralsCode.ToView();
+				if (!LiteralsView.IsEmpty())
+				{
+					NodeInputDefaultsCode = TEXT("\n// Node Input Defaults\n");
+					NodeInputDefaultsCode += TEXT(".Set<FDC::FNodeInputDefault>(\n{\n");
+					NodeInputDefaultsCode += LiteralsView;
+					NodeInputDefaultsCode += TEXT("})");
+				}
+			}
+
+			void ReflectNodes()
+			{
+				using namespace Frontend;
+
+				if (Layer.Graph.Nodes.IsEmpty())
+				{
+					return;
+				}
+
+				auto CacheNodeInfo = [this](const FString& BaseName, const FMetasoundFrontendNode& Node)
+				{
+					int32 Index = 0;
+					FString FullName = BaseName;
+					while (NodeInstanceNames.Contains(FullName))
+					{
+						FullName = FString::Printf(TEXT("%s_%i"), *BaseName, ++Index);
+					}
+					NodeInstanceNames.Add(FullName);
+					NodeIDToInfo.Add(Node.GetID(), FConfigNodeInfo { .InstanceName = FullName, .Node = &Node });
+
+					return FullName;
+				};
+
+				NodeCode = TEXT("\n// Nodes\n");
+				NodeCode += TEXT(".Add<FDC::FNode>(\n{\n");
+
+#if WITH_EDITORONLY_DATA
+				InputNodeCode = TEXT("\n// Input (Template) Nodes\n");
+				InputNodeCode += TEXT(".Add<FDC::FInputNode>(\n{\n");
+#endif // WITH_EDITORONLY_DATA
+
+				bool bHasNodes = false;
+				bool bHasInputNodes = false;
+				FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
+				for (const FMetasoundFrontendNode& Node : Layer.Graph.Nodes)
+				{
+					if (const FConfigClassInfo* ClassInfo = ClassIDToInfo.Find(Node.ClassID))
+					{
+						const FMetasoundFrontendClass* Class = ClassInfo->Class;
+						check(Class);
+
+						FVector2D Location = FVector2D::Zero();
+						if (!Node.Style.Display.Locations.IsEmpty())
+						{
+							Location = Node.Style.Display.Locations.Array().Last().Value;
+						}
+
+						const FMetasoundFrontendClassName& ClassName = Class->Metadata.GetClassName();
+						const EMetasoundFrontendClassType ClassType = Class->Metadata.GetType();
+						switch (ClassType)
+						{
+							case EMetasoundFrontendClassType::Template:
+							{
+								if (ClassName != FInputNodeTemplate::GetChecked().ClassName)
+								{
+									UE_LOG(LogMetaSound, Error,
+										TEXT("Template node of class '%s' currently not supported for configuration reflection")
+										, *Class->Metadata.GetClassName().ToString());
+									continue;
+								}
+
+								if (const FName* InputName = TemplateNodeIDToInputName.Find(Node.GetID()))
+								{
+									bHasInputNodes = true;
+									InputNodeCode.Appendf(
+										TEXT("\t{ .NodeName = \"%s\", .InputName = \"%s\", .Location = FVector2D(%sf, %sf) },\n"),
+										*CacheNodeInfo(InputName->ToString(), Node),
+										*InputName->ToString(),
+										*FString::SanitizeFloat(Location.X),
+										*FString::SanitizeFloat(Location.Y)
+									);
+								}
+							}
+							break;
+
+							case EMetasoundFrontendClassType::External:
+							{
+								FString ClassString;
+								FString BaseName;
+								if (AssetManager.IsAssetClass(Class->Metadata))
+								{
+									const FTopLevelAssetPath AssetPath = AssetManager.FindAssetPath(FMetaSoundAssetKey(Class->Metadata));
+									check(AssetPath.IsValid());
+
+									BaseName = AssetPath.GetAssetName().ToString();
+									ClassString = FString::Printf(TEXT(".AssetPath = FTopLevelAssetPath(TEXT(\"%s\"))"), *AssetPath.ToString());
+								}
+								else
+								{
+									BaseName = ClassName.Name.ToString();
+									ClassString = FString::Printf(TEXT(".ClassName = { \"%s\", \"%s\", \"%s\" }"),
+										*ClassName.Namespace.ToString(),
+										*ClassName.Name.ToString(),
+										*ClassName.Variant.ToString()
+									);
+								}
+
+								bHasNodes = true;
+								NodeCode.Appendf(
+									TEXT("\t{ .Name = \"%s\", %s, .Location = FVector2D(%sf, %sf) },\n"),
+									*CacheNodeInfo(BaseName, Node),
+									*ClassString,
+									*FString::SanitizeFloat(Location.X),
+									*FString::SanitizeFloat(Location.Y)
+								);
+								break;
+							}
+
+							case EMetasoundFrontendClassType::Input:
+							case EMetasoundFrontendClassType::Output:
+							{
+								FString NodeName = FString::Printf(TEXT("%s_%s"), LexToString(ClassType), *Node.Name.ToString());
+								// Don't reflect as code as input/output is included in either a. the analogous
+								// reflection call OR reflecting associated interfaces. However, node info is
+								// cached for use when reflecting inputs/outputs.
+								CacheNodeInfo(NodeName, Node);
+							}
+							break;
+
+							default:
+							{
+								break;
+							}
+						}
+					}
+				}
+
+				auto FinishNodeCode = [](bool bHadContent, FStringBuilderBase& CodeBuilder)
+				{
+					if (bHadContent)
+					{
+						CodeBuilder += TEXT("})");
+					}
+					else
+					{
+						CodeBuilder = { };
+					}
+				};
+
+				FinishNodeCode(bHasNodes, NodeCode);
+				FinishNodeCode(bHasInputNodes, InputNodeCode);
+			}
+
+			void ReflectOutputs()
+			{
+				if (Layer.Outputs.IsEmpty())
+				{
+					return;
+				}
+
+				OutputCode = TEXT("\n// Outputs\n");
+				OutputCode += TEXT(".Add<FDC::FOutput>(\n{\n");
+
+				FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
+				for (const FMetasoundFrontendClassOutput& Output : Layer.Outputs)
+				{
+					FVector2D Location = FVector2D::Zero();
+
+					if (const FConfigNodeInfo* NodeInfo = NodeIDToInfo.Find(Output.NodeID))
+					{
+						const FMetasoundFrontendNode* Node = NodeInfo->Node;
+						check(Node);
+
+						if (!Node->Style.Display.Locations.IsEmpty())
+						{
+							Location = Node->Style.Display.Locations.Array().Last().Value;
+						}
+
+						OutputCode.Appendf(
+							TEXT("\t{ .Name = \"%s\", .DataType = \"%s\", .Location = FVector2D(%sf, %sf), .bIsConstructorOutput = %s }\n"),
+							*Output.Name.ToString(),
+							*Output.TypeName.ToString(),
+							*FString::SanitizeFloat(FMath::RoundHalfToEven(Location.X)),
+							*FString::SanitizeFloat(FMath::RoundHalfToEven(Location.Y)),
+							Output.AccessType == EMetasoundFrontendVertexAccessType::Value ? TEXT("true") : TEXT("false")
+						);
+					}
+				}
+
+				OutputCode += TEXT("})");
+			}
+
+		public:
+			FConfigReflector(FMetasoundFrontendGraphLayer InLayer)
+				: Layer(MoveTemp(InLayer))
+			{
+			}
+
+			FString Execute()
+			{
+				CacheDependencies();
+
+#if WITH_EDITORONLY_DATA
+				CacheInputNodes();
+#endif // WITH_EDITORONLY_DATA
+
+				// Strips inputs/outputs found to be registered to interfaces and directly adds applicable interfaces
+				ReflectInterfaces();
+
+				// Nodes reflected first to cache node data used by input/output reflection
+				ReflectNodes();
+
+				ReflectInputs();
+				ReflectOutputs();
+				ReflectEdges();
+
+				ReflectNodeInputDefaults();
+
+				FStringBuilderBase LayerCode;
+				auto AddSection = [&LayerCode](FStringBuilderBase& SectionCode, bool bNextLine = true)
+				{
+					FStringView SectionView = SectionCode.ToView();
+					if (!SectionView.IsEmpty())
+					{
+						LayerCode.Append(SectionView);
+						if (bNextLine)
+						{
+							LayerCode.AppendChar('\n');
+						}
+					}
+					SectionCode = { };
+				};
+
+				LayerCode.Append(TEXT("using namespace Metasound::Frontend;\n"));
+				LayerCode.Append(TEXT("using FDC = Metasound::Engine::FDocumentConfigurator;\n"));
+				LayerCode.Append(TEXT("FDC Configurator(FDC::FArgs { .Builder = &OutBuilder });\n"));
+				LayerCode.Append(TEXT("return Configurator\n"));
+
+				AddSection(InterfaceCode);
+				AddSection(InputCode);
+				AddSection(OutputCode);
+
+				AddSection(InputNodeCode);
+				AddSection(NodeCode);
+				AddSection(NodeInputDefaultsCode);
+
+				AddSection(EdgesCode);
+				AddSection(OutputEdgesCode);
+
+				LayerCode.Append(TEXT(".Succeeded();\n"));
+				return LayerCode.ToString();
+			}
+		};
+	} // namespace ConfigCodeReflectorPrivate
+
 	FDocumentConfigurator::FDocumentConfigurator(const FDocumentConfigurator::FArgs& Args)
 #if WITH_EDITORONLY_DATA
 		: Offset(Args.Offset)
 #endif // WITH_EDITORONLY_DATA
 	{
 		checkf(Args.Builder, TEXT("Builder must be supplied via document configurator arguments"));
+
 		UObject& MetaSoundObject = Args.Builder->CastDocumentObjectChecked<UObject>();
 		Builder.Reset(&FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject));
+
+		checkf(Args.Builder == &Builder->GetConstBuilder(), TEXT("Builder provided in arguments differs from that registered with the DocumentBuilderRegistry."));
 
 		if (Args.bResetDoc)
 		{
@@ -56,10 +809,10 @@ namespace Metasound::Engine
 
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
-		FMetaSoundBuilderNodeOutputHandle Node = Builder->AddGraphInputNode(Input.Name, Input.DataType, MoveTemp(Input.DefaultValue), StepResult);
+		FMetaSoundBuilderNodeOutputHandle OutputHandle = Builder->AddGraphInputNode(Input.Name, Input.DataType, MoveTemp(Input.DefaultValue), StepResult, Input.bIsConstructorInput);
 		if (StepResult == EMetaSoundBuilderResult::Succeeded)
 		{
-			Builder->SetNodeLocation(Node.NodeID, Input.Location + Offset, StepResult);
+			Builder->SetNodeLocation(OutputHandle.NodeID, Input.Location + Offset, StepResult);
 			if (StepResult == EMetaSoundBuilderResult::Failed)
 			{
 				Result = StepResult;
@@ -73,13 +826,64 @@ namespace Metasound::Engine
 		return *this;
 	}
 
+#if WITH_EDITORONLY_DATA
+	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FInputNode InputNode)
+	{
+		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
+
+		FMetaSoundNodeHandle NodeHandle;
+		if (NodeNameToHandle.Contains(InputNode.NodeName))
+		{
+			UE_LOG(LogMetaSound, Error,
+				TEXT("Node with name '%s' already exists. Failed to add node instance to MetaSound graph"),
+				*InputNode.InputName.ToString());
+			StepResult = EMetaSoundBuilderResult::Failed;
+		}
+		else
+		{
+			using namespace Frontend;
+
+			if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FInputNodeTemplate::ClassName); ensure(Template))
+			{
+				if (const FMetasoundFrontendClassInput* Input = Builder->GetConstBuilder().FindGraphInput(InputNode.InputName))
+				{
+					FNodeTemplateGenerateInterfaceParams Params { .InputsToConnect = { Input->TypeName }, .OutputsToConnect = { Input->TypeName } };
+					if (const FMetasoundFrontendNode* TemplateNode = Builder->GetBuilder().AddNodeByTemplate(*Template, MoveTemp(Params)))
+					{
+						Builder->ConnectGraphInputToNode(InputNode.InputName, FMetaSoundNodeHandle(TemplateNode->GetID()), "Value", StepResult);
+						if (StepResult == EMetaSoundBuilderResult::Succeeded)
+						{
+							NodeHandle.NodeID = TemplateNode->GetID();
+							NodeNameToHandle.Add(InputNode.NodeName, NodeHandle);
+							Builder->SetNodeLocation(NodeHandle, InputNode.Location + Offset, StepResult);
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error,
+						TEXT("Input Node could not be added: Input '%s' not found (must add input first)"),
+						*InputNode.InputName.ToString());
+				}
+			}
+		}
+
+		if (Result == EMetaSoundBuilderResult::Succeeded)
+		{
+			Result = StepResult;
+		}
+
+		return *this;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FOutput Output)
 	{
 		using namespace Frontend;
 
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
-		Builder->AddGraphOutputNode(Output.Name, Output.DataType, MoveTemp(Output.DefaultValue), StepResult);
+		Builder->AddGraphOutputNode(Output.Name, Output.DataType, MoveTemp(Output.DefaultValue), StepResult, Output.bIsConstructorOutput);
 		if (StepResult == EMetaSoundBuilderResult::Failed)
 		{
 			Result = StepResult;
@@ -92,20 +896,29 @@ namespace Metasound::Engine
 	{
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
+		FMetaSoundNodeHandle NodeHandle;
 		if (NodeNameToHandle.Contains(Node.Name))
 		{
 			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add node instance to MetaSound graph"), *Node.Name.ToString());
 			Result = EMetaSoundBuilderResult::Failed;
 		}
-		else
+		else if (Node.ClassName.IsValid())
 		{
-			FMetaSoundNodeHandle NodeHandle = Builder->AddNodeByClassName(Node.ClassName, StepResult);
-
-			if (StepResult == EMetaSoundBuilderResult::Succeeded)
+			NodeHandle = Builder->AddNodeByClassName(Node.ClassName, StepResult);
+		}
+		else if (Node.AssetPath.IsValid())
+		{
+			const FSoftObjectPath MetaSoundPath(Node.AssetPath);
+			if (TScriptInterface<IMetaSoundDocumentInterface> DocInterface = MetaSoundPath.TryLoad(); DocInterface.GetObject())
 			{
-				NodeNameToHandle.Add(Node.Name, NodeHandle);
-				Builder->SetNodeLocation(NodeHandle, Node.Location + Offset, StepResult);
+				NodeHandle = Builder->AddNode(DocInterface, StepResult);
 			}
+		}
+
+		if (StepResult == EMetaSoundBuilderResult::Succeeded)
+		{
+			NodeNameToHandle.Add(Node.Name, NodeHandle);
+			Builder->SetNodeLocation(NodeHandle, Node.Location + Offset, StepResult);
 		}
 
 		if (Result == EMetaSoundBuilderResult::Succeeded)
@@ -186,7 +999,7 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph output to node iutput connection failed"), *Edge.Node.ToString());
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph output to node intput connection failed"), *Edge.Node.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
 
@@ -207,9 +1020,9 @@ namespace Metasound::Engine
 			{ Versions }
 		));
 
-		if (Result == EMetaSoundBuilderResult::Succeeded)
+		if (!bSucceeded)
 		{
-			Result = bSucceeded ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
+			Result = EMetaSoundBuilderResult::Failed;
 		}
 
 		return *this;
@@ -221,124 +1034,11 @@ namespace Metasound::Engine
 	}
 	
 #if WITH_EDITORONLY_DATA
-	void FDocumentConfigurator::Reflect(const FMetasoundFrontendGraphLayer& InLayer, FString& OutCode)
+	void FDocumentConfigurator::Reflect(FMetasoundFrontendGraphLayer InLayer, FString& OutCode)
 	{
-		TMap<FGuid, const FMetasoundFrontendClass*> Dependencies;
-		Algo::Transform(InLayer.Dependencies, Dependencies, [](const FMetasoundFrontendClass& Dependency)
-		{
-			return TPair<FGuid, const FMetasoundFrontendClass*>(Dependency.ID, &Dependency);
-		});
-
-		TSet<FString> NodeInstanceNames;
-
-		struct FConfigNodeInfo
-		{
-			FString InstanceName;
-			const FMetasoundFrontendNode* Node = nullptr;
-		};
-		TMap<FGuid, FConfigNodeInfo> NodeIDToInfo;
-
-		FMetaSoundAssetManager& AssetManager = FMetaSoundAssetManager::GetChecked();
-
-		OutCode.Reset();
-
-		OutCode += TEXT("using FDC = FDocumentConfigurator;\n");
-		OutCode += TEXT("FDC Configurator(OutBuilder);\n");
-
-		auto CacheNodeInfo = [&NodeInstanceNames, &NodeIDToInfo](const FMetasoundFrontendClassName& ClassName, const FMetasoundFrontendNode& Node)
-		{
-			FString BaseName = ClassName.Name.ToString();
-			int32 Index = 0;
-			FString FullName = BaseName;
-			while (NodeInstanceNames.Contains(FullName))
-			{
-				FullName = FString::Printf(TEXT("%s_%i"), *BaseName, ++Index);
-			}
-			NodeInstanceNames.Add(FullName);
-			NodeIDToInfo.Add(Node.GetID(), FConfigNodeInfo { .InstanceName = FullName, .Node = &Node });
-			return FullName;
-		};
-
-		OutCode += TEXT("\n// Nodes\n");
-		OutCode += TEXT("Configurator.Add<FDC::FNode>(\n{\n");
-
-		for (const FMetasoundFrontendNode& Node : InLayer.Graph.Nodes)
-		{
-			if (const FMetasoundFrontendClass* Dependency = Dependencies.FindRef(Node.ClassID); Dependency && Dependency->Metadata.GetType() == EMetasoundFrontendClassType::External)
-			{
-				FVector2D Location = FVector2D::Zero();
-				if (!Node.Style.Display.Locations.IsEmpty())
-				{
-					Location = Node.Style.Display.Locations.Array().Last().Value;
-				}
-
-				const FMetasoundFrontendClassName& ClassName = Dependency->Metadata.GetClassName();
-				FString ClassInfo;
-				if (AssetManager.IsAssetClass(Dependency->Metadata))
-				{
-					const FTopLevelAssetPath AssetPath = AssetManager.FindAssetPath(FMetaSoundAssetKey(Dependency->Metadata));
-					check(AssetPath.IsValid());
-					ClassInfo = FString::Printf(TEXT(".AssetPath = \"%s\""), *AssetPath.ToString());
-				}
-				else
-				{
-					ClassInfo = FString::Printf(TEXT(".ClassName = \"%s\""), *ClassName.ToString());
-				}
-
-				OutCode += FString::Printf(
-					TEXT("\t{ .Name = \"%s\", %s, .Location = FVector2D(%.0ff, %.0ff) },\n"),
-					*CacheNodeInfo(ClassName, Node),
-					*ClassInfo,
-					Location.X,
-					Location.Y
-				);
-			}
-		}
-		OutCode += TEXT("});\n");
-
-		if (!InLayer.Graph.Edges.IsEmpty())
-		{
-			OutCode += TEXT("\n// Edges\n");
-			OutCode += TEXT("Configurator.Add<FDC::FEdge>(\n{\n");
-
-			for (const FMetasoundFrontendEdge& Edge : InLayer.Graph.Edges)
-			{
-				if (const FConfigNodeInfo* FromNodeInfo = NodeIDToInfo.Find(Edge.FromNodeID))
-				{
-					const FMetasoundFrontendNode* FromNode = FromNodeInfo->Node;
-					check(FromNode);
-
-					auto IsFromVertex = [&Edge](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == Edge.FromVertexID; };
-					const FMetasoundFrontendVertex* FromVertex = FromNode->Interface.Outputs.FindByPredicate(IsFromVertex);
-					if (!FromVertex)
-					{
-						continue;
-					}
-
-					if (const FConfigNodeInfo* ToNodeInfo = NodeIDToInfo.Find(Edge.ToNodeID))
-					{
-						const FMetasoundFrontendNode* ToNode = ToNodeInfo->Node;
-						check(ToNode);
-
-						auto IsToVertex = [&Edge](const FMetasoundFrontendVertex& Vertex) { return Vertex.VertexID == Edge.ToVertexID; };
-						const FMetasoundFrontendVertex* ToVertex = ToNode->Interface.Inputs.FindByPredicate(IsToVertex);
-						if (!ToVertex)
-						{
-							continue;
-						}
-
-						OutCode += FString::Printf(
-							TEXT("\t{ .OutputNode = \"%s\", .Output = \"%s\", .InputNode = \"%s\", .Input = \"%s\" },\n"),
-							*FromNodeInfo->InstanceName,
-							*FromVertex->Name.ToString(),
-							*ToNodeInfo->InstanceName,
-							*ToVertex->Name.ToString()
-						);
-					}
-				}
-			}
-			OutCode += TEXT("});\n");
-		}
+		using namespace ConfigCodeReflectorPrivate;
+		FConfigReflector Reflector(MoveTemp(InLayer));
+		OutCode = Reflector.Execute();
 	}
 #endif // WITH_EDITORONLY_DATA
 

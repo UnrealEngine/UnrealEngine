@@ -7,7 +7,7 @@
 #include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "CoreGlobals.h"
-#include "DocumentConfigurations/MetasoundPresetDocumentConfiguration.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
@@ -530,8 +530,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			void TransformInternal(FDocumentHandle InDocument) const override
 			{
 				const FGuid NewAssetClassID = FGuid::NewGuid();
-				FMetasoundFrontendGraphClass Class = InDocument->GetRootGraphClass();
-				Class.Metadata.SetClassName(FMetasoundFrontendClassName({ }, FName(*NewAssetClassID.ToString()), { }));
+				const FMetasoundFrontendGraphClass& Class = InDocument->GetRootGraphClass();
+				const_cast<FMetasoundFrontendGraphClass&>(Class).Metadata.SetClassName(FMetasoundFrontendClassName({ }, FName(*NewAssetClassID.ToString()), { }));
 			}
 		};
 
@@ -959,6 +959,107 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		};
 
+		/** Versions document from 1.16 to 1.17. */
+		class FVersionDocument_1_17 : public FVersionDocumentTransform
+		{
+		public:
+			virtual ~FVersionDocument_1_17() = default;
+
+			FMetasoundFrontendVersionNumber GetTargetVersion() const override
+			{
+				return { 1, 17 };
+			}
+
+		private:
+			static TScriptInterface<IMetaSoundDocumentInterface> FindReferencedMetaSound_Legacy(const FMetaSoundFrontendDocumentBuilder& Builder)
+			{
+				// Find the single external node which is the parent preset asset,
+				// and find the asset with its registry key
+				FMetaSoundAssetKey NodeAssetKey;
+				auto FindExternalNode = [&Builder, &NodeAssetKey](const FMetasoundFrontendNode& Node)
+				{
+					const FMetasoundFrontendClass* Class = Builder.FindDependency(Node.ClassID);
+					check(Class);
+					if (Class->Metadata.GetType() == EMetasoundFrontendClassType::External)
+					{
+						NodeAssetKey = FMetaSoundAssetKey(Class->Metadata);
+						return true;
+					}
+
+					return false;
+				};
+
+				const FMetasoundFrontendNode* Node = Builder.FindConstBuildGraphChecked().Nodes.FindByPredicate(FindExternalNode);
+				if (Node != nullptr)
+				{
+					const TArray<FMetasoundAssetBase*> ReferencedAssets = Builder.GetMetasoundAsset().GetReferencedAssets();
+
+					if (ReferencedAssets.Num() != 1)
+					{
+						METASOUND_VERSIONING_LOG(Warning, TEXT("More than one asset reference found when migrating preset to configuration for asset '%s'"), *Builder.GetDebugName());
+					}
+
+					for (FMetasoundAssetBase* RefAsset : ReferencedAssets)
+					{
+						TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = RefAsset->GetOwningAsset();
+						if (RefDocInterface.GetObject() != nullptr)
+						{
+							const FMetaSoundAssetKey AssetKey(RefDocInterface->GetConstDocument().RootGraph.Metadata);
+							if (AssetKey == NodeAssetKey)
+							{
+								return RefDocInterface;
+							}
+						}
+					}
+				}
+
+				METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find MetaSound parent for preset with key '%s' on asset '%s'"), *NodeAssetKey.ToString(), *Builder.GetDebugName());
+				return { };
+			}
+
+		public:
+			void TransformInternal(FMetaSoundFrontendDocumentBuilder& OutBuilder) const override
+			{
+				const FMetasoundFrontendDocument& Document = OutBuilder.GetConstDocumentChecked();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				const FMetasoundFrontendGraphClassPresetOptions& PresetOptions = Document.RootGraph.PresetOptions;
+				bool& bIsPreset = const_cast<bool&>(PresetOptions.bIsPreset);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+				if (bIsPreset)
+				{
+					bIsPreset = false;
+
+					using FPresetConfigStruct = TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration>;
+					FPresetConfigStruct PresetConfig = FPresetConfigStruct::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
+					PresetConfig.GetMutable().Parent = FindReferencedMetaSound_Legacy(OutBuilder);
+
+					for (const FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
+					{
+						// Some inputs don't support inheriting a default (ex. triggers), so ignore if no metadata is added.
+						if (FPresetVertexMetadata* VertexMetadata = PresetConfig.GetMutable().AddVertexMetadata<FPresetVertexMetadata>(OutBuilder, Input.NodeID))
+						{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							const bool bOverrideInheritedDefault = !PresetOptions.InputsInheritingDefault.Contains(Input.Name);
+							VertexMetadata->bOverrideInheritedDefault = bOverrideInheritedDefault;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+						}
+					}
+
+					{
+						using FConfigStruct = TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>;
+						FConfigStruct& ConfigRef = const_cast<FConfigStruct&>(Document.Configuration);
+						ConfigRef = MoveTemp(PresetConfig);
+					}
+				}
+
+				// There was a bug in the past where inputs inheriting defaults wasn't getting cleared when converting from preset,
+				// so just always clear the deprecated set here either way.
+				const_cast<TSet<FName>&>(PresetOptions.InputsInheritingDefault).Empty();
+			}
+		};
+
 		bool VersionBuilderDocument(FMetaSoundFrontendDocumentBuilder& Builder)
 		{
 			UObject& DocObject = Builder.CastDocumentObjectChecked<UObject>();
@@ -971,6 +1072,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			bWasUpdated |= FVersionDocument_1_14().Transform(Builder);
 			bWasUpdated |= FVersionDocument_1_15().Transform(Builder);
 			bWasUpdated |= FVersionDocument_1_16().Transform(Builder);
+			bWasUpdated |= FVersionDocument_1_17().Transform(Builder);
 
 			return bWasUpdated;
 		}
@@ -1023,7 +1125,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FMetasoundFrontendVersionNumber FVersioningManager::GetMaxDocumentVersion()
 	{
-		return FMetasoundFrontendVersionNumber { 1, 16 };
+		return FMetasoundFrontendVersionNumber { 1, 17 };
 	}
 
 	FMetasoundFrontendVersionNumber FVersioningManager::GetPageMigrationVersion()

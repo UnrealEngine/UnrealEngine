@@ -380,9 +380,8 @@ namespace Metasound::Editor
 			if (DefaultValueArray.IsValid())
 			{
 				DefaultValueArray->GetNumElements(NumElements);
-				const bool bHasProjectPageValues = NumElements > 1; // 1 value is only the default
-				constexpr bool bPresetCanEditPageValues = true;
-				const bool bShowPageModifiers = Editor::PageEditorEnabled(Member->GetFrontendBuilderChecked(), bHasProjectPageValues, bPresetCanEditPageValues);
+				const bool bHasLocalPageValues = NumElements > 1; // 1 value is only the default
+				const bool bShowPageModifiers = Editor::IsInputPageEditingEnabled(Member->GetFrontendBuilderChecked(), bHasLocalPageValues);
 				if (bIsPagedDefault && bShowPageModifiers)
 				{
 					BuildPageDefaultComboBox(InLiteral, DefaultPageArrayHandle->GetPropertyDisplayName());

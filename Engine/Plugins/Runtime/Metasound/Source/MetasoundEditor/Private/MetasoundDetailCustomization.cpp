@@ -190,44 +190,42 @@ namespace Metasound::Editor
 				TSharedPtr<IPropertyHandle> MajorVersionHandle = DetailLayout.GetProperty(MajorVersionPropertyPath);
 				TSharedPtr<IPropertyHandle> MinorVersionHandle = DetailLayout.GetProperty(MinorVersionPropertyPath);
 
-				// Disabled as currently experimental and in local development.
-// 				{
-// 					TSharedPtr<IPropertyHandle> DocConfigHandle = DetailLayout.GetProperty(GetDocConfigPropertyPath());
-// 					if (DocConfigHandle.IsValid())
-// 					{
-// 						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateLambda([this]()
-// 						{
-// 							if (Builder.IsValid())
-// 							{
-// 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-// 								if (DocBuilder.IsValid())
-// 								{
-// 									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ });
-// 									DocBuilder.ConfigureDocument();
-// 								}
-// 							}
-// 						});
-// 						DocConfigHandle->SetOnPropertyValueChanged(OnConfigChanged);
-// 
-// 						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
-// 						{
-// 							if (Builder.IsValid())
-// 							{
-// 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-// 								if (DocBuilder.IsValid())
-// 								{
-// 									if (const FMetaSoundFrontendDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
-// 									{
-// 										const_cast<FMetaSoundFrontendDocumentConfiguration*>(Config)->OnPropertyChanged(InEvent, DocBuilder);
-// 									}
-// 								}
-// 							}
-// 						});
-// 						DocConfigHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
-// 					}
-// 
-// 					GeneralCategoryBuilder.AddProperty(DocConfigHandle);
-// 				}
+				{
+					TSharedPtr<IPropertyHandle> DocConfigHandle = DetailLayout.GetProperty(GetDocConfigPropertyPath());
+					if (DocConfigHandle.IsValid())
+					{
+						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateLambda([this]()
+						{
+							if (Builder.IsValid())
+							{
+								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+								if (DocBuilder.IsValid())
+								{
+									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ });
+									DocBuilder.ConfigureDocument();
+								}
+							}
+						});
+						DocConfigHandle->SetOnPropertyValueChanged(OnConfigChanged);
+
+						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
+						{
+							if (Builder.IsValid())
+							{
+								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+								if (DocBuilder.IsValid())
+								{
+									if (const FDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
+									{
+										const_cast<FDocumentConfiguration*>(Config)->OnPropertyChanged(InEvent, DocBuilder);
+									}
+								}
+							}
+						});
+						DocConfigHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
+						GeneralCategoryBuilder.AddProperty(DocConfigHandle);
+					}
+				}
 
 				// Invalid for UMetaSounds
 				TSharedPtr<IPropertyHandle> OutputFormat = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat));

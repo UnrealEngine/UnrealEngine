@@ -6,6 +6,7 @@
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "CoreGlobals.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -1007,8 +1008,9 @@ void UMetaSoundSourceBuilder::SetFormat(EMetaSoundOutputAudioFormat OutputFormat
 	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
-	// Convert to non-preset MetaSoundSource since interface data is being altered
-	Builder.ConvertFromPreset();
+	// Clear document configuration since interface data is being altered
+	Builder.SetDocumentConfiguration({ });
+	Builder.ConfigureDocument();
 
 	const FOutputAudioFormatInfoMap& FormatMap = GetOutputAudioFormatInfo();
 
@@ -1373,16 +1375,17 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 		return nullptr;
 	}
 
-	if (!Builder->IsPreset())
+	const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = Builder->GetConstBuilder().GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
+	if (!PresetConfig)
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s' is not a preset."), *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
-	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = Builder->GetReferencedPresetAsset();
+	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = PresetConfig->Parent;
 	if (!ParentAsset)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Could not find referenced preset asset for MetaSound '%s'."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		UE_LOG(LogMetaSound, Error, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
@@ -1394,19 +1397,27 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 
 	// Follow preset chain to the highest non-preset ancestor
 	TSet<const UObject*> CheckedAssets;
-	while (ParentBuilder && ParentBuilder->IsPreset())
+	bool bIsCircular = false;
+	while (ParentBuilder)
 	{
 		// Check for circular references
-		if (CheckedAssets.Contains(ParentAsset.GetObject()))
+		CheckedAssets.Add(ParentAsset.GetObject(), &bIsCircular);
+		if (bIsCircular)
 		{
+			UE_LOG(LogMetaSound, Error, TEXT("MetaSound preset '%s' contains circular reference."), *GetNameSafe(ParentAsset.GetObject()));
 			return nullptr;
 		}
 
-		CheckedAssets.Add(ParentAsset.GetObject());
+		PresetConfig = ParentBuilder->GetConstBuilder().GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
+		if (!PresetConfig)
+		{
+			break;
+		}
 
-		ParentAsset = ParentBuilder->GetReferencedPresetAsset();
+		ParentAsset = PresetConfig->Parent;
 		if (!ParentAsset)
 		{
+			UE_LOG(LogMetaSound, Warning, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(ParentAsset.GetObject()));
 			return nullptr;
 		}
 

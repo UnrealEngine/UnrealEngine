@@ -58,8 +58,10 @@ namespace Metasound
 
 			const FMetasoundFrontendGraphClassPresetOptions& GetInvalidGraphClassPresetOptions()
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				static const FMetasoundFrontendGraphClassPresetOptions Invalid;
 				return Invalid;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 #if WITH_EDITOR

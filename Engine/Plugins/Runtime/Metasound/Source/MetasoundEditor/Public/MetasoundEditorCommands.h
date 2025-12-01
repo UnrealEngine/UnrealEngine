@@ -34,6 +34,9 @@ namespace Metasound
 			/** Plays stops the currently playing Metasound */
 			TSharedPtr<FUICommandInfo> TogglePlayback;
 
+			/** Toggles showing the graph for the given configured MetaSound */
+			TSharedPtr<FUICommandInfo> ToggleShowGraph;
+
 			/** Selects the Metasound in the content browser. If referencing Metasound nodes are selected, selects referenced assets instead. */
 			TSharedPtr<FUICommandInfo> BrowserSync;
 
@@ -51,9 +54,6 @@ namespace Metasound
 
 			// Run updates on selected node(s) class(es) if required by any subset of selected nodes
 			TSharedPtr<FUICommandInfo> UpdateNodeClass;
-
-			// Converts a MetaSound from a restricted, preset edit state to a fully accessible MetaSound.
-			TSharedPtr<FUICommandInfo> ConvertFromPreset;
 
 			// Delete selected items. 
 			TSharedPtr<FUICommandInfo> Delete;
@@ -78,6 +78,9 @@ namespace Metasound
 
 			/** Promotes all unconnected node inputs to shared graph inputs. */
 			TSharedPtr<FUICommandInfo> PromoteAllToCommonInputs;
+
+			/** Copies the selected nodes, shared connections, and required interfaces to the clipboard as configurator c++ */
+			TSharedPtr<FUICommandInfo> CopySelectionAsConfigurationCodeToClipboard;
 
 			/** Initialize commands */
 			virtual void RegisterCommands() override;

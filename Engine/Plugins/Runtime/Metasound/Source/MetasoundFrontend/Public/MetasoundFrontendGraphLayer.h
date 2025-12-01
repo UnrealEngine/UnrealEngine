@@ -12,8 +12,6 @@
 
 #define UE_API METASOUNDFRONTEND_API
 
-struct UE_EXPERIMENTAL(5.7, "GraphLayers are currently being tested for Config generation, but may expand functionality and change in the future.") FMetasoundFrontendGraphLayer;
-
 USTRUCT()
 struct FMetasoundFrontendGraphLayer
 {

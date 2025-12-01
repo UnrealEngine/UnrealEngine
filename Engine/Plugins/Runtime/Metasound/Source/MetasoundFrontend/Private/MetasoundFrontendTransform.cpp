@@ -2,6 +2,7 @@
 #include "MetasoundFrontendTransform.h"
 
 #include "Algo/Transform.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -520,47 +521,27 @@ namespace Metasound
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FAutoUpdateRootGraph::Transform);
 			bool bDidEdit = false;
-
-			const bool bIsPreset = InOutBuilderToTransform.IsPreset();
-			const FMetasoundFrontendGraphClass& RootGraph = InOutBuilderToTransform.GetConstDocumentChecked().RootGraph;
 			
-			// If preset, rebuild root graph 
-			if (bIsPreset)
+			// If document config provided, run configure
+			if (TConstStructView<FMetaSoundFrontendDocumentConfiguration> DocConfig = InOutBuilderToTransform.GetConstDocumentConfiguration(); DocConfig.IsValid())
 			{
-				FMetasoundAssetBase* PresetReferencedMetaSoundAsset = InOutBuilderToTransform.GetReferencedPresetAsset();
-				if (!PresetReferencedMetaSoundAsset)
-				{
-					METASOUND_VERSIONING_LOG(Error, TEXT("Auto-Updating preset '%s' failed: Referenced class missing."), *DebugAssetPath);
-					return false;
-				}
-				TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = PresetReferencedMetaSoundAsset->GetOwningAsset();
-				const FMetaSoundFrontendDocumentBuilder& ReferenceBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(RefDocInterface);
-
-				bDidEdit |= FRebuildPresetRootGraph(ReferenceBuilder).Transform(InOutBuilderToTransform);
-				if (bDidEdit)
-				{
-					TScriptInterface<IMetaSoundDocumentInterface> PresetInterface(&InOutBuilderToTransform.CastDocumentObjectChecked<UObject>());
-					PresetInterface->ConformObjectToDocument();
-
-					InOutBuilderToTransform.RemoveUnusedDependencies();
-					InOutBuilderToTransform.SynchronizeDependencyMetadata();
-				}
+				InOutBuilderToTransform.ConfigureDocument(true /* bLogFailure */);
+				InOutBuilderToTransform.SynchronizeDependencyMetadata();
 			}
-			// Non preset
-			else
+
+			// Update external node dependencies until there are no more updates
+			// (A node could need a minor version update, then an update transform, 
+			// and then updated to another minor version which would require multiple passes).
+			// This should be run post document config as well as a config's implementing code may
+			// or may not be updated to generate newest dependencies.
+			bool bUpdated = true;
+			while (bUpdated)
 			{
-				// Update external node dependencies until there are no more updates
-				// (A node could need a minor version update, then an update transform, 
-				// and then updated to another minor version which would require multiple passes)
-				bool bUpdated = true;
-				while (bUpdated)
-				{
-					bUpdated = false;
-					bUpdated |= UpdateExternalDependencies(InOutBuilderToTransform);
-					bDidEdit |= bUpdated;
-				}
+				bUpdated = false;
+				bUpdated |= UpdateExternalDependencies(InOutBuilderToTransform);
+				bDidEdit |= bUpdated;
 			}
-				
+
 			return bDidEdit;
 		}
 
@@ -600,7 +581,7 @@ namespace Metasound
 
 						METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s': Newer version '%s' found."), *DebugAssetPath, *NodeClassKey.ClassName.ToString(), *UpdateVersion.ToString());
 						DependenciesToUpdate.Add(FDependencyPair(NodeClassKey, ClassInfoWithHighestMinorVersion.ToRegistryKey()));
-						bDidEdit |= true;						
+						bDidEdit |= true;
 					}
 					else if (AutoUpdateReason == EAutoUpdateEligibility::Eligible_InterfaceChange)
 					{
@@ -686,30 +667,22 @@ namespace Metasound
 		bool FRebuildPresetRootGraph::Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FRebuildPresetRootGraph::Transform);
-			
-			// Callers of this transform should check that the graph is supposed to
-			// be managed externally and the parent builder is valid before calling this transform. If a scenario
-			// arises where this transform is used outside of AutoUpdate, then this
-			// early exist should be removed as it's mostly here to protect against
-			// accidental manipulation of metasound graphs.
-			if (!InOutBuilderToTransform.IsPreset() || !ParentBuilder)
+
+			// This function is to be moved to the preset doc configuration and should no longer be directly called outside that context.
+			const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = InOutBuilderToTransform.GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
+			if (!PresetConfig || !ParentBuilder)
 			{
 				return false;
 			}
 	
-			const FMetasoundFrontendDocument& DocumentToTransform = InOutBuilderToTransform.GetConstDocumentChecked();
-			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
-			
 			// Determine the inputs and outputs needed in the wrapping graph. Also
 			// cache any exiting literals that have been set on the wrapping graph.
-			TSet<FName> InputsInheritingDefault;
-			TArray<FMetasoundFrontendClassInput> ClassInputs = GenerateRequiredClassInputs(InOutBuilderToTransform, InputsInheritingDefault);
+			TArray<FMetasoundFrontendClassInput> ClassInputs = GenerateRequiredClassInputs(InOutBuilderToTransform);
 			TArray<FMetasoundFrontendClassOutput> ClassOutputs = GenerateRequiredClassOutputs(InOutBuilderToTransform);
 
 #if WITH_EDITORONLY_DATA
 			// Cache off member metadata so it be can be readded if necessary after the graph is cleared 
-			FMemberIDToMetadataMap CachedMemberMetadata;
-			CacheMemberMetadata(InOutBuilderToTransform, InputsInheritingDefault, CachedMemberMetadata);
+			FMemberIDToMetadataMap CachedMemberMetadata = CacheMemberMetadata(*PresetConfig, InOutBuilderToTransform);
 #endif // WITH_EDITORONLY_DATA
 
 			FGuid PresetNodeID;
@@ -722,6 +695,7 @@ namespace Metasound
 			{
 				// This ID was originally being set to FGuid::NewGuid. 
 				// If you were reliant on that ID, please resave the asset so it is serialized with a valid ID
+				const FMetasoundFrontendDocument& DocumentToTransform = InOutBuilderToTransform.GetConstDocumentChecked();
 				PresetNodeID = DocumentToTransform.RootGraph.ID;
 			}
 
@@ -729,11 +703,14 @@ namespace Metasound
 			TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(InOutBuilderToTransform.GetDocumentDelegates());
 			InOutBuilderToTransform.ClearDocument(ModifyDelegates);
 
-			InOutBuilderToTransform.SetPresetFlags();
+#if WITH_EDITORONLY_DATA
+			InOutBuilderToTransform.SetIsGraphEditable(false);
+#endif // WITH_EDITORONLY_DATA
 
 			// Ensure preset interfaces match those found in referenced graph.  Referenced graph is assumed to be
 			// well-formed (i.e. all inputs/outputs/environment variables declared by interfaces are present, and
 			// of proper name & data type). Pass in parent builder to copy member ids so added member ids can be consistent
+			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
 			const TSet<FMetasoundFrontendVersion>& RefInterfaceVersions = ParentDocument.Interfaces;
 			for (const FMetasoundFrontendVersion& Version : RefInterfaceVersions)
 			{
@@ -741,8 +718,7 @@ namespace Metasound
 			}
 
 			// Add referenced node
-			const FMetasoundFrontendClassMetadata& ParentClassMetadata = ParentDocument.RootGraph.Metadata;
-			const FMetasoundFrontendNode* ReferencedNode = InOutBuilderToTransform.AddNodeByClassName(ParentClassMetadata.GetClassName(), ParentClassMetadata.GetVersion().Major, PresetNodeID);
+			const FMetasoundFrontendNode* ReferencedNode = InOutBuilderToTransform.AddGraphNode(ParentDocument.RootGraph, PresetNodeID);
 			check(ReferencedNode);
 			
 #if WITH_EDITOR
@@ -752,8 +728,7 @@ namespace Metasound
 #endif // WITH_EDITOR
 
 			// Connect parent graph to referenced graph
-			InOutBuilderToTransform.SetGraphInputsInheritingDefault(MoveTemp(InputsInheritingDefault));
-			AddAndConnectInputs(ClassInputs, InOutBuilderToTransform, PresetNodeID);
+			AddAndConnectInputs(*PresetConfig, ClassInputs, InOutBuilderToTransform, PresetNodeID);
 			AddAndConnectOutputs(ClassOutputs, InOutBuilderToTransform, PresetNodeID);
 
 #if WITH_EDITORONLY_DATA
@@ -779,9 +754,9 @@ namespace Metasound
 			}
 		}
 		
-		void FRebuildPresetRootGraph::CacheMemberMetadata(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const TSet<FName>& InInputsInheritingDefault, FMemberIDToMetadataMap& InOutCachedMemberMetadata) const
+		FRebuildPresetRootGraph::FMemberIDToMetadataMap FRebuildPresetRootGraph::CacheMemberMetadata(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const
 		{
-			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
+			FMemberIDToMetadataMap CachedMemberMetadata;
 
 			auto CreateNewLiteral = [&](UMetaSoundFrontendMemberMetadata* TemplateObject, FGuid MemberID) -> UMetaSoundFrontendMemberMetadata*
 			{
@@ -795,6 +770,7 @@ namespace Metasound
 				return nullptr;
 			};
 			
+			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
 			for (const FMetasoundFrontendClassInput& ParentClassInput : ParentDocument.RootGraph.GetDefaultInterface().Inputs)
 			{
 				UMetaSoundFrontendMemberMetadata* MemberMetadata = nullptr;
@@ -808,14 +784,15 @@ namespace Metasound
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
-					if (InInputsInheritingDefault.Contains(ParentClassInput.Name))
+					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig.FindConstVertexMetadata<FPresetVertexMetadata>(MemberID);
+						VertexMetadata && !VertexMetadata->bOverrideInheritedDefault)
 					{
 						UMetaSoundFrontendMemberMetadata* ParentMetadata = ParentBuilder->FindMemberMetadata(ParentClassInput.NodeID);
 						MemberMetadata = CreateNewLiteral(ParentMetadata, MemberID);
 					}
 					else
 					{
-						// Use existing defaults 
+						// Use existing defaults
 						MemberMetadata = InOutBuilderToTransform.FindMemberMetadata(GraphInput->NodeID);
 					}
 				}
@@ -828,23 +805,22 @@ namespace Metasound
 
 				if (MemberMetadata)
 				{
-					InOutCachedMemberMetadata.Emplace(MemberID, MemberMetadata);
+					CachedMemberMetadata.Emplace(MemberID, MemberMetadata);
 				}
 			}
+
+			return CachedMemberMetadata;
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		void FRebuildPresetRootGraph::AddAndConnectInputs(const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const
+		void FRebuildPresetRootGraph::AddAndConnectInputs(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const
 		{
-			// Add inputs and space appropriately
-			const INodeTemplate* InputTemplate = INodeTemplateRegistry::Get().FindTemplate(FInputNodeTemplate::ClassName);
-			check(InputTemplate);
-
 			TArray<const FMetasoundFrontendVertex*> ReferencedNodeInputVertices;
+
+#if WITH_EDITORONLY_DATA
 			TArray<const FMetasoundFrontendNode*> InputTemplateNodes;
-			const TSet<FName>* InputsInheritingDefault = InOutBuilderToTransform.GetGraphInputsInheritingDefault();
-			check(InputsInheritingDefault);
-			
+#endif // WITH_EDITORONLY_DATA
+
 			for (const FMetasoundFrontendClassInput& ClassInput : InClassInputs)
 			{
 				const FName InputName = ClassInput.Name;
@@ -856,41 +832,27 @@ namespace Metasound
 				}
 				else
 				{
-					// Defaults must be set as either the parent default or existing default may be different than the registered interface default
-					// Setting defaults will set the input as non inheriting even if we're just copying the value 
-					// so cache off bool and set back if necessary
-					const bool bInheritsDefault = InputsInheritingDefault->Contains(InputName);
 					InOutBuilderToTransform.SetGraphInputDefaults(InputName, ClassInput.GetDefaults());
-					if (bInheritsDefault)
-					{
-						InOutBuilderToTransform.SetGraphInputInheritsDefault(InputName, /*bInputInheritsDefault=*/true);
-					}
 				}
 
-				const FGuid InputNodeID = InputNode->GetID();
 				check(InputNode);
-				const FMetasoundFrontendVertex* InputNodeOutputVertex = InOutBuilderToTransform.FindNodeOutput(InputNode->GetID(), InputName);
+				const FGuid InputNodeID = InputNode->GetID();
+				const FMetasoundFrontendVertex* InputNodeOutputVertex = InOutBuilderToTransform.FindNodeOutput(InputNodeID, InputName);
 				check(InputNodeOutputVertex);
 				const FMetasoundFrontendVertex* ReferencedNodeInputVertex = InOutBuilderToTransform.FindNodeInput(InReferencedNodeID, InputName);
 				check(ReferencedNodeInputVertex);
 				
 				ReferencedNodeInputVertices.Add(ReferencedNodeInputVertex);
 
-				// If not editor-only data, just make connection directly between input and output node
-#if !WITH_EDITORONLY_DATA
-				InOutBuilderToTransform.AddEdge(FMetasoundFrontendEdge
-				{
-					InputNodeID,
-					InputNodeOutputVertex->VertexID,
-					InReferencedNodeID,
-					ReferencedNodeInputVertex->VertexID
-				});
-
 				// If editor-only data, add template node and connections
-#else // WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA
 				// template node takes on data type of concrete input node's output type
 				const FName DataType = InputNode->Interface.Outputs.Last().TypeName;
 				
+				// Add inputs and space appropriately
+				const INodeTemplate* InputTemplate = INodeTemplateRegistry::Get().FindTemplate(FInputNodeTemplate::ClassName);
+				check(InputTemplate);
+
 				FNodeTemplateGenerateInterfaceParams Params{ { }, { DataType } };
 				const FMetasoundFrontendNode* TemplateNode = InOutBuilderToTransform.AddNodeByTemplate(*InputTemplate, MoveTemp(Params));
 
@@ -902,7 +864,7 @@ namespace Metasound
 				InOutBuilderToTransform.AddEdge(FMetasoundFrontendEdge
 				{
 					InputNodeID,
-					InputNodeOutputVertex->VertexID, 
+					InputNodeOutputVertex->VertexID,
 					TemplateNode->GetID(),
 					TemplateNodeInputVertexID
 				});
@@ -913,7 +875,17 @@ namespace Metasound
 					InReferencedNodeID,
 					ReferencedNodeInputVertex->VertexID
 				});
-#endif  // WITH_EDITORONLY_DATA
+#else // !WITH_EDITORONLY_DATA
+				// If not editor-only data, just make connection directly between input and output node
+				InOutBuilderToTransform.AddEdge(FMetasoundFrontendEdge
+					{
+						InputNodeID,
+						InputNodeOutputVertex->VertexID,
+						InReferencedNodeID,
+						ReferencedNodeInputVertex->VertexID
+					});
+
+#endif  // !WITH_EDITORONLY_DATA
 			}
 
 #if WITH_EDITOR
@@ -925,10 +897,11 @@ namespace Metasound
 			// Sort vertices on referenced node
 			// then use that order to order connected input nodes (which share the same names)
 			auto GetInputDisplayName = [&InOutBuilderToTransform, &InReferencedNodeID](const FMetasoundFrontendVertex& Vertex)
-			{
-				return InOutBuilderToTransform.GetNodeInputDisplayName(InReferencedNodeID, Vertex.Name);
-			};
+				{
+					return InOutBuilderToTransform.GetNodeInputDisplayName(InReferencedNodeID, Vertex.Name);
+				};
 			Style.SortVertices(ReferencedNodeInputVertices, GetInputDisplayName);
+
 			InOutBuilderToTransform.SetInputStyle(MoveTemp(Style));
 
 			// Set editor node locations
@@ -1003,7 +976,7 @@ namespace Metasound
 #endif // WITH_EDITOR
 		}
 
-		TArray<FMetasoundFrontendClassInput> FRebuildPresetRootGraph::GenerateRequiredClassInputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder, TSet<FName>& OutInputsInheritingDefault) const
+		TArray<FMetasoundFrontendClassInput> FRebuildPresetRootGraph::GenerateRequiredClassInputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder) const
 		{
 			TArray<FMetasoundFrontendClassInput> ClassInputs;
 			check(ParentBuilder);
@@ -1012,9 +985,8 @@ namespace Metasound
 			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
 			const FMetasoundFrontendDocument& DocumentToTransform = InDocumentToTransformBuilder.GetConstDocumentChecked();
 
-			const TSet<FName>* ExistingInputsInheritingDefaultPtr = InDocumentToTransformBuilder.GetGraphInputsInheritingDefault();
-			check(ExistingInputsInheritingDefaultPtr);
-			TSet<FName> InputsInheritingDefault = *ExistingInputsInheritingDefaultPtr;
+			const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = InDocumentToTransformBuilder.GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
+			check(PresetConfig);
 
 			// Iterate through all input nodes of referenced graph
 			for (const FMetasoundFrontendClassInput& ParentClassInput : ParentDocument.RootGraph.GetDefaultInterface().Inputs)
@@ -1048,40 +1020,33 @@ namespace Metasound
 				const FMetasoundFrontendClassInput* GraphInput = InDocumentToTransformBuilder.FindGraphInput(NodeName);
 				if (GraphInput && GraphInput->TypeName == ParentClassInput.TypeName)
 				{
+					bool bInherited = false;
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
-					if (InputsInheritingDefault.Contains(NodeName))
+					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(GraphInput->NodeID))
 					{
-						InheritDefaultsFromGraph(*ParentBuilder);
+						if (!VertexMetadata->bOverrideInheritedDefault)
+						{
+							InheritDefaultsFromGraph(*ParentBuilder);
+							bInherited = true;
+						}
 					}
-					else
+
+					// Use existing defaults
+					if (!bInherited)
 					{
-						// Use existing defaults 
 						InheritDefaultsFromGraph(InDocumentToTransformBuilder);
 					}
 				}
 				else
 				{
 					InheritDefaultsFromGraph(*ParentBuilder);
-					// Add this to the list of inheriting as the
-					// type no longer matches or it no longer exists
-					InputsInheritingDefault.Add(NodeName);
 				}
+
 				ClassInputs.Add(MoveTemp(NewClassInput));
 			}
 
-			OutInputsInheritingDefault.Reset();
-			Algo::TransformIf(ClassInputs, OutInputsInheritingDefault,
-				[&InputsInheritingDefault](const FMetasoundFrontendClassInput& Input)
-				{
-					return InputsInheritingDefault.Contains(Input.Name);
-				},
-				[](const FMetasoundFrontendClassInput& Input)
-				{
-					return Input.Name;
-				});
-			
 			return ClassInputs;
 		}
 		

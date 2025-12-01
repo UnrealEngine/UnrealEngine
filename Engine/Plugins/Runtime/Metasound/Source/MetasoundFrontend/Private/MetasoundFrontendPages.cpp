@@ -113,11 +113,10 @@ namespace Metasound::Frontend
 
 			const int32 NumInitDefaults = GraphInput.GetDefaults().Num();
 
-			// Remove unused graphs
+			// Remove unused inputs
 			for (const FGuid& PageIDToRemove : PageIDsToRemove)
 			{
-				constexpr bool bClearInheritsDefault = false;
-				const bool bDidRemove = InBuilder.RemoveGraphInputDefault(GraphInput.Name, PageIDToRemove, bClearInheritsDefault);
+				const bool bDidRemove = InBuilder.RemoveGraphInputDefault(GraphInput.Name, PageIDToRemove);
 				if (bDidRemove)
 				{
 					UE_LOG(LogMetaSound, Display, TEXT("%s: Removed Graph Input %s w/PageID '%s'"),

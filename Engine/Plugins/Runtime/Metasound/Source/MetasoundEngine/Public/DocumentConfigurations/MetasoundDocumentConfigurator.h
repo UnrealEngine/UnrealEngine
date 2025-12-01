@@ -35,9 +35,10 @@ namespace Metasound::Engine
 
 #if WITH_EDITORONLY_DATA
 		UE_EXPERIMENTAL(5.8, "Configurator code reflection is in development and may change implementation or be removed in the future")
-		UE_API static void Reflect(const FMetasoundFrontendGraphLayer& InLayer, FString& OutCode);
+		UE_API static void Reflect(FMetasoundFrontendGraphLayer InLayer, FString& OutCode);
 #endif // WITH_EDITORONLY_DATA
 
+	public:
 		struct FInterface
 		{
 			FMetasoundFrontendVersion Version;
@@ -47,22 +48,33 @@ namespace Metasound::Engine
 
 		struct FInput
 		{
-			FName Name = "Float";
+			FName Name = "FloatInput";
 			FName DataType = GetMetasoundDataTypeName<float>();
 			FMetasoundFrontendLiteral DefaultValue = Frontend::MakeFrontendLiteral(0.f);
 			FVector2D Location = FVector2D::Zero();
-			EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Reference;
+			bool bIsConstructorInput = false;
 		};
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& Add(FInput Input);
 
+#if WITH_EDITORONLY_DATA
+		struct FInputNode
+		{
+			FName NodeName = "FloatInputNode";
+			FName InputName = "FloatInput";
+			FVector2D Location = FVector2D::Zero();
+		};
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& Add(FInputNode InputNode);
+#endif // WITH_EDITORONLY_DATA
+
 		struct FOutput
 		{
-			FName Name = "Float";
+			FName Name = "FloatOutput";
 			FName DataType = GetMetasoundDataTypeName<float>();
 			FMetasoundFrontendLiteral DefaultValue = Frontend::MakeFrontendLiteral(0.f);
 			FVector2D Location = FVector2D::Zero();
-			EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Reference;
+			bool bIsConstructorOutput = false;
 		};
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& Add(FOutput Output);
@@ -71,6 +83,7 @@ namespace Metasound::Engine
 		{
 			FName Name;
 			FMetasoundFrontendClassName ClassName;
+			FTopLevelAssetPath AssetPath;
 			FVector2D Location = FVector2D::Zero();
 		};
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")

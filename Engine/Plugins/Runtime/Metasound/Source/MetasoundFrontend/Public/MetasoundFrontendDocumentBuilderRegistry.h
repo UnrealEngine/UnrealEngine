@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "UObject/Interface.h"
 #include "MetasoundBuilderInterface.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
@@ -8,7 +9,6 @@
 #include "MetasoundOperatorSettings.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
-#include "UObject/Interface.h"
 #include "UObject/TopLevelAssetPath.h"
 
 
@@ -29,6 +29,11 @@ namespace Metasound::Frontend
 		virtual ~IDocumentBuilderRegistry() = default;
 
 #if WITH_EDITORONLY_DATA
+		// Given the provided builder, removes paged data within the associated document for a cooked build.
+		// This function removes graphs and input defaults which are not to ever be used by a given cook
+		// platform, allowing users to optimize away data and scale the amount of memory required for
+		// initial load of input UObjects and graph topology, which can also positively effect runtime
+		// performance as well, etc. Returns true if builder modified the document, false if not.
 		UE_DEPRECATED(5.7, "Use StripUnusedPages(...) instead.")
 		virtual bool CookPages(FName CookPlatformName, FMetaSoundFrontendDocumentBuilder& Builder) const = 0;
 #endif // WITH_EDITORONLY_DATA

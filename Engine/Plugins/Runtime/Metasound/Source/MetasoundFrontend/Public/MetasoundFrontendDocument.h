@@ -4,11 +4,11 @@
 #include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
 #include "HAL/IConsoleManager.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
-#include "MetasoundFrontendDocumentConfiguration.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundOperatorData.h"
 #include "MetasoundNodeInterface.h"
@@ -1889,15 +1889,13 @@ struct FMetasoundFrontendGraphClassPresetOptions
 {
 	GENERATED_BODY()
 
-	// Whether or not graph class is a preset or not.
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options now serialized as Document Configuration. See 'FMetaSoundFrontendPresetDocumentConfiguration'"))
 	bool bIsPreset = false;
 
-	// Names of all inputs inheriting default values from the referenced node. All input names
-	// in this set have their default value set on update when registered with the Frontend Class
-	// Registry.  Omitted inputs remain using the pre-existing, serialized default values.
-	UPROPERTY()
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options now serialized as Document Configuration. See 'FMetaSoundFrontendPresetDocumentConfiguration'"))
 	TSet<FName> InputsInheritingDefault;
+#endif // WITH_EDITORONLY_DATA
 };
 
 USTRUCT()
@@ -1952,11 +1950,10 @@ private:
 	TArray<FMetasoundFrontendGraph> PagedGraphs;
 
 public:
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecationMessage = "5.8 - PresetOptions is now characterized as configuration vertex metadata on MetaSound Document."))
 	FMetasoundFrontendGraphClassPresetOptions PresetOptions;
 
-public:
-#if WITH_EDITORONLY_DATA
 	UE_API const FMetasoundFrontendGraph& AddGraphPage(const FGuid& InPageID, bool bDuplicateLastGraph = true, bool bSetAsBuildGraph = true);
 
 	// Removes the page associated with the given PageID.  Returns true if removed, false if not.
@@ -2062,10 +2059,8 @@ public:
 	UPROPERTY()
 	TArray<FMetasoundFrontendClass> Dependencies;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = CustomView)
 	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration;
-#endif // WITH_EDITORONLY_DATA
 
 	uint32 GetNextIdCounter() const
 	{

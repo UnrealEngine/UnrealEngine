@@ -47,6 +47,31 @@ namespace Metasound
 			return Invalid;
 		}
 
+		const FMetasoundFrontendGraphClassPresetOptions& IGraphController::GetGraphPresetOptions() const
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				return Invalid::GetInvalidGraphClassPresetOptions();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+
+		void IGraphController::SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions)
+		{
+		}
+
+		const TSet<FName>& IGraphController::GetInputsInheritingDefault() const
+		{
+			return Invalid::GetInvalidNameSet();
+		}
+
+		bool IGraphController::SetInputInheritsDefault(FName InName, bool bDefaultIsInherited)
+		{
+			return false;
+		}
+
+		void IGraphController::SetInputsInheritingDefault(TSet<FName>&& InNames)
+		{
+		}
+
 		FGraphHandle IGraphController::GetInvalidHandle()
 		{
 			static FGraphHandle Invalid = MakeShared<FInvalidGraphController>();

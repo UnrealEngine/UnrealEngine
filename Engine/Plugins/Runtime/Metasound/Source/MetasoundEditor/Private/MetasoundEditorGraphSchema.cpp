@@ -1712,6 +1712,12 @@ void UMetasoundEditorGraphSchema::GetContextMenuActions(class UToolMenu* Menu, c
 	}
 
 	Super::GetContextMenuActions(Menu, Context);
+
+	if (Context->Graph)
+	{
+		FToolMenuSection& Section = Menu->AddSection("MetasoundGraphSchemaGraphActions", LOCTEXT("DevActionsMenuHeader", "Dev Actions"));
+		Section.AddMenuEntry(FEditorCommands::Get().CopySelectionAsConfigurationCodeToClipboard);
+	}
 }
 
 void UMetasoundEditorGraphSchema::CreateDefaultNodesForGraph(UEdGraph& Graph) const

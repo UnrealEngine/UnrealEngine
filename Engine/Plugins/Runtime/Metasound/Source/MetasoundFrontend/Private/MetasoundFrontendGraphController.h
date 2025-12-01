@@ -82,16 +82,15 @@ namespace Metasound
 			TArray<FNodeHandle> GetInputNodes() override;
 			TArray<FConstNodeHandle> GetConstInputNodes() const override;
 
-			virtual const TSet<FName>& GetInputsInheritingDefault() const override;
-			virtual bool SetInputInheritsDefault(FName InName, bool bInputInheritsDefault) override;
-			virtual void SetInputsInheritingDefault(TSet<FName>&& InNames) override;
-
 			virtual FVariableHandle AddVariable(const FName& InDataType) override;
 			virtual FVariableHandle FindVariable(const FGuid& InVariableID) override;
 			virtual FConstVariableHandle FindVariable(const FGuid& InVariableID) const override;
 			virtual FVariableHandle FindVariableContainingNode(const FGuid& InNodeID) override;
 			virtual FConstVariableHandle FindVariableContainingNode(const FGuid& InNodeID) const override;
+
+			UE_DEPRECATED(5.8, "Use the MetaSound Builder API")
 			virtual bool RemoveVariable(const FGuid& InVariableID) override;
+
 			virtual TArray<FVariableHandle> GetVariables() override;
 			virtual TArray<FConstVariableHandle> GetVariables() const override;
 			virtual FNodeHandle FindOrAddVariableMutatorNode(const FGuid& InVariableID) override;
@@ -186,10 +185,6 @@ namespace Metasound
 			void SetSortOrderIndexForOutput(const FVertexName& InName, int32 InSortOrderIndex) override;
 #endif // WITH_EDITOR
 
-			// This can be used to clear the current literal for a given input.
-			// @returns false if the input name couldn't be found.
-			bool ClearLiteralForInput(const FVertexName& InInputName, FGuid InVertexID) override;
-
 			FNodeHandle AddNode(const FNodeRegistryKey& InNodeClass, FGuid InNodeGuid) override;
 			FNodeHandle AddNode(const FMetasoundFrontendClassMetadata& InClassMetadata, FGuid InNodeGuid) override;
 			FNodeHandle AddDuplicateNode(const INodeController& InNode) override;
@@ -197,10 +192,9 @@ namespace Metasound
 
 			// Remove the node corresponding to this node handle.
 			// On success, invalidates the received node handle.
-			bool RemoveNode(INodeController& InNode) override;
 
-			const FMetasoundFrontendGraphClassPresetOptions& GetGraphPresetOptions() const override;
-			void SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions) override;
+			UE_DEPRECATED(5.8, "Use the MetaSound Builder API")
+			bool RemoveNode(INodeController& InNode) override;
 
 			const FMetasoundFrontendClassMetadata& GetGraphMetadata() const override;
 			void SetGraphMetadata(const FMetasoundFrontendClassMetadata& InClassMetadata) override;
