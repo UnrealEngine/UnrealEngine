@@ -369,7 +369,7 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 	return AssetDataList;
 }
 
-FAutoConsoleCommand FCmdRigVMJsonPrintGraph
+FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 (
 	TEXT("RigVM.JSON.RenderNodeToPNG"),
 	TEXT("Renders a node to a PNG image."),
