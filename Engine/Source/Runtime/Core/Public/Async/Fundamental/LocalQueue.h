@@ -238,51 +238,73 @@ public:
 			}
 		}
 
-		inline FTask* StealLocal(bool GetBackGroundTasks)
+		inline FTask* StealLocal(int32 PriorityIndex)
 		{
-			const int32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
+			FTask* Item;
+			if (LocalQueues[PriorityIndex].Steal(Item))
+			{
+				return Item;
+			}
+
+			return nullptr;
+		}
+
+		inline FTask* StealLocal(bool bPermitBackgroundTasks)
+		{
+			const int32 MaxPriority = bPermitBackgroundTasks ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
 
 			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
 			{
-				FTask* Item;
-				if (LocalQueues[PriorityIndex].Steal(Item))
+				if (FTask* Item = StealLocal(PriorityIndex))
 				{
 					return Item;
 				}
 			}
+			return nullptr;
+		}
+
+		// Check both the local and global queue for a specific priority
+		inline FTask* Dequeue(int32 PriorityIndex)
+		{
+			FTask* Item;
+			if (LocalQueues[PriorityIndex].Get(Item))
+			{
+				return Item;
+			}
+
+			Item = Registry->OverflowQueues[PriorityIndex].dequeue(DequeueHazards[PriorityIndex]);
+			if (Item)
+			{
+				return Item;
+			}
+			
 			return nullptr;
 		}
 
 		// Check both the local and global queue in priority order
-		inline FTask* Dequeue(bool GetBackGroundTasks)
+		inline FTask* Dequeue(bool bPermitBackgroundTasks)
 		{
-			const int32 MaxPriority = GetBackGroundTasks ? int32(ETaskPriority::Count)   : int32(ETaskPriority::ForegroundCount);
+			const int32 MaxPriority = bPermitBackgroundTasks ? int32(ETaskPriority::Count)   : int32(ETaskPriority::ForegroundCount);
 
 			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
 			{
-				FTask* Item;
-				if (LocalQueues[PriorityIndex].Get(Item))
-				{
-					return Item;
-				}
-
-				Item = Registry->OverflowQueues[PriorityIndex].dequeue(DequeueHazards[PriorityIndex]);
-				if (Item)
+				if (FTask* Item = Dequeue(PriorityIndex))
 				{
 					return Item;
 				}
 			}
+
 			return nullptr;
 		}
 
-		inline FTask* DequeueSteal(bool GetBackGroundTasks)
+		inline FTask* DequeueSteal(bool bPermitBackgroundTasks)
 		{
 			if (CachedRandomIndex == InvalidIndex)
 			{
 				CachedRandomIndex = Rand();
 			}
 
-			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, GetBackGroundTasks);
+			FTask* Result = Registry->StealItem(CachedRandomIndex, CachedPriorityIndex, bPermitBackgroundTasks);
 			if (Result)
 			{
 				return Result;

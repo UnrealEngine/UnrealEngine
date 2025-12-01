@@ -706,15 +706,52 @@ namespace LowLevelTasks
 		return AnyExecuted;
 	}
 
+	template <typename LocalQueueType>
+	class TCombinedQueue
+	{
+		LocalQueueType* GameThreadLocalQueue;
+		LocalQueueType* WorkerLocalQueue;
+	public:
+		TCombinedQueue(LocalQueueType* InGameThreadLocalQueue, LocalQueueType* InWorkerLocalQueue)
+			: GameThreadLocalQueue(InGameThreadLocalQueue)
+			, WorkerLocalQueue(InWorkerLocalQueue)
+		{
+		}
+
+		FTask* Dequeue(bool bPermitBackgroundWork)
+		{
+			const int32 MaxPriority = bPermitBackgroundWork ? int32(ETaskPriority::Count) : int32(ETaskPriority::ForegroundCount);
+
+			for (int32 PriorityIndex = 0; PriorityIndex < MaxPriority; ++PriorityIndex)
+			{
+				FTask* Item = GameThreadLocalQueue->StealLocal(PriorityIndex);
+				if (Item)
+				{
+					return Item;
+				}
+
+				Item = WorkerLocalQueue->Dequeue(PriorityIndex);
+				if (Item)
+				{
+					return Item;
+				}
+			}
+			return nullptr;
+		}
+	};
+
 	void FScheduler::StandbyLoop(Private::FWaitEvent* WorkerEvent, FSchedulerTls::FLocalQueueType* WorkerLocalQueue, uint32 WaitCycles, bool bPermitBackgroundWork)
 	{
 		bool bPreparingStandby = false;
 		Private::FOutOfWork OutOfWork;
+
+		using FCombinedQueue = TCombinedQueue<FSchedulerTls::FLocalQueueType>;
+		FCombinedQueue CombinedQueue(GameThreadLocalQueue.Get(), WorkerLocalQueue);
+
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, true>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
-				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FCombinedQueue, &FCombinedQueue::Dequeue, true>(WorkerEvent, &CombinedQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, true>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingStandby = false;
@@ -750,13 +787,15 @@ namespace LowLevelTasks
 
 	void FScheduler::WorkerLoop(Private::FWaitEvent* WorkerEvent, FSchedulerTls::FLocalQueueType* WorkerLocalQueue, uint32 WaitCycles, bool bPermitBackgroundWork)
 	{
+		using FCombinedQueue = TCombinedQueue<FSchedulerTls::FLocalQueueType>;
+		FCombinedQueue CombinedQueue(GameThreadLocalQueue.Get(), WorkerLocalQueue);
+
 		bool bPreparingWait = false;
 		Private::FOutOfWork OutOfWork;
 		while (true)
 		{
 			bool bExecutedSomething = false;
-			while (TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::StealLocal, false>(WorkerEvent, GameThreadLocalQueue.Get(), OutOfWork, bPermitBackgroundWork)
-				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::Dequeue, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork)
+			while (TryExecuteTaskFrom<FCombinedQueue, &FCombinedQueue::Dequeue, false>(WorkerEvent, &CombinedQueue, OutOfWork, bPermitBackgroundWork)
 				|| TryExecuteTaskFrom<FSchedulerTls::FLocalQueueType, &FSchedulerTls::FLocalQueueType::DequeueSteal, false>(WorkerEvent, WorkerLocalQueue, OutOfWork, bPermitBackgroundWork))
 			{
 				bPreparingWait = false;
