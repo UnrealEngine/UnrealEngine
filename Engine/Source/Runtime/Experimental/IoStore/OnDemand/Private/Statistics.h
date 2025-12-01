@@ -40,6 +40,14 @@ enum class EHttpRequestType : uint8;
 struct FAvailableEndPoints;
 struct FOnDemandImmediateAnalyticHandler;
 
+enum class ECacheType : uint8
+{
+	/* The data was returned immediately from the in memory cache. */
+	Memory,
+	/* The data was returned at a later point from the disk cache. */
+	Disk,
+};
+
 #if IAS_WITH_STATISTICS
 #	define IAS_STATISTICS_IMPL(...) ;
 #else
@@ -78,7 +86,7 @@ public:
 	void OnCacheBootMs(uint64 TimeMs) IAS_STATISTICS_IMPL()
 	void OnCacheError() IAS_STATISTICS_IMPL()
 	void OnCacheDecodeError() IAS_STATISTICS_IMPL()
-	void OnCacheGet(uint64 DataSize) IAS_STATISTICS_IMPL()
+	void OnCacheGet(uint64 DataSize, ECacheType Type) IAS_STATISTICS_IMPL()
 	void OnCachePut() IAS_STATISTICS_IMPL()
 	void OnCachePutExisting(uint64 DataSize) IAS_STATISTICS_IMPL()
 	void OnCachePutReject(uint64 DataSize) IAS_STATISTICS_IMPL()

@@ -1553,7 +1553,7 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	if (CacheStatus == EIoErrorCode::Ok)
 	{
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
-		FOnDemandIoBackendStats::Get()->OnCacheGet(Request->Buffer.GetSize());
+
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request]
 		{
 			CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 200, true);
@@ -1566,11 +1566,11 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	{
 		InflightRequestCount.fetch_add(1, std::memory_order_relaxed);
 		UE::Tasks::FTaskEvent OnReadyEvent(TEXT("HttpCacheReadComplete"));
+
 		Launch(UE_SOURCE_LOCATION, [this, Request]
 		{
 			if (Request->CacheStatus == EIoErrorCode::Ok)
 			{
-				FOnDemandIoBackendStats::Get()->OnCacheGet(Request->Buffer.GetSize());
 				CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 200, true);
 			}
 			else if ((Request->CacheStatus == EIoErrorCode::Cancelled) || Request->Flags.HasAny(EHttpRequestFlags::CancelRequested) || bStopRequested.load(std::memory_order_relaxed))

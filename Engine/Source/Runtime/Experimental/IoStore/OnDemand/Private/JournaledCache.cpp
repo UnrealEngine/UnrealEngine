@@ -1448,34 +1448,37 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 		return FGetToken(Key);
 	}
 
-	// Nothing's on disk, so lets try the memory cache
-	FReadScopeLock _(MemLock);
-
-
-	if (CloneCachedIOBufferData > 0)
 	{
-		// Speculative fix for a read after free happening in FIoChunkEncoding::Decode
-		if (Partial.Key == Key)
+		// Nothing is on disk, so lets try the memory cache
+		FReadScopeLock _(MemLock);
+
+		if (CloneCachedIOBufferData > 0)
 		{
-			OutData = FIoBuffer(FIoBuffer::Clone, Partial.Data.Data(), Partial.Data.GetSize());
+			// Speculative fix for a read after free happening in FIoChunkEncoding::Decode
+			if (Partial.Key == Key)
+			{
+				OutData = FIoBuffer(FIoBuffer::Clone, Partial.Data.Data(), Partial.Data.GetSize());
+			}
+			else if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
+			{
+				OutData = FIoBuffer(FIoBuffer::Clone, Data->Data(), Data->GetSize());
+			}
 		}
-		else if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
+		else
 		{
-			OutData = FIoBuffer(FIoBuffer::Clone, Data->Data(), Data->GetSize());
+			if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
+			{
+				OutData = *Data;
+			}
+
+			if (Partial.Key == Key)
+			{
+				OutData = Partial.Data;
+			}
 		}
 	}
-	else
-	{
-		if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
-		{
-			OutData = *Data;
-		}
 
-		if (Partial.Key == Key)
-		{
-			OutData = Partial.Data;
-		}
-	}
+	FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
 
 	return 0;
 }
@@ -1519,7 +1522,7 @@ EIoErrorCode FCache::Materialize(FGetToken Token, FIoBuffer& OutData, uint32 Off
 	EIoErrorCode Ret = DiskCache.Materialize(Key, OutData, Offset);
 	if (Ret == EIoErrorCode::Ok)
 	{
-		FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize());
+		FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Disk);
 	}
 
 	return Ret;

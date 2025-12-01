@@ -373,6 +373,8 @@ FCounterFloat			GCacheSuspendedSeconds(TEXT("Ias/CacheSuspendedSeconds"), TraceC
 int64					GCacheMaxBytes = 0;
 FCounterAtomicInt		GCachePendingBytes(TEXT("Ias/CachePendingBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheReadBytes(TEXT("Ias/CacheReadBytes"), TraceCounterDisplayHint_Memory);
+FCounterAtomicInt		GCacheReadMemory(TEXT("Ias/CacheReadMemoryBytes"), TraceCounterDisplayHint_Memory);
+FCounterAtomicInt		GCacheReadDisk(TEXT("Ias/CacheReadDiskBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheRejectBytes(TEXT("Ias/CachePutRejectBytes"), TraceCounterDisplayHint_Memory);
 // general stats
 double					GAnalyticsStartTiming = 0.0;
@@ -1059,6 +1061,8 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 			, UE_TRACK_DELTA("IasCacheWriteBytes", GCacheWrittenBytes.Get())
 			, UE_TRACK_DELTA("IasCacheEvictedBytes", GCacheEvictedBytes.Get())
 			, UE_TRACK_DELTA("IasCacheReadBytes", GCacheReadBytes.Get())
+			, UE_TRACK_DELTA("IasCacheReadMemoryBytes", GCacheReadMemory.Get())
+			, UE_TRACK_DELTA("IasCacheReadDiskBytes", GCacheReadDisk.Get())
 			, UE_TRACK_DELTA("IasCacheRejectBytes", GCacheRejectBytes.Get())
 		);
 #undef UE_TRACK_DELTA
@@ -1152,6 +1156,8 @@ private:
 				, TEXT("IasCacheWriteBytes"), Cache.WrittenBytes.GetValue()
 				, TEXT("IasCacheEvictedBytes"), Cache.EvictedBytes.GetValue()
 				, TEXT("IasCacheReadBytes"), Cache.ReadBytes.GetValue()
+				, TEXT("IasCacheReadMemoryBytes"), Cache.ReadMemoryBytes.GetValue()
+				, TEXT("IasCacheReadDiskBytes"), Cache.ReadDiskBytes.GetValue()
 				, TEXT("IasCacheRejectBytes"), Cache.RejectBytes.GetValue()
 			);
 		}
@@ -1227,6 +1233,8 @@ private:
 		TTrackedValue<FCounterAtomicInt, GCacheWrittenBytes>		WrittenBytes;
 		TTrackedValue<FCounterAtomicInt, GCacheEvictedBytes>		EvictedBytes;
 		TTrackedValue<FCounterAtomicInt, GCacheReadBytes>			ReadBytes;
+		TTrackedValue<FCounterAtomicInt, GCacheReadMemory>			ReadMemoryBytes;
+		TTrackedValue<FCounterAtomicInt, GCacheReadDisk>			ReadDiskBytes;
 		TTrackedValue<FCounterAtomicInt, GCacheRejectBytes>			RejectBytes;
 	} Cache;
 
@@ -1294,10 +1302,22 @@ void FOnDemandIoBackendStats::OnCacheDecodeError()
 	GCacheDecodeErrorCount.Increment();
 }
 
-void FOnDemandIoBackendStats::OnCacheGet(uint64 DataSize)
+void FOnDemandIoBackendStats::OnCacheGet(uint64 DataSize, ECacheType Type)
 {
 	GCacheGetCount.Increment();
 	GCacheReadBytes.Add(DataSize);
+
+	switch(Type)
+	{
+	case ECacheType::Memory:
+		GCacheReadMemory.Add(DataSize);
+		break;
+	case ECacheType::Disk:
+		GCacheReadDisk.Add(DataSize);
+		break;
+	default:
+		checkNoEntry();
+	}
 }
 
 void FOnDemandIoBackendStats::OnCachePut()
