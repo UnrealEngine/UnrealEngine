@@ -4,6 +4,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "DataLinkCoreTypes.h"
 #include "DataLinkExecutor.h"
+#include "Engine/World.h"
 
 #define LOCTEXT_NAMESPACE "DataLinkScriptNode"
 
@@ -85,9 +86,14 @@ UWorld* UDataLinkScriptNode::GetWorld() const
 {
 	if (UObject* Context = GetContextObject())
 	{
-		return Context->GetWorld();
+		if (UWorld* World = Context->GetWorld())
+		{
+			return World;
+		}
 	}
-	return nullptr;
+	// Blueprint nodes could use latent action nodes like 'Delay' that require a valid world from GetWorld().
+	// If context object does not have a valid world, default to GWorld
+	return GWorld;
 }
 
 UObject* UDataLinkScriptNode::GetContextObject() const

@@ -110,8 +110,6 @@ void FDataLinkPreviewTool::RunPreview()
 #if WITH_DATALINK_CONTEXT
 		.SetContextName(TEXT("Graph Editor Preview"))
 #endif
-		// Blueprint nodes could use nodes like 'Delay' that require a world context object. Ensure preview can run these nodes by setting the context to GWorld
-		.SetContextObject(GWorld)
 		.SetSink(Sink)
 		.SetOnOutputData(FOnDataLinkOutputData::CreateSP(this, &FDataLinkPreviewTool::OnPreviewOutputData)));
 
