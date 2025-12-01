@@ -1000,7 +1000,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 		CurrentTranslateJob->EnqueueTranslateTask(MoveTemp(Prereqs),
 			[TranslateJob = CurrentTranslateJob, CmdList]()
 			{
-				SCOPED_NAMED_EVENT(RHI_Translate, FColor::White);
+				SCOPED_NAMED_EVENT(RHI_Translate, FColor::Orange);
 				TranslateJob->Translate(CmdList);
 			}
 		);
@@ -1097,7 +1097,7 @@ FGraphEventRef FRHICommandListExecutor::FTranslateState::Finalize()
 	FTaskPipe* Pipe = EnqueueTranslateTask({},
 		[this]()
 		{
-			SCOPED_NAMED_EVENT(RHI_Finalize, FColor::White);
+			SCOPED_NAMED_EVENT(RHI_Finalize, FColor::Magenta);
 		
 			TRHIPipelineArray<IRHIPlatformCommandList*> PlatformCommandLists {InPlace, nullptr};
 			FDynamicRHI::FRHIFinalizeContextArgs FinalizeArgs;
@@ -1205,7 +1205,7 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 	}
 
 	{
-		SCOPED_NAMED_EVENT(DeleteRHIResources, FColor::Magenta);
+		SCOPED_NAMED_EVENT(DeleteRHIResources, FColor::Red);
 		while (true)
 		{
 			// If the RHI thread will be flushed, keep processing the RHI resource delete queue until it is empty.
@@ -1254,7 +1254,7 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHICommandListBase*> AdditionalCommandLists, ERHISubmitFlags SubmitFlags)
 {
 	check(IsInRenderingThread());
-	SCOPED_NAMED_EVENT(RHICmdList_Submit, FColor::White);
+	SCOPED_NAMED_EVENT(RHICmdList_Submit, FColor::Green);
 
 	if (Bypass())
 	{
@@ -1389,7 +1389,7 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 		EnqueueDispatchTask(MoveTemp(Prereqs),
 			[State = SubmitState, CmdList]()
 			{
-				SCOPED_NAMED_EVENT(RHI_Dispatch, FColor::White);
+				SCOPED_NAMED_EVENT(RHI_Dispatch, FColor::Yellow);
 				State->Dispatch(CmdList);
 			}
 		);
@@ -1415,7 +1415,7 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 			#endif
 			]() mutable
 			{
-				SCOPED_NAMED_EVENT(RHI_FinalizeAndSubmit, FColor::White);
+				SCOPED_NAMED_EVENT(RHI_FinalizeAndSubmit, FColor::Cyan);
 
 				// Finalize the last translate job
 				State->FinalizeCurrent();
@@ -1435,7 +1435,7 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 				EnqueueSubmitTask(MoveTemp(State->TranslateEvents),
 					[State, Args]() mutable
 					{
-						SCOPED_NAMED_EVENT(RHI_SubmitToGPU, FColor::White);
+						SCOPED_NAMED_EVENT(RHI_SubmitToGPU, FColor::Purple);
 						State->Submit(Args);
 					}
 				);

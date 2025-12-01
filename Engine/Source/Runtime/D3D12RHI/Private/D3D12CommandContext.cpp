@@ -155,7 +155,8 @@ void FD3D12ContextCommon::BindDiagnosticBuffer(FD3D12RootSignature const* RootSi
 		#if USE_PIX
 			if (FD3D12DynamicRHI::GetD3DRHI()->IsPixEventEnabled())
 			{
-				PIXBeginEvent(GraphicsCommandList().Get(), PIX_COLOR(0xff, 0xff, 0xff), TEXT("%s"), GetNameStr());
+				uint32 Color = PIX_COLOR(Breadcrumb->Data.Color.R, Breadcrumb->Data.Color.G, Breadcrumb->Data.Color.B);
+				PIXBeginEvent(GraphicsCommandList().Get(), Color, TEXT("%s"), GetNameStr());
 			}
 		#endif
 		}

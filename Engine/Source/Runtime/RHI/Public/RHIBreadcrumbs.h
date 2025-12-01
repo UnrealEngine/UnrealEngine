@@ -4,6 +4,7 @@
 
 #include "Misc/Build.h"
 #include "Misc/MemStack.h"
+#include "Hash/Fnv.h"
 #include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -126,10 +127,15 @@ namespace UE::RHI::GPUProfiler
 	public:
 		TCHAR const* const StaticName;
 
-		FRHIBreadcrumbData(TCHAR const* StaticName, ANSICHAR const* File, uint32 Line, FRHIBreadcrumbData_Stats&& Stats)
+		// Random assigned color, based on static name
+		FColor const Color;
+
+		template <size_t N>
+		FRHIBreadcrumbData(TCHAR const(&StaticName)[N], ANSICHAR const* File, uint32 Line, FRHIBreadcrumbData_Stats&& Stats)
 			: FRHIBreadcrumbData_Location(File, Line)
 			, FRHIBreadcrumbData_Stats(MoveTemp(Stats))
 			, StaticName(StaticName)
+			, Color(FLinearColor::IntToDistinctColor(UE::HashStringFNV1a<uint32>(MakeStringView(StaticName, N - 1))).ToFColor(true))
 		{}
 	};
 

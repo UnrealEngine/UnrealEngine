@@ -191,7 +191,8 @@ public:
 	class FScopedBreadcrumbEvent final
 	{
 	public:
-		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TCHAR const* StaticName, FRDGEventName&& EventName)
+		template <size_t N>
+		FScopedBreadcrumbEvent(FRDGBuilderRecorder& InRecorder, TCHAR const(&StaticName)[N], FRDGEventName&& EventName)
 			: Recorder(&InRecorder)
 			, RDGEvent(MakeShared<TOptional<TRDGEventScopeGuard<FRDGScope_RHI>>>())
 		{
@@ -200,7 +201,7 @@ public:
 			Recorder->EnqueueRDGCommand(
 			[
 				RDGEvent = RDGEvent, 
-				StaticName = StaticName,
+				&StaticName = StaticName,
 				EventName = MoveTemp(EventName)
 			](FRDGBuilder& GraphBuilder) mutable
 			{
