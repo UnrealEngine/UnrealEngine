@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
 
-#include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
-#include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
+#include "Logging/StructuredLog.h"
 #include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidLog.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
@@ -12,28 +13,45 @@ namespace Chaos::Rigids::Async
 {
 	FRigidFactoryAsync::FRigidFactoryAsync()
 	{
-
 	}
 
 	FRigidFactoryAsync::~FRigidFactoryAsync()
 	{
 		// Make sure all scenes were destroyed
-		UE_RIGIDPHYSICS_CHECK(Scenes.IsEmpty());
+		check(Scenes.IsEmpty());
 	}
 
-	UE::Physics::FRigidSceneHandle FRigidFactoryAsync::CreateScene(const UE::Physics::FRigidDebugName& InName)
+	const UE::Physics::FRigidTypeId& FRigidFactoryAsync::GetSceneTypeId() const
+	{
+		return FRigidSceneAsyncGT::GetStaticTypeId();
+	}
+
+	UE::Physics::FRigidSceneHandle FRigidFactoryAsync::CreateScene(const UE::Physics::FRigidDebugName& InName, const UE::Physics::IRigidSceneSettings* InSettings)
 	{
 		using namespace UE::Physics;
+		check(InSettings != nullptr);
 
-		FRigidSceneSettingsAsync Settings;
+		const FRigidSceneSettingsAsync* SettingsAsync = InSettings->AsA<FRigidSceneSettingsAsync>();
+
+		UE_CLOGFMT((SettingsAsync == nullptr), LogRigidPhysics, Error,
+			"FRigidFactoryAsync::CreateScene: Cannot create scene. Expected settings of type '{0}' but received '{1}'.",
+			FRigidSceneSettingsAsync::GetStaticTypeId().GetTypeName().GetCharArray().GetData(),
+			InSettings->GetTypeId().GetTypeName().GetCharArray().GetData());
 
 		// Create a scene and store a hard reference to prevent its destruction
-		FRigidSceneAsyncGT* Scene = new FRigidSceneAsyncGT(InName, Settings);
-		Scenes.Add(Scene);
+		if (SettingsAsync != nullptr)
+		{
+			if (FRigidSceneAsyncGT* Scene = new FRigidSceneAsyncGT(InName, *SettingsAsync))
+			{
+				Scenes.Add(Scene);
 
-		Scene->Startup();
+				Scene->Startup();
 
-		return FRigidSceneHandle(Scene);
+				return FRigidSceneHandle(Scene);
+			}
+		}
+
+		return FRigidSceneHandle();
 	}
 
 	UE::Physics::IRigidScene* FRigidFactoryAsync::CreateSceneFromSolver(FPBDRigidsSolver* InSolver)

@@ -9,6 +9,7 @@
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 #include "ChaosSolversModule.h"
 #include "Containers/Map.h"
 #include "Logging/StructuredLog.h"
@@ -33,6 +34,8 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidSceneAsyncGT : public UE::Physics::FRigidScene, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
 	{
 	public:
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidSceneAsyncGT);
+
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(
 			const UE::Physics::FRigidDebugName& InName,
 			const FRigidSceneSettingsAsync& InSceneSettings);
@@ -103,6 +106,8 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidSceneAsyncPT : public UE::Physics::IRigidScene
 	{
 	public:
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidSceneAsyncPT);
+
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncPT(const UE::Physics::FRigidDebugName& InName, const UE::Physics::FRigidBodyContainerHandle& InBodyPoolHandle);
 
 		//

@@ -6,6 +6,7 @@
 #include "ChaosRigidPhysicsAsyncTest.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 #include "Framework/Threading.h"
 #include "HAL/Thread.h"
 #include "RigidPhysics/RigidBody.h"
@@ -24,7 +25,8 @@ namespace Chaos::LowLevelTest
 	TEST_CASE("SceneLockTest", "[Chaos][API][Scene][unit]")
 	{
 		FRigidFactoryAsync SceneFactory;
-		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 
 		// Create a thread that will lock the physics scene.
 		// We initially lock ThreadRunningLock on the main thread to prevent the thread from executing.
@@ -102,7 +104,8 @@ namespace Chaos::LowLevelTest
 		float Dt = 1.0f / 60.0f;
 
 		FRigidFactoryAsync SceneFactory;
-		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 		REQUIRE(SceneHandle.LockRO());
 		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
@@ -210,6 +213,23 @@ namespace Chaos::LowLevelTest
 			}
 		}
 
+		SECTION("DestroyBodyInvalidatesPointer")
+		{
+			if (FRigidContextGameRW Context = SceneHandle.LockRW())
+			{
+				// Create a body
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Dynamic);
+				REQUIRE(BodyPtr.IsValid());
+
+				// The pointer should be invalidated by Destroy
+				Context->DestroyBody(MoveTemp(BodyPtr));
+				CHECK(!BodyPtr.IsValid());
+
+				// We gracefull handle attempt to destroy again (should not crash or assert)
+				Context->DestroyBody(MoveTemp(BodyPtr));
+			}
+		}
+
 		SceneFactory.DestroyScene(SceneHandle);
 	} // TEST_CASE
 
@@ -255,7 +275,8 @@ namespace Chaos::LowLevelTest
 			};
 
 		FRigidFactoryAsync SceneFactory;
-		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 
 		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
@@ -324,7 +345,8 @@ namespace Chaos::LowLevelTest
 
 		// Create an async physics scene
 		FRigidFactoryAsync SceneFactory;
-		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 
 		if (FRigidContextGameRW Context = SceneHandle.LockRW())
 		{
@@ -353,6 +375,24 @@ namespace Chaos::LowLevelTest
 
 		// Destroy the scene
 		SceneFactory.DestroyScene(SceneHandle);
+	}
+
+
+	// Fake settings class to test scene creation failure
+	class FTestSceneSettings : public IRigidSceneSettings
+	{
+	public:
+		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FTestSceneSettings);
+	};
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FTestSceneSettings, IRigidSceneSettings);
+
+	// Attempt to create an async scene with settings for a different scene type. Should fail gracefully.
+	TEST_CASE("WrongSceneSettings", "[Chaos][API][Scene][unit]")
+	{
+		FRigidFactoryAsync SceneFactory;
+		FTestSceneSettings SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
+		CHECK_FALSE(SceneHandle.LockRO());
 	}
 
 } // Chaos::LowLevelTest

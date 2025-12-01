@@ -5,8 +5,12 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-#include "Framework/Threading.h"
+namespace Chaos::Rigids::Async
+{
+	class FRigidSceneSettingsAsync;
+}
 
+// Internal fwd decls
 namespace Chaos::Rigids::Async
 {
 	class UE_INTERNAL FRigidBodyAsyncGT;

@@ -7,6 +7,8 @@
 
 namespace Chaos::Rigids::Async
 {
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidSceneAsyncGT, UE::Physics::FRigidScene);
+
 	FRigidSceneAsyncGT::FRigidSceneAsyncGT(
 		const UE::Physics::FRigidDebugName& InName,
 		const FRigidSceneSettingsAsync& InSceneSettings)
@@ -76,9 +78,14 @@ namespace Chaos::Rigids::Async
 
 		if (Solver == nullptr)
 		{
+			// TODO_CHAOSAPI: We should contain an FChaosScene here rather than a raw FPBDRigidsSolver because
+			// FChaosScene holds the spatail acceleration. However FPhysicsScene_Chaos inherits FChaosScene so
+			// we need to break that inheritance first. Or more likely, extract the context of FChaosScene into
+			// a new class which can be used here and there.
+
 			// NOTE: Not using full Async for now - it works but it complicates testing (time shift and interpolation)
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
-			Solver = Module->CreateSolver(/*Owner=*/nullptr, /*AsyncDt*/-1, EThreadingMode::TaskGraph, FName(*Name.Value()));
+			Solver = Module->CreateSolver(/*Owner=*/nullptr, SceneSettings.AsyncDt, SceneSettings.ThreadingMode, FName(*Name.Value()));
 			bOwnsSolver = true;
 		}
 
@@ -210,13 +217,17 @@ namespace Chaos::Rigids::Async
 		using namespace UE::Physics;
 		CheckGameWriteLocked();
 
-		Solver->EnqueueCommandImmediate(
-			[this, BodyHandle = InBody->GetHandle()]()
-			{
-				ScenePT->DestroyBodyPT(BodyHandle);
-			});
+		// TODO_CHAOSAPI: Handle destruction of bodies from other containers
+		if (FRigidBodyAsyncGT* Body = InBody->AsA<FRigidBodyAsyncGT>())
+		{
+			Solver->EnqueueCommandImmediate(
+				[this, BodyHandle = Body->GetHandle()]()
+				{
+					ScenePT->DestroyBodyPT(BodyHandle);
+				});
 
-		BodyPool->DestroyBody(InBody);
+			BodyPool->DestroyBody(Body);
+		}
 	}
 
 	void FRigidSceneAsyncGT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -356,6 +367,8 @@ namespace Chaos::Rigids::Async
 
 namespace Chaos::Rigids::Async
 {
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidSceneAsyncPT, UE::Physics::IRigidScene);
+
 	FRigidSceneAsyncPT::FRigidSceneAsyncPT(const UE::Physics::FRigidDebugName& InName, const UE::Physics::FRigidBodyContainerHandle& InBodyPoolHandle)
 		: Name(InName)
 		, Solver(nullptr)

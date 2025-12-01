@@ -4,12 +4,14 @@
 #include "RigidPhysics/RigidBodyContainer.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidLog.h"
+#include "RigidPhysics/RigidSceneSettings.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace UE::Physics
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidScene, IRigidLockable);
+	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidSceneSettings, IRigidTyped);
 
 	FRigidSceneHandle::FRigidSceneHandle()
 		: SceneRaw(nullptr)

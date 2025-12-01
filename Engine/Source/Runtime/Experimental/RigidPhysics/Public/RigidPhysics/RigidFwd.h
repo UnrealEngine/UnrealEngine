@@ -13,6 +13,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 #include "Chaos/ChaosDebugName.h"
+#include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 
 #if DO_CHECK
@@ -45,8 +46,8 @@
 
 // Math/Bounds.h
 template<typename T> struct TBounds;
-using FBounds3f = TBounds< float >;
-using FBounds3d = TBounds< double >;
+using FBounds3f = TBounds<float>;
+using FBounds3d = TBounds<double>;
 
 // User-facing classes
 namespace UE::Physics
@@ -65,6 +66,7 @@ namespace UE::Physics
 	class IRigidScene;
 	class IRigidSceneFactory;
 	class IRigidSceneModifier;
+	class IRigidSceneSettings;
 	class IRigidTyped;
 
 	template<typename ContextType> class TRigidBodyContainerPtrImpl;
@@ -76,10 +78,7 @@ namespace UE::Physics
 	template<typename ContextType> using TRigidBodyPtr = TRigidObjectPtr<TRigidBodyPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidScenePtr = TRigidObjectPtr<TRigidScenePtrImpl<ContextType>>;
 
-	using FRigidSceneSharedPtr = TSharedPtr<IRigidScene, ESPMode::ThreadSafe>;
 	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
-	using FRigidBodyContainerSharedPtr = TSharedPtr<IRigidBodyContainer, ESPMode::ThreadSafe>;
-	using FRigidBodyContainerWeakPtr = TWeakPtr<IRigidBodyContainer, ESPMode::ThreadSafe>;
 
 	using FRigidDebugName = Chaos::FSharedDebugName;
 }

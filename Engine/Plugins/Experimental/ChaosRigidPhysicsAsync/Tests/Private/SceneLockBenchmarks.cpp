@@ -3,6 +3,7 @@
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidFwdAsync.h"
 #include "PBDRigidsSolver.h"
 #include "PhysicsInterfaceDeclaresCore.h"
@@ -27,7 +28,8 @@ namespace Chaos::LowLevelTest
 		FTransform Transform = FTransform::Identity;
 
 		FRigidFactoryAsync Factory;
-		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 
 		// Create the bodies
 		TArray<FRigidBodyHandle> BodyHandles;
@@ -37,10 +39,10 @@ namespace Chaos::LowLevelTest
 			BodyHandles.Reserve(NumBodies);
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
-				TRigidBodyPtr<FRigidContextGameRW> Body = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
-				Body->Activate();
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				BodyPtr->Activate();
 
-				BodyHandles.Add(Body);
+				BodyHandles.Add(BodyPtr);
 			}
 		}
 
@@ -129,7 +131,8 @@ namespace Chaos::LowLevelTest
 		FTransform Transform = FTransform::Identity;
 
 		FRigidFactoryAsync Factory;
-		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")));
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = Factory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 
 		// Create the bodies
 		TArray<FRigidBodyHandle> BodyHandles;
@@ -139,10 +142,10 @@ namespace Chaos::LowLevelTest
 			BodyHandles.Reserve(NumBodies);
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
-				TRigidBodyPtr<FRigidContextGameRW> Body = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
-				Body->Activate();
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				BodyPtr->Activate();
 
-				BodyHandles.Add(Body);
+				BodyHandles.Add(BodyPtr);
 			}
 		}
 
