@@ -144,7 +144,6 @@ namespace UE
 				, bool& bBadBindPoseMessageDisplay
 				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator)
 			{
-				constexpr bool bResetCache = false;
 				FString NodeName = Parser.GetFbxHelper()->GetFbxObjectName(Node);
 				FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
@@ -180,7 +179,7 @@ namespace UE
 					return Transform;
 				};
 
-				auto ApplySkeletonAttribute = [this, &SDKScene, &UnrealNode, &Node, &NodeContainer, &bResetCache, &GetConvertedTransform, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator](bool bIsOriginalJoint)
+				auto ApplySkeletonAttribute = [this, &SDKScene, &UnrealNode, &Node, &NodeContainer, &GetConvertedTransform, &bBadBindPoseMessageDisplay, &FbxJointMeshBindPoseGenerator](bool bIsOriginalJoint)
 				{
 					if (FRootJointInfo* RootJointInfo = CommonJointRootNodes.Find(Node))
 					{
@@ -231,12 +230,12 @@ namespace UE
 							FbxAMatrix LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalBindPoseJointMatrix;
 							FTransform LocalBindPoseJointTransform = GetConvertedTransform(LocalFbxMatrix);
 
-							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
+							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform);
 						}
 						else
 						{
 							//No parent, set the same matrix has the global
-							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+							UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform);
 						}
 					}
 
@@ -269,12 +268,12 @@ namespace UE
 
 							FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
 							FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
-							UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+							UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
 						}
 						else
 						{
 							//No parent, set the same matrix has the global
-							UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+							UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform);
 						}
 					}
 
@@ -291,13 +290,13 @@ namespace UE
 
 							FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
 							FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
-							UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+							UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 						}
 						else
 						{
 							FTransform GlobalTransform = GetConvertedTransform(GlobalFbxMatrix);
 							//No parent, set the same matrix has the global
-							UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+							UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
 						}
 					}
 
@@ -423,12 +422,12 @@ namespace UE
 								FbxAMatrix GlobalFbxParentMatrix = ParentNode->EvaluateGlobalTransform();
 								FbxAMatrix	LocalFbxMatrix = GlobalFbxParentMatrix.Inverse() * GlobalFbxMatrix;
 								FTransform LocalTransform = GetConvertedTransform(LocalFbxMatrix);
-								UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+								UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 							}
 							else
 							{
 								//No parent, set the same matrix has the global
-								UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+								UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
 							}
 						}
 					}

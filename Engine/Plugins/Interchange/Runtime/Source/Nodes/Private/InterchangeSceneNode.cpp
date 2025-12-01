@@ -225,18 +225,33 @@ bool UInterchangeSceneNode::GetCustomLocalTransform(FTransform& AttributeValue) 
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(LocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache /*= true*/)
+bool UInterchangeSceneNode::SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue)
 {
-	if(bResetCache)
+	// Modifying the LocalTransform can affect all cached global hierarchies.
+    // Both BindPoseGlobalTransform and TimeZeroGlobalTransform chains may fall back to LocalTransform when no BindPose or TimeZero attribute is set.
+	if (CacheGlobalTransform.IsSet() || CacheBindPoseGlobalTransform.IsSet() || CacheTimeZeroGlobalTransform.IsSet())
 	{
+		// Clear ALL global transforms
 		ResetGlobalTransformCachesOfNodeAndAllChildren(BaseNodeContainer, this);
 	}
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(LocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache /*= false*/) const
+// Deprecated
+bool UInterchangeSceneNode::SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache)
 {
-	return GetGlobalTransformInternal(Macro_CustomLocalTransformKey, CacheGlobalTransform, BaseNodeContainer, GlobalOffsetTransform, AttributeValue, bForceRecache);
+	return SetCustomLocalTransform(BaseNodeContainer, AttributeValue);
+}
+
+bool UInterchangeSceneNode::GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const
+{
+	return GetGlobalTransformInternal(Macro_CustomLocalTransformKey, BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
+}
+
+// Deprecated
+bool UInterchangeSceneNode::GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool BForceRecache) const
+{
+	return GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
 }
 
 bool UInterchangeSceneNode::GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const
@@ -244,18 +259,33 @@ bool UInterchangeSceneNode::GetCustomBindPoseLocalTransform(FTransform& Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BindPoseLocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache /*= true*/)
+bool UInterchangeSceneNode::SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue)
 {
-	if (bResetCache)
+	// Modifying a Local BindPose only affects the BindPose hierarchy.
+	// No need to invalidate GlobalTransform or TimeZeroGlobalTransform
+	if (CacheBindPoseGlobalTransform.IsSet())
 	{
-		ResetGlobalTransformCachesOfNodeAndAllChildren(BaseNodeContainer, this);
+		// Only clear the BindPose globals
+		ResetGlobalTransformCacheInternal(BaseNodeContainer, Macro_CustomBindPoseLocalTransformKey);
 	}
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BindPoseLocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache /*= false*/) const
+// Deprecated
+bool UInterchangeSceneNode::SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache)
 {
-	return GetGlobalTransformInternal(Macro_CustomBindPoseLocalTransformKey, CacheBindPoseGlobalTransform, BaseNodeContainer, GlobalOffsetTransform, AttributeValue, bForceRecache);
+	return SetCustomBindPoseLocalTransform(BaseNodeContainer, AttributeValue);
+}
+
+bool UInterchangeSceneNode::GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const
+{
+	return GetGlobalTransformInternal(Macro_CustomBindPoseLocalTransformKey, BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
+}
+
+// Deprecated
+bool UInterchangeSceneNode::GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const
+{
+	return GetCustomBindPoseGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
 }
 
 bool UInterchangeSceneNode::GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const
@@ -263,18 +293,33 @@ bool UInterchangeSceneNode::GetCustomTimeZeroLocalTransform(FTransform& Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(TimeZeroLocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache /*= true*/)
+bool UInterchangeSceneNode::SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue)
 {
-	if (bResetCache)
+	// Modifying a Local TimeZero only affects the TimeZero hierarchy.
+	// No need to invalidate GlobalTransform or BindPoseGlobalTransform
+	if (CacheTimeZeroGlobalTransform.IsSet())
 	{
-		ResetGlobalTransformCachesOfNodeAndAllChildren(BaseNodeContainer, this);
+		// Only clear the TimeZero globals
+		ResetGlobalTransformCacheInternal(BaseNodeContainer, Macro_CustomTimeZeroLocalTransformKey);
 	}
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(TimeZeroLocalTransform, FTransform);
 }
 
-bool UInterchangeSceneNode::GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache /*= false*/) const
+// Deprecated
+bool UInterchangeSceneNode::SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache)
 {
-	return GetGlobalTransformInternal(Macro_CustomTimeZeroLocalTransformKey, CacheTimeZeroGlobalTransform, BaseNodeContainer, GlobalOffsetTransform, AttributeValue, bForceRecache);
+	return SetCustomTimeZeroLocalTransform(BaseNodeContainer, AttributeValue);
+}
+
+bool UInterchangeSceneNode::GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const
+{
+	return GetGlobalTransformInternal(Macro_CustomTimeZeroLocalTransformKey, BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
+}
+
+// Deprecated
+bool UInterchangeSceneNode::GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const
+{
+	return GetCustomTimeZeroGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, AttributeValue);
 }
 
 bool UInterchangeSceneNode::GetCustomGeometricTransform(FTransform& AttributeValue) const
@@ -359,12 +404,29 @@ void UInterchangeSceneNode::ResetGlobalTransformCachesOfNodeAndAllChildren(const
 	}
 }
 
+void UInterchangeSceneNode::ResetGlobalTransformCacheInternal(const UInterchangeBaseNodeContainer* BaseNodeContainer
+	, const UE::Interchange::FAttributeKey LocalTransformKey) const
+{
+	TOptional<FTransform>& CacheTransform = GetTransformCacheInternal(LocalTransformKey);
+	CacheTransform.Reset();
+
+	TArray<FString> ChildrenUids = BaseNodeContainer->GetNodeChildrenUids(GetUniqueID());
+	for (const FString& ChildUid : ChildrenUids)
+	{
+		if (const UInterchangeSceneNode* ChildNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ChildUid)))
+		{
+			ChildNode->ResetGlobalTransformCacheInternal(BaseNodeContainer, LocalTransformKey);
+		}
+	}
+}
+
+/* This function will first check for the desired attribute (either Local, TimeZero or BindPose).
+   If the attribute does not exist for this node, fallback to Local, but keep using desired attribute for parents.
+   If this node does not have a Local transform either, return false and stop the global computation. */
 bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
-	, TOptional<FTransform>& CacheTransform
 	, const UInterchangeBaseNodeContainer* BaseNodeContainer
 	, const FTransform& GlobalOffsetTransform
-	, FTransform& AttributeValue
-	, bool bForceRecache) const
+	, FTransform& OutAttributeValue) const
 {
 	bool bAllowsNoTransforms = IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
 
@@ -372,7 +434,7 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	if (!Attributes->ContainAttribute(TransformKey))
 	{
 		//Fallback to LocalTransform:
-		if (Attributes->ContainAttribute(Macro_CustomLocalTransformKey))
+		if (TransformKey != Macro_CustomLocalTransformKey && Attributes->ContainAttribute(Macro_CustomLocalTransformKey))
 		{
 			TransformKey = Macro_CustomLocalTransformKey;
 		}
@@ -382,10 +444,9 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 			return false;
 		}
 	}
-	if (bForceRecache)
-	{
-		CacheTransform.Reset();
-	}
+
+	TOptional<FTransform>& CacheTransform = GetTransformCacheInternal(LocalTransformKey);
+
 	if (!CacheTransform.IsSet())
 	{
 		FTransform LocalTransform = FTransform::Identity;
@@ -396,8 +457,7 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 			AttributeHandle = GetAttributeHandle<FTransform>(TransformKey);
 		}
 
-		if ((AttributeHandle.IsValid() && AttributeHandle.Get(LocalTransform) == UE::Interchange::EAttributeStorageResult::Operation_Success)
-			|| bAllowsNoTransforms)
+		if ((AttributeHandle.IsValid() && IsAttributeStorageResultSuccess(AttributeHandle.Get(LocalTransform))) || bAllowsNoTransforms)
 		{
 			//Compute the Global
 			FString ParentUid = GetParentUid();
@@ -406,18 +466,7 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 				FTransform GlobalParent;
 				if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
 				{
-					if (LocalTransformKey == Macro_CustomLocalTransformKey)
-					{
-						ParentSceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, GlobalParent, bForceRecache);
-					}
-					else if (LocalTransformKey == Macro_CustomBindPoseLocalTransformKey)
-					{
-						ParentSceneNode->GetCustomBindPoseGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, GlobalParent, bForceRecache);
-					}
-					else if (LocalTransformKey == Macro_CustomTimeZeroLocalTransformKey)
-					{
-						ParentSceneNode->GetCustomTimeZeroGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, GlobalParent, bForceRecache);
-					}
+					ParentSceneNode->GetGlobalTransformInternal(LocalTransformKey, BaseNodeContainer, GlobalOffsetTransform, GlobalParent);
 				}
 				CacheTransform = LocalTransform * GlobalParent;
 			}
@@ -434,8 +483,24 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	}
 	//The cache is always valid here
 	check(CacheTransform.IsSet());
-	AttributeValue = CacheTransform.GetValue();
+	OutAttributeValue = CacheTransform.GetValue();
 	return true;
+}
+
+TOptional<FTransform>& UInterchangeSceneNode::GetTransformCacheInternal(const UE::Interchange::FAttributeKey LocalTransformKey) const
+{
+	if (LocalTransformKey == Macro_CustomLocalTransformKey)
+	{
+		return CacheGlobalTransform;
+	}
+
+	if (LocalTransformKey == Macro_CustomBindPoseLocalTransformKey)
+	{
+		return CacheBindPoseGlobalTransform;
+	}
+
+	ensure(LocalTransformKey == Macro_CustomTimeZeroLocalTransformKey);
+	return CacheTimeZeroGlobalTransform;
 }
 
 void UInterchangeSceneNode::GetSlotMaterialDependencies(TMap<FString, FString>& OutMaterialDependencies) const

@@ -115,11 +115,17 @@ public:
 	 * The default transform is the local transform of the node (no bind pose, no time evaluation).
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
+
+	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
+	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
 
 	/** Get the default scene node global transform. This value is computed from the local transforms of all parent scene nodes. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
-	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
+
+	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
+	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
 
 
 	/** Get the geometric offset. Any mesh attached to this scene node will be offset using this transform. */
@@ -163,7 +169,7 @@ public:
 	* Time-zero transform is the transform of the node at time zero.
 	* Pipelines often have the option to evaluate the joint at time zero to create the bind pose.
 	* Time-zero bind pose is also used if the translator did not find any bind pose, or if we import
-	* an unskinned mesh as a skeletal smesh (rigid mesh).
+	* an unskinned mesh as a skeletal mesh (rigid mesh).
 	*/
 
 	/** Get the local transform of the bind pose scene node. */
@@ -172,11 +178,17 @@ public:
 
 	/** Set the local transform of the bind pose scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
+
+	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
+	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
 
 	/** Get the global transform of the bind pose scene node. This value is computed from the local transforms of all parent bind poses. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
+
+	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
+	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
 
 	//Time zero transform is the transform of the node at time zero.
 	//This is useful when there is no bind pose or when we import rigid mesh.
@@ -187,11 +199,17 @@ public:
 
 	/** Set the local transform of the time-zero scene node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
+
+	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
+	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
 
 	/** Get the global transform of the time-zero scene node. This value is computed from the local transforms of all parent time-zero scene nodes. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
+
+	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
+	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
 
 	/*
 	* Skeleton bone API End
@@ -252,7 +270,7 @@ public:
 	UE_API bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
 
 
-	/** Sets if Joint has Bind Pose. Automatic T0 usage will be configured in case if the Skeleton contanis at least 1 Joint without BindPose. */
+	/** Sets if Joint has Bind Pose. Automatic T0 usage will be configured in case if the Skeleton contains at least 1 Joint without BindPose. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
 	UE_API bool SetCustomHasBindPose(const bool& bHasBindPose);
 
@@ -314,11 +332,14 @@ public:
 private:
 
 	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
-		, TOptional<FTransform>& CacheTransform
 		, const UInterchangeBaseNodeContainer* BaseNodeContainer
 		, const FTransform& GlobalOffsetTransform
-		, FTransform& AttributeValue
-		, bool bForceRecache) const;
+		, FTransform& OutAttributeValue) const;
+
+	/* #interchange_joint_rework Temporary functionality until Joint specialization refactor */
+	UE_API TOptional<FTransform>& GetTransformCacheInternal(const UE::Interchange::FAttributeKey LocalTransformKey) const;
+
+	UE_API void ResetGlobalTransformCacheInternal(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UE::Interchange::FAttributeKey LocalTransformKey) const;
 
 	//Scene node default local transforms.
 	const UE::Interchange::FAttributeKey Macro_CustomLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("LocalTransform"));

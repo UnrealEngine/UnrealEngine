@@ -38,8 +38,7 @@ namespace UE::Interchange::Private
 				return nullptr;
 			}
 			NodeContainer.SetupNode(TransformNode, NodeUID, NodeDisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);
-			constexpr bool bResetCache = false;
-			TransformNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+			TransformNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 
 
 			return TransformNode;
@@ -200,8 +199,6 @@ namespace UE::Interchange::Private
 		
 		if (InNode.bone || IsInSkeleton(InNode))
 		{
-			constexpr bool bResetCache = false;
-
 			UInterchangeSceneNode* UnrealNode = SceneNode;
 
 			// To recognize Node as a Joint, see e.g. UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities
@@ -251,11 +248,11 @@ namespace UE::Interchange::Private
 					FMatrix LocalFbxMatrix = GlobalBindPoseJointMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalBindPoseJointTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform, bResetCache);
+					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalBindPoseJointTransform);
 				}
 				else
 				{
-					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform, bResetCache);
+					UnrealNode->SetCustomBindPoseLocalTransform(&NodeContainer, GlobalBindPoseJointTransform);
 				}
 			}
 
@@ -273,11 +270,11 @@ namespace UE::Interchange::Private
 					FMatrix LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
 				}
 				else
 				{
-					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+					UnrealNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GlobalTransform);
 				}
 			}
 
@@ -292,13 +289,13 @@ namespace UE::Interchange::Private
 					FMatrix	LocalFbxMatrix = GlobalFbxMatrix * GlobalFbxParentMatrix.Inverse();
 					FTransform LocalTransform(LocalFbxMatrix);
 
-					UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+					UnrealNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 				}
 				else
 				{
 					FTransform GlobalTransform(GlobalFbxMatrix);
 					//No parent, set the same matrix has the global
-					UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform, bResetCache);
+					UnrealNode->SetCustomLocalTransform(&NodeContainer, GlobalTransform);
 				}
 			}
 		}

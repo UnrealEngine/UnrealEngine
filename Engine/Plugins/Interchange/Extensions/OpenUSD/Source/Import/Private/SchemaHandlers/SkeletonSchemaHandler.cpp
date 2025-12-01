@@ -278,9 +278,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// By the time we get here we've already emitted a scene node for the skeleton prim itself, so we just
 		// need to emit a node hierarchy that mirrors the joints.
 
-		constexpr bool bResetCache = false;
-		SkeletonPrimNode.SetCustomBindPoseLocalTransform(NodeContainer, FTransform::Identity, bResetCache);
-		SkeletonPrimNode.SetCustomTimeZeroLocalTransform(NodeContainer, FTransform::Identity, bResetCache);
+		SkeletonPrimNode.SetCustomBindPoseLocalTransform(NodeContainer, FTransform::Identity);
+		SkeletonPrimNode.SetCustomTimeZeroLocalTransform(NodeContainer, FTransform::Identity);
 
 		const FString SkeletonPrimPath = Prim.GetPrimPath().GetString();
 
@@ -399,10 +398,9 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			// will put this on the RefSkeleton and so it will make its way to the Skeleton asset. We already kind
 			// of bake in our skeleton bind pose directly into our skinned mesh, so we really just want to put the
 			// rest pose on the skeleton asset/ReferenceSkeleton
-			constexpr bool bResetCache = false;
-			BoneNode->SetCustomBindPoseLocalTransform(NodeContainer, Bone.LocalBindTransform, bResetCache);
-			BoneNode->SetCustomTimeZeroLocalTransform(NodeContainer, Bone.LocalBindTransform, bResetCache);
-			BoneNode->SetCustomLocalTransform(NodeContainer, Bone.LocalBindTransform, bResetCache);
+			BoneNode->SetCustomBindPoseLocalTransform(NodeContainer, Bone.LocalBindTransform);
+			BoneNode->SetCustomTimeZeroLocalTransform(NodeContainer, Bone.LocalBindTransform);
+			BoneNode->SetCustomLocalTransform(NodeContainer, Bone.LocalBindTransform);
 
 			// These will be used to index into the baked transforms from USD, so we have to pretend our "true root" bone doesn't exist,
 			// if we added one

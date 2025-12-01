@@ -458,8 +458,7 @@ namespace UE::Interchange::USD
 			// Always ensure the scene node has a local transform or else UInterchangeSceneNode::GetGlobalTransformInternal() will fail to compute
 			// the full global transform for child scene nodes, if no other handler ends up producing a local transform
 			// TODO: Should this be changed on the Interchange side?
-			constexpr bool bResetCache = false;
-			SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity, bResetCache);
+			SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity);
 
 			if (UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings())
 			{

@@ -53,12 +53,10 @@ namespace UE::Interchange::USD
 
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{
-			constexpr bool bResetCache = false;
-			SceneNode->SetCustomLocalTransform(UsdContext.GetNodeContainer(), Transform, bResetCache);
+			SceneNode->SetCustomLocalTransform(UsdContext.GetNodeContainer(), Transform);
 		}
 		else if (UInterchangeSceneComponentNode* ComponentNode = Cast<UInterchangeSceneComponentNode>(SceneNodeBase))
 		{
-			constexpr bool bResetCache = false;
 			ComponentNode->SetCustomLocalTransform(Transform);
 		}
 

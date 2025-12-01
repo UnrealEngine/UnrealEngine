@@ -174,8 +174,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 			{
 				if (UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer())
 				{
-					constexpr bool bResetCache = false;
-					SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity, bResetCache);
+					SceneNode->SetCustomLocalTransform(NodeContainer, FTransform::Identity);
 				}
 
 				if (!MeshUid.IsEmpty())
@@ -365,8 +364,7 @@ namespace UE::NaniteAssemblySchemaHandler::Private
 					{
 						const bool bIsBaseSkeleton = Prim.GetPrimPath() == BaseSkeletonPrimPath;
 						const FTransform Transform = bIsBaseSkeleton ? TransformStack.Last() : FTransform::Identity;
-						constexpr bool bResetCache = false;
-						SceneNode->SetCustomLocalTransform(UsdContext.GetNodeContainer(), Transform, bResetCache);
+						SceneNode->SetCustomLocalTransform(UsdContext.GetNodeContainer(), Transform);
 					}
 				}
 			}

@@ -339,8 +339,6 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		}
 	}
 
-	constexpr bool bResetCache = false;
-
 	// Add scene hierarchy.
 	// This will include SceneNodes starting from an empty RootNode which is added manually (does not exist in DNA).
 	UInterchangeSceneNode* RootNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);	
@@ -387,7 +385,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			NodeContainer.SetupNode(SceneNode, NodeUniqueId, NodeName, EInterchangeNodeContainerType::TranslatedScene, LODNode->GetUniqueID());
 
 			FTransform LocalTransform = FTransform::Identity;
-			SceneNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+			SceneNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 
 			// Assign mesh node dependency.
 			const FString MeshUniqueID = TEXT("\\Mesh\\") + NodeName;
@@ -448,18 +446,18 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 				DNATransform.SetRotation(Rotation.Quaternion());
 				DNATransform.SetTranslation(JointTranslation);
 				FTransform LocalTransform = DNATransform;
-				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 
-				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
-				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform);
 			}
 			else
 			{
 				FTransform LocalTransform = GetFirstDNAJointTransform(DNAReader, CombinedMissingJointTransform);
 
-				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
-				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform, bResetCache);
-				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform, bResetCache);
+				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform);
 			}
 		}
 
@@ -560,9 +558,9 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 			DNATransform = *MissingTransforms.Find(MissingJoint);
 		}
 
-		JointNode->SetCustomLocalTransform(&NodeContainer, DNATransform, false /*bResetCache*/);
-		JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, DNATransform, false /*bResetCache*/);
-		JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, DNATransform, false /*bResetCache*/);
+		JointNode->SetCustomLocalTransform(&NodeContainer, DNATransform);
+		JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, DNATransform);
+		JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, DNATransform);
 	}
 
 	return LastNodeId;

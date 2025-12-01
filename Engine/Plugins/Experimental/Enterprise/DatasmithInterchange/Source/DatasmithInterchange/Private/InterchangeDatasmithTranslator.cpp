@@ -477,7 +477,7 @@ void UInterchangeDatasmithTranslator::HandleDatasmithActor(UInterchangeBaseNodeC
 	InterchangeSceneNode->SetAssetName(NodeName);
 
 	const FTransform ActorTransform = ActorElement->GetRelativeTransform();
-	InterchangeSceneNode->SetCustomLocalTransform(&BaseNodeContainer, ActorElement->GetRelativeTransform(), false);
+	InterchangeSceneNode->SetCustomLocalTransform(&BaseNodeContainer, ActorElement->GetRelativeTransform());
 	// TODO: Layer association + component actors
 
 	if (ActorElement->IsA(EDatasmithElementType::StaticMeshActor))

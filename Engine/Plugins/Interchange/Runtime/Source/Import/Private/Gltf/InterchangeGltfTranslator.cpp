@@ -288,6 +288,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		case GLTF::FNode::EType::Joint:
 		{
 			InterchangeSceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
+
 			if (GltfNode.bHasLocalBindPose)
 			{
 				InterchangeSceneNode->SetCustomBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
@@ -440,9 +441,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 		}
 	}
 
-	constexpr bool bResetCache = false;
-
-	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform, bResetCache);
+	InterchangeSceneNode->SetCustomLocalTransform(&NodeContainer, Transform);
 
 	for ( const int32 ChildIndex : GltfNode.Children )
 	{
