@@ -29,6 +29,12 @@ UPhysicsSettings::UPhysicsSettings(const FObjectInitializer& ObjectInitializer)
 	, InitialAverageFrameRate(1.f / 60.f)
 	, PhysXTreeRebuildRate(10)
 	, MinDeltaVelocityForHitEvents(0.f)
+	, bPartialIslandSleep(false)
+	, MomentumPropagation(0.3f)
+	, PostStepWakeThreshold(20.0f)
+	, MinimumMotionless(0.1f)
+	, LinearWakeThresholdMultiplier(10.0f)
+	, AngularWakeThresholdMultiplier(10.0f)
 {
 }
 
@@ -37,7 +43,12 @@ void UPhysicsSettings::PostInitProperties()
 	Super::PostInitProperties();
 #if WITH_EDITOR
 	LoadSurfaceType();
-#endif
+
+	if (IsTemplate())
+	{
+		ImportConsoleVariableValues();
+	}
+#endif // #if WITH_EDITOR
 
 	if (PhysicsPrediction.bEnablePhysicsResimulation_DEPRECATED)
 	{
@@ -110,6 +121,11 @@ bool UPhysicsSettings::CanEditChange(const FProperty* Property) const
 void UPhysicsSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property)
+	{
+		ExportValuesToConsoleVariables(PropertyChangedEvent.Property);
+	}
 
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsSettings, FrictionCombineMode) || PropertyName == GET_MEMBER_NAME_CHECKED(UPhysicsSettings, RestitutionCombineMode))
