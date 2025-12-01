@@ -22,15 +22,33 @@ void FPCGManagedResourceContainer::SetOwner(IPCGGraphExecutionSource* InOwner)
 
 void FPCGManagedResourceContainer::AddManagedResource(UPCGManagedResource* InManagedResource)
 {
-	PCGGeneratedResourcesLogging::LogAddToManagedResources(Owner, InManagedResource);
+	AddManagedResourceInternal(InManagedResource, Owner->GetExecutionState().GetManagedResourceContainerLock());
+}
 
+void FPCGManagedResourceContainer::AddManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+{
+	AddManagedResourceInternal(InManagedResource, nullptr);
+}
+
+void FPCGManagedResourceContainer::AddManagedResourceInternal(UPCGManagedResource* InManagedResource, FTransactionallySafeCriticalSection* InLock)
+{
+	PCGGeneratedResourcesLogging::LogAddToManagedResources(Owner, InManagedResource);
 	if (InManagedResource)
 	{
-		PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
+		PCG::TScopeLock ResourcesLock(InLock);
 		ensure(!bAreResourcesInaccessible);
 		GeneratedResources.Add(InManagedResource);
 		Owner->GetExecutionState().OnManagedResourceAdded(InManagedResource);
 	}
+}
+
+void FPCGManagedResourceContainer::RemoveManagedResourceAtNoLock(int32 ResourceIndex)
+{
+	GeneratedResources.RemoveAtSwap(ResourceIndex);
+}
+void FPCGManagedResourceContainer::RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+{
+	GeneratedResources.Remove(InManagedResource);
 }
 
 void FPCGManagedResourceContainer::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& InManagedResources)

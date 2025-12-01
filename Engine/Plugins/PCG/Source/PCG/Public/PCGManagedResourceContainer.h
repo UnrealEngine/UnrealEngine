@@ -29,7 +29,6 @@ public:
 	PCG_API void SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& InManagedResources);
 	PCG_API TArray<TObjectPtr<UPCGManagedResource>> GetManagedResourcesCopy() const;
 	
-	TArray<TObjectPtr<UPCGManagedResource>>& GetManagedResourcesNoLock() { return GeneratedResources; }
 	const TArray<TObjectPtr<UPCGManagedResource>>& GetConstManagedResourcesNoLock() const { return GeneratedResources; }
 	
 	PCG_API void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
@@ -65,6 +64,14 @@ public:
 #endif	
 
 private:
+	friend struct FPCGManagerResourceContainerHelper;
+
+	void AddManagedResourceNoLock(UPCGManagedResource* InManagedResource);
+	void RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource);
+	void RemoveManagedResourceAtNoLock(int32 ResourceIndex);
+
+	void AddManagedResourceInternal(UPCGManagedResource* InManagedResource, FTransactionallySafeCriticalSection* InLock);
+
 	bool bAreResourcesInaccessible = false;
 
 	UPROPERTY()
@@ -76,4 +83,34 @@ private:
 #endif
 
 	IPCGGraphExecutionSource* Owner = nullptr;
+};
+
+// Gives access to NoLock methods for friend classes only
+struct FPCGManagerResourceContainerHelper
+{
+	FPCGManagerResourceContainerHelper() = delete;
+	explicit FPCGManagerResourceContainerHelper(FPCGManagedResourceContainer& InContainer)
+		: Container(InContainer)
+	{
+	}
+
+private:
+	friend class UPCGComponent;
+
+	void AddManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+	{
+		Container.AddManagedResourceNoLock(InManagedResource);
+	}
+
+	void RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+	{
+		Container.RemoveManagedResourceNoLock(InManagedResource);
+	}
+
+	void RemoveManagedResourceAtNoLock(int32 ResourceIndex)
+	{
+		Container.RemoveManagedResourceAtNoLock(ResourceIndex);
+	}
+
+	FPCGManagedResourceContainer& Container;
 };
