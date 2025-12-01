@@ -84,9 +84,9 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Starts executing the lease
 		/// </summary>
-		public void Start(ISession session, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
+		public void Start(ISession session, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
 		{
-			Result = Task.Run(() => HandleLeaseAsync(session, tracer, logger, leaseLoggerFactory));
+			Result = Task.Run(() => HandleLeaseAsync(session, systemMetrics, tracer, logger, leaseLoggerFactory));
 		}
 
 		/// <summary>
@@ -101,7 +101,7 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Handle a lease request
 		/// </summary>
-		async Task<LeaseResult> HandleLeaseAsync(ISession session, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
+		async Task<LeaseResult> HandleLeaseAsync(ISession session, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger, LeaseLoggerFactory leaseLoggerFactory)
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(LeaseHandler)}.{nameof(HandleLeaseAsync)}");
 			span.SetAttribute("horde.lease.id", RpcLease.Id.ToString());
@@ -109,6 +109,9 @@ namespace HordeAgent.Leases
 			span.SetAttribute("horde.agent.session_id", session.SessionId.ToString());
 			logger.LogInformation("Handling lease {LeaseId}: {LeaseTypeUrl}", Id, RpcLease.Payload.TypeUrl);
 
+			Stopwatch leaseDuration = Stopwatch.StartNew();
+			CpuTimeMetrics? cpuTimeStart = systemMetrics.GetCpuTime();
+			
 			// Get the lease outcome
 			LeaseResult result = new (LeaseOutcome.Failed, LeaseOutcomeReason.UnexpectedError);
 			try
@@ -126,6 +129,7 @@ namespace HordeAgent.Leases
 				span.SetStatus(Status.Error);
 				span.RecordException(ex);
 			}
+			CpuTimeMetrics? cpuTimeEnd = systemMetrics.GetCpuTime();
 
 			// Update the state of the lease
 			RpcLease newRpcLease = new RpcLease(RpcLease);
@@ -144,6 +148,37 @@ namespace HordeAgent.Leases
 				newRpcLease.OutcomeReasons.AddRange(RpcLease.ToProtobufOutcomeReasons(reason));
 				newRpcLease.Output = (result.Output != null) ? ByteString.CopyFrom(result.Output) : ByteString.Empty;
 			}
+			
+			newRpcLease.Metrics = new RpcLeaseMetrics
+			{
+				SetupTimeMs = 0, // TODO: Implement
+				TeardownTimeMs = 0, // TODO: Implement
+				GlobalCpuUtilization = 0.0f,
+				CpuCount = Environment.ProcessorCount,
+			};
+			
+			if (cpuTimeStart != null && cpuTimeEnd != null)
+			{
+				CpuTimeMetrics cpuTimeSpent = cpuTimeEnd.Subtract(cpuTimeStart);
+				TimeSpan totalCpuTimeSpent = cpuTimeSpent.User + cpuTimeSpent.System;
+				TimeSpan totalCpuTimeAvailable = Environment.ProcessorCount * leaseDuration.Elapsed;
+				
+				// Prevent the unlikely divide by zero below
+				totalCpuTimeAvailable = totalCpuTimeAvailable == TimeSpan.Zero ? TimeSpan.FromMilliseconds(1) : totalCpuTimeAvailable;
+				
+				newRpcLease.Metrics.GlobalCpuUtilization = totalCpuTimeSpent / totalCpuTimeAvailable;
+				newRpcLease.Metrics.GlobalCpuTime = new RpcLeaseMetricCpuTime
+				{
+					UserMs = Convert.ToUInt32(cpuTimeSpent.User.TotalMilliseconds),
+					SystemMs = Convert.ToUInt32(cpuTimeSpent.System.TotalMilliseconds),
+					IdleMs = Convert.ToUInt32(cpuTimeSpent.Idle.TotalMilliseconds),
+				};
+				span.SetAttribute("horde.lease.cpu.time_spent_ms", (uint)totalCpuTimeSpent.TotalMilliseconds);
+				span.SetAttribute("horde.lease.cpu.time_available_ms", (uint)totalCpuTimeAvailable.TotalMilliseconds);
+				span.SetAttribute("horde.lease.cpu.utilization", newRpcLease.Metrics.GlobalCpuUtilization);
+				span.SetAttribute("horde.lease.cpu.num_cores", newRpcLease.Metrics.CpuCount);
+			}
+			
 			RpcLease = newRpcLease;
 
 			logger.LogInformation("Transitioning lease {LeaseId} to {State}, outcome={Outcome}", Id, RpcLease.State, RpcLease.Outcome);

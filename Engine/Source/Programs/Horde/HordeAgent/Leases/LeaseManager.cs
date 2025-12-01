@@ -383,7 +383,7 @@ namespace HordeAgent.Leases
 									_logger.LogInformation("Adding lease {LeaseId}", serverLease.Id);
 
 									LeaseHandler leaseHandler = CreateLeaseHandler(serverLease);
-									leaseHandler.Start(_session, _tracer, _logger, _leaseLoggerFactory);
+									leaseHandler.Start(_session, _systemMetrics, _tracer, _logger, _leaseLoggerFactory);
 									leaseHandler.Result.ContinueWith((Task<LeaseResult> task) =>
 									{
 										LeaseResult result = task.Result;

@@ -8,6 +8,7 @@ using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using static HordeAgent.Services.WindowsCapabilities;
 
 namespace HordeAgent.Services;
 
@@ -93,6 +94,41 @@ public class DiskMetrics
 }
 
 /// <summary>
+/// Metrics for CPU time spent
+/// </summary>
+public class CpuTimeMetrics
+{
+	/// <summary>
+	/// CPU time spent in user mode
+	/// </summary>
+	public TimeSpan User { get; set; }
+
+	/// <summary>
+	/// CPU time spent in system/kernel mode
+	/// </summary>
+	public TimeSpan System { get; set; }
+
+	/// <summary>
+	/// CPU time spent idle
+	/// </summary>
+	public TimeSpan Idle { get; set; }
+
+	/// <summary>
+	/// Subtract times from other object passed in
+	/// </summary>
+	public CpuTimeMetrics Subtract(CpuTimeMetrics other)
+	{
+		return new CpuTimeMetrics { User = User - other.User, System = System - other.System, Idle = Idle - other.Idle };
+	}
+	
+	/// <inheritdoc />
+	public override string ToString()
+	{
+		return $"User={(int)User.TotalMilliseconds} System={(int)System.TotalMilliseconds} Idle={(int)Idle.TotalMilliseconds}";
+	}
+}
+
+/// <summary>
 /// OS agnostic interface for retrieving system metrics (CPU, memory etc)
 /// </summary>
 public interface ISystemMetrics
@@ -103,6 +139,12 @@ public interface ISystemMetrics
 	/// <returns>An object with CPU usage metrics</returns>
 	CpuMetrics? GetCpu();
 
+	/// <summary>
+	/// Get cumulative CPU time spent since system start
+	/// </summary>
+	/// <returns>An object with CPU time metrics</returns>
+	CpuTimeMetrics? GetCpuTime();
+	
 	/// <summary>
 	/// Get memory usage metrics
 	/// </summary>
@@ -122,16 +164,16 @@ public interface ISystemMetrics
 public sealed class DefaultSystemMetrics : ISystemMetrics
 {
 	/// <inheritdoc/>
-	public CpuMetrics? GetCpu()
-		=> null;
+	public CpuMetrics? GetCpu() => null;
+	
+	/// <inheritdoc/>
+	public CpuTimeMetrics? GetCpuTime() => null;
 
 	/// <inheritdoc/>
-	public MemoryMetrics? GetMemory()
-		=> null;
+	public MemoryMetrics? GetMemory() => null;
 
 	/// <inheritdoc/>
-	public DiskMetrics? GetDisk()
-		=> null;
+	public DiskMetrics? GetDisk() => null;
 }
 
 /// <summary>
@@ -155,29 +197,47 @@ public sealed class WindowsSystemMetrics : ISystemMetrics
 		GetCpu(); // Trigger this to ensure performance counter has a fetched value. Avoids an initial zero result when called later.
 	}
 
-    /// <inheritdoc />
-    public CpuMetrics GetCpu()
-    {
-        (float idle, float system, float user) = WindowsCapabilities.GetCpuMetrics();
-        return new CpuMetrics
-        {
-            User = user,
-            System = system,
-            Idle = idle
-        };
-    }
-
-    /// <inheritdoc />
-    public MemoryMetrics GetMemory()
+	/// <inheritdoc />
+	public CpuMetrics GetCpu()
 	{
-		(ulong totalBytes, ulong availableBytes) = WindowsCapabilities.GetPhysicalMemory();
+		(float idle, float system, float user) = GetCpuMetrics();
+		return new CpuMetrics { User = user, System = system, Idle = idle };
+	}
+
+	/// <inheritdoc />
+	public CpuTimeMetrics? GetCpuTime()
+	{
+		try
+		{
+			if (GetSystemTimes(out FILETIME idle, out FILETIME kernel, out FILETIME user))
+			{
+				return new CpuTimeMetrics
+				{
+					Idle = TimeSpan.FromMilliseconds(idle.ToUInt64() / 10000.0),
+					User = TimeSpan.FromMilliseconds(user.ToUInt64() / 10000.0),
+					// Kernel includes idle time, so must be subtracted
+					System = TimeSpan.FromMilliseconds((kernel.ToUInt64() - idle.ToUInt64()) / 10000.0),
+				};
+			}
+		}
+		catch
+		{
+			// Ignore any error.
+		}
+		return null;
+	}
+
+	/// <inheritdoc />
+	public MemoryMetrics GetMemory()
+	{
+		(ulong totalBytes, ulong availableBytes) = GetPhysicalMemory();
 		ulong usedBytes = totalBytes - availableBytes;
 		return new MemoryMetrics
 		{
 			Total = (uint)(totalBytes / 1024),
 			Available = (uint)(availableBytes / 1024),
 			Used = (uint)(usedBytes / 1024),
-			UsedPercentage = usedBytes / (float)totalBytes,
+			UsedPercentage = usedBytes / (float)(totalBytes > 0 ? totalBytes : 1),
 		};
 	}
 
@@ -220,9 +280,33 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 {
 	private const string ProcMeminfoPath = "/proc/meminfo";
 	private const string ProcStatPath = "/proc/stat";
+	private const int SC_CLK_TCK = 2;
 	private const int UserIndex = 1;
+	private const int NiceIndex = 2;
 	private const int SystemIndex = 3;
 	private const int IdleIndex = 4;
+	
+	[DllImport("libc", SetLastError = true)]
+	private static extern long sysconf(int name);
+
+	private static readonly Lazy<long> s_clockTicksPerSecond = new (() =>
+	{
+		try
+		{
+			long result = sysconf(SC_CLK_TCK);
+			if (result > 0)
+			{
+				return result;
+			}
+		}
+		catch
+		{
+			// Fall through to default
+		}
+		return 100; // Default fallback
+	});
+
+	
 	
 	private readonly DirectoryReference _workingDir;
 	
@@ -257,6 +341,19 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			User = (userDelta * 100.0f) / totalDelta,
 			System = (systemDelta * 100.0f) / totalDelta,
 			Idle = (idleDelta * 100.0f) / totalDelta,
+		};
+	}
+
+	/// <inheritdoc/>
+	public CpuTimeMetrics GetCpuTime()
+	{
+		(long user, long system, long idle) cpuTimes = ReadCpuTimes();
+		long clockTicksPerSecond = s_clockTicksPerSecond.Value;
+		return new CpuTimeMetrics
+		{
+			User = TimeSpan.FromMilliseconds(cpuTimes.user * 1000.0 / clockTicksPerSecond),
+			System = TimeSpan.FromMilliseconds(cpuTimes.system * 1000.0 / clockTicksPerSecond),
+			Idle = TimeSpan.FromMilliseconds(cpuTimes.idle * 1000.0 / clockTicksPerSecond),
 		};
 	}
 	
@@ -330,7 +427,11 @@ public sealed class LinuxSystemMetrics : ISystemMetrics, IDisposable
 			.Skip(1) // Skip "cpu" label
 			.Select(Int64.Parse)
 			.ToArray();
-		return (user: values[UserIndex - 1], system: values[SystemIndex - 1], idle: values[IdleIndex - 1]);
+		long user = values[UserIndex - 1];
+		long nice = values[NiceIndex - 1];
+		long system = values[SystemIndex - 1];
+		long idle = values[IdleIndex - 1];
+		return (user + nice, system, idle);
 	}
 	
 	[StructLayout(LayoutKind.Sequential)]

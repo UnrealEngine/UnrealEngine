@@ -65,9 +65,7 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 	}
 	
 	private static void SetProp(RpcAgentCapabilities caps, string key, string value) => caps.Properties.Add($"{key}={value}");
-	private static void SetProp(RpcAgentCapabilities caps, string key, int value) => caps.Properties.Add($"{key}={value}");
 	private static void SetProp(RpcAgentCapabilities caps, string key, bool value) => caps.Properties.Add($"{key}={value}");
-	private static void SetResource(RpcAgentCapabilities caps, string key, int value) => caps.Resources.Add(key, value);
 	
 	/// <summary>
 	/// Gets details of current system's physical memory
@@ -245,18 +243,18 @@ public class WindowsCapabilities(IOptionsMonitor<AgentSettings> settings, ILogge
 		public ulong ullAvailExtendedVirtual;
 	}
 
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool GetSystemTimes(out FILETIME idle, out FILETIME system, out FILETIME user);
+	[DllImport("kernel32.dll", SetLastError = true)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	internal static extern bool GetSystemTimes(out FILETIME idle, out FILETIME system, out FILETIME user);
 
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct FILETIME
-    {
-        public uint dwLowDateTime;
-        public uint dwHighDateTime;
-        public ulong ToUInt64() => ((ulong)dwHighDateTime << 32) | dwLowDateTime;
-        public bool IsZero => dwLowDateTime == 0 && dwHighDateTime == 0;
-    }
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct FILETIME
+	{
+		public uint dwLowDateTime;
+		public uint dwHighDateTime;
+		public ulong ToUInt64() => ((ulong)dwHighDateTime << 32) | dwLowDateTime;
+		public bool IsZero => dwLowDateTime == 0 && dwHighDateTime == 0;
+	}
 	#pragma warning enable
 	
 	#endregion P/Invoke
