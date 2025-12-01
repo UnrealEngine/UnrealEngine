@@ -715,6 +715,8 @@ FORTNITE_MAIN_VERSION(PCGMetadataOpStringTypeChange, 233)
 // Compress LiveLink SubSection data
 FORTNITE_MAIN_VERSION(LiveLinkCompressSubSectionData, 234)
 
+// Added option to quantize chaos tri mesh BVH's per-face bounds
+FORTNITE_MAIN_VERSION(OptionalQuantizePerFaceBoundsInChaosTriMeshBVH, 235)
 
 
 // -----<new versions can be added above this line>-------------------------------------------------
