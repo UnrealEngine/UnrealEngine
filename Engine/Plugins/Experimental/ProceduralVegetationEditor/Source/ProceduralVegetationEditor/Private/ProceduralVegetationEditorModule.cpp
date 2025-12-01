@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProceduralVegetationEditorModule.h"
-
 #include "ContentBrowserMenuContexts.h"
 #include "LevelEditor.h"
 #include "PCGModule.h"
@@ -9,6 +8,7 @@
 #include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
+#include "PVEditorInterfaceImpl.h"
 #include "PVFloatRamp.h"
 #include "Selection.h"
 #include "ToolMenuContext.h"
@@ -73,6 +73,9 @@ void FProceduralVegetationEditorModule::StartupModule()
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
+	
+	check(PV::GPVEditorInterface == nullptr);
+	PV::GPVEditorInterface = new PV::FPVEditorInterfaceImpl();
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
@@ -95,6 +98,10 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 	{
 		MessageLogModule->UnregisterLogListing(PVEditor::MessageLogName);
 	}
+
+	check(PV::GPVEditorInterface != nullptr);
+	delete PV::GPVEditorInterface;
+	PV::GPVEditorInterface = nullptr;
 }
 
 void FProceduralVegetationEditorModule::RegisterMenus()
