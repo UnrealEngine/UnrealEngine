@@ -74,6 +74,10 @@ protected:
 	UPROPERTY(EditAnywhere, EditFixedSize, SkipSerialization, DisplayName="Custom Data", Category=Instances, AdvancedDisplay, meta=(EditFixedOrder))
 	TArray<float> InstanceCustomData;
 
+	/** Array of previous transforms. Must match the length of InstanceData. */
+	UPROPERTY(Transient)
+	TArray<FTransform3f> PerInstancePrevTransform;
+
 	/** Screen space footprint (in primary view) cutoff which dictates the far distance the instance will play back animation. 
 	 *  Using 0.0 (the default) falls back to a global threshold, a negative value disables the cutoff.
 	 */
@@ -101,6 +105,9 @@ protected:
 
 	UPROPERTY()
 	bool bIsInstanceDataGPUOnly = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instances)
+	bool bHasPreviousTransforms = false;
 
 	/** If true, this component will use GPU LOD selection. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Culling)
@@ -179,8 +186,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	inline bool SetCustomData(FPrimitiveInstanceId InstanceId, const TArray<float>& CustomDataFloats)
+	{
+		return SetCustomData(InstanceId, TConstArrayView<float>(CustomDataFloats));
+	}
+
 	/** Update all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
-	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats);
+	ENGINE_API bool SetCustomData(FPrimitiveInstanceId InstanceId, TConstArrayView<float> CustomDataFloats);
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	inline bool GetCustomData(FPrimitiveInstanceId InstanceId, TArray<float>& CustomDataFloats) const
+	{
+		return GetCustomData(InstanceId, TArrayView<float>(CustomDataFloats));
+	}
 
 	/** Get all custom data values for specific instance, the size of the array view must match the NumCustomDataFloats. Returns True on success. */
 	ENGINE_API bool GetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<float> CustomDataFloats) const;
@@ -192,9 +211,34 @@ public:
 	/** Get the transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
+	
+	/** Get the previous transform for the instance specified. Instance is returned in local space of this component unless bWorldSpace is set. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool GetInstancePrevTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace = false) const;
+
+	/** Update the transform for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstanceTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace=false);
+
+	/** Update the previous transform for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstancePrevTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace=false);
+	
+	/** Update both the current and previous transforms for the instance specified. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
+	ENGINE_API bool SetInstanceTransforms(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, const FTransform& InstancePrevTransform, bool bWorldSpace=false);
 
 	/** Get the animation index for the instance specified. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const;
+
+	/** Set the animation index for the instance specified. Returns True on success. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool SetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32 OutAnimationIndex);
+
+	/** Updates an instance on this component. Transform is given in local space of this component unless bWorldSpace is set. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API bool UpdateInstance(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace = false);
 
 	/** Remove the instance specified. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
@@ -223,11 +267,18 @@ public:
 	ENGINE_API void OptimizeInstanceData(bool bShouldRetainIdMap = false);
 
 	ENGINE_API bool IsEnabled() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API int32 GetInstanceCount() const;
 
 	int32 GetNumCustomDataFloats() const { return NumCustomDataFloats; }
 	const TArray<float>& GetInstanceCustomData() const { return InstanceCustomData; }
 	const TArray<FSkinnedMeshInstanceData>& GetInstanceData() const { return InstanceData; }
+
+	TConstArrayView<FTransform3f> GetInstancePrevTransforms() const
+	{
+		return PerInstancePrevTransform;
+	}
 
 	int32 GetInstanceCountGPUOnly() const { return NumInstancesGPUOnly; }
 

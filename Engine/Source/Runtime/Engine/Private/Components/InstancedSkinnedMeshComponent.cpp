@@ -296,6 +296,10 @@ void UInstancedSkinnedMeshComponent::OptimizeInstanceData(bool bShouldRetainIdMa
 		// Reorder instances according to the remap
 		ReorderArray(InstanceData, IndexRemap);
 		ReorderArray(InstanceCustomData, IndexRemap, NumCustomDataFloats);
+		if (bHasPreviousTransforms && PerInstancePrevTransform.Num() == InstanceData.Num())
+		{
+			ReorderArray(PerInstancePrevTransform, IndexRemap);
+		}
 #if WITH_EDITOR
 		ReorderArray(SelectedInstances, IndexRemap);
 #endif
@@ -772,13 +776,12 @@ TArray<FPrimitiveInstanceId> UInstancedSkinnedMeshComponent::AddInstances(const 
 
 bool UInstancedSkinnedMeshComponent::SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue)
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-
-	if (!InstanceData.IsValidIndex(InstanceIndex) || CustomDataIndex < 0 || CustomDataIndex >= NumCustomDataFloats)
+	if (!InstanceDataManager.IsValidId(InstanceId) || CustomDataIndex < 0 || CustomDataIndex >= NumCustomDataFloats)
 	{
 		return false;
 	}
 
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	Modify();
 
 	InstanceDataManager.CustomDataChanged(InstanceIndex);
@@ -789,13 +792,12 @@ bool UInstancedSkinnedMeshComponent::SetCustomDataValue(FPrimitiveInstanceId Ins
 
 bool UInstancedSkinnedMeshComponent::SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats)
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-
-	if (!InstanceData.IsValidIndex(InstanceIndex) || CustomDataFloats.Num() == 0)
+	if (!InstanceDataManager.IsValidId(InstanceId) || CustomDataFloats.Num() == 0)
 	{
 		return false;
 	}
 
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	Modify();
 
 	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
@@ -823,12 +825,12 @@ void UInstancedSkinnedMeshComponent::SetNumCustomDataFloats(int32 InNumCustomDat
 
 bool UInstancedSkinnedMeshComponent::GetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<float> CustomDataFloats) const
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-	if (!InstanceData.IsValidIndex(InstanceIndex))
+	if (!InstanceDataManager.IsValidId(InstanceId))
 	{
 		return false;
 	}
 
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
 	FMemory::Memcpy(CustomDataFloats.GetData(), &InstanceCustomData[InstanceIndex * NumCustomDataFloats], NumToCopy * CustomDataFloats.GetTypeSize());
 	return true;
@@ -836,12 +838,12 @@ bool UInstancedSkinnedMeshComponent::GetCustomData(FPrimitiveInstanceId Instance
 
 bool UInstancedSkinnedMeshComponent::GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-	if (!InstanceData.IsValidIndex(InstanceIndex))
+	if (!InstanceDataManager.IsValidId(InstanceId))
 	{
 		return false;
 	}
 
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	const FSkinnedMeshInstanceData& Instance = InstanceData[InstanceIndex];
 
 	OutInstanceTransform = FTransform(Instance.Transform);
@@ -853,23 +855,116 @@ bool UInstancedSkinnedMeshComponent::GetInstanceTransform(FPrimitiveInstanceId I
 	return true;
 }
 
-bool UInstancedSkinnedMeshComponent::GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const
+bool UInstancedSkinnedMeshComponent::GetInstancePrevTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-	if (!InstanceData.IsValidIndex(InstanceIndex))
+	if (!InstanceDataManager.IsValidId(InstanceId) || !bHasPreviousTransforms || PerInstancePrevTransform.Num() != InstanceData.Num())
 	{
 		return false;
 	}
 
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+
+	if (bWorldSpace)
+	{
+		OutInstanceTransform = FTransform(PerInstancePrevTransform[InstanceIndex]) * GetComponentTransform();
+	}
+	else
+	{
+		OutInstanceTransform = FTransform(PerInstancePrevTransform[InstanceIndex]);
+	}
+
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::SetInstanceTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace)
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	InstanceData[InstanceIndex].Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
+	InstanceDataManager.TransformChanged(InstanceIndex);
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::SetInstancePrevTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace)
+{
+	if (!InstanceDataManager.IsValidId(InstanceId) || !bHasPreviousTransforms || PerInstancePrevTransform.Num() != InstanceData.Num())
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	PerInstancePrevTransform[InstanceIndex] = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
+	InstanceDataManager.TransformChanged(InstanceIndex);
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::SetInstanceTransforms(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, const FTransform& InstancePrevTransform, bool bWorldSpace)
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	InstanceData[InstanceIndex].Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
+	if (bHasPreviousTransforms && PerInstancePrevTransform.Num() == InstanceData.Num())
+	{
+		PerInstancePrevTransform[InstanceIndex] = FTransform3f(bWorldSpace ? InstancePrevTransform.GetRelativeTransform(GetComponentTransform()) : InstancePrevTransform);
+	}
+	InstanceDataManager.TransformChanged(InstanceIndex);
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	OutAnimationIndex = InstanceData[InstanceIndex].AnimationIndex;
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::SetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32 AnimationIndex)
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	InstanceData[InstanceIndex].AnimationIndex = AnimationIndex;
+	InstanceDataManager.SkinningDataChanged(InstanceIndex);
+	return true;
+}
+
+bool UInstancedSkinnedMeshComponent::UpdateInstance(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace)
+{
+	if (!InstanceDataManager.IsValidId(InstanceId))
+	{
+		return false;
+	}
+
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	FSkinnedMeshInstanceData& InstanceDataItem = InstanceData[InstanceIndex];
+	InstanceDataItem.AnimationIndex = AnimationIndex;
+	InstanceDataItem.Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
+	InstanceDataManager.SkinningDataChanged(InstanceIndex);
+	InstanceDataManager.TransformChanged(InstanceIndex);
 	return true;
 }
 
 bool UInstancedSkinnedMeshComponent::RemoveInstance(FPrimitiveInstanceId InstanceId)
 {
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
-	if (InstanceData.IsValidIndex(InstanceIndex))
+	if (InstanceDataManager.IsValidId(InstanceId))
 	{
+		int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 		Modify();
 		return RemoveInstanceInternal(InstanceIndex, false);
 	}
@@ -894,6 +989,7 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 	// Clear all the per-instance data
 	InstanceData.Empty();
 	InstanceCustomData.Empty();
+	PerInstancePrevTransform.Empty();
 
 #if WITH_EDITOR
 	SelectedInstances.Empty();
@@ -986,6 +1082,11 @@ FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 I
 	// Add custom data to instance
 	InstanceCustomData.AddZeroed(NumCustomDataFloats);
 
+	if (bHasPreviousTransforms)
+	{
+		PerInstancePrevTransform.Add(LocalTransform);
+	}
+
 #if WITH_EDITOR
 	SelectedInstances.Add(false);
 #endif
@@ -1010,6 +1111,11 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 	if (InstanceCustomData.IsValidIndex(InstanceIndex * NumCustomDataFloats))
 	{
 		InstanceCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
+	}
+
+	if (bHasPreviousTransforms)
+	{
+		PerInstancePrevTransform.RemoveAtSwap(InstanceIndex);
 	}
 
 #if WITH_EDITOR

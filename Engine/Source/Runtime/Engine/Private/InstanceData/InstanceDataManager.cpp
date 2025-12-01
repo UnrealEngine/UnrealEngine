@@ -143,6 +143,7 @@ public:
 					CondMove(ChangeSet.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ChangeSet.NumCustomDataFloats);
 					CondMove(ChangeSet.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
 					CondMove(ChangeSet.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
+					CondMove(ChangeSet.Flags.bHasPerInstanceSkinningData, ProxyData.InstanceSkinningData, FromIndex, ToIndex);
 	#if WITH_EDITOR
 					CondMove(ChangeSet.Flags.bHasPerInstanceEditorData, ProxyData.InstanceEditorData, FromIndex, ToIndex);
 	#endif
@@ -445,6 +446,12 @@ void FInstanceDataManager::CustomDataChanged(int32 InstanceIndex)
 {
 	LOG_INST_DATA(TEXT("CustomDataChanged(IDX: %d)"), InstanceIndex);
 	MarkChangeHelper<EChangeFlag::CustomDataChanged>(InstanceIndex);
+}
+
+void FInstanceDataManager::SkinningDataChanged(int32 InstanceIndex)
+{
+	LOG_INST_DATA(TEXT("SkinningDataChanged(IDX: %d)"), InstanceIndex);
+	MarkChangeHelper<EChangeFlag::SkinningDataChanged>(InstanceIndex);
 }
 
 void FInstanceDataManager::BakedLightingDataChanged(int32 InstanceIndex)

@@ -99,6 +99,8 @@ public:
 
 	void CustomDataChanged(int32 InstanceIndex);
 
+	void SkinningDataChanged(int32 InstanceIndex);
+
 	void BakedLightingDataChanged(int32 InstanceIndex);
 	void BakedLightingDataChangedAll();
 

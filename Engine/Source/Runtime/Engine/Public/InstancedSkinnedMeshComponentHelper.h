@@ -49,10 +49,11 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	const UTransformProviderData* TransformProvider = InComponent.GetTransformProvider();
 	const bool bForceRefPose = UInstancedSkinnedMeshComponent::ShouldForceRefPose();
 	const bool bValidTransformProvider = !bForceRefPose && TransformProvider != nullptr && TransformProvider->IsEnabled();
+	TConstArrayView<FTransform3f> InstancePrevTransforms = InComponent.GetInstancePrevTransforms();
 
 	Flags.bHasPerInstanceHierarchyOffset = false;
 	Flags.bHasPerInstanceLocalBounds = TransformProvider ? TransformProvider->HasAnimationBounds() : false;
-	Flags.bHasPerInstanceDynamicData = false;
+	Flags.bHasPerInstanceDynamicData = InstancePrevTransforms.Num() > 0 && InstancePrevTransforms.Num() == InComponent.GetInstanceCount();
 	Flags.bHasPerInstanceSkinningData = true;
 
 	Flags.bHasPerInstanceLMSMUVBias = false;//IsStaticLightingAllowed();
@@ -73,6 +74,7 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	[
 		&InComponent,
 		ComponentTransform,
+		InstancePrevTransforms,
 		TransformProvider = bValidTransformProvider ? TransformProvider : nullptr,
 		MeshBounds = ComponentDesc.MeshBounds,
 		bHasPerInstanceLocalBounds = Flags.bHasPerInstanceLocalBounds
@@ -80,6 +82,7 @@ FInstanceDataManagerSourceDataDesc FInstancedSkinnedMeshComponentHelper::GetComp
 	{
 		// publish data
 		ChangeSet.GetTransformWriter().Gather([&InComponent](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InComponent.InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
+		ChangeSet.GetPrevTransformWriter().Gather([InstancePrevTransforms](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InstancePrevTransforms[InstanceIndex].ToMatrixWithScale()); });
 		ChangeSet.GetCustomDataWriter().Gather(MakeArrayView(InComponent.InstanceCustomData), InComponent.NumCustomDataFloats);
 
 		if (TransformProvider)

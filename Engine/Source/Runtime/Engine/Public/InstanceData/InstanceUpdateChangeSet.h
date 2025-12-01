@@ -358,9 +358,8 @@ public:
 	auto GetTransformSetup()		{ return GetSetup<FInstanceAttributeTracker::EFlag::TransformChanged>(true, bUpdateAllInstanceTransforms, Transforms); }
 	auto GetPrevTransformSetup()	{ return GetSetup<FInstanceAttributeTracker::EFlag::TransformChanged>(Flags.bHasPerInstanceDynamicData, bUpdateAllInstanceTransforms || ForceFullFlags.bHasPerInstanceDynamicData, PrevTransforms); }
 	auto GetCustomDataSetup()		{ return GetSetup<FInstanceAttributeTracker::EFlag::CustomDataChanged>(Flags.bHasPerInstanceCustomData, ForceFullFlags.bHasPerInstanceCustomData, PerInstanceCustomData, NumCustomDataFloats); }
-	// These use an identity delta, which means they send all or nothing.
-	auto GetLocalBoundsSetup()		{ return GetSetup(Flags.bHasPerInstanceLocalBounds, InstanceLocalBounds); }
-	auto GetSkinningDataSetup()		{ return GetSetup(Flags.bHasPerInstanceSkinningData, InstanceSkinningData); }
+	auto GetLocalBoundsSetup()		{ return GetSetup<FInstanceAttributeTracker::EFlag::SkinningDataChanged>(Flags.bHasPerInstanceLocalBounds, ForceFullFlags.bHasPerInstanceLocalBounds, InstanceLocalBounds); }
+	auto GetSkinningDataSetup()		{ return GetSetup<FInstanceAttributeTracker::EFlag::SkinningDataChanged>(Flags.bHasPerInstanceSkinningData, ForceFullFlags.bHasPerInstanceSkinningData, InstanceSkinningData); }
 
 	// Convenience functions to get a reader / writer for a given array
 	auto GetTransformWriter()		{ return GetTransformSetup().GetWriter(); }

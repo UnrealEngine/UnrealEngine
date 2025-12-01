@@ -79,7 +79,8 @@ public:
 	{
 		Added, /** Set when */
 		TransformChanged,
-		CustomDataChanged, 
+		CustomDataChanged,
+		SkinningDataChanged,
 		IndexChanged, /** Implicitly set when calling Remove or RemoveAt as this causes movement to fill holes. */
 		Num,
 	};
@@ -600,6 +601,7 @@ private:
 		const uint32 PrevFlags = GetFlags(Index);
 		if ((PrevFlags & FToBit<EFlag::Added>::Bit) == 0)
 		{
+			DecChangedCount<EFlag::SkinningDataChanged>(PrevFlags);
 			DecChangedCount<EFlag::CustomDataChanged>(PrevFlags);
 			DecChangedCount<EFlag::TransformChanged>(PrevFlags);
 			DecChangedCount<EFlag::IndexChanged>(PrevFlags);

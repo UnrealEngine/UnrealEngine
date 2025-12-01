@@ -55,6 +55,8 @@ protected:
 	}
 	//~ End FFastGeoSkinnedMeshComponentBase interface
 
+	TConstArrayView<FTransform3f> GetInstancePrevTransforms() const { return {}; }
+
 private:
 	TArray<FSkinnedMeshInstanceData> InstanceData;
 	int32 NumCustomDataFloats = 0;
