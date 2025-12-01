@@ -4,57 +4,6 @@
 
 #include "HAL/PlatformTime.h"
 
-/** Timer helper class. **/
-class FRenderTimer
-{
-public:
-	FRenderTimer()
-		: CurrentDeltaTime(0.0f)
-		, CurrentTime(0.0f)
-	{
-	}
-
-	/**
-	 *	Returns the current time, in seconds.
-	 *	@return Current time, in seconds
-	 */
-	float GetCurrentTime() const
-	{
-		return CurrentTime;
-	}
-
-	/**
-	 *	Returns the current delta time.
-	 *	@return Current delta time (number of seconds that passed between the last two tick)
-	 */
-	float GetCurrentDeltaTime() const
-	{
-		return CurrentDeltaTime;
-	}
-
-	/**
-	 *	Updates the timer.
-	 *	@param DeltaTime	Number of seconds that have passed since the last tick
-	 **/
-	void Tick(float DeltaTime)
-	{
-		CurrentDeltaTime = DeltaTime;
-		CurrentTime += DeltaTime;
-	}
-
-protected:
-	/** Current delta time (number of seconds that passed between the last two tick). */
-	float CurrentDeltaTime;
-	/** Current time, in seconds. */
-	float CurrentTime;
-};
-
-/** Whether to pause the global realtime clock for the rendering thread (read and write only on main thread). */
-extern RENDERCORE_API bool GPauseRenderingRealtimeClock;
-
-/** Global realtime clock for the rendering thread. */
-extern RENDERCORE_API FRenderTimer GRenderingRealtimeClock;
-
 /**
  * Encapsulates a latency timer that measures the time from when mouse input
  * is read on the gamethread until that frame is fully displayed by the GPU.

@@ -1554,11 +1554,6 @@ bool UTexture::HasPendingRenderResourceInitialization() const
 	return GetResource() && !GetResource()->IsInitialized();
 }
 
-bool UTexture::HasPendingLODTransition() const
-{
-	return GetResource() && GetResource()->MipBiasFade.IsFading();
-}
-
 float UTexture::GetLastRenderTimeForStreaming() const
 {
 	float LastRenderTime = -FLT_MAX;

@@ -3490,14 +3490,6 @@ bool UGameViewportClient::Exec_Runtime( UWorld* InWorld, const TCHAR* Cmd,FOutpu
 	{
 		return HandleTextureDefragCommand( Cmd, Ar );
 	}
-	else if (FParse::Command(&Cmd, TEXT("TOGGLEMIPFADE")))
-	{
-		return HandleToggleMIPFadeCommand( Cmd, Ar );
-	}
-	else if (FParse::Command(&Cmd, TEXT("PAUSERENDERCLOCK")))
-	{
-		return HandlePauseRenderClockCommand( Cmd, Ar );
-	}
 	else
 	{
 		return false;
@@ -4409,21 +4401,6 @@ bool UGameViewportClient::HandleTextureDefragCommand( const TCHAR* Cmd, FOutputD
 	appDefragmentTexturePool();
 	return true;
 }
-
-bool UGameViewportClient::HandleToggleMIPFadeCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	GEnableMipLevelFading = (GEnableMipLevelFading >= 0.0f) ? -1.0f : 1.0f;
-	Ar.Logf(TEXT("Mip-fading is now: %s"), (GEnableMipLevelFading >= 0.0f) ? TEXT("ENABLED") : TEXT("DISABLED"));
-	return true;
-}
-
-bool UGameViewportClient::HandlePauseRenderClockCommand( const TCHAR* Cmd, FOutputDevice& Ar )
-{
-	GPauseRenderingRealtimeClock = !GPauseRenderingRealtimeClock;
-	Ar.Logf(TEXT("The global realtime rendering clock is now: %s"), GPauseRenderingRealtimeClock ? TEXT("PAUSED") : TEXT("RUNNING"));
-	return true;
-}
-
 
 bool UGameViewportClient::RequestBugScreenShot(const TCHAR* Cmd, bool bDisplayHUDInfo)
 {

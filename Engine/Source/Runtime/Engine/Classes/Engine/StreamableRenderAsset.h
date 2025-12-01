@@ -70,7 +70,13 @@ public:
 	ENGINE_API void CancelPendingStreamingRequest();
 
 	/** Whether a stream in / out request is pending. Only one request can exists at anytime for a streamable asset. This also includes the resource initialization! */
-	ENGINE_API bool HasPendingInitOrStreaming(bool bWaitForLODTransition = false) const;
+	ENGINE_API bool HasPendingInitOrStreaming() const;
+
+	UE_DEPRECATED(5.8, "HasPendingInitOrStreaming with the optional bool argument is deprecated. bWaitForLODTransition is unused. Remove it from the arguments list.")
+	bool HasPendingInitOrStreaming(bool /*bWaitForLODTransition*/) const
+	{
+		return HasPendingInitOrStreaming();
+	}
 
 	/** Whether there is a pending update and it is locked within an update step. Used to prevent dealocks in SuspendRenderAssetStreaming(). */
 	bool IsPendingStreamingRequestLocked() const;
@@ -204,13 +210,57 @@ public:
 
 	inline int32 GetStreamingIndex() const { return StreamingIndex; }
 
+	enum class ETickStreamingFlags
+	{
+		None = 0,
+		SendCompletionEvents = 1 << 0
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ETickStreamingFlags);
+
 	/** Wait for any pending operation (like InitResource and Streaming) to complete. */
-	ENGINE_API void WaitForPendingInitOrStreaming(bool bWaitForLODTransition = false, bool bSendCompletionEvents = false);
+	ENGINE_API void WaitForPendingInitOrStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
 	/** Wait for any pending operation and make sure that the asset streamer has performed requested ops on this asset. */
-	ENGINE_API void WaitForStreaming(bool bWaitForLODTransition = false, bool bSendCompletionEvents = false);
+	ENGINE_API void WaitForStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None);
 
-	void TickStreaming(bool bSendCompletionEvents = false, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+	void TickStreaming(ETickStreamingFlags Flags = ETickStreamingFlags::None, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+
+	UE_DEPRECATED(5.8, "WaitForPendingInitOrStreaming with a single optional bool argument is deprecated. bWaitForLODTransition is unused. Call WaitForPendingInitOrStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForPendingInitOrStreaming(bool /*bWaitForLODTransition*/)
+	{
+		WaitForPendingInitOrStreaming(ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForPendingInitOrStreaming with two optional bool arguments is deprecated. bWaitForLODTransition is unused. Call WaitForPendingInitOrStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForPendingInitOrStreaming(bool /*bWaitForLODTransition*/, bool bSendCompletionEvents)
+	{
+		WaitForPendingInitOrStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with a single optional bool argument is deprecated. bWaitForLODTransition is unused. Call WaitForStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForStreaming(bool /*bWaitForLODTransition*/)
+	{
+		WaitForStreaming(ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with two optional bool arguments is deprecated. bWaitForLODTransition is unused. Call WaitForStreaming with the optional ETickStreamingFlags argument.")
+	void WaitForStreaming(bool /*bWaitForLODTransition*/, bool bSendCompletionEvents)
+	{
+		WaitForStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None);
+	}
+
+	UE_DEPRECATED(5.8, "WaitForStreaming with the optional bSendCompletionEvents bool argument is deprecated. Use the overload of TickStreaming which takes an ETickStreamingFlags argument.")
+	void TickStreaming(bool bSendCompletionEvents, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr)
+	{
+		TickStreaming(bSendCompletionEvents
+			? ETickStreamingFlags::SendCompletionEvents
+			: ETickStreamingFlags::None,
+			DeferredTickCBAssets);
+	}
 
 	virtual EStreamableRenderAssetType GetRenderAssetType() const { return EStreamableRenderAssetType::None; }
 
@@ -234,6 +284,7 @@ protected:
 	// Also returns false if the render resource is non existent, to prevent stalling on an event that will never complete.
 	virtual bool HasPendingRenderResourceInitialization() const { return false; }
 
+	UE_DEPRECATED(5.8, "HasPendingLODTransition is deprecated and no longer called. Remove any remaining uses of this function.")
 	virtual bool HasPendingLODTransition() const { return false; }
 
 	struct FLODStreamingCallbackPayload
@@ -331,3 +382,5 @@ protected:
 	friend struct FStreamingRenderAsset;
 	friend class Nanite::FCoarseMeshStreamingManager;
 };
+
+ENUM_CLASS_FLAGS(UStreamableRenderAsset::ETickStreamingFlags);

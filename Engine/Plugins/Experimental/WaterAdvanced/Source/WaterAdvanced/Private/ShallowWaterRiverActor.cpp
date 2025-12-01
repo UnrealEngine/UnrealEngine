@@ -1056,7 +1056,7 @@ void UShallowWaterRiverComponent::InitializeVirtualTexture(TObjectPtr<UTexture2D
 	InTexture->VirtualTextureStreaming = true;
 
 	InTexture->UpdateResource();	
-	InTexture->WaitForStreaming(true, true);	
+	InTexture->WaitForStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents);
 	InTexture->BlockOnAnyAsyncBuild();
 	InTexture->PostEditChange();
 }

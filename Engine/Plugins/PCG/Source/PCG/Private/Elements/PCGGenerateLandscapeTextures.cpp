@@ -53,12 +53,11 @@ namespace PCGGenerateLandscapeTextures
 
 	static bool IsTextureFullyStreamedIn(UTexture* InTexture)
 	{
-		const bool bCheckForLODTransition = true;
 		return InTexture &&
 #if WITH_EDITOR
 			!InTexture->IsDefaultTexture() &&
 #endif // WITH_EDITOR
-			!InTexture->HasPendingInitOrStreaming(bCheckForLODTransition) && InTexture->IsFullyStreamedIn();
+			!InTexture->HasPendingInitOrStreaming() && InTexture->IsFullyStreamedIn();
 	}
 }
 

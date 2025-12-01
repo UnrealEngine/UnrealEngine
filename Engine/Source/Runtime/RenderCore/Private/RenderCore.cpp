@@ -234,12 +234,6 @@ static TAutoConsoleVariable<int32> CVarForceLODShadow(
 
 #endif // EXPOSE_FORCE_LOD
 
-/** Whether to pause the global realtime clock for the rendering thread (read and write only on main thread). */
-bool GPauseRenderingRealtimeClock;
-
-/** Global realtime clock for the rendering thread. */
-FRenderTimer GRenderingRealtimeClock;
-
 FInputLatencyTimer GInputLatencyTimer( 2.0f );
 
 //

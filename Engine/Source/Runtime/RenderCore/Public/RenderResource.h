@@ -256,99 +256,6 @@ extern RENDERCORE_API void EndBatchedRelease();
  */
 extern RENDERCORE_API void ReleaseResourceAndFlush(FRenderResource* Resource);
 
-enum EMipFadeSettings
-{
-	MipFade_Normal = 0,
-	MipFade_Slow,
-
-	MipFade_NumSettings,
-};
-
-/** Mip fade settings, selectable by chosing a different EMipFadeSettings. */
-struct FMipFadeSettings
-{
-	FMipFadeSettings( float InFadeInSpeed, float InFadeOutSpeed )
-		:	FadeInSpeed( InFadeInSpeed )
-		,	FadeOutSpeed( InFadeOutSpeed )
-	{
-	}
-
-	/** How many seconds to fade in one mip-level. */
-	float FadeInSpeed;
-
-	/** How many seconds to fade out one mip-level. */
-	float FadeOutSpeed;
-};
-
-/** Whether to enable mip-level fading or not: +1.0f if enabled, -1.0f if disabled. */
-extern RENDERCORE_API float GEnableMipLevelFading;
-
-/** Global mip fading settings, indexed by EMipFadeSettings. */
-extern RENDERCORE_API FMipFadeSettings GMipFadeSettings[MipFade_NumSettings];
-
-/**
- * Functionality for fading in/out texture mip-levels.
- */
-struct FMipBiasFade
-{
-	/** Default constructor that sets all values to default (no mips). */
-	FMipBiasFade()
-	:	TotalMipCount(0.0f)
-	,	MipCountDelta(0.0f)
-	,	StartTime(0.0f)
-	,	MipCountFadingRate(0.0f)
-	,	BiasOffset(0.0f)
-	{
-	}
-
-	/** Number of mip-levels in the texture. */
-	float	TotalMipCount;
-
-	/** Number of mip-levels to fade (negative if fading out / decreasing the mipcount). */
-	float	MipCountDelta;
-
-	/** Timestamp when the fade was started. */
-	float	StartTime;
-
-	/** Number of seconds to interpolate through all MipCountDelta (inverted). */
-	float	MipCountFadingRate;
-
-	/** Difference between total texture mipcount and the starting mipcount for the fade. */
-	float	BiasOffset;
-
-	/**
-	 *	Sets up a new interpolation target for the mip-bias.
-	 *	@param ActualMipCount	Number of mip-levels currently in memory
-	 *	@param TargetMipCount	Number of mip-levels we're changing to
-	 *	@param LastRenderTime	Timestamp when it was last rendered (FApp::CurrentTime time space)
-	 *	@param FadeSetting		Which fade speed settings to use
-	 */
-	RENDERCORE_API void	SetNewMipCount( float ActualMipCount, float TargetMipCount, double LastRenderTime, EMipFadeSettings FadeSetting );
-
-	/**
-	 *	Calculates the interpolated mip-bias based on the current time.
-	 *	@return				Interpolated mip-bias value
-	 */
-	inline float	CalcMipBias() const
-	{
-		float DeltaTime		= GRenderingRealtimeClock.GetCurrentTime() - StartTime;
-		float TimeFactor	= FMath::Min<float>(DeltaTime * MipCountFadingRate, 1.0f);
-		float MipBias		= BiasOffset - MipCountDelta*TimeFactor;
-		return FMath::FloatSelect(GEnableMipLevelFading, MipBias, 0.0f);
-	}
-
-	/**
-	 *	Checks whether the mip-bias is still interpolating.
-	 *	@return				true if the mip-bias is still interpolating
-	 */
-	inline bool	IsFading( ) const
-	{
-		float DeltaTime = GRenderingRealtimeClock.GetCurrentTime() - StartTime;
-		float TimeFactor = DeltaTime * MipCountFadingRate;
-		return (FMath::Abs<float>(MipCountDelta) > UE_SMALL_NUMBER && TimeFactor < 1.0f);
-	}
-};
-
 /** A textures resource. */
 class FTexture : public FRenderResource
 {
@@ -365,9 +272,6 @@ public:
 
 	/** The last time the texture has been bound */
 	mutable double		LastRenderTime = -FLT_MAX;
-
-	/** Base values for fading in/out mip-levels. */
-	FMipBiasFade		MipBiasFade;
 
 	/** bGreyScaleFormat indicates the texture is actually in R channel but should be read as Grey (replicate R to RGBA)
 	 *  this is set from CompressionSettings, not PixelFormat

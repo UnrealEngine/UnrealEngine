@@ -131,7 +131,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 		Context->ExportedTexture = ExportedTexture;
 	}
 
-	if (Context->ExportedTexture->HasPendingInitOrStreaming(/*bWaitForLODTransition=*/true))
+	if (Context->ExportedTexture->HasPendingInitOrStreaming())
 	{
 		SleepUntilNextFrame();
 		return false;
@@ -178,7 +178,7 @@ bool FPCGSaveTextureToAssetElement::ReadbackInputTexture(FPCGSaveTextureToAssetC
 				InContext->bUpdatedReadbackTextureResource = true;
 			}
 
-			if (InputTexture->HasPendingInitOrStreaming(/*bWaitForLODTransition=*/true))
+			if (InputTexture->HasPendingInitOrStreaming())
 			{
 				return false;
 			}

@@ -1926,7 +1926,6 @@ FIntPoint FVirtualTexture2DResource::GetPhysicalTextureSize(uint32 LayerIndex) c
 static void StreamVirtualTextureMips(FVirtualTexture2DResource* VirtualTexture2DResource, FStreamableRenderResourceState& CachedSRRState, int32 NewMipCount)
 {
 	CachedSRRState.NumResidentLODs = CachedSRRState.NumRequestedLODs;
-	CachedSRRState.bHasPendingLODTransitionHint = false;
 
 	ENQUEUE_RENDER_COMMAND(RequestVTTiles)([VirtualTexture2DResource, NewMipCount](FRHICommandListImmediate& RHICmdList)
 	{

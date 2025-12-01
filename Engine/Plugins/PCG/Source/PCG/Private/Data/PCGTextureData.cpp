@@ -872,7 +872,7 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 			bUpdatedReadbackTextureResource = true;
 		}
 
-		if (Texture->HasPendingInitOrStreaming(/*bWaitForLODTransition=*/true))
+		if (Texture->HasPendingInitOrStreaming())
 		{
 			return false;
 		}

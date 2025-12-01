@@ -50,9 +50,6 @@ struct FStreamableRenderResourceState
 			/* Whether the render resources have pending InitRHI(). Used in HasPendingInitOrStreaming() to avoid dereferencing the different resource pointers unless required. Once false, expected to stay false. */
 			mutable uint8 bHasPendingInitHint : 1;
 
-			/* Whether there is currently a visual LOD transition, following a streaming operation. Used to prevent accessing the render resource unless necessary. */
-			mutable uint8 bHasPendingLODTransitionHint : 1;
-
 			/* The number of always loaded LODs, which can not be streamed out. */
 			uint8 NumNonStreamingLODs; 
 			/* The number of LODs (streaming or not) that are guarantied to be installed, for example in PAKs. */
@@ -120,7 +117,6 @@ struct FStreamableRenderResourceState
 		if (bSupportsStreaming && InLODCount > NumResidentLODs && NumResidentLODs < MaxNumLODs && NumRequestedLODs == NumResidentLODs)
 		{
 			NumRequestedLODs = (uint8)FMath::Min<int32>(InLODCount, MaxNumLODs);
-			bHasPendingLODTransitionHint = true;
 			return true;
 		}
 		else
@@ -135,7 +131,6 @@ struct FStreamableRenderResourceState
 		if (bSupportsStreaming && InLODCount < NumResidentLODs && NumResidentLODs > NumNonStreamingLODs && NumRequestedLODs == NumResidentLODs)
 		{
 			NumRequestedLODs = (uint8)FMath::Max<int32>(InLODCount, NumNonStreamingLODs);
-			bHasPendingLODTransitionHint = true;
 			return true;
 		}
 		else

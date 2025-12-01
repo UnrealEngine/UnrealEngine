@@ -144,7 +144,6 @@ FStreamableTextureResource::FStreamableTextureResource(UTexture* InOwner, const 
 	SizeY = Mip0.SizeY;
 	SizeZ = Mip0.SizeZ;
 
-	MipFadeSetting = (LODGroup == TEXTUREGROUP_Lightmap || LODGroup == TEXTUREGROUP_Shadowmap) ? MipFade_Slow : MipFade_Normal;
 	CreationFlags = 
 		  (InOwner->SRGB ? TexCreate_SRGB : TexCreate_None)
 		| (ShouldAllowPlatformTiling(InOwner) ? TexCreate_OfflineProcessed : TexCreate_None)
@@ -223,9 +222,6 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 		CreateTexture(RHICmdList);
 	}
 
-	// Update mip-level fading.
-	MipBiasFade.SetNewMipCount( State.NumRequestedLODs, State.NumRequestedLODs, LastRenderTime, MipFadeSetting );
-
 	if (ensure(TextureReferenceRHI.IsValid()))
 	{
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
@@ -252,11 +248,8 @@ void FStreamableTextureResource::FinalizeStreaming(FRHICommandListBase& RHICmdLi
 	// The new mip count must match the streaming request.
 	State.NumRequestedLODs = InTextureRHI->GetNumMips();
 
-	// Update mip-level fading.
 	if (State.NumResidentLODs != State.NumRequestedLODs)
 	{
-		MipBiasFade.SetNewMipCount(FMath::Max<int32>(State.NumRequestedLODs, State.NumResidentLODs), State.NumRequestedLODs, LastRenderTime, MipFadeSetting);
-
 		STAT(DecrementTextureStats());
 		STAT(CalcRequestedMipsSize());
 		STAT(IncrementTextureStats());

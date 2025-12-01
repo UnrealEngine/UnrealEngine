@@ -883,10 +883,6 @@ void FStreamingManagerCollection::UpdateResourceStreaming( float DeltaTime, bool
  */
 int32 FStreamingManagerCollection::StreamAllResources( float TimeLimit/*=0.0f*/ )
 {
-	// Disable mip-fading for upcoming texture updates.
-	float PrevMipLevelFadingState = GEnableMipLevelFading;
-	GEnableMipLevelFading = -1.0f;
-
 	FlushRenderingCommands();
 
 	if (FMath::IsNearlyZero(TimeLimit))
@@ -899,8 +895,6 @@ int32 FStreamingManagerCollection::StreamAllResources( float TimeLimit/*=0.0f*/ 
 
 	// Block till requests are finished, or time limit was reached.
 	int32 NumPendingRequests = BlockTillAllRequestsFinished(TimeLimit, true);
-
-	GEnableMipLevelFading = PrevMipLevelFadingState;
 
 	return NumPendingRequests;
 }

@@ -106,8 +106,6 @@ protected:
 
 	/** The FName of the texture asset */
 	FName TextureName;
-	/** Mip fade settings */
-	EMipFadeSettings MipFadeSetting = MipFade_Normal;
 	/** The asset LOD group */
 	TextureGroup LODGroup = TEXTUREGROUP_World;
 	/** Format of the texture */

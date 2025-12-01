@@ -232,7 +232,7 @@ private:
 };
 #endif // WITH_EDITOR
 
-void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
+void UStreamableRenderAsset::TickStreaming(ETickStreamingFlags Flags, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
 {
 	// if resident and requested mip counts match then no pending request is in flight
 	if (PendingUpdate)
@@ -255,7 +255,7 @@ void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<US
 			PendingUpdate.SafeRelease();
 
 #if WITH_EDITOR
-			if (StreamableRenderAsset::bAllowUpdateResourceSize && GIsEditor && bSendCompletionEvents)
+			if (StreamableRenderAsset::bAllowUpdateResourceSize && GIsEditor && EnumHasAnyFlags(Flags, ETickStreamingFlags::SendCompletionEvents))
 			{
 				// When all the requested mips are streamed in, generate an empty property changed event, to force the
 				// ResourceSize asset registry tag to be recalculated.
@@ -265,7 +265,7 @@ void UStreamableRenderAsset::TickStreaming(bool bSendCompletionEvents, TArray<US
 		}
 	}
 
-	if (bSendCompletionEvents)
+	if (EnumHasAnyFlags(Flags, ETickStreamingFlags::SendCompletionEvents))
 	{
 		TickMipLevelChangeCallbacks(DeferredTickCBAssets);
 	}
@@ -295,7 +295,7 @@ void UStreamableRenderAsset::CancelPendingStreamingRequest()
 	}
 }
 
-bool UStreamableRenderAsset::HasPendingInitOrStreaming(bool bWaitForLODTransition) const 
+bool UStreamableRenderAsset::HasPendingInitOrStreaming() const 
 {
 	if (!!PendingUpdate)
 	{
@@ -316,21 +316,11 @@ bool UStreamableRenderAsset::HasPendingInitOrStreaming(bool bWaitForLODTransitio
 				CachedSRRState.bHasPendingInitHint = false;
 			}
 		}
-		if (bWaitForLODTransition && CachedSRRState.bHasPendingLODTransitionHint)
-		{
-			if (HasPendingLODTransition())
-			{
-				return true;
-			}
-			else if (IsInGameThread())
-			{
-				CachedSRRState.bHasPendingLODTransitionHint = false;
-			}
-		}
+		
 		return false;
 	}
 
-	return HasPendingRenderResourceInitialization() || (bWaitForLODTransition && HasPendingLODTransition());
+	return HasPendingRenderResourceInitialization();
 }
 
 /** Whether there is a pending update and it is locked within an update step. Used to prevent dealocks in SuspendRenderAssetStreaming(). */
@@ -418,7 +408,7 @@ bool UStreamableRenderAsset::IsFullyStreamedIn()
 	return false;
 }
 
-void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTransition, bool bSendCompletionEvents)
+void UStreamableRenderAsset::WaitForPendingInitOrStreaming(ETickStreamingFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStreamableRenderAsset::WaitForPendingInitOrStreaming);
 
@@ -428,15 +418,15 @@ void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTrans
 	//	which turns off streaming
 	// @todo : Viewport resize should not turn off streaming
 
-	while (HasPendingInitOrStreaming(bWaitForLODTransition))
+	while (HasPendingInitOrStreaming())
 	{
 		// Advance the streaming state.
-		TickStreaming(bSendCompletionEvents);
+		TickStreaming(Flags);
 		// Make sure any render commands are executed, in particular things like InitRHI, or asset updates on the render thread.
 		FlushRenderingCommands();
 
 		// Most of the time, sleeping is not required, so avoid loosing a whole quantum (10ms on W10Pro) unless stricly necessary.
-		if (HasPendingInitOrStreaming(bWaitForLODTransition))
+		if (HasPendingInitOrStreaming())
 		{
 			// try to make sure streaming is enabled before doing horrible busy wait
 			ensure(!IsAssetStreamingSuspended());
@@ -447,17 +437,17 @@ void UStreamableRenderAsset::WaitForPendingInitOrStreaming(bool bWaitForLODTrans
 	}
 }
 
-void UStreamableRenderAsset::WaitForStreaming(bool bWaitForLODTransition, bool bSendCompletionEvents)
+void UStreamableRenderAsset::WaitForStreaming(ETickStreamingFlags Flags)
 {
 	// Complete pending streaming so that the asset can executing new requests if needed.
-	WaitForPendingInitOrStreaming(bWaitForLODTransition, bSendCompletionEvents);
+	WaitForPendingInitOrStreaming(Flags);
 
 	if (IsStreamable())
 	{
 		// Update the streamer state for this asset and execute new requests if needed. For example force loading to all LODs.
 		IStreamingManager::Get().GetRenderAssetStreamingManager().UpdateIndividualRenderAsset(this);
 		// Wait for any action to complete.
-		WaitForPendingInitOrStreaming(bWaitForLODTransition, bSendCompletionEvents);
+		WaitForPendingInitOrStreaming(Flags);
 	}
 }
 

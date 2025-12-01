@@ -2018,7 +2018,6 @@ public:
 	ENGINE_API virtual FIoFilenameHash GetMipIoFilenameHash(const int32 MipIndex) const final override;
 	ENGINE_API virtual bool DoesMipDataExist(const int32 MipIndex) const final override;
 	ENGINE_API virtual bool HasPendingRenderResourceInitialization() const final override;
-	ENGINE_API virtual bool HasPendingLODTransition() const final override;
 	ENGINE_API virtual void InvalidateLastRenderTimeForStreaming() final override;
 	ENGINE_API virtual float GetLastRenderTimeForStreaming() const final override;
 	ENGINE_API virtual bool ShouldMipLevelsBeForcedResident() const final override;

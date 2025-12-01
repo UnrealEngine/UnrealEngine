@@ -15,9 +15,6 @@
 #include "RenderCore.h"
 #include "Async/RecursiveMutex.h"
 
-/** Whether to enable mip-level fading or not: +1.0f if enabled, -1.0f if disabled. */
-float GEnableMipLevelFading = 1.0f;
-
 static thread_local FName GRenderResourceScopeName = NAME_None;
 
 class FRenderResourceList
@@ -615,84 +612,4 @@ void FBufferWithRDG::ReleaseRHI()
 {
 	Buffer = nullptr;
 	FRenderResource::ReleaseRHI();
-}
-
-/*=============================================================================
-	FMipBiasFade class
-=============================================================================*/
-
-/** Global mip fading settings, indexed by EMipFadeSettings. */
-FMipFadeSettings GMipFadeSettings[MipFade_NumSettings] =
-{ 
-	FMipFadeSettings(0.3f, 0.1f),	// MipFade_Normal
-	FMipFadeSettings(2.0f, 1.0f)	// MipFade_Slow
-};
-
-/** How "old" a texture must be to be considered a "new texture", in seconds. */
-float GMipLevelFadingAgeThreshold = 0.5f;
-
-/**
- *	Sets up a new interpolation target for the mip-bias.
- *	@param ActualMipCount	Number of mip-levels currently in memory
- *	@param TargetMipCount	Number of mip-levels we're changing to
- *	@param LastRenderTime	Timestamp when it was last rendered (FApp::CurrentTime time space)
- *	@param FadeSetting		Which fade speed settings to use
- */
-void FMipBiasFade::SetNewMipCount( float ActualMipCount, float TargetMipCount, double LastRenderTime, EMipFadeSettings FadeSetting )
-{
-	check( ActualMipCount >=0 && TargetMipCount <= ActualMipCount );
-
-	float TimeSinceLastRendered = float(FApp::GetCurrentTime() - LastRenderTime);
-
-	// Is this a new texture or is this not in-game?
-	if ( TotalMipCount == 0 || TimeSinceLastRendered >= GMipLevelFadingAgeThreshold || GEnableMipLevelFading < 0.0f )
-	{
-		// No fading.
-		TotalMipCount = ActualMipCount;
-		MipCountDelta = 0.0f;
-		MipCountFadingRate = 0.0f;
-		StartTime = GRenderingRealtimeClock.GetCurrentTime();
-		BiasOffset = 0.0f;
-		return;
-	}
-
-	// Calculate the mipcount we're interpolating towards.
-	float CurrentTargetMipCount = TotalMipCount - BiasOffset + MipCountDelta;
-
-	// Is there no change?
-	if ( FMath::IsNearlyEqual(TotalMipCount, ActualMipCount) && FMath::IsNearlyEqual(TargetMipCount, CurrentTargetMipCount) )
-	{
-		return;
-	}
-
-	// Calculate the mip-count at our current interpolation point.
-	float CurrentInterpolatedMipCount = TotalMipCount - CalcMipBias();
-
-	// Clamp it against the available mip-levels.
-	CurrentInterpolatedMipCount = FMath::Clamp<float>(CurrentInterpolatedMipCount, 0, ActualMipCount);
-
-	// Set up a new interpolation from CurrentInterpolatedMipCount to TargetMipCount.
-	StartTime = GRenderingRealtimeClock.GetCurrentTime();
-	TotalMipCount = ActualMipCount;
-	MipCountDelta = TargetMipCount - CurrentInterpolatedMipCount;
-
-	// Don't fade if we're already at the target mip-count.
-	if ( FMath::IsNearlyZero(MipCountDelta) )
-	{
-		MipCountDelta = 0.0f;
-		BiasOffset = 0.0f;
-		MipCountFadingRate = 0.0f;
-	}
-	else
-	{
-		BiasOffset = TotalMipCount - CurrentInterpolatedMipCount;
-		if ( MipCountDelta > 0.0f )
-		{
-			MipCountFadingRate = 1.0f / (GMipFadeSettings[FadeSetting].FadeInSpeed * MipCountDelta);
-		}
-		else
-		{
-			MipCountFadingRate = -1.0f / (GMipFadeSettings[FadeSetting].FadeOutSpeed * MipCountDelta);
-		}
-	}
 }

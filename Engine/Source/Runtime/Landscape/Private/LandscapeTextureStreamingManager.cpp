@@ -21,12 +21,11 @@ namespace UE::Landscape
 
 	static bool IsTextureFullyStreamedIn(UTexture* InTexture)
 	{
-		const bool bCheckForLODTransition = true;
 		return InTexture &&
 #if WITH_EDITOR
 			!InTexture->IsDefaultTexture() &&
 #endif // WITH_EDITOR
-			!InTexture->HasPendingInitOrStreaming(bCheckForLODTransition) && InTexture->IsFullyStreamedIn();
+			!InTexture->HasPendingInitOrStreaming() && InTexture->IsFullyStreamedIn();
 	}
 
 	static inline bool EnforceTextureIsFullyStreamedInNow(UTexture* Texture)
@@ -35,8 +34,7 @@ namespace UE::Landscape
 		// in editor, textures can be not compiled yet - we should complete that first
 		Texture->BlockOnAnyAsyncBuild();
 #endif // WITH_EDITOR
-		const bool bWaitForLODTransition = true;
-		Texture->WaitForStreaming(bWaitForLODTransition);
+		Texture->WaitForStreaming();
 		bool bIsFullyStreamedIn = IsTextureFullyStreamedIn(Texture);
 #if WITH_EDITOR
 		// the above should handle ensure textures are fully streamed in.. but just in case it isn't...

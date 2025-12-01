@@ -269,7 +269,7 @@ FStreamableRenderResourceState FStreamingRenderAsset::UpdateStreamingStatus(bool
 
 	if (RenderAsset)
 	{
-		RenderAsset->TickStreaming(true, DeferredTickCBAssets);
+		RenderAsset->TickStreaming(UStreamableRenderAsset::ETickStreamingFlags::SendCompletionEvents, DeferredTickCBAssets);
 
 		// Call only after UpdateStreamingStatus() since it could update it.
 		ResourceState = RenderAsset->GetStreamableResourceState();

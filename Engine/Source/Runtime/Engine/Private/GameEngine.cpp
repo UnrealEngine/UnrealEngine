@@ -2067,27 +2067,16 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		GameAudioDeviceManager->UpdateActiveAudioDevices(bIsAnyNonPreviewWorldUnpaused);
 	}
 
-	// rendering thread commands
-	{
-		bool bPauseRenderingRealtimeClock = GPauseRenderingRealtimeClock;
-		ENQUEUE_RENDER_COMMAND(TickRenderingTimer)(
-			[bPauseRenderingRealtimeClock, DeltaSeconds](FRHICommandListImmediate& RHICmdList)
-		{
-			if(!bPauseRenderingRealtimeClock)
-			{
-				// Tick the GRenderingRealtimeClock, unless it's paused
-				GRenderingRealtimeClock.Tick(DeltaSeconds);
-			}
-			
-			GRenderTargetPool.TickPoolElements();
-			FRDGBuilder::TickPoolElements();
-			ICustomResourcePool::TickPoolElements(RHICmdList);
-		});
+	ENQUEUE_RENDER_COMMAND(TickPoolElements)([](FRHICommandListImmediate& RHICmdList)
+	{			
+		GRenderTargetPool.TickPoolElements();
+		FRDGBuilder::TickPoolElements();
+		ICustomResourcePool::TickPoolElements(RHICmdList);
+	});
 
-		if (bRenderingSuspended)
-		{
-			GetRendererModule().PerFrameCleanupIfSkipRenderer();
-		}
+	if (bRenderingSuspended)
+	{
+		GetRendererModule().PerFrameCleanupIfSkipRenderer();
 	}
 
 #if WITH_EDITOR

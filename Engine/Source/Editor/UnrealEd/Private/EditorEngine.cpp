@@ -2481,24 +2481,12 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	// Update constraints if dirtied.
 	EditorContext.World()->UpdateConstraintActors();
 
+	ENQUEUE_RENDER_COMMAND(TickPoolElements)([](FRHICommandListImmediate& RHICmdList)
 	{
-		// rendering thread commands
-
-		bool bPauseRenderingRealtimeClock = GPauseRenderingRealtimeClock;
-		float DeltaTime = DeltaSeconds;
-		ENQUEUE_RENDER_COMMAND(TickRenderingTimer)(
-			[bPauseRenderingRealtimeClock, DeltaTime](FRHICommandListImmediate& RHICmdList)
-			{
-				if(!bPauseRenderingRealtimeClock)
-				{
-					// Tick the GRenderingRealtimeClock, unless it's paused
-					GRenderingRealtimeClock.Tick(DeltaTime);
-				}
-				GRenderTargetPool.TickPoolElements();
-				FRDGBuilder::TickPoolElements();
-				ICustomResourcePool::TickPoolElements(RHICmdList);
-			});
-	}
+		GRenderTargetPool.TickPoolElements();
+		FRDGBuilder::TickPoolElements();
+		ICustomResourcePool::TickPoolElements(RHICmdList);
+	});
 
 	// After the play world has ticked, see if a request was made to end pie
 	if (bEndPlayMapThisFrame)
