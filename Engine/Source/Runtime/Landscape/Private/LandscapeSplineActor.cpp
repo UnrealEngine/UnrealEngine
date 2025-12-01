@@ -46,7 +46,10 @@ void ALandscapeSplineActor::UpdateSharedProperties(ULandscapeInfo* InLandscapeIn
 	check(InLandscapeInfo);
 	check(InLandscapeInfo->LandscapeGuid == LandscapeGuid);
 #if WITH_EDITOR
-	LandscapeActor = InLandscapeInfo->LandscapeActor.Get();
+	if (ALandscape* LandscapeInfoActor = InLandscapeInfo->LandscapeActor.Get())
+	{
+		LandscapeActor = LandscapeInfoActor;
+	}
 #endif // WITH_EDITOR
 }
 
