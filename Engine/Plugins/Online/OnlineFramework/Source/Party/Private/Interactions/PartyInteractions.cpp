@@ -17,7 +17,7 @@ DEFINE_SOCIAL_INTERACTION(InviteToParty)
 
 FText FSocialInteraction_InviteToParty::GetDisplayName(const USocialUser& User)
 {
-	return LOCTEXT("InviteToParty", "Invite to Party");
+	return LOCTEXT("InviteToParty", "Invite to party");
 }
 
 FString FSocialInteraction_InviteToParty::GetSlashCommandToken()
