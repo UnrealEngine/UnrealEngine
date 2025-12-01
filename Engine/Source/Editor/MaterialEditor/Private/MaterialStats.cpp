@@ -1154,39 +1154,42 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 
 	if (ShaderEntriesPtr == nullptr)
 	{
-		// SComboBox needs a valid pointer otherwise follow up SetItemsSource will fail.
+		// SListView needs a valid pointer otherwise follow up SetItemsSource will fail.
 		static TArray<TSharedPtr<FMaterialShaderEntry>> EmptyShaderEntriesArray = {};
 		ShaderEntriesPtr = &EmptyShaderEntriesArray;
 	}
 
 	ensure(ShaderEntriesPtr != nullptr);
-	TSharedRef<SComboBox<TSharedPtr<FMaterialShaderEntry>>> ShaderBox = SNew(SComboBox<TSharedPtr<FMaterialShaderEntry>>)
-		.OptionsSource(ShaderEntriesPtr)
-		.OnGenerateWidget_Lambda([](TSharedPtr<FMaterialShaderEntry> Value) { return SNew(STextBlock).Text(FText::FromString(Value->Text)); })
-		.OnSelectionChanged_Lambda([PlatformPtr, QualityLevel, InstanceIndex](TSharedPtr<FMaterialShaderEntry> Item, ESelectInfo::Type SelectInfo) { PlatformPtr->OnShaderViewComboSelectionChanged(Item, QualityLevel, InstanceIndex); })
-		[
-			SNew(STextBlock)
-			.Text_Lambda([PlatformPtr, QualityLevel, InstanceIndex]() { return PlatformPtr->GetSelectedShaderViewComboText(QualityLevel, InstanceIndex); })
-		];
+	TSharedRef<SListView<TSharedPtr<FMaterialShaderEntry>>> ShaderListView = SNew(SListView<TSharedPtr<FMaterialShaderEntry>>)
+		.ListItemsSource(ShaderEntriesPtr)
+		.SelectionMode(ESelectionMode::Single)
+		.OnGenerateRow_Lambda([](TSharedPtr<FMaterialShaderEntry> Value, const TSharedRef<STableViewBase>& OwnerTable) {
+			return SNew(STableRow<TSharedPtr<FMaterialShaderEntry>>, OwnerTable)
+			[
+				SNew(STextBlock).Text(FText::FromString(Value->Text))
+			];
+		})
+		.OnSelectionChanged_Lambda([PlatformPtr, QualityLevel, InstanceIndex](TSharedPtr<FMaterialShaderEntry> Item, ESelectInfo::Type SelectInfo) { PlatformPtr->OnShaderViewComboSelectionChanged(Item, QualityLevel, InstanceIndex); });
 
-	// Refresh ShaderBox when shaders are updated
-	FDelegateHandle ShaderBoxUpdater = RefreshDependentTabs.AddLambda([PlatformPtrWeakPtr = PlatformPtr.ToWeakPtr(), ShaderBoxWeakPtr = ShaderBox.ToWeakPtr(), QualityLevel, InstanceIndex]()
+	// Refresh ShaderList when shaders are updated
+	FDelegateHandle ShaderListUpdater = RefreshDependentTabs.AddLambda([PlatformPtrWeakPtr = PlatformPtr.ToWeakPtr(), ShaderListWeakPtr = ShaderListView.ToWeakPtr(), QualityLevel, InstanceIndex]()
 	{
 		TSharedPtr<FShaderPlatformSettings> PlatformPtr = PlatformPtrWeakPtr.Pin();
-		TSharedPtr<SComboBox<TSharedPtr<FMaterialShaderEntry>>> ShaderBox = ShaderBoxWeakPtr.Pin();
-		if (PlatformPtr.IsValid() && ShaderBox.IsValid())
+		TSharedPtr<SListView<TSharedPtr<FMaterialShaderEntry>>> ShaderListView = ShaderListWeakPtr.Pin();
+		if (PlatformPtr.IsValid() && ShaderListView.IsValid())
 		{
-			ShaderBox->SetItemsSource(PlatformPtr->GetShaderEntries(QualityLevel, InstanceIndex));
+			ShaderListView->SetItemsSource(PlatformPtr->GetShaderEntries(QualityLevel, InstanceIndex));
+			ShaderListView->RequestListRefresh();
 		}
 	});
 
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
-		.OnTabClosed_Lambda([MaterialStatsWeakPtr = this->AsWeak(), ShaderBoxUpdater](TSharedRef<SDockTab> Tab)
+		.OnTabClosed_Lambda([MaterialStatsWeakPtr = this->AsWeak(), ShaderListUpdater](TSharedRef<SDockTab> Tab)
 		{
 			TSharedPtr<FMaterialStats> MaterialStats = MaterialStatsWeakPtr.Pin();
-			if (MaterialStats.IsValid() && ShaderBoxUpdater.IsValid())
+			if (MaterialStats.IsValid() && ShaderListUpdater.IsValid())
 			{
-				MaterialStats->RefreshDependentTabs.Remove(ShaderBoxUpdater);
+				MaterialStats->RefreshDependentTabs.Remove(ShaderListUpdater);
 			}
 		})
 		[
@@ -1194,38 +1197,32 @@ TSharedRef<SDockTab> FMaterialStats::SpawnTab_ShaderCode(const FSpawnTabArgs& Ar
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SNew(SVerticalBox)
-				// Copy Button
-				+ SVerticalBox::Slot()
-				.AutoHeight()
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 2.0f)
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(2.0f, 2.0f)
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
-					[
-						SNew(STextBlock)
+					SNew(STextBlock)
 						.Text(FText::FromString(FullPlatformName))
-					]
 				]
-				// Separator
-				+ SVerticalBox::Slot()
-				.FillHeight(1)
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SSplitter)
+				.Orientation(EOrientation::Orient_Horizontal)
+				+ SSplitter::Slot()
+				.Value(0.3f)
 				[
-					SNew(SSeparator)
+					ShaderListView
 				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				ShaderBox
-			]
-			+ SVerticalBox::Slot()
-			.FillHeight(1)
-			[
-				PlatformPtr->GetShaderViewerScrollBox(QualityLevel).ToSharedRef()
+				+ SSplitter::Slot()
+				.Value(0.7f)
+				[
+					PlatformPtr->GetShaderViewerScrollBox(QualityLevel).ToSharedRef()
+				]
 			]
 		];
 
