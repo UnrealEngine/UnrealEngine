@@ -1005,8 +1005,8 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::SetProjectName(FString ProjectPath)
 	{
-		Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 		Profile->SetProjectPath(ProjectPath);
+		Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 
 		if (ProfileType != EProfileType::Basic )
 		{
