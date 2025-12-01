@@ -72,8 +72,8 @@ enum class ERemoteSessionReadyState : uint8
 };
 
 /**
-* Session object that contains all the information needed to communicate with a remote instance, and the state of that instance
-*/
+ * Session object that contains all the information needed to communicate with a remote instance, and the state of that instance
+ */
 struct FSessionInfo
 {
 	explicit FSessionInfo() : InstanceId(FGuid()),
@@ -133,10 +133,10 @@ public:
 	UE_API virtual bool IsAnyDebuggerRecording() const;
 
 	/** 
-		* Indicates whether a given debugger type is currently recording.
-		* @param DebuggerTypeId The identifier of the debugger type
-		* @return Whether the provided debugger type id is currently recording
-		*/
+	 * Indicates whether a given debugger type is currently recording.
+	 * @param DebuggerTypeId The identifier of the debugger type
+	 * @return Whether the provided debugger type id is currently recording
+	 */
 	UE_API virtual bool IsRecording(const FGuid& DebuggerTypeId) const;
 
 	UE_API virtual uint64 GetBufferedBytesNum() const;
@@ -163,9 +163,9 @@ protected:
 };
 
 /**
-	* Session object that is able to control and provide information about multiple session objects.
-	* Used so the UI can use the same API to control multiple sessions like it does for single sessions.
-	*/
+ * Session object that is able to control and provide information about multiple session objects.
+ * Used so the UI can use the same API to control multiple sessions like it does for single sessions.
+ */
 struct FMultiSessionInfo : FSessionInfo
 {
 	explicit FMultiSessionInfo() : FSessionInfo(ERemoteSessionAttributes::IsMultiSessionWrapper)
