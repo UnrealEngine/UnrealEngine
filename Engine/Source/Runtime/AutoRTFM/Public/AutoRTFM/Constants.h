@@ -45,29 +45,36 @@ typedef enum
 	//          Engine\Source\Programs\UnrealBuildTool\Configuration\UEBuildModule.cs
 	autortfm_mode_disable = 1,
 
+	// [[clang::autortfm(disable_no_sanitize)]]
+	// Same as autortfm_mode_disable, but the function will ignored by the
+	// AutoRTFM sanitizer. Note that calls made by this function will still
+	// be instrumented by the AutoRTFM sanitizer.
+	autortfm_mode_disable_no_sanitize = 2,
+
 	// [[clang::autortfm(infer)]]
 	// AutoRTFM instrumentation mode is determined by the calls made by the function.
-	autortfm_mode_infer = 2,
+	autortfm_mode_infer = 3,
 
 	// [[clang::autortfm(open)]] / [[clang::autortfm_always_open]]
 	// Generate AutoRTFM instrumentation for the function.
 	// Calling the function from the closed will call the uninstrumented variant.
-	autortfm_mode_open = 3,
+	autortfm_mode_open = 4,
 
 	// [[clang::autortfm(open_no_validation)]] / [[clang::autortfm_always_open_disable_memory_validation]]
 	// Open, but memory validation will not be performed.
-	autortfm_mode_open_no_validation = 4,
+	autortfm_mode_open_no_validation = 5,
 
 	// [[clang::autortfm(autortfm_mode_internal)]]
 	// Do not generate AutoRTFM instrumentation for the function.
 	// Calls to the function from AutoRTFM-enabled functions will directly call
 	// the open function without any pre / post callbacks or trampolines.
-	autortfm_mode_internal = 5,
+	// AutoRTFM sanitizer will ignore these functions.
+	autortfm_mode_internal = 6,
 
 	// [[clang::noautortfm]]
 	// DEPRECATED - similar to Disable but does not cause a compile-time error if
 	// called from an AutoRTFM-enabled function.
-	autortfm_mode_no_autortfm = 6,
+	autortfm_mode_no_autortfm = 7,
 } autortfm_mode;
 
 // The last mode declared in autortfm_mode. Used for range checking.
@@ -75,22 +82,24 @@ static const autortfm_mode autortfm_last_mode = autortfm_mode_no_autortfm;
 
 // Returns the AutoRTFM mode as a string
 inline const char* autortfm_mode_to_string(autortfm_mode Mode) {
-  switch (Mode) {
-    case autortfm_mode_enable:
-      return "autortfm_mode_enable";
-    case autortfm_mode_disable:
-      return "autortfm_mode_disable";
-    case autortfm_mode_infer:
-      return "autortfm_mode_infer";
-    case autortfm_mode_open:
-      return "autortfm_mode_open";
-    case autortfm_mode_open_no_validation:
-      return "autortfm_mode_open_no_validation";
-    case autortfm_mode_internal:
-      return "autortfm_mode_internal";
-    case autortfm_mode_no_autortfm:
-      return "autortfm_mode_no_autortfm";
-  }
+	switch (Mode) {
+	case autortfm_mode_enable:
+		return "autortfm_mode_enable";
+	case autortfm_mode_disable:
+		return "autortfm_mode_disable";
+	case autortfm_mode_disable_no_sanitize:
+		return "autortfm_mode_disable_no_sanitize";
+	case autortfm_mode_infer:
+		return "autortfm_mode_infer";
+	case autortfm_mode_open:
+		return "autortfm_mode_open";
+	case autortfm_mode_open_no_validation:
+		return "autortfm_mode_open_no_validation";
+	case autortfm_mode_internal:
+		return "autortfm_mode_internal";
+	case autortfm_mode_no_autortfm:
+		return "autortfm_mode_no_autortfm";
+	}
 }
 
 #ifdef __cplusplus
@@ -98,10 +107,24 @@ inline const char* autortfm_mode_to_string(autortfm_mode Mode) {
 #endif
 
 #ifdef __cplusplus
+
+namespace AutoRTFM
+{
+
+// Returns true if mode is autortfm_mode_disable or autortfm_mode_disable_no_sanitize
+constexpr inline bool IsDisabled(autortfm_mode Mode)
+{
+	return Mode == autortfm_mode_disable ||
+		Mode == autortfm_mode_disable_no_sanitize ||
+		Mode == autortfm_mode_no_autortfm;
+}
+
+}
+
 namespace AutoRTFM::Constants
 {
 	inline constexpr uint32_t Major = 0;
-	inline constexpr uint32_t Minor = 2;
+	inline constexpr uint32_t Minor = 3;
 	inline constexpr uint32_t Patch = 0;
 
 	// The Magic Prefix constant - an arbitrarily chosen address prefix, shared

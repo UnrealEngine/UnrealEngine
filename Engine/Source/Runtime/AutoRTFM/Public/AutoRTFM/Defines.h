@@ -53,6 +53,10 @@
 // Warning: This is an experimental API and may be removed in the future.
 #define AUTORTFM_DISABLE_IF(...) [[clang::autortfm(autortfm_mode_disable, __VA_ARGS__)]]
 
+// Same as AUTORTFM_DISABLE, but the functions will be ignored by the
+// AutoRTFM sanitizer.
+#define AUTORTFM_DISABLE_NO_SANITIZE [[clang::autortfm(autortfm_mode_disable_no_sanitize)]]
+
 // Begins a range where all classes and functions will be automatically
 // annotated with AUTORTFM_DISABLE. Must be ended with AUTORTFM_DISABLE_END
 // before the end of the file.
@@ -111,6 +115,9 @@
 // Force the call statement to be inlined.
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
 
+// Evaluates to true iff the AutoRTFM sanitizer is enabled.
+#define AUTORTFM_SANITIZER (__has_feature(autortfm_sanitizer))
+
 #else // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
 
 #define UE_AUTORTFM_NOAUTORTFM
@@ -129,6 +136,7 @@
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable
 #define AUTORTFM_MODE_OF_CALL(EXPR_OR_TYPE) autortfm_mode_disable
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE
+#define AUTORTFM_SANITIZER (false)
 
 #endif
 

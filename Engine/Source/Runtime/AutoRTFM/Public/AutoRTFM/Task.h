@@ -64,13 +64,13 @@ private:
 		static constexpr bool bCanUseInline = sizeof(T) <= InlineDataSize && alignof(T) <= InlineDataAlignment;
 
 		// True iff the copy constructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bCopyDisabled = AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>())) == autortfm_mode_disable; //-V501
+		static constexpr bool bCopyDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>()))); //-V501
 
 		// True iff the move constructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bMoveDisabled = AUTORTFM_MODE_OF_CALL(::new T(std::declval<T&&>())) == autortfm_mode_disable; //-V501
+		static constexpr bool bMoveDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<T&&>()))); //-V501
 
 		// True iff the destructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bDestructorDisabled = AUTORTFM_MODE_OF_CALL(std::declval<T>().~T()) == autortfm_mode_disable; //-V501
+		static constexpr bool bDestructorDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(std::declval<T>().~T())); //-V501
 
 		// Returns the functor from the payload.
 		static T* FunctionFrom(FPayload& Payload)

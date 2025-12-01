@@ -82,7 +82,7 @@ struct TTaskNativeHookClosed : VTaskNativeHook
 {
 #if UE_AUTORTFM_ENABLED
 	static constexpr autortfm_mode FunctorTypeAutoRTFMMode = AutoRTFM::CallMode<TFunctorTypeDecayed, FAllocationContext, VTask*>;
-	static_assert(FunctorTypeAutoRTFMMode != autortfm_mode_disable, "TFunctorTypeDecayed must not be AutoRTFM-disabled");
+	static_assert(!AutoRTFM::IsDisabled(FunctorTypeAutoRTFMMode), "TFunctorTypeDecayed must not be AutoRTFM-disabled");
 #endif
 
 	using FunctorTypeDecayed = TFunctorTypeDecayed;
@@ -146,7 +146,7 @@ VTaskNativeHook& VTaskNativeHook::New(FAllocationContext Context, FunctorType&& 
 {
 #if UE_AUTORTFM_ENABLED
 	static constexpr autortfm_mode FunctorTypeAutoRTFMMode = AutoRTFM::CallMode<FunctorType, FAllocationContext, VTask*>;
-	static_assert(FunctorTypeAutoRTFMMode != autortfm_mode_disable, "FunctorType must not be AutoRTFM-disabled");
+	static_assert(!AutoRTFM::IsDisabled(FunctorTypeAutoRTFMMode), "FunctorType must not be AutoRTFM-disabled");
 #endif
 
 	return NewInternal<TTaskNativeHookClosed<FunctorTypeDecayed>>(Context, Forward<FunctorTypeDecayed>(Func));
