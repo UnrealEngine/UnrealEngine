@@ -193,6 +193,7 @@ struct FDataRegistryId
 	DATAREGISTRY_API bool ExportTextItem(FString& ValueStr, FDataRegistryId const& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
 	DATAREGISTRY_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 	DATAREGISTRY_API bool SerializeFromMismatchedTag(struct FPropertyTag const& Tag, FStructuredArchive::FSlot Slot);
+	DATAREGISTRY_API void PostSerialize(const FArchive& Ar); 
 
 	friend inline uint32 GetTypeHash(const FDataRegistryId& Key)
 	{
@@ -215,5 +216,6 @@ struct TStructOpsTypeTraits<FDataRegistryId> : public TStructOpsTypeTraitsBase2<
 		WithExportTextItem = true,
 		WithImportTextItem = true,
 		WithStructuredSerializeFromMismatchedTag = true,
+		WithPostSerialize = true,
 	};
 };

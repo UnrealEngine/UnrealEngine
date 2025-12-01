@@ -60,14 +60,12 @@ void SDataRegistryListViewRow::OnSearchForReferences()
 {
 	if (const FDataRegistrySourceItemId* FoundSource = FindSource())
 	{
-		// TODO Either properly export this in serialize or disable this menu option, similar code in customization
 		TArray<FAssetIdentifier> AssetIdentifiers;
-		AssetIdentifiers.Add(FAssetIdentifier(FoundSource->ItemId.RegistryType, FoundSource->ItemId.ItemName));
+		AssetIdentifiers.Add(FAssetIdentifier(FDataRegistryId::StaticStruct(), FName(FoundSource->ItemId.ToString())));
 
 		FEditorDelegates::OnOpenReferenceViewer.Broadcast(AssetIdentifiers, FReferenceViewerParams());
 	}
 }
-
 
 void SDataRegistryListViewRow::OnOpenSourceAsset()
 {
