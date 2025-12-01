@@ -2220,7 +2220,7 @@ class AUTORTFM_DISABLE FInterpreter
 				TArrayView<TWriteBarrier<VValue>> NamedArgumentValues;
 				CallFunction(
 					Function,
-					Function->Self.Get(),
+					Function->Self.Follow(),
 					Arguments,
 					NamedArguments,
 					NamedArgumentValues,
@@ -2316,6 +2316,8 @@ class AUTORTFM_DISABLE FInterpreter
 		FOp* CurrentAwaitPC,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
+		REQUIRE_CONCRETE(Self);
+
 		VFunction::Args Args;
 		Args.AddUninitialized(NativeFunction->NumPositionalParameters);
 		CopyPositionalArguments(
@@ -5008,7 +5010,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VProcedure& Procedure = *Callee.Procedure;
 		VFrame& Frame = MakeFrameForCallee(
-			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Get(), Callee.ParentScope.Get(),
+			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Follow(), Callee.ParentScope.Get(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); });
 		UPDATE_EXECUTION_STATE(Callee.Procedure->GetOpsBegin(), &Frame);
 	}
@@ -5251,7 +5253,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			FOpResult Result = CallFunction(
 				Function,
-				Function->Self.Get(),
+				Function->Self.Follow(),
 				Arguments,
 				NamedArguments,
 				NamedArgumentValues,
@@ -5269,7 +5271,7 @@ class AUTORTFM_DISABLE FInterpreter
 			FOpResult Result = CallNativeFunction(
 				Op,
 				NativeFunction,
-				NativeFunction->Self.Get(),
+				NativeFunction->Self.Follow(),
 				Arguments,
 				Op.Dest,
 				NextPC,
@@ -5598,7 +5600,7 @@ class AUTORTFM_DISABLE FInterpreter
 							{
 								Result = CallFunction(
 									Function,
-									Function->Self.Get(),
+									Function->Self.Follow(),
 									Arguments,
 									NamedArguments,
 									NamedArgumentValues, Op.Dest,
@@ -5614,7 +5616,7 @@ class AUTORTFM_DISABLE FInterpreter
 								Result = CallNativeFunction(
 									Op,
 									NativeFunction,
-									NativeFunction->Self.Get(),
+									NativeFunction->Self.Follow(),
 									Arguments,
 									Op.Dest,
 									NextPC,

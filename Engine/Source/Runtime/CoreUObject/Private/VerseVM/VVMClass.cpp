@@ -581,7 +581,10 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeConstructorWrapper(FAlloc
 	}
 
 	VEmergentType* NewEmergentType = VEmergentType::New(Context, VTrivialType::Singleton.Get(), &VNativeConstructorWrapper::StaticCppClassInfo);
-	NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
+	if (Shape)
+	{
+		NewEmergentType->CreatedFields.Init(Context, Shape->GetMaxFieldIndex());
+	}
 
 	NativeConstructorEmergentType.Set(Context, NewEmergentType);
 	return *NewEmergentType;
