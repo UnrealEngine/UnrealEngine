@@ -761,20 +761,10 @@ public:
 	/** Gets a multicast delegate which is executed whenever the movie scene data is changed. */
 	virtual FOnMovieSceneDataChanged& OnMovieSceneDataChanged() = 0;
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-#elif defined(_MSC_VER)
-	__pragma(warning(disable:4996))
-#endif
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "FOnChannelChanged is now deprecated. Use FMovieSceneOnChannelChangedWithTime")
 	virtual FOnChannelChanged& OnChannelChanged() = 0;
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#elif defined(_MSC_VER)
-	__pragma(warning(default:4996))
-#endif
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Gets a multicast delegate which is executed whenever a channel is changed by Sequencer. */
 	virtual FMovieSceneOnChannelChangedWithTime& OnChannelChangedWithTime() = 0;
