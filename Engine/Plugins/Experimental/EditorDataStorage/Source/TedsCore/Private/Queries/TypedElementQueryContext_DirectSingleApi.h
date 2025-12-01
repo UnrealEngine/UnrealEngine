@@ -41,6 +41,8 @@ namespace UE::Editor::DataStorage::Queries
 		virtual uint32 GetBatchRowCount() const override;
 		virtual TConstArrayView<RowHandle> GetBatchRowHandles() const override;
 		virtual bool CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*> Columns) const override;
+		virtual const void* GetColumnBatchAddress(const UScriptStruct* ColumnType) const override;
+		virtual void* GetMutableColumnBatchAddress(const UScriptStruct* ColumnType) override;
 
 		/**
 		 * @section IQueryFunctionResponse

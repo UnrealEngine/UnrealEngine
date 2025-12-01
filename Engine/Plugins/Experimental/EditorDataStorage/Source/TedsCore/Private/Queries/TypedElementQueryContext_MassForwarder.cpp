@@ -65,6 +65,20 @@ namespace UE::Editor::DataStorage::Queries
 		return CurrentRowHasColumns(ColumnTypes);
 	}
 
+	const void* FQueryContext_MassForwarder::GetColumnBatchAddress(const UScriptStruct* ColumnType) const
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
+			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
+		return Context.GetFragmentView(ColumnType).GetData();
+	}
+
+	void* FQueryContext_MassForwarder::GetMutableColumnBatchAddress(const UScriptStruct* ColumnType)
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
+			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
+		return Context.GetMutableFragmentView(ColumnType).GetData();
+	}
+
 	bool FQueryContext_MassForwarder::NextBatch()
 	{
 		return false; // This only ever contains a single batch.

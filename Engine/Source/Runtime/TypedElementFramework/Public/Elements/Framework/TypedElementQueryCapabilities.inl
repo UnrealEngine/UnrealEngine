@@ -40,6 +40,10 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	ConstFunction0(RowBatchInfo, TConstArrayView<RowHandle>, GetBatchRowHandles)
 	/** Checks if the rows in the current batch have the requested columns. */
 	ConstFunction1(RowBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	/** Direct access to the const addresses of a column or null if not found in this query. */
+	ConstFunction1(RowBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
+	/** Direct access to the mutable addresses of a column or null if not found in this query. */
+	Function1(RowBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
 
 #if defined(WithWrappers)
 	/** Checks if the rows in the current batch have the requested columns. */
@@ -49,12 +53,36 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 		return this->CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
 	}
 
+	/**
+	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
+	 * Example: ForEachRow([](const ColumnA&, const ColumnB&), ArgA, ArgB); 
+	 *		where ArgA is a TBatch<ColumnA> or TConstBatch<ColumnA> (a.k.a. TBatch<const ColumnA>) and 
+	 *		ArgB is a TBatch<ColumnB> or TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) argument in the query callback function.
+	 */
+	template<typename CallbackType, typename... Args>
+	void ForEachRow(CallbackType&& Callback, TBatch<Args>... Batches) const
+	{
+		TTuple<Args*...> AddressTuple = MakeTuple(Batches.GetData()...);
+		for (RowHandle Row : GetBatchRowHandles())
+		{
+			AddressTuple.ApplyBefore([&](std::add_const_t<Args>*&... Pointers)
+				{
+					Callback((*Pointers++)...);
+				});
+		}
+	}
+
+	/**
+	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
+	 * Example: ForEachRow([](ColumnA&, const ColumnB&), ArgA, ArgB);
+	 *		where ArgA is a TBatch<ColumnA> and ArgB is a TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) 
+	 *		or TBatch<ColumnB> argument in the query callback function.
+	 */
 	template<typename CallbackType, typename... Args>
 	void ForEachRow(CallbackType&& Callback, TBatch<Args>... Batches)
 	{
-		uint32 RowCount = this->GetBatchRowCount();
 		TTuple<Args*...> AddressTuple = MakeTuple(Batches.GetData()...);
-		for (uint32 Index = 0; Index < RowCount; ++Index)
+		for (RowHandle Row : GetBatchRowHandles())
 		{
 			AddressTuple.ApplyBefore([&](Args*&... Pointers)
 				{

@@ -72,6 +72,16 @@ namespace UE::Editor::DataStorage::Queries
 		return CurrentRowHasColumns(Columns);
 	}
 
+	const void* FQueryContext_DirectSingleApi::GetColumnBatchAddress(const UScriptStruct* ColumnType) const
+	{
+		return DataStorage.GetColumnData(CurrentRow, ColumnType);
+	}
+
+	void* FQueryContext_DirectSingleApi::GetMutableColumnBatchAddress(const UScriptStruct* ColumnType)
+	{
+		return DataStorage.GetColumnData(CurrentRow, ColumnType);
+	}
+
 	FEnvironment& FQueryContext_DirectSingleApi::GetEnvironment()
 	{
 		return Environment;
