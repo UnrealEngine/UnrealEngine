@@ -1459,10 +1459,12 @@ void ULyraSettingsLocal::OnAppActivationStateChanged(bool bIsActive)
 
 void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 {
+	bool bApplyDeviceProfile = true;
+
 #if WITH_EDITOR
 	if (GIsEditor && !CVarApplyDeviceProfilesInPIE.GetValueOnGameThread())
 	{
-		return;
+		bApplyDeviceProfile = false;
 	}
 #endif
 
@@ -1553,7 +1555,7 @@ void ULyraSettingsLocal::UpdateGameModeDeviceProfileAndFps()
 		PlatformMaxRefreshRate, *ExperienceSuffix, *UserChosenDeviceProfileSuffix, *EffectiveUserSuffix, *BasePlatformName, *ActualProfileToApply);
 
 	// Apply the device profile if it's different to what we currently have
-	if (ActualProfileToApply != CurrentAppliedDeviceProfileOverrideSuffix)
+	if (ActualProfileToApply != CurrentAppliedDeviceProfileOverrideSuffix && bApplyDeviceProfile)
 	{
 		if (Manager.GetActiveDeviceProfileName() != ActualProfileToApply)
 		{
