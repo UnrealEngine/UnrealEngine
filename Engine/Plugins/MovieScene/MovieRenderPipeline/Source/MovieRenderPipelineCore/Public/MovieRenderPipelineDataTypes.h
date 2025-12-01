@@ -1318,6 +1318,8 @@ namespace MoviePipeline
 			FGuid Id;
 			FMoviePipelineFrameOutputState OutputState;
 
+			FString SubmixName;
+
 			float NumChannels;
 			float SampleRate;
 

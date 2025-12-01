@@ -115,9 +115,11 @@ void UMoviePipelineWaveOutput::BeginFinalizeImpl()
 		FormatOverrides.Add(TEXT("render_pass"), TEXT("Audio"));
 		FormatOverrides.Add(TEXT("ext"), TEXT("wav"));
 
+		// Append the submix name to have a different .wav output per submix
+		FString FileNameWithSubmix = FileNameFormatString + Segment.SubmixName;
 		FMoviePipelineFormatArgs FinalFormatArgs;
 		FString FinalFilePath;
-		GetPipeline()->ResolveFilenameFormatArguments(FileNameFormatString, FormatOverrides, FinalFilePath, FinalFormatArgs, &Segment.OutputState);
+		GetPipeline()->ResolveFilenameFormatArguments(FileNameWithSubmix, FormatOverrides, FinalFilePath, FinalFormatArgs, &Segment.OutputState);
 
 		if (FPaths::IsRelative(FinalFilePath))
 		{

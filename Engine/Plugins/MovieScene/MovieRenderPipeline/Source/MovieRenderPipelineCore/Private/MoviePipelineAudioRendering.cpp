@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "AudioDeviceManager.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "MoviePipelineOutputSetting.h"
 #include "Engine/Engine.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "LevelSequence.h"
@@ -15,6 +16,7 @@
 #include "DSP/BufferVectorOperations.h"
 #include "MoviePipelineAntiAliasingSetting.h"
 #include "AudioMixerPlatformNonRealtime.h"
+
 #include "MoviePipelineQueue.h"
 
 static FAudioDevice* GetAudioDeviceFromWorldContext(const UObject* WorldContextObject)
@@ -71,6 +73,9 @@ void UMoviePipeline::TeardownAudioRendering()
 void UMoviePipeline::StartAudioRecording()
 {
 	AudioState.bIsRecordingAudio = true;
+	const UMoviePipelineExecutorShot* CurrentShot = ActiveShotList[CurrentShotIndex];
+	UMoviePipelineOutputSetting* OutputSettings = FindOrAddSettingForShot<UMoviePipelineOutputSetting>(CurrentShot);
+	check(OutputSettings);
 
 	Audio::FMixerDevice* MixerDevice = GetAudioMixerDeviceFromWorldContext(this);
 	if (MixerDevice)
@@ -79,6 +84,15 @@ void UMoviePipeline::StartAudioRecording()
 		if (MasterSubmix.Pin())
 		{
 			AudioState.ActiveSubmixes.Add(MasterSubmix);
+		}
+
+		for (USoundSubmix* Mix : OutputSettings->AdditionalSubmixOutputs)
+		{
+			TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> Submix = MixerDevice->GetSubmixInstance(Mix);
+			if (Submix.Pin())
+			{
+				AudioState.ActiveSubmixes.Add(Submix);
+			}
 		}
 
 		for (TWeakPtr<Audio::FMixerSubmix, ESPMode::ThreadSafe> WeakSubmix : AudioState.ActiveSubmixes)
@@ -104,6 +118,7 @@ void UMoviePipeline::StopAudioRecording()
 			// Copy the data returned by the Submix.
 			Audio::AlignedFloatBuffer& AudioRecording = Submix->OnStopRecordingOutput(NewSegment.NumChannels, NewSegment.SampleRate);
 			NewSegment.SegmentData = AudioRecording; 
+			NewSegment.SubmixName = Submix->GetName();
 		}
 	}
 

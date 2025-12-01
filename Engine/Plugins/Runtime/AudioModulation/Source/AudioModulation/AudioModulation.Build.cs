@@ -19,7 +19,8 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"WaveTable",
 					"MovieSceneTracks",
-					"MovieScene"
+					"MovieScene",
+					"AudioMixer"
 				}
 			);
 

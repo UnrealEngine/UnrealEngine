@@ -5,6 +5,7 @@
 #include "Engine/EngineTypes.h"
 #include "Misc/FrameRate.h"
 #include "MoviePipelineColorSetting.h"
+#include "Sound/SoundSubmix.h"
 #include "MoviePipelineOutputSetting.generated.h"
 
 #define UE_API MOVIERENDERPIPELINECORE_API
@@ -96,6 +97,10 @@ public:
 	/** If true, version tokens will automatically be incremented with each local render. If false, the custom version number below will be used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Versioning")
 	bool bAutoVersion;
+
+	/** Exports additional .wav file for each submix if .wav output is selected*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "File Output")
+	TArray<TObjectPtr<USoundSubmix>> AdditionalSubmixOutputs;
 
 public:
 	/** How many digits should all output frame numbers be padded to? MySequence_1.png -> MySequence_0001.png. Useful for software that struggles to recognize frame ranges when non-padded. */
