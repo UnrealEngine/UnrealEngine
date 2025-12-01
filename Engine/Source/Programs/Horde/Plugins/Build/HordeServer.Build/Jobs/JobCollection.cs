@@ -783,12 +783,13 @@ namespace HordeServer.Jobs
 		const int MaxRetries = 2;
 
 		readonly IMongoCollection<JobDocument> _jobs;
+		
+		[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
 		readonly ITelemetryWriter _telemetryWriter;
 		readonly IClock _clock;
 		readonly IGraphCollection _graphCollection;
-		readonly IJobStepRefCollection _jobStepRefs;
 		readonly ILogCollection _logCollection;
 		readonly ICommitService _commitService;
 		readonly Tracer _tracer;
@@ -799,11 +800,10 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobCollection(IMongoService mongoService, IClock clock, IGraphCollection graphCollection, ILogCollection logCollection, ICommitService commitService, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobCollection> logger, IAuditLog<JobId> auditLog, IJobStepRefCollection jobStepRefCollection)
+		public JobCollection(IMongoService mongoService, IClock clock, IGraphCollection graphCollection, ILogCollection logCollection, ICommitService commitService, ITelemetryWriter telemetryWriter, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobCollection> logger, IAuditLog<JobId> auditLog)
 		{
 			_clock = clock;
 			_graphCollection = graphCollection;
-			_jobStepRefs = jobStepRefCollection;
 			_logCollection = logCollection;
 			_commitService = commitService;
 			_telemetryWriter = telemetryWriter;

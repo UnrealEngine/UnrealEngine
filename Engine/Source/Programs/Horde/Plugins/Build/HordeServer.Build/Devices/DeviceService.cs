@@ -7,7 +7,6 @@ using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Projects;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Auditing;
 using HordeServer.Jobs;
@@ -65,7 +64,6 @@ namespace HordeServer.Devices
 	{
 		readonly INotificationService _notificationService;
 		readonly JobService _jobService;
-		readonly IStreamCollection _streamCollection;
 		readonly IUserCollection _userCollection;
 		readonly Tracer _tracer;
 		readonly ILogger<DeviceService> _logger;
@@ -87,12 +85,11 @@ namespace HordeServer.Devices
 		/// <summary>
 		/// Device service constructor
 		/// </summary>
-		public DeviceService(IDeviceCollection devices, IUserCollection userCollection, JobService jobService, IStreamCollection streamCollection, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, INotificationService notificationService, IClock clock, Tracer tracer, ILogger<DeviceService> logger, IAuditLog<DeviceId> auditLog)
+		public DeviceService(IDeviceCollection devices, IUserCollection userCollection, JobService jobService, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, INotificationService notificationService, IClock clock, Tracer tracer, ILogger<DeviceService> logger, IAuditLog<DeviceId> auditLog)
 		{
 			_userCollection = userCollection;
 			_devices = devices;
 			_jobService = jobService;
-			_streamCollection = streamCollection;
 			_notificationService = notificationService;
 			_ticker = clock.AddSharedTicker<DeviceService>(TimeSpan.FromMinutes(1.0), TickAsync, logger);
 			_telemetryTicker = clock.AddSharedTicker("DeviceService.Telemetry", TimeSpan.FromMinutes(10.0), TickTelemetryAsync, logger);

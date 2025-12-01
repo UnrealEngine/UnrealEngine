@@ -688,7 +688,7 @@ namespace HordeServer.Tests.Jobs.TestData
 				Intent = "Test intent",
 				Team = "TeamTest",
 				Owner = userIdString,
-				Customers = [userIdString],
+				Customers = [userIdString!],
 				Notifications = new Dictionary<string, string>(){ { _mainStreamId.ToString(), "test-workflow1" } , { _releaseStreamId.ToString(), "test-workflow2" } }
 			};
 			testauditPostResult = await TestDataController.AddTestAuditV2Async(testAuditPostRequest);
