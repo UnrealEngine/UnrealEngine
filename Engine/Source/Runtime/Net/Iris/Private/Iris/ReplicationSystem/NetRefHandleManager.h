@@ -210,6 +210,9 @@ public:
 	// Returns a new handle used to replicate the destruction info, and adds a cross-reference to the original handle being destroyed if that still exists 
 	// Handle is a reference to an already replicated Handle that is about to be destroyed
 	FNetRefHandle CreateHandleForDestructionInfo(FNetRefHandle Handle, const FCreateNetObjectParams& Params);
+
+	// Reset state of object tracked as internal index.
+	void ResetDestroyedStartupObject(FInternalNetRefIndex InternalIndex);
 	
 	void DestroyNetObject(FNetRefHandle Handle);
 

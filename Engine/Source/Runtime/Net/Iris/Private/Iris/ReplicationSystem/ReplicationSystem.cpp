@@ -78,6 +78,7 @@ public:
 	FReplicationSystemDelegates Delegates;
 	uint64 IrisDebugHelperDummy = 0U;
 	FNetObjectGroupHandle NotReplicatedNetObjectGroupHandle;
+	FNetObjectGroupHandle AsyncStopReplicationNetObjectGroupHandle;
 	FNetObjectGroupHandle NetGroupOwnerNetObjectGroupHandle;
 	FNetObjectGroupHandle NetGroupReplayNetObjectGroupHandle;
 	FNetBitArray ConnectionsPendingPostTickDispatchSend;
@@ -122,6 +123,10 @@ public:
 		NotReplicatedNetObjectGroupHandle = ReplicationSystem->CreateGroup(FName("NotReplicated"));
 		check(NotReplicatedNetObjectGroupHandle.IsNotReplicatedNetObjectGroup());
 		ReplicationSystem->AddExclusionFilterGroup(NotReplicatedNetObjectGroupHandle);
+
+		AsyncStopReplicationNetObjectGroupHandle = ReplicationSystem->CreateGroup(FName("AsyncStopReplication"));
+		check(AsyncStopReplicationNetObjectGroupHandle.IsAsyncStopReplicationNetObjectGroup());
+		ReplicationSystem->AddExclusionFilterGroup(AsyncStopReplicationNetObjectGroupHandle);
 		
 		// Setup SubObjectFiltering groups
 		NetGroupOwnerNetObjectGroupHandle = ReplicationSystem->GetOrCreateSubObjectFilter(UE::Net::NetGroupOwner);
@@ -1854,6 +1859,11 @@ UE::Net::FNetObjectGroupHandle UReplicationSystem::FindGroup(FName GroupName) co
 UE::Net::FNetObjectGroupHandle UReplicationSystem::GetNotReplicatedNetObjectGroup() const
 {
 	return Impl->NotReplicatedNetObjectGroupHandle;
+}
+
+UE::Net::FNetObjectGroupHandle UReplicationSystem::GetAsyncStopReplicationNetObjectGroup() const
+{
+	return Impl->AsyncStopReplicationNetObjectGroupHandle;
 }
 
 UE::Net::FNetObjectGroupHandle UReplicationSystem::GetNetGroupOwnerNetObjectGroup() const

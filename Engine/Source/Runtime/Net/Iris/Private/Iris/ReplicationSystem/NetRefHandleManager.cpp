@@ -435,6 +435,20 @@ FNetRefHandle FNetRefHandleManager::CreateNetObjectFromRemote(FNetRefHandle Want
 	}
 }
 
+void FNetRefHandleManager::ResetDestroyedStartupObject(FInternalNetRefIndex InternalIndex)
+{
+	// Cleanup cross reference to destruction info
+	if (DestroyedStartupObjectInternalIndices.GetBit(InternalIndex))
+	{
+		DestroyedStartupObjectInternalIndices.ClearBit(InternalIndex);
+		uint32 OtherInternalIndex = 0U;
+		if (DestroyedStartupObject.RemoveAndCopyValue(InternalIndex, OtherInternalIndex))
+		{
+			DestroyedStartupObject.Remove(OtherInternalIndex);
+		}
+	}
+}
+
 void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex InternalIndex)
 {
 	UE_LOG(LogIris, Verbose, TEXT("FNetRefHandleManager::InternalDestroyNetObject: %s"), *PrintObjectFromIndex(InternalIndex));
@@ -509,15 +523,7 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 	ClearStateForFreedInternalIndex(InternalIndex);
 
 	// Cleanup cross reference to destruction info
-	if (DestroyedStartupObjectInternalIndices.GetBit(InternalIndex))
-	{
-		DestroyedStartupObjectInternalIndices.ClearBit(InternalIndex);
-		uint32 OtherInternalIndex = 0U;
-		if (DestroyedStartupObject.RemoveAndCopyValue(InternalIndex, OtherInternalIndex))
-		{
-			DestroyedStartupObject.Remove(OtherInternalIndex);
-		}
-	}
+	ResetDestroyedStartupObject(InternalIndex);
 
 	--ActiveObjectCount;
 }

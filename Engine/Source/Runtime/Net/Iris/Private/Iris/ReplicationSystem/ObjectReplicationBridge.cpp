@@ -478,6 +478,26 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 	}
 }
 
+void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
+	{
+		return;
+	}
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
+	if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
+	{
+		FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
+
+		NetRefHandleManager->DestroyNetObject(ObjectData.RefHandle);
+		WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
+	}
+}
+
 void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context)
 {
 	using namespace UE::Net;
@@ -586,9 +606,9 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	}
 
 	// The instance is already replicating, just return the handle
-	if (IsReplicatedHandle(AllocatedRefHandle))
+	if (IsReplicatedHandle(AllocatedRefHandle) && RestartOrStopObjectPendingAsyncStopReplication(AllocatedRefHandle, bForceNewHandle))
 	{
-		ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
+		ensureMsgf(bForceNewHandle == false, TEXT("bForceNewHandle was requested for %s but it is already replicating. The object must stop replicating first or use async stop replication."), *PrintObjectFromNetRefHandle(AllocatedRefHandle));
 		return AllocatedRefHandle;
 	}
 
@@ -898,7 +918,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	}
 
 	FNetRefHandle SubObjectRefHandle = GetReplicatedRefHandle(Instance);
-	if (SubObjectRefHandle.IsValid())
+	if (SubObjectRefHandle.IsValid() && RestartOrStopObjectPendingAsyncStopReplication(SubObjectRefHandle, Params.bForceNewHandle))
 	{
 		// Verify that the existing object is a subobject of the owner
 		const FNetRefHandle ExistingRootObjectHandle = LocalNetRefHandleManager.GetRootObjectOfSubObject(SubObjectRefHandle);
@@ -1188,7 +1208,7 @@ void UObjectReplicationBridge::StopReplicatingNetObject(UObject* Instance, EEndR
 	const FNetRefHandle RefHandle = GetReplicatedRefHandle(Instance, EGetRefHandleFlags::EvenIfGarbage);
 	if (RefHandle.IsValid())
 	{
-		ensureMsgf(IsValid(Instance), TEXT("Calling EndReplication for Invalid Object: %s."), *PrintObjectFromNetRefHandle(RefHandle));
+		ensureMsgf(IsValid(Instance), TEXT("Calling StopReplicatingNetObject for Invalid Object: %s."), *PrintObjectFromNetRefHandle(RefHandle));
 		StopReplicatingNetRefHandle(RefHandle, EndReplicationFlags);
 	}
 }

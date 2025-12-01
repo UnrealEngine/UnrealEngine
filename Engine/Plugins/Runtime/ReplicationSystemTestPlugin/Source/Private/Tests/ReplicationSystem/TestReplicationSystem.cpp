@@ -2453,6 +2453,371 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectRepl
 	UE_NET_ASSERT_FALSE(ClientSubObject2->ObjectToWatch->IsValid());
 }
 
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObject)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to exist on both server and client
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+ 
+	// Stop/end replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to no longer exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+}
+
+// expect fail here as we try to replicate object before it is allowed
+#if 0
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectCannotReplicateWhilePendingDestroy)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to exist on both server and client
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+ 
+	// Stop replication
+	Server->ReplicationBridge->EndReplication(ServerObject);
+
+	// Try to restart replication	
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to no longer exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+}
+#endif
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectAsyncStopReplication)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to exist on both server and client
+	const UTestReplicatedIrisObject* ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(ClientObject != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+	
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+	// Still replicated until the async stop is completed.
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerObject->NetRefHandle));
+	
+	// This should cancel the async stop replication and keep replicating the object
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+		
+	// We expect object to exist on both server and client and that it should be the same instance as we had before.
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObject);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+ 
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to no longer exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectAsyncStopReplicationWithTwoClients)
+{
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add clients
+	CreateClient();
+	CreateClient();
+
+	// Create stably named object on both server and clients
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	TArray<UTestReplicatedIrisObject*> ClientObjects;
+	ClientObjects.Add(Clients[0]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+	ClientObjects.Add(Clients[1]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Send and deliver packet to first client but not to the other
+	Server->UpdateAndSend({Clients[0]});
+
+	// We expect object to exist on server and clients[0]
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Stop replication using async path, intentionally not passing the destroy flag to keep instance
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication);
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+	// Still replicated until the async stop is completed.
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerObject->NetRefHandle));
+	
+	// This should cancel the async stop replication and keep replicating the object
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet to both clients
+	Server->UpdateAndSend(Clients);
+		
+	// We expect object to exist on server and both clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+ 
+	// Stop replication using async path, intentionally not passing the destroy flag to keep instance
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication);
+
+	// Send and deliver packet to only client 0
+	Server->UpdateAndSend({Clients[0]});
+
+	// We expect object to no longer exist on clients[0] and server should be pending async stop replication
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) ==  ClientObjects[1]);
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// This should cancel the async stop replication and resume replicating the object, 
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Update and send to all 
+	Server->UpdateAndSend(Clients);
+
+	// Object should now be restored on both clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Stop replication using async path, intentionally not passing the destroy flag to keep instance
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication);
+
+	// Update and send to all 
+	Server->UpdateAndSend(Clients);
+
+	// We now expect object to be considered fully destroyed.
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplication)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create dynamic object
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject<UTestReplicatedIrisObject>();
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsDynamic());
+
+	const FNetRefHandle OriginalServerHandle = ServerObject->NetRefHandle;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerObject->NetRefHandle));
+	
+	// This should cancel the async stop replication and keep replicating the object using the same handle
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Verify that we did not get a new handle
+	UE_NET_ASSERT_EQ(OriginalServerHandle, ServerObject->NetRefHandle);
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerObject->NetRefHandle));
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+		
+	// We expect object to exist on both server and client
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+ 
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to no longer exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+
+	// This should start replicating the object again using a new handle, as the object had finished the async stop replication.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// We should get a new handle for our dynamic object
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	UE_NET_ASSERT_NE(OriginalServerHandle, ServerObject->NetRefHandle);	
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplicationAndFlushWitTwoClients)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Create clients
+	CreateClient();
+	CreateClient();
+
+	// Create dynamic object
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject<UTestReplicatedIrisObject>();
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsDynamic());
+
+	const FNetRefHandle OriginalServerHandle = ServerObject->NetRefHandle;
+
+	// Send and deliver packet to clients
+	Server->UpdateAndSend(Clients);
+
+	// The object should now exist on all clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet to client 0
+	Server->UpdateAndSend({Clients[0]});
+
+	// We expect object to exist on server and clients[1], but not on clients[0]
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// This should cancel the async stop replication and keep replicating the object using the same handle
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Should still use the Original handle
+	UE_NET_ASSERT_EQ(OriginalServerHandle, ServerObject->NetRefHandle);
+
+	// Should not be pending stop replication
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet to clients
+	Server->UpdateAndSend(Clients);
+
+	// The object should now exist on all clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::AllowAsyncStopReplication);
+
+	// Send and deliver packet to client 0
+	Server->UpdateAndSend({Clients[0]});
+
+	// We expect object to no longer exist on client 0
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// Send and deliver packet to all clients
+	Server->UpdateAndSend(Clients);
+
+	// We expect object to no longer exist and no longer be pending end replication
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerObject->NetRefHandle));
+
+	// This should start replicating the same object again using a new handle
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+	UE_NET_ASSERT_NE(OriginalServerHandle, ServerObject->NetRefHandle);	
+
+	// Send and deliver packet to all clients
+	Server->UpdateAndSend(Clients);
+
+	// New instance of dynamic object should exist on all clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+}
+
 } // end namespace UE::Net::Private
 
 

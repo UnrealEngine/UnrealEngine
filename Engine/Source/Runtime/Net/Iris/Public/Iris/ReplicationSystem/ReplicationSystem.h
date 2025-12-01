@@ -541,6 +541,9 @@ public:
 	/** Special group, root objects assigned to this group will be filtered out for all connections */
 	IRISCORE_API FNetObjectGroupHandle GetNotReplicatedNetObjectGroup() const;
 
+	/** Special group, used for async stop replication */
+	IRISCORE_API FNetObjectGroupHandle GetAsyncStopReplicationNetObjectGroup() const;
+
 	/** Special group, SubObjects assigned to this group will replicate to owner of RootParent */
 	IRISCORE_API FNetObjectGroupHandle GetNetGroupOwnerNetObjectGroup() const;
 

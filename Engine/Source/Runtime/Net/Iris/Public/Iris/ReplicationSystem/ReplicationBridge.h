@@ -150,6 +150,9 @@ public:
 	/** Print common information about this handle and the object it is mapped to */
 	[[nodiscard]] IRISCORE_API FString PrintObjectFromNetRefHandle(FNetRefHandle RefHandle) const;
 
+	/** Returns true if object is PendingStopReplication or PendingAsyncStopReplication. */
+	IRISCORE_API bool IsPendingStopReplication(FNetRefHandle Handle) const;
+
 protected:
 	/** Initializes the bridge. Is called during ReplicationSystem initialization. */
 	IRISCORE_API virtual void Initialize(UReplicationSystem* InReplicationSystem);
@@ -224,6 +227,14 @@ protected:
 	/** Add SubObjectHandle as SubObject to OwnerHandle. */
 	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder);
 
+	/** 
+	 * Restart/cancel pending async stop replication.
+     * Returns true if the handle was pending async stop replication and was restored to fully replicated status.
+	 * NOTE: Always returns true for Handles not marked for stop replication.
+	 * Passing in bForceStop as true will issue the pending async stop replication immediately and return false.
+	 */
+	IRISCORE_API bool RestartOrStopObjectPendingAsyncStopReplication(FNetRefHandle Handle, bool bForceStop);
+
 	inline UE::Net::Private::FReplicationProtocolManager* GetReplicationProtocolManager() const { return ReplicationProtocolManager; }
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
 	inline UE::Net::Private::FReplicationStateDescriptorRegistry* GetReplicationStateDescriptorRegistry() const { return ReplicationStateDescriptorRegistry; }
@@ -255,6 +266,9 @@ protected:
 	 * Passing in an invalid group handle indicates that we should remove all destruction infos
 	 */
 	virtual void RemoveDestructionInfosForGroup(UE::Net::FNetObjectGroupHandle GroupHandle) {}
+
+	/** Remove destruction infos associated with a specific NetRefHandle */
+	virtual void RemoveDestructionInfo(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex) {};
 
 private:
 
@@ -291,6 +305,9 @@ private:
 
 	// Destroy all SubObjects owned by provided handle
 	void InternalDestroySubObjects(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
+
+	// Internal method to stop replication by filtering out net oobject and once it is no longer replicating to any client it will be destroyed.
+	void InternalRequestAsyncStopReplication(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
 
 	/**
 	 * Called from ReplicationSystem when a streaming container is about to unload.
