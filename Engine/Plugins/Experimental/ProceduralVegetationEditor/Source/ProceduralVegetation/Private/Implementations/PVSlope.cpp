@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVSlope.h"
+#include "Helpers/PVFacadeHelper.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
@@ -19,113 +20,6 @@ namespace PVSlope
 		return YawRotation * LeanRotation;
 	}
 
-	TArray<int32> GetBranchSegmentChildren(
-		const PV::Facades::FBranchFacade& BranchFacade, 
-		const PV::Facades::FPointFacade& PointFacade,
-		int32 BranchIndex, 
-		int32 BranchPointIndex,
-		int32 PreviousBranchPointIndex)
-	{
-		const TArray<int32>& BranchChildren = BranchFacade.GetChildren(BranchIndex);
-		const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
-
-		const float BranchPointLengthFromRoot = PointFacade.GetLengthFromRoot(BranchPointIndex);
-		const float PreviousBranchPointLengthFromRoot = PointFacade.GetLengthFromRoot(PreviousBranchPointIndex);
-
-		TArray<int32> ChildrenIndices;
-		ChildrenIndices.Reserve(BranchChildren.Num());
-
-		for (const int32 BranchChild : BranchChildren)
-		{
-			const int32 ChildIndex = BranchNumbers.Find(BranchChild);
-			if (ChildIndex == INDEX_NONE)
-			{
-				continue;
-			}
-
-			const int32 ParentIndex = BranchFacade.GetParentIndex(ChildIndex);
-			if (ParentIndex != BranchIndex)
-			{
-				continue;
-			}
-
-			const TArray<int32>& ChildBranchPoints = BranchFacade.GetPoints(ChildIndex);
-			if (ChildBranchPoints.Num() == 0)
-			{
-				continue;
-			}
-
-			const int32 FirstChildPointIndex = ChildBranchPoints[0];
-			const float ChildLengthFromRoot = PointFacade.GetLengthFromRoot(FirstChildPointIndex);
-			if (ChildLengthFromRoot > BranchPointLengthFromRoot || ChildLengthFromRoot <= PreviousBranchPointLengthFromRoot)
-			{
-				continue;
-			}
-
-			ChildrenIndices.Add(ChildIndex);
-		}
-
-		return ChildrenIndices;
-	}
-
-	TArray<int32> GetBranchSegmentFoliageEntryIds(
-		PV::Facades::FFoliageFacade& FoliageFacade,
-		const PV::Facades::FPointFacade& PointFacade,
-		int32 BranchIndex,
-		int32 BranchPointIndex,
-		int32 PreviousBranchPointIndex)
-	{
-		TArray<int32> OutFoliageEntryIds;
-
-		const float BranchPointLengthFromRoot = PointFacade.GetLengthFromRoot(BranchPointIndex);
-		const float PreviousBranchPointLengthFromRoot = PointFacade.GetLengthFromRoot(PreviousBranchPointIndex);
-
-		TArray<int32> FoliageEntryIds = FoliageFacade.GetFoliageEntryIdsForBranch(BranchIndex);
-		OutFoliageEntryIds.Reserve(FoliageEntryIds.Num());
-
-		for (const int32 FoliageEntryId : FoliageEntryIds)
-		{
-			const float FoliageEntryLengthFromRoot = FoliageFacade.GetLengthFromRoot(FoliageEntryId);
-
-			if (FoliageEntryLengthFromRoot <= BranchPointLengthFromRoot && FoliageEntryLengthFromRoot > PreviousBranchPointLengthFromRoot)
-			{
-				OutFoliageEntryIds.Add(FoliageEntryId);
-			}
-		}
-
-		return OutFoliageEntryIds;
-	}
-
-	void CalcBranchLengthSquared_Recursive(
-		const PV::Facades::FBranchFacade& BranchFacade,
-		const PV::Facades::FPointFacade& PointFacade,
-		int32 BranchIndex,
-		const FVector3f& BranchStartPosition,
-		float& OutLengthSquared)
-	{
-		const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
-		const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
-
-		for (int32 Index = 0; Index < CurrentBranchPoints.Num(); ++Index)
-		{
-			const int32 PointIndex = CurrentBranchPoints[Index];
-			const int32 PrevPointIndex = Index > 0 ? CurrentBranchPoints[Index - 1] : INDEX_NONE;
-			const FVector3f& PointPosition = PointPositions[PointIndex];
-
-			const float PointDistSquared = (PointPosition - BranchStartPosition).SizeSquared();
-			if (PointDistSquared > OutLengthSquared)
-			{
-				OutLengthSquared = PointDistSquared;
-			}
-
-			const TArray<int32> BranchSegmentChildren = GetBranchSegmentChildren(BranchFacade, PointFacade, BranchIndex, PointIndex, PrevPointIndex);
-			for (const int32 ChildIndex : BranchSegmentChildren)
-			{
-				CalcBranchLengthSquared_Recursive(BranchFacade, PointFacade, ChildIndex, BranchStartPosition, OutLengthSquared);
-			}
-		}
-	}
-
 	float CalcBranchLength(
 		const PV::Facades::FBranchFacade& BranchFacade, 
 		const PV::Facades::FPointFacade& PointFacade, 
@@ -141,8 +35,21 @@ namespace PVSlope
 		const FVector3f& RootPosition = PointPositions[CurrentBranchPoints[0]];
 
 		float BranchLengthSquared = 0;
-		FVector3f DebugLargetsPoint = FVector3f::ZeroVector;
-		CalcBranchLengthSquared_Recursive(BranchFacade, PointFacade, BranchIndex, RootPosition, BranchLengthSquared);
+		PV::FacadeHelper::WalkBranchPoints(
+			BranchFacade,
+			PointFacade,
+			BranchIndex,
+			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->bool
+			{
+				const FVector3f& PointPosition = PointPositions[PointIndex];
+				const float PointDistSquared = (PointPosition - RootPosition).SizeSquared();
+				if (PointDistSquared > BranchLengthSquared)
+				{
+					BranchLengthSquared = PointDistSquared;
+				}
+				return true;
+			}
+		);
 
 		return BranchLengthSquared > 0 ? FMath::Sqrt(BranchLengthSquared) : 0.f;
 	}
@@ -187,7 +94,7 @@ namespace PVSlope
 				CurrentBudDirections[i] = SlopeRotation.RotateVector(CurrentBudDirections[i]);
 			}
 
-			const TArray<int32> BranchSegmentFoliageEntryIds = GetBranchSegmentFoliageEntryIds(FoliageFacade, PointFacade, BranchIndex, PointIndex, PrevPointIndex);
+			const TArray<int32> BranchSegmentFoliageEntryIds = PV::FacadeHelper::GetBranchPointFoliageEntryIds(FoliageFacade, BranchFacade, PointFacade, BranchIndex, PointIndex);
 			for (int32 FoliageEntryId : BranchSegmentFoliageEntryIds)
 			{
 				const FVector3f FoliageEntryPivotPoint = FoliageFacade.GetPivotPoint(FoliageEntryId);
@@ -209,7 +116,7 @@ namespace PVSlope
 			Position = NewPosition;
 			ParentPosition = Position;
 
-			const TArray<int32> BranchSegmentChildren = GetBranchSegmentChildren(BranchFacade, PointFacade, BranchIndex, PointIndex, PrevPointIndex);
+			const TArray<int32> BranchSegmentChildren = PV::FacadeHelper::GetBranchPointChildPoints(BranchFacade, PointFacade, BranchIndex, PointIndex);
 			for (const int32 ChildIndex : BranchSegmentChildren)
 			{
 				ApplySlope_Recursive(
