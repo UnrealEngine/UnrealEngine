@@ -1056,6 +1056,7 @@ FComputeVolumeStatsDataflowNode::FComputeVolumeStatsDataflowNode(const UE::Dataf
 	RegisterOutputConnection(&ConvexVolume);
 	RegisterOutputConnection(&VolumeRatio);
 	RegisterOutputConnection(&VolumePercentage);
+	RegisterOutputConnection(&EmptySpaceCubeSize);
 }
 
 void FComputeVolumeStatsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -1064,7 +1065,8 @@ void FComputeVolumeStatsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 		Out->IsA(&GeometryVolume) || 
 		Out->IsA(&ConvexVolume) || 
 		Out->IsA(&VolumeRatio) || 
-		Out->IsA(&VolumePercentage)
+		Out->IsA(&VolumePercentage) ||
+		Out->IsA(&EmptySpaceCubeSize)
 		)
 	{
 		float OutGeometryVolume = 0.f;
@@ -1114,12 +1116,14 @@ void FComputeVolumeStatsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 		const float OutVolumeRatio = OutGeometryVolume / FMath::Max(OutConvexVolume, UE_SMALL_NUMBER);
 		const float OutVolumePercentage = OutVolumeRatio * 100.0f;
-	
+		const float OutEmptySpaceCubeSize = FMath::Pow(FMath::Max(0, (OutConvexVolume - OutGeometryVolume)), 1.f / 3.f);
+
 		SafeForwardInput(Context, &Collection, &Collection);
 		SetValue(Context, OutGeometryVolume, &GeometryVolume);
 		SetValue(Context, OutConvexVolume, &ConvexVolume);
 		SetValue(Context, OutVolumeRatio, &VolumeRatio);
 		SetValue(Context, OutVolumePercentage, &VolumePercentage);
+		SetValue(Context, OutEmptySpaceCubeSize, &EmptySpaceCubeSize);
 	}
 }
 

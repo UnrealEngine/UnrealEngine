@@ -816,6 +816,11 @@ private:
 	UPROPERTY(meta = (DataflowOutput));
 	float VolumePercentage = 100.f;
 
+	/** Cube size of the empty space volume (cubic root of the volume = Edge size of a cube of similar volume) */
+	UPROPERTY(meta = (DataflowOutput));
+	float EmptySpaceCubeSize = 100.f;
+
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
