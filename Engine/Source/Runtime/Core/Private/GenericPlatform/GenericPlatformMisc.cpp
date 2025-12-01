@@ -1197,7 +1197,12 @@ const FString FGenericPlatformMisc::VersionCheckPlatformName()
 	FString OverrideVersionCheckPlatformName;
 	if (!GConfig->GetString(TEXT("PatchConfig"), TEXT("PlatformOverrideName"), OverrideVersionCheckPlatformName, GEngineIni))
 	{
-		return ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		OverrideVersionCheckPlatformName = ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName());
+		FString PlatformNameSuffix;
+		if (FParse::Value(FCommandLine::Get(), TEXT("PlatformSuffix="), PlatformNameSuffix))
+		{
+			OverrideVersionCheckPlatformName += PlatformNameSuffix;
+		}
 	}
 	return OverrideVersionCheckPlatformName;
 }
