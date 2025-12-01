@@ -347,7 +347,7 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			IReadOnlyList<StreamConfig> streams = _buildConfig.CurrentValue.Streams;
 
-			Dictionary<string, List<StreamInfo>> clusters = new (StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, List<StreamInfo>> clusters = new(StringComparer.OrdinalIgnoreCase);
 			foreach (IGrouping<string, StreamConfig> group in streams.GroupBy(x => x.ClusterName, StringComparer.OrdinalIgnoreCase))
 			{
 				try
@@ -567,7 +567,8 @@ namespace HordeServer.VersionControl.Perforce
 							{
 								try
 								{
-									_telemetryWriter.WriteEvent(streamInfo.StreamConfig.TelemetryStoreId, new CommitTelemetry(commit, CommitDescriptionTagContainer.Create(commitDoc.Description)));
+									CommitTelemetry newTelemetry = await CommitTelemetry.CreateCommitTelemetryWithUserIdAsync(UserCollection, commit, CommitDescriptionTagContainer.Create(commitDoc.Description));
+									_telemetryWriter.WriteEvent(streamInfo.StreamConfig.TelemetryStoreId, newTelemetry);
 								}
 								catch (Exception ex)
 								{
@@ -658,7 +659,7 @@ namespace HordeServer.VersionControl.Perforce
 
 				int numResults = 0;
 				_owner._logger.LogDebug("Querying Perforce cache for {StreamId} commits from {MinChange} to {MaxChange} (max: {MaxResults}, tags: {Tags})", StreamConfig.Id, minChange ?? -2, maxChange ?? -2, maxResults ?? -1, (tags == null || tags.Count == 0) ? "none" : String.Join("/", tags.Select(x => x.ToString())));
-				
+
 				using TelemetrySpan span = _owner._tracer.StartActiveSpan($"{nameof(Perforce.PerforceService)}.{nameof(CachedCommitSource)}.{nameof(FindAsync)}");
 				span.SetAttribute("stream", StreamConfig.Name);
 				span.SetAttribute("minChange", minChange ?? -2);

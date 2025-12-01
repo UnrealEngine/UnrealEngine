@@ -1355,5 +1355,10 @@ namespace HordeServer.VersionControl.Perforce
 		{
 			return new CommitSource(this, streamConfig, _logger);
 		}
+
+		/// <summary>
+		/// The user collection.
+		/// </summary>
+		protected IUserCollection UserCollection => _userCollection;
 	}
 }

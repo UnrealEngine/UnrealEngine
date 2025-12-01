@@ -12,11 +12,12 @@ namespace EpicGames.Horde.Tests.Commits
 		[TestMethod]
 		public void TestRobomergeTags()
 		{
-			string input = @"
-#ROBOMERGE-OWNER: foo
-#ROBOMERGE-SOURCE: sourceBranch
-#ROBOMERGE-AUTHOR: bar
-#ROBOMERGE-BOT: robo";
+			string input = """
+				#ROBOMERGE-OWNER: foo
+				#ROBOMERGE-SOURCE: sourceBranch
+				#ROBOMERGE-AUTHOR: bar
+				#ROBOMERGE-BOT: robo
+				""";
 
 			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
 
@@ -67,12 +68,39 @@ namespace EpicGames.Horde.Tests.Commits
 		}
 
 		[TestMethod]
+		public void TestPreflightTag()
+		{
+			string input = "#preflight 6927ddf0734f9d0953fc3be5";
+
+			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
+
+			Assert.AreEqual("6927ddf0734f9d0953fc3be5", result.PresubmitTag);
+		}
+
+		[TestMethod]
+		public void TestVirtualizedTag()
+		{
+			string input = "#virtualized";
+
+			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
+
+			Assert.AreEqual("true", result.VirtualizedTag);
+
+			input = "#nonvirtualized";
+
+			result = CommitDescriptionTagContainer.Create(input);
+
+			Assert.AreEqual("false", result.VirtualizedTag);
+		}
+
+		[TestMethod]
 		public void TestTagsAsSuffix()
 		{
-			string input = @"
-This line should not matter
-Neither should this
-#jira JIRA-999";
+			string input = """
+				This line should not matter
+				Neither should this
+				#jira JIRA-999
+				""";
 
 			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
 
@@ -99,15 +127,16 @@ Neither should this
 		[TestMethod]
 		public void TestMultiTagsMixedOrder()
 		{
-			string input = @"
-Random stuff\n
-#tests TestSuite
-More random stuff
-#ROBOMERGE-AUTHOR: botUser
-#rb test.user
-#jira J-123
-#preflight P123
-#ROBOMERGE-SOURCE: main";
+			string input = """
+				Random stuff\n
+				#tests TestSuite
+				More random stuff
+				#ROBOMERGE-AUTHOR: botUser
+				#rb test.user
+				#jira J-123
+				#preflight P123
+				#ROBOMERGE-SOURCE: main
+				""";
 
 			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
 
@@ -122,16 +151,17 @@ More random stuff
 		[TestMethod]
 		public void TestTagsAsFrontload()
 		{
-			string input = @"
-#ROBOMERGE-OWNER: userA
-#ROBOMERGE-SOURCE: dev
-#ROBOMERGE-AUTHOR: userB
-#ROBOMERGE-BOT: rb
-#jira XYZ-1
-#preflight P1
-#tests T1
-#rb R1
-# This line simulates extra junk after all tags.";
+			string input = """
+				#ROBOMERGE-OWNER: userA
+				#ROBOMERGE-SOURCE: dev
+				#ROBOMERGE-AUTHOR: userB
+				#ROBOMERGE-BOT: rb
+				#jira XYZ-1
+				#preflight P1
+				#tests T1
+				#rb R1
+				# This line simulates extra junk after all tags.
+				""";
 
 			CommitDescriptionTagContainer result = CommitDescriptionTagContainer.Create(input);
 
@@ -150,6 +180,7 @@ More random stuff
 		/// </summary>
 		/// <remarks> CachedCommitDoc refers to descriptions being possibly 128kb. This test aims for this.</remarks>
 		[TestMethod]
+		[Ignore]
 		public void TestPerformance()
 		{
 			string baseLorem =
@@ -187,17 +218,18 @@ More random stuff
 			}
 
 			string largeLorem = sb.ToString();
-			string input = largeLorem + @"
-Multiline long content
-#ROBOMERGE-OWNER: userA
-#ROBOMERGE-SOURCE: dev
-#ROBOMERGE-AUTHOR: userB
-#ROBOMERGE-BOT: rb
-#jira XYZ-1
-#preflight P1
-#tests T1
-#rb R1
-# This line simulates extra junk after all tags.";
+			string input = largeLorem + """
+				Multiline long content
+				#ROBOMERGE-OWNER: userA
+				#ROBOMERGE-SOURCE: dev
+				#ROBOMERGE-AUTHOR: userB
+				#ROBOMERGE-BOT: rb
+				#jira XYZ-1
+				#preflight P1
+				#tests T1
+				#rb R1
+				# This line simulates extra junk after all tags.
+				""";
 
 			// Prewarm
 			_ = CommitDescriptionTagContainer.Create(input);

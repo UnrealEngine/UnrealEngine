@@ -14,6 +14,11 @@ namespace EpicGames.Horde.Commits
 		{
 			return group.Success ? group.Value : null;
 		}
+
+		public static bool PresenceOf(this Group group)
+		{
+			return group.Success ? true : false;
+		}
 	}
 
 	/// <summary>
@@ -48,6 +53,9 @@ namespace EpicGames.Horde.Commits
 		[GeneratedRegex(@"^#rb\s+(.+)$", RegexOptions.Multiline)]
 		private static partial Regex ReviewRegex();
 
+		[GeneratedRegex(@"^#virtualized", RegexOptions.Multiline)]
+		private static partial Regex Virtualized();
+
 		#endregion -- Compile-time Regex --
 
 		#region -- Public Properties --
@@ -65,7 +73,7 @@ namespace EpicGames.Horde.Commits
 		/// <summary>
 		/// The review tag in the commit description.
 		/// </summary>
-		public string? ReviewTag { get; init; }
+		public string? ReviewTag { get; set; }
 
 		/// <summary>
 		/// The presubmit tag in the commit description.
@@ -85,7 +93,7 @@ namespace EpicGames.Horde.Commits
 		/// <summary>
 		/// The robomerge author tag in the commit description.
 		/// </summary>
-		public string? RobomergeAuthorTag { get; init; }
+		public string? RobomergeAuthorTag { get; set; }
 
 		/// <summary>
 		/// The robomerge source tag in the commit description.
@@ -96,6 +104,12 @@ namespace EpicGames.Horde.Commits
 		/// The robomerge bot tag in the commit description.
 		/// </summary>
 		public string? RobomergeBotTag { get; init; }
+
+		/// <summary>
+		/// Whether the change was virtualized or not.
+		/// </summary>
+		/// <remarks></remarks>
+		public string? VirtualizedTag { get; init; }
 
 		#endregion -- Public Properties --
 
@@ -116,7 +130,8 @@ namespace EpicGames.Horde.Commits
 				JiraTag = JiraRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
 				PresubmitTag = PreflightRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
 				TestTag = TestsRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
-				ReviewTag = ReviewRegex().Match(description).Groups[1].ValueOrNull()?.Trim()
+				ReviewTag = ReviewRegex().Match(description).Groups[1].ValueOrNull()?.Trim(),
+				VirtualizedTag = Virtualized().Match(description).Groups[0].PresenceOf().ToString().ToLower()
 			};
 		}
 	}
