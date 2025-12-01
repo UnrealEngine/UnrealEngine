@@ -903,7 +903,7 @@ namespace MenuExtension_MetaSoundTemplate
 
 			// MetaSound Source Action Registration
 			{
-				const FSlateIcon AssetIcon = Style::CreateSlateIcon("ClassIcon.MetasoundSource");
+				const FSlateIcon AssetIcon = Metasound::Editor::Style::CreateSlateIcon("ClassIcon.MetasoundSource");
 
 				RegisterDocumentConfigurationActions<UMetaSoundSource, UMetaSoundSourceFactory>(AssetIcon);
 
