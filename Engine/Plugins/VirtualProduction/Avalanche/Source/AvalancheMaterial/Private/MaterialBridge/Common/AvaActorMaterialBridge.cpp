@@ -107,7 +107,7 @@ TSubScriptStructOf<FAvaMaterialContainerState> FActorMaterialBridge::OnGetContai
 	return FContainerState::StaticStruct();
 }
 
-void FActorMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FActorMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
 	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
@@ -132,7 +132,7 @@ void FActorMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FCo
 	}
 }
 
-void FActorMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FActorMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	const AActor& Actor = InContext.MaterialContainer.Get<const AActor>();
 

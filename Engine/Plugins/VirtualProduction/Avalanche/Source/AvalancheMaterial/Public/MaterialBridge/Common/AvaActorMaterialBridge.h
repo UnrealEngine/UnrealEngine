@@ -31,7 +31,7 @@ struct FAvaActorMaterialContainerStateComponent
 
 	/** The container state data for the component. The type varies as each component could have a different Material Bridge */
 	UPROPERTY()
-	FInstancedStruct ContainerState;
+	TInstancedStruct<FAvaMaterialContainerState> ContainerState;
 };
 
 /** Material container state for actors */
@@ -60,8 +60,8 @@ protected:
 	UE_API virtual EControlFlow OnAccessSlots(const FReadSlotContext& InContext, TFunctionRef<EControlFlow(const FReadSlotContext&, const FReadSlot&)> InFunc, const FReadSlotOptions& InOptions) const override;
 	UE_API virtual EControlFlow OnAccessSlots(const FWriteSlotContext& InContext, TFunctionRef<EControlFlow(const FWriteSlotContext&, FWriteSlot&)> InFunc, const FWriteSlotOptions& InOptions) const override;
 	UE_API virtual TSubScriptStructOf<FAvaMaterialContainerState> OnGetContainerStateType() const override;
-	UE_API virtual void OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const override;
-	UE_API virtual void OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const override;
+	UE_API virtual void OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const override;
+	UE_API virtual void OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const override;
 	//~ End FMaterialBridge
 };
 

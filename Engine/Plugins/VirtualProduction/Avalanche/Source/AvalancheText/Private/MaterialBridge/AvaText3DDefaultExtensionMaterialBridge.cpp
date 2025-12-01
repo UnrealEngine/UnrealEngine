@@ -76,7 +76,7 @@ EControlFlow FText3DDefaultExtensionMaterialBridge::OnAccessSlots(const FWriteSl
 	return ControlFlow;
 }
 
-void FText3DDefaultExtensionMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FText3DDefaultExtensionMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	UText3DDefaultMaterialExtension& MaterialExtension = InContext.MaterialContainer.GetMutable<UText3DDefaultMaterialExtension>();
 	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
@@ -87,7 +87,7 @@ void FText3DDefaultExtensionMaterialBridge::OnApplyState(const FApplyStateContex
 	Super::OnApplyState(InContext, InContainerState, InOptions);
 }
 
-void FText3DDefaultExtensionMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FText3DDefaultExtensionMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	// Call parent implementation to store the materials
 	Super::OnStoreState(InContext, InContainerState, InOptions);

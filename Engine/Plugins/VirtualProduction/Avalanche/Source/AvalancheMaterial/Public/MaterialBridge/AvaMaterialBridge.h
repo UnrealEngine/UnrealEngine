@@ -108,7 +108,7 @@ public:
 	UE_API bool CanCreateContainerState() const;
 
 	/** Creates a material container state instance that can be used for this material bridge */
-	UE_API FInstancedStruct CreateContainerState() const;
+	UE_API TInstancedStruct<FAvaMaterialContainerState> CreateContainerState() const;
 
 	/** 
 	 * Applies the material container state to the context object.
@@ -117,7 +117,7 @@ public:
 	 * @param InOptions additional options to how apply should take place. see FMaterialBridgeApplyStateOptions
 	 * @return true if the container state was valid and was processed
 	 */
-	UE_API bool ApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const;
+	UE_API bool ApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const;
 
 	/** 
 	 * Stores the state of the context object in the material container state
@@ -127,7 +127,7 @@ public:
 	 * @param InOptions additional options to how store should take place. see FMaterialBridgeStoreStateOptions
 	 * @return true if the container state was valid (or initialized to valid) and was processed
 	 */
-	UE_API bool StoreState(const FStoreStateContext& InContext, TNotNull<FInstancedStruct*> InOutContainerState, const FStoreStateOptions& InOptions) const;
+	UE_API bool StoreState(const FStoreStateContext& InContext, TNotNull<TInstancedStruct<FAvaMaterialContainerState>*> InOutContainerState, const FStoreStateOptions& InOptions) const;
 
 	/** 
 	 * Stores the state of the context object in the material container state
@@ -136,7 +136,7 @@ public:
 	 * @param InOptions additional options to how store should take place. see FMaterialBridgeStoreStateOptions
 	 * @return true if the container state was valid and was processed
 	 */
-	UE_API bool StoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const;
+	UE_API bool StoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const;
 
 protected:
 	/** Retrieves the type that this bridge supports. Only called once in Initialize() */
@@ -167,12 +167,12 @@ protected:
 	}
 
 	/** Applies the container state to the context object */
-	virtual void OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+	virtual void OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 	{
 	}
 
 	/** Stores the state of the context object in the container state */
-	virtual void OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+	virtual void OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 	{
 	}
 

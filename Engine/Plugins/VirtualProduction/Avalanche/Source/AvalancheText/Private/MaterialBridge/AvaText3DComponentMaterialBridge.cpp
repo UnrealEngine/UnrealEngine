@@ -53,7 +53,7 @@ TSubScriptStructOf<FAvaMaterialContainerState> FText3DComponentMaterialBridge::O
 	return FContainerState::StaticStruct();
 }
 
-void FText3DComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FText3DComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	UText3DComponent& Component = InContext.MaterialContainer.GetMutable<UText3DComponent>();
 	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
@@ -68,7 +68,7 @@ void FText3DComponentMaterialBridge::OnApplyState(const FApplyStateContext& InCo
 	}
 }
 
-void FText3DComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FText3DComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	const UText3DComponent& Component = InContext.MaterialContainer.Get<const UText3DComponent>();
 	FContainerState& StateData = InContainerState.Get<FContainerState>();

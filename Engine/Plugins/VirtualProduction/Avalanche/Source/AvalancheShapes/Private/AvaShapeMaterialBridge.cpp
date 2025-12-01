@@ -97,7 +97,7 @@ TSubScriptStructOf<FAvaMaterialContainerState> FShapeMaterialBridge::OnGetContai
 	return FContainerState::StaticStruct();
 }
 
-void FShapeMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FShapeMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	UAvaShapeDynamicMeshBase& Shape = InContext.MaterialContainer.GetMutable<UAvaShapeDynamicMeshBase>();
 	const FContainerState& ContainerState = InContainerState.Get<FContainerState>();
@@ -123,7 +123,7 @@ void FShapeMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FCo
 	Shape.MarkRenderStateDirty();
 }
 
-void FShapeMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FShapeMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	const UAvaShapeDynamicMeshBase& Shape = InContext.MaterialContainer.Get<const UAvaShapeDynamicMeshBase>();
 	FContainerState& StateData = InContainerState.Get<FContainerState>();

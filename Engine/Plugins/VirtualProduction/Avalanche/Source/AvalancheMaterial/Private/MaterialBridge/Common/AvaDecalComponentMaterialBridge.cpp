@@ -46,7 +46,7 @@ TSubScriptStructOf<FAvaMaterialContainerState> FDecalComponentMaterialBridge::On
 	return FContainerState::StaticStruct();
 }
 
-void FDecalComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FDecalComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	UDecalComponent& Component = InContext.MaterialContainer.GetMutable<UDecalComponent>();
 
@@ -54,7 +54,7 @@ void FDecalComponentMaterialBridge::OnApplyState(const FApplyStateContext& InCon
 	Component.SetDecalMaterial(ContainerState.DecalMaterial);
 }
 
-void FDecalComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FDecalComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	const UDecalComponent& Component = InContext.MaterialContainer.Get<const UDecalComponent>();
 

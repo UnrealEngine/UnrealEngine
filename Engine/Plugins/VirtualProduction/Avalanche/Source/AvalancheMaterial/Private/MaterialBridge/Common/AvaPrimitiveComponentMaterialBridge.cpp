@@ -60,7 +60,7 @@ TSubScriptStructOf<FAvaMaterialContainerState> FPrimitiveComponentMaterialBridge
 	return FContainerState::StaticStruct();
 }
 
-void FPrimitiveComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+void FPrimitiveComponentMaterialBridge::OnApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	UPrimitiveComponent& Component = InContext.MaterialContainer.GetMutable<UPrimitiveComponent>();
 
@@ -72,7 +72,7 @@ void FPrimitiveComponentMaterialBridge::OnApplyState(const FApplyStateContext& I
 	}
 }
 
-void FPrimitiveComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+void FPrimitiveComponentMaterialBridge::OnStoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	const UPrimitiveComponent& Component = InContext.MaterialContainer.Get<const UPrimitiveComponent>();
 	FContainerState& ContainerState = InContainerState.Get<FContainerState>();

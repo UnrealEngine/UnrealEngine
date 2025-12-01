@@ -59,16 +59,16 @@ bool FMaterialBridge::CanCreateContainerState() const
 	return !!ContainerStateType;
 }
 
-FInstancedStruct FMaterialBridge::CreateContainerState() const
+TInstancedStruct<FAvaMaterialContainerState> FMaterialBridge::CreateContainerState() const
 {
 	if (CanCreateContainerState())
 	{
-		return FInstancedStruct(ContainerStateType);
+		return TInstancedStruct<FAvaMaterialContainerState>(ContainerStateType);
 	}
-	return FInstancedStruct();
+	return TInstancedStruct<FAvaMaterialContainerState>();
 }
 
-bool FMaterialBridge::ApplyState(const FApplyStateContext& InContext, FConstStructView InContainerState, const FApplyStateOptions& InOptions) const
+bool FMaterialBridge::ApplyState(const FApplyStateContext& InContext, TConstStructView<FAvaMaterialContainerState> InContainerState, const FApplyStateOptions& InOptions) const
 {
 	if (InContainerState.IsValid() && InContainerState.GetScriptStruct() == ContainerStateType)
 	{
@@ -78,11 +78,11 @@ bool FMaterialBridge::ApplyState(const FApplyStateContext& InContext, FConstStru
 	return false;
 }
 
-bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TNotNull<FInstancedStruct*> InOutContainerState, const FStoreStateOptions& InOptions) const
+bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TNotNull<TInstancedStruct<FAvaMaterialContainerState>*> InOutContainerState, const FStoreStateOptions& InOptions) const
 {
 	if (!InOutContainerState->IsValid() || InOutContainerState->GetScriptStruct() != ContainerStateType)
 	{
-		FInstancedStruct NewContainerState = CreateContainerState();
+		TInstancedStruct<FAvaMaterialContainerState> NewContainerState = CreateContainerState();
 		if (!NewContainerState.IsValid())
 		{
 			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Container State (Type: '%s') for Material Bridge (Bridged Type: '%s') could not be created.")
@@ -97,7 +97,7 @@ bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TNotNull<F
 	return StoreState(InContext, *InOutContainerState, InOptions);
 }
 
-bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, FStructView InContainerState, const FStoreStateOptions& InOptions) const
+bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TStructView<FAvaMaterialContainerState> InContainerState, const FStoreStateOptions& InOptions) const
 {
 	if (InContainerState.IsValid() && InContainerState.GetScriptStruct() == ContainerStateType)
 	{
