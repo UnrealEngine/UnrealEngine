@@ -16,6 +16,8 @@ class UWorldPartitionRuntimeCellTransformerISM : public UWorldPartitionRuntimeCe
 public:
 	virtual void Transform(ULevel* InLevel) override;
 
+protected:
+	virtual bool CanIgnoreComponent(const UActorComponent* InComponent) const override;
 private:
 	bool CanAutoInstanceActor(AActor* InActor) const;
 	bool CanRemoveActor(AActor* InActor) const;

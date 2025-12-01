@@ -136,7 +136,6 @@ protected:
 	/** Whether component mobility is supported by the transformer. */
 	bool IsComponentMobilitySupported(USceneComponent* InComponent, FString& OutReason) const;
 
-	bool IsBlueprintActorWithLogic(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformActor(AActor* InActor, bool& bOutIsActorFullyTransformable, TArray<UActorComponent*>& OutTransformableComponents) const;
 	FFastGeoTransformResult IsAllowedActorClass(AActor* InActor) const;
 	FFastGeoTransformResult CanTransformComponent(UActorComponent* InComponent) const;

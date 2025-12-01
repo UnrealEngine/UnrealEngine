@@ -58,6 +58,7 @@ public:
 protected:
 #if WITH_EDITOR
 	UE_API virtual bool CanIgnoreComponent(const UActorComponent* InComponent) const;
+	UE_API virtual bool IsBlueprintActorWithLogic(AActor* InActor) const;
 #endif
 	
 protected:

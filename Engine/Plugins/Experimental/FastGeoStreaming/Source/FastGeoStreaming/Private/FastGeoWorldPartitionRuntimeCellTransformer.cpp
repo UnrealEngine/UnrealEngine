@@ -9,8 +9,6 @@
 #include "GameFramework/Actor.h"
 #include "Engine/Level.h"
 #include "Engine/Blueprint.h"
-#include "Engine/BlueprintGeneratedClass.h"
-#include "EdGraph/EdGraph.h"
 #include "UObject/Package.h"
 #include "Modules/ModuleManager.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
@@ -612,69 +610,6 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpSta
 		UE_CLOG(TransformedComponentCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Components       = %d (%3.1f%%)"), InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
 		UE_CLOG(NonTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Non-Transformable Actors       = %d (%3.1f%%)"), InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
 	}
-}
-
-bool UFastGeoWorldPartitionRuntimeCellTransformer::IsBlueprintActorWithLogic(AActor* InActor) const
-{
-	const FName FN_UserConstructionScript(TEXT("UserConstructionScript"));
-
-	UBlueprint* Blueprint = UBlueprint::GetBlueprintFromClass(InActor->GetClass());
-	if (!Blueprint || !Blueprint->GeneratedClass)
-	{
-		return false;
-	}
-
-	check(Blueprint->ParentClass && Blueprint->ParentClass->IsChildOf(AActor::StaticClass()));
-
-	UBlueprintGeneratedClass* BPClass = Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass);
-	if (!BPClass)
-	{
-		return false;
-	}
-
-	if (Blueprint->DelegateSignatureGraphs.Num() > 0)
-	{
-		return true;
-	}
-
-	if (Blueprint->ImplementedInterfaces.Num() > 0)
-	{
-		return true;
-	}
-
-	// Check if no extra functions, other than the user construction script (only AActor and subclasses of AActor have)
-	if (Blueprint->FunctionGraphs.Num() > 1)
-	{
-		return true;
-	}
-
-	check(Blueprint->FunctionGraphs.Num() == 0 || Blueprint->FunctionGraphs[0]->GetFName() == FN_UserConstructionScript);
-
-	// Check if the generated class has overridden any functions dynamically
-	for (TFieldIterator<UFunction> It(BPClass, EFieldIteratorFlags::IncludeSuper); It; ++It)
-	{
-		UFunction* Function = *It;
-
-		// Ignore functions from native C++ classes (i.e., inherited but not overridden in BP)
-		if (Function->GetOwnerClass() == BPClass && Function->GetFName() != FN_UserConstructionScript)
-		{
-			return true; // Found an overridden function
-		}
-	}
-
-	// If there is an enabled node in the event graph, the Blueprint is not data only
-	for (UEdGraph* EventGraph : Blueprint->UbergraphPages)
-	{
-		for (UEdGraphNode* GraphNode : EventGraph->Nodes)
-		{
-			if (GraphNode && (GraphNode->GetDesiredEnabledState() != ENodeEnabledState::Disabled))
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
 }
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedActorClass(AActor* InActor) const

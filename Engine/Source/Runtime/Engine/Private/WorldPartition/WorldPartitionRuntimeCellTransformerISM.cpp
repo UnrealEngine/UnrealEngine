@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "ISMPartition/ISMComponentBatcher.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
+#include "Engine/Blueprint.h"
 #include "Engine/Level.h"
 #include "UObject/Package.h"
 #endif
@@ -66,49 +67,96 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 	{
 		if (IsValid(Actor) && CanAutoInstanceActor(Actor))
 		{
+			bool bContainsNonTransformable = false;
+			TArray<UStaticMeshComponent*> ActorTransformableComponents;
 			// Gather potential components that can be merged
-			Actor->ForEachComponent<UStaticMeshComponent>(true, [&ISMComponentBatchers, &Actor](UStaticMeshComponent* StaticMeshComponent)
+			Actor->ForEachComponent<UActorComponent>(true, [this, &ISMComponentBatchers, &ActorTransformableComponents, &bContainsNonTransformable, &Actor](UActorComponent* Component)
 			{
-				if (!StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static))
+				UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
+				if (StaticMeshComponent && !StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static))
 				{
-					FISMComponentDescriptor ISMComponentDescriptor;
-					ISMComponentDescriptor.InitFrom(StaticMeshComponent);
-					ISMComponentBatchers.FindOrAdd(ISMComponentDescriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
+					ActorTransformableComponents.Add(StaticMeshComponent);
+				}
+				else if (!CanIgnoreComponent(Component))
+				{
+					bContainsNonTransformable = true;
 				}
 			});
+
+			// Can't convert partially a Blueprint actor: Rerun CS is called in PIE when registering the component
+			// and is also called when registering components during cook/save of the level.
+			if (UBlueprint::GetBlueprintFromClass(Actor->GetClass()) && ActorTransformableComponents.Num() && bContainsNonTransformable)
+			{
+				continue;
+			}
+
+			for (UStaticMeshComponent* StaticMeshComponent : ActorTransformableComponents)
+			{
+				FISMComponentDescriptor ISMComponentDescriptor;
+				ISMComponentDescriptor.InitFrom(StaticMeshComponent);
+				ISMComponentBatchers.FindOrAdd(ISMComponentDescriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
+			}
+		}
+	}
+
+	// Keep a set of non-transformable actors
+	TSet<AActor*> NonTransformableActors;
+	for (auto It = ISMComponentBatchers.CreateIterator(); It; ++It)
+	{
+		const FActorComponentBatcherDescriptor& ActorComponentBatcherDescriptor = It->Value;
+
+		if ((uint32)ActorComponentBatcherDescriptor.ActorComponents.Num() < MinNumInstances)
+		{
+			for (auto& [Actor, Components] : ActorComponentBatcherDescriptor.ActorComponents)
+			{
+				// For Blueprint actors, if any of their contributions fail MinNumInstances,
+				// we treat the entire actor as non-transformable to avoid partial conversion.
+				if (UBlueprint::GetBlueprintFromClass((*Actor)->GetClass()))
+				{
+					NonTransformableActors.Add(*Actor);
+				}
+			}
+
+			// Remove elements that don't respect the minimum number of instances
+			It.RemoveCurrent();
 		}
 	}
 
 	int32 NumInstancedComponents = 0;
 	for (auto& [ISMComponentDescriptor, ActorComponentBatcherDescriptor] : ISMComponentBatchers)
 	{
-		if ((uint32)ActorComponentBatcherDescriptor.ActorComponents.Num() >= MinNumInstances)
+		check((uint32)ActorComponentBatcherDescriptor.ActorComponents.Num() >= MinNumInstances);
+		
+		for (auto& [Actor, Components] : ActorComponentBatcherDescriptor.ActorComponents)
 		{
-			for (auto& [Actor, Components] : ActorComponentBatcherDescriptor.ActorComponents)
+			// Skip actors that were marked as non-transformable
+			if (NonTransformableActors.Contains(*Actor))
 			{
-				for (UStaticMeshComponent* StaticMeshComponent : Components)
-				{
-					// Register the component into the batcher
-					StaticMeshComponent->UpdateComponentToWorld();
-					ActorComponentBatcherDescriptor.ISMComponentBatcher.Add(StaticMeshComponent);
+				continue;
+			}
 
-					// Remove the component from the actor
-					(*Actor)->RemoveOwnedComponent(StaticMeshComponent);
-					StaticMeshComponent->MarkAsGarbage();
+			for (UStaticMeshComponent* StaticMeshComponent : Components)
+			{
+				// Register the component into the batcher
+				StaticMeshComponent->UpdateComponentToWorld();
+				ActorComponentBatcherDescriptor.ISMComponentBatcher.Add(StaticMeshComponent);
 
-					NumInstancedComponents++;
-				}
+				// Remove the component from the actor
+				(*Actor)->RemoveOwnedComponent(StaticMeshComponent);
+				StaticMeshComponent->MarkAsGarbage();
 
-				if (CanRemoveActor(*Actor))
-				{
-					*Actor = nullptr;
-				}
-				else if (USceneComponent* OldRootComponent = (*Actor)->GetRootComponent(); OldRootComponent && !IsValid(OldRootComponent))
-				{
-					USceneComponent* NewRootComponent = NewObject<USceneComponent>(*Actor);
-					NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
-					(*Actor)->SetRootComponent(NewRootComponent);
-				}
+				NumInstancedComponents++;
+			}
+
+			if (CanRemoveActor(*Actor))
+			{
+				*Actor = nullptr;
+			}
+			else if (USceneComponent* OldRootComponent = (*Actor)->GetRootComponent(); OldRootComponent && !IsValid(OldRootComponent))
+			{
+				USceneComponent* NewRootComponent = NewObject<USceneComponent>(*Actor);
+				NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
+				(*Actor)->SetRootComponent(NewRootComponent);
 			}
 		}
 	}
@@ -175,6 +223,11 @@ bool UWorldPartitionRuntimeCellTransformerISM::CanAutoInstanceActor(AActor* InAc
 		return false;
 	}
 
+	if (IsBlueprintActorWithLogic(InActor))
+	{
+		return false;
+	}
+
 	UClass* ActorClass = InActor->GetClass();
 	for (TSubclassOf<AActor> DisallowedClass : DisallowedClasses)
 	{
@@ -195,16 +248,21 @@ bool UWorldPartitionRuntimeCellTransformerISM::CanAutoInstanceActor(AActor* InAc
 	return false;
 }
 
+bool UWorldPartitionRuntimeCellTransformerISM::CanIgnoreComponent(const UActorComponent* InComponent) const
+{
+	return InComponent->IsEditorOnly() || Super::CanIgnoreComponent(InComponent);
+}
+
 bool UWorldPartitionRuntimeCellTransformerISM::CanRemoveActor(AActor* InActor) const
 {
 	for (UActorComponent* Component : InActor->GetComponents())
 	{
-		if (!Component->IsEditorOnly() && !CanIgnoreComponent(Component))
-		{
+		if (!CanIgnoreComponent(Component))
+		{		
 			return false;
 		}
 	}
-		
+
 	return true;
 }
 #endif
