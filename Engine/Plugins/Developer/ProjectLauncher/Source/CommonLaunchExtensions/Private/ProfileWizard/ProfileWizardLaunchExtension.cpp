@@ -38,11 +38,7 @@ void FProfileWizardLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBui
 
 void FProfileWizardLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 {
-	MenuEntry.SectionName = FString();
-
-	MenuEntry.Type = FExtensionsMenuEntry::Type_SubMenu;
-	MenuEntry.SubmenuName = TEXT("Deprecated");
-	MenuEntry.SubmenuDisplayName = LOCTEXT("DeprecatedSubmenu", "Deprecated");
+	MenuEntry = FExtensionsMenuEntry::Deprecated;	
 }
 
 

@@ -183,11 +183,7 @@ void FDeprecatedPropertiesLaunchExtensionInstance::MakeCustomExtensionSubmenu( F
 
 void FDeprecatedPropertiesLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 {
-	MenuEntry.SectionName = FString();
-
-	MenuEntry.Type = FExtensionsMenuEntry::Type_SubMenu;
-	MenuEntry.SubmenuName = TEXT("Deprecated");
-	MenuEntry.SubmenuDisplayName = LOCTEXT("DeprecatedSubmenu", "Deprecated");
+	MenuEntry = FExtensionsMenuEntry::Deprecated;	
 }
 
 

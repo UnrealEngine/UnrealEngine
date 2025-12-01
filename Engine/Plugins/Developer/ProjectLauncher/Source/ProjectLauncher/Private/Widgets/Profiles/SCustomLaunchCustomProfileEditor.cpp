@@ -576,6 +576,7 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 
 	struct FExtensionMenuSubMenu
 	{
+		FText MenuEntryName;
 		FText DisplayName;
 		TArray<TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>> ExtensionInstances;
 	};
@@ -599,11 +600,18 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		}
 
 		// get section
-		FExtensionMenuSection* Section = Sections.Find(ExtensionMenuEntry.SectionName);
+		FString SectionName = ExtensionMenuEntry.SectionName;
+		FText SectionDisplayName = ExtensionMenuEntry.SectionDisplayName;
+		if (SectionName.IsEmpty())
+		{
+			SectionName = ExtensionInstance->GetExtension()->GetInternalName();
+			SectionDisplayName = ExtensionInstance->GetExtension()->GetDisplayName();
+		}
+		FExtensionMenuSection* Section = Sections.Find(SectionName);
 		if (Section == nullptr)
 		{
-			Section = &Sections.Add(ExtensionMenuEntry.SectionName);
-			Section->DisplayName = ExtensionMenuEntry.SectionName.IsEmpty() ? FText::GetEmpty() : ExtensionMenuEntry.SectionDisplayName;
+			Section = &Sections.Add(SectionName);
+			Section->DisplayName = SectionDisplayName;
 		}
 
 		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu)
@@ -618,13 +626,13 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 
 			(*SubMenu)->ExtensionInstances.Add(ExtensionInstance);
 		}
-		else if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section)
+		else
 		{
 			Section->ExtensionInstances.Add(ExtensionInstance);
 		}
 	}
 
-	// sort sections alphabetically : this should leave the 'empty' section at the top
+	// sort sections alphabetically
 	Sections.ValueSort([](const FExtensionMenuSection& A, const FExtensionMenuSection& B)
 	{
 		return A.DisplayName.CompareToCaseIgnored(B.DisplayName) < 0; 
@@ -641,11 +649,8 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 	
 	for (const auto& SectionItr : Sections)
 	{
-		// start the section if necessary
-		if (!SectionItr.Key.IsEmpty())
-		{
-			MenuBuilder.BeginSection(NAME_None, SectionItr.Value.DisplayName);
-		}
+		// start the section
+		MenuBuilder.BeginSection(NAME_None, SectionItr.Value.DisplayName);
 
 		// add all extensions
 		for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SectionItr.Value.ExtensionInstances)
@@ -658,12 +663,11 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		{
 			auto MakeExtensionSubMenu = [](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
 			{
-				MenuBuilder.BeginSection(NAME_None, SubMenu->DisplayName);
+				MenuBuilder.SetSearchable(bSearchable);
 				for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SubMenu->ExtensionInstances)
 				{
 					ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
 				}
-				MenuBuilder.EndSection();
 			};
 
 			const bool bInOpenSubMenuOnClick = false;
@@ -677,11 +681,8 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 			);
 		}
 
-		// end the section, if necessary
-		if (!SectionItr.Key.IsEmpty())
-		{
-			MenuBuilder.EndSection();
-		}
+		// end the section
+		MenuBuilder.EndSection();
 	}
 
 	return MenuBuilder.MakeWidget();

@@ -108,8 +108,15 @@ namespace ProjectLauncher
 		 */
 		struct FExtensionsMenuEntry
 		{
+			// common menu locations
+			static UE_API const FExtensionsMenuEntry None;
+			static UE_API const FExtensionsMenuEntry Default;
+			static UE_API const FExtensionsMenuEntry OwnSection;
+			static UE_API const FExtensionsMenuEntry Deprecated;
+			static UE_API const FExtensionsMenuEntry AutomatedTests;
+
 			// internal names
-			FString SectionName; // if this is empty, item will be placed in the common section & SectionDisplayName will be ignored
+			FString SectionName; // if this is empty, the extension will be placed in its own section
 			FString SubmenuName;
 
 			// friendly names
@@ -119,11 +126,11 @@ namespace ProjectLauncher
 			// type of menu entry
 			enum EType
 			{
-				Type_None,		// does not appear in the extensions menu
-				Type_Section,	// appears in the extensions menu in the SectionName section.
-				Type_SubMenu,	// appears in the extensions menu in a submenu of the SectionName section
+				Type_None,			// does not appear in the extensions menu
+				Type_Section,		// appears in the extensions menu in the common section.
+				Type_SubMenu,		// appears in the extensions menu in a submenu of the SectionName section
 			};
-			EType Type;
+			EType Type = Type_None;
 		};
 		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
 

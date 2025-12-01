@@ -206,6 +206,49 @@ namespace ProjectLauncher
 
 
 
+	// common menu locations
+	namespace
+	{
+		static const TCHAR* DefaultSectionName = TEXT("Common");
+		static const FText DefaultSectionDisplayName = LOCTEXT("CommonSectionName","General Extensions");
+	}
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::None =
+	{
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_None,
+	};
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::Default =
+	{
+		.SectionName = DefaultSectionName,
+		.SectionDisplayName = DefaultSectionDisplayName,
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section,
+	};
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::OwnSection =
+	{
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section,
+	};
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::Deprecated =
+	{
+		.SectionName = DefaultSectionName,
+		.SubmenuName = TEXT("Deprecated"),
+		.SectionDisplayName = DefaultSectionDisplayName,
+		.SubmenuDisplayName = LOCTEXT("DeprecatedSubmenu", "Deprecated"),
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+	};
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::AutomatedTests =
+	{
+		.SectionName = DefaultSectionName,
+		.SubmenuName = TEXT("AutomatedTests"),
+		.SectionDisplayName = DefaultSectionDisplayName,
+		.SubmenuDisplayName = LOCTEXT("AutotestMenuSubMenu", "Automated Tests"),
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+	};
+
+
 
 
 
@@ -682,14 +725,7 @@ namespace ProjectLauncher
 
 	void FLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 	{
-		// put the extension in its own section by default
-		MenuEntry.Type = FExtensionsMenuEntry::Type_Section;
-		MenuEntry.SectionName = Extension->GetInternalName();
-		MenuEntry.SectionDisplayName = Extension->GetDisplayName();
-		
-		// fill in the default submenu details anyway - an extension can then just change MenuEntry.Type = Type_SubMenu to appear in a named submenu
-		MenuEntry.SubmenuName = Extension->GetInternalName();
-		MenuEntry.SubmenuDisplayName = Extension->GetDisplayName();
+		MenuEntry = FExtensionsMenuEntry::Default;
 	}
 
 
@@ -748,14 +784,7 @@ namespace ProjectLauncher
 
 	void FAutomatedTestLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 	{
-		// put all automated tests in shared submenu by default
-		MenuEntry.Type = FExtensionsMenuEntry::Type_SubMenu;
-		MenuEntry.SubmenuName = TEXT("AutomatedTestsSection");
-		MenuEntry.SubmenuDisplayName = LOCTEXT("AutotestMenuSection", "Automated Tests");
-
-		// put the submenu into the 'common' category
-		MenuEntry.SectionName = FString();
-
+		MenuEntry = FExtensionsMenuEntry::AutomatedTests;
 	}
 
 
