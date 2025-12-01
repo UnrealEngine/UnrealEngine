@@ -109,7 +109,7 @@ public:
 			[
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Brushes.Header"))				
-				.Padding(0)
+				.Padding(8*TreeNode->Depth,0,0,0)
 				[
 					SNew(SBox)
 					.MinDesiredHeight(26.0f)
@@ -179,7 +179,7 @@ public:
 				.Padding(1)
 				[
 					SNew(SBox)
-					.Padding( FMargin(24, 1, 24, 1))
+					.Padding( FMargin(24*TreeNode->Depth, 1, 24, 1))
 					.VAlign(VAlign_Center)
 					[
 						TreeNode->Widget.ToSharedRef()
@@ -319,7 +319,7 @@ public:
 			[
 				MakeSplitterSlot(
 					SNew(SBox)
-					.Padding( FMargin(24, 1, 4, 0))
+					.Padding( FMargin(8 + (16*TreeNode->Depth), 1, 4, 0))
 					.VAlign(VAlign_Top)
 					[
 						SAssignNew(PropertyNameBox, SHorizontalBox)

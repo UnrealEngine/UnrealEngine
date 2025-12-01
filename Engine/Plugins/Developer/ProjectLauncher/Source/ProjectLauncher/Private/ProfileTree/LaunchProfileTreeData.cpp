@@ -139,7 +139,7 @@ namespace ProjectLauncher
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( const TCHAR* InName, FText InDisplayName )
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::AddHeading( const TCHAR* InName, FText InDisplayName, int32 InSortOrder )
 	{
 		if (HeadingNodes.Contains(InName))
 		{
@@ -148,9 +148,16 @@ namespace ProjectLauncher
 
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(this);
 		TreeNode->Name = InDisplayName;
+		TreeNode->SortOrder = InSortOrder;
+		TreeNode->Depth = 0;
 		Nodes.Add(TreeNode);
 
 		HeadingNodes.Add(InName, TreeNode);
+
+		Nodes.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
 
 		return *TreeNode.Get();
 	}
@@ -197,10 +204,46 @@ namespace ProjectLauncher
 		TreeData->TreeBuilder->OnPropertyChanged();
 	}
 
+
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddSubHeading( const TCHAR* InName, FText InDisplayName, int32 InSortOrder )
+	{
+		if (SubHeadingNodes.Contains(InName))
+		{
+			return GetSubHeading(InName);
+		}
+
+		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(TreeData);
+		TreeNode->Name = InDisplayName;
+		TreeNode->SortOrder = InSortOrder;
+		TreeNode->Depth = Depth+1;
+		Children.Add(TreeNode);
+
+		SubHeadingNodes.Add(InName, TreeNode);
+
+		Children.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+
+		return *TreeNode.Get();
+	}
+
+
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::GetSubHeading(const TCHAR* InName) const
+	{
+		FLaunchProfileTreeNodePtr TreeNode = SubHeadingNodes.FindChecked(InName);
+		return *TreeNode.Get();
+	}
+
+
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget )
 	{
 		FLaunchProfileTreeNodePtr TreeNode = MakeShared<FLaunchProfileTreeNode>(TreeData);
 		TreeNode->Name = InName;
+		TreeNode->SortOrder = 0;
+		TreeNode->Depth = Depth+1;
 		TreeNode->Widget = InValueWidget;
 		TreeNode->Callbacks = InWidgetCallbacks;
 		Children.Add(TreeNode);

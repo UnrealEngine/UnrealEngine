@@ -145,11 +145,20 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddInteger( FText InName, TTypeCallbacks<int32>&& TypeCallbacks, FInt32Interval Range = FInt32Interval(), bool bShowSpinner = false );
 		UE_API FLaunchProfileTreeNode& AddFloat( FText InName, TTypeCallbacks<float>&& TypeCallbacks, FFloatInterval Range = FFloatInterval(), bool bShowSpinner = false );
 
+		UE_API FLaunchProfileTreeNode& AddSubHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
+		UE_API FLaunchProfileTreeNode& GetSubHeading(const TCHAR* InName) const;
+
+
+
 		/* Node details */
-		FText Name;                                 // label for the node
-		TSharedPtr<SWidget> Widget;                 // UI widget
-		FCallbacks Callbacks;                       // generic callbacks
-		TArray<FLaunchProfileTreeNodePtr> Children; // child nodes
+		FText Name;													// label for the node
+		int32 SortOrder = 0;										// sort order for headings
+		int32 Depth = 0;											// tree depth
+		TSharedPtr<SWidget> Widget;									// UI widget
+		FCallbacks Callbacks;										// generic callbacks
+		TArray<FLaunchProfileTreeNodePtr> Children;					// child nodes
+		TMap<FString,FLaunchProfileTreeNodePtr> SubHeadingNodes;    // named subheadings
+
 		const FLaunchProfileTreeData* GetTreeData() const { return TreeData; }
 
 	protected:
@@ -171,7 +180,7 @@ namespace ProjectLauncher
 		UE_API ~FLaunchProfileTreeData();
 
 		/* Add or retrieve top-level headings. */
-		UE_API FLaunchProfileTreeNode& AddHeading(const TCHAR* InName, FText InDisplayName);
+		UE_API FLaunchProfileTreeNode& AddHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
 		UE_API FLaunchProfileTreeNode& GetHeading(const TCHAR* InName) const;
 
 		/* Invoke extension instances to build their UI. */
