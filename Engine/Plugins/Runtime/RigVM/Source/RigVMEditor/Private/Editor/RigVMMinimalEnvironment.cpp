@@ -68,6 +68,9 @@ void FRigVMMinimalEnvironment::SetNode(URigVMNode* InModelNode)
 	}
 
 	HandleModified(ERigVMGraphNotifType::NodeAdded, GetModel(), GetNode());
+
+	// process the queued up events
+	Tick_GameThead(0.f);
 }
 
 void FRigVMMinimalEnvironment::SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier)

@@ -21,6 +21,8 @@ public class RigVMEditor : ModuleRules
                 "UnrealEd",
                 "Slate",
                 "SlateCore",
+                "RenderCore",
+                "RHI",
                 "UMG",
                 "InputCore",
                 "ToolWidgets",

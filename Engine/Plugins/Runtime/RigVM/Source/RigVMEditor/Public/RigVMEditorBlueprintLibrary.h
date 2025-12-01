@@ -1,19 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/**
- *
- * This thumbnail renderer displays a given Control Rig
- */
-
 #pragma once
 
 #include "CoreMinimal.h"
 #include "RigVMBlueprintLegacy.h"
 #include "AssetRegistry/AssetData.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMEditorBlueprintLibrary.generated.h"
 
 #define UE_API RIGVMEDITOR_API
+
+class URigVMNode;
+class URigVMEditorAsset;
 
 UENUM(BlueprintType)
 enum ERigVMBlueprintLoadLogSeverity : uint8
@@ -133,6 +132,12 @@ public:
 	static UE_API TArray<FAssetData> GetAssetsWithFilter(
 		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter);
+
+	UFUNCTION(BlueprintCallable, Category = "RigVM Blueprint")
+	static UE_API bool RenderRigVMSubjectToPNG(UObject* InUnitOrDispatchStructOrLibraryNode, const FString& OutFileName);
+
+	static UE_API bool RenderModelNodeToPNG(URigVMEditorAsset* EditorAsset, URigVMNode* InModelNode, const FString& OutFileName);
+	static UE_API UObject* MakeRigVMAssetForSubject(UObject* InUnitOrDispatchStructOrLibraryNode);
 };
 
 #undef UE_API

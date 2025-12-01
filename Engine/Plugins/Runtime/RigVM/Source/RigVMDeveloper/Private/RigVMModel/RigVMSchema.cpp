@@ -31,6 +31,16 @@ UClass* URigVMSchema::GetEdGraphSchemaClass() const
 	return URigVMEdGraphSchema::StaticClass();
 }
 
+UClass* URigVMSchema::GetRuntimeAssetClass() const
+{
+	return URigVMRuntimeAsset::StaticClass();
+}
+
+UClass* URigVMSchema::GetEditorAssetClass() const
+{
+	return URigVMEditorAsset::StaticClass();
+}
+
 bool URigVMSchema::SupportsType(URigVMController* InController, TRigVMTypeIndex InTypeIndex) const
 {
 	check(Registry);

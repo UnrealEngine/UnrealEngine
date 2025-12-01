@@ -115,7 +115,7 @@ public:
 
 };
 
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI)
 class URigVMRuntimeAsset : public UObject, public IRigVMRuntimeAssetInterface, public IRigVMGraphFunctionHost
 {
 	GENERATED_BODY()

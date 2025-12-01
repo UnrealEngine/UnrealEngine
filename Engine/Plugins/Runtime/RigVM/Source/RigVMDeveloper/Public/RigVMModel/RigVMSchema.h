@@ -46,6 +46,12 @@ public:
 	// Returns the corresponding Ed Graph Schema class
 	UE_API virtual UClass* GetEdGraphSchemaClass() const;
 
+	// Returns the corresponding runtime asset class to use for this schema
+	UE_API virtual UClass* GetRuntimeAssetClass() const;
+
+	// Returns the corresponding editor asset class to use for this schema
+	UE_API virtual UClass* GetEditorAssetClass() const;
+
 	// Returns true if a graph supports a given type
 	UE_API bool SupportsType(URigVMController* InController, TRigVMTypeIndex InTypeIndex) const;
 	UE_API virtual bool SupportsType_NoLock(URigVMController* InController, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const;
