@@ -637,7 +637,6 @@ public:
 		{
 			if (Instance->IsValid() || Instance->Strands.ClusterResource)
 			{
-				check(Instance->GetRefCount() > 0);
 				LocalScene.RemoveHairStrands(Instance);
 				Instance->Debug.Proxy = nullptr;
 				Instance->Release();
@@ -696,7 +695,6 @@ public:
 		for (uint32 GroupIt = 0, GroupCount = HairGroupInstances.Num(); GroupIt < GroupCount; ++GroupIt)
 		{
 			FHairGroupInstance* Instance = HairGroupInstances[GroupIt];
-			check(Instance->GetRefCount() > 0);
 
 			FMatrix OverrideLocalToWorld = UseProxyLocalToWorld(Instance) ? GetLocalToWorld() : Instance->GetCurrentLocalToWorld().ToMatrixWithScale();
 
@@ -804,8 +802,6 @@ public:
 			{
 				for (uint32 GroupIt = 0; GroupIt < GroupCount; ++GroupIt)
 				{
-					check(HairGroupInstances[GroupIt]->GetRefCount() > 0);
-
 					FMaterialRenderProxy* Debug_MaterialProxy = nullptr;
 					const EGroomViewMode ViewMode = GetGroomViewMode(*View);
 					bool bNeedDebugMaterial = false;
@@ -922,8 +918,6 @@ public:
 		{
 			return nullptr;
 		}
-
-		check(Instance->GetRefCount());
 
 		const int32 IntLODIndex = Instance->HairGroupPublicData->GetIntLODIndex();
 		const bool bIsVisible = Instance->HairGroupPublicData->GetLODVisibility();
@@ -1136,7 +1130,6 @@ public:
 		bool bUseCardsOrMesh = false;
 		for (const TRefCountPtr<FHairGroupInstance>& Instance : HairGroupInstances)
 		{
-			check(Instance->GetRefCount());
 			const EHairGeometryType GeometryType = Instance->GeometryType;
 			bUseCardsOrMesh = bUseCardsOrMesh || GeometryType == EHairGeometryType::Cards || GeometryType == EHairGeometryType::Meshes;
 		}
