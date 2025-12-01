@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EngineEditorBridge.h"
 
@@ -11,9 +11,9 @@ namespace UE::TraceBasedDebuggers
 
 TWeakPtr<FRemoteSessionsManager> FEngineEditorBridge::SharedRemoteSessionsManager;
 
-TSharedPtr<FRemoteSessionsManager> FEngineEditorBridge::GetSessionsManager()
+TSharedPtr<FRemoteSessionsManager> FEngineEditorBridge::GetSessionsManager() const
 {
-	return SharedRemoteSessionsManager.Pin();
+	return RemoteSessionsManager;
 }
 
 void FEngineEditorBridge::HandleRecordingStarted()

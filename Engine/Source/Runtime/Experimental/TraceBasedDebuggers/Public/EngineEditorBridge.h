@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -41,7 +41,7 @@ public:
 	UE_API void Initialize();
 	UE_API void TearDown();
 
-	UE_API static TSharedPtr<FRemoteSessionsManager> GetSessionsManager();
+	UE_API TSharedPtr<FRemoteSessionsManager> GetSessionsManager() const;
 
 	/** 
 	 * Derived classes can use this method to register a remote sessions handler that adds support
