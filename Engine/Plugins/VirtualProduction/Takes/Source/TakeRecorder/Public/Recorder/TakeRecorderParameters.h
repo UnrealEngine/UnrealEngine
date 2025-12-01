@@ -74,6 +74,10 @@ struct FTakeRecorderProjectParameters
 
 	TAKERECORDER_API FTakeRecorderProjectParameters();
 
+	/** Get the resolved root take save dir. The is the path that considers both the /Game and /Plugin based directories.  */
+	TAKERECORDER_API FString GetResolvedRootTakeSaveDir() const;
+
+
 	/** The take asset path, composed of the TakeRootSaveDir and the TakeSaveDir */
 	TAKERECORDER_API FString GetTakeAssetPath() const;
 

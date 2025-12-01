@@ -34,6 +34,11 @@ FTakeRecorderProjectParameters::FTakeRecorderProjectParameters()
 	, bShowNotifications(true)
 {}
 
+FString FTakeRecorderProjectParameters::GetResolvedRootTakeSaveDir() const
+{
+	return UE::TakeRecorder::Private::ResolvePathToProject(RootTakeSaveDir.Path);  
+}
+
 FString FTakeRecorderProjectParameters::GetTakeAssetPath() const
 {
 	return UE::TakeRecorder::Private::ResolvePathToProject(RootTakeSaveDir.Path) / TakeSaveDir;

@@ -57,6 +57,9 @@ static FAutoConsoleVariableRef  CVarEnableTakePresetPathSync(TEXT("Concert.UseTa
 static int32 bEnableSkipHotReloadHint = 0;
 static FAutoConsoleVariableRef  CVarEnableHotReloadHint(TEXT("Concert.TakeRecorderSkipHotReloadHint"), bEnableSkipHotReloadHint, TEXT("Should we indicate to the clients that hot reload can be skipped for assets generated via take recorder."));
 
+static int32 bSkipPackageFilter = 0;
+static FAutoConsoleVariableRef  CVarSkipPackageFilter(TEXT("Concert.TakeRecorderSkipPackageFilter"), bSkipPackageFilter, TEXT("Indicates if we should skip running the package filter for take recorder while in a Multi-user session. This will force all packages to be use default behavior and _temp packages may not get excluded."));
+
 #define LOCTEXT_NAMESPACE "ConcertTakeRecorder"
 
 ITakeRecorderModule& FTakeRecorderRecorderManagerGetModule()
@@ -333,17 +336,17 @@ bool FConcertTakeRecorderManager::ShouldIconBeVisible() const
 
 	if (WeakSession.IsValid() && TakePreset && !bIsRecording && TakeSync->bSyncTakeRecordingTransactions && IsTakeSyncEnabled())
 	{
-		bool bShouldSupressBecauseOfRemoteOpen = false;
+		bool bShouldSuppressBecauseOfRemoteOpen = false;
 		if (TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser")))
 		{
 			const SIZE_T Recorders = CanRecord() + RemoteRecorders();
-			bShouldSupressBecauseOfRemoteOpen = Recorders > 1 && ConcertSyncClient->GetSequencerManager()->IsSequencerRemoteOpenEnabled();
+			bShouldSuppressBecauseOfRemoteOpen = Recorders > 1 && ConcertSyncClient->GetSequencerManager()->IsSequencerRemoteOpenEnabled();
 		}
 		ULevelSequence* LevelSequence = TakePreset->GetLevelSequence();
 		if (LevelSequence)
 		{
 			UTakeRecorderSources* Sources = LevelSequence->FindMetaData<UTakeRecorderSources>();
-			return !bShouldSupressBecauseOfRemoteOpen && Sources && Sources->GetSources().Num() > 0;
+			return !bShouldSuppressBecauseOfRemoteOpen && Sources && Sources->GetSources().Num() > 0;
 		}
 	}
 
@@ -1019,20 +1022,23 @@ namespace UE::TakeRecorderManager::Private
 	const FString TempPostfix = TEXT("_temp");
 }
 
-
 EPackageFilterResult FConcertTakeRecorderManager::ShouldPackageBeFiltered(const FConcertPackageInfo& InPackageInfo)
 {
-	if (IsTakeSyncEnabled() && WeakSession.IsValid() && !CanRecord())
+	bool bShouldFilter = false;
+	FString FullName = InPackageInfo.PackageName.ToString();
+	if (IsTakeSyncEnabled() && WeakSession.IsValid() && !CanRecord() && bSkipPackageFilter == 0)
 	{
 		FTakeRecorderProjectParameters Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
-		FString FullName = InPackageInfo.PackageName.ToString();
-		if (FullName.Contains(Project.RootTakeSaveDir.Path) &&
-			FullName.Contains(UE::TakeRecorderManager::Private::TempPostfix))
+		if (  (  FullName.Contains(Project.RootTakeSaveDir.Path)
+			  || FullName.Contains(Project.GetResolvedRootTakeSaveDir()))
+			&& FullName.Contains(UE::TakeRecorderManager::Private::TempPostfix))
 		{
-			return EPackageFilterResult::Exclude;
+			bShouldFilter = true;
 		}
 	}
-	return EPackageFilterResult::UseDefault;
+	FString YesOrNo = bShouldFilter ? TEXT("Yes") : TEXT("UseDefault");
+	UE_LOG(LogConcertTakeRecorder, Verbose, TEXT("Considering package %s for filtering: %s"), *FullName, *YesOrNo);
+	return bShouldFilter ? EPackageFilterResult::Exclude : EPackageFilterResult::UseDefault;
 }
 
 bool FConcertTakeRecorderManager::CanSkipHotReload(const FConcertPackageInfo& InPackageInfo)
