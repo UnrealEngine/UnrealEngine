@@ -496,7 +496,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Warning, TEXT("[GRIDLINKING] [%s] RETRIEVE: FAILED: No data found on local source. Source=%s, Path=%s"),
+		UE_LOG(LogPCG, Warning, TEXT("[GRIDLINKING] [%s] RETRIEVE: FAILED: No data found on source. Source=%s, Path=%s"),
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*PCGLog::GetExecutionSourceName(InExecutionSource, /*bUseLabel=*/true),
 			*InResourcePath);
