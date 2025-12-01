@@ -77,6 +77,7 @@ protected:
 	friend UE::UAF::UncookedOnly::FCompilationScope;
 	friend UE::UAF::Tests::FSystemReference_Creation;
 	friend FUAFAssetInstance;
+	friend class UUAFTestBlueprintLibrary;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
