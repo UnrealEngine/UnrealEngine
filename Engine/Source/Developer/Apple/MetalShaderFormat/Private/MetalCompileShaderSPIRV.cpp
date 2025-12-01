@@ -325,7 +325,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			FSpirvReflectBindings ReflectionBindings;
 			TArray<SpvReflectDescriptorBinding*> Bindings;
 			TArray<SpvReflectBlockVariable*> ConstantBindings;
-			TArray<SpvReflectExecutionMode*> ExecutionModes;
+			TArray<SpvExecutionMode> ExecutionModes;
 			
 			uint32 UAVIndices = 0xffffffff;
 			uint64 TextureIndices = 0xffffffffffffffff;
@@ -404,26 +404,13 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			}
 			
 			{
-				Count = 0;
-				SPVRResult = Reflection.EnumerateExecutionModes(&Count, nullptr);
-				check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				ExecutionModes.SetNum(Count);
-				SPVRResult = Reflection.EnumerateExecutionModes(&Count, ExecutionModes.GetData());
-				check(SPVRResult == SPV_REFLECT_RESULT_SUCCESS);
-				for (uint32 i = 0; i < Count; i++)
+				if (Frequency == SF_Compute)
 				{
-					auto* Mode = ExecutionModes[i];
-					switch (Mode->mode) {
-						case SpvExecutionModeLocalSize:
-						case SpvExecutionModeLocalSizeHint:
-							if (Frequency == SF_Compute)
-							{
-								check(Mode->operands_count == 3);
-								CCHeaderWriter.WriteNumThreads(Mode->operands[0], Mode->operands[1], Mode->operands[2]);
-							}
-							break;
-						default:
-							break;
+					const SpvReflectEntryPoint* EntryPoint = spvReflectGetEntryPoint(&Reflection.GetShaderModule(), Reflection.GetEntryPointName());
+					if (EntryPoint)
+					{
+						check(EntryPoint->shader_stage == SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT);
+						CCHeaderWriter.WriteNumThreads(EntryPoint->local_size.x, EntryPoint->local_size.y, EntryPoint->local_size.z);
 					}
 				}
 			}

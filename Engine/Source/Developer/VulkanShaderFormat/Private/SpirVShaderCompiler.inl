@@ -678,7 +678,7 @@ static bool BuildShaderOutputFromSpirv(
 {
 	// Reflect SPIR-V module with SPIRV-Reflect library
 	const size_t SpirvDataSize = SerializedOutput.Spirv.GetByteSize();
-	spv_reflect::ShaderModule Reflection(SpirvDataSize, SerializedOutput.Spirv.GetByteData(), SPV_REFLECT_RETURN_FLAG_SAMPLER_IMAGE_USAGE);
+	spv_reflect::ShaderModule Reflection(SpirvDataSize, SerializedOutput.Spirv.GetByteData(), SPV_REFLECT_MODULE_FLAG_SAMPLER_IMAGE_USAGE);
 	check(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS);
 
 	// Ray tracing shaders are not being rewritten to remove unreferenced entry points due to a bug in dxc.
