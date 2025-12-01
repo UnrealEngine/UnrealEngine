@@ -437,13 +437,13 @@ TEST_CASE("Open.Collision")
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign))")
+        SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
         {
             AutoRTFM::Transact([&]
             {
                 AutoRTFM::Open([&]
                 {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+                    AutoRTFM::RecordOpenWrite(&I);
                 });
                 AutoRTFM::Open([&]
                 {
@@ -455,7 +455,7 @@ TEST_CASE("Open.Collision")
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(Assign))")
+        SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(Assign))")
         {
             AutoRTFM::Transact([&]
             {
@@ -463,7 +463,7 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open([&]
                     {
-                        AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+                        AutoRTFM::RecordOpenWrite(&I);
                     });
                 });
 
@@ -477,14 +477,39 @@ TEST_CASE("Open.Collision")
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign)) <large>")
+        SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(RecordOpenWrite()), Open(Assign))")
+        {
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Transact([&]
+                {
+                    AutoRTFM::Open([&]
+                    {
+                        AutoRTFM::RecordOpenWrite(&I);
+                    });
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    I = 24;
+                });
+            });
+
+            REQUIRE(I == 24);
+            REQUIRE(WarningContext.GetWarnings().empty());
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(Assign)) <large>")
         {
             FLargeStruct LargeStruct{};
             AutoRTFM::Transact([&]
             {
                 AutoRTFM::Open([&]
                 {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
                 });
                 AutoRTFM::Open([&]
                 {
@@ -499,6 +524,54 @@ TEST_CASE("Open.Collision")
             {
                 REQUIRE(V == 42);
             }
+
+            REQUIRE(WarningContext.GetWarnings().empty());
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign))")
+        {
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&I);
+                });
+                AutoRTFM::Open([&]
+                {
+                    I = 24;
+                });
+            });
+
+            REQUIRE(WarningContext.GetWarnings().empty());
+        }
+
+        SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign)) <large>")
+        {
+            FLargeStruct LargeStruct{};
+            AutoRTFM::Transact([&]
+            {
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
+                });
+                AutoRTFM::Open([&]
+                {
+                    AutoRTFM::RecordOpenWrite(&LargeStruct);
+                });
+                AutoRTFM::Open([&]
+                {
+                    SafeToAssignTo = 10;
+
+                    LargeStruct.V[255] = 42;
+
+                    SafeToAssignTo = 20;
+                });
+            });
+
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
@@ -756,98 +829,6 @@ TEST_CASE("Open.Collision")
                 {
                     AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
                 });
-            });
-        });
-    }
-
-    SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
-    {
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                SafeToAssignTo = 10;
-
-                WRITE_THAT_CAUSES_COLLISION(I = 24);
-
-                SafeToAssignTo = 20;
-            });
-        });
-    }
-
-    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
-    {
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                SafeToAssignTo = 10;
-
-                WRITE_THAT_CAUSES_COLLISION(I = 24);
-
-                SafeToAssignTo = 20;
-            });
-        });
-    }
-
-    SECTION("Transact(Transact(Open(RecordOpenWriteNoMemoryValidation())), Open(RecordOpenWrite()), Open(Assign))")
-    {
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Transact([&]
-            {
-                AutoRTFM::Open([&]
-                {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
-                });
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&I);
-            });
-            AutoRTFM::Open([&]
-            {
-                SafeToAssignTo = 10;
-
-                WRITE_THAT_CAUSES_COLLISION(I = 24);
-
-                SafeToAssignTo = 20;
-            });
-        });
-    }
-
-    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
-    {
-        FLargeStruct LargeStruct{};
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                SafeToAssignTo = 10;
-
-                WRITE_THAT_CAUSES_COLLISION(LargeStruct.V[255] = 42);
-
-                SafeToAssignTo = 20;
             });
         });
     }

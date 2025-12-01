@@ -699,7 +699,7 @@ UE_AUTORTFM_CRITICAL_INLINE void DidFree(void* Ptr)
 // libraries or outside compilers (such as ISPC).
 UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, Size, static_cast<autortfm_write_flags>(Flags));
+	autortfm_record_open_write_with_flags(Ptr, Size, static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
 }
 
 // Informs the runtime that a block of memory is about to be overwritten in the open.
@@ -709,20 +709,27 @@ UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size, EWriteF
 // libraries or outside compilers (such as ISPC).
 template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* Ptr, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), static_cast<autortfm_write_flags>(Flags));
+	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
 }
 
-// Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
-UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemoryValidation(void* Ptr, size_t Size)
+// Performs a transactional assignment in the open, recording the existing value
+// of Ref before changing it to NewValue.
+// Can only be called in the open.
+#if UE_AUTORTFM_ENABLED
+template<typename RefType, typename ValueType>
+AUTORTFM_DISABLE_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, Size, autortfm_write_no_validation);
+	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
+	Ref = std::forward<ValueType>(NewValue);
 }
-
-// Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
-template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWriteNoMemoryValidation(Type* Ptr)
+#else
+template<typename RefType, typename ValueType>
+UE_AUTORTFM_CRITICAL_INLINE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), autortfm_write_no_validation);
+	UE_AUTORTFM_UNUSED(Flags);
+	Ref = std::forward<ValueType>(NewValue);
 }
+#endif
 
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
 // from being transactionally safe.

@@ -3671,10 +3671,10 @@ UObject* StaticAllocateObject
 					char* InternalIndexStart = reinterpret_cast<char*>(&Obj->GetObjectHashInternalIndex());
 					char* InternalIndexEnd = InternalIndexStart + sizeof(std::remove_reference_t<decltype(Obj->GetObjectHashInternalIndex())>);
 					char* ObjectEnd = ObjectStart + TotalSize;
-					AutoRTFM::RecordOpenWriteNoMemoryValidation(ObjectStart, InternalIndexStart - ObjectStart);
-					AutoRTFM::RecordOpenWriteNoMemoryValidation(InternalIndexEnd, ObjectEnd - InternalIndexEnd);
+					AutoRTFM::RecordOpenWrite(ObjectStart, InternalIndexStart - ObjectStart);
+					AutoRTFM::RecordOpenWrite(InternalIndexEnd, ObjectEnd - InternalIndexEnd);
 #else
-					AutoRTFM::RecordOpenWriteNoMemoryValidation(Obj, TotalSize);
+					AutoRTFM::RecordOpenWrite(Obj, TotalSize);
 #endif
 				};
 

@@ -127,20 +127,20 @@ struct VTask : VValueObject
 
 	void SetPhaseTransactionally(EPhase NewPhase)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Phase);
-		Phase = NewPhase;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(Phase, NewPhase);
 	}
 
 	void SetResumePCTransactionally(FOp* NewResumePC)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&ResumePC);
-		ResumePC = NewResumePC;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(ResumePC, NewResumePC);
 	}
 
 	void SetYieldPCTransactionally(FOp* NewYieldPC)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&YieldPC);
-		YieldPC = NewYieldPC;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(YieldPC, NewYieldPC);
 	}
 
 	bool RequestCancel(FRunningContext Context);
@@ -148,14 +148,14 @@ struct VTask : VValueObject
 
 	void Suspend(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&bRunning);
-		bRunning = false;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(bRunning, false);
 	}
 
 	void Resume(FAccessContext Context)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&bRunning);
-		bRunning = true;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(bRunning, true);
 	}
 
 	void Park(FAllocationContext Context, TWriteBarrier<VTask>& LastTask)
@@ -276,15 +276,15 @@ struct VSemaphore : VCell
 
 	int32 IncrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Count);
-		Count += Arg;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(Count, Count + Arg);
 		return Count;
 	}
 
 	int32 DecrementCount(int32 Arg)
 	{
-		AutoRTFM::RecordOpenWriteNoMemoryValidation(&Count);
-		Count -= Arg;
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		AutoRTFM::Assign(Count, Count - Arg);
 		return Count;
 	}
 
