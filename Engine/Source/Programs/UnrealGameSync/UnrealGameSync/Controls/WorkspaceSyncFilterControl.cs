@@ -5,10 +5,8 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Runtime.Serialization;
 using System.Text;
 using System.Windows.Forms;
-using System.Xml;
 
 namespace UnrealGameSync.Controls
 {
@@ -323,7 +321,6 @@ namespace UnrealGameSync.Controls
 			{
 				_views.Add(presetView);
 			}
-
 		}
 	}
 }
