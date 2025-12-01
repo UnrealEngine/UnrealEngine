@@ -395,11 +395,6 @@ void FNiagaraSceneProxy::ReleaseUniformBuffers(bool bEmpty)
 	CustomUniformBuffers.Empty(bEmpty ? 0 : FMath::Min(ExpectedRendererCount, CurrentUBCount));
 }
 
-const FVector3f& FNiagaraSceneProxy::GetLWCRenderTile() const
-{
-	return RenderData ? RenderData->LWCRenderTile : FVector3f::ZeroVector;
-}
-
 TUniformBuffer<FPrimitiveUniformShaderParameters>* FNiagaraSceneProxy::GetCustomUniformBufferResource(FRHICommandListBase& RHICmdList, bool bHasVelocity, const FBox& InstanceBounds) const
 {
 	// Use a hash to determine if we can re-use any uniform buffer
@@ -2322,11 +2317,9 @@ void UNiagaraComponent::SendRenderDynamicData_Concurrent()
 	{
 		if (FNiagaraSystemRenderData* RenderData = NiagaraProxy->GetSystemRenderData())
 		{
-			RenderData->LWCRenderTile = SystemInstanceController->GetSystemInstance_Unsafe()->GetLWCTile();
-			
 			FNiagaraSceneProxy::FDynamicData NewProxyDynamicData;
+			NewProxyDynamicData.LWCRenderTile = SystemInstanceController->GetSystemInstance_Unsafe()->GetLWCTile();
 			NewProxyDynamicData.LODDistanceOverride = GetPreviewLODDistance();
-
 #if WITH_PARTICLE_PERF_STATS
 			NewProxyDynamicData.PerfStatsContext = GetPerfStatsContext();
 #endif
