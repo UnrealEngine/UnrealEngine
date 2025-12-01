@@ -32,21 +32,10 @@ UE_API void ForEachSandbox(
 	const FString& InBaseDirectory = GetBaseSandboxDirectory()
 	);
 
+/** @return Whether this is a path to the root of a sandbox, i.e. whether it contains the manifest and the metadata file. */
+UE_API bool IsRootSandboxDirectory(const FString& InRootDirectory);
 
-	
-enum class EMetaDataWriteFlags : uint8
-{
-	None,
 
-	Name = 1 << 0,
-	Description = 1 << 1,
-	Tags = 1 << 2,
-	CustomData = 1 << 3,
-
-	All = Name | Description | Tags | CustomData
-};
-ENUM_CLASS_FLAGS(EMetaDataWriteFlags);
-	
 /**
  * Writes new metadata for a sandbox.
  * 
@@ -55,11 +44,9 @@ ENUM_CLASS_FLAGS(EMetaDataWriteFlags);
  * 
  * @param NewMetaData The new metadata to set for the sandbox.
  * @param InSandboxDirectory Path to the base directory of the sandbox, e.g. what's returned by ForEachSandbox. Either absolute or relative to the process BaseDir().
- * @param InWriteFlags Optional. A property mask of properties you want to write. If you only wanted to write the Description, you can leave the other members blank.
  */
 UE_API bool SaveMetaData(
-	const FFileSandboxCore_SandboxMetaData& NewMetaData, const FString& InSandboxDirectory, 
-	EMetaDataWriteFlags InWriteFlags = EMetaDataWriteFlags::All
+	const FFileSandboxCore_SandboxMetaData& NewMetaData, const FString& InSandboxDirectory
 	);
 	
 /**

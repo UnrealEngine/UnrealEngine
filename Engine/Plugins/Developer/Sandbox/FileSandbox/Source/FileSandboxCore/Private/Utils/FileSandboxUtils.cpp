@@ -38,12 +38,6 @@ TOptional<FFileSandboxCore_ManifestData> LoadManifest(const FString& InRootDirec
 	return {};
 }
 
-bool IsRootSandboxDirectory(const FString& InRootDirectory)
-{
-	return FPaths::FileExists(InRootDirectory / GetManifestFileName())
-		&& FPaths::FileExists(InRootDirectory / GetMetadataFileName());
-}
-
 FString GetManifestFileName()
 {
 	return TEXT("manifest.json");

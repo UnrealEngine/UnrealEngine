@@ -38,40 +38,20 @@ void ForEachSandbox(
 	});
 }
 
-namespace Private
+bool IsRootSandboxDirectory(const FString& InRootDirectory)
 {
-static FFileSandboxCore_SandboxMetaData MaskMetaData(const FFileSandboxCore_SandboxMetaData& InMetaData, EMetaDataWriteFlags InFlags)
-{
-	FFileSandboxCore_SandboxMetaData Result;
-
-	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Name))
-	{
-		Result.Name = InMetaData.Name;
-	}
-	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Description))
-	{
-		Result.Description = InMetaData.Description;
-	}
-	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::Tags))
-	{
-		Result.Tags = InMetaData.Tags;
-	}
-	if (EnumHasAnyFlags(InFlags, EMetaDataWriteFlags::CustomData))
-	{
-		Result.CustomData = InMetaData.CustomData;
-	}
-
-	return Result;
-}
+	return FPaths::DirectoryExists(InRootDirectory)
+		&& FPaths::FileExists(InRootDirectory / GetManifestFileName())
+		&& FPaths::FileExists(InRootDirectory / GetMetadataFileName());
 }
 
 bool SaveMetaData(
-	const FFileSandboxCore_SandboxMetaData& NewMetaData, const FString& InSandboxDirectory, EMetaDataWriteFlags InWriteFlags
+	const FFileSandboxCore_SandboxMetaData& NewMetaData, const FString& InSandboxDirectory
 	)
 {
 	FString JSONPayload;
 	FJsonObjectConverter::UStructToJsonObjectString(
-		EnumHasAllFlags(InWriteFlags, EMetaDataWriteFlags::All) ? NewMetaData : Private::MaskMetaData(NewMetaData, InWriteFlags),
+		NewMetaData,
 		JSONPayload, 0, 0
 		);
 	
