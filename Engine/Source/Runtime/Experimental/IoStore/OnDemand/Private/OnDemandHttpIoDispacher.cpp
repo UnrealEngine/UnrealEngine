@@ -29,7 +29,6 @@
 
 // When enabled the cvar 'iax.InvalidUrlChance' will be enabled and allow us to simulate invalid urls
 #define UE_ALLOW_INVALID_URL_DEBUGGING !UE_BUILD_SHIPPING
-#define UE_ALLOW_DISABLE_CANCELLING 1 && !UE_BUILD_SHIPPING
 #define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
 #define UE_ALLOW_HTTP_PAUSE (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
 
@@ -86,6 +85,7 @@ ENUM_CLASS_FLAGS(EHttpRequestTypeFilter);
 ////////////////////////////////////////////////////////////////////////////////
 DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
 FOnRecreateHttpClient OnRecreateHttpClient;
+
 
 ///////////////////////////////////////////////////////////////////////////////
 void OnHttpClientCVarChanged(IConsoleVariable* CVar)
@@ -174,15 +174,6 @@ static FAutoConsoleVariableRef CVar_EnableRequestHandleClear(
 	GIasEnableRequestHandleClear,
 	TEXT("When enabled FChunkRequest::HttpRequest will be cleared when the request callback is triggered")
 );
-
-#if UE_ALLOW_DISABLE_CANCELLING
-bool GIasCancelationEnabled = true;
-static FAutoConsoleVariableRef CVar_IasCancelationEnabled(
-	TEXT("ias.EnableCancelation"),
-	GIasCancelationEnabled,
-	TEXT("Allows existing IO requests to be canceled")
-);
-#endif //UE_ALLOW_DISABLE_CANCELLING
 
 #if UE_ALLOW_CACHE_POISONING
 bool GIasPoisonCache = false;
