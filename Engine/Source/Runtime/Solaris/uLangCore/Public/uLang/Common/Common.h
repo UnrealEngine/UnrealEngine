@@ -411,26 +411,22 @@ struct SSystemParams
     using FAssert = EErrorAction(*)(EAssertSeverity /* Severity */, const char * /* Expr */, const char * /* File */, int32_t /* Line */, const char * /* Format */, ...);
     using FLog = void(*)(ELogVerbosity /* Verbosity */, const char* /* Format */, ...);
 
-    int      _APIVersion;   ///< Set this to ULANG_API_VERSION
+    int      _APIVersion = 0;         ///< Set this to ULANG_API_VERSION
 
-    FMalloc  _HeapMalloc;   ///< Allocate system heap memory
-    FRealloc _HeapRealloc;  ///< Reallocate system heap memory
-    FFree    _HeapFree;     ///< Free system heap memory
+    FMalloc  _HeapMalloc = nullptr;   ///< Allocate system heap memory
+    FRealloc _HeapRealloc = nullptr;  ///< Reallocate system heap memory
+    FFree    _HeapFree = nullptr;     ///< Free system heap memory
 
-    FAssert  _AssertFailed; ///< Called when an assert fails
-    FLog     _LogMessage;   ///< Print a message
+    FAssert  _AssertFailed = nullptr; ///< Called when an assert fails
+    FLog     _LogMessage = nullptr;   ///< Print a message
 
     ELogVerbosity _Verbosity = ELogVerbosity::Display;  ///< Won't print anything under the _Verbosity level
-
-    SSystemParams(int APIVersion, FMalloc HeapMalloc, FRealloc HeapRealloc, FFree HeapFree, FAssert AssertFailed, FLog LogMessage = nullptr)
-        : _APIVersion(APIVersion), _HeapMalloc(HeapMalloc), _HeapRealloc(HeapRealloc), _HeapFree(HeapFree), _AssertFailed(AssertFailed), _LogMessage(LogMessage)
-    {
-    }
 };
 ULANGCORE_API bool operator==(const SSystemParams& Lhs, const SSystemParams& Rhs);
 
 /// Global variable for efficient access
-ULANGCORE_API SSystemParams& GetSystemParams();
+extern ULANGCORE_API SSystemParams GSystemParams;
+inline SSystemParams& GetSystemParams() { return GSystemParams; }
 
 //------------------------------------------------------------------
 // Memory management
