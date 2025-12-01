@@ -99,7 +99,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
 	LANDSCAPE_API ULandscapeComponent* GetRenderComponent() const;
 
-	struct FHeightfieldGeometryRef : public FRefCountedObject
+	struct FHeightfieldGeometryRef : public UE::Private::FQueryableRefCountedObject
 	{
 		FGuid Guid;
 

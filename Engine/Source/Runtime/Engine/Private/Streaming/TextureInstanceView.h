@@ -105,7 +105,7 @@ typedef TArray<FStreamingViewInfoExtra, TInlineAllocator<4>> FStreamingViewInfoE
 // A constant view on the relationship between textures/meshes, components and bounds. 
 // Has everything needed for the worker task to compute the required size per texture/mesh.
 
-class FRenderAssetInstanceView : public FRefCountedObject
+class FRenderAssetInstanceView : public UE::Private::FQueryableRefCountedObject
 {
 public:
 

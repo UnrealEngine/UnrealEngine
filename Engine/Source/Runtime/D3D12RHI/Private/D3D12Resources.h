@@ -176,7 +176,7 @@ struct FD3D12ResourceDesc : public TZeroedStruct<FD3D12ResourceDesc>, D3D12_RESO
 #endif
 };
 
-class FD3D12Resource : public FRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
+class FD3D12Resource : public UE::Private::FQueryableRefCountedObject, public FD3D12DeviceChild, public FD3D12MultiNodeGPUObject
 {
 	friend class FD3D12Buffer;
 private:

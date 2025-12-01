@@ -142,7 +142,7 @@ private:
 	TArray<FBoneIndexType> Indices;
 };
 
-class FSkeletalMeshLODRenderData : public FRefCountedObject
+class FSkeletalMeshLODRenderData : public UE::Private::FQueryableRefCountedObject
 {
 public:
 

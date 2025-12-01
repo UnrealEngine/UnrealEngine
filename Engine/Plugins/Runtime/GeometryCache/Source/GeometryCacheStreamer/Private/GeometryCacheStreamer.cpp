@@ -51,7 +51,7 @@ private:
 private:
 	FTSTicker::FDelegateHandle TickHandle;
 
-	class FRefCountedStream : public FRefCountedObject
+	class FRefCountedStream : public UE::Private::FQueryableRefCountedObject
 	{
 	public:
 		FRefCountedStream(IGeometryCacheStream* InStream)

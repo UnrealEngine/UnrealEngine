@@ -200,7 +200,7 @@ private:
  * reachability to fully support per-platform customization of the cook graph. See TODO_COOKGENERATIONHELPER for
  * code blocks where we implement the workarounds for this todo.
  */
-struct FGenerationHelper : public FRefCountedObject
+struct FGenerationHelper : public UE::Private::FQueryableRefCountedObject
 {
 public:
 	/** Store the provided CookPackageSplitter and prepare the packages to generate. */

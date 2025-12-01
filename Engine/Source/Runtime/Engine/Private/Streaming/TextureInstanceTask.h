@@ -21,7 +21,7 @@ enum ETaskState
 };
 
 template <typename TWork>
-class TDoWorkTask : public FRefCountedObject
+class TDoWorkTask : public UE::Private::FQueryableRefCountedObject
 {
 public:
 

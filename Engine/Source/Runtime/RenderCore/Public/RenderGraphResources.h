@@ -1186,7 +1186,7 @@ struct FRDGBufferUAVDesc final
 inline FRHIBufferCreateInfo Translate(const FRDGBufferDesc& InDesc);
 
 class FRDGPooledBuffer final
-	: public FRefCountedObject
+	: public UE::Private::FQueryableRefCountedObject
 {
 public:
 	FRDGPooledBuffer(FRHICommandListBase& RHICmdList, TRefCountPtr<FRHIBuffer> InBuffer, const FRDGBufferDesc& InDesc, uint32 InNumAllocatedElements, const TCHAR* InName)
