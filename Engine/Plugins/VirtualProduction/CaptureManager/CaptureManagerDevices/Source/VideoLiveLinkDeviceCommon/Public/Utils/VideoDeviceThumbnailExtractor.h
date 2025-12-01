@@ -28,7 +28,6 @@ private:
 	static constexpr int32 ThirdPartyEncoderThumbnailWidth = 256;
 
 	TArray<FColor> ObtainThumbnailFromThirdPartyEncoder(const FString& InEncoderPath, const FString& InCurrentFile);
-	TOptional<FIntPoint> ObtainImageDimensionsFromThirdPartyEncoder(const FString& InEncoderPath, const FString& InCurrentFile);
 
 	TArray<uint8> RunProcess(const FString& InProcessName, const FString& InProcessArgs);
 	TArray<uint8> ReadFromPipe(void* InPipe);
