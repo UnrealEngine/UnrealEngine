@@ -345,7 +345,7 @@ bool UWidget::IsInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->IsWidgetAdded(this);
 		}
@@ -912,7 +912,7 @@ void UWidget::RemoveFromParent()
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
-			if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+			if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 			{
 				Subsystem->RemoveWidget(this);
 			}
@@ -1671,7 +1671,7 @@ void UWidget::BeginDestroy()
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			Subsystem->RemoveWidget(this);
 		}

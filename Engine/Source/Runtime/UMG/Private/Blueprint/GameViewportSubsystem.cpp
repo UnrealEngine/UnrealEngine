@@ -74,10 +74,12 @@ void UGameViewportSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UGameViewportSubsystem* UGameViewportSubsystem::Get(UWorld* World)
 {
 	return Get();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UGameViewportSubsystem* UGameViewportSubsystem::Get()
 {

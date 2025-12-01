@@ -1354,7 +1354,7 @@ UWidget* UUserWidget::GetRootWidget() const
 
 void UUserWidget::AddToViewport(int32 ZOrder)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		FGameViewportWidgetSlot ViewportSlot;
 		if (bIsManagedByGameViewportSubsystem)
@@ -1368,7 +1368,7 @@ void UUserWidget::AddToViewport(int32 ZOrder)
 
 bool UUserWidget::AddToPlayerScreen(int32 ZOrder)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
 		{
@@ -1515,7 +1515,7 @@ APlayerCameraManager* UUserWidget::GetOwningPlayerCameraManager() const
 
 void UUserWidget::SetPositionInViewport(FVector2D Position, bool bRemoveDPIScale)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1533,7 +1533,7 @@ void UUserWidget::SetPositionInViewport(FVector2D Position, bool bRemoveDPIScale
 
 void UUserWidget::SetDesiredSizeInViewport(FVector2D DesiredSize)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1551,7 +1551,7 @@ void UUserWidget::SetDesiredSizeInViewport(FVector2D DesiredSize)
 
 void UUserWidget::SetAnchorsInViewport(FAnchors Anchors)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1573,7 +1573,7 @@ void UUserWidget::SetAnchorsInViewport(FAnchors Anchors)
 
 void UUserWidget::SetAlignmentInViewport(FVector2D Alignment)
 {
-	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+	if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 	{
 		if (bIsManagedByGameViewportSubsystem)
 		{
@@ -1597,7 +1597,7 @@ FMargin UUserWidget::GetFullScreenOffset() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Offsets;
 		}
@@ -1609,7 +1609,7 @@ FAnchors UUserWidget::GetAnchorsInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Anchors;
 		}
@@ -1621,7 +1621,7 @@ FVector2D UUserWidget::GetAlignmentInViewport() const
 {
 	if (bIsManagedByGameViewportSubsystem)
 	{
-		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get(GetWorld()))
+		if (UGameViewportSubsystem* Subsystem = UGameViewportSubsystem::Get())
 		{
 			return Subsystem->GetWidgetSlot(this).Alignment;
 		}
