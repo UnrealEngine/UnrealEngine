@@ -8,7 +8,7 @@ float	Common_SimulationDeltaTime;
 float	Common_SimulationInvDeltaTime;
 
 uint				Common_GPUCountBufferOffset;
-RWBuffer<int>		Common_GPUCountBuffer;
+RWBuffer<uint>		Common_GPUCountBuffer;
 
 DECLARE_SCALAR_ARRAY(uint,	SpawnInfo_NumActive, NIAGARA_MAX_GPU_SPAWN_INFOS);
 DECLARE_SCALAR_ARRAY(uint,	SpawnInfo_ParticleOffset, NIAGARA_MAX_GPU_SPAWN_INFOS);
