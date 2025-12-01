@@ -88,6 +88,13 @@ class USceneCaptureComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SceneCapture)
 	uint8 bCaptureOnMovement : 1;
 
+	/** 
+	 * Cancels throttling on the virtual texture system during the scene capture. Use this to make sure that the virtual textures don't look blurry on the scene capture. 
+	 * Please note that this does *not* pre-warm the RVT pages (use a prior scene capture in order to do this and issue the appropriate RVT requests) and has a performance cost. 
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = SceneCapture)
+	uint8 bOverrideVirtualTextureThrottle : 1;
+
 	/** Capture a GPU frame for this scene capture, next time it renders (capture program must be connected). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Transient, DuplicateTransient, SkipSerialization, NonTransactional, AdvancedDisplay, Category = SceneCapture)
 	uint8 bCaptureGpuNextRender : 1;

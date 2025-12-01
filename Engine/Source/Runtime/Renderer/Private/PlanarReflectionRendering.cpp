@@ -21,6 +21,7 @@
 #include "GlobalShader.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
+#include "SceneRenderingUtils.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -35,6 +36,7 @@
 #include "ClearQuad.h"
 #include "SceneTextureParameters.h"
 #include "SceneViewExtension.h"
+#include "SceneCaptureRendering.h"
 #include "Substrate/Substrate.h"
 #include "SceneRenderBuilder.h"
 
@@ -422,13 +424,15 @@ static bool UpdatePlanarReflectionContents_RenderThread(
 
 extern void BuildProjectionMatrix(FIntPoint RenderTargetSize, float FOV, float InNearClippingPlane, FMatrix& ProjectionMatrix);
 
+namespace UE::Renderer::SceneCapture::Private
+{
+
 extern TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	FSceneViewFamily& ViewFamily,
 	USceneCaptureComponent* SceneCaptureComponent,
 	const TArrayView<const FSceneCaptureViewInfo> Views,
 	float MaxViewDistance,
-	bool bCaptureSceneColor,
-	bool bIsPlanarReflection,
+	ESetupViewFamilyFlags Flags,
 	FPostProcessSettings* PostProcessSettings,
 	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
@@ -439,8 +443,11 @@ extern void SetupSceneViewExtensionsForSceneCapture(
 	FSceneViewFamily& ViewFamily,
 	TConstArrayView<FSceneView*> Views);
 
+} // namespace UE::Renderer::SceneCapture::Private
+
 void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& ParentSceneRenderer, ISceneRenderBuilder& SceneRenderBuilder)
 {
+	using namespace UE::Renderer::SceneCapture::Private;
 	check(CaptureComponent);
 
 	FIntPoint DesiredBufferSize = FSceneRenderer::GetDesiredInternalBufferSize(ParentSceneRenderer.ViewFamily);
@@ -544,12 +551,17 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 	ViewExtensionContext.bStereoEnabled = true;
 	ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
 
+	ESetupViewFamilyFlags SetupViewFamilyFlags = ESetupViewFamilyFlags::CaptureSceneColor | ESetupViewFamilyFlags::IsPlanarReflection;
+	if (CaptureComponent->bOverrideVirtualTextureThrottle)
+	{
+		SetupViewFamilyFlags |= ESetupViewFamilyFlags::OverrideVirtualTextureThrottle;
+	}
+
 	TArray<FSceneView*> Views = SetupViewFamilyForSceneCapture(
 		ViewFamily,
 		CaptureComponent,
 		SceneCaptureViewInfo, CaptureComponent->MaxViewDistanceOverride,
-		/* bCaptureSceneColor = */ true,
-		/* bIsPlanarReflection = */ true,
+		SetupViewFamilyFlags,
 		&PostProcessSettings,
 		/* InheritedMainViewPostProcessSettings = */ nullptr,
 		1.0f,

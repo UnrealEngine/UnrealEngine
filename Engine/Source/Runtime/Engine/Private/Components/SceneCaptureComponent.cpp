@@ -171,6 +171,7 @@ USceneCaptureComponent::USceneCaptureComponent(const FObjectInitializer& ObjectI
 	CaptureSource = SCS_SceneColorHDR;
 	bCaptureEveryFrame = true;
 	bCaptureOnMovement = true;
+	bOverrideVirtualTextureThrottle = false;
 	bCaptureGpuNextRender = false;
 	bDumpGpuNextRender = false;
 	bSuppressGpuCaptureOrDump = false;
