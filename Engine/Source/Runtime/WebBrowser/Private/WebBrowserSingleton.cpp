@@ -567,7 +567,17 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 #if CEF_VERSION_MAJOR < 128
 			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, ClientRect);
 #else
-			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { ClientRect.left, ClientRect.top, ClientRect.right - ClientRect.left, ClientRect.bottom - ClientRect.top });
+			RECT WindowRect = {};
+			float DPIScale = 1.0f;
+			if (!GetWindowRect((HWND)WindowSettings.OSWindowHandle, &WindowRect))
+			{
+				UE_LOG(LogWebBrowser, Error, TEXT("Failed to get window rect"));
+			}
+			else
+			{
+				DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(WindowRect.left, WindowRect.top);
+			}
+			WindowInfo.SetAsChild((CefWindowHandle)WindowSettings.OSWindowHandle, { 0, 0, static_cast<int>((ClientRect.right - ClientRect.left) / DPIScale), static_cast<int>((ClientRect.bottom - ClientRect.top) / DPIScale) });
 #endif
 		}
 		else
