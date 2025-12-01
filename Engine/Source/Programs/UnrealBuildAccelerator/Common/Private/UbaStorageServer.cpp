@@ -88,21 +88,8 @@ namespace uba
 
 	}
 
-	bool StorageServer::GetZone(StringBufferBase& out)
+	bool StorageServer::WaitForCasFile(const CasKey& casKey, const tchar* hint, u32 clientId)
 	{
-		if (m_zone.empty())
-			return false;
-		out.Append(m_zone);
-		return true;
-	}
-
-	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
-	{
-		UBA_ASSERT(!mappingBuffer);
-		UBA_ASSERT(casKey != CasKeyZero);
-		out.casKey = casKey;
-		out.size = InvalidValue;
-
 		CasKey actualKey = casKey;
 
 		// This must be true because code handling storing files from remotes does not have decompression support
@@ -141,6 +128,23 @@ namespace uba
 			}
 		}
 		return waitEntry.success;
+	}
+
+	bool StorageServer::GetZone(StringBufferBase& out)
+	{
+		if (m_zone.empty())
+			return false;
+		out.Append(m_zone);
+		return true;
+	}
+
+	bool StorageServer::RetrieveCasFile(RetrieveResult& out, const CasKey& casKey, StringKey keyHint, const tchar* hint, FileMappingBuffer* mappingBuffer, u64 memoryMapAlignment, bool allowProxy, u32 clientId)
+	{
+		UBA_ASSERT(!mappingBuffer);
+		UBA_ASSERT(casKey != CasKeyZero);
+		out.casKey = casKey;
+		out.size = InvalidValue;
+		return WaitForCasFile(casKey, hint, clientId);
 	}
 
 	bool StorageServer::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, u32 clientId, const FormattingFunc& formattingFunc, bool isTemp, bool allowHardLink)

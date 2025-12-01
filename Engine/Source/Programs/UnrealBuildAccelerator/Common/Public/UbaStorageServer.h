@@ -37,6 +37,7 @@ namespace uba
 		using StorageImpl::StoreCasFile;
 
 		void WaitForActiveWork();
+		bool WaitForCasFile(const CasKey& casKey, const tchar* hint, u32 clientId = 0);
 
 		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, u32 clientId = 0, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
 

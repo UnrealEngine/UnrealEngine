@@ -335,10 +335,12 @@ namespace uba
 		auto copy = [&]()
 			{
 				destFileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
+				if (!storageServer.WaitForCasFile(key, destFileName.data))
+					return false;
 				if (!storageServer.CopyOrLink(key, destFileName.data, DefaultAttributes(), false, 1, {}, false, true))
 					return logger.Error(TC("Failed to copy cas to file %s"), destFileName.data);
 				if (!FilesEqual(logger, sourceFileName.data, destFileName.data))
-					return false;
+					return logger.Error(TC("Files %s and %s not equal"), sourceFileName.data, destFileName.data);
 				return true;
 			};
 
