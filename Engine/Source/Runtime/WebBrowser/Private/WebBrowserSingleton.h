@@ -6,6 +6,8 @@
 #include "Containers/Ticker.h"
 #include "IWebBrowserSingleton.h"
 
+#include "Materials/Material.h"
+
 #if WITH_CEF3
 #if PLATFORM_WINDOWS
 	#include "Windows/AllowWindowsPlatformTypes.h"
@@ -133,13 +135,13 @@ public:
 	/** Get a reference to UWebBrowser's default material*/
 	virtual UMaterialInterface* GetDefaultMaterial() override
 	{
-		return DefaultMaterial;
+		return DefaultMaterial.Get();
 	}
 
 	/** Get a reference to UWebBrowser's translucent material*/
 	virtual UMaterialInterface* GetDefaultTranslucentMaterial() override
 	{
-		return DefaultTranslucentMaterial;
+		return DefaultTranslucentMaterial.Get();
 	}
 
 public:
@@ -206,10 +208,10 @@ private:
 #endif
 
 	/** Reference to UWebBrowser's default material*/
-	UMaterialInterface* DefaultMaterial;
+	TSoftObjectPtr<UMaterialInterface> DefaultMaterial;
 
 	/** Reference to UWebBrowser's translucent material*/
-	UMaterialInterface* DefaultTranslucentMaterial;
+	TSoftObjectPtr<UMaterialInterface> DefaultTranslucentMaterial;
 
 	/* Time when our Tick() was last called. */
 	double PreviousTickTimeSeconds = 0.0;
