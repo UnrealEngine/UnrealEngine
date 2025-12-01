@@ -2,7 +2,35 @@
 
 #include "Utils/PCGLogErrors.h"
 
+#include "PCGContext.h"
+#include "PCGElement.h"
+#include "PCGModule.h"
+
 #define LOCTEXT_NAMESPACE "PCGLog"
+
+void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
+{
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
+	{
+		PCGE_LOG_C(Error, GraphAndLog, Context, InMsg);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Error, TEXT("[NOCONTEXT] %s"), *InMsg.ToString());
+	}
+}
+
+void PCGLog::LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext)
+{
+	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
+	{
+		PCGE_LOG_C(Warning, GraphAndLog, Context, InMsg);
+	}
+	else
+	{
+		UE_LOG(LogPCG, Warning, TEXT("[NOCONTEXT] %s"), *InMsg.ToString());
+	}
+}
 
 namespace PCGLog::InputOutput
 {

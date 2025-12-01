@@ -332,28 +332,4 @@ IMPLEMENT_MODULE(FPCGModule, PCG);
 
 PCG_API DEFINE_LOG_CATEGORY(LogPCG);
 
-void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
-{
-	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
-	{
-		PCGE_LOG_C(Error, GraphAndLog, Context, InMsg);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Error, TEXT("%s"), *InMsg.ToString());
-	}
-}
-
-void PCGLog::LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext)
-{
-	if (const FPCGContext* Context = InContext ? InContext : FPCGContext::GetContextForThread())
-	{
-		PCGE_LOG_C(Warning, GraphAndLog, Context, InMsg);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *InMsg.ToString());
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

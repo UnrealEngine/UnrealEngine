@@ -10,9 +10,16 @@ struct FPCGContext;
 
 namespace PCGLog
 {
-	/** Convenience function that would either log error on the graph if there is a context, or in the console if not. */
+	/**
+	 * Convenience function that would either log error on the graph if there is a context, or in the console if not.
+	 * Note that if the context is not set, it will look for the current context for this thread.
+	 */
 	PCG_API void LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext = nullptr);
-	/** Convenience function that would either log warning on the graph if there is a context, or in the console if not. */
+	
+	/**
+	 * Convenience function that would either log warning on the graph if there is a context, or in the console if not.
+	 * Note that if the context is not set, it will look for the current context for this thread.
+	 */
 	PCG_API void LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext = nullptr);
 
 	namespace InputOutput
