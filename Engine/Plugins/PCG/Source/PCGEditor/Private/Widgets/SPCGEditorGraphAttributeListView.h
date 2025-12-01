@@ -336,6 +336,7 @@ private:
 
 	bool bNeedsRefresh : 1 = false;
 	bool bViewportNeedsRefresh : 1 = false;
+	bool bTickForced : 1 = false;
 
 	bool bKeepDataComboBoxSelection = true;
 

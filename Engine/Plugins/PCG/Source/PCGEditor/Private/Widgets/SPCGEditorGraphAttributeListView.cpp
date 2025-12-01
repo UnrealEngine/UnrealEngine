@@ -715,6 +715,8 @@ void SPCGEditorGraphAttributeListView::OnTick()
 
 		CurrentUpdateTask.Reset();
 	}
+
+	bTickForced = false;
 }
 
 bool SPCGEditorGraphAttributeListView::ReadbackGPUData() const
@@ -747,7 +749,24 @@ void SPCGEditorGraphAttributeListView::RequestRefresh()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		RequestViewportRefresh();
-		OnTick();
+
+		if (!bTickForced)
+		{
+			// Force tick on next game thread tick to ensure refresh happens.
+			FTSTicker::GetCoreTicker().AddTicker(
+				FTickerDelegate::CreateLambda([WeakThis=AsWeak()](float DeltaTime)
+				{
+					if (SPCGEditorGraphAttributeListView* This = static_cast<SPCGEditorGraphAttributeListView*>(WeakThis.Pin().Get()))
+					{
+						This->OnTick();
+					}
+					return false; // Run once
+				}),
+				/*InDelay=*/0.0f
+			);
+
+			bTickForced = true;
+		}
 	}
 }
 
