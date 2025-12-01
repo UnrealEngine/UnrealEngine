@@ -858,7 +858,7 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 
 		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandIsOnDemandOptions::IncludeSoftReferences);
 
-		TVisitPackageDependencies(TSet<FPackageId>(Args.PackageIds), bIncludeSoftReferences,
+		VisitPackageDependencies(TSet<FPackageId>(Args.PackageIds), bIncludeSoftReferences,
 			[PackageVisitor, Index](
 				FPackageId PackageId,
 				EPackageStoreEntryStatus EntryStatus,
