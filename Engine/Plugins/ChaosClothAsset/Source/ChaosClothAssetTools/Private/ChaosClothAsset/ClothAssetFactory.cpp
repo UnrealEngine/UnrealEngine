@@ -31,7 +31,7 @@ UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Paren
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	static const FString TemplatePath = TEXT("/ChaosClothAssetEditor/ClothAssetTemplate.ClothAssetTemplate");
+	static const FString TemplatePath = TEXT("/ChaosClothAsset/ClothAssetTemplate.ClothAssetTemplate");
 	static const TCHAR* AssetPrefix = TEXT("CA_");
 	const bool bEmbedDataflow = Private::CVarCreateWithEmbeddedDataflow.GetValueOnAnyThread();
 	return UE::DataflowAssetDefinitionHelpers::FactoryCreateNew(Class, Parent, Name, Flags, &TemplatePath, bEmbedDataflow, AssetPrefix);
