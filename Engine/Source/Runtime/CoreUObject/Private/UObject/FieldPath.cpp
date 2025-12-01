@@ -278,7 +278,16 @@ FField* FFieldPath::TryToResolvePath(UStruct* InCurrentStruct, FFieldPath::EPath
 	if (Owner && Path.Num() > 0)
 	{
 		int32 PathIndex = Path.Num() - 1;
-		Result = FindFProperty<FField>(Owner, Path[PathIndex--]);
+		Result = FindFProperty<FField>(Owner, Path[PathIndex]);
+		if (!Result)
+		{
+			const FName RedirectedName = FProperty::FindRedirectedPropertyName(Owner, Path[PathIndex]);
+			if (!RedirectedName.IsNone())
+			{
+				Result = FindFProperty<FField>(Owner, RedirectedName);
+			}
+		}
+		PathIndex--;
 		while (Result && PathIndex >= 0)
 		{
 			// Nested property
