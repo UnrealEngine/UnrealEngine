@@ -293,14 +293,14 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
 							HandleReflectedUniformBufferConstantBufferMember(
+								Input,
 								Reason,
 								UniformBufferName,
 								BindIndex,
 								FString(VariableDesc.Name),
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
-								Output,
-								Input
+								Output
 							);
 						}
 					}
@@ -308,7 +308,7 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				
 				// Regular uniform buffer - we only care about the binding index
 				CCHeaderWriter.WriteUniformBlock(*UniformBufferName, BindIndex);
-				HandleReflectedUniformBuffer(UniformBufferName, BindIndex, Output, Input);
+				HandleReflectedUniformBuffer(Input, UniformBufferName, BindIndex, Output);
 			}
 			NumCBVs = FMath::Max(NumCBVs, BindIndex + BindDesc.BindCount);
 		}

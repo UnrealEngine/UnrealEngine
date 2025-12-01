@@ -599,14 +599,14 @@ void HandleReflectedGlobalConstantBufferMember(
 }
 
 void HandleReflectedUniformBufferConstantBufferMember(
+	const FShaderCompilerInput& Input,
 	EUniformBufferMemberReflectionReason Reason,
 	FStringView UniformBufferName,
 	int32 UniformBufferSlot,
 	FStringView InMemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
-	FShaderCompilerOutput& Output,
-	const FShaderCompilerInput& Input
+	FShaderCompilerOutput& Output
 )
 {
 	FStringView MemberName = InMemberName;
@@ -697,12 +697,12 @@ bool VerifyBoundUniform(const FShaderCompilerInput& Input, FStringView UniformBu
 }
 
 void HandleReflectedUniformBuffer(
+	const FShaderCompilerInput& Input,
 	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
-	FShaderCompilerOutput& CompilerOutput,
-	const FShaderCompilerInput& Input
+	FShaderCompilerOutput& CompilerOutput
 )
 {
 	FStringView AdjustedUniformBufferName(UE::ShaderCompilerCommon::RemoveConstantBufferPrefix(UniformBufferName));

@@ -217,14 +217,14 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBufferConstantBufferMember(
+	const FShaderCompilerInput& Input,
 	EUniformBufferMemberReflectionReason Reason,
 	FStringView UniformBufferName,
 	int32 UniformBufferSlot,
 	FStringView MemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
-	FShaderCompilerOutput& CompilerOutput,
-	const FShaderCompilerInput& Input
+	FShaderCompilerOutput& CompilerOutput
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedRootConstantBufferMember(
@@ -242,22 +242,22 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedRootConstantBuffer(
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBuffer(
+	const FShaderCompilerInput& Input,
 	FStringView UniformBufferName,
 	int32 ReflectionSlot,
 	int32 BaseIndex,
 	int32 BufferSize,
-	FShaderCompilerOutput& CompilerOutput,
-	const FShaderCompilerInput& Input
+	FShaderCompilerOutput& CompilerOutput
 );
 
-inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput, const FShaderCompilerInput& Input)
+inline void HandleReflectedUniformBuffer(const FShaderCompilerInput& Input, FStringView UniformBufferName, int32 ReflectionSlot, int32 BufferSize, FShaderCompilerOutput& CompilerOutput)
 {
-	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, BufferSize, CompilerOutput, Input);
+	HandleReflectedUniformBuffer(Input, UniformBufferName, ReflectionSlot, 0, BufferSize, CompilerOutput);
 }
 
-inline void HandleReflectedUniformBuffer(FStringView UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput, const FShaderCompilerInput& Input)
+inline void HandleReflectedUniformBuffer(const FShaderCompilerInput& Input, FStringView UniformBufferName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
 {
-	HandleReflectedUniformBuffer(UniformBufferName, ReflectionSlot, 0, CompilerOutput, Input);
+	HandleReflectedUniformBuffer(Input, UniformBufferName, ReflectionSlot, 0, CompilerOutput);
 }
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderResource(
