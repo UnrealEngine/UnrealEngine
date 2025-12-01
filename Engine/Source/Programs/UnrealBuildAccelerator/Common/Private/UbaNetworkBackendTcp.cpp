@@ -1131,7 +1131,15 @@ namespace uba
 			return false;
 
 		u32 lastError = WSAGetLastError();
-		if (lastError != WSAEWOULDBLOCK)
+		bool shouldPoll = lastError == WSAEWOULDBLOCK;
+
+		#if !PLATFORM_WINDOWS
+		if (lastError == EINTR)
+			return true;
+		shouldPoll = shouldPoll || lastError == EAGAIN;
+		#endif
+
+		if (!shouldPoll)
 		{
 			#if UBA_LOG_SOCKET_ERRORS
 			logger.Info(TC("SendSocket - send returned an error for socket %i: %s (%s)"), socket, LastErrorToText(WSAGetLastError()).data, hint);
@@ -1493,7 +1501,16 @@ namespace uba
 
 			UBA_ASSERT(read == SOCKET_ERROR);
 
-			if (WSAGetLastError() == WSAEWOULDBLOCK)
+			u32 lastError = WSAGetLastError();
+			bool shouldPoll = lastError == WSAEWOULDBLOCK;
+
+			#if !PLATFORM_WINDOWS
+			if (lastError == EINTR)
+				continue;
+			shouldPoll = shouldPoll || lastError == EAGAIN;
+			#endif
+
+			if (shouldPoll)
 			{
 				if (retryCount > 0)
 				{

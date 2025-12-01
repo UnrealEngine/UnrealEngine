@@ -388,8 +388,13 @@ namespace uba
 				found = m == &msg;
 			lock.Leave();
 			if (!found)
-				return client.m_isDisconnecting ? false : client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist"));
-
+			{
+				if (client.m_isDisconnecting)
+					return false;
+				u16 messageId = u16(headerData[0] << 8) | u16((*(u32*)(headerData + 1) & 0xff000000) >> 24);
+				u32 messageSize = *(u32*)(headerData + 1) & 0x00FFFFFF;
+				return client.m_logger.Error(TC("NetworkClient got receive response body for message that does not exist (Id: %u, Size: %u)"), u32(messageId), messageSize);
+			}
 			msg.m_error = 2;
 		}
 		#if UBA_TRACK_NETWORK_TIMES
