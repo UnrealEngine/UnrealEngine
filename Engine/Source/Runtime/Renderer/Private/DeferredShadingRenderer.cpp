@@ -3280,9 +3280,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 #endif
 
-			GatherTranslucencyVolumeMarkedVoxels(GraphBuilder);
-
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
+
+			GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
 
 			RenderLights(GraphBuilder, SceneTextures, LightingChannelsTexture, SortedLightSet);
 

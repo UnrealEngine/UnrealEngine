@@ -95,6 +95,48 @@ float3 GetTranslatedWorldPositionFromVolumeCoord(uint3 VolumeCoord)
 	return View.TranslucencyLightingVolumeMin[VolumeCascadeIndex].xyz + (VolumeCoord + .5f) * View.TranslucencyLightingVolumeInvSize[VolumeCascadeIndex].w;
 }
 
+#ifdef DilateMarkedVoxelsCS
+
+RWTexture3D<uint> RWVolumeMarkTexture;
+Texture3D<uint> VolumeMarkTexture;
+uint3 VolumeSize;
+
+void MarkVoxel(int3 VoxelCoord)
+{
+	if (all(VoxelCoord >= 0) && all(VoxelCoord < (int3)VolumeSize))
+	{
+		RWVolumeMarkTexture[VoxelCoord] = 255;
+	}
+}
+
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, THREADGROUP_SIZE_Z)]
+void DilateMarkedVoxelsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint3 VolumeCoord = DispatchThreadId.xyz;
+
+	if (any(VolumeCoord >= VolumeSize))
+	{
+		return;
+	}
+	
+	if (VolumeMarkTexture[VolumeCoord] == 0)
+	{
+		return;
+	}
+
+	MarkVoxel(VolumeCoord + int3(0, 0, 0));
+	MarkVoxel(VolumeCoord + int3(1, 1, 1));
+	MarkVoxel(VolumeCoord + int3(-1, 1, 1));
+	MarkVoxel(VolumeCoord + int3(1, -1, 1));
+	MarkVoxel(VolumeCoord + int3(-1, -1, 1));
+	MarkVoxel(VolumeCoord + int3(1, 1, -1));
+	MarkVoxel(VolumeCoord + int3(-1, 1, -1));
+	MarkVoxel(VolumeCoord + int3(1, -1, -1));
+	MarkVoxel(VolumeCoord + int3(-1, -1, -1));
+}
+
+#endif // DilateMarkedVoxelsCS
+
 #ifdef GatherMarkedVoxelsCS
 
 Texture3D<uint> VolumeMarkTexture;
@@ -190,7 +232,7 @@ void FilterTranslucentVolumeCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 
-	#if !USE_SPATIAL_FILTER && USE_MARK_TEXTURE
+	#if USE_MARK_TEXTURE
 	{
 		// Skip empty voxels
 		if (TranslucencyLightingVolumeMarkTexture[VolumeCoord] == 0)
