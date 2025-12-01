@@ -39,6 +39,7 @@ class SMutableProjectorViewer;
 class SMutableScalarViewer;
 class SMutableSkeletonViewer;
 class SMutableStringViewer;
+class SMutableMaterialViewer;
 class STextComboBox;
 class SWidget;
 namespace UE::Mutable::Private { struct FProjector; }
@@ -65,6 +66,14 @@ public:
 	
 	/** Clear the selected operation of the tree view.*/
 	void ClearSelectedTreeRow() const;
+	
+	/**
+	 * Evaluates the graph starting at the TargetOPAddress and returns an FImage resulting from that
+	 * @param TargetOpAddress The OP Address to use as the root to be computed.
+	 * @return A pointer to the FImage generated. May be null if the operation does not evaluate to an FImage
+	 * @note This method is experimental and should not be used as example
+	 */
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>  BuildImage(UE::Mutable::Private::OP::ADDRESS TargetOpAddress) const;
 	
 private:
 	TStrongObjectPtr<UCustomizableObject> Object;
@@ -113,6 +122,9 @@ private:
 	/** Widget used to show a preview of a mesh and the metadata it holds */
 	TSharedPtr<SMutableMeshViewer> PreviewMeshViewer;
 
+	/** Widget used to show a preview of a mutable FMaterial and the data it holds */
+	TSharedPtr<SMutableMaterialViewer> PreviewMaterialViewer;
+	
 	/** Widget used to show a preview of a mutable bool value */
 	TSharedPtr<SMutableBoolViewer> PreviewBoolViewer;
 
@@ -793,6 +805,7 @@ private:
 public:
 	void PreviewMutableImage (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> InImagePtr);
 	void PreviewMutableMesh (UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> InMeshPtr);
+	void PreviewMutableMaterial(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> InMaterialPtr);
 	void PreviewMutableLayout(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FLayout> Layout);
 	void PreviewMutableSkeleton(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeleton> Skeleton);
 	void PreviewMutablePhysics(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody> Physics);
@@ -806,6 +819,7 @@ private:
 	void PrepareStringViewer();
 	void PrepareImageViewer();
 	void PrepareMeshViewer();
+	void PrepareMaterialViewer();
 	void PrepareInstanceViewer();
 	void PrepareLayoutViewer();
 	void PrepareProjectorViewer();

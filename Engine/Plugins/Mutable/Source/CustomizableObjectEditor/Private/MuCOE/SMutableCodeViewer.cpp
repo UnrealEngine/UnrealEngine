@@ -2,6 +2,7 @@
 
 #include "MuCOE/SMutableCodeViewer.h"
 
+#include "SMutableMaterialViewer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
 #include "Misc/Paths.h"
@@ -115,7 +116,7 @@ public:
 	/** Depending on the state of the row returns one color or another to be used by the highlighting system */
 	FLinearColor GetHighlightColor() const
 	{
-		if (bShouldBeHiglighted)
+		if (bShouldBeHighlighted)
 		{
 			if (RowItem->DuplicatedOf)
 			{
@@ -210,13 +211,13 @@ public:
 	/** Marks the row to be highlighted */
 	void Highlight()
 	{
-		bShouldBeHiglighted = true;
+		bShouldBeHighlighted = true;
 	}
 
 	/** Resets the highlighting status */
 	void ResetHighlight()
 	{
-		bShouldBeHiglighted = false;
+		bShouldBeHighlighted = false;
 	}
 
 	/** Returns a reference to the Element this row is representing */
@@ -271,7 +272,7 @@ private:
 	/** Color shown on the extra data column when the resource is found to be State Constant */
 	const FLinearColor StateConstantBoxColor = FLinearColor(1,0,0,0.8);
 
-	bool bShouldBeHiglighted = false;
+	bool bShouldBeHighlighted = false;
 };
 
 
@@ -2112,6 +2113,13 @@ void SMutableCodeViewer::OnSelectionChanged(TSharedPtr<FMutableCodeTreeElement> 
 		break;
 	}
 
+	case UE::Mutable::Private::EDataType::Material:
+	{
+		// Create or reuse the UI
+		PrepareMaterialViewer();
+		break;
+	}
+
 	case UE::Mutable::Private::EDataType::Instance:
 	{
 		// Create or reuse the UI
@@ -2838,6 +2846,15 @@ bool SMutableCodeViewer::IsConstantResourceUsedByOperation(const int32 IndexOnCo
 				break;
 			}
 
+		case UE::Mutable::Private::EDataType::Material:
+			{
+				if (OperationType == UE::Mutable::Private::EOpType::MI_CONSTANT)
+				{
+					bResourceLocated = IndexOnConstantsArray == InProgram.GetOpArgs<UE::Mutable::Private::OP::MaterialConstantArgs>(OperationAddress).Value;
+				}
+				break;
+			}
+
 		// Invalid types
 		case UE::Mutable::Private::EDataType::None:
 		default:
@@ -2962,18 +2979,40 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		check (PreviewProjectorViewer);
 		UE::Mutable::Private::FProjector Projector = System->GetPrivate()->BuildProjector(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), SelectedOperationAddress);
 		PreviewProjectorViewer->SetProjector(Projector);
+		break;
+	}
+	
+	case UE::Mutable::Private::EDataType::Material:
+	{
+		check (PreviewMaterialViewer);
+		// todo: Evaluate and feed the FMaterial into the viewer or make the viewer evaluate the contents and display them appropriately (mind the constants pannel)
+		PreviewMaterialViewer->SetMaterial(nullptr);
+		break;
 	}
 	
 	default:
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 		UE_LOG(LogMutable, Log, TEXT("There is no previewer for the selected type of Mutable object"))
 #endif
+		PreviewBorder->SetContent(SNullWidget::NullWidget);
 		// There is no viewer for this type.
 		break;
 	}
 
 	System->GetPrivate()->EndBuild();
+}
 
+
+UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> SMutableCodeViewer::BuildImage(UE::Mutable::Private::OP::ADDRESS TargetOpAddress) const
+{
+	UE::Mutable::Private::FSettings Settings;
+	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
+
+	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry, Object->GetPrivate()->SkeletalMeshIdRegistry);
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->GetPrivate()->BuildImage(ExternalResourceProvider, MutableModel, PreviewParameters.Get(), TargetOpAddress, 0);
+	System->GetPrivate()->EndBuild();
+	
+	return MutableImage;
 }
 
 
@@ -2994,6 +3033,7 @@ void SMutableCodeViewer::PrepareStringViewer()
 	PreviewBorder->SetContent(PreviewStringViewer.ToSharedRef());
 }
 
+
 void SMutableCodeViewer::PrepareImageViewer()
 {
 	if (!PreviewImageViewer)
@@ -3005,6 +3045,7 @@ void SMutableCodeViewer::PrepareImageViewer()
 	PreviewBorder->SetContent(PreviewImageViewer.ToSharedRef());
 }
 
+
 void SMutableCodeViewer::PrepareMeshViewer()
 {
 	if (!PreviewMeshViewer)
@@ -3015,6 +3056,20 @@ void SMutableCodeViewer::PrepareMeshViewer()
 	PreviewBorder->SetContent(PreviewMeshViewer.ToSharedRef());
 }
 
+
+void SMutableCodeViewer::PrepareMaterialViewer()
+{
+	if (!PreviewMaterialViewer)
+	{
+		PreviewMaterialViewer = 
+			SNew(SMutableMaterialViewer)
+			.HostCodeViewer(TWeakPtr<SMutableCodeViewer>(SharedThis(this)));		// So it can invoke the BuildImage member method WIP
+	}
+	
+	PreviewBorder->SetContent(PreviewMaterialViewer.ToSharedRef());
+}
+
+
 void SMutableCodeViewer::PrepareInstanceViewer()
 {
 	if (!PreviewInstanceViewer)
@@ -3024,6 +3079,7 @@ void SMutableCodeViewer::PrepareInstanceViewer()
 
 	PreviewBorder->SetContent(PreviewInstanceViewer.ToSharedRef());
 }
+
 
 void SMutableCodeViewer::PrepareLayoutViewer()
 {
@@ -3069,6 +3125,13 @@ void SMutableCodeViewer::PreviewMutableMesh(UE::Mutable::Private::TManagedPtr<co
 {
 	PrepareMeshViewer();
 	PreviewMeshViewer->SetMesh(InMeshPtr);
+}
+
+
+void SMutableCodeViewer::PreviewMutableMaterial(UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial> InMaterialPtr)
+{
+	PrepareMaterialViewer();
+	PreviewMaterialViewer->SetMaterial(InMaterialPtr);
 }
 
 

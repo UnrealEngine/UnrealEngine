@@ -4,6 +4,7 @@
 
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -91,48 +92,48 @@ void SMutableColorViewer::Construct(const FArguments& InArgs)
 
 				// Blue channel ----------------------------------------
 				+SVerticalBox::Slot()
-					.Padding(0, 1)
-					.AutoHeight()
-					[
-						SNew(SHorizontalBox)
+				.Padding(0, 1)
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
 
-						+ SHorizontalBox::Slot()
+					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
 						SNew(STextBlock).
 						Text(BlueColorValueTitle)
 					]
 
-				+ SHorizontalBox::Slot()
+					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
 						SNew(STextBlock).
 						Text(this, &SMutableColorViewer::GetBlueValue)
 					]
-					]
+				]
 				// -----------------------------------------------------
 
 				// Alpha channel ----------------------------------------
 				+SVerticalBox::Slot()
-					.Padding(0, 1)
-					.AutoHeight()
-					[
-						SNew(SHorizontalBox)
+				.Padding(0, 1)
+				.AutoHeight()
+				[
+					SNew(SHorizontalBox)
 
-						+ SHorizontalBox::Slot()
+					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
 						SNew(STextBlock).
 						Text(AlphaColorValueTitle)
 					]
 
-				+ SHorizontalBox::Slot()
+					+ SHorizontalBox::Slot()
 					.AutoWidth()
 					[
 						SNew(STextBlock).
 						Text(this, &SMutableColorViewer::GetAlphaValue)
 					]
-					]
+				]
 				// -----------------------------------------------------
 			]
 		
@@ -141,9 +142,12 @@ void SMutableColorViewer::Construct(const FArguments& InArgs)
 			.Padding(ColorPreviewHorizontalPadding,0)
 			.MaxWidth(120)
 			[
-				SAssignNew(ColorPreview, SColorBlock)
-				.UseSRGB(false)
-				.Color(this, &SMutableColorViewer::GetColor)
+				SNew(SBorder)
+				[
+					SAssignNew(ColorPreview, SColorBlock)
+					.UseSRGB(false)
+					.Color(this, &SMutableColorViewer::GetColor)
+				]
 			]
 			// -----------------------------------------------------
 		]

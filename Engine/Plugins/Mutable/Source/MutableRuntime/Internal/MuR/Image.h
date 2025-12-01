@@ -64,7 +64,7 @@ namespace UE::Mutable::Private
 		/** */
 		UE_API void Init(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
-		/** Clear the image to black colour. */
+		/** Clear the image to black color. */
 		UE_API void InitToBlack();
 
 		/** Return true if this is a reference to an engine image. */
@@ -105,13 +105,13 @@ namespace UE::Mutable::Private
 			// Set if the next flag has been calculated and its value is valid.
 			IF_IS_PLAIN_COLOUR_VALID = 1 << 0,
 
-			// If the previous flag is set and this one too, the image is single colour.
+			// If the previous flag is set and this one too, the image is single color.
 			IF_IS_PLAIN_COLOUR = 1 << 1,
 
-			// If this is set, the image shouldn't be scaled: it's contents is resoultion-dependent.
+			// If this is set, the image shouldn't be scaled: it's contents is resolution-dependent.
 			IF_CANNOT_BE_SCALED = 1 << 2,
 
-			// If this is set, the image has an updated relevancy map. This flag is not persisent.
+			// If this is set, the image has an updated relevancy map. This flag is not persistent.
 			IF_HAS_RELEVANCY_MAP = 1 << 3,
 			
 			/** For reference images, this indicates that they should be loaded into full images as soon as they are generated. */
