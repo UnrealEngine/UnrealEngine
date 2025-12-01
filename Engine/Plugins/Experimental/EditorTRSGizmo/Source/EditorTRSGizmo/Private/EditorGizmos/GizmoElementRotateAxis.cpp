@@ -24,7 +24,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 	namespace GizmoElementRotateAxisLocals
 	{
 		constexpr bool bLog = true;
-		
+
 		FVector2d GetTextOffsetFromCircle(const Geometry::FCircle2d& InCircle, const double InAngleOnCircle, const FBox2d& InTextBox)
 		{
 			FVector2d::FReal SinTheta = 0.0;
@@ -78,7 +78,7 @@ void UGizmoElementRotateAxis::Render(IToolsContextRenderAPI* RenderAPI, const FR
 
 		if (AxisRingElement)
 		{
-			AxisRingElement->Render(RenderAPI, RenderState);	
+			AxisRingElement->Render(RenderAPI, RenderState);
 		}
 	}
 
@@ -109,7 +109,7 @@ void UGizmoElementRotateAxis::Render(IToolsContextRenderAPI* RenderAPI, const FR
 					InElement->Render(RenderAPI, InRenderState);
 				}
 			};
-			
+
 			auto RenderDeltaElement = [&](UGizmoElementBase* InElement)
 			{
 				RenderDeltaElementWithState(InElement, DeltaRenderState);
@@ -119,7 +119,7 @@ void UGizmoElementRotateAxis::Render(IToolsContextRenderAPI* RenderAPI, const FR
 
 			if (CurrentState.bShowCursor)
 			{
-				RenderDeltaElementWithState(OriginToCursorLineElement, UnrotatedDeltaRenderState);	
+				RenderDeltaElementWithState(OriginToCursorLineElement, UnrotatedDeltaRenderState);
 			}
 
 			RenderDeltaElement(OriginElement);
@@ -238,7 +238,7 @@ UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTr
 		{
 			if (bIsLocal)
 			{
-				return InTransform.TransformVectorNoScale(InAxis);	
+				return InTransform.TransformVectorNoScale(InAxis);
 			}
 
 			return InAxis;
@@ -346,8 +346,8 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 		// Element Transform
 		if (InSettings.bDrawElementTransform)
 		{
-			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisBitangent());
-			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisTangent());
+			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisTangent());
+			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisBitangent());
 			FVector Normal = Axis1 ^ Axis0;
 
 			DrawAxis(Normal, FLinearColor::Red);
@@ -402,7 +402,7 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 						0.0f,
 						false);
 				}
-				
+
 				// Rotating Clock Hand
 				{
 					const double RotationSpeed = 1.0;
@@ -476,8 +476,8 @@ void UGizmoElementRotateAxis::Setup(
 		AxisRingElement = NewObject<UGizmoElementTorus>();
 		AxisRingElement->SetPartIdentifier(InPartId);
 		AxisRingElement->SetCenter(FVector::ZeroVector);
-		AxisRingElement->SetAxisBitangent(UpAxis);
-		AxisRingElement->SetAxisTangent(SideAxis);
+		AxisRingElement->SetAxisTangent(UpAxis);
+		AxisRingElement->SetAxisBitangent(SideAxis);
 		AxisRingElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 		AxisRingElement->SetPartialStartAngle(0.0f);
 		AxisRingElement->SetPartialEndAngle(UE_PI);
@@ -508,8 +508,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		DeltaArcElement = NewObject<UGizmoElementArc>();
 		DeltaArcElement->SetCenter(FVector::ZeroVector);
-		DeltaArcElement->SetAxisTangent(SideAxis);
-		DeltaArcElement->SetAxisBitangent(UpAxis);
+		DeltaArcElement->SetAxisBitangent(SideAxis);
+		DeltaArcElement->SetAxisTangent(UpAxis);
 		DeltaArcElement->SetPartialType(EGizmoElementPartialType::Partial);
 		DeltaArcElement->SetPartialStartAngle(0.0f);
 		DeltaArcElement->SetPartialEndAngle(0.0f);
@@ -547,8 +547,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		OriginElement = NewObject<UGizmoElementCircle>();
 		OriginElement->SetCenter(FVector::ZeroVector);
-		OriginElement->SetAxisTangent(FVector::RightVector);
-		OriginElement->SetAxisBitangent(FVector::UpVector);
+		OriginElement->SetAxisTangent(FVector::UpVector);
+		OriginElement->SetAxisBitangent(FVector::RightVector);
 		OriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 		OriginElement->SetViewAlignNormal(-FVector::ForwardVector);
 
@@ -672,7 +672,7 @@ void UGizmoElementRotateAxis::BeginDelta(const FDeltaParameters& InParameters)
 void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 {
 	using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementRotateAxisLocals;
-	
+
 	if (!DeltaArcElement || !DeltaWidgetElement)
 	{
 		return;
@@ -775,7 +775,7 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 
 	// Update Debug
 	{
-		DebugData.HitPointCurrent = InParameters.CursorLocation;	
+		DebugData.HitPointCurrent = InParameters.CursorLocation;
 	}
 }
 
@@ -845,11 +845,11 @@ void UGizmoElementRotateAxis::ApplyStyle()
 		auto AdjustHSV = [](FLinearColor& InOutColor, const FLinearColor& InHSV)
 		{
 			InOutColor = InOutColor.LinearRGBToHSV();
-			
+
 			InOutColor.R += InHSV.R;
 			InOutColor.G *= InHSV.G;
 			InOutColor.B *= InHSV.B;
-	
+
 			InOutColor.R = FMath::Fmod(InOutColor.R, 360.0f); // Ensure Hue is in [0, 360] range
 			InOutColor.G = FMath::Clamp(InOutColor.G, 0.0f, 1.0f);
 			InOutColor.B = FMath::Clamp(InOutColor.B, 0.0f, 1.0f);

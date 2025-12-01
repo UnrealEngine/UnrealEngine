@@ -88,7 +88,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			constexpr bool bLogTranslation = false;
 			constexpr bool bLogRotation = true;
 			constexpr bool bLogScale = false;
-			
+
 			constexpr bool bEnableProfiling = true;
 
 			constexpr FLazyName RenderName = TEXT("Render");
@@ -200,7 +200,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				{
 					SingleAxis = EAxisList::Z;
 				}
-				
+
 				FLinearColor Result = AxisDisplayInfo::GetAxisColor(SingleAxis);
 				if (InStyle.bUseAxisColorOverrideX
 					&& (SingleAxis == EAxisList::X || SingleAxis == EAxisList::Forward))
@@ -246,7 +246,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					UE_LOG(LogTransformGizmo, Verbose, TEXT("[%lli] %s: %s"),
 						GFrameCounter,
 						*InStateName.ToString(),
-						bInStateToggle ? TEXT("On") : TEXT("Off"));	
+						bInStateToggle ? TEXT("On") : TEXT("Off"));
 				}
 			}
 
@@ -283,7 +283,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeTranslateAxisStyleOverride(InGizmo, InAxis)
 				};
 			}
-	
+
 			static FGizmoElementTranslateAxisStyle MakeTranslateAxisStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
 				FGizmoElementTranslateAxisStyle ElementStyle = InParentStyle.TranslateStyle.AxisStyle;
@@ -388,7 +388,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeScaleAxisStyleOverride(InGizmo, InAxis)
 				};
 			}
-	
+
 			static FGizmoElementScaleAxisStyle MakeScaleAxisStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
 				FGizmoElementScaleAxisStyle ElementStyle = InParentStyle.ScaleStyle.AxisStyle;
@@ -428,7 +428,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					MakeScalePlanarStyleOverride(InGizmo, InAxis, InNormalAxis)
 				};
 			}
-	
+
 			static FGizmoElementScalePlanarStyle MakeScalePlanarStyle(const FTransformGizmoStyle& InParentStyle, UMaterialInterface* InVertexColorMaterial, const float InSizeCoefficient)
 			{
 				FGizmoElementScalePlanarStyle ElementStyle = InParentStyle.ScaleStyle.PlanarStyle;
@@ -481,7 +481,7 @@ namespace UE::Editor::InteractiveToolsFramework
 			explicit FTimer(const FName InName)
 				: Name(InName)
 			{
-				
+
 			}
 
 			void Begin()
@@ -505,7 +505,7 @@ namespace UE::Editor::InteractiveToolsFramework
 
 				FrameCountDelta = GFrameCounter - FrameCountStart;
 				FrameRateDelta = GAverageFPS - FrameRateStart;
-	
+
 				bIsTiming = false;
 			}
 
@@ -814,7 +814,7 @@ TMap<ETransformGizmoPartIdentifier, UEditorTRSGizmo::FGizmoElementInteraction::F
 	},
 	{
 		ETransformGizmoPartIdentifier::RotateZAxis,
-		FPartSet(FPartSet::FPartRange( 
+		FPartSet(FPartSet::FPartRange(
 			ETransformGizmoPartIdentifier::RotateXAxis,
 			ETransformGizmoPartIdentifier::RotateZGimbal,
 			ETransformGizmoPartIdentifier::RotateZAxis))
@@ -1093,7 +1093,7 @@ float FTransformGizmoStyle::GetModifiedAxisSizeMultiplier(const TOptional<TUniqu
 	constexpr float MinSizeMultiplier = 0.1f;
 
 	// Legacy Gizmo Size is an offset (0-based, default 1), in world units. New is a multiplier, so we need to compensate (1.0 based), such that scaling is in TransformGizmoSizeToMultiplierDivisor increments.
-	return FMath::Max(MinSizeMultiplier, AxisSizeMultiplier * (1.0f + (TransformGizmoSettings->TransformGizmoSize - 1.0f) * TransformGizmoSizeToMultiplierDivisor)); 
+	return FMath::Max(MinSizeMultiplier, AxisSizeMultiplier * (1.0f + (TransformGizmoSettings->TransformGizmoSize - 1.0f) * TransformGizmoSizeToMultiplierDivisor));
 }
 
 FTransformGizmoInteraction::FTransformGizmoInteraction()
@@ -1201,7 +1201,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	MiddleClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart()
 	});
-	
+
 	MiddleClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
 		static const FInputRayHit InvalidRayHit;
@@ -1243,7 +1243,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	// Add left/right mouse input behavior for indirect manipulation
 	IndirectClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	IndirectClickDragBehavior->Initialize();
-	
+
 	if (bCtrlMiddleDoesUp)
 	{
 		IndirectClickDragBehavior->SetBindings({
@@ -1261,12 +1261,12 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart()
 		});
 	}
-	
+
 	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
 		static const FInputRayHit InvalidRayHit;
 		static const FInputRayHit ValidRayHit(TNumericLimits<double>::Max());
-		
+
 		return CanInteract() ? ValidRayHit : InvalidRayHit;
 	};
 	IndirectClickDragBehavior->OnDragStartFunc = [this](const FInputDeviceRay& InDragStartPos)
@@ -1327,7 +1327,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			ETransformGizmoPartIdentifier::TranslateXAxis,
 			ETransformGizmoPartIdentifier::TranslateYAxis,
 			ETransformGizmoPartIdentifier::TranslateZAxis};
-			
+
 		static constexpr ETransformGizmoPartIdentifier RotateIds [4] = {
 			ETransformGizmoPartIdentifier::Default,
 			ETransformGizmoPartIdentifier::RotateXAxis,
@@ -1402,19 +1402,19 @@ void UEditorTRSGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 	if (CanInteract() && GizmoElementRoot && RenderAPI && RenderAPI->GetSceneView())
 	{
 		UGizmoElementBase::FRenderTraversalState RenderState;
-		
+
 		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform(), RenderAPI->GetCameraState().DPIScale);
 
 		bool bRenderGizmos = IsVisible();
 		if (GizmoLocals::DoDebugDraw())
 		{
-			bRenderGizmos &= GetDefault<UEditorTRSSettings>()->Debug.bDrawGizmos;	
+			bRenderGizmos &= GetDefault<UEditorTRSSettings>()->Debug.bDrawGizmos;
 		}
 
 		if (bRenderGizmos)
 		{
 			Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::RenderName);
-			GizmoElementRoot->Render(RenderAPI, RenderState);	
+			GizmoElementRoot->Render(RenderAPI, RenderState);
 		}
 
 		DrawDebug(nullptr, RenderAPI, RenderState.PixelToWorldScale);
@@ -1431,7 +1431,7 @@ void UEditorTRSGizmo::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI
 		bool bRenderGizmos = true;
 		if (GizmoLocals::DoDebugDraw())
 		{
-			bRenderGizmos = GetDefault<UEditorTRSSettings>()->Debug.bDrawGizmos;	
+			bRenderGizmos = GetDefault<UEditorTRSSettings>()->Debug.bDrawGizmos;
 		}
 
 		if (bRenderGizmos)
@@ -1451,7 +1451,7 @@ TSharedPtr<SWidget> UEditorTRSGizmo::GetCursorWidget(const ETransformGizmoPartId
 	{
 		return nullptr;
 	}
-	
+
 	switch (CurrentMode)
 	{
 	case EGizmoTransformMode::Translate:
@@ -1591,7 +1591,7 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 			if (const TSharedPtr<SWidget> CursorWidget = GetCursorWidget(InHitPartId);
 				CursorWidget.IsValid())
 			{
-				CursorAPI->SetCursorOverrideWidget(CursorWidget.ToSharedRef());	
+				CursorAPI->SetCursorOverrideWidget(CursorWidget.ToSharedRef());
 			}
 			else if (!CanInteractWithPart(InHitPartId))
 			{
@@ -1615,7 +1615,7 @@ void UEditorTRSGizmo::UpdateCursor(const EGizmoElementInteractionState InState, 
 
 				case EGizmoTransformMode::Scale:
 					break;
-				
+
 				case EGizmoTransformMode::None:
 				default:
 					break;
@@ -1640,7 +1640,7 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 	if (DebugProvider && GizmoElementRoot && RenderAPI->GetSceneView())
 	{
 		const FGizmoDebugSettings& DebugSettings = GetDefault<UEditorTRSSettings>()->Debug;
-		
+
 		UGizmoElementBase::FRenderTraversalState RenderState;
 		RenderState.Initialize(UE::GizmoRenderingUtil::FSceneViewWrapper(*RenderAPI->GetSceneView()), GetGizmoTransform());
 
@@ -1659,7 +1659,7 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 
 				constexpr float LabelPadding = 8.0f;
 				constexpr float LabelFontHeight = 20.0f;
-				
+
 				auto DrawText = [&ViewSize, InCanvas](const FString& InString, const int32 RowOffset = 0, const FLinearColor& InColor = FLinearColor::Yellow)
 				{
 					FCanvasTextItem TextItem(
@@ -1796,7 +1796,7 @@ void UEditorTRSGizmo::DrawDebug(FCanvas* InCanvas, IToolsContextRenderAPI* Rende
 		}
 		else
 		{
-			DebugProvider->Draw(FGizmoDebugObjectVariant(TInPlaceType<const UInteractiveGizmo*>(), this), RenderAPI, RenderState, DebugSettings);	
+			DebugProvider->Draw(FGizmoDebugObjectVariant(TInPlaceType<const UInteractiveGizmo*>(), this), RenderAPI, RenderState, DebugSettings);
 		}
 	}
 }
@@ -1811,7 +1811,7 @@ FInputRayHit UEditorTRSGizmo::BeginHoverSequenceHitTest(const FInputDeviceRay& P
 	{
 		UpdateCursor(EGizmoElementInteractionState::Hovering, LastHitPart, false);
 	}
-	
+
 	return RayHit;
 }
 
@@ -1888,7 +1888,7 @@ void UEditorTRSGizmo::UpdateMode()
 		{
 			return TransformGizmoSource->GetGizmoMode();
 		}
-		
+
 		const EToolContextTransformGizmoMode ActiveGizmoMode = GetGizmoManager()->GetContextQueriesAPI()->GetCurrentTransformGizmoMode();
 		switch (ActiveGizmoMode)
 		{
@@ -1910,7 +1910,7 @@ void UEditorTRSGizmo::UpdateMode()
 
 	const EGizmoTransformMode NewMode = GetTransformMode();
 	const EAxisList::Type NewAxisToDraw = GetAxisToDraw();
-	
+
 	if (NewMode != CurrentMode)
 	{
 		EnableMode(CurrentMode, EAxisList::None);
@@ -2161,7 +2161,7 @@ void UEditorTRSGizmo::EnableRotate(EAxisList::Type InAxisListToDraw)
 			GizmoElementRoot->Add(RotateArcballElement);
 		}
 	}
-	
+
 	if (RotateScreenSpaceElement2)
     {
         RotateScreenSpaceElement2->SetEnabled(bEnableAll && !bGimbalRotationMode);
@@ -2202,7 +2202,7 @@ EToolContextCoordinateSystem UEditorTRSGizmo::GetCoordinateSystem() const
 {
 	if (TransformGizmoSource)
 	{
-		return TransformGizmoSource->GetGizmoCoordSystemSpace(); 
+		return TransformGizmoSource->GetGizmoCoordSystemSpace();
 	}
 
 	return GetGizmoManager()->GetContextQueriesAPI()->GetCurrentCoordinateSystem();
@@ -2720,7 +2720,7 @@ void UEditorTRSGizmo::UpdateRotateAxisSet(UGizmoElementRotateAxisSet* InElement)
 	{
 		return;
 	}
-	
+
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	InElement->SetStyle(
@@ -2778,7 +2778,7 @@ void UEditorTRSGizmo::UpdateRotateAxis(UGizmoElementRotateAxis* InElement, const
 	{
 		return;
 	}
-	
+
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 
 	const FGizmoPerStateValueMaterialVariant GizmoMaterials = GetAxisMaterials(InAxis);
@@ -2972,7 +2972,7 @@ UGizmoElementRotateAxis* UEditorTRSGizmo::MakeRotateScreenSpaceHandle()
 void UEditorTRSGizmo::UpdateRotateScreenSpaceHandle(UGizmoElementRotateAxis* InElement)
 {
 	using namespace UE::Editor::InteractiveToolsFramework;
-	
+
 	if (!InElement)
 	{
 		return;
@@ -3134,7 +3134,7 @@ void UEditorTRSGizmo::UpdateMaterials()
 	if (bInstantiateMaterials)
 	{
 		AxisMaterialScreenSpaceTranslucent = UMaterialInstanceDynamic::Create(AxisMaterialTranslucent, nullptr);
-		
+
 		AxisMaterialXTranslucent = UMaterialInstanceDynamic::Create(AxisMaterialTranslucent, nullptr);
 		AxisMaterialYTranslucent = UMaterialInstanceDynamic::Create(AxisMaterialTranslucent, nullptr);
 		AxisMaterialZTranslucent = UMaterialInstanceDynamic::Create(AxisMaterialTranslucent, nullptr);
@@ -3205,7 +3205,7 @@ void UEditorTRSGizmo::UpdateMaterials()
 	{
 		TransparentVertexColorMaterial = GetMaterialPermutation(false, false, true);
 	}
-	
+
 	if (!GridMaterial)
 	{
 		GridMaterial = (UMaterial*)StaticLoadObject(
@@ -3332,11 +3332,11 @@ ETransformGizmoPartIdentifier UEditorTRSGizmo::GetHitPartInternal(const FInputDe
 
 	return HitPart;
 }
- 
+
 void UEditorTRSGizmo::InitializeInteractionPlane(const EAxisList::Type InAxisList)
 {
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
-	
+
 	// Interaction Plane
 	const FVector PlaneOrigin = CurrentTransform.GetLocation();
 
@@ -3505,7 +3505,7 @@ void UEditorTRSGizmo::BeginTranslateDelta() const
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
-	
+
 	TranslateGroupElement->BeginDelta(DeltaParameters);
 }
 
@@ -3523,7 +3523,7 @@ void UEditorTRSGizmo::UpdateTranslateDelta() const
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
-	
+
 	TranslateGroupElement->UpdateDelta(DeltaParameters);
 }
 
@@ -3691,7 +3691,7 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 			AlignedInteractionPlane,
 			DebugData.Test,
 			DebugData.InteractionAngleCurrent);
-		
+
 		UE::Editor::GizmoMath::ComputePointOnCircleFromScreen(
 			GizmoViewContext,
 			InteractionScreenCurrPos,
@@ -3703,7 +3703,7 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 	// Update element deltas
 	if (ensure(InElement))
 	{
-		UpdateRotateAxisDelta(InElement);	
+		UpdateRotateAxisDelta(InElement);
 	}
 }
 
@@ -3759,7 +3759,7 @@ void UEditorTRSGizmo::UpdateRotateAxisDelta(UGizmoElementRotateAxis* InElement) 
 	DeltaParameters.CursorLocation2D = InteractionPlanarCurrPoint2D;
 
 	constexpr bool bLogRotation = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogRotation;
-	UE_CLOG(bLogRotation, LogTransformGizmo, Verbose, TEXT("InteractionDelta: %.1f"), FMath::RadiansToDegrees(InteractionDelta.X));	
+	UE_CLOG(bLogRotation, LogTransformGizmo, Verbose, TEXT("InteractionDelta: %.1f"), FMath::RadiansToDegrees(InteractionDelta.X));
 
 	InElement->UpdateDelta(DeltaParameters);
 }
@@ -3801,7 +3801,7 @@ void UEditorTRSGizmo::BeginScaleDelta() const
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
 	DeltaParameters.PlaneIntersectionPoint = InteractionPlanarCurrPoint;
-	
+
 	ScaleGroupElement->BeginDelta(DeltaParameters);
 }
 
@@ -3826,7 +3826,7 @@ void UEditorTRSGizmo::UpdateScaleDelta(const FVector& InDeltaScale) const
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
 	DeltaParameters.PlaneIntersectionPoint = InteractionPlanarCurrPoint;
-	
+
 	ScaleGroupElement->UpdateDelta(DeltaParameters);
 }
 
@@ -3938,7 +3938,7 @@ void UEditorTRSGizmo::UpdateHoverState(const bool bInHover, const ETransformGizm
 	{
 		return;
 	}
-	
+
 	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 	LogStateChanged("UpdateHoverState", bInHover);
 
@@ -3978,7 +3978,7 @@ void UEditorTRSGizmo::UpdateInteractingState(const bool bInInteracting, const ET
 				UpdateInteractingState(bInInteracting, PartId, true);
 			});
 		}
- 
+
 		// Subdue
 		if (FGizmoElementInteraction::FPartSet* PartsToSubdue = GizmoElementInteraction.SubdueOnInteractParts.Find(InHitPartId))
         {
@@ -4014,7 +4014,7 @@ void UEditorTRSGizmo::ResetInteractingStates(const EGizmoTransformMode InMode)
 	case EGizmoTransformMode::Scale:
 		IdBegin = ETransformGizmoPartIdentifier::ScaleAll;
 		IdEnd = ETransformGizmoPartIdentifier::Max;
-		bIdOnly = false; 
+		bIdOnly = false;
 		break;
 	default:
 		break;
@@ -4043,7 +4043,7 @@ void UEditorTRSGizmo::UpdateSelectedState(const bool bInSelected, const ETransfo
 		// Bypass if handle selection persistence is disabled
 		return;
 	}
-	
+
 	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 	LogStateChanged("UpdateSelectedState", bInSelected);
 
@@ -4080,7 +4080,7 @@ void UEditorTRSGizmo::ResetSelectedStates(const EGizmoTransformMode InMode)
 	case EGizmoTransformMode::Scale:
 		IdBegin = ETransformGizmoPartIdentifier::ScaleAll;
 		IdEnd = ETransformGizmoPartIdentifier::Max;
-		bIdOnly = false; 
+		bIdOnly = false;
 		break;
 	default:
 		break;
@@ -4125,7 +4125,7 @@ void UEditorTRSGizmo::ResetSubdueStates(const EGizmoTransformMode InMode)
 	case EGizmoTransformMode::Scale:
 		IdBegin = ETransformGizmoPartIdentifier::ScaleAll;
 		IdEnd = ETransformGizmoPartIdentifier::Max;
-		bIdOnly = false; 
+		bIdOnly = false;
 		break;
 	default:
 		break;
@@ -4306,7 +4306,7 @@ void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 	if (HitTarget && LastHitPart != ETransformGizmoPartIdentifier::Default)
 	{
 		PendingDragFunction.Reset();
-		
+
 		using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 		UpdateInteractingState(false, LastHitPart);
 
@@ -4364,7 +4364,7 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 void UEditorTRSGizmo::EndTransformEditSequence()
 {
 	UE_LOG(LogTransformGizmo, Verbose, TEXT("[%lli] EndTransformEditSequence"), GFrameCounter);
-	
+
 	// Update Debug
 	{
 		DebugData.bIsEditing = false;
@@ -4438,7 +4438,7 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	// Interaction
 	InteractionScreenObjectPos2D = GizmoViewContext->WorldToPixel(InteractionPlanarOrigin);
 
-	// indirect manipulation uses a 2D approach instead as there's no guarantee to intersect a plane 
+	// indirect manipulation uses a 2D approach instead as there's no guarantee to intersect a plane
 	if (bIndirectManipulation)
 	{
 		InteractionScreenCurrPos = PressPos.ScreenPosition;
@@ -4674,7 +4674,7 @@ EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() c
 void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateAxisName);
-	
+
 	// indirect manipulation uses a 2D projection approach instead of plane intersection
 	if (bIndirectManipulation)
 	{
@@ -4721,14 +4721,14 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 		{
 			FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
-	
+
 			const FVector DeltaToStart = HitPoint - InteractionPlanarStartPoint;
 			const FVector AxisToRemove = NormalToRemove * FVector::DotProduct(DeltaToStart, NormalToRemove);
-	
+
 			HitPoint -= AxisToRemove;
-	
+
 			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
-	
+
 			FTransform CurrentTransformCopy = GetActiveTransform();
 			CurrentTransformCopy.AddToTranslation(Delta);
 
@@ -4750,11 +4750,11 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			FVector TranslateDeltaFromStart = InteractionPlanarCurrPoint - InteractionPlanarStartPoint;
 			const FQuat Rotation = GetActiveTransform().GetRotation();
 			TranslateDeltaFromStart = Rotation.Inverse() * TranslateDeltaFromStart;
-	
+
 			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
 
 			InteractionPlanarCurrPoint += Delta;
-	
+
 			// Update Debug
 			if (GizmoLocals::DoDebugDraw())
 			{
@@ -4802,7 +4802,7 @@ void UEditorTRSGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPo
 void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslatePlanarName);
-	
+
 	FVector::FReal HitDepth;
 	if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
 	{
@@ -4892,7 +4892,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 void UEditorTRSGizmo::OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragTranslateUniformName);
-	
+
 	OnClickDragTranslatePlanar(DragPos);
 
 	if (TranslateGroupElement)
@@ -4917,7 +4917,7 @@ void UEditorTRSGizmo::OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& 
 			TranslateGroupElement->EndDelta();
 		}
 	}
-	
+
 	bInInteraction = false;
 }
 
@@ -4992,7 +4992,7 @@ void UEditorTRSGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 			InteractionScreenStartPos,
 			200.0,
 			AlignedInteractionPlane,
-			DebugData.Test3);		
+			DebugData.Test3);
 	}
 
 	// Begin element deltas
@@ -5215,7 +5215,7 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 	InteractionScreenCurrPos = DragPos.ScreenPosition;
 	InteractionScreenEndPos += ScreenDelta;
 
-	// We adjust the ref point so that it's pushed back from it's original location, by the InteractionDeltaDivisor, in the opposite direction to the cursor to ref point 
+	// We adjust the ref point so that it's pushed back from it's original location, by the InteractionDeltaDivisor, in the opposite direction to the cursor to ref point
 	FVector DistanceReferencePoint =
 		Interaction.ScaleInteraction.DistanceSource == EGizmoElementScaleDistanceSource::FromStart
 		? InteractionPlanarStartPoint
@@ -5552,7 +5552,7 @@ void UEditorTRSGizmo::ApplyScaleDelta(const FVector& InScaleDelta)
 	if (UEditorTransformProxy* EditorTransformProxy = Cast<UEditorTransformProxy>(ActiveTarget))
 	{
 		EditorTransformProxy->InputScaleDelta(InScaleDelta, InteractionAxisList);
-		
+
 		// Pull the scale directly from the transformed proxy.
 		// The actual applied scale can be post-processed, making the delta not match the actual result.
 		CurrentTransform = EditorTransformProxy->GetTransform();
@@ -5571,7 +5571,7 @@ bool UEditorTRSGizmo::OnClickPressRotateArc(
 	using namespace UE::Editor::GizmoMath;
 
 	constexpr bool bLogRotation = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogRotation;
-	
+
 	const FRay& Ray = InPressPos.WorldRay;
 
 	// compute axis / view direction projection: is the rotation plane nearly perpendicular to the view plane?
@@ -5752,7 +5752,7 @@ void UEditorTRSGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 		return;
 	}
 
-	const EAxis::Type Axis = GetAxisForIndex(RotateID);	
+	const EAxis::Type Axis = GetAxisForIndex(RotateID);
 
 	DebugData.bDebugRotate = true;
 
@@ -5820,7 +5820,7 @@ void UEditorTRSGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragGimbalRotateAxisName);
-	
+
 	UGizmoElementRotateAxis* Element = RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::FromAxisList(InteractionAxisList));
 
 	OnClickDragRotateAxisInternal(
@@ -5977,7 +5977,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateScreenName);
-	
+
 	check(GizmoViewContext);
 
 	const double PreviousAngle = InteractionCurrAngle;
@@ -6011,7 +6011,7 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 	if (bIndirectManipulation)
 	{
 		FVector2D DragDir = InDragPos.ScreenPosition - PreviousScreenPos;
-	
+
 		if (bTrySwitchingToNormalPull)
 		{
 			const double DotTangent = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
@@ -6024,7 +6024,7 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 			}
 			bTrySwitchingToNormalPull = false;
 		}
-	
+
 		const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
 		DragDir -= DragDirToRemove;
 
@@ -6118,7 +6118,7 @@ namespace ArcBallLocals2
 		FVector& OutProjection)
 	{
 		const FVector CircleNormal = -ViewContext.GetViewDirection();
-		
+
 		// if ray is parallel to circle, no hit
 		if (FMath::IsNearlyZero(FVector::DotProduct(CircleNormal, RayDirection)))
 		{
@@ -6141,7 +6141,7 @@ namespace ArcBallLocals2
 
 		const double OffsetSquared = Offset.SizeSquared();
 		const double CircleRadiusSquared = SphereRadius * SphereRadius;
-		
+
 		OffsetProjection.Z = (OffsetSquared <= CircleRadiusSquared * 0.5) ?
 			-FMath::Sqrt(CircleRadiusSquared - OffsetSquared) : // spherical projection
 			-CircleRadiusSquared * 0.5 / Offset.Length(); // hyperbolic projection
@@ -6149,7 +6149,7 @@ namespace ArcBallLocals2
 		// switch back to world space
 		Offset = ViewContext.ViewMatrices.GetInvViewMatrix().TransformVector(OffsetProjection);
 		OutProjection = SphereOrigin + Offset;
-		
+
 		return true;
 	}
 }
@@ -6158,14 +6158,14 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 {
 	if (!CanInteractWithPart(ETransformGizmoPartIdentifier::RotateArcball))
 	{
-		// arc ball rotation is disabled in gimbal mode but is still rendered to ease the visualization 
+		// arc ball rotation is disabled in gimbal mode but is still rendered to ease the visualization
 		SetModeLastHitPart(EGizmoTransformMode::Rotate, LastHitPart);
 		bInInteraction = false;
 		return;
 	}
-	
+
 	check(GizmoViewContext);
-	
+
 	const FVector& RayOrigin = PressPos.WorldRay.Origin;
 	const FVector& RayDir = PressPos.WorldRay.Direction;
 	const double SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier());
@@ -6184,7 +6184,7 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 		{
 			return true;
 		}
-		
+
 		if (bIndirectManipulation)
 		{
 			// change the arc ball center in indirect manipulation if we didn't hit the sphere
@@ -6195,7 +6195,7 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 				return true;
 			}
 		}
-		
+
 		return false;
 	};
 
@@ -6215,9 +6215,9 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 			DebugData.InteractionPlaneNormal = InteractionPlanarNormal;
 			DebugData.InteractionRadius = FVector::Distance(DebugData.TransformStart.GetLocation(), DebugData.InteractionCurrent.GetLocation());
 		}
-	
+
 		bInInteraction = true;
-	
+
 		SetModeLastHitPart(EGizmoTransformMode::Rotate, LastHitPart);
 	}
 }
@@ -6225,9 +6225,9 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateArcBallName);
-	
+
 	const FVector& RayOrigin = DragPos.WorldRay.Origin;
-	const FVector& RayDir = DragPos.WorldRay.Direction;		
+	const FVector& RayDir = DragPos.WorldRay.Direction;
 	const float SphereRadius = GetWorldRadius(Style.RotateStyle.ArcballStyle.Radius * Style.GetModifiedAxisSizeMultiplier());
 
 	// compute projection
@@ -6243,19 +6243,19 @@ void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	// compute rotation
 	const FVector Axis1 = (InteractionArcBallCurrPoint - InteractionPlanarOrigin).GetSafeNormal();
 	const FVector Axis0 = (InteractionArcBallStartPoint - InteractionPlanarOrigin).GetSafeNormal();
-	
+
 	const FQuat DeltaQ = FQuat::FindBetweenNormals(Axis0, Axis1);
-	
+
 	// apply rotation
 	const FQuat FinalRotation = DeltaQ * StartRotation;
 	const FQuat InvCurrentRot = CurrentRotation.Inverse();
-	
+
 	FQuat DeltaRot = (FinalRotation * InvCurrentRot).GetNormalized();
 	if (!DeltaRot.IsIdentity())
 	{
 		SnapRotateDelta(DeltaRot, InteractionAxisList);
 		ApplyRotateDelta(DeltaRot);
-		CurrentRotation = DeltaRot * CurrentRotation; 
+		CurrentRotation = DeltaRot * CurrentRotation;
 	}
 
 	// Update Debug
