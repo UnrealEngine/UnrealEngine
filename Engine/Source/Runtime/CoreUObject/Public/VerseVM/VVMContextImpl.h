@@ -107,7 +107,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 	COREUOBJECT_API ~FNativeFrame();
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
-	COREUOBJECT_API bool IsCurrent(FRunningContext Context) const;
+	COREUOBJECT_API bool IsCurrent(FAccessContext Context) const;
 	COREUOBJECT_API void CommitIfNoAbort(FRunningContext Context) const;
 
 	// Chases VFailureContext::Parent pointers from FailureContext until

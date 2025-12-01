@@ -3098,9 +3098,13 @@ class AUTORTFM_DISABLE FInterpreter
 				}
 			}
 
-			Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
-				Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
+			FOpResult Result = Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
+				return Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
 			});
+			if (!Result.IsReturn())
+			{
+				return Result;
+			}
 		}
 		return {FOpResult::Return};
 	}
@@ -3156,7 +3160,14 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType, typename GetFailureContextType>
-	FOpResult NewObjectImpl(OpType& Op, FOp*& NextPC, VValue& IncomingEffectToken, GetFailureContextType GetFailureContext, VTask* CurrentTask)
+	FOpResult NewObjectImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		FOp* CurrentAwaitPC,
+		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue ArchetypeOperand = GetOperand(Op.Archetype);
 		REQUIRE_CONCRETE(ArchetypeOperand);
@@ -3239,7 +3250,15 @@ class AUTORTFM_DISABLE FInterpreter
 					return {FOpResult::Error};
 				}
 
-				NewObject = Class.NewUObject(Context, Archetype);
+				// TODO: Consider eliding this GetFailureContext() when the object can be allocated entirely in the open.
+				FOpResult Result = Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
+					return Class.NewUObject(Context, Archetype);
+				});
+				if (!Result.IsReturn())
+				{
+					return Result;
+				}
+				NewObject = Result.Value;
 			}
 		}
 		else
@@ -4765,8 +4784,8 @@ class AUTORTFM_DISABLE FInterpreter
 	END_OP_CASE(EndDefaultConstructor)
 
 	OP(LoadConstructor)
-	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl)
-	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, AwaitPC, BatchedRefs)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, AwaitPC, BatchedRefs)
 	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC)
 	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC)
 	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC)
@@ -5557,8 +5576,8 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(MoveConcreteDefaultObject)
 
 						OP(LoadConstructor)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl)
+						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, Op.AwaitPC, Op.BatchedRefs.Get())
+						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
 						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
 						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)

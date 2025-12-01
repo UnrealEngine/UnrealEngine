@@ -500,6 +500,11 @@ struct FAccessContext : FContext
 			F);
 	}
 
+	// Called when a native call to C++, via AutoRTFM::Close() returns a status
+	// that is not OnTrack. This function will handle the failure based on the
+	// failure kind.
+	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
+
 	uint64 GetWriteEpoch()
 	{
 		return GetImpl()->CurrentWriteEpoch;
@@ -648,11 +653,6 @@ struct FRunningContext : FAccessContext
 			EnterVM_Internal(EEnterVMMode::NewTransaction, F);
 		});
 	}
-
-	// Called when a native call to C++, via AutoRTFM::Close() returns a status
-	// that is not OnTrack. This function will handle the failure based on the
-	// failure kind.
-	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
 
 private:
 	friend struct FIOContext;

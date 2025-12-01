@@ -295,6 +295,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \
     v(9002, Error,   ErrAssembler_UnresolvedLinking,                "Unable to complete runtime link task.") \
+    v(9003, Error,   ErrAssembler_RuntimeError,                     "Runtime error while evaluating global.") \
     v(9005, Error,   ErrAssembler_AttributeError,                   "Error applying attribute.") \
     /* Digest generator errors */ \
     v(9101, Error,   ErrDigest_DisallowedUsing,                     "") \

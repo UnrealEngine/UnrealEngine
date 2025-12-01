@@ -1198,6 +1198,8 @@ namespace UnrealBuildTool
 					.Const("CachedClass", "VClass*", "nullptr")
 					.Const("EmergentTypeOffset", "uint32", "0")
 					.CapturesEffectTokens()
+					.CapturesAwaitPC()
+					.CapturesBatchedRefs()
 					.Suspends();
 			}
 

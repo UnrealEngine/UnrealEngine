@@ -32,6 +32,7 @@ enum EBytecodeRegisterAllocation : int32
 extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation;
 extern COREUOBJECT_API TAutoConsoleVariable<float> CVarUObjectProbability;
 extern COREUOBJECT_API FRandomStream RandomUObjectProbability;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
 #endif // WITH_VERSE_VM
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;

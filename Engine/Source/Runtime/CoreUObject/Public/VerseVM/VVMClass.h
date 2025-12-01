@@ -197,7 +197,7 @@ struct VClass : VNamedType
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
 	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
-	COREUOBJECT_API VNativeConstructorWrapper& NewUObject(FAllocationContext Context, VArchetype& InArchetype);
+	COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
 	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
@@ -286,7 +286,7 @@ private:
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
-	void ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
+	FOpResult ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
 	static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;

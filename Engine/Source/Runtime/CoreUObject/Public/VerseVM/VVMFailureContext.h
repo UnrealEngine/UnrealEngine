@@ -83,7 +83,7 @@ struct VFailureContext : VCell
 		Detach(Context);
 	}
 
-	void Fail(FRunningContext Context)
+	void Fail(FAccessContext Context)
 	{
 		// You can't have two sibling transactions that have started. The successor child
 		// transaction can only begin after the predecessor child finishes.

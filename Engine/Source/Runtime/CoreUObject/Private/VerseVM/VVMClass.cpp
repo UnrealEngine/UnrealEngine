@@ -22,6 +22,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMAttribute.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
@@ -301,8 +302,9 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 	return VNativeConstructorWrapper::New(Context, *this, NewObject);
 }
 
-VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
+FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(IsStruct());
 
 	UClass* Class = GetUETypeChecked<UClass>();
@@ -314,37 +316,92 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 		Outer = GetTransientPackage();
 	}
 
-	UObject* Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
+	VNativeConstructorWrapper* Result = nullptr;
+	UObject* Object = nullptr;
+	auto NewUObject = [&] {
+		Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
 
-	// Do not initialize properties, instance subobjects (which shouldn't exist), or run blocks.
-	// The caller (typically the Verse program itself) will do this work.
-	// TODO: When/how should the properties of non-Verse base classes be initialized?
-	EObjectInitializerOptions Options = EObjectInitializerOptions::None;
-	FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::DisableInstancing);
-
-	// However, do initialize CDO subobjects. This is for BPVM compatibility.
-	VShape* Shape = nullptr;
-	if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
-	{
-		Options |= EObjectInitializerOptions::InitializeProperties;
-		InstanceGraph.EnableSubobjectInstancing(true);
-
-		// TODO: Do this for imported UClasses?
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
+		if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
 		{
-			Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-			for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
+			// Initialize CDO subobject properties, and instance subobjects, but do not run blocks.
+			EObjectInitializerOptions Options = EObjectInitializerOptions::InitializeProperties;
+			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::None);
+
+			// Exclude properties that will be initialized by the caller.
+			// TODO: Do this for imported UClasses
+			VShape* Shape = nullptr;
+			if (UVerseClass* VerseClass = Cast<UVerseClass>(Class))
 			{
-				VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
-				if (Field.IsProperty())
+				Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
+				for (int32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 				{
-					InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
+					VShape::VEntry& Field = Shape->Fields[InArchetype.Entries[Index].Name];
+					if (Field.IsProperty())
+					{
+						InstanceGraph.AddPropertyToSubobjectExclusionList(Field.UProperty);
+					}
 				}
 			}
+
+			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
+
+			// Mark properties that were initialized by the engine as created and initialized.
+			AutoRTFM::Open([&] {
+				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
+				if (Shape)
+				{
+					VEmergentType* EmergentType = Wrapper.GetEmergentType();
+					for (auto It = Shape->CreateFieldsIterator(); It; ++It)
+					{
+						if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
+						{
+							int32 FieldIndex = It.GetId().AsInteger();
+							if (!EmergentType->IsFieldCreated(FieldIndex))
+							{
+								EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+								VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+								V_DIE_IF(Placeholder);
+							}
+						}
+					}
+					Wrapper.SetEmergentType(Context, EmergentType);
+				}
+				Result = &Wrapper;
+			});
+		}
+		else
+		{
+			// Do not initialize properties, instance subobjects (which shouldn't exist), or run blocks.
+			// The caller (typically the Verse program itself) will do this work.
+			// TODO: When/how should the properties of non-Verse base classes be initialized?
+			EObjectInitializerOptions Options = EObjectInitializerOptions::None;
+			FObjectInstancingGraph InstanceGraph(Object, EObjectInstancingGraphOptions::DisableInstancing);
+
+			(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
+
+			AutoRTFM::Open([&] {
+				VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
+				Result = &Wrapper;
+			});
+		}
+	};
+
+	if (CVarUObjectLeniency.GetValueOnAnyThread())
+	{
+		NewUObject();
+	}
+	else
+	{
+		V_REQUIRE_CONCRETE(Context.NativeFrame()->EffectToken.Follow());
+		V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+			NewUObject();
+		});
+		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		{
+			return {Context.HandleAutoRTFMFailure(Status)};
 		}
 	}
-
-	(*Class->ClassConstructor)(FObjectInitializer(Object, nullptr, Options, &InstanceGraph));
 
 	if (EnumHasAllFlags(Flags, EFlags::Predicts) && !Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
@@ -353,26 +410,7 @@ VNativeConstructorWrapper& VClass::NewUObject(FAllocationContext Context, VArche
 		Environment->InitPredictsState(Object);
 	}
 
-	VNativeConstructorWrapper& Wrapper = VNativeConstructorWrapper::New(Context, *this, Object);
-	if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject) && Shape)
-	{
-		VEmergentType* EmergentType = Wrapper.GetEmergentType();
-		for (auto It = Shape->CreateFieldsIterator(); It; ++It)
-		{
-			if (It->Value.IsProperty() && !InstanceGraph.IsPropertyInSubobjectExclusionList(It->Value.UProperty))
-			{
-				int32 FieldIndex = It.GetId().AsInteger();
-				if (!EmergentType->IsFieldCreated(FieldIndex))
-				{
-					EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
-					VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
-					V_DIE_IF(Placeholder);
-				}
-			}
-		}
-		Wrapper.SetEmergentType(Context, EmergentType);
-	}
-	return Wrapper;
+	V_RETURN(*Result);
 }
 
 // Iterate over the fields in a VArchetype chain, in the order they are visited by constructor bytecode.
@@ -1115,14 +1153,32 @@ namespace
 TGlobalHeapPtr<VNativeFunction> MarkSuperFieldsCreatedFunction;
 }
 
-void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
+FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(IsStruct());
 
 	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
 
-	UObject* CDO = VerseClass->GetDefaultObject();
+	// TODO(SOL-8757): Don't require the effect token to allocate a UObject.
+	UObject* CDO = nullptr;
+	if (CVarUObjectLeniency.GetValueOnAnyThread())
+	{
+		CDO = VerseClass->GetDefaultObject();
+	}
+	else
+	{
+		V_REQUIRE_CONCRETE(Context.NativeFrame()->EffectToken.Follow());
+		V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { CDO = VerseClass->GetDefaultObject(); });
+		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		{
+			return {Context.HandleAutoRTFMFailure(Status)};
+		}
+	}
 	V_DIE_UNLESS(CDO);
+
+	FPackageScope PackageScope = Context.SetCurrentPackage(Package.Get());
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
@@ -1138,7 +1194,12 @@ void VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequire
 		/*SkipBlocks = */ GlobalTrue(),
 		/*InitSuper = */ *MarkSuperFieldsCreatedFunction};
 	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);
-	V_DIE_UNLESS(Result.IsReturn());
+	if (!Result.IsReturn())
+	{
+		return Result;
+	}
+
+	return {FOpResult::Return};
 }
 
 FOpResult VClass::InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments)
@@ -1573,7 +1634,12 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 		}
 		else
 		{
-			VNativeConstructorWrapper& Wrapper = NewUObject(Context, MakeObjectArchetype());
+			FOpResult Result = NewUObject(Context, MakeObjectArchetype());
+			if (!Result.IsReturn())
+			{
+				return VValue();
+			}
+			VNativeConstructorWrapper& Wrapper = Result.Value.StaticCast<VNativeConstructorWrapper>();
 			UObject* Object = Wrapper.WrappedObject().AsUObject();
 			if (!SetFieldsAndConstruct(Context, *this, Wrapper, Object, Fields, Format))
 			{

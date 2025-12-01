@@ -929,6 +929,13 @@ void RenameSubobject(UObject* Subobject, const FString& InName)
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags = ETraverseSubobjectsFlag::None);
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+AUTORTFM_DISABLE bool TraverseValueInternal(
+	Verse::FAllocationContext Context, bool bTransactional,
+	UObject* InObject, Verse::VValue Value, FVRestValueProperty* ValueProp, const FString& Prefix, int32 Index,
+	const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags);
+#endif
+
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
 {
 	{
@@ -1084,113 +1091,26 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	else if (FVRestValueProperty* ValueProp = CastField<FVRestValueProperty>(RefProperty))
 	{
-		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		const bool bTransactional = AutoRTFM::IsClosed();
+		AutoRTFM::Open([&] {
+			Verse::FRunningContext Context = Verse::FRunningContextPromise{};
 
-		auto TraverseValue = [InObject, &Operation, Flags, bShouldGenerateSubobjectName, ValueProp, Context](
-								 auto& TraverseValue, const FString& Prefix, int32 Index, Verse::VValue Value) -> void {
-			if (UObject* Subobject = Value.ExtractUObject())
+			for (int32 Index = 0; Index < ValueProp->ArrayDim; ++Index)
 			{
-				if (Subobject->GetOuter() == InObject)
+				void* Address = ValueProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
+				Verse::VRestValue RestValue = ValueProp->GetPropertyValue(Address);
+				Verse::VValue Value = RestValue.Get(Context);
+				if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 				{
-					FString CanonicalSubobjectName;
-
-					if (bShouldGenerateSubobjectName)
-					{
-						GenerateSubobjectName(CanonicalSubobjectName, Prefix, ValueProp, Index);
-					}
-
-					Operation(Subobject, CanonicalSubobjectName);
-				}
-			}
-			else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
-			{
-				for (int32 ElementIndex = 0; ElementIndex < Array->Num(); ++ElementIndex)
-				{
-					FString NewPrefix;
-
-					if (bShouldGenerateSubobjectName)
-					{
-						GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
-					}
-
-					TraverseValue(TraverseValue, NewPrefix, 0, Array->GetValue(ElementIndex));
-				}
-			}
-			else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
-			{
-				int32 ElementIndex = 0;
-				for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
-				{
-					FString NewPrefix;
-
-					if (bShouldGenerateSubobjectName)
-					{
-						GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
-					}
-
-					TraverseValue(TraverseValue, NewPrefix + TEXT("_Key"), 0, Pair.Key);
-					TraverseValue(TraverseValue, NewPrefix + TEXT("_Value"), 0, Pair.Value);
-
-					++ElementIndex;
-				}
-			}
-			else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
-			{
-				FString NewPrefix;
-
-				if (bShouldGenerateSubobjectName)
-				{
-					GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+					Value = Ref->Get(Context).Follow();
 				}
 
-				void* StructAddress = NativeStruct->GetStruct();
-				UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
-				TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags);
-			}
-			else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
-			{
-				FString NewPrefix;
-
-				if (bShouldGenerateSubobjectName)
+				if (!TraverseValueInternal(Context, bTransactional, InObject, Value, ValueProp, Prefix, Index, Operation, Flags))
 				{
-					GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
-				}
-
-				Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
-				for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
-				{
-					Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
-					V_DIE_UNLESS(LoadResult.IsReturn());
-
-					// TODO: Compute the property name for It->Key and incorporate it into NewPrefix.
-					TraverseValue(TraverseValue, NewPrefix, 0, LoadResult.Value);
+					return;
 				}
 			}
-			else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
-			{
-				FString NewPrefix;
-
-				if (bShouldGenerateSubobjectName)
-				{
-					GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
-				}
-
-				TraverseValue(TraverseValue, NewPrefix, 0, Option->GetValue());
-			}
-		};
-
-		for (int32 Index = 0; Index < ValueProp->ArrayDim; ++Index)
-		{
-			void* Address = ValueProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
-			Verse::VRestValue RestValue = ValueProp->GetPropertyValue(Address);
-			Verse::VValue Value = RestValue.Get(Context);
-			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
-			{
-				Value = Ref->Get(Context).Follow();
-			}
-
-			TraverseValue(TraverseValue, Prefix, Index, Value);
-		}
+		});
 	}
 #endif
 }
@@ -1202,6 +1122,129 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* 
 		TraverseSubobjectsInternal(InObject, ContainerPtr, RefProperty, Prefix, Operation, Flags);
 	}
 }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+bool TraverseValueInternal(
+	Verse::FAllocationContext Context, bool bTransactional,
+	UObject* InObject, Verse::VValue Value, FVRestValueProperty* ValueProp, const FString& Prefix, int32 Index,
+	const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
+{
+	bool bShouldGenerateSubobjectName = !(Flags & ETraverseSubobjectsFlag::NoNameGeneration);
+
+	if (UObject* Subobject = Value.ExtractUObject())
+	{
+		if (Subobject->GetOuter() == InObject)
+		{
+			FString CanonicalSubobjectName;
+
+			if (bShouldGenerateSubobjectName)
+			{
+				GenerateSubobjectName(CanonicalSubobjectName, Prefix, ValueProp, Index);
+			}
+
+			if (bTransactional)
+			{
+				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Operation(Subobject, CanonicalSubobjectName); });
+				if (Status != AutoRTFM::EContextStatus::OnTrack)
+				{
+					return false;
+				}
+			}
+			else
+			{
+				Operation(Subobject, CanonicalSubobjectName);
+			}
+		}
+	}
+	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
+	{
+		for (int32 ElementIndex = 0; ElementIndex < Array->Num(); ++ElementIndex)
+		{
+			FString NewPrefix;
+
+			if (bShouldGenerateSubobjectName)
+			{
+				GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
+			}
+
+			TraverseValueInternal(Context, bTransactional, InObject, Array->GetValue(ElementIndex), ValueProp, NewPrefix, 0, Operation, Flags);
+		}
+	}
+	else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
+	{
+		int32 ElementIndex = 0;
+		for (TPair<Verse::VValue, Verse::VValue> Pair : *Map)
+		{
+			FString NewPrefix;
+
+			if (bShouldGenerateSubobjectName)
+			{
+				GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
+			}
+
+			TraverseValueInternal(Context, bTransactional, InObject, Pair.Key, ValueProp, NewPrefix + TEXT("_Key"), 0, Operation, Flags);
+			TraverseValueInternal(Context, bTransactional, InObject, Pair.Value, ValueProp, NewPrefix + TEXT("_Value"), 0, Operation, Flags);
+
+			++ElementIndex;
+		}
+	}
+	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
+	{
+		FString NewPrefix;
+
+		if (bShouldGenerateSubobjectName)
+		{
+			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+		}
+
+		void* StructAddress = NativeStruct->GetStruct();
+		UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
+		if (bTransactional)
+		{
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags); });
+			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			{
+				return false;
+			}
+		}
+		else
+		{
+			TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags);
+		}
+	}
+	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
+	{
+		FString NewPrefix;
+
+		if (bShouldGenerateSubobjectName)
+		{
+			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+		}
+
+		Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
+		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
+		{
+			Verse::FOpResult LoadResult = Struct->LoadField(Context, *It->Key);
+			V_DIE_UNLESS(LoadResult.IsReturn());
+
+			// TODO: Compute the property name for It->Key and incorporate it into NewPrefix.
+			TraverseValueInternal(Context, bTransactional, InObject, LoadResult.Value, ValueProp, NewPrefix, 0, Operation, Flags);
+		}
+	}
+	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
+	{
+		FString NewPrefix;
+
+		if (bShouldGenerateSubobjectName)
+		{
+			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+		}
+
+		TraverseValueInternal(Context, bTransactional, InObject, Option->GetValue(), ValueProp, NewPrefix, 0, Operation, Flags);
+	}
+	return true;
+}
+#endif
 
 } // namespace VerseClassPrivate
 

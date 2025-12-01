@@ -452,7 +452,7 @@ struct FTransaction
 	}
 
 	// See above comment as to why we might Abort before we start.
-	void Abort(FRunningContext Context)
+	void Abort(FAccessContext Context)
 	{
 		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 

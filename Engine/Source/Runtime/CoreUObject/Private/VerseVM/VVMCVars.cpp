@@ -32,6 +32,7 @@ TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
 	ECVF_Default);
 TAutoConsoleVariable<float> CVarUObjectProbability(TEXT("verse.UObjectProbablity"), 0.0f, TEXT("Probability (0.0..1.0) that we substitute VObjects with UObjects upon creation (for testing only)."), ECVF_Default);
 FRandomStream RandomUObjectProbability{42}; // Constant seed so sequence is deterministic
+TAutoConsoleVariable<bool> CVarUObjectLeniency(TEXT("verse.UObjectLeniency"), false, TEXT("When true, UObject allocation is done without the effect token in the open (see SOL-8757)."), ECVF_Default);
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
 

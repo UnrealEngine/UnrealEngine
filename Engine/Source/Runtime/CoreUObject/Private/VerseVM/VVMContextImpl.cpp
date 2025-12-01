@@ -811,7 +811,7 @@ void FNativeFrame::Start(FRunningContext Context) const
 	FailureContext->Transaction.Start(Context);
 }
 
-bool FNativeFrame::IsCurrent(FRunningContext Context) const
+bool FNativeFrame::IsCurrent(FAccessContext Context) const
 {
 	return &FailureContext->Transaction == Context.CurrentTransaction();
 }
@@ -955,7 +955,7 @@ VPackage* FContextImpl::PackageForCell(VCell* Cell)
 	return nullptr;
 }
 
-FOpResult FRunningContext::HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status)
+FOpResult FAccessContext::HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 
