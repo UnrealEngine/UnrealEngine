@@ -12,6 +12,39 @@
 
 #define UE_API COMPOSITE_API
 
+/** Context used while traversing passes and layers to collect frame proxies. */
+struct FCompositeTraversalContext
+{
+	/** Flag to indicate solo pass */
+	bool bIsSolo = false;
+
+	/** Flag to indicate first pass */
+	bool bIsFirstPass = true;
+
+	/**
+	 * Flag to indicate that a layer is dependent on scene textures.
+	 * Work from scene-independent layers can be shared between post-processing locations.
+	 */
+	bool bNeedsSceneTextures = false;
+
+	/** Array of passes applied at the start of rendering. */
+	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
+
+	/**
+	* Find or create an external texture resource.
+	*
+	* @return ResourceId Texture resource identifier
+	*/
+	UE::CompositeCore::ResourceId FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata);
+
+	/** Get external textures. */
+	const TArray<UE::CompositeCore::FExternalTexture>& GetExternalTextures() const;
+
+private:
+	/** List of external textures */
+	TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
+};
+
 /** Base class for defining a pass object, and its associated render proxy. */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
 class UCompositePassBase : public UObject
@@ -30,7 +63,7 @@ public:
 #endif
 
 	/** Getter function to override, returning pass proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
@@ -42,9 +75,6 @@ public:
 
 	/** Returns true if the pass is returns a valid proxy. */
 	virtual bool IsActive() const { return IsEnabled(); }
-
-	/** Returns true if the pass (may) need post-processing scene textures. */
-	virtual bool NeedsSceneTextures() const { return false; }
 
 #if WITH_EDITOR
 	/** Gets the display name of the pass */

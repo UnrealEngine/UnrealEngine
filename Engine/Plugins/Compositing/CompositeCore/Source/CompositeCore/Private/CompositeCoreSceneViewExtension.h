@@ -116,7 +116,7 @@ private:
 	void ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const;
 
 	/** Recursive pass application. */
-	bool ApplyPasses_Recursive(
+	bool ApplyPassesRecursive(
 		FRDGBuilder& GraphBuilder,
 		const FSceneView& InView,
 		const UE::CompositeCore::FPassInputArray& Inputs,
@@ -127,7 +127,7 @@ private:
 		const int32 LastMergePassIndex,
 		const int32 RecursionLevel,
 		UE::CompositeCore::FPassTexture& Output
-	);
+	) const;
 
 	/** Callback for processing passes. */
 	FScreenPassTexture PostProcessWork_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,

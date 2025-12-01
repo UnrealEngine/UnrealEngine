@@ -12,7 +12,7 @@ UCompositePassFXAA::UCompositePassFXAA(const FObjectInitializer& ObjectInitializ
 
 UCompositePassFXAA::~UCompositePassFXAA() = default;
 
-bool UCompositePassFXAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassFXAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 

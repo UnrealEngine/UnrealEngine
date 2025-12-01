@@ -21,11 +21,11 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassSMAA();
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 public:
 
-	/** FXAA quality control, matching the "r.fxaa.quality" console variable values. */
+	/** SMAA quality control, matching the "r.SMAA.quality" console variable values. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta=(ClampMin="0", ClampMax="5", UIMin = "0", UIMax = "5"))
 	int32 Quality;
 };

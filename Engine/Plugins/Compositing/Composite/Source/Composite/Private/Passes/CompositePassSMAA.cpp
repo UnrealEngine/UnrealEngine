@@ -44,7 +44,8 @@ namespace UE
 
 				static IConsoleVariable* SMAAQualityCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SMAA.Quality"));
 				check(SMAAQualityCVar);
-				const int32 Quality = QualityOverride.IsSet() ? QualityOverride.GetValue() : SMAAQualityCVar->GetInt();
+				int32 Quality = SMAAQualityCVar ? SMAAQualityCVar->GetInt() : static_cast<int32>(ESMAAQuality::MAX);
+				Quality = QualityOverride.Get(Quality);
 
 				FSMAAInputs SMAAInputs{};
 				SMAAInputs.SceneColor = Input;
@@ -81,7 +82,7 @@ UCompositePassSMAA::UCompositePassSMAA(const FObjectInitializer& ObjectInitializ
 
 UCompositePassSMAA::~UCompositePassSMAA() = default;
 
-bool UCompositePassSMAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassSMAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::Composite;
 

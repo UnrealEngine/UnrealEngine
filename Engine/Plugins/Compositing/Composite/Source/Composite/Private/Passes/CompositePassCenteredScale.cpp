@@ -95,7 +95,7 @@ UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitialize
 
 UCompositePassCenteredScale::~UCompositePassCenteredScale() = default;
 
-bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 
@@ -161,7 +161,7 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 				}
 				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(PlateLayer->Texture))
 				{
-					SourceAR = Texture2D->GetSizeX() / static_cast<float>(Texture2D->GetSizeY());
+					SourceAR = FMath::SafeDivide(Texture2D->GetSizeX(), static_cast<float>(Texture2D->GetSizeY()));
 				}
 			}
 		}
@@ -173,14 +173,15 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 	break;
 	case ECompositePassScaleMode::AspectRatio:
 	{
-		const float SourceAR = SourceAspectRatio.X / SourceAspectRatio.Y;
-		const float TargetAR = TargetAspectRatio.X / TargetAspectRatio.Y;
+		const float SourceAR = FMath::SafeDivide(SourceAspectRatio.X, SourceAspectRatio.Y);
+		const float TargetAR = FMath::SafeDivide(TargetAspectRatio.X, TargetAspectRatio.Y);
 
 		ApplyAspectRatioScaleFn(SourceAR, TargetAR);
 	}
 	break;
 	case ECompositePassScaleMode::Manual:
-		ScaleUV /= ScaleFactor;
+		ScaleUV.X = FMath::SafeDivide(ScaleUV.X, ScaleFactor.X);
+		ScaleUV.Y = FMath::SafeDivide(ScaleUV.Y, ScaleFactor.Y);
 		break;
 
 	default:

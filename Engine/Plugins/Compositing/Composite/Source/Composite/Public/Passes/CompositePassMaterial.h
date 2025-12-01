@@ -25,9 +25,7 @@ public:
 
 	UE_API virtual bool IsActive() const override;
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
-
-	UE_API virtual bool NeedsSceneTextures() const override;
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 public:
 	/** Post-process material to execute. Input0 is connected to SceneTexture's PostprocessInput0. */

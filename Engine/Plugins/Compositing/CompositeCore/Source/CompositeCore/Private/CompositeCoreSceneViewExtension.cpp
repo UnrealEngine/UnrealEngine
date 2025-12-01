@@ -479,46 +479,20 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 
 		// Setup pass inputs
 		FPassInputArray PassInputs;
-		PassInputs.GetArray().Add(*ExternalTexture);
-
-		// Iterate over all passes
-		for (int32 PassIndex =0; PassIndex <Passes.Num(); ++PassIndex)
+		PassInputs.GetArray().SetNum(kPostProcessMaterialInputCountMax);
+		PassInputs[0] = *ExternalTexture;
+		// Empty textures for the other inputs
+		for (int32 Index = 1; Index < kPostProcessMaterialInputCountMax; ++Index)
 		{
-			const FCompositeCorePassProxy* Pass = Passes[PassIndex];
-			const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredOutputOverride();
-			bool bPassOutputOverridden = false;
-
-			if (OverrrideOutput.IsSet())
-			{
-				const FPassInput* ExternalOutputOverride = ExternalTextures.Get().Find(OverrrideOutput.GetValue());
-				if (ensureMsgf(ExternalOutputOverride != nullptr, TEXT("Unexpected missing external render target override as output.")))
-				{
-					PassInputs.OverrideOutput = FScreenPassRenderTarget(ExternalOutputOverride->Texture, ERenderTargetLoadAction::ENoAction);
-					
-					// Update view rect to match external texture
-					PassContext.OutputViewRect = ExternalOutputOverride->Texture.ViewRect;
-					// Mark as overriden
-					bPassOutputOverridden = true;
-				}
-			}
-			
-
-			if(!bPassOutputOverridden)
-			{
-				PassInputs.OverrideOutput = FScreenPassRenderTarget{};
-
-				// Update view rect to match external texture
-				PassContext.OutputViewRect = ExternalTexture->Texture.ViewRect;
-			}
-
-			// Register pass and update output
-			const FPassTexture Output = Pass->Add(GraphBuilder, InView, PassInputs, PassContext);
-
-			// Note: we do not cache the output to CachedOutputsPerView_RenderThread since we only support cached outputs in post-processing for now.
-
-			// Update next pass input
-			PassInputs[0] = Output;
+			PassInputs[Index].Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
 		}
+
+		FPassTexture Output;
+		PassContext.OutputViewRect = ExternalTexture->Texture.ViewRect;
+		constexpr int32 LastMergePassIndex = -1;
+		constexpr int32 RecursionLevel = 0;
+
+		ApplyPassesRecursive(GraphBuilder, InView, PassInputs, PassInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output);
 	}
 }
 
@@ -591,7 +565,7 @@ UE::CompositeCore::FScopedExternalTextureMap::~FScopedExternalTextureMap()
 	}
 }
 
-bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
+bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 	FRDGBuilder& GraphBuilder,
 	const FSceneView& InView,
 	const UE::CompositeCore::FPassInputArray& Inputs,
@@ -601,7 +575,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 	const UE::CompositeCore::FScopedExternalTextureMap& InExternalTextures,
 	const int32 LastMergePassIndex,
 	const int32 RecursionLevel,
-	UE::CompositeCore::FPassTexture& Output)
+	UE::CompositeCore::FPassTexture& Output) const
 {
 	using namespace UE::CompositeCore;
 
@@ -649,7 +623,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 				{
 					PassInputs[InputIndex] = *PreProducedOutput;
 				}
-				else if(ApplyPasses_Recursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, InExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
+				else if(ApplyPassesRecursive(GraphBuilder, InView, PassInputs, OriginalInputs, PassContext, { ChildPassProxy }, InExternalTextures, INDEX_NONE, RecursionLevel + 1, ChildPassOutput))
 				{
 					PassInputs[InputIndex] = ChildPassOutput;
 				}
@@ -700,16 +674,32 @@ bool FCompositeCoreSceneViewExtension::ApplyPasses_Recursive(
 			}
 		}
 
-		if (bIsLastMergePass)
-		{
-			// Merge pass proxies will handle alpha inversion, lens distortion and color encodings when writing back to scene color
-			PassContext.bOutputSceneColor = true;
-		}
+		const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredOutputOverride();
 
-		if (!bIsLastPass)
+		if (OverrrideOutput.IsSet())
 		{
-			// Only apply the output override on the last pass
-			PassInputs.OverrideOutput = FScreenPassRenderTarget{};
+			const FPassInput* ExternalOutputOverride = InExternalTextures.Get().Find(OverrrideOutput.GetValue());
+			if (ensureMsgf(ExternalOutputOverride != nullptr, TEXT("Unexpected missing external render target override as output.")))
+			{
+				PassInputs.OverrideOutput = FScreenPassRenderTarget(ExternalOutputOverride->Texture, ERenderTargetLoadAction::ENoAction);
+
+				// Update view rect to match external texture
+				PassContext.OutputViewRect = ExternalOutputOverride->Texture.ViewRect;
+			}
+		}
+		else
+		{
+			if (bIsLastMergePass)
+			{
+				// Merge pass proxies will handle alpha inversion, lens distortion and color encodings when writing back to scene color
+				PassContext.bOutputSceneColor = true;
+			}
+
+			if (!bIsLastPass)
+			{
+				// Only apply the output override on the last pass
+				PassInputs.OverrideOutput = FScreenPassRenderTarget{};
+			}
 		}
 
 		// Register pass and update output
@@ -746,7 +736,7 @@ FScreenPassTexture FCompositeCoreSceneViewExtension::PostProcessWork_RenderThrea
 		});
 	constexpr int32 RecursionLevel = 0;
 	
-	if (ApplyPasses_Recursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output))
+	if (ApplyPassesRecursive(GraphBuilder, InView, ResolvedInputs, ResolvedInputs, PassContext, Passes, ExternalTextures, LastMergePassIndex, RecursionLevel, Output))
 	{
 		return MoveTemp(Output.Texture);
 	}

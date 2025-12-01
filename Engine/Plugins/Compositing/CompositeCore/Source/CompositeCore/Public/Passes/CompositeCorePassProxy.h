@@ -187,13 +187,13 @@ namespace UE
 		struct FPassContext
 		{
 			/** The uniform buffer containing all scene textures. */
-			FSceneTextureShaderParameters SceneTextures;
+			FSceneTextureShaderParameters SceneTextures = {};
 
 			/** Active post-processing output view rectangle. */
-			FIntRect OutputViewRect;
+			FIntRect OutputViewRect = {};
 			
 			/** Post-processiong location. */
-			ISceneViewExtension::EPostProcessingPass Location;
+			ISceneViewExtension::EPostProcessingPass Location = ISceneViewExtension::EPostProcessingPass::BeforeDOF;
 			
 			/** Is the current pass expected to output scene color? */
 			bool bOutputSceneColor = false;

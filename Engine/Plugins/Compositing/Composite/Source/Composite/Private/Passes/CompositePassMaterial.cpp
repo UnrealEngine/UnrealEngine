@@ -60,24 +60,21 @@ bool UCompositePassMaterial::IsActive() const
 	return Super::IsActive() && IsValid(PostProcessMaterial) && PostProcessMaterial->IsPostProcessMaterial();
 }
 
-bool UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositePassMaterial::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	if (IsActive())
 	{
 		FCompositePassMaterialProxy* Proxy = InFrameAllocator.Create<FCompositePassMaterialProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 		Proxy->Material = PostProcessMaterial;
+
+		// We conservatively mark any post-processing materials as potentially using scene textures.
+		// TBD if material inputs could be individually checked instead.
+		InContext.bNeedsSceneTextures = true;
 		
 		OutProxy = Proxy;
 		return true;
 	}
 
 	return false;
-}
-
-bool UCompositePassMaterial::NeedsSceneTextures() const
-{
-	// We conservatively mark any post-processing materials as potentially using scene textures.
-	// TBD if material inputs could be individually checked instead.
-	return true;
 }
 

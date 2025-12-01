@@ -23,36 +23,6 @@ class UCompositeLayerBase : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Context used during layer to proxy assembly. */
-	struct FTraversalContext
-	{
-		/** Flag to indicate solo pass */
-		bool bIsSolo = false;
-		
-		/** Flag to indicate first pass */
-		bool bIsFirstPass = true;
-
-		/** Flag to indicate that a layer is independent of scene textures. Work from scene-independent layers can be shared between post-processing locations. */
-		bool bNeedsSceneTextures = false;
-		
-		/** Array of passes applied at the start of rendering. */
-		TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
-
-		/**
-		* Find or create an external texture resource.
-		* 
-		* @return ResourceId Texture resource identifier
-		*/
-		UE::CompositeCore::ResourceId FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata);
-
-		/** Get external textures. */
-		const TArray<UE::CompositeCore::FExternalTexture>& GetExternalTextures() const;
-
-	private:
-		/** List of external textures */
-		TArray<UE::CompositeCore::FExternalTexture> ExternalTextures;
-	};
-
 	/** Constructor. */
 	UE_API UCompositeLayerBase(const FObjectInitializer& ObjectInitializer);
 	
@@ -89,7 +59,7 @@ public:
 	UE_API virtual void OnRemoved(ACompositeActor* LastOwner) {}
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+	UE_API virtual bool GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
@@ -127,7 +97,7 @@ protected:
 	bool bIsEnabled = true;
 
 	/** Convenience function to register post-processing child passes. */
-	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
+	void AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const;
 
 	/** Fixed number of inputs used by layer merge passes. */
 	static constexpr int32 FixedNumLayerInputs = 2;
@@ -136,10 +106,10 @@ protected:
 	const FIntPoint GetRenderResolution() const;
 
 	/** Convenience function that returns the merge operation depending on the traversal context. */
-	ECompositeCoreMergeOp GetMergeOperation(const FTraversalContext& InContext) const;
+	ECompositeCoreMergeOp GetMergeOperation(const FCompositeTraversalContext& InContext) const;
 
 	/** Convenience function that returns the default secondary input depending on the traversal context. */
-	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FTraversalContext& InContext) const;
+	UE::CompositeCore::FPassInputDecl GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const;
 
 private:
 	/** Private end of frame callback implementation to condition the inherited function. */

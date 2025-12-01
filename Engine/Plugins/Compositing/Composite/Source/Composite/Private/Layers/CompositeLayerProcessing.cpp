@@ -40,7 +40,7 @@ void UCompositeLayerProcessing::PostEditChangeProperty(FPropertyChangedEvent& Pr
 }
 #endif
 
-bool UCompositeLayerProcessing::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerProcessing::GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 
@@ -56,17 +56,12 @@ bool UCompositeLayerProcessing::GetProxy(FTraversalContext& InContext, FSceneRen
 		if (IsValid(Pass) && Pass->IsActive())
 		{
 			FCompositeCorePassProxy* PassProxy;
-			if (Pass->GetProxy(BasePassInput, InFrameAllocator, PassProxy))
+			if (Pass->GetProxy(BasePassInput, InContext, InFrameAllocator, PassProxy))
 			{
 				OutProxy = PassProxy;
 
 				// Next pass should receive the output of the current child pass.
 				BasePassInput.Set<const FCompositeCorePassProxy*>(PassProxy);
-
-				if (Pass->NeedsSceneTextures())
-				{
-					InContext.bNeedsSceneTextures = true;
-				}
 			}
 		}
 	}

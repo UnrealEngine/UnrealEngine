@@ -136,7 +136,7 @@ void UCompositeLayerBase::RegisterEndOfFrameUpdate(bool bInEnabled)
 	}
 }
 
-void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
+void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBasePassInput, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArrayView<const TObjectPtr<UCompositePassBase>> InPasses) const
 {
 	// Iterate backwards so that lower passes in the UI are executed first
 	// TODO: Flip back once we have UI customization displaying passes in the correct bottom-up order
@@ -147,15 +147,10 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 		if (IsValid(SubPass) && SubPass->IsActive())
 		{
 			FCompositeCorePassProxy* ChildPassProxy;
-			if (SubPass->GetProxy(InBasePassInput, InFrameAllocator, ChildPassProxy))
+			if (SubPass->GetProxy(InBasePassInput, InContext, InFrameAllocator, ChildPassProxy))
 			{
 				// Next pass should receive the output of the current child pass.
 				InBasePassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);
-
-				if (SubPass->NeedsSceneTextures())
-				{
-					InContext.bNeedsSceneTextures = true;
-				}
 			}
 		}
 	}
@@ -173,12 +168,12 @@ const FIntPoint UCompositeLayerBase::GetRenderResolution() const
 	return FCompositeRenderTargetPool::DefaultSize;
 }
 
-ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FTraversalContext& InContext) const
+ECompositeCoreMergeOp UCompositeLayerBase::GetMergeOperation(const FCompositeTraversalContext& InContext) const
 {
 	return InContext.bIsSolo ? ECompositeCoreMergeOp::None : Operation;
 }
 
-UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(const FTraversalContext& InContext) const
+UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(const FCompositeTraversalContext& InContext) const
 {
 	using namespace UE::CompositeCore;
 
@@ -214,28 +209,5 @@ void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)
 			OnEndOfFrameUpdate(InWorld);
 		}
 	}
-}
-
-UE::CompositeCore::ResourceId UCompositeLayerBase::FTraversalContext::FindOrCreateExternalTexture(TWeakObjectPtr<UTexture> InTexture, UE::CompositeCore::FResourceMetadata InMetadata)
-{
-	int32 TextureIndex = ExternalTextures.IndexOfByPredicate([&InTexture, &InMetadata](const UE::CompositeCore::FExternalTexture& InExternalTexture)
-		{
-			return (InExternalTexture.Texture.Get() == InTexture.Get()) && (InExternalTexture.Metadata == InMetadata);
-		}
-	);
-
-	if (TextureIndex == INDEX_NONE)
-	{
-		ExternalTextures.Add(UE::CompositeCore::FExternalTexture{ MoveTemp(InTexture), MoveTemp(InMetadata) });
-		
-		TextureIndex = ExternalTextures.Num() - 1;
-	}
-
-	return UE::CompositeCore::EXTERNAL_RANGE_START_ID + TextureIndex;
-}
-
-const TArray<UE::CompositeCore::FExternalTexture>& UCompositeLayerBase::FTraversalContext::GetExternalTextures() const
-{
-	return ExternalTextures;
 }
 

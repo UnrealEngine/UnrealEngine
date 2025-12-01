@@ -1,0 +1,58 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+#include "CompositeCommon.ush"
+
+#define INPUT_PASS_TEXTURE_MEMBER(StructName, MemberType, MemberName) MemberType StructName##_##MemberName;
+
+#define INPUT_PASS_TEXTURE(StructName) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, Texture2D, Texture) \
+	INPUT_PASS_TEXTURE_MEMBER(StructName, SamplerState, Sampler) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, bInvertedAlpha) \
+    INPUT_PASS_TEXTURE_MEMBER(StructName, uint, SourceEncoding)
+
+INPUT_PASS_TEXTURE(Input);
+INPUT_PASS_TEXTURE(Mask);
+
+uint MaskSourceChannel;
+uint bUnpremult;
+uint bInvert;
+
+void MainPS(
+    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    out float4 OutColor : SV_Target0
+    )
+{
+    float4 InputColor = Input_Texture.SampleLevel(Input_Sampler, InUVAndScreenPos.xy, 0);
+	float4 MaskColor = Mask_Texture.SampleLevel(Mask_Sampler, InUVAndScreenPos.xy, 0);
+
+    // Linearize source colors
+    InputColor.rgb = Decode(InputColor.rgb, Input_SourceEncoding);
+    MaskColor.rgb = Decode(MaskColor.rgb, Mask_SourceEncoding);
+
+	// Normalize alpha as opacity
+	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);
+	MaskColor.a = InvertAlpha(MaskColor.a, Mask_bInvertedAlpha);
+	
+	// Optionally unpremultiply
+	InputColor = select(bUnpremult > 0, Unpremultiply(InputColor), InputColor);
+
+	/** ============ Start Masking ============ */
+	float AlphaMask = saturate(MaskColor[MaskSourceChannel]);
+	AlphaMask = select(bInvert > 0, 1.0f - AlphaMask, AlphaMask);
+	
+	InputColor.a *= AlphaMask;
+	/** ============  End Masking  ============ */
+	
+	// Optionally premultiply
+	InputColor = select(bUnpremult > 0, Premultiply(InputColor), InputColor);
+
+	// Optionally re-invert alpha
+	InputColor.a = InvertAlpha(InputColor.a, Input_bInvertedAlpha);
+
+	// Optionally re-encode
+	InputColor.rgb = Encode(InputColor.rgb, Input_SourceEncoding);
+
+	OutColor = InputColor;
+}

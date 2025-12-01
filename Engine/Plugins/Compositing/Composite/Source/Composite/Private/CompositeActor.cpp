@@ -95,7 +95,7 @@ namespace UE
 			* 
 			* Returns an index indicating the first proxy whose output can no longer be shared between post-processing locations.
 			*/
-			int32 RegisterLayers(UCompositeLayerBase::FTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
+			int32 RegisterLayers(FCompositeTraversalContext& Context, TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers, FSceneRenderingBulkObjectAllocator& InFrameAllocator, TArray<FCompositeCorePassProxy*>& OutProxies)
 			{
 				int32 LastLayerIndex = INDEX_NONE;
 				int32 BranchLayerIndex = INDEX_NONE;
@@ -161,7 +161,7 @@ namespace UE
 				}
 
 				TArray<FCompositeCorePassProxy*> LayerProxies;
-				UCompositeLayerBase::FTraversalContext Context;
+				FCompositeTraversalContext Context;
 				Context.bIsSolo = (Layers.Num() == 1);
 
 				const int32 BranchLayerIndex = RegisterLayers(Context, Layers, *RenderWork.FrameAllocator, LayerProxies);

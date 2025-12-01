@@ -63,7 +63,7 @@ public:
 	//~ End FTickableGameObject interface
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual bool GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 	/** Get array of all composite mesh primitives. */
 	UE_API TArray<UPrimitiveComponent*> GetPrimitives() const;
@@ -184,7 +184,7 @@ private:
 
 	/** Convenience function to register pre-processing child passes. */
 	UE::CompositeCore::ResourceId AddPreprocessingPasses(
-		FTraversalContext& InContext,
+		FCompositeTraversalContext& InContext,
 		FSceneRenderingBulkObjectAllocator& InFrameAllocator,
 		TArrayView<const TObjectPtr<UCompositePassBase>> InPasses,
 		UE::CompositeCore::ResourceId TextureId,

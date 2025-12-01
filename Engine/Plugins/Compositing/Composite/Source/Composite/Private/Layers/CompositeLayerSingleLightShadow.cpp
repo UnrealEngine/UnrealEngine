@@ -97,7 +97,7 @@ namespace UE
 				Parameters->SceneDepthScreenToWorld		= SceneDepthScreenToWorld;
 				Parameters->ShadowInvDeviceZToWorldZ	= ShadowInvDeviceZToWorldZ;
 				Parameters->ShadowMatrix				= ShadowMatrix;
-				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, 1.0f / (float)ShadowMapSize.X, 1.0f / (float)ShadowMapSize.Y);
+				Parameters->ShadowBufferSize			= FVector4f((float)ShadowMapSize.X, (float)ShadowMapSize.Y, FMath::SafeDivide(1.0f, (float)ShadowMapSize.X), FMath::SafeDivide(1.0f, (float)ShadowMapSize.Y));
 				Parameters->ShadowStrengthBias		= ShadowStrengthBias;
 				Parameters->LightWorldDirection			= LightWorldDirection;
 				// We can use the current view since we the depth render matches the main view
@@ -193,7 +193,7 @@ void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerSingleLightShadow::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 

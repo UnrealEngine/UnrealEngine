@@ -407,7 +407,7 @@ int32 UCompositeLayerPlate::FindLastValidPassIndex(TArrayView<const TObjectPtr<U
 }
 
 UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
-	FTraversalContext& InContext,
+	FCompositeTraversalContext& InContext,
 	FSceneRenderingBulkObjectAllocator& InFrameAllocator,
 	TArrayView<const TObjectPtr<UCompositePassBase>> InPasses,
 	UE::CompositeCore::ResourceId TextureId,
@@ -450,7 +450,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 		}
 
 		FCompositeCorePassProxy* PrepassProxy;
-		if (Prepass->GetProxy(PassInput, InFrameAllocator, PrepassProxy))
+		if (Prepass->GetProxy(PassInput, InContext, InFrameAllocator, PrepassProxy))
 		{
 			if (PassIndex == LastValidPassIndex)
 			{
@@ -470,7 +470,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	return OutputTextureId;
 }
 
-bool UCompositeLayerPlate::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerPlate::GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
 

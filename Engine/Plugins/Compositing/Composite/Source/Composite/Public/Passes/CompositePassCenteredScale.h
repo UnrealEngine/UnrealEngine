@@ -9,7 +9,7 @@
 #define UE_API COMPOSITE_API
 
 /** Primary centered scale calculation mode.*/
-UENUM()
+UENUM(BlueprintType)
 enum class ECompositePassScaleMode : uint8
 {
 	/** Disabled */
@@ -26,7 +26,7 @@ enum class ECompositePassScaleMode : uint8
 };
 
 /** Overscan uncrop derivation mode. */
-UENUM()
+UENUM(BlueprintType)
 enum class ECompositePassOverscanUncropMode : uint8
 {
 	/** Disabled */
@@ -52,7 +52,7 @@ public:
 	/** Destructor */
 	UE_API ~UCompositePassCenteredScale();
 
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
+	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
 	UE_API virtual bool IsActive() const override;
 
