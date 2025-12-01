@@ -54,87 +54,92 @@ namespace UnrealBuildTool
 		EnableMemorySanitizer = 1 << 5,
 
 		/// <summary>
+		/// Enable AutoRTFM sanitizer
+		/// </summary>
+		EnableAutoRTFMSanitizer = 1 << 6,
+		
+		/// <summary>
 		/// Enable Shared library for the Sanitizers otherwise defaults to Statically linked
 		/// </summary>
-		EnableSharedSanitizer = 1 << 6,
+		EnableSharedSanitizer = 1 << 7,
 
 		/// <summary>
 		/// Enables link time optimization (LTO). Link times will significantly increase.
 		/// </summary>
-		EnableLinkTimeOptimization = 1 << 7,
+		EnableLinkTimeOptimization = 1 << 8,
 
 		/// <summary>
 		/// Enable thin LTO
 		/// </summary>
-		EnableThinLTO = 1 << 8,
+		EnableThinLTO = 1 << 9,
 
 		/// <summary>
 		/// Enable thin LTO
 		/// </summary>
-		ThinLTODistributed = 1 << 9,
+		ThinLTODistributed = 1 << 10,
 
 		/// <summary>
 		/// Enable tuning of debug info for LLDB
 		/// </summary>
-		TuneDebugInfoForLLDB = 1 << 10,
+		TuneDebugInfoForLLDB = 1 << 11,
 
 		/// <summary>
 		/// Whether or not to preserve the portable symbol file produced by dump_syms
 		/// </summary>
-		PreservePSYM = 1 << 11,
+		PreservePSYM = 1 << 12,
 
 		/// <summary>
 		/// (Apple toolchains) Whether we're outputting a dylib instead of an executable
 		/// </summary>
-		OutputDylib = 1 << 12,
+		OutputDylib = 1 << 13,
 
 		/// <summary>
 		/// Enables the creation of custom symbol files used for runtime symbol resolution.
 		/// </summary>
-		GenerateSymbols = 1 << 13,
+		GenerateSymbols = 1 << 14,
 
 		/// <summary>
 		/// Enables dead code/data stripping and common code folding.
 		/// </summary>
-		EnableDeadStripping = 1 << 14,
+		EnableDeadStripping = 1 << 15,
 
 		/// <summary>
 		/// Indicates that the target is a moduler build i.e. Target.LinkType == TargetLinkType.Modular
 		/// </summary>
-		ModularBuild = 1 << 15,
+		ModularBuild = 1 << 16,
 
 		/// <summary>
 		/// Disable Dump Syms step for faster iteration
 		/// </summary>
-		DisableDumpSyms = 1 << 16,
+		DisableDumpSyms = 1 << 17,
 
 		/// <summary>
 		/// Indicates that the AutoRTFM Clang compiler should be used instead of the standard clang compiler
 		/// </summary>
-		UseAutoRTFMCompiler = 1 << 17,
+		UseAutoRTFMCompiler = 1 << 18,
 
 		/// <summary>
 		/// Enable LibFuzzer
 		/// </summary>
-		EnableLibFuzzer = 1 << 18,
+		EnableLibFuzzer = 1 << 19,
 
 		/// <summary>
 		/// Modify code generation to help with debugging optimized builds e.g. by extending lifetimes of local variables.
 		/// It may slightly reduce performance. Thus, it's meant to be used during development only.
 		/// Supported only on some platforms.
 		/// </summary>
-		OptimizeForDebugging = 1 << 19,
+		OptimizeForDebugging = 1 << 20,
 
 		/// <summary>
 		/// Enables compressing the debug sections if the platform supports this
 		/// </summary>
-		CompressDebugFile = 1 << 20,
+		CompressDebugFile = 1 << 21,
 
 		/// <summary>
 		/// Disable Symbol stripping, for use when an external part of the build pipeline requires symbols to be present
 		/// and will strip them in a later step
 		/// </summary>
-		DisableStripSymbols = 1 << 21,
+		DisableStripSymbols = 1 << 22,
 	}
 
 	abstract partial class ClangToolChain : ISPCToolChain
@@ -956,6 +961,12 @@ namespace UnrealBuildTool
 			if (Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer))
 			{
 				Arguments.Add("-fsanitize=memory");
+			}
+
+			// AutoRTFMSan
+			if (Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer))
+			{
+				Arguments.Add("-fsanitize=autortfm");
 			}
 
 			// LibFuzzer

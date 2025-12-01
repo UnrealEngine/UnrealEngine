@@ -104,6 +104,14 @@ namespace UnrealBuildTool
 		public bool bEnableMemorySanitizer = false;
 
 		/// <summary>
+		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
+		/// </summary>
+		[CommandLine("-EnableAutoRTFMSan")]
+		[CommandLine("-EnableRTFMSan")]
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
+		public bool bEnableAutoRTFMSanitizer = false;
+
+		/// <summary>
 		/// Whether or not to preserve the portable symbol file produced by dump_syms
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxPlatform.LinuxTargetSettings")]
@@ -170,6 +178,8 @@ namespace UnrealBuildTool
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
 
 		public bool bEnableMemorySanitizer => Inner.bEnableMemorySanitizer;
+
+		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
 
 		public bool bTuneDebugInfoForLLDB => Inner.bTuneDebugInfoForLLDB;
 
@@ -283,6 +293,10 @@ namespace UnrealBuildTool
 				else if (Target.LinuxPlatform.bEnableMemorySanitizer)
 				{
 					SanitizerSuffix = "MSan";
+				}
+				else if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+				{
+					SanitizerSuffix = "AutoRTFMSan";
 				}
 				if (Target.LinuxPlatform.bEnableLibFuzzer)
 				{
@@ -672,6 +686,10 @@ namespace UnrealBuildTool
 				{
 					throw new BuildException("Memory Sanitizer (MSan) unsupported for non-monolithic builds");
 				}
+			}
+			if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+			{
+				Options |= ClangToolChainOptions.EnableAutoRTFMSanitizer;
 			}
 			if (Target.LinuxPlatform.bDisableDumpSyms)
 			{

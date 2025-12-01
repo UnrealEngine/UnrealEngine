@@ -546,7 +546,15 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableUndefinedBehaviorSanitizer")]
 		[CommandLine("-EnableUBSan")]
 		public bool bEnableUndefinedBehaviorSanitizer = false;
-		
+
+		/// <summary>
+		/// Enables AutoRTFM sanitizer (AutoRTFMSan)
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAutoRTFMSanitizer")]
+		[CommandLine("-EnableAutoRTFMSan")]
+		[CommandLine("-EnableRTFMSan")]
+		public bool bEnableAutoRTFMSanitizer = false;
+
 		/// <summary>
 		/// Enables instrumentation.
 		/// </summary>
@@ -1033,6 +1041,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
 
+		public bool bEnableAutoRTFMSanitizer => Inner.bEnableAutoRTFMSanitizer;
+
 		public bool bEnableInstrumentation => Inner.bEnableInstrumentation;
 
 		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
@@ -1331,6 +1341,11 @@ namespace UnrealBuildTool
 				{
 					Target.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 				}
+			}
+
+			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangRTFM;
 			}
 
 			// Set the compiler version if necessary

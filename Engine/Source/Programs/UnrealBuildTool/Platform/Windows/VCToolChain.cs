@@ -110,6 +110,10 @@ namespace UnrealBuildTool
 				{
 					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.bEnableAddressSanitizer)} is enabled");
 				}
+				if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
+				{
+					Lines.Add($" * Target.{nameof(Target.WindowsPlatform)}.{nameof(Target.WindowsPlatform.bEnableAutoRTFMSanitizer)} is enabled");
+				}
 				if (Target.bSupportEditAndContinue)
 				{
 					Lines.Add($" * Target.{nameof(Target.bSupportEditAndContinue)} is enabled");
@@ -843,6 +847,11 @@ namespace UnrealBuildTool
 				{
 					Arguments.Add("/fsanitize=undefined");
 				}
+			}
+
+			if (Target.WindowsPlatform.bEnableAutoRTFMSanitizer)
+			{
+				Arguments.Add("-fsanitize=autortfm");
 			}
 
 			if (Target.WindowsPlatform.bEnableLibFuzzer)
