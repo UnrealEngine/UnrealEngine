@@ -1796,6 +1796,14 @@ TArray<const UDataLayerAsset*> AActor::ResolveDataLayerAssets(const TArray<TSoft
 	return ResolvedAssets;
 }
 
+void AActor::ForceLoadDataLayerAssets() const
+{
+	for (const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset : DataLayerAssets)
+	{
+		DataLayerAsset.LoadSynchronous();
+	}
+}
+
 TArray<const UDataLayerAsset*> AActor::GetDataLayerAssets(bool bIncludeExternalDataLayerAsset) const
 {
 	TArray<const UDataLayerAsset*> ResolveDataLayerAsset = ResolveDataLayerAssets(DataLayerAssets);

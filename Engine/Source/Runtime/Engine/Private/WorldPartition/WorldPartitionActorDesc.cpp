@@ -159,6 +159,8 @@ void FWorldPartitionActorDesc::Init(const AActor* InActor)
 
 		if (UWorldPartition* ActorWorldPartition = FWorldPartitionHelpers::GetWorldPartition(InActor))
 		{
+			// Force load Data Layer Assets (SoftObjectPtrs) to make sure desc remains in sync with the actor
+			InActor->ForceLoadDataLayerAssets();
 			const bool bIncludeExternalDataLayerAsset = false;
 			TArray<const UDataLayerAsset*> DataLayerAssets = InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset);
 			LocalDataLayerAssetPaths.Reserve(DataLayerAssets.Num());
