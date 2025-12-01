@@ -2,24 +2,17 @@
 
 using System;
 using System.Collections.Generic;
+using EpicGames.Core;
 
-namespace UnrealBuildTool
+namespace UnrealBuildBase
 {
 	/// <summary>
 	/// Simple bloom filter implementation which can be used to optimize searches by early out on 
 	/// </summary>
-	public class BloomFilter
+	public sealed class BloomFilter
 	{
 		const uint ByteCount = 128;
-		private readonly byte[] _bits;
-
-		/// <summary>
-		/// Ctor
-		/// </summary>
-		public BloomFilter()
-		{
-			_bits = new byte[ByteCount];
-		}
+		private readonly byte[] _bits = new byte[ByteCount];
 
 		/// <summary>
 		/// Add string to filter
@@ -27,7 +20,7 @@ namespace UnrealBuildTool
 		/// <param name="s"></param>
 		public void Add(ReadOnlySpan<char> s)
 		{
-			ulong hash = EpicGames.UHT.Utils.UhtHash.GenenerateTextHash(s);
+			uint hash = (uint)IoHash.Compute(s).GetHashCode();
 			int bitIndex = (int)(hash % (ByteCount * 8));
 			int byteIndex = bitIndex / 8;
 			int bitInByte = bitIndex - byteIndex * 8;
@@ -52,7 +45,7 @@ namespace UnrealBuildTool
 		/// <param name="s"></param>
 		public bool MightContain(ReadOnlySpan<char> s)
 		{
-			ulong hash = EpicGames.UHT.Utils.UhtHash.GenenerateTextHash(s);
+			uint hash = (uint)IoHash.Compute(s).GetHashCode();
 			int bitIndex = (int)(hash % (ByteCount * 8));
 			int byteIndex = bitIndex / 8;
 			int bitInByte = bitIndex - byteIndex * 8;
@@ -67,26 +60,16 @@ namespace UnrealBuildTool
 		/// <param name="separator"></param>
 		public bool MightContainSubString(ReadOnlySpan<char> span, char separator)
 		{
-			while (true)
+			int separatorIndex;
+			while ((separatorIndex = span.IndexOf(separator)) != -1)
 			{
-				int separatorIndex = span.IndexOf(separator);
-
-				if (separatorIndex == -1)
+				if (MightContain(span.Slice(0, separatorIndex)))
 				{
-					return false;
-				}
-
-				if (separatorIndex != 0)
-				{
-					ReadOnlySpan<char> dir = span.Slice(0, separatorIndex);
-
-					if (MightContain(dir))
-					{
-						return true;
-					}
+					return true;
 				}
 				span = span.Slice(separatorIndex + 1);
 			}
+			return MightContain(span);
 		}
 	}
 }
