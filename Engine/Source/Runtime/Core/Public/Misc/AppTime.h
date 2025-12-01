@@ -127,9 +127,11 @@ public:
 
 	static void SetUseFixedTimeStep(bool bVal)
 	{
+#if WITH_FIXED_TIME_STEP_SUPPORT
 		FAppTime Time = Get();
 		Time.bUseFixedTimeStep = bVal;
 		Set(Time);
+#endif
 	}
 
 	static void SetCurrentTime(double Seconds)
