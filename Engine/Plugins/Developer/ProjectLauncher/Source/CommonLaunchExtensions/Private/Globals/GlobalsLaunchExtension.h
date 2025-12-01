@@ -16,6 +16,7 @@ public:
 private:
 
 	static const TCHAR* LocalHostVariable;
+	static const TCHAR* LocalHostsVariable;
 	static const TCHAR* ProjectNameVariable;
 	static const TCHAR* ProjectPathVariable;
 	static const TCHAR* TargetNameVariable;

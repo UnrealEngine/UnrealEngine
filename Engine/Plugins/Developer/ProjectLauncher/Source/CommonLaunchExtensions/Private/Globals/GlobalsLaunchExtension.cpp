@@ -9,6 +9,7 @@
 
 
 const TCHAR* FGlobalsLaunchExtensionInstance::LocalHostVariable     = TEXT("$(LocalHost)");
+const TCHAR* FGlobalsLaunchExtensionInstance::LocalHostsVariable    = TEXT("$(LocalHosts)");
 const TCHAR* FGlobalsLaunchExtensionInstance::ProjectNameVariable   = TEXT("$(ProjectName)");
 const TCHAR* FGlobalsLaunchExtensionInstance::ProjectPathVariable   = TEXT("$(ProjectPath)");
 const TCHAR* FGlobalsLaunchExtensionInstance::TargetNameVariable    = TEXT("$(TargetName)");
@@ -18,6 +19,7 @@ const TCHAR* FGlobalsLaunchExtensionInstance::ConfigurationVariable = TEXT("$(Co
 bool FGlobalsLaunchExtensionInstance::GetExtensionVariables( TArray<FString>& OutVariables ) const
 {
 	OutVariables.Add(LocalHostVariable);
+	OutVariables.Add(LocalHostsVariable);
 	OutVariables.Add(ProjectNameVariable);
 	OutVariables.Add(ProjectPathVariable);
 	OutVariables.Add(TargetNameVariable);
@@ -28,18 +30,36 @@ bool FGlobalsLaunchExtensionInstance::GetExtensionVariables( TArray<FString>& Ou
 
 bool FGlobalsLaunchExtensionInstance::GetExtensionVariableValue( const FString& InVariable, FString& OutValue ) const
 {
-	if (InVariable == LocalHostVariable)
+	if (InVariable == LocalHostVariable || InVariable == LocalHostsVariable)
 	{
-		// @todo: what if we have multiple host addresses etc etc. ?
-		if (ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
-		{
-			bool bCanBindAll;
-			TSharedPtr<FInternetAddr> LocalHostAddr = SocketSubsystem->GetLocalHostAddr(*GLog, bCanBindAll);
+		bool bSingle = (InVariable == LocalHostVariable);
 
-			if (LocalHostAddr->IsValid())
+		TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
+		ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(AdapterAddresses);
+		if (AdapterAddresses.Num() > 0)
+		{
+			TArray<FString> LocalHosts;
+			for (TSharedPtr<FInternetAddr>& LocalHostAddr : AdapterAddresses)
 			{
-				constexpr bool bAppendPort = false;
-				OutValue = LocalHostAddr->ToString(bAppendPort);
+				if (LocalHostAddr.IsValid())
+				{
+					constexpr bool bAppendPort = false;
+					FString AddressString = LocalHostAddr->ToString(bAppendPort);
+					if (bSingle) // @todo: any better heuristic than "first" ?
+					{
+						OutValue = AddressString;
+						return true;
+					}
+					else
+					{
+						LocalHosts.Add(AddressString);
+					}
+				}
+			}
+
+			if (LocalHosts.Num() > 0)
+			{
+				OutValue = FString::Join(LocalHosts, TEXT("+"));
 				return true;
 			}
 		}
