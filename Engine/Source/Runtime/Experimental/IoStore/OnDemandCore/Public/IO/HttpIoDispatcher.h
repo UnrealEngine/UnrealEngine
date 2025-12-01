@@ -372,7 +372,9 @@ public:
 
 	UE_API static void				GetHttpStats(FOnDemandHttpStats& Out);
 	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames, FAnsiStringView TestUrl);
+	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames);
 	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl);
+	UE_API static FIoStatus			RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName);
 	UE_API static bool				IsHostGroupRegistered(const FName& HostGroup);
 	UE_API static bool				IsHostGroupOk(const FName& HostGroup);
 

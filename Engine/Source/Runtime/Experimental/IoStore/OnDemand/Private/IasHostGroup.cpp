@@ -221,20 +221,35 @@ void FIASHostGroup::Connect(int32 HostIndex)
 	SetPrimaryHost(HostIndex);
 }
 
-void FIASHostGroup::Disconnect()
+bool FIASHostGroup::Disconnect()
 {
+	// Never disconnect when the registered test URL is empty
+	if (Impl->TestPath.IsEmpty())
+	{
+		Impl->HttpErrorHistory.Reset();
+		return false;
+	}
+
 	Impl->bHttpEnabled = false;
 	Impl->HttpErrorHistory.Reset();
 
 	SetPrimaryHost(INDEX_NONE);
 
 	FHostGroupManager::Get().OnHostGroupDisconncted().Broadcast();
+
+	return true;
 }
 
 FIASHostGroup::EReconnectionResult FIASHostGroup::AttemptReconnection(uint32 TimeoutMs, std::atomic_bool& CancellationToken)
 {
 	if (!IsConnected())
 	{
+		if (Impl->TestPath.IsEmpty())
+		{
+			Connect(0);
+			return EReconnectionResult::Reconnected;
+		}
+
 		UE_LOGFMT(LogIas, Log, "[{HostName}] Trying to reconnect to any available endpoint...", GetName());
 
 		if (const int32 Idx = ConnectionTest(GetHostUrls(), Impl->TestPath, TimeoutMs, CancellationToken); Idx != INDEX_NONE)
@@ -282,12 +297,13 @@ bool FIASHostGroup::OnFailedResponse()
 
 	if (bAboveHighWaterMark && IsConnected())
 	{
-		Disconnect();
+		if (Disconnect())
+		{
+			UE_LOG(LogIas, Warning, TEXT("[%s] Host group disabled due to high water mark of %.2f of the last %d requests reached"),
+				*Impl->Name.ToString(), GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
 
-		UE_LOG(LogIas, Warning, TEXT("[%s] Host group disabled due to high water mark of %.2f of the last %d requests reached"),
-			*Impl->Name.ToString(), GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
-
-		return true;
+			return true;
+		}
 	}
 
 	return false;

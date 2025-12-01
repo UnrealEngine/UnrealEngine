@@ -37,7 +37,7 @@ public:
 	FIoStatus Resolve(TConstArrayView<FString> HostUrls);
 	
 	void Connect(int32 HostIndex);
-	void Disconnect();
+	bool Disconnect();
 
 	enum class EReconnectionResult : uint8
 	{

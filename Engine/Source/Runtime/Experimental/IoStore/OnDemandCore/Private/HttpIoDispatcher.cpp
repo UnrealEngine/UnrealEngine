@@ -266,11 +266,21 @@ FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, TConstArr
 	return FIoStatus(EIoErrorCode::InvalidCode);
 }
 
+FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, TConstArrayView<FAnsiString> HostNames)
+{
+	return RegisterHostGroup(HostGroup, HostNames, FAnsiStringView());
+}
+
 FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName, FAnsiStringView TestUrl)
 {
 	FAnsiString HostNameString(HostName);
 	TConstArrayView<FAnsiString> HostNames(&HostNameString, 1);
 	return RegisterHostGroup(HostGroup, HostNames, TestUrl);
+}
+
+FIoStatus FHttpIoDispatcher::RegisterHostGroup(const FName& HostGroup, FAnsiStringView HostName)
+{
+	return RegisterHostGroup(HostGroup, HostName, FAnsiStringView());
 }
 
 bool FHttpIoDispatcher::IsHostGroupRegistered(const FName& HostGroup)
