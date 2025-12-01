@@ -191,6 +191,7 @@ namespace ProjectLauncher
 			TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = Extension->CreateInstanceForProfile(Args);
 			if (ExtensionInstance.IsValid())
 			{
+				ExtensionInstance->InternalInitialize();
 				Result.Add(ExtensionInstance);
 			}
 		}
@@ -738,6 +739,15 @@ namespace ProjectLauncher
 	FAutomatedTestLaunchExtensionInstance::FAutomatedTestLaunchExtensionInstance( FArgs& InArgs )
 		: FLaunchExtensionInstance(InArgs)
 	{
+	}
+
+	void FAutomatedTestLaunchExtensionInstance::InternalInitialize()
+	{
+		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
+		if (AutomatedTest.IsValid())
+		{
+			OnTestAdded(AutomatedTest.ToSharedRef());
+		}
 	}
 
 	void FAutomatedTestLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )

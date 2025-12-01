@@ -160,6 +160,11 @@ namespace ProjectLauncher
 		 */
 		inline FPropertyChangedDelegate& GetPropertyChangedDelegate() { return PropertyChangedDelegate; }
 
+		/**
+		 * Internal intitialization function, called immediately after construction - don't call directly
+		 */
+		UE_API virtual void InternalInitialize() {};
+
 	protected:
 
 		/**
@@ -433,6 +438,11 @@ namespace ProjectLauncher
 		 * Internal name for the automated test. Must be globally unique, so recommended to include the extension name
 		 */
 		virtual const FString GetTestInternalName() const = 0;
+
+		/**
+		 * Internal intitialization function, called immediately after construction - don't call directly
+		 */
+		UE_API virtual void InternalInitialize() override;
 	};
 
 
