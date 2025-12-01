@@ -274,6 +274,7 @@ void FRHICommandSetShaderRootConstants::Execute(FRHICommandListBase& CmdList)
 	INTERNAL_DECORATOR_COMPUTE(RHISetShaderRootConstants)(Constants);
 }
 
+#if ENABLE_RHI_VALIDATION
 void FRHICommandBeginUAVOverlap::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BeginUAVOverlap);
@@ -297,6 +298,7 @@ void FRHICommandEndSpecificUAVOverlap::Execute(FRHICommandListBase& CmdList)
 	RHISTAT(EndSpecificUAVOverlap);
 	INTERNAL_DECORATOR_COMPUTE(RHIEndUAVOverlap)(UAVs);
 }
+#endif // ENABLE_RHI_VALIDATION
 
 void FRHICommandDrawPrimitiveIndirect::Execute(FRHICommandListBase& CmdList)
 {

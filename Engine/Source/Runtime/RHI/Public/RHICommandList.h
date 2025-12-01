@@ -1921,6 +1921,7 @@ FRHICOMMAND_MACRO(FRHICommandSetShaderRootConstants)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
+#if ENABLE_RHI_VALIDATION
 FRHICOMMAND_MACRO(FRHICommandBeginUAVOverlap)
 {
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
@@ -1944,6 +1945,7 @@ FRHICOMMAND_MACRO(FRHICommandEndSpecificUAVOverlap)
 	inline FRHICommandEndSpecificUAVOverlap(TArrayView<FRHIUnorderedAccessView* const> InUAVs) : UAVs(InUAVs) {}
 	RHI_EXECUTE_API void Execute(FRHICommandListBase & CmdList);
 };
+#endif // ENABLE_RHI_VALIDATION
 
 FRHICOMMAND_MACRO(FRHICommandDrawPrimitiveIndirect)
 {
@@ -2940,38 +2942,47 @@ public:
 
 	inline void BeginUAVOverlap()
 	{
+	#if ENABLE_RHI_VALIDATION
 		if (Bypass())
 		{
 			GetComputeContext().RHIBeginUAVOverlap();
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandBeginUAVOverlap)();
+	#endif
 	}
 
 	inline void EndUAVOverlap()
 	{
+	#if ENABLE_RHI_VALIDATION
 		if (Bypass())
 		{
 			GetComputeContext().RHIEndUAVOverlap();
 			return;
 		}
 		ALLOC_COMMAND(FRHICommandEndUAVOverlap)();
+	#endif
 	}
 
 	inline void BeginUAVOverlap(FRHIUnorderedAccessView* UAV)
 	{
+	#if ENABLE_RHI_VALIDATION
 		FRHIUnorderedAccessView* UAVs[1] = { UAV };
 		BeginUAVOverlap(MakeArrayView(UAVs, 1));
+	#endif
 	}
 
 	inline void EndUAVOverlap(FRHIUnorderedAccessView* UAV)
 	{
+	#if ENABLE_RHI_VALIDATION
 		FRHIUnorderedAccessView* UAVs[1] = { UAV };
 		EndUAVOverlap(MakeArrayView(UAVs, 1));
+	#endif
 	}
 
 	inline void BeginUAVOverlap(TArrayView<FRHIUnorderedAccessView* const> UAVs)
 	{
+	#if ENABLE_RHI_VALIDATION
 		if (Bypass())
 		{
 			GetComputeContext().RHIBeginUAVOverlap(UAVs);
@@ -2982,10 +2993,12 @@ public:
 		FRHIUnorderedAccessView** InlineUAVs = (FRHIUnorderedAccessView**)Alloc(AllocSize, alignof(FRHIUnorderedAccessView*));
 		FMemory::Memcpy(InlineUAVs, UAVs.GetData(), AllocSize);
 		ALLOC_COMMAND(FRHICommandBeginSpecificUAVOverlap)(MakeArrayView(InlineUAVs, UAVs.Num()));
+	#endif
 	}
 
 	inline void EndUAVOverlap(TArrayView<FRHIUnorderedAccessView* const> UAVs)
 	{
+	#if ENABLE_RHI_VALIDATION
 		if (Bypass())
 		{
 			GetComputeContext().RHIEndUAVOverlap(UAVs);
@@ -2996,6 +3009,7 @@ public:
 		FRHIUnorderedAccessView** InlineUAVs = (FRHIUnorderedAccessView**)Alloc(AllocSize, alignof(FRHIUnorderedAccessView*));
 		FMemory::Memcpy(InlineUAVs, UAVs.GetData(), AllocSize);
 		ALLOC_COMMAND(FRHICommandEndSpecificUAVOverlap)(MakeArrayView(InlineUAVs, UAVs.Num()));
+	#endif
 	}
 
 #if WITH_RHI_BREADCRUMBS

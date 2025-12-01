@@ -1533,16 +1533,6 @@ void FD3D11DynamicRHI::RHIEndTransitions(TArrayView<const FRHITransition*> Trans
 	}
 }
 
-void FD3D11DynamicRHI::RHIBeginUAVOverlap()
-{
-	// No need to do anything here. Overlap is always on and the current group is broken up when we see a transition to UAVCompute or UAVGraphics.
-}
-
-void FD3D11DynamicRHI::RHIEndUAVOverlap()
-{
-	// Same as above.
-}
-
 //*********************** StagingBuffer Implementation ***********************//
 
 FStagingBufferRHIRef FD3D11DynamicRHI::RHICreateStagingBuffer()
