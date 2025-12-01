@@ -162,6 +162,14 @@ public:
 	/**
 	 * Add a list of Vertices to the polyline
 	 */
+	void AppendVertices(const VectorType* VerticesPtr, int Count)
+	{
+		Vertices.Append(VerticesPtr, Count);
+	}
+
+	/**
+	 * Add a list of Vertices to the polyline
+	 */
 	template<typename OtherVectorType>
 	void AppendVertices(const TArray<OtherVectorType>& NewVertices)
 	{
@@ -187,6 +195,14 @@ public:
 	void RemoveVertex(int VertexIndex)
 	{
 		Vertices.RemoveAt(VertexIndex);
+	}
+
+	/**
+	* Remove multiple vertices of the polyline (existing Vertices are shifted)
+	*/
+	void RemoveVertices(int VertexIndex, int Count)
+	{
+		Vertices.RemoveAt(VertexIndex, Count);
 	}
 
 	/**
