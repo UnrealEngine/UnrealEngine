@@ -552,33 +552,6 @@ public:
 		return RHI->RHIComputeMemorySize(TextureRHI);
 	}
 
-	/**
-	* Starts an asynchronous texture reallocation. It may complete immediately if the reallocation
-	* could be performed without any reshuffling of texture memory, or if there isn't enough memory.
-	* The specified status counter will be decremented by 1 when the reallocation is complete (success or failure).
-	*
-	* Returns a new reference to the texture, which will represent the new mip count when the reallocation is complete.
-	* RHIFinalizeAsyncReallocateTexture2D() must be called to complete the reallocation.
-	*
-	* @param Texture2D		- Texture to reallocate
-	* @param NewMipCount	- New number of mip-levels
-	* @param NewSizeX		- New width, in pixels
-	* @param NewSizeY		- New height, in pixels
-	* @param RequestStatus	- Will be decremented by 1 when the reallocation is complete (success or failure).
-	* @return				- New reference to the texture, or an invalid reference upon failure
-	*/
-	// FlushType: Flush RHI Thread
-	// NP: Note that no RHI currently implements this as an async call, we should simplify the API.
-	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) override final
-	{
-		// TODO: find proper state for new texture
-		ERHIAccess ResourceState = ERHIAccess::SRVMask;
-
-		FTextureRHIRef NewTexture2D = RHI->RHIAsyncReallocateTexture2D(Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-		NewTexture2D->InitBarrierTracking(NewMipCount, 1, NewTexture2D->GetFormat(), NewTexture2D->GetFlags(), ResourceState, NewTexture2D->GetTrackerResource()->GetDebugName()); // @todo the threading of GetDebugName() is wrong.
-		return NewTexture2D;
-	}
-
 	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 	virtual void RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override;
 
@@ -962,16 +935,6 @@ public:
 	virtual uint64 RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format) override final
 	{
 		return RHI->RHIGetMinimumAlignmentForBufferBackedSRV(Format);
-	}
-
-	virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) override final
-	{
-		// TODO: find proper state for new texture
-		ERHIAccess ResourceState = ERHIAccess::SRVMask;
-
-		FTextureRHIRef NewTexture2D = RHI->AsyncReallocateTexture2D_RenderThread(RHICmdList, Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-		NewTexture2D->InitBarrierTracking(NewMipCount, 1, NewTexture2D->GetFormat(), NewTexture2D->GetFlags(), ResourceState, NewTexture2D->GetTrackerResource()->GetDebugName()); // @todo the threading of GetDebugName() is wrong.
-		return NewTexture2D;
 	}
 
 	virtual void* LockBuffer_BottomOfPipe(class FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode) override final

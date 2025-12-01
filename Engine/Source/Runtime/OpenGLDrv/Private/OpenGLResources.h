@@ -1021,11 +1021,6 @@ public:
 	}
 
 	/**
-	 * Clone texture from a source using CopyImageSubData
-	 */
-	UE_API void CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset);
-
-	/**
 	 * Resolved the specified face for a read Lock, for non-renderable, CPU readable surfaces this eliminates the readback inside Lock itself.
 	 */
 	UE_API void Resolve(uint32 MipIndex, uint32 ArrayIndex);

@@ -1026,7 +1026,7 @@ void* FOpenGLTexture::Lock(uint32 InMipIndex,uint32 ArrayIndex,EResourceLockMode
 	if (IsEvicted())
 	{
 		check(ArrayIndex == 0);
-		EvictionParamsPtr->SetMipData(InMipIndex, 0, MipBytes);
+		EvictionParamsPtr->SetMipData(InMipIndex, nullptr, MipBytes);
 		return EvictionParamsPtr->MipImageData[InMipIndex].GetData();
 	}
 	else
@@ -1382,54 +1382,6 @@ void FOpenGLTexture::RemoveEvictionData()
 	}
 }
 
-void FOpenGLTexture::CloneViaCopyImage(FOpenGLTexture* Src, uint32 InNumMips, int32 SrcOffset, int32 DstOffset)
-{
-	VERIFY_GL_SCOPE();
-
-	check(Src->bCanCreateAsEvicted == bCanCreateAsEvicted);
-	if (bCanCreateAsEvicted)
-	{
-		// Copy all mips that are present.
-		if (!(!Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent()))
-		{
-			UE_LOG(LogRHI, Warning, TEXT("IsEvicted %d, MipsPresent %d, InNumMips %d, SrcOffset %d, DstOffset %d"), Src->IsEvicted(), Src->EvictionParamsPtr->AreAllMipsPresent(), InNumMips, SrcOffset, DstOffset);
-			int MessageCount = 0;
-			for (const auto& MipData : Src->EvictionParamsPtr->MipImageData)
-			{
-				UE_LOG(LogRHI, Warning, TEXT("SrcMipData[%d].Num() == %d"), MessageCount++, MipData.Num());
-			}	
-		}
-		check(!Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent() );
-		EvictionParamsPtr->CloneMipData(*Src->EvictionParamsPtr, InNumMips, SrcOffset, DstOffset);
-
-		// the dest texture can remain evicted if: the src was also evicted or has all of the resident mips available or the dest texture has all mips already evicted.
-		if(IsEvicted() && (Src->IsEvicted() || Src->EvictionParamsPtr->AreAllMipsPresent() || EvictionParamsPtr->AreAllMipsPresent()))
-		{
-			return;
-		}
-	}
-
-	for (uint32 ArrayIndex = 0; ArrayIndex < this->GetEffectiveSizeZ(); ArrayIndex++)
-	{
-		// use the Copy Image functionality to copy mip level by mip level
-		for(uint32 MipIndex = 0;MipIndex < InNumMips;++MipIndex)
-		{
-			// Calculate the dimensions of the mip-map.
-			const uint32 DstMipIndex = MipIndex + DstOffset;
-			const uint32 SrcMipIndex = MipIndex + SrcOffset;
-			const uint32 MipSizeX = FMath::Max(this->GetSizeX() >> DstMipIndex,uint32(1));
-			const uint32 MipSizeY = FMath::Max(this->GetSizeY() >> DstMipIndex,uint32(1));
-			
-			if(FOpenGL::AmdWorkaround() && ((MipSizeX < 4) || (MipSizeY < 4))) break;
-
-			// copy the texture data
-			FOpenGL::CopyImageSubData(Src->GetResource(), Src->Target, SrcMipIndex, 0, 0, ArrayIndex,
-				GetResource(), Target, DstMipIndex, 0, 0, ArrayIndex, MipSizeX, MipSizeY, 1);
-		}
-	}
-	
-}
-
 /*-----------------------------------------------------------------------------
 	2D texture support.
 -----------------------------------------------------------------------------*/
@@ -1559,55 +1511,6 @@ uint32 FOpenGLDynamicRHI::RHIComputeMemorySize(FRHITexture* TextureRHI)
 
 	FOpenGLTexture* Texture = ResourceCast(TextureRHI);
 	return Texture->MemorySize;
-}
-
-FTextureRHIRef FOpenGLDynamicRHI::AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	return this->RHIAsyncReallocateTexture2D(Texture2DRHI, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
-}
-
-FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Texture2DRHI, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
-	FOpenGLTexture* OldTexture = ResourceCast(Texture2DRHI);
-
-	FRHITextureDesc Desc = OldTexture->GetDesc();
-	int32 SourceMipCount = Desc.NumMips;
-
-	Desc.Extent = FIntPoint(NewSizeX, NewSizeY);
-	Desc.NumMips = NewMipCount;
-
-	FRHITextureCreateDesc CreateDesc(
-		Desc,
-		RHIGetDefaultResourceState(Desc.Flags, false),
-		TEXT("RHIAsyncReallocateTexture2D")
-	);
-	CreateDesc.SetOwnerName(OldTexture->GetOwnerName());
-
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
-	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
-
-	FOpenGLTexture* NewTexture = new FOpenGLTexture(CreateDesc);
-
-	RHICmdList.EnqueueLambda([OldTexture, NewTexture, SourceMipCount, NewMipCount, RequestStatus](FRHICommandListImmediate& RHICmdList)
-	{
-		VERIFY_GL_SCOPE();
-
-		NewTexture->Initialize(RHICmdList);
-
-		// Use the GPU to asynchronously copy the old mip-maps into the new texture.
-		const uint32 NumSharedMips = FMath::Min(SourceMipCount, NewMipCount);
-		const uint32 SourceMipOffset = SourceMipCount - NumSharedMips;
-		const uint32 DestMipOffset = NewMipCount - NumSharedMips;
-
-		NewTexture->CloneViaCopyImage(OldTexture, NumSharedMips, SourceMipOffset, DestMipOffset);
-
-		RequestStatus->Decrement();
-	});
-
-	return NewTexture;
 }
 
 void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHITexture* TextureRHI, uint32 MipIndex, const FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
@@ -1848,7 +1751,50 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 	VERIFY_GL_SCOPE();
 	FOpenGLTexture* SourceTexture = ResourceCast(SourceTextureRHI);
 	FOpenGLTexture* DestTexture = ResourceCast(DestTextureRHI);
-	
+
+	if (DestTexture->IsEvicted()
+		&& SourceTexture->EvictionParamsPtr.IsValid()
+		&& SourceTexture->GetFormat() == DestTexture->GetFormat()
+		&& CopyInfo.SourceSliceIndex == 0
+		&& CopyInfo.DestSliceIndex == 0
+		&& CopyInfo.NumSlices == 1
+		&& CopyInfo.SourcePosition.IsZero()
+		&& CopyInfo.DestPosition.IsZero())
+	{
+		// Both source and destination textures are candidates for eviction.
+		// We might be able to achieve the copy entirely offline by copying the CPU-side mip data, rather than involving the GPU, leaving the destination evicted.
+
+		// Check the dimensions of the copy are compatible
+		FUintVector3 SrcMipExtent = UE::RHITextureUtils::CalculateMipExtents(SourceTexture->GetDesc(), CopyInfo.SourceMipIndex);
+		FUintVector3 DstMipExtent = UE::RHITextureUtils::CalculateMipExtents(DestTexture->GetDesc(), CopyInfo.DestMipIndex);
+
+		if (SrcMipExtent == DstMipExtent && (CopyInfo.Size.IsZero() || CopyInfo.Size == FIntVector3(SrcMipExtent)))
+		{
+			// Check all the required mips from the source are available to copy from
+			bool bRequiredSrcMipsPresent = true;
+			const TArray<TArray<uint8>>& SrcMipData = SourceTexture->EvictionParamsPtr->MipImageData;
+
+			for (uint32 Mip = CopyInfo.SourceMipIndex, Index = 0; Index < CopyInfo.NumMips; ++Mip, ++Index)
+			{
+				if (!SrcMipData.IsValidIndex(Mip) || SrcMipData[Mip].IsEmpty())
+				{
+					bRequiredSrcMipsPresent = false;
+					break;
+				}
+			}
+
+			if (bRequiredSrcMipsPresent)
+			{
+				// We're replacing entire mips in the destination with copies from the source.
+				// Clone the offline mip data directly from the source.
+				DestTexture->EvictionParamsPtr->CloneMipData(*SourceTexture->EvictionParamsPtr, CopyInfo.NumMips, CopyInfo.SourceMipIndex, CopyInfo.DestMipIndex);
+
+				// Leave the destination texture evicted.
+				return;
+			}
+		}
+	}
+
 	//since the texture will be modified we cannot use the eviction data.
 	DestTexture->RemoveEvictionData();
 

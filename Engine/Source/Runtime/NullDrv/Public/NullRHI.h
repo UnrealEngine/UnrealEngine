@@ -292,17 +292,6 @@ public:
 	{ 
 		return 0; 
 	}
-	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) final override
-	{
-		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(TEXT("FNullDynamicRHI::RHIAsyncReallocateTexture2D"), NewSizeX, NewSizeY, Texture2D->GetFormat())
-			.SetClearValue(Texture2D->GetClearBinding())
-			.SetFlags(Texture2D->GetFlags())
-			.SetNumMips(NewMipCount)
-			.SetNumSamples(Texture2D->GetNumSamples());
-
-		return new FNullTexture(Desc);
-	}
 
 	virtual FRHILockTextureResult RHILockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) final override
 	{

@@ -544,25 +544,6 @@ public:
 	// FlushType: Thread safe
 	virtual uint32 RHIComputeMemorySize(FRHITexture* TextureRHI) = 0;
 
-	/**
-	* Starts an asynchronous texture reallocation. It may complete immediately if the reallocation
-	* could be performed without any reshuffling of texture memory, or if there isn't enough memory.
-	* The specified status counter will be decremented by 1 when the reallocation is complete (success or failure).
-	*
-	* Returns a new reference to the texture, which will represent the new mip count when the reallocation is complete.
-	* RHIFinalizeAsyncReallocateTexture2D() must be called to complete the reallocation.
-	*
-	* @param Texture2D		- Texture to reallocate
-	* @param NewMipCount	- New number of mip-levels
-	* @param NewSizeX		- New width, in pixels
-	* @param NewSizeY		- New height, in pixels
-	* @param RequestStatus	- Will be decremented by 1 when the reallocation is complete (success or failure).
-	* @return				- New reference to the texture, or an invalid reference upon failure
-	*/
-	// FlushType: Flush RHI Thread
-	// NP: Note that no RHI currently implements this as an async call, we should simplify the API.
-	virtual FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus) = 0;
-
 	virtual FRHILockTextureResult RHILockTexture  (FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
 	virtual void                  RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, const FRHILockTextureArgs& Arguments) = 0;
 
@@ -930,8 +911,6 @@ public:
 	// Called only from RHI command list management code. Do not call directly.
 	//
 	virtual void RHIProcessDeleteQueue() {}
-
-	RHI_API virtual FTextureRHIRef AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus);
 
 	RHI_API virtual FUpdateTexture3DData RHIBeginUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion);
 	RHI_API virtual void RHIEndUpdateTexture3D(FRHICommandListBase& RHICmdList, FUpdateTexture3DData& UpdateData);

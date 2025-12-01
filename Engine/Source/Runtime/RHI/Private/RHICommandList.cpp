@@ -8,6 +8,7 @@
 #include "RHI.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/MemoryTrace.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "RHIBreadcrumbs.h"
 #include "RHIResourceReplace.h"
@@ -18,6 +19,7 @@
 #include "Stats/StatsTrace.h"
 #include "Stats/ThreadIdleStats.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/LowLevelMemStats.h"
 
 CSV_DEFINE_CATEGORY_MODULE(RHI_API, RHITStalls, false);
 CSV_DEFINE_CATEGORY_MODULE(RHI_API, RHITFlushes, false);
@@ -1885,6 +1887,69 @@ void FRHICommandListImmediate::EndFrame()
 	GDynamicRHI->RHIEndFrame_RenderThread(*this);
 }
 
+FTextureRHIRef FRHICommandListImmediate::AsyncReallocateTexture2D(FRHITexture* OldTexture, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
+{
+	check(!GRHISupportsAsyncTextureCreation);
+
+	LLM_SCOPE(ELLMTag::Textures);
+	RHI_BREADCRUMB_EVENT_F(*this, "AsyncReallocateTexture2D", "AsyncReallocateTexture2D - %s", RHI_BREADCRUMB_FIELD("Texture Name", OldTexture->GetName()));
+
+	FRHIScopedGPUMask MaskScope(*this, FRHIGPUMask::All());
+
+	ERHIPipeline OriginalPipeline = GetPipeline();
+	if (OriginalPipeline != ERHIPipeline::Graphics)
+	{
+		SwitchPipeline(ERHIPipeline::Graphics);
+	}
+
+	FRHITextureDesc NewDesc = OldTexture->GetDesc();
+	NewDesc.Extent = FIntPoint(NewSizeX, NewSizeY);
+	NewDesc.NumMips = NewMipCount;
+
+	FString DebugName = OldTexture->GetName().ToString();
+
+	FRHITextureCreateDesc CreateDesc(
+		NewDesc,
+		ERHIAccess::CopyDest,
+		*DebugName
+	);
+	CreateDesc.SetOwnerName(OldTexture->GetOwnerName());
+
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.OwnerName, ELLMTagSet::Assets);
+	LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(CreateDesc.GetTraceClassName(), ELLMTagSet::AssetClasses);
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(CreateDesc.DebugName, CreateDesc.GetTraceClassName(), CreateDesc.OwnerName);
+
+	FTextureRHIRef NewTexture = CreateTexture(CreateDesc);
+
+	// Ensure the old texture is in CopySrc state (the new texture was already created in CopyDest state).
+	FRHITransitionInfo TransitionsBefore[] =
+	{
+		FRHITransitionInfo(OldTexture, ERHIAccess::Unknown, ERHIAccess::CopySrc)
+	};
+	Transition(MakeArrayView(TransitionsBefore, UE_ARRAY_COUNT(TransitionsBefore)));
+
+	UE::RHI::CopySharedMips(*this, OldTexture, NewTexture);
+
+	FRHITransitionInfo TransitionsAfter[] =
+	{
+		FRHITransitionInfo(OldTexture, ERHIAccess::CopySrc, ERHIAccess::SRVMask),
+		FRHITransitionInfo(NewTexture, ERHIAccess::CopyDest, RHIGetDefaultResourceState(NewDesc.Flags, false))
+	};
+	Transition(MakeArrayView(TransitionsAfter, UE_ARRAY_COUNT(TransitionsAfter)));
+
+	if (OriginalPipeline != ERHIPipeline::Graphics)
+	{
+		SwitchPipeline(OriginalPipeline);
+	}
+
+	EnqueueLambda([RequestStatus](FRHICommandListImmediate&)
+	{
+		RequestStatus->Decrement();
+	});
+
+	return NewTexture;
+}
+
 void FRHIComputeCommandList::Transition(TArrayView<const FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags)
 {
 	TransitionInternal(Infos, CreateFlags);
@@ -2156,14 +2221,6 @@ void FDynamicRHI::UnlockStagingBuffer_RenderThread(class FRHICommandListImmediat
 		FScopedRHIThreadStaller StallRHIThread(RHICmdList);
 		GDynamicRHI->RHIUnlockStagingBuffer(StagingBuffer);
 	}
-}
-
-FTextureRHIRef FDynamicRHI::AsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_AsyncReallocateTexture2D_Flush);
-	CSV_SCOPED_TIMING_STAT(RHITFlushes, AsyncReallocateTexture2D_RenderThread);
-	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);  
-	return GDynamicRHI->RHIAsyncReallocateTexture2D(Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
 }
 
 FUpdateTexture3DData FDynamicRHI::RHIBeginUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion)
