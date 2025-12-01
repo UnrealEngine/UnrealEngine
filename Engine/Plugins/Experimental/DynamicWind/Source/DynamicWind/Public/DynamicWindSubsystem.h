@@ -8,11 +8,12 @@
 #include "Containers/Map.h"
 #include "DynamicWindLog.h"
 #include "DynamicWindParameters.h"
-#include "DynamicWindProvider.h"
 #include "DynamicWindSubsystem.generated.h"
 
 class USkeleton;
 class UInstancedSkinnedMeshComponent;
+class FDynamicWindTransformProvider;
+namespace Nanite { class FSkinnedSceneProxy; }
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
 class DYNAMICWIND_API UDynamicWindSubsystem : public UWorldSubsystem

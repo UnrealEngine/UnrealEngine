@@ -17,6 +17,7 @@
 #include "ScenePrivate.h"
 #include "NaniteSceneProxy.h"
 #include "DynamicWindSkeletalData.h"
+#include "DynamicWindProvider.h"
 
 namespace
 {

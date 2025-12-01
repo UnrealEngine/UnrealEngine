@@ -17,7 +17,7 @@ namespace Nanite { class FSkinnedSceneProxy; }
 #define DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID 0xDFD4874B, 0xEE57466D, 0x883D6419, 0xAFE99EAC
 #define DYNAMIC_WIND_DEBUG_SKELETON_NAMES (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
 
-class DYNAMICWIND_API FDynamicWindTransformProvider
+class FDynamicWindTransformProvider
 {
 public:
 	explicit FDynamicWindTransformProvider(FScene& InScene);
