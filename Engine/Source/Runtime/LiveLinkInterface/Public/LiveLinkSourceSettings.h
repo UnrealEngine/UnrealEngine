@@ -202,6 +202,9 @@ public:
 	TArray<FLiveLinkSourceDebugInfo> SourceDebugInfos_DEPRECATED;
 #endif
 
+	/** Get the source name that should be displayed in the UI, based on the subject's source name override and the source type. */
+	LIVELINKINTERFACE_API virtual FText GetSourceNameOverride(class ULiveLinkSubjectSettings* SubjectSettings, FText SourceType);
+
 	LIVELINKINTERFACE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR

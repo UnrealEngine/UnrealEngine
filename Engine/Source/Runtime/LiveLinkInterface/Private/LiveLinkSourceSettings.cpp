@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveLinkSourceSettings.h"
+#include "LiveLinkSubjectSettings.h"
 #include "UObject/EnterpriseObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkSourceSettings)
@@ -11,6 +12,15 @@ ULiveLinkSourceSettings::ULiveLinkSourceSettings()
 	{
 		BufferSettings.MaxNumberOfFrameToBuffered = GetDefault<ULiveLinkDefaultSourceSettings>()->DefaultSourceFrameBufferSize;
 	}
+}
+
+FText ULiveLinkSourceSettings::GetSourceNameOverride(ULiveLinkSubjectSettings* SubjectSettings, FText SourceType)
+{
+	if (!SubjectSettings->OriginalSourceName.IsNone())
+	{
+		return FText::Format(INVTEXT("{0} ({1})"), FText::FromName(SubjectSettings->OriginalSourceName), SourceType);
+	}
+	return SourceType;
 }
 
 void ULiveLinkSourceSettings::Serialize(FArchive& Ar)

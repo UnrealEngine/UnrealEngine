@@ -14,4 +14,6 @@ public:
 	GENERATED_BODY()
 
 	ULiveLinkHubPlaybackSourceSettings();
+
+	virtual FText GetSourceNameOverride(class ULiveLinkSubjectSettings* SubjectSettings, FText SourceType) override;
 };

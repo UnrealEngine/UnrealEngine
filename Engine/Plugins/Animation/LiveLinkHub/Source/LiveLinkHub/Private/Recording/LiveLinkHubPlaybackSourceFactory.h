@@ -5,6 +5,7 @@
 #include "LiveLinkSourceFactory.h"
 
 #include "LiveLinkPlaybackSource.h"
+#include "LiveLinkPresetTypes.h"
 
 #include "LiveLinkHubPlaybackSourceFactory.generated.h"
 
@@ -31,6 +32,11 @@ public:
 	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FString& ConnectionString) const
 	{
 		return MakeShared<FLiveLinkPlaybackSource>(ConnectionString);
+	}
+
+	virtual TSharedPtr<ILiveLinkSource> CreateSource(const FLiveLinkSourcePreset& SourcePreset)
+	{
+		return MakeShared<FLiveLinkPlaybackSource>(*SourcePreset.SourceType.ToString());
 	}
 	//~ End ULiveLinkSourceFactory interface
 };

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveLinkSourceFactory.h"
+#include "LiveLinkPresetTypes.h"
+#include "LiveLinkSourceSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkSourceFactory)
 
@@ -20,3 +22,8 @@ TSharedPtr<ILiveLinkSource> ULiveLinkSourceFactory::OnSourceCreationPanelClosed(
 	return TSharedPtr<ILiveLinkSource>();
 }
 
+TSharedPtr<ILiveLinkSource> ULiveLinkSourceFactory::CreateSource(const FLiveLinkSourcePreset& SourcePreset)
+{
+	check(SourcePreset.Settings);
+	return CreateSource(SourcePreset.Settings->ConnectionString);
+}

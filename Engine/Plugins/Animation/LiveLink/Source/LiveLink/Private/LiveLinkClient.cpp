@@ -701,7 +701,7 @@ bool FLiveLinkClient::CreateSource(const FLiveLinkSourcePreset& InSourcePreset)
 			return false;
 		}
 
-		Source = InSourcePreset.Settings->Factory.Get()->GetDefaultObject<ULiveLinkSourceFactory>()->CreateSource(InSourcePreset.Settings->ConnectionString);
+		Source = InSourcePreset.Settings->Factory.Get()->GetDefaultObject<ULiveLinkSourceFactory>()->CreateSource(InSourcePreset);
 		if (!Source.IsValid())
 		{
 			FLiveLinkLog::Warning(TEXT("Create Source Failure: The source couldn't be created by the factory."));
@@ -1738,13 +1738,12 @@ FText FLiveLinkClient::GetSourceNameOverride(const FLiveLinkSubjectKey& SubjectK
 	FText SourceType = GetSourceType(SubjectKey.Source);
 	FText SourceNameOverride = SourceType;
 
-	UObject* Settings = GetSubjectSettings(SubjectKey);
-	if (ULiveLinkSubjectSettings* SubjectSettings = Cast<ULiveLinkSubjectSettings>(Settings))
+	ULiveLinkSubjectSettings* SubjectSettings = Cast<ULiveLinkSubjectSettings>(GetSubjectSettings(SubjectKey));
+	ULiveLinkSourceSettings* SourceSettings = GetSourceSettings(SubjectKey.Source);
+
+	if (SubjectSettings && SourceSettings)
 	{
-		if (!SubjectSettings->OriginalSourceName.IsNone())
-		{
-			SourceNameOverride = FText::Format(INVTEXT("{0} ({1})"), FText::FromName(SubjectSettings->OriginalSourceName), SourceType);
-		}
+		SourceNameOverride = SourceSettings->GetSourceNameOverride(SubjectSettings, SourceType);
 	}
 
 	return SourceNameOverride;
