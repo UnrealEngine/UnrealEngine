@@ -528,8 +528,8 @@ struct TSetBinding : IItemRangeBinding
 #if UE_USE_COMPACT_SET_AS_DEFAULT
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
 	{
-		const SetType& Set = Ctx.Request.GetRange<SetType>();
-		Ctx.Items.SetAll(Set.GetData(), Set.Num());
+		const TArrayView<const T> SetData = Ctx.Request.GetRange<SetType>().ArrayView();
+		Ctx.Items.SetAll(SetData.GetData(), SetData.Num());
 	}
 #else
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override

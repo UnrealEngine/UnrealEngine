@@ -211,7 +211,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 					// No conflict
 					if (LayerPair.Value.Num() == 1)
 					{
-						const int32 PageId = LayerPair.Value[LayerPair.Value.begin().GetId()];
+						const int32 PageId = *LayerPair.Value.FindArbitraryElement();
 
 						if (const FLinearColor* CurrentColor = ComboPageColors.Find(PageId))
 						{
