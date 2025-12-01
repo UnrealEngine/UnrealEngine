@@ -32,6 +32,12 @@ namespace HordeServer.VersionControl.Perforce
 	/// </summary>
 	class PerforceService : IPerforceService, IAsyncDisposable
 	{
+		/// <summary>
+		/// Max number of files in a changelist to query for, or store
+		/// This is to prevent performance issues with large merge commits with lots of files.
+		/// </summary>
+		protected const int MaxFiles = 1000;
+		
 		protected sealed class PooledConnection : IDisposable
 		{
 			public IPerforceConnection Perforce { get; }
@@ -785,7 +791,6 @@ namespace HordeServer.VersionControl.Perforce
 
 			using (PooledConnectionHandle perforce = await ConnectAsync(cluster, null, cancellationToken))
 			{
-				const int MaxFiles = 1000;
 				DescribeRecord describeRecord = await perforce.DescribeAsync(DescribeOptions.None, MaxFiles, changeNumber, cancellationToken);
 
 				InfoRecord info = await perforce.GetInfoAsync(cancellationToken);
@@ -1273,8 +1278,6 @@ namespace HordeServer.VersionControl.Perforce
 							{
 								break;
 							}
-
-							const int MaxFiles = 1000;
 
 							List<DescribeRecord> describeRecords = await perforce.DescribeAsync(DescribeOptions.None, MaxFiles, changesRecords.Select(x => x.Number).ToArray(), cancellationToken);
 							foreach (DescribeRecord describeRecord in describeRecords)
