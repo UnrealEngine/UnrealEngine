@@ -150,12 +150,19 @@ class UInputModifierDeadZone : public UInputModifier
 
 public:
 
-	// Threshold below which input is ignored
-	// This value should always be lower then the UpperThreshold.
+	/** 
+	* Threshold below which input is ignored.
+	*
+	* This value should always be less than the UpperThreshold.
+	*/
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
 	float LowerThreshold = 0.2f;
 
-	// Threshold above which input is clamped to 1
+	/** 
+	* Threshold above which input is clamped to 1.0.
+	* 
+	* This value should always be greater than the "Lower Threshold" value. 
+	*/
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category=Settings, Config, meta=(ClampMin=0, ClampMax=1))
 	float UpperThreshold = 1.f;
 
