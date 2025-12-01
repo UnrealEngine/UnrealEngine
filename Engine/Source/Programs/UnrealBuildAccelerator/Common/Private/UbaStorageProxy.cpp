@@ -150,9 +150,11 @@ namespace uba
 		u32 clientVersion = reader.ReadU32();
 		if (clientVersion != StorageNetworkVersion)
 		{
-			m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
+			m_logger.Error(TC("Unsupported network version. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
 			return false;
 		}
+		connectionInfo.SetStorageVersion(clientVersion);
+
 		bool isInProcessClient = reader.ReadBool();
 		if (isInProcessClient)
 			m_inProcessClientId = connectionInfo.GetId();

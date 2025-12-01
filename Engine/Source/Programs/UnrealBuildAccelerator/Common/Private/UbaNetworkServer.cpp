@@ -34,6 +34,7 @@ namespace uba
 		Guid uid;
 		u32 id;
 		u32 queuedConnectionCount = 0;
+		u32 storageVersion = 0;
 		Atomic<u32> refCount = 0;
 		Atomic<u32> connectionCount = 0;
 		Atomic<u64> sendBytes = 0;
@@ -605,6 +606,18 @@ namespace uba
 		auto& conn = *(NetworkServer::Connection*)internalData;
 		SCOPED_FUTEX(conn.m_shutdownLock, lock);
 		return conn.m_shouldDisconnect;
+	}
+
+	void ConnectionInfo::SetStorageVersion(u32 version) const
+	{
+		auto& conn = *(NetworkServer::Connection*)internalData;
+		conn.m_client->storageVersion = version;
+	}
+
+	u32 ConnectionInfo::GetStorageVersion() const
+	{
+		auto& conn = *(NetworkServer::Connection*)internalData;
+		return conn.m_client->storageVersion;
 	}
 
 	void NetworkServer::Worker::Update(WorkerContext& context)

@@ -599,6 +599,7 @@ namespace uba
 			NetworkMessage msg(client, StorageServiceId, StorageMessageType_FetchBegin, writer);
 			writer.WriteBool(false);
 			writer.WriteCasKey(casKey);
+			writer.WriteStringKey({});
 			writer.WriteString(destination);
 			BinaryReader reader(slot + (writeCompressed ? sizeof(CompressedFileHeader) : 0), 0, SendMaxSize); // Create some space in front of reader to write obj file header there if destination is compressed
 			if (!msg.Send(reader))

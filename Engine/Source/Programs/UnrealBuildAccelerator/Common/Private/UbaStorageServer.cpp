@@ -516,8 +516,9 @@ namespace uba
 				StringBuffer<> clientName;
 				reader.ReadString(clientName);
 				u32 clientVersion = reader.ReadU32();
-				if (clientVersion != StorageNetworkVersion)
-					return m_logger.Error(TC("Different network versions. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
+				if (clientVersion < 4 || clientVersion > 5)
+					return m_logger.Error(TC("Unsupported network version. Client: %u, Server: %u. Disconnecting"), clientVersion, StorageNetworkVersion);
+				connectionInfo.SetStorageVersion(clientVersion);
 
 				if (reader.ReadBool()) // is proxy
 					return m_logger.Error(TC("Proxy is sending connect message. This path is not implemented"));
@@ -580,7 +581,10 @@ namespace uba
 
 				u64 start = GetTime();
 				casKey = reader.ReadCasKey();
-				StringKey keyHint = reader.ReadStringKey();
+				StringKey keyHint = {};
+				if (connectionInfo.GetStorageVersion() >= 5)
+					keyHint = reader.ReadStringKey();
+
 				reader.ReadString(hint);
 
 				StringBuffer<16> temp;

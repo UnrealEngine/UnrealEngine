@@ -26,6 +26,10 @@ namespace uba
 		bool GetName(StringBufferBase& out) const;
 		u64 GetCryptoUserData() const;
 		bool ShouldDisconnect() const;
+
+		void SetStorageVersion(u32 version) const;
+		u32 GetStorageVersion() const;
+
 		void* internalData = nullptr;
 	};
 
