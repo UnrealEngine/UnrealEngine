@@ -73,7 +73,7 @@ private:
 	/** Delegates Resetting Cached Data */
 	void OnGlobalTimeChanged();
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType);
-	void OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*);
+	void OnChannelChanged(const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData*, UMovieSceneSection*);
 
 	EPropertyKeyedStatus CalculatePropertyKeyedStatus(const IPropertyHandle& PropertyHandle) const;
 

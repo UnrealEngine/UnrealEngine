@@ -184,7 +184,7 @@ private:
 	void OnSequencerDataChanged(EMovieSceneDataChangeType DataChangeType);
 
 	/** Delegate for when track immediately changes, so we need to do an interaction edit for things like fk/ik*/
-	void OnChannelChanged(const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
+	void OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection);
 
 	/** Delegate for when bindings changed, anim layers need to get updated*/
 	void OnMovieSceneBindingsChanged();

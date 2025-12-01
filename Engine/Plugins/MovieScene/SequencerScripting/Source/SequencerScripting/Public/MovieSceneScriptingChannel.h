@@ -94,7 +94,9 @@ struct TMovieSceneScriptingChannel
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && Section.IsValid() && Sequence.IsValid() && Sequence->GetMovieScene())
 			{
-				Sequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, Section.Get());
+				TArray<FFrameNumber> Frames;
+				Frames.Add(KeyTime);
+				Sequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section.Get());
 			}
 #endif
 
@@ -119,6 +121,8 @@ struct TMovieSceneScriptingChannel
 			{
 				Key->OwningSection->Modify();
 			}
+			
+			FFrameTime CurrentTime = Key->GetTime(EMovieSceneTimeUnit::TickResolution);
 
 			TArrayView<FKeyHandle, int> KeyArray = TArrayView<FKeyHandle, int>(&Key->KeyHandle, 1);
 			Channel->DeleteKeys(KeyArray);
@@ -126,7 +130,9 @@ struct TMovieSceneScriptingChannel
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && Key->OwningSection.IsValid() && Key->OwningSequence.IsValid() && Key->OwningSequence->GetMovieScene())
 			{
-				Key->OwningSequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, Key->OwningSection.Get());
+				TArray<FFrameNumber> Frames;
+				Frames.Add(CurrentTime.GetFrame());
+				Key->OwningSequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Key->OwningSection.Get());
 			}
 #endif
 			return;
@@ -265,7 +271,8 @@ struct TMovieSceneScriptingChannel
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && Section.IsValid() && Sequence.IsValid() && Sequence->GetMovieScene())
 			{
-				Sequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, Section.Get());
+				TArray<FFrameNumber> Frames;
+				Sequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section.Get());
 			}
 #endif
 			return;
@@ -290,7 +297,8 @@ struct TMovieSceneScriptingChannel
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && Section.IsValid() && Sequence.IsValid() && Sequence->GetMovieScene())
 			{
-				Sequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, Section.Get());
+				TArray<FFrameNumber> Frames;
+				Sequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section.Get());
 			}
 #endif
 			return;

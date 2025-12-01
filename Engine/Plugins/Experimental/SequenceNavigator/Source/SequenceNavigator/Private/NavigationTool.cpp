@@ -1112,7 +1112,7 @@ void FNavigationTool::BindEvents()
 {
 	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer->OnChannelChanged().AddSPLambda(this, [this](const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+		Sequencer->OnChannelChangedWithTime().AddSPLambda(this, [this](const TArray<FFrameNumber>&,const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 			{
 				OnTreeViewChanged();
 			});
@@ -1148,7 +1148,7 @@ void FNavigationTool::UnbindEvents()
 {
 	if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
 	{
-		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnChannelChangedWithTime().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsChanged().RemoveAll(this);
 		Sequencer->OnMovieSceneBindingsPasted().RemoveAll(this);
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);

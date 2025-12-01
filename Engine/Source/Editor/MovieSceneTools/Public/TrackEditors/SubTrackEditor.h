@@ -135,7 +135,7 @@ public:
 	/** Called when sequence playback updates to revert preview data on modified secitons */
 	UE_API void ResetSectionPreviews();
 	void ResetSectionPreviews(FMovieSceneSequenceIDRef IDRef) { ResetSectionPreviews(); }
-	void ResetSectionPreviews(const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection) { ResetSectionPreviews(); }
+	void ResetSectionPreviews(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection) { ResetSectionPreviews(); }
 
 	/** Query's the channel data directly (does not take parent transforms into account). Used for setting keyframes. */
 	UE_API FTransform GetTransformOriginDataForSubSection(const UMovieSceneSubSection* SubSection) const;

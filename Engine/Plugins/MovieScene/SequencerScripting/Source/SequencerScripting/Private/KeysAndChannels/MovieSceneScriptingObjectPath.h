@@ -135,7 +135,8 @@ public:
 			if (MetaData && OwningSection.IsValid() && OwningSequence.IsValid() && OwningSequence->GetMovieScene())
 			{
 				OwningSection.Get()->MarkAsChanged();
-				OwningSequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, OwningSection.Get());
+				TArray<FFrameNumber> Frames;
+				OwningSequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection.Get());
 			}
 #endif
 			return;
@@ -185,7 +186,8 @@ public:
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
 			if (MetaData && OwningSection.IsValid() && OwningSequence.IsValid() && OwningSequence->GetMovieScene())
 			{
-				OwningSequence->GetMovieScene()->OnChannelChanged().Broadcast(MetaData, OwningSection.Get());
+				TArray<FFrameNumber> Frames;
+				OwningSequence->GetMovieScene()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection.Get());
 			}
 #endif
 			return;

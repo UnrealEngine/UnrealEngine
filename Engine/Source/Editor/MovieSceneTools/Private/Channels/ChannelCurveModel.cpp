@@ -707,7 +707,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelCh
 {
 	// FScopeCurveChange starts a change scope and closes it again after it has appended its change commands.
 	// We need to avoid Modify() calls made to the section because it causes subtle ordering issues (@see FScopeCurveChange).
-	// OnChannelChanged may cause Modify() calls.
+	// OnChannelChangedWithTime may cause Modify() calls.
 	const bool bIsDeferringCallbacks = IsInChangeScope();
 	if (bIsDeferringCallbacks)
 	{
@@ -717,7 +717,8 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelCh
 	if (WeakSequencer.IsValid())
 	{
 		const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-		WeakSequencer.Pin()->OnChannelChanged().Broadcast(MetaData, Section);
+		TArray<FFrameNumber> Frames;
+		WeakSequencer.Pin()->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section);
 	}
 
 	CurveModifiedDelegate.Broadcast();

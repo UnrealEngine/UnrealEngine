@@ -9,6 +9,7 @@
 #include "Channels/MovieSceneChannel.h"
 #include "Curves/KeyHandle.h"
 #include "GenericPlatform/GenericPlatformMath.h"
+#include "MovieScene.h"
 #include "MovieSceneKeyProxy.generated.h"
 
 UINTERFACE(MinimalAPI)
@@ -102,6 +103,18 @@ void IMovieSceneKeyProxy::OnProxyValueChanged(TMovieSceneChannelHandle<ChannelTy
 				Section->ExpandToFrame(InOutTime);
 			}
 		}
+#if WITH_EDITOR
+		const FMovieSceneChannelMetaData* MetaData = InChannelHandle.GetMetaData();
+		if (MetaData && Section)
+		{
+			if (UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>())
+			{
+				TArray<FFrameNumber> Frames;
+				Frames.Add(InOutTime);
+				MovieScene->OnChannelChangedWithTime().Broadcast(Frames, MetaData, Section);
+			}
+		}
+#endif
 		Channel->PostEditChange();
 	}
 }

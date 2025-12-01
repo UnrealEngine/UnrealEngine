@@ -7142,7 +7142,7 @@ void FDetailKeyFrameCacheAndHandler::SetDelegates(TWeakPtr<ISequencer>& InWeakSe
 		Sequencer->OnMovieSceneDataChanged().AddRaw(this, &FDetailKeyFrameCacheAndHandler::OnMovieSceneDataChanged);
 		Sequencer->OnGlobalTimeChanged().AddRaw(this, &FDetailKeyFrameCacheAndHandler::OnGlobalTimeChanged);
 		Sequencer->OnEndScrubbingEvent().AddRaw(this, &FDetailKeyFrameCacheAndHandler::ResetCachedData);
-		Sequencer->OnChannelChanged().AddRaw(this, &FDetailKeyFrameCacheAndHandler::OnChannelChanged);
+		Sequencer->OnChannelChangedWithTime().AddRaw(this, &FDetailKeyFrameCacheAndHandler::OnChannelChangedWithTime);
 		Sequencer->OnStopEvent().AddRaw(this, &FDetailKeyFrameCacheAndHandler::ResetCachedData);
 	}
 }
@@ -7154,7 +7154,7 @@ void FDetailKeyFrameCacheAndHandler::UnsetDelegates()
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
 		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
 		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
-		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnChannelChangedWithTime().RemoveAll(this);
 		Sequencer->OnStopEvent().RemoveAll(this);
 	}
 }
@@ -7181,7 +7181,7 @@ void FDetailKeyFrameCacheAndHandler::OnMovieSceneDataChanged(EMovieSceneDataChan
 	}
 }
 
-void FDetailKeyFrameCacheAndHandler::OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+void FDetailKeyFrameCacheAndHandler::OnChannelChangedWithTime(const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 {
 	ResetCachedData();
 }

@@ -117,7 +117,7 @@ struct FDetailKeyFrameCacheAndHandler: public IDetailKeyframeHandler
 	/** Delegates Resetting Cached Data */
 	void OnGlobalTimeChanged();
 	void OnMovieSceneDataChanged(EMovieSceneDataChangeType);
-	void OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*);
+	void OnChannelChangedWithTime(const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData*, UMovieSceneSection*);
 
 	void SetDelegates(TWeakPtr<ISequencer>& InWeakSequencer, FControlRigEditMode* InEditMode);
 	void UnsetDelegates();

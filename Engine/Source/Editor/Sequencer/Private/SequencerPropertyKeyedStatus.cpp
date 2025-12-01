@@ -92,7 +92,7 @@ FSequencerPropertyKeyedStatusHandler::FSequencerPropertyKeyedStatusHandler(TShar
 	InSequencer->OnMovieSceneDataChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnMovieSceneDataChanged);
 	InSequencer->OnGlobalTimeChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnGlobalTimeChanged);
 	InSequencer->OnEndScrubbingEvent().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::ResetCachedData);
-	InSequencer->OnChannelChanged().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnChannelChanged);
+	InSequencer->OnChannelChangedWithTime().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::OnChannelChanged);
 	InSequencer->OnStopEvent().AddRaw(this, &FSequencerPropertyKeyedStatusHandler::ResetCachedData);
 }
 
@@ -103,7 +103,7 @@ FSequencerPropertyKeyedStatusHandler::~FSequencerPropertyKeyedStatusHandler()
 		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
 		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
 		Sequencer->OnEndScrubbingEvent().RemoveAll(this);
-		Sequencer->OnChannelChanged().RemoveAll(this);
+		Sequencer->OnChannelChangedWithTime().RemoveAll(this);
 		Sequencer->OnStopEvent().RemoveAll(this);
 	}
 }
@@ -163,7 +163,7 @@ void FSequencerPropertyKeyedStatusHandler::OnMovieSceneDataChanged(EMovieSceneDa
 	}
 }
 
-void FSequencerPropertyKeyedStatusHandler::OnChannelChanged(const FMovieSceneChannelMetaData*, UMovieSceneSection*)
+void FSequencerPropertyKeyedStatusHandler::OnChannelChanged(const TArray<FFrameNumber>&,const FMovieSceneChannelMetaData*, UMovieSceneSection*)
 {
 	ResetCachedData();
 }

@@ -63,7 +63,11 @@ template <typename FuncType> class TFunctionRef;
 
 //delegates for use when some data in the MovieScene changes, WIP right now, hopefully will replace delegates on ISequencer
 //and be used for moving towards a true MVC system
+
+UE_DEPRECATED(5.8, "FMovieSceneOnChannelChanged is now deprecated. Use FMovieSceneOnChannelChangedWithTime")
 DECLARE_MULTICAST_DELEGATE_TwoParams(FMovieSceneOnChannelChanged, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
+
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FMovieSceneOnChannelChangedWithTime, const TArray<FFrameNumber>&, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection*)
 
 
 /** @todo: remove this type when support for intrinsics on TMap values is added? */
@@ -984,7 +988,24 @@ public:
 	/** Gets a multicast delegate which is executed whenever a channel is changed, currently only set by Python/BP actions.
 	*
 	*/
-	FMovieSceneOnChannelChanged& OnChannelChanged() { return OnChannelChangedDelegate; }
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+	__pragma(warning(disable:4996))
+#endif
+	UE_DEPRECATED(5.8, "FMovieSceneOnChannelChanged OnChannelChanged() is now deprecated. Use FMovieSceneOnChannelChangedWithTime OnChannelChangedWithTime()")
+	FMovieSceneOnChannelChanged& OnChannelChanged() { return OnChannelChangedDelegate_DEPRACRATED; }
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(_MSC_VER)
+	__pragma(warning(default:4996)) 
+#endif
+
+
+
+	FMovieSceneOnChannelChangedWithTime& OnChannelChangedWithTime() { return OnChannelChangedDelegate; }
 #endif
 
 	/**
@@ -1413,6 +1434,23 @@ private:
 
 	//delegates
 	private:
-	FMovieSceneOnChannelChanged OnChannelChangedDelegate;
+
+
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#elif defined(_MSC_VER)
+		__pragma(warning(disable:4996))
+#endif
+		FMovieSceneOnChannelChanged OnChannelChangedDelegate_DEPRACRATED;
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(_MSC_VER)
+	__pragma(warning(default:4996))
+#endif
+
+
+	FMovieSceneOnChannelChangedWithTime OnChannelChangedDelegate;
 #endif
 };

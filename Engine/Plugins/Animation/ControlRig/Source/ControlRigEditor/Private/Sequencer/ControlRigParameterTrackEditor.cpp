@@ -307,13 +307,13 @@ void FControlRigParameterTrackEditor::OnInitialize()
 	SelectionChangedHandle = Sequencer->GetSelectionChangedTracks().AddRaw(this, &FControlRigParameterTrackEditor::OnSelectionChanged);
 	SequencerChangedHandle = Sequencer->OnMovieSceneDataChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnSequencerDataChanged);
 	OnActivateSequenceChangedHandle = Sequencer->OnActivateSequence().AddRaw(this, &FControlRigParameterTrackEditor::OnActivateSequenceChanged);
-	OnChannelChangedHandle = Sequencer->OnChannelChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
+	OnChannelChangedHandle = Sequencer->OnChannelChangedWithTime().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
 	OnMovieSceneBindingsChangeHandle = Sequencer->OnMovieSceneBindingsChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnMovieSceneBindingsChanged);
 
 
 	if (MovieScene)
 	{
-		OnMovieSceneChannelChangedHandle = MovieScene->OnChannelChanged().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
+		OnMovieSceneChannelChangedHandle = MovieScene->OnChannelChangedWithTime().AddRaw(this, &FControlRigParameterTrackEditor::OnChannelChanged);
 	}
 	OnActorAddedToSequencerHandle = Sequencer->OnActorAddedToSequencer().AddRaw(this, &FControlRigParameterTrackEditor::HandleActorAdded);
 
@@ -714,7 +714,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 		
 		if (OnChannelChangedHandle.IsValid())
 		{
-			Sequencer->OnChannelChanged().Remove(OnChannelChangedHandle);
+			Sequencer->OnChannelChangedWithTime().Remove(OnChannelChangedHandle);
 			OnChannelChangedHandle.Reset();
 		}
 
@@ -729,7 +729,7 @@ void FControlRigParameterTrackEditor::OnRelease()
 			UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
 			if (UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr)
 			{
-				MovieScene->OnChannelChanged().Remove(OnMovieSceneChannelChangedHandle);
+				MovieScene->OnChannelChangedWithTime().Remove(OnMovieSceneChannelChangedHandle);
 			}
 			OnMovieSceneChannelChangedHandle.Reset();
 		}
@@ -2489,7 +2489,7 @@ void FControlRigParameterTrackEditor::OnAddTransformKeysForSelectedObjects(EMovi
 }
 
 //function to evaluate a Control and Set it on the ControlRig
-static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, const FName& ControlName, const FFrameTime& FrameTime)
+static void EvaluateThisControl(const FFrameRate& TickResolution, UMovieSceneControlRigParameterSection* Section, const FName& ControlName, const FFrameTime& FrameTime)
 {
 	if (!Section)
 	{
@@ -2504,7 +2504,10 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 	{ 
 		FControlRigInteractionScope InteractionScope(ControlRig, ControlElement->GetKey());
 		URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-		
+
+		FRigControlModifiedContext Context(EControlRigSetKey::Never);
+		double Time = TickResolution.AsSeconds(FrameTime);
+		Context.LocalTime = (float)(Time);
 		//eval any space for this channel, if not additive section
 		if (Section->GetBlendType().Get() != EMovieSceneBlendType::Additive)
 		{
@@ -2537,7 +2540,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 					TOptional <bool> Value = Section->EvaluateBoolParameter(FrameTime, ControlName);
 					if (Value.IsSet())
 					{
-						ControlRig->SetControlValue<bool>(ControlName, Value.GetValue(), true, EControlRigSetKey::Never, bSetupUndo);
+						ControlRig->SetControlValue<bool>(ControlName, Value.GetValue(), true, Context, bSetupUndo);
 					}
 				}
 				break;
@@ -2552,7 +2555,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 						if (Value.IsSet())
 						{
 							int32 IVal = (int32)Value.GetValue();
-							ControlRig->SetControlValue<int32>(ControlName, IVal, true, EControlRigSetKey::Never, bSetupUndo);
+							ControlRig->SetControlValue<int32>(ControlName, IVal, true, Context, bSetupUndo);
 						}
 					}
 					else
@@ -2560,7 +2563,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 						TOptional <int32> Value = Section->EvaluateIntegerParameter(FrameTime, ControlName);
 						if (Value.IsSet())
 						{
-							ControlRig->SetControlValue<int32>(ControlName, Value.GetValue(), true, EControlRigSetKey::Never, bSetupUndo);
+							ControlRig->SetControlValue<int32>(ControlName, Value.GetValue(), true, Context, bSetupUndo);
 						}
 					}
 				}
@@ -2573,7 +2576,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 				TOptional <float> Value = Section->EvaluateScalarParameter(FrameTime, ControlName);
 				if (Value.IsSet())
 				{
-					ControlRig->SetControlValue<float>(ControlName, Value.GetValue(), true, EControlRigSetKey::Never, bSetupUndo);
+					ControlRig->SetControlValue<float>(ControlName, Value.GetValue(), true, Context, bSetupUndo);
 				}
 				break;
 			}
@@ -2582,7 +2585,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 				TOptional <FVector2D> Value = Section->EvaluateVector2DParameter(FrameTime, ControlName);
 				if (Value.IsSet())
 				{
-					ControlRig->SetControlValue<FVector2D>(ControlName, Value.GetValue(), true, EControlRigSetKey::Never, bSetupUndo);
+					ControlRig->SetControlValue<FVector2D>(ControlName, Value.GetValue(), true, Context, bSetupUndo);
 				}
 				break;
 			}
@@ -2594,7 +2597,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 				if (Value.IsSet())
 				{
 					FVector3f FloatVal = (FVector3f)Value.GetValue();
-					ControlRig->SetControlValue<FVector3f>(ControlName, FloatVal, true, EControlRigSetKey::Never, bSetupUndo);
+					ControlRig->SetControlValue<FVector3f>(ControlName, FloatVal, true, Context, bSetupUndo);
 				}
 				break;
 			}
@@ -2614,14 +2617,14 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 					{
 						FVector EulerAngle(Value.GetValue().Rotation.Roll, Value.GetValue().Rotation.Pitch, Value.GetValue().Rotation.Yaw);
 						RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-						ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ControlName, Value.GetValue().ToFTransform(), true, EControlRigSetKey::Never, bSetupUndo);
+						ControlRig->SetControlValue<FRigControlValue::FTransform_Float>(ControlName, Value.GetValue().ToFTransform(), true, Context, bSetupUndo);
 					}
 					else if (ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
 					{
 						FTransformNoScale NoScale = Value.GetValue().ToFTransform();
 						FVector EulerAngle(Value.GetValue().Rotation.Roll, Value.GetValue().Rotation.Pitch, Value.GetValue().Rotation.Yaw);
 						RigHierarchy->SetControlSpecifiedEulerAngle(ControlElement, EulerAngle);
-						ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ControlName, NoScale, true, EControlRigSetKey::Never, bSetupUndo);
+						ControlRig->SetControlValue<FRigControlValue::FTransformNoScale_Float>(ControlName, NoScale, true, Context, bSetupUndo);
 					}
 					else if (ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
 					{
@@ -2632,7 +2635,7 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 						FRotator UERotator(Quat);
 						FEulerTransform Transform = Euler;
 						Transform.Rotation = UERotator;
-						ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ControlName, Transform, true, EControlRigSetKey::Never, bSetupUndo);
+						ControlRig->SetControlValue<FRigControlValue::FEulerTransform_Float>(ControlName, Transform, true, Context, bSetupUndo);
 
 					}
 				}
@@ -2640,6 +2643,8 @@ static void EvaluateThisControl(UMovieSceneControlRigParameterSection* Section, 
 
 			}
 		}
+		//make sure control rig time is correct
+		ControlRig->SetAbsoluteTime(Time); 
 		//note we do need to evaluate the rig, within the interaction scope now
 		ControlRig->Evaluate_AnyThread();
 	}
@@ -2679,7 +2684,7 @@ void FControlRigParameterTrackEditor::OnMovieSceneBindingsChanged()
 //certain rigs that send events immediately on an evaluation which would happen before the tick. In that case we would get the set key events
 //for the fk/ik but on a non-game thread so we couldn't set any keys.
 //the fix is to just immediately set the control value on the channel(bool) and then that will send the key events on this game thread.
-void FControlRigParameterTrackEditor::OnChannelChanged(const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection)
+void FControlRigParameterTrackEditor::OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection)
 {
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer)
@@ -2695,13 +2700,25 @@ void FControlRigParameterTrackEditor::OnChannelChanged(const FMovieSceneChannelM
 		String.ParseIntoArray(StringArray, TEXT("."));
 		if (StringArray.Num() > 0)
 		{
+			FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+
 			FName ControlName(*StringArray[0]);
 			if (FRigControlElement* ControlElement = Section->GetControlRig()->FindControl(ControlName))
 			{
 				if (ControlElement->Settings.ControlType == ERigControlType::Bool)
 				{
-					FFrameTime Time = Sequencer->GetLocalTime().Time;
-					EvaluateThisControl(Section, ControlName, Time);
+					if (Frames.Num() <= 0)
+					{
+						FFrameTime Time = Sequencer->GetLocalTime().Time;
+						EvaluateThisControl(TickResolution, Section, ControlName, Time);
+					}
+					else
+					{
+						for (const FFrameNumber& Frame : Frames)
+						{
+							EvaluateThisControl(TickResolution,Section, ControlName, Frame);
+						}
+					}
 				}
 			}
 		}

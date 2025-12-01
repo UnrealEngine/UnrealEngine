@@ -371,8 +371,9 @@ struct TSequencerKeyEditor
 
 					//need to tell channel change happened (float will call AutoSetTangents())
 					GroupChannel->PostEditChange();
-
-					Sequencer->OnChannelChanged().Broadcast(GroupChannelMetaData, OwningSection);
+					TArray<FFrameNumber> Frames;
+					Frames.Add(CurrentTime);
+					Sequencer->OnChannelChangedWithTime().Broadcast(Frames, GroupChannelMetaData, OwningSection);
 				}
 			}
 		}
@@ -418,9 +419,10 @@ struct TSequencerKeyEditor
 		 
 			//need to tell channel change happened (float will call AutoSetTangents())
 			Channel->PostEditChange();
-
+			TArray<FFrameNumber> Frames;
+			Frames.Add(CurrentTime);
 			const FMovieSceneChannelMetaData* MetaData = ChannelHandle.GetMetaData();
-			Sequencer->OnChannelChanged().Broadcast(MetaData, OwningSection);
+			Sequencer->OnChannelChangedWithTime().Broadcast(Frames, MetaData, OwningSection);
 		}
 	}
 
