@@ -440,14 +440,12 @@ namespace UE::UnifiedError
 		FError(FError&& InError)
 		{
 			ErrorCode = InError.ErrorCode;
-			InError.ErrorCode = 0;
 			ModuleId = InError.ModuleId;
-			InError.ModuleId = 0;
 			if (InError.ErrorDetails)
 			{
-				ErrorDetails = InError.ErrorDetails;
-				InError.ErrorDetails = nullptr;
+				ErrorDetails = MoveTemp(InError.ErrorDetails);
 			}
+			InError.Invalidate();
 		}
 
 		FError(const FError& InError)
@@ -507,15 +505,10 @@ namespace UE::UnifiedError
 
 		UE_FORCEINLINE_HINT bool IsValid() const
 		{
-			return (ErrorCode != 0) && (ModuleId != 0);
+			return ErrorDetails != nullptr;
 		}
 
-		inline void Invalidate()
-		{
-			ErrorCode = 0;
-			ModuleId = 0;
-			ErrorDetails = nullptr;
-		}
+		CORE_API void Invalidate();
 	private:
 
 		friend CORE_API void SerializeForLog(FCbWriter& Writer, const FError& Error);
