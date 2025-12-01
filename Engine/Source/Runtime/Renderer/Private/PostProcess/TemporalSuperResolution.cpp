@@ -1970,7 +1970,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ResolutionFractionUpperBound = PrimaryResolutionFractionUpperBound * View.Family->SecondaryViewFraction * View.SceneViewInitOptions.OverscanResolutionFraction;
 		}
 
-		FIntPoint MaxRenderingViewSize = FSceneRenderer::ApplyResolutionFraction(*View.Family, View.UnconstrainedViewRect.Size(), ResolutionFractionUpperBound);
+		FIntPoint MaxRenderingViewSize = FSceneRenderer::ApplyResolutionFraction(View.UnconstrainedViewRect.Size(), ResolutionFractionUpperBound);
 
 		FIntPoint QuantizedMaxGuideSize;
 		QuantizeSceneBufferSize(MaxRenderingViewSize, QuantizedMaxGuideSize);

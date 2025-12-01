@@ -3022,7 +3022,7 @@ static void AddHairOnlyHZBPass(
 		GraphBuilder,
 		HairDepthTexture,
 		/* VisBufferTexture = */ nullptr,
-		View.ViewRect,
+		FSceneRendererBase::GetHZBViewRect(View),
 		View.GetFeatureLevel(),
 		View.GetShaderPlatform(),
 		TEXT("HZBHairClosest"),

@@ -3130,7 +3130,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 }
 
 // static
-FIntPoint FSceneRenderer::ApplyResolutionFraction(const FSceneViewFamily& ViewFamily, const FIntPoint& UnscaledViewSize, float ResolutionFraction)
+FIntPoint FSceneRenderer::ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction)
 {
 	FIntPoint ViewSize;
 
@@ -3215,7 +3215,7 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 		// Note: This ensures that custom passes (rendered with the main renderer) ignore screen percentage, like regular scene captures.
 		const float AdjustedResolutionFractionUpperBounds = View->CustomRenderPass ? 1.0f : (View->SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View->SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction)  : ResolutionFractionUpperBound);
 		
-		FIntPoint ViewSize = ApplyResolutionFraction(ViewFamily, View->UnconstrainedViewRect.Size(), AdjustedResolutionFractionUpperBounds);
+		FIntPoint ViewSize = ApplyResolutionFraction(View->UnconstrainedViewRect.Size(), AdjustedResolutionFractionUpperBounds);
 		FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
 			FMath::CeilToInt(View->UnconstrainedViewRect.Min.X * AdjustedResolutionFractionUpperBounds),
 			FMath::CeilToInt(View->UnconstrainedViewRect.Min.Y * AdjustedResolutionFractionUpperBounds)));
@@ -3315,7 +3315,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		// The base pass have to respect FSceneView::UnscaledViewRect.
 		for (FViewInfo& View : Views)
 		{
-			View.ViewRect = View.UnscaledViewRect;
+			View.ViewRect = View.UpperBoundViewRect = View.UnscaledViewRect;
 		}
 
 		ComputeFamilySize();
@@ -3323,7 +3323,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		return;
 	}
 
-	float PrimaryResolutionFraction = DynamicResolutionFractions[GDynamicPrimaryResolutionFraction];
+	const float PrimaryResolutionFraction = DynamicResolutionFractions[GDynamicPrimaryResolutionFraction];
+	const float PrimaryMaxResolutionFraction = DynamicResolutionUpperBounds[GDynamicPrimaryResolutionFraction];
 	{
 		// Ensure screen percentage show flag is respected. Prefer to check() rather rendering at a differen screen percentage
 		// to make sure the renderer does not lie how a frame as been rendering to a dynamic resolution heuristic.
@@ -3357,28 +3358,34 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 	}
 	
 	// Compute final resolution fraction.
-	float ResolutionFraction = PrimaryResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
+	const float ResolutionFraction = PrimaryResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
+	const float ResolutionMaxFraction = PrimaryMaxResolutionFraction * ViewFamily.SecondaryViewFraction * LensDistortionResolutionFraction;
 
 	// Checks that view rects are correctly initialized.
 	for (int32 i = 0; i < Views.Num(); i++)
 	{
 		FViewInfo& View = Views[i];
 
-		float ViewResolutionFraction = View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction) : ResolutionFraction;
+		auto InitViewRect = [&View, &MaxOverscanResolutionFraction, ViewFamilySecondaryViewFraction = ViewFamily.SecondaryViewFraction](float CurrentResFraction)
+			{
+				const float ViewResolutionFraction = View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamilySecondaryViewFraction) : CurrentResFraction;
 
-		FIntPoint ViewSize = ApplyResolutionFraction(ViewFamily, View.UnscaledViewRect.Size(), ViewResolutionFraction * View.SceneViewInitOptions.OverscanResolutionFraction);
-		FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
-			FMath::CeilToInt(View.UnscaledViewRect.Min.X * ViewResolutionFraction * MaxOverscanResolutionFraction),
-			FMath::CeilToInt(View.UnscaledViewRect.Min.Y * ViewResolutionFraction * MaxOverscanResolutionFraction)));
+				FIntPoint ViewSize = ApplyResolutionFraction(View.UnscaledViewRect.Size(), ViewResolutionFraction * View.SceneViewInitOptions.OverscanResolutionFraction);
+				FIntPoint ViewRectMin = QuantizeViewRectMin(FIntPoint(
+					FMath::CeilToInt(View.UnscaledViewRect.Min.X * ViewResolutionFraction * MaxOverscanResolutionFraction),
+					FMath::CeilToInt(View.UnscaledViewRect.Min.Y * ViewResolutionFraction * MaxOverscanResolutionFraction)));
 
-		// Use the bottom-left view rect if requested, instead of top-left
-		if (CVarViewRectUseScreenBottom.GetValueOnRenderThread())
-		{
-			ViewRectMin.Y = FMath::CeilToInt( View.UnscaledViewRect.Max.Y * ViewFamily.SecondaryViewFraction ) - ViewSize.Y;
-		}
+				// Use the bottom-left view rect if requested, instead of top-left
+				if (CVarViewRectUseScreenBottom.GetValueOnRenderThread())
+				{
+					ViewRectMin.Y = FMath::CeilToInt(View.UnscaledViewRect.Max.Y * ViewFamilySecondaryViewFraction) - ViewSize.Y;
+				}
 
-		View.ViewRect.Min = ViewRectMin;
-		View.ViewRect.Max = ViewRectMin + ViewSize;
+				return FIntRect(ViewRectMin, ViewRectMin + ViewSize);
+			};
+
+		View.ViewRect = InitViewRect(ResolutionFraction);
+		View.UpperBoundViewRect = InitViewRect(ResolutionMaxFraction);
 
 		#if !UE_BUILD_SHIPPING
 		// For testing purpose, override the screen percentage method.
@@ -3405,6 +3412,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		}
 
 		check(View.ViewRect.Area() != 0);
+		check(View.UpperBoundViewRect.Area() != 0);
 #if DO_CHECK || USING_CODE_ANALYSIS
 		check(View.VerifyMembersChecks());
 #endif
@@ -3412,6 +3420,8 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		if (!ViewFamily.EngineShowFlags.HitProxies)
 		{
 			FIntPoint SecondaryViewRect = View.GetSecondaryViewRectSize();
+
+			const float ViewResolutionFraction = View.SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View.SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction) : ResolutionFraction;
 			GPixelRenderCounters.AddViewStatistics(ViewResolutionFraction, View.ViewRect.Size(), SecondaryViewRect.X * SecondaryViewRect.Y);
 		}
 	}

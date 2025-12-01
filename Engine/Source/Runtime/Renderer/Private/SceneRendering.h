@@ -1143,6 +1143,9 @@ public:
 
 	/* Final position of the view in the final render target (in pixels), potentially scaled by ScreenPercentage */
 	FIntRect ViewRect;
+	
+	/* Final position of the view in the final render target (in pixels), potentially scaled by the Upper Bound of ScreenPercentage */
+	FIntRect UpperBoundViewRect;
 
 	/** 
 	 * The view's state, or NULL if no state exists.
@@ -2074,6 +2077,14 @@ public:
 	 */
 	virtual FDeferredShadingSceneRenderer* GetDeferredShadingSceneRenderer() { return nullptr; }
 
+	/**
+	* Utility function to retrieve from a View the appropriate ViewRect used to create an HZB
+	*/
+	static FIntRect GetHZBViewRect ( const FViewInfo& View )
+	{
+		return View.UpperBoundViewRect;
+	}
+
 private:
 	FSceneUniformBuffer SceneUniforms;
 	FSceneExtensionsRenderers SceneExtensionsRenderers;
@@ -2257,8 +2268,7 @@ public:
 	static bool ShouldCompositeEditorPrimitives(const FViewInfo& View);
 
 	/** Apply the ResolutionFraction on ViewSize, taking into account renderer's requirements. */
-	static FIntPoint ApplyResolutionFraction(
-		const FSceneViewFamily& ViewFamily, const FIntPoint& UnscaledViewSize, float ResolutionFraction);
+	static FIntPoint ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction);
 
 	/** Quantize the ViewRect.Min according to various renderer's downscale requirements. */
 	static FIntPoint QuantizeViewRectMin(const FIntPoint& ViewRectMin);
