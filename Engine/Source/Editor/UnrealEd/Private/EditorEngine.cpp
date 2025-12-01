@@ -2151,13 +2151,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 					PlayWorld->UpdateLevelStreaming();
 				}
 
-				// Release mouse if the game is paused. The low level input code might ignore the request when e.g. in fullscreen mode.
-				if ( GameViewport != NULL && GameViewport->Viewport != NULL )
-				{
-					// Decide whether to drop high detail because of frame rate
-					GameViewport->SetDropDetail(TickDeltaSeconds);
-				}
-
 				// Update the level.
 				{
 					// So that hierarchical stats work in PIE

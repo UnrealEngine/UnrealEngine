@@ -142,10 +142,6 @@ class UParticleModuleCollision : public UParticleModuleCollisionBase
 	UPROPERTY(EditAnywhere, Category=Collision)
 	struct FRawDistributionFloat DelayAmount;
 
-	/**	If true, when the World->bDropDetail flag is set, the module will be ignored. */
-	UPROPERTY(EditAnywhere, Category=Performance)
-	uint32 bDropDetail:1;
-
 	/** If true, Particle collision only if particle system is currently being rendered. */
 	UPROPERTY(EditAnywhere, Category=Performance)
 	uint32 bCollideOnlyIfVisible:1;	

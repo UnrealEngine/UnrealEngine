@@ -257,11 +257,6 @@ void UAvaGameInstance::Tick(float DeltaSeconds)
 		return;
 	}
 	
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_MotionDesignGame_Tick_SetDropDetail);
-		ViewportClient->SetDropDetail(DeltaSeconds);
-	}
-	
 	/*
 	 * Things Removed Here because they're currently unneeded and will possibly never be
 	 * TickWorldTravel

@@ -1228,58 +1228,6 @@ TOptional<TSharedRef<SWidget>> UGameViewportClient::MapCursor(FViewport* InViewp
 	return TOptional<TSharedRef<SWidget>>();
 }
 
-void UGameViewportClient::SetDropDetail(float DeltaSeconds)
-{
-	if (GEngine && GetWorld())
-	{
-		float FrameTime = 0.0f;
-		if (FPlatformProperties::SupportsWindowedMode() == false)
-		{
-			FrameTime = FPlatformTime::ToSeconds(FMath::Max3<uint32>(GRenderThreadTime, GGameThreadTime, RHIGetGPUFrameCycles()));
-			// If DeltaSeconds is bigger than 34 ms we can take it into account as we're not VSYNCing in that case.
-			if( DeltaSeconds > 0.034 )
-			{
-				FrameTime = FMath::Max( FrameTime, DeltaSeconds );
-			}
-		}
-		else
-		{
-			FrameTime = DeltaSeconds;
-		}
-		const float FrameRate	= FrameTime > 0 ? 1 / FrameTime : 0;
-
-		// When using FixedFrameRate, FrameRate here becomes FixedFrameRate (even if actual framerate is smaller).
-		const bool bTimeIsManipulated = FApp::IsBenchmarking() || FApp::UseFixedTimeStep() || GEngine->bUseFixedFrameRate;
-		// Drop detail if framerate is below threshold.
-		GetWorld()->bDropDetail		= FrameRate < FMath::Clamp(GEngine->MinDesiredFrameRate, 1.f, 100.f) && !bTimeIsManipulated;
-		GetWorld()->bAggressiveLOD	= FrameRate < FMath::Clamp(GEngine->MinDesiredFrameRate - 5.f, 1.f, 100.f) && !bTimeIsManipulated;
-
-		// this is slick way to be able to do something based on the frametime and whether we are bound by one thing or another
-#if 0
-		// so where we check to see if we are above some threshold and below 150 ms (any thing above that is usually blocking loading of some sort)
-		// also we don't want to do the auto trace when we are blocking on async loading
-		if ((0.070 < FrameTime) && (FrameTime < 0.150) && IsAsyncLoading() == false && GetWorld()->bRequestedBlockOnAsyncLoading == false && (GetWorld()->GetTimeSeconds() > 30.0f))
-		{
-			// now check to see if we have done a trace in the last 30 seconds otherwise we will just trace ourselves to death
-			static float LastTraceTime = -9999.0f;
-			if( (LastTraceTime+30.0f < GetWorld()->GetTimeSeconds()))
-			{
-				LastTraceTime = GetWorld()->GetTimeSeconds();
-				UE_LOG(LogPlayerManagement, Warning, TEXT("Auto Trace initiated!! FrameTime: %f"), FrameTime );
-
-				// do what ever action you want here (e.g. trace <type>, GShouldLogOutAFrameOfMoveActor = true, c.f. LevelTick.cpp for more)
-				//GShouldLogOutAFrameOfMoveActor = true;
-
-#if !WITH_EDITORONLY_DATA
-				UE_LOG(LogPlayerManagement, Warning, TEXT("    GGameThreadTime: %d GRenderThreadTime: %d "), GGameThreadTime, GRenderThreadTime );
-#endif // WITH_EDITORONLY_DATA
-			}
-		}
-#endif // 0
-	}
-}
-
-
 void UGameViewportClient::SetViewportFrame( FViewportFrame* InViewportFrame )
 {
 	ViewportFrame = InViewportFrame;

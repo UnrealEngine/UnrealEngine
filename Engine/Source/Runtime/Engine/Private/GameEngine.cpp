@@ -1786,13 +1786,6 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 		return;
 	}
 
-	if (GameViewport != NULL)
-	{
-		// Decide whether to drop high detail because of frame rate.
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_UGameEngine_Tick_SetDropDetail);
-		GameViewport->SetDropDetail(DeltaSeconds);
-	}
-
 #if !UE_SERVER
 	// Media module present?
 	static const FName MediaModuleName("Media");

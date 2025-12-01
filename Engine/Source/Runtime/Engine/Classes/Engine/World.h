@@ -1301,12 +1301,6 @@ public:
 	uint8 bIsNameStableForNetworking:1;
 #endif
 
-	/** frame rate is below DesiredFrameRate, so drop high detail actors */
-	uint8 bDropDetail:1;
-
-	/** frame rate is well below DesiredFrameRate, so make LOD more aggressive */
-	uint8 bAggressiveLOD:1;
-
 	/** That map is default map or not **/
 	uint8 bIsDefaultLevel:1;
 	

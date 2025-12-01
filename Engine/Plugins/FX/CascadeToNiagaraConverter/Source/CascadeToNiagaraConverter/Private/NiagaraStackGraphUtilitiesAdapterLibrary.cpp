@@ -956,7 +956,7 @@ void UFXConverterUtilitiesLibrary::GetParticleModuleCollisionProps(
 	bOutOnlyVerticalNormalsDecrementCount = ParticleModule->bOnlyVerticalNormalsDecrementCount;
 	OutVerticalFudgeFactor = ParticleModule->VerticalFudgeFactor;
 	OutDelayAmount = ParticleModule->DelayAmount.Distribution;
-	bOutDropDetail = ParticleModule->bDropDetail;
+	bOutDropDetail = false;
 	bOutCollideOnlyIfVisible = ParticleModule->bCollideOnlyIfVisible;
 	bOutIgnoreSourceActor = ParticleModule->bIgnoreSourceActor;
 	OutMaxCollisionDistance = ParticleModule->MaxCollisionDistance;

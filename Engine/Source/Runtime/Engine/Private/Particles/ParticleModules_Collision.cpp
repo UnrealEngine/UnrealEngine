@@ -60,7 +60,6 @@ UParticleModuleCollision::UParticleModuleCollision(const FObjectInitializer& Obj
 	bApplyPhysics = false;
 	DirScalar = 3.5f;
 	VerticalFudgeFactor = 0.1f;
-	bDropDetail = true;
 	LODDuplicate = false;
 	bPawnsDoNotDecrementCount = true;
 	bCollideOnlyIfVisible = true;
@@ -184,7 +183,7 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleSystemComponent* Component = Owner->Component.AsComponent();
 	UWorld* World = Component->GetWorld();
-	if (Owner->ActiveParticles == 0 || (bDropDetail && World && World->bDropDetail))
+	if (Owner->ActiveParticles == 0)
 	{
 		return;
 	}

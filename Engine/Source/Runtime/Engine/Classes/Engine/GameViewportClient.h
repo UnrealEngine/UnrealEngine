@@ -352,14 +352,6 @@ public:
 	{
 		 return Window.Pin();
 	}
-	
-	/** 
-	 * Sets bDropDetail and other per-frame detail level flags on the current WorldSettings
-	 *
-	 * @param DeltaSeconds - amount of time passed since last tick
-	 * @see UWorld
-	 */
-	ENGINE_API virtual void SetDropDetail(float DeltaSeconds);
 
 	/**
 	 * Process Console Command

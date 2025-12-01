@@ -1823,10 +1823,6 @@ public:
 	UPROPERTY(config)
 	float DisplayGamma;
 
-	/** Minimum desired framerate setting, below this frame rate visual detail may be lowered */
-	UPROPERTY(config, EditAnywhere, Category=Framerate, meta=(UIMin=0, ClampMin=0, EditCondition="!bUseFixedFrameRate"))
-	float MinDesiredFrameRate;
-
 private:
 	/** Default color of selected objects in the level viewport (additive) */
 	UPROPERTY(globalconfig)
