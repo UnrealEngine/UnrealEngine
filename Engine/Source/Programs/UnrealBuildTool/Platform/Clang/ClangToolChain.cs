@@ -964,7 +964,8 @@ namespace UnrealBuildTool
 			}
 
 			// AutoRTFMSan
-			if (Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer))
+			if (Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) &&
+				CompileEnvironment.bUseAutoRTFMCompiler)
 			{
 				Arguments.Add("-fsanitize=autortfm");
 			}
