@@ -6819,6 +6819,10 @@ void SAssetView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataU
 			RemoveItem(FContentBrowserMinimalItemData(ItemData));
 			break;
 
+		case EContentBrowserItemUpdateType::Unmounted:
+			RemoveItem(FContentBrowserMinimalItemData(ItemData));
+			break;
+
 		default:
 			checkf(false, TEXT("Unexpected EContentBrowserItemUpdateType!"));
 			break;

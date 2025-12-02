@@ -91,6 +91,8 @@ enum class EContentBrowserItemUpdateType : uint8
 	Moved,
 	/** This item existed and has been deleted */
 	Removed,
+	/** This item existed and has been unmounted */
+	Unmounted,
 };
 
 /**
@@ -785,6 +787,11 @@ public:
 	 * Create an item update for when an item is deleted.
 	 */
 	static UE_API FContentBrowserItemDataUpdate MakeItemRemovedUpdate(FContentBrowserItemData InItemData);
+
+	/**
+	 * Create an item update for when an item is unmounted.
+	 */
+	static UE_API FContentBrowserItemDataUpdate MakeItemUnmountedUpdate(FContentBrowserItemData InItemData);
 
 	/**
 	 * Get the value denoting the types of updates that can be emitted for an item.

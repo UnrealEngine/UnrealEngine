@@ -3591,7 +3591,16 @@ void UContentBrowserAssetDataSource::OnPathsRemoved(TConstArrayView<FStringView>
 		RecentlyPopulatedAssetFolders.Remove(PathName);
 		AssetFolderToAttributes.Remove(PathName);
 
-		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFolderItem(PathName)));
+		const FStringView MountPointWithLeadingSlash = FPathViews::GetMountPointNameFromPath(InPath, nullptr, false);
+		if (FPackageName::MountPointExists(MountPointWithLeadingSlash))
+		{
+			QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFolderItem(PathName)));
+		}
+		else
+		{
+			// Required to avoid loss of favorites for plugins being unmounted
+			QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemUnmountedUpdate(CreateAssetFolderItem(PathName)));
+		}
 
 		OnAssetPathRemovedDelegate.Broadcast(PathName, GetTypeHash(PathName));
 	}

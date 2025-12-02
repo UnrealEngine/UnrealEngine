@@ -594,6 +594,13 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 				TryRemoveFolderItemInternal(ItemData);
 				break;
 
+			case EContentBrowserItemUpdateType::Unmounted:
+				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Unmounted item %s:%s"), *WriteToString<256>(OwningContentBrowserName),
+					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
+					*WriteToString<256>(ItemData.GetVirtualPath()));
+				TryRemoveFolderItemInternal(ItemData);
+				break;
+
 			default:
 				checkf(false, TEXT("Unexpected EContentBrowserItemUpdateType!"));
 				break;
@@ -3161,6 +3168,9 @@ void SFavoritePathView::HandleItemDataUpdated(TArrayView<const FContentBrowserIt
 			case EContentBrowserItemUpdateType::Removed:
 				ContentBrowserUtils::RemoveFavoriteFolder(
 					FContentBrowserItemPath(ItemData.GetVirtualPath(), EContentBrowserPathType::Virtual));
+				break;
+			case EContentBrowserItemUpdateType::Unmounted:
+				// Do not remove favorite because a plugin can be unmounted then mounted again later
 				break;
 			default:
 				checkf(false, TEXT("Unexpected EContentBrowserItemUpdateType!"));

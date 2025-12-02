@@ -1148,18 +1148,26 @@ void ContentBrowserUtils::RemoveFavoriteFolder(const FContentBrowserItemPath& Fo
 		return;
 	}
 
-	FString InvariantFolder = InvariantPath.ToString();
-
-	FContentBrowserSingleton::Get().FavoriteFolderPaths.Remove(InvariantFolder);
+	const FString InvariantFolder = InvariantPath.ToString();
+	bool bModified = false;
+	if (FContentBrowserSingleton::Get().FavoriteFolderPaths.Remove(InvariantFolder) > 0)
+	{
+		bModified = true;
+	}
 
 	if (UContentBrowserConfig* EditorConfig = UContentBrowserConfig::Get())
 	{
-		EditorConfig->Favorites.Remove(InvariantFolder);
-
-		UContentBrowserConfig::Get()->SaveEditorConfig();
+		if (EditorConfig->Favorites.Remove(InvariantFolder) > 0)
+		{
+			bModified = true;
+			UContentBrowserConfig::Get()->SaveEditorConfig();
+		}
 	}
 
-	FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, false);
+	if (bModified)
+	{
+		FContentBrowserSingleton::Get().BroadcastFavoritesChanged(FolderPath, false);
+	}
 }
 
 void ContentBrowserUtils::RemoveFavoriteFolder(const FString& FolderPath, bool bFlushConfig)

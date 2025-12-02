@@ -4751,6 +4751,10 @@ void SContentBrowser::HandleItemDataUpdated(TArrayView<const FContentBrowserItem
 			HandlePathRemoved(ItemDataUpdate.GetItemData().GetVirtualPath());
 			break;
 
+		case EContentBrowserItemUpdateType::Unmounted:
+			HandlePathRemoved(ItemDataUpdate.GetItemData().GetVirtualPath());
+			break;
+
 		default:
 			break;
 		}

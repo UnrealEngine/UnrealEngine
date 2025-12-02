@@ -424,6 +424,14 @@ FContentBrowserItemDataUpdate FContentBrowserItemDataUpdate::MakeItemRemovedUpda
 	return ItemUpdate;
 }
 
+FContentBrowserItemDataUpdate FContentBrowserItemDataUpdate::MakeItemUnmountedUpdate(FContentBrowserItemData InItemData)
+{
+	FContentBrowserItemDataUpdate ItemUpdate;
+	ItemUpdate.UpdateType = EContentBrowserItemUpdateType::Unmounted;
+	ItemUpdate.ItemData = MoveTemp(InItemData);
+	return ItemUpdate;
+}
+
 EContentBrowserItemUpdateType FContentBrowserItemDataUpdate::GetUpdateType() const
 {
 	return UpdateType;
