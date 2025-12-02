@@ -208,6 +208,7 @@
 /Engine/Source/Programs/DotNETCommon/BuildUtilities/bin/
 /Engine/Source/Programs/Shared/*/bin/
 /Engine/Source/Programs/AutomationTool/**/bin/**/*.xml
+/Engine/Source/Programs/AutomationTool.Tests/**/bin/**/*.xml
 /Engine/Source/Programs/UnrealBuildTool/**/bin/**/*.xml
 
 # Ignore documentation generated for C# tools
