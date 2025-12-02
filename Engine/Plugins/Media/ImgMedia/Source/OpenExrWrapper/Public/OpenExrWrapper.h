@@ -72,7 +72,7 @@ public:
 	UE_API const TCHAR* GetCompressionName() const;
 	UE_API FIntPoint GetDataWindow() const;
 	UE_API FFrameRate GetFrameRate(const FFrameRate& DefaultValue) const;
-	UE_API int32 GetUncompressedSize() const;
+	UE_API int64 GetUncompressedSize() const;
 	UE_API int32 GetNumChannels() const;
 	UE_API int32 GetPixelSize() const;
 	UE_API bool ContainsMips() const;

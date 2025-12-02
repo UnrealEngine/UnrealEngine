@@ -119,12 +119,12 @@ FFrameRate FOpenExrHeaderReader::GetFrameRate(const FFrameRate& DefaultValue) co
 	return FFrameRate(Attribute->rational->num, Attribute->rational->denom);
 }
 
-int32 FOpenExrHeaderReader::GetUncompressedSize() const
+int64 FOpenExrHeaderReader::GetUncompressedSize() const
 {
 	const int32 TexelSize = GetPixelSize();
 	const FIntPoint Window = GetDataWindow();
 
-	return (Window.X * Window.Y * TexelSize);
+	return (static_cast<int64>(Window.X) * static_cast<int64>(Window.Y) * static_cast<int64>(TexelSize));
 }
 
 int32 FOpenExrHeaderReader::GetNumChannels() const
