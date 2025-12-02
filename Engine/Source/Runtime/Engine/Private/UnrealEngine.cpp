@@ -488,6 +488,16 @@ static TAutoConsoleVariable<float> CVarSetOverrideFPS(
 	ECVF_Cheat);
 #endif // !UE_BUILD_SHIPPING
 
+#if WITH_EDITOR
+static TAutoConsoleVariable<int> CVarDynamicResAllowInPIE(
+	TEXT("r.DynamicRes.AllowInPIE"),
+	1,
+	TEXT("When Dynamic Resolution is enabled for the project on PC: select if Dynamic Resolution is allowed during PIE in Editor\n")
+	TEXT(" 0: Not Allowed;\n")
+	TEXT(" 1: Allowed (default);\n"),
+	ECVF_RenderThreadSafe | ECVF_Default);
+#endif
+
 static TAutoConsoleVariable<int> CVarDynamicResOperationMode(
 	TEXT("r.DynamicRes.OperationMode"),
 	0,
@@ -13887,6 +13897,8 @@ bool UEngine::ShouldEnableDynamicResolutionState() const
 #if WITH_EDITOR
 	if (GIsEditor && bEnable)
 	{
+		int32 AllowedInPIE = CVarDynamicResAllowInPIE.GetValueOnGameThread();
+
 		int32 bPIEContextCount = 0;
 		for (auto It = WorldList.CreateConstIterator(); It; ++It)
 		{
@@ -13902,7 +13914,7 @@ bool UEngine::ShouldEnableDynamicResolutionState() const
 			}
 		}
 
-		bEnable = (bPIEContextCount == 1);
+		bEnable = (bPIEContextCount == 1) && (AllowedInPIE == 1);
 	}
 #endif
 

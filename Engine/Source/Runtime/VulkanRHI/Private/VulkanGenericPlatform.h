@@ -97,8 +97,8 @@ public:
 
 	static bool SupportParallelRenderingTasks() { return true; }
 
-	/** The status quo is false, so the default is chosen to not change it. As platforms opt in it may be better to flip the default. */
-	static bool SupportsDynamicResolution() { return false; }
+	/** The status quo is true, Platforms might opt out if GPU timing queries are not supported. */
+	static bool SupportsDynamicResolution() { return true; }
 
 	static bool SupportsVolumeTextureRendering() { return true; }
 
