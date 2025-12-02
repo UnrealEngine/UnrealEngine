@@ -294,9 +294,9 @@ namespace UnrealBuildTool
 				{
 					SanitizerSuffix = "MSan";
 				}
-				else if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
+				if (Target.LinuxPlatform.bEnableAutoRTFMSanitizer)
 				{
-					SanitizerSuffix = "AutoRTFMSan";
+					SanitizerSuffix += "AutoRTFMSan";
 				}
 				if (Target.LinuxPlatform.bEnableLibFuzzer)
 				{
