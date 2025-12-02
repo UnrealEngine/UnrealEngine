@@ -1035,9 +1035,9 @@ void FHLSLMaterialTranslator::CompileCustomOutputs(TArray<UMaterialExpressionCus
 							bCompilingPreviousFrame = PreviousFrameEvaluation != 0;
 							TArray<FShaderCodeChunk> CustomExpressionChunks;
 							AssignTempScope(CustomExpressionChunks);
-							int32 CodeChunk = CustomOutput->Compile(this, Index);
+							CustomOutput->Compile(this, Index);
 
-							if (CodeChunk != INDEX_NONE && ShaderFrequency == SF_Vertex)
+							if (ShaderFrequency == SF_Vertex)
 							{
 								for (FShaderCodeChunk& ShaderCodeChunk : CustomExpressionChunks)
 								{
