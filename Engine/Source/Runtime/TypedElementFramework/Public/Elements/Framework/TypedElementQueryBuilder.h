@@ -429,7 +429,7 @@ namespace UE::Editor::DataStorage::Queries
 		Select& ReadWrite();
 
 		// Query Condition API
-		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(const Queries::FConditions& Condition);
+		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FConditions Condition);
 
 		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery Where();
