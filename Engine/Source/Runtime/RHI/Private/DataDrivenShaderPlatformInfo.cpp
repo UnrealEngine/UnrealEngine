@@ -577,6 +577,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRealTypes);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsUniformBufferObjects);
 				PREVIEW_USE_RUNTIME_VALUE(bRequiresBindfulUtilityShaders);
+				PREVIEW_USE_RUNTIME_VALUE(EnablesHLSL2021ByDefault);
 
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsInlineRayTracing);
 				PREVIEW_USE_RUNTIME_VALUE(bInlineRayTracingRequiresBindless);
