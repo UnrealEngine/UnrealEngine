@@ -424,8 +424,8 @@ void XInputInterface::SetChannelValue( int32 ControllerId, const FForceFeedbackC
 	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
 	check(DeviceSubsystem);
 	
-	// Get the latest input device
-	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	// Get the latest gamepad input device
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetLatestDeviceOfType(UserId, EHardwareDevicePrimaryType::Gamepad);
 	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
@@ -468,8 +468,7 @@ void XInputInterface::SetChannelValues( int32 ControllerId, const FForceFeedback
 
 	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
 	check(DeviceSubsystem);
-	// Get the latest input device
-	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetLatestDeviceOfType(UserId, EHardwareDevicePrimaryType::Gamepad);
 	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
