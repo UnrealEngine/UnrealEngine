@@ -390,6 +390,12 @@ namespace UnrealBuildTool
 				{
 				}
 
+				// Set an environment variable for the current SessionIdentifier so scripts can access
+				if (String.IsNullOrEmpty(Environment.GetEnvironmentVariable("UnrealBuildTool_SessionId")))
+				{
+					Environment.SetEnvironmentVariable("UnrealBuildTool_SessionId", $"{SessionIdentifier}");
+				}
+
 				// Override the temp directory
 				try
 				{
