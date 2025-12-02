@@ -199,7 +199,7 @@ namespace Metasound::Frontend
 		}
 		else
 		{
-			static_assert(false, "MakeFrontendLiteral: Invalid num arguments");
+			static_assert(sizeof...(InArgs) <= 1, "MakeFrontendLiteral: Invalid num arguments");
 		}
 
 		return Value;
