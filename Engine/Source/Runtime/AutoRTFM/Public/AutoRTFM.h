@@ -472,6 +472,27 @@ template<typename FunctorType> [[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContex
 			const_cast<void*>(static_cast<const void*>(&Functor))));
 }
 
+// Similar to Close(), but can be called from outside of a transaction.
+// If called from outside a transaction then CloseIfTransactional() will
+// call Functor and always return EContextStatus::OnTrack.
+template<typename FunctorType> [[nodiscard]] UE_AUTORTFM_CRITICAL_INLINE EContextStatus CloseIfTransactional(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
+{
+#if UE_AUTORTFM_ENABLED
+	if (IsTransactional())
+	{
+		return Close(std::forward<FunctorType>(Functor));
+	}
+	else
+	{
+		Functor();
+		return EContextStatus::OnTrack;
+	}
+#else
+	Functor();
+	return EContextStatus::OnTrack;
+#endif
+}
+
 // Force a transaction nest to be retried. Once the transaction has aborted,
 // all on-complete handlers will be called before retrying the transaction.
 // This is an expensive operation and should thus be used with extreme caution.

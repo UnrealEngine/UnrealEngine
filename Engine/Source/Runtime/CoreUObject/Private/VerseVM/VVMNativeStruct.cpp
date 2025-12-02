@@ -73,8 +73,10 @@ VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	ScriptStruct->CopyScriptStruct(NewData, Data);
+	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		ScriptStruct->CopyScriptStruct(NewData, Data);
+	});
+	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
 
 	return NewObject;
 }
@@ -93,8 +95,12 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 	VNativeStruct& OtherStruct = Other->StaticCast<VNativeStruct>();
 
-	// TODO: AutoRTFM::Close and propagate any errors.
-	bool bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
+	bool bResult = false;
+	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
+	});
+	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
+
 	return bResult ? ECompares::Eq : ECompares::Neq;
 }
 
@@ -104,10 +110,16 @@ uint32 VNativeStruct::GetTypeHashImpl()
 	VEmergentType* EmergentType = GetEmergentType();
 	UScriptStruct* ScriptStruct = GetUScriptStruct(*EmergentType);
 
-	// TODO: AutoRTFM::Close and propagate any errors.
 	if (UScriptStruct::ICppStructOps* CppStructOps = ScriptStruct->GetCppStructOps())
 	{
-		return CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+		uint32 Hash = 0;
+
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+			Hash = CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
+		});
+		V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
+
+		return Hash;
 	}
 	else
 	{
