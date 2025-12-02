@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.BuildHealth;
 using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
@@ -14,6 +15,7 @@ using HordeServer.Agents.Pools;
 using HordeServer.Agents.Utilization;
 using HordeServer.Artifacts;
 using HordeServer.Auditing;
+using HordeServer.Build.BuildHealth;
 using HordeServer.Commits;
 using HordeServer.Configuration;
 using HordeServer.Devices;
@@ -104,6 +106,7 @@ namespace HordeServer
 			services.AddSingleton<ITestDataCollectionV2, TestDataCollectionV2>();
 			services.AddSingleton<IUtilizationDataCollection, UtilizationDataCollection>();
 			services.AddSingleton<ITemplateCollection, TemplateCollection>();
+			services.AddSingleton<IBuildHealthFilterCollection, BuildHealthFilterCollection>();
 
 			services.AddSingleton<IPoolSizeStrategyFactory, JobQueueStrategyFactory>();
 			services.AddHostedService(sp => sp.GetRequiredService<ArtifactCollection>());
