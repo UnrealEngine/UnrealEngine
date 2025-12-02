@@ -399,6 +399,12 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="hash"></param>
 		public static implicit operator IoHash(Blake3Hash hash) => new(hash.Span.Slice(0, NumBytes));
+
+		/// <summary>
+		/// Convert an IoHash to a uint by returning the first 32 bits of the hashed value
+		/// </summary>
+		/// <param name="hash"></param>
+		public static explicit operator uint(IoHash hash) => (uint)(hash._a >> 32);
 	}
 
 	/// <summary>
