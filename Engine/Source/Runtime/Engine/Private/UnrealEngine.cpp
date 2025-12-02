@@ -19200,26 +19200,31 @@ int32 UEngine::RenderStatDrawCount(UWorld* World, FViewport* Viewport, FCanvas* 
 	int32 TotalCount[MAX_NUM_GPUS] = { 0 };
 	// Display all the categories of draw counts.
 	FRHIDrawStatsCategory::FManager const& Manager = FRHIDrawStatsCategory::GetManager();
-	for (int32 Index = 0; Index < Manager.NumCategory; ++Index)
+
 	{
-		for (uint32 GPUIndex : FRHIGPUMask::All())
+		FScopeLock Lock(&Manager.DisplayCountsCS);
+
+		for (int32 Index = 0; Index < Manager.NumCategory; ++Index)
 		{
-			TotalCount[GPUIndex] += Manager.DisplayCounts[Index][GPUIndex];
-			FRHIDrawStatsCategory* CategoryName = Manager.Array[Index];
+			for (uint32 GPUIndex : FRHIGPUMask::All())
+			{
+				TotalCount[GPUIndex] += Manager.DisplayCounts[Index][GPUIndex];
+				FRHIDrawStatsCategory* CategoryName = Manager.Array[Index];
 
-			Canvas->DrawShadowedString(
-				X - 100, Y,
-				*FString::Printf(
-					TEXT("%s%s: %i"),
-					*CategoryName->Name.ToString(),
-					GNumExplicitGPUsForRendering > 1 ? *FString::Printf(TEXT(" (GPU%u)"), GPUIndex) : TEXT(""),
-					Manager.DisplayCounts[Index][GPUIndex]
-				),
-				GetSmallFont(),
-				FColor::Green
-			);
+				Canvas->DrawShadowedString(
+					X - 100, Y,
+					*FString::Printf(
+						TEXT("%s%s: %i"),
+						*CategoryName->Name.ToString(),
+						GNumExplicitGPUsForRendering > 1 ? *FString::Printf(TEXT(" (GPU%u)"), GPUIndex) : TEXT(""),
+						Manager.DisplayCounts[Index][GPUIndex]
+					),
+					GetSmallFont(),
+					FColor::Green
+				);
 
-			Y += 12;
+				Y += 12;
+			}
 		}
 	}
 

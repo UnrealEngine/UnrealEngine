@@ -155,6 +155,39 @@ const FClearValueBinding FClearValueBinding::DefaultNormal8Bit(FLinearColor(128.
 		return Manager;
 	}
 
+	void FRHIDrawStatsCategory::FManager::AccumulateFrameStats(FDrawCounts const& NewCounts)
+	{
+		// Update the current counts using the maximum over the update period
+		for (int32 GPUIndex = 0; GPUIndex < CurrentCounts.Num(); ++GPUIndex)
+		{
+			FDrawCountsPerGPU      & Dst = CurrentCounts[GPUIndex];
+			FDrawCountsPerGPU const& Src = NewCounts[GPUIndex];
+
+			for (int32 CategoryIndex = 0; CategoryIndex < Src.Num(); ++CategoryIndex)
+			{
+				Dst[CategoryIndex] = FMath::Max(Dst[CategoryIndex], Src[CategoryIndex]);
+			}
+		}
+
+		// Only copy the display counters every half second keep things more stable.
+		constexpr float TimeoutSeconds = 0.5;
+		static double LastTime = 0.0;
+		double CurrentTime = FPlatformTime::Seconds();
+
+		if (CurrentTime - LastTime > TimeoutSeconds)
+		{
+			LastTime = CurrentTime;
+
+			{
+				FScopeLock Lock(&DisplayCountsCS);
+				DisplayCounts = CurrentCounts;
+			}
+			
+			// Reset the counts to zero
+			CurrentCounts = {};
+		}
+	}
+
 #endif
 
 TRefCountPtr<FRHITexture> FRHITextureReference::DefaultTexture;

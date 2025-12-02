@@ -1824,14 +1824,12 @@ namespace UE::RHI::GPUProfiler
 					break;
 			#endif // WITH_RHI_BREADCRUMBS
 
-			#if WITH_PROFILEGPU
 				case FEvent::EType::Stats:
 					{
 						check(QueueState.bBusy);
 						QueueState.Stats(Event->Value.Get<FEvent::FStats>());
 					}
 					break;
-			#endif // WITH_PROFILEGPU
 
 				case FEvent::EType::SignalFence:
 					{
@@ -1942,20 +1940,7 @@ namespace UE::RHI::GPUProfiler
 		#endif
 
 		#if HAS_GPU_STATS
-			// Only copy the display counters every half second keep things more stable.
-			constexpr float TimeoutSeconds = 0.5;
-
-			static double LastTime = 0.0;
-			double CurrentTime = FPlatformTime::Seconds();
-
-			bool bCopyDisplayFrames = false;
-			if (CurrentTime - LastTime > TimeoutSeconds)
-			{
-				LastTime = CurrentTime;
-				bCopyDisplayFrames = true;
-			}
-
-			FRHIDrawStatsCategory::FManager& Manager = FRHIDrawStatsCategory::GetManager();
+			FRHIDrawStatsCategory::FManager::FDrawCounts DrawCounts;
 		#endif
 
 			// Summed stats across all GPUs
@@ -2008,12 +1993,12 @@ namespace UE::RHI::GPUProfiler
 					Total                           += Category;
 
 				#if HAS_GPU_STATS
-					if (bCopyDisplayFrames && CategoryIndex < Manager.NumCategory)
+					if (CategoryIndex < DrawCounts.Num())
 					{
-						Manager.DisplayCounts[CategoryIndex][Queue.GPU] = Category.NumDraws;
+						DrawCounts[CategoryIndex][Queue.GPU] += Category.NumDraws;
 					}
-				#endif // HAS_GPU_STATS
-				}				
+				#endif
+				}
 			}
 
 			for (uint32 GPUIndex = 0; GPUIndex < GNumExplicitGPUsForRendering; ++GPUIndex)
@@ -2029,6 +2014,9 @@ namespace UE::RHI::GPUProfiler
 		#endif
 
 	#if HAS_GPU_STATS
+
+			FRHIDrawStatsCategory::FManager& Manager = FRHIDrawStatsCategory::GetManager();
+			Manager.AccumulateFrameStats(DrawCounts);
 
 		#if STATS
 			Stats->AddMessage(GET_STATFNAME(STAT_RHIDraws     ), EStatOperation::Set, uint64(Total.NumDraws     ));

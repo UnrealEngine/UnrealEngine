@@ -86,11 +86,33 @@ struct FRHIDrawStatsCategory
 		TStaticArray<FRHIDrawStatsCategory*, MAX_DRAWCALL_CATEGORY> Array;
 
 		// A backup of the counts that can be used to display on screen to avoid flickering.
-		TStaticArray<TStaticArray<int32, MAX_NUM_GPUS>, MAX_DRAWCALL_CATEGORY> DisplayCounts;
+
+		struct FDrawCountsPerGPU : public TStaticArray<int32, MAX_NUM_GPUS>
+		{
+			FDrawCountsPerGPU()
+				: TStaticArray<int32, MAX_NUM_GPUS>(InPlace, 0)
+			{}
+		};
+
+		struct FDrawCounts : public TStaticArray<FDrawCountsPerGPU, MAX_DRAWCALL_CATEGORY>
+		{
+			FDrawCounts()
+				: TStaticArray<FDrawCountsPerGPU, MAX_DRAWCALL_CATEGORY>(InPlace)
+			{}
+		};
+
+		// Used to track the max number of draws per frame.
+		FDrawCounts CurrentCounts;
+
+		// Copy of CurrentCounts updated periodically to use for displaying the "stat drawcount" text on screen.
+		FDrawCounts DisplayCounts;
+		mutable FCriticalSection DisplayCountsCS;
 
 		int32 NumCategory;
 
 		RHI_API FManager();
+
+		void AccumulateFrameStats(FDrawCounts const& Counts);
 	};
 
 	RHI_API static FManager& GetManager();
