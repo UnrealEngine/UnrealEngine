@@ -1691,13 +1691,13 @@ void ULandscapeHeightfieldCollisionComponent::DeferredDestroyCollision(const TRe
 #if WITH_EDITORONLY_DATA
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances);
-
 	SnapFoliageInstances(FBox(FVector(-WORLD_MAX), FVector(WORLD_MAX)));
 }
 
 void ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances(const FBox& InInstanceBox)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeHeightfieldCollisionComponent::SnapFoliageInstances);
+
 	UWorld* ComponentWorld = GetWorld();
 	for (TActorIterator<AInstancedFoliageActor> It(ComponentWorld); It; ++It)
 	{
