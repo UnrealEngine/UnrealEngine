@@ -876,6 +876,9 @@ TEST_CASE("UECore.FUObjectItem")
 
 	SECTION("CreateStatID In Closed Then Again In Open")
 	{
+		// This test case performs a mixed open / closed write in Item.CreateStatID()
+		AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+
 		{
 			FUObjectItem Item;
 			Item.SetObject(NewObject<UMyAutoRTFMTestObject>());
