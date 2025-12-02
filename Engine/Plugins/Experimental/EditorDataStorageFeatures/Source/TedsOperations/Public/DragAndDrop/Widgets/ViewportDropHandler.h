@@ -23,6 +23,8 @@ public:
 	 */
 	UE_API FViewportDropHandler(TSharedPtr<FEditorViewportClient> InViewportClient, FTargetRowGetter InGetDefaultTargetRow);
 	UE_API virtual ~FViewportDropHandler() override;
+	
+	UE_API virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
 
 protected:
 	UE_API virtual EUpdateParameters UpdateParameters(DataStorage::ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;

@@ -12,8 +12,10 @@
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Input/DragAndDrop.h"
 #include "Modules/ModuleManager.h"
+#include "SEditorViewport.h"
 #include "SceneView.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "SnappingUtils.h"
@@ -184,6 +186,19 @@ void FViewportDropHandler::RemovePreviews(DataStorage::ICoreProvider& Storage, U
 {
 	FPreviewWidgetDropHandler::RemovePreviews(Storage, DropSystem);
 	InvalidateViewport();
+}
+
+FReply FViewportDropHandler::OnDrop(const FGeometry& Geometry, const FDragDropEvent& InputEvent)
+{
+	FReply Reply = FPreviewWidgetDropHandler::OnDrop(Geometry, InputEvent);
+	if (Reply.IsEventHandled() && ViewportClient)
+	{
+		if(TSharedPtr<SEditorViewport> EditorViewport = ViewportClient->GetEditorViewportWidget())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(EditorViewport);
+		}
+	}
+	return Reply;
 }
 
 void FViewportDropHandler::InvalidateViewport()
