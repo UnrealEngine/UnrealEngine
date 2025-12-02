@@ -16,6 +16,7 @@
 #include "LandscapeEditTypes.h"
 #include "Containers/Set.h"
 #include "LandscapeImportHelper.h"
+#include "Framework/Application/IInputProcessor.h"
 
 class ALandscape;
 class FCanvas;
@@ -53,12 +54,12 @@ template<typename TargetType> class FLandscapeToolCopyPaste;
 
 struct FLandscapeToolMode
 {
-	const FName				ToolModeName;
-	ELandscapeToolTargetTypeFlags	SupportedTargetTypes;
+	const FName ToolModeName;
+	ELandscapeToolTargetTypeFlags SupportedTargetTypes;
 
-	TArray<FName>			ValidTools;
-	FName					CurrentToolName;
-	FName					CurrentTargetLayerName;
+	TArray<FName> ValidTools;
+	FName CurrentToolName;
+	FName CurrentTargetLayerName;
 
 	FLandscapeToolMode(FName InToolModeName, ELandscapeToolTargetTypeFlags InSupportedTargetTypes)
 		: ToolModeName(InToolModeName)
@@ -260,7 +261,9 @@ enum class ELandscapeEditingState : uint8
 /**
  * Landscape editor mode
  */
-class FEdModeLandscape : public FEdMode, public ILandscapeEdModeInterface
+class FEdModeLandscape 
+	: public FEdMode
+	, public ILandscapeEdModeInterface
 {
 public:
 
@@ -361,6 +364,7 @@ public:
 	virtual ELandscapeToolTargetType GetLandscapeToolTargetType() const override;
 	virtual const ULandscapeEditLayerBase* GetLandscapeSelectedLayer() const override;
 	virtual ULandscapeLayerInfoObject* GetSelectedLandscapeLayerInfo() const override;
+
 	// Deprecated
 	virtual void OnCanHaveLayersContentChanged() final {};
 
@@ -407,7 +411,7 @@ public:
 	/** FEdMode: Allow us to disable mouse delta tracking during painting */
 	virtual bool DisallowMouseDeltaTracking() const override;
 
-	/** FEdMode: Called once per frame */
+	/** FEdMode: Called once per frame per viewport */
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 
 	/** FEdMode: Called when clicking on a hit proxy */
@@ -637,6 +641,14 @@ public:
 	}
 	void SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>& InObjects);
 
+	bool IsGlobalModifierPressed() const;
+	bool IsGlobalAlternateModifierPressed() const;
+
+	/**	See GetTargetLayerActionType, except it's a global function meant to be used in the UX, where there's no viewport, and the action type for a given layer depends on 
+	  the pressed modifier buttons (only available per-viewport), so this will give an "estimate" of the result, based on the fact that the modifier button was pressed on 
+	  at least one of the active viewports. Not pretty, I know... */
+	ELandscapeTargetLayerActionType GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target);
+
 private:
 	TArray<TSharedRef<FLandscapeTargetListInfo>> LandscapeTargetList;
 	TArray<FLandscapeListInfo> LandscapeList;
@@ -679,4 +691,25 @@ private:
 	// Stores last active tool info. Used to toggle between current and last editor modes (Eg. Toggle Splines Layer)
 	FName LastActiveToolModeName = FName("ToolMode_Sculpt");
 	FName LastActiveToolName = FName("Sculpt");
+
+	// Implement a IInputProcessor to be able to track the shift/ctrl modifier key's states globally (i.e. not per-viewport), in order to access it in the editor mode UX code
+	struct FInputProcessor : public IInputProcessor, public TSharedFromThis<FInputProcessor>
+	{
+		void StartTrackingInput();
+		void StopTrackingInput();
+
+		//~ Begin IInputProcessor interface
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {};
+		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
+		virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override;
+		virtual const TCHAR* GetDebugName() const 
+		{ 
+			return TEXT("FEdModeLandscape::FInputProcessor"); 
+		}
+		//~ End IInputProcessor interface
+
+		bool bIsShiftDown = false;
+		bool bIsCtrlDown = false;
+	};
+	TSharedRef<FInputProcessor> InputProcessor;
 };

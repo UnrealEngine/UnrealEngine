@@ -309,11 +309,17 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		+ SHorizontalBox::Slot()
 		.FillWidth(1)
 		[
-			SNew(SEditableTextBox)
-			.Font(DetailBuilder.GetDetailFont())
-			.Text_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
-			.OnTextCommitted_Static(&SetImportHeightmapFilenameString, PropertyHandle_HeightmapFilename)
-			.HintText(LOCTEXT("Import_HeightmapNotSet", "(Please specify a heightmap)"))
+			SNew(SBox)
+			// This path is edited via a SEditableTextBox (rather than using CreatePropertyValueWidget) so we have to specify a tooltip in order to display the full path if 
+			//  the text box is to small to display the entire thing
+			.ToolTipText_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
+			[
+				SNew(SEditableTextBox)
+				.Font(DetailBuilder.GetDetailFont())
+				.Text_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
+				.OnTextCommitted_Static(&SetImportHeightmapFilenameString, PropertyHandle_HeightmapFilename)
+				.HintText(LOCTEXT("Import_HeightmapNotSet", "(Please specify a heightmap)"))
+			]
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -656,7 +662,6 @@ void FLandscapeEditorDetailCustomization_NewLandscape::CustomizeDetails(IDetailL
 		]
 		+ SHorizontalBox::Slot()
 		.FillWidth(1)
-		.Padding(0,0,12,0) // Line up with the other properties due to having no reset to default button
 		[
 			SNew(SNumericEntryBox<int32>)
 			.Font(DetailBuilder.GetDetailFont())

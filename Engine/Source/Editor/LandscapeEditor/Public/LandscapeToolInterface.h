@@ -25,12 +25,14 @@ struct FViewportClick;
 struct FLandscapeToolInteractorPosition
 {
 	// Stored in heightmap space.
-	FVector2D Position;
-	bool bModifierPressed;
+	FVector2D Position = FVector2D::Zero();
+	bool bModifierPressed = false;
+	bool bAlternateModifierPressed = false;
 
-	FLandscapeToolInteractorPosition(FVector2D InPosition, const bool bInModifierPressed)
+	FLandscapeToolInteractorPosition(FVector2D InPosition, const bool bInModifierPressed, const bool bInAlternateModifierPressed)
 		: Position(InPosition)
 		, bModifierPressed(bInModifierPressed)
+		, bAlternateModifierPressed(bInAlternateModifierPressed)
 	{
 	}
 };
@@ -102,6 +104,26 @@ public:
 	virtual void MouseMove(float LandscapeX, float LandscapeY) = 0;
 	virtual TOptional<FVector2D> GetLastMousePosition() const { return TOptional<FVector2D>(); }
 	virtual FLandscapeBrushData ApplyBrush(const TArray<FLandscapeToolInteractorPosition>& InteractorPositions) = 0;
+
+	struct FOverlapInfo
+	{
+		FORCEINLINE explicit operator bool() const
+		{
+			return ExclusiveBounds.Area() > 0;
+		}
+
+		FORCEINLINE bool operator!() const
+		{
+			return !(bool)*this;
+		}
+
+		FIntRect ExclusiveBounds;
+		bool bOverlapsUnloadedComponents = false;
+		TSet<ULandscapeComponent*> OverlappedLoadedComponents;
+	};
+	/** @return landscape overlap information about the components being overlapped by the tool interactor positions. */
+	virtual FOverlapInfo GetOverlapInfo(const TArray<FLandscapeToolInteractorPosition>& InteractorPositions) const { return FOverlapInfo(); };
+
 	virtual TOptional<bool> InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent) { return TOptional<bool>(); }
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) {};
 	virtual void BeginStroke(float LandscapeX, float LandscapeY, class FLandscapeTool* CurrentTool);
@@ -109,7 +131,7 @@ public:
 	virtual void EnterBrush() {}
 	virtual void LeaveBrush() {}
 	virtual ~FLandscapeBrush() = default;
-	virtual UMaterialInterface* GetBrushMaterial() { return NULL; }
+	virtual UMaterialInterface* GetBrushMaterial() { return nullptr; }
 	virtual const TCHAR* GetBrushName() = 0;
 	virtual FText GetDisplayName() = 0;
 	virtual ELandscapeBrushType GetBrushType() { return ELandscapeBrushType::Normal; }
@@ -172,9 +194,16 @@ struct FLandscapeToolTarget
 {
 	TWeakObjectPtr<ULandscapeInfo> LandscapeInfo;
 	ELandscapeToolTargetType TargetType;
+
+	// TODO [jonathan.bard] : eventually, will become multiple layers (multi-paint) : don't assume there will be a single one of these
 	TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo;
 	FName LayerName;
 	
+	TArray<ULandscapeLayerInfoObject*> GetLayerInfos() const
+	{
+		return { LayerInfo.Get() };
+	}
+
 	FLandscapeToolTarget()
 		: LandscapeInfo()
 		, TargetType(ELandscapeToolTargetType::Heightmap)
@@ -188,6 +217,14 @@ enum class ELandscapeToolType
 {
 	Normal = 0,
 	Mask,
+};
+
+/** Describes the type of action that a landscape tool will perform on a given target layer */
+enum class ELandscapeTargetLayerActionType
+{
+	None, // The target layer will not be affected by any action
+	Normal, // The target layer will be affected by the action (e.g. the paint action by the Paint brush)
+	Inverted, // The target layer will be inversely affected by the action (e.g. the inverse paint action by the Paint brush in exclusive mode)
 };
 
 /**
@@ -218,9 +255,8 @@ public:
 	virtual void SetEditRenderType();
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) {}
 	virtual bool HitTrace(const FVector& TraceStart, const FVector& TraceEnd, FVector& OutHitLocation) { return false; }
-	virtual bool UseSphereTrace() { return true; }
-	virtual bool SupportsMask() { return true; }
-	virtual bool SupportsComponentSelection() { return false; }
+	virtual bool UseSphereTrace() const { return true; }
+	virtual bool SupportsMask() const { return true; }
 	virtual bool OverrideSelection() const { return false; }
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const { return false; }
 	virtual bool UsesTransformWidget() const { return false; }
@@ -261,8 +297,25 @@ public:
 
 	// Functions which doesn't need Viewport data...
 	virtual void Process(int32 Index, int32 Arg) {}
-	virtual ELandscapeToolType GetToolType() { return ELandscapeToolType::Normal; }
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() { return ELandscapeToolTargetTypeFlags::None; };
+	virtual ELandscapeToolType GetToolType() const { return ELandscapeToolType::Normal; }
+	/** 
+	 * @return the type of target type that this tool supports. Some tools might support both heightmaps and weightmaps, for example, but they should be specialized 
+	 *  to return only one type (e.g. FLandscapeToolSmooth, that is templated to either FHeightmapToolTarget (ELandscapeToolTargetType::Heightmap) or FWeightmapToolTarget (ELandscapeToolTargetType::Weightmap)
+	 *  That is the reason why we return ELandscapeToolTargetType here, rather than ELandscapeToolTargetTypeFlags
+	 */
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const { return ELandscapeToolTargetType::Invalid; }
+
+	/** 
+	 * Returns the type of action that this tool will perform on the target layer
+	 * @param InLayerInfo - the target layer for which to return the action type
+	 * @param bInIsModifierPressed indicates the status of the standard modifier key (Shift) : some tools might return a different action type depending on the modifier pressed
+	 * @param bInIsAlternateModifierPressed indicates the status of the alternate modifier key (Ctrl) : some tools might return a different action type depending on the modifier pressed
+	 * @return the action type 
+	 */
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const
+	{ 
+		return ELandscapeTargetLayerActionType::None; 
+	}
 
 	// FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override {}

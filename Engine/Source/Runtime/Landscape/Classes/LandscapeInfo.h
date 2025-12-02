@@ -9,6 +9,7 @@
 #include "UObject/LazyObjectPtr.h"
 #include "UObject/ScriptInterface.h"
 #include "ILandscapeSplineInterface.h"
+#include "LandscapeEditTypes.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionHandle.h"
@@ -24,13 +25,14 @@ class ULandscapeComponent;
 class ULandscapeLayerInfoObject;
 class ULevel;
 class UMaterialInstanceConstant;
-struct FLandscapeEditorLayerSettings;
-struct FLandscapeTargetLayerSettings;
 class ULandscapeSplinesComponent;
 class ULandscapeSplineControlPoint;
 class ULandscapeSplineSegment;
 class ULandscapeHeightfieldCollisionComponent;
+class ULandscapeInfo;
 class FModulateAlpha;
+struct FLandscapeEditorLayerSettings;
+struct FLandscapeTargetLayerSettings;
 
 /** Structure storing Collision for LandscapeComponent Add */
 #if WITH_EDITORONLY_DATA
@@ -45,7 +47,6 @@ struct FLandscapeAddCollision
 };
 #endif // WITH_EDITORONLY_DATA
 
-class ULandscapeInfo;
 
 #if WITH_EDITOR
 struct FLandscapeDirtyOnlyInModeScope
@@ -102,6 +103,48 @@ struct FLandscapeInfoLayerSettings
 #if WITH_EDITORONLY_DATA
 	LANDSCAPE_API const FLandscapeTargetLayerSettings& GetTargetLayerSettings() const;
 #endif // WITH_EDITORONLY_DATA
+};
+
+USTRUCT()
+struct FTargetLayerBlendGroup
+{
+	GENERATED_USTRUCT_BODY()
+
+public:
+	friend class ULandscapeInfo;
+
+	FTargetLayerBlendGroup() = default;
+	FTargetLayerBlendGroup(const FName& InName, ELandscapeTargetLayerBlendMethod InBlendMethod, const TSet<ULandscapeLayerInfoObject*>& InTargetLayers)
+		: Name(InName)
+		, BlendMethod(InBlendMethod)
+		, TargetLayers(ObjectPtrWrap(InTargetLayers))
+	{
+	}
+
+	const FName& GetName() const
+	{
+		return Name;
+	}
+
+	ELandscapeTargetLayerBlendMethod GetBlendMethod() const
+	{
+		return BlendMethod;
+	}
+
+	const TSet<TObjectPtr<ULandscapeLayerInfoObject>>& GetTargetLayers() const
+	{
+		return TargetLayers;
+	}
+
+private:
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	ELandscapeTargetLayerBlendMethod BlendMethod = ELandscapeTargetLayerBlendMethod::Count;
+
+	UPROPERTY()
+	TSet<TObjectPtr<ULandscapeLayerInfoObject>> TargetLayers;
 };
 
 UCLASS(Transient)
@@ -440,6 +483,9 @@ public:
 	LANDSCAPE_API bool GetOverlappedComponents(const FTransform& InAreaWorldTransform, const FBox2D& InAreaExtents, TMap<FIntPoint, ULandscapeComponent*>& OutOverlappedComponents, FIntRect& OutComponentIndicesBoundingRect);
 
 #if WITH_EDITOR
+	LANDSCAPE_API TArray<FTargetLayerBlendGroup> GetTargetLayerBlendGroups() const;
+	LANDSCAPE_API TOptional<FTargetLayerBlendGroup> GetBlendGroupForTargetLayer(ULandscapeLayerInfoObject* InLayerInfo) const;
+
 	LANDSCAPE_API ALandscapeSplineActor* CreateSplineActor(const FVector& Location);
 
 	LANDSCAPE_API void ForAllSplineActors(TFunctionRef<void(TScriptInterface<ILandscapeSplineInterface>)> Fn) const;

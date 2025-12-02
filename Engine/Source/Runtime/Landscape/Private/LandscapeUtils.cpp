@@ -65,6 +65,11 @@ void ModifyShaderCompilerEnvironmentForDebug(FShaderCompilerEnvironment& OutEnvi
 
 ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTargetType InTargetType)
 {
+	if (InTargetType == ELandscapeToolTargetType::Invalid)
+	{
+		return ELandscapeToolTargetTypeFlags::None;
+	}
+
 	uint8 TargetTypeValue = static_cast<uint8>(InTargetType);
 	check(TargetTypeValue < static_cast<uint8>(ELandscapeToolTargetType::Count));
 	return static_cast<ELandscapeToolTargetTypeFlags>(1 << TargetTypeValue);

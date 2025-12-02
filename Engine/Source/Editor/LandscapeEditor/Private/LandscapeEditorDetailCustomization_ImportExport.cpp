@@ -157,10 +157,17 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 				+ SHorizontalBox::Slot()
 				.FillWidth(1)
 				[
-					SNew(SEditableTextBox)
-					.Font(DetailBuilder.GetDetailFont())
-					.Text_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
-					.OnTextCommitted_Static(&SetFilename, PropertyHandle_HeightmapFilename)
+					SNew(SBox)
+					// This path is edited via a SEditableTextBox (rather than using CreatePropertyValueWidget) so we have to specify a tooltip in order to display the full path if 
+					//  the text box is to small to display the entire thing
+					.ToolTipText_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
+					[
+					    SNew(SEditableTextBox)
+					    .Font(DetailBuilder.GetDetailFont())
+					    .Text_Static(&GetPropertyValueText, PropertyHandle_HeightmapFilename)
+					    .OnTextCommitted_Static(&SetFilename, PropertyHandle_HeightmapFilename)
+						.HintText(LOCTEXT("TargetLayerAssetPath_Hint", "(Please specify a heightmap)"))
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -571,117 +578,120 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnImportExportButtonCli
 
 		if (IsImporting())
 		{
-			FGuid CurrentLayerGuid = LandscapeEdMode->GetCurrentLayerGuid();
+			if (LandscapeEdMode->UISettings->CurrentGizmoActor.IsValid())
+			{
+				FGuid CurrentLayerGuid = LandscapeEdMode->GetCurrentLayerGuid();
 						
-			const ELandscapeLayerPaintingRestriction PaintRestriction = ELandscapeLayerPaintingRestriction::None;
+				const ELandscapeLayerPaintingRestriction PaintRestriction = ELandscapeLayerPaintingRestriction::None;
 						
-			ELandscapeImportTransformType TransformType = LandscapeEdMode->UISettings->ImportType;
+				ELandscapeImportTransformType TransformType = LandscapeEdMode->UISettings->ImportType;
 									
-			FVector LocalGizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().InverseTransformPosition(LandscapeEdMode->UISettings->CurrentGizmoActor->GetActorLocation());
-			FIntPoint LocalGizmoPoint = FIntPoint(FMath::FloorToInt32(LocalGizmoPosition.X), FMath::FloorToInt32(LocalGizmoPosition.Y));
+				FVector LocalGizmoPosition = LandscapeInfo->GetLandscapeProxy()->LandscapeActorToWorld().InverseTransformPosition(LandscapeEdMode->UISettings->CurrentGizmoActor->GetActorLocation());
+				FIntPoint LocalGizmoPoint = FIntPoint(FMath::FloorToInt32(LocalGizmoPosition.X), FMath::FloorToInt32(LocalGizmoPosition.Y));
 			
-			// Update Gizmo Position if we exit and comeback into tool
-			LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition = LocalGizmoPoint;
+				// Update Gizmo Position if we exit and comeback into tool
+				LandscapeEdMode->UISettings->ImportLandscape_GizmoLocalPosition = LocalGizmoPoint;
 
-			FIntRect ImportRegion = LandscapeExtent;
-			FIntPoint ImportOffset(0, 0);
-			if (TransformType == ELandscapeImportTransformType::ExpandOffset)
-			{
-				ImportOffset = LocalGizmoPoint - FIntPoint(LandscapeExtent.Min.X, LandscapeExtent.Min.Y);
-			}
-			else if (TransformType == ELandscapeImportTransformType::None ||
-					 TransformType == ELandscapeImportTransformType::Subregion)
-			{
-				// We only know the image size here if a heightmap is being imported (which requires that all weightmaps match when imported at the same 
-				// time).  Pass in the correct offset consistently and let ImportHeightData/ImportWeightData figure out what that means for the import region.
-				ImportOffset = { LocalGizmoPoint.X, LocalGizmoPoint.Y };
-			}
-			// Note:  Resample mode is always aligned to the landscape and uses no offset.
-			
-			check(LandscapeEdMode->UISettings->ImportLandscape_HeightmapImportResult != ELandscapeImportResult::Error);
-			const bool bIsWorldPartition = LandscapeEdMode->GetWorld()->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
-
-			if (bIsWorldPartition && LandscapeEdMode->UISettings->ImportExportMode != ELandscapeImportExportMode::LoadedOnly && LandscapeRegionUtils::NumLandscapeRegions(LandscapeInfo) > 0) // If in world partition import region by region
-			{
-				TArray<ALocationVolume*> LandscapeRegions;
-				TArray<AActor*> Children;
-				LandscapeInfo->LandscapeActor->GetAttachedActors(Children);
-				for (AActor* Child : Children)
+				FIntRect ImportRegion = LandscapeExtent;
+				FIntPoint ImportOffset(0, 0);
+				if (TransformType == ELandscapeImportTransformType::ExpandOffset)
 				{
-					if (Child->IsA<ALocationVolume>())
-					{
-						LandscapeRegions.Add(Cast<ALocationVolume>(Child));
-					}
+					ImportOffset = LocalGizmoPoint - FIntPoint(LandscapeExtent.Min.X, LandscapeExtent.Min.Y);
 				}
-
-				int32 NumRegions = LandscapeRegions.Num();
-					
-				FScopedSlowTask Progress(static_cast<float>(NumRegions), LOCTEXT("ImportingLandscapeRegions", "Importing Landscape Regions"));
-				Progress.MakeDialog(/*bShowCancelButton = */ true);
-
-				auto RegionImporter = [&Progress, LandscapeInfo, CurrentLayerGuid, LandscapeEdMode, ImportRegion, TransformType, ImportOffset, PaintRestriction](const FBox& RegionBounds, const TArray<ALandscapeProxy*>& Proxies)
+				else if (TransformType == ELandscapeImportTransformType::None ||
+						 TransformType == ELandscapeImportTransformType::Subregion)
 				{
-					// todo need a better way of working out the landscape bounds of the StreamingProxies in this region.
-					// What if some of the landscape is loaded?
-					FIntRect LandscapeLoadedExtent;
-					LandscapeInfo->GetLandscapeExtent(LandscapeLoadedExtent);
-					LandscapeLoadedExtent.Max.X += 1;
-					LandscapeLoadedExtent.Max.Y += 1;
+					// We only know the image size here if a heightmap is being imported (which requires that all weightmaps match when imported at the same 
+					// time).  Pass in the correct offset consistently and let ImportHeightData/ImportWeightData figure out what that means for the import region.
+					ImportOffset = { LocalGizmoPoint.X, LocalGizmoPoint.Y };
+				}
+				// Note:  Resample mode is always aligned to the landscape and uses no offset.
+			
+				check(LandscapeEdMode->UISettings->ImportLandscape_HeightmapImportResult != ELandscapeImportResult::Error);
+				const bool bIsWorldPartition = LandscapeEdMode->GetWorld()->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
 
-					Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeRegions", "Importing Landscape Regions"));
+				if (bIsWorldPartition && LandscapeEdMode->UISettings->ImportExportMode != ELandscapeImportExportMode::LoadedOnly && LandscapeRegionUtils::NumLandscapeRegions(LandscapeInfo) > 0) // If in world partition import region by region
+				{
+					TArray<ALocationVolume*> LandscapeRegions;
+					TArray<AActor*> Children;
+					LandscapeInfo->LandscapeActor->GetAttachedActors(Children);
+					for (AActor* Child : Children)
+					{
+						if (Child->IsA<ALocationVolume>())
+						{
+							LandscapeRegions.Add(Cast<ALocationVolume>(Child));
+						}
+					}
+
+					int32 NumRegions = LandscapeRegions.Num();
+					
+					FScopedSlowTask Progress(static_cast<float>(NumRegions), LOCTEXT("ImportingLandscapeRegions", "Importing Landscape Regions"));
+					Progress.MakeDialog(/*bShowCancelButton = */ true);
+
+					auto RegionImporter = [&Progress, LandscapeInfo, CurrentLayerGuid, LandscapeEdMode, ImportRegion, TransformType, ImportOffset, PaintRestriction](const FBox& RegionBounds, const TArray<ALandscapeProxy*>& Proxies)
+					{
+						// todo need a better way of working out the landscape bounds of the StreamingProxies in this region.
+						// What if some of the landscape is loaded?
+						FIntRect LandscapeLoadedExtent;
+						LandscapeInfo->GetLandscapeExtent(LandscapeLoadedExtent);
+						LandscapeLoadedExtent.Max.X += 1;
+						LandscapeLoadedExtent.Max.Y += 1;
+
+						Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeRegions", "Importing Landscape Regions"));
+
+						if (LandscapeEdMode->UISettings->bHeightmapSelected)
+						{
+							LandscapeEdMode->ImportHeightData(LandscapeInfo, CurrentLayerGuid, LandscapeEdMode->UISettings->ImportLandscape_HeightmapFilename, LandscapeLoadedExtent, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
+						}
+
+						for (const FLandscapeImportLayer& ImportLayer : LandscapeEdMode->UISettings->ImportLandscape_Layers)
+						{
+							if (ImportLayer.bSelected)
+							{
+								check(ImportLayer.ImportResult != ELandscapeImportResult::Error);
+								LandscapeEdMode->ImportWeightData(LandscapeInfo, CurrentLayerGuid, ImportLayer.LayerInfo, ImportLayer.SourceFilePath, LandscapeLoadedExtent, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
+							}
+						}
+
+						return !Progress.ShouldCancel();
+					};
+
+					LandscapeRegionUtils::ForEachRegion_LoadProcessUnload(LandscapeInfo, World, RegionImporter);
+
+					FLandscapeImageFileCache& LandscapeImageFileCache = FModuleManager::GetModuleChecked<ILandscapeEditorModule>("LandscapeEditor").GetImageFileCache();
+					LandscapeImageFileCache.Clear();
+				}
+				else
+				{
+					FScopedSlowTask Progress(static_cast<float>(1 + LandscapeEdMode->UISettings->ImportLandscape_Layers.Num()), LOCTEXT("ImportingLandscape", "Importing Landscape"));
+					Progress.MakeDialog(/*bShowCancelButton = */ true);
 
 					if (LandscapeEdMode->UISettings->bHeightmapSelected)
 					{
-						LandscapeEdMode->ImportHeightData(LandscapeInfo, CurrentLayerGuid, LandscapeEdMode->UISettings->ImportLandscape_HeightmapFilename, LandscapeLoadedExtent, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
+						Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeHeight", "Importing Landscape Height"));
+						LandscapeEdMode->ImportHeightData(LandscapeInfo, CurrentLayerGuid, LandscapeEdMode->UISettings->ImportLandscape_HeightmapFilename, ImportRegion, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
 					}
 
 					for (const FLandscapeImportLayer& ImportLayer : LandscapeEdMode->UISettings->ImportLandscape_Layers)
 					{
+						if (Progress.ShouldCancel())
+						{
+							continue;
+						}
+
 						if (ImportLayer.bSelected)
 						{
+							Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeWeight", "Importing Landscape Weight"));
 							check(ImportLayer.ImportResult != ELandscapeImportResult::Error);
-							LandscapeEdMode->ImportWeightData(LandscapeInfo, CurrentLayerGuid, ImportLayer.LayerInfo, ImportLayer.SourceFilePath, LandscapeLoadedExtent, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
+							LandscapeEdMode->ImportWeightData(LandscapeInfo, CurrentLayerGuid, ImportLayer.LayerInfo, ImportLayer.SourceFilePath, ImportRegion, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
 						}
 					}
 
-					return !Progress.ShouldCancel();
-				};
-
-				LandscapeRegionUtils::ForEachRegion_LoadProcessUnload(LandscapeInfo, World, RegionImporter);
-
-				FLandscapeImageFileCache& LandscapeImageFileCache = FModuleManager::GetModuleChecked<ILandscapeEditorModule>("LandscapeEditor").GetImageFileCache();
-				LandscapeImageFileCache.Clear();
-			}
-			else
-			{
-				FScopedSlowTask Progress(static_cast<float>(1 + LandscapeEdMode->UISettings->ImportLandscape_Layers.Num()), LOCTEXT("ImportingLandscape", "Importing Landscape"));
-				Progress.MakeDialog(/*bShowCancelButton = */ true);
-
-				if (LandscapeEdMode->UISettings->bHeightmapSelected)
-				{
-					Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeHeight", "Importing Landscape Height"));
-					LandscapeEdMode->ImportHeightData(LandscapeInfo, CurrentLayerGuid, LandscapeEdMode->UISettings->ImportLandscape_HeightmapFilename, ImportRegion, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
+					LandscapeInfo->ForceLayersFullUpdate();
 				}
-
-				for (const FLandscapeImportLayer& ImportLayer : LandscapeEdMode->UISettings->ImportLandscape_Layers)
-				{
-					if (Progress.ShouldCancel())
-					{
-						continue;
-					}
-
-					if (ImportLayer.bSelected)
-					{
-						Progress.EnterProgressFrame(1.0f, LOCTEXT("ImportingLandscapeWeight", "Importing Landscape Weight"));
-						check(ImportLayer.ImportResult != ELandscapeImportResult::Error);
-						LandscapeEdMode->ImportWeightData(LandscapeInfo, CurrentLayerGuid, ImportLayer.LayerInfo, ImportLayer.SourceFilePath, ImportRegion, TransformType, ImportOffset, PaintRestriction, LandscapeEdMode->UISettings->bFlipYAxis);
-					}
-				}
-
-				LandscapeInfo->ForceLayersFullUpdate();
 			}
 		}
-		else
+		else // !IsImporting()
 		{
 			auto BuildExportFileName = [](const FString& Filename, const FIntPoint& FileOffset, bool bUseOffset)
 			{

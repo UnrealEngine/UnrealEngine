@@ -51,7 +51,7 @@ public:
 	virtual FText GetDisplayMessage() const override { return FText(); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
 	virtual void EnterTool() override
 	{

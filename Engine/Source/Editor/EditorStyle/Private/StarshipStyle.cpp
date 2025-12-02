@@ -3309,6 +3309,7 @@ void FStarshipEditorStyle::FStyle::SetupMenuBarStyles()
 void FStarshipEditorStyle::FStyle::SetupGeneralIcons()
 {
 	Set("Plus", new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12));
+	Set("Minus", new IMAGE_BRUSH("Icons/MinusSymbol_12x", Icon12x12));
 	Set("Cross", new IMAGE_BRUSH("Icons/Cross_12x", Icon12x12));
 	Set("ArrowUp", new IMAGE_BRUSH("Icons/ArrowUp_12x", Icon12x12));
 	Set("ArrowDown", new IMAGE_BRUSH("Icons/ArrowDown_12x", Icon12x12));
@@ -7302,6 +7303,9 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 		
 		Set("LandscapeEditor.Brush.AffectsVisibilityLayer.Enabled", new IMAGE_BRUSH("Icons/icon_Landscape_Affects_VisibilityLayer_Enabled_16x", Icon16x16));
 		Set("LandscapeEditor.Brush.AffectsVisibilityLayer.Disabled", new IMAGE_BRUSH("Icons/icon_Landscape_Affects_VisibilityLayer_Disabled_16x", Icon16x16));
+
+		Set("LandscapeEditor.Brush.Action_Regular", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Brush_Action_Regular_16x", Icon16x16));
+		Set("LandscapeEditor.Brush.Action_Inverse", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Brush_Action_Inverse_16x", Icon16x16));
 
 		Set("LandscapeEditor.InspectedObjects.ShowDetails", new CORE_IMAGE_BRUSH_SVG("Starship/Common/settings", Icon16x16));
 

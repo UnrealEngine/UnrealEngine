@@ -3,7 +3,6 @@
 #include "LandscapeEditorDetailCustomization_TargetLayers.h"
 #include "IDetailChildrenBuilder.h"
 #include "Framework/Commands/UIAction.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
@@ -12,14 +11,18 @@
 #include "SlateOptMacros.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Images/SImage.h"
-#include "Widgets/Layout/SBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Dialog/SCustomDialog.h"
 #include "SSimpleButton.h"
@@ -39,7 +42,9 @@
 #include "Algo/Count.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Materials/MaterialExpressionLandscapeVisibilityMask.h"
+#include "Misc/Crc.h"
 
+#include "SDocumentationToolTip.h"
 #include "SLandscapeEditor.h"
 #include "Dialogs/DlgPickAssetPath.h"
 #include "Dialogs/DlgPickPath.h"
@@ -72,9 +77,9 @@ void FLandscapeEditorStructCustomization_FTargetLayerAssetPath::CustomizeHeader(
 				.Padding(5.0f, 0)
 				[
 					SNew(SCheckBox)
-						.IsChecked_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::GetUseTargetLayerAssetPathCheckState)
-						.OnCheckStateChanged_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::OnUseTargetLayerAssetPathCheckStateChanged)
-						.ToolTipText(LOCTEXT("TargetLayerAssetPathCheckbox_ToolTip", "Enable to override the default asset path"))
+					.IsChecked_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::GetUseTargetLayerAssetPathCheckState)
+					.OnCheckStateChanged_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::OnUseTargetLayerAssetPathCheckStateChanged)
+					.ToolTipText(LOCTEXT("TargetLayerAssetPathCheckbox_ToolTip", "Enable to override the default asset path"))
 				]
 				+ SHorizontalBox::Slot()
 				.FillWidth(1)
@@ -92,12 +97,18 @@ void FLandscapeEditorStructCustomization_FTargetLayerAssetPath::CustomizeHeader(
 				.FillWidth(1)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SEditableTextBox)
+					SNew(SBox)
+					// This path is edited via a SEditableTextBox (rather than using CreatePropertyValueWidget) so we have to specify a tooltip in order to display the full path if 
+					//  the text box is to small to display the entire thing
+					.ToolTipText_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::GetTargetLayerAssetFilePath)
+					[
+						SNew(SEditableTextBox)
 						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.Text_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::GetTargetLayerAssetFilePath)
 						.HintText(LOCTEXT("TargetLayerAssetPath_Hint", "(Specify a default path)"))
 						.IsEnabled_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::IsUseTargetLayerAssetPathEnabled)
 						.IsReadOnly(true)
+					]
 				]
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
@@ -105,9 +116,9 @@ void FLandscapeEditorStructCustomization_FTargetLayerAssetPath::CustomizeHeader(
 				.AutoWidth()
 				[
 					SNew(SSimpleButton)
-						.OnClicked_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::OnSetTargetLayerAssetFilePath)
-						.IsEnabled_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::IsUseTargetLayerAssetPathEnabled)
-						.Icon(FAppStyle::Get().GetBrush("Icons.FolderOpen"))
+					.OnClicked_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::OnSetTargetLayerAssetFilePath)
+					.IsEnabled_Static(&FLandscapeEditorStructCustomization_FTargetLayerAssetPath::IsUseTargetLayerAssetPathEnabled)
+					.Icon(FAppStyle::Get().GetBrush("Icons.FolderOpen"))
 				]
 		];
 }
@@ -192,6 +203,8 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TSharedRef<IPropertyHandle> PropertyHandle_PaintingRestriction = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, PaintingRestriction));
+	TSharedRef<IPropertyHandle> PropertyHandle_WeightBlendedTargetLayerPaintMode = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, WeightBlendedTargetLayerPaintMode));
+
 	TSharedRef<IPropertyHandle> PropertyHandle_TargetLayerAssetFilePath = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetLayerAssetFilePath));
 	TSharedRef<IPropertyHandle> PropertyHandle_TargetDisplayOrder = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetDisplayOrder));
 	PropertyHandle_TargetDisplayOrder->MarkHiddenByCustomization();
@@ -204,6 +217,7 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 	if (!ShouldShowTargetLayers())
 	{
 		PropertyHandle_PaintingRestriction->MarkHiddenByCustomization();
+		PropertyHandle_WeightBlendedTargetLayerPaintMode->MarkHiddenByCustomization();
 		PropertyHandle_TargetLayerAssetFilePath->MarkHiddenByCustomization();
 		return;
 	}
@@ -213,12 +227,15 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 	check(LandscapeEdMode);
 
 	TargetsCategory.AddProperty(PropertyHandle_PaintingRestriction)
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestrictionVisibility)));
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestrictionVisibility));
+
+	TargetsCategory.AddProperty(PropertyHandle_WeightBlendedTargetLayerPaintMode)
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetWeightBlendedTargetLayerPaintModeVisibility));
 
 	TargetsCategory.AddProperty(PropertyHandle_TargetLayerAssetFilePath);
 
 	TargetsCategory.AddCustomRow(FText())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetVisibilityMaskTipVisibility)))
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetVisibilityMaskTipVisibility))
 		[
 			SNew(SMultiLineEditableTextBox)
 				.IsReadOnly(true)
@@ -232,7 +249,7 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 		PropertyHandle_TargetDisplayOrder, PropertyHandle_TargetDisplayOrderIsAscendingPropertyHandle, PropertyHandle_TargetShowUnusedLayers)));
 
 	TargetsCategory.AddCustomRow(FText())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetLayersInfoTipVisibility)))
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetLayersInfoTipVisibility))
 		[
 			SNew(SMultiLineEditableTextBox)
 				.IsReadOnly(true)
@@ -243,7 +260,7 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 		];
 
 	TargetsCategory.AddCustomRow(FText())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInvalidInfoAssetTipVisibility)))
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetTargetLayersInvalidInfoAssetTipVisibility))
 		[
 			SNew(SMultiLineEditableTextBox)
 				.IsReadOnly(true)
@@ -254,7 +271,7 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 		];
 
 	TargetsCategory.AddCustomRow(FText())
-		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetLayersListInfoTipVisibility)))
+		.Visibility(TAttribute<EVisibility>::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetFilteredTargetLayersListInfoTipVisibility))
 		[
 			SNew(SMultiLineEditableTextBox)
 				.IsReadOnly(true)
@@ -269,7 +286,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 bool FLandscapeEditorDetailCustomization_TargetLayers::ShouldShowTargetLayers()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode && LandscapeEdMode->CurrentTool)
 	{
 		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
 
@@ -289,7 +306,7 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestric
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 
-	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
+	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
 		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
 
@@ -297,6 +314,25 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestric
 		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility))
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
+EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetWeightBlendedTargetLayerPaintModeVisibility()
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+
+	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
+	{
+		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
+
+		// Tool target type "Invalid" means Weightmap with no valid paint layer, so technically, it is weightmap and we therefore choose to show WeightBlendedTargetLayerPaintMode : 
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
+			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
 		{
 			return EVisibility::Visible;
 		}
@@ -427,7 +463,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	
-	if (LandscapeEdMode == nullptr)
+	if ((LandscapeEdMode == nullptr) || (LandscapeEdMode->CurrentToolMode == nullptr))
 	{
 		return;	
 	}
@@ -859,7 +895,7 @@ TSharedRef<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLay
 const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetShowUnusedBrush() const
 {
 	const FSlateBrush* Brush = FAppStyle::GetBrush("Level.VisibleIcon16x");
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && !LandscapeEdMode->UISettings->ShowUnusedLayers)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->UISettings && !LandscapeEdMode->UISettings->ShowUnusedLayers)
 	{
 		Brush = FAppStyle::GetBrush("Level.NotVisibleIcon16x");
 	}
@@ -1232,9 +1268,12 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 {
 	TSharedPtr<SWidget> RowWidget;
 
-	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode(); LandscapeEdMode && LandscapeEdMode->CurrentTool && LandscapeEdMode->CurrentToolMode)
 	{
-		if ((LandscapeEdMode->CurrentTool->GetSupportedTargetTypes() & LandscapeEdMode->CurrentToolMode->SupportedTargetTypes & UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType)) == ELandscapeToolTargetTypeFlags::None)
+		ELandscapeToolTargetTypeFlags SupportedTargetTypes = UE::Landscape::GetLandscapeToolTargetTypeAsFlags(LandscapeEdMode->CurrentTool->GetSupportedTargetType())
+			& LandscapeEdMode->CurrentToolMode->SupportedTargetTypes
+			& UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType);
+		if (SupportedTargetTypes == ELandscapeToolTargetTypeFlags::None)
 		{
 			return RowWidget;
 		}
@@ -1243,39 +1282,58 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 	if (Target->TargetType != ELandscapeToolTargetType::Weightmap)
 	{
 		RowWidget = SNew(SLandscapeEditorSelectableBorder)
-			.Padding(0.0f)
+		.Padding(0.0f)
+		.VAlign(VAlign_Center)
+		.OnContextMenuOpening(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerContextMenuOpening, Target, static_cast<int32>(INDEX_NONE))
+		.OnSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetSelectionChanged, Target)
+		.IsSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerIsSelected, Target)
+		.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldShowLayer, Target)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.OnContextMenuOpening(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerContextMenuOpening, Target, static_cast<int32>(INDEX_NONE))
-			.OnSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetSelectionChanged, Target)
-			.IsSelected_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerIsSelected, Target)
-			.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldShowLayer, Target)
+			.Padding(FMargin(2))
 			[
-				SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(FMargin(2))
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SLandscapeAssetThumbnail, /*Asset = */ nullptr, ThumbnailPool, Target->TargetType == ELandscapeToolTargetType::Heightmap ? FName("LandscapeEditor.Target_Heightmap") : FName("LandscapeEditor.Target_Visibility"))
+					.ThumbnailSize(FIntPoint(48, 48))
+				]
+
+				// Bottom-right corner text indicating how the current tool will affect the target layer
+				+ SOverlay::Slot()
+				.Padding(2)
+				.VAlign(VAlign_Bottom)
+				.HAlign(HAlign_Right)
+				[
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetBrush("AssetThumbnail", ".AssetThumbnailStatusBar"))
 					[
-						SNew(SLandscapeAssetThumbnail, /*Asset = */ nullptr, ThumbnailPool, Target->TargetType == ELandscapeToolTargetType::Heightmap ? FName("LandscapeEditor.Target_Heightmap") : FName("LandscapeEditor.Target_Visibility"))
-						.ThumbnailSize(FIntPoint(48, 48))
+						SNew(SImage)
+						.Image_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerActionTypeBrush, Target)
+						.DesiredSizeOverride(FVector2D(12.0f, 12.0f))
 					]
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.Padding(4, 0)
-					[
-						SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							.VAlign(VAlign_Center)
-							.Padding(0, 2)
-							[
-								SNew(STextBlock)
-									.Font(IDetailLayoutBuilder::GetDetailFont())
-									.Text(Target->TargetLayerDisplayName)
-									.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
-							]
-					]
-			];
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.Padding(4, 0)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.VAlign(VAlign_Center)
+				.Padding(0, 2)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text(Target->TargetLayerDisplayName)
+					.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
+				]
+			]
+		];
 	}
 	else
 	{
@@ -1291,6 +1349,7 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 			ThumbnailObject = ((LayerInfo != nullptr) && ThumbnailTools::AssetHasCustomThumbnail(LayerInfo->GetFullName())) ? static_cast<UObject*>(LayerInfo) : static_cast<UObject*>(ThumbnailMIC);
 		}
 
+
 		TSharedRef<SWidget> DeleteButton = PropertyCustomizationHelpers::MakeDeleteButton(
 			FSimpleDelegate::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerDeleteClicked, Target),
 			LOCTEXT("Tooltip_Delete", "Delete Layer"));
@@ -1299,9 +1358,108 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 			FAppStyle::GetBrush(TEXT("Icons.Plus")),
 			FSimpleDelegate::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerCreateClicked, Target),
 			LOCTEXT("Tooltip_Create", "Create Layer Info"),
-			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled, Target)));
+			TAttribute<bool>::CreateStatic(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerCreateEnabled, Target));
 
-		RowWidget = SNew(SLandscapeEditorSelectableBorder)
+		// The tooltip mimics the asset thumbnail tooltips since we're using SLandscapeAssetThumbnail. It's displaying information about the layer info, 
+		//  especially its blend group
+		TSharedRef<SToolTip> TargetLayerToolTip = 
+			SNew(SToolTip)
+			.TextMargin(FMargin(1.f, -3.f))
+			.BorderImage(FAppStyle::GetBrush("AssetThumbnail.Tooltip.Border"))
+			.Visibility((LayerInfo != nullptr) ? EVisibility::Visible : EVisibility::Collapsed)
+			.Content()
+			[
+				SNew(SDocumentationToolTip)
+				[
+					SNew(SVerticalBox)
+
+					// Layer name
+					+ SVerticalBox::Slot()
+					.Padding(0.f, 0.f, 0.f, 6.f)
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text(Target->TargetLayerDisplayName)
+						.Font(FAppStyle::GetFontStyle("AssetThumbnail.Font"))
+						.ColorAndOpacity(FStyleColors::White)
+					]
+
+					// Separator
+					+ SVerticalBox::Slot()
+					.Padding(0.f, 0.f, 0.f, 6.f)
+					.AutoHeight()
+					[
+						SNew(SSeparator)
+						.Orientation(Orient_Horizontal)
+						.Thickness(1.f)
+						.ColorAndOpacity(COLOR("#484848FF"))
+						.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+					]
+
+					// Blend Method
+					+ SVerticalBox::Slot()
+					.Padding(0.f, 0.f, 0.f, 6.f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0, 0, 4, 0)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("BlendMethodHeader", "Blend Method:"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.ColorAndOpacity(FStyleColors::White)
+							.Text_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText, Target, /*bInIncludeBlendGroup = */true)
+						]
+					]
+
+					// Blend Group (if applicable)
+					+ SVerticalBox::Slot()
+					.Padding(0.f, 0.f, 0.f, 6.f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripVisibility, Target)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0.f, 0.f, 4.f, 0.f)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("BlendGroupHeader", "Blend Group:"))
+						]
+
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0.f, 0.f, 4.f, 0.f)
+						.VAlign(VAlign_Center)
+						[
+							// Display a color box to explain the color in the thumbnail color strip
+							SNew(SColorBlock)
+							.Color_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripColor, Target)
+							.Size(12.f)
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(STextBlock)
+							.ColorAndOpacity(FStyleColors::White)
+							.Text_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendGroupText, Target, /*bInAllowNoName = */true)
+						]
+					]
+				]
+			];
+
+		RowWidget = 
+			SNew(SLandscapeEditorSelectableBorder)
 			.Padding(0.0f)
 			.VAlign(VAlign_Center)
 			.OnContextMenuOpening(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerContextMenuOpening, Target, InlineTextBlocks.Num() - 1)
@@ -1310,39 +1468,42 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 			.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldShowLayer, Target)
 			[
 				SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
 					[
-						SNew(SBox)
-							.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
-							[
-								SNew(SImage)
-									.Image(FCoreStyle::Get().GetBrush("VerticalBoxDragIndicator"))
-							]
+						SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("VerticalBoxDragIndicator"))
 					]
+				]
 
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(FMargin(2))
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2))
+				[
+					SNew(SBox)
+					.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility, Target)
+					.WidthOverride(48.0f)
+					.HeightOverride(48.0f)
 					[
-						SNew(SBox)
-						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility, Target)
-						.WidthOverride(48.0f)
-						.HeightOverride(48.0f)
-						[
-							SNew(SImage)
-							.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
-							.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugColor, Target)
-						]
+						SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugColor, Target)
 					]
+				]
 
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(FMargin(2))
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2))
+				[
+					SNew(SOverlay)
+					.ToolTip(TargetLayerToolTip)
+					+ SOverlay::Slot()
 					[
 						SNew(SLandscapeAssetThumbnail, ThumbnailObject, ThumbnailPool, Target->bIsLayerReferencedByMaterial ? FName("LandscapeEditor.Target_Weightmap") : FName("LandscapeEditor.Target_Unknown"))
 						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility_Invert, Target)
@@ -1359,192 +1520,220 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 							return false;
 						})
 					]
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.Padding(4, 0)
+
+					// Mimic the asset color strip to show a color for the blend group :
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Bottom)
 					[
-						SNew(SVerticalBox)
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							.VAlign(VAlign_Center)
-							.Padding(4, 3, 0, 3)
-							[
-								SNew(SHorizontalBox)
-									+ SHorizontalBox::Slot()
-									[
-										SAssignNew(InlineTextBlocks.Last(), SInlineEditableTextBlock)
-											.Font(IDetailLayoutBuilder::GetDetailFontBold())
-											.Text(Target->TargetLayerDisplayName)
-											.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
-											.OnVerifyTextChanged_Lambda([Target](const FText& InNewText, FText& OutErrorMessage)
-											{
-												const FName NewName(InNewText.ToString());
-
-												if (Target->LayerName == NewName)
-												{
-													return true;
-												}
-
-												if (NewName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
-												{
-													OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_ReservedName", "This target layer name is reserved for internal usage");
-													return false;
-												}
-
-												if (NewName.IsNone())
-												{
-													OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_EmptyName", "Target layer name cannot be empty");
-													return false;
-												}
-
-												ALandscape* Landscape = Cast<ALandscape>(Target->Owner);
-												if (Landscape->HasTargetLayer(NewName))
-												{
-													OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_AlreadyExists", "This target layer name already exists");
-													return false;
-												}
-
-												return true;
-											})
-											.OnTextCommitted_Lambda([Target](const FText& Text, ETextCommit::Type Type)
-											{
-												const FName NewName(Text.ToString());
-												if (Target->LayerName == NewName)
-												{
-													return;
-												}
-
-												FScopedTransaction Transaction(LOCTEXT("LandscapeTargetLayer_Rename", "Rename Target Layer"));
-												ALandscape* Landscape = Cast<ALandscape>(Target->Owner);
-												
-												const TMap<FName, FLandscapeTargetLayerSettings>& TargetLayers = Landscape->GetTargetLayers();
-												Landscape->RemoveTargetLayer(FName(Target->TargetLayerDisplayName.ToString()));
-											
-												Target->TargetLayerDisplayName = Text;
-												Target->LayerName = FName(Text.ToString());
-												Landscape->AddTargetLayer(Target->LayerName, FLandscapeTargetLayerSettings());	
-												
-												Target->LandscapeInfo->UpdateLayerInfoMap();
-												if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
-												{
-													LandscapeEdMode->UpdateTargetList();
-												}
-											})
-									]
-									+ SHorizontalBox::Slot()
-									.HAlign(HAlign_Right)
-									[
-										SNew(STextBlock)
-											.Font(IDetailLayoutBuilder::GetDetailFont())
-											.Text_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText, Target)
-											.ToolTipText_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodTooltipText, Target)
-											.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
-									]
-							]
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							.VAlign(VAlign_Center)
-							[
-								SNew(SHorizontalBox)
-									.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerInfoSelectorVisibility, Target)
-									+ SHorizontalBox::Slot()
-									.FillWidth(1)
-									.VAlign(VAlign_Center)
-									[
-										SNew(SObjectPropertyEntryBox)
-											.ObjectPath(Target->LayerInfoObj != nullptr ? Target->LayerInfoObj->GetPathName() : FString())
-											.AllowedClass(ULandscapeLayerInfoObject::StaticClass())
-											.OnObjectChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject, Target)
-											.OnShouldFilterAsset_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldFilterLayerInfo, Target->LayerName)
-											.AllowCreate(false)
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									[
-										CreateButton
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.VAlign(VAlign_Center)
-									[
-										DeleteButton
-									]
-							]
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(SHorizontalBox)
-									.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiveBlendVisibility, Target)
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(0, 2, 2, 2)
-									[
-										SNew(SCheckBox)
-											.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstractiveBlendChecked, Target)
-											.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnLayersSubstractiveBlendChanged, Target)
-											[
-												SNew(STextBlock)
-													.Text(LOCTEXT("SubtractiveBlend", "Subtractive Blend"))
-													.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
-											]
-									]
-							]
-							+ SVerticalBox::Slot()
-							.AutoHeight()
-							[
-								SNew(SHorizontalBox)
-									.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeColorChannelVisibility, Target)
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(0, 2, 2, 2)
-									[
-										SNew(SCheckBox)
-											.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 0)
-											.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 0)
-											[
-												SNew(STextBlock)
-													.Text(LOCTEXT("ViewMode.Debug_None", "None"))
-											]
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(2)
-									[
-										SNew(SCheckBox)
-											.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 1)
-											.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 1)
-											[
-												SNew(STextBlock)
-													.Text(LOCTEXT("ViewMode.Debug_R", "R"))
-											]
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(2)
-									[
-										SNew(SCheckBox)
-											.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 2)
-											.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 2)
-											[
-												SNew(STextBlock)
-													.Text(LOCTEXT("ViewMode.Debug_G", "G"))
-											]
-									]
-									+ SHorizontalBox::Slot()
-									.AutoWidth()
-									.Padding(2)
-									[
-										SNew(SCheckBox)
-											.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 4)
-											.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 4)
-											[
-												SNew(STextBlock)
-													.Text(LOCTEXT("ViewMode.Debug_B", "B"))
-											]
-									]
-							]
+						SNew(SColorBlock)
+						.Color_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripColor, Target)
+						.Size(2.f)
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripVisibility, Target)
 					]
+
+					// Bottom-right corner text indicating how the current tool will affect the target layer
+					+ SOverlay::Slot()
+					.Padding(2)
+					.VAlign(VAlign_Bottom)
+					.HAlign(HAlign_Right)
+					[
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("AssetThumbnail", ".AssetThumbnailStatusBar"))
+						[
+							SNew(SImage)
+							.Image_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerActionTypeBrush, Target)
+							.DesiredSizeOverride(FVector2D(12.0f, 12.0f))
+						]
+					]
+				]
+				
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(4, 0)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.VAlign(VAlign_Center)
+					.Padding(4, 3, 0, 3)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						[
+							SAssignNew(InlineTextBlocks.Last(), SInlineEditableTextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFontBold())
+							.Text(Target->TargetLayerDisplayName)
+							.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
+							.OnVerifyTextChanged_Lambda([Target](const FText& InNewText, FText& OutErrorMessage)
+							{
+								const FName NewName(InNewText.ToString());
+
+								if (Target->LayerName == NewName)
+								{
+									return true;
+								}
+
+								if (NewName == UMaterialExpressionLandscapeVisibilityMask::ParameterName)
+								{
+									OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_ReservedName", "This target layer name is reserved for internal usage");
+									return false;
+								}
+
+								if (NewName.IsNone())
+								{
+									OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_EmptyName", "Target layer name cannot be empty");
+									return false;
+								}
+
+								ALandscape* Landscape = Cast<ALandscape>(Target->Owner);
+								if (Landscape->HasTargetLayer(NewName))
+								{
+									OutErrorMessage = LOCTEXT("LandscapeTargetLayer_RenameFailed_AlreadyExists", "This target layer name already exists");
+									return false;
+								}
+
+								return true;
+							})
+							.OnTextCommitted_Lambda([Target](const FText& Text, ETextCommit::Type Type)
+							{
+								const FName NewName(Text.ToString());
+								if (Target->LayerName == NewName)
+								{
+									return;
+								}
+
+								FScopedTransaction Transaction(LOCTEXT("LandscapeTargetLayer_Rename", "Rename Target Layer"));
+								ALandscape* Landscape = Cast<ALandscape>(Target->Owner);
+												
+								const TMap<FName, FLandscapeTargetLayerSettings>& TargetLayers = Landscape->GetTargetLayers();
+								Landscape->RemoveTargetLayer(FName(Target->TargetLayerDisplayName.ToString()));
+											
+								Target->TargetLayerDisplayName = Text;
+								Target->LayerName = FName(Text.ToString());
+								Landscape->AddTargetLayer(Target->LayerName, FLandscapeTargetLayerSettings());	
+												
+								Target->LandscapeInfo->UpdateLayerInfoMap();
+								if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
+								{
+									LandscapeEdMode->UpdateTargetList();
+								}
+							})
+						]
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Right)
+						[
+							SNew(STextBlock)
+							.Font(IDetailLayoutBuilder::GetDetailFont())
+							.Text_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText, Target, /*bInIncludeBlendGroup = */true)
+							.ToolTipText_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodTooltipText, Target)
+							.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SHorizontalBox)
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerInfoSelectorVisibility, Target)
+						+ SHorizontalBox::Slot()
+						.FillWidth(1)
+						.VAlign(VAlign_Center)
+						[
+							SNew(SObjectPropertyEntryBox)
+							.ObjectPath(Target->LayerInfoObj != nullptr ? Target->LayerInfoObj->GetPathName() : FString())
+							.AllowedClass(ULandscapeLayerInfoObject::StaticClass())
+							.OnObjectChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetLayerSetObject, Target)
+							.OnShouldFilterAsset_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::ShouldFilterLayerInfo, Target->LayerName)
+							.AllowCreate(false)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							CreateButton
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							DeleteButton
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiveBlendVisibility, Target)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0, 2, 2, 2)
+						[
+							SNew(SCheckBox)
+							.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::IsLayersSubstractiveBlendChecked, Target)
+							.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnLayersSubstractiveBlendChanged, Target)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("SubtractiveBlend", "Subtractive Blend"))
+								.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
+							]
+						]
+					]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeColorChannelVisibility, Target)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0, 2, 2, 2)
+						[
+							SNew(SCheckBox)
+							.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 0)
+							.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 0)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ViewMode.Debug_None", "None"))
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2)
+						[
+							SNew(SCheckBox)
+							.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 1)
+							.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 1)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ViewMode.Debug_R", "R"))
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2)
+						[
+							SNew(SCheckBox)
+							.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 2)
+							.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 2)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ViewMode.Debug_G", "G"))
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2)
+						[
+							SNew(SCheckBox)
+							.IsChecked_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::DebugModeColorChannelIsChecked, Target, 4)
+							.OnCheckStateChanged_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChanged, Target, 4)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ViewMode.Debug_B", "B"))
+							]
+						]
+					]
+				]
 			];
 	}
 
@@ -1634,6 +1823,72 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerIsSelected(co
 	}
 
 	return false;
+}
+
+ELandscapeTargetLayerActionType FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode == nullptr)
+	{
+		return ELandscapeTargetLayerActionType::None;
+	}
+
+	return LandscapeEdMode->GetEstimatedTargetLayerActionType(Target);
+}
+
+const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerActionTypeBrush(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	switch (GetTargetLayerActionType(Target))
+	{
+		case ELandscapeTargetLayerActionType::Normal:
+		{
+			return FAppStyle::GetBrush("LandscapeEditor.Brush.Action_Regular");
+		}
+		case ELandscapeTargetLayerActionType::Inverted:
+		{
+			return FAppStyle::GetBrush("LandscapeEditor.Brush.Action_Inverse");
+		}
+		default:
+			break;
+	}
+
+	return nullptr;
+}
+
+FLinearColor FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripColor(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	FLinearColor Color = FLinearColor::Gray;
+	if (Target->LandscapeInfo.IsValid() && Target->LayerInfoObj.IsValid())
+	{
+		TOptional<FTargetLayerBlendGroup> BlendGroup = Target->LandscapeInfo->GetBlendGroupForTargetLayer(Target->LayerInfoObj.Get());
+		if (BlendGroup.IsSet())
+		{
+			// Generate a random color name based on the blend group's data (in order to have a consistent result for a given blend method / group name)
+			const FString BlendGroupName = BlendGroup->GetName().ToString();
+			uint32 Hash = FCrc::TypeCrc32<uint32>(static_cast<uint32>(BlendGroup->GetBlendMethod()));
+			Hash = FCrc::MemCrc32(*BlendGroupName, BlendGroupName.Len() * sizeof(BlendGroupName[0]), Hash);
+
+			const uint8 H = Hash & 0xFF;
+			const uint8 S = 128 + ((Hash >> 8) & 0x7F);
+			const uint8 V = 128 + ((Hash >> 16) & 0x7F);
+			return FLinearColor::MakeFromHSV8(H, S, V);
+		}
+	}
+	return Color;
+}
+
+EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerBlendGroupStripVisibility(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	EVisibility Visibility = EVisibility::Collapsed;
+	if (Target->LandscapeInfo.IsValid() && Target->LayerInfoObj.IsValid())
+	{
+		TOptional<FTargetLayerBlendGroup> BlendGroup = Target->LandscapeInfo->GetBlendGroupForTargetLayer(Target->LayerInfoObj.Get());
+		if (BlendGroup.IsSet())
+		{
+			Visibility = EVisibility::Visible;
+		}
+	}
+	return Visibility;
 }
 
 void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnTargetSelectionChanged(const TSharedRef<FLandscapeTargetListInfo> Target)
@@ -2205,8 +2460,10 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnLayersSubstractiveBlendCh
 	{
 		FScopedTransaction Transaction(LOCTEXT("Undo_SubtractiveBlend", "Set Subtractive Blend Layer"));
 		ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex());
-
-		EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(Target.Get().LayerInfoObj.Get(), NewCheckedState == ECheckBoxState::Checked, /*bInModify =*/true);
+		if (EditLayer != nullptr)
+		{
+			EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(Target.Get().LayerInfoObj.Get(), NewCheckedState == ECheckBoxState::Checked, /*bInModify =*/true);
+		}
 	}
 }
 
@@ -2264,7 +2521,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnDebugModeColorChannelChan
 	}
 }
 
-FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText(const TSharedRef<FLandscapeTargetListInfo> InTarget)
+FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText(const TSharedRef<FLandscapeTargetListInfo> InTarget, bool bInIncludeBlendGroup)
 {
 	const ULandscapeLayerInfoObject* LayerInfo = InTarget->LayerInfoObj.Get();
 	if (LayerInfo == nullptr)
@@ -2275,11 +2532,40 @@ FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodText(c
 	const UEnum* ModeEnum = StaticEnum<ELandscapeTargetLayerBlendMethod>();
 	check(ModeEnum != nullptr);
 	FText Result = ModeEnum->GetDisplayNameTextByValue(static_cast<int64>(LayerInfo->GetBlendMethod()));
-	if ((LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending) && !LayerInfo->GetBlendGroup().IsNone())
+	if (bInIncludeBlendGroup && (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending) && !LayerInfo->GetBlendGroup().IsNone())
 	{
-		Result = FText::Format(LOCTEXT("PremultipliedAlphaBlendingBlendGroupName", "{0} ({1})"), Result, FText::FromName(LayerInfo->GetBlendGroup()));
+		FText BlendGroupName = GetTargetBlendGroupText(InTarget, /*bInAllowNoName = */false);
+		if (!BlendGroupName.IsEmpty())
+		{
+			Result = FText::Format(LOCTEXT("PremultipliedAlphaBlendingBlendGroupName", "{0} ({1})"), Result, BlendGroupName);
+		}
 	}
 	return Result;
+}
+
+FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendGroupText(const TSharedRef<FLandscapeTargetListInfo> InTarget, bool bInAllowNoName)
+{
+	const ULandscapeLayerInfoObject* LayerInfo = InTarget->LayerInfoObj.Get();
+	if (LayerInfo == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
+	FName LayerGroupName;
+	if (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
+	{
+		LayerGroupName = LayerInfo->GetBlendGroup();
+	}
+
+	if (!LayerGroupName.IsNone())
+	{
+		return FText::FromName(LayerGroupName);
+	}
+	else if (bInAllowNoName)
+	{
+		return LOCTEXT("UnnamedBlendGroupName", "(unnamed)");
+	}
+	return FText::GetEmpty();
 }
 
 FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetBlendMethodTooltipText(const TSharedRef<FLandscapeTargetListInfo> InTarget)

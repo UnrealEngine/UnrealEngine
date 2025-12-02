@@ -290,6 +290,28 @@ enum class ELandscapeImportExportMode
 	// Selected, // TODO: don.boogert   
 };
 
+UENUM()
+enum class ELandscapeWeightBlendPaintMode
+{
+	/** 
+	 * Exclusive Mode for weight-blended layers will be active only when the Ctrl key is held. Non-Exclusive Mode is used otherwise.
+	 * Note : this mode is incompatible with LandscapeEditorControlType "RequireCtrl" since the Ctrl key is then reserved for activating the landscape tools in that case. Use one of the manual modes in that case. 
+	 */
+	ExclusiveRequiresCtrl UMETA(DisplayName = "Hold Ctrl"),
+
+	/** 
+	 * Exclusive Mode for weight-blended layers will be active only when the Ctrl key is not held. Non-Exclusive Mode is used otherwise.
+	 * Note : this mode is incompatible with LandscapeEditorControlType "RequireNoCtrl" since the Ctrl key is then reserved for activating the landscape tools in that case. Use one of the manual modes in that case. 
+	 */
+	ExclusiveRequiresNoCtrl UMETA(DisplayName = "Don't Hold Ctrl"),
+
+	/** Force use Exclusive Mode for weight-blended layers. The Ctrl key is ineffective in that mode. */
+	ForceExclusive UMETA(DisplayName = "Exclusive"),
+
+	/** Force use Non-Exclusive Mode for weight-blended layers. The Ctrl key is ineffective in that mode. */
+	ForceNonExclusive UMETA(DisplayName = "Non-Exclusive"),
+};
+
 
 UCLASS(MinimalAPI)
 class ULandscapeEditorObject : public UObject
@@ -733,9 +755,17 @@ public:
 
 	// Target Layer Settings:
 
-	// Limits painting to only the components that already have the selected layer
+	/**
+	 * Limits painting to only the components that already have the selected layer.
+	 * Use the '=' key and activate the landscape brush to add the selected layer to the painted components' allow list. 
+	 * Use the '-' key and activate the landscape brush to remove the selected layer from the painted components' allow list. 
+	 */ 
 	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta=(ShowForTargetTypes="Weightmap,Visibility"))
 	ELandscapeLayerPaintingRestriction PaintingRestriction;
+
+	/** Defines how to activate the Exclusive Paint mode for weight-blended target layers */
+	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (DisplayName = "Exclusive Paint Mode", ShowForTools="Paint", ShowForTargetTypes = "Weightmap"))
+	ELandscapeWeightBlendPaintMode WeightBlendedTargetLayerPaintMode = ELandscapeWeightBlendPaintMode::ExclusiveRequiresCtrl;
 
 	UPROPERTY(Category = "Target Layers", EditAnywhere, NonTransactional, meta = (ShowForTargetTypes = "Weightmap"))
 	FLandscapeTargetLayerAssetFilePath TargetLayerAssetFilePath;

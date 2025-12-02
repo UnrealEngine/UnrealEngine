@@ -397,41 +397,48 @@ template<bool bInUseInterp>
 struct FHeightmapAccessor
 {
 	enum { bUseInterp = bInUseInterp };
-	FHeightmapAccessor(ULandscapeInfo* InLandscapeInfo)
+	FHeightmapAccessor(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo = nullptr)
+		: LandscapeInfo(InLandscapeInfo)
+		, LandscapeEdit(InLandscapeInfo)
 	{
-		LandscapeInfo = InLandscapeInfo;
-		LandscapeEdit = new FLandscapeEditDataInterface(InLandscapeInfo);
+		// We don't care about InLayerInfo since heightmaps are not a target layer per se
+		check(InLayerInfo == nullptr);
 	}
+
+	FHeightmapAccessor(FHeightmapAccessor&& InOther) = default;
+	FHeightmapAccessor& operator = (FHeightmapAccessor&& InOther) = default;
+	FHeightmapAccessor(const FHeightmapAccessor& InOther) = delete;
+	FHeightmapAccessor& operator = (const FHeightmapAccessor& InOther) = delete;
 
 	void SetEditLayer(const FGuid& InEditLayerGUID)
 	{
-		LandscapeEdit->SetEditLayer(InEditLayerGUID);
+		LandscapeEdit.SetEditLayer(InEditLayerGUID);
 	}
 
 	FGuid GetEditLayer() const
 	{
-		return LandscapeEdit->GetEditLayer();
+		return LandscapeEdit.GetEditLayer();
 	}
 
 	// accessors
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint16>& Data)
 	{
-		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data);
+		LandscapeEdit.GetHeightData(X1, Y1, X2, Y2, Data);
 	}
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, uint16* Data)
 	{
-		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, Data, 0);
+		LandscapeEdit.GetHeightData(X1, Y1, X2, Y2, Data, 0);
 	}
 
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, TMap<FIntPoint, uint16>& Data)
 	{
-		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data);
+		LandscapeEdit.GetHeightDataFast(X1, Y1, X2, Y2, Data);
 	}
 
 	void GetDataFast(int32 X1, int32 Y1, int32 X2, int32 Y2, uint16* Data)
 	{
-		LandscapeEdit->GetHeightDataFast(X1, Y1, X2, Y2, Data, 0);
+		LandscapeEdit.GetHeightDataFast(X1, Y1, X2, Y2, Data, 0);
 	}
 
 	// Render the heightmap with overrides on edit layer visibility.  Does not modify persistent landscape data like FLandscapeEditDataInterface does.
@@ -450,7 +457,7 @@ struct FHeightmapAccessor
 	void SetData(int32 X1, int32 Y1, int32 X2, int32 Y2, const uint16* Data, ELandscapeLayerPaintingRestriction PaintingRestriction = ELandscapeLayerPaintingRestriction::None)
 	{
 		TSet<ULandscapeComponent*> Components;
-		if (LandscapeInfo && LandscapeEdit->GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
+		if (LandscapeInfo && LandscapeEdit.GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
 		{
 			// Update data
 			ChangedComponents.Append(Components);
@@ -460,27 +467,24 @@ struct FHeightmapAccessor
 				Component->RequestHeightmapUpdate();
 			}
 
-			LandscapeEdit->SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
+			LandscapeEdit.SetHeightData(X1, Y1, X2, Y2, Data, 0, /*InCalcNormals=*/ false);
 		}
 	}
 
 	void Flush()
 	{
-		LandscapeEdit->Flush();
+		LandscapeEdit.Flush();
 	}
 
 	virtual ~FHeightmapAccessor()
 	{
 		// Flush here manually so it will release the lock of the textures, as we will re lock for other things afterward
 		Flush();
-
-		delete LandscapeEdit;
-		LandscapeEdit = NULL;
 	}
 
 private:
 	ULandscapeInfo* LandscapeInfo;
-	FLandscapeEditDataInterface* LandscapeEdit;
+	FLandscapeEditDataInterface LandscapeEdit;
 	TSet<ULandscapeComponent*> ChangedComponents;
 };
 
@@ -495,7 +499,14 @@ struct TAlphamapAccessor
 		: LandscapeInfo(InLandscapeInfo)
 		, LandscapeEdit(InLandscapeInfo)
 		, LayerInfo(InLayerInfo)
-	{}
+	{
+		check(InLayerInfo != nullptr);
+	}
+
+	TAlphamapAccessor(TAlphamapAccessor&& InOther) = default;
+	TAlphamapAccessor& operator = (TAlphamapAccessor&& InOther) = default;
+	TAlphamapAccessor(const TAlphamapAccessor& InOther) = delete;
+	TAlphamapAccessor& operator = (const TAlphamapAccessor& InOther) = delete;
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint8>& Data)
 	{

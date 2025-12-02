@@ -290,10 +290,12 @@ public:
 	typedef Accessor AccessorClass;
 
 	Accessor DataAccess;
+	ULandscapeLayerInfoObject* LayerInfo = nullptr;
 
-	TLandscapeEditCache(const FLandscapeToolTarget& InTarget)
-		: DataAccess(InTarget)
-		, LandscapeInfo(InTarget.LandscapeInfo)
+	TLandscapeEditCache(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
+		: DataAccess(InLandscapeInfo, InLayerInfo)
+		, LayerInfo(InLayerInfo)
+		, LandscapeInfo(InLandscapeInfo)
 	{
 		check(LandscapeInfo != nullptr);
 	}
@@ -751,19 +753,23 @@ private:
 template<bool bInUseInterp>
 struct FHeightmapAccessorTool : public FHeightmapAccessor<bInUseInterp>
 {
-	FHeightmapAccessorTool(const FLandscapeToolTarget& InTarget)
-	:	FHeightmapAccessor<bInUseInterp>(InTarget.LandscapeInfo.Get())
+	FHeightmapAccessorTool(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo = nullptr)
+	:	FHeightmapAccessor<bInUseInterp>(InLandscapeInfo, InLayerInfo)
 	{
+		// We don't care about InLayerInfo since heightmaps are not a target layer per se
+		check(InLayerInfo == nullptr);
 	}
 };
 
-struct FLandscapeHeightCache : public TLandscapeEditCache<FHeightmapAccessorTool<true>, uint16>
+struct FLandscapeHeightCache : public TLandscapeEditCache<FHeightmapAccessorTool</*bInUseInterp = */true>, uint16>
 {
 	static uint16 ClampValue(int32 Value) { return static_cast<uint16>(FMath::Clamp(Value, 0, LandscapeDataAccess::MaxValue)); }
 
-	FLandscapeHeightCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<FHeightmapAccessorTool<true>, uint16>(InTarget)
+	FLandscapeHeightCache(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo = nullptr)
+		: TLandscapeEditCache<FHeightmapAccessorTool</*bInUseInterp = */true>, uint16>(InLandscapeInfo, /*InLayerInfo = */nullptr)
 	{
+		// We don't care about InLayerInfo since heightmaps are not a target layer per se
+		check(InLayerInfo == nullptr);
 	}
 };
 
@@ -773,19 +779,14 @@ struct TAlphamapAccessorTool : public TAlphamapAccessor<bInUseInterp>
 	TAlphamapAccessorTool(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
 		: TAlphamapAccessor<bInUseInterp>(InLandscapeInfo, InLayerInfo)
 	{}
-
-	TAlphamapAccessorTool(const FLandscapeToolTarget& InTarget)
-		: TAlphamapAccessor<bInUseInterp>(InTarget.LandscapeInfo.Get(), InTarget.LayerInfo.Get())
-	{
-	}
 };
 
 struct FLandscapeAlphaCache : public TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */true>, uint8>
 {
 	static uint8 ClampValue(int32 Value) { return static_cast<uint8>(FMath::Clamp(Value, 0, 255)); }
 
-	FLandscapeAlphaCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */true>, uint8>(InTarget)
+	FLandscapeAlphaCache(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
+		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */true>, uint8>(InLandscapeInfo, InLayerInfo)
 	{
 	}
 };
@@ -794,27 +795,28 @@ struct FLandscapeVisCache : public TLandscapeEditCache<TAlphamapAccessorTool</*b
 {
 	static uint8 ClampValue(int32 Value) { return static_cast<uint8>(FMath::Clamp(Value, 0, 255)); }
 
-	FLandscapeVisCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */false>, uint8>(InTarget)
+	FLandscapeVisCache(ULandscapeInfo* InLandscapeInfo)
+		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */false>, uint8>(InLandscapeInfo, ALandscapeProxy::VisibilityLayer)
 	{
 	}
 };
 
-
+// Allows to cache data from the combined edit layer stack (from the bottom of the stack up to the specified edit layer if bCombinedLayerOperation, 
+//  normal cache operation otherwise
 template<class ToolTarget>
-class FLandscapeLayerDataCache
+class FLandscapeEditLayerStackDataCache
 {
 public:
-	FLandscapeLayerDataCache(const FLandscapeToolTarget& InTarget, typename ToolTarget::CacheClass& Cache)
-		: LandscapeInfo(nullptr)
+	FLandscapeEditLayerStackDataCache(ULandscapeInfo* InLandscapeInfo, ToolTarget::CacheClass& Cache)
+		: LandscapeInfo(InLandscapeInfo)
 		, Landscape(nullptr)
 		, EditingLayerGuid()
 		, EditingLayerIndex(MAX_uint8)
 		, bIsInitialized(false)
 		, bCombinedLayerOperation(false)
-		, bTargetIsHeightmap(InTarget.TargetType == ELandscapeToolTargetType::Heightmap)
+		, bTargetIsHeightmap(ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap)
 		, CacheUpToEditingLayer(Cache)
-		, CacheBottomLayers(InTarget)
+		, CacheBottomLayers(InLandscapeInfo, Cache.LayerInfo)
 	{
 	}
 
@@ -825,14 +827,13 @@ public:
 		EditingLayerGuid = InEditLayerGUID;
 	}
 
-	void Initialize(ULandscapeInfo* InLandscapeInfo, bool InCombinedLayerOperation)
+	void Initialize(bool bInCombinedLayerOperation)
 	{
 		check(EditingLayerGuid.IsSet());	// you must call SetCacheEditingLayer before Initialize
 		if (!bIsInitialized)
 		{
-			LandscapeInfo = InLandscapeInfo;
 			Landscape = LandscapeInfo ? LandscapeInfo->LandscapeActor.Get() : nullptr;
-			bCombinedLayerOperation = Landscape && InCombinedLayerOperation && bTargetIsHeightmap;
+			bCombinedLayerOperation = Landscape && bInCombinedLayerOperation && bTargetIsHeightmap;
 			if (bCombinedLayerOperation)
 			{
 				int32 I = 0;
@@ -944,15 +945,11 @@ template<bool bInUseInterp>
 struct FFullWeightmapAccessor
 {
 	enum { bUseInterp = bInUseInterp };
-	FFullWeightmapAccessor(ULandscapeInfo* InLandscapeInfo)
+	FFullWeightmapAccessor(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
 		: LandscapeInfo(InLandscapeInfo)
 		, LandscapeEdit(InLandscapeInfo)
 	{
-	}
-
-	FFullWeightmapAccessor(const FLandscapeToolTarget& InTarget)
-		: FFullWeightmapAccessor(InTarget.LandscapeInfo.Get())
-	{
+		// We don't care about InLayerInfo, actually, since we access all target layers here
 	}
 
 	void SetEditLayer(const FGuid& InEditLayerGUID)
@@ -1002,8 +999,8 @@ private:
 
 struct FLandscapeFullWeightCache : public TLandscapeEditCache<FFullWeightmapAccessor<false>, TArray<uint8>>
 {
-	FLandscapeFullWeightCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<FFullWeightmapAccessor<false>, TArray<uint8>>(InTarget)
+	FLandscapeFullWeightCache(ULandscapeInfo* InLandscapeInfo)
+		: TLandscapeEditCache<FFullWeightmapAccessor</*bInUseInterp = */false>, TArray<uint8>>(InLandscapeInfo, /*InLayerInfo = */ nullptr)
 	{
 	}
 
@@ -1068,9 +1065,9 @@ struct FLandscapeFullWeightCache : public TLandscapeEditCache<FFullWeightmapAcce
 		DataAccess.SetData(X1, Y1, X2, Y2, Data.GetData(), PaintingRestriction);
 	}
 
-	void AddDirtyLayer(ULandscapeLayerInfoObject* LayerInfo)
+	void AddDirtyLayer(ULandscapeLayerInfoObject* InLayerInfo)
 	{
-		DataAccess.DirtyLayerInfos.Add(LayerInfo);
+		DataAccess.DirtyLayerInfos.Add(InLayerInfo);
 	}
 };
 
@@ -1081,14 +1078,11 @@ template<bool bInUseInterp>
 struct FDatamapAccessor
 {
 	enum { bUseInterp = bInUseInterp };
-	FDatamapAccessor(ULandscapeInfo* InLandscapeInfo)
+	FDatamapAccessor(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo = nullptr)
 		: LandscapeEdit(InLandscapeInfo)
 	{
-	}
-
-	FDatamapAccessor(const FLandscapeToolTarget& InTarget)
-		: FDatamapAccessor(InTarget.LandscapeInfo.Get())
-	{
+		// We don't care about InLayerInfo since data map is not a target layer per se
+		check(InLayerInfo == nullptr);
 	}
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint8>& Data)
@@ -1118,12 +1112,12 @@ private:
 	FLandscapeEditDataInterface LandscapeEdit;
 };
 
-struct FLandscapeDataCache : public TLandscapeEditCache<FDatamapAccessor<false>, uint8>
+struct FLandscapeDataCache : public TLandscapeEditCache<FDatamapAccessor</*bInUseInterp = */false>, uint8>
 {
 	static uint8 ClampValue(int32 Value) { return static_cast<uint8>(FMath::Clamp(Value, 0, 255)); }
 
-	FLandscapeDataCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<FDatamapAccessor<false>, uint8>(InTarget)
+	FLandscapeDataCache(ULandscapeInfo* InLandscapeInfo)
+		: TLandscapeEditCache<FDatamapAccessor</*bInUseInterp = */false>, uint8>(InLandscapeInfo, /*InLayerInfo = */ nullptr)
 	{
 	}
 };
@@ -1184,16 +1178,14 @@ struct FWeightmapToolTarget
 class FLandscapeToolStrokeBase : protected FGCObject
 {
 public:
-	// Whether to call Apply() every frame even if the mouse hasn't moved.  May be overwritten by child classes.
-	bool bUseContinuousApply = false;
-
 	// This is also the expected signature of derived class constructor used by FLandscapeToolBase
 	FLandscapeToolStrokeBase(FEdModeLandscape* InEdMode, FEditorViewportClient* InViewportClient, const FLandscapeToolTarget& InTarget)
 		: EdMode(InEdMode)
-		, Target(InTarget)
 		, LandscapeInfo(InTarget.LandscapeInfo.Get())
 	{
-		bUseContinuousApply = (InTarget.TargetType == ELandscapeToolTargetType::Weightmap) ? InEdMode->UISettings->bApplyWithoutMovingPaint : InEdMode->UISettings->bApplyWithoutMovingSculpt;
+		check(InEdMode->CurrentTool != nullptr);
+		ELandscapeToolTargetType SupportedTargetType = InEdMode->CurrentTool->GetSupportedTargetType();
+		bUseContinuousApply = (SupportedTargetType == ELandscapeToolTargetType::Weightmap) ? InEdMode->UISettings->bApplyWithoutMovingPaint : InEdMode->UISettings->bApplyWithoutMovingSculpt;
 	}
 
 	virtual void SetEditLayer(const FGuid& EditLayerGUID)
@@ -1216,12 +1208,17 @@ public:
 		return TEXT("FLandscapeToolStrokeBase");
 	}
 
+	bool GetUseContinuousApply() const
+	{
+		return bUseContinuousApply;
+	}
+
 protected:
 	FEdModeLandscape* EdMode = nullptr;
-	const FLandscapeToolTarget& Target;
 	TObjectPtr<ULandscapeInfo> LandscapeInfo = nullptr;
+	// Whether to call Apply() every frame even if the mouse hasn't moved.  May be overwritten by child classes.
+	bool bUseContinuousApply = false;
 };
-
 
 /**
  * FLandscapeToolBase - base class for painting tools
@@ -1275,7 +1272,7 @@ public:
 			if (ShouldUpdateEditingLayer())
 			{
 				Landscape->RequestLayersContentUpdate(GetBeginToolContentUpdateFlag());
-				Landscape->SetEditingLayer(this->EdMode->GetCurrentLayerGuid());	// legacy way to set the edit layer, via Landscape state
+				Landscape->SetEditingLayer(this->EdMode->GetCurrentLayerGuid()); // legacy way to set the edit layer, via Landscape state
 			}
 			Landscape->SetGrassUpdateEnabled(false);
 		}
@@ -1287,14 +1284,14 @@ public:
 
 		if (ensure(!IsToolActive()))
 		{
-			ToolStroke.Emplace( EdMode, ViewportClient, InTarget );				// construct the tool stroke class
-			ToolStroke->SetEditLayer(this->EdMode->GetCurrentLayerGuid());		// set the edit layer explicitly (if the tool supports this path)
+			ToolStroke.Emplace(EdMode, ViewportClient, InTarget); // construct the tool stroke class
+			ToolStroke->SetEditLayer(this->EdMode->GetCurrentLayerGuid()); // set the edit layer explicitly (if the tool supports this path)
 			EdMode->CurrentBrush->BeginStroke(static_cast<float>(InHitLocation.X), static_cast<float>(InHitLocation.Y), this);
 		}
 
 		// Save the mouse position  
 		LastInteractorPosition = FVector2D(InHitLocation);
-		InteractorPositions.Emplace(LastInteractorPosition, ViewportClient ? IsModifierPressed(ViewportClient) : false); // Copy tool sometimes activates without a specific viewport via ctrl+c hotkey
+		InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient), IsAlternateModifierPressed(ViewportClient));
 		TimeSinceLastInteractorMove = 0.0f;
 
 		ToolStroke->Apply(ViewportClient, EdMode->CurrentBrush, EdMode->UISettings, InteractorPositions);
@@ -1313,9 +1310,9 @@ public:
 				ViewportClient->Invalidate(false, false);
 				InteractorPositions.Empty(1);
 			}
-			else if (ToolStroke->bUseContinuousApply && TimeSinceLastInteractorMove >= 0.25f)
+			else if (ToolStroke->GetUseContinuousApply() && TimeSinceLastInteractorMove >= 0.25f)
 			{
-				InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient));
+				InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient), IsAlternateModifierPressed(ViewportClient));
 				ToolStroke->Apply(ViewportClient, EdMode->CurrentBrush, EdMode->UISettings, InteractorPositions);
 				ViewportClient->Invalidate(false, false);
 				InteractorPositions.Empty(1);
@@ -1379,7 +1376,7 @@ public:
 					if (InteractorPositions.Num() == 0 || LastInteractorPosition != FVector2D(HitLocation))
 					{
 						LastInteractorPosition = FVector2D(HitLocation);
-						InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient));
+						InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient), IsAlternateModifierPressed(ViewportClient));
 					}
 					TimeSinceLastInteractorMove = 0.0f;
 				}
@@ -1391,7 +1388,7 @@ public:
 			if (InteractorPositions.Num() == 0 || LastInteractorPosition != FVector2D(NewPosition))
 			{
 				LastInteractorPosition = FVector2D(NewPosition);
-				InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed());
+				InteractorPositions.Emplace(LastInteractorPosition, IsModifierPressed(ViewportClient), IsAlternateModifierPressed(ViewportClient));
 			}
 			TimeSinceLastInteractorMove = 0.0f;
 		}
@@ -1404,6 +1401,11 @@ public:
 	virtual void SetCanToolBeActivated(bool Value) { bCanToolBeActivated = Value; }
 	virtual bool CanToolBeActivated() const {	return bCanToolBeActivated; }
 
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		return ELandscapeTargetLayerActionType::None;
+	}
+
 protected:
 	TArray<FLandscapeToolInteractorPosition> InteractorPositions;
 	FVector2D LastInteractorPosition;
@@ -1412,9 +1414,15 @@ protected:
 	bool bCanToolBeActivated;
 	TOptional<TStrokeClass> ToolStroke;
 
-	bool IsModifierPressed(const class FEditorViewportClient* ViewportClient = nullptr)
+	bool IsModifierPressed(const class FEditorViewportClient* ViewportClient)
 	{
-		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("ViewportClient = %d, IsShiftDown = %d"), (ViewportClient != nullptr), (ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport)));
+		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("ViewportClient = %d, IsModifierDown = %d"), (ViewportClient != nullptr), (ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport)));
 		return ViewportClient != nullptr && IsShiftDown(ViewportClient->Viewport);
+	}
+
+	bool IsAlternateModifierPressed(const FEditorViewportClient* ViewportClient)
+	{
+		UE_LOG(LogLandscapeTools, VeryVerbose, TEXT("ViewportClient = %d, IsAlternateModifierDown = %d"), (ViewportClient != nullptr), (ViewportClient != nullptr && IsCtrlDown(ViewportClient->Viewport)));
+		return ViewportClient != nullptr && IsCtrlDown(ViewportClient->Viewport);
 	}
 };

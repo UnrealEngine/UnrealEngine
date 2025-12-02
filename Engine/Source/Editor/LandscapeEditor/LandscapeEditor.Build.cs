@@ -13,6 +13,7 @@ public class LandscapeEditor : ModuleRules
 				"CoreUObject",
 				"Json",
 				"ApplicationCore",
+				"Documentation",
 				"Slate",
 				"SlateCore",
 				"Engine",

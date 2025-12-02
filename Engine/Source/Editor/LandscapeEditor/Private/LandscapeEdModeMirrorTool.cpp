@@ -50,11 +50,16 @@ public:
 	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeTool_Mirror_Message", "Copy one side of a landscape to the other side so that you can easily mirror or rotate the landscape geometry along the X or Y axis."); };
 
 	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None | (GLandscapeEditRenderMode & ELandscapeEditRenderMode::BitMaskForMask); }
-	virtual bool SupportsMask() override { return false; }
+	virtual bool SupportsMask() const override { return false; }
 
-	virtual ELandscapeToolTargetTypeFlags GetSupportedTargetTypes() override
+	virtual ELandscapeToolTargetType GetSupportedTargetType() const override
 	{
-		return ELandscapeToolTargetTypeFlags::Heightmap;
+		return ELandscapeToolTargetType::Heightmap;
+	}
+
+	virtual ELandscapeTargetLayerActionType GetTargetLayerActionType(const ULandscapeLayerInfoObject* InLayerInfo, bool bInIsModifierPressed, bool bInIsAlternateModifierPressed) const override
+	{
+		return ELandscapeTargetLayerActionType::Normal;
 	}
 
 	virtual void EnterTool() override
@@ -116,6 +121,11 @@ public:
 	{
 		// The editor can try to render the tool before the UpdateLandscapeEditorData command runs and the landscape editor realizes that the landscape has been hidden/deleted
 		const ULandscapeInfo* const LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
+		if (LandscapeInfo == nullptr)
+		{
+			return;
+		}
+
 		const ALandscapeProxy* const LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
 		if (LandscapeProxy)
 		{
@@ -194,6 +204,11 @@ public:
 	{
 		// The editor can try to render the transform widget before the landscape editor ticks and realises that the landscape has been hidden/deleted
 		const ULandscapeInfo* const LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
+		if (LandscapeInfo == nullptr)
+		{
+			return false;
+		}
+
 		const ALandscapeProxy* const LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
 		if (LandscapeProxy)
 		{
@@ -231,6 +246,11 @@ public:
 	virtual FVector GetWidgetLocation() const override
 	{
 		const ULandscapeInfo* const LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
+		if (LandscapeInfo == nullptr)
+		{
+			return FVector::ZeroVector;
+		}
+
 		const ALandscapeProxy* const LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
 		if (LandscapeProxy)
 		{
@@ -508,7 +528,17 @@ public:
 		FScopedSetLandscapeEditingLayer Scope(EdMode->GetLandscape(), EdMode->GetCurrentLayerGuid(), [&] { EdMode->RequestLayersContentUpdateForceAll(); });
 
 		const ULandscapeInfo* const LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
+		if (LandscapeInfo == nullptr)
+		{
+			return;
+		}
+
 		const ALandscapeProxy* const LandscapeProxy = LandscapeInfo->GetLandscapeProxy();
+		if (LandscapeProxy == nullptr)
+		{
+			return;
+		}
+
 		const FTransform LandscapeToWorld = LandscapeProxy->LandscapeActorToWorld();
 		const FVector2D MirrorPoint = EdMode->UISettings->MirrorPoint;
 		int32 BlendWidth = FMath::Clamp(EdMode->UISettings->MirrorSmoothingWidth, 0, 32768);

@@ -6503,6 +6503,51 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 }
 
 #if WITH_EDITOR
+TArray<FTargetLayerBlendGroup> ULandscapeInfo::GetTargetLayerBlendGroups() const
+{
+	TArray<FTargetLayerBlendGroup> BlendGroups;
+	for (const FLandscapeInfoLayerSettings& LayerSettings : Layers)
+	{
+		if (LayerSettings.LayerInfoObj != nullptr)
+		{
+			if (LayerSettings.LayerInfoObj->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::None)
+			{
+				FTargetLayerBlendGroup* BlendGroup = BlendGroups.FindByPredicate([&LayerSettings](const FTargetLayerBlendGroup& InGroup)
+					{
+						return (InGroup.GetBlendMethod() == LayerSettings.LayerInfoObj->GetBlendMethod())
+							&& (InGroup.GetName() == LayerSettings.LayerInfoObj->GetBlendGroup());
+					});
+
+				if (BlendGroup == nullptr)
+				{
+					BlendGroup = &BlendGroups.Add_GetRef(FTargetLayerBlendGroup(LayerSettings.LayerInfoObj->GetBlendGroup(), LayerSettings.LayerInfoObj->GetBlendMethod(), { LayerSettings.LayerInfoObj }));
+				}
+
+				BlendGroup->TargetLayers.Add(LayerSettings.LayerInfoObj);
+			}
+
+		}
+	}
+
+	return BlendGroups;
+}
+
+TOptional<FTargetLayerBlendGroup> ULandscapeInfo::GetBlendGroupForTargetLayer(ULandscapeLayerInfoObject* InLayerInfo) const
+{
+	TOptional<FTargetLayerBlendGroup> BlendGroup;
+
+	TArray<FTargetLayerBlendGroup> BlendGroups = GetTargetLayerBlendGroups();
+	if (FTargetLayerBlendGroup* FoundBlendGroup = BlendGroups.FindByPredicate([InLayerInfo](const FTargetLayerBlendGroup& InGroup)
+		{
+			return InGroup.GetTargetLayers().Contains(InLayerInfo);
+		}))
+	{
+		BlendGroup = *FoundBlendGroup;
+	}
+
+	return BlendGroup;
+}
+
 ALandscapeSplineActor* ULandscapeInfo::CreateSplineActor(const FVector& Location)
 {
 	check(LandscapeActor.Get());
@@ -7313,7 +7358,10 @@ void ALandscapeProxy::OnLayerInfoObjectDataChanged(const FOnLandscapeLayerInfoDa
 		LandscapeActor->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, InParams.bUserTriggered);
 	}
 
-	if (bUpdateAll && (InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive))
+	if ((InParams.PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive) 
+		&& ((MemberPropertyName == ULandscapeLayerInfoObject::GetBlendMethodMemberName())
+			|| (MemberPropertyName == ULandscapeLayerInfoObject::GetBlendGroupMemberName())
+			|| bUpdateAll))
 	{
 		// There's no real hook to attach to when a custom thumbnail is generated (or cleared) for a given asset and we need to regenerate the thumbnails when that happens.
 		//  PostEditChange is called on the layer info object when this happens, though, so we can ask for regenerating thumbnails when that happens. Not the most efficient

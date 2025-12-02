@@ -56,6 +56,7 @@ public:
 protected:
 	static bool ShouldShowTargetLayers();
 	static EVisibility GetPaintingRestrictionVisibility();
+	static EVisibility GetWeightBlendedTargetLayerPaintModeVisibility();
 	static EVisibility GetVisibilityMaskTipVisibility();
 	static EVisibility GetPopulateTargetLayersInfoTipVisibility();
 	static EVisibility GetTargetLayersInvalidInfoAssetTipVisibility();
@@ -92,6 +93,10 @@ protected:
 
 	TSharedPtr<SWidget> GenerateRow(const TSharedRef<FLandscapeTargetListInfo> Target);
 
+	static ELandscapeTargetLayerActionType GetTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target);
+	static const FSlateBrush* GetTargetLayerActionTypeBrush(const TSharedRef<FLandscapeTargetListInfo> Target);
+	static FLinearColor GetTargetLayerBlendGroupStripColor(const TSharedRef<FLandscapeTargetListInfo> Target);
+	static EVisibility GetTargetLayerBlendGroupStripVisibility(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static bool GetTargetLayerIsSelected(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static void OnTargetSelectionChanged(const TSharedRef<FLandscapeTargetListInfo> Target);
 	TSharedPtr<SWidget> OnTargetLayerContextMenuOpening(const TSharedRef<FLandscapeTargetListInfo> Target, const int32 InLayerIndex);
@@ -117,7 +122,8 @@ protected:
 	static EVisibility GetDebugModeColorChannelVisibility(const TSharedRef<FLandscapeTargetListInfo> Target);
 	static ECheckBoxState DebugModeColorChannelIsChecked(const TSharedRef<FLandscapeTargetListInfo> Target, int32 Channel);
 	static void OnDebugModeColorChannelChanged(ECheckBoxState NewCheckedState, const TSharedRef<FLandscapeTargetListInfo> Target, int32 Channel);
-	static FText GetTargetBlendMethodText(const TSharedRef<FLandscapeTargetListInfo> InTarget);
+	static FText GetTargetBlendMethodText(const TSharedRef<FLandscapeTargetListInfo> InTarget, bool bInIncludeBlendGroup);
+	static FText GetTargetBlendGroupText(const TSharedRef<FLandscapeTargetListInfo> InTarget, bool bInAllowNoName);
 	static FText GetTargetBlendMethodTooltipText(const TSharedRef<FLandscapeTargetListInfo> InTarget);
 	static FSlateColor GetTargetTextColor(const TSharedRef<FLandscapeTargetListInfo> InTarget);
 

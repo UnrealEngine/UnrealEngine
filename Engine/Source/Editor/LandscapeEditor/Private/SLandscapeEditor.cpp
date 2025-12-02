@@ -49,11 +49,8 @@ void SLandscapeAssetThumbnail::Construct(const FArguments& InArgs, UObject* Asse
 
 	TSharedRef<SWidget> AssetThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(AssetThumbnailConfig);
 
-	// Disable the tooltip instead of showing a "None" tooltip for invalid assets
-	if (Asset == nullptr)
-	{
-		AssetThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
-	}
+	// Disable the asset tooltip altogether, the calling code will add its own if needed
+	AssetThumbnailWidget->SetToolTip(TSharedPtr<IToolTip>());
 
 	ChildSlot
 	[
@@ -377,7 +374,7 @@ bool FLandscapeToolKit::IsModeEnabled(FName ModeName) const
 bool FLandscapeToolKit::IsModeActive(FName ModeName) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
+	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
 	{
 		return LandscapeEdMode->CurrentToolMode->ToolModeName == ModeName;
 	}
@@ -461,7 +458,7 @@ bool FLandscapeToolKit::IsBrushSetEnabled(FName BrushSetName) const
 bool FLandscapeToolKit::IsBrushSetActive(FName BrushSetName) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentBrushSetIndex >= 0)
+	if (LandscapeEdMode && LandscapeEdMode->LandscapeBrushSets.IsValidIndex(LandscapeEdMode->CurrentBrushSetIndex))
 	{
 		const FName CurrentBrushSetName = LandscapeEdMode->LandscapeBrushSets[LandscapeEdMode->CurrentBrushSetIndex].BrushSetName;
 		return CurrentBrushSetName == BrushSetName;
@@ -590,6 +587,11 @@ FEdModeLandscape* SLandscapeEditor::GetEditorMode() const
 FText SLandscapeEditor::GetErrorText() const
 {
 	const FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode == nullptr)
+	{
+		return FText::GetEmpty();
+	}
+
 	ELandscapeEditingState EditState = LandscapeEdMode->GetEditingState();
 	switch (EditState)
 	{
@@ -703,7 +705,7 @@ bool FLandscapeToolKit::GetIsPropertyVisibleFromProperty(const FProperty& Proper
 				return false;
 			}
 		}
-		if (Property.HasMetaData("ShowForBrushes"))
+		if (Property.HasMetaData("ShowForBrushes") && LandscapeEdMode->LandscapeBrushSets.IsValidIndex(LandscapeEdMode->CurrentBrushSetIndex))
 		{
 			const FName CurrentBrushSetName = LandscapeEdMode->LandscapeBrushSets[LandscapeEdMode->CurrentBrushSetIndex].BrushSetName;
 			// const FName CurrentBrushName = LandscapeEdMode->CurrentBrush->GetBrushName();

@@ -121,6 +121,7 @@ FEdModeLandscape::FEdModeLandscape()
 	, bUpdatingLandscapeInfo(false)
 	, bNeedsUpdateTargetLayerList(false)
 	, bHasMapChanged(false)
+	, InputProcessor(MakeShared<FInputProcessor>())
 {
 	using namespace UE::Landscape::Editor;
 	
@@ -407,6 +408,16 @@ void FEdModeLandscape::SetInspectedObjects(const TArray<TWeakObjectPtr<UObject>>
 	RefreshInspectedObjectsDetailPanel();
 }
 
+bool FEdModeLandscape::IsGlobalModifierPressed() const
+{
+	return InputProcessor->bIsShiftDown;
+}
+
+bool FEdModeLandscape::IsGlobalAlternateModifierPressed() const
+{
+	return InputProcessor->bIsCtrlDown;
+}
+
 /** FEdMode: Called when the mode is entered */
 void FEdModeLandscape::Enter()
 {
@@ -644,12 +655,16 @@ void FEdModeLandscape::Enter()
 
 	// Make sure HasMapChanged is reset when entering edit mode
 	bHasMapChanged = false;
+
+	InputProcessor->StartTrackingInput();
 }
 
 /** FEdMode: Called when the mode is exited */
 void FEdModeLandscape::Exit()
 {
 	using namespace UE::Landscape::Editor::Private;
+
+	InputProcessor->StopTrackingInput();
 
 	// Reset mouse tracking info : 
 	GIsGizmoDragging = false;
@@ -878,6 +893,24 @@ void FEdModeLandscape::Tick(FEditorViewportClient* ViewportClient, float DeltaTi
 		UpdateTargetList(/*bRegenerateThumbnails =*/ true);
 		bNeedsUpdateTargetLayerList = false;
 	}
+}
+
+ELandscapeTargetLayerActionType FEdModeLandscape::GetEstimatedTargetLayerActionType(const TSharedRef<FLandscapeTargetListInfo> Target)
+{
+	const bool bIsGlobalModifierPressed = IsGlobalModifierPressed();
+	const bool bIsGlobalAlternateModifierPressed = IsGlobalAlternateModifierPressed();
+
+	// Bail out if one of the LandscapeEditorControlType's "Hold/Don't Hold Ctrl" condition is not met, so that the tools don't mistakenly let the user know that they will do anything :
+	const ELandscapeFoliageEditorControlType LandscapeEditorControlType = GetDefault<ULevelEditorViewportSettings>()->LandscapeEditorControlType;
+	if ((LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl && !bIsGlobalAlternateModifierPressed)
+		|| (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && bIsGlobalAlternateModifierPressed))
+	{
+		return ELandscapeTargetLayerActionType::None;
+	}
+
+	return CurrentTool 
+		? CurrentTool->GetTargetLayerActionType(Target->LayerInfoObj.Get(), bIsGlobalModifierPressed, bIsGlobalAlternateModifierPressed)
+		: ELandscapeTargetLayerActionType::None;
 }
 
 /** FEdMode: Called when the mouse enters the viewport area */
@@ -1976,7 +2009,7 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireCtrl   && IsCtrlDown(Viewport)) ||
 					 (LandscapeEditorControlType == ELandscapeFoliageEditorControlType::RequireNoCtrl && !IsCtrlDown(Viewport)))))
 			{
-				if (CurrentTool && (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
+				if (CurrentTool && (CurrentTool->GetSupportedTargetType() == ELandscapeToolTargetType::Invalid || CurrentToolTarget.TargetType != ELandscapeToolTargetType::Invalid))
 				{
 					FVector HitLocation;
 					if (LandscapeMouseTrace(ViewportClient, HitLocation))
@@ -2138,7 +2171,7 @@ void FEdModeLandscape::SetCurrentTool(FName ToolName, FName TargetLayerName)
 		FLandscapeTool* Tool = LandscapeTools[i].Get();
 		if (ToolName == Tool->GetToolName())
 		{
-			if (EnumHasAnyFlags(Tool->GetSupportedTargetTypes(), CurrentToolMode->SupportedTargetTypes))
+			if (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Tool->GetSupportedTargetType()), CurrentToolMode->SupportedTargetTypes))
 			{
 				ToolIndex = i;
 				break;
@@ -2209,20 +2242,18 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 	CurrentTool = NewTool;
 
 	// Set target type appropriate for tool
-	if (CurrentTool->GetSupportedTargetTypes() == ELandscapeToolTargetTypeFlags::None)
+	if (CurrentTool->GetSupportedTargetType() == ELandscapeToolTargetType::Invalid)
 	{
 		CurrentToolTarget.TargetType = ELandscapeToolTargetType::Invalid;
 		SetCurrentTargetLayer(NAME_None, nullptr);
 	}
 	else
 	{
-		const ELandscapeToolTargetTypeFlags TargetTypeMask = CurrentTool->GetSupportedTargetTypes();
-		checkSlow(TargetTypeMask != ELandscapeToolTargetTypeFlags::None);
-		// GetLandscapeToolTargetTypeAsFlags does not support ELandscapeToolTargetType::Invalid so explicitly check this first 
-		if (CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid || !EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(CurrentToolTarget.TargetType), TargetTypeMask))
+		if (CurrentTool->GetSupportedTargetType() != CurrentToolTarget.TargetType)
 		{
-			auto filter = [TargetTypeMask, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Target->TargetType), TargetTypeMask)) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
-			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(filter);
+			const ELandscapeToolTargetType TargetType = CurrentTool->GetSupportedTargetType();
+			auto Filter = [TargetType, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (Target->TargetType == TargetType) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
+			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(Filter);
 			if (Target != nullptr)
 			{
 				check(CurrentToolTarget.LandscapeInfo == (*Target)->LandscapeInfo);
@@ -4371,6 +4402,32 @@ bool LandscapeEditorUtils::SetWeightmapData(ALandscapeProxy* Landscape, ULandsca
 FName FLandscapeTargetListInfo::GetLayerName() const
 {
 	return LayerInfoObj.IsValid() ? LayerInfoObj->GetLayerName() : LayerName;
+}
+
+void FEdModeLandscape::FInputProcessor::StartTrackingInput()
+{
+	FSlateApplication::Get().RegisterInputPreProcessor(AsShared());
+}
+
+void FEdModeLandscape::FInputProcessor::StopTrackingInput()
+{
+	FSlateApplication::Get().UnregisterInputPreProcessor(AsShared());
+}
+
+bool FEdModeLandscape::FInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
+{
+	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
+	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
+	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+	return false;
+}
+
+bool FEdModeLandscape::FInputProcessor::HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
+{
+	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
+	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
+	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

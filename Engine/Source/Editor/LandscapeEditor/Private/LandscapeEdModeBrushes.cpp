@@ -60,6 +60,7 @@ protected:
 	TObjectPtr<UMaterialInterface> BrushMaterial;
 	TMap<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtr<UMaterialInstanceDynamic>, FDefaultSetAllocator, TWeakObjectPtrMapKeyFuncs<TWeakObjectPtr<ULandscapeComponent>, TWeakObjectPtr<UMaterialInstanceDynamic>>> BrushMaterialInstanceMap;
 
+	// TODO [jonathan.bard] : This should move one level up (in FLandscapeBrush), so that FLandscapeBrushComponent can also disable painting on the edges and with the allow list
 	bool bCanPaint;
 
 	virtual float CalculateFalloff(float Distance, float Radius, float Falloff) = 0;
@@ -293,37 +294,15 @@ public:
 		LastMousePosition = FVector2f(LandscapeX, LandscapeY);
 	}
 
-	virtual FLandscapeBrushData ApplyBrush(const TArray<FLandscapeToolInteractorPosition>& InInteractorPositions) override
+	virtual FLandscapeBrush::FOverlapInfo GetOverlapInfo(const TArray<FLandscapeToolInteractorPosition>& InInteractorPositions) const override
 	{
-		// bCanPaint is evaluated at an old mouse position, and also does not take interactor positions into account,
-		// so cannot be relied upon to be correct vis-a-vis overlapping unloaded components.  We check those again below.
-		if (!bCanPaint)
-		{
-			return FLandscapeBrushData();
-		}
-
 		ULandscapeInfo* LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
 		const float ScaleXY = static_cast<float>(FMath::Abs(LandscapeInfo->DrawScale.X));
 		const float TotalRadius = EdMode->UISettings->GetCurrentToolBrushRadius() / ScaleXY;
-		const float Radius = (1.0f - EdMode->UISettings->GetCurrentToolBrushFalloff()) * TotalRadius;
-		const float Falloff = EdMode->UISettings->GetCurrentToolBrushFalloff() * TotalRadius;
 
-		// Cap number of mouse positions to a sensible number
-		TArray<FLandscapeToolInteractorPosition> InteractorPositions;
-		if (InInteractorPositions.Num() > 10)
-		{
-			for (int32 i = 0; i < 10; ++i)
-			{
-				// Scale so we include the first and last of the input positions
-				InteractorPositions.Add(InInteractorPositions[(i * (InInteractorPositions.Num() - 1)) / 9]);
-			}
-		}
-		else
-		{
-			InteractorPositions = InInteractorPositions;
-		}
-
+		TArray<FLandscapeToolInteractorPosition> InteractorPositions = CapInteractorPositions(InInteractorPositions);
 		FIntRect ExclusiveBounds;
+		TSet<ULandscapeComponent*> OverlappedComponents;
 		for (const FLandscapeToolInteractorPosition& InteractorPosition : InteractorPositions)
 		{
 			FIntRect SpotExclusiveBounds;
@@ -340,6 +319,11 @@ public:
 			{
 				ExclusiveBounds.Union(SpotExclusiveBounds);
 			}
+
+			// Shrink bounds by 1,1 to avoid GetComponentsInRegion picking up extra components on all sides due to the overlap between components
+			TSet<ULandscapeComponent*> SpotOverlappedComponents;
+			LandscapeInfo->GetComponentsInRegion(SpotExclusiveBounds.Min.X + 1, SpotExclusiveBounds.Min.Y + 1, SpotExclusiveBounds.Max.X - 1, SpotExclusiveBounds.Max.Y - 1, SpotOverlappedComponents);
+			OverlappedComponents.Append(SpotOverlappedComponents);
 		}
 
 		// Clamp to landscape bounds.  GetLandscapeExtent provides inclusive bounds.
@@ -347,25 +331,53 @@ public:
 		if (!ensure(LandscapeInfo->GetLandscapeExtent(MinX, MinY, MaxX, MaxY)))
 		{
 			// Landscape has no components somehow
-			return FLandscapeBrushData();
+			return FLandscapeBrush::FOverlapInfo();
 		}
 		// Clip using exclusive bounds so we can detect empty result.
 		ExclusiveBounds.Clip(FIntRect(MinX, MinY, MaxX + 1, MaxY + 1));
 		if (ExclusiveBounds.Area() <= 0)
 		{
 			// Brush is completely outside the landscape extent
-			return FLandscapeBrushData();
+			return FLandscapeBrush::FOverlapInfo();
 		}
+
+		FLandscapeBrush::FOverlapInfo Result;
+		Result.ExclusiveBounds = ExclusiveBounds;
+		Result.OverlappedLoadedComponents = OverlappedComponents;
 
 		// check if region to be modified overlaps with an unloaded component
 		// TODO [chris.tchou] : The exclusive bounds here (InclusiveMax+1) shouldn't be necessary since the code looks like it expects inclusive values.  Without it, edges can be modified by the brush. Possibly a bug in the brush apply code.
-		bool bHasUnloadedComponents = LandscapeInfo->HasUnloadedComponentsInRegion(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
-		if (bHasUnloadedComponents)
+		Result.bOverlapsUnloadedComponents = LandscapeInfo->HasUnloadedComponentsInRegion(ExclusiveBounds.Min.X, ExclusiveBounds.Min.Y, ExclusiveBounds.Max.X, ExclusiveBounds.Max.Y);
+
+		return Result;
+	}
+
+	virtual FLandscapeBrushData ApplyBrush(const TArray<FLandscapeToolInteractorPosition>& InInteractorPositions) override
+	{
+		// bCanPaint is evaluated at an old mouse position, and also does not take interactor positions into account,
+		// so cannot be relied upon to be correct vis-a-vis overlapping unloaded components.  We check those again below.
+		if (!bCanPaint)
 		{
 			return FLandscapeBrushData();
 		}
 
-		FLandscapeBrushData BrushData(ExclusiveBounds);
+		ULandscapeInfo* LandscapeInfo = EdMode->CurrentToolTarget.LandscapeInfo.Get();
+		const float ScaleXY = static_cast<float>(FMath::Abs(LandscapeInfo->DrawScale.X));
+		const float TotalRadius = EdMode->UISettings->GetCurrentToolBrushRadius() / ScaleXY;
+		const float Radius = (1.0f - EdMode->UISettings->GetCurrentToolBrushFalloff()) * TotalRadius;
+		const float Falloff = EdMode->UISettings->GetCurrentToolBrushFalloff() * TotalRadius;
+
+		FLandscapeBrush::FOverlapInfo OverlapInfo = GetOverlapInfo(InInteractorPositions);
+		// Disable brush if we don't overlap with anything or if it overlaps with some unloaded components (to prevent data from differing on the edges)
+		if (OverlapInfo.ExclusiveBounds.IsEmpty() || OverlapInfo.bOverlapsUnloadedComponents)
+		{
+			return FLandscapeBrushData();
+		}
+
+		// Cap number of mouse positions to a sensible number
+		TArray<FLandscapeToolInteractorPosition> InteractorPositions = CapInteractorPositions(InInteractorPositions);
+
+		FLandscapeBrushData BrushData(OverlapInfo.ExclusiveBounds);
 
 		for (const FLandscapeToolInteractorPosition& InteractorPosition : InteractorPositions)
 		{
@@ -374,7 +386,7 @@ public:
 			SpotExclusiveBounds.Min.Y = FMath::FloorToInt32(InteractorPosition.Position.Y - TotalRadius);
 			SpotExclusiveBounds.Max.X = FMath::CeilToInt32(InteractorPosition.Position.X + TotalRadius) + 1;
 			SpotExclusiveBounds.Max.Y = FMath::CeilToInt32(InteractorPosition.Position.Y + TotalRadius) + 1;
-			SpotExclusiveBounds.Clip(ExclusiveBounds);
+			SpotExclusiveBounds.Clip(OverlapInfo.ExclusiveBounds);
 
 			for (int32 Y = SpotExclusiveBounds.Min.Y; Y < SpotExclusiveBounds.Max.Y; Y++)
 			{
@@ -415,6 +427,28 @@ public:
 		}
 
 		return BrushData;
+	}
+
+private:
+	static TArray<FLandscapeToolInteractorPosition> CapInteractorPositions(const TArray<FLandscapeToolInteractorPosition>& InInteractorPositions)
+	{
+		// Cap number of mouse positions to a sensible number
+		static constexpr int32 MaxInteractorPositions = 10;
+		TArray<FLandscapeToolInteractorPosition> OutInteractorPositions;
+		if (InInteractorPositions.Num() > MaxInteractorPositions)
+		{
+			OutInteractorPositions.Reserve(MaxInteractorPositions);
+			for (int32 i = 0; i < MaxInteractorPositions; ++i)
+			{
+				// Scale so we include the first and last of the input positions
+				OutInteractorPositions.Add(InInteractorPositions[(i * (InInteractorPositions.Num() - 1)) / (MaxInteractorPositions - 1)]);
+			}
+		}
+		else
+		{
+			OutInteractorPositions = InInteractorPositions;
+		}
+		return OutInteractorPositions;
 	}
 };
 
