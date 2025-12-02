@@ -263,7 +263,7 @@ public:
 
 /** ThreadPool wrapper implementation allowing to schedule thread-pool tasks on the task graph.
   */
-class FQueuedThreadPoolTaskGraphWrapper final : public FQueuedThreadPool
+class UE_DEPRECATED(5.8, "FQueuedThreadPoolTaskGraphWrapper is obsolete and will be removed") FQueuedThreadPoolTaskGraphWrapper final : public FQueuedThreadPool
 {
 public:
 	/**
