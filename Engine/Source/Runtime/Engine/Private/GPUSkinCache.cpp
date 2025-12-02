@@ -2157,7 +2157,9 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 		}
 
 		FGPUSkinCacheEntry::FSectionDispatchData& SectionDispatchData = InOutEntry->DispatchData[SectionIndex];
-
+		
+		SectionDispatchData.DeformationType = EGPUSkinDeformationType::Default;
+		
 		if (Inputs.MorphVertexBuffer && Inputs.MorphVertexBuffer->SectionIds.Contains(SectionIndex))
 		{
 			InOutEntry->MorphBuffer = Inputs.MorphVertexBuffer->GetSRV();
