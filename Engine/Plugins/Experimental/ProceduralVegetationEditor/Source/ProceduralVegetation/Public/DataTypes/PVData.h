@@ -45,7 +45,8 @@ enum class EPVDebugValueVisualizationMode
 	Direction,
 	Sphere,
 	Vector,
-	Point
+	Point,
+	Curve
 };
 
 USTRUCT()
@@ -68,16 +69,19 @@ struct FPVVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
 	FName CustomGroupToFilter = TEXT("Custom");
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve"))
 	FName CustomPivotPositionAttributeName = TEXT("Position");
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve"))
 	FName CustomPivotScaleAttributeName = TEXT("Scale");
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	EPVDebugValueVisualizationMode VisualizationMode = EPVDebugValueVisualizationMode::Text;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	bool bRandomizeColors = false;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "!bRandomizeColors"))
 	FColor Color = FColor::Black;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "bShowAnchorPoints"))
