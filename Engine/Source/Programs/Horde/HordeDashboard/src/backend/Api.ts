@@ -5406,5 +5406,60 @@ export type GetServiceAccountResponse = {
 	enabled: boolean;
 }
 
+// #region -- Build Health Filters --
 
+/// Build Health Filters
 
+/**
+ * Datastructure that describes an add request for Build Health Filters.
+ */
+export type AddBuildHealthFiltersRequest = {
+	/// The project id.
+	projectId: string;
+
+	/// The filter name.
+	filterName: string;
+
+	/// The filter query.
+	filterQuery: string;
+}
+
+/**
+ * Datastructure that describes an update request for Build Health Filters.
+ */
+export type UpdateBuildHealthFiltersRequest = {
+	/// The filter name.
+	filterName: string;
+
+	/// The filter query.
+	filterQuery: string;
+}
+
+/** Parameters to request project Build Health Filters */
+export type GetBuildHealthFiltersRequest = {
+	/// The project id to obtain filters for.
+	projectId: string;
+}
+
+/** Response object representing a Build Health Filter. */
+export type GetBuildHealthFilterResponse = {
+	/// The filter id.
+	id: string;
+
+	/// The owner of the filter.
+	owner: string;
+
+	/// The project the filter belongs to.
+	filterProject: string;
+
+	/// The name of the filter.
+	filterName: string;
+
+	/// The query of the filter.
+	filterQuery: string;
+
+	/// The last updated time of the filter.
+	updateTimeUtc: Date | string;
+}
+
+// #endregion -- Build Health Filters --

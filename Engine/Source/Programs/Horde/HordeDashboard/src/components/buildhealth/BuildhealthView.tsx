@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, mergeStyleSets, PrimaryButton, SearchBox, SelectableOptionMenuItemType, Stack, TooltipHost } from "@fluentui/react";
-import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
+import { Checkbox, ComboBox, DefaultButton, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, mergeStyleSets, PrimaryButton, SearchBox, SelectableOptionMenuItemType, Stack, TextField, TooltipHost } from "@fluentui/react";
+import { GetBuildHealthFilterResponse, GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -19,6 +19,7 @@ import { makeAutoObservable, observable, runInAction } from "mobx";
 import { BuildHealthOptionsController, StreamDescriptor, TemplateDescriptor } from "./BuildHealthOptionsController";
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { StepOutcomeDataHandler, StepOutcomeFilters } from "./stepoutcome/StepOutcomeDataHandler";
+import { BuildHealthFilterComponent } from "./BuildHealthFilterComponent";
 
 // #region -- Dropdown Components --
 
@@ -162,14 +163,20 @@ const SearchableDropdown: React.FC<ISearchableDropdownProps> = (props) => {
             ref={dropdownRef}
             {...dropdownProps}
             calloutProps={{
-                directionalHint: DirectionalHint.rightBottomEdge,
+                calloutWidth: 510,
+                directionalHint: DirectionalHint.rightTopEdge,
                 alignTargetEdge: true,
                 styles: {
+                    root: {
+                        border: `1px solid ${modeColors.content}`,
+                        borderRadius: 4,
+                        boxSizing: "border-box",
+                    },
                     calloutMain: {
                         width: 500,
                         minWidth: 500,
-                        height: 1000,
-                        maxHeight: 1000,
+                        height: 500,
+                        maxHeight: 1000
                     }
                 },
             }}
@@ -250,13 +257,13 @@ const BasicListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     return (<Dropdown id={changeVersion.toString() + key}
         key={key}
         label={param.label}
-        placeholder={"Select option"}
+        placeholder={"Select Project"}
         options={doptions}
         selectedKey={selectedKey}
         dropdownWidth={200}
         styles={{ dropdown: { width: 300 } }}
         calloutProps={{
-            directionalHint: DirectionalHint.rightBottomEdge,
+            directionalHint: DirectionalHint.rightTopEdge,
             alignTargetEdge: true,
         }}
         onChange={(_ev, option) => {
@@ -458,7 +465,9 @@ const MultiListParameter: React.FC<{ handler: BuildHealthDataHandler, buildHealt
             }}
             onRenderOption={onRenderOption}
             styles={{
-                dropdown: { width: 300, maxWidth: 900 },
+                dropdown: {
+                    width: 300, maxWidth: 900,
+                },
             }}
             disabled={disabled}
         />
@@ -551,7 +560,6 @@ const StreamDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOpt
 
     let selectedStreamKeys: string[] = Object.keys(buildHealthOptions.state.enabledStreams);
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
-    let linkString = buildHealthLinkedModeNotepad.releaseDirty ? "Current State: Unlinked - Some templates, steps, and labels may require linking." : "Current State: Linked";
 
     return streamDropdownParams.items.length > 0 && (
         <Stack>
@@ -694,7 +702,6 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
 const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptions: BuildHealthOptionsController, buildHealthLinkedModeNotepad: BuildHealthLinkNotepad }> = observer(function ConstructProjectDropdown({ handler, buildHealthOptions, buildHealthLinkedModeNotepad }) {
     let selectedStepKeys: string[] = Object.keys(buildHealthOptions.state.enabledSteps);
     let request: DataHandlerRefreshRequest = { steps: false };
-
     // #region -- Data Memos --
 
     const items = useMemo<BuildHealthOptionData[]>(
@@ -1126,9 +1133,11 @@ const BuildHealthUrlSync: React.FC<{ buildHealthController: BuildHealthOptionsCo
     const location = useLocation();
     const navigate = useNavigate();
 
+    // We only ever receive from location search once.
     useEffect(() => {
         const initializeFromUrl = async () => {
-            const params = parseBuildHealthQueryParams(location);
+            let searchParams: URLSearchParams = new URLSearchParams(location.search)
+            const params = parseBuildHealthQueryParams(searchParams);
             const upgradedParams = upgradeBuildHealthQueryParams(params.buildHealthQueryParams, buildHealthController.querySchemaVersion);
             await loadBuildHealthOptionsFromParams(upgradedParams, params.buildHealthUIParams, buildHealthController, handler);
         };
@@ -1338,6 +1347,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                         />
                     </Stack>
                 </Stack>
+                <BuildHealthFilterComponent handler={handler} buildHealthOptions={buildHealthOptions} />
                 <Stack
                     styles={{
                         root: {
@@ -1457,6 +1467,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
 export const BuildHealthView: React.FC = observer(function ConstructBuildHealthView() {
     const windowSize = useWindowSize();
     const { hordeClasses, modeColors } = getHordeStyling();
+    const [selectedItem, setSelectedItem] = useState<GetBuildHealthFilterResponse | null>(null);
 
     const jobHistorySpan = useMemo(() => ({
         start: buildHealthState.startDate,
@@ -1465,17 +1476,21 @@ export const BuildHealthView: React.FC = observer(function ConstructBuildHealthV
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [buildHealthState.startDate, buildHealthState.endDate]);
 
-    const filter: StepOutcomeFilters = useMemo(() => ({
-        streams: buildHealthState.stepOutcomeEnabledStreamKeys,
-        jobs: buildHealthState.stepOutcomeEnabledJobKeys,
-        steps: buildHealthState.stepOutcomeEnabledStepKeys,
-        labels: buildHealthState.stepOutcomeEnabledLabelKeys,
-        jobHistorySpan,
-        includePreflights: buildHealthState.includePreflight,
-        includeCancelledJobs: buildHealthState.includeCancelledJobs,
-        debugMode: buildHealthState.debugMode,
-        jobStartFilter: { supportsManualStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(MANUAL_START_METHOD), supportsScheduledStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(SCHEDULED_START_METHOD) }
-    }),
+    const filter: StepOutcomeFilters = useMemo(() => (
+        {
+            streams: buildHealthState.stepOutcomeEnabledStreamKeys,
+            jobs: buildHealthState.stepOutcomeEnabledJobKeys,
+            steps: buildHealthState.stepOutcomeEnabledStepKeys,
+            labels: buildHealthState.stepOutcomeEnabledLabelKeys,
+            jobHistorySpan,
+            includePreflights: buildHealthState.includePreflight,
+            includeCancelledJobs: buildHealthState.includeCancelledJobs,
+            debugMode: buildHealthState.debugMode,
+            jobStartFilter: {
+                supportsManualStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(MANUAL_START_METHOD), supportsScheduledStarts: buildHealthState.stepOutcomeEnabledJobStartMethods.includes(SCHEDULED_START_METHOD)
+            }
+        }
+    ),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- All necessary dependencies included for MobX observables
         [
             buildHealthState.stepOutcomeEnabledStreamKeys,

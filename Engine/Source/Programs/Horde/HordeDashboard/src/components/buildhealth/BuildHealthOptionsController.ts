@@ -817,11 +817,36 @@ export class BuildHealthOptionsController {
     // #region -- Public API --
 
     /**
+     * Gets the currently selected project for the entire options set.
+     */
+    getCurrentProject(): string | null {
+        const keys = Object.keys(this.state.enabledProjects);
+        return keys.length > 0 ? keys[0] : null;
+    }
+
+    /**
      * Sets the hierarchy validator for the controller.
      * @param validator The hierarchy valildator to us.
      */
     setHierarchyValidator(validator: IHierarchyValidator) {
         this.hierarchyValidator = validator;
+    }
+
+    /**
+     * Sets the current selected Build Health Filter Id.
+     * @param buildHealthFilterId The Build Health Filter Id to set to. Null if no active filter is set.
+     */
+    @action
+    setBuildHealthFilterId(buildHealthFilterId: string | null) {
+        this.state.buildHealthFilterId = buildHealthFilterId;
+    }
+
+    /**
+     * Obtains the currently selected Build Health Filter Id.
+     * @returns The currently selected Build Health Filter id.
+     */
+    getBuildHealthFilterId() {
+        return this.state.buildHealthFilterId;
     }
 
     /**

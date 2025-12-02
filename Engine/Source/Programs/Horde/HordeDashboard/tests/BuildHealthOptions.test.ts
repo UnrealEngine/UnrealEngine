@@ -25,10 +25,8 @@ describe('parseBuildHealthQueryParams', () => {
 		mockParams.set('includePreflight', compressedPreflight);
 		mockParams.set('schema', '1');
 
-		const location = { search: `?${mockParams.toString()}` } as Location;
-
 		// Act
-		const result = parseBuildHealthQueryParams(location);
+		const result = parseBuildHealthQueryParams(new URLSearchParams(mockParams.toString()));
 
 		// Assert
 		expect(result.buildHealthQueryParams.projectIds).toEqual(['projA', 'projB']);
@@ -63,10 +61,8 @@ describe('upgradeBuildHealthQueryParams', () => {
 		mockParams.set('includePreflight', compressedPreflight);
 		mockParams.set('schema', '1');
 
-		const location = { search: `?${mockParams.toString()}` } as Location;
-
 		// Act
-		const result = parseBuildHealthQueryParams(location);
+		const result = parseBuildHealthQueryParams(new URLSearchParams(mockParams.toString()));
 		const upgradedParams = upgradeBuildHealthQueryParams(result.buildHealthQueryParams, 2);
 
 		// Assert

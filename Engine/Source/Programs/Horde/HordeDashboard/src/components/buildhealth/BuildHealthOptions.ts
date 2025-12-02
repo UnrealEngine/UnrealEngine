@@ -158,7 +158,7 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
             },
             (prefix: string, suffixes: string[]) => {
                 let { streamId, templateId } = decodeTemplateKey(prefix);
-                let summarized = buildHealthDataHandler.getCachedTemplateStepData(streamId, templateId)?.length == suffixes.length ? STEPS_URL_PARAM_ALL_STEPS : undefined;
+                let summarized = buildHealthDataHandler.getCachedTemplateStepData(streamId, templateId)?.length === suffixes.length ? STEPS_URL_PARAM_ALL_STEPS : undefined;
 
                 return summarized;
             });
@@ -179,7 +179,7 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
             },
             (prefix: string, suffixes: string[]) => {
                 let { streamId, templateId } = decodeTemplateKey(prefix);
-                let summarized = buildHealthDataHandler.getCachedTemplateLabelNames(streamId, templateId)?.length == suffixes.length ? LABELS_URL_PARAM_ALL_LABELS : undefined;
+                let summarized = buildHealthDataHandler.getCachedTemplateLabelNames(streamId, templateId)?.length === suffixes.length ? LABELS_URL_PARAM_ALL_LABELS : undefined;
 
                 return summarized;
             });
@@ -214,7 +214,7 @@ export function toNavigationQuery(optionsState: BuildHealthOptionsState, uiOptio
  * @param location Location object.
  * @returns Parsed Build Health Query Params.
  */
-export function parseBuildHealthQueryParams(location: Location): { buildHealthQueryParams: BuildHealthQueryParams, buildHealthUIParams: BuildHealthUIParams } {
+export function parseBuildHealthQueryParams(searchParams: URLSearchParams): { buildHealthQueryParams: BuildHealthQueryParams, buildHealthUIParams: BuildHealthUIParams } {
 
     // Internal helper method to expand keys from the comrpessed representation.
     // e.g. stream-id::template-id(stepname-1;stepname-2) -> stream-id::template-id::stepname-1,stream-id::template-id::stepname-2
@@ -241,7 +241,6 @@ export function parseBuildHealthQueryParams(location: Location): { buildHealthQu
         return result;
     }
 
-    const searchParams = new URLSearchParams(location.search);
     let projectIds: string[] = [];
     let streamIds: string[] = [];
     let templateIds: string[] = [];
@@ -419,15 +418,15 @@ export async function loadBuildHealthOptionsFromParams(
 
     runInAction(() => {
         optionsWriter.setDebugMode(params.debugMode);
-    })
+    });
 
     runInAction(() => {
         optionsWriter.setIncludePreflight(params.includePreflight);
-    })
+    });
 
     runInAction(() => {
         optionsWriter.setIncludeCancelledJobs(params.includeCancelledJobs);
-    })
+    });
 
     if (params.timeSpanKey) {
         runInAction(() => {
@@ -437,7 +436,9 @@ export async function loadBuildHealthOptionsFromParams(
 
     // Set States
     if (params.stateNames) {
-        optionsWriter.clearStates();
+        runInAction(() => {
+            optionsWriter.clearStates();
+        });
 
         if (params.stateNames.length === 1 && params.stateNames[0].includes(STATES_URL_PARAM_ALL_STATES)) {
             optionsWriter.toggleAllStates(ALL_STATES_TUPLE_LIST.map(entry => entry.key), true);
@@ -451,7 +452,10 @@ export async function loadBuildHealthOptionsFromParams(
 
     // Set Job Starts
     if (params.jobStartNames) {
-        optionsWriter.clearJobStartMethods();
+        runInAction(() => {
+            optionsWriter.clearJobStartMethods();
+        });
+
         if (params.jobStartNames.length === 1 && params.jobStartNames[0].includes(JOB_START_URL_PARAM_ALL_NAMES)) {
             optionsWriter.toggleAllJobStartMethods(ALL_JOB_START_METHODS_LIST, true);
         } else if (params.jobStartNames.length > 0) {
@@ -725,8 +729,10 @@ export class BuildHealthOptionsState {
     // #endregion -- Published Options --
 
     // #region -- User Selected Options --
-
+    
+    @observable buildHealthFilterId : string | null; 
     @observable enabledProjects: Record<string, string> = {};
+    @observable enabledProjectFilter: string;
     @observable enabledStreams: Record<string, string> = {};
     @observable enabledTemplates: Record<string, string> = {};
     @observable enabledLabels: Record<string, string> = {};

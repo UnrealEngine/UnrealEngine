@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
-import { JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
+import { GetBuildHealthFilterResponse, JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
 import { action, makeObservable, observable, runInAction } from "mobx";
 import { BuildHealthOptionsState } from "./BuildHealthOptions";
 import { LabelRefData, StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
@@ -71,6 +71,8 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     private readonly STREAMS_FILTER = "id,state,streamId,name,labels";
     private readonly STREAM_JOBS_BATCH_STEP_FILTER = "batches.steps.id,batches.steps.name,batches.steps.state,batches.steps.outcome,batches.steps.finishTime"
     private readonly STEP_DATA_SAMPLE_SIZE = 5;
+    private readonly ACL_SCOPE = "horde";
+    private readonly ACL_ACTION = "AddUpdateDeleteBuildHealthFilter";
 
     // #region -- Private Members --
 
@@ -88,6 +90,12 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
 
     @observable.shallow
     projectsData: ProjectData[] = [];
+
+    @observable.shallow
+    projectFilterData: Map<string, GetBuildHealthFilterResponse[]> = new Map<string, GetBuildHealthFilterResponse[]>();
+
+    @observable
+    hasBuildHealthFilterWriteAccess: boolean = false;
 
     @observable.shallow
     streamsData: StreamData[] = [];
@@ -129,10 +137,10 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
      */
     @action
     reset() {
-        this.streamsData =[];
+        this.streamsData = [];
         this.templatesData = [];
         this.stepData = [];
-        this.labelData =[];
+        this.labelData = [];
     }
 
     /**
@@ -160,9 +168,34 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
             runInAction(() => {
                 this.projectsData = projectDataResult;
             });
+
+            const accessResults: { access: boolean, scopes: any[] } = await backend.getAccountAccess(this.ACL_SCOPE, this.ACL_ACTION);
+
+            runInAction(() => {
+                this.hasBuildHealthFilterWriteAccess = accessResults.access;
+            })
+        }
+        await this.getProjectFiltersData();
+        await this.getStreamData(request);
+    }
+
+    /**
+     * Get the project filters data.
+     * @param projectId the project to get filter data for. If undefined, obtain for all known projects.
+     */
+    async getProjectFiltersData(projectId?: string) {
+        let buildHealthFilterData: Map<string, GetBuildHealthFilterResponse[]> = new Map<string, GetBuildHealthFilterResponse[]>;
+
+        for (let idx: number = 0; idx < this.projectsData.length; ++idx) {
+            if (projectId === undefined || projectId === this.projectsData[idx].id) {
+                const projectFilterDataResult: GetBuildHealthFilterResponse[] = (await backend.getBuildHealthProjectFilters({ projectId: this.projectsData[idx].id }));
+                buildHealthFilterData.set(this.projectsData[idx].id, projectFilterDataResult);
+            }
         }
 
-        await this.getStreamData(request);
+        runInAction(() => {
+            this.projectFilterData = buildHealthFilterData;
+        })
     }
 
     /**
@@ -311,7 +344,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
         let returnArray: StreamDescriptor[] = [];
 
         if (this.cachedProjectToStreamData.has(projectId)) {
-            returnArray = this.cachedProjectToStreamData.get(projectId)!.map(x =>  ({ id: x.id, name: x.name }));
+            returnArray = this.cachedProjectToStreamData.get(projectId)!.map(x => ({ id: x.id, name: x.name }));
         }
 
         return returnArray;
