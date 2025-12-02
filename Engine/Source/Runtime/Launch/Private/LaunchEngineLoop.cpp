@@ -112,6 +112,7 @@
 
 	#if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		#include "VerseVM/VVMVerse.h"
+		#include "VerseVM/VVMWriteBarrier.h"
 	#else
 		#include "VerseVM/VVMExecutionContext.h"
 	#endif
@@ -2872,7 +2873,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	{
 		SCOPED_BOOT_TIMING("AutoRTFM");
-		AutoRTFM::InitializeForUE();
+#if WITH_VERSE_VM
+		AutoRTFM::InitializeForUE(Verse::RollbackAutoRTFMWrite);
+#else
+		AutoRTFM::InitializeForUE(nullptr);
+#endif
 	}
 
 #if WITH_ENGINE

@@ -13,7 +13,6 @@
 #include "HAL/UnrealMemory.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
-#include "VerseVM/VVMWriteBarrier.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -390,7 +389,7 @@ static void AutoRTFMFree(void* Pointer)
 	FMemory::Free(Pointer);
 }
 
-CORE_API void AutoRTFM::InitializeForUE()
+CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 {
 	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI
 	{
@@ -408,9 +407,7 @@ CORE_API void AutoRTFM::InitializeForUE()
 		.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged,
 		.OnMemoryValidationWriteIdentifierChanged = OnAutoRTFMMemoryValidationWriteIdentifierChanged,
 		.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged,
-#if WITH_VERSE_VM
-		.RollbackWrite = Verse::RollbackAutoRTFMWrite,
-#endif
+		.RollbackWrite = RollbackWrite,
 	};
 	
 	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
