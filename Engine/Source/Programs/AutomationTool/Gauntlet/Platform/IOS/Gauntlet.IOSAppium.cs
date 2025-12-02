@@ -381,8 +381,7 @@ namespace Gauntlet
 
 		public void CancelAppleSignOnAlert(string appID, int maxRetries = 5)
 		{
-			var WebDriverTimeout = TimeSpan.FromMilliseconds(5000);
-			var WebDriverWait = new WebDriverWait(new SystemClock(), Driver, WebDriverTimeout, TimeSpan.FromMilliseconds(250));
+			var WebDriverWait = new WebDriverWait(new SystemClock(), Driver, TimeSpan.FromMilliseconds(5000), TimeSpan.FromMilliseconds(250));
 			for (int attempt = 0; attempt < maxRetries; attempt++)
 			{
 				Log.Verbose("starting alert attempt #{0}", attempt);
@@ -407,18 +406,16 @@ namespace Gauntlet
 					}
 
 					alert.Dismiss();
-					Log.Verbose("Alert Dismissed");
+					Log.Info("Appium has Dismissed an Alert.");
 					Driver.ActivateApp(appID);
 
 					return;
 				}
 				catch (WebDriverTimeoutException)
 				{
-					Log.Verbose("Did not find alert");
 				}
 				catch (UnhandledAlertException)
 				{
-					Log.Verbose("Did not find alert");
 				}
 				catch (Exception ex)
 				{

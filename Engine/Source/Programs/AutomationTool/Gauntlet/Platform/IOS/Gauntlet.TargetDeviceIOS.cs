@@ -354,6 +354,12 @@ namespace Gauntlet
 
 		public void FullClean()
 		{
+			List<string> AppAllowList = new List<string>
+			{
+				"WebDriverAgent.xctrunner",
+				"com.mobilelabsinc.deviceControl.xctrunner",
+				"com.mobilelabsinc.deviceControl"
+			};
 			string AppOutput;
 			if (UseDeviceCtl)
 			{
@@ -380,7 +386,8 @@ namespace Gauntlet
 			IEnumerable<string> AppList = AppRegex.Matches(AppOutput)
 				.Where(Match => Match.Success)
 				.Select(Match => Match.Value)
-				.Where(Match => !Match.Contains("com.apple.", StringComparison.OrdinalIgnoreCase));
+				.Where(Match => !Match.Contains("com.apple.", StringComparison.OrdinalIgnoreCase))
+				.Where(Match => !AppAllowList.Contains(Match));
 
 			foreach (string App in AppList)
 			{
@@ -831,6 +838,16 @@ namespace Gauntlet
 			if (AppProcess.HasExited)
 			{
 				throw new DeviceException("Failed to launch on {0}. {1}", Name, AppProcess.Output);
+			}
+
+			if (AppiumContainer != null)
+			{
+				lock (Mutex)
+				{
+					// Making sure app is in foreground and no alerts present. 
+					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
+					AppiumContainer.CancelAppleSignOnAlert(IOSInstall.PackageName);
+				}
 			}
 
 			return new IOSAppInstance(IOSInstall, AppProcess, IOSInstall.CommandLine);
