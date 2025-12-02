@@ -54,6 +54,7 @@ protected:
 	UE_API void HandleModelAssetChanged();
 	UE_API void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates) const;
 	UE_API void HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const;
+	UE_API void HandleModelBringBindingPathToFocus(const UStateTreeState* State, const FPropertyBindingPath& InBindingPath) const;
 
 	void HandleStateAdded(UStateTreeState* , UStateTreeState*)
 	{

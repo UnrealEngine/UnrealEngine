@@ -127,8 +127,24 @@ void FStateTreeEditorModeToolkit::HandleTabSpawned(UE::StateTreeEditor::FSpawned
 
 			DockTab->SetContent(
 				SNew(UE::PropertyBinding::SBindingView)
-				.GetBindingCollection(this, &FStateTreeEditorModeToolkit::GetBindingCollection)
 				.CollectionOwner(TScriptInterface<const IPropertyBindingBindingCollectionOwner>(EditorData))
+				.OnBindingClicked_Lambda([WeakEditorHost = EditorHost.ToWeakPtr()](bool bInIsStruct, const FPropertyBindingPath& InBindingPath)
+					{
+						if (const TSharedPtr<const IStateTreeEditorHost> EditorHost = WeakEditorHost.Pin())
+						{
+							if (UStateTree* StateTree = EditorHost->GetStateTree())
+							{
+								if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>())
+								{
+									// Make an empty binding path only containing struct ID if it is a struct
+									const FPropertyBindingPath& BindingPath = bInIsStruct ? FPropertyBindingPath(InBindingPath.GetStructID()) : InBindingPath;
+
+									const TSharedRef<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->FindOrAddViewModel(StateTree);
+									ViewModel->BringBindingPathToFocus(BindingPath);
+								}
+							}
+						}
+					})
 			);
 		}
 	}

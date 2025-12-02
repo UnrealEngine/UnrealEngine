@@ -1447,6 +1447,20 @@ void FStateTreeViewModel::BringNodeToFocus(UStateTreeState* State, const FGuid N
 	OnBringNodeToFocus.Broadcast(State, NodeID);
 }
 
+void FStateTreeViewModel::BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath)
+{
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		UStateTreeState* BindingPathOwnerState = const_cast<UStateTreeState*>(TreeData->GetStateByStructID(InBindingPath.GetStructID()));
+		if (BindingPathOwnerState)
+		{
+			SetSelection(BindingPathOwnerState);
+		}
+
+		OnBringBindingPathToFocus.Broadcast(BindingPathOwnerState, InBindingPath);
+	}
+}
+
 UStateTreeState* FStateTreeViewModel::GetViewState() const
 {
 	UStateTreeState* ViewState = GetLastSelectedState();

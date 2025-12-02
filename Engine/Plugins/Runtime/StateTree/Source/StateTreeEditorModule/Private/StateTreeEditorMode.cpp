@@ -222,6 +222,7 @@ void UStateTreeEditorMode::Exit()
 				ViewModel->GetOnStateNodesChanged().RemoveAll(this);
 				ViewModel->GetOnSelectionChanged().RemoveAll(this);
 				ViewModel->GetOnBringNodeToFocus().RemoveAll(this);
+				ViewModel->GetOnBringBindingPathToFocus().RemoveAll(this);
 			}
 		}
 	}
@@ -258,6 +259,7 @@ void UStateTreeEditorMode::OnStateTreeChanged()
 					OldViewModel->GetOnStateNodesChanged().RemoveAll(this);
 					OldViewModel->GetOnSelectionChanged().RemoveAll(this);
 					OldViewModel->GetOnBringNodeToFocus().RemoveAll(this);
+					OldViewModel->GetOnBringBindingPathToFocus().RemoveAll(this);
 				}
 			}
 		}
@@ -285,6 +287,7 @@ void UStateTreeEditorMode::OnStateTreeChanged()
 					NewViewModel->GetOnStateNodesChanged().AddUObject(this, &UStateTreeEditorMode::HandleOnStateNodesChanged);
 					NewViewModel->GetOnSelectionChanged().AddUObject(this, &UStateTreeEditorMode::HandleModelSelectionChanged);
 					NewViewModel->GetOnBringNodeToFocus().AddUObject(this, &UStateTreeEditorMode::HandleModelBringNodeToFocus);
+					NewViewModel->GetOnBringBindingPathToFocus().AddUObject(this, &UStateTreeEditorMode::HandleModelBringBindingPathToFocus);
 				}
 			}
 		}
@@ -520,146 +523,433 @@ void UStateTreeEditorMode::HandleModelSelectionChanged(const TArray<TWeakObjectP
 
 void UStateTreeEditorMode::HandleModelBringNodeToFocus(const UStateTreeState* State, const FGuid NodeID) const
 {
-	auto BringToFocus = [Self = this](const FPropertyPath& HighlightPath, TSharedPtr<IDetailsView>& DetailsView)
-		{
-			if (HighlightPath.IsValid())
-			{
-				constexpr bool bExpandProperty = true;
-				DetailsView->ScrollPropertyIntoView(HighlightPath, bExpandProperty);
-				DetailsView->HighlightProperty(HighlightPath);
+	const FPropertyBindingPath& BindingPathToNode = FPropertyBindingPath(NodeID);
+	return HandleModelBringBindingPathToFocus(State, BindingPathToNode);
+}
 
-				constexpr bool bLoop = false;
-				GEditor->GetTimerManager()->SetTimer(
-					Self->HighlightTimerHandle,
-					FTimerDelegate::CreateLambda([WeakSelectionDetailsView = DetailsView.ToWeakPtr()]()
-						{
-							if (TSharedPtr<IDetailsView> SelectionDetailsView = WeakSelectionDetailsView.Pin())
-							{
-								SelectionDetailsView->HighlightProperty({});
-							}
-						}),
-					1.0f,
-					bLoop);
-			}
-			else if (Self->HighlightTimerHandle.IsValid())
+void UStateTreeEditorMode::HandleModelBringBindingPathToFocus(const UStateTreeState* State, const FPropertyBindingPath& InBindingPath) const
+{
+	auto BringToFocus = [Self = this](const FPropertyPath& HighlightPath, TSharedPtr<IDetailsView> DetailsView)
+		{
+			if (Self->HighlightTimerHandle.IsValid())
 			{
-				// NB. SetTimer also clear the timer.
+				if (TSharedPtr<IDetailsView> AssetDetailsView = Self->GetAssetDetailsView())
+				{
+					AssetDetailsView->HighlightProperty({});
+				}
+
+				if (TSharedPtr<IDetailsView> StateDetailsView = Self->GetDetailsView())
+				{
+					StateDetailsView->HighlightProperty({});
+				}
+
 				GEditor->GetTimerManager()->ClearTimer(Self->HighlightTimerHandle);
+			}
+
+			constexpr bool bExpandProperty = true;
+			DetailsView->ScrollPropertyIntoView(HighlightPath, bExpandProperty);
+			DetailsView->HighlightProperty(HighlightPath);
+
+			constexpr bool bLoop = false;
+			GEditor->GetTimerManager()->SetTimer(
+				Self->HighlightTimerHandle,
+				FTimerDelegate::CreateLambda([WeakEditorMode = TWeakObjectPtr<const UStateTreeEditorMode>(Self), WeakSelectionDetailsView = DetailsView.ToWeakPtr()]()
+					{
+						if (TSharedPtr<IDetailsView> SelectionDetailsView = WeakSelectionDetailsView.Pin())
+						{
+							SelectionDetailsView->HighlightProperty({});
+						}
+
+						if (const UStateTreeEditorMode* EditorModePtr = WeakEditorMode.Get())
+						{
+							EditorModePtr->HighlightTimerHandle.Invalidate();
+						}
+					}),
+				1.0f,
+				bLoop);
+		};
+
+	auto MakeHighlightPathFromIndirections = [](FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath, int32 InStartIndex = 0)
+		{
+			// We want it to be in sync with what we show
+			constexpr bool bHandleRedirects = false;
+			TArray<FPropertyBindingPathIndirection> Indirections;
+			if (InPropertyBindingPath.ResolveIndirectionsWithValue(InValue, Indirections, nullptr, bHandleRedirects))
+			{
+				for (int32 Idx = InStartIndex; Idx < Indirections.Num(); ++Idx)
+				{
+					const FPropertyBindingPathIndirection& Indirection = Indirections[Idx];
+					OutHighlightPath.AddProperty(FPropertyInfo(const_cast<FProperty*>(Indirection.GetProperty()), Indirection.GetArrayIndex()));
+				}
+			};
+		};
+
+	auto MakeHighlightPathFromEvent = [&MakeHighlightPathFromIndirections](FProperty* InEventProperty, const FStateTreeBindableStructDesc& InDesc, FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath)
+		{
+			// @todo: see UE-356039. We can only track up to RequiredEvent level because StateTree Event populates "fake" property row not associated with any PropertyNode.
+			// Once the customization is moved to BindingExtension, StateTree Event should just use InstancedStruct to populate rows, and we will be able to track property paths.
+
+			check(InDesc.DataSource == EStateTreeBindableStructSource::StateEvent || InDesc.DataSource == EStateTreeBindableStructSource::TransitionEvent);
+
+			OutHighlightPath.AddProperty(FPropertyInfo(InEventProperty));
+			OutHighlightPath.AddProperty(FPropertyInfo(FStateTreeEventDesc::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FStateTreeEventDesc, PayloadStruct))));
+
+			// Skip InstanceStruct
+			constexpr int32 IndirectionStartIndex = 1;
+			MakeHighlightPathFromIndirections(InValue, InPropertyBindingPath, OutHighlightPath, IndirectionStartIndex);
+		};
+
+	auto MakeHighlightPathFromTransition = [&MakeHighlightPathFromEvent, &MakeHighlightPathFromIndirections](TNotNull<const UStateTreeState*> InState, const FStateTreeBindableStructDesc& InDesc, FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath)
+		{
+			check(InDesc.DataSource == EStateTreeBindableStructSource::TransitionEvent || InDesc.DataSource == EStateTreeBindableStructSource::Transition);
+
+			const FGuid& StructID = InDesc.ID;
+
+			if (FArrayProperty* TransitionArrayProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions))))
+			{
+				const int32 Index = InState->Transitions.IndexOfByPredicate([&StructID, &InDesc](const FStateTreeTransition& Element)
+					{
+						if (InDesc.DataSource == EStateTreeBindableStructSource::TransitionEvent)
+						{
+							return Element.GetEventID() == StructID;
+						}
+
+						return Element.ID == StructID;
+					});
+
+				if (Index != INDEX_NONE)
+				{
+					OutHighlightPath.AddProperty(FPropertyInfo(TransitionArrayProperty));
+					OutHighlightPath.AddProperty(FPropertyInfo(TransitionArrayProperty->Inner, Index));
+
+					if (InDesc.DataSource == EStateTreeBindableStructSource::TransitionEvent)
+					{
+						FProperty* RequiredEventProperty = FStateTreeTransition::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FStateTreeTransition, RequiredEvent));
+						MakeHighlightPathFromEvent(RequiredEventProperty, InDesc, InValue, InPropertyBindingPath, OutHighlightPath);
+					}
+					else
+					{
+						MakeHighlightPathFromIndirections(InValue, InPropertyBindingPath, OutHighlightPath);
+					}
+				}
 			}
 		};
 
+	auto MakeHighlightPathFromNode = [&MakeHighlightPathFromIndirections]<typename NodeOwnerType>(
+		FName InNodePropertyName, 
+		const TConstArrayView<FStateTreeEditorNode> InNodes, 
+		const FStateTreeBindableStructDesc& InDesc,
+		FStateTreeDataView InValue,
+		const FPropertyBindingPath& InPropertyBindingPath,
+		FPropertyPath& OutHighlightPath) requires
+		(TIsDerivedFrom<NodeOwnerType, UStateTreeState>::Value 
+		|| TIsDerivedFrom<NodeOwnerType, UStateTreeEditorData>::Value 
+		|| TIsDerivedFrom<NodeOwnerType, FStateTreeTransition>::Value
+		|| TIsDerivedFrom<NodeOwnerType, FStateTreePropertyPathBinding>::Value)
+		{
+			const FGuid& StructID = InDesc.ID;
+
+			const int32 Index = InNodes.IndexOfByPredicate([&StructID](const FStateTreeEditorNode& Element)
+				{
+					// Binding could be static or dynamic
+					return Element.ID == StructID || Element.GetNodeID() == StructID;
+				});
+
+			if (Index != INDEX_NONE)
+			{
+				// For Property Functions, we directly append the property function node instance to the bound property
+				if constexpr (!TIsDerivedFrom<NodeOwnerType, FStateTreePropertyPathBinding>::Value)
+				{
+					FProperty* NodeProperty;
+					if constexpr (TIsDerivedFrom<NodeOwnerType, UObject>::Value)
+					{
+						NodeProperty = NodeOwnerType::StaticClass()->FindPropertyByName(InNodePropertyName);
+					}
+					else
+					{
+						NodeProperty = NodeOwnerType::StaticStruct()->FindPropertyByName(InNodePropertyName);
+					}
+
+					OutHighlightPath.AddProperty(FPropertyInfo(NodeProperty));
+					if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(NodeProperty))
+					{
+						OutHighlightPath.AddProperty(FPropertyInfo(ArrayProperty->Inner, Index));
+					}
+				}
+
+				check(InDesc.Struct);
+
+				FName InnerPropertyName;
+				if (InDesc.Struct->IsChildOf<UObject>())
+				{
+					InnerPropertyName = GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, InstanceObject);
+				}
+				else if (InDesc.Struct->IsChildOf<FStateTreeNodeBase>())
+				{
+					InnerPropertyName = GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Node);
+				}
+				else
+				{
+					InnerPropertyName = GET_MEMBER_NAME_CHECKED(FStateTreeEditorNode, Instance);
+				}
+
+				OutHighlightPath.AddProperty(FPropertyInfo(FStateTreeEditorNode::StaticStruct()->FindPropertyByName(InnerPropertyName)));
+
+				MakeHighlightPathFromIndirections(InValue, InPropertyBindingPath, OutHighlightPath);
+			}
+		};
+
+	auto MakeHighlightPathFromParameters = [&MakeHighlightPathFromIndirections](const FStateTreeBindableStructDesc & InDesc, FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath)
+		{
+			check(InDesc.DataSource == EStateTreeBindableStructSource::Parameter || InDesc.DataSource == EStateTreeBindableStructSource::StateParameter);
+
+			if (InDesc.DataSource == EStateTreeBindableStructSource::Parameter)
+			{
+				// Properties are private, cant go through GET_MEMBER_NAME
+				OutHighlightPath.AddProperty(FPropertyInfo(UStateTreeEditorData::StaticClass()->FindPropertyByName(TEXT("RootParameterPropertyBag"))));
+			}
+			else
+			{
+				OutHighlightPath.AddProperty(FPropertyInfo(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Parameters))));
+				OutHighlightPath.AddProperty(FPropertyInfo(FStateTreeStateParameters::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FStateTreeStateParameters, Parameters))));
+			}
+
+			OutHighlightPath.AddProperty(FPropertyInfo(FInstancedPropertyBag::StaticStruct()->FindPropertyByName(TEXT("Value"))));
+
+			MakeHighlightPathFromIndirections(InValue, InPropertyBindingPath, OutHighlightPath);
+		};
+
+	auto MakeHighlightPath = [State, &MakeHighlightPathFromNode, &MakeHighlightPathFromTransition, &MakeHighlightPathFromEvent, &MakeHighlightPathFromParameters](
+		auto&& Self, 
+		const FStateTreeBindableStructDesc& InDesc, 
+		const FPropertyBindingPath& InPropertyBindingPath, 
+		const FStateTreeDataView InValue, 
+		TNotNull<const UStateTreeEditorData*> InTreeData, 
+		FPropertyPath& OutHighlightPath)
+	->void
+		{
+			if (InDesc.DataSource == EStateTreeBindableStructSource::PropertyFunction)
+			{
+				if (const FStateTreeEditorPropertyBindings* Bindings = InTreeData->GetPropertyEditorBindings())
+				{
+					for (const FStateTreePropertyPathBinding& Binding : Bindings->GetBindings())
+					{
+						if (Binding.GetSourcePath().GetStructID() == InDesc.ID)
+						{
+							InTreeData->VisitAllNodes([&Binding, &Self, InTreeData, &OutHighlightPath](const UStateTreeState* State, const FStateTreeBindableStructDesc& InTargetStructDesc, const FStateTreeDataView InTargetStructValue)
+								{
+									if (Binding.GetTargetPath().GetStructID() == InTargetStructDesc.ID)
+									{
+										Self(Self, InTargetStructDesc, Binding.GetTargetPath(), InTargetStructValue, InTreeData, OutHighlightPath);
+										return EStateTreeVisitor::Break;
+									}
+
+									return EStateTreeVisitor::Continue;
+								});
+
+							constexpr FName EmptyName;
+							MakeHighlightPathFromNode.operator()<FStateTreePropertyPathBinding>(
+								EmptyName,
+								TConstArrayView<FStateTreeEditorNode>(Binding.GetPropertyFunctionNode().GetPtr<FStateTreeEditorNode>(), 1),
+								InDesc,
+								InValue,
+								InPropertyBindingPath,
+								OutHighlightPath
+								);
+
+							break;
+						}
+					}
+				}
+			}
+			else if (InDesc.DataSource == EStateTreeBindableStructSource::GlobalTask)
+			{
+				MakeHighlightPathFromNode.operator()<UStateTreeEditorData>(
+					GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks), 
+					InTreeData->GlobalTasks,
+					InDesc,
+					InValue,
+					InPropertyBindingPath,
+					OutHighlightPath
+					);
+			}
+			else if (InDesc.DataSource == EStateTreeBindableStructSource::Evaluator)
+			{
+				MakeHighlightPathFromNode.operator()<UStateTreeEditorData>(
+					GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators), 
+					InTreeData->Evaluators,
+					InDesc,
+					InValue,
+					InPropertyBindingPath,
+					OutHighlightPath);
+			}
+			else if (InDesc.DataSource == EStateTreeBindableStructSource::Parameter)
+			{
+				MakeHighlightPathFromParameters(InDesc, InValue, InPropertyBindingPath, OutHighlightPath);
+			}
+			else if (InDesc.DataSource == EStateTreeBindableStructSource::Context)
+			{
+				// Do nothing. We cannot highlight a category node and there is no property nodes associated with context
+			}
+			else if (State)
+			{
+				if (InDesc.DataSource == EStateTreeBindableStructSource::StateParameter)
+				{
+					MakeHighlightPathFromParameters(InDesc, InValue, InPropertyBindingPath, OutHighlightPath);
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::Task)
+				{
+					MakeHighlightPathFromNode.operator()<UStateTreeState>(
+						GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks), 
+						State->Tasks,
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath);
+					if (!OutHighlightPath.IsValid())
+					{
+						MakeHighlightPathFromNode.operator()<UStateTreeState>(
+							GET_MEMBER_NAME_CHECKED(UStateTreeState, SingleTask), 
+							TConstArrayView<FStateTreeEditorNode>(&State->SingleTask, 1),
+							InDesc,
+							InValue,
+							InPropertyBindingPath,
+							OutHighlightPath);
+					}
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::Condition)
+				{
+					MakeHighlightPathFromNode.operator()<UStateTreeState>(
+						GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions), 
+						State->EnterConditions,
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath);
+
+					if (!OutHighlightPath.IsValid())
+					{
+						FPropertyPath TempHighlightPath;
+						for (int32 Idx = 0; Idx < State->Transitions.Num(); ++Idx)
+						{
+							const FStateTreeTransition& Transition = State->Transitions[Idx];
+
+							MakeHighlightPathFromNode.operator()<FStateTreeTransition>(
+								GET_MEMBER_NAME_CHECKED(FStateTreeTransition, Conditions),
+								Transition.Conditions,
+								InDesc,
+								InValue,
+								InPropertyBindingPath,
+								TempHighlightPath);
+
+							if (TempHighlightPath.IsValid())
+							{
+								FArrayProperty* TransitionsProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)));
+								check(TransitionsProperty);
+
+								OutHighlightPath.AddProperty(FPropertyInfo(TransitionsProperty));
+								OutHighlightPath.AddProperty(FPropertyInfo(TransitionsProperty->Inner, Idx));
+
+								for (int32 PropertyInfoIdx = 0; PropertyInfoIdx < TempHighlightPath.GetNumProperties(); ++PropertyInfoIdx)
+								{
+									OutHighlightPath.AddProperty(TempHighlightPath.GetPropertyInfo(PropertyInfoIdx));
+								}
+
+								break;
+							}
+						}
+					}
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::Consideration)
+				{
+					MakeHighlightPathFromNode.operator()<UStateTreeState>(
+						GET_MEMBER_NAME_CHECKED(UStateTreeState, Considerations), 
+						State->Considerations,
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath);
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::Transition)
+				{
+					MakeHighlightPathFromTransition(
+						State,
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath);
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::TransitionEvent)
+				{
+					MakeHighlightPathFromTransition(
+						State,
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath);
+				}
+				else if (InDesc.DataSource == EStateTreeBindableStructSource::StateEvent)
+				{
+					MakeHighlightPathFromEvent(
+						UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, RequiredEventToEnter)),
+						InDesc,
+						InValue,
+						InPropertyBindingPath,
+						OutHighlightPath
+					);
+				}
+				
+			}
+		};
+
+	UStateTree* StateTree = GetStateTree();
+	if (StateTree == nullptr)
+	{
+		return;
+	}
+	const UStateTreeEditorData* TreeData = Cast<UStateTreeEditorData>(StateTree->EditorData);
+	if (TreeData == nullptr)
+	{
+		return;
+	}
+
+	TSharedPtr<IDetailsView> DetailsView = State ? GetDetailsView() : GetAssetDetailsView();
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	const FGuid& StructID = InBindingPath.GetStructID();
+
+	FPropertyPath HighlightPath;
+
 	if (State)
 	{
-		TSharedPtr<IDetailsView> DetailsView = GetDetailsView();
-		if (DetailsView == nullptr)
-		{
-			return;
-		}
-
-		FPropertyPath HighlightPath;
-
-		if (!HighlightPath.IsValid())
-		{
-			FArrayProperty* TasksProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Tasks)));
-			const int32 TaskIndex = State->Tasks.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
+		TreeData->VisitStateNodes(*State, [&StructID, TreeData, &HighlightPath, &InBindingPath, &MakeHighlightPath](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
 			{
-				return Node.ID == NodeID;
+				if (Desc.ID == StructID)
+				{
+					MakeHighlightPath(MakeHighlightPath, Desc, InBindingPath, Value, TreeData, HighlightPath);
+					return EStateTreeVisitor::Break;
+				}
+				return EStateTreeVisitor::Continue;
 			});
-			if (TaskIndex != INDEX_NONE)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(TasksProperty));
-				HighlightPath.AddProperty(FPropertyInfo(TasksProperty->Inner, TaskIndex));
-			}
-		}
-
-		if (!HighlightPath.IsValid())
-		{
-			FProperty* SingleTaskProperty = CastFieldChecked<FProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, SingleTask)));
-			if (State->SingleTask.ID == NodeID)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(SingleTaskProperty));
-			}
-		}
-
-		if (!HighlightPath.IsValid())
-		{
-			FArrayProperty* TransitionsProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions)));
-			const int32 TransitionIndex = State->Transitions.IndexOfByPredicate([&NodeID](const FStateTreeTransition& Transition)
-			{
-				return Transition.ID == NodeID;
-			});
-			if (TransitionIndex != INDEX_NONE)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(TransitionsProperty));
-				HighlightPath.AddProperty(FPropertyInfo(TransitionsProperty->Inner, TransitionIndex));
-			}
-		}
-
-		if (!HighlightPath.IsValid())
-		{
-			FArrayProperty* EnterConditionsProperty = CastFieldChecked<FArrayProperty>(UStateTreeState::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeState, EnterConditions)));
-			const int32 EnterConditionIndex = State->EnterConditions.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
-			{
-				return Node.ID == NodeID;
-			});
-			if (EnterConditionIndex != INDEX_NONE)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(EnterConditionsProperty));
-				HighlightPath.AddProperty(FPropertyInfo(EnterConditionsProperty->Inner, EnterConditionIndex));
-			}
-		}
-
-		BringToFocus(HighlightPath, DetailsView);
 	}
 	else
 	{
-		UStateTree* StateTree = GetStateTree();
-		if (StateTree == nullptr)
-		{
-			return;
-		}
-		const UStateTreeEditorData* TreeData = Cast<UStateTreeEditorData>(StateTree->EditorData);
-		if (TreeData == nullptr)
-		{
-			return;
-		}
-		TSharedPtr<IDetailsView> DetailsView = GetAssetDetailsView();
-		if (DetailsView == nullptr)
-		{
-			return;
-		}
-
-		FPropertyPath HighlightPath;
-		if (!HighlightPath.IsValid())
-		{
-			FArrayProperty* TasksProperty = CastFieldChecked<FArrayProperty>(UStateTreeEditorData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, GlobalTasks)));
-			const int32 TaskIndex = TreeData->GlobalTasks.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
+		TreeData->VisitGlobalNodes([&StructID, TreeData, &HighlightPath, &InBindingPath, &MakeHighlightPath](const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc, const FStateTreeDataView Value)
 			{
-				return Node.ID == NodeID;
+				if (Desc.ID == StructID)
+				{
+					MakeHighlightPath(MakeHighlightPath, Desc, InBindingPath, Value, TreeData, HighlightPath);
+					return EStateTreeVisitor::Break;
+				}
+
+				return EStateTreeVisitor::Continue;
 			});
-			if (TaskIndex != INDEX_NONE)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(TasksProperty));
-				HighlightPath.AddProperty(FPropertyInfo(TasksProperty->Inner, TaskIndex));
-			}
-		}
-
-		if (!HighlightPath.IsValid())
-		{
-			FArrayProperty* EvaluatorsProperty = CastFieldChecked<FArrayProperty>(UStateTreeEditorData::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, Evaluators)));
-			const int32 TaskIndex = TreeData->Evaluators.IndexOfByPredicate([&NodeID](const FStateTreeEditorNode& Node)
-			{
-				return Node.ID == NodeID;
-			});
-			if (TaskIndex != INDEX_NONE)
-			{
-				HighlightPath.AddProperty(FPropertyInfo(EvaluatorsProperty));
-				HighlightPath.AddProperty(FPropertyInfo(EvaluatorsProperty->Inner, TaskIndex));
-			}
-		}
-
-		BringToFocus(HighlightPath, DetailsView);
 	}
+
+	BringToFocus(HighlightPath, DetailsView);
 }
 
 void UStateTreeEditorMode::UpdateAsset()

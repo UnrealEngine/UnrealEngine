@@ -21,7 +21,7 @@ namespace UE::PropertyBinding
 	class SBindingView : public SCompoundWidget
 	{
 	private:
-		friend ::UE::PropertyBinding::Private::SBindingViewRow;
+		friend Private::SBindingViewRow;
 		struct FItem
 		{
 			FPropertyBindingPath SourcePath;
@@ -31,9 +31,13 @@ namespace UE::PropertyBinding
 
 	public:
 		DECLARE_DELEGATE_RetVal(const FPropertyBindingBindingCollection*, FOnGetBindingCollection);
+		DECLARE_DELEGATE_TwoParams(FOnBindingClicked, bool bInIsStruct, const FPropertyBindingPath& InBindingPath);
 
 		SLATE_BEGIN_ARGS(SBindingView){}
+			UE_DEPRECATED(5.8, "Use CollectionOwner->GetEditorPropertyBindings() instead")
 			SLATE_EVENT(FOnGetBindingCollection, GetBindingCollection)
+
+			SLATE_EVENT(FOnBindingClicked, OnBindingClicked)
 			SLATE_ARGUMENT(TScriptInterface<const IPropertyBindingBindingCollectionOwner>, CollectionOwner)
 		SLATE_END_ARGS()
 
@@ -41,13 +45,13 @@ namespace UE::PropertyBinding
 		PROPERTYBINDINGUTILSEDITOR_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	private:
-		const FPropertyBindingBindingCollection* GetBindingCollection();
 		void RequestRefresh();
 
 		TSharedRef<ITableRow> HandleGenerateRow(TSharedPtr<FItem> Value, const TSharedRef<STableViewBase>& OwnerTable);
 
 	private:
-		FOnGetBindingCollection OnGetBindingCollection;
+		FOnBindingClicked OnBindingClicked;
+
 		TWeakInterfacePtr<const IPropertyBindingBindingCollectionOwner> CollectionOwner;
 		TSharedPtr<SListView<TSharedPtr<FItem>>> ListView;
 		TArray<TSharedPtr<FItem>> Values;

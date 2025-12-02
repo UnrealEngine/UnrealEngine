@@ -28,6 +28,7 @@ enum class EStateTreeNodeFormatting : uint8;
 enum class EStateTreeVisitor : uint8;
 
 struct FSlateBrush;
+struct FPropertyBindingPath;
 struct FPropertyChangedEvent;
 struct FStateTreeDebugger;
 struct FStateTreeDebuggerBreakpoint;
@@ -72,6 +73,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnStateNodesChanged, const UStateTreeState* /*AffectedState*/);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChanged, const TArray<TWeakObjectPtr<UStateTreeState>>& /*SelectedStates*/);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringNodeToFocus, const UStateTreeState* /*State*/, const FGuid /*NodeID*/);
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBringBindingPathToFocus, const UStateTreeState* /*State*/, const FPropertyBindingPath& /*BindingPath*/);
 
 	UE_API FStateTreeViewModel();
 	UE_API virtual ~FStateTreeViewModel() override;
@@ -94,6 +96,7 @@ public:
 	UE_API UStateTreeState* GetLastSelectedState() const;
 
 	UE_API void BringNodeToFocus(UStateTreeState* State, const FGuid NodeID);
+	UE_API void BringBindingPathToFocus(const FPropertyBindingPath& InBindingPath);
 
 	// The view state is the last selected state, or first root if that is invalid. Nullptr if neither of those exist.
 	UE_API UStateTreeState* GetViewState() const;
@@ -255,6 +258,11 @@ public:
 		return OnBringNodeToFocus;
 	}
 
+	FOnBringBindingPathToFocus& GetOnBringBindingPathToFocus()
+	{
+		return OnBringBindingPathToFocus;
+	}
+
 protected:
 	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 
@@ -288,6 +296,7 @@ protected:
 	FOnStateNodesChanged OnStateNodesChanged;
 	FOnSelectionChanged OnSelectionChanged;
 	FOnBringNodeToFocus OnBringNodeToFocus;
+	FOnBringBindingPathToFocus OnBringBindingPathToFocus;
 };
 
 /** Helper class to allow to copy bindings into clipboard. */
