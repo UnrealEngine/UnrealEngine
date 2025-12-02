@@ -977,7 +977,7 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			MappingContext->ShouldFilterMappingByInputMode() &&
 			!MappingContext->GetInputModeQuery().Matches(CurrentInputMode))
 		{
-			UE_LOG(LogEnhancedInput, Log, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
+			UE_LOG(LogEnhancedInput, Verbose, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
 				__func__, *GetNameSafe(MappingContext), *CurrentInputMode.ToString());
 				
 			continue;
