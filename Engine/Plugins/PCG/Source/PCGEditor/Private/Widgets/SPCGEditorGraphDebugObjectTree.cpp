@@ -474,9 +474,6 @@ void SPCGEditorGraphDebugObjectTree::Construct(const FArguments& InArgs, TShared
 	check(InPCGEditor);
 	PCGEditor = InPCGEditor;
 
-	UPCGGraph* PCGGraph = GetPCGGraph();
-	check(PCGGraph);
-
 	USelection::SelectionChangedEvent.AddSP(this, &SPCGEditorGraphDebugObjectTree::OnEditorSelectionChanged);
 
 	const TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
