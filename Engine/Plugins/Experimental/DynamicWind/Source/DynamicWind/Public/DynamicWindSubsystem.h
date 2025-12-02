@@ -41,7 +41,7 @@ public:
 private:
 	bool bInitialized = false;
 
-	TUniquePtr<FDynamicWindTransformProvider> TransformProvider;
+	TPimplPtr<FDynamicWindTransformProvider> TransformProvider;
 	FGuid TransformProviderId;
 
 	FDelegateHandle OnCreateRenderThreadResources;

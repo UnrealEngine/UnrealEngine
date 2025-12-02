@@ -53,7 +53,7 @@ void UDynamicWindSubsystem::PostInitialize()
 		{
 			if (FScene* RenderScene = Scene->GetRenderScene())
 			{
-				TransformProvider = MakeUnique<FDynamicWindTransformProvider>(*RenderScene);
+				TransformProvider = MakePimpl<FDynamicWindTransformProvider>(*RenderScene);
 
 				OnCreateRenderThreadResources =
 					Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.AddLambda(
