@@ -291,8 +291,8 @@ private:
 	FSpanAllocator StaticRangeAllocator;								 //< Range allocator to find free static record ranges
 	TMap<FAllocationKey, FRefCountedAllocation> TrackedAllocationMap;	 //< All static allocation with refcount tracking
 	
-	TArray<FRayTracingSBTAllocation*> ActiveDynamicAllocations;			 //< All current active dynamic allocations
-	TArray<FRayTracingSBTAllocation*> FreeDynamicAllocationPool;		 //< Free dynamic allocation pool (for faster allocations)
+	TIndirectArray<FRayTracingSBTAllocation> DynamicAllocationPool;      //< Dynamic allocation pool (for faster allocations)
+	uint32 NumUsedDynamicAllocations = 0;                                //< Number of dynamic allocations currently used
 
 	uint32 TotalStaticAllocationCount = 0;								 //< Total amount of static allocations (without deduplications)
 	uint32 AllocatedStaticSegmentCount = 0;								 //< Total amount of allocated static segments (with deduplication)
@@ -301,6 +301,7 @@ private:
 	uint32 NumDynamicGeometrySegments = 0;								 //< Current number of allocated dynamic segments
 	uint32 StartDynamicRangeOffset = 0;								 	 //< Start SBT record offset for the first dynamic allocation
 	uint32 CurrentDynamicRangeOffset = 0;								 //< Current working SBT record offset for the next dynamic allocation
+	uint32 StartDynamicRangeOffsetToMarkDirty = 0;						 //< Start SBT record offset that needs to be marked dirty
 };
 
 #endif // RHI_RAYTRACING

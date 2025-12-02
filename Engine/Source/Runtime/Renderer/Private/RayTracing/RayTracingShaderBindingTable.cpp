@@ -113,11 +113,6 @@ FRayTracingShaderBindingTable::FRayTracingShaderBindingTable() : NumShaderSlotsP
 FRayTracingShaderBindingTable::~FRayTracingShaderBindingTable()
 {
 	ResetDynamicAllocationData();
-	for (FRayTracingSBTAllocation* SBTAllocation : FreeDynamicAllocationPool)
-	{
-		delete SBTAllocation;
-	}
-	FreeDynamicAllocationPool.Empty();
 	
 	// Assume empty?
 	check(TrackedAllocationMap.IsEmpty());
@@ -132,8 +127,7 @@ FRayTracingShaderBindingTable::~FRayTracingShaderBindingTable()
 void FRayTracingShaderBindingTable::ResetDynamicAllocationData()
 {				
 	// Release all dynamic allocation back to the pool
-	FreeDynamicAllocationPool.Append(ActiveDynamicAllocations);
-	ActiveDynamicAllocations.Empty(ActiveDynamicAllocations.Num());
+	NumUsedDynamicAllocations = 0;
 	NumDynamicGeometrySegments = 0;
 	
 	// Static allocations are not allowed anymore because dynamic allocations are stored right after all static allocations
@@ -143,6 +137,7 @@ void FRayTracingShaderBindingTable::ResetDynamicAllocationData()
 	uint32 AllocatedStaticSegmentSize = GetMaxAllocatedStaticSegmentCount();
 	StartDynamicRangeOffset = AllocatedStaticSegmentSize * NumShaderSlotsPerGeometrySegment;
 	CurrentDynamicRangeOffset = StartDynamicRangeOffset;
+	StartDynamicRangeOffsetToMarkDirty = StartDynamicRangeOffset;
 }
 
 void FRayTracingShaderBindingTable::ResetMissAndCallableShaders()
@@ -165,6 +160,23 @@ FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirt
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingShaderBindingTable::GetDirtyBindings);
 	
 	ensure(bStaticAllocationsLocked);
+
+	// Flush dynamic records that are pending being marked dirty
+	{
+		check(StartDynamicRangeOffsetToMarkDirty <= CurrentDynamicRangeOffset);
+	
+		// Grow the bit array if necessary
+		const int32 MaxRecordIndex = CurrentDynamicRangeOffset;
+		if (DirtyPersistentRecords.Num() < MaxRecordIndex)
+		{
+			DirtyPersistentRecords.SetNumUninitialized(FMath::RoundUpToPowerOfTwo(MaxRecordIndex));
+		}
+
+		// Mark bits in dynamic range as dirty
+		DirtyPersistentRecords.SetRange(StartDynamicRangeOffsetToMarkDirty, CurrentDynamicRangeOffset - StartDynamicRangeOffsetToMarkDirty, true);
+
+		StartDynamicRangeOffsetToMarkDirty = CurrentDynamicRangeOffset;
+	}
 
 	FRayTracingShaderBindingDataOneFrameArray DirtyBindings;
 
@@ -190,10 +202,10 @@ FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirt
 			}
 			else
 			{
-				check(VisibleBinding.BindingType!= ERayTracingLocalShaderBindingType::Persistent || SetPersistentRecords[VisibleBinding.SBTRecordIndex]);
+				check(VisibleBinding.BindingType != ERayTracingLocalShaderBindingType::Persistent || SetPersistentRecords[VisibleBinding.SBTRecordIndex]);
 
 				FBitReference DirtyRecordIndex = DirtyPersistentRecords[VisibleBinding.SBTRecordIndex];
-				if (DirtyRecordIndex || VisibleBinding.BindingType == ERayTracingLocalShaderBindingType::Transient)
+				if (VisibleBinding.BindingType == ERayTracingLocalShaderBindingType::Transient || DirtyRecordIndex)
 				{
 					DirtyBindings.Add(VisibleBinding);
 					DirtyRecordIndex = false;
@@ -532,11 +544,17 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ER
 
 	// Don't need lock right now because all dynamic allocation are allocated linearly on the same thread
 	// So the FreeDynamicAllocationPool can't be shared with the static allocations right now because those would require a lock
-	FRayTracingSBTAllocation* Allocation = FreeDynamicAllocationPool.IsEmpty() ? nullptr : FreeDynamicAllocationPool.Pop(EAllowShrinking::No);
-	if (Allocation == nullptr)
+	FRayTracingSBTAllocation* Allocation = nullptr;
+	if (NumUsedDynamicAllocations < (uint32)DynamicAllocationPool.Num())
+	{
+		Allocation = &DynamicAllocationPool[NumUsedDynamicAllocations];
+	}
+	else
 	{
 		Allocation = new FRayTracingSBTAllocation();
+		DynamicAllocationPool.Add(Allocation);
 	}
+	NumUsedDynamicAllocations++;
 
 	uint32 LayersCount = FMath::CountBits((uint32)AllocatedLayers);
 	uint32 BaseIndex = CurrentDynamicRangeOffset;
@@ -545,20 +563,19 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateDynamicRange(ER
 	CurrentDynamicRangeOffset += RecordCount;
 	Allocation->InitDynamic(AllocatedLayers, BaseIndex, RecordsPerLayer, RecordCount);
 
-	MarkDirty(Allocation);
+	// Don't need to call MarkDirty(Allocation) here since it will be batched with other allocations using StartDynamicRangeOffsetToMarkDirty
 
 	NumDynamicGeometrySegments += SegmentCount * LayersCount;
 
 	MaxNumDynamicGeometrySegments = FMath::Max(MaxNumDynamicGeometrySegments, NumDynamicGeometrySegments);
-
-	ActiveDynamicAllocations.Add(Allocation);
 
 	return Allocation;
 }
 
 bool FRayTracingShaderBindingTable::IsDirty(uint32 RecordIndex) const
 {
-	return DirtyPersistentRecords[RecordIndex];
+	const bool bIsDynamicPendingMarkDirty = RecordIndex >= StartDynamicRangeOffsetToMarkDirty;
+	return bIsDynamicPendingMarkDirty || DirtyPersistentRecords[RecordIndex];
 }
 
 bool FRayTracingShaderBindingTable::IsPersistent() const
