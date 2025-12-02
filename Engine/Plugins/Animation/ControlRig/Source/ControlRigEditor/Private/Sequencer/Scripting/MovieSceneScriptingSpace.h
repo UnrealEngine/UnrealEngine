@@ -117,6 +117,17 @@ public:
 	}
 
 	/**
+	* Gets baked keys in this channel.
+	* @return	An array of values contained by this channel.
+	*			Returns baked keys in the specified range.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Space Key)"))
+	TArray<FMovieSceneControlRigSpaceBaseKey> EvaluateKeys(FSequencerScriptingRange ScriptingRange, FFrameRate FrameRate) const
+	{
+		return Impl::EvaluateKeysInChannel(ChannelHandle, OwningSequence, ScriptingRange, FrameRate);
+	}
+
+	/**
 	* Set this channel's default value that should be used when no keys are present.
 	* Sets bHasDefaultValue to true automatically.
 	*/

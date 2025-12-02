@@ -117,6 +117,16 @@ public:
 	}
 
 	/**
+	* Gets baked keys in this channel.
+	* @return	An array of values contained by this channel.
+	*			Returns baked keys in the specified range.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Keys", meta = (DisplayName = "Evaluate Keys (Constraint Key)"))
+	TArray<bool> EvaluateKeys(FSequencerScriptingRange Range, FFrameRate FrameRate) const
+	{
+		return Impl::EvaluateKeysInChannel(ChannelHandle, OwningSequence, Range, FrameRate);
+	}
+	/**
 	* Set this channel's default value that should be used when no keys are present.
 	* Sets bHasDefaultValue to true automatically.
 	*/
