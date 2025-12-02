@@ -25,4 +25,6 @@ public interface FetchManagerInterface
 	public void RetryDownload(String RequestID);
 	public void RequestGroupProgressUpdate(int GroupID, DownloadProgressListener ListenerToUpdate);
 	public void SetAllDownloadsCompletedListener(@NonNull AllDownloadsCompletedListener Listener);
+	default public void NetworkAvailable() {}
+	default public void NetworkLost() {}
 }

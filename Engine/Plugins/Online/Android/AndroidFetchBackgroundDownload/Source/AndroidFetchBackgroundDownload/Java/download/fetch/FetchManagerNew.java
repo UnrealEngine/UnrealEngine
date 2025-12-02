@@ -175,6 +175,23 @@ public class FetchManagerNew implements FetchManagerInterface
 		SetupAllDownloadsCompletedListener_Internal();
 	}
 
+	@Override
+	public void NetworkAvailable() 
+	{
+		if (AsyncDownloader == null) {
+			return;
+		}
+		AsyncDownloader.ResumeAll();
+	}
+
+	@Override
+	public void NetworkLost() {
+		if (AsyncDownloader == null) {
+			return;
+		}
+		AsyncDownloader.PauseAll();
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------------
 	// private data + methods
 	// ---------------------------------------------------------------------------------------------------------------------

@@ -155,16 +155,21 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 
 		if (null == NetworkListener)
 		{
-
 			NetworkListener = new NetworkConnectivityClient.Listener() {
 				@Override
 				public void onNetworkAvailable(NetworkConnectivityClient.NetworkTransportType networkTransportType) {
 					bLostNetwork = false;
+					if (mFetchManager != null) {
+						mFetchManager.NetworkAvailable();
+					}
 				}
 
 				@Override
 				public void onNetworkLost() {
 					bLostNetwork = true;
+					if (mFetchManager != null) {
+						mFetchManager.NetworkLost();
+					}
 				}
 			};
 			NetworkChangedManager.getInstance().addListener(NetworkListener);
@@ -217,7 +222,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		mFetchManager.EnqueueRequests(getApplicationContext(),QueueDescription);
 
 		//Enter actual loop until work is finished
-		Log.verbose("Entering OnWorkerStart Loop waiting for Fetch2");
+		Log.verbose("Entering OnWorkerStart Loop");
 		try 
 		{
 			while (bReceivedResult == false)
@@ -358,12 +363,16 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			//Keeping the code path to insert a watch dog later on
 			//mFetchManager.RequestCheckDownloadsStillActive(this);
 
-			try
+			// avoid spamming the log with endless linker errors
+			if (bGameThreadIsActive)
 			{
-				nativeAndroidBackgroundDownloadOnTick();
-			}
-			catch (UnsatisfiedLinkError e)
-			{
+				try
+				{				
+					nativeAndroidBackgroundDownloadOnTick();
+				}
+				catch (UnsatisfiedLinkError e)
+				{
+				}
 			}
 		}
 	}
@@ -775,6 +784,12 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	@Override
 	public void OnDownloadProgress(String RequestID, long BytesWrittenSinceLastCall, long TotalBytesWritten)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		try
 		{
 			nativeAndroidBackgroundDownloadOnProgress(RequestID, BytesWrittenSinceLastCall, TotalBytesWritten);
@@ -799,6 +814,12 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	@Override
 	public void OnDownloadComplete(String RequestID, String CompleteLocation, EDownloadCompleteReason CompleteReason)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		boolean bWasSuccess = (CompleteReason == EDownloadCompleteReason.Success);
 		try
 		{
@@ -812,6 +833,12 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	@Override
 	public void OnDownloadMetrics(String RequestID, long TotalBytesDownloaded, long DownloadDuration, long DownloadStartTimeUTC, long DownloadEndTimeUTC)
 	{
+		if (!bGameThreadIsActive)
+		{
+			// avoid spamming the log with endless linker errors
+			return;
+		}
+
 		try
 		{
 			nativeAndroidBackgroundDownloadOnMetrics(RequestID, TotalBytesDownloaded, DownloadDuration, DownloadStartTimeUTC, DownloadEndTimeUTC);
@@ -840,12 +867,16 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 				editor.commit();
 			}
 
-			try
+			// avoid spamming the log with endless linker errors
+			if (bGameThreadIsActive)
 			{
-				nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
-			}
-			catch (UnsatisfiedLinkError e)
-			{
+				try
+				{
+					nativeAndroidBackgroundDownloadOnAllComplete(bDidAllRequestsSucceed);
+				}
+				catch (UnsatisfiedLinkError e)
+				{
+				}
 			}
 		
 			//If UE code didn't provide a result for the work in the above callback(IE: Engine isn't running yet, we are completely in background, etc.) 
