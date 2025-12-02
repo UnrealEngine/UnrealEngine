@@ -230,15 +230,13 @@ struct VBatchedRefs : VHeapValue
 
 	void BeginBatch()
 	{
-		AutoRTFM::RecordOpenWrite(&BatchNestingDepth);
-		++BatchNestingDepth;
+		AutoRTFM::Assign(BatchNestingDepth, BatchNestingDepth + 1);
 	}
 
 	void EndBatch()
 	{
 		V_DIE_IF(BatchNestingDepth == 0);
-		AutoRTFM::RecordOpenWrite(&BatchNestingDepth);
-		--BatchNestingDepth;
+		AutoRTFM::Assign(BatchNestingDepth, BatchNestingDepth - 1);
 	}
 
 	bool Batched()

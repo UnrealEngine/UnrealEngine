@@ -51,9 +51,12 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
 	if constexpr (bTransactional)
 	{
-		AutoRTFM::RecordOpenWrite(&NumValues);
+		AutoRTFM::Assign(NumValues, NumValues + 1);
 	}
-	++NumValues;
+	else
+	{
+		++NumValues;
+	}
 	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
 		SetNullTerminator<bTransactional>();

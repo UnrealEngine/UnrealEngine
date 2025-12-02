@@ -13,27 +13,23 @@ template <typename T>
 inline void TWriteBarrier<T>::ResetTransactionally()
 	requires bCanSetTransactionally
 {
-	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-
-	Reset();
+	AutoRTFM::Assign(Value, TValue{}, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 }
 
 template <typename T>
 inline void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue NewValue)
 	requires bCanSetTransactionally
 {
-	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+	RunBarrier(Context, NewValue);
 
-	Set(Context, NewValue);
+	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 }
 
 template <typename T>
 inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
 	requires bIsVValue
 {
-	AutoRTFM::RecordOpenWrite(this, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
-
-	SetNonCellNorPlaceholder(NewValue);
+	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
 }
 
 template <typename T>

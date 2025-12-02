@@ -170,9 +170,12 @@ struct VBuffer : TAux<void>
 		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
 		if constexpr (bTransactional)
 		{
-			AutoRTFM::RecordOpenWrite(&Element);
+			AutoRTFM::Assign(Element, Value);
 		}
-		Element = Value;
+		else
+		{
+			Element = Value;
+		}
 	}
 
 	void SetChar32(uint32 Index, UTF32CHAR Value)
