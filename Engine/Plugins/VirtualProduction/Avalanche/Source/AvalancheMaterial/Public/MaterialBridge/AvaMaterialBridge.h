@@ -15,14 +15,14 @@ struct FAvaMaterialContainerState;
 
 namespace UE::Ava
 {
+	class FMaterialBridgeApplyStateContext;
 	class FMaterialBridgeReadSlot;
 	class FMaterialBridgeReadSlotContext;
+	class FMaterialBridgeStoreStateContext;
 	class FMaterialBridgeWriteSlot;
 	class FMaterialBridgeWriteSlotContext;
-	struct FMaterialBridgeApplyStateContext;
 	struct FMaterialBridgeApplyStateOptions;
 	struct FMaterialBridgeReadSlotOptions;
-	struct FMaterialBridgeStoreStateContext;
 	struct FMaterialBridgeStoreStateOptions;
 	struct FMaterialBridgeWriteSlotOptions;
 }
