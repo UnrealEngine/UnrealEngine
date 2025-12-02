@@ -113,12 +113,12 @@ protected:
 			Release();
 		}
 	private:
-		FReturnedRefCountValue AddRef() const override
+		void AddRef() const override
 		{
-			return FReturnedRefCountValue{uint32(NumRefs.Increment())};
+			NumRefs.Increment();
 		}
 
-		uint32 Release() const override
+		FReturnedRefCountValue Release() const override
 		{
 			uint32 Refs = uint32(NumRefs.Decrement());
 
@@ -129,24 +129,23 @@ protected:
 			{
 				ParentPool->Schedule(const_cast<FScheduledWork*>(this));
 			}
-			return Refs;
+
+			return FReturnedRefCountValue{ Refs };
 		}
 
-		uint32 GetRefCount() const override
+		FReturnedRefCountValue GetRefCount() const override
 		{
-			return uint32(NumRefs.GetValue());
+			return FReturnedRefCountValue{ static_cast<uint32>(NumRefs.GetValue()) };
 		}
 
 		void Assign(FQueuedThreadPoolWrapper* InParentPool, IQueuedWork* InWork, EQueuedWorkPriority InPriority)
 		{
-			check(GetRefCount() == 0);
+			check(NumRefs.GetValue() == 0);
 			ParentPool = InParentPool;
 			Work = InWork;
 			Priority = InPriority;
 			AddRef();
 		}
-
-		
 
 		void Abandon() override
 		{

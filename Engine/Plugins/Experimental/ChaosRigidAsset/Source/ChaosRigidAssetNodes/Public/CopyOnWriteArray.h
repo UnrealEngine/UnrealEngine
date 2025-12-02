@@ -256,7 +256,7 @@ private:
 		State = New;
 	}
 
-	struct FState : public FRefCountedObject
+	struct FState : public UE::Private::FQueryableRefCountedObject
 	{
 		TArray<T> Arr;
 	};

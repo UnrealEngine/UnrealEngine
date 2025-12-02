@@ -151,7 +151,7 @@ bool FQueuedThreadPoolWrapper::RetractQueuedWork(IQueuedWork* InQueuedWork)
 	if (Retracted)
 	{
 		// When we retract a task, there should be no external refs on it
-		check(Retracted->GetRefCount() == 1);
+		check(Retracted->NumRefs.GetValue() == 1);
 		Retracted->Release();
 	}
 	return Retracted != nullptr;
@@ -164,13 +164,13 @@ int32 FQueuedThreadPoolWrapper::GetNumThreads() const
 
 void FQueuedThreadPoolWrapper::ReleaseWorkNoLock(FScheduledWork* Work)
 {
-	check(Work->GetRefCount() == 0);
+	check(Work->NumRefs.GetValue() == 0);
 	CurrentConcurrency--;
 	OnUnscheduled(Work);
 	
 	ScheduledWork.Remove(Work->GetInnerWork());
 	Work->Reset();
-	check(Work->GetRefCount() == 0);
+	check(Work->NumRefs.GetValue() == 0);
 	WorkPool.Push(Work);
 }
 
@@ -207,7 +207,7 @@ bool FQueuedThreadPoolWrapper::TryRetractWorkNoLock(EQueuedWorkPriority InPriori
 			if (WrappedQueuedThreadPool->RetractQueuedWork(Pair.Value))
 			{
 				// When we retract a task, there should be no external refs on it
-				check(Pair.Value->GetRefCount() == 1);
+				check(Pair.Value->NumRefs.GetValue() == 1);
 				QueuedWork.Enqueue(Pair.Key, Pair.Value->GetPriority());
 				Pair.Value->Release();
 
