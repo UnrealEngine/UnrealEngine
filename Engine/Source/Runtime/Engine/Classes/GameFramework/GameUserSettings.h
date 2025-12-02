@@ -446,6 +446,10 @@ protected:
 	UPROPERTY(config)
 	float FrameRateLimit;
 
+	/** Dynamic resolution frame target */
+	UPROPERTY(config)
+	float DynamicResolutionFrameTarget;
+
 	/** Min resolution scale we allow in current display mode */
 	UE_DEPRECATED(5.3, "MinResolutionScale is now always Scalability::MinResolutionScale=0 that fallbacks to default project wide behavior defined by r.ScreenPercentage.Default")
 	float MinResolutionScale;

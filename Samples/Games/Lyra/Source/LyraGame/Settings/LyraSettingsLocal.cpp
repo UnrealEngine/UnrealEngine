@@ -483,6 +483,11 @@ float ULyraSettingsLocal::GetEffectiveFrameRateLimit()
 		{
 			EffectiveFrameRateLimit = CombineFrameRateLimits(EffectiveFrameRateLimit, FrameRateLimit_WhenBackgrounded);
 		}
+
+		if (GetDynamicResolutionFrameRateTarget() != 0.0f)
+		{
+			EffectiveFrameRateLimit = CombineFrameRateLimits(EffectiveFrameRateLimit, GetDynamicResolutionFrameRateTarget());
+		}
 	}
 
  	return EffectiveFrameRateLimit;
@@ -716,6 +721,19 @@ void ULyraSettingsLocal::UpdateEffectiveFrameRateLimit()
 	if (!IsRunningDedicatedServer())
 	{
 		SetFrameRateLimitCVar(GetEffectiveFrameRateLimit());
+	}
+}
+
+float ULyraSettingsLocal::GetDynamicResolutionFrameRateTarget() const
+{
+	return DynamicResolutionFrameTarget;
+}
+
+void ULyraSettingsLocal::SetDynamicResolutionFrameRateTarget(float NewDynamicResolutionFPS)
+{
+	if (!IsRunningDedicatedServer())
+	{
+		DynamicResolutionFrameTarget = NewDynamicResolutionFPS;
 	}
 }
 
@@ -1649,10 +1667,12 @@ void ULyraSettingsLocal::UpdateDesktopFramePacing()
 	// For desktop the frame rate limit is handled by the parent class based on the value already
 	// applied via UpdateEffectiveFrameRateLimit()
 	// So this function is only doing 'second order' effects of desktop frame pacing preferences
-
 	const float TargetFPS = GetEffectiveFrameRateLimit();
-	const float ClampedFPS = (TargetFPS <= 0.0f) ? 60.0f : FMath::Clamp(TargetFPS, 30.0f, 60.0f);
+	const float ClampedFPS = (TargetFPS <= 0.0f) ? 60 : TargetFPS;
 	UpdateDynamicResFrameTime(ClampedFPS);
+
+	SetDynamicResolutionEnabled((GetDynamicResolutionFrameRateTarget() == 0.0f) ? false : true);
+	GEngine->SetDynamicResolutionUserSetting(IsDynamicResolutionEnabled());
 }
 
 void ULyraSettingsLocal::UpdateMobileFramePacing()

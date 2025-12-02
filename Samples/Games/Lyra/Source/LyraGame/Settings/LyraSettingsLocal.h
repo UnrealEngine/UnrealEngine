@@ -169,6 +169,11 @@ public:
 	UFUNCTION()
 	void SetFrameRateLimit_Always(float NewLimitFPS);
 
+	UFUNCTION()
+	float GetDynamicResolutionFrameRateTarget() const;
+	UFUNCTION()
+	void SetDynamicResolutionFrameRateTarget(float NewDynamicResolutionFPS);
+
 protected:
 	void UpdateEffectiveFrameRateLimit();
 

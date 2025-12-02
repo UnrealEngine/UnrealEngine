@@ -17,6 +17,7 @@
 #include "NativeGameplayTags.h"
 #include "Performance/LyraPerformanceSettings.h"
 #include "Player/LyraLocalPlayer.h"
+#include "RHIGlobals.h"
 
 #define LOCTEXT_NAMESPACE "Lyra"
 
@@ -24,6 +25,7 @@ UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditSafeZone, "GameSettings.Ac
 UE_DEFINE_GAMEPLAY_TAG_STATIC(GameSettings_Action_EditBrightness, "GameSettings.Action.EditBrightness");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsWindowedMode, "Platform.Trait.SupportsWindowedMode");
 UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_NeedsBrightnessAdjustment, "Platform.Trait.NeedsBrightnessAdjustment");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_Platform_Trait_SupportsCustomDynamicResolution, "Platform.Trait.SupportsCustomDynamicResolution");
 
 //////////////////////////////////////////////////////////////////////
 
@@ -53,6 +55,37 @@ public:
 		if (bMatches == bMatchesAreBad)
 		{
 			InOutEditState.Kill(FString::Printf(TEXT("Frame pacing mode %d didn't match requirement %d"), (int32)ActualMode, (int32)DesiredMode));
+		}
+	}
+private:
+	ELyraFramePacingMode DesiredMode;
+	EFramePacingEditCondition MatchMode;
+};
+
+//////////////////////////////////////////////////////////////////////
+
+// Checks the platform-specific value for FramePacingMode
+class FGameSettingEditCondition_DynamicResolution : public FGameSettingEditCondition
+{
+public:
+	FGameSettingEditCondition_DynamicResolution(ELyraFramePacingMode InDesiredMode, EFramePacingEditCondition InMatchMode = EFramePacingEditCondition::EnableIf)
+		: DesiredMode(InDesiredMode)
+		, MatchMode(InMatchMode)
+	{
+	}
+
+	virtual void GatherEditState(const ULocalPlayer* InLocalPlayer, FGameSettingEditableState& InOutEditState) const override
+	{
+		const ELyraFramePacingMode ActualMode = ULyraPlatformSpecificRenderingSettings::Get()->FramePacingMode;
+
+		const bool bMatches = (ActualMode == DesiredMode);
+		const bool bMatchesAreBad = (MatchMode == EFramePacingEditCondition::DisableIf);
+
+		const bool bRHISupportsDynamicResolution = GRHISupportsDynamicResolution;
+
+		if ((bMatches == bMatchesAreBad) || (bRHISupportsDynamicResolution == false))
+		{
+			InOutEditState.Kill(FString::Printf(TEXT("Dynamic resolution not supported on this Platform/RHI")));
 		}
 	}
 private:
@@ -612,6 +645,16 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 	return Screen;
 }
 
+void AddDynamicResolutionOptions(UGameSettingValueDiscreteDynamic_Number* Setting)
+{
+	const FText FPSFormat = LOCTEXT("FPSFormat", "{0} FPS");
+	for (int32 Rate : GetDefault<ULyraPerformanceSettings>()->DesktopFrameRateLimits)
+	{
+		Setting->AddOption((float)Rate, FText::Format(FPSFormat, Rate));
+	}
+	Setting->AddOption(0.0f, LOCTEXT("OFF", "OFF"));
+}
+
 void AddFrameRateOptions(UGameSettingValueDiscreteDynamic_Number* Setting)
 {
 	const FText FPSFormat = LOCTEXT("FPSFormat", "{0} FPS");
@@ -687,6 +730,23 @@ void ULyraGameSettingRegistry::InitializeVideoSettings_FrameRates(UGameSettingCo
 		Setting->AddEditCondition(MakeShared<FGameSettingEditCondition_FramePacingMode>(ELyraFramePacingMode::DesktopStyle));
 
 		AddFrameRateOptions(Setting);
+
+		Screen->AddSetting(Setting);
+	}
+
+	{
+		UGameSettingValueDiscreteDynamic_Number* Setting = NewObject<UGameSettingValueDiscreteDynamic_Number>();
+		Setting->SetDevName(TEXT("DynamicResolution"));
+		Setting->SetDisplayName(LOCTEXT("DynamicResolution_Name", "Dynamic Resolution"));
+		Setting->SetDescriptionRichText(LOCTEXT("DynamicResolution_Description", "Enabling Dynamic Resolution will allow internal rendering resolution to dynamically scale while trying to keep the selected target frame rate."));
+
+		Setting->SetDynamicGetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(GetDynamicResolutionFrameRateTarget));
+		Setting->SetDynamicSetter(GET_LOCAL_SETTINGS_FUNCTION_PATH(SetDynamicResolutionFrameRateTarget));
+		Setting->SetDefaultValue(0.0f);
+		Setting->AddEditCondition(MakeShared<FGameSettingEditCondition_DynamicResolution>(ELyraFramePacingMode::DesktopStyle));
+		Setting->AddEditCondition(FWhenPlatformHasTrait::KillIfMissing(TAG_Platform_Trait_SupportsCustomDynamicResolution, TEXT("Platform does not support dynamic resolution settings.")));
+
+		AddDynamicResolutionOptions(Setting);
 
 		Screen->AddSetting(Setting);
 	}

@@ -234,6 +234,7 @@ void UGameUserSettings::SetToDefaults()
 	WindowPositions.Reset();
 	FullscreenMode = GetDefaultWindowMode();
 	FrameRateLimit = 0.0f;
+	DynamicResolutionFrameTarget = 0.0f;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MinResolutionScale = Scalability::MinResolutionScale;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
