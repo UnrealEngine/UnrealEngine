@@ -228,6 +228,7 @@ const MetaKeyChooser: React.FC<{ onUpdateKey: (key: string) => void }> = observe
 const MetaValueChooser: React.FC<{ metakey: string, onRemove: (key: string) => void }> = observer(({ metakey, onRemove }) => {
 
     handler.subscribeToFilter();
+    handler.subscribeToSearch();
 
     const metaType = handler.allStreamTestMetaKeys.includes(metakey)? MetaType.Test : MetaType.Session;
     const state = metaType === MetaType.Test? handler.filterState.testmeta : handler.filterState.metadata;
