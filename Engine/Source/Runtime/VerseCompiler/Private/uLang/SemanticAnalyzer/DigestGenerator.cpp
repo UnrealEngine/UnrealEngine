@@ -20,6 +20,8 @@
 #include "uLang/Syntax/VstNode.h"
 #include "uLang/Syntax/vsyntax_types.h"
 
+#include <inttypes.h>
+
 using Verse::NullWhence;
 
 namespace uLang
@@ -499,7 +501,7 @@ private:
             TSRef<Vst::Definition> MinUploadedAtFNVersionDefinition = TSRef<Vst::Definition>::New(
                 NullWhence(),
                 TSRef<Vst::Identifier>::New(_Program._IntrinsicSymbols._MinUploadedAtFNVersion.AsStringView(), NullWhence()),
-                TSRef<Vst::IntLiteral>::New(uLang::CUTF8String("%ld", VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
+                TSRef<Vst::IntLiteral>::New(uLang::CUTF8String("%" PRIu32, VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
             TSRef<Vst::Clause> AvailableMacroClause = TSRef<Vst::Clause>::New(MinUploadedAtFNVersionDefinition.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
             TSRef<Vst::Macro> AvailableMacro = TSRef<Vst::Macro>::New(NullWhence(), AvailableIdentifier, Vst::ClauseArray{AvailableMacroClause});
             AvailableMacro->SetNewLineAfter(true);
