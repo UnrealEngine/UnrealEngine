@@ -743,6 +743,13 @@ void FCurveEditorExtension::SyncSelection()
 					{
 						FirstCurveEditorTreeItemID = CurveEditorTreeItem;
 					}
+					else
+					{
+						if (CurveEditorTreeItem.GetValue() < FirstCurveEditorTreeItemID.GetValue())
+						{
+							FirstCurveEditorTreeItemID = CurveEditorTreeItem;
+						}
+					}
 				}
 			}
 		}

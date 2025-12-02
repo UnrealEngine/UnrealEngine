@@ -11,6 +11,8 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/CategoryModel.h"
+#include "MVVM/ViewModels/ChannelModel.h"
 #include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "EntitySystem/MovieSceneDecompositionQuery.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
@@ -133,6 +135,9 @@ CVarSelectedKeysSelectControls(TEXT("ControlRig.Sequencer.SelectedKeysSelectCont
 TAutoConsoleVariable<bool> CVarSelectedSectionSetsSectionToKey(TEXT("ControlRig.Sequencer.SelectedSectionSetsSectionToKey"), true, TEXT("When true when we select a channel in a section, if it's the only section selected we set it as the Section To Key, by default false."));
 
 TAutoConsoleVariable<bool> CVarEnableAdditiveControlRigs(TEXT("ControlRig.Sequencer.EnableAdditiveControlRigs"), true, TEXT("When true it is possible to add an additive control rig to a skeletal mesh component."));
+
+TAutoConsoleVariable<bool> CVarSelectChildChannels(TEXT("ControlRig.Sequencer.SelectChildChannels"), true, TEXT("When true selecting a control will search for child channels and constraint controls and select them also, default to true."));
+
 
 static USkeletalMeshComponent* AcquireSkeletalMeshFromObject(UObject* BoundObject, TSharedPtr<ISequencer> SequencerPtr)
 {
@@ -3029,6 +3034,57 @@ void FControlRigParameterTrackEditor::PostEvaluation(UMovieScene* MovieScene, FF
 	}
 }
 
+static void GetAllKeyAreas(TSharedPtr<UE::Sequencer::FViewModel> DataModel, TArray<TSharedPtr<IKeyArea>>& Channels)
+{
+	using namespace UE::Sequencer;
+
+	if (DataModel)
+	{
+		constexpr bool bIncludeThis = true;
+		for (const FViewModelPtr& Child : DataModel->GetDescendants(bIncludeThis))
+		{
+			if (TSharedPtr<ITrackAreaExtension> TrackArea = Child.ImplicitCast())
+			{
+				for (const FViewModelPtr& TrackAreaModel : TrackArea->GetTrackAreaModelList())
+				{
+					if (TViewModelPtr<FChannelModel> Channel = TrackAreaModel.ImplicitCast())
+					{
+						Channels.Add(Channel->GetKeyArea());
+					}
+				}
+			}
+			else if (TSharedPtr<FChannelModel> Channel = Child.ImplicitCast())
+			{
+				Channels.Add(Channel->GetKeyArea());
+			}
+		}
+	}
+}
+//mz new
+static void GetJustSelectedKeyArea(TSharedPtr<ISequencer>& Sequencer, TArray<const IKeyArea*>& OutSelectedKeyAreas)
+{
+	using namespace UE::Sequencer;
+	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
+	if (TSharedPtr<FSequencerSelection> Selection = SequencerViewModel ? SequencerViewModel->GetSelection() : nullptr)
+	{
+		TArray<TSharedRef<FViewModel>> NodesToKey;
+		for (FViewModelPtr Node : Selection->Outliner)
+		{
+			if (Node->IsA<FCategoryGroupModel>() || Node->IsA<FChannelGroupModel>() || Node->IsA<FChannelModel>())
+			{
+				TArray<TSharedPtr<IKeyArea>> Channels;
+				GetAllKeyAreas(Node, Channels);
+				//just care about the first key area
+				if (Channels.Num() > 0)
+				{
+					const IKeyArea* KeyAreaPtr = Channels[0].Get();
+					OutSelectedKeyAreas.Add(KeyAreaPtr);
+				}
+			}
+		}
+
+	}
+}
 void FControlRigParameterTrackEditor::OnSelectionChanged(TArray<UMovieSceneTrack*> InTracks)
 {
 	if (bIsDoingSelection)
@@ -3055,8 +3111,16 @@ void FControlRigParameterTrackEditor::OnSelectionChanged(TArray<UMovieSceneTrack
 	UControlRig* ControlRig = nullptr;
 
 	TArray<const IKeyArea*> KeyAreas;
-	const bool UseSelectedKeys = CVarSelectedKeysSelectControls.GetValueOnGameThread();
-	Sequencer->GetSelectedKeyAreas(KeyAreas, UseSelectedKeys);
+	const bool bSelectChildChannels = CVarSelectChildChannels.GetValueOnGameThread();
+	if (bSelectChildChannels)
+	{
+		const bool UseSelectedKeys = CVarSelectedKeysSelectControls.GetValueOnGameThread();
+		Sequencer->GetSelectedKeyAreas(KeyAreas, UseSelectedKeys);
+	}
+	else
+	{
+		GetJustSelectedKeyArea(Sequencer, KeyAreas);
+	}
 	
 	if (KeyAreas.Num() <= 0)
 	{ 
@@ -4000,6 +4064,39 @@ void FControlRigParameterTrackEditor::SetUpEditModeIfNeeded(UControlRig* Control
 	}
 }
 
+bool FControlRigParameterTrackEditor::ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ControlElement, FRigControlElement* OtherControlElement)
+{
+	const FRigControlSettings& OtherSettings = OtherControlElement->Settings;
+
+	const ERigControlType OtherControlType = OtherSettings.ControlType;
+
+	if (OtherControlType == ERigControlType::Bool ||
+		OtherControlType == ERigControlType::Float ||
+		OtherControlType == ERigControlType::ScaleFloat ||
+		OtherControlType == ERigControlType::Integer)
+	{
+		if (OtherControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
+		{
+			return false;
+		}
+
+		for (const FRigElementParentConstraint& ParentConstraint : OtherControlElement->ParentConstraints)
+		{
+			if (ParentConstraint.ParentElement == ControlElement)
+			{
+				return true;
+			}
+		}
+	}
+
+	if (OtherControlElement->IsAnimationChannel() && OtherSettings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
+	{
+		return true;
+	}
+	return false;
+}
+
+
 void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected)
 {
 	using namespace UE::Sequencer;
@@ -4058,39 +4155,18 @@ void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject
 	{
 		if (URigHierarchyController* Controller = Hierarchy->GetController())
 		{			
-			Hierarchy->ForEach<FRigControlElement>([Hierarchy, ControlElement, Controller, bSelected](FRigControlElement* OtherControlElement) -> bool
+			const bool bSelectChildChannels = CVarSelectChildChannels.GetValueOnGameThread();
+			if (bSelectChildChannels)
 			{
-				const FRigControlSettings& OtherSettings = OtherControlElement->Settings;
-				
-				const ERigControlType OtherControlType = OtherSettings.ControlType;
-				if (OtherControlType == ERigControlType::Bool ||
-					OtherControlType == ERigControlType::Float ||
-					OtherControlType == ERigControlType::ScaleFloat ||
-					OtherControlType == ERigControlType::Integer)
+				Hierarchy->ForEach<FRigControlElement>([Hierarchy, ControlElement, Controller, bSelected](FRigControlElement* OtherControlElement) -> bool
 				{
-					if(OtherControlElement->Settings.SupportsShape() || !Hierarchy->IsAnimatable(OtherControlElement))
+					if (FControlRigParameterTrackEditor::ShouldBeSelected(Hierarchy, ControlElement, OtherControlElement))
 					{
-						return true;
-					}
-					
-					for (const FRigElementParentConstraint& ParentConstraint : OtherControlElement->ParentConstraints)
-					{
-						if (ParentConstraint.ParentElement == ControlElement)
-						{
-							Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
-							return true;
-						}
-					}
-				}
-
-				if (OtherControlElement->IsAnimationChannel() && OtherSettings.Customization.AvailableSpaces.FindByKey(ControlElement->GetKey()))
-				{
-					Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
+						Controller->SelectElement(OtherControlElement->GetKey(), bSelected);
+					}					
 					return true;
-				}
-
-				return true;
-			});
+				});
+		}
 		}
 	}
 	

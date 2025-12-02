@@ -17,6 +17,7 @@
 #include "AnimDetails/Proxies/AnimDetailsProxyVector2D.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "ControlRig.h"
+
 #include "EditMode/ControlRigEditMode.h"
 #include "EditorModeManager.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
@@ -32,6 +33,9 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "Rigs/RigHierarchyDefines.h"
+
+#include "Sequencer/ControlRigParameterTrackEditor.h"
+
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieSceneBoolTrack.h"
 #include "Tracks/MovieSceneDoubleTrack.h"
@@ -304,6 +308,50 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		{
 			TMap<UControlRig*, TArray<FRigElementKey>> ControlRigToSelectedKeysMap;
 			EditMode->GetAllSelectedControls(ControlRigToSelectedKeysMap);
+			auto AddGroupedChildren = [&ControlRigToSelectedKeysMap]() {
+				for (TPair <UControlRig*, TArray<FRigElementKey>>& SelectedKeys : ControlRigToSelectedKeysMap)
+				{
+					if (SelectedKeys.Key != nullptr)
+					{
+						if (URigHierarchy* Hierarchy = SelectedKeys.Key->GetHierarchy())
+						{
+							for (int32 Index = 0; Index < SelectedKeys.Value.Num(); ++Index)
+							{
+								if (FRigControlElement* ParentControl = Hierarchy->Find<FRigControlElement>(SelectedKeys.Value[Index]))
+								{
+									TArrayView<FRigBaseElement*> Children = Hierarchy->GetChildren(ParentControl);
+									for (FRigBaseElement* BaseElement : Children)
+									{
+										if (FRigControlElement* Control = Cast<FRigControlElement>(BaseElement))
+										{
+											//if groupable and not contained/selected add it to the array
+											FRigElementKey ChildKey = Control->GetKey();
+											if (SelectedKeys.Value.Contains(ChildKey) == false && Hierarchy->ShouldBeGrouped(Control))
+											{
+												Index = SelectedKeys.Value.Insert(ChildKey, Index);
+											}
+										}
+									}
+									//now also check the WHOLE hierarchy to see if it's a hosted or whatever channel
+									//similar to what's done in the track editor
+
+									Hierarchy->ForEach<FRigControlElement>([Hierarchy, ParentControl, &SelectedKeys,&Index](FRigControlElement* OtherControlElement) -> bool
+									{
+										FRigElementKey ChildKey = OtherControlElement->GetKey();
+										if (SelectedKeys.Value.Contains(ChildKey) == false && FControlRigParameterTrackEditor::ShouldBeSelected(Hierarchy, ParentControl, OtherControlElement))
+										{
+											Index = SelectedKeys.Value.Insert(ChildKey, Index);
+										}
+										return true;
+									});
+								}
+							}
+						}
+					}
+				}
+			};
+			bool bSelectChildChannels = CVarSelectChildChannels.GetValueOnGameThread();
+
 
 			for (const TTuple<UControlRig*, TArray<FRigElementKey>>& ControlRigToSelectedKeysPair : ControlRigToSelectedKeysMap)
 			{
@@ -317,6 +365,11 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 				// In order of the hierarchy
 				TArray<FRigControlElement*> OrderedControlElements;
 				ControlRig->GetControlsInOrder(OrderedControlElements);
+				//child channels are no longer selected but we still want them in the details so we add them here
+				if (bSelectChildChannels == false)
+				{
+					AddGroupedChildren();
+				}
 
 				Algo::SortBy(ControlRigToSelectedKeysPair.Value,
 					[&OrderedControlElements](const FRigElementKey& ElementKey)

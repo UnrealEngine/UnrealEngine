@@ -46,6 +46,9 @@ namespace UE::MovieScene
 	struct FControlRigParameterValues;
 }
 
+#define UE_API CONTROLRIGEDITOR_API
+extern UE_API TAutoConsoleVariable<bool> CVarSelectChildChannels;
+
 //////////////////////////////////////////////////////////////
 /// SCollapseControlsWidget
 ///////////////////////////////////////////////////////////
@@ -366,6 +369,9 @@ public:
 	static void AddConstraintToSequencer(const TSharedPtr<ISequencer>& InSequencer, UTickableTransformConstraint* InConstraint,
 		const UConstraintCreationOptions* InSequencerOptions = nullptr);
 
+	/** Whether or not the Control Element should also be selected if the parent is selected, e.g. channel, hosted channel etc*/
+	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement);
+
 private:
 	FDelegateHandle SelectionChangedHandle;
 	FDelegateHandle SequencerChangedHandle;
@@ -489,3 +495,6 @@ protected:
 	TWeakPtr<ISequencer> WeakSequencer;
 
 };
+
+
+#undef UE_API
