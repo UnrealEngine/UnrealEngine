@@ -462,7 +462,7 @@ void FDataflowCallSubGraphNode::OnSubGraphChanged(const struct FEdGraphEditActio
 
 void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDataflowAsset, const FGuid& InSubGraphGuid, UE::Dataflow::ESubGraphChangedReason InReason)
 {
-	if (InSubGraphGuid == SubGraphGuid)
+	if (InSubGraphGuid == SubGraphGuid && InDataflowAsset == DataflowAssetWeakPtr)
 	{
 		switch (InReason)
 		{
@@ -489,9 +489,12 @@ void FDataflowCallSubGraphNode::OnSomeSubGraphsChanged(const UDataflow* InDatafl
 
 void FDataflowCallSubGraphNode::OnSubGraphLoaded(const UDataflowSubGraph& InSubGraph)
 {
-	if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
+	if (InSubGraph.GetOuter() == DataflowAssetWeakPtr.Get())
 	{
-		SetSubGraphGuid(SubGraphGuid);
+		if (InSubGraph.GetSubGraphGuid() == SubGraphGuid)
+		{
+			SetSubGraphGuid(SubGraphGuid);
+		}
 	}
 }
 
