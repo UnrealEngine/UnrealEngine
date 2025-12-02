@@ -743,29 +743,26 @@ void FReplicationWriter::SetPendingDestroyOrSubObjectPendingDestroyState(uint32 
 	{
 		// Subobject destroyed before its owner is explicitly replicated as state data.
 		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-		if (ObjectData.IsOwnedSubObject())
+		// If owner is not pending destroy we mark the state of the SubObject to SubObjectPendingDestroy and mark owner as having dirty subobjects which will 
+		// destroy the subobject using the replicated state path of the owner.
+		FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+		if ((OwnerInfo.GetState() != EReplicatedObjectState::Invalid) && !ObjectsPendingDestroy.GetBit(ObjectData.SubObjectRootIndex))
 		{
-			// If owner is not pending destroy we mark the state of the SubObject to SubObjectPendingDestroy and mark owner as having dirty subobjects which will 
-			// destroy the subobject using the replicated state path of the owner.
-			FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
-			if ((OwnerInfo.GetState() != EReplicatedObjectState::Invalid) && !ObjectsPendingDestroy.GetBit(ObjectData.SubObjectRootIndex))
-			{
-				MarkObjectDirty(ObjectData.SubObjectRootIndex, "SetPendingDestroyOrSubObjectPendingDestroyState");
-				OwnerInfo.HasDirtySubObjects = 1U;
+			MarkObjectDirty(ObjectData.SubObjectRootIndex, "SetPendingDestroyOrSubObjectPendingDestroyState");
+			OwnerInfo.HasDirtySubObjects = 1U;
 
-				SetState(InternalIndex, EReplicatedObjectState::SubObjectPendingDestroy);
-				MarkObjectDirty(InternalIndex, "SetPendingDestroyOrSubObjectPendingDestroyState2");
-				ObjectsPendingDestroy.SetBit(InternalIndex);
-				Info.SubObjectPendingDestroy = 1U;
+			SetState(InternalIndex, EReplicatedObjectState::SubObjectPendingDestroy);
+			MarkObjectDirty(InternalIndex, "SetPendingDestroyOrSubObjectPendingDestroyState2");
+			ObjectsPendingDestroy.SetBit(InternalIndex);
+			Info.SubObjectPendingDestroy = 1U;
 			
-				// For clarity clear HasDirtyChangeMask as we do not intend to replicate state. The object itself needs to remain dirty in ObjectsWithDirtyChanges though.
-				Info.HasDirtyChangeMask = 0U;
-				// One cannot cancel a subobject destroy so we should not send any attachments for this subobject going forward
-				Info.HasAttachments = 0U;
+			// For clarity clear HasDirtyChangeMask as we do not intend to replicate state. The object itself needs to remain dirty in ObjectsWithDirtyChanges though.
+			Info.HasDirtyChangeMask = 0U;
+			// One cannot cancel a subobject destroy so we should not send any attachments for this subobject going forward
+			Info.HasAttachments = 0U;
 
-				ensure(!Info.TearOff || (GetFlushStatus(InternalIndex, Info, Info.FlushFlags) == FlushFlags_None));
-				return;
-			}
+			ensure(!Info.TearOff || (GetFlushStatus(InternalIndex, Info, Info.FlushFlags) == FlushFlags_None));
+			return;
 		}
 	}
 	else if (Info.HasDirtySubObjects)
@@ -997,19 +994,17 @@ void FReplicationWriter::UpdateDirtyGlobalLifetimeConditionals(TArrayView<FInter
 			if (Info.IsSubObject)
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
-				if (ObjectData.IsOwnedSubObject())
-				{
-					const FInternalNetRefIndex RootInternalObjectIndex = ObjectData.SubObjectRootIndex;
-					FReplicationInfo& OwnerInfo = ReplicatedObjects[RootInternalObjectIndex];
 
-					if (ObjectsInScope.GetBit(RootInternalObjectIndex) && (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy))
-					{
-						UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(RootInternalObjectIndex)));
+				const FInternalNetRefIndex RootInternalObjectIndex = ObjectData.SubObjectRootIndex;
+				FReplicationInfo& OwnerInfo = ReplicatedObjects[RootInternalObjectIndex];
+
+				if (ObjectsInScope.GetBit(RootInternalObjectIndex) && (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy))
+				{
+					UE_LOG_REPWRITER(Verbose, TEXT("UpdateDirtyGlobalLifetimeConditionals for - %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(RootInternalObjectIndex)));
 						
-						MarkObjectDirty(RootInternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals");
-						OwnerInfo.HasDirtyConditionals = 1U;
-						OwnerInfo.HasDirtySubObjects = 1U;
-					}
+					MarkObjectDirty(RootInternalObjectIndex, "UpdateDirtyGlobalLifetimeConditionals");
+					OwnerInfo.HasDirtyConditionals = 1U;
+					OwnerInfo.HasDirtySubObjects = 1U;
 				}
 			}
 			else
@@ -1286,14 +1281,12 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 					if (Info.IsSubObject)
 					{
 						FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-						if (ObjectData.IsOwnedSubObject())
+
+						FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+						if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy)
 						{
-							FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
-							if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy)
-							{
-								MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordSubObjectTearOff");
-								OwnerInfo.HasDirtySubObjects = 1U;
-							}
+							MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordSubObjectTearOff");
+							OwnerInfo.HasDirtySubObjects = 1U;
 						}
 					}
 
@@ -1421,17 +1414,14 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 			if (Info.IsSubObject)
 			{
 				FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-				if (ObjectData.IsOwnedSubObject())
+				FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+				if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy)
 				{
-					FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
-					if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy)
-					{
-						MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordMarkHasAttachmentDirty");
-						OwnerInfo.HasDirtySubObjects = 1U;
+					MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordMarkHasAttachmentDirty");
+					OwnerInfo.HasDirtySubObjects = 1U;
 
-						// Bump prio if necessary
-						SchedulingPriorities[ObjectData.SubObjectRootIndex] = FPlatformMath::Max(FReplicationWriter::LostStatePriorityBump, SchedulingPriorities[ObjectData.SubObjectRootIndex]);
-					}
+					// Bump prio if necessary
+					SchedulingPriorities[ObjectData.SubObjectRootIndex] = FPlatformMath::Max(FReplicationWriter::LostStatePriorityBump, SchedulingPriorities[ObjectData.SubObjectRootIndex]);
 				}
 			}
 		}
@@ -1477,12 +1467,9 @@ void FReplicationWriter::HandleDeliveredRecord(const FReplicationRecord::FRecord
 				if (Info.IsSubObject)
 				{
 					FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-					if (ObjectData.IsOwnedSubObject())
-					{
-						FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
-						MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordTearOff");
-						OwnerInfo.HasDirtySubObjects = 1U;
-					}
+					FReplicationInfo& OwnerInfo = ReplicatedObjects[ObjectData.SubObjectRootIndex];
+					MarkObjectDirty(ObjectData.SubObjectRootIndex, "HandleDeliveredRecordTearOff");
+					OwnerInfo.HasDirtySubObjects = 1U;
 				}
 			}
 			else
@@ -1723,7 +1710,6 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 			//ensureMsgf(false, TEXT("Subobjects destroyed individually should not be canceled. Object: %s"), ToCStr(NetRefHandleManager->PrintObjectFromIndex(InternalIndex)));
 			// If the subobject owner still is replicated and valid
 			FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-			check(ObjectData.IsOwnedSubObject());
 
 			FNetBitArrayView ChangeMask(Info.GetChangeMaskStoragePointer(), Info.ChangeMaskBitCount);
 			Info.HasDirtyChangeMask |= ChangeMask.IsAnyBitSet();
@@ -1807,7 +1793,6 @@ void FReplicationWriter::HandleDroppedRecord<FReplicationWriter::EReplicatedObje
 		{
 			// If the subobject owner still is replicated and valid
 			FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
-			check(ObjectData.IsOwnedSubObject());
 
 			// If owner is not pending destroy we mark it as dirty so that we can replicate subobject destruction properly
 			// We might get away with not doing this if owner or subobject does not have any unconfirmed changes in flight.
@@ -2123,7 +2108,7 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 
-		if (ObjectData.IsOwnedSubObject())
+		if (ObjectData.IsSubObject())
 		{
 			// Have the root object query status of subobjects
 			continue;

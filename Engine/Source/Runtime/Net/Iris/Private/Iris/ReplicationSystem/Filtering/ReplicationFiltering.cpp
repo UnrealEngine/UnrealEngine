@@ -1054,11 +1054,8 @@ uint32 FReplicationFiltering::GetOwningConnectionIfDirty(uint32 ObjectIndex) con
 	if (NetRefHandleManager->GetSubObjectInternalIndices().GetBit(ObjectIndex))
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
-		if (ObjectData.IsOwnedSubObject())
-		{
-			const uint32 ParentIndex = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex;
-			return ObjectIndexToOwningConnection[ParentIndex];
-		}
+		const uint32 ParentIndex = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex).SubObjectRootIndex;
+		return ObjectIndexToOwningConnection[ParentIndex];
 	}
 	
 	return ObjectIndexToOwningConnection[ObjectIndex];
@@ -1083,10 +1080,7 @@ void FReplicationFiltering::UpdateOwnerFiltering()
 			for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ObjectIndex))
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectIndex);
-				if (ObjectData.IsOwnedSubObject())
-				{
-					ObjectIndexToOwningConnection[SubObjectIndex] = static_cast<uint16>(OwningConnectionId);
-				}
+				ObjectIndexToOwningConnection[SubObjectIndex] = static_cast<uint16>(OwningConnectionId);
 			}
 		};
 

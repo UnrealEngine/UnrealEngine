@@ -47,14 +47,9 @@ typedef uint32 FInternalNetRefIndex;
 enum class EAddSubObjectFlags : uint32
 {
 	None = 0U,
-	WarnIfAlreadySubObject = 1U,
-	SkipIfAlreadySubObject = WarnIfAlreadySubObject << 1U,
-	DestroyWithOwner = SkipIfAlreadySubObject << 1U,
-	ReplicateWithSubObject = DestroyWithOwner << 1U,
+	ReplicateWithSubObject = 1U,
 	// Insert the subject at the start of the list
 	InsertAtStart = ReplicateWithSubObject << 1U, 
-
-	Default = WarnIfAlreadySubObject | DestroyWithOwner,
 };
 ENUM_CLASS_FLAGS(EAddSubObjectFlags);
 
@@ -116,7 +111,6 @@ public:
 
 		uint16 bShouldPropagateChangedStates : 1U = 0;
 		uint16 bTearOff : 1U = 0;
-		uint16 bDestroySubObjectWithOwner : 1U = 0;
 		uint16 bIsDependentObject : 1U = 0;
 		uint16 bHasDependentObjects : 1U = 0;
 		uint16 bAllowDestroyInstanceFromRemote : 1U = 0;
@@ -134,9 +128,6 @@ public:
 
 		ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
 	
-		/** Returns true if this is a SubObject that gets destroyed when his RootObject is destroyed too. */
-		bool IsOwnedSubObject() const { return SubObjectRootIndex != InvalidInternalIndex && !!bDestroySubObjectWithOwner; }
-
 		/** Returns true if this is a SubObject */
 		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalIndex; }
 
@@ -286,8 +277,8 @@ public:
 	const FNetBitArray& GetSubObjectInternalIndices() const { return SubObjectInternalIndices; }
 	const FNetBitArrayView GetSubObjectInternalIndicesView() const { return MakeNetBitArrayView(SubObjectInternalIndices); }
 
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::Default);
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::Default);
+	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
+	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
 	void RemoveSubObject(FNetRefHandle SubObjectHandle);
 	
 	FNetRefHandle GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const;

@@ -1074,14 +1074,11 @@ void FReplicationConditionals::InvalidateBaselinesForObjectHierarchy(uint32 Obje
 	for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(ObjectIndex))
 	{
 		const FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectIndex);
-		if (SubObjectData.IsOwnedSubObject())
+		if (EnumHasAnyFlags(SubObjectData.Protocol->ProtocolTraits, EReplicationProtocolTraits::HasLifetimeConditionals))
 		{
-			if (EnumHasAnyFlags(SubObjectData.Protocol->ProtocolTraits, EReplicationProtocolTraits::HasLifetimeConditionals))
+			for (const uint32 ConnId : ConnectionsToInvalidate)
 			{
-				for (const uint32 ConnId : ConnectionsToInvalidate)
-				{
-					BaselineInvalidationTracker->InvalidateBaselines(SubObjectIndex, ConnId);
-				}
+				BaselineInvalidationTracker->InvalidateBaselines(SubObjectIndex, ConnId);
 			}
 		}
 	}

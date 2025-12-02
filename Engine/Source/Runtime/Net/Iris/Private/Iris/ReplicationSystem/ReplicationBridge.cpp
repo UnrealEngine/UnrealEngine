@@ -331,7 +331,7 @@ void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRef
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	EAddSubObjectFlags AddSubObjectFlags = EAddSubObjectFlags::Default;
+	EAddSubObjectFlags AddSubObjectFlags = EAddSubObjectFlags::None;
 
 	switch(InsertionOrder)
 	{
@@ -371,10 +371,9 @@ void UReplicationBridge::InternalDestroySubObjects(FNetRefHandle OwnerHandle, EE
 			FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
 
 			const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
-			const bool bDestroySubObjectWithOwner = SubObjectData.bDestroySubObjectWithOwner;
 				
 			// Tag subobject for destroy. The check against the scope is needed since the subobjects array might contain subobjects already pending destroy.
-			if (bDestroySubObjectWithOwner && NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
+			if (NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
 			{
 				SubObjectData.bPendingEndReplication = 1U;
 				UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalDestroySubObjects %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(SubObjectHandle));
@@ -408,10 +407,9 @@ void UReplicationBridge::InternalRequestAsyncStopReplication(FNetRefHandle Handl
 			FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
 
 			const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
-			const bool bDestroySubObjectWithOwner = SubObjectData.bDestroySubObjectWithOwner;
-				
+
 			// Tag subobject for async stop replication. The check against the scope is needed since the subobjects array might contain destroyed subobjects
-			if (bDestroySubObjectWithOwner && NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
+			if (NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
 			{
 				UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalRequestAsyncStopReplicationForSubObjects %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(SubObjectHandle));
 				InternalRequestAsyncStopReplication(SubObjectHandle, EndReplicationFlags);

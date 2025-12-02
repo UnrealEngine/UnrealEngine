@@ -671,7 +671,6 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	}
 	
 	SubObjectData.SubObjectRootIndex = RootObjectInternalIndex;
-	SubObjectData.bDestroySubObjectWithOwner = EnumHasAnyFlags(Flags, EAddSubObjectFlags::DestroyWithOwner);
 
 	// Mark the object as a subobject
 	SetIsSubObject(SubObjectInternalIndex, true);
@@ -757,7 +756,6 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 
 	SubObjectData.SubObjectRootIndex = InvalidInternalIndex;
 	SubObjectData.SubObjectParentIndex = InvalidInternalIndex;
-	SubObjectData.bDestroySubObjectWithOwner = false;
 
 	SetIsSubObject(SubObjectInternalIndex, false);
 }
