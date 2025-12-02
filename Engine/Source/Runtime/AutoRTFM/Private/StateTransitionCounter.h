@@ -4,7 +4,9 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM.h"
+#include "AutoRTFM/Defines.h"
+
+#include <cstdint>
 
 namespace AutoRTFM
 {
@@ -12,7 +14,7 @@ namespace AutoRTFM
 // A monotonic counter that is incremented every time a transaction changes
 // state (open -> closed, closed -> done), etc.
 // Reset when the outermost transaction is complete.
-struct AUTORTFM_DISABLE FStateTransitionCounter final
+struct AUTORTFM_DISABLE_NO_SANITIZE FStateTransitionCounter final
 {
 	using CounterType = uint64_t;
 	uint64_t Value = 0;

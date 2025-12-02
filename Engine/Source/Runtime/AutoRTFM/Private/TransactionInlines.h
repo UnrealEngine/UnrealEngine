@@ -107,6 +107,8 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 		.Flags = Flags
 	};
 
+	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
+	
 	switch (Entry.Size)
 	{
 		case 8:
@@ -122,7 +124,13 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 			WriteLog.Push(Entry);
 			break;
 	}
-	
+
+#if AUTORTFM_SANITIZER
+	if ((Flags & EWriteFlags::NoValidation) != EWriteFlags::NoValidation)
+	{
+		ClosedWrites.Insert(LogicalAddress, Size);
+	}
+#endif
 }
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
@@ -178,7 +186,11 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
+	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
+
 	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress), static_cast<std::byte*>(LogicalAddress));
+
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Insert(LogicalAddress, SIZE));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)
@@ -201,9 +213,9 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DidFree(void* LogicalAddress)
 	// is new memory and we should be worried.
 	if (!bIsInAllocateFn)
 	{
-		AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
 		if (NewMemoryTracker.Contains(LogicalAddress, 1))
 		{
+			AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
 			ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::OpenFree);
 			AUTORTFM_REPORT_ERROR("Transactional memory was freed from the open.");
 		}
@@ -327,6 +339,45 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
     Stats.Collect<EStatsKind::AverageHitSetSize>(HitSet.GetCount());
     Stats.Collect<EStatsKind::AverageHitSetCapacity>(HitSet.GetCapacity());
 }
+
+#if AUTORTFM_SANITIZER
+void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
+{
+	if (bIsInAllocateFn)
+	{
+		// Open write was performed while we were allocating internal AutoRTFM
+		// memory. Ignore.
+		return;
+	}
+
+	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Disabled)
+	{
+		return;
+	}
+	
+	for (FTransaction* Transaction = this; Transaction; Transaction = Transaction->Parent)
+	{
+		// TODO(SOL-8801): FIntervalTree::Contains() may incorrectly return
+		// false if the queried interval starts outside of an interval added by
+		// FIntervalTree::Insert() but still overlaps an inserted interval.
+		// Fix this.
+		if (AUTORTFM_UNLIKELY(Transaction->ClosedWrites.Contains(Ptr, Size)))
+		{
+			const char* Message =
+				"AutoRTFMSan: 0x%x bytes at %p was modified in the closed and now the open.\n"
+				"This may lead to memory corruption if the transaction is aborted.";
+			if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Error)
+			{
+				AUTORTFM_FATAL(Message, static_cast<int>(Size), Ptr);
+			}
+			else
+			{
+				AUTORTFM_WARN(Message, static_cast<int>(Size), Ptr);
+			}
+		}
+	}
+}
+#endif
 
 } // namespace AutoRTFM
 

@@ -22,7 +22,7 @@ namespace AutoRTFM
 {
 class FContext;
 
-class AUTORTFM_DISABLE FTransaction final
+class AUTORTFM_DISABLE_NO_SANITIZE FTransaction final
 {
 	friend class TIntrusivePool<FTransaction, 16>;
 
@@ -159,6 +159,10 @@ public:
 	// Returns true if the LogicalAddress is within the stack of the transaction.
 	inline bool IsOnStack(const void* LogicalAddress) const;
 
+#if AUTORTFM_SANITIZER
+	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
+#endif
+
 private:
 	using FWriteHash = FWriteLog::FHash;
 	using FTaskArray = TTaskArray<TTask<void()>>;
@@ -257,6 +261,9 @@ private:
 
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
+#if AUTORTFM_SANITIZER
+	FIntervalTree ClosedWrites;
+#endif
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
 	FWriteLogSnapshot WriteLogSnapshot;

@@ -12,7 +12,7 @@
 namespace AutoRTFM
 {
 
-struct AUTORTFM_DISABLE FIntervalTree final
+struct AUTORTFM_DISABLE_NO_SANITIZE FIntervalTree final
 {
     FIntervalTree() = default;
 

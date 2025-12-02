@@ -109,6 +109,8 @@ void FTransaction::Reset()
 	DeferredPopAllOnCommitHandlers.Reset();
 	DeferredPopAllOnAbortHandlers.Reset();
 
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
+
 	AUTORTFM_ASSERT(IsFresh());
 }
 
@@ -125,7 +127,11 @@ bool FTransaction::IsFresh() const
 		&& DeferredPopOnCommitHandlers.IsEmpty()
 		&& DeferredPopOnAbortHandlers.IsEmpty()
 		&& DeferredPopAllOnCommitHandlers.IsEmpty()
-		&& DeferredPopAllOnAbortHandlers.IsEmpty();
+		&& DeferredPopAllOnAbortHandlers.IsEmpty()
+#if AUTORTFM_SANITIZER
+		&& ClosedWrites.IsEmpty()
+#endif
+		;
 }
 
 void FTransaction::AbortWithoutThrowing()
@@ -339,7 +345,9 @@ void FTransaction::Undo()
 		{
 			memcpy(Entry.LogicalAddress, Entry.Data, Entry.Size);
 		}
-    }
+	}
+
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
 
 	AUTORTFM_VERBOSE("Undone a transaction!");
 }
@@ -373,6 +381,13 @@ void FTransaction::CommitNested()
 		}
 
 		Parent->WriteLog.Push(Write);
+
+#if AUTORTFM_SANITIZER
+		if ((Write.Flags & EWriteFlags::NoValidation) != EWriteFlags::NoValidation)
+		{
+			Parent->ClosedWrites.Insert(Write.LogicalAddress, Write.Size);
+		}
+#endif
 	}
 
 	// Similarly we need to merge the hit-sets to the parent, skipping those
@@ -419,11 +434,11 @@ void FTransaction::CommitNested()
 	}
 	DeferredPopAllOnAbortHandlers.Reset();
 
-    Parent->CommitTasks.AddAll(std::move(CommitTasks));
-    Parent->PreAbortTasks.AddAll(std::move(PreAbortTasks));
-    Parent->AbortTasks.AddAll(std::move(AbortTasks));
+	Parent->CommitTasks.AddAll(std::move(CommitTasks));
+	Parent->PreAbortTasks.AddAll(std::move(PreAbortTasks));
+	Parent->AbortTasks.AddAll(std::move(AbortTasks));
 
-    Parent->NewMemoryTracker.Merge(NewMemoryTracker);
+	Parent->NewMemoryTracker.Merge(NewMemoryTracker);
 }
 
 bool FTransaction::AttemptToCommitOuterNest()
@@ -434,20 +449,22 @@ bool FTransaction::AttemptToCommitOuterNest()
 	Context->DumpState();
 	AUTORTFM_VERBOSE("Running commit tasks...");
 
-    PreAbortTasks.Reset();
-    AbortTasks.Reset();
+	PreAbortTasks.Reset();
+	AbortTasks.Reset();
 
-    CommitTasks.RemoveEachForward([] (TTask<void()>& Task)
-    { 
-        Task();
-    });
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
 
-    CompletionTasks->RemoveEachForward([] (TTask<void()>& Task)
-    { 
-        Task();
-    });
+	CommitTasks.RemoveEachForward([] (TTask<void()>& Task)
+	{ 
+		Task();
+	});
 
-    return true;
+	CompletionTasks->RemoveEachForward([] (TTask<void()>& Task)
+	{ 
+		Task();
+	});
+
+	return true;
 }
 
 void FTransaction::SetOpenActiveValidatorEnabled(EMemoryValidationLevel NewMemoryValidationLevel, const void* ReturnAddress)
@@ -628,7 +645,7 @@ void FTransaction::RecordWriteHash()
 
 #if PLATFORM_WINDOWS
 // Used to identify the specific open write that causes a memory validation hash mismatch.
-struct AUTORTFM_DISABLE FTransaction::FBadWriteIdentifier
+struct AUTORTFM_DISABLE_NO_SANITIZE FTransaction::FBadWriteIdentifier
 {
 	// Constructor
 	// OpenCounter is the transaction state transition counter at the transition
@@ -839,7 +856,7 @@ void FTransaction::ValidateWriteHash()
 
 	if (OldHash != NewHash)
 	{
-		std::string Message = 
+		std::string Message =
 			"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
 			"This may lead to memory corruption if the transaction is aborted.";
 

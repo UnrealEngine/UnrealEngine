@@ -259,7 +259,7 @@ inline void* FollowRelocation(void* Function)
 }
 
 
-AUTORTFM_DISABLE static void* FunctionMapReportError(void* Open, const char* Where)
+AUTORTFM_DISABLE_NO_SANITIZE static void* FunctionMapReportError(void* Open, const char* Where)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
 	if (Open == &InitializeCriticalSection ||

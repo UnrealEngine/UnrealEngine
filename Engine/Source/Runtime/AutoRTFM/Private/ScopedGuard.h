@@ -4,11 +4,13 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM/Defines.h"
+
 namespace AutoRTFM
 {
 
 template<typename T>
-class TScopedGuard
+class AUTORTFM_DISABLE_NO_SANITIZE TScopedGuard
 {
 public:
     TScopedGuard(T& Ref, const T& Value)

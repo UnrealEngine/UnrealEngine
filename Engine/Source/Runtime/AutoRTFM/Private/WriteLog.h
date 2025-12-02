@@ -16,7 +16,7 @@
 
 namespace AutoRTFM
 {
-	struct FWriteLogEntry final
+	struct AUTORTFM_DISABLE_NO_SANITIZE FWriteLogEntry final
 	{
 		// The address of the write.
 		std::byte* LogicalAddress = nullptr;
@@ -47,7 +47,7 @@ namespace AutoRTFM
 	// FWriteLog holds an ordered list of write records which can be iterated
 	// forwards and backwards.
 	// Ensure changes to this class are kept in sync with AutoRTFM.natvis.
-	class FWriteLog final
+	class AUTORTFM_DISABLE_NO_SANITIZE FWriteLog final
 	{
 		enum EAppendMode
 		{

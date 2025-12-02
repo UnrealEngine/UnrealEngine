@@ -30,7 +30,7 @@ namespace AutoRTFM
 //                    the heap.
 //   Validation - if Disabled, do not perform validity assertions.
 template<typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
-class TStack
+class AUTORTFM_DISABLE_NO_SANITIZE TStack
 {
 public:
 	using ElementType = T;

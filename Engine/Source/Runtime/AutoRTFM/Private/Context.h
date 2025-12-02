@@ -18,7 +18,7 @@
 namespace AutoRTFM
 {
 
-class AUTORTFM_DISABLE FContext final
+class AUTORTFM_DISABLE_NO_SANITIZE FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
@@ -83,7 +83,8 @@ public:
 	}
 
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
-	inline EContextStatus GetStatus() const { return CurrentThreadId == FThreadID::GetCurrent() ? Status : EContextStatus::Idle; }
+	inline bool IsContextThread() const { return CurrentThreadId == FThreadID::GetCurrent(); }
+	inline EContextStatus GetStatus() const { return IsContextThread() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();
 
 	inline FOpenHashThrottler& GetOpenHashThrottler() { return OpenHashThrottler; }

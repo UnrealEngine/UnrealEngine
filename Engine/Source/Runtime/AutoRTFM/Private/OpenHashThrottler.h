@@ -4,6 +4,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM/Defines.h"
 #include "HashMap.h"
 
 namespace AutoRTFM
@@ -24,7 +25,7 @@ class FWriteLog;
 /// The percentage of transitions skipped is adjusted by the amount of time spent
 /// validating, and on a per-open basis (identified using the open's return 
 /// address).
-class FOpenHashThrottler
+class AUTORTFM_DISABLE_NO_SANITIZE FOpenHashThrottler
 {
 public:
 	using FSeconds = double;

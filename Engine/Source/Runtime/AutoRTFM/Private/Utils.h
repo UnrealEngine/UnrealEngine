@@ -290,6 +290,12 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 		AutoRTFM::DoExpect(Lambda); \
 	}
 
+#if AUTORTFM_SANITIZER
+#define AUTORTFM_SANITIZER_ONLY(...) __VA_ARGS__
+#else
+#define AUTORTFM_SANITIZER_ONLY(...) static_assert(true) // require semicolon
+#endif
+	
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define AUTORTFM_NO_ASAN [[clang::no_sanitize("address")]]

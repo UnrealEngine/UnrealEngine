@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
 #include "Stack.h"
 #include "Catch2Includes.h"
 #include "ObjectLifetimeHelper.h"
@@ -9,13 +10,15 @@ using NonTrivialStack = AutoRTFM::TStack<AutoRTFMTestUtils::FObjectLifetimeHelpe
 
 TEMPLATE_TEST_CASE("Stack", "", TrivialStack, NonTrivialStack)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	REQUIRE(AutoRTFMTestUtils::FObjectLifetimeHelper::ConstructorCalls == 0);
 	REQUIRE(AutoRTFMTestUtils::FObjectLifetimeHelper::DestructorCalls == 0);
 
 	using StackType = TestType;
 	using ElementType = typename TestType::ElementType;
 
-	auto Check = [&](StackType& Stack, std::vector<ElementType> Expected)
+	auto Check = [&] AUTORTFM_DISABLE (StackType& Stack, std::vector<ElementType> Expected)
 	{
 		// Check the reported count is as expected.
 		REQUIRE(Stack.Num() == Expected.size());
@@ -225,7 +228,7 @@ TEMPLATE_TEST_CASE("Stack", "", TrivialStack, NonTrivialStack)
 	{
 		StackType Source;
 		StackType Target;
-		auto CheckCopy = [&]()
+		auto CheckCopy = [&] AUTORTFM_DISABLE
 		{
 			SECTION("Source Empty")
 			{
@@ -310,7 +313,7 @@ TEMPLATE_TEST_CASE("Stack", "", TrivialStack, NonTrivialStack)
 	{
 		StackType Source;
 		StackType Target;
-		auto CheckMove = [&]
+		auto CheckMove = [&] AUTORTFM_DISABLE
 		{
 			SECTION("Source Empty")
 			{
