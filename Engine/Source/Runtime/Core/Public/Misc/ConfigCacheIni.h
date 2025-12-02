@@ -1367,8 +1367,7 @@ public:
 	
 	CORE_API TArray<FString> GetFilenames();
 
-
-	CORE_API void Flush(bool bRemoveFromCache, const FString& Filename=TEXT(""));
+	CORE_API bool Flush(bool bRemoveFromCache, const FString& Filename=TEXT(""));
 
 	CORE_API void LoadFile( const FString& InFilename, const FConfigFile* Fallback = NULL, const TCHAR* PlatformString = NULL );
 	CORE_API void SetFile( const FString& InFilename, const FConfigFile* NewConfigFile );
