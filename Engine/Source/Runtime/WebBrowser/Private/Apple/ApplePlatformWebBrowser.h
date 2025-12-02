@@ -51,15 +51,19 @@ class SWebBrowserView;
 	bool bVideoTextureValid;
 	bool bSupportsMetal;
 	bool bSupportsMetalMRT;
+	bool bUsingIndirectRendering;
+	bool bAllowScreenshots;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
 #if PLATFORM_MAC
 @property(strong) NSView* WebViewContainer;
 @property(strong) NSView* GameWindowView;
+@property(strong) NSImage* LastWebViewScreenshot;
 #else
 @property(strong) WebViewCloseButton* CloseButton;
 @property(strong) UIView* WebViewContainer;
+@property(strong) UIImage* LastWebViewScreenshot;
 #endif
 @property(strong) WKUserContentController* UserContentController;
 #endif
@@ -77,6 +81,10 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 -(void)loadstring:(NSString*)InString dummyurl:(NSURL*)InURL;
 -(void)loadurl:(NSURL*)InURL;
 -(void)executejavascript:(NSString*)InJavaScript;
+-(bool)isUsingIndirectRendering;
+-(void)setUsingIndirectRendering:(bool)UsingIndirectRendering;
+-(bool)isAllowingScreenshots;
+-(void)setAllowingScreenshots:(bool)AllowScreenshots;
 -(void)set3D:(bool)InIs3DBrowser;
 -(void)setDefaultVisibility;
 -(void)setVisibility:(bool)InIsVisible;
@@ -91,6 +99,11 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 -(void)SetVideoTextureValid:(bool)Condition;
 -(bool)IsVideoTextureValid;
 -(bool)UpdateVideoFrame:(void*)ptr;
+#if PLATFORM_MAC
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(NSImage*)Image;
+#else
+-(void)replaceMetalTexture:(id<MTLTexture>)Texture fromImage:(UIImage*)Image;
+#endif
 -(void)updateWebViewMetalTexture : (id<MTLTexture>)texture;
 -(void)leaveDeadWindow;
 -(bool)inKeyWindow;

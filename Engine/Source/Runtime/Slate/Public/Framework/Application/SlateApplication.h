@@ -587,6 +587,10 @@ public:
 	/** Delegate called just before possible focus change */
 	DECLARE_MULTICAST_DELEGATE_FiveParams(FOnFocusChanging, const FFocusEvent&, const FWeakWidgetPath&, const TSharedPtr<SWidget>&, const FWidgetPath&, const TSharedPtr<SWidget>&);
 	FOnFocusChanging& OnFocusChanging() { return FocusChangingDelegate; }
+	
+	/** Delegate called when we are about to take a screenshot of a SWidget. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreScreenshot, TSharedRef<SWidget>)
+	FOnPreScreenshot& OnPreScreenshot() { return PreScreenshotDelegate; }
 
 	/** 
 	 * Removes references to FViewportRHI's.  
@@ -2167,6 +2171,9 @@ private:
 
 	/** Delegate for when focus might be about to change */
 	FOnFocusChanging FocusChangingDelegate;
+	
+	/** Delegate for when we are about to take a screenshot of a Slate widget */
+	FOnPreScreenshot PreScreenshotDelegate;
 
 	/** Critical section to avoid multiple threads calling Slate Tick when we're synchronizing between the Slate Loading Thread and the Game Thread. */
 	FCriticalSection SlateTickCriticalSection;

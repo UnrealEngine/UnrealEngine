@@ -4366,7 +4366,8 @@ bool FSlateApplication::TakeHDRScreenshot(const TSharedRef<SWidget>& Widget, TAr
 	return TakeHDRScreenshot(Widget, FIntRect(), OutColorData, OutSize);
 }
 
-void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, SWindow* WidgetWindow)
+void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, FIntRect& ScreenshotRect, 
+						  SWindow* WidgetWindow)
 {
 	FWidgetPath WidgetPath;
 	FSlateApplication::Get().GeneratePathToWidgetChecked(Widget, WidgetPath);
@@ -4382,6 +4383,8 @@ void TakeScreenshotCommon(const TSharedRef<SWidget>& Widget, const FIntRect& Inn
 	ScreenshotRect.Min.Y += ( Position.Y - WindowPosition.Y );
 	ScreenshotRect.Max.X += ( Position.X - WindowPosition.X );
 	ScreenshotRect.Max.Y += ( Position.Y - WindowPosition.Y );
+	
+	FSlateApplication::Get().OnPreScreenshot().Broadcast(Widget);
 }
 
 bool FSlateApplication::TakeScreenshot(const TSharedRef<SWidget>& Widget, const FIntRect& InnerWidgetArea, TArray<FColor>& OutColorData, FIntVector& OutSize)
