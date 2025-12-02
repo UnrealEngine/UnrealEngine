@@ -5,6 +5,7 @@
 #include "NetworkPredictionID.h"
 #include "NetworkPredictionStateView.h"
 #include "NetworkPredictionConfig.h"
+#include "NetworkPredictionCheck.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/EngineTypes.h"
 #include "NetworkPredictionProxy.generated.h"
@@ -191,27 +192,37 @@ struct FNetworkPredictionProxy
 
 		if (Ar.IsLoading())
 		{
-			if ((int32)ID != RawID)
+			ConfigureAfterLoading(RawID);
+		}
+
+		bOutSuccess = !Ar.IsError();
+		return true;
+	}
+
+	void ConfigureAfterLoading(uint32 LoadedID)
+	{
+		if ((int32)ID != LoadedID)
+		{
+			if (ConfigFunc)
 			{
-				if (ConfigFunc)
-				{
-					// We've already been init, so have to go through ConfigFunc to remap new id
-					FNetworkPredictionID NewID(RawID, ID.GetTraceID());
-					ConfigFunc(this, NewID, EConfigAction::UpdateConfigWithDefault);
-				}
-				else
-				{
-					// haven't been init yet so just set the replicated ID so we don't create a client side one
-					ID = FNetworkPredictionID(RawID);
-				}
+				// We've already been init, so have to go through ConfigFunc to remap new id
+				FNetworkPredictionID NewID(LoadedID, ID.GetTraceID());
+				ConfigFunc(this, NewID, EConfigAction::UpdateConfigWithDefault);
 			}
 			else
+			{
+				// haven't been init yet so just set the replicated ID so we don't create a client side one
+				ID = FNetworkPredictionID(LoadedID);
+			}
+		}
+		else
+		{
+			if (npEnsureMsgf((ConfigFunc != nullptr), TEXT("Attempting to configure with a changed archetype but no ConfigFunc has been set yet!")))
 			{
 				// Archetype change, call ConfigFunc but don't change ID
 				ConfigFunc(this, FNetworkPredictionID(), EConfigAction::UpdateConfigWithDefault);
 			}
 		}
-		return true;
 	}
 
 	bool Identical(const FNetworkPredictionProxy* Other, uint32 PortFlags) const
@@ -225,6 +236,10 @@ struct FNetworkPredictionProxy
 	int32 GetTotalSimTimeMS() const { return View.SimTimeMS; }
 	ENetRole GetCachedNetRole() const { return CachedNetRole; }
 	bool GetCachedHasNetConnection() const { return bCachedHasNetConnection; }
+
+public:	// Direct accessors for Iris replication support only
+	FNetworkPredictionID& GetID() { return ID; }
+	FNetworkPredictionInstanceArchetype& GetCachedArchetype() { return CachedArchetype; }
 
 private:
 
@@ -246,7 +261,7 @@ private:
 	FNetworkPredictionStateView View;
 
 	ENetRole CachedNetRole = ROLE_None;
-	bool bCachedHasNetConnection;
+	bool bCachedHasNetConnection = false;
 	FNetworkPredictionInstanceConfig CachedConfig;
 	FNetworkPredictionInstanceArchetype CachedArchetype;
 	uint8 ArchetypeDirtyCount = 0;

@@ -74,6 +74,13 @@ private:
 	UPROPERTY(Replicated, transient)
 	FReplicationProxy ReplicationProxy_Replay;
 
+	/** Iris support: used for writing server RPC parameter bits. */
+	FNetBitWriter ServerRPCParamBitWriter;
+
+	/** Iris support: used for reading server RPC parameter bits. */
+	FNetBitReader ServerRPCParamBitReader;
+
+
 protected:
 
 	FReplicationProxySet GetReplicationProxies()
