@@ -379,15 +379,6 @@ struct FTransactionLogEntry
 	}
 };
 
-struct FTransactionLog : FWriteLog<FTransactionLogEntry>
-{
-	template <typename T>
-	void Add(FAllocationContext Context, TWriteBarrier<T>& Slot)
-	{
-		AddImpl(Context, FTransactionLogEntry{Slot, Slot.Get()});
-	}
-};
-
 #if UE_BUILD_DEBUG
 #define VERSE_TRANSACTION_HAS_AUTORTFM_ID 1
 #else
@@ -396,7 +387,6 @@ struct FTransactionLog : FWriteLog<FTransactionLogEntry>
 
 struct FTransaction
 {
-	FTransactionLog Log;
 	FTransaction* Parent{nullptr};
 	bool bHasStarted{false};
 	bool bHasCommitted{false};
@@ -444,10 +434,6 @@ struct FTransaction
 		AutoRTFMTransactionID = 0;
 #endif
 		AutoRTFM::ForTheRuntime::CommitTransaction();
-		if (Parent)
-		{
-			Parent->Log.Append(Context, Log);
-		}
 		Context.SetCurrentTransaction(Parent);
 	}
 
@@ -477,19 +463,12 @@ struct FTransaction
 				bHasRolledBackAutoRTFMTransaction = true;
 			}
 
-			Log.Backtrack(Context);
 			Context.SetCurrentTransaction(Parent);
 		}
 		else
 		{
 			V_DIE_IF(Parent);
 		}
-	}
-
-	template <typename T>
-	void LogBeforeWrite(FAllocationContext Context, TWriteBarrier<T>& Slot)
-	{
-		Log.Add(Context, Slot);
 	}
 };
 
