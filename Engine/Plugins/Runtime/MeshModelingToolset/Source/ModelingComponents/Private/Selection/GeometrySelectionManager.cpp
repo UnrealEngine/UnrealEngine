@@ -211,7 +211,8 @@ void UGeometrySelectionManager::SetSelectionElementTypeInternal(EGeometryElement
 			Target->SelectionEditor->UpdateQueryConfig(GetCurrentSelectionQueryConfig(), bEnableTopologyFilter);
 		}
 
-		MarkRenderCachesDirty(false);
+		constexpr bool bMarkSelectableDirty = true;
+		MarkRenderCachesDirty(bMarkSelectableDirty);
 		ClearActivePreview();
 	}
 }
