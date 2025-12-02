@@ -76,7 +76,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		const FCbField Field = [&]
 		{
 			TCbWriter<512> Writer;
-			SaveToCompactBinary(Writer, Request, SaveAttachment);
+			SaveToCompactBinary(Writer, Request, nullptr, SaveAttachment);
 			return Writer.Save();
 		}();
 
@@ -109,6 +109,26 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		}
 	}
 
+	SECTION("CachePutResponse")
+	{
+		const FCachePutRequest Request{Name, Record, RecordPolicy, UserData};
+		const FCachePutResponse Response{Name, Key, UserData, EStatus::Canceled};
+
+		const FCbField Field = [&]
+		{
+			TCbWriter<512> Writer;
+			SaveToCompactBinary(Writer, Request, &Response);
+			return Writer.Save();
+		}();
+
+		FCachePutResponse LoadedResponse;
+		CHECK(LoadFromCompactBinary(Field, LoadedResponse));
+		CHECK(LoadedResponse.Name == Response.Name);
+		CHECK(LoadedResponse.Key == Response.Key);
+		CHECK(LoadedResponse.UserData == Response.UserData);
+		CHECK(LoadedResponse.Status == Response.Status);
+	}
+
 	SECTION("CacheGetRequest")
 	{
 		const FCacheGetRequest Request{Name, Key, RecordPolicy, UserData};
@@ -133,7 +153,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	SECTION("CacheGetResponse")
 	{
 		const FCacheGetRequest Request{Name, Key, RecordPolicy, UserData};
-		const FCacheGetResponse Response{Name, Record, UserData, EStatus::Ok};
+		const FCacheGetResponse Response{Name, Record, UserData, EStatus::Canceled};
 
 		const FCbField Field = [&]
 		{
@@ -180,7 +200,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		const FCbField Field = [&]
 		{
 			TCbWriter<512> Writer;
-			SaveToCompactBinary(Writer, Request, SaveAttachment);
+			SaveToCompactBinary(Writer, Request, nullptr, SaveAttachment);
 			return Writer.Save();
 		}();
 
@@ -205,6 +225,26 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 		}
 	}
 
+	SECTION("CachePutValueResponse")
+	{
+		const FCachePutValueRequest Request{Name, Key, Value, ValuePolicy, UserData};
+		const FCachePutValueResponse Response{Name, Key, UserData, EStatus::Canceled};
+
+		const FCbField Field = [&]
+		{
+			TCbWriter<512> Writer;
+			SaveToCompactBinary(Writer, Request, &Response);
+			return Writer.Save();
+		}();
+
+		FCachePutValueResponse LoadedResponse;
+		CHECK(LoadFromCompactBinary(Field, LoadedResponse));
+		CHECK(LoadedResponse.Name == Response.Name);
+		CHECK(LoadedResponse.Key == Response.Key);
+		CHECK(LoadedResponse.UserData == Response.UserData);
+		CHECK(LoadedResponse.Status == Response.Status);
+	}
+
 	SECTION("CacheGetValueRequest")
 	{
 		const FCacheGetValueRequest Request{Name, Key, ValuePolicy, UserData};
@@ -227,7 +267,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	SECTION("CacheGetValueResponse")
 	{
 		const FCacheGetValueRequest Request{Name, Key, ValuePolicy, UserData};
-		const FCacheGetValueResponse Response{Name, Key, Value, UserData, EStatus::Ok};
+		const FCacheGetValueResponse Response{Name, Key, Value, UserData, EStatus::Canceled};
 
 		const FCbField Field = [&]
 		{
@@ -285,7 +325,7 @@ TEST_CASE("DerivedData::Serialization::CompactBinary", "[DerivedData]")
 	SECTION("CacheGetChunkResponse")
 	{
 		const FCacheGetChunkRequest Request{Name, Key, ValueId, 1024, 512, Value.GetRawHash(), ValuePolicy, UserData};
-		const FCacheGetChunkResponse Response{Name, Key, ValueId, 1024, 256, Value.GetRawHash(), EmptyBuffer, UserData, EStatus::Ok};
+		const FCacheGetChunkResponse Response{Name, Key, ValueId, 1024, 256, Value.GetRawHash(), EmptyBuffer, UserData, EStatus::Canceled};
 
 		const FCbField Field = [&]
 		{

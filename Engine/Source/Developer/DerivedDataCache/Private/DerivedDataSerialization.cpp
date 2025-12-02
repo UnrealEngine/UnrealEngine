@@ -86,8 +86,10 @@ bool LoadMetaFromCompactBinary(FCbFieldView Field, FCbObject& OutMeta, FLoadAtta
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, FSaveAttachmentFn SaveAttachment)
+void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, const FCachePutResponse* Response, FSaveAttachmentFn SaveAttachment)
 {
+	check(!Response || Request.Record.GetKey() == Response->Key);
+	check(!Response || Request.UserData == Response->UserData);
 	Writer.BeginObject();
 	if (!Request.Name.IsEmpty())
 	{
@@ -101,6 +103,10 @@ void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, FSa
 	if (Request.UserData != 0)
 	{
 		Writer << ANSITEXTVIEW("UserData") << Request.UserData;
+	}
+	if (Response && Response->Status != EStatus::Ok)
+	{
+		Writer << ANSITEXTVIEW("Status") << Response->Status;
 	}
 	Writer.EndObject();
 }
@@ -118,6 +124,16 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutR
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("Name")], OutRequest->Name);
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("Policy")], OutRequest->Policy);
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("UserData")], OutRequest->UserData, 0);
+	return bOk;
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, FCachePutResponse& OutResponse)
+{
+	bool bOk = Field.IsObject();
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("Name")], OutResponse.Name);
+	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Key")], OutResponse.Key);
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("UserData")], OutResponse.UserData, 0);
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("Status")], OutResponse.Status, EStatus::Ok);
 	return bOk;
 }
 
@@ -186,8 +202,10 @@ bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCacheGetResponse>& Out
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request, FSaveAttachmentFn SaveAttachment)
+void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request, const FCachePutValueResponse* Response, FSaveAttachmentFn SaveAttachment)
 {
+	check(!Response || Request.Key == Response->Key);
+	check(!Response || Request.UserData == Response->UserData);
 	Writer.BeginObject();
 	if (!Request.Name.IsEmpty())
 	{
@@ -207,6 +225,10 @@ void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request
 	{
 		Writer << ANSITEXTVIEW("UserData") << Request.UserData;
 	}
+	if (Response && Response->Status != EStatus::Ok)
+	{
+		Writer << ANSITEXTVIEW("Status") << Response->Status;
+	}
 	Writer.EndObject();
 }
 
@@ -218,6 +240,16 @@ bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("Value")], OutRequest.Value, LoadAttachment);
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("Policy")], OutRequest.Policy, ECachePolicy::Default);
 	LoadFromCompactBinary(Field[ANSITEXTVIEW("UserData")], OutRequest.UserData, 0);
+	return bOk;
+}
+
+bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueResponse& OutResponse)
+{
+	bool bOk = Field.IsObject();
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("Name")], OutResponse.Name);
+	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Key")], OutResponse.Key);
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("UserData")], OutResponse.UserData, 0);
+	LoadFromCompactBinary(Field[ANSITEXTVIEW("Status")], OutResponse.Status, EStatus::Ok);
 	return bOk;
 }
 

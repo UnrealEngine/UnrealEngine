@@ -28,7 +28,9 @@ namespace UE::DerivedData { struct FCacheGetValueRequest; }
 namespace UE::DerivedData { struct FCacheGetValueResponse; }
 namespace UE::DerivedData { struct FCacheKey; }
 namespace UE::DerivedData { struct FCachePutRequest; }
+namespace UE::DerivedData { struct FCachePutResponse; }
 namespace UE::DerivedData { struct FCachePutValueRequest; }
+namespace UE::DerivedData { struct FCachePutValueResponse; }
 namespace UE::DerivedData { struct FCacheValuePolicy; }
 namespace UE::DerivedData { struct FValueId; }
 namespace UE::DerivedData { enum class ECacheMethod : uint8; }
@@ -64,15 +66,17 @@ UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Req
 UE_DEPRECATED(5.8, "Call SaveToCompactBinary(Writer, Request).")
 UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request);
 
-UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, FSaveAttachmentFn SaveAttachment = nullptr);
+UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCachePutRequest& Request, const FCachePutResponse* Response = nullptr, FSaveAttachmentFn SaveAttachment = nullptr);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCachePutRequest>& OutRequest, FLoadAttachmentFn LoadAttachment = nullptr);
+UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCachePutResponse& OutResponse);
 
 UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCacheGetRequest& Request, const FCacheGetResponse* Response = nullptr, FSaveAttachmentFn SaveAttachment = nullptr);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& OutRequest);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, TOptional<FCacheGetResponse>& OutResponse, FLoadAttachmentFn LoadAttachment = nullptr);
 
-UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request, FSaveAttachmentFn SaveAttachment = nullptr);
+UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCachePutValueRequest& Request, const FCachePutValueResponse* Response = nullptr, FSaveAttachmentFn SaveAttachment = nullptr);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueRequest& OutRequest, FLoadAttachmentFn LoadAttachment = nullptr);
+UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCachePutValueResponse& OutResponse);
 
 UE_API void SaveToCompactBinary(FCbWriter& Writer, const FCacheGetValueRequest& Request, const FCacheGetValueResponse* Response = nullptr, FSaveAttachmentFn SaveAttachment = nullptr);
 UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetValueRequest& OutRequest);
