@@ -25,7 +25,7 @@ public:
 
 
 UCLASS(MinimalAPI)
-class UCONodeMaterialBreakPinData : public UCustomizableObjectNodePinData
+class UCONodeMaterialBreakParameterPinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -39,6 +39,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory)
 	int32 LayerIndex = -1;
 
+	/**
+	 * Handle change in the LayerIndex property
+	 * @param PropertyChangedEvent The Property Change Event
+	 */
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 };
 
 
@@ -65,6 +70,12 @@ public:
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
 	UE_API virtual bool IsExperimental() const override;
 
+	// UCustomizableObjectNode Interface : Editable area of the pin name management
+	virtual bool CanRenamePin(const UEdGraphPin& Pin) const override;
+	virtual EEditablePinNameBoxVisibilityPolicy GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const override;
+	virtual void SetPinEditableName(const UEdGraphPin& Pin, const FText& Value) override;
+	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
+	
 	// Own interface
 	FName GetPinParameterName(const UEdGraphPin& Pin) const;
 	int32 GetPinParameterLayerIndex(const UEdGraphPin& Pin) const;

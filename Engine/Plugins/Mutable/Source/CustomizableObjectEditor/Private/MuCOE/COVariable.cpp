@@ -7,7 +7,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SWidget.h"
 
 
@@ -20,9 +19,8 @@ TSharedRef<IPropertyTypeCustomization> FCOVariableCustomization::MakeInstance()
 void FCOVariableCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	// Get the property handles to edit the variable values
-	NamePropertyHandle = StructPropertyHandle->GetChildHandle("Name");
 	TypePropertyHandle = StructPropertyHandle->GetChildHandle("Type");
-	check(NamePropertyHandle && TypePropertyHandle);
+	check(TypePropertyHandle);
 
 	//Get parent node if it's defined inside one
 	TArray<UObject*> OuterObjects;
@@ -50,10 +48,8 @@ void FCOVariableCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> Struc
 
 	InHeaderRow.NameContent()
 	[
-		SNew(SEditableTextBox)
-		.Text(this, &FCOVariableCustomization::GetVariableName)
-		.OnTextChanged(this, &FCOVariableCustomization::OnVariableNameChanged)
-		.OnTextCommitted(this, &FCOVariableCustomization::OnVariableNameCommitted)
+		SNew(STextBlock)
+		.Text(TypePropertyHandle->GetPropertyDisplayName())
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 	]
 	.ValueContent()
@@ -99,50 +95,10 @@ bool FCOVariableCustomization::ShouldVariableTypePropertyBeEnabled() const
 	return false;
 }
 
-FText FCOVariableCustomization::GetVariableName() const
-{
-	FName VariableName;
-	NamePropertyHandle->GetValue(VariableName);
-
-	return FText::FromName(VariableName);
-}
-
 
 void FCOVariableCustomization::ResetToDefault()
 {
-	NamePropertyHandle->SetValue(FName("NewVar"));
 	TypePropertyHandle->SetValue(AllowedVariableTypes.Num() ? AllowedVariableTypes[0] : NAME_None);
-}
-
-
-void FCOVariableCustomization::OnVariableNameChanged(const FText& InNewText)
-{
-	FName NewName = FName(InNewText.ToString());
-
-	if (InNewText.IsEmpty() || NewName.IsNone())
-	{
-		return;
-	}
-
-	NamePropertyHandle->SetValue(NewName);
-}
-
-
-void FCOVariableCustomization::OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
-{
-	FName NewName = FName(InNewText.ToString());
-
-	if (InNewText.IsEmpty() || NewName.IsNone())
-	{
-		return;
-	}
-
-	NamePropertyHandle->SetValue(NewName);
-
-	if (BaseObjectNode.IsValid())
-	{
-		BaseObjectNode->ReconstructNode();
-	}
 }
 
 

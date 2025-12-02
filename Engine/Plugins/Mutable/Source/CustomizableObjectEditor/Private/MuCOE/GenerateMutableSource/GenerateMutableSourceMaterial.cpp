@@ -168,7 +168,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		}
 
 		// Generate images
-		int32 NumImages = TypedNodeMaterialBase->GetNumParameters(EMaterialParameterType::Texture);
+		const int32 NumImages = TypedNodeMaterialBase->GetNumParameters(EMaterialParameterType::Texture);
 
 		for (int32 ImageIndex = 0; ImageIndex < NumImages; ++ImageIndex)
 		{
@@ -199,19 +199,17 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			}
 			else
 			{
-				UE::Mutable::Private::NodeImagePtr GroupProjectionImg;
-				UTexture2D* GroupProjectionReferenceTexture = nullptr;
-				const FNodeMaterialParameterId ImageId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
-
-				FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeMaterialBase, ImageIndex);
-				bool bShareProjectionTexturesBetweenLODs = false;
-				FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
+				const FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeMaterialBase, ImageIndex);
+				const FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
 
 				if (!ProjectorInfo) // No previous LOD of this material generated the image.
 				{
 					bool bIsGroupProjectorImage = false;
+					bool bShareProjectionTexturesBetweenLODs = false;
+					
+					UTexture2D* GroupProjectionReferenceTexture = nullptr;
 
-					GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
+					UE::Mutable::Private::NodeImagePtr GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
 						TypedNodeMaterialBase, nullptr, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
 						GroupProjectionReferenceTexture);
 
@@ -220,6 +218,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						// Get the reference texture
 						UTexture2D* ReferenceTexture = nullptr;
 						{
+							const FNodeMaterialParameterId ImageId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
+							
 							//TODO(Max) UE-220247: Add support for multilayer materials
 							GenerationContext.CurrentMaterialTableParameter = ImageName.ToString();
 							GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
@@ -749,11 +749,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		// - Add support for table node materials. This will be added when the current hack of the tables is removed. UE-314401
 		// - Add support for layout index once the pin viewer has all the needed properties. UE-317590
 		// - Add support for group projectors.
-		// - Remove the material editon part from the mesh section nodes. Talk about this with Gerard since we can lose the capacity to pass an image parameter of the reference material as mutable without linking any texture node.
-		// - Improve the dectection of the reference texture. 
-		//		|_ Find the first material constant (or parameter) node that contains the texture parameter and return it
-		//		|_ Or serach it in the pin data UE-318756
-		//		|_ Or use the reference image of the group projector generated (if any).
+		// - Remove the material edition part from the mesh section nodes. Talk about this with Gerard since we can lose the capacity to pass an image parameter of the reference material as mutable without linking any texture node.
+		// - Improve the detection of the reference texture. 
+		//		|_ Search it in the pin data
+		//		|_ Or instead find the first material constant (or parameter) node that contains the texture parameter and return it
+		//		|_ Or use the reference image of the group projector generated (if any). 
 
 		TArray<UEdGraphPin*> InputPins;
 		TypedNodeMaterialModify->GetInputPins(InputPins);
@@ -768,19 +768,30 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				continue;
 			}
 
-			FName PinType = InputPin->PinType.PinCategory;
-			FName ParameterName = TypedNodeMaterialModify->GetPinParameterName(*InputPin);
-			int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
-
+			const FName ParameterName = TypedNodeMaterialModify->GetPinParameterName(*InputPin);
+			if (ParameterName.IsNone())
+			{
+				GenerationContext.Log(LOCTEXT("NoneParameterName", "'None' is not a valid Material Parameter name."), Node, EMessageSeverity::Warning);
+				continue;
+			}
+			
+			const int32 LayerIndex = TypedNodeMaterialModify->GetPinParameterLayerIndex(*InputPin);
 			UE::Mutable::Private::FParameterKey ParameterKey = { ParameterName, LayerIndex };
 
+			const FName PinType = InputPin->PinType.PinCategory;
 			if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture)
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;
 
 				if (const UEdGraphPin* FollowPin = FollowInputPin(*InputPin))
 				{
-					UTexture2D* ReferenceTexture = FindReferenceImage(FollowPin, GenerationContext); //TODO(Max - GM) UE - 318756
+					TObjectPtr<UTexture2D> ReferenceTexture = GenerationContext.LoadObject(TypedNodeMaterialModify->GetTexturePinParameterReferenceTexture(*InputPin));
+					if (!ReferenceTexture)
+					{
+						// Fallback if the user did not provide a reference texture
+						ReferenceTexture = FindReferenceImage(FollowPin, GenerationContext);
+					}
+					
 					FGeneratedImageProperties Props = GenerateImageProperties(Node, ReferenceTexture, ParameterKey, false, GenerationContext);
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode = GenerateMutableSourceImage(FollowPin, GenerationContext, Props.TextureSize);
 
@@ -790,7 +801,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					// Fill Image Data
 					ImageData.ImageNode = ImageNode;
 					ImageData.ImagePropertyIndex = Props.ImagePropertiesIndex;
-					ImageData.LayoutIndex = -1; // TODO(Max - GM) UE-317590
+					ImageData.LayoutIndex = TypedNodeMaterialModify->GetImagePinParameterUVIndex(*InputPin);
 				}
 
 				// We do not check Null images since it is possible to not have anything linked

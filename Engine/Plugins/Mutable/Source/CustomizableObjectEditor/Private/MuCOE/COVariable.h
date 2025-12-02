@@ -46,14 +46,7 @@ public:
 
 private:
 
-	/** Returns the name of the specified variable. Needed to update automatically the text if the name of the variable changes. */
-	FText GetVariableName() const;
-
 	void ResetToDefault();
-
-	/** Editable Text Box Callbacks */
-	void OnVariableNameChanged(const FText& InNewText);
-	void OnVariableNameCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
 
 	/** ComboBox Callbacks */
 	TSharedRef<SWidget> OnGenerateVariableTypeRow(FName Option);
@@ -69,9 +62,6 @@ private:
 	TWeakObjectPtr<UCustomizableObjectNodePinData> BaseObjectPinData;
 	
 	TArray<FName> AllowedVariableTypes;
-
-	/** Property handle of the variable name */
-	TSharedPtr<IPropertyHandle> NamePropertyHandle;
 
 	/** Property handle of the variable type */
 	TSharedPtr<IPropertyHandle> TypePropertyHandle;

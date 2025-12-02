@@ -1061,6 +1061,17 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 				AddObject(MatNode->GetImageReferenceTexture(ImageIndex));
 			}
 		}
+			
+		else if (UCONodeMaterialModify* MaterialModifyNode = Cast<UCONodeMaterialModify>(&Node))
+		{
+			TArray<FEdGraphPinReference> MaterialTextureParameterPins;
+			MaterialModifyNode->GetMaterialTextureParameterPins(MaterialTextureParameterPins);
+			
+			for (FEdGraphPinReference MaterialTextureParameterPin : MaterialTextureParameterPins)
+			{
+				AddObjectSoft(MaterialModifyNode->GetTexturePinParameterReferenceTexture(*MaterialTextureParameterPin.Get()).ToSoftObjectPath());
+			}
+		}
 
 		else if (UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(&Node))
 		{
