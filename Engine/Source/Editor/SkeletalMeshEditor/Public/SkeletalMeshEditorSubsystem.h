@@ -351,7 +351,11 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
 	static UE_API void GetMorphTargetsGeneratedByEngine(USkeletalMesh* TargetMesh, TArray<FName>& OutNames);
-	
+
+	/** Sets Skeletal Mesh Flag bAllowCPUAccess on all LOD levels. */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
+	static UE_API void SetAllowCPUAccess(USkeletalMesh* TargetMesh, bool bAllowCPUAccess);
+
 	/**
 	 * Retrieve all curve metadata name from the skeleton.
 	 * 

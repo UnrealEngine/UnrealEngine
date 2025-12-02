@@ -1191,6 +1191,31 @@ void USkeletalMeshEditorSubsystem::GetMorphTargetsGeneratedByEngine(USkeletalMes
 	}
 }
 
+void USkeletalMeshEditorSubsystem::SetAllowCPUAccess(USkeletalMesh* TargetMesh, bool bAllowCPUAccess)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return;
+	}
+
+	if (TargetMesh == nullptr)
+	{
+		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetAllowCPUAccess: The SkeletalMesh is null."));
+		return;
+	}
+
+	TargetMesh->Modify();
+
+	for (int32 i=0; i < TargetMesh->GetLODNum(); ++i)
+	{
+		TargetMesh->GetLODInfo(i)->bAllowCPUAccess = bAllowCPUAccess;
+	}
+
+	TargetMesh->PostEditChange();
+}
+
 void USkeletalMeshEditorSubsystem::GetSkeletonCurveMetaDataNames(const USkeleton* TargetSkeleton, TArray<FName>& OutNames, ESkelSubSysQueryCurvesMetatdataNamesFilter Filter)
 {
 	if (!TargetSkeleton)
