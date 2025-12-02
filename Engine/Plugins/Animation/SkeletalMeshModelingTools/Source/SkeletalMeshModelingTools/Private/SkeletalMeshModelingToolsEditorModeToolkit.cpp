@@ -255,7 +255,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms
 	
 	FScopedTransaction Transaction(Title);
 	
-	if (EditorMode.IsValid())
+	if (EditorMode.IsValid() && EditorMode->GetCurrentEditingCache())
 	{
 		EditorMode->GetCurrentEditingCache()->ResetDynamicMeshBoneTransforms(bSelectedOnly);
 	}
@@ -900,7 +900,7 @@ FReply FSkeletalMeshModelingToolsEditorModeToolkit::OnApplyButtonPressed()
 
 FText FSkeletalMeshModelingToolsEditorModeToolkit::GetApplyButtonText() const
 {
-	int32 ChangeCount = EditorMode->GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount();
+	int32 ChangeCount = EditorMode->GetCurrentEditingCache() ? EditorMode->GetCurrentEditingCache()->GetEditingMeshComponent()->GetChangeCount() : 0;
 	if (ChangeCount == 0)
 	{
 		return FText::Format(LOCTEXT("ApplyButtonZeroChangeText", "No Pending Changes"), FText::AsNumber(ChangeCount));

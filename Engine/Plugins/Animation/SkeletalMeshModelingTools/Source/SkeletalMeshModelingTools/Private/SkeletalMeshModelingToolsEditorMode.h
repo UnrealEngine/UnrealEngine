@@ -139,7 +139,6 @@ public:
 	
 	void HideSkeletonForTool();	
 	void ShowSkeletonForTool();
-	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
 	void ToggleBoneManipulation(bool bEnable);
 	USkeletonModifier* GetSkeletonReader();
 	void SetSelectedBones(const TArray<FName>& InSelectedBones);
