@@ -80,13 +80,13 @@ namespace UnrealBuildTool
 
 		private const string ProgressMarkupPrefix = "@action:";
 
-		private readonly List<TargetDescriptor> TargetDescriptors;
+		private readonly IReadOnlyList<TargetDescriptor> TargetDescriptors;
 
-		public SNDBS(List<TargetDescriptor> InTargetDescriptors, ILogger Logger)
+		public SNDBS(IEnumerable<TargetDescriptor> InTargetDescriptors, ILogger Logger)
 			: base(Logger)
 		{
 			XmlConfig.ApplyTo(this);
-			TargetDescriptors = InTargetDescriptors;
+			TargetDescriptors = [.. InTargetDescriptors];
 		}
 
 		public SNDBS AddTemplate(string ExeName, string TemplateContents)

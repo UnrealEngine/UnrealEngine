@@ -17,6 +17,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
 using UnrealBuildBase;
+using UnrealBuildTool.Executors;
 
 namespace UnrealBuildTool
 {
@@ -388,129 +389,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static UBAExecutor GetUBAExecutor(BuildConfiguration BuildConfiguration, ILogger Logger, List<TargetDescriptor> TargetDescriptors)
-		{
-			if (!UBAExecutor.IsAvailable())
-			{
-				throw new BuildLogEventException("UBA is not available - please ensure the UBA binaries exist for your host platform");
-			}
-
-			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
-			// We always use the UBA executor, but we disable detouring to mirror legacy behaviour if the config disables it.
-			if (!BuildConfiguration.bAllowUBAExecutor)
-			{
-				Config.bAllowDetour = false;
-			}
-
-			return new UBAExecutor(
-				Config,
-				BuildConfiguration.MaxParallelActions,
-				BuildConfiguration.bAllCores,
-				BuildConfiguration.bCompactOutput,
-				Logger,
-				TargetDescriptors);
-		}
-
-		public static ActionExecutor? PrecreateExecutor(BuildConfiguration BuildConfiguration, ILogger Logger, List<TargetDescriptor> TargetDescriptors)
-		{
-			foreach (string Name in BuildConfiguration.RemoteExecutorPriority)
-			{
-				switch (Name)
-				{
-					case XGE.ExecutorName:
-						if (BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case SNDBS.ExecutorName:
-						if (BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case FASTBuild.ExecutorName:
-						if (BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
-						{
-							return null;
-						}
-						break;
-					case UBAExecutor.ExecutorName:
-						if (BuildConfiguration.bAllowUBAExecutor)
-						{
-							return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
-						}
-						break;
-				}
-			}
-
-			return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
-		}
-
-		private static ActionExecutor? GetRemoteExecutorByName(string Name, BuildConfiguration BuildConfiguration, int ActionCount, int MinActionsForRemote, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
-		{
-			switch (Name)
-			{
-				case XGE.ExecutorName:
-					{
-						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowXGE && XGE.IsAvailable(Logger) && ActionCount >= XGE.MinActions)
-						{
-							return new XGE(Logger);
-						}
-						return null;
-					}
-				case SNDBS.ExecutorName:
-					{
-						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowSNDBS && SNDBS.IsAvailable(Logger))
-						{
-							return new SNDBS(TargetDescriptors, Logger);
-						}
-						return null;
-					}
-				case FASTBuild.ExecutorName:
-					{
-						if (ActionCount >= MinActionsForRemote && BuildConfiguration.bAllowFASTBuild && FASTBuild.IsAvailable(Logger))
-						{
-							return new FASTBuild(BuildConfiguration, Logger, TargetDescriptors);
-						}
-						return null;
-					}
-				case UBAExecutor.ExecutorName:
-					{
-						// Intentionally not checking MinActionsForRemote
-						if (BuildConfiguration.bAllowUBAExecutor)
-						{
-							return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
-						}
-						return null;
-					}
-				default:
-					{
-						Logger.LogWarning("Unknown remote executor {Name}", Name);
-						return null;
-					}
-			}
-		}
-
-		/// <summary>
-		/// Selects an ActionExecutor
-		/// </summary>
-		private static ActionExecutor SelectExecutor(BuildConfiguration BuildConfiguration, int ActionCount, List<TargetDescriptor> TargetDescriptors, ILogger Logger)
-		{
-			UnrealBuildAcceleratorConfig Config = UBAExecutor.GetAppliedConfig(TargetDescriptors);
-			int MinActionsForRemote = UBAExecutor.GetDefaultNumParallelProcesses(Config, BuildConfiguration.MaxParallelActions, BuildConfiguration.bAllCores, Logger);
-			foreach (string Name in BuildConfiguration.RemoteExecutorPriority)
-			{
-				ActionExecutor? Executor = GetRemoteExecutorByName(Name, BuildConfiguration, ActionCount, MinActionsForRemote, TargetDescriptors, Logger);
-				if (Executor != null)
-				{
-					return Executor;
-				}
-			}
-
-			return GetUBAExecutor(BuildConfiguration, Logger, TargetDescriptors);
-		}
-
 		/// <summary>
 		/// Executes a list of actions.
 		/// </summary>
@@ -531,7 +409,7 @@ namespace UnrealBuildTool
 				// Figure out which executor to use
 				if (executor == null)
 				{
-					using ActionExecutor SelectedExecutor = SelectExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
+					using ActionExecutor SelectedExecutor = ExecutorFactory.Instance.GetExecutor(BuildConfiguration, ActionsToExecute.Count, TargetDescriptors, Logger);
 					await InternalExecuteActions(SelectedExecutor, ActionsToExecute, Logger);
 				}
 				else

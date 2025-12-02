@@ -11,6 +11,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using OpenTracing.Util;
 using UnrealBuildBase;
+using UnrealBuildTool.Executors;
 
 namespace UnrealBuildTool
 {
@@ -203,7 +204,7 @@ namespace UnrealBuildTool
 					CleanMode.Clean(TargetDescriptors.Where(D => D.bRebuild).ToList(), BuildConfiguration, Logger);
 				}
 
-				using ActionExecutor? executor = ActionGraph.PrecreateExecutor(BuildConfiguration, Logger, TargetDescriptors);
+				using ActionExecutor? executor = ExecutorFactory.Instance.PrecreateExecutor(BuildConfiguration, TargetDescriptors, Logger);
 
 				// Handle remote builds
 				for (int Idx = 0; Idx < TargetDescriptors.Count; ++Idx)
