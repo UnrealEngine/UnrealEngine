@@ -3661,6 +3661,78 @@ void UControlRigSequencerEditorLibrary::SetControlsMask(UMovieSceneSection* InSe
 	
 }
 
+void UControlRigSequencerEditorLibrary::ClearSelection()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->ClearSelection();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::FrameSelection()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->FrameSelection();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::SelectMirroredControls()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->SelectMirroredControls();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::AddMirroredControlsToSelection()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->AddMirroredControlsToSelection();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::MirrorSelectedControls()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->MirrorSelectedControls();
+	}
+}
+
+void UControlRigSequencerEditorLibrary::ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels)
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->ZeroTransforms(bSelectionOnly, bIncludeChannels);
+	}
+}
+
+void UControlRigSequencerEditorLibrary::InvertInputPose(bool bSelectionOnly, bool bIncludeChannels)
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->InvertInputPose(bSelectionOnly, bIncludeChannels);
+	}
+}
+
+void UControlRigSequencerEditorLibrary::MirrorUnselectedControls()
+{
+	FControlRigEditMode* ControlRigEditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
+	if (ControlRigEditMode)
+	{
+		ControlRigEditMode->MirrorUnselectedControls();
+	}
+}
+
 void UControlRigSequencerEditorLibrary::KeyControls(UMovieSceneSection* InSection, const TArray<FName>& ControlNames)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();

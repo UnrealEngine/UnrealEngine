@@ -1173,6 +1173,44 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API void SetControlsMask(UMovieSceneSection* InSection, const TArray<FName>& ControlNames, bool bVisible);
 
+	/** Clear Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ClearSelection();
+
+	/** Frame to current Control Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void FrameSelection();
+
+	/** Select Mirrored Controls on Current Selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void SelectMirroredControls();
+
+	/** Select Mirrored Controls on Current Selection, keeping current selection*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void AddMirroredControlsToSelection();
+
+	/** Put Selected Controls To Mirrored Pose*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void MirrorSelectedControls();
+
+	/** Put Unselected Controls To Mirrored Pose*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void MirrorUnselectedControls();
+
+	/** Reset Transforms to default values, usually zero values but which may not be zero if initial values are present
+	@param bSelectionOnly Only onto rigs with selected controls
+	@param bIncludeChannels Include channels in addition to parent controls
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels);
+
+	/** Invert Input Pose, this will set layered controls rigs to default pose, for non-layered same as ZeroTransforms
+	@param bSelectionOnly Only onto rigs with selected controls
+	@param bIncludeChannels Include channels in addition to parent controls
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels);
+
 	/**
 	* Key Controls On Section at the current frame
 	*/

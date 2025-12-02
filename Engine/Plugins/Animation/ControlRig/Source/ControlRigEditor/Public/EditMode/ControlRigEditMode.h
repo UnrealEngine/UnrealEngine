@@ -366,10 +366,10 @@ public:
 	/** Opens up the space picker widget */
 	UE_API void OpenSpacePickerWidget();
 
-	/** Reset Transforms */
+	/** Reset Transforms to Default(which may not be zero if initial values are present*/
 	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true);
 
-	/** Invert Input Pose */
+	/** Invert Input Pose, this will set layered controls rigs to default pose, for non-layered same as ZeroTransforms*/
 	UE_API void InvertInputPose(bool bSelectionOnly, bool bIncludeChannels = true);
 
 	/** Reset Transforms for this Control Rig Controls based upon selection and channel states*/
