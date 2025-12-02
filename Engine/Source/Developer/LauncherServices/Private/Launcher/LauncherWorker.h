@@ -11,13 +11,6 @@ class FLauncherTask;
 class ITargetDeviceProxyManager;
 class ITargetDeviceProxy;
 
-struct FCommandDesc
-{
-	FString Name;
-	FString Desc;
-	FString EndText;
-};
-
 /**
  * Implements the launcher's worker thread.
  */
@@ -123,9 +116,10 @@ protected:
 	void OnTaskStarted(const FString& TaskName);
 	void OnTaskCompleted(const FString& TaskName);
 
-	FString CreateUATCommand( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild = false );
+	FString CreateUATCommandForBuildCookRun( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild = false );
 
-	FString CreateUATCommandForAutomatedTests( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart );
+	FString CreateUATCommand( const ILauncherProfileRef& InProfile, ILauncherProfileUATCommandRef& InUATCommand, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart );
+
 	FString CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart );
 
 	//start listening to the device discovery routine

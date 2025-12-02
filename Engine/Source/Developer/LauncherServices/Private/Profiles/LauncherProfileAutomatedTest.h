@@ -6,9 +6,11 @@
 #include "ILauncherProfileAutomatedTest.h"
 #include "Dom/JsonObject.h"
 
-class FLauncherProfileAutomatedTest final : public ILauncherProfileAutomatedTest
+class FLauncherProfileAutomatedTest final : public ILauncherProfileAutomatedTest, public TSharedFromThis<FLauncherProfileAutomatedTest>
 {
 public:
+	static const TCHAR* TypeName;
+
 	FLauncherProfileAutomatedTest( const TCHAR* InInternalName ) 
 		: InternalName(InInternalName)
 	{
@@ -64,19 +66,25 @@ public:
 		return bEnabled;
 	}
 
-	virtual void SetPriority( int32 InPriority ) override
+	virtual void SetOrder( int32 InOrder ) override
 	{
-		Priority = InPriority;
+		Order = InOrder;
 	}
-	virtual int32 GetPriority() const override
+	virtual int32 GetOrder() const override
 	{
-		return Priority;
+		return Order;
 	}
 
 	virtual const TCHAR* GetInternalName() const override
 	{
 		return *InternalName;
 	}
+
+	virtual ILauncherProfileAutomatedTestPtr AsAutomatedTest() override
+	{
+		return AsShared().ToSharedPtr();
+	}
+
 
 	virtual void Load(const FJsonObject& Object) override
 	{
@@ -85,18 +93,19 @@ public:
 		Tests                 = Object.GetStringField(TEXT("Tests"));
 		AdditionalCommandLine = Object.GetStringField(TEXT("AdditionalCommandLine"));
 		bEnabled              = Object.GetBoolField(TEXT("Enabled"));
-		Priority              = Object.GetIntegerField(TEXT("Priority"));
-
+		Order                 = Object.GetIntegerField(TEXT("Order"));
+		Order = FMath::Max(1, Order);
 	}
 	virtual void Save(TJsonWriter<>& Writer) override
 	{
 		Writer.WriteObjectStart();
+		Writer.WriteValue(TEXT("Type"),                  TypeName);
 		Writer.WriteValue(TEXT("InternalName"),          InternalName);
 		Writer.WriteValue(TEXT("UATCommand"),            UATCommand);
 		Writer.WriteValue(TEXT("Tests"),                 Tests);
 		Writer.WriteValue(TEXT("AdditionalCommandLine"), AdditionalCommandLine);
 		Writer.WriteValue(TEXT("Enabled"),               bEnabled);
-		Writer.WriteValue(TEXT("Priority"),              Priority);
+		Writer.WriteValue(TEXT("Order"),                 Order);
 		Writer.WriteObjectEnd();
 	}
 
@@ -108,7 +117,7 @@ public:
 				<< Tests
 				<< AdditionalCommandLine
 				<< bEnabled
-				<< Priority
+				<< Order
 		;
 	}
 
@@ -119,7 +128,7 @@ protected:
 	FString AdditionalCommandLine;
 
 	bool bEnabled = true;
-	int32 Priority = 0; // longer tests should generally have lower priority
+	int32 Order = 1; // longer tests should generally have a higher order
 
 	FString InternalName;
 };

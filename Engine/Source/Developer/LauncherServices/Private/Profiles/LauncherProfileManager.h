@@ -91,9 +91,15 @@ public:
 		return ProcessProcessLaunchCommandLine;
 	}
 
+	UE_DEPRECATED(5.8, "Use OnPostProcessUATCommandLine")
 	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) override
 	{
 		return PostProcessAutomatedTestCommandLine;
+	}
+
+	virtual FOnLauncherProfilePostProcessUATCommandLine& OnPostProcessUATCommandLine( ) override
+	{
+		return PostProcessUATCommandLine;
 	}
 
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) override;
@@ -229,4 +235,6 @@ private:
 	// Holds a delegate to be involked to modify the command line for an automated test before launching
 	FOnLauncherProfilePostProcessAutomatedTestCommandLine PostProcessAutomatedTestCommandLine;
 
+	// Holds a delegate to be involked to modify the command line for an extra UAT command before launching
+	FOnLauncherProfilePostProcessUATCommandLine PostProcessUATCommandLine;
 };

@@ -14,6 +14,7 @@ public:
 
 	virtual void OnTestAdded( ILauncherProfileAutomatedTestRef AutomatedTest ) override;
 	virtual const FString GetTestInternalName() const override;
+	virtual int32 GetTestOrder() const override;
 
 	virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData ) override;
 	virtual void CustomizeAutomatedTestCommandLine( FString& InOutCommandLine ) override;

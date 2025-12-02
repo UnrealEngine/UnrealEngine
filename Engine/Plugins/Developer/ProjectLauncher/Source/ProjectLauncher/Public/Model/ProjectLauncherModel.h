@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Delegates/Delegate.h"
 #include "ILauncherProfileManager.h"
+#include "ILauncherWorker.h"
 #include "Templates/SharedPointer.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 
@@ -97,8 +98,11 @@ namespace ProjectLauncher
 		// whether Zen Server is allowed to accept connections from remote machines (i.e. console devkits, phones etc)
 		bool bAllowRemoteNetworkService = false;
 
-		// default build target name
+		// default build target names
 		FString DefaultBuildTargetName;
+		FString DefaultServerTargetName;
+		FString DefaultClientTargetName;
+		FString DefaultEditorTargetName;
 
 		// cached project config ini
 		FConfigCacheIni* Config = nullptr;
@@ -284,7 +288,7 @@ namespace ProjectLauncher
 
 		/* Modify launch command lines to inject extension variables */
 		UE_API void OnModifyLaunchCommandLine( const ILauncherProfileRef& InProfile, EBuildTargetType InBuildTargetType, FString& InOutCommandLine );
-		UE_API void OnModifyAutomatedTestCommandLine(const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine);
+		UE_API void OnModifyUATCommandLine( FUATCommandPostProcessParameters& PostProcessParameters );
 
 		/* Get map paths for a project, caching results */
 		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps = false);

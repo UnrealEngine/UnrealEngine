@@ -139,11 +139,15 @@ static constexpr const TCHAR* GetTestNodeName(EAutomatedPerfTestType TestType)
 
 void FAutomatedPerfTestLaunchExtensionInstance::OnTestAdded(ILauncherProfileAutomatedTestRef AutomatedTest)
 {
-    constexpr int32 DefaultPriority = 1000;
 	const TCHAR* TestNode = GetTestNodeName(GetTestType());
 
 	AutomatedTest->SetTests(TestNode);
-	AutomatedTest->SetPriority(DefaultPriority);
+}
+
+int32 FAutomatedPerfTestLaunchExtensionInstance::GetTestOrder() const
+{
+    constexpr int32 DefaultOrder = 1000;
+	return DefaultOrder;
 }
 
 const FString FAutomatedPerfTestLaunchExtensionInstance::GetTestInternalName() const

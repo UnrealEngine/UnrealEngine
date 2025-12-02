@@ -152,7 +152,7 @@ namespace ProjectLauncher
 
 		/* Node details */
 		FText Name;													// label for the node
-		int32 SortOrder = 0;										// sort order for headings
+		int32 SortOrder;											// sort order for headings
 		int32 Depth = 0;											// tree depth
 		TSharedPtr<SWidget> Widget;									// UI widget
 		FCallbacks Callbacks;										// generic callbacks

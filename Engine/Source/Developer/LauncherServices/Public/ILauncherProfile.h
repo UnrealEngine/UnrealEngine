@@ -1657,10 +1657,38 @@ public:
 	virtual const TArray<FString>& GetEditorArchitectures() const = 0;
 
 
+
+
+
+	
+	/**
+	 * Returns a list of all UAT commands in the profile
+	 */
+	virtual const TArray<ILauncherProfileUATCommandRef>& GetUATCommands() const = 0;
+
+	/**
+	 * Returns an existing UAT command by internal name
+	 */
+	virtual ILauncherProfileUATCommandPtr GetUATCommand( const TCHAR* InternalName ) const = 0;
+
+	/**
+	 * Returns an UAT command by internal name, creating it if it doesn't already exist
+	 */
+	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName ) = 0;
+
+	/**
+	 * Removes an UAT command by internal name
+	 */
+	virtual void RemoveUATCommand( const TCHAR* InternalName ) = 0;
+
+
+
+
+
 	/**
 	 * Returns a list of all automated tests in the profile
 	 */
-	virtual const TArray<ILauncherProfileAutomatedTestRef>& GetAutomatedTests() const = 0;
+	virtual const TArray<ILauncherProfileAutomatedTestRef> GetAutomatedTests() const = 0;
 
 	/**
 	 * Returns an existing automated test by internal name

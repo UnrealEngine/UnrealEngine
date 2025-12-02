@@ -1,8 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LauncherProfile.h"
+#include "Profiles/LauncherProfileUATCommand.h"
+#include "Profiles/LauncherProfileAutomatedTest.h"
 
 #define LOCTEXT_NAMESPACE "SProjectLauncherValidation"
+
+
+const TCHAR* FLauncherProfileUATCommand::TypeName = TEXT("UATCommand");
+const TCHAR* FLauncherProfileAutomatedTest::TypeName = TEXT("AutomatedTest");
+
+
 
 FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 {

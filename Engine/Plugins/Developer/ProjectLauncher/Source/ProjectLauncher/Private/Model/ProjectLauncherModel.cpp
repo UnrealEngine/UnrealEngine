@@ -36,7 +36,7 @@ namespace ProjectLauncher
 	{
 		// register callbacks
 		ProfileManager->OnPostProcessLaunchCommandLine().AddRaw( this, &FModel::OnModifyLaunchCommandLine );
-		ProfileManager->OnPostProcessAutomatedTestCommandLine().AddRaw( this, &FModel::OnModifyAutomatedTestCommandLine );
+		ProfileManager->OnPostProcessUATCommandLine().AddRaw( this, &FModel::OnModifyUATCommandLine );
 
 		ProfileManager->OnProfileAdded().AddRaw(this, &FModel::HandleProfileManagerProfileAdded);
 		ProfileManager->OnProfileRemoved().AddRaw(this, &FModel::HandleProfileManagerProfileRemoved);
@@ -89,7 +89,7 @@ namespace ProjectLauncher
 		}
 
 		ProfileManager->OnPostProcessLaunchCommandLine().RemoveAll(this);
-		ProfileManager->OnPostProcessAutomatedTestCommandLine().RemoveAll(this);
+		ProfileManager->OnPostProcessUATCommandLine().RemoveAll(this);
 
 		ProfileManager->OnProfileAdded().RemoveAll(this);
 		ProfileManager->OnProfileRemoved().RemoveAll(this);
@@ -760,12 +760,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult )
 	{
+		// read build settings
+		const TCHAR* BuildSettings = TEXT("/Script/BuildSettings.BuildSettings");
+		InConfig.GetString(BuildSettings, TEXT("DefaultEditorTarget"), OutResult.DefaultEditorTargetName, GEngineIni);
+		InConfig.GetString(BuildSettings, TEXT("DefaultServerTarget"), OutResult.DefaultServerTargetName, GEngineIni);
+		InConfig.GetString(BuildSettings, TEXT("DefaultClientTarget"), OutResult.DefaultClientTargetName, GEngineIni);
+
 		// read project packaging settings
 		const TCHAR* ProjectPackagingConfigSection = TEXT("/Script/UnrealEd.ProjectPackagingSettings");
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseZenStore"), OutResult.bUseZenStore, GGameIni);
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bUseIoStore"), OutResult.bUseIoStore, GGameIni);
 		InConfig.GetBool(ProjectPackagingConfigSection, TEXT("bEnablePakStreaming"), OutResult.bHasAutomaticZenPakStreamingWorkspaceCreation, GGameIni);
 		InConfig.GetString(ProjectPackagingConfigSection, TEXT("BuildTarget"), OutResult.DefaultBuildTargetName, GGameIni);
+
 		if (OutResult.DefaultBuildTargetName.IsEmpty())
 		{
 			const TArray<FTargetInfo>& BuildTargets = FDesktopPlatformModule::Get()->GetTargetsForProject(*InProjectPath);
@@ -780,6 +787,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// multiple (or no) game targets... would need to read the BuildTarget from /Script/BuildSettings.BuildSettings... also reading the platform-specific ini
 			// ... fixme ...
 		}
+
 
 		
 		// read zen settings
@@ -917,13 +925,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
-	extern void ApplyExtensionVariablesForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel );
+	extern void ApplyExtensionVariablesForUATCommand( FUATCommandPostProcessParameters& PostProcessParameters, TSharedRef<FModel> Model );
 
-	void FModel::OnModifyAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine )
+	void FModel::OnModifyUATCommandLine( FUATCommandPostProcessParameters& PostProcessParameters )
 	{
-		ApplyExtensionVariablesForAutomatedTest(InAutomatedTest, InProfile, InOutCommandLine, AsShared() );
+		ApplyExtensionVariablesForUATCommand(PostProcessParameters, AsShared());
 	}
-
 
 	bool FModel::AreExtensionsEnabled() const
 	{

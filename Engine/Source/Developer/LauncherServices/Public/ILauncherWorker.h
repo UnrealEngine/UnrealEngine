@@ -45,6 +45,14 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLaunchCompletedDelegate, bool, double,
 /** Delegate used to notify when the launch was canceled */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnLaunchCanceledDelegate, double);
 
+/** For task list customization */
+struct FCommandDesc
+{
+	FString Name;
+	FString Desc;
+	FString EndText;
+};
+
 
 /**
  * Interface for launcher worker threads.

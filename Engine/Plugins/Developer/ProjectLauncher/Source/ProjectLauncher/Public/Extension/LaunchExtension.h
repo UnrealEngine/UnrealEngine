@@ -86,7 +86,12 @@ namespace ProjectLauncher
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when an automated test is launched
 		 */
-		virtual void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) {};
+		virtual bool CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) { return false; }
+
+		/**
+		 * Advanced hook to allow any advanced modification of the command line when a UAT command test is launched
+		 */
+		virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) { return false; }
 
 		/**
 		 * Notification callback when a property has been changed in our profile
@@ -114,6 +119,7 @@ namespace ProjectLauncher
 			static UE_API const FExtensionsMenuEntry OwnSection;
 			static UE_API const FExtensionsMenuEntry Deprecated;
 			static UE_API const FExtensionsMenuEntry AutomatedTests;
+			static UE_API const FExtensionsMenuEntry UATCommands;
 
 			// internal names
 			FString SectionName; // if this is empty, the extension will be placed in its own section
@@ -371,6 +377,8 @@ namespace ProjectLauncher
 		UE_API bool IsParameterGroup( const FString& InParameter ) const;
 		UE_API bool TryRemoveParameterGroup( const FString& InParameter );
 
+		virtual int32 GetHeadingSortOrder() const { return 0; }
+
 
 		ILauncherProfileRef Profile;
 		ILauncherProfileRef DefaultProfile;
@@ -383,6 +391,77 @@ namespace ProjectLauncher
 		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
 
 	};
+
+
+	/**
+	 * Helper base class for an UAT command launch extension
+	 * Creates an item in the extension menu that will toggle the UAT command on and off
+	 * note: It is not necessary for a UAT command launch extension to use this class
+	 */
+	class FUATCommandLaunchExtensionInstance : public FLaunchExtensionInstance
+	{
+	public:
+		UE_API FUATCommandLaunchExtensionInstance( FArgs& InArgs );
+
+		/*
+		 * Populate the custom extension menu for this UAT command launch extension. This will add a menu item to toggle the UAT command on and off
+		 */
+		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
+
+		/**
+		 * Describes how this extension is represented in the extensions menu - a common section for all UAT commands
+		 */
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+		
+		/**
+		 * Determine if this UAT Command is currently active
+		 */
+		UE_API bool IsUATCommandActive() const;
+
+	protected:
+		UE_API bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
+		virtual bool HasCustomExtensionMenu() const { return true; }
+
+		/**
+		 * Advanced hook to allow any advanced modification of the command line when this extension's UAT Command is launched
+		 */
+		virtual void CustomizeUATCommandLine( FString& InOutCommandLine ) {}
+
+		/**
+		 * Hook to allow any modification of the UAT Command & profile once it has been created. At least the UAT Command name should be specified
+		 */
+		virtual void OnUATCommandAdded( ILauncherProfileUATCommandRef UATCommand ) = 0;
+
+		/**
+		 * Advanced hook to allow any modification of the profile just before the UAT Command is removed
+		 */
+		virtual void OnUATCommandRemoved( ILauncherProfileUATCommandRef UATCommand ) {}
+
+		/**
+		 * Access this extension's UAT Command if it has been created
+		 */
+		UE_API ILauncherProfileUATCommandPtr GetUATCommand() const;
+
+		/**
+		 * Internal name for the UAT command. Must be globally unique, so recommended to include the extension name
+		 */
+		virtual const FString GetUATCommandInternalName() const = 0;
+
+		/**
+		 * Determine the order of this UAT command, negative runs before BuildCookRun, positive runs after
+		 */
+		UE_API virtual int32 GetUATCommandOrder() const { return INT32_MAX; }
+
+		/**
+		 * Internal intitialization function, called immediately after construction - don't call directly
+		 */
+		UE_API virtual void InternalInitialize() override;
+
+	private:
+		virtual int32 GetHeadingSortOrder() const override { return GetUATCommandOrder(); }
+	};
+
+
 
 
 	/**
@@ -411,7 +490,7 @@ namespace ProjectLauncher
 		UE_API bool IsTestActive() const;
 
 	protected:
-		UE_API void CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) override;
+		UE_API bool CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) override;
 		virtual bool HasCustomExtensionMenu() const { return true; }
 
 		/**
@@ -440,9 +519,17 @@ namespace ProjectLauncher
 		virtual const FString GetTestInternalName() const = 0;
 
 		/**
+		 * Determine the ordering for this test. lower number = run earlier
+		 */
+		virtual int32 GetTestOrder() const { return INT32_MAX; }
+
+		/**
 		 * Internal intitialization function, called immediately after construction - don't call directly
 		 */
 		UE_API virtual void InternalInitialize() override;
+
+	private:
+		virtual int32 GetHeadingSortOrder() const override { return GetTestOrder(); }
 	};
 
 

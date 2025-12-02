@@ -19,6 +19,7 @@
 #include "ITargetDeviceServicesModule.h"
 #include "GameProjectHelper.h"
 #include "Profiles/LauncherProfileLaunchRole.h"
+#include "Profiles/LauncherProfileUATCommand.h"
 #include "Profiles/LauncherProfileAutomatedTest.h"
 #include "PlatformInfo.h"
 #include "TargetReceipt.h"
@@ -67,6 +68,7 @@ enum ELauncherVersion
 	LAUNCHERSERVICES_FASTITERATE = 42,
 	LAUNCHERSERVICES_REMOVEDINCREMENTALCOOKMODE = 43,
 	LAUNCHERSERVICES_ADDMULTIPLEBUILDTARGETS = 44,
+	LAUNCHERSERVICES_ADDUATCOMMANDS = 45,
 	//ADD NEW STUFF HERE
 
 
@@ -1235,11 +1237,20 @@ public:
 
 		if (Version >= LAUNCHERSERVICES_AUTOMATEDTESTS)
 		{
-			// serialize automated tests
-			if (Archive.IsLoading())
+			TArray<TSharedPtr<ILauncherProfileAutomatedTest>> AutomatedTests;
+			if (Archive.IsSaving())
 			{
-				AutomatedTests.Reset();
+				for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+				{
+					ILauncherProfileAutomatedTestPtr AutomatedTest = UATCommand->AsAutomatedTest();
+					if (AutomatedTest)
+					{
+						AutomatedTests.Add(AutomatedTest);
+					}
+				}
 			}
+
+			// serialize automated tests
 			int NumAutomatedTests = AutomatedTests.Num();
 			Archive << NumAutomatedTests;
 			for( int32 TestIndex = 0; TestIndex < NumAutomatedTests; TestIndex++)
@@ -1255,6 +1266,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				}
 			}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			if (Archive.IsLoading())
+			{
+				for (TSharedPtr<ILauncherProfileAutomatedTest> AutomatedTest : AutomatedTests)
+				{
+					UATCommands.Add(AutomatedTest.ToSharedRef());
+				}
+			}
 
 			Archive << AutomatedTestBuildPath;
 			Archive << bWantAutomatedTestBuild;
@@ -1465,16 +1484,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Writer.WriteArrayEnd();
 		}
 
-		// serialize the automated tests
-		Writer.WriteArrayStart("AutomatedTests");
-		for ( ILauncherProfileAutomatedTestRef AutomatedTest : AutomatedTests)
-		{
-			AutomatedTest->Save(Writer);
-		}
-		Writer.WriteArrayEnd();
+		// serialize the automated test info
 		Writer.WriteValue("AutomatedTestBuildPath", AutomatedTestBuildPath);
 		Writer.WriteValue("WantAutomatedTestBuild", bWantAutomatedTestBuild);
 
+		// serialize the UAT commands
+		Writer.WriteArrayStart("UATCommands");
+		for ( const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+		{
+			UATCommand->Save(Writer);
+		}
+		Writer.WriteArrayEnd();
 
 		// write out the UAT project params
 		SaveUATParams(Writer);
@@ -2011,6 +2031,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			return false;
 		}
+		UATCommands.Reset();
 
 		FGuid::Parse(Object.GetStringField(TEXT("Id")), Id);
 		Name = Object.GetStringField(TEXT("Name"));
@@ -2237,15 +2258,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (Version >= LAUNCHERSERVICES_AUTOMATEDTESTS)
 		{
-			AutomatedTests.Reset();
-			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
-			if (Object.TryGetArrayField(TEXT("AutomatedTests"), Values))
+			if (Version < LAUNCHERSERVICES_ADDUATCOMMANDS)
 			{
-				for (TSharedPtr<FJsonValue> Value : *Values)
+				const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+				if (Object.TryGetArrayField(TEXT("AutomatedTests"), Values))
 				{
-					AutomatedTests.Add(MakeShared<FLauncherProfileAutomatedTest>(*Value->AsObject().Get()));
+					for (TSharedPtr<FJsonValue> Value : *Values)
+					{
+						UATCommands.Add(MakeShared<FLauncherProfileAutomatedTest>(*Value->AsObject().Get()));
+					}
 				}
 			}
+
 			AutomatedTestBuildPath = Object.GetStringField(TEXT("AutomatedTestBuildPath"));
 			bWantAutomatedTestBuild = Object.GetBoolField(TEXT("WantAutomatedTestBuild"));
 		}
@@ -2283,6 +2307,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (LexTryParseString(BuildTarget, *KeyPairs.Key))
 					{
 						AdditionalTargetCommandLineParameters.Add(BuildTarget, KeyPairs.Value->AsString());
+					}
+				}
+			}
+		}
+
+
+		if (Version >= LAUNCHERSERVICES_ADDUATCOMMANDS)
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Values = nullptr;
+			if (Object.TryGetArrayField(TEXT("UATCommands"), Values))
+			{
+				for (TSharedPtr<FJsonValue> Value : *Values)
+				{
+					const FJsonObject& JsonObject = *Value->AsObject().Get();
+					FString UATCommandType = JsonObject.GetStringField(TEXT("Type"));
+					if (UATCommandType == FLauncherProfileUATCommand::TypeName)
+					{
+						UATCommands.Add(MakeShared<FLauncherProfileUATCommand>(JsonObject));
+					}
+					else if (UATCommandType == FLauncherProfileAutomatedTest::TypeName)
+					{
+						UATCommands.Add(MakeShared<FLauncherProfileAutomatedTest>(JsonObject));
+					}
+					else
+					{
+						UE_LOG(LogLauncherProfile, Error, TEXT("unknown UAT command type: %s"), *UATCommandType);
+						return false;
 					}
 				}
 			}
@@ -2444,9 +2495,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bIsDeviceASimulator = false;
 		bMakeBinaryConfig = false;
 
-		AutomatedTests.Reset();
 		AutomatedTestBuildPath.Reset();
 		bWantAutomatedTestBuild = false;
+
+		UATCommands.Reset();
 
 		RefreshValidBuildTargets();
 		Validate();
@@ -3150,19 +3202,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CustomBoolProperties;
 	}
 
-	virtual const TArray<ILauncherProfileAutomatedTestRef>& GetAutomatedTests() const override
+	virtual const TArray<ILauncherProfileAutomatedTestRef> GetAutomatedTests() const override
 	{
+		TArray<ILauncherProfileAutomatedTestRef> AutomatedTests;
+		for (const ILauncherProfileUATCommandRef& UATCommand : UATCommands)
+		{
+			ILauncherProfileAutomatedTestPtr AutomatedTest = UATCommand->AsAutomatedTest();
+			if (AutomatedTest)
+			{
+				AutomatedTests.Add(AutomatedTest.ToSharedRef());
+			}
+		}
+
 		return AutomatedTests;
 	}
 
 	virtual ILauncherProfileAutomatedTestPtr GetAutomatedTest( const TCHAR* InternalName ) const override
 	{
-		const ILauncherProfileAutomatedTestRef* TestPtr = AutomatedTests.FindByPredicate([InternalName]( const ILauncherProfileAutomatedTestRef& Test )
-		{
-			return FCString::Stricmp( InternalName, Test->GetInternalName()) == 0;
-		});
-
-		return TestPtr ? TestPtr->ToSharedPtr() : nullptr;
+		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand(InternalName);
+		return UATCommand ? UATCommand->AsAutomatedTest() : nullptr;
 	}
 
 	virtual ILauncherProfileAutomatedTestRef FindOrAddAutomatedTest( const TCHAR* InternalName ) override
@@ -3171,7 +3229,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (AutomatedTest == nullptr)
 		{
 			AutomatedTest = MakeShared<FLauncherProfileAutomatedTest>(InternalName);
-			AutomatedTests.Add(AutomatedTest.ToSharedRef());
+			UATCommands.Add(AutomatedTest.ToSharedRef());
 		}
 
 		return AutomatedTest.ToSharedRef();
@@ -3179,11 +3237,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void RemoveAutomatedTest( const TCHAR* InternalName ) override
 	{
-		ILauncherProfileAutomatedTestPtr AutomatedTest = GetAutomatedTest(InternalName);
-		if (AutomatedTest != nullptr)
-		{
-			AutomatedTests.Remove(AutomatedTest.ToSharedRef());
-		}
+		RemoveUATCommand(InternalName);
 	}
 
 	virtual void SetAutomatedTestBuildPath( const FString& InAutomatedTestBuildPath )
@@ -3203,6 +3257,50 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return bWantAutomatedTestBuild;
 	}
+
+
+	virtual const TArray<ILauncherProfileUATCommandRef>& GetUATCommands() const override
+	{
+		return UATCommands;
+	}
+
+	virtual ILauncherProfileUATCommandPtr GetUATCommand( const TCHAR* InternalName ) const
+	{
+		const ILauncherProfileUATCommandRef* CommandPtr = UATCommands.FindByPredicate([InternalName]( const ILauncherProfileUATCommandRef& Test )
+		{
+			return FCString::Stricmp( InternalName, Test->GetInternalName()) == 0;
+		});
+
+		return CommandPtr ? CommandPtr->ToSharedPtr() : nullptr;
+
+	}
+
+	virtual ILauncherProfileUATCommandRef FindOrAddUATCommand( const TCHAR* InternalName )
+	{
+		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand(InternalName);
+		if (UATCommand == nullptr)
+		{
+			UATCommand = MakeShared<FLauncherProfileUATCommand>(InternalName);
+			UATCommands.Add(UATCommand.ToSharedRef());
+		}
+
+		return UATCommand.ToSharedRef();
+	}
+
+	virtual void RemoveUATCommand( const TCHAR* InternalName )
+	{
+		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand(InternalName);
+		if (UATCommand != nullptr)
+		{
+			UATCommands.Remove(UATCommand.ToSharedRef());
+		}
+	}
+
+
+
+
+
+
 
 	virtual TArray<FString> GetBuildTargets() const
 	{
@@ -3902,9 +4000,11 @@ private:
 	TMap<FString, bool>   CustomBoolProperties;
 
 	// Automated tests
-	TArray<ILauncherProfileAutomatedTestRef> AutomatedTests;
 	FString AutomatedTestBuildPath;
 	bool bWantAutomatedTestBuild;
+
+	// Extra UAT commands
+	TArray<ILauncherProfileUATCommandRef> UATCommands;
 
 private:
 

@@ -20,7 +20,7 @@ void FBootTestLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchPr
 	AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("WindowedLabel","Windowed"),
 		{
-			.GetValue = [this]()          { return GetConfigBool(EConfig::PerProfile, TEXT("Windowed"));},
+			.GetValue = [this]()          { return GetConfigBool(EConfig::PerProfile, TEXT("Windowed")); },
 			.SetValue = [this](bool bVal) { SetConfigBool(EConfig::PerProfile, TEXT("Windowed"), bVal ); },
 			.IsVisible = IsVisible,
 		}
@@ -44,10 +44,13 @@ const FString FBootTestLaunchExtensionInstance::GetTestInternalName() const
 void FBootTestLaunchExtensionInstance::OnTestAdded( ILauncherProfileAutomatedTestRef AutomatedTest )
 {
 	AutomatedTest->SetTests(TEXT("UE.BootTest"));
-	AutomatedTest->SetPriority(1000); // Boot Test is likely the most lightweight test there is, so we want to run it first - give it a high priority
 }
 
-
+int32 FBootTestLaunchExtensionInstance::GetTestOrder() const
+{
+	// Boot Test is likely the most lightweight test there is, so we want to run it first - give it a low order
+	return 1; 
+}
 
 
 TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> FBootTestLaunchExtension::CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs )

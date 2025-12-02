@@ -388,7 +388,7 @@ static FString Join(const TSet<FString>& Tokens, const FString& Delimeter)
 	return Result.RightChop(Delimeter.Len());
 }
 
-FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild )
+FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& CommandStart, bool bForTurnkeyCustomBuild )
 {
 	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
 
@@ -1165,38 +1165,11 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile,
 }
 
 
-FString FLauncherWorker::CreateUATCommandForAutomatedTests( const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart )
-{
-	FString UATCommand;
-
-	if (InProfile->GetAutomatedTests().Num() > 0)
-	{
-		TArray<ILauncherProfileAutomatedTestRef> PrioritizedAutomatedTests = InProfile->GetAutomatedTests();
-		PrioritizedAutomatedTests.Sort([]( const ILauncherProfileAutomatedTestRef& A, const ILauncherProfileAutomatedTestRef& B)
-		{
-			return A->GetPriority() < B->GetPriority();
-		});
-
-		for (const ILauncherProfileAutomatedTestRef& AutomatedTest : PrioritizedAutomatedTests)
-		{
-			FString AutomatedTestCommand = CreateUATCommandForAutomatedTest(AutomatedTest, InProfile, InPlatforms, OutCommands, OutCommandStart);
-			UATCommand += AutomatedTestCommand + TEXT(" ");
-		}
-
-		FCommandDesc Desc;
-		FText Command = LOCTEXT("LauncherAutoTestDesc", "Automated Testing");
-		Desc.Name = "Automated Testing Task";
-		Desc.Desc = Command.ToString();
-		Desc.EndText = TEXT("********** AUTOMATED TESTS COMPLETED **********"); // @note: this isn't actually logged anywhere - this is the last real task so it will advance automatically
-		OutCommands.Add(Desc);
-	}
-
-	return UATCommand;
-}
-
-
 FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart )
 {
+	checkf(InAutomatedTest->GetOrder() >= 0, TEXT("Automated tests should not have negative order"));
+
+
 	// skip disabled tests
 	if (!InAutomatedTest->IsEnabled())
 	{
@@ -1302,8 +1275,27 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 		AdditionalCommandLine += TestAdditionalCommandLine;
 	}
 
-	// Dispatch the event which may further customize the command line passed to the automated test.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LauncherProfileManager->OnPostProcessAutomatedTestCommandLine().Broadcast(InAutomatedTest, InProfile, AdditionalCommandLine);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Dispatch the event which may further customize the command line passed to the automated test.
+	FUATCommandPostProcessParameters PostProcessParameters =
+	{
+		.bShouldBeSkipped = true,
+		.Profile = InProfile,
+		.UATCommand = InAutomatedTest,
+		.UATCommandLine = AdditionalCommandLine,
+		.Commands = OutCommands,
+		.CommandStart = OutCommandStart,
+	};
+	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
+	if (PostProcessParameters.bShouldBeSkipped)
+	{
+		UE_LOG(LogLauncherProfile, Log, TEXT("skipping automated test %s"), InAutomatedTest->GetInternalName() );
+		return FString();
+	}
+
 	if (!AdditionalCommandLine.IsEmpty())
 	{
 		AutomatedTestCommand += TEXT(" ");
@@ -1313,13 +1305,74 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	return AutomatedTestCommand;
 }
 
+
+FString FLauncherWorker::CreateUATCommand( const ILauncherProfileRef& InProfile, ILauncherProfileUATCommandRef& InUATCommand, const TArray<FString>& InPlatforms, TArray<FCommandDesc>& OutCommands, FString& OutCommandStart )
+{
+	// skip disabled tests
+	if (!InUATCommand->IsEnabled())
+	{
+		return FString();
+	}
+
+	// special case for automated tests
+	ILauncherProfileAutomatedTestPtr AutomatedTest = InUATCommand->AsAutomatedTest();
+	if (AutomatedTest.IsValid())
+	{
+		return CreateUATCommandForAutomatedTest(AutomatedTest.ToSharedRef(), InProfile, InPlatforms, OutCommands, OutCommandStart);
+	}
+
+
+
+	// basic command parameters
+	FString UATCommandLine = FString::Printf( TEXT("%s -utf8output -nop4 "), *InUATCommand->GetUATCommand() );
+
+	FString AdditionalCommandLine = InUATCommand->GetAdditionalCommandLine();
+	if (!AdditionalCommandLine.IsEmpty())
+	{
+		AdditionalCommandLine.ReplaceInline(TEXT("\""), TEXT("\\\""));
+
+		UATCommandLine += TEXT(" ");
+		UATCommandLine += AdditionalCommandLine;
+	}
+
+	// Dispatch the event which may further customize the command line passed to the automated test.
+	ILauncherProfileManagerRef LauncherProfileManager = FModuleManager::LoadModuleChecked<ILauncherServicesModule>("LauncherServices").GetProfileManager();
+
+	FUATCommandPostProcessParameters PostProcessParameters =
+	{
+		.bShouldBeSkipped = true,
+		.Profile = InProfile,
+		.UATCommand = InUATCommand,
+		.UATCommandLine = UATCommandLine,
+		.Commands = OutCommands,
+		.CommandStart = OutCommandStart,
+	};
+	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
+	if (PostProcessParameters.bShouldBeSkipped)
+	{
+		UE_LOG(LogLauncherProfile, Log, TEXT("skipping UAT command %s"), InUATCommand->GetInternalName() );
+		return FString();
+	}
+
+	if (!AdditionalCommandLine.IsEmpty())
+	{
+		UATCommandLine += TEXT(" ");
+		UATCommandLine += AdditionalCommandLine;
+	}
+
+	return UATCommandLine;
+
+}
+
+
+
 FString FLauncherWorker::MakeBuildCookRunParamsForProjectCustomBuild(const ILauncherProfileRef& InProfile, const TArray<FString>& InPlatforms)
 {
 	// get the basic UAT command line
 	FLauncherWorker TempWorker(NoInit);
 	TArray<FCommandDesc> Commands;
 	FString CommandStart;
-	FString BuildCookRunParams = TempWorker.CreateUATCommand(InProfile, InPlatforms, Commands, CommandStart, true);
+	FString BuildCookRunParams = TempWorker.CreateUATCommandForBuildCookRun(InProfile, InPlatforms, Commands, CommandStart, true);
 
 	// optional project
 	if (InProfile->HasProjectSpecified())
@@ -1450,19 +1503,57 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 		TSharedPtr<FLauncherTask> WaitTask = MakeShareable(new FWaitForCookInEditorToFinish());
 		AddTask(WaitTask);
 	}
+
+	// gather all ordered UAT commands
+	TArray<ILauncherProfileUATCommandRef> UATCommands = InProfile->GetUATCommands();
+	UATCommands.Sort( []( const ILauncherProfileUATCommandRef& A, const ILauncherProfileUATCommandRef& B)
+	{
+		return A->GetOrder() < B->GetOrder();
+	});
+	int UATCommandIndex = 0;
+
+
 	TArray<FCommandDesc> Commands;
 	FString StartString;
-	FString UATCommand = CreateUATCommand(InProfile, Platforms, Commands, StartString);
-	
-	// have Turnkey 
-	FString TurnkeyCommand;
+
+	FString PreCommand;
 	if (Profile->ShouldUpdateDeviceFlash() && DeviceGroup->GetDeviceIDs().Num() >= 0)
 	{
-		TurnkeyCommand = FString::Printf(TEXT("Turnkey -command=VerifySdk -type=Flash -device=%s -UpdateIfNeeded -utf8output -WaitForUATMutex %s"), *FString::Join(DeviceGroup->GetDeviceIDs(), TEXT("+")), *ITurnkeyIOModule::Get().GetUATParams());
+		PreCommand = FString::Printf(TEXT("Turnkey -command=VerifySdk -type=Flash -device=%s -UpdateIfNeeded -utf8output -WaitForUATMutex %s"), *FString::Join(DeviceGroup->GetDeviceIDs(), TEXT("+")), *ITurnkeyIOModule::Get().GetUATParams());
+		PreCommand += TEXT(" ");
 	}
 
-	// have Automated tests
-	FString PostCommand = CreateUATCommandForAutomatedTests( InProfile, Platforms, Commands, StartString );
+	// add pre-BuildCookRun commands
+	while ( UATCommandIndex < UATCommands.Num() && UATCommands[UATCommandIndex]->GetOrder() < 0)
+	{
+		ILauncherProfileUATCommandRef UATCommand = UATCommands[UATCommandIndex++];
+		PreCommand += CreateUATCommand(InProfile, UATCommand, Platforms, Commands, StartString);
+		PreCommand += TEXT(" ");
+	}
+
+	// main BuildCookRun command
+	FString MainUATCommand = CreateUATCommandForBuildCookRun(InProfile, Platforms, Commands, StartString);
+	
+	// add post-BuildCookRun commands
+	FString PostCommand;
+	while ( UATCommandIndex < UATCommands.Num())
+	{
+		ILauncherProfileUATCommandRef UATCommand = UATCommands[UATCommandIndex++];
+		PostCommand += CreateUATCommand(InProfile, UATCommand, Platforms, Commands, StartString);
+		PostCommand += TEXT(" ");
+	}
+
+	// wait for completion of automated tests
+	if (Profile->GetAutomatedTests().Num() > 0)
+	{
+		FCommandDesc Desc;
+		FText Command = LOCTEXT("LauncherAutoTestDesc", "Automated Testing");
+		Desc.Name = "Automated Testing Task";
+		Desc.Desc = Command.ToString();
+		Desc.EndText = TEXT("********** AUTOMATED TESTS COMPLETED **********"); // @note: this isn't actually logged anywhere - this is the last real task so it will advance automatically
+		Commands.Add(Desc);
+	}
+
 
 	// wait for completion of UAT
 	{
@@ -1475,7 +1566,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 	}
 
 
-	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommand, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, InProfile->GetEditorExe(), ProcHandle, this, StartString, TurnkeyCommand, PostCommand));
+	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(MainUATCommand, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, InProfile->GetEditorExe(), ProcHandle, this, StartString, PreCommand.TrimStartAndEnd(), PostCommand.TrimStartAndEnd()));
 	AddTask(LaunchTask);
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
 	{

@@ -7,12 +7,26 @@
 
 class ILauncherProfileManager;
 class ILauncherProfileWizard;
+struct FCommandDesc;
 
 /** Type definition for shared pointers to instances of ILauncherProfileManager. */
 typedef TSharedPtr<class ILauncherProfileManager> ILauncherProfileManagerPtr;
 
 /** Type definition for shared references to instances of ILauncherProfileManager. */
 typedef TSharedRef<class ILauncherProfileManager> ILauncherProfileManagerRef;
+
+/** Parameters for customizing a UAT command via a callback */
+struct FUATCommandPostProcessParameters
+{
+	bool bShouldBeSkipped;
+
+	const ILauncherProfileRef Profile;
+	const ILauncherProfileUATCommandRef UATCommand;
+	FString& UATCommandLine;
+	
+	TArray<FCommandDesc>& Commands;
+	FString& CommandStart;
+};
 
 
 /**
@@ -63,6 +77,11 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessCommandLine,
  * The first parameter is the automated test, the second is the profile that is being launched, the third parameter is the command line to modify.
  */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnLauncherProfilePostProcessAutomatedTestCommandLine, const ILauncherProfileAutomatedTestRef&, const ILauncherProfileRef&, FString& );
+
+/**
+ * Declares a delegate to be invoked to post-process a command line before launching a UAT command
+ */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnLauncherProfilePostProcessUATCommandLine, FUATCommandPostProcessParameters& );
 
 
 /** Type definition for shared references to instances of ILauncherProfile. */
@@ -430,6 +449,13 @@ public:
 	 * @return The delegate.
 	 */
 	virtual FOnLauncherProfilePostProcessAutomatedTestCommandLine& OnPostProcessAutomatedTestCommandLine( ) = 0;
+
+	/**
+	 * Returns a delegate that is invoked to post-process the command line before a UAT command is launched
+	 * 
+	 * @return The delegate.
+	 */
+	virtual FOnLauncherProfilePostProcessUATCommandLine& OnPostProcessUATCommandLine( ) = 0;
 
 public:
 

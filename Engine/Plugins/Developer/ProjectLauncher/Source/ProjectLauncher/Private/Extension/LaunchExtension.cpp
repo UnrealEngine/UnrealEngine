@@ -101,15 +101,16 @@ namespace ProjectLauncher
 		}
 	}
 
-	void ApplyExtensionVariablesForAutomatedTest( const ILauncherProfileAutomatedTestRef& InAutomatedTest, const ILauncherProfileRef& InProfile, FString& InOutCommandLine, TSharedRef<FModel> InModel )
+
+	void ApplyExtensionVariablesForUATCommand( FUATCommandPostProcessParameters& InPostProcessParameters, TSharedRef<FModel> InModel )
 	{
 		// take a snapshot of the extension instances for this profile
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances;
 		{
 			FScopeLock Lock(&GExtensionsCS);
-			if (GExtensionInstances.Contains(InProfile))
+			if (GExtensionInstances.Contains(InPostProcessParameters.Profile))
 			{
-				ExtensionInstances = GExtensionInstances[InProfile];
+				ExtensionInstances = GExtensionInstances[InPostProcessParameters.Profile];
 			}
 		}
 
@@ -124,19 +125,31 @@ namespace ProjectLauncher
 				{
 					for (const FString& Variable : Variables)
 					{
-						if (InOutCommandLine.Contains(Variable, ESearchCase::IgnoreCase))
+						if (InPostProcessParameters.UATCommandLine.Contains(Variable, ESearchCase::IgnoreCase))
 						{
 							FString VariableValue;
 							if (ExtensionInstance->GetExtensionVariableValue( Variable, VariableValue ))
 							{
-								InOutCommandLine.ReplaceInline( *Variable, *VariableValue, ESearchCase::IgnoreCase );
+								InPostProcessParameters.UATCommandLine.ReplaceInline( *Variable, *VariableValue, ESearchCase::IgnoreCase );
 							}
 						}
 					}
 				}
 
 				// allow for advanced command line customization
-				ExtensionInstance->CustomizeAutomatedTestCommandLine( InAutomatedTest, InOutCommandLine );
+				bool bKnownCommand = false;
+				const ILauncherProfileAutomatedTestPtr AutomatedTest = InPostProcessParameters.UATCommand->AsAutomatedTest();
+				if (AutomatedTest.IsValid())
+				{
+					bKnownCommand = ExtensionInstance->CustomizeAutomatedTestCommandLine( AutomatedTest.ToSharedRef(), InPostProcessParameters.UATCommandLine );
+				}
+				else
+				{
+					bKnownCommand = ExtensionInstance->CustomizeUATCommandLine( InPostProcessParameters.UATCommand, InPostProcessParameters.UATCommandLine );
+				}
+
+				// don't skip this command if something knows about it
+				InPostProcessParameters.bShouldBeSkipped &= !bKnownCommand;
 			}
 		}
 	}
@@ -249,6 +262,15 @@ namespace ProjectLauncher
 		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
 	};
 
+
+	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::UATCommands =
+	{
+		.SectionName = DefaultSectionName,
+		.SubmenuName = TEXT("UATCommands"),
+		.SectionDisplayName = DefaultSectionDisplayName,
+		.SubmenuDisplayName = LOCTEXT("UATCommandsSubMenu", "More Buid Steps"),
+		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+	};
 
 
 
@@ -721,13 +743,92 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const
 	{
-		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName);
+		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
 	}
 
 	void FLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 	{
 		MenuEntry = FExtensionsMenuEntry::Default;
 	}
+
+
+
+
+	FUATCommandLaunchExtensionInstance::FUATCommandLaunchExtensionInstance( FArgs& InArgs )
+		: FLaunchExtensionInstance(InArgs)
+	{
+	}
+
+	void FUATCommandLaunchExtensionInstance::InternalInitialize()
+	{
+		ILauncherProfileUATCommandPtr UATCommand = GetUATCommand();
+		if (UATCommand.IsValid())
+		{
+			OnUATCommandAdded(UATCommand.ToSharedRef());
+			UATCommand->SetOrder(GetUATCommandOrder());
+		}
+	}
+
+	void FUATCommandLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
+	{
+		auto ToggleUATCommandEnabled = [this]()
+		{
+			ILauncherProfileUATCommandPtr ExistingUATCommand = GetUATCommand();
+			if (ExistingUATCommand.IsValid())
+			{
+				OnUATCommandRemoved(ExistingUATCommand.ToSharedRef());
+				GetProfile()->RemoveUATCommand(*GetUATCommandInternalName());
+			}
+			else
+			{
+				ILauncherProfileUATCommandRef UATCommand = GetProfile()->FindOrAddUATCommand(*GetUATCommandInternalName());
+				OnUATCommandAdded(UATCommand);
+				UATCommand->SetOrder(GetUATCommandOrder());
+			}
+
+			BroadcastPropertyChanged();
+		};
+
+		MenuBuilder.AddMenuEntry(
+			GetExtension()->GetDisplayName(),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(ToggleUATCommandEnabled),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FUATCommandLaunchExtensionInstance::IsUATCommandActive )
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check);
+	}
+
+	bool FUATCommandLaunchExtensionInstance::IsUATCommandActive() const
+	{
+		return GetUATCommand() != nullptr;
+	}
+
+	ILauncherProfileUATCommandPtr FUATCommandLaunchExtensionInstance::GetUATCommand() const
+	{
+		return GetProfile()->GetUATCommand(*GetUATCommandInternalName());
+	}
+
+	void FUATCommandLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	{
+		MenuEntry = FExtensionsMenuEntry::UATCommands;
+	}
+
+
+	bool FUATCommandLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
+	{
+		if (InUATCommand == GetUATCommand())
+		{
+			CustomizeUATCommandLine(InOutCommandLine);
+			return true;
+		}
+
+		return false;
+	}
+
 
 
 
@@ -747,6 +848,10 @@ namespace ProjectLauncher
 		if (AutomatedTest.IsValid())
 		{
 			OnTestAdded(AutomatedTest.ToSharedRef());
+
+			int32 Order = GetTestOrder();
+			check(Order > 0);
+			AutomatedTest->SetOrder(Order);
 		}
 	}
 
@@ -764,6 +869,10 @@ namespace ProjectLauncher
 			{
 				ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
 				OnTestAdded(AutomatedTest);
+
+				int32 Order = GetTestOrder();
+				check(Order > 0);
+				AutomatedTest->SetOrder(Order);
 			}
 
 			BroadcastPropertyChanged();
@@ -798,12 +907,15 @@ namespace ProjectLauncher
 	}
 
 
-	void FAutomatedTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine )
+	bool FAutomatedTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine )
 	{
 		if (InAutomatedTest == GetTest())
 		{
 			CustomizeAutomatedTestCommandLine(InOutCommandLine);
+			return true;
 		}
+
+		return false;
 	}
 }
 
