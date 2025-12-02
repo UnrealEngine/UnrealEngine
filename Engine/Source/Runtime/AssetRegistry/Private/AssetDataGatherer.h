@@ -348,12 +348,12 @@ private:
 	 * Helper function to run the tick in a loop-within-a-loop to minimize critical section entry, and to move expensive
 	 * operations out of the critical section
 	 */
-	ETickResult InnerTickLoop(bool bInSynchronousTick, bool bContributeToCacheSave, double EndTimeSeconds);
+	ETickResult InnerTickLoop(bool bInSynchronousTick, bool bContributeToCacheSave, double EndTimeSeconds, bool* bShouldRequestAssetRegistryTick = nullptr);
 	/**
 	 * Tick function to pump scanning and push results into the search results structure. May be called from devoted
 	 * thread or inline from synchronous functions on other threads.
 	 */
-	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery);
+	ETickResult TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick = nullptr);
 	/**
 	* Conditionally Ticks the AssetRegistry from the background thread returning the result of gathering. Return the new status of the
 	* AssetRegistry's gather. If the background thread should not currently perfom ticking, EGatherStatus::Complete is returned.
@@ -574,8 +574,6 @@ private:
 	bool bDiscoveryIsComplete;
 	/** Track whether this Gather has gone idle and a caller has read all search data from it. */
 	bool bIsComplete;
-	/** Track whether the Gatherers background thread should interrupt reading from disk to tick the AssetRegistry. */
-	bool bRequestAssetRegistryTick;
 	/** Track whether this Gatherer has gone idle, either it has no more work or it's blocked on external events. */
 	bool bIsIdle;
 	/** Track the first tick after idle to set up e.g. timing data. */

@@ -3857,7 +3857,6 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, bHasLoadedCache(false)
 	, bDiscoveryIsComplete(false)
 	, bIsComplete(false)
-	, bRequestAssetRegistryTick(false)
 	, bIsIdle(false)
 	, bFirstTickAfterIdle(true)
 	, bFinishedInitialDiscovery(false)
@@ -4006,12 +4005,12 @@ uint32 FAssetDataGatherer::Run()
 
 	while (!IsStopped)
 	{
+		bool bShouldRequestAssetRegistryTick = false;
 		ETickResult TickResult = InnerTickLoop(false /* bInSynchronousTick */, true /* bContributeToCacheSave */,
-			-1. /* EndTimeSeconds */);
+			-1. /* EndTimeSeconds */, &bShouldRequestAssetRegistryTick);
 
-		if (bRequestAssetRegistryTick)
+		if (bShouldRequestAssetRegistryTick)
 		{
-			bRequestAssetRegistryTick = false;
 			TryTickOnBackgroundThread();
 		}
 
@@ -4050,7 +4049,7 @@ uint32 FAssetDataGatherer::Run()
 }
 
 FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchronousTick,
-	bool bContributeToCacheSave, double EndTimeSeconds)
+	bool bContributeToCacheSave, double EndTimeSeconds, bool* bShouldRequestAssetRegistryTick)
 {
 	using namespace UE::AssetDataGather::Private;
 	ETickResult Result = ETickResult::KeepTicking;
@@ -4072,7 +4071,7 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::InnerTickLoop(bool bInSynchr
 
 		for (;;)
 		{
-			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery);
+			ETickResult TickResult = TickInternal(TickStartTime, bPollDiscovery, bShouldRequestAssetRegistryTick);
 			if (EndTimeSeconds > 0. && FPlatformTime::Seconds() > EndTimeSeconds)
 			{
 				Result = ETickResult::Interrupt;
@@ -4319,7 +4318,7 @@ void FAssetDataGatherer::EnsureCompletion()
 	}
 }
 
-FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery)
+FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickStartTime, bool bPollDiscovery, bool* bShouldRequestAssetRegistryTick)
 {
 	using namespace UE::AssetDataGather::Private;
 	using namespace UE::Tasks;
@@ -4341,6 +4340,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 	bool bLocalIsCacheWriteEnabled = false;
 	double LocalLastCacheWriteTime = 0.0;
 	ETickResult TickResult = ETickResult::KeepTicking;
+	if (bShouldRequestAssetRegistryTick)
+	{
+		*bShouldRequestAssetRegistryTick = false;
+	}
 
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
@@ -4572,7 +4575,10 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 
 	// If we have finished any async reads outside of a wait batch, signal that we want to 
 	// kick the gatherer to help avoid gather work from running on the game thread
-	bRequestAssetRegistryTick = !bInWaitBatch && !CompletedReadContexts.IsEmpty();
+	if (bShouldRequestAssetRegistryTick)
+	{
+		*bShouldRequestAssetRegistryTick = !bInWaitBatch && !CompletedReadContexts.IsEmpty();
+	}
 
 	// Accumulate the results
 	for (TUniquePtr<FReadContext>& ReadContext : CompletedReadContexts)
