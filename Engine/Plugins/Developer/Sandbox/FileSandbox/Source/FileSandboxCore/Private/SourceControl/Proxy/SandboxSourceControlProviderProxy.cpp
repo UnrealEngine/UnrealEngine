@@ -57,6 +57,12 @@ static TOptional<ECommandResult::Type> InterceptSourceControlOp(
 	const FSourceControlOperationRef& InOperation , const TArray<FString>& InFiles
 	)
 {
+	// Sandbox becomes temporarily disabled when we're persisting changes.
+	if (!IFileManager::Get().IsSandboxEnabled())
+	{
+		return {};
+	}
+	
 	// Handle forwarding equivalents of edit, add, and remove to sandbox.
 	if (const TOptional<ECommandResult::Type> Result = HandleSandboxedOp(InOperation, InFiles))
 	{
