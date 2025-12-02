@@ -159,6 +159,15 @@ public:
 		const TArray<int32>& Vertices,
 		TArray<double>& NewAttributesOut,
 		bool bApplyRadiusLimit);
+
+	static void ApplyToVerticesStatic(
+		const FDynamicMesh3* Mesh,
+		const TArray<int32>& Vertices,
+		TArray<double>& NewAttributesOut,
+		const double SmoothingFactor,
+		bool bApplyRadiusLimit,
+		const FVector Center,
+		const float Radius);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -208,4 +217,14 @@ public:
 		EDataflowEditorToolEditOperation EditOperation,
 		const double ToolValue,
 		bool bApplyRadiusLimit);
+
+	static void ApplyToVerticesStatic(
+		const FDynamicMesh3* Mesh,
+		const TArray<int32>& Vertices,
+		TArray<double>& NewAttributesOut,
+		EDataflowEditorToolEditOperation EditOperation,
+		const double ToolValue,
+		bool bApplyRadiusLimit,
+		const FVector Center, 
+		const float Radius);
 };

@@ -1685,9 +1685,11 @@ void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEdi
 		ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
 		SyncWeightBufferWithMesh(Mesh);
 
-		FDataflowVertexAttributePaintBrushOp::ApplyStampByVerticesStatic(
-			Mesh, CurrentStamp, VertexROI, ROIWeightValueBuffer, 
-			Operation, InValue, /*bApplyRadiusLimit*/false);
+		FDataflowVertexAttributePaintBrushOp::ApplyToVerticesStatic(
+			Mesh, VertexROI, ROIWeightValueBuffer, 
+			Operation, InValue, 
+			/*bApplyRadiusLimit*/false, CurrentStamp.LocalFrame.Origin, CurrentStamp.Radius
+		);
 
 		SyncMeshWithWeightBuffer(Mesh);
 	}
