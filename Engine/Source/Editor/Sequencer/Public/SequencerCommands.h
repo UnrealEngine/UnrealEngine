@@ -216,6 +216,9 @@ public:
 	/** Add selected actors to sequencer */
 	TSharedPtr< FUICommandInfo > AddActorsToSequencer;
 
+	/** Add selection from content browser */
+	TSharedPtr< FUICommandInfo > AddSelectionFromContentBrowser;
+
 	/** Sets a key at the current time for the selected actor */
 	TSharedPtr< FUICommandInfo > SetKey;
 

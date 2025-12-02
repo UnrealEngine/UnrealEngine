@@ -1084,6 +1084,12 @@ void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBinding
 	};
 
 	SequencerCommandBindings->MapAction(
+		FSequencerCommands::Get().AddSelectionFromContentBrowser,
+		FExecuteAction::CreateSP(this, &SSequencer::AddFromContentBrowser),
+		FCanExecuteAction::CreateSP(this, &SSequencer::CanAddFromContentBrowser)
+	);
+
+	SequencerCommandBindings->MapAction(
 		FGenericCommands::Get().Paste,
 		FExecuteAction::CreateSP(this, &SSequencer::OnPaste),
 		FCanExecuteAction::CreateSP(this, &SSequencer::CanPaste)
@@ -1710,22 +1716,17 @@ TSharedRef<SWidget> SSequencer::MakeAddMenu()
 {
 	using namespace UE::Sequencer;
 
+	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+
 	TSharedPtr<FExtender> Extender = FExtender::Combine(AddMenuExtenders);
-	FMenuBuilder MenuBuilder(true, nullptr, Extender);
+	FMenuBuilder MenuBuilder(true, Sequencer->GetCommandBindings(), Extender);
 
 	if (SequencerPtr.Pin()->GetHostCapabilities().bSupportsAddFromContentBrowser)
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SelectedFromContentBrowser", "Selection from Content Browser"),
-			LOCTEXT("SelectedFromContentBrowserToolTip", "Add selected content from the content browser"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Use"),
-			FUIAction(
-				FExecuteAction::CreateRaw(this, &SSequencer::AddFromContentBrowser),
-				FCanExecuteAction::CreateRaw(this, &SSequencer::CanAddFromContentBrowser)));
+		MenuBuilder.AddMenuEntry(FSequencerCommands::Get().AddSelectionFromContentBrowser, NAME_None, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Use"));
 	}
 
 	{
-		TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
 		Sequencer->GetViewModel()->GetOutliner()->CastThisChecked<FSequencerOutlinerViewModel>()->BuildContextMenu(MenuBuilder);
 	}
 
