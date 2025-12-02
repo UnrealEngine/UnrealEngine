@@ -27,11 +27,11 @@
 	],
 	"Plugins": [
 		{
-			"Name": "InterchangeAxFAssets",
+			"Name": "Interchange",
 			"Enabled": true
 		},
 		{
-			"Name": "Interchange",
+			"Name": "InterchangeAxFAssets",
 			"Enabled": true
 		}
 	]

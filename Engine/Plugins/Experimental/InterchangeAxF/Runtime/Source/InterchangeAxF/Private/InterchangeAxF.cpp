@@ -30,7 +30,7 @@ void FInterchangeAxFModule::StartupModule()
         // Register the translators
         InterchangeManager.RegisterTranslator(UAxFTranslator::StaticClass());
 
-		// Add AxF translator' to the Interchange engine's pipeline set
+        // Add X-Rite's AxF translator to the Interchange engine's pipeline set
 		if (UInterchangeProjectSettings* ProjectSettings = GetMutableDefault<UInterchangeProjectSettings>())
 		{
 			bool bPipelinesWereAdded = false;

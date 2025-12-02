@@ -130,7 +130,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 		for (const EAxFFeature Feature : Features)
 		{
 			const FString Value = UEnum::GetValueAsString(Feature);
-			const FString AttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Value + TEXT("?"));
+			const FString AttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Value);
 
 			MaterialInstance->AddBooleanAttribute(AttributeKey, true);
 		}
@@ -152,7 +152,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
             }
 
 			// NOTE: Disable texture path in the case that we have a value for this parameter
-			FString TextureToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Param + TEXT("Texture?"));
+			FString TextureToggleAttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Param + TEXT("Texture"));
 			MaterialInstance->AddBooleanAttribute(TextureToggleAttributeKey, false);
 
 			const FString AttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(Param);
@@ -180,7 +180,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 			const FString Param = GetParameterNameFromUID(Texture2DFactoryNode->GetUniqueID());
 
 			{
-				FString AttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Param + TEXT("Texture?"));
+				FString AttributeKey = UInterchangeShaderPortsAPI::MakeInputValueKey(TEXT("Has") + Param + TEXT("Texture"));
 				MaterialInstance->AddBooleanAttribute(AttributeKey, true);
 			}
 

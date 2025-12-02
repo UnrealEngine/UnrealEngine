@@ -156,9 +156,24 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer &BaseNodeContainer)
         {
             ParameterPresent = true;
 
-            FString TexturePath = ValueObject->Get()->GetStringField(TEXT("path"));
-            double WidthMM = ValueObject->Get()->GetNumberField(TEXT("widthMM"));
-            double HeightMM = ValueObject->Get()->GetNumberField(TEXT("heightMM"));
+			FString TexturePath{};
+			if (!ValueObject->Get()->TryGetStringField(TEXT("path"), TexturePath))
+			{
+				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("path"));
+				return false;
+			}
+
+			double WidthMM{}, HeightMM{};
+			if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
+			{
+				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
+				return false;
+			}
+			if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
+			{
+				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
+				return false;
+			}
 
             FString TextureUID = TEXT("T_") + DisplayLabel + TEXT("_") + UEParameterName;
             UInterchangeTexture2DNode *Texture2D = NewObject<UInterchangeTexture2DNode>(&BaseNodeContainer, FName(TextureUID));
@@ -271,6 +286,11 @@ UAxFTranslator::GetTexturePayloadData(const FString &PayloadKey, TOptional<FStri
     // TODO: Abstract into separate function
     FString JSONString;
     FString JSONFilePath = FPaths::Combine(BasePath, JSONFileName);
+	if (!FPaths::IsUnderDirectory(JSONFilePath, BasePath))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("JSON file %s is not under the directory %s"), *JSONFileName, *BasePath);
+		return {};
+	}
     if (!FFileHelper::LoadFileToString(JSONString, *JSONFilePath))
     {
         UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *JSONFilePath);
@@ -287,6 +307,11 @@ UAxFTranslator::GetTexturePayloadData(const FString &PayloadKey, TOptional<FStri
 
     TSharedPtr<TArray<uint8>> ByteArray(new TArray<uint8>());
     FString TexturePath = FPaths::Combine(BasePath, LocalTexturePath);
+	if (!FPaths::IsUnderDirectory(TexturePath, BasePath))
+	{
+		UE_LOG(LogAxFTranslator, Error, TEXT("Texture file file %s is not under the directory %s"), *TexturePath, *BasePath);
+		return {};
+	}
     if (!FFileHelper::LoadFileToArray(*ByteArray, *TexturePath))
     {
         UE_LOG(LogAxFTranslator, Error, TEXT("Failed to load texture from file: %s"), *TexturePath);
