@@ -31,7 +31,7 @@ namespace CommonUIUtils
 	{
 		const FCommonInputKeyBrushConfiguration* DisplayConfig = InInputBrushDataMap.FindByPredicate([&InKey](const FCommonInputKeyBrushConfiguration& KeyBrushPair) -> bool
 		{
-			return KeyBrushPair.Key == InKey;
+			return KeyBrushPair.Key.IsSameResolvedKey(InKey);
 		});
 
 		if (DisplayConfig)
@@ -57,7 +57,11 @@ namespace CommonUIUtils
 			{
 				for (const FKey& Key : InKeys)
 				{
-					if (!KeyBrushPair.Keys.Contains(Key))
+					const bool bContainsKey = KeyBrushPair.Keys.ContainsByPredicate([Key](const FKey& BrushKey)
+					{
+						return BrushKey.IsSameResolvedKey(Key);
+					});
+					if (!bContainsKey)
 					{
 						return false;
 					}
