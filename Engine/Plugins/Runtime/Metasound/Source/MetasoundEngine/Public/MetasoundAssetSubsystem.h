@@ -166,7 +166,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 		virtual FString GetReferencerName() const override { return TEXT("FMetaSoundAssetManager"); }
 
-		Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const;
+		UE_INTERNAL virtual Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const override;
 
 	private:
 		FMetaSoundAssetKey AddOrUpdateFromObjectInternal(const UObject& InObject);

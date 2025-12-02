@@ -288,7 +288,7 @@ void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObjec
 {
 	Sounds.Reset();
 	Algo::TransformIf(SelectedObjects, Sounds,
-		[](const UObject* Object) { return Object->IsA<USoundWave>(); }, // Has to match type exactly so procedural sounds, MetaSounds, etc. aren't used
+		[](const UObject* Object) { return Object->GetClass() == USoundWave::StaticClass(); }, // Has to match type exactly so procedural sounds, SourceBuses, MetaSounds, etc. aren't used
 		[](UObject* Object) { return TObjectPtr<USoundWave>(CastChecked<USoundWave>(Object)); });
 }
 

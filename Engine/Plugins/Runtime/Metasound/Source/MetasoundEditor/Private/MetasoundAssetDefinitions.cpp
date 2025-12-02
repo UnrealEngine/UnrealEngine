@@ -844,7 +844,7 @@ namespace MenuExtension_MetaSoundTemplate
 			}
 
 			// Don't show structs marked as hidden
-			if (Struct->FindMetaData("Hidden") != nullptr)
+			if (Struct->HasMetaData("Hidden"))
 			{
 				continue;
 			}

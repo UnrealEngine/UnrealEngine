@@ -292,6 +292,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		virtual bool GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const = 0;
 #endif // WITH_EDITOR
 
+		// Returns default registration options for MetaSound assets
+		UE_INTERNAL virtual Frontend::FMetaSoundAssetRegistrationOptions GetRegistrationOptions() const = 0;
+
 		// Returns whether or not the given ClassMetadata is both valid asset ClassMetadata and is registered.
 		virtual bool IsAssetClass(const FMetasoundFrontendClassMetadata& ClassMetadata) const = 0;
 

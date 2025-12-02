@@ -117,7 +117,7 @@ namespace Metasound
 		{
 			static bool bEnableLiveAudition = false;
 			static bool bIgnoreDocConfigVisibilitySettings = false;
-
+			static bool bShowGraphOverride = false;
 			static const FText LoadingAssetsFormat = LOCTEXT("MetaSoundScanInProgressNotificationText", "Loading {0} MetaSound Assets...");
 
 			FAutoConsoleVariableRef CVarMetaSoundEditorEnableLiveAudition(
@@ -1846,6 +1846,11 @@ namespace Metasound
 
 			// This asset 
 			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+			if (!DocBuilder.IsValid())
+			{
+				return nullptr;
+			}
+
 			const FMetasoundFrontendGraphClass& ThisGraphClass = DocBuilder.GetConstDocumentChecked().RootGraph;
 			const FNodeRegistryKey ThisRegistryKey(ThisGraphClass);
 
@@ -2307,7 +2312,7 @@ namespace Metasound
 					if (UScriptStruct* Struct = Cast<UScriptStruct>(*It))
 					{
 						if (Struct->IsChildOf(FMetaSoundFrontendDocumentConfiguration::StaticStruct())
-							&& Struct != FMetaSoundFrontendDocumentConfiguration::StaticStruct())
+							&& !Struct->HasMetaData("Hidden"))
 						{
 							CreateConfigEntry(Struct);
 						}
@@ -2343,7 +2348,28 @@ namespace Metasound
 							LOCTEXT("ConfigurationSettingsMenu", "Configuration"),
 							LOCTEXT("ConfigurationSettingsMenu_Tooltip", "Settings related to procedurally-generated MetaSound Configurations"),
 							GetExportStatusImage(),
-							false
+							false /* bInSimpleComboBox*/,
+							NAME_None /* InTutorialHighlightName */,
+							TAttribute<EVisibility>::CreateSPLambda(AsShared(), [this]()
+							{
+								if (Builder.IsValid())
+								{
+									const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
+									if (DocBuilder.IsValid())
+									{
+										using namespace Frontend;
+
+										//  Show option if override is required.  If the config requires it always visible, hide.
+										TConstStructView<FDocumentConfiguration> Config = DocBuilder.GetConstDocumentConfiguration();
+										if (Config.IsValid() && !Config.GetPtr()->IsGraphEditorVisible())
+										{
+											return EVisibility::Visible;
+										}
+									}
+								}
+
+								return EVisibility::Collapsed;
+							})
 						);
  					}
  					ToolbarBuilder.EndSection();
@@ -2417,7 +2443,7 @@ namespace Metasound
 							ToolbarBuilder.AddToolBarButton(
 								FEditorCommands::Get().ToggleShowGraph,
 								NAME_None,
-								TAttribute<FText>::CreateSPLambda(this, [this]() { return AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings
+								TAttribute<FText>::CreateSPLambda(this, [this]() { return AssetEditorPrivate::bShowGraphOverride
 									? LOCTEXT("ShowGraphLabel", "Hide Graph")
 									: LOCTEXT("ShowGraphLabel", "Show Graph");
 								}),
@@ -2484,11 +2510,6 @@ namespace Metasound
 			ToolkitCommands->MapAction(
 				Commands.TogglePlayback,
 				FExecuteAction::CreateSP(this, &FEditor::TogglePlayback));
-
-			ToolkitCommands->MapAction(
-				Commands.ToggleShowGraph,
-				FExecuteAction::CreateSP(this, &FEditor::ToggleShowHideGraph),
-				FCanExecuteAction::CreateSP(this, &FEditor::CanToggleShowHideGraph));
 
 			ToolkitCommands->MapAction(
 				FGenericCommands::Get().Undo,
@@ -2907,7 +2928,8 @@ namespace Metasound
 			{
 				if (const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder(); ensure(DocBuilder.IsValid()))
 				{
-					return DocBuilder.GetConstDocumentConfiguration().IsValid();
+					TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config = DocBuilder.GetConstDocumentConfiguration();
+					return Config.IsValid() && !Config.GetPtr()->IsGraphEditorVisible();
 				}
 			}
 
@@ -2917,7 +2939,7 @@ namespace Metasound
 
 		void FEditor::ToggleShowHideGraph()
 		{
-			AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings = !AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings;
+			AssetEditorPrivate::bShowGraphOverride = !AssetEditorPrivate::bShowGraphOverride;
 			UpdateEnabledTabs();
 		}
 
@@ -5368,8 +5390,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					if (!AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings)
 					{
-						ResolveTabEnablement(TabNamesPrivate::Find, Config->IsGraphEditorVisible());
-						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, Config->IsGraphEditorVisible());
+						const bool bShowGraph = Config->IsGraphEditorVisible() || AssetEditorPrivate::bShowGraphOverride;
+						ResolveTabEnablement(TabNamesPrivate::Find, bShowGraph);
+						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bShowGraph);
 						ResolveTabEnablement(TabNamesPrivate::Interfaces, Config->IsInterfaceEditingEnabled());
 						ResolveTabEnablement(TabNamesPrivate::Members, Config->IsMemberEditingEnabled());
 

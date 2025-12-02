@@ -84,7 +84,7 @@ public:
 		EMetaSoundBuilderResult& OutResult);
 
 	// Initialize the UObject asset with an optional MetaSound document configuration to be applied.
-	// Optionally clears the existing MetaSound document (for the case of duplicated assets)
+	// Clears the existing MetaSound document (for the case of duplicated assets).
 	UE_API void InitAsset(UObject& InNewMetaSound, FInitAssetArgs InitAssetArgs = { });
 
 	UE_DEPRECATED(5.8, "Use overload that is passed optional initialization arguments. Call SetSoundWaveSettingsFromTemplate directly if desired.")

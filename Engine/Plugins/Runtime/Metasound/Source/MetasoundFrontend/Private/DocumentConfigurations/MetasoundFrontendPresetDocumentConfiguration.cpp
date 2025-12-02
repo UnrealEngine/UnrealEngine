@@ -2,13 +2,17 @@
 #include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 
 #include "Algo/AnyOf.h"
+
+#if WITH_EDITOR
+#include "MetasoundAssetManager.h"
+#endif // WITH_EDITOR
+
 #include "MetasoundDataTypeGetTraits.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundTrigger.h"
-
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
@@ -121,6 +125,18 @@ void FMetaSoundFrontendPresetDocumentConfiguration::OnAssetInitialized(TArray<UO
 
 void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
+	using namespace Metasound::Frontend;
+
+	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMetaSoundFrontendPresetDocumentConfiguration, Parent))
+	{
+		if (Parent.GetObject() != nullptr)
+		{
+			if (FMetasoundAssetBase* MetaSoundAsset = IMetaSoundAssetManager::GetChecked().GetAsAsset(*Parent.GetObject()))
+			{
+				MetaSoundAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+			}
+		}
+	}
 	ConfigureDocument(OutBuilder, false);
 }
 

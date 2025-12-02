@@ -460,7 +460,7 @@ namespace Metasound::Editor
 
 		UUserWidget* CreateDocConfigWidget();
 
-		/** For teardown and regeneration of user preset widget on world change
+		/** For teardown and regeneration of user document configuration widget on world change
 			Based on UEditorUtilityWidgetBlueprint::ChangeTabWorld */
 		void ChangeDocConfigWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
 
