@@ -83,7 +83,7 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 
 	// Property to store a reference to the PoseHistory struct in
 	UPROPERTY(EditAnywhere, Category = Experimental)
-	FAnimNextVariableReference PoseHistoryReferenceVariable;
+	FName PoseHistoryReferenceVariable;
 
 	// if bGenerateTrajectory is true, TrajectoryData contains the tuning parameters to generate the trajectory
 	//UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))

@@ -283,12 +283,14 @@ namespace UE::UAF
 		}
 #endif // WITH_EDITOR
 
-		const FAnimNextVariableReference& PoseHistoryReferenceVariable = SharedData->GetPoseHistoryReferenceVariable(Binding);
-		if (PoseHistoryReferenceVariable.IsValid())
+		const FName& PoseHistoryReferenceVariableName = SharedData->GetPoseHistoryReferenceVariable(Binding);
+		if (PoseHistoryReferenceVariableName != NAME_None)
 		{
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
-			SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), PoseHistoryReferenceVariable, Reference);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), FAnimNextVariableReference(PoseHistoryReferenceVariableName), Reference);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		
 		check(InstanceData->PoseHistoryPtr.IsValid());
