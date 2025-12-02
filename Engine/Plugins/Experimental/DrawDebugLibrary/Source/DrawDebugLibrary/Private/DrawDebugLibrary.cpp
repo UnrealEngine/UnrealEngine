@@ -1934,11 +1934,11 @@ void UDrawDebugLibrary::DrawDebugFlatArrow(
 		}, LineStyle, bDepthTest);
 }
 
-void UDrawDebugLibrary::DrawDebugCircleArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float Length, const FDrawDebugArrowSettings& ArrowSettings)
+void UDrawDebugLibrary::DrawDebugCircleArrow(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const float Angle, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const float Radius, const float Length, const FDrawDebugArrowSettings& Settings)
 {
 	const FVector Start = Location + Rotation.RotateVector(Radius * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f));
 	const FVector End = Location + Rotation.RotateVector((Radius + Length) * FVector(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle)), 0.0f));
-	DrawDebugArrow(Drawer, Start, End, LineStyle, bDepthTest, ArrowSettings);
+	DrawDebugArrow(Drawer, Start, End, LineStyle, bDepthTest, Settings);
 }
 
 void UDrawDebugLibrary::DrawDebugCatmullRomSplineStart(const FDebugDrawer& Drawer, const FVector& V0, const FVector& V1, const FVector& V2, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, const bool bMonotonic, const int32 Segments)
@@ -2254,7 +2254,7 @@ void UDrawDebugLibrary::DrawDebugDoor(const FDebugDrawer& Drawer, const FVector&
 	}
 }
 
-void UDrawDebugLibrary::DrawDebugCamera(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, float Scale, float FOVDeg)
+void UDrawDebugLibrary::DrawDebugCamera(const FDebugDrawer& Drawer, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest, float Scale, float FOVDegrees)
 {
 	DrawDebugRotation(Drawer, Location, Rotation, LineStyle, bDepthTest, Scale);
 	DrawDebugBox(Drawer, Location, Rotation, LineStyle, bDepthTest, FVector(Scale, Scale, Scale));
@@ -2266,7 +2266,7 @@ void UDrawDebugLibrary::DrawDebugCamera(const FDebugDrawer& Drawer, const FVecto
 	const FVector ZAxis = Axes.GetScaledAxis(EAxis::Z);
 
 	const FVector LensPoint = Location + XAxis * Scale;
-	const float HalfLensSize = Scale * FMath::Tan(FMath::DegreesToRadians(FOVDeg * 0.5f));
+	const float HalfLensSize = Scale * FMath::Tan(FMath::DegreesToRadians(FOVDegrees * 0.5f));
 
 	const FVector C0 = LensPoint + XAxis * Scale+ (YAxis * HalfLensSize) + (ZAxis * HalfLensSize);
 	const FVector C1 = LensPoint + XAxis * Scale+ (YAxis * HalfLensSize) - (ZAxis * HalfLensSize);
@@ -2787,6 +2787,16 @@ int32 UDrawDebugLibrary::DrawDebugStringViewSegmentNum(const FStringView String,
 	}
 
 	return SegmentNum;
+}
+
+int32 UDrawDebugLibrary::DrawDebugTextSegmentNum(const FText& Text, const FDrawDebugStringSettings& Settings)
+{
+	return DrawDebugStringViewSegmentNum(Text.ToString(), Settings);
+}
+
+int32 UDrawDebugLibrary::DrawDebugNameSegmentNum(const FName& Name, const FDrawDebugStringSettings& Settings)
+{
+	return DrawDebugStringViewSegmentNum(Name.ToString(), Settings);
 }
 
 FVector UDrawDebugLibrary::DrawDebugStringDimensions(const FString& String, const FDrawDebugStringSettings& Settings)
