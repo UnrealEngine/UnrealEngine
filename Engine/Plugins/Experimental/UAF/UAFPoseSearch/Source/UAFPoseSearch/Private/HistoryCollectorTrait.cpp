@@ -6,6 +6,7 @@
 #include "AnimationRuntime.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
+#include "Graph/AnimNextGraphInstance.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "PoseHistoryEvaluation.h"
 #include "PoseSearch/PoseSearchContext.h"
@@ -13,6 +14,26 @@
 
 namespace UE::UAF
 {
+
+	namespace
+	{
+		template <typename ValueType>
+		EPropertyBagResult SetVariableValue(const FUAFAssetInstance* Instance, const FAnimNextVariableReference& Variable, ValueType Value)
+		{
+			while(Instance)
+			{
+				if (Instance->SetVariable(Variable, Value) == EPropertyBagResult::Success)
+				{
+					return EPropertyBagResult::Success;
+				}
+		
+				Instance = Instance->GetHost();
+			}
+	
+			return EPropertyBagResult::PropertyNotFound;
+		}
+	}
+	
 	// @todo: revisit this code once a FCSPose<FLODPoseStack> is implemented!
 	struct FComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePoseProvider
 	{
@@ -262,15 +283,12 @@ namespace UE::UAF
 		}
 #endif // WITH_EDITOR
 
-		FName PoseHistoryReferenceVariableName = SharedData->GetPoseHistoryReferenceVariable(Binding);
-		if (!PoseHistoryReferenceVariableName.IsNone())
+		const FAnimNextVariableReference& PoseHistoryReferenceVariable = SharedData->GetPoseHistoryReferenceVariable(Binding);
+		if (PoseHistoryReferenceVariable.IsValid())
 		{
-			FAnimNextModuleInstance* ModuleInstance = Binding.GetTraitPtr().GetNodeInstance()->GetOwner().GetModuleInstance();
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			ModuleInstance->SetVariable(FAnimNextVariableReference(PoseHistoryReferenceVariableName), Reference);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), PoseHistoryReferenceVariable, Reference);
 		}
 		
 		check(InstanceData->PoseHistoryPtr.IsValid());

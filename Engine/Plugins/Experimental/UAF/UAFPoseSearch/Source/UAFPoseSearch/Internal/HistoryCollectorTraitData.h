@@ -7,6 +7,7 @@
 #include "TraitCore/TraitSharedData.h"
 #include "Animation/BoneReference.h"
 #include "TraitCore/TraitBinding.h"
+#include "Variables/AnimNextVariableReference.h"
 #include "HistoryCollectorTraitData.generated.h"
 
 USTRUCT(meta = (DisplayName = "Pose History"))
@@ -82,7 +83,7 @@ struct FAnimNextHistoryCollectorTraitSharedData : public FAnimNextTraitSharedDat
 
 	// Property to store a reference to the PoseHistory struct in
 	UPROPERTY(EditAnywhere, Category = Experimental)
-	FName PoseHistoryReferenceVariable;
+	FAnimNextVariableReference PoseHistoryReferenceVariable;
 
 	// if bGenerateTrajectory is true, TrajectoryData contains the tuning parameters to generate the trajectory
 	//UPROPERTY(EditAnywhere, Category = Experimental, meta=(EditCondition="bGenerateTrajectory", EditConditionHides))

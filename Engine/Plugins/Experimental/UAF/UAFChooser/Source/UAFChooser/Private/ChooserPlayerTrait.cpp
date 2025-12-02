@@ -8,6 +8,8 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "TraitInterfaces/IHierarchy.h"
+#include "Traits/BlendSpacePlayerTraitData.h"
+#include "Traits/SequencePlayerTraitData.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FChooserPlayerTrait
@@ -77,17 +79,37 @@ namespace UE::UAF
 					GraphRequest.FactoryParams = *Settings.FactoryParams;
 				}
 
-				const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result,	GraphRequest.FactoryParams);
-				
-				if (AnimationGraph != nullptr)
+				if (const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams))
 				{
 					TTraitBinding<IBlendStack> BlendStackTrait;
 					Binding.GetStackInterface(BlendStackTrait);
 					GraphRequest.FactoryObject = Result;
 					GraphRequest.AnimationGraph = AnimationGraph;
-					GraphRequest.BlendArgs.BlendTime = 0.2f;//todo
+					GraphRequest.BlendArgs.BlendTime = Settings.BlendTime;
+					GraphRequest.BlendArgs.BlendOption = Settings.BlendOption;
 
 					BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
+
+					FAnimNextGraphInstance* ActiveGraphInstance;
+					BlendStackTrait.GetActiveGraphInstance(Context, ActiveGraphInstance);
+
+					// Set start time etc on new graph
+					if (ActiveGraphInstance)
+					{
+						ActiveGraphInstance->AccessVariablesStruct<FSequencePlayerData>([&Settings](FSequencePlayerData& InSequencePlayer)
+						{
+							InSequencePlayer.PlayRate = Settings.PlaybackRate;
+							InSequencePlayer.StartPosition = Settings.StartTime;
+						});
+
+						ActiveGraphInstance->AccessVariablesStruct<FBlendSpacePlayerData>([&Settings](FBlendSpacePlayerData& InBlendSpacePlayer)
+						{
+							InBlendSpacePlayer.PlayRate = Settings.PlaybackRate;
+							InBlendSpacePlayer.StartPosition = Settings.StartTime;
+							InBlendSpacePlayer.XAxisSamplePoint = Settings.PlayingAssetBlendParameters.X;
+							InBlendSpacePlayer.YAxisSamplePoint = Settings.PlayingAssetBlendParameters.Y;
+						});
+					}
 				}
 				
 				InstanceData->CurrentSelection = Result;
