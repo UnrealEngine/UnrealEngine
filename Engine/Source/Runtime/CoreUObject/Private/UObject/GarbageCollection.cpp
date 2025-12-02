@@ -866,12 +866,12 @@ public:
 		// Global UObject Array needs to be locked only when freeing UObject indices
 		GUObjectArray.LockInternalArray();
 		{
-			// This loops replaces every entry in GUnreachableObjects which up untill this point has been an FUObjectItem 
+			// This loops replaces every entry in GUnreachableObjects which up until this point has been an FUObjectItem 
 			// with the actual UObject that the FUObjectItem represented.
 			// This is because in this loop we free UObject indices meaning that they are removed from GUObjectArray and 
 			// the associated FUObjectItem is reset and no longer pointing at UObject.
 			// This approach has the benefit that we don't need to lock GUObjectArray when calling UObject destructors and 
-			// we can reclaim GUObjectArray entires faster.
+			// we can reclaim GUObjectArray entries faster.
 			while (ObjCurrentFreeIndexObjectIndex < GUnreachableObjects.Num())
 			{
 				UE::GC::FUnreachableObject& UnreachableObject = GUnreachableObjects[ObjCurrentFreeIndexObjectIndex];
@@ -905,7 +905,7 @@ public:
 
 		if (ObjCurrentFreeIndexObjectIndex == GUnreachableObjects.Num())
 		{
-			// At this point all entires in GUnreachableObjects point at UObject memory instead of FUObjectItems
+			// At this point all entries in GUnreachableObjects point at UObject memory instead of FUObjectItems
 			while (ObjCurrentPurgeObjectIndex < GUnreachableObjects.Num())
 			{
 				UE::GC::FUnreachableObject& UnreachableObject = GUnreachableObjects[ObjCurrentPurgeObjectIndex];
@@ -5363,10 +5363,18 @@ bool GatherUnreachableObjects(UE::GC::EGatherOptions Options, double TimeLimit /
 			AcquireGCLock();
 		}
 		{			
-			TArrayView<UE::GC::FUnreachableObject> UnrachableObjectsView(GUnreachableObjects);
+			TArrayView<UE::GC::FUnreachableObject> UnreachableObjectsView(GUnreachableObjects);
 			// Although the below cast is not pretty, we don't want to expose UE::GC::FUnreachableObject to async loading API 
 			// as it may be confusing what UE::GC::FUnreachableObject currently represents
-			NotifyUnreachableObjects(*reinterpret_cast<TArrayView<FUObjectItem*>*>(&UnrachableObjectsView));
+			const TArrayView<FUObjectItem*>& UnreachableObjectItemsView = *reinterpret_cast<TArrayView<FUObjectItem*>*>(&UnreachableObjectsView);
+			NotifyUnreachableObjects(UnreachableObjectItemsView);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!GExitPurge)
+			{
+				UE::RemoteObject::Transfer::Private::StoreUnreachableRemoteObjectsToDatabase(UnreachableObjectItemsView);
+			}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		}
 		if (bNeedsGCLock)
 		{
@@ -6206,12 +6214,6 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 				UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 				FScopedCBDProfile Profile(Object);
 				// Begin the object's asynchronous destruction.
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!GExitPurge && ObjectItem->HasAnyFlags(EInternalObjectFlags::RemoteReference) && !ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
-				{
-					UE::RemoteObject::Transfer::Private::StoreObjectToDatabase(Object);
-				}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 				Object->ConditionalBeginDestroy();
 			}
 

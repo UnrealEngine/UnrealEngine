@@ -127,7 +127,7 @@ namespace UE::RemoteObject::Transfer::Private
 
 
 	/**
-	* Stores unreachable objects to database
+	* Stores remotely referenced unreachable objects to database
 	*/
-	void StoreObjectToDatabase(UObject* Object);
+	void StoreUnreachableRemoteObjectsToDatabase(const TArrayView<FUObjectItem*>& UnreachableObjects);
 }

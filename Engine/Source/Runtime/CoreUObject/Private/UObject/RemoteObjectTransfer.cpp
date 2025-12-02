@@ -1241,19 +1241,11 @@ UObject* GetOutermostUnreachableRemoteReference(UObject* Object)
 	return OutermostUnreachableRemoteReference;
 }
 
-void StoreObjectToDatabase(UObject* Object)
+void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 {
 	using namespace UE::RemoteObject::Serialization;
 	using namespace UE::RemoteObject::Private;
 	using namespace UE::RemoteObject::Transfer;
-
-	FRemoteObjectId ObjectId(Object);
-	if (ObjectId.IsAsset())
-	{
-		// We don't need to store assets to database since they already exist on disk so we just store their pathname so that we can reload them if needed
-		StoreAssetPath(Object);
-		return;
-	}
 
 	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	FRemoteServerId OwnerServerId = UE::RemoteObject::Handle::GetOwnerServerId(Object);
@@ -1308,7 +1300,7 @@ void StoreObjectToDatabase(UObject* Object)
 			UE::RemoteObject::Transfer::OnObjectsSavedToDiskDelegate.Broadcast(SentObjects, Params.ObjectData, StoreToDatabaseContext);
 		}
 
-		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());
+		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *FRemoteServerId::GetLocalServerId().ToString(), *ObjectId.ToString(), *DatabaseId.ToString());
 
 		for (UObject* ReferencedObject : ReferencedObjects)
 		{
@@ -1327,6 +1319,31 @@ void StoreObjectToDatabase(UObject* Object)
 			TEXT("PeerId:%s failed to store %s to database"), *FRemoteServerId::GetLocalServerId().ToString(), *Object->GetPathName());
 
 	} while (IsRemoteReference(Object));
+}
+
+void StoreUnreachableRemoteObjectsToDatabase(const TArrayView<FUObjectItem*>& UnreachableObjects)
+{
+	for (const FUObjectItem* ObjectItem : UnreachableObjects)
+	{
+		if (ObjectItem->HasAnyFlags(EInternalObjectFlags::RemoteReference) && !ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
+		{
+			FRemoteObjectId ObjectItemId;
+			UObject* Object = (UObject*)ObjectItem->GetObject();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			// We can avoid looking up the object id (which happens in FRemoteObjectId(Object)) since we already have the FUObjectItem where the id is stored
+			ObjectItemId = ObjectItem->GetRemoteId();
+#endif
+			if (ObjectItemId.IsAsset())
+			{
+				// We don't need to store assets to database since they already exist on disk so we just store their pathname so that we can reload them if needed
+				UE::RemoteObject::Private::StoreAssetPath(Object);
+			}
+			else
+			{
+				StoreObjectToDatabase(Object, ObjectItemId);
+			}			
+		}
+	}
 }
 
 } // namespace UE::RemoteObject::Transfer::Private
