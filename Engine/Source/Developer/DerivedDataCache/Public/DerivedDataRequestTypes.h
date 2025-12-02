@@ -7,8 +7,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbWriter;
 enum class EQueuedWorkPriority : uint8;
 
 namespace UE::DerivedData
@@ -59,9 +57,6 @@ UE_API FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EPrio
 UE_API bool TryLexFromString(EPriority& OutPriority, FUtf8StringView String);
 UE_API bool TryLexFromString(EPriority& OutPriority, FWideStringView String);
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, EPriority Priority);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, EPriority& OutPriority, EPriority Default = EPriority::Normal);
-
 /** Converts to a queued work priority. Asserts on invalid priority values. */
 UE_API EQueuedWorkPriority ConvertToQueuedWorkPriority(EPriority Priority);
 /** Converts from a queued work priority. Asserts on invalid priority values. */
@@ -87,9 +82,10 @@ UE_API FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, EStat
 UE_API bool TryLexFromString(EStatus& OutStatus, FUtf8StringView String);
 UE_API bool TryLexFromString(EStatus& OutStatus, FWideStringView String);
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, EStatus Status);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, EStatus& OutStatus, EStatus Default = EStatus::Ok);
-
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

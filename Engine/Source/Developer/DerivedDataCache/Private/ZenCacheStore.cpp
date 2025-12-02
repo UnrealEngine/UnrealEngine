@@ -18,6 +18,7 @@
 #include "DerivedDataHttpRequestQueue.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataSerialization.h"
 #include "Experimental/ZenStatistics.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -1474,6 +1475,12 @@ public:
 											RawSize = RequestedBytes.GetSize();
 											Succeeded = true;
 										}
+									}
+									else if (!FragmentHashView.IsHash())
+									{
+										// An out-of-bounds access will respond with no buffer.
+										RequestedBytes = FUniqueBuffer::Alloc(0).MoveToShared();
+										Succeeded = true;
 									}
 								}
 							}

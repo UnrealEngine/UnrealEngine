@@ -12,7 +12,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
 class FCbWriter;
 
 namespace UE::DerivedData
@@ -136,9 +135,6 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	return Builder << Bucket.ToString();
 }
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, FCacheBucket Bucket);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheBucket& OutBucket);
-
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename CharType>
@@ -148,9 +144,6 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 }
 
 UE_API void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key);
-
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheKey& Key);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheKey& OutKey);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -175,3 +168,7 @@ UE_API FCacheKey BuildLegacyCacheKey(FStringView PluginName, FStringView Version
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

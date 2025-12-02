@@ -13,9 +13,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbObjectView;
-class FCbWriter;
 template <typename FuncType> class TFunctionRef;
 
 namespace UE::DerivedData::Private { class ICacheRecordPolicyShared; }
@@ -131,9 +128,6 @@ UE_API FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, ECach
 UE_API bool TryLexFromString(ECachePolicy& OutPolicy, FUtf8StringView String);
 UE_API bool TryLexFromString(ECachePolicy& OutPolicy, FWideStringView String);
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, ECachePolicy Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy, ECachePolicy Default = ECachePolicy::Default);
-
 /** A value ID and the cache policy to use for that value. */
 struct FCacheValuePolicy
 {
@@ -143,9 +137,6 @@ struct FCacheValuePolicy
 	/** Flags that are valid on a value policy. */
 	static constexpr ECachePolicy PolicyMask = ECachePolicy::Default | ECachePolicy::SkipData | ECachePolicy::NonDeterministic;
 };
-
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheValuePolicy& Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheValuePolicy& OutPolicy);
 
 /** Interface for the private implementation of the cache record policy. */
 class Private::ICacheRecordPolicyShared
@@ -267,9 +258,10 @@ public:
 	inline void Reset() { *this = FOptionalCacheRecordPolicy(); }
 };
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheRecordPolicy& Policy);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheRecordPolicy& OutPolicy);
-
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

@@ -19,9 +19,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbWriter;
-
 namespace UE::DerivedData { class ICacheStoreMaintainer; }
 namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FCacheGetChunkRequest; }
@@ -359,16 +356,6 @@ struct FCacheGetChunkResponse
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetRequest& Request);
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetValueRequest& Request);
-UE_API FCbWriter& operator<<(FCbWriter& Writer, const FCacheGetChunkRequest& Request);
-
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetRequest& OutRequest);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetValueRequest& OutRequest);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, FCacheGetChunkRequest& OutRequest);
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 /** Returns a reference to the cache. Asserts if not available. */
 UE_API ICache& GetCache();
 
@@ -391,3 +378,7 @@ UE_INTERNAL UE_API ICache* CreateCache(FStringView GraphNameOrConfig);
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataSerialization.h"
+#endif

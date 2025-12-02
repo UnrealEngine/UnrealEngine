@@ -11,6 +11,7 @@
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataSerialization.h"
 #include "DerivedDataValue.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/FileManager.h"
@@ -98,10 +99,6 @@ public:
 		EPriority Priority);
 
 private:
-	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetResponse& Response);
-	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetValueResponse& Response);
-	static void SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetChunkResponse& Response);
-
 	void WriteBinaryToArchive(const FCompositeBuffer& RawBinary);
 	void WriteToArchive(FCbWriter& Writer);
 	void FlushToArchive();
@@ -266,10 +263,7 @@ void FCacheStoreReplay::SerializeRequests(
 		++Index;
 		if (KeyFilter.IsMatch(Request.Key))
 		{
-			Writer.BeginObject();
-			Private::SaveToCompactBinary(Writer, Request);
-			SaveValuesToCompactBinary(Writer, Responses[Index]);
-			Writer.EndObject();
+			SaveToCompactBinary(Writer, Request, &Responses[Index]);
 		}
 	}
 	Writer.EndArray();
@@ -283,45 +277,6 @@ void FCacheStoreReplay::SerializeRequests(
 	}
 
 	WriteToArchive(Writer);
-}
-
-void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetResponse& Response)
-{
-	if (Response.Status == EStatus::Ok)
-	{
-		Writer.BeginArray(ANSITEXTVIEW("Values"));
-		for (const FValueWithId& Value : Response.Record.GetValues())
-		{
-			Writer.BeginObject();
-			Writer << ANSITEXTVIEW("Id") << Value.GetId();
-			Writer << ANSITEXTVIEW("RawHash") << Value.GetRawHash();
-			Writer << ANSITEXTVIEW("RawSize") << Value.GetRawSize();
-			Writer.EndObject();
-		}
-		Writer.EndArray();
-	}
-}
-
-void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetValueResponse& Response)
-{
-	if (Response.Status == EStatus::Ok)
-	{
-		Writer.BeginObject(ANSITEXTVIEW("Value"));
-		Writer << ANSITEXTVIEW("RawHash") << Response.Value.GetRawHash();
-		Writer << ANSITEXTVIEW("RawSize") << Response.Value.GetRawSize();
-		Writer.EndObject();
-	}
-}
-
-void FCacheStoreReplay::SaveValuesToCompactBinary(FCbWriter& Writer, const FCacheGetChunkResponse& Response)
-{
-	if (Response.Status == EStatus::Ok)
-	{
-		Writer.BeginObject(ANSITEXTVIEW("Value"));
-		Writer << ANSITEXTVIEW("RawHash") << Response.RawHash;
-		Writer << ANSITEXTVIEW("RawSize") << Response.RawSize;
-		Writer.EndObject();
-	}
 }
 
 void FCacheStoreReplay::WriteBinaryToArchive(const FCompositeBuffer& RawBinary)

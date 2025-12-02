@@ -14,8 +14,6 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/StringBuilder.h"
-#include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/Find.h"
 
@@ -202,43 +200,9 @@ void FCacheBucket::ToDisplayName(FStringBuilderBase& OutDisplayName) const
 	Private::GetCacheBuckets().GetDisplayName(*this, OutDisplayName);
 }
 
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheBucket Bucket)
-{
-	Writer.AddString(Bucket.ToString());
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FCacheBucket& OutBucket)
-{
-	if (const FUtf8StringView Bucket = Field.AsString(); !Field.HasError() && FCacheBucket::IsValidName(Bucket))
-	{
-		OutBucket = FCacheBucket(Bucket);
-		return true;
-	}
-	OutBucket.Reset();
-	return false;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheKey& Key)
-{
-	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("Bucket") << Key.Bucket;
-	Writer << ANSITEXTVIEW("Hash") << Key.Hash;
-	Writer.EndObject();
-	return Writer;
-}
-
 void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key)
 {
 	Writer.AddString(WriteToString<96>(Key));
-}
-
-bool LoadFromCompactBinary(const FCbFieldView Field, FCacheKey& OutKey)
-{
-	bool bOk = Field.IsObject();
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Bucket")], OutKey.Bucket);
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Hash")], OutKey.Hash);
-	return bOk;
 }
 
 FCacheKey ConvertLegacyCacheKey(const FStringView Key)

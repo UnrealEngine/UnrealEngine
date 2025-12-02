@@ -4,7 +4,6 @@
 
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCacheKey.h"
-#include "DerivedDataValueId.h"
 #include "HAL/Platform.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/ScopeExit.h"
@@ -24,6 +23,7 @@ namespace UE::DerivedData { class FOptionalCacheRecord; }
 namespace UE::DerivedData { class FValue; }
 namespace UE::DerivedData { class FValueWithId; }
 namespace UE::DerivedData { class IRequestOwner; }
+namespace UE::DerivedData { struct FValueId; }
 namespace UE::DerivedData { using FOnCacheRecordComplete = TUniqueFunction<void (FCacheRecord&& Record)>; }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -86,7 +86,7 @@ public:
 
 	/** Save the cache record to a compact binary package. */
 	UE_API FCbPackage Save() const;
-	/** Append the cache record to an existing package and writer for e.g. a batch of records. */
+	/** Append the cache record to an existing package and writer, as an object, for e.g. a batch of records. */
 	UE_API void Save(FCbPackage& Attachments, FCbWriter& Writer) const;
 
 	/** Load a cache record from a compact binary package. Null on error. */
@@ -236,3 +236,7 @@ struct FCacheRecordKeyFuncs
 } // UE::DerivedData
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "DerivedDataValueId.h"
+#endif

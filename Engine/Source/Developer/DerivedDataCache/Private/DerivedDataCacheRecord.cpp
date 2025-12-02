@@ -7,6 +7,7 @@
 #include "Algo/IsSorted.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCachePrivate.h"
+#include "DerivedDataSerialization.h"
 #include "DerivedDataValue.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
@@ -169,91 +170,25 @@ FCbPackage FCacheRecord::Save() const
 void FCacheRecord::Save(FCbPackage& Attachments, FCbWriter& Writer) const
 {
 	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("Key") << GetKey();
-
-	if (const FCbObject& Meta = GetMeta())
+	SaveToCompactBinary(Writer, *this, EMetaSaveFormat::Object, [&Attachments](FCbAttachment&& Attachment)
 	{
-		Writer.AddObject(ANSITEXTVIEW("Meta"), Meta);
-	}
-	TConstArrayView<FValueWithId> Values = GetValues();
-	if (!Values.IsEmpty())
-	{
-		Writer.BeginArray(ANSITEXTVIEW("Values"));
-		for (const FValueWithId& Value : Values)
-		{
-			if (Value.HasData())
-			{
-				Attachments.AddAttachment(FCbAttachment(Value.GetData()));
-			}
-			Writer.BeginObject();
-			Writer.AddObjectId(ANSITEXTVIEW("Id"), Value.GetId());
-			Writer.AddBinaryAttachment(ANSITEXTVIEW("RawHash"), Value.GetRawHash());
-			Writer.AddInteger(ANSITEXTVIEW("RawSize"), Value.GetRawSize());
-			Writer.EndObject();
-		}
-		Writer.EndArray();
-	}
+		Attachments.AddAttachment(MoveTemp(Attachment));
+	});
 	Writer.EndObject();
 }
 
 FOptionalCacheRecord FCacheRecord::Load(const FCbPackage& Attachments, const FCbObject& Object)
 {
-	const FCbObjectView ObjectView = Object;
-
-	// Check for the previous format of cache record. Remove this check in 5.1.
-	if (ObjectView[ANSITEXTVIEW("Value")] || ObjectView[ANSITEXTVIEW("Attachments")])
+	FOptionalCacheRecord OptionalRecord;
+	LoadFromCompactBinary(Object.AsFieldView(), OptionalRecord, [&Attachments](const FIoHash& Hash)
 	{
-		return FOptionalCacheRecord();
-	}
-
-	FCacheKey Key;
-	if (!LoadFromCompactBinary(ObjectView[ANSITEXTVIEW("Key")], Key))
-	{
-		return FOptionalCacheRecord();
-	}
-
-	FCacheRecordBuilder Builder(Key);
-
-	Builder.SetMeta(Object[ANSITEXTVIEW("Meta")].AsObject());
-
-	auto LoadValue = [&Attachments](const FCbObjectView& ValueObject)
-	{
-		const FValueId Id = ValueObject[ANSITEXTVIEW("Id")].AsObjectId();
-		if (Id.IsNull())
+		if (const FCbAttachment* Attachment = Attachments.FindAttachment(Hash))
 		{
-			return FValueWithId();
+			return *Attachment;
 		}
-		const FIoHash RawHash = ValueObject[ANSITEXTVIEW("RawHash")].AsHash();
-		if (const FCbAttachment* Attachment = Attachments.FindAttachment(RawHash))
-		{
-			const FCompressedBuffer& Compressed = Attachment->AsCompressedBinary();
-			if (Compressed.GetRawHash() == RawHash)
-			{
-				return FValueWithId(Id, Compressed);
-			}
-		}
-		const uint64 RawSize = ValueObject[ANSITEXTVIEW("RawSize")].AsUInt64(MAX_uint64);
-		if (!RawHash.IsZero() && RawSize != MAX_uint64)
-		{
-			return FValueWithId(Id, RawHash, RawSize);
-		}
-		else
-		{
-			return FValueWithId();
-		}
-	};
-
-	for (FCbFieldView ValueField : ObjectView[ANSITEXTVIEW("Values")])
-	{
-		FValueWithId Value = LoadValue(ValueField.AsObjectView());
-		if (!Value)
-		{
-			return FOptionalCacheRecord();
-		}
-		Builder.AddValue(Value);
-	}
-
-	return Builder.Build();
+		return FCbAttachment();
+	});
+	return OptionalRecord;
 }
 
 FOptionalCacheRecord FCacheRecord::Load(const FCbPackage& Package)

@@ -7,8 +7,6 @@
 #include "Hash/xxhash.h"
 #include "Misc/ByteSwap.h"
 #include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinarySerialization.h"
-#include "Serialization/CompactBinaryWriter.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::DerivedData
@@ -72,23 +70,6 @@ FValueId FValueId::MakeIndexed(int32 Index) const
 	// Copy the index as big endian to ensure an indexed ID is sorted by index.
 	*(int32*)IndexView.GetData() = NETWORK_ORDER32(Index);
 	return FValueId(IndexedBytes);
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FValueId& Id)
-{
-	Writer.AddObjectId(Id);
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FValueId& OutId)
-{
-	if (const FCbObjectId ObjectId = Field.AsObjectId(); !Field.HasError())
-	{
-		OutId = ObjectId;
-		return true;
-	}
-	OutId.Reset();
-	return false;
 }
 
 } // UE::DerivedData

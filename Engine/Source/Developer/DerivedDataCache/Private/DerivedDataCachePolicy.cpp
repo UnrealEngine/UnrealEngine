@@ -7,8 +7,6 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Misc/StringBuilder.h"
-#include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
 #include "String/ParseTokens.h"
 #include "Templates/Function.h"
 
@@ -79,6 +77,8 @@ static TStringBuilderBase<CharType>& CachePolicyToString(TStringBuilderBase<Char
 template <typename CharType>
 static bool CachePolicyFromString(ECachePolicy& OutPolicy, const TStringView<CharType> String)
 {
+	OutPolicy = ECachePolicy::None;
+
 	if (String.IsEmpty())
 	{
 		return false;
@@ -140,39 +140,6 @@ bool TryLexFromString(ECachePolicy& OutPolicy, const FWideStringView String) { r
 ECachePolicy ParseCachePolicy(FAnsiStringView Text) { return Private::ParseCachePolicy(Text); }
 ECachePolicy ParseCachePolicy(FWideStringView Text) { return Private::ParseCachePolicy(Text); }
 ECachePolicy ParseCachePolicy(FUtf8StringView Text) { return Private::ParseCachePolicy(Text); }
-
-FCbWriter& operator<<(FCbWriter& Writer, const ECachePolicy Policy)
-{
-	Writer.AddString(WriteToUtf8String<64>(Policy));
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, ECachePolicy& OutPolicy, const ECachePolicy Default)
-{
-	if (TryLexFromString(OutPolicy, Field.AsString()))
-	{
-		return true;
-	}
-	OutPolicy = Default;
-	return false;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheValuePolicy& Policy)
-{
-	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("Id") << Policy.Id;
-	Writer << ANSITEXTVIEW("Policy") << Policy.Policy;
-	Writer.EndObject();
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FCacheValuePolicy& OutPolicy)
-{
-	bool bOk = Field.IsObject();
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Id")], OutPolicy.Id);
-	bOk &= LoadFromCompactBinary(Field[ANSITEXTVIEW("Policy")], OutPolicy.Policy);
-	return bOk;
-}
 
 class Private::FCacheRecordPolicyShared final : public Private::ICacheRecordPolicyShared
 {
@@ -265,50 +232,6 @@ FCacheRecordPolicy FCacheRecordPolicyBuilder::Build()
 		Policy.Shared = MoveTemp(Shared);
 	}
 	return Policy;
-}
-
-FCbWriter& operator<<(FCbWriter& Writer, const FCacheRecordPolicy& Policy)
-{
-	Writer.BeginObject();
-	Writer << ANSITEXTVIEW("BasePolicy") << Policy.GetBasePolicy();
-	if (!Policy.IsUniform())
-	{
-		Writer.BeginArray(ANSITEXTVIEW("ValuePolicies"));
-		for (const FCacheValuePolicy& Value : Policy.GetValuePolicies())
-		{
-			Writer << Value;
-		}
-		Writer.EndArray();
-	}
-	Writer.EndObject();
-	return Writer;
-}
-
-bool LoadFromCompactBinary(FCbFieldView Field, FCacheRecordPolicy& OutPolicy)
-{
-	ECachePolicy BasePolicy;
-	if (!LoadFromCompactBinary(Field[ANSITEXTVIEW("BasePolicy")], BasePolicy))
-	{
-		OutPolicy = {};
-		return false;
-	}
-	FCacheRecordPolicyBuilder Builder(BasePolicy);
-
-	for (FCbFieldView Value : Field[ANSITEXTVIEW("ValuePolicies")])
-	{
-		FCacheValuePolicy ValuePolicy;
-		if (!LoadFromCompactBinary(Value, ValuePolicy) ||
-			ValuePolicy.Id.IsNull() ||
-			EnumHasAnyFlags(ValuePolicy.Policy, ~FCacheValuePolicy::PolicyMask))
-		{
-			OutPolicy = {};
-			return false;
-		}
-		Builder.AddValuePolicy(ValuePolicy);
-	}
-
-	OutPolicy = Builder.Build();
-	return true;
 }
 
 } // UE::DerivedData

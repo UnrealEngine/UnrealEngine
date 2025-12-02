@@ -7,9 +7,6 @@
 
 #define UE_API DERIVEDDATACACHE_API
 
-class FCbFieldView;
-class FCbWriter;
-
 namespace UE::DerivedData
 {
 
@@ -28,9 +25,6 @@ UE_API FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Builder, ECach
 
 UE_API bool TryLexFromString(ECacheMethod& OutMethod, FUtf8StringView String);
 UE_API bool TryLexFromString(ECacheMethod& OutMethod, FWideStringView String);
-
-UE_API FCbWriter& operator<<(FCbWriter& Writer, ECacheMethod Method);
-UE_API bool LoadFromCompactBinary(FCbFieldView Field, ECacheMethod& OutMethod);
 
 class FCacheMethodFilter
 {
