@@ -13,7 +13,7 @@ namespace uba
 	#endif
 
 
-	inline bool FixPath2(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
+	inline bool FixPath2(const tchar* fileName, u32 fileNameLen, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
 	{
 		buffer[1] = 0;
 		UBA_ASSERT(fileName);
@@ -48,13 +48,15 @@ namespace uba
 			if (!tilde)
 				break;
 
-			u64 fileNameLen = TStrlen(read);
+			if (fileNameLen == ~0u)
+				fileNameLen = TStrlen(read);
 			if (fileNameLen >= 1024)
 				return false;
 
 			// Since this might be a in memory file we can't use the actual full name, so let's find first slash after '~'
 			const tchar* backslash = TStrchr(tilde, '\\');
-			TStrcpy_s(fullName, sizeof_array(fullName), read);
+			memcpy(fullName, read, fileNameLen*sizeof(tchar));
+			fullName[fileNameLen] = 0;
 			if (backslash)
 				fullName[backslash - read] = 0;
 			u32 len = Local_GetLongPathNameW(fullName, fullName, sizeof_array(fullName));
@@ -67,6 +69,7 @@ namespace uba
 			if (backslash)
 				TStrcpy_s(fullName + len, sizeof_array(fullName) - len, backslash);
 			read = fullName;
+			fileNameLen = TStrlen(read);
 		}
 
 		if (read[0] == '\\')
@@ -101,8 +104,13 @@ namespace uba
 
 		bool isAbsolute = false;
 
-		while (tchar c = *read++)
+		const tchar* readEnd = read + fileNameLen;
+		while (read < readEnd)
 		{
+			tchar c = *read++;
+			if (!c)
+				break;
+
 			if (c == '/')
 				c = '\\';
 			else if (c == '\"')
@@ -129,6 +137,7 @@ namespace uba
 			lastLastChar = lastChar;
 			lastChar = c;
 		}
+
 		if (lastChar == '.' && lastLastChar == '\\') // Fix path <path>\.
 			write -= 2;
 
@@ -360,7 +369,7 @@ namespace uba
 	inline bool FixPath(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, StringBufferBase& buffer)
 	{
 		u32 count = buffer.count;
-		bool res = FixPath2(fileName, workingDir, workingDirCharLen, buffer.data + count, buffer.capacity - count, &buffer.count);
+		bool res = FixPath2(fileName, ~0u, workingDir, workingDirCharLen, buffer.data + count, buffer.capacity - count, &buffer.count);
 		buffer.count += count;
 		return res;
 	}

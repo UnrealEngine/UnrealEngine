@@ -952,7 +952,7 @@ namespace uba
 
 		char fullPath[1024];
 		u32 len;
-		if (!FixPath2(fileName, cwd, cwdlen, fullPath, sizeof(fullPath), &len))
+		if (!FixPath2(fileName, ~0u, cwd, cwdlen, fullPath, sizeof(fullPath), &len))
 			return 0;
 #endif
 		UBA_ASSERT(len < nBufferLength);

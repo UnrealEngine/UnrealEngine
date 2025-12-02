@@ -175,9 +175,9 @@ namespace uba
 	SuppressDetourScope::~SuppressDetourScope() { --t_disallowDetour; }
 
 
-	bool FixPath(StringBufferBase& out, const tchar* path)
+	bool FixPath(StringBufferBase& out, const tchar* path, u32 pathLen)
 	{
-		return FixPath2(path, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
+		return FixPath2(path, pathLen, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
 	}
 
 	struct VfsEntry { StringView vfs; StringView local; VfsEntry() : vfs(NoInit), local(NoInit) {}; };

@@ -786,7 +786,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		{
 			if (!CanDetour(buf))
 				suppressCreateFileDetour = true;
-			else if (!FixPath(fileName, buf))
+			else if (!FixPath(fileName, buf, bufChars))
 				UBA_ASSERTF(false, L"FixPath failed for string '%ls'", buf + 4);
 		}
 		else

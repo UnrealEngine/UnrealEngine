@@ -22,7 +22,7 @@ namespace uba
 	void Rpc_ResolveCallstack(StringBufferBase& out, u32 skipCallstackCount, void* context);
 
 	const tchar* GetApplicationShortName();
-	bool FixPath(StringBufferBase& out, const tchar* path);
+	bool FixPath(StringBufferBase& out, const tchar* path, u32 pathLen = ~0u);
 	
 	void PopulateVfs(BinaryReader& vfsReader);
 	bool IsVfsEnabled();
