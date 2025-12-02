@@ -94,6 +94,9 @@ struct FCustomSystemDeleter
 		if (InInstance)
 		{
 			check(InInstance == &Private::GetPool().SystemInstances.Get(Handle));
+#if WITH_EDITOR 
+			InInstance->bHasBeenQueuedForRelease = true;
+#endif // WITH_EDITOR
 
 			Private::GetPool().PendingActions.Enqueue([Handle = Handle]()
 			{
@@ -505,12 +508,15 @@ void UUAFEngineSubsystem::OnCompileJobFinished(UAnimNextRigVMAsset* InAsset)
 {
 	using namespace UE::UAF;
 
+	// Flush any pending (queued up) instance release/destroy actions 
+	Private::GetPool().FlushPendingActions();
+
 	check(IsInGameThread());
 	UE::TReadScopeLock InstancesLockScope(Private::GetPool().SystemInstancesLock);
 
 	for (FAnimNextModuleInstance& Instance : Private::GetPool().SystemInstances)
 	{
-		if (Instance.GetSystem() == InAsset)
+		if (Instance.GetSystem() == InAsset && ensure(Instance.bHasBeenQueuedForRelease == false))
 		{
 			Instance.OnCompileJobFinished();
 		}

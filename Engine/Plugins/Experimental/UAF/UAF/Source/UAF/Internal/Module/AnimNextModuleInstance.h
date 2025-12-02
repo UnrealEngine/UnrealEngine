@@ -290,6 +290,9 @@ private:
 #if WITH_EDITOR
 	// Whether we are currently recreating this instance because of compilation/reinstancing
 	bool bIsRecreatingOnCompile : 1 = false;
+	
+	// Whether ore not the module instance has had its custom destructor called (queueing it up for release at the end of the frame)
+	bool bHasBeenQueuedForRelease : 1 = false;
 #endif
 
 private:
