@@ -95,7 +95,7 @@ namespace PCGEditorGraphNodeBase
 				{
 					const UPCGNode* DeclarationPCGNode = RerouteUsageSettings->Declaration ? Cast<UPCGNode>(RerouteUsageSettings->Declaration->GetOuter()) : nullptr;
 					const UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(InNode->GetOuter());
-					const UPCGEditorGraphNodeBase* DeclarationNode = EditorGraph ? EditorGraph->GetEditorNodeFromPCGNode(DeclarationPCGNode) : nullptr;
+					const UPCGEditorGraphNodeBase* DeclarationNode = EditorGraph && DeclarationPCGNode ? EditorGraph->GetEditorNodeFromPCGNode(DeclarationPCGNode) : nullptr;
 					return !DeclarationNode || ShouldDisplayAsActive(DeclarationNode, InSourceBeingDebugged, InStackBeingInspected);
 				}
 
