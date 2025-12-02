@@ -1036,17 +1036,17 @@ public:
 	void ReleaseOwnership();
 
 	// IRefCountedObject interface.
-	virtual void AddRef() const override final
+	virtual FReturnedRefCountValue AddRef() const
 	{
-		FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
-	virtual FReturnedRefCountValue Release() const override final
+	virtual uint32 Release() const
 	{
-		return FReturnedRefCountValue{ FRHIResource::Release() };
+		return FRHIResource::Release();
 	}
-	virtual FReturnedRefCountValue GetRefCount() const override final
+	virtual uint32 GetRefCount() const
 	{
-		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
+		return FRHIResource::GetRefCount();
 	}
 
 	static void GetResourceDescAndAlignment(const FRHIBufferCreateDesc& CreateDesc, D3D12_RESOURCE_DESC& ResourceDesc, uint32& Alignment);

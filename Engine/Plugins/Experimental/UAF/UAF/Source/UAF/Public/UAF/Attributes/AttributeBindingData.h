@@ -94,7 +94,7 @@ namespace UE::UAF
 		// Returns a collection of the default attribute values for the specified named set
 		[[nodiscard]] UE_API FAttributeCollectionPtr GetDefaultAttributeValues(FName SetName) const;
 
-		// UE::Private::FQueryableRefCountedObject API
+		// FRefCountedObject API
 		UE_API uint32 Release() const;
 
 	private:

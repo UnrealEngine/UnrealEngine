@@ -93,17 +93,17 @@ public:
 	{
 	}
 
-	void AddRef() const override
+	FReturnedRefCountValue AddRef() const override
 	{
 		return FRefCountedObject::AddRef();
 	}
 
-	FReturnedRefCountValue Release() const override
+	uint32 Release() const override
 	{
 		return FRefCountedObject::Release();
 	}
 	
-	FReturnedRefCountValue GetRefCount() const override
+	uint32 GetRefCount() const override
 	{
 		return FRefCountedObject::GetRefCount();
 	}

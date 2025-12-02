@@ -93,7 +93,7 @@ FDllHandle::~FDllHandle()
 
 FDxcModuleWrapper::FDxcModuleWrapper()
 {
-	if (!GDxcHandle.IsValid())
+	if (GDxcHandle.GetRefCount() == 0)
 	{
 		GDxilHandle = new FDllHandle(TEXT("dxil.dll"));
 		GDxcHandle = new FDllHandle(TEXT("dxcompiler.dll"));
@@ -123,7 +123,7 @@ FDxcModuleWrapper::~FDxcModuleWrapper()
 
 FShaderConductorModuleWrapper::FShaderConductorModuleWrapper()
 {
-	if (!GShaderConductorHandle.IsValid())
+	if (GShaderConductorHandle.GetRefCount() == 0)
 	{
 		GShaderConductorHandle = new FDllHandle(TEXT("ShaderConductor.dll"));
 	}

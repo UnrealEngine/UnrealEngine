@@ -45,9 +45,9 @@ public:
 	virtual ~FD3D12Texture();
 
 	// IRefCountedObject interface overrides from FD3D12BaseShaderResource
-	virtual void AddRef() const override                        { FRHIResource::AddRef(); }
-	virtual FReturnedRefCountValue Release() const override	    { return FReturnedRefCountValue{ FRHIResource::Release() }; }
-	virtual FReturnedRefCountValue GetRefCount() const override { return  FReturnedRefCountValue{ FRHIResource::GetRefCount() }; }
+	virtual FReturnedRefCountValue AddRef() const override		{ return FReturnedRefCountValue{FRHIResource::AddRef()};	}
+	virtual uint32 Release() const override						{ return FRHIResource::Release();	}
+	virtual uint32 GetRefCount() const override					{ return FRHIResource::GetRefCount(); }
 
 	// FRHIResource overrides 
 #if RHI_ENABLE_RESOURCE_INFO

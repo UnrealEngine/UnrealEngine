@@ -130,16 +130,16 @@ public:
 
 	//****************** IRefCountedObject ****************/
 
-	void AddRef() const final override 
+	FReturnedRefCountValue AddRef() const final override 
 	{ 
-		NumRefs.Increment();
+		return FReturnedRefCountValue{(uint32)NumRefs.Increment()};
 	}
 
-	UE_API FReturnedRefCountValue Release() const final override;
+	UE_API uint32 Release() const final override;
 
-	FReturnedRefCountValue GetRefCount() const final override
+	uint32 GetRefCount() const final override
 	{
-		return FReturnedRefCountValue{ static_cast<uint32>(NumRefs.GetValue()) };
+		return (uint32)NumRefs.GetValue();
 	}
 
 protected:

@@ -177,7 +177,7 @@ FRenderAssetUpdate::~FRenderAssetUpdate()
 	check(TaskSynchronization.GetValue() == 0 && TaskState == TS_Done);
 }
 
-FReturnedRefCountValue FRenderAssetUpdate::Release() const
+uint32 FRenderAssetUpdate::Release() const
 {
 	uint32 NewValue = (uint32)NumRefs.Decrement();
 	if (NewValue == 0)
@@ -192,7 +192,7 @@ FReturnedRefCountValue FRenderAssetUpdate::Release() const
 			UE_LOG(LogContentStreaming, Error, TEXT("RenderAssetUpdate is leaking (State=%d)"), (int32)TaskState);
 		}
 	}
-	return FReturnedRefCountValue{NewValue};
+	return NewValue;
 }
 
 void FRenderAssetUpdate::Tick(EThreadType InCurrentThread)

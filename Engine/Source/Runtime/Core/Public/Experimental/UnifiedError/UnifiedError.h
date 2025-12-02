@@ -276,6 +276,7 @@ namespace UE::UnifiedError
 	class FManditoryErrorDetails : public IErrorDetails
 	{
 		UE_DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FManditoryErrorDetails);
+	private:
 	public:
 		virtual FAnsiString GetErrorCodeString(const FError& Error) const = 0;
 		virtual FAnsiString GetModuleIdString(const FError& Error) const = 0;
@@ -305,11 +306,12 @@ namespace UE::UnifiedError
 	{
 		UE_DECLARE_FERROR_DETAILS_ABSTRACT(UnifiedError, FRefCountedErrorDetails);
 
+
 		CORE_API virtual ~FRefCountedErrorDetails();
 
-		virtual void AddRef() const final override { FRefCountedObject::AddRef(); }
-		virtual FReturnedRefCountValue Release() const final override { return FRefCountedObject::Release(); }
-		virtual FReturnedRefCountValue GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
+		virtual FReturnedRefCountValue AddRef() const final override { return FRefCountedObject::AddRef(); }
+		virtual uint32 Release() const final override { return FRefCountedObject::Release(); }
+		virtual uint32 GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
 	};
 
 
@@ -606,10 +608,11 @@ namespace UE::UnifiedError
 
 		// IRefCountedObject implementation
 		//  FStaticErrorDetails is statically allocated, make sure it is never released.
-		virtual void AddRef() const final {}
-		virtual FReturnedRefCountValue Release() const final { return FReturnedRefCountValue{ 10 }; }
-		virtual FReturnedRefCountValue GetRefCount() const final { return FReturnedRefCountValue{ 10 }; }
+		virtual FReturnedRefCountValue AddRef() const final { return FReturnedRefCountValue(10); }
+		virtual uint32 Release() const final { return 10; }
+		virtual uint32 GetRefCount() const final { return 10; }
 
+		
 		virtual bool ShouldInclude(const EDetailFilter Filter) const override { return EnumHasAnyFlags(Filter, EDetailFilter::Default); }
 	};
 

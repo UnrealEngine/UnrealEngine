@@ -271,17 +271,17 @@ public:
 	enum { StaticFrequency = ShaderType };
 
 	// IRefCountedObject interface.
-	virtual void AddRef() const override final
+	virtual FReturnedRefCountValue AddRef() const override final
 	{
-		FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
-	virtual FReturnedRefCountValue Release() const override final
+	virtual uint32 Release() const override final
 	{
-		return FReturnedRefCountValue{ FRHIResource::Release() };
+		return FRHIResource::Release();
 	}
-	virtual FReturnedRefCountValue GetRefCount() const override final
+	virtual uint32 GetRefCount() const override final
 	{
-		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
+		return FRHIResource::GetRefCount();
 	}
 };
 
@@ -316,17 +316,17 @@ public:
 	TRefCountPtr<FVulkanShaderModule> GetOrCreateHandle(uint32 ModuleIdentifier);
 
 	// IRefCountedObject interface.
-	virtual void AddRef() const override final
+	virtual FReturnedRefCountValue AddRef() const override final
 	{
-		FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
-	virtual FReturnedRefCountValue Release() const override final
+	virtual uint32 Release() const override final
 	{
-		return FReturnedRefCountValue{ FRHIResource::Release() };
+		return FRHIResource::Release();
 	}
-	virtual FReturnedRefCountValue GetRefCount() const override final
+	virtual uint32 GetRefCount() const override final
 	{
-		return FReturnedRefCountValue{ FRHIResource::GetRefCount() };
+		return FRHIResource::GetRefCount();
 	}
 };
 
