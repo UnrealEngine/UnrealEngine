@@ -38,6 +38,28 @@
 #define DISABLE_UNVERIFIED_CERTIFICATE_LOADING 0
 #endif
 
+// at least from LIBCURL_VERSION_NUM >= 0x080f00 -> 8.15
+#if !defined(LIBCURL_PLATFORM_NO_DEBUG_MODE) && defined(LIBCURL_EXTERNAL_ASSERT_HANDLER)
+extern "C"
+{
+	typedef void (*curl_assert_callback)(const char* expr, const char* file, int32 line);
+	extern curl_assert_callback curl_global_assert_handler;
+}
+
+namespace CurlPrivate
+{
+static void UECurlAssertHandler(const char* InExpr, const char* InFile, int32 InLine)
+{
+	UE_LOG(LogHttp, Error, TEXT("CURL ASSERTION FAILED: %hs at %hs:%d"), InExpr, InFile, InLine);
+}
+
+static void InitCurlAssertHandler()
+{
+	curl_global_assert_handler = &UECurlAssertHandler;
+}
+}
+#endif // !LIBCURL_PLATFORM_NO_DEBUG_MODE && LIBCURL_EXTERNAL_ASSERT_HANDLER
+
 CURLM* FCurlHttpManager::GMultiHandle = nullptr;
 #if !WITH_CURL_XCURL
 CURLSH* FCurlHttpManager::GShareHandle = nullptr;
@@ -132,6 +154,10 @@ void FCurlHttpManager::InitCurl()
 		UE_LOG(LogInit, Warning, TEXT("Already initialized multi handle"));
 		return;
 	}
+
+#if !defined(LIBCURL_PLATFORM_NO_DEBUG_MODE) && defined(LIBCURL_EXTERNAL_ASSERT_HANDLER)
+	CurlPrivate::InitCurlAssertHandler();
+#endif // !LIBCURL_PLATFORM_NO_DEBUG_MODE && LIBCURL_EXTERNAL_ASSERT_HANDLER
 
 	int32 CurlInitFlags = CURL_GLOBAL_ALL;
 #if WITH_SSL
