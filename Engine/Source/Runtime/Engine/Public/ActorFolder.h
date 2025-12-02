@@ -12,11 +12,6 @@
 class ULevel;
 struct FActorFolderDesc;
 
-/**
- * This class is reserved for low-level Engine use, with all APIs marked UE_INTERNAL.
- * The type is visible on public classes however, so itself cannot be made UE_INTERNAL.
- * If you are looking for the public API for Folder operations, look at FActorFolders.
- */
 UCLASS(Within = Level, MinimalAPI)
 class UActorFolder : public UObject
 {
@@ -25,58 +20,58 @@ class UActorFolder : public UObject
 #if WITH_EDITOR
 public:
 	// Helper that creates a new UActorFolder
-	UE_INTERNAL static ENGINE_API UActorFolder* Create(ULevel* InOuter, const FString& InFolderLabel, UActorFolder* InParent);
+	static ENGINE_API UActorFolder* Create(ULevel* InOuter, const FString& InFolderLabel, UActorFolder* InParent);
 
+	UE_DEPRECATED(5.4, "This function is deprecated.")
+	static EPackageFlags GetExternalPackageFlags() { return (PKG_EditorOnly | PKG_ContainsMapData | PKG_NewlyCreated); }
+	
 	// Returns actor folder info stored in its package
-	UE_INTERNAL static ENGINE_API FActorFolderDesc GetAssetRegistryInfoFromPackage(FName PackageName);
+	static ENGINE_API FActorFolderDesc GetAssetRegistryInfoFromPackage(FName PackageName);
 	
 	//~ Begin UObject
-	UE_INTERNAL ENGINE_API virtual bool IsAsset() const override;
-	UE_INTERNAL ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_INTERNAL ENGINE_API virtual void PostLoad() override;
+	ENGINE_API virtual bool IsAsset() const override;
+	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
+	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	ENGINE_API virtual void PostLoad() override;
 	//~ End UObject
 
-	UE_INTERNAL ENGINE_API void SetParent(UActorFolder* InParent);
-	UE_INTERNAL ENGINE_API UActorFolder* GetParent(bool bSkipDeleted = true) const;
+	ENGINE_API void SetParent(UActorFolder* InParent);
+	ENGINE_API UActorFolder* GetParent(bool bSkipDeleted = true) const;
 
-	UE_INTERNAL ENGINE_API void SetLabel(const FString& InFolderLabel);
-	UE_INTERNAL const FString& GetLabel() const { return FolderLabel; }
+	ENGINE_API void SetLabel(const FString& InFolderLabel);
+	const FString& GetLabel() const { return FolderLabel; }
 
 	// Control whether the folder is initially expanded or not
-	UE_INTERNAL ENGINE_API void SetIsInitiallyExpanded(bool bInFolderInitiallyExpanded);
-	UE_INTERNAL bool IsInitiallyExpanded() const { return bFolderInitiallyExpanded; }
+	ENGINE_API void SetIsInitiallyExpanded(bool bInFolderInitiallyExpanded);
+	bool IsInitiallyExpanded() const { return bFolderInitiallyExpanded; }
 
-	UE_INTERNAL const FGuid& GetGuid() const { return FolderGuid; }
-	UE_INTERNAL ENGINE_API FName GetPath() const;
-	UE_INTERNAL ENGINE_API FString GetDisplayName() const;
+	const FGuid& GetGuid() const { return FolderGuid; }
+	ENGINE_API FName GetPath() const;
+	ENGINE_API FString GetDisplayName() const;
 
-	UE_INTERNAL ENGINE_API void MarkAsDeleted();
-	UE_INTERNAL bool IsMarkedAsDeleted() const { return bIsDeleted; }
+	ENGINE_API void MarkAsDeleted();
+	bool IsMarkedAsDeleted() const { return bIsDeleted; }
 	
 	// Checks if folder is valid (if it's not deleted)
-	UE_INTERNAL bool IsValid() const
-	{
-		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		return !IsMarkedAsDeleted();
-		PRAGMA_ENABLE_INTERNAL_WARNINGS
-	}
+	bool IsValid() const { return !IsMarkedAsDeleted(); }
 
 	// Remaps parent folder to the first parent folder not marked as deleted
-	UE_INTERNAL ENGINE_API void Fixup();
+	ENGINE_API void Fixup();
 	// Detects and clears invalid parent folder
-	UE_INTERNAL ENGINE_API void FixupParentFolder();
+	ENGINE_API void FixupParentFolder();
 
-	UE_INTERNAL ENGINE_API FFolder GetFolder() const;
+	ENGINE_API FFolder GetFolder() const;
 
 	/**
 	 * Set the folder packaging mode.
 	* @param bExternal will set the folder packaging mode to external if true, to internal otherwise
 	* @param bShouldDirty should dirty or not the level package
 	*/
-	UE_INTERNAL ENGINE_API void SetPackageExternal(bool bExternal, bool bShouldDirty = true);
+	ENGINE_API void SetPackageExternal(bool bExternal, bool bShouldDirty = true);
 
 private:
-	UE_INTERNAL ENGINE_API FName GetPathInternal(UActorFolder* InSkipFolder) const;
+	ENGINE_API FName GetPathInternal(UActorFolder* InSkipFolder) const;
 #endif
 
 #if WITH_EDITORONLY_DATA
