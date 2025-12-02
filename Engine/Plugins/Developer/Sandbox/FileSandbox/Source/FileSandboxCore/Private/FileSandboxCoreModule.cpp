@@ -2,15 +2,29 @@
 
 #include "FileSandboxCoreModule.h"
 
+#include "Repository/NaiveSandboxRepository.h"
+#include "Utils/SandboxDirectoryUtils.h"
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+#include "Repository/WatchedSandboxRepository.h"
+#endif
+
 namespace UE::FileSandboxCore
 {
 void FFileSandboxCoreModule::StartupModule()
 {
 	SandboxManager = MakeUnique<FSandboxManager>();
+	
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+	DefaultRepository = MakeUnique<FWatchedSandboxRepository>(GetBaseSandboxDirectory());
+#else
+	DefaultRepository = MakeUnique<FNaiveSandboxRepository>(GetBaseSandboxDirectory(), *SandboxManager);
+#endif
 }
 
 void FFileSandboxCoreModule::ShutdownModule()
 {
+	DefaultRepository.Reset();
 	SandboxManager.Reset();
 }
 }

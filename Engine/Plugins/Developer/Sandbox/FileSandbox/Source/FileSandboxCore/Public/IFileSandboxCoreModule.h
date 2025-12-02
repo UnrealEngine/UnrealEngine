@@ -7,10 +7,9 @@
 
 namespace UE::FileSandboxCore
 {
-class ISandboxBrowser;
 class ISandboxInstance;
 class ISandboxManager;
-struct FSandboxInitArgs;
+class ISandboxRepository;
 
 class IFileSandboxCoreModule : public IModuleInterface
 {
@@ -33,5 +32,10 @@ public:
 	
 	/** @return The API for managing live sandboxes. */
 	virtual ISandboxManager& GetSandboxManager() = 0;
+	
+	/** @return Gets the repository for the default sandbox save location (@see GetBaseSandboxDirectory) */
+	virtual ISandboxRepository& GetDefaultSandboxRepository() = 0; 
+	
+	// In the future, we may consider adding CreateSandboxRepository(FString BasePath), or RegisterCustomSandboxRepository, to handle custom locations
 };
 }

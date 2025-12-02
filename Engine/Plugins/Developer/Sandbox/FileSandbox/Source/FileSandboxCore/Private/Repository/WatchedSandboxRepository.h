@@ -1,0 +1,80 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+#include "ISandboxRepository.h"
+#include "Data/SandboxMetaData.h"
+#include "Templates/UnrealTemplate.h"
+#include "Utils/ScopedWatchedDirectory.h"
+
+struct FFileChangeData;
+
+namespace UE::FileSandboxCore
+{
+/** Simple directory watcher that detects when sandboxes are added, removed, and metadata file edited. */
+class FWatchedSandboxRepository : public ISandboxRepository, public FNoncopyable
+{
+public:
+
+	explicit FWatchedSandboxRepository(FString InBaseDirectory);
+
+	//~ Begin ISandboxRepository Interface
+	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FFileSandboxCore_SandboxMetaData& MetaData)> InProcessSandboxes) override;
+	virtual int32 NumSandboxes() const override { return CachedSandboxData.Num(); }
+	virtual bool ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FFileSandboxCore_SandboxMetaData&)> InProcessMetadata) override;
+	virtual FOnSandboxesChanged& OnSandboxesChanged() override { return OnSandboxesChangedDelegate; }
+	virtual FOnSandboxMetaDataChanged& OnSandboxMetaDataChanged() override { return OnSandboxMetaDataChangedDelegate; }
+	//~ End ISandboxRepository Interface
+
+private:
+	
+	/** The base directory in which to look for sandboxes. Only looks at the top-level, i.e. not recursively. */
+	const FString BaseDirectory;
+	
+	struct FSandboxData
+	{
+		/** Absolute path to the sandbox root directory, i.e. the directory containing the metadata file. */
+		FString AbsPath;
+		/** Cached content of the sandbox metadata file (to avoid constant JSON parsing, file loading, etc.) */
+		FFileSandboxCore_SandboxMetaData MetaData;
+	};
+	/** Cached sandbox data. Updated whenever info changes on disk. */
+	TArray<FSandboxData> CachedSandboxData;
+	
+	/** Watcher for BaseDirectory */
+	const FScopedWatchedDirectory WatchedBaseDirectory;
+	/** 
+	 * Sub-directories were watching in WatchedBaseDirectory. 
+	 * All directories in the base directory are always watched so we can detect when a new sandbox is created there. 
+	 */
+	TArray<FScopedWatchedDirectory> WatchedSubDirectories;
+	
+	/** Invoked when the known sandboxes changes (removed, discovered, etc.) */
+	FOnSandboxesChanged OnSandboxesChangedDelegate;
+	/** Invoked when a sandbox's metadata changes. */
+	FOnSandboxMetaDataChanged OnSandboxMetaDataChangedDelegate;
+	
+	/** Fully rebuilds all directory data, analzying all directory, parsing all metadata files, etc. */
+	void RescanBaseDirectory();
+	/** Adds CachedSandboxData entry if it contains a sandbox. Also starts listening for file changes. */
+	void AddSandboxIfExists(const FString& InDirectory);
+	
+	/** @return Index to CachedSandboxData entry that contains the InDirectory (relative or absolute). */
+	int32 IndexOf(const FString& InDirectory) const;
+	
+	/** Invoked when a change is made in the base directory. */
+	void OnBaseDirectoryChanged(const TArray<FFileChangeData>& InChanges);
+	/** Checks all reported changes made to directories with the goal of detecting added or removed sandboxes. */
+	void UpdateCacheFromChangedBaseDirectory(const TArray<FFileChangeData>& InChanges);
+	/** Ensures all direct sub-directories in the base directory have a directory watcher set up. */
+	void UpdateWatchedDirectories();
+	
+	/** Invoked when a change is made in any of the sandbox directories. Used to update metadata. */
+	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& InChanges, FString InSandboxPath);
+	/** Checks whether a change has been reported on the metadata file and invokes OnSandboxMetaDataChangedDelegate, if so. */
+	void DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
+};	
+}
+
+#endif
