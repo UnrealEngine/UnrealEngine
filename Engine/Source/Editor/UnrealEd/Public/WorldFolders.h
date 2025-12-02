@@ -15,7 +15,7 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogWorldFolders, Log, All)
 
 USTRUCT()
-struct FActorFolderProps
+struct UE_INTERNAL FActorFolderProps
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -30,7 +30,7 @@ struct FActorFolderProps
 };
 
 USTRUCT()
-struct FActorPlacementFolder
+struct UE_INTERNAL FActorPlacementFolder
 {
 	GENERATED_BODY()
 
@@ -65,9 +65,13 @@ struct FActorPlacementFolder
 	}
 };
 
-/** Per-World Actor Folders UObject (used to support undo/redo reliably) */
+/**
+ * Per-World Actor Folders UObject (used to support undo/redo reliably)
+ * This class is reserved for low-level Engine use.
+ * The public, non-engine API for Folder operations is through the FActorFolders struct.
+ */
 UCLASS(MinimalAPI)
-class UWorldFolders : public UObject
+class UE_INTERNAL UWorldFolders : public UObject
 {
 public:
 	GENERATED_BODY()

@@ -8,7 +8,11 @@ class UWorld;
 class UWorldFolders;
 struct FFolder;
 
-class FWorldFoldersImplementation
+/**
+ * This class is reserved for low-level Engine use, therefore all APIs are marked UE_INTERNAL.
+ * The public, non-engine API for Folder operations is through the FActorFolders struct.
+ */
+class UE_INTERNAL FWorldFoldersImplementation
 {
 public:
 	FWorldFoldersImplementation(UWorldFolders& Owner);
