@@ -3032,6 +3032,7 @@ public:
 	UE_API virtual bool IsReadyForFinishDestroy() override;
 	UE_API virtual void PostLoad() override;
 #if WITH_EDITORONLY_DATA
+	static UE_API void AppendToClassSchema(FAppendToClassSchemaContext& Context);
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;

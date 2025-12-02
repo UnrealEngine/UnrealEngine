@@ -1772,6 +1772,13 @@ void UWorld::PostLoad()
 }
 
 #if WITH_EDITORONLY_DATA
+void UWorld::AppendToClassSchema(FAppendToClassSchemaContext& Context)
+{
+	Super::AppendToClassSchema(Context);
+	constexpr FGuid WorldCookGuid(0x4b58bae1, 0x85e04e88, 0xa8511c76, 0x1d656890);
+	Context.Update(&WorldCookGuid, sizeof(WorldCookGuid));
+}
+
 void UWorld::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)
 {
 	Super::DeclareConstructClasses(OutConstructClasses, SpecificSubclass);
