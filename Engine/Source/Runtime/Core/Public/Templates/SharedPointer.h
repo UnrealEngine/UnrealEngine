@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Templates/PointerIsConvertibleFromTo.h"
 #include "Misc/AssertionMacros.h"
@@ -445,6 +446,9 @@ public:
 		*this = TSharedRef< ObjectType, Mode >( MoveTemp( InRawPtrProxy ) );
 		return *this;
 	}
+
+	/** TSharedRef can be returned from AutoRTFM::Open() via a copy-construction in the closed. */
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/**
 	 * Converts a shared reference to a shared pointer.
@@ -1019,6 +1023,9 @@ public:
 		return *this;
 	}
 
+	/** TSharedPtr can be returned from AutoRTFM::Open() via a copy-construction in the closed. */
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
+
 	/**
 	 * Converts a shared pointer to a shared reference.  The pointer *must* be valid or an assertion will trigger.
 	 *
@@ -1500,6 +1507,9 @@ public:
 		WeakReferenceCount = InSharedPtr.SharedReferenceCount;
 		return *this;
 	}
+
+	/** TWeakPtr can be returned from AutoRTFM::Open() via a copy-construction in the closed. */
+	static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = AutoRTFM::EReturnFromOpenMode::CopyConstructInClosed;
 
 	/**
 	 * Converts this weak pointer to a shared pointer that you can use to access the object (if it
