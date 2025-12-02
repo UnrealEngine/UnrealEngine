@@ -1,609 +1,229 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceAudioSpectrum.h"
-#include "DSP/AudioFFT.h"
-#include "NiagaraTypes.h"
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraGeneratedDataAudioSampling.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraShaderParametersBuilder.h"
-
-#include "DSP/DeinterleaveView.h"
-#include "DSP/SlidingWindow.h"
-#include "DSP/ConstantQ.h"
-#include "DSP/FFTAlgorithm.h"
-#include "DSP/FloatArrayMath.h"
-#include "RenderingThread.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraTypes.h"
+#include "NiagaraWorldManager.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "SystemTextures.h"
+#include "UnifiedBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceAudioSpectrum)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGridAudioSpectrum"
 
-FNiagaraDataInterfaceProxySpectrum::FNiagaraDataInterfaceProxySpectrum(float InMinimumFrequency, float InMaximumFrequency, int32 InNumBands, float InNoiseFloorDb, int32 InNumSamplesToBuffer)
-
-	: FNiagaraDataInterfaceProxySubmix(InNumSamplesToBuffer)
-	, MinimumFrequency(0.f)
-	, MaximumFrequency(0.f)
-	, NumBands(0)
-	, NoiseFloorDb(0.f)
-	, NumChannels(0)
-	, SampleRate(0.f)
-	, FFTScale(1.f)
+namespace UE::Niagara::DataInterfaceAudioSpectrum::Private
 {
-	int32 InitialNumChannels = 2;
-	float InitialSampleRate = 48000.f;
+	// Global VM function names, also used by the shaders code generation methods.
+	static const FName AudioSpectrumFunctionName("AudioSpectrum");
+	static const FName GetNumChannelsFunctionName("GetNumChannels");
 
-	SetAudioFormat(InitialNumChannels, InitialSampleRate);
+	const TCHAR* CommonShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceAudioCommon.ush");
+	const TCHAR* TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceAudioSpectrumTemplate.ush");
 
-	ResizeCQT(InMinimumFrequency, InMaximumFrequency, InNumBands);
+	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
+		SHADER_PARAMETER(int, ChannelCount)
+		SHADER_PARAMETER(int, Resolution)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, SpectrumBuffer)
+	END_SHADER_PARAMETER_STRUCT()
 
-	SetNoiseFloor(InNoiseFloorDb);
-}
+	constexpr int32 DefaultSamplesToBufferCount = 16384;
 
-FNiagaraDataInterfaceProxySpectrum::~FNiagaraDataInterfaceProxySpectrum()
-{
-	check(IsInRenderingThread());
-	GPUBuffer.Release();
-}
-
-float FNiagaraDataInterfaceProxySpectrum::GetSpectrumValue(float InNormalizedPositionInSpectrum, int32 InChannelIndex)
-{
-	check(InChannelIndex >= 0);
-
-	// Check if channel index is within channel spectrum buffers
-	if (InChannelIndex >= ChannelSpectrumBuffers.Num())
+	struct FInstanceData_GameThread
 	{
-		return 0.f;
-	}
+		FNDIAudio_SharedResourceHandle SharedResource;
 
-	const Audio::FAlignedFloatBuffer& Buffer = ChannelSpectrumBuffers[InChannelIndex];
-	const int32 MaxIndex = Buffer.Num() - 1;
+		// if null, we should be using the default submix from each of the devices
+		TWeakObjectPtr<USoundSubmix> SoundSubmix;
+		int32 Resolution = 0;
+		float MinimumFrequency = 0.0f;
+		float MaximumFrequency = 0.0f;
+		float NoiseFloorDb = 0.0f;
 
-	if (MaxIndex < 0)
+		bool bSoundSubmixAssigned = false;
+	};
+
+	struct FGameToRenderInstanceData
 	{
-		return 0.0f;
-	}
+		TArray<float> DataToUpload;
 
-	InNormalizedPositionInSpectrum = FMath::Clamp(InNormalizedPositionInSpectrum, 0.0f, 1.0f);
+		int32 ChannelCount = 0;
+		int32 ChannelResolution = 0;
+	};
 
-	float Index = InNormalizedPositionInSpectrum * Buffer.Num();
-
-	int32 LowerIndex = FMath::FloorToInt(Index);
-	LowerIndex = FMath::Clamp(LowerIndex, 0, MaxIndex);
-
-	int32 UpperIndex = FMath::CeilToInt(Index);
-	UpperIndex = FMath::Clamp(UpperIndex, 0, MaxIndex);
-
-	float Alpha = Index - LowerIndex;
-
-	return FMath::Lerp<float>(Buffer[LowerIndex], Buffer[UpperIndex], Alpha);
-}
-
-int32 FNiagaraDataInterfaceProxySpectrum::GetNumBands() const
-{
-	check(IsInRenderingThread());
-	return NumBands;
-}
-
-
-void FNiagaraDataInterfaceProxySpectrum::UpdateCQT(float InMinimumFrequency, float InMaximumFrequency, int32 InNumBands)
-{
-	ENQUEUE_RENDER_COMMAND(FUpdateSpectrumBuffer)(
-		[&, InMinimumFrequency, InMaximumFrequency, InNumBands](FRHICommandListImmediate& RHICmdList)
+	struct FInstanceData_RenderThread
 	{
-		ResizeCQT(InMinimumFrequency, InMaximumFrequency, InNumBands);
-	});
-}
+		TArray<float> DataToUpload;
+		TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
 
-void FNiagaraDataInterfaceProxySpectrum::ResizeCQT(float InMinimumFrequency, float InMaximumFrequency, int32 InNumBands)
-{
-	Clamp(InMinimumFrequency, InMaximumFrequency, InNumBands);
+		int32 ChannelCount = 0;
+		int32 ChannelResolution = 0;
+	};
 
-	// Check which values were changed
-	bool bUpdatedMinimumFrequency = InMinimumFrequency != MinimumFrequency;
-	bool bUpdatedMaximumFrequency = InMaximumFrequency != MaximumFrequency;
-	bool bUpdatedNumBands = InNumBands != NumBands;
-
-	bool bUpdatedValues = bUpdatedMinimumFrequency || bUpdatedMaximumFrequency || bUpdatedNumBands;
-
-	if (bUpdatedNumBands)
+	struct FNDIProxy : public FNiagaraDataInterfaceProxy
 	{
-		ResizeSpectrumBuffer(NumChannels, InNumBands);
-	}
+		virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return sizeof(FGameToRenderInstanceData); }
 
-	if (bUpdatedValues)
-	{
-		int32 OriginalFFTSize = FFTAlgorithm.IsValid() ? FFTAlgorithm->Size() : 0;
-
-		ResizeAudioTransform(InMinimumFrequency, InMaximumFrequency, SampleRate, InNumBands);
-
-		int32 NewFFTSize = FFTAlgorithm.IsValid() ? FFTAlgorithm->Size() : 0;
-
-		if (NewFFTSize != OriginalFFTSize)
+		static void ProvidePerInstanceDataForRenderThread(void* InDataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
 		{
-			ResizeWindow(NumChannels, NewFFTSize);
-		}
+			FInstanceData_GameThread* InstanceData = static_cast<FInstanceData_GameThread*>(PerInstanceData);
+			FGameToRenderInstanceData* DataForRenderThread = new(InDataForRenderThread) FGameToRenderInstanceData();
 
-	}
-
-	// Copy values internally
-	MinimumFrequency = InMinimumFrequency;
-	MaximumFrequency = InMaximumFrequency;
-	NumBands = InNumBands;
-}
-
-void FNiagaraDataInterfaceProxySpectrum::UpdateNoiseFloor(float InNoiseFloorDb)
-{
-	ENQUEUE_RENDER_COMMAND(FUpdateSpectrumBuffer)(
-		[&, InNoiseFloorDb](FRHICommandListImmediate& RHICmdList)
-	{
-		SetNoiseFloor(InNoiseFloorDb);
-	});
-}
-
-
-void FNiagaraDataInterfaceProxySpectrum::SetNoiseFloor(float InNoiseFloorDb)
-{
-	NoiseFloorDb = FMath::Clamp(InNoiseFloorDb, -200.f, 10.f);
-}
-
-FReadBuffer& FNiagaraDataInterfaceProxySpectrum::ComputeAndPostSRV()
-{
-	PostDataToGPU();
-	return GPUBuffer;
-}
-
-
-void FNiagaraDataInterfaceProxySpectrum::PostDataToGPU()
-{
-	ENQUEUE_RENDER_COMMAND(FUpdateSpectrumBuffer)(
-		[&](FRHICommandListImmediate& RHICmdList)
-	{
-		UpdateSpectrum();
-
-		// Resize GPU data if needed
-		const int32 NumSamplesInBuffer = NumBands * NumChannels;
-		const int32 NumBytesInChannelBuffer = NumBands * sizeof(float);
-		const int32 NumBytesInBuffer = NumBytesInChannelBuffer * NumChannels;
-		
-		if (NumBytesInBuffer != GPUBuffer.NumBytes)
-		{
-			if (GPUBuffer.NumBytes > 0)
+			if (InstanceData->SharedResource)
 			{
-				GPUBuffer.Release();
-			}
+				const FNDIAudio_SharedResource& AudioResource = InstanceData->SharedResource.ReadResource();
 
-			if (NumSamplesInBuffer > 0)
-			{
-				GPUBuffer.Initialize(RHICmdList, TEXT("FNiagaraDataInterfaceProxySpectrum_GPUBuffer"), sizeof(float), NumSamplesInBuffer, EPixelFormat::PF_R32_FLOAT, BUF_Static);
+				// we need to be sure that the CPU tasks have been finished
+				AudioResource.WaitForAudio();
+
+				DataForRenderThread->DataToUpload = AudioResource.ReadSpectrumBuffer(
+					DataForRenderThread->ChannelCount, DataForRenderThread->ChannelResolution);
 			}
 		}
 
-		// Copy to GPU data
-		if (GPUBuffer.NumBytes > 0)
+		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& InstanceID) override
 		{
-			float *BufferData = static_cast<float*>(RHICmdList.LockBuffer(GPUBuffer.Buffer, 0, NumBytesInBuffer, EResourceLockMode::RLM_WriteOnly));
+			FGameToRenderInstanceData* InstanceDataFromGT = static_cast<FGameToRenderInstanceData*>(PerInstanceData);
+			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindOrAdd(InstanceID);
 
-			FScopeLock ScopeLock(&BufferLock);
+			InstanceData.DataToUpload = MoveTemp(InstanceDataFromGT->DataToUpload);
+			InstanceData.ChannelCount = InstanceDataFromGT->ChannelCount;
+			InstanceData.ChannelResolution = InstanceDataFromGT->ChannelResolution;
 
-			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
-			{
-				
-				int32 Pos = ChannelIndex * NumBands;
-				FPlatformMemory::Memcpy(&BufferData[Pos], ChannelSpectrumBuffers[ChannelIndex].GetData(), NumBytesInChannelBuffer);
-			}
-
-			RHICmdList.UnlockBuffer(GPUBuffer.Buffer);
+			InstanceDataFromGT->~FGameToRenderInstanceData();
 		}
-	});
-}
 
-void FNiagaraDataInterfaceProxySpectrum::UpdateSpectrum()
-{
-	FScopeLock ScopeLock(&BufferLock);
-
-	int32 SourceNumChannels = GetNumChannels();
-	float SourceSampleRate = GetSampleRate();
-
-	// Perform internal update if new samplerate or channel count encountered.
-	if ((SourceNumChannels != NumChannels) || (SourceSampleRate != SampleRate))
-	{
-		// This will update values of NumChannels and SampleRate member variables.
-		SetAudioFormat(SourceNumChannels, SourceSampleRate);
-	}
-
-	// Set data to zero if we are skipping update due to bad samplerate or channel count.
-	if (NumChannels == 0 || FMath::IsNearlyZero(SampleRate))
-	{
-		for (int32 ChannelIndex = 0; ChannelIndex < ChannelSpectrumBuffers.Num(); ChannelIndex++)
+		virtual void PreStage(const FNDIGpuComputePreStageContext& Context)
 		{
-			Audio::FAlignedFloatBuffer& Buffer = ChannelSpectrumBuffers[ChannelIndex];
-			if (Buffer.Num() > 0)
+			const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
+			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindChecked(SystemInstanceID);
+			if (InstanceData.DataToUpload.Num() > 0)
 			{
-				FMemory::Memset(Buffer.GetData(), 0, sizeof(float) * Buffer.Num());
-			}
-		}
-		return;
-	}
+				FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 
-	
-	// Grab audio from buffer.
-	int32 NumSamplesToPop = GetNumSamplesAvailable();
-	NumSamplesToPop -= (NumSamplesToPop % NumChannels);
-	PopBuffer.Reset();
-	
-	if (NumSamplesToPop > 0)
-	{
-		
-		PopBuffer.AddUninitialized(NumSamplesToPop);
+				const void* InitialData = InstanceData.DataToUpload.GetData();
+				const uint64 InitialDataSize = InstanceData.DataToUpload.Num() * InstanceData.DataToUpload.GetTypeSize();
+				const uint64 BufferSize = Align(InitialDataSize, 16);
 
-		bool bUseLatestAudio = false;
-		int32 NumPopped = PopAudio(PopBuffer.GetData(), NumSamplesToPop, bUseLatestAudio);
-	}
-	
-	// If we're in a bad internal state, give up here.	
-	if (!FFTAlgorithm.IsValid() || !CQTKernel.IsValid())
-	{
-		return;
-	}
+				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(IntCastChecked<uint32>(BufferSize));
+				ResizeBufferIfNeeded(GraphBuilder, InstanceData.PooledBuffer, BufferDesc, TEXT("NiagaraAudioSpectrumBuffer"));
 
-	// Run sliding window over available audio.
-	FSlidingWindow SlidingWindow(*SlidingBuffer, PopBuffer, InterleavedBuffer);
+				GraphBuilder.QueueBufferUpload(
+					GraphBuilder.RegisterExternalBuffer(InstanceData.PooledBuffer),
+					InitialData,
+					InitialDataSize,
+					[Data = MoveTemp(InstanceData.DataToUpload)](const void*) {}
+				);
 
-	int32 NumWindows = 0;
-	for (Audio::FAlignedFloatBuffer& InterleavedWindow : SlidingWindow)
-	{
-		if (0 == NumWindows)
-		{
-			// Zero output on first window.  We need to wait for at least one window to process
-			// because we do not want to zero out data if no windows are available.
-			for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
-			{
-				FMemory::Memset(ChannelSpectrumBuffers[ChannelIndex].GetData(), 0, sizeof(float) * NumBands);
+				InstanceData.DataToUpload.Empty();
 			}
 		}
 
-		NumWindows++;
+		TMap<FNiagaraSystemInstanceID, FInstanceData_RenderThread> SystemInstancesToInstanceData_RT;
+	};
 
-		// Run deinterleave view over window.
-		FDeinterleaveView DeinterleaveView(InterleavedWindow, DeinterleavedBuffer, NumChannels);
-		for(FChannel Channel : DeinterleaveView)
-		{
-			Audio::ArrayMultiplyInPlace(WindowBuffer, Channel.Values);
-
-			// Perform FFT
-			FMemory::Memcpy(FFTInputBuffer.GetData(), Channel.Values.GetData(), sizeof(float) * Channel.Values.Num());
-
-			FFTAlgorithm->ForwardRealToComplex(FFTInputBuffer.GetData(), FFTOutputBuffer.GetData());
-
-			// Transflate FFTOutput to power spectrum
-			Audio::ArrayComplexToPower(FFTOutputBuffer, PowerSpectrumBuffer);
-
-			// Take CQT of power spectrum
-			CQTKernel->TransformArray(PowerSpectrumBuffer, SpectrumBuffer);
-
-			// Accumulate power spectrum CQT output.
-			Audio::ArrayAddInPlace(SpectrumBuffer, ChannelSpectrumBuffers[Channel.ChannelIndex]);
-		}
-	}
-
-	if (NumWindows > 0)
+	static float SamplePlanarAudioBuffer(TConstArrayView<float> Samples, int32 ChannelCount, int32 FrameCount, int32 ChannelIndex, float Position)
 	{
-		// Two scalings are applied. One for FFT, another for number of windows calculated.
-		float LinearScale = FFTScale / static_cast<float>(NumWindows);
+		float FrameIndex = FMath::Clamp(Position, 0.0f, 1.0f) * (FrameCount - 1);
+		int32 LowerIndex = FMath::Max(0, FMath::FloorToInt(FrameIndex));
+		int32 UpperIndex = FMath::Min(LowerIndex + 1, FrameCount - 1);
 
-		// This scaling moves output to roughly 0 to 1 range.
-		float DbScale = 1.f / FMath::Max(1.f, -NoiseFloorDb);
+		float Fraction = FrameIndex - float(LowerIndex);
 
-		// Apply scaling for each channel.
-		for (int32 ChannelIndex = 0; ChannelIndex < NumChannels; ChannelIndex++)
-		{
-			Audio::FAlignedFloatBuffer& Buffer = ChannelSpectrumBuffers[ChannelIndex];
+		float LowerValue = Samples[ChannelIndex * FrameCount + LowerIndex];
+		float UpperValue = Samples[ChannelIndex * FrameCount + UpperIndex];
 
-			Audio::ArrayMultiplyByConstantInPlace(Buffer, LinearScale);
-
-			Audio::ArrayPowerToDecibelInPlace(Buffer, NoiseFloorDb);
-
-			Audio::ArraySubtractByConstantInPlace(Buffer, NoiseFloorDb);
-
-			Audio::ArrayMultiplyByConstantInPlace(Buffer, DbScale);
-		}
+		return FMath::Lerp(LowerValue, UpperValue, Fraction);
 	}
 }
-
-void FNiagaraDataInterfaceProxySpectrum::SetAudioFormat(int32 InNumChannels, float InSampleRate)
-{
-	if (InSampleRate != SampleRate)
-	{
-		ResizeAudioTransform(MinimumFrequency, MaximumFrequency, InSampleRate, NumBands);
-	}
-
-	if (InNumChannels != NumChannels)
-	{
-		ResizeSpectrumBuffer(InNumChannels, NumBands);
-	}
-
-	if ((InSampleRate != SampleRate) || (InNumChannels != NumChannels))
-	{
-		int32 FFTSize = FFTAlgorithm.IsValid() ? FFTAlgorithm->Size() : 0;
-
-		ResizeWindow(InNumChannels, FFTSize);
-	}
-
-	NumChannels = InNumChannels;
-	SampleRate = InSampleRate;
-}
-
-void FNiagaraDataInterfaceProxySpectrum::ResizeSpectrumBuffer(int32 InNumChannels, int32 InNumBands)
-{
-	for (int32 ChannelIndex = ChannelSpectrumBuffers.Num(); ChannelIndex < InNumChannels; ChannelIndex++)
-	{
-		ChannelSpectrumBuffers.AddDefaulted();
-	}
-
-	for (int32 ChannelIndex = 0; ChannelIndex < InNumChannels; ChannelIndex++)
-	{
-		Audio::FAlignedFloatBuffer& Buffer = ChannelSpectrumBuffers[ChannelIndex];
-		Buffer.Reset();
-		if (InNumBands > 0)
-		{
-			Buffer.AddUninitialized(InNumBands);
-		}
-	}
-}
-
-void FNiagaraDataInterfaceProxySpectrum::ResizeWindow(int32 InNumChannels, int32 InFFTSize)
-{
-	int32 NumWindowFrames = FMath::Max(1, InFFTSize);
-
-	NumWindowFrames = FMath::Min(NumWindowFrames, 1024);
-
-	WindowBuffer.Reset();
-	WindowBuffer.AddUninitialized(NumWindowFrames);
-
-	Audio::GenerateBlackmanWindow(WindowBuffer.GetData(), NumWindowFrames, 1, true);
-
-	int32 NumWindowSamples = NumWindowFrames;
-
-	if (InNumChannels > 0)
-	{
-		NumWindowSamples *= InNumChannels;
-	}
-
-	// 50% overlap
-	int32 NumHopSamples = FMath::Max(1, NumWindowSamples / 2);
-
-	SlidingBuffer = MakeUnique<FSlidingBuffer>(NumWindowSamples, NumHopSamples);
-
-}
-
-void FNiagaraDataInterfaceProxySpectrum::ResizeAudioTransform(float InMinimumFrequency, float InMaximumFrequency, float InSampleRate, int32 InNumBands)
-{
-	FFTAlgorithm.Reset();
-	CQTKernel.Reset();
-	FFTInputBuffer.Reset();
-	FFTOutputBuffer.Reset();
-	PowerSpectrumBuffer.Reset();
-	SpectrumBuffer.Reset();
-
-	FFTScale = 1.f;
-
-	if (InSampleRate <= 0.f)
-	{
-		return;
-	}
-
-	if (InNumBands < 1)
-	{
-		return;
-	}
-
-	float NumOctaves = GetNumOctaves(InMinimumFrequency, InMaximumFrequency);
-	float NumBandsPerOctave = GetNumBandsPerOctave(InNumBands, NumOctaves);
-
-	Audio::FFFTSettings FFTSettings = GetFFTSettings(InMinimumFrequency, InSampleRate, NumBandsPerOctave);
-	if (!Audio::FFFTFactory::AreFFTSettingsSupported(FFTSettings))
-	{
-		UE_LOG(LogNiagara, Warning, TEXT("FFT settings are not supported"));
-		return;
-	}
-
-	FFTAlgorithm = Audio::FFFTFactory::NewFFTAlgorithm(FFTSettings);
-
-	if (!FFTAlgorithm.IsValid())
-	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to create FFT"));
-		return;
-	}
-
-	FFTInputBuffer.AddZeroed(FFTAlgorithm->NumInputFloats());
-	FFTOutputBuffer.AddUninitialized(FFTAlgorithm->NumOutputFloats());
-	PowerSpectrumBuffer.AddUninitialized(FFTOutputBuffer.Num() / 2);
-	SpectrumBuffer.AddUninitialized(InNumBands);
-
-	float FFTSize = static_cast<float>(FFTAlgorithm->Size());
-	check(FFTSize > 0.f);
-
-	// We want to have all FFT implementations
-	// return the same scaling so that the energy conservatino property of the fourier transform
-	// is supported.  This scaling factor is applied to the power spectrum, so we square the 
-	// scaling we would have performed on the magnitude spectrum.
-	switch (FFTAlgorithm->ForwardScaling())
-	{
-		case Audio::EFFTScaling::MultipliedByFFTSize:
-			FFTScale = 1.f / (FFTSize * FFTSize);
-			break;
-			
-		case Audio::EFFTScaling::MultipliedBySqrtFFTSize:
-			FFTScale = 1.f / FFTSize;
-			break;
-
-		case Audio::EFFTScaling::DividedByFFTSize:
-			FFTScale = FFTSize * FFTSize;
-			break;
-
-		case Audio::EFFTScaling::DividedBySqrtFFTSize:
-			FFTScale = FFTSize;
-			break;
-
-		default:
-			FFTScale = 1.f;
-			break;
-	}
-
-	float BandwidthStretch = GetBandwidthStretch(InSampleRate, FFTSize, NumBandsPerOctave, InMinimumFrequency);
-
-	Audio::FPseudoConstantQKernelSettings CQTSettings = GetConstantQSettings(InMinimumFrequency, InMaximumFrequency, InNumBands, NumBandsPerOctave, BandwidthStretch);
-	CQTKernel = Audio::NewPseudoConstantQKernelTransform(CQTSettings, FFTAlgorithm->Size(), InSampleRate);
-
-	if (!CQTKernel.IsValid())
-	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to create CQT kernel."));
-		return;
-	}
-}
-
-void FNiagaraDataInterfaceProxySpectrum::Clamp(float& InMinimumFrequency, float& InMaximumFrequency, int32& InNumBands) 
-{
-	const int32 MinimumSupportedNumBands = 1;
-	const int32 MaximumSupportedNumBands = 16384;
-	const float MinimumSupportedFrequency = 20.f;
-	const float MaximumSupportedFrequency = 20000.f;
-
-	InMinimumFrequency = FMath::Max(InMinimumFrequency, MinimumSupportedFrequency);
-	InMaximumFrequency = FMath::Min(InMaximumFrequency, MaximumSupportedFrequency);
-	InMaximumFrequency = FMath::Max(InMinimumFrequency, InMaximumFrequency);
-
-	InNumBands = FMath::Clamp(InNumBands, MinimumSupportedNumBands, MaximumSupportedNumBands);
-}
-
-float FNiagaraDataInterfaceProxySpectrum::GetNumOctaves(float InMinimumFrequency, float InMaximumFrequency) 
-{
-	const float MinimumSupportedNumOctaves = 0.01f;
-
-	float NumOctaves = FMath::Log2(InMaximumFrequency) - FMath::Log2(InMinimumFrequency);
-	NumOctaves = FMath::Max(MinimumSupportedNumOctaves, NumOctaves);
-
-	return NumOctaves;
-}
-
-float FNiagaraDataInterfaceProxySpectrum::GetNumBandsPerOctave(int32 InNumBands, float InNumOctaves)
-{
-	InNumOctaves = FMath::Max(0.01f, InNumOctaves);
-	const float MinimumSupportedNumBandsPerOctave = 0.01f;
-
-	float NumBandsPerOctave = FMath::Max(MinimumSupportedNumBandsPerOctave, static_cast<float>(InNumBands) / InNumOctaves);
-
-	return NumBandsPerOctave;
-}
-
-float FNiagaraDataInterfaceProxySpectrum::GetBandwidthStretch(float InSampleRate, float InFFTSize, float InNumBandsPerOctave, float InMinimumFrequency)
-{
-	InFFTSize = FMath::Max(1.f, InFFTSize);
-
-	float MinimumFrequencySpacing = (FMath::Pow(2.f, 1.f / InNumBandsPerOctave) - 1.f) * InMinimumFrequency;
-	MinimumFrequencySpacing = FMath::Max(0.01f, MinimumFrequencySpacing);
-
-	float FFTBinSpacing = InSampleRate / InFFTSize;
-	float BandwidthStretch = FFTBinSpacing / MinimumFrequencySpacing;
-
-	return FMath::Clamp(BandwidthStretch, 0.5f, 2.f);
-}
-
-Audio::FPseudoConstantQKernelSettings FNiagaraDataInterfaceProxySpectrum::GetConstantQSettings(float InMinimumFrequency, float InMaximumFrequency, int32 InNumBands, float InNumBandsPerOctave, float InBandwidthStretch)
-{
-	Audio::FPseudoConstantQKernelSettings CQTKernelSettings;
-
-	CQTKernelSettings.NumBands = InNumBands;
-	CQTKernelSettings.KernelLowestCenterFreq = InMinimumFrequency; 
-	CQTKernelSettings.NumBandsPerOctave = InNumBandsPerOctave;
-	CQTKernelSettings.BandWidthStretch = InBandwidthStretch;
-	CQTKernelSettings.Normalization = Audio::EPseudoConstantQNormalization::EqualEnergy;
-
-	return CQTKernelSettings;
-}
-
-Audio::FFFTSettings FNiagaraDataInterfaceProxySpectrum::GetFFTSettings(float InMinimumFrequency, float InSampleRate, float InNumBandsPerOctave)
-{
-	const int32 MaximumSupportedLog2FFTSize = 13;
-	const int32 MinimumSupportedLog2FFTSize = 8;
-
-	InNumBandsPerOctave = FMath::Max(0.01f, InNumBandsPerOctave);
-
-	float MinimumFrequencySpacing = (FMath::Pow(2.f, 1.f / InNumBandsPerOctave) - 1.f) * InMinimumFrequency;
-
-	MinimumFrequencySpacing = FMath::Max(0.01f, MinimumFrequencySpacing);
-
-	int32 DesiredFFTSize = FMath::CeilToInt(3.f * InSampleRate / MinimumFrequencySpacing);
-
-	int32 Log2FFTSize = MinimumSupportedLog2FFTSize;
-	while ((DesiredFFTSize > (1 << Log2FFTSize)) && (Log2FFTSize < MaximumSupportedLog2FFTSize))
-	{
-		Log2FFTSize++;
-	}
-
-	Audio::FFFTSettings FFTSettings;
-
-	FFTSettings.Log2Size = Log2FFTSize;
-    FFTSettings.bArrays128BitAligned = true;
-    FFTSettings.bEnableHardwareAcceleration = true;
-
-	return FFTSettings;
-}
-
 
 UNiagaraDataInterfaceAudioSpectrum::UNiagaraDataInterfaceAudioSpectrum(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, Resolution(512)
-	, MinimumFrequency(55.f)
-	, MaximumFrequency(10000.f)
-	, NoiseFloorDb(-60.f)
-	
 {
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		Proxy = MakeUnique<FNiagaraDataInterfaceProxySpectrum>(MinimumFrequency, MaximumFrequency, Resolution, NoiseFloorDb, 16384);
-	}
+	Proxy.Reset(new UE::Niagara::DataInterfaceAudioSpectrum::Private::FNDIProxy());
 }
-
 
 void UNiagaraDataInterfaceAudioSpectrum::GetSpectrumValue(FVectorVMExternalFunctionContext& Context)
 {
-	GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateSpectrum();
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
 
+	const int32 InstanceCount = Context.GetNumInstances();
+
+	VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstData(Context);
 	VectorVM::FExternalFuncInputHandler<float> InNormalizedPos(Context);
 	VectorVM::FExternalFuncInputHandler<int32> InChannel(Context);
 	VectorVM::FExternalFuncRegisterHandler<float> OutValue(Context);
 
+	if (InstData->SharedResource)
+	{
+		const FNDIAudio_SharedResource& SharedAudio = InstData->SharedResource.ReadResource();
+
+		{
+			SharedAudio.WaitForAudio();
+		}
+
+		int32 ChannelCount = 0;
+		int32 ChannelResolution = 0;
+		TConstArrayView<float> SpectrumBuffer = SharedAudio.ReadSpectrumBuffer(ChannelCount, ChannelResolution);
+
+		if (ChannelCount && ChannelResolution)
+		{
+			for (int32 InstanceIdx = 0; InstanceIdx < InstanceCount; ++InstanceIdx)
+			{
+				const float Position = InNormalizedPos.GetAndAdvance();
+				const int32 ChannelIndex = InChannel.GetAndAdvance();
+				*OutValue.GetDestAndAdvance() = SamplePlanarAudioBuffer(
+					SpectrumBuffer,
+					ChannelCount,
+					ChannelResolution,
+					FMath::Clamp(ChannelIndex, 0, ChannelCount - 1),
+					Position);
+			}
+
+			return;
+		}
+	}
+
+	// fallback defaults
 	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
 	{
-		float Position = InNormalizedPos.Get();
-		int32 Channel = InChannel.Get();
-		*OutValue.GetDest() = GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->GetSpectrumValue(Position, Channel);
-
-		InNormalizedPos.Advance();
-		InChannel.Advance();
-		OutValue.Advance();
+		InNormalizedPos.GetAndAdvance();
+		InChannel.GetAndAdvance();
+		*OutValue.GetDestAndAdvance() = 0.0f;
 	}
 }
 
 void UNiagaraDataInterfaceAudioSpectrum::GetNumChannels(FVectorVMExternalFunctionContext& Context)
 {
+	const int32 InstanceCount = Context.GetNumInstances();
+
+	VectorVM::FUserPtrHandler<UE::Niagara::DataInterfaceAudioSpectrum::Private::FInstanceData_GameThread> InstData(Context);
 	VectorVM::FExternalFuncRegisterHandler<int32> OutChannel(Context);
 
-	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	const int32 ChannelCount = InstData->SharedResource
+		? InstData->SharedResource.ReadResource().GetChannelCount()
+		: 0;
+
+	for (int32 InstanceIdx = 0; InstanceIdx < InstanceCount; ++InstanceIdx)
 	{
-		*OutChannel.GetDestAndAdvance() = GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->GetNumChannels();
+		*OutChannel.GetDestAndAdvance() = ChannelCount;
 	}
 }
 
 #if WITH_EDITORONLY_DATA
 void UNiagaraDataInterfaceAudioSpectrum::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
 	Super::GetFunctionsInternal(OutFunctions);
 
 	{
 		FNiagaraFunctionSignature GetSpectrumSignature;
-		GetSpectrumSignature.Name = GetSpectrumFunctionName;
+		GetSpectrumSignature.Name = AudioSpectrumFunctionName;
 		GetSpectrumSignature.Inputs.Add(FNiagaraVariable(GetClass(), TEXT("Spectrum")));
 		GetSpectrumSignature.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("NormalizedPositionInSpectrum")));
 		GetSpectrumSignature.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ChannelIndex")));
@@ -632,7 +252,9 @@ DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceAudioSpectrum, GetNumChannels
 
 void UNiagaraDataInterfaceAudioSpectrum::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc)
 {
-	if (BindingInfo.Name == GetSpectrumFunctionName)
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	if (BindingInfo.Name == AudioSpectrumFunctionName)
 	{
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceAudioSpectrum, GetSpectrumValue)::Bind(this, OutFunc);
 	}
@@ -649,112 +271,81 @@ void UNiagaraDataInterfaceAudioSpectrum::GetVMExternalFunction(const FVMExternal
 #if WITH_EDITORONLY_DATA
 bool UNiagaraDataInterfaceAudioSpectrum::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
-	bool bSuccess = Super::AppendCompileHash(InVisitor);
-	bSuccess &= InVisitor->UpdateShaderParameters<FShaderParameters>();
-	return bSuccess;
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	if (!Super::AppendCompileHash(InVisitor))
+	{
+		return false;
+	}
+	InVisitor->UpdateShaderFile(CommonShaderFile);
+	InVisitor->UpdateShaderFile(TemplateShaderFile);
+	InVisitor->UpdateShaderParameters<FShaderParameters>();
+	return true;
 }
 
 bool UNiagaraDataInterfaceAudioSpectrum::GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL)
 {
-	bool ParentRet = Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL);
-	if (ParentRet)
-	{
-		return true;
-	}
-	else if (FunctionInfo.DefinitionName == GetSpectrumFunctionName)
-	{
-		/**
-		 * float FrameIndex = NormalizedPositionInBuffer * SpectrumBuffer.Num();
-		 * int32 LowerFrameIndex = FMath::FloorToInt(FrameIndex);
-		 * float LowerFrameAmplitude = SpectrumBuffer[LowerFrameIndex * NumChannels + ChannelIndex];
-		 * int32 HigherFrameIndex = FMath::CeilToInt(FrameIndex);
-		 * float HigherFrameAmplitude = SpectrumBuffer[HigherFrameIndex * NumChannels + ChannelIndex];
-		 * float Fraction = HigherFrameIndex - FrameIndex;
-		 * return FMath::Lerp<float>(LowerFrameAmplitude, HigherFrameAmplitude, Fraction);
-		 */
-		static const TCHAR *FormatBounds = TEXT(R"(
-			void {FunctionName}(float In_NormalizedPosition, int In_ChannelIndex, out float Out_Val)
-			{
-				float FrameIndex = In_NormalizedPosition * {SpectrumResolution};
-				int MaxIndex = {SpectrumResolution} - 1;
-				int LowerIndex = floor(FrameIndex);
-				LowerIndex = LowerIndex < {SpectrumResolution} ? LowerIndex : MaxIndex;
-				LowerIndex = LowerIndex >= 0 ? LowerIndex : 0;
-				int UpperIndex =  LowerIndex < MaxIndex ? LowerIndex + 1 : LowerIndex;
-				float Fraction = FrameIndex - LowerIndex;
-				Fraction = Fraction > 1.0 ? 1.0 : Fraction;
-				Fraction = Fraction < 0.0 ? 0.0 : Fraction;
-				float LowerValue = {SpectrumBuffer}.Load(In_ChannelIndex * {SpectrumResolution} + LowerIndex);
-				float UpperValue = {SpectrumBuffer}.Load(In_ChannelIndex * {SpectrumResolution} + UpperIndex);
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
 
-				Out_Val = lerp(LowerValue, UpperValue, Fraction);
-			}
-		)");
+	if (Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL))
+	{
+		return true;
+	}
 
-		TMap<FString, FStringFormatArg> ArgsBounds = {
-			{TEXT("FunctionName"), FStringFormatArg(FunctionInfo.InstanceName)},
-			{TEXT("ChannelCount"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + NumChannelsName)},
-			{TEXT("SpectrumResolution"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + ResolutionName)},
-			{TEXT("SpectrumBuffer"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + GetSpectrumName)},
-		};
-		OutHLSL += FString::Format(FormatBounds, ArgsBounds);
+	if ((FunctionInfo.DefinitionName == AudioSpectrumFunctionName) ||
+		(FunctionInfo.DefinitionName == GetNumChannelsFunctionName))
+	{
 		return true;
 	}
-	else if (FunctionInfo.DefinitionName == GetNumChannelsFunctionName)
-	{
-		// See GetNumChannels()
-		static const TCHAR *FormatBounds = TEXT(R"(
-			void {FunctionName}(out int Out_Val)
-			{
-				Out_Val = {ChannelCount};
-			}
-		)");
-		TMap<FString, FStringFormatArg> ArgsBounds = {
-			{TEXT("FunctionName"), FStringFormatArg(FunctionInfo.InstanceName)},
-			{TEXT("ChannelCount"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + NumChannelsName)},
-		};
-		OutHLSL += FString::Format(FormatBounds, ArgsBounds);
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+
+	return false;
+}
+
+void UNiagaraDataInterfaceAudioSpectrum::GetCommonHLSL(FString& OutHLSL)
+{
+	Super::GetCommonHLSL(OutHLSL);
+	OutHLSL.Appendf(TEXT("#include \"%s\"\n"), UE::Niagara::DataInterfaceAudioSpectrum::Private::CommonShaderFile);
 }
 
 void UNiagaraDataInterfaceAudioSpectrum::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
 {
-	Super::GetParameterDefinitionHLSL(ParamInfo, OutHLSL);
-
-	static const TCHAR* FormatDeclarations = TEXT(R"(				
-		Buffer<float> {GetSpectrumName};
-		int {NumChannelsName};
-		int {ResolutionName};
-
-	)");
-	TMap<FString, FStringFormatArg> ArgsDeclarations = {
-		{ TEXT("GetSpectrumName"),    FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + GetSpectrumName) },
-		{ TEXT("NumChannelsName"),    FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + NumChannelsName) },
-		{ TEXT("ResolutionName"),     FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + ResolutionName) },
+	const TMap<FString, FStringFormatArg> TemplateArgs =
+	{
+		{TEXT("ParameterName"),	ParamInfo.DataInterfaceHLSLSymbol},
 	};
-	OutHLSL += FString::Format(FormatDeclarations, ArgsDeclarations);
+	AppendTemplateHLSL(OutHLSL, UE::Niagara::DataInterfaceAudioSpectrum::Private::TemplateShaderFile, TemplateArgs);
 }
+
 #endif
 
 void UNiagaraDataInterfaceAudioSpectrum::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
 {
-	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
+	ShaderParametersBuilder.AddNestedStruct<UE::Niagara::DataInterfaceAudioSpectrum::Private::FShaderParameters>();
 }
 
 void UNiagaraDataInterfaceAudioSpectrum::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
-	FNiagaraDataInterfaceProxySpectrum& DIProxy = Context.GetProxy<FNiagaraDataInterfaceProxySpectrum>();
-	FReadBuffer& SpectrumBuffer = DIProxy.ComputeAndPostSRV();
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	FNDIProxy& DIProxy = Context.GetProxy<FNDIProxy>();
+	FInstanceData_RenderThread& InstanceData = DIProxy.SystemInstancesToInstanceData_RT.FindChecked(Context.GetSystemInstanceID());
+
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->NumChannels = DIProxy.GetNumChannels();
-	ShaderParameters->Resolution = DIProxy.GetNumBands();
-	ShaderParameters->SpectrumBuffer = FNiagaraRenderer::GetSrvOrDefaultFloat(SpectrumBuffer.SRV);
+	ShaderParameters->ChannelCount = InstanceData.ChannelCount;
+	ShaderParameters->Resolution = InstanceData.ChannelResolution;
+
+	if (InstanceData.PooledBuffer)
+	{
+		FRDGBufferRef RDGBuffer = GraphBuilder.RegisterExternalBuffer(InstanceData.PooledBuffer);
+		ShaderParameters->SpectrumBuffer = GraphBuilder.CreateSRV(RDGBuffer, PF_R32_FLOAT);
+	}
+	else
+	{
+		FRDGBufferRef RDGBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float), 0.0f);
+		ShaderParameters->SpectrumBuffer = GraphBuilder.CreateSRV(RDGBuffer, PF_R32_FLOAT);
+	}
 }
 
 bool UNiagaraDataInterfaceAudioSpectrum::Equals(const UNiagaraDataInterface* Other) const
@@ -763,6 +354,7 @@ bool UNiagaraDataInterfaceAudioSpectrum::Equals(const UNiagaraDataInterface* Oth
 
 	const UNiagaraDataInterfaceAudioSpectrum* OtherSpectrum = CastChecked<const UNiagaraDataInterfaceAudioSpectrum>(Other);
 
+	bIsEqual &= OtherSpectrum->Submix == Submix;
 	bIsEqual &= OtherSpectrum->Resolution == Resolution;
 	bIsEqual &= OtherSpectrum->MinimumFrequency == MinimumFrequency;
 	bIsEqual &= OtherSpectrum->MaximumFrequency == MaximumFrequency;
@@ -770,34 +362,6 @@ bool UNiagaraDataInterfaceAudioSpectrum::Equals(const UNiagaraDataInterface* Oth
 
 	return bIsEqual;
 }
-
-#if WITH_EDITOR
-void UNiagaraDataInterfaceAudioSpectrum::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	
-	static const FName ResolutionFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioSpectrum, Resolution);
-	static const FName MinimumFrequencyFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioSpectrum, MinimumFrequency);
-	static const FName MaximumFrequencyFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioSpectrum, MaximumFrequency);
-	static const FName NoiseFloorFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioSpectrum, NoiseFloorDb);
-
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		if (FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
-		{
-			const FName& Name = PropertyThatChanged->GetFName();
-			if (Name == ResolutionFName || Name == MaximumFrequencyFName || Name == MinimumFrequencyFName)
-			{
-				GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateCQT(MinimumFrequency, MaximumFrequency, Resolution);
-			}
-			else if (Name == NoiseFloorFName)
-			{
-				GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateNoiseFloor(NoiseFloorDb);
-			}
-		}
-	}
-}
-#endif //WITH_EDITOR
 
 void UNiagaraDataInterfaceAudioSpectrum::PostInitProperties()
 {
@@ -808,22 +372,110 @@ void UNiagaraDataInterfaceAudioSpectrum::PostInitProperties()
 		ENiagaraTypeRegistryFlags Flags = ENiagaraTypeRegistryFlags::AllowAnyVariable | ENiagaraTypeRegistryFlags::AllowParameter;
 		FNiagaraTypeRegistry::Register(FNiagaraTypeDefinition(GetClass()), Flags);
 	}
-	else
-	{
-		GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateCQT(MinimumFrequency, MaximumFrequency, Resolution);
-		GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateNoiseFloor(NoiseFloorDb);
-	}
 }
 
-void UNiagaraDataInterfaceAudioSpectrum::PostLoad()
+bool UNiagaraDataInterfaceAudioSpectrum::PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
 {
-	Super::PostLoad();
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
 
-	if (!HasAnyFlags(RF_ClassDefaultObject))
+	FInstanceData_GameThread* Inst = reinterpret_cast<FInstanceData_GameThread*>(PerInstanceData);
+
+	// reset our per instance data if the submix has changed/invalidated
+	if (Inst->bSoundSubmixAssigned && !Inst->SoundSubmix.IsValid())
 	{
-		GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateCQT(MinimumFrequency, MaximumFrequency, Resolution);
-		GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateNoiseFloor(NoiseFloorDb);
+		return true;
 	}
+
+	if (Inst->SoundSubmix != Submix)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool UNiagaraDataInterfaceAudioSpectrum::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+{
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	FInstanceData_GameThread* Inst = new (PerInstanceData) FInstanceData_GameThread();
+
+	Inst->SoundSubmix = MakeWeakObjectPtr(Submix);
+	Inst->Resolution = Resolution;
+	Inst->MinimumFrequency = MinimumFrequency;
+	Inst->MaximumFrequency = MaximumFrequency;
+	Inst->NoiseFloorDb = NoiseFloorDb;
+	Inst->bSoundSubmixAssigned = Submix != nullptr;
+
+	if (FNiagaraWorldManager* WorldManager = SystemInstance->GetWorldManager())
+	{
+		FNDIAudio_GeneratedData::FResourceDesc AudioDesc;
+		AudioDesc.DeviceId = INDEX_NONE;
+		AudioDesc.Submix = Submix;
+		AudioDesc.bUseLatestAudio = false;
+		AudioDesc.bGenerateSpectrum = true;
+		AudioDesc.MinimumFrequency = MinimumFrequency;
+		AudioDesc.MaximumFrequency = MaximumFrequency;
+		AudioDesc.NoiseFloorDb = NoiseFloorDb;
+		AudioDesc.SpectrumSamplingResolution = Resolution;
+		AudioDesc.SamplingMethod = FNDIAudio_SharedResource::ESamplingWindowMethod::ByCount;
+		AudioDesc.SamplingWindowCount = DefaultSamplesToBufferCount;
+		AudioDesc.bContinuousSampling = true;
+
+		if (UWorld* World = WorldManager->GetWorld())
+		{
+			FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
+			if (AudioDeviceHandle.IsValid())
+			{
+				AudioDesc.DeviceId = AudioDeviceHandle.GetDeviceID();
+			}
+		}
+
+		FNDIAudio_SharedResourceUsage ResourceUsage;
+		{
+			bool bInstanceRequiresCpu = false;
+			bool bInstanceRequiresGpu = false;
+			SystemInstance->EvaluateBoundFunction(AudioSpectrumFunctionName, bInstanceRequiresCpu, bInstanceRequiresGpu);
+			FNDIAudio_SharedResourceUsage::UpdateUsageFlags(bInstanceRequiresCpu, bInstanceRequiresGpu, ResourceUsage.SpectrumUsage);
+		}
+
+		FNDIAudio_GeneratedData& SpectrumGeneratedData = WorldManager->EditGeneratedData<FNDIAudio_GeneratedData>();
+		Inst->SharedResource = SpectrumGeneratedData.GetSharedResource(ResourceUsage, AudioDesc);
+	}
+
+	return true;
+}
+
+void UNiagaraDataInterfaceAudioSpectrum::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+{
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	FInstanceData_GameThread* InstData = reinterpret_cast<FInstanceData_GameThread*>(PerInstanceData);
+
+	InstData->~FInstanceData_GameThread();
+}
+
+int32 UNiagaraDataInterfaceAudioSpectrum::PerInstanceDataSize() const
+{
+	return sizeof(UE::Niagara::DataInterfaceAudioSpectrum::Private::FInstanceData_GameThread);
+}
+
+void UNiagaraDataInterfaceAudioSpectrum::ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
+{
+	UE::Niagara::DataInterfaceAudioSpectrum::Private::FNDIProxy::ProvidePerInstanceDataForRenderThread(DataForRenderThread, PerInstanceData, SystemInstance);
+}
+
+ETickingGroup UNiagaraDataInterfaceAudioSpectrum::CalculateTickGroup(const void* PerInstanceData) const
+{
+	using namespace UE::Niagara::DataInterfaceAudioSpectrum::Private;
+
+	const FInstanceData_GameThread* Inst = reinterpret_cast<const FInstanceData_GameThread*>(PerInstanceData);
+	if (Inst->SharedResource.Usage.IsValid())
+	{
+		return static_cast<ETickingGroup>(FNDIAudio_GeneratedData::GeneratedDataTickGroup + 1);
+	}
+
+	return NiagaraFirstTickGroup;
 }
 
 bool UNiagaraDataInterfaceAudioSpectrum::CopyToInternal(UNiagaraDataInterface* Destination) const
@@ -837,31 +489,14 @@ bool UNiagaraDataInterfaceAudioSpectrum::CopyToInternal(UNiagaraDataInterface* D
 
 	if (CastedDestination)
 	{
+		CastedDestination->Submix = Submix;
 		CastedDestination->Resolution = Resolution;
 		CastedDestination->MinimumFrequency = MinimumFrequency;
 		CastedDestination->MaximumFrequency = MaximumFrequency;
 		CastedDestination->NoiseFloorDb = NoiseFloorDb;
-
-		if (!CastedDestination->HasAnyFlags(RF_ClassDefaultObject))
-		{
-			CastedDestination->GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateCQT(MinimumFrequency, MaximumFrequency, Resolution);
-			CastedDestination->GetProxyAs<FNiagaraDataInterfaceProxySpectrum>()->UpdateNoiseFloor(NoiseFloorDb);
-		}
 	}
 	
 	return true;
 }
 
-
-// Global VM function names, also used by the shaders code generation methods.
-const FName UNiagaraDataInterfaceAudioSpectrum::GetSpectrumFunctionName("AudioSpectrum");
-const FName UNiagaraDataInterfaceAudioSpectrum::GetNumChannelsFunctionName("GetNumChannels");
-
-// Global variable prefixes, used in HLSL parameter declarations.
-const FString UNiagaraDataInterfaceAudioSpectrum::GetSpectrumName(TEXT("_SpectrumBuffer"));
-const FString UNiagaraDataInterfaceAudioSpectrum::NumChannelsName(TEXT("_NumChannels"));
-const FString UNiagaraDataInterfaceAudioSpectrum::ResolutionName(TEXT("_Resolution"));
-
-
 #undef LOCTEXT_NAMESPACE
-

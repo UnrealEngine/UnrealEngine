@@ -1,192 +1,205 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraDataInterfaceAudioOscilloscope.h"
-#include "AudioDevice.h"
-#include "NiagaraTypes.h"
-#include "AudioDeviceManager.h"
-#include "AudioResampler.h"
 #include "NiagaraCompileHashVisitor.h"
+#include "NiagaraGeneratedDataAudioSampling.h"
 #include "NiagaraRenderer.h"
-#include "NiagaraDataInterfaceAudio.h"
 #include "NiagaraShaderParametersBuilder.h"
-#include "RenderingThread.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraTypes.h"
+#include "NiagaraWorldManager.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "SystemTextures.h"
+#include "UnifiedBuffer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceAudioOscilloscope)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceGridAudioOscilloscope"
 
-
-// Global VM function names, also used by the shaders code generation methods.
-static const FName SampleAudioBufferFunctionName("SampleAudioBuffer");
-static const FName GetAudioBufferNumChannelsFunctionName("GetAudioBufferNumChannels");
-
-// Global variable prefixes, used in HLSL parameter declarations.
-static const FString AudioBufferName(TEXT("_AudioBuffer"));
-static const FString NumChannelsName(TEXT("_NumChannels"));
-
-FNiagaraDataInterfaceProxyOscilloscope::FNiagaraDataInterfaceProxyOscilloscope(int32 InResolution, float InScopeInMillseconds)
-	: PatchMixer()
-	, SubmixRegisteredTo(nullptr)
-	, bIsSubmixListenerRegistered(false)
-	, Resolution(InResolution)
-	, ScopeInMilliseconds(InScopeInMillseconds)
-	, NumChannelsInDownsampledBuffer(0)
+namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private
 {
-	DeviceCreatedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceCreated.AddRaw(this, &FNiagaraDataInterfaceProxyOscilloscope::OnNewDeviceCreated);
-	DeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddRaw(this, &FNiagaraDataInterfaceProxyOscilloscope::OnDeviceDestroyed);
+	// Global VM function names, also used by the shaders code generation methods.
+	static const FName SampleAudioBufferFunctionName("SampleAudioBuffer");
+	static const FName GetAudioBufferNumChannelsFunctionName("GetAudioBufferNumChannels");
 
-	VectorVMReadBuffer.Reset();
-	VectorVMReadBuffer.AddZeroed(Resolution * AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
-}
+	const TCHAR* CommonShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceAudioCommon.ush");
+	const TCHAR* TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceAudioOscilloscopeTemplate.ush");
 
-FNiagaraDataInterfaceProxyOscilloscope::~FNiagaraDataInterfaceProxyOscilloscope()
-{
-	check(IsInRenderingThread());
-	GPUDownsampledBuffer.Release();
-}
+	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
+		SHADER_PARAMETER(int, ChannelCount)
+		SHADER_PARAMETER(int, Resolution)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, OscilloscopeBuffer)
+	END_SHADER_PARAMETER_STRUCT()
 
-void FNiagaraDataInterfaceProxyOscilloscope::RegisterToAllAudioDevices()
-{
-	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+	struct FInstanceData_GameThread
 	{
-		// Register a new submix listener for every audio device that currently exists.
-		DeviceManager->IterateOverAllDevices([&](Audio::FDeviceId DeviceId, FAudioDevice* InDevice)
+		FNDIAudio_SharedResourceHandle SharedResource;
+
+		TWeakObjectPtr<USoundSubmix> SoundSubmix;
+		TArray<float> DownsampledBuffer;
+		int32 DownsampledResolution = 0;
+		float ScopeInMilliseconds = 0.0f;
+		bool bSoundSubmixAssigned = false;
+	};
+
+	struct FGameToRenderInstanceData
+	{
+		TArray<float> DataToUpload;
+
+		int32 ChannelCount = 0;
+		int32 ChannelResolution = 0;
+	};
+
+	struct FInstanceData_RenderThread
+	{
+		TArray<float> DataToUpload;
+		TRefCountPtr<FRDGPooledBuffer> PooledBuffer;
+
+		int32 ChannelCount = 0;
+		int32 ChannelResolution = 0;
+	};
+
+	struct FNDIProxy : public FNiagaraDataInterfaceProxy
+	{
+		virtual int32 PerInstanceDataPassedToRenderThreadSize() const override { return sizeof(FGameToRenderInstanceData); }
+
+		static void ProvidePerInstanceDataForRenderThread(void* InDataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
 		{
-			check(!SubmixListeners.Contains(DeviceId));
-			const int32 NumSamplesToPop = Align(FMath::FloorToInt(ScopeInMilliseconds / 1000.0f * InDevice->GetSampleRate()) * AUDIO_MIXER_MAX_OUTPUT_CHANNELS, 4);
-			SubmixListeners.Emplace(DeviceId, MakeShared<FNiagaraSubmixListener>(PatchMixer, NumSamplesToPop, DeviceId, SubmixRegisteredTo));
-			SubmixListeners[DeviceId]->RegisterToSubmix();
-		});
-	}
+			FInstanceData_GameThread* InstanceData = static_cast<FInstanceData_GameThread*>(PerInstanceData);
+			FGameToRenderInstanceData* DataForRenderThread = new(InDataForRenderThread) FGameToRenderInstanceData();
+			const FNDIAudio_SharedResource& AudioResource = InstanceData->SharedResource.ReadResource();
 
-	bIsSubmixListenerRegistered = true;
-}
-
-void FNiagaraDataInterfaceProxyOscilloscope::UnregisterFromAllAudioDevices(USoundSubmix* Submix)
-{
-	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
-	{
-		// Register a new submix listener for every audio device that currently exists.
-		DeviceManager->IterateOverAllDevices([&](Audio::FDeviceId DeviceId, FAudioDevice* InDevice)
-		{
-			check(SubmixListeners.Contains(DeviceId));
-			SubmixListeners.Remove(DeviceId);
-		});
-	}
-
-	ensure(SubmixListeners.Num() == 0);
-	SubmixListeners.Reset();
-}
-
-void FNiagaraDataInterfaceProxyOscilloscope::OnUpdateSubmix(USoundSubmix* Submix)
-{
-	if (bIsSubmixListenerRegistered)
-	{
-		UnregisterFromAllAudioDevices(Submix);
-	}
-
-	SubmixRegisteredTo = Submix;
-
-	RegisterToAllAudioDevices();
-	
-}
-
-void FNiagaraDataInterfaceProxyOscilloscope::OnNewDeviceCreated(Audio::FDeviceId InID)
-{
-	if (bIsSubmixListenerRegistered)
-	{
-		check(!SubmixListeners.Contains(InID));
-
-		FAudioDevice * DeviceHandle = FAudioDeviceManager::Get()->GetAudioDeviceRaw(InID);
-		if (ensure(DeviceHandle))
-		{
-			const int32 NumSamplesToPop = Align(FMath::FloorToInt(ScopeInMilliseconds / 1000.0f * DeviceHandle->GetSampleRate()) * AUDIO_MIXER_MAX_OUTPUT_CHANNELS, 4);
-			SubmixListeners.Emplace(InID, MakeShared<FNiagaraSubmixListener>(PatchMixer, NumSamplesToPop, InID, SubmixRegisteredTo));
-			SubmixListeners[InID]->RegisterToSubmix();
+			DataForRenderThread->DataToUpload = AudioResource.ReadAudioBuffer(
+				DataForRenderThread->ChannelCount, DataForRenderThread->ChannelResolution);
 		}
-	}
-}
 
-void FNiagaraDataInterfaceProxyOscilloscope::OnDeviceDestroyed(Audio::FDeviceId InID)
-{
-	if (bIsSubmixListenerRegistered)
-	{
-		if (SubmixListeners.Contains(InID))
+		virtual void ConsumePerInstanceDataFromGameThread(void* PerInstanceData, const FNiagaraSystemInstanceID& InstanceID) override
 		{
-			SubmixListeners.Remove(InID);
+			FGameToRenderInstanceData* InstanceDataFromGT = static_cast<FGameToRenderInstanceData*>(PerInstanceData);
+			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindOrAdd(InstanceID);
+
+			InstanceData.DataToUpload = MoveTemp(InstanceDataFromGT->DataToUpload);
+			InstanceData.ChannelCount = InstanceDataFromGT->ChannelCount;
+			InstanceData.ChannelResolution = InstanceDataFromGT->ChannelResolution;
+
+			InstanceDataFromGT->~FGameToRenderInstanceData();
 		}
+
+		virtual void PreStage(const FNDIGpuComputePreStageContext& Context)
+		{
+			const FNiagaraSystemInstanceID SystemInstanceID = Context.GetSystemInstanceID();
+			FInstanceData_RenderThread& InstanceData = SystemInstancesToInstanceData_RT.FindChecked(SystemInstanceID);
+			if (InstanceData.DataToUpload.Num() > 0)
+			{
+				FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+
+				const void* InitialData = InstanceData.DataToUpload.GetData();
+				const uint64 InitialDataSize = InstanceData.DataToUpload.Num() * InstanceData.DataToUpload.GetTypeSize();
+				const uint64 BufferSize = Align(InitialDataSize, 16);
+
+				FRDGBufferDesc BufferDesc = FRDGBufferDesc::CreateByteAddressDesc(IntCastChecked<uint32>(BufferSize));
+				ResizeBufferIfNeeded(GraphBuilder, InstanceData.PooledBuffer, BufferDesc, TEXT("NiagaraAudioOscilloscopeBuffer"));
+
+				GraphBuilder.QueueBufferUpload(
+					GraphBuilder.RegisterExternalBuffer(InstanceData.PooledBuffer),
+					InitialData,
+					InitialDataSize,
+					[Data = MoveTemp(InstanceData.DataToUpload)](const void*) {}
+				);
+
+				InstanceData.DataToUpload.Empty();
+			}
+		}
+
+		TMap<FNiagaraSystemInstanceID, FInstanceData_RenderThread> SystemInstancesToInstanceData_RT;
+	};
+
+	static float SampleInterleavedAudioBuffer(TConstArrayView<float> Samples, int32 ChannelCount, int32 FrameCount, int32 ChannelIndex, float Position)
+	{
+		float FrameIndex = FMath::Clamp(Position, 0.0f, 1.0f) * (FrameCount - 1);
+		int32 LowerIndex = FMath::Max(0, FMath::FloorToInt(FrameIndex));
+		int32 UpperIndex = FMath::Min(LowerIndex + 1, FrameCount - 1);
+
+		float Fraction = FrameIndex - float(LowerIndex);
+
+		float LowerValue = Samples[LowerIndex * ChannelCount + ChannelIndex];
+		float UpperValue = Samples[UpperIndex * ChannelCount + ChannelIndex];
+
+		return FMath::Lerp(LowerValue, UpperValue, Fraction);
 	}
 }
 
 UNiagaraDataInterfaceAudioOscilloscope::UNiagaraDataInterfaceAudioOscilloscope(FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, Submix(nullptr)
-	, Resolution(512)
-	, ScopeInMilliseconds(20.0f)
-	
 {
-	Proxy = TUniquePtr<FNiagaraDataInterfaceProxyOscilloscope>(new FNiagaraDataInterfaceProxyOscilloscope(Resolution, ScopeInMilliseconds));
-}
-
-float FNiagaraDataInterfaceProxyOscilloscope::SampleAudio(float NormalizedPositionInBuffer, int32 ChannelIndex, int32 NumSamplesInBuffer, int32 NumChannelsInBuffer)
-{
-	if (NumSamplesInBuffer == 0 || NumChannelsInBuffer == 0)
-	{
-		return 0.0f;
-	}
-
-	NormalizedPositionInBuffer = FMath::Clamp(NormalizedPositionInBuffer, 0.0f, 1.0f - SMALL_NUMBER);
-	ChannelIndex = FMath::Clamp(ChannelIndex, 0, NumChannelsInBuffer);
-
-	float FrameIndex = NormalizedPositionInBuffer * (NumSamplesInBuffer / NumChannelsInBuffer);
-	int32 LowerFrameIndex = FMath::FloorToInt(FrameIndex);
-	float LowerFrameAmplitude = VectorVMReadBuffer[LowerFrameIndex * NumChannelsInBuffer + ChannelIndex];
-	int32 HigherFrameIndex = LowerFrameIndex < NumSamplesInBuffer ? LowerFrameIndex + 1 : LowerFrameIndex;
-	float HigherFrameAmplitude = VectorVMReadBuffer[HigherFrameIndex * NumChannelsInBuffer + ChannelIndex];
-	float Fraction = HigherFrameIndex - FrameIndex;
-	return FMath::Lerp<float>(LowerFrameAmplitude, HigherFrameAmplitude, Fraction);
+	Proxy.Reset(new UE::Niagara::DataInterfaceAudioOscilloscope::Private::FNDIProxy());
 }
 
 void UNiagaraDataInterfaceAudioOscilloscope::SampleAudio(FVectorVMExternalFunctionContext& Context)
 {
-	const int32 NumSamplesInDownsampledBuffer = GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->DownsampleAudioToBuffer();
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
 
+	const int32 InstanceCount = Context.GetNumInstances();
+
+	VectorVM::FUserPtrHandler<FInstanceData_GameThread> InstData(Context);
 	VectorVM::FExternalFuncInputHandler<float> InNormalizedPos(Context);
 	VectorVM::FExternalFuncInputHandler<int32> InChannel(Context);
 	VectorVM::FExternalFuncRegisterHandler<float> OutAmplitude(Context);
 
-	const int32 NumChannelsInDownsampledBuffer = GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->GetNumChannels();
-
-	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	const FNDIAudio_SharedResource& SharedAudio = InstData->SharedResource.ReadResource();
 	{
-		float Position = InNormalizedPos.Get();
-		int32 Channel = InChannel.Get();
-		*OutAmplitude.GetDest() = GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->SampleAudio(Position, Channel, NumSamplesInDownsampledBuffer, NumChannelsInDownsampledBuffer);
-
-		InNormalizedPos.Advance();
-		InChannel.Advance();
-		OutAmplitude.Advance();
+		SharedAudio.WaitForAudio();
 	}
-}
+	int32 ChannelCount = 0;
+	int32 ChannelResolution = 0;
+	TConstArrayView<float> AudioBuffer = SharedAudio.ReadAudioBuffer(ChannelCount, ChannelResolution);
 
-int32 FNiagaraDataInterfaceProxyOscilloscope::GetNumChannels()
-{
-	return NumChannelsInDownsampledBuffer.GetValue();
+	if (ChannelCount && ChannelResolution)
+	{
+		for (int32 InstanceIdx = 0; InstanceIdx < InstanceCount; ++InstanceIdx)
+		{
+			const float Position = InNormalizedPos.GetAndAdvance();
+			const int32 ChannelIndex = InChannel.GetAndAdvance();
+			*OutAmplitude.GetDestAndAdvance() = SampleInterleavedAudioBuffer(
+				AudioBuffer,
+				ChannelCount,
+				ChannelResolution,
+				FMath::Clamp(ChannelIndex, 0, ChannelCount - 1),
+				Position);
+		}
+	}
+	else
+	{
+		for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+		{
+			InNormalizedPos.GetAndAdvance();
+			InChannel.GetAndAdvance();
+			*OutAmplitude.GetDestAndAdvance() = 0.0f;
+		}
+	}
 }
 
 void UNiagaraDataInterfaceAudioOscilloscope::GetNumChannels(FVectorVMExternalFunctionContext& Context)
 {
+	const int32 InstanceCount = Context.GetNumInstances();
+
+	VectorVM::FUserPtrHandler<UE::Niagara::DataInterfaceAudioOscilloscope::Private::FInstanceData_GameThread> InstData(Context);
 	VectorVM::FExternalFuncRegisterHandler<int32> OutChannel(Context);
 
-	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	const FNDIAudio_SharedResource& SharedAudio = InstData->SharedResource.ReadResource();
+	const int32 ChannelCount = SharedAudio.GetChannelCount();
+
+	for (int32 InstanceIdx = 0; InstanceIdx < InstanceCount; ++InstanceIdx)
 	{
-		*OutChannel.GetDestAndAdvance() = GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->GetNumChannels();
+		*OutChannel.GetDestAndAdvance() = ChannelCount;
 	}
 }
 
 #if WITH_EDITORONLY_DATA
 void UNiagaraDataInterfaceAudioOscilloscope::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
 {
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
 	Super::GetFunctionsInternal(OutFunctions);
 
 	{
@@ -220,6 +233,8 @@ DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceAudioOscilloscope, GetNumChan
 
 void UNiagaraDataInterfaceAudioOscilloscope::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction &OutFunc)
 {
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
 	if (BindingInfo.Name == SampleAudioBufferFunctionName)
 	{
 		//TNDIParamBinder<0, int32, NDI_FUNC_BINDER(UNiagaraDataInterfaceAudioOscilloscope, SampleAudio)>::Bind(this, BindingInfo, InstanceData, OutFunc);
@@ -239,152 +254,95 @@ void UNiagaraDataInterfaceAudioOscilloscope::GetVMExternalFunction(const FVMExte
 #if WITH_EDITORONLY_DATA
 bool UNiagaraDataInterfaceAudioOscilloscope::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
-	bool bSuccess = Super::AppendCompileHash(InVisitor);
-	bSuccess &= InVisitor->UpdateShaderParameters<FShaderParameters>();
-	return bSuccess;
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
+	if (!Super::AppendCompileHash(InVisitor))
+	{
+		return false;
+	}
+	InVisitor->UpdateShaderFile(CommonShaderFile);
+	InVisitor->UpdateShaderFile(TemplateShaderFile);
+	InVisitor->UpdateShaderParameters<FShaderParameters>();
+	return true;
 }
 
 bool UNiagaraDataInterfaceAudioOscilloscope::GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL)
 {
-	bool ParentRet = Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL);
-	if (ParentRet)
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
+	if (Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL))
 	{
 		return true;
 	}
-	else if (FunctionInfo.DefinitionName == SampleAudioBufferFunctionName)
+
+	if ((FunctionInfo.DefinitionName == SampleAudioBufferFunctionName) ||
+		(FunctionInfo.DefinitionName == GetAudioBufferNumChannelsFunctionName))
 	{
-		// See SampleBuffer(float InNormalizedPosition, int32 InChannel)
-		/**
-		 * float FrameIndex = NormalizedPositionInBuffer * DownsampledBuffer.Num();
-		 * int32 LowerFrameIndex = FMath::FloorToInt(FrameIndex);
-		 * float LowerFrameAmplitude = DownsampledBuffer[LowerFrameIndex * NumChannelsInDownsampledBuffer + ChannelIndex];
-		 * int32 HigherFrameIndex = FMath::CeilToInt(FrameIndex);
-		 * float HigherFrameAmplitude = DownsampledBuffer[HigherFrameIndex * NumChannelsInDownsampledBuffer + ChannelIndex];
-		 * float Fraction = HigherFrameIndex - FrameIndex;
-		 * return FMath::Lerp<float>(LowerFrameAmplitude, HigherFrameAmplitude, Fraction);
-		 */
-		static const TCHAR *FormatBounds = TEXT(R"(
-			void {FunctionName}(float In_NormalizedPosition, int In_ChannelIndex, out float Out_Val)
-			{
-				float FrameIndex = In_NormalizedPosition * {AudioBufferNumSamples} / {ChannelCount};
-				int LowerIndex = floor(FrameIndex);
-				int UpperIndex =  LowerIndex < {AudioBufferNumSamples} ? LowerIndex + 1.0 : LowerIndex;
-				float Fraction = FrameIndex - LowerIndex;
-				float LowerValue = {AudioBuffer}.Load(LowerIndex * {ChannelCount} + In_ChannelIndex);
-				float UpperValue = {AudioBuffer}.Load(UpperIndex * {ChannelCount} + In_ChannelIndex);
-				Out_Val = lerp(LowerValue, UpperValue, Fraction);
-			}
-		)");
-		TMap<FString, FStringFormatArg> ArgsBounds = {
-			{TEXT("FunctionName"), FStringFormatArg(FunctionInfo.InstanceName)},
-			{TEXT("ChannelCount"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + NumChannelsName)},
-			{TEXT("AudioBufferNumSamples"), FStringFormatArg(Resolution)},
-			{TEXT("AudioBuffer"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + AudioBufferName)},
-		};
-		OutHLSL += FString::Format(FormatBounds, ArgsBounds);
 		return true;
 	}
-	else if (FunctionInfo.DefinitionName == GetAudioBufferNumChannelsFunctionName)
-	{
-		// See GetNumChannels()
-		static const TCHAR *FormatBounds = TEXT(R"(
-			void {FunctionName}(out int Out_Val)
-			{
-				Out_Val = {ChannelCount};
-			}
-		)");
-		TMap<FString, FStringFormatArg> ArgsBounds = {
-			{TEXT("FunctionName"), FStringFormatArg(FunctionInfo.InstanceName)},
-			{TEXT("ChannelCount"), FStringFormatArg(ParamInfo.DataInterfaceHLSLSymbol + NumChannelsName)},
-		};
-		OutHLSL += FString::Format(FormatBounds, ArgsBounds);
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+
+	return false;
+}
+
+void UNiagaraDataInterfaceAudioOscilloscope::GetCommonHLSL(FString& OutHLSL)
+{
+	Super::GetCommonHLSL(OutHLSL);
+	OutHLSL.Appendf(TEXT("#include \"%s\"\n"), UE::Niagara::DataInterfaceAudioOscilloscope::Private::CommonShaderFile);
 }
 
 void UNiagaraDataInterfaceAudioOscilloscope::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
 {
-	Super::GetParameterDefinitionHLSL(ParamInfo, OutHLSL);
-
-	OutHLSL.Appendf(TEXT("int %s%s;\n"), *ParamInfo.DataInterfaceHLSLSymbol, *NumChannelsName);
-	OutHLSL.Appendf(TEXT("Buffer<float> %s%s;\n"), *ParamInfo.DataInterfaceHLSLSymbol, *AudioBufferName);
-
+	const TMap<FString, FStringFormatArg> TemplateArgs =
+	{
+		{TEXT("ParameterName"),	ParamInfo.DataInterfaceHLSLSymbol},
+	};
+	AppendTemplateHLSL(OutHLSL, UE::Niagara::DataInterfaceAudioOscilloscope::Private::TemplateShaderFile, TemplateArgs);
 }
+
 #endif
 
 void UNiagaraDataInterfaceAudioOscilloscope::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
 {
-	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
+	ShaderParametersBuilder.AddNestedStruct<UE::Niagara::DataInterfaceAudioOscilloscope::Private::FShaderParameters>();
 }
 
 void UNiagaraDataInterfaceAudioOscilloscope::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
 {
-	FNiagaraDataInterfaceProxyOscilloscope& DIProxy = Context.GetProxy<FNiagaraDataInterfaceProxyOscilloscope>();
-	FReadBuffer& AudioBufferSRV = DIProxy.ComputeAndPostSRV();
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+	
+	FNDIProxy& DIProxy = Context.GetProxy<FNDIProxy>();
+	FInstanceData_RenderThread& InstanceData = DIProxy.SystemInstancesToInstanceData_RT.FindChecked(Context.GetSystemInstanceID());
+
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 
 	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
-	ShaderParameters->NumChannels = DIProxy.GetNumChannels();
-	ShaderParameters->AudioBuffer = FNiagaraRenderer::GetSrvOrDefaultFloat(AudioBufferSRV.SRV);
-}
+	ShaderParameters->ChannelCount = InstanceData.ChannelCount;
+	ShaderParameters->Resolution = InstanceData.ChannelResolution;
 
-void FNiagaraDataInterfaceProxyOscilloscope::OnUpdateResampling(int32 InResolution, float InScopeInMilliseconds)
-{
-	Resolution = InResolution;
-	ScopeInMilliseconds = InScopeInMilliseconds;
-
-	const int32 NumSamplesInBuffer = Resolution * NumChannelsInDownsampledBuffer.GetValue();
-	if (NumSamplesInBuffer)
+	if (InstanceData.PooledBuffer)
 	{
-		ENQUEUE_RENDER_COMMAND(FUpdateDIAudioBuffer)(
-			[&, NumSamplesInBuffer](FRHICommandListImmediate& RHICmdList)
-		{
-			if (GPUDownsampledBuffer.NumBytes > 0)
-			{
-				GPUDownsampledBuffer.Release();
-			}
-
-			GPUDownsampledBuffer.Initialize(RHICmdList, TEXT("FNiagaraDataInterfaceProxyOscilloscope_GPUDownsampledBuffer"), sizeof(float), NumSamplesInBuffer, EPixelFormat::PF_R32_FLOAT, BUF_Static);
-		});
-
-		VectorVMReadBuffer.SetNumZeroed(Resolution * AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+		FRDGBufferRef RDGBuffer = GraphBuilder.RegisterExternalBuffer(InstanceData.PooledBuffer);
+		ShaderParameters->OscilloscopeBuffer = GraphBuilder.CreateSRV(RDGBuffer, PF_R32_FLOAT);
+	}
+	else
+	{
+		FRDGBufferRef RDGBuffer = GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(float), 0.0f);
+		ShaderParameters->OscilloscopeBuffer = GraphBuilder.CreateSRV(RDGBuffer, PF_R32_FLOAT);
 	}
 }
 
-FReadBuffer& FNiagaraDataInterfaceProxyOscilloscope::ComputeAndPostSRV()
+bool UNiagaraDataInterfaceAudioOscilloscope::Equals(const UNiagaraDataInterface* Other) const
 {
-	// Copy to GPUDownsampledBuffer:
-	PostAudioToGPU();
-	return GPUDownsampledBuffer;
-}
+	bool bIsEqual = Super::Equals(Other);
 
-#if WITH_EDITOR
-void UNiagaraDataInterfaceAudioOscilloscope::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-	
-	static FName SubmixFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioOscilloscope, Submix);
-	static FName ResolutionFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioOscilloscope, Resolution);
-	static FName ScopeInMillisecondsFName = GET_MEMBER_NAME_CHECKED(UNiagaraDataInterfaceAudioOscilloscope, ScopeInMilliseconds);
+	const UNiagaraDataInterfaceAudioOscilloscope* OtherOscilloscope = CastChecked<const UNiagaraDataInterfaceAudioOscilloscope>(Other);
 
-	// Regenerate on save any compressed sound formats or if analysis needs to be re-done
-	if (FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
-	{
-		const FName& Name = PropertyThatChanged->GetFName();
-		if (Name == SubmixFName)
-		{
-			GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateSubmix(Submix);
-		}
-		else if (Name == ResolutionFName || Name == ScopeInMillisecondsFName)
-		{
-			GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateResampling(Resolution, ScopeInMilliseconds);
-		}
-	}
+	bIsEqual &= OtherOscilloscope->Submix == Submix;
+	bIsEqual &= OtherOscilloscope->Resolution == Resolution;
+	bIsEqual &= OtherOscilloscope->ScopeInMilliseconds == ScopeInMilliseconds;
+
+	return bIsEqual;
 }
-#endif //WITH_EDITOR
 
 void UNiagaraDataInterfaceAudioOscilloscope::PostInitProperties()
 {
@@ -395,52 +353,115 @@ void UNiagaraDataInterfaceAudioOscilloscope::PostInitProperties()
 		ENiagaraTypeRegistryFlags Flags = ENiagaraTypeRegistryFlags::AllowAnyVariable | ENiagaraTypeRegistryFlags::AllowParameter;
 		FNiagaraTypeRegistry::Register(FNiagaraTypeDefinition(GetClass()), Flags);
 	}
-	else if (!HasAnyFlags(RF_NeedLoad) && !HasAnyFlags(RF_Transactional))
+}
+
+bool UNiagaraDataInterfaceAudioOscilloscope::PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
+{
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
+	FInstanceData_GameThread* Inst = reinterpret_cast<FInstanceData_GameThread*>(PerInstanceData);
+
+	// reset our per instance data if the submix has changed/invalidated
+	if (Inst->bSoundSubmixAssigned && !Inst->SoundSubmix.IsValid())
 	{
-		GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateResampling(Resolution, ScopeInMilliseconds);
-		GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateSubmix(Submix);
+		return true;
 	}
-}
 
-void FNiagaraDataInterfaceProxyOscilloscope::OnBeginDestroy()
-{
-	FAudioDeviceManagerDelegates::OnAudioDeviceCreated.Remove(DeviceCreatedHandle);
-	FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Remove(DeviceDestroyedHandle);
-	DeviceCreatedHandle.Reset();
-	DeviceDestroyedHandle.Reset();
-
-	if (bIsSubmixListenerRegistered)
+	if (Inst->SoundSubmix != Submix)
 	{
-		UnregisterFromAllAudioDevices(SubmixRegisteredTo);
+		return true;
 	}
+
+	return false;
 }
 
-void UNiagaraDataInterfaceAudioOscilloscope::BeginDestroy()
+bool UNiagaraDataInterfaceAudioOscilloscope::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
-	GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnBeginDestroy();
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+	
+	FInstanceData_GameThread* Inst = new (PerInstanceData) FInstanceData_GameThread();
 
-	Super::BeginDestroy();
+	Inst->SoundSubmix = MakeWeakObjectPtr(Submix);
+	Inst->ScopeInMilliseconds = ScopeInMilliseconds;
+	Inst->DownsampledResolution = Resolution;
+	Inst->bSoundSubmixAssigned = Submix != nullptr;
+
+	if (FNiagaraWorldManager* WorldManager = SystemInstance->GetWorldManager())
+	{
+		FNDIAudio_GeneratedData::FResourceDesc AudioDesc;
+		AudioDesc.DeviceId = INDEX_NONE;
+		AudioDesc.Submix = Submix;
+		AudioDesc.bUseLatestAudio = true;
+		AudioDesc.bResampleAudio = true;
+		AudioDesc.AudioResamplingResolution = Resolution;
+		AudioDesc.SamplingMethod = FNDIAudio_SharedResource::ESamplingWindowMethod::ByTime;
+		AudioDesc.SamplingWindowInMilliseconds = ScopeInMilliseconds;
+
+		if (UWorld* World = WorldManager->GetWorld())
+		{
+			FAudioDeviceHandle AudioDeviceHandle = World->GetAudioDevice();
+			if (AudioDeviceHandle.IsValid())
+			{
+				AudioDesc.DeviceId = AudioDeviceHandle.GetDeviceID();
+			}
+		}
+
+		FNDIAudio_SharedResourceUsage ResourceUsage;
+		{
+			bool bInstanceRequiresCpu = false;
+			bool bInstanceRequiresGpu = false;
+			SystemInstance->EvaluateBoundFunction(SampleAudioBufferFunctionName, bInstanceRequiresCpu, bInstanceRequiresGpu);
+			FNDIAudio_SharedResourceUsage::UpdateUsageFlags(bInstanceRequiresCpu, bInstanceRequiresGpu, ResourceUsage.AudioUsage);
+		}
+
+		FNDIAudio_GeneratedData& SpectrumGeneratedData = WorldManager->EditGeneratedData<FNDIAudio_GeneratedData>();
+		Inst->SharedResource = SpectrumGeneratedData.GetSharedResource(ResourceUsage, AudioDesc);
+	}
+
+	return true;
 }
 
-void UNiagaraDataInterfaceAudioOscilloscope::PostLoad()
+void UNiagaraDataInterfaceAudioOscilloscope::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
 {
-	Super::PostLoad();
-	GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateResampling(Resolution, ScopeInMilliseconds);
-	GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateSubmix(Submix);
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
+	FInstanceData_GameThread* InstData = reinterpret_cast<FInstanceData_GameThread*>(PerInstanceData);
+
+	InstData->~FInstanceData_GameThread();
 }
 
-bool UNiagaraDataInterfaceAudioOscilloscope::Equals(const UNiagaraDataInterface* Other) const
+
+int32 UNiagaraDataInterfaceAudioOscilloscope::PerInstanceDataSize() const
 {
-	const UNiagaraDataInterfaceAudioOscilloscope* CastedOther = Cast<const UNiagaraDataInterfaceAudioOscilloscope>(Other);
-	return Super::Equals(Other)
-		&& (CastedOther->Submix == Submix)
-		&& (CastedOther->Resolution == Resolution)
-		&& FMath::IsNearlyEqual(CastedOther->ScopeInMilliseconds, ScopeInMilliseconds);
+	return sizeof(UE::Niagara::DataInterfaceAudioOscilloscope::Private::FInstanceData_GameThread);
+}
+
+void UNiagaraDataInterfaceAudioOscilloscope::ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance)
+{
+	UE::Niagara::DataInterfaceAudioOscilloscope::Private::FNDIProxy::ProvidePerInstanceDataForRenderThread(DataForRenderThread, PerInstanceData, SystemInstance);
+}
+
+ETickingGroup UNiagaraDataInterfaceAudioOscilloscope::CalculateTickGroup(const void* PerInstanceData) const
+{
+	using namespace UE::Niagara::DataInterfaceAudioOscilloscope::Private;
+
+	if (const FInstanceData_GameThread* Inst = reinterpret_cast<const FInstanceData_GameThread*>(PerInstanceData))
+	{
+		if (Inst->SharedResource.Usage.IsValid())
+		{
+			return static_cast<ETickingGroup>(FNDIAudio_GeneratedData::GeneratedDataTickGroup + 1);
+		}
+	}
+
+	return NiagaraFirstTickGroup;
 }
 
 bool UNiagaraDataInterfaceAudioOscilloscope::CopyToInternal(UNiagaraDataInterface* Destination) const
 {
-	Super::CopyToInternal(Destination);
+	if (!Super::CopyToInternal(Destination))
+	{
+		return false;
+	}
 
 	UNiagaraDataInterfaceAudioOscilloscope* CastedDestination = Cast<UNiagaraDataInterfaceAudioOscilloscope>(Destination);
 
@@ -449,113 +470,9 @@ bool UNiagaraDataInterfaceAudioOscilloscope::CopyToInternal(UNiagaraDataInterfac
 		CastedDestination->Submix = Submix;
 		CastedDestination->Resolution = Resolution;
 		CastedDestination->ScopeInMilliseconds = ScopeInMilliseconds;
-
-		CastedDestination->GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateResampling(Resolution, ScopeInMilliseconds);
-		CastedDestination->GetProxyAs<FNiagaraDataInterfaceProxyOscilloscope>()->OnUpdateSubmix(Submix);
 	}
 	
 	return true;
 }
 
-void FNiagaraDataInterfaceProxyOscilloscope::PostAudioToGPU()
-{
-	ENQUEUE_RENDER_COMMAND(FUpdateDIAudioBuffer)(
-		[&](FRHICommandListImmediate& RHICmdList)
-	{
-		DownsampleAudioToBuffer();
-		size_t BufferSize = DownsampledBuffer.Num() * sizeof(float);
-		if (BufferSize != 0 && !GPUDownsampledBuffer.NumBytes)
-		{
-			GPUDownsampledBuffer.Initialize(RHICmdList, TEXT("GPUDownsampledBuffer"), sizeof(float), Resolution * NumChannelsInDownsampledBuffer.GetValue(), EPixelFormat::PF_R32_FLOAT, BUF_Static);
-		}
-
-		if (GPUDownsampledBuffer.NumBytes > 0)
-		{
-			float *BufferData = static_cast<float*>(RHICmdList.LockBuffer(GPUDownsampledBuffer.Buffer, 0, BufferSize, EResourceLockMode::RLM_WriteOnly));
-			FScopeLock ScopeLock(&DownsampleBufferLock);
-			FPlatformMemory::Memcpy(BufferData, DownsampledBuffer.GetData(), BufferSize);
-			RHICmdList.UnlockBuffer(GPUDownsampledBuffer.Buffer);
-		}
-	});
-}
-
-int32 FNiagaraDataInterfaceProxyOscilloscope::DownsampleAudioToBuffer()
-{
-	FScopeLock ScopeLock(&DownsampleBufferLock);
-
-	// Get the number of channels from the first listener we find.
-	// If the num channels hasn't been set, either SubmixListeners is empty
-	// or we haven't pushed audio to any of them yet.
-	float SourceSampleRate = 0.0f;
-	int32 NumChannels = 0;
-
-	for (auto& Listener : SubmixListeners)
-	{
-		NumChannels = Listener.Value->GetNumChannels();
-		SourceSampleRate = Listener.Value->GetSampleRate();
-
-		if (NumChannels != 0)
-		{
-			break;
-		}
-	}
-
-	if (NumChannels == 0 || FMath::IsNearlyZero(SourceSampleRate))
-	{
-		return 0;
-	}
-
-	check(NumChannels > 0);
-	NumChannelsInDownsampledBuffer.Set(NumChannels);
-
-	// Get the number of frames of audio in the original sample rate to show.
-	int32 NumFramesToPop = Align(FMath::FloorToInt(SourceSampleRate * (ScopeInMilliseconds / 1000.0f)), 4);
-
-	// If we have enough frames buffered to pop, update the PopBuffer. Otherwise, use the previous frames buffer.
-	int32 NumSamplesToPop = NumFramesToPop * NumChannels;
-
-	if (PopBuffer.Num() != NumSamplesToPop)
-	{
-		PopBuffer.Reset();
-		PopBuffer.AddZeroed(NumSamplesToPop);
-	}
-
-	if (PatchMixer.MaxNumberOfSamplesThatCanBePopped() >= NumSamplesToPop)
-	{
-		PatchMixer.PopAudio(PopBuffer.GetData(), NumSamplesToPop, true);
-	}
-
-	// Downsample buffer in place.
-	float SampleRateRatio = ((float)Resolution) / ((float)NumFramesToPop);
-	float DestinationSampleRate = SourceSampleRate * SampleRateRatio;
-
-	Audio::FResamplingParameters ResampleParameters = {
-		Audio::EResamplingMethod::Linear,
-		NumChannels,
-		SourceSampleRate,
-		DestinationSampleRate,
-		PopBuffer
-	};
-
-	int32 DownsampleBufferSize = Audio::GetOutputBufferSize(ResampleParameters);
-	DownsampledBuffer.Reset();
-	DownsampledBuffer.AddZeroed(DownsampleBufferSize);
-
-
-	Audio::FResamplerResults ResampleResults;
-	ResampleResults.OutBuffer = &DownsampledBuffer;
-
-	bool bResampleResult = Audio::Resample(ResampleParameters, ResampleResults);
-	check(bResampleResult);
-
-	// here we may have an extra sample or two due to roundoff.
-	DownsampledBuffer.SetNumZeroed(Resolution * NumChannels);
-
-	check(DownsampledBuffer.Num() <= VectorVMReadBuffer.Num());
-	FMemory::Memcpy(VectorVMReadBuffer.GetData(), DownsampledBuffer.GetData(), VectorVMReadBuffer.Num());
-
-	return Resolution;
-}
-
 #undef LOCTEXT_NAMESPACE
-
