@@ -246,6 +246,7 @@ struct CHAOSVEHICLES_API FWheelsOutput
 		, DriveTorque(0.f)
 		, BrakeTorque(0.f)
 		, bABSActivated(false)
+		, bBlockingHit(false)
 		, ImpactPoint(FVector::ZeroVector)
 		, HitLocation(FVector::ZeroVector)
 		, PhysMaterial(nullptr)
