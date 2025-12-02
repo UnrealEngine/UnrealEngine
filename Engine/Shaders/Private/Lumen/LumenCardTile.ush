@@ -127,6 +127,11 @@ FDFVector3 GetPreViewTranslation(uint ViewIndex)
 	return MakeDFVector3(PreViewTranslationHigh[ViewIndex].xyz, PreViewTranslationLow[ViewIndex].xyz);
 }
 
+float GetViewExposure(uint ViewIndex)
+{
+	return GET_SCALAR_ARRAY_ELEMENT(ViewExposure, ViewIndex);
+}
+
 uint GetCardViewIndex(FLumenCardPageData CardPage, FLumenCardData Card, float2 UVMin, float2 UVMax, float2 CardTileDepthRange, uint NumViews, bool bPrioritizeWhenInFrustum)
 {
 	uint ViewIndex = 0;

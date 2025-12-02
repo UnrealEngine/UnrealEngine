@@ -105,7 +105,7 @@ RWTexture2DArray<uint> RWLightSamples;
 FLumenLight GetLumenLightData(uint LightIndex, uint ViewIndex)
 {
 	const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-	return LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex]);
+	return LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex));
 }
 
 /**

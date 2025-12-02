@@ -195,7 +195,7 @@ void LumenSceneDirectLightingTraceDistanceFieldShadowsCS(
 		FDeferredLightData LightData;
 		if (bUseLightTilesPerLightType != 0)
 		{
-			LightData = LoadLumenLight(LightTile.LightIndex, DFHackToFloat(PrimaryView.PreViewTranslation), ViewExposure[ViewIndex]).DeferredLightData;
+			LightData = LoadLumenLight(LightTile.LightIndex, DFHackToFloat(PrimaryView.PreViewTranslation), GetViewExposure(ViewIndex)).DeferredLightData;
 		}
 		else
 		{

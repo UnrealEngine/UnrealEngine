@@ -129,7 +129,7 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float3 Tran
 FLumenLight GetLumenLightData(uint LightIndex, uint ViewIndex)
 {
 	const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-	return LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex]);
+	return LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex));
 }
 #endif
 
@@ -314,7 +314,7 @@ void GenerateLightSamplesCS(
 					if (LightIndex < NumLights && LightIndex < MAX_LOCAL_LIGHT_INDEX)
 					{
 						const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
-						const FLumenLight LumenLight = LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex]);
+						const FLumenLight LumenLight = LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex));
 
 						float3 CardPageWorldCenter = 0.0f; // LWC_TODO:
 						bool bLightAffectsCard = DoesLightAffectCardPageUVRange(LumenLight, CardPage, Card, UVMin, UVMax, CardPageWorldCenter);
@@ -401,7 +401,7 @@ void GenerateLightSamplesCS(
 								const uint LocalLightIndex = MaskIndex * 32 + NextBitIndex;
 								const FDeferredLightData LightData = GetLumenLightData(LocalLightIndex, ViewIndex).DeferredLightData;
 				
-								FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, TranslatedWorldPosition, SurfaceCacheData.WorldNormal, ViewExposure[ViewIndex]);
+								FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(LightData, TranslatedWorldPosition, SurfaceCacheData.WorldNormal, GetViewExposure(ViewIndex));
 								if (LightTargetPDF.Weight > SamplingMinWeight)
 								{
 									float Tau = WeightSum / (WeightSum + LightTargetPDF.Weight);
@@ -1033,7 +1033,7 @@ void MainCS(
 	const uint3 TexelCoord = uint3(SampleCoord, SampleLayerIndex);
 	const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
 
-	const FLumenLight LumenLight = LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex]);
+	const FLumenLight LumenLight = LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), GetViewExposure(ViewIndex));
 	FLightSample LightSample = UnpackLightSample(RWLightSamples[TexelCoord]);
 	if (LightSample.LocalLightIndex == LightIndex)
 	{
