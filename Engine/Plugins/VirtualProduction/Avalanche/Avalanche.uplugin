@@ -247,6 +247,12 @@
 			"Name": "AvalancheMaterial",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AvalancheFunctionalTest",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"TargetDenyList": [ "Server" ]
 		}
 	],
 	"Plugins": [
