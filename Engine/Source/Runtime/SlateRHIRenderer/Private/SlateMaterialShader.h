@@ -95,7 +95,7 @@ public:
 	}
 };
 
-bool IsValidSlateMaterialShaderType(ESlateShader ShaderType);
+bool IsValidSlateMaterialShaderType(ESlateShader ShaderType, EShaderPlatform ShaderPlatform);
 
 template<ESlateShader ShaderType>
 class TSlateMaterialShaderPS : public FSlateMaterialShaderPS
@@ -112,7 +112,7 @@ public:
 	/** Only compile shaders used with UI. */
 	static bool ShouldCompilePermutation(const FMaterialShaderPermutationParameters& Parameters)
 	{
-		return FSlateMaterialShaderPS::ShouldCompilePermutation(Parameters) && IsValidSlateMaterialShaderType(ShaderType);
+		return FSlateMaterialShaderPS::ShouldCompilePermutation(Parameters) && IsValidSlateMaterialShaderType(ShaderType, Parameters.Platform);
 	}
 
 	/** Modifies the compilation of this shader. */

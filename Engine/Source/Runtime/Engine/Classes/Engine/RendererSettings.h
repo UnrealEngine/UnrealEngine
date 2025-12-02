@@ -1424,7 +1424,7 @@ class URendererSettings : public UDeveloperSettings
 
 	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
 		ConsoleVariable = "slate.MaterialShaderMode", DisplayName = "Slate Material Shader Mode",
-		ToolTip = "Specify how Slate material shaders should be compiled to balance GPU performance and number of shaders",
+		ToolTip = "Specify how Slate material shaders should be compiled to balance GPU performance and number of shaders. This can be overridden using per-platform configuration files.",
 		ConfigRestartRequired = true))
 		ESlateMaterialShaderMode SlateMaterialShaderMode;
 
