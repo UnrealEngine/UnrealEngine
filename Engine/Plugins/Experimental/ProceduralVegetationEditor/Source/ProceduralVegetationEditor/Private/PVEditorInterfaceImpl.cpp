@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "PVEditorInterfaceImpl.h"
 
 #include "Importer/PVImporter_StaticMesh.h"
