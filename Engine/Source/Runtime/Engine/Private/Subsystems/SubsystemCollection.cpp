@@ -693,6 +693,7 @@ void FSubsystemModuleWatcher::AddClassesForModule(const FName& InModuleName)
 		GlobalDynamicSystemModuleMap.Add(InModuleName, MoveTemp(SubsystemClasses));
 	}
 }
+
 void FSubsystemModuleWatcher::RemoveClassesForModule(const FName& InModuleName)
 {
 	//non-thread-safe use of Global lists, must be from GameThread:
