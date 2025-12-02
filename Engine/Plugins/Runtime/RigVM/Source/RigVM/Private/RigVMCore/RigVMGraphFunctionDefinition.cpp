@@ -392,6 +392,10 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionData& Data)
 	}
 
 	Ar << Data.CollapseNodeArchive;
+	if (Ar.IsLoading())
+	{
+		Data.CollapseNodeArchive.SetVersionsFromArchive(Ar);
+	}
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CollapseNodeArchive"));
 
 #if UE_BUILD_SHIPPING

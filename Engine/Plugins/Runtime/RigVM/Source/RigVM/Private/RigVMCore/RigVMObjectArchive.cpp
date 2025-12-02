@@ -83,6 +83,19 @@ void FRigVMObjectArchive::Decompress()
 	}
 }
 
+void FRigVMObjectArchive::SetVersionsFromArchive(const FArchive& Ar)
+{
+	const FCustomVersionContainer& VersionContainer = Ar.GetCustomVersions();
+	const FCustomVersionArray& CustomVersions = VersionContainer.GetAllVersions();
+
+	Versions.Reset();
+	Versions.Reserve(CustomVersions.Num());
+	for (const FCustomVersion& CustomVersion : CustomVersions)
+	{
+		Versions.FindOrAdd(CustomVersion.Key, 0) = CustomVersion.Version;
+	}
+}
+
 FRigVMObjectArchiveWriter::FRigVMObjectArchiveWriter(FRigVMObjectArchive& InArchive, const UObject* InRoot)
 : Archive( InArchive )
 , Offset(0)
@@ -94,6 +107,11 @@ FRigVMObjectArchiveWriter::FRigVMObjectArchiveWriter(FRigVMObjectArchive& InArch
 	UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	UsingCustomVersion(FRigVMObjectVersion::GUID);
 	ArIgnoreOuterRef = 1;
+}
+
+FRigVMObjectArchiveWriter::~FRigVMObjectArchiveWriter()
+{
+	Archive.SetVersionsFromArchive(*this);
 }
 
 void FRigVMObjectArchiveWriter::Serialize(void* V, int64 Length)
@@ -244,6 +262,8 @@ FRigVMObjectArchiveReader::FRigVMObjectArchiveReader(FRigVMObjectArchive& InArch
 	SetIsSaving(false);
 	SetIsLoading(true);
 	Archive.Decompress();
+
+	ReadVersions();
 }
 
 void FRigVMObjectArchiveReader::Serialize(void* V, int64 Length)
@@ -463,8 +483,31 @@ FRigVMObjectArchiveReader::FObjectHeader FRigVMObjectArchiveReader::GetRootObjec
 	return FObjectHeader();
 }
 
+void FRigVMObjectArchiveReader::ReadVersions()
+{
+	if (Archive.Versions.IsEmpty())
+	{
+		return;
+	}
+
+	FCustomVersionContainer VersionContainer = GetCustomVersions();
+	for (const TPair<FGuid,int32>& Pair : Archive.Versions)
+	{
+		VersionContainer.SetVersion(Pair.Key, Pair.Value, VersionContainer.GetFriendlyName(Pair.Key));
+	}
+	SetCustomVersions(VersionContainer);
+}
+
 FArchive& operator<<(FArchive& Ar, FRigVMObjectArchive& Data)
 {
+	if (!Ar.IsLoading() || Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::ObjectArchiveVersionContainerSerialization)
+	{
+		Ar << Data.Versions;
+	}
+	else
+	{
+		Data.SetVersionsFromArchive(Ar);
+	}
 	Ar << Data.Buffer;
 	Ar << Data.UncompressedSize;
 	Ar << Data.CompressedSize;

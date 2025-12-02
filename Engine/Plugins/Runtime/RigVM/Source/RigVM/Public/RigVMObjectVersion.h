@@ -78,6 +78,9 @@ struct FRigVMObjectVersion
 		// Function arguments can now represent an input variable (an external variable passed into a funciton)
 		FunctionArgumentCanRepresentInputVariable,
 
+		// Object archive is now storing the version container
+		ObjectArchiveVersionContainerSerialization,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

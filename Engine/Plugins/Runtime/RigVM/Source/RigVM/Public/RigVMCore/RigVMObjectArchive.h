@@ -32,8 +32,13 @@ public:
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMObjectArchive& Data);
 
+	RIGVM_API void SetVersionsFromArchive(const FArchive& Ar);
+
 private:
 
+	UPROPERTY()
+	TMap<FGuid,int32> Versions;
+	
 	UPROPERTY()
 	TArray<uint8> Buffer;
 
@@ -54,6 +59,7 @@ class FRigVMObjectArchiveWriter : public FArchiveUObject
 {
 public:
 	UE_API FRigVMObjectArchiveWriter( FRigVMObjectArchive& InOutArchive, const UObject* InRoot );
+	UE_API virtual ~FRigVMObjectArchiveWriter() override;
 	UE_API virtual void Serialize( void* V, int64 Length ) override;
 	UE_API virtual int64 Tell() override;
 	UE_API virtual int64 TotalSize() override;
@@ -114,6 +120,8 @@ public:
 	UE_API FObjectHeader GetRootObjectHeader();
 
 protected:
+
+	void ReadVersions();
 
 	TMap<FName, UClass*> ReadClasses;
 	TMap<FName, UObject*> ReadObjects;
