@@ -3142,7 +3142,12 @@ void FMaterialEditor::UpdateMaterialPlatformStats()
 	// Update the num shaders UI
 	if (NumShadersText.IsValid())
 	{
-		NumShadersText->SetText(MaterialStatsManager->GetShaderCountText(GMaxRHIShaderPlatform, GetQualityPreviewLevel(), 0));
+		EShaderPlatform Platform = GEditor->GetActiveShaderPlatform();
+		if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+		{
+			Platform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(Platform);
+		}
+		NumShadersText->SetText(MaterialStatsManager->GetShaderCountText(Platform, GetQualityPreviewLevel(), 0));
 	}
 
 	// check if any derived instances fail, if so show the window

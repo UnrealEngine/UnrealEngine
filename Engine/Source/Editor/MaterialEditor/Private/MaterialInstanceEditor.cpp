@@ -1698,7 +1698,12 @@ void FMaterialInstanceEditor::Tick(float DeltaTime)
 		// Update the Num Shaders text in the viewport.
 		if (MaterialEditorInstance->SourceInstance->bHasStaticPermutationResource)
 		{
-			NumShadersPillText->SetText(MaterialStatsManager->GetShaderCountText(GMaxRHIShaderPlatform, GetCachedScalabilityCVars().MaterialQualityLevel, 0));
+			EShaderPlatform Platform = GEditor->GetActiveShaderPlatform();
+			if (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Platform))
+			{
+				Platform = FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(Platform);
+			}
+			NumShadersPillText->SetText(MaterialStatsManager->GetShaderCountText(Platform, GetCachedScalabilityCVars().MaterialQualityLevel, 0));
 		}
 		else
 		{
