@@ -6391,7 +6391,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	EImportErrorCode ErrorCode = GetMeshForBodyConforming(InMetaHumanCharacter, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, Vertices);
 
 	// convert to TArray<FVector>
-	OutVertices.SetNum(Vertices.Num());
+	OutVertices.Reserve(Vertices.Num());
 	Algo::Transform(Vertices, OutVertices, [](const FVector3f& V) { return FVector(V); });
 
 	return ErrorCode;
@@ -6757,9 +6757,9 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	TArray<FVector3f> Vertices, JointRotations;
 
 	// convert to TArray<FVector3f>
-	Vertices.SetNum(InVertices.Num());
+	Vertices.Reserve(InVertices.Num());
 	Algo::Transform(InVertices,Vertices, [](const FVector& V) { return FVector3f(V); });
-	JointRotations.SetNum(InJointRotations.Num());
+	JointRotations.Reserve(InJointRotations.Num());
 	Algo::Transform(InJointRotations, JointRotations, [](const FVector& V) { return FVector3f(V); });
 
 	return ConformBody(InMetaHumanCharacter, Vertices, JointRotations, bRepose, bEstimateJointsFromMesh);
