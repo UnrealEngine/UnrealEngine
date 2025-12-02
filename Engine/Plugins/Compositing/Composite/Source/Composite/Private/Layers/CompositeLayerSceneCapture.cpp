@@ -23,7 +23,9 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UCompositeLayerSceneCapture::OnRemoved(ACompositeActor* LastOwner)
 {

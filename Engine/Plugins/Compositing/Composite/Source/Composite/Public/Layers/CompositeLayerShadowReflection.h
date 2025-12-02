@@ -25,6 +25,25 @@ enum class UE_DEPRECATED(5.8, "ECompositeHiddenInSceneCaptureConfiguration is no
 	Hidden UMETA(ToolTip = "The following properties are set to true: bHiddenInSceneCapture, bAffectIndirectLightingWhileHidden & bCastHiddenShadow."),
 };
 
+/** Primitive visibility settings cached state. */
+USTRUCT()
+struct UE_DEPRECATED(5.8, "FCompositeShadowReflectionPrimitiveState is now deprecated.") FCompositeShadowReflectionPrimitiveState
+{
+public:
+	GENERATED_USTRUCT_BODY()
+	/** Hidden in scene capture. */
+	UPROPERTY()
+	bool bHiddenInSceneCapture = false;
+
+	/** Affect indirect lighting while hidden. */
+	UPROPERTY()
+	bool bAffectIndirectLightingWhileHidden = false;
+
+	/** Cast hidden shadow. */
+	UPROPERTY()
+	bool bCastHiddenShadow = false;
+};
+
 /**
 * Layer for shadow & reflection catching with two additional scene capture renders.
 * Primitives are rendered in one scene capture but not the other. The division of both creates a multiplicative matte that can be applied onto the plate.
@@ -94,6 +113,15 @@ private:
 	/** List of reflection & shadow caster actors. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TSoftObjectPtr<AActor>> Actors;
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "CachedVisibilityInSceneCapture is now deprecated.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture is now deprecated."))
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, FCompositeShadowReflectionPrimitiveState> CachedVisibilityInSceneCapture;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
 
 	/** Cached pointer to the scene captures with CG and without CG. */
 	mutable TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> CachedSceneCaptures;

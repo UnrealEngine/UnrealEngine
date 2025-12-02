@@ -21,7 +21,9 @@ UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectIn
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UCompositeLayerShadowReflection::OnRemoved(ACompositeActor* LastOwner)
 {
