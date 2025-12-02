@@ -3,6 +3,8 @@
 #pragma once
 
 #include "AudioGameplayFlags.h"
+#include "UObject/ObjectKey.h"
+
 #include "AudioGameplayVolumeProxy.generated.h"
 
 #define UE_API AUDIOGAMEPLAYVOLUME_API
@@ -26,7 +28,7 @@ struct FBodyInstance;
 UCLASS(MinimalAPI, Abstract, EditInlineNew, HideDropdown)
 class UAudioGameplayVolumeProxy : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -56,6 +58,15 @@ protected:
 	uint32 VolumeID = INDEX_NONE;
 	uint32 WorldID = INDEX_NONE;
 	PayloadFlags PayloadType = PayloadFlags::AGCP_None;
+
+#if !UE_BUILD_SHIPPING
+public:
+	FString GetOwnerHumanReadableName() const;
+	
+private:
+	// Only for profiling use
+	FObjectKey AGVOwnerKey;
+#endif
 };
 
 /**
@@ -68,7 +79,7 @@ protected:
 UCLASS(MinimalAPI, meta = (DisplayName = "Audio Listener in Primitives"))
 class UAGVPrimitiveComponentProxy : public UAudioGameplayVolumeProxy
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -95,7 +106,7 @@ protected:
 UCLASS(MinimalAPI, meta = (DisplayName = "Arbitrary"))
 class UAGVConditionProxy : public UAudioGameplayVolumeProxy
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 

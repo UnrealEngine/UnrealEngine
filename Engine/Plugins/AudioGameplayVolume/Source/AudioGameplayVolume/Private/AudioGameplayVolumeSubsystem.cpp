@@ -9,6 +9,7 @@
 #include "AudioGameplayVolumeMutator.h"
 #include "AudioDevice.h"
 #include "Engine/World.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/App.h"
 #include "Stats/Stats.h"
 
@@ -59,6 +60,14 @@ namespace AudioGameplayVolumeConsoleVariables
 		TEXT("When non-zero, will not add a Submix Sends if one already is there sending to the same Submix."),
 		ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+	float MicroSecsBeforeWarnContainsPositionTooLong = 40.;
+	FAutoConsoleVariableRef CVarMicroSecsBeforeWarnContainsPositionTooLong(
+		TEXT("au.AudioGameplayVolumes.MicroSecsBeforeWarnContainsPositionTooLong"),
+		MicroSecsBeforeWarnContainsPositionTooLong,
+		TEXT("Warns whenever a ContainsPosition test on an AGV would take more than this time, logging the name of the expensive volume."),
+		ECVF_Default);
+#endif
 } // namespace AudioGameplayVolumeConsoleVariables
 
 void FAudioGameplayActiveSoundInfo::Update(double ListenerInteriorStartTime)
@@ -99,11 +108,29 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 		{
 			continue;
 		}
-
-		if (!ProxyVolume->ContainsPosition(Location))
+		
+#if !UE_BUILD_SHIPPING
 		{
-			continue;
+			const uint64 StartTime = FPlatformTime::Cycles64();
+#endif
+
+			if (!ProxyVolume->ContainsPosition(Location))
+			{
+				continue;
+			}
+			
+#if !UE_BUILD_SHIPPING
+			const double DurationMicroSecs = FTimespan(FPlatformTime::Cycles64() - StartTime).GetTotalMicroseconds();
+			if (DurationMicroSecs >= AudioGameplayVolumeConsoleVariables::MicroSecsBeforeWarnContainsPositionTooLong)
+			{
+				// Some AGV proxies might just have costly ContainsPosition() checks, or Brush-based volumes might just have a shape that's too 
+				// complex. This allows to find outliers.
+				// Note: With WorldPartition enabled and its UAID_ actor names, you can still search your level in the Editor
+				//       Outliner for that string and the volume actor will show up.
+				UE_LOGFMT(AudioGameplayVolumeLog, Verbose, "{AGV} ContainsPosition() took {Duration} µs", ProxyVolume->GetOwnerHumanReadableName(), DurationMicroSecs);
+			}
 		}
+#endif
 
 		if (bCollectMutators)
 		{

@@ -58,11 +58,6 @@ namespace AudioGameplayVolumeUtils
 
 } // namespace AudioGameplayVolumeUtils
 
-UAudioGameplayVolumeProxy::UAudioGameplayVolumeProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 bool UAudioGameplayVolumeProxy::ContainsPosition(const FVector& Position) const
 { 
 	return false;
@@ -75,6 +70,10 @@ void UAudioGameplayVolumeProxy::InitFromComponent(const UAudioGameplayVolumeComp
 		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeProxy - Attempted Init from invalid volume component!"));
 		return;
 	}
+	
+#if !UE_BUILD_SHIPPING
+	AGVOwnerKey = Component->GetOwner();
+#endif
 
 	VolumeID = Component->GetUniqueID();
 	WorldID = Component->GetWorld()->GetUniqueID();
@@ -131,10 +130,12 @@ uint32 UAudioGameplayVolumeProxy::GetWorldID() const
 	return WorldID;
 }
 
-UAGVPrimitiveComponentProxy::UAGVPrimitiveComponentProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+#if !UE_BUILD_SHIPPING
+FString UAudioGameplayVolumeProxy::GetOwnerHumanReadableName() const
 {
+	return GetNameSafe(AGVOwnerKey.ResolveObjectPtr());
 }
+#endif
 
 bool UAGVPrimitiveComponentProxy::ContainsPosition(const FVector& Position) const
 {
@@ -197,11 +198,6 @@ void UAGVPrimitiveComponentProxy::InitFromComponent(const UAudioGameplayVolumeCo
 	}
 }
 
-UAGVConditionProxy::UAGVConditionProxy(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-}
-
 bool UAGVConditionProxy::ContainsPosition(const FVector& Position) const
 {
 	SCOPED_NAMED_EVENT(UAGVConditionProxy_ContainsPosition, FColor::Blue);
@@ -241,4 +237,3 @@ void UAGVConditionProxy::InitFromComponent(const UAudioGameplayVolumeComponent* 
 		}
 	}
 }
-
