@@ -248,10 +248,11 @@ namespace uba
 		if (rc.error == 6)
 			return m_logger.Warning(TC("A connection to a server with different uid was requested. Ignore"));
 
+		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
+
 		if (m_connectionCount.fetch_add(1) != 0)
 			return true;
 
-		SCOPED_FUTEX(m_onConnectedFunctionsLock, lock);
 		for (auto& f : m_onConnectedFunctions)
 			f();
 		m_isConnected.Set();
