@@ -56,8 +56,7 @@ public:
 
 public:
 	/**
-	* The reference light, whose exact transform will by used to render a shadow map.
-	* Please make sure it is aligned to your shadow casting scene by piloting the light.
+	* The reference light, whose direction or exact transform will by used to render a shadow map.
 	* 
 	* Only directional lights are currently supported.
 	*/
@@ -72,22 +71,29 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetShadowCastingActors(TArray<TSoftObjectPtr<AActor>> InShadowCaster);
 
+	/** 
+	* When enable, the shadow map render transform and orthographic width are automatically derived from the selected meshes and light angle.
+	* When disabled, the shadow map transform is copied from the light transform, which should be piloted to align with shadow casting geometry.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	bool bAutomaticBounds;
+
 	/**
 	* The desired width (in world units) of the shadow map view (ignored if light is not directional).
 	* Reduce size to only contain the shadow casting geometry in view of the light.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
-	float OrthographicWidth = DEFAULT_ORTHOWIDTH;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (EditCondition = "!bAutomaticBounds", EditConditionHides))
+	float OrthographicWidth;
 
 	/**
 	* Resolution of the shadow map texture. Lower resolutions will cause more blurry shadows.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "128", UIMin = "128", UIMax="4096"))
-	int32 ShadowMapResolution = 2048;
+	int32 ShadowMapResolution;
 
 	/** Basic shadow strength multiplier, from 0 to 1. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float ShadowStrength = 0.5f;
+	float ShadowStrength;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Shadow Bias is now deprecated.")

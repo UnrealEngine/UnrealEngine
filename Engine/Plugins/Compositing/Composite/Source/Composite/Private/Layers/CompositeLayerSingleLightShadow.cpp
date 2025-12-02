@@ -128,6 +128,10 @@ namespace UE
 
 UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bAutomaticBounds{ true }
+	, OrthographicWidth{ DEFAULT_ORTHOWIDTH }
+	, ShadowMapResolution{ 2048 }
+	, ShadowStrength{ 0.5f }
 {
 	Operation = ECompositeCoreMergeOp::Multiply;
 
@@ -227,9 +231,49 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InCo
 
 	// Update properties that may be dynamic
 	{
-		// Keep exposed properties & transform in sync
-		CachedShadowMapCapture->OrthoWidth = OrthographicWidth;
-		CachedShadowMapCapture->SetWorldTransform(Light->GetTransform());
+		if (bAutomaticBounds)
+		{
+			FBox ShadowCastingBoundingBox = FBox(EForceInit::ForceInitToZero);
+
+			for (const TSoftObjectPtr<AActor>& ShadowCastingActor : ShadowCastingActors)
+			{
+				const AActor* Actor = ShadowCastingActor.Get();
+				if (IsValid(Actor))
+				{
+					ShadowCastingBoundingBox += Actor->GetComponentsBoundingBox();
+				}
+			}
+
+			// Assume shadow is projected onto the ground xy-plane.
+			const FQuat LightRotation = Light->GetTransform().GetRotation();
+			const FVector LightDirection = LightRotation.RotateVector(FVector(1, 0, 0)).GetSafeNormal();
+			const FVector Up = FVector::UpVector;
+			const FVector Location = ShadowCastingBoundingBox.GetCenter() - 2.0 * LightDirection * ShadowCastingBoundingBox.GetSize().GetMax();
+
+			const float CosTheta = FMath::Abs(FVector::DotProduct(LightDirection, FVector::UpVector));
+
+			CachedShadowMapCapture->SetWorldTransform(FTransform(LightRotation, Location));
+			
+			if (CosTheta < UE_KINDA_SMALL_NUMBER)
+			{
+				CachedShadowMapCapture->OrthoWidth = FMath::Max(DEFAULT_ORTHOWIDTH, ShadowCastingBoundingBox.GetSize().GetMax() * 10.0f);
+			}
+			else
+			{
+				const float Theta = FMath::Acos(FMath::Clamp(CosTheta, -1.0f, 1.0f));
+				const float BoxHeight = ShadowCastingBoundingBox.GetSize().Z;
+				const float ShadowLength = BoxHeight * FMath::Tan(Theta);
+				constexpr float ShadowLengthMargin = 2.0f;
+				constexpr float MinOrthoWidth = 1.f;
+
+				CachedShadowMapCapture->OrthoWidth = FMath::Max(MinOrthoWidth, ShadowLengthMargin * ShadowLength);
+			}
+		}
+		else
+		{
+			CachedShadowMapCapture->OrthoWidth = OrthographicWidth;
+			CachedShadowMapCapture->SetWorldTransform(Light->GetTransform());
+		}
 
 		// Acquire render target
 		FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CachedShadowMapCapture.Get(), CachedShadowMapCapture->TextureTarget, FIntPoint(ShadowMapResolution, ShadowMapResolution), RTF_R32f);
@@ -255,7 +299,7 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InCo
 		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, 0.0f, 0.0f, 0.0f);
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
 	}
-	ShadowProxy->LightWorldDirection = FVector3f(Light->GetTransform().TransformVector(FVector(1, 0, 0)));
+	ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
