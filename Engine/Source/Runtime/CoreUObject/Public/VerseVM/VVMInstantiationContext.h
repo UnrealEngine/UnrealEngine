@@ -10,6 +10,7 @@ struct FInstantiationContext
 	UObject* Outer = nullptr;
 	EObjectFlags Flags = RF_NoFlags;
 	bool bCallInitInstanceFunctions{true};
+	bool bAllowVarAllocation{true};
 };
 
 struct FInstantiationScope

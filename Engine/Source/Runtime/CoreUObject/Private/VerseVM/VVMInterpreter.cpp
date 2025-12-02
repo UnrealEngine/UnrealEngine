@@ -943,6 +943,22 @@ class AUTORTFM_DISABLE FInterpreter
 		return Def(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
+	V_FORCEINLINE static bool DefTrailed(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	{
+		// TODO: This needs to consider split depth eventually.
+		if (LIKELY(ResultSlot.CanDefQuickly()))
+		{
+			ResultSlot.SetTrailed(Context, Trail, Value);
+			return true;
+		}
+		return Def(Context, Trail, ResultSlot.Get(Context), Value, SuspensionsToFire);
+	}
+
+	V_FORCEINLINE bool DefTrailed(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
+	{
+		return DefTrailed(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
+	}
+
 	V_FORCEINLINE bool Def(FTrail& Trail, FRegisterIndex ResultSlot, VValue Value)
 	{
 		return Def(Trail, State.Frame->Registers[ResultSlot.Index], Value);
@@ -2799,23 +2815,26 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Class.NativeType.Follow());
 		UStruct* Struct = Class.GetOrCreateNativeType(Context);
 		VShape* Shape = Class.BindNativeClass(Context, Op.bImported);
+
+		VRestValue* StructShape = nullptr;
 		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
 		{
-			DEF(VerseClass->Shape, *Shape);
-			if (GUObjectArray.IsDisregardForGC(VerseClass))
-			{
-				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
-				VerseClass->Shape.Set(Context, *Shape);
-				Shape->AddRef(Context);
-			}
+			StructShape = &VerseClass->Shape;
 		}
 		else if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
 		{
-			DEF(VerseStruct->Shape, *Shape);
-			if (GUObjectArray.IsDisregardForGC(VerseStruct))
+			StructShape = &VerseStruct->Shape;
+		}
+
+		if (StructShape)
+		{
+			const bool bEqual = DefTrailed(GetTrailFor(Op), *StructShape, *Shape);
+			V_DIE_UNLESS(bEqual);
+
+			if (GUObjectArray.IsDisregardForGC(Struct))
 			{
 				// Placeholders between the field and the shape will not be traced- just bypass them now that the shape is concrete.
-				VerseStruct->Shape.Set(Context, *Shape);
+				StructShape->SetTrailed(Context, GetTrailFor(Op), *Shape);
 				Shape->AddRef(Context);
 			}
 		}
@@ -3139,7 +3158,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 						UVerseClass::RenameDefaultSubobjects(Object);
 
-						bool bEqual = Def(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
+						bool bEqual = DefTrailed(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
 						V_DIE_UNLESS(bEqual);
 					}
 				}
@@ -3680,6 +3699,16 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			ObjectOperand = Wrapper->WrappedObject();
 			Self = Wrapper->SelfPlaceholder.Get(Context);
+		}
+
+		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation)
+			&& Op.bCheckIfVariableAllocationIsAllowed)
+		{
+			RAISE_RUNTIME_ERROR_FORMAT(Context,
+				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
+				TEXT("Can't allocate mutable var field %s while initializing module."),
+				*FieldName.AsString());
+			return {FOpResult::Error};
 		}
 
 		// Lookup the value for Op.Dest early, as CallSetter() may change
@@ -4714,9 +4743,23 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(NewRef)
 	{
+		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation))
+		{
+			RAISE_RUNTIME_ERROR_FORMAT(Context,
+				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
+				TEXT("Can't create a var at module scope."));
+			return FOpResult::Error;
+		}
+
 		DEF(Op.Dest, VRef::New(Context));
 	}
 	END_OP_CASE(NewRef)
+	BEGIN_OP_CASE(NewPersistentOrSessionWeakMapRef)
+	{
+		DEF(Op.Dest, VRef::New(Context));
+	}
+	END_OP_CASE(NewPersistentOrSessionWeakMapRef)
+
 	OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(RefGet, AwaitPC)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSet, RefSetImpl, AwaitPC, BatchedRefs, {})
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(RefSetLive, RefSetImpl, AwaitPC, BatchedRefs, GetOperand(Op.Task))
