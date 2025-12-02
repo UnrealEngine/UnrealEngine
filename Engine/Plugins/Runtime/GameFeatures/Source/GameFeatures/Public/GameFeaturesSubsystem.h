@@ -852,7 +852,7 @@ private:
 	UE_API const UGameFeatureData* GetRegisteredDataForStateMachine(UGameFeaturePluginStateMachine* GFSM) const;
 
 	/** Gets relevant properties out of a uplugin file */
-	UE_API bool GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename, struct FGameFeaturePluginDetails& OutPluginDetails) const;
+	UE_API TSharedPtr<struct FGameFeaturePluginDetails> GetGameFeaturePluginDetailsInternal(const FString& PluginDescriptorFilename) const;
 
 	/** Prunes any cached GFP details */
 	UE_API void PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const;
@@ -984,13 +984,7 @@ private:
 	mutable FTransactionallySafeRWLock GameFeaturePluginNameToPathMapLock;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	struct FCachedGameFeaturePluginDetails
-	{
-		FGameFeaturePluginDetails Details;
-		FCachedGameFeaturePluginDetails() = default;
-		FCachedGameFeaturePluginDetails(const FGameFeaturePluginDetails& InDetails) : Details(InDetails) {}
-	};
-	mutable TMap<FString, FCachedGameFeaturePluginDetails> CachedPluginDetailsByFilename;
+	mutable TMap<FString, TSharedPtr<FGameFeaturePluginDetails>> CachedPluginDetailsByFilename;
 	mutable FTransactionallySafeRWLock CachedGameFeaturePluginDetailsLock;
 
 	UPROPERTY()
