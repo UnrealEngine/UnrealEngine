@@ -2526,7 +2526,8 @@ static void LaunchBuildWithFallback(
 		OutBuildResults.PlatformData.ResultMetadata = *InInitialBuild.ResultMetadata;
 	}
 
-	LaunchTaskInThreadPool(InRequestOwner, FTextureCompilingManager::Get().GetThreadPool(),
+	// TODO: This has no memory estimate!
+	LaunchTaskInThreadPool(0, TEXT("TextureBuild"), InRequestOwner, FTextureCompilingManager::Get().GetThreadPool(),
 		[
 			FallbackBuild = MoveTemp(InFallbackBuild),
 			RequestOwner = &InRequestOwner,

@@ -27,26 +27,20 @@ namespace UE::DerivedData
  * TaskBody is responsible for checking for cancellation by checking Owner.IsCanceled().
  *
  * @param MemoryEstimate   The estimated peak memory required to execute TaskBody.
- * @param DebugName		   Name of the job, for debugging/logging purposes only
+ * @param DebugName        The name of the job, for debugging/logging purposes only.
  * @param Owner            The owner of the request that will execute TaskBody.
  * @param ThreadPool       The thread pool within which to execute the task, if not retracted.
  * @param TaskBody         The task body that will be unconditionally executed exactly once.
  */
 UE_API void LaunchTaskInThreadPool(
 	uint64 MemoryEstimate,
-	const TCHAR * DebugName,
-	IRequestOwner& Owner,
-	FQueuedThreadPool* ThreadPool,
-	TUniqueFunction<void ()>&& TaskBody);
-	
-UE_DEPRECATED(5.3, "Use LaunchTaskInThreadPool with DebugName")
-UE_API void LaunchTaskInThreadPool(
-	uint64 MemoryEstimate,
+	const TCHAR* DebugName,
 	IRequestOwner& Owner,
 	FQueuedThreadPool* ThreadPool,
 	TUniqueFunction<void ()>&& TaskBody);
 
 // with no MemoryEstimate arg, assumes 0 (none) not -1 (unknown/max)
+UE_DEPRECATED(5.8, "Use LaunchTaskInThreadPool with DebugName and MemoryEstimate = 0.")
 UE_API void LaunchTaskInThreadPool(
 	IRequestOwner& Owner,
 	FQueuedThreadPool* ThreadPool,
