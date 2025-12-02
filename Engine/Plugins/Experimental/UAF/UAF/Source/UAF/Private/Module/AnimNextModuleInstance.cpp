@@ -590,8 +590,6 @@ void FAnimNextModuleInstance::RunScriptEvent(const UE::UAF::FScriptEvent& InEven
 {
 	if (!InEvent.IsCallable())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextModuleInstance::RunScriptEvent: Could not run script event [%s] - The event is not callable."),
-			*InEvent.GetEventName().ToString());
 		return;
 	}
 
