@@ -133,7 +133,7 @@ void FIKRetargetRelativeIKOp::Run(
 	TArray<FDebugRelativeTargetPairSpace> LocalTargetPairSpaces;
 
 	int32 NumMeshPairs = (CachedNotifyInfo) ? CachedNotifyInfo->bBodyPairsIsParentDominates.Num() : 0;
-	int32 NumPropPairs = (CachedPropNotifyInfo) ? (CachedPropNotifyInfo->PropsPairs.Num() / 2) : 0;
+	int32 NumPropPairs = (CachedPropNotifyInfo) ? CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num() : 0;
 	int32 TotalPairs = NumMeshPairs + NumPropPairs;
 	
 	int32 NumMeshBodies = (CachedNotifyInfo) ? CachedNotifyInfo->BodyPairs.Num() : 0;
@@ -179,9 +179,7 @@ void FIKRetargetRelativeIKOp::Run(
 	TArray<FIKRigGoal>& IKGoals = GoalContainer.GetGoalArray();
 	
 	LocalDebugInfo.TargetGoals.Reserve(CacheSourceBodyEffectVertIdx.Num());
-
-	// TODO: This is a hack to handle the fact that domain bodies aren't differentiated in prop bake data
-	DropPropDomainBodyEffects();
+	
 	// Update bone goals to relative IK positions
 	if (Settings.bMultiBoneSolve)
 	{
@@ -193,10 +191,28 @@ void FIKRetargetRelativeIKOp::Run(
 	}
 
 #if WITH_EDITOR
-	LocalDebugInfo.TargetDomainBones.SetNum(CacheSourceDomainBones.Num());
-	for (int i=0; i<CacheSourceDomainBones.Num(); i++)
+	LocalDebugInfo.TargetDomainBones.Reset(CacheSourceEffectBones.Num());
+	for (int PairIdx=0; PairIdx<NumMeshPairs; PairIdx++)
 	{
-		LocalDebugInfo.TargetDomainBones[i] = ApplyBodyMap(CacheSourceDomainBones[i]);
+		if(CachedNotifyInfo->bBodyPairsIsParentDominates[PairIdx])
+		{
+			FName DomainBody = ApplyBodyMap(CachedNotifyInfo->BodyPairs[2*PairIdx]);
+			if (!LocalDebugInfo.TargetDomainBones.Contains(DomainBody))
+			{
+				LocalDebugInfo.TargetDomainBones.Add(DomainBody);
+			}
+		}
+	}
+	for (int PairIdx=0; PairIdx<NumPropPairs; PairIdx++)
+	{
+		if(CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx])
+		{
+			FName DomainBody = ApplyBodyMap(CachedPropNotifyInfo->PropsPairs[2*PairIdx+1]);
+			if (!LocalDebugInfo.TargetDomainBones.Contains(DomainBody))
+			{
+				LocalDebugInfo.TargetDomainBones.Add(DomainBody);
+			}
+		}
 	}
 	UpdateDebugInfo(SourceScale, InSourceGlobalPose, OutTargetGlobalPose, LocalDebugInfo);
 #endif
@@ -395,7 +411,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 	FDebugRelativeIKDrawInfo& DebugInfo,
 	TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces)
 {
-	int32 PairCount = CachedPropNotifyInfo->PropsPairs.Num() / 2;
+	int32 PairCount = CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num();
 	if (PairCount <= 0)
 	{
 		return;
@@ -496,6 +512,8 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 			continue;
 		}
 		
+		
+		
 		int32 SourcePropPoseIdx = CacheSourceSkelIndices[SourcePropBone];
 		int32 SourceBodyPoseIdx = CacheSourceSkelIndices[SourceBodyBone];
 		
@@ -505,7 +523,7 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 		FVector SourceBoneBakePropV(FramePointView[2*PairIdx]);
 		FVector SourceBoneBakeBodyV(FramePointView[2*PairIdx+1]);
 
-		bool bBodyMovable = CacheSourceDomainBones.Contains(SourceBodyBone);
+		bool bBodyMovable = CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx];
 		
 		FTransform SourcePropTfm = SourceScaleTfm * SourcePose[SourcePropPoseIdx];
 		FBodyTransform SourceBodyTfm;
@@ -595,19 +613,6 @@ void FIKRetargetRelativeIKOp::ComputeFramePropSpaces(
 			DebugPairSpaces[2*OutPairIdx+1] = FDebugRelativeTargetPairSpace{TargetBodyCompV_B, TargetBodyCompV_B+TargetOffsetVec, FeasibilityWeight_B, FeasibleRange_B};
 		}
 #endif //WITH_EDITOR
-	}
-}
-
-void FIKRetargetRelativeIKOp::DropPropDomainBodyEffects()
-{
-	// TODO: This should be handled by baking necessary info in prop/body notifies
-	for (int32 Index=0; Index < CacheSourceEffectBones.Num(); ++Index)
-	{
-		const FName SourceBoneName = CacheSourceEffectBones[Index]; 
-		if (CacheSourceDomainBones.Contains(SourceBoneName))
-		{
-			CacheSourceBodyEffectVertIdx[Index].Reset();
-		}
 	}
 }
 
@@ -1793,7 +1798,7 @@ void FIKRetargetRelativeIKOp::ResetCacheNotifyInfo()
 	CacheMapBoneSourceTargetTfm.Reset();
 	CacheSourceBodyEffectVertIdx.Reset();
 	CacheSourceEffectBones.Reset();
-	CacheSourceDomainBones.Reset();
+	
 	CacheBodyBones.Reset();
 	CachePairEffectBoneNames.Reset();
 	FrameBoneConstraints.Reset();
@@ -1866,12 +1871,7 @@ void FIKRetargetRelativeIKOp::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify*
 			// Primary bone can be affect if e.g. hands clapping
 			CacheSourceBodyEffectVertIdx[PrimaryIdx].Add(2*OutPairIdx);
 		}
-		else
-		{
-			// TODO: Bake necessary info in props to avoid having to store this data
-			CacheSourceDomainBones.Add(PrimaryBone);
-		}
-
+		
 		// TODO: Normalize pair edge info/frame info
 		CachePairEffectBoneNames[2*OutPairIdx] = OtherBone;
 		CachePairEffectBoneNames[2*OutPairIdx + 1] = PrimaryBone;
@@ -1880,7 +1880,7 @@ void FIKRetargetRelativeIKOp::UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify*
 
 void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo)
 {
-	if (NotifyInfo->OffsetTransformsForBones.IsEmpty())
+	if (NotifyInfo->bPropsPairsIsParentDominates.IsEmpty())
 	{
 		return;
 	}
@@ -1924,10 +1924,10 @@ void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNo
 	}
 
 	// Cache bone-bone effectors for creating weighted goals
-	const int32 PairCount = CachedPropNotifyInfo->PropsPairs.Num() / 2;
-	for (int PairIdx = 0; PairIdx < PairCount; ++PairIdx)
+	for (int PairIdx = 0; PairIdx < CachedPropNotifyInfo->bPropsPairsIsParentDominates.Num(); ++PairIdx)
 	{
 		int32 OutPairIdx = PairIdx + CachePropPairOffset;
+		bool bBodyFixed = CachedPropNotifyInfo->bPropsPairsIsParentDominates[PairIdx];
 		
 		FName PropBone = CachedPropNotifyInfo->PropsPairs[2*PairIdx];
 		FName BodyBone = CachedPropNotifyInfo->PropsPairs[2*PairIdx + 1];
@@ -1954,11 +1954,14 @@ void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNo
 		{
 			continue;
 		}
-
-		// TODO: Only add IK goal bones here!
-		CacheSourceBodyEffectVertIdx[BodyIdx].Add(2*OutPairIdx+1);
+		
 		// Prop attach bones always allowed to move
 		CacheSourceBodyEffectVertIdx[PropIdx].Add(2*OutPairIdx);
+		if (!bBodyFixed)
+		{
+			// TODO: Only add IK goal bones here!
+			CacheSourceBodyEffectVertIdx[BodyIdx].Add(2*OutPairIdx+1);
+		}
 
 		// Keep track of prop attach bones for post-solve pin/update
 		CachePinSourcePropBones.AddUnique(PropBone);

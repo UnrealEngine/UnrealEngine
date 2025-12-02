@@ -78,6 +78,41 @@ struct FPropsMeshAndTree
 	}
 };
 
+const FPositionVertexBuffer& FPropsInfo::GetPositionVertexBuffer()
+{
+	if (PropSkeletalMeshAsset != nullptr)
+	{
+		const FSkeletalMeshRenderData* RenderData = PropSkeletalMeshAsset->GetResourceForRendering();
+		const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[0];
+		return LODData.StaticVertexBuffers.PositionVertexBuffer;
+	}
+
+	if (PropStaticMeshAsset != nullptr)
+	{
+		const FStaticMeshLODResources& LODResources = PropStaticMeshAsset->GetRenderData()->LODResources[0];
+		return LODResources.VertexBuffers.PositionVertexBuffer;
+	}
+
+	// Fallback: return an empty (static) vertex buffer to avoid crashes
+	static FPositionVertexBuffer EmptyBuffer;
+	return EmptyBuffer;
+}
+
+FMeshDescription* FPropsInfo::GetMeshDescription(int32 LodIndex)
+{
+	if (PropSkeletalMeshAsset != nullptr)
+	{
+		return PropSkeletalMeshAsset->GetMeshDescription(LodIndex);
+	}
+	
+	if (PropStaticMeshAsset != nullptr)
+	{
+		return PropStaticMeshAsset->GetMeshDescription(LodIndex);
+	}
+
+	return nullptr;
+}
+
 void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimation)
 {
 	if (NotifyClass)
@@ -158,7 +193,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 
 		bool bUseDenseNotifyInfo = PropsNotifyClass->IsChildOf(URelativePropsBakeAnimNotify::StaticClass());
 		TArray<FPropsMeshAndTree> PropsTreeData;
-		PropsTreeData.SetNum(PropsStaticMeshs.Num());
+		PropsTreeData.SetNum(PropsData.Num());
 		if (bUseDenseNotifyInfo)
 		{
 			FName TrackName("RelProps-<" + SkeletalMeshAsset->GetName() + ">");
@@ -195,10 +230,10 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(SourceBodyBoneName, BodyTransform1);
 			}
 				
-			for (size_t PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+			for (size_t PropsIdx = 0; PropsIdx < PropsData.Num(); PropsIdx++)
 			{
-				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(PropsAttachBones[PropsIdx], PropsOffsetTransforms[PropsIdx]);
-				FMeshDescription* PropsMeshDescription = PropsStaticMeshs[PropsIdx]->GetMeshDescription(0); // LOD 0
+				BakedAnimNotifyInfo->OffsetTransformsForBones.Emplace(PropsData[PropsIdx].AttachBone.BoneName,  PropsData[PropsIdx].AttachTransform);
+				FMeshDescription* PropsMeshDescription = PropsData[PropsIdx].GetMeshDescription(0); // LOD 0
 				if (PropsMeshDescription)
 				{
 					PropsTreeData[PropsIdx].Init(PropsMeshDescription);
@@ -211,13 +246,15 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 						continue;
 					}
 					FName BoneName = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex1]);
-					BakedAnimNotifyInfo->PropsPairs.Add(PropsAttachBones[PropsIdx]);
+					BakedAnimNotifyInfo->PropsPairs.Add(PropsData[PropsIdx].AttachBone.BoneName);
 					BakedAnimNotifyInfo->PropsPairs.Add(BoneName);
+					BakedAnimNotifyInfo->bPropsPairsIsParentDominates.Add(IsDomainBodyIndices[BodyIndex1]);
 				}
 				if (bPropsFloorInfoBaking)
 				{
-					BakedAnimNotifyInfo->PropsPairs.Add(PropsAttachBones[PropsIdx]);
+					BakedAnimNotifyInfo->PropsPairs.Add(PropsData[PropsIdx].AttachBone.BoneName);
 					BakedAnimNotifyInfo->PropsPairs.Add(FName("Floor"));
+					BakedAnimNotifyInfo->bPropsPairsIsParentDominates.Add(true);
 				}
 			}
 			BakedAnimNotifyInfo->PropsPairsLocalReference.SetNumZeroed(BakedAnimNotifyInfo->PropsPairs.Num() * SampleNum);
@@ -263,12 +300,11 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 			else 
 			{
 				BakedAnimNotifyInfo->PropsPairsSampleTime[SampleIndex] = SampleTime;
-				for (int32 PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+				for (int32 PropsIdx = 0; PropsIdx < PropsData.Num(); PropsIdx++)
 				{
-					FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsAttachBones[PropsIdx], EAnimPoseSpaces::World);
-					FTransform PropsLocalToWorld = PropsOffsetTransforms[PropsIdx]*AttachBoneTransform;
-					const FStaticMeshLODResources& LODResources = PropsStaticMeshs[PropsIdx]->GetRenderData()->LODResources[0];
-					const FPositionVertexBuffer& PositionVertexBuffer = LODResources.VertexBuffers.PositionVertexBuffer;
+					FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsData[PropsIdx].AttachBone.BoneName, EAnimPoseSpaces::World);
+					FTransform PropsLocalToWorld = PropsData[PropsIdx].AttachTransform*AttachBoneTransform;
+					const FPositionVertexBuffer& PositionVertexBuffer = PropsData[PropsIdx].GetPositionVertexBuffer();
 					for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 					{
 						if (BodyIndicesToIgnore[BodyIndex])
@@ -299,7 +335,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 						// UE_LOG(LogAnimation, Warning, TEXT("MinDIst %f: (%f,%f,%f)."), MinDist, NearestPoint.X, NearestPoint.Y, NearestPoint.Z);
 						if (NearestQueryVertexIndex != INDEX_NONE)
 						{
-							FName BoneName1 = PropsAttachBones[PropsIdx];
+							FName BoneName1 = PropsData[PropsIdx].AttachBone.BoneName;
 							FName BoneName2 = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex]);
 							FVector3f ContactPoint1(PropsLocalToWorld.TransformPosition(NearestPoint));
 							FVector3f ContactPoint2 = VLocations[VertexIndicesInfluencedByBodyIndices[BodyIndex][NearestQueryVertexIndex]];
@@ -319,7 +355,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 					}
 					if (bPropsFloorInfoBaking)
 					{
-						FTransform3f PropOffsetTfm(BakedAnimNotifyInfo->OffsetTransformsForBones[PropsAttachBones[PropsIdx]]);
+						FTransform3f PropOffsetTfm(BakedAnimNotifyInfo->OffsetTransformsForBones[PropsData[PropsIdx].AttachBone.BoneName]);
 						int32 Offset = SampleIndex * BakedAnimNotifyInfo->PropsPairs.Num() + Count * 2;
 						int32 LowestVertexIndex = FindLowestIndex(PropsVLocations[PropsIdx]);
 						int32 HighestVertexIndex=FindHighestIndex(PropsVLocations[PropsIdx]);
@@ -338,18 +374,17 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 void URelativePropsAnimModifier::GetPropsVertices(TArray<TArray<FVector3f>>& PropsVLocations, const FAnimPose& AnimPose)
 {
 	PropsVLocations.Empty();
-	for (int32 PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+	for (int32 PropsIdx = 0; PropsIdx < PropsData.Num(); PropsIdx++)
 	{
-		const FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsAttachBones[PropsIdx], EAnimPoseSpaces::World);
-
-		const FStaticMeshLODResources& LODResources = PropsStaticMeshs[PropsIdx]->GetRenderData()->LODResources[0];
-		const FPositionVertexBuffer& PositionVertexBuffer = LODResources.VertexBuffers.PositionVertexBuffer;
+		const FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsData[PropsIdx].AttachBone.BoneName, EAnimPoseSpaces::World);
+		
+		const FPositionVertexBuffer& PositionVertexBuffer = PropsData[PropsIdx].GetPositionVertexBuffer();
 
 		TArray<FVector3f> LocalVertices;
 		int32 NumVerts = PositionVertexBuffer.GetNumVertices();
 		for (int32 i = 0; i < NumVerts; ++i)
 		{
-			FVector LocalPos = PropsOffsetTransforms[PropsIdx].TransformPosition(FVector(PositionVertexBuffer.VertexPosition(i)));
+			FVector LocalPos = PropsData[PropsIdx].AttachTransform.TransformPosition(FVector(PositionVertexBuffer.VertexPosition(i)));
 			LocalVertices.Add(FVector3f(AttachBoneTransform.TransformPosition(LocalPos)));
 		}
 		PropsVLocations.Add(LocalVertices);

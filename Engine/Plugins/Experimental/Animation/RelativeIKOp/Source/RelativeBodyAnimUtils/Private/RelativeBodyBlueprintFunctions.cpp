@@ -123,14 +123,10 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref
 			continue;
 		}
 		
-		UpdateModifierInst->PropsStaticMeshs.Empty(Options.PropMeshSettings.Num());
-		UpdateModifierInst->PropsAttachBones.Empty(Options.PropMeshSettings.Num());
-		UpdateModifierInst->PropsOffsetTransforms.Empty(Options.PropMeshSettings.Num());
-		for (const FPropMeshSettings& PropSettings : Options.PropMeshSettings)
+		UpdateModifierInst->PropsData.Empty(Options.PropMeshSettings.Num());
+		for (const FPropsInfo& PropInfo : Options.PropMeshSettings)
 		{
-			UpdateModifierInst->PropsStaticMeshs.Add(PropSettings.StaticMesh);
-			UpdateModifierInst->PropsAttachBones.Add(PropSettings.AttachBoneName);
-			UpdateModifierInst->PropsOffsetTransforms.Add(PropSettings.AttachTransform);
+			UpdateModifierInst->PropsData.Add(PropInfo);
 		}
 		UpdateModifierInst->bPropsFloorInfoBaking = Options.bPropsFloorInfoBaking;
 		UpdateModifierInst->PropsNotifyClass = Options.PropNotifyClass;

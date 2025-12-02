@@ -7,6 +7,8 @@
 
 #include "RelativeBodyBlueprintFunctions.generated.h"
 
+struct FPropsInfo;
+
 USTRUCT(BlueprintType)
 struct RELATIVEBODYANIMUTILS_API FRelativeBodyAnimModifierOptions
 {
@@ -39,28 +41,13 @@ struct RELATIVEBODYANIMUTILS_API FRelativeBodyAnimModifierOptions
 };
 
 USTRUCT(BlueprintType)
-struct FPropMeshSettings
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	TObjectPtr<UStaticMesh> StaticMesh;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FName AttachBoneName;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	FTransform AttachTransform;
-};
-
-USTRUCT(BlueprintType)
 struct RELATIVEBODYANIMUTILS_API FPropBodyAnimModifierOptions : public FRelativeBodyAnimModifierOptions
 {
 	GENERATED_BODY()
 
 	// Settings for each prop static mesh attachment to bake
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")
-	TArray<FPropMeshSettings> PropMeshSettings;
+	TArray<FPropsInfo> PropMeshSettings;
 	
 	// Include floor constraint info in prop bake
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings")

@@ -14,6 +14,34 @@ class USkeletalMesh;
 struct FAnimPose;
 struct FReferenceSkeleton;
 
+class FPositionVertexBuffer;
+struct FMeshDescription;
+
+USTRUCT(BlueprintType)
+struct FPropsInfo
+{
+	GENERATED_BODY()
+	// Prop mesh to preview
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	TObjectPtr<UStaticMesh> PropStaticMeshAsset;
+	
+	// Prop mesh to preview
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
+
+	// Source skeletal mesh bone to attach prop to
+	UPROPERTY(EditAnywhere, Category = "Prop", meta=(ReinitializeOnEdit))
+	FBoneReference AttachBone;
+
+	// Local transform of prop relative to attach bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	FTransform AttachTransform;
+
+public:
+	const FPositionVertexBuffer& GetPositionVertexBuffer();
+	FMeshDescription* GetMeshDescription(int32 LodIndex);
+};
+
 /**
  * Animation modifier for baking relative body relationships into anim notify
  */
@@ -28,16 +56,8 @@ public:
 	/** End UAnimationModifier interface */
 
 public:
-	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "PropsStaticMeshs"))
-	TArray<TObjectPtr<UStaticMesh>> PropsStaticMeshs;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "PropsAttachBones"))
-	TArray<FName> PropsAttachBones;
-
-	/** The local offset transform that defines the attachment position on the props static mesh */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "PropsOffsetTransforms"))
-	TArray<FTransform> PropsOffsetTransforms;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (TitleProperty = "PropsData"))
+	TArray<FPropsInfo> PropsData;
 
 	/**  Relative Props Notify subclass to create */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "PropsNotifyClass"))

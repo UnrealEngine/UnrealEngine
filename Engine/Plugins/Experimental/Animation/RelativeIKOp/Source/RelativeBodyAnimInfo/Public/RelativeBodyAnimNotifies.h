@@ -183,6 +183,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
 	TArray<FVector3f> PropsPairsLocalReference;
+
+	UPROPERTY(VisibleAnywhere, AdvancedDisplay, meta = (Category = "Detail"))
+	TArray<bool> bPropsPairsIsParentDominates;
 };
 
 #undef UE_API

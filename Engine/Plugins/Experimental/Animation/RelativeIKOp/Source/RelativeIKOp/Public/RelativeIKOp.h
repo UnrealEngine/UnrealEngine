@@ -323,8 +323,6 @@ private:
 	void UpdateCacheNotifyInfo(URelativeBodyBakeAnimNotify* NotifyInfo);
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	void UpdateCachePropNotifyInfo(URelativePropsBakeAnimNotify* NotifyInfo);
-
-	void DropPropDomainBodyEffects();
 	
 	struct FRelativeIKPinBoneData
 	{
@@ -512,7 +510,6 @@ private:
 	// Array of body-vert indices affecting each joint goal (for weighted averaging)
 	TArray<TArray<int32>> CacheSourceBodyEffectVertIdx;
 	TArray<FName> CacheSourceEffectBones;
-	TArray<FName> CacheSourceDomainBones;
 	TSet<FName> CacheBodyBones;
 	TArray<FName> CachePairEffectBoneNames;
 	
