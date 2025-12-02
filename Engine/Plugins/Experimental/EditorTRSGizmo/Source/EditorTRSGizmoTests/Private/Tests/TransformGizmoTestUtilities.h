@@ -21,6 +21,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	/** Assumes Previous and New transform have the same orientation. */
 	float GetScaleDeltaAlongAxis(const FTransform& InPreviousTransform, const FTransform& InNewTransform, const EAxis::Type InAxis);
 
+	TArray<EMouseButtons::Type> GetMouseButtonsForIndirectAxis(EAxis::Type InAxis);
+
 	enum class EInteractionType : uint8
 	{
 		Direct,

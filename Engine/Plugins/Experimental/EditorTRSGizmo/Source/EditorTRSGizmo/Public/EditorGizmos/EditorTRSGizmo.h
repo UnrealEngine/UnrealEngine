@@ -836,6 +836,8 @@ private:
 	EAxis::Type GetAxisForPart(const ETransformGizmoPartIdentifier InPartId) const;
 	EAxisList::Type GetAxisListForPart(const ETransformGizmoPartIdentifier InPartId) const;
 	FVector GetAxisVectorForPart(const ETransformGizmoPartIdentifier InPartId) const;
+	
+	ETransformGizmoPartIdentifier GetPartForAxisList(const EAxisList::Type InAxisList) const;
 
 #pragma region Translation
 
@@ -976,6 +978,8 @@ protected:
 
 	/** Used to check if the gimbal mode is currently active (this is updated when ticking the gizmo) */
 	bool bGimbalRotationMode = false;
+	
+	bool bAdditiveIndirectAxes = false;
 	
 private:
 	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;

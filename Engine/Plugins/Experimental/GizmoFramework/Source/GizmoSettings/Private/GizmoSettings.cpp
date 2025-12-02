@@ -21,7 +21,7 @@ void UGizmoSettings::PostInitProperties()
 	}
 
 	FGizmosParameters DefaultGizmosParameters;
-	if (GizmoParameters_DEPRECATED.bCtrlMiddleDoesUp != DefaultGizmosParameters.bCtrlMiddleDoesUp ||
+	if (GizmoParameters_DEPRECATED.bAdditiveIndirectAxes != DefaultGizmosParameters.bAdditiveIndirectAxes ||
 		GizmoParameters_DEPRECATED.bEnableExplicit != DefaultGizmosParameters.bEnableExplicit ||
 		GizmoParameters_DEPRECATED.RotateMode != DefaultGizmosParameters.RotateMode)
 	{

@@ -259,7 +259,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	// disable ctrl + mmb for that behavior?
 	MiddleClickDragBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputState)
 	{
-		return !bCtrlMiddleDoesUp || !FInputDeviceState::IsCtrlKeyDown(InputState);
+		return !bSequentialIndirectAxesButtons || !FInputDeviceState::IsCtrlKeyDown(InputState);
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -268,7 +268,7 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	MultiIndirectClickDragBehavior->Initialize();
 	MultiIndirectClickDragBehavior->SetDefaultPriority(INDIRECT_GIZMO_PRIORITY);
 	MultiIndirectClickDragBehavior->EnableButton(EKeys::LeftMouseButton);
-	if (bCtrlMiddleDoesUp)
+	if (bSequentialIndirectAxesButtons)
 	{
 		MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 	}
@@ -308,14 +308,14 @@ void UTransformGizmo::SetupIndirectBehaviors()
 	auto GetAxis = [this](const FInputDeviceState& InInput)
 	{
 		const bool bAddX = InInput.Mouse.Left.bDown;
-		if (bCtrlMiddleDoesUp)
+		if (bSequentialIndirectAxesButtons)
 		{
 			const bool bAddY = InInput.Mouse.Middle.bDown;
 			const bool bAddZ = InInput.Mouse.Right.bDown;
 			return bAddX ? EAxis::X : bAddY ? EAxis::Y : bAddZ ? EAxis::Z : EAxis::None;
 		}
 		const bool bAddY = InInput.Mouse.Right.bDown;
-		return bAddX && bAddY ? EAxis::Z : bAddX ? EAxis::X : bAddY ? EAxis::Y : EAxis::None;
+		return InInput.Mouse.Middle.bDown || (bAddX && bAddY) ? EAxis::Z : bAddX ? EAxis::X : bAddY ? EAxis::Y : EAxis::None;
 	};
 
 	auto GetHitPart = [this](const EAxis::Type InAxis)
@@ -1267,14 +1267,14 @@ void UTransformGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 
 void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 {
-	if (InParameters.bCtrlMiddleDoesUp != bCtrlMiddleDoesUp)
+	if (InParameters.bSequentialIndirectAxesButtons != bSequentialIndirectAxesButtons)
 	{
-		bCtrlMiddleDoesUp = InParameters.bCtrlMiddleDoesUp;
+		bSequentialIndirectAxesButtons = InParameters.bSequentialIndirectAxesButtons;
 
 		// update CTRL + LMB/MMB/RMB indirect behavior
 		if (MultiIndirectClickDragBehavior)
 		{
-			if (bCtrlMiddleDoesUp)
+			if (bSequentialIndirectAxesButtons)
 			{
 				MultiIndirectClickDragBehavior->EnableButton(EKeys::MiddleMouseButton);
 			}

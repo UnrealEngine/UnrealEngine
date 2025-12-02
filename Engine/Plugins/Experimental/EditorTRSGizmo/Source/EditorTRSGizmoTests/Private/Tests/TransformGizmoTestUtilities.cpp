@@ -2,6 +2,8 @@
 
 #include "TransformGizmoTestUtilities.h"
 
+#include "TransformGizmoEditorSettings.h"
+
 #if WITH_EDITOR && WITH_AUTOMATION_TESTS
 
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
@@ -41,6 +43,38 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		const FVector Delta = NewScale - PreviousScale;
 
 		return FVector::DotProduct(Delta, AxisVector);
+	}
+
+	TArray<EMouseButtons::Type> GetMouseButtonsForIndirectAxis(EAxis::Type InAxis)	
+	{
+		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
+			
+		if (GizmoSettings->GizmosParameters.bSequentialIndirectAxesButtons)
+		{
+			switch (InAxis)
+			{
+			case EAxis::X:
+				return { EMouseButtons::Left };
+			case EAxis::Y:
+				return { EMouseButtons::Middle };
+			case EAxis::Z:
+				return { EMouseButtons::Right };
+			default:
+				return {};
+			}
+		}
+			
+		switch (InAxis)
+		{
+		case EAxis::X:
+			return { EMouseButtons::Left };
+		case EAxis::Y:
+			return { EMouseButtons::Right };
+		case EAxis::Z:
+			return { EMouseButtons::Middle };
+		default:
+			return {};
+		}
 	}
 
 	TArray<EGizmoComponentType> GetGizmoComponentTypesForTransformMode(const EGizmoTransformMode InTransformMode)

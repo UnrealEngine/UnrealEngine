@@ -160,10 +160,17 @@ struct FGizmosParameters
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
 
 	/**
-	 * When enabled, Ctrl+MMB activates the Up (Z).
+	 * When enabled, Ctrl+clicking multiple mouse buttons allows you to indirectly manipulate multiple axes at once. 
 	 */
-	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Ctrl Middle Manipulates Up (Z) axis")
-	bool bCtrlMiddleDoesUp = true;
+	UPROPERTY(EditAnywhere, Category = "Experimental", DisplayName = "Additive Indirect Manipulation")
+	bool bAdditiveIndirectAxes = false;
+
+	/**
+	 * When disabled, Ctrl+LMB manipulates X, Ctrl+RMB manipulates Y, and Ctrl+LMB+RMB or Ctrl+MMB manipulates Z.
+	 * When enabled LMB is mapped to X, MMB is mapped to Y, and RMB is mapped to Z. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	bool bSequentialIndirectAxesButtons = false;
 
 	/**
 	 * When enabled, all indirect scale manipulations will trigger uniform scaling
@@ -1094,9 +1101,12 @@ protected:
 	/** Pending drag function to be called if bDeferDrag is true */
 	TFunction<void()> PendingDragFunction;
 
-	/** Use Ctrl + MMB to do indirect manipulation on the Y axis */
+	/**
+	 * When disabled, Ctrl+LMB manipulates X, Ctrl+RMB manipulates Y, and Ctrl+LMB+RMB manipulates Z.
+	 * When enabled LMB is mapped to X, MMB is mapped to Y, and RMB is mapped to Z. 
+	 */
 	UPROPERTY()
-	bool bCtrlMiddleDoesUp = true;
+	bool bSequentialIndirectAxesButtons = true;
 
 	/** When enabled, all indirect scale manipulations will trigger uniform scaling */
 	UPROPERTY()

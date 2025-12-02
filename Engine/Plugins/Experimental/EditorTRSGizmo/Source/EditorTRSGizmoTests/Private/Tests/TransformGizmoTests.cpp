@@ -41,7 +41,7 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveT
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Translate_Indirect_Axis_Facing)
 	{
- 		TestTranslateIndirectAxis({ EKeys::LeftControl }, { EMouseButtons::Left }, EAxis::X);
+ 		TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::X), EAxis::X);
 	}
 
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
@@ -53,25 +53,12 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoTranslateTests, "Editor.InteractiveT
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Translate_Indirect_Axis_Up)
 	{
-		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-		TArray<EMouseButtons::Type> MouseButtons;
-		if (GizmoSettings->GizmosParameters.bCtrlMiddleDoesUp)
-		{
-			MouseButtons = { EMouseButtons::Middle };
-		}
-		else
-		{
-			MouseButtons = { EMouseButtons::Left, EMouseButtons::Right };
-		}
-
-		// @todo: get keys from user-settings?
-		TestTranslateIndirectAxis({ EKeys::LeftControl }, MouseButtons, EAxis::Z);
+		TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
 	}
 
 	TEST_METHOD(Translate_Indirect_Axis_Grazing)
 	{
-		TestTranslateIndirectAxis({ EKeys::LeftControl }, { EMouseButtons::Right }, EAxis::Y);
+		TestTranslateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Y), EAxis::Y);
 	}
 
 protected:
@@ -141,19 +128,19 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoRotateTests, "Editor.InteractiveTool
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Rotate_Direct_Axis_Facing_Pull)
 	{
-		TestRotateDirectAxis<EAxisRotateMode::Pull>({ EKeys::LeftControl }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
+		TestRotateDirectAxis<EAxisRotateMode::Pull>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
 	}
 
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Rotate_Direct_Axis_Facing_Arc)
 	{
-		TestRotateDirectAxis<EAxisRotateMode::Arc>({ EKeys::LeftControl }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
+		TestRotateDirectAxis<EAxisRotateMode::Arc>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
 	}
 
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Rotate_Direct_Axis_Facing_ScreenArc)
 	{
-		TestRotateDirectAxis<EAxisRotateMode::ScreenArc>({ EKeys::LeftControl }, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
+		TestRotateDirectAxis<EAxisRotateMode::ScreenArc>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateXAxis, EAxis::X);
 	}
 
 	/** Operates on whatever axis is more facing the view. */
@@ -165,65 +152,29 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoRotateTests, "Editor.InteractiveTool
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Rotate_Direct_Axis_Up_Pull)
 	{
-		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-		TArray<EMouseButtons::Type> MouseButtons;
-		if (GizmoSettings->GizmosParameters.bCtrlMiddleDoesUp)
-		{
-			MouseButtons = { EMouseButtons::Middle };
-		}
-		else
-		{
-			MouseButtons = { EMouseButtons::Left, EMouseButtons::Right };
-		}
-
-		TestRotateDirectAxis<EAxisRotateMode::Pull>({ EKeys::LeftControl }, MouseButtons, ETransformGizmoPartIdentifier::RotateZAxis, EAxis::Z);
+		TestRotateDirectAxis<EAxisRotateMode::Pull>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateZAxis, EAxis::Z);
 	}
 
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Rotate_Direct_Axis_Up_Arc)
 	{
-		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-		TArray<EMouseButtons::Type> MouseButtons;
-		if (GizmoSettings->GizmosParameters.bCtrlMiddleDoesUp)
-		{
-			MouseButtons = { EMouseButtons::Middle };
-		}
-		else
-		{
-			MouseButtons = { EMouseButtons::Left, EMouseButtons::Right };
-		}
-
-		TestRotateDirectAxis<EAxisRotateMode::Arc>({ EKeys::LeftControl }, MouseButtons, ETransformGizmoPartIdentifier::RotateZAxis, EAxis::Z);
+		TestRotateDirectAxis<EAxisRotateMode::Arc>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateZAxis, EAxis::Z);
 	}
 
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Rotate_Indirect_Axis_Up)
 	{
-		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-		TArray<EMouseButtons::Type> MouseButtons;
-		if (GizmoSettings->GizmosParameters.bCtrlMiddleDoesUp)
-		{
-			MouseButtons = { EMouseButtons::Middle };
-		}
-		else
-		{
-			MouseButtons = { EMouseButtons::Left, EMouseButtons::Right };
-		}
-
-		TestRotateIndirectAxis({ EKeys::LeftControl }, MouseButtons, EAxis::Z);
+		TestRotateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
 	}
 
 	TEST_METHOD(Rotate_Direct_Axis_Grazing_Arc)
 	{
-		TestRotateDirectAxis<EAxisRotateMode::Arc>({ EKeys::LeftControl }, { EMouseButtons::Right }, ETransformGizmoPartIdentifier::RotateYAxis, EAxis::Y);
+		TestRotateDirectAxis<EAxisRotateMode::Arc>({}, { EMouseButtons::Left }, ETransformGizmoPartIdentifier::RotateYAxis, EAxis::Y);
 	}
 
 	TEST_METHOD(Rotate_Indirect_Axis_Grazing)
 	{
-		TestRotateIndirectAxis({ EKeys::LeftControl }, { EMouseButtons::Right }, EAxis::Y);
+		TestRotateIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Y), EAxis::Y);
 	}
 
 protected:
@@ -275,8 +226,8 @@ protected:
 			{
 				EndLocatorFunction = [EditorProvider = this->SharedEnvironment->EditorProvider, TurnDirectionMultiplier](const float InAlpha)
 				{
-					// For Arc, we make a "wheel" around the center of the gizmo, aligned to it's plane
-					const double AngleRad = (UE_TWO_PI * TurnDirectionMultiplier) * InAlpha;
+					// For Arc, we make a "half wheel" around the center of the gizmo, aligned to it's plane
+					const double AngleRad = (UE_PI * TurnDirectionMultiplier) * InAlpha;
 
 					// @todo: is there's shared functionality that can be referenced here?
 					const FVector PlaneOrigin = FVector::ZeroVector;
@@ -365,7 +316,7 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 	/** Operates on whatever axis is more facing the view. */
 	TEST_METHOD(Scale_Indirect_Axis_Facing)
 	{
- 		TestScaleIndirectAxis({ EKeys::LeftControl }, { EMouseButtons::Left }, EAxis::X);
+ 		TestScaleIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::X), EAxis::X);
 	}
 
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
@@ -377,24 +328,12 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 	/** Operates on the Z/Up axis, which in some cases has unique quirks. */
 	TEST_METHOD(Scale_Indirect_Axis_Up)
 	{
-		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
-
-		TArray<EMouseButtons::Type> MouseButtons;
-		if (GizmoSettings->GizmosParameters.bCtrlMiddleDoesUp)
-		{
-			MouseButtons = { EMouseButtons::Middle };
-		}
-		else
-		{
-			MouseButtons = { EMouseButtons::Left, EMouseButtons::Right };
-		}
-
-		TestScaleIndirectAxis({ EKeys::LeftControl }, MouseButtons, EAxis::Z);
+		TestScaleIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Z), EAxis::Z);
 	}
 
 	TEST_METHOD(Scale_Indirect_Axis_Grazing)
 	{
-		TestScaleIndirectAxis({ EKeys::LeftControl }, { EMouseButtons::Right }, EAxis::Y);
+		TestScaleIndirectAxis({ EKeys::LeftControl }, GetMouseButtonsForIndirectAxis(EAxis::Y), EAxis::Y);
 	}
 
 protected:

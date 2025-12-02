@@ -1244,23 +1244,12 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 	IndirectClickDragBehavior = NewObject<ULocalViewportClickDragBehavior>();
 	IndirectClickDragBehavior->Initialize();
 
-	if (bCtrlMiddleDoesUp)
-	{
-		IndirectClickDragBehavior->SetBindings({
-			FButtonBinding(EKeys::LeftControl),
-			FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
-			FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
-			FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
-		});
-	}
-	else
-	{
-		IndirectClickDragBehavior->SetBindings({
-			FButtonBinding(EKeys::LeftControl),
-			FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
-			FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart()
-		});
-	}
+	IndirectClickDragBehavior->SetBindings({
+		FButtonBinding(EKeys::LeftControl),
+		FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
+		FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
+		FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
+	});
 
 	IndirectClickDragBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay&)
 	{
@@ -1299,64 +1288,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		return OnTerminateSingleClickAndDragSequence();
 	};
 
-	auto GetAxis = [this](const FInputDeviceState& InInput)
-	{
-		const bool bAddX = InInput.Mouse.Left.bDown;
-		const bool bAddY = InInput.Mouse.Right.bDown;
-
-		if ((bCtrlMiddleDoesUp && InInput.Mouse.Middle.bDown) || (bAddX && bAddY))
-		{
-			return EAxis::Z;
-		}
-		if (bAddX)
-		{
-			return EAxis::X;
-		}
-		if (bAddY)
-		{
-			return EAxis::Y;
-		}
-
-		return EAxis::None;
-	};
-
-	auto GetHitPart = [this](const EAxis::Type InAxis)
-	{
-		static constexpr ETransformGizmoPartIdentifier TranslateIds [4] = {
-			ETransformGizmoPartIdentifier::Default,
-			ETransformGizmoPartIdentifier::TranslateXAxis,
-			ETransformGizmoPartIdentifier::TranslateYAxis,
-			ETransformGizmoPartIdentifier::TranslateZAxis};
-
-		static constexpr ETransformGizmoPartIdentifier RotateIds [4] = {
-			ETransformGizmoPartIdentifier::Default,
-			ETransformGizmoPartIdentifier::RotateXAxis,
-			ETransformGizmoPartIdentifier::RotateYAxis,
-			ETransformGizmoPartIdentifier::RotateZAxis};
-
-		static constexpr ETransformGizmoPartIdentifier ScaleIds [4] = {
-			ETransformGizmoPartIdentifier::Default,
-			ETransformGizmoPartIdentifier::ScaleXAxis,
-			ETransformGizmoPartIdentifier::ScaleYAxis,
-			ETransformGizmoPartIdentifier::ScaleZAxis};
-
-		static constexpr ETransformGizmoPartIdentifier GimbalIds [4] = {
-			ETransformGizmoPartIdentifier::Default,
-			ETransformGizmoPartIdentifier::RotateXGimbal,
-			ETransformGizmoPartIdentifier::RotateYGimbal,
-			ETransformGizmoPartIdentifier::RotateZGimbal};
-
-		switch (CurrentMode)
-		{
-		case EGizmoTransformMode::Translate: return TranslateIds[InAxis];
-		case EGizmoTransformMode::Rotate: return bGimbalRotationMode ? GimbalIds[InAxis] : RotateIds[InAxis];
-		case EGizmoTransformMode::Scale: return ScaleIds[InAxis];
-		default: break;
-		}
-		return ETransformGizmoPartIdentifier::Default;
-	};
-
-	IndirectClickDragBehavior->OnStateUpdatedFunc = [this, GetAxis, GetHitPart](const FInputDeviceState& Input)
+	IndirectClickDragBehavior->OnStateUpdatedFunc = [this](const FInputDeviceState& Input)
 	{
 		if (bIndirectManipulation)
 		{
@@ -1364,9 +1296,99 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 			EndTransformEditSequence();
 		}
 
+		struct FSimpleButtonState
+		{
+			bool bDown = false;
+			bool bPressed = false;
+			
+			FSimpleButtonState() = default;
+			
+			FSimpleButtonState(const FDeviceButtonState& InState)
+				: bDown(InState.bDown), bPressed(InState.bPressed)
+			{
+			}
+			
+			static FSimpleButtonState Or(const FSimpleButtonState& A, const FSimpleButtonState& B)
+			{
+				FSimpleButtonState Result;
+				Result.bDown = A.bDown || B.bDown;
+				Result.bPressed	= A.bPressed || B.bPressed;
+				return Result;
+			}
+			
+			static FSimpleButtonState And(const FSimpleButtonState& A, const FSimpleButtonState& B)
+			{
+				FSimpleButtonState Result;
+				Result.bDown = A.bDown && B.bDown;
+				Result.bPressed = A.bPressed || B.bPressed;
+				return Result;
+			}
+		};
+		
+		struct FSimpleBinding
+		{
+			FSimpleButtonState Button;
+			EAxisList::Type Axis;
+		};
+		
+		const FMouseInputDeviceState& Mouse = Input.Mouse;
+		
+		// With additive axes off, the combination of LMB & RMB is equivalent to the MMB
+		const FSimpleButtonState MiddleButton = bAdditiveIndirectAxes ? Mouse.Middle : FSimpleButtonState::Or(Mouse.Middle, FSimpleButtonState::And(Mouse.Left, Mouse.Right));
+		
+		// The binding list determines which axis has precedence.
+		// The middle button binding should always be first as it is potentially the LMB+RMB instead.
+		FSimpleBinding Bindings[3];
+		if (bSequentialIndirectAxesButtons)
+		{
+			Bindings[0] = { MiddleButton, EAxisList::Y };
+			Bindings[1] = { Mouse.Left, EAxisList::X };
+			Bindings[2] = { Mouse.Right, EAxisList::Z };
+		}
+		else
+		{
+			Bindings[0] = { MiddleButton, EAxisList::Z };
+			Bindings[1] = { Mouse.Left, EAxisList::X };
+			Bindings[2] = { Mouse.Right, EAxisList::Y };
+		}
+		
+		EAxisList::Type TargetAxes = EAxisList::None;
+		if (bAdditiveIndirectAxes)
+		{
+			for (const FSimpleBinding& Binding : Bindings)
+			{
+				if (Binding.Button.bDown)
+				{
+					TargetAxes = static_cast<EAxisList::Type>(TargetAxes | Binding.Axis);
+				}
+			}
+		}
+		else
+		{
+			auto GetAxis = [&Bindings](bool bUsePressed)
+			{
+				for (const FSimpleBinding& Binding : Bindings)
+				{
+					if ((bUsePressed && Binding.Button.bPressed) || (!bUsePressed && Binding.Button.bDown))
+					{
+						return Binding.Axis;
+					}
+				}
+				return EAxisList::None;
+			};
+			
+			// Attempt to pull from bPressed so that the most recent mouse button gets priority
+			TargetAxes = GetAxis(true);
+			
+			if (TargetAxes == EAxisList::None)
+			{
+				// Fall back to just bDown
+				TargetAxes = GetAxis(false);
+			}
+		}
+
 		// Disable indirect if the current axis is none
-		const EAxis::Type Axis = GetAxis(Input);
-		if (Axis == EAxis::None)
+		if (TargetAxes == EAxisList::None)
 		{
 			bIndirectManipulation = false;
 			return;
@@ -1375,12 +1397,10 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		bIndirectManipulation = true;
 
 		// Switch to uniform scaling based on preferences (bUniformIndirectScale) or LMB + RMB being down
-		const bool bUniformScaling = CurrentMode == EGizmoTransformMode::Scale
-								  && (bUniformIndirectScale || (Input.Mouse.Left.bDown && Input.Mouse.Right.bDown));
+		const bool bUniformScaling = CurrentMode == EGizmoTransformMode::Scale && (bUniformIndirectScale || (!bAdditiveIndirectAxes && Input.Mouse.Left.bDown && Input.Mouse.Right.bDown));
 
 		// If "forcing" uniform scaling, we swap the actual axis with ScaleUniform
-		const ETransformGizmoPartIdentifier HitPart = bUniformScaling ? ETransformGizmoPartIdentifier::ScaleUniform
-																	  : GetHitPart(Axis);
+		const ETransformGizmoPartIdentifier HitPart = bUniformScaling ? ETransformGizmoPartIdentifier::ScaleUniform : GetPartForAxisList(TargetAxes);
 
 		if (HitPart != GetCurrentModeLastHitPart())
 		{
@@ -2357,32 +2377,14 @@ void UEditorTRSGizmo::HandleWidgetModeChanged(UE::Widget::EWidgetMode InWidgetMo
 
 void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 {
-	if (InParameters.bCtrlMiddleDoesUp != bCtrlMiddleDoesUp)
+	if (InParameters.bSequentialIndirectAxesButtons != bSequentialIndirectAxesButtons)
 	{
-		bCtrlMiddleDoesUp = InParameters.bCtrlMiddleDoesUp;
+		bSequentialIndirectAxesButtons = InParameters.bSequentialIndirectAxesButtons;
+	}
 
-		// update CTRL + LMB/MMB/RMB indirect behavior
-		if (IndirectClickDragBehavior)
-		{
-			using namespace UE::Editor::ViewportInteractions;
-			if (bCtrlMiddleDoesUp)
-			{
-				IndirectClickDragBehavior->SetBindings({
-					FButtonBinding(EKeys::LeftControl),
-					FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
-					FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart(),
-					FButtonBinding(EKeys::MiddleMouseButton).Required(false).TriggersStart(),
-				});
-			}
-			else
-			{
-				IndirectClickDragBehavior->SetBindings({
-					FButtonBinding(EKeys::LeftControl),
-					FButtonBinding(EKeys::LeftMouseButton).Required(false).TriggersStart(),
-					FButtonBinding(EKeys::RightMouseButton).Required(false).TriggersStart()
-				});
-			}
-		}
+	if (InParameters.bAdditiveIndirectAxes != bAdditiveIndirectAxes)
+	{
+		bAdditiveIndirectAxes = InParameters.bAdditiveIndirectAxes;
 	}
 
 	if (InParameters.bUniformIndirectScale != bUniformIndirectScale)
@@ -3478,6 +3480,83 @@ FVector UEditorTRSGizmo::GetAxisVectorForPart(const ETransformGizmoPartIdentifie
 
 	static const TArray<FVector> RotateAxis({ FVector::XAxisVector, FVector::YAxisVector, -FVector::ZAxisVector });
 	return GetWorldAxis(RotateAxis[RotateID]);
+}
+
+ETransformGizmoPartIdentifier UEditorTRSGizmo::GetPartForAxisList(const EAxisList::Type InAxisList) const
+{
+	switch (CurrentMode)
+	{
+	case EGizmoTransformMode::Translate:
+		switch (InAxisList)
+		{
+		case EAxisList::X:
+			return ETransformGizmoPartIdentifier::TranslateXAxis;
+		case EAxisList::Y:
+			return ETransformGizmoPartIdentifier::TranslateYAxis;
+		case EAxisList::Z:
+			return ETransformGizmoPartIdentifier::TranslateZAxis;
+			
+		case EAxisList::XY:
+			return ETransformGizmoPartIdentifier::TranslateXYPlanar;
+		case EAxisList::XZ:
+			return ETransformGizmoPartIdentifier::TranslateXZPlanar;
+		case EAxisList::YZ:
+			return ETransformGizmoPartIdentifier::TranslateYZPlanar;
+			
+		case EAxisList::XYZ:
+			return ETransformGizmoPartIdentifier::TranslateScreenSpace;
+			
+		default: break;
+		}
+		break;
+	case EGizmoTransformMode::Rotate:
+		switch (InAxisList)
+		{
+		case EAxisList::X:
+			return bGimbalRotationMode ? ETransformGizmoPartIdentifier::RotateXGimbal : ETransformGizmoPartIdentifier::RotateXAxis;
+		case EAxisList::Y:
+			return bGimbalRotationMode ? ETransformGizmoPartIdentifier::RotateYGimbal : ETransformGizmoPartIdentifier::RotateYAxis;
+		case EAxisList::Z:
+			return bGimbalRotationMode ? ETransformGizmoPartIdentifier::RotateZGimbal : ETransformGizmoPartIdentifier::RotateZAxis;
+		
+		// It does not make much sense (yet) to do two axis rotation. Fall back to everything
+		case EAxisList::XY:
+		case EAxisList::XZ:
+		case EAxisList::YZ:
+		case EAxisList::XYZ:
+			return ETransformGizmoPartIdentifier::RotateArcball;
+			
+		default: break;
+		}
+		break;
+	case EGizmoTransformMode::Scale:
+		switch (InAxisList)
+		{
+		case EAxisList::X:
+			return ETransformGizmoPartIdentifier::ScaleXAxis;
+		case EAxisList::Y:
+			return ETransformGizmoPartIdentifier::ScaleYAxis;
+		case EAxisList::Z:
+			return ETransformGizmoPartIdentifier::ScaleZAxis;
+			
+		case EAxisList::XY:
+			return ETransformGizmoPartIdentifier::ScaleXYPlanar;
+		case EAxisList::XZ:
+			return ETransformGizmoPartIdentifier::ScaleXZPlanar;
+		case EAxisList::YZ:
+			return ETransformGizmoPartIdentifier::ScaleYZPlanar;
+			
+		case EAxisList::XYZ:
+			return ETransformGizmoPartIdentifier::ScaleUniform;
+			
+		default: break;
+		}
+		break;
+		
+	default: break;
+	}
+	
+	return ETransformGizmoPartIdentifier::Default;
 }
 
 int32 UEditorTRSGizmo::GetTranslateAxisIndexForPart(const ETransformGizmoPartIdentifier InPartId)
