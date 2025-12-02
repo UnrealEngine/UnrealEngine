@@ -180,7 +180,9 @@ public:
 	float EditorResultsColumnWidth = 300;
 
 	UPROPERTY()
-	uint32 Version = 2;
+	uint32 Version = 0;
+
+	static constexpr int CurrentVersion = 3;
 #endif
 
 	UFUNCTION()

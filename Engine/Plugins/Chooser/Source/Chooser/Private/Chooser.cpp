@@ -65,28 +65,38 @@ void UChooserTable::PostLoad()
 			}
 		}
 
-		if(RootChooser == nullptr && NestedObjects.IsEmpty())
+		if (RootChooser == nullptr && NestedChoosers.IsEmpty() && NestedObjects.IsEmpty())
 		{
-			// data upgrade for root tables: add elements to NestedObjects list
+			// data upgrade for root tables: add elements to NestedTables list
 			TArray<UObject*> ChildObjects;
 			GetObjectsWithOuter(GetPackage(), ChildObjects, true);
-			for(UObject* ChildObject : ChildObjects)
+			for (UObject* ChildObject : ChildObjects)
 			{
-				if(UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))
+				if (UChooserTable* Chooser = Cast<UChooserTable>(ChildObject))
 				{
-					NestedObjects.Add(Chooser);
+					if (Chooser != this)
+					{
+						NestedChoosers.Add(Chooser);
+					}
 				}
 			}
 		}
-		Version = 2;
+		Version = 1;
 	}
-	if (Version < 2)
+	
+	if (Version < 2 && NestedObjects.IsEmpty())
 	{
 		for(UChooserTable* NestedChooser : NestedChoosers)
 		{
 			NestedObjects.Add(NestedChooser);
 		}
 		Version = 2;
+	}
+
+	if (Version < 3)
+	{
+		NestedChoosers.Reset();
+		Version = 3;
 	}
 #endif
 

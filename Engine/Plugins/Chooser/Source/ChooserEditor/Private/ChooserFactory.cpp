@@ -45,5 +45,8 @@ UObject* UChooserTableFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	{
 		NewChooser = NewObject<UChooserTable>(InParent, Class, Name, Flags);
 	}
+	
+	NewChooser->Version = UChooserTable::CurrentVersion;
+	
 	return NewChooser;
 }
