@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
 
 namespace UE::Ava
 {

@@ -3,10 +3,10 @@
 #include "MaterialBridge/Common/AvaStaticMeshMaterialBridge.h"
 #include "Engine/StaticMesh.h"
 #include "MaterialBridge/AvaMaterialBridgeLog.h"
-#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
-#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
 
 namespace UE::Ava
 {

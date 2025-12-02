@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
 
 namespace UE::Ava
 {

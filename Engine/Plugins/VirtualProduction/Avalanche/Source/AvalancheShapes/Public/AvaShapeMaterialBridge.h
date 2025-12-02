@@ -5,8 +5,8 @@
 #include "AvaShapeParametricMaterial.h"
 #include "AvaShapeUVParameters.h"
 #include "MaterialBridge/AvaMaterialBridge.h"
-#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
 #include "MaterialBridge/AvaMaterialContainerState.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
 #include "AvaShapeMaterialBridge.generated.h"
 
 #define UE_API AVALANCHESHAPES_API

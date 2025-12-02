@@ -2,12 +2,12 @@
 
 #include "MaterialBridge/Common/AvaPrimitiveComponentMaterialBridge.h"
 #include "Components/PrimitiveComponent.h"
-#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
-#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
 #include "Misc/EnumerateRange.h"
 
 namespace UE::Ava

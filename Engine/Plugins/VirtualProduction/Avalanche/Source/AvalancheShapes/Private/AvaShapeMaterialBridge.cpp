@@ -2,11 +2,11 @@
 
 #include "AvaShapeMaterialBridge.h"
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
-#include "MaterialBridge/AvaMaterialBridgeReadSlot.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeReadSlotContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
 
 namespace UE::Ava
 {

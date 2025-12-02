@@ -3,9 +3,9 @@
 #pragma once
 
 #include "MaterialBridge/AvaMaterialBridge.h"
-#include "Text3DTypes.h"
-#include "MaterialBridge/AvaMaterialBridgeWriteSlot.h"
 #include "MaterialBridge/AvaMaterialContainerState.h"
+#include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
+#include "Text3DTypes.h"
 #include "AvaText3DExtensionMaterialBridge.generated.h"
 
 #define UE_API AVALANCHETEXT_API
