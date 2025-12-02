@@ -1181,12 +1181,6 @@ namespace UE::Interchange::USD
 				case UsdUtils::EPrimAssignmentType::UnrealMaterial:
 				{
 					// MaterialSource here is the content path, e.g. "/Game/MyFolder/Red.Red"
-					// Use the object name as the slot name instead of using the full path
-					int32 SplitIndex = INDEX_NONE;
-					if (SlotName.FindChar('.', SplitIndex))
-					{
-						SlotName = SlotName.Right(SlotName.Len() - (SplitIndex + 1)); // + 1 to keep just the part after the period
-					}
 					MaterialUid = AddUnrealMaterialReferenceNodeIfNeeded(Slot.MaterialSource, *UsdContext.GetNodeContainer(), AccumulatedInfo);
 					break;
 				}
