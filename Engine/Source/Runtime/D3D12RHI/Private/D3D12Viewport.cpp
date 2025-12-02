@@ -283,12 +283,6 @@ bool ReleaseBackBufferResource(TRefCountPtr<TResource>& Resource, const TCHAR* E
 	if (bValidReference)
 	{
 		// Tell the back buffer to delete immediately so that we can call resize.
-		if (Resource->GetRefCount() != 1)
-		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("%s %d leaking with %d refs during Resize."), ErrorName, Index, Resource->GetRefCount());
-		}
-		check(Resource->GetRefCount() == 1);
-
 		for (TSubresource& SubResource : *Resource)
 		{
 			SubResource.GetResource()->DoNotDeferDelete();

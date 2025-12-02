@@ -3622,7 +3622,7 @@ struct FCrossGPUTarget
 	TArray<FCrossGPUTransfer> Transfers;
 };
 
-class FCrossGPUTransfersDeferred : public FRefCountedObject
+class FCrossGPUTransfersDeferred : public UE::Private::FQueryableRefCountedObject
 {
 public:
 	TArray<FCrossGPUTarget> Targets;

@@ -30,9 +30,9 @@ namespace UE::UnifiedError::IoStore
 			ErrorMessage = InErrorMessage;
 		}
 
-		virtual FReturnedRefCountValue AddRef() const final override { return FRefCountedObject::AddRef(); }
-		virtual uint32 Release() const final override { return FRefCountedObject::Release(); }
-		virtual uint32 GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
+		virtual void AddRef() const final override { return FRefCountedObject::AddRef(); }
+		virtual FReturnedRefCountValue Release() const final override { return FRefCountedObject::Release(); }
+		virtual FReturnedRefCountValue GetRefCount() const final override { return FRefCountedObject::GetRefCount(); }
 
 		const FUtf8String& GetErrorName(const FError& Error) const
 		{

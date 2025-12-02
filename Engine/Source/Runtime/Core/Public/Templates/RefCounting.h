@@ -36,7 +36,7 @@ struct FReturnedRefCountValue
 	FReturnedRefCountValue& operator=(const FReturnedRefCountValue& Other) = default;
 	FReturnedRefCountValue& operator=(FReturnedRefCountValue&& Other) = default;
 
-	UE_DEPRECATED(5.6, "Inspecting an object's refcount is deprecated.")
+	UE_DEPRECATED(5.8, "Inspecting an object's refcount is deprecated.")
 	operator uint32() const
 	{
 		return RefCount;
@@ -293,14 +293,11 @@ class IRefCountedObject
 {
 public:
 	virtual ~IRefCountedObject() = default;
-	virtual FReturnedRefCountValue AddRef() const = 0;
+	virtual void AddRef() const = 0;
 
-	// TODO (SOL-7350): return FReturnedRefCountValue from Release(); clean up call sites
-	// which rely on its return value.
-	virtual uint32 Release() const = 0;
+	virtual FReturnedRefCountValue Release() const = 0;
 
-	// TODO (SOL-7350): mark this function as deprecated; clean up existing callers.
-	virtual uint32 GetRefCount() const = 0;
+	virtual FReturnedRefCountValue GetRefCount() const = 0;
 };
 
 /**
@@ -315,19 +312,19 @@ public:
 	FRefCountedObject(const FRefCountedObject& Rhs) = delete;
 	FRefCountedObject& operator=(const FRefCountedObject& Rhs) = delete;
 
-	FReturnedRefCountValue AddRef() const
+	void AddRef() const
 	{
-		return FReturnedRefCountValue{Super::AddRef<DeleteThis>()};
+		Super::AddRef<DeleteThis>();
 	}
 
-	uint32 Release() const
+	FReturnedRefCountValue Release() const
 	{
-		return Super::Release<DeleteThis>();
+		return FReturnedRefCountValue{ Super::Release<DeleteThis>() };
 	}
 
-	uint32 GetRefCount() const
+	FReturnedRefCountValue GetRefCount() const
 	{
-		return Super::GetRefCount();
+		return FReturnedRefCountValue{ Super::GetRefCount() };
 	}
 
 private:
@@ -342,8 +339,6 @@ private:
 class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FRefCountBase : public FRefCountedObject {};
 
 class UE_DEPRECATED(5.8, "`FRefCountedObject` is now thread-safe so use that instead.") FThreadSafeRefCountedObject : public FRefCountedObject {};
-
-
 
 /**
  * ERefCountingMode is used select between either 'fast' or 'thread safe' ref-counting types.
@@ -395,19 +390,19 @@ public:
 	TRefCountingMixin(const TRefCountingMixin&) = delete;
 	TRefCountingMixin& operator=(const TRefCountingMixin&) = delete;
 
-	FReturnedRefCountValue AddRef() const
+	void AddRef() const
 	{
-		return FReturnedRefCountValue{Super::template AddRef<StaticDestroyMixin>()};
+		Super::template AddRef<StaticDestroyMixin>();
 	}
 
-	uint32 Release() const
+	FReturnedRefCountValue Release() const
 	{
-		return Super::template Release<StaticDestroyMixin>();
+		return FReturnedRefCountValue{ Super::template Release<StaticDestroyMixin>() };
 	}
 
-	uint32 GetRefCount() const
+	FReturnedRefCountValue GetRefCount() const
 	{
-		return Super::GetRefCount();
+		return FReturnedRefCountValue{ Super::GetRefCount() };
 	}
 
 	static void StaticDestroyObject(const T* Obj)
@@ -438,12 +433,12 @@ public:
 	TRefCountingMixin(const TRefCountingMixin&) = delete;
 	TRefCountingMixin& operator=(const TRefCountingMixin&) = delete;
 
-	FReturnedRefCountValue AddRef() const
+	void AddRef() const
 	{
-		return FReturnedRefCountValue{++RefCount};
+		++RefCount;
 	}
 
-	uint32 Release() const
+	FReturnedRefCountValue Release() const
 	{
 		checkSlow(RefCount > 0);
 
@@ -453,12 +448,12 @@ public:
 		}
 
 		// Note: TRefCountPtr doesn't use the return value
-		return 0;
+		return FReturnedRefCountValue{ 0 };
 	}
 
-	uint32 GetRefCount() const
+	FReturnedRefCountValue GetRefCount() const
 	{
-		return RefCount;
+		return FReturnedRefCountValue{ RefCount };
 	}
 
 	static void StaticDestroyObject(const T* Obj)
