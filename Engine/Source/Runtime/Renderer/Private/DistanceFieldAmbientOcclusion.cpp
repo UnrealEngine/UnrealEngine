@@ -139,6 +139,16 @@ FAutoConsoleVariableRef CVarAOGlobalDistanceFieldDetailedCheck(
 	ECVF_RenderThreadSafe
 );
 
+// if the detailed necessity check (bShouldPrepareForMaterialsOrNiagara) succeeds, this cvar can be used
+// to control whether the GDF is prepared, regardless of whether DFAO is being used
+int32 GGlobalDistanceFieldDetailedNecessitySufficient = 0;
+FAutoConsoleVariableRef CVarGlobalDistanceFieldDetailedSufficient(
+	TEXT("r.GlobalDistanceField.DetailedNecessitySufficient"),
+	GGlobalDistanceFieldDetailedNecessitySufficient,
+	TEXT("Whether detailed necessity checks in FSceneRenderer::ShouldPrepareGlobalDistanceField() is sufficient to enabled GDF."),
+	ECVF_RenderThreadSafe
+);
+
 bool UseDistanceFieldAO()
 {
 	return GDistanceFieldAO && GDistanceFieldAOQuality >= 1;
@@ -770,6 +780,11 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 	if (ViewFamily.EngineShowFlags.PathTracing)
 	{
 		return bShouldPrepareForMaterialsOrNiagara;
+	}
+
+	if (GGlobalDistanceFieldDetailedNecessitySufficient && bShouldPrepareForMaterialsOrNiagara)
+	{
+		return true;
 	}
 
 	if (SupportsDistanceFieldAO(Renderer->FeatureLevel, Renderer->ShaderPlatform) && (bShouldPrepareForMaterialsOrNiagara || ShouldPrepareForDistanceFieldAO(Scene, ViewFamily, Renderer->AnyViewHasGIMethodSupportingDFAO())))
