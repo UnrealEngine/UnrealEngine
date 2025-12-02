@@ -3315,7 +3315,7 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 		{
 			InCompileContext.GetAssetCompileContext().Error(
 				Asset,
-				LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combines property bag for %s"), FText::FromName(Asset->GetFName())
+				LOCTEXT("FailedToGenerateCombinedPropertyBag", "Failed to generate combined property bag for %s"), FText::FromName(Asset->GetFName())
 			);
 		}
 	 }
