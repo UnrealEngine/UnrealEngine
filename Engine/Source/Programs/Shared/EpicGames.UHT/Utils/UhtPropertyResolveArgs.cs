@@ -407,7 +407,7 @@ namespace EpicGames.UHT.Utils
 					}
 					else
 					{
-						TokenReader.LogInfo("{PointerTypeDesc} usage in member declaration detected [[[{Type}]]].");
+						TokenReader.LogInfo($"{pointerTypeDesc} usage in member declaration detected [[[{type}]]].");
 					}
 					break;
 
