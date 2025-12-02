@@ -2373,6 +2373,9 @@ IConstructorChunkSource::FRequestProcessFn FBuildPatchFileConstructor::CreateWri
 	{
 		if (bIsAbort)
 		{
+			// Report the batch finished otherwise we hard lock. This happens if we abort after the write thread grabs the jobs
+			// but before we pass the abort check in the generic thread dispatch.
+			Batch->bIsFinished.store(true, std::memory_order_release);
 			return;
 		}
 
