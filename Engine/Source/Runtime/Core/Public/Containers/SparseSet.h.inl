@@ -1441,7 +1441,7 @@ private:
 			std::conditional_t<bRangedFor, typename ElementArrayType::TRangedForIterator,      typename ElementArrayType::TIterator     >
 		> ElementItType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(const ElementItType& InElementIt)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TBaseIterator(const ElementItType& InElementIt)
 			: ElementIt(InElementIt)
 		{
 		}
@@ -1502,7 +1502,7 @@ private:
 			>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] inline explicit TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 			: Set  (InSet)
 			, Key  (InKey) //-V1041
 			, Index(INDEX_NONE)
@@ -1578,7 +1578,7 @@ public:
 		friend class UE_TSPARSE_SET;
 
 	public:
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstIterator(const UE_TSPARSE_SET& InSet)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TConstIterator(const UE_TSPARSE_SET& InSet)
 			: TBaseIterator<true>(InSet.Elements.begin())
 		{
 		}
@@ -1590,7 +1590,7 @@ public:
 		friend class UE_TSPARSE_SET;
 
 	public:
-		[[nodiscard]] inline TIterator(UE_TSPARSE_SET& InSet)
+		[[nodiscard]] inline explicit TIterator(UE_TSPARSE_SET& InSet)
 			: TBaseIterator<false>(InSet.Elements.begin())
 			, Set                 (InSet)
 		{
@@ -1618,7 +1618,7 @@ public:
 	public:
 		using KeyArgumentType = typename Super::KeyArgumentType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TConstKeyIterator(const UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TConstKeyIterator(const UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
 			: Super(InSet, InKey)
 		{
 		}
@@ -1633,7 +1633,7 @@ public:
 	public:
 		using KeyArgumentType = typename Super::KeyArgumentType;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TKeyIterator(UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
+		[[nodiscard]] UE_FORCEINLINE_HINT explicit TKeyIterator(UE_TSPARSE_SET& InSet, KeyArgumentType InKey)
 			: Super(InSet, InKey)
 		{
 		}

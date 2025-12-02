@@ -2452,9 +2452,8 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 			UMovieScene* FocusedMovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
 			FocusedMovieScene->Modify();
 			
-			for (TSet<int32>::TConstIterator It = SelectedMarkedFrames.GetSelected(); It; ++It)
+			for (const int32 MarkIndex : SelectedMarkedFrames)
 			{
-				const int32 MarkIndex = *It;
 				FFrameNumber FrameNumber = FocusedMovieScene->GetMarkedFrames()[MarkIndex].FrameNumber;
 				FrameNumber = (OriginTime + InDeltaTime + (FrameNumber - OriginTime) * InScale).FloorToFrame();
 				FocusedMovieScene->SetMarkedFrame(MarkIndex, FrameNumber);

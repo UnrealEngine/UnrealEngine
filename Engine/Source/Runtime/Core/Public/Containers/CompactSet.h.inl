@@ -86,12 +86,12 @@ private:
 	public:
 		using ElementItType = std::conditional_t<bConst, const ElementType, ElementType>;
 
-		[[nodiscard]] UE_FORCEINLINE_HINT TBaseIterator(SetType& InSet)
+		[[nodiscard]] explicit UE_FORCEINLINE_HINT TBaseIterator(SetType& InSet)
 		: TBaseIterator(InSet, 0)
 		{
 		}
 
-		[[nodiscard]] inline TBaseIterator(SetType& InSet, SizeType StartIndex)
+		[[nodiscard]] explicit inline TBaseIterator(SetType& InSet, SizeType StartIndex)
 		: Set(InSet)
 		, Index(StartIndex)
 #if DO_CHECK
@@ -171,7 +171,7 @@ private:
 		>;
 
 		/** Initialization constructor. */
-		[[nodiscard]] inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
+		[[nodiscard]] explicit inline TBaseKeyIterator(SetType& InSet, KeyArgumentType InKey)
 		: Set  (InSet)
 		, Key  (InKey)
 		, HashTable(InSet.Num() ? Set.GetConstHashTableView() : FConstCompactHashTableView())
