@@ -2174,6 +2174,8 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 		if (ExistSkelMeshDataPtr)
 		{
 			SkeletalMeshImportUtils::RestoreExistingSkelMeshData(ExistSkelMeshDataPtr, SkeletalMesh, ImportSkeletalMeshArgs.LodIndex, ImportOptions->bCanShowDialog, ImportOptions->bImportAsSkeletalSkinning, ImportOptions->bResetToFbxOnMaterialConflict);
+
+			SkeletalMesh->GetRefBasesInvMatrix().Reset();
 		}
 
 		SkeletalMesh->CalculateInvRefMatrices();
