@@ -6,7 +6,9 @@
 #include "Containers/Ticker.h"
 #include "IWebBrowserSingleton.h"
 
+#if WITH_ENGINE
 #include "Materials/Material.h"
+#endif
 
 #if WITH_CEF3
 #if PLATFORM_WINDOWS
@@ -123,27 +125,38 @@ public:
 	/** Set a reference to UWebBrowser's default material*/
 	virtual void SetDefaultMaterial(UMaterialInterface* InDefaultMaterial) override
 	{
+#if WITH_EDITOR
 		DefaultMaterial = InDefaultMaterial;
+#endif
 	}
 
 	/** Set a reference to UWebBrowser's translucent material*/
 	virtual void SetDefaultTranslucentMaterial(UMaterialInterface* InDefaultMaterial) override
 	{
+#if WITH_EDITOR
 		DefaultTranslucentMaterial = InDefaultMaterial;
+#endif
 	}
 
 	/** Get a reference to UWebBrowser's default material*/
 	virtual UMaterialInterface* GetDefaultMaterial() override
 	{
+#if WITH_EDITOR
 		return DefaultMaterial.Get();
+#else
+		return nullptr;
+#endif
 	}
 
 	/** Get a reference to UWebBrowser's translucent material*/
 	virtual UMaterialInterface* GetDefaultTranslucentMaterial() override
 	{
+#if WITH_EDITOR
 		return DefaultTranslucentMaterial.Get();
+#else
+		return nullptr;
+#endif
 	}
-
 public:
 
 	// FTSTickerObjectBase Interface
@@ -207,11 +220,13 @@ private:
 	bool bCEFInitialized;
 #endif
 
+#if WITH_ENGINE
 	/** Reference to UWebBrowser's default material*/
 	TSoftObjectPtr<UMaterialInterface> DefaultMaterial;
 
 	/** Reference to UWebBrowser's translucent material*/
 	TSoftObjectPtr<UMaterialInterface> DefaultTranslucentMaterial;
+#endif
 
 	/* Time when our Tick() was last called. */
 	double PreviousTickTimeSeconds = 0.0;

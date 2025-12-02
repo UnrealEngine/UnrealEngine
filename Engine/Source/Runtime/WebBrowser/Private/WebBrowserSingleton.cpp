@@ -247,8 +247,10 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 #if WITH_CEF3
 	, bCEFInitialized(false)
 #endif
+#if WITH_ENGINE
 	, DefaultMaterial(FSoftObjectPath(FString(TEXT("/Engine/WebBrowser/WebTexture_M.WebTexture_M"))))
 	, DefaultTranslucentMaterial(FSoftObjectPath(FString(TEXT("/Engine/WebBrowser/WebTexture_TM.WebTexture_TM"))))
+#endif
 {
 #if WITH_CEF3
 	
@@ -392,8 +394,10 @@ FWebBrowserSingleton::FWebBrowserSingleton(const FWebBrowserInitSettings& WebBro
 	DefaultCookieManager = MakeShareable(new FAndroidCookieManager());
 #endif
 	
+#if WITH_ENGINE
 	DefaultMaterial.LoadSynchronous();
 	DefaultTranslucentMaterial.LoadSynchronous();
+#endif
 }
 
 

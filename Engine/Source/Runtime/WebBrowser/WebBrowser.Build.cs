@@ -16,8 +16,7 @@ public class WebBrowser : ModuleRules
 				"RHI",
 				"InputCore",
 				"Serialization",
-				"HTTP",
-				"Engine"
+				"HTTP"
 			}
 		);
 
@@ -61,25 +60,14 @@ public class WebBrowser : ModuleRules
 			CircularlyReferencedDependentModules.Add("WebBrowserTexture");
 		}
 		
-		if (Target.bCompileAgainstEngine && Target.Platform == UnrealTargetPlatform.Linux)
+		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Engine"
-				}
-			);
-		}
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateDependencyModuleNames.Add("RenderCore");
+			}
 		
-		if (Target.bCompileAgainstEngine && Target.Platform == UnrealTargetPlatform.Win64)
-        {
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Engine",
-					"RenderCore"
-				}
-			);
+			PrivateDependencyModuleNames.Add("Engine");
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)
