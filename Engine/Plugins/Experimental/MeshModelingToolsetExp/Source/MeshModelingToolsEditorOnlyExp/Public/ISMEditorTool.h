@@ -21,6 +21,7 @@
 class UBaseAxisTranslationGizmo;
 class UAxisAngleGizmo;
 class UDragAlignmentMechanic;
+class ULocalDoubleClickInputBehavior;
 class UTransformGizmo;
 class UTransformProxy;
 class UPreviewGeometry;
@@ -280,6 +281,9 @@ protected:
 private:
 	UPROPERTY()
 	TObjectPtr<UISMEditorToolExtractPropertySet> ExtractActions;
+
+	UPROPERTY()
+	TObjectPtr<ULocalDoubleClickInputBehavior> DoubleClickBehavior;
 protected:
 
 	TSharedPtr<UE::Geometry::FMeshSceneAdapter> MeshScene;
@@ -325,8 +329,20 @@ private:
 	void OnDuplicateToNew();
 	void OnExtractToNew();
 
+	void ExpandSelectionBy(const FSelectedInstance& SelectedInstance, TArray<FSelectedInstance>& SelectionToModify);
+	void ContractSelectionBy(const FSelectedInstance& SelectedInstance, TArray<FSelectedInstance>& SelectionToModify);
+	void ToggleSelectionBy(const FSelectedInstance& SelectedInstance, TArray<FSelectedInstance>& SelectionToModify);
+	void UpdateSelectionInternal(const TArray<FSelectedInstance>& NewSelection, bool bEmitChange, const FText& TransactionLabel);
+
 	void DuplicateToNew(bool bDeleteFromCurrent);
 
+	void OnDoubleClicked(const FInputDeviceRay& ClickPos);
+
+	// Helpers that use the modifiers to determine what to do with selection
+	bool ShouldAddToSelection() { return bShiftModifier && !bCtrlModifier; }
+	bool ShouldToggleSelection() { return bShiftModifier && bCtrlModifier; }
+	bool ShouldSubtractSelection() { return !bShiftModifier && bCtrlModifier; }
+	bool ModifyingSelection() { return bShiftModifier || bCtrlModifier; }
 protected:
 	UE_API void UpdatePreviewGeometry();
 
