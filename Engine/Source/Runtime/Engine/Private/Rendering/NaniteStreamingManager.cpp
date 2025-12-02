@@ -2058,6 +2058,12 @@ uint32 FStreamingManager::DetermineReadyOrSkippedPages(uint32& TotalPageSize)
 			FPendingPage& PendingPage = PendingPages[ PendingPageIndex ];
 			bool bFreePageFromStagingAllocator = false;
 #if WITH_EDITOR
+			// Handle any DDC request that completed
+			if (PendingPage.DCCRequestCompleted.exchange(false, std::memory_order_acquire))
+			{
+				PendingPage.State = PendingPage.SharedBuffer.IsNull() ? FPendingPage::EState::DDC_Failed : FPendingPage::EState::DDC_Ready;
+			}
+
 			if (PendingPage.State == FPendingPage::EState::DDC_Ready)
 			{
 				if (PendingPage.RetryCount > 0)
@@ -2941,7 +2947,7 @@ void FStreamingManager::AsyncUpdate()
 					check(!Resources->IsRootPage(SelectedKey.PageIndex));
 
 					FPendingPage& PendingPage = PendingPages[NextPendingPageIndex];
-					PendingPage = FPendingPage();
+					PendingPage.Reset();
 
 #if WITH_EDITOR
 					if (!bDiskRequest)
@@ -3307,12 +3313,12 @@ void FStreamingManager::RequestDDCData(TConstArrayView<FCacheGetChunkRequest> DD
 			if (Response.Status == EStatus::Ok)
 			{
 				PendingPage.SharedBuffer = MoveTemp(Response.RawData);
-				PendingPage.State = FPendingPage::EState::DDC_Ready;
 			}
 			else
 			{
-				PendingPage.State = FPendingPage::EState::DDC_Failed;
+				PendingPage.SharedBuffer.Reset();
 			}
+			PendingPage.DCCRequestCompleted.store(true, std::memory_order_release);
 		});
 }
 

@@ -145,8 +145,9 @@ private:
 
 	struct FPendingPage
 	{
-#if WITH_EDITOR
+	#if WITH_EDITOR
 		FSharedBuffer			SharedBuffer;
+		std::atomic<bool>		DCCRequestCompleted{false};
 		enum class EState
 		{
 			None,
@@ -155,16 +156,38 @@ private:
 			DDC_Failed,
 			Memory,
 			Disk,
-		} State = EState::None;
-#endif
+		} State;
+	#endif
 		FIoBuffer				RequestBuffer;
 		FBulkDataBatchReadRequest Request;
 
-		uint32					GPUPageIndex = INDEX_NONE;
+		uint32					GPUPageIndex;
 		FPageKey				InstallKey;
-		uint32					RingBufferAllocationSize = 0;
-		uint32					BytesLeftToStream = 0;
-		uint32					RetryCount = 0;
+		uint32					RingBufferAllocationSize;
+		uint32					BytesLeftToStream;
+		uint32					RetryCount;
+
+		FPendingPage()
+		{
+			Reset();
+		}
+
+		void Reset()
+		{
+		#if WITH_EDITOR
+			SharedBuffer.Reset();
+			DCCRequestCompleted.store(false, std::memory_order_relaxed);
+			State = EState::None;
+		#endif
+			RequestBuffer = FIoBuffer();
+			Request.Reset();
+
+			GPUPageIndex = INDEX_NONE;
+			InstallKey = FPageKey();
+			RingBufferAllocationSize = 0;
+			BytesLeftToStream = 0;
+			RetryCount = 0;
+		}
 	};
 
 	struct FHeapBuffer
