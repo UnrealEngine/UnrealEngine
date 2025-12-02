@@ -708,7 +708,7 @@ namespace UE::Mac
 
 					if (!ProcessesToReap.Remove(PId))
 					{
-						for (TSet<pid_t>::TIterator Iterator = ProcessesToReap; Iterator; ++Iterator)
+						for (TSet<pid_t>::TIterator Iterator = ProcessesToReap.CreateIterator(); Iterator; ++Iterator)
 						{
 							if (Reap(*Iterator))
 							{
