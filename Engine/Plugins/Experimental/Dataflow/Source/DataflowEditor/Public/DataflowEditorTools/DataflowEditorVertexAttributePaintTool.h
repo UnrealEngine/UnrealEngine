@@ -338,6 +338,7 @@ public:
 	virtual bool HasAccept() const override { return true; }
 	UE_API virtual bool CanAccept() const override;
 
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& Ray)  override;
 	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
 
 	UE_API virtual void OnPropertyModified(UObject* PropertySet, FProperty* Property) override;
@@ -493,6 +494,7 @@ protected:
 	UE_API bool UpdateBrushPosition(const FRay& WorldRay);
 
 	bool bPendingPickWeight = false;
+	bool bBrushIsHoverMesh = false;
 
 	TArray<int32> ROITriangleBuffer;
 	TArray<double> ROIWeightValueBuffer;

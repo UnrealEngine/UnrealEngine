@@ -639,6 +639,36 @@ namespace UE::Dataflow::Editor
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	void FVertexAttributePaintToolDetailCustomization::AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("BrushHitBackFacesCategory", "Brush Falloff"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("BrushHitBackFacesLabel", "Hit Back faces"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("BrushHitBackFacesTooltip", "Allow the brush to hit the back side of the mesh"))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]()
+					{
+						const bool bIsChecked = (Tool.IsValid() && Tool->BrushProperties && Tool->BrushProperties->bHitBackFaces);
+						return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+					{
+						if (Tool.IsValid() && Tool->BrushProperties)
+						{
+							Tool->BrushProperties->bHitBackFaces = (InCheckBoxState == ECheckBoxState::Checked);
+						}
+					})
+			];
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	void FVertexAttributePaintToolDetailCustomization::AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const
 	{
 		IDetailCategoryBuilder& BrushCategory = DetailBuilder.EditCategory("Brush", FText::GetEmpty(), ECategoryPriority::Important);
@@ -657,6 +687,10 @@ namespace UE::Dataflow::Editor
 
 			// Brush value field
 			//AddBrushFalloffRow(BrushCategory);
+
+			// Brush backface hit option
+			AddBrushHitBackFacesRow(BrushCategory);
+
 		}
 	}
 

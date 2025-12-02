@@ -2016,6 +2016,13 @@ bool UDataflowEditorVertexAttributePaintTool::UpdateBrushPosition(const FRay& Wo
 	return bHit;
 }
 
+FInputRayHit UDataflowEditorVertexAttributePaintTool::BeginHoverSequenceHitTest(const FInputDeviceRay& Ray)
+{
+	FInputRayHit RayHit = Super::BeginHoverSequenceHitTest(Ray);
+	bBrushIsHoverMesh = RayHit.bHit;
+	return RayHit;
+}
+
 bool UDataflowEditorVertexAttributePaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 {
 	if (ensure(InStroke() == false))
@@ -2052,7 +2059,7 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 	// when the user adjust the brush interactively we hide the value on brush
 	if (!bInteractiveBrushIsAdjusting && IsInBrushMode())
 	{
-		if (Canvas && RenderAPI && BrushIndicator)
+		if (Canvas && RenderAPI && BrushIndicator && bBrushIsHoverMesh)
 		{
 			// Display the value under the brush
 			const float BrushRadius = BrushIndicator->BrushRadius;
@@ -2128,7 +2135,7 @@ void UDataflowEditorVertexAttributePaintTool::OnTick(float DeltaTime)
 	}
 
 	ConfigureIndicator(IsVolumetricBrush());
-	SetIndicatorVisibility(!bIsLasso && !bIsMeshEditMode);
+	SetIndicatorVisibility(!bIsLasso && !bIsMeshEditMode && bBrushIsHoverMesh);
 
 	SCOPE_CYCLE_COUNTER(VertexAttributePaintTool_Tick);
 

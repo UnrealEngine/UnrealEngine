@@ -41,6 +41,8 @@ namespace UE::Dataflow::Editor
 		void AddBrushRadiusRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushFalloffRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const;
+		
 
 		void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
 		TSharedRef<SWidget> MakeSelectionElementsToolbar() const;
