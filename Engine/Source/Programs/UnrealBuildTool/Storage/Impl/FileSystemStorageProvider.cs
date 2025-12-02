@@ -2,140 +2,76 @@
 
 using System;
 using System.IO;
+using System.Threading;
 using EpicGames.Core;
 using UnrealBuildBase;
 
 namespace UnrealBuildTool.Storage.Impl
 {
 	/// <summary>
-	/// Storage provider which uses the filesystem
+	/// Storage provider which uses the filesystem.
 	/// </summary>
-	class FileSystemStorageProvider : IStorageProvider
+	internal class FileSystemStorageProvider : IStorageProvider
 	{
 		/// <summary>
-		/// Cached copy of the current process id
+		/// Cached copy of the current process ID.
 		/// </summary>
-		static readonly int ProcessId = Environment.ProcessId;
+		private static readonly int ProcessId = Environment.ProcessId;
 
 		/// <summary>
-		/// Implements <see cref="IStorageReader"/> for writes to the backing storage
+		/// Represents a write transaction to the cache. If not cancelled, the transaction will be committed on dispose.
 		/// </summary>
-		class StorageReader : IStorageReader
+		private class TransactionalWriterStream(FileReference finalLocation, FileReference tempLocation, CancellationToken cancellationToken)
+			: FileStream(tempLocation.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)
 		{
-			public Stream? Stream
+			protected override void Dispose(bool disposing)
 			{
-				get;
-				private set;
-			}
+				base.Dispose(disposing);
 
-			public bool IsValid => Stream != null;
-
-			public StorageReader(FileReference Location)
-			{
-				if (FileReference.Exists(Location))
+				if (disposing && !cancellationToken.IsCancellationRequested)
 				{
-					Stream = FileReference.Open(Location, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-				}
-			}
-
-			public void Dispose()
-			{
-				if (Stream != null)
-				{
-					Stream.Dispose();
-					Stream = null;
+					try
+					{
+						FileReference.Move(tempLocation, finalLocation);
+					}
+					catch
+					{
+						FileReference.Delete(tempLocation);
+						throw;
+					}
 				}
 			}
 		}
 
-		/// <summary>
-		/// Represents a write transaction to the cache. Commit() should be called once the transaction is complete.
-		/// </summary>
-		class StorageWriter : IStorageWriter
+		/// <inheritdoc />
+		public Stream? CreateReader(IoHash hash)
 		{
-			FileReference? TempLocation;
-			readonly FileReference FinalLocation;
-
-			public Stream? Stream
+			FileReference fileRef = GetFileForDigest(hash);
+			if (FileReference.Exists(fileRef))
 			{
-				get;
-				private set;
+				return FileReference.Open(fileRef, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 			}
 
-			public StorageWriter(FileReference Location)
-			{
-				FinalLocation = Location;
-				DirectoryReference.CreateDirectory(FinalLocation.Directory);
+			return null;
+		}
 
-				TempLocation = new FileReference(String.Format("{0}.{1}", Location.FullName, ProcessId));
-				Stream = FileReference.Open(TempLocation, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete);
-			}
-
-			public void Commit()
-			{
-				if (TempLocation == null)
-				{
-					throw new InvalidOperationException("Item has already been committed");
-				}
-
-				Stream?.Close();
-
-				try
-				{
-					FileReference.Move(TempLocation, FinalLocation);
-				}
-				catch
-				{
-					FileReference.Delete(TempLocation);
-					TempLocation = null;
-					throw;
-				}
-
-				TempLocation = null;
-			}
-
-			public void Dispose()
-			{
-				if (Stream != null)
-				{
-					Stream.Dispose();
-					Stream = null;
-				}
-				if (TempLocation != null)
-				{
-					FileReference.Delete(TempLocation);
-					TempLocation = null;
-				}
-			}
+		/// <inheritdoc />
+		public Stream CreateWriter(IoHash hash, CancellationToken cancellationToken)
+		{
+			FileReference finalLocation = GetFileForDigest(hash);
+			FileReference tempLocation = new(String.Format("{0}.{1}", finalLocation.FullName, ProcessId));
+			DirectoryReference.CreateDirectory(finalLocation.Directory);
+			return new TransactionalWriterStream(finalLocation, tempLocation, cancellationToken);
 		}
 
 		/// <summary>
-		/// Attempts to open a file from the output cache
+		/// Gets the filename on disk to use for a particular hash.
 		/// </summary>
-		/// <param name="Digest">Digest of the item to retrieve</param>
-		/// <returns>Reader interface for the file</returns>
-		public IStorageReader CreateReader(ContentHash Digest)
+		/// <param name="hash">The hash to find a filename for</param>
+		/// <returns>Filename to use for the given hash.</returns>
+		private static FileReference GetFileForDigest(IoHash hash)
 		{
-			return new StorageReader(GetFileForDigest(Digest));
-		}
-
-		/// <summary>
-		/// Opens a stream for writing into the cache. The digest 
-		/// </summary>
-		/// <returns></returns>
-		public IStorageWriter CreateWriter(ContentHash Digest)
-		{
-			return new StorageWriter(GetFileForDigest(Digest));
-		}
-
-		/// <summary>
-		/// Gets the filename on disk to use for a particular digest
-		/// </summary>
-		/// <param name="Digest">The digest to find a filename for</param>
-		/// <returns>Filename to use for the given digest</returns>
-		static FileReference GetFileForDigest(ContentHash Digest)
-		{
-			string DigestText = Digest.ToString();
+			string DigestText = hash.ToString();
 			return FileReference.Combine(Unreal.EngineDirectory, "Saved", "UnrealBuildTool", "Cache", String.Format("{0}/{1}/{2}/{3}.bin", DigestText[0], DigestText[1], DigestText[2], DigestText));
 		}
 	}
