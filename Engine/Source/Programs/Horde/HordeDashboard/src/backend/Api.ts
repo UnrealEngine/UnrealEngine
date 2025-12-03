@@ -5415,7 +5415,7 @@ export type GetServiceAccountResponse = {
  */
 export type AddBuildHealthFiltersRequest = {
 	/// The project id.
-	projectId: string;
+	filterProject: string;
 
 	/// The filter name.
 	filterName: string;

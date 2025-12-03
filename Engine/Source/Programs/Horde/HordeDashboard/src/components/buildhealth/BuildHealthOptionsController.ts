@@ -322,6 +322,7 @@ export class BuildHealthOptionsWriter implements IBuildHealthOptionWriter {
         this.clearStreams(true);
         this.clearStates();
         this.clearJobStartMethods();
+        this.state.buildHealthFilterId = null;
     }
 
     /**

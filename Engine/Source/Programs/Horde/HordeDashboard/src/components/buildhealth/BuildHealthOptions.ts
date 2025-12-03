@@ -730,7 +730,7 @@ export class BuildHealthOptionsState {
 
     // #region -- User Selected Options --
     
-    @observable buildHealthFilterId : string | null; 
+    @observable buildHealthFilterId : string | null = null; 
     @observable enabledProjects: Record<string, string> = {};
     @observable enabledProjectFilter: string;
     @observable enabledStreams: Record<string, string> = {};

@@ -86,7 +86,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
 
     async function Save(): Promise<GetBuildHealthFilterResponse | null> {
         if (buildHealthFilter?.filterId === null) {
-            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, projectId: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery };
+            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery };
             let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
             return response;
@@ -102,7 +102,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             return null;
         }
 
-        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, projectId: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery };
+        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery };
         let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
         return response;
