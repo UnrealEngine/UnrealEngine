@@ -25,16 +25,14 @@ namespace UnrealGameSyncCmd.Commands
 		public bool Force { get; set; }
 	}
 
-	internal class UpgradeCommand : Command
+	internal class UpgradeCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args)
 		{
-			ILogger logger = context.Logger!;
-
 			UpgradeCommandOptions options = new UpgradeCommandOptions();
-			context.Arguments!.ApplyTo(options);
-			string? targetDirStr = context.Arguments.GetStringOrDefault("-TargetDir=", null);
-			context.Arguments.CheckAllArgumentsUsed(logger);
+			args.ApplyTo(options);
+			string? targetDirStr = args.GetStringOrDefault("-TargetDir=", null);
+			args.CheckAllArgumentsUsed(logger);
 
 			string currentVersion = VersionUtils.GetVersion();
 

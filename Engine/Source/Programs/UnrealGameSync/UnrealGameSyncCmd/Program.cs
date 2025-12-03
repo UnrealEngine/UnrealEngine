@@ -168,13 +168,42 @@ namespace UnrealGameSyncCmd
 
 				switch (instance)
 				{
-					// init command is a special case and should not rely on the command context
-					case InitCommand initCommand:
+					//////////////////////////////////////
+					case ClientsCommand _:
+						{
+							await ClientsCommand.ExecuteAsync(logger, args, loggerFactory);
+							break;
+						}
+
+					//////////////////////////////////////
+					case InitCommand _:
 						{
 							await InitCommand.ExecuteAsync(logger, args, loggerFactory, globalSettings);
 							break;
 						}
-						
+
+					//////////////////////////////////////
+					case SettingsCommand _:
+						{
+							await SettingsCommand.ExecuteAsync(logger, args, globalSettings, settings);
+							break;
+						}
+
+					//////////////////////////////////////
+					case UpgradeCommand _:
+						{
+							await UpgradeCommand.ExecuteAsync(logger, args);
+							break;
+						}
+
+					//////////////////////////////////////
+					case VersionCommand _:
+						{
+							VersionCommand.Execute(logger);
+							break;
+						}
+
+					//////////////////////////////////////
 					case Command contextCommand:
 						{
 							using CommandContext commandContext = await CommandContext.CreateAsync(args, logger, loggerFactory, settings, globalSettings, hordeClient, cloudStorage);

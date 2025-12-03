@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealGameSync;
+using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {
@@ -18,33 +20,32 @@ namespace UnrealGameSyncCmd.Commands
 		public string User { get; set; } = String.Empty;
 	}
 
-	internal class SettingsCommand : Command
+	internal class SettingsCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args, UserSettings? globalSettings, GlobalSettingsFile? userSettings)
 		{
-			ILogger logger = context.Logger!;
-
-			SettingsCommandOptions options = context.Arguments!.ApplyTo<SettingsCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed();
+			SettingsCommandOptions options = args.ApplyTo<SettingsCommandOptions>(logger);
+			args.CheckAllArgumentsUsed();
 
 			if (!String.IsNullOrWhiteSpace(options.Global))
 			{
-				if (context.GlobalSettings != null)
+				if (globalSettings != null)
 				{
 					logger.LogInformation("Writing global settings to {Global}", options.Global);
-					await WriteSettings(options.Global, context.GlobalSettings);
+					await WriteSettings(options.Global, globalSettings);
 				}
-				else if (context.UserSettings != null)
+				else if (userSettings != null)
 				{
 					logger.LogInformation("Writing global settings to {Global}", options.Global);
-					await WriteSettings(options.Global, context.UserSettings);
+					await WriteSettings(options.Global, userSettings);
 				}
 			}
 
 			if (!String.IsNullOrWhiteSpace(options.User))
 			{
 				logger.LogInformation("Writing user settings to {User}", options.User);
-				await WriteSettings(options.User, context.UserWorkspaceSettings!);
+				UserWorkspaceSettings userWorkspaceSettings = UserSettingsUtils.ReadRequiredUserWorkspaceSettings();
+				await WriteSettings(options.User, userWorkspaceSettings);
 			}
 		}
 

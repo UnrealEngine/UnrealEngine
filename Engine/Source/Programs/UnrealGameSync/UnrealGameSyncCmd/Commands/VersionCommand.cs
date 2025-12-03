@@ -6,16 +6,13 @@ using UnrealGameSyncCmd.Utils;
 
 namespace UnrealGameSyncCmd.Commands
 {
-	internal class VersionCommand : Command
+	internal class VersionCommand : ICommand
 	{
-		public override Task ExecuteAsync(CommandContext context)
+		public static void Execute(ILogger logger)
 		{
-			ILogger logger = context.Logger!;
-
 			string version = VersionUtils.GetVersion();
 			logger.LogInformation("UnrealGameSync {Version}", version);
 
-			return Task.CompletedTask;
 		}
 	}
 }
