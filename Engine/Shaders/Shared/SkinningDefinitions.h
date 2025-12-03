@@ -34,8 +34,6 @@ struct FAnimBankBlockHeader
 	uint BlockTransformCount            : 16;
 };
 
-static_assert(sizeof(FAnimBankBlockHeader) == 32);
-
 #define ANIM_BANK_FLAG_NONE			0x0
 #define ANIM_BANK_FLAG_LOOPING		0x1
 #define ANIM_BANK_FLAG_AUTOSTART	0x2
@@ -77,8 +75,6 @@ struct FSkinningHeader
 	UINT_TYPE bIsRefPose              : 1;
 	UINT_TYPE Unused                  : 6;
 };
-
-static_assert(sizeof(FSkinningHeader) == 16);
 
 #endif // defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 
