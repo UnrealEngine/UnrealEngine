@@ -732,7 +732,7 @@ public:
 	/** Scroll the specified item into view */
 	UE_API void ScrollItemIntoView(const FSceneOutlinerTreeItemPtr& Item);
 
-	UE_API void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded);
+	UE_API virtual void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded) override;
 		
 	UE_API bool IsItemExpanded(const FSceneOutlinerTreeItemPtr& Item) const;
 

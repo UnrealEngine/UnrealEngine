@@ -177,6 +177,9 @@ public:
 	/** Scrolls the outliner to the specified item if it's found. No action is done otherwise. */
 	virtual void FrameItem(const FSceneOutlinerTreeItemID& Item) = 0;
 
+	/** Set whether a particular item in the outliner is expanded or not. */
+	virtual void SetItemExpansion(const FSceneOutlinerTreeItemPtr& Item, bool bIsExpanded) {}
+
 	/** Get the active SceneOutlinerMode */
 	const ISceneOutlinerMode* GetMode() const { return Mode; }
 
