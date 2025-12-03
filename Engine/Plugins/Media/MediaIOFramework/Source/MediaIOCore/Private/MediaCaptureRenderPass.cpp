@@ -247,6 +247,13 @@ namespace UE::MediaCapture
 		ResamplePass.Name = "Resample";
 		ResamplePass.OutputType = ERDGViewableResourceType::Texture;
 		ResamplePass.InitializePassOutputDelegate = FRenderPass::FInitializePassOutput::CreateStatic(&InitializeResamplePassOutputTexture);
+		ResamplePass.ShouldExecutePassDelegate = FRenderPass::FShouldExecutePass::CreateLambda([](const UE::MediaCaptureData::FCaptureFrameArgs& Args, FRDGViewableResource* InputResource)
+		{
+			check(InputResource->Type == ERDGViewableResourceType::Texture);
+			FRDGTextureRef SourceRGBTexture = static_cast<FRDGTextureRef>(InputResource);
+			return SourceRGBTexture->Desc.Extent != Args.DesiredSize;
+		});
+
 		ResamplePass.ExecutePassDelegate = FRenderPass::FExecutePass::CreateLambda([](const UE::MediaCaptureData::FCaptureFrameArgs& Args, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGViewableResource* InputResource, FRDGViewableResource* OutputTexture)
 		{
 			check(InputResource->Type == ERDGViewableResourceType::Texture);
@@ -257,7 +264,6 @@ namespace UE::MediaCapture
 			GetCopyInfo(Args, CopyInfo, SizeU, SizeV);
 
 			const FBaseRenderPassArgs ColorArgs { static_cast<FRDGTextureRef>(InputResource), CopyInfo };
-				
 			AddTextureResamplePass(Args, ColorArgs, OutputTexture);
 		});
 
@@ -541,12 +547,20 @@ namespace UE::MediaCapture
 					return PreviousOutput;
 				}
 
-				FRDGViewableResource* PassOutput = RegisterPassOutputResource(CapturingFrame->RenderPassResources, GraphBuilder, RenderPass);
 
 				// Register pass rdg resource
-				RenderPass.ExecutePassDelegate.Execute(Args, CapturingFrame, PreviousOutput, PassOutput);
+				bool bExecutePass = true;
+				if (RenderPass.ShouldExecutePassDelegate.IsBound())
+				{
+					bExecutePass = RenderPass.ShouldExecutePassDelegate.Execute(Args, PreviousOutput);
+				}
 
-				PreviousOutput = PassOutput;
+				if (bExecutePass)
+				{
+					FRDGViewableResource* PassOutput = RegisterPassOutputResource(CapturingFrame->RenderPassResources, GraphBuilder, RenderPass);
+					RenderPass.ExecutePassDelegate.Execute(Args, CapturingFrame, PreviousOutput, PassOutput);
+					PreviousOutput = PassOutput;
+				}
 			}
 
 		}
