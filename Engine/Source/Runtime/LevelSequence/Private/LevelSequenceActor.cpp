@@ -80,13 +80,6 @@ ALevelSequenceActor::ALevelSequenceActor(const FObjectInitializer& Init)
 	BurnInOptions = Init.CreateDefaultSubobject<ULevelSequenceBurnInOptions>(this, "BurnInOptions");
 	DefaultInstanceData = Init.CreateDefaultSubobject<UDefaultLevelSequenceInstanceData>(this, "InstanceData");
 
-#if WITH_EDITOR
-	if (UDefaultLevelSequenceInstanceData* LevelSequenceInstanceData = Cast<UDefaultLevelSequenceInstanceData>(DefaultInstanceData))
-	{
-		LevelSequenceInstanceData->TransformOriginChangedEvent.AddUObject(this, &ALevelSequenceActor::TransformOriginChanged);
-	}
-#endif // WITH_EDITOR
-
 	// SequencePlayer must be a default sub object for it to be replicated correctly
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // make SequencePlayer protected and remove this for 5.6
 	SequencePlayer = Init.CreateDefaultSubobject<ULevelSequencePlayer>(this, "AnimationPlayer");
@@ -327,34 +320,6 @@ void ALevelSequenceActor::PostLoad()
 	}
 #endif
 }
-
-#if WITH_EDITOR
-
-void ALevelSequenceActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ALevelSequenceActor, bOverrideInstanceData))
-	{
-		TransformOriginChanged();
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-void ALevelSequenceActor::TransformOriginChanged()
-{
-	if (LevelSequenceAsset)
-	{
-		if (UMovieScene* MovieScene = LevelSequenceAsset->GetMovieScene())
-		{
-			MovieScene->MarkAsChanged();
-		}
-	}
-}
-
-#endif // #if WITH_EDITOR
-
 
 #if WITH_EDITORONLY_DATA
 void ALevelSequenceActor::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass)

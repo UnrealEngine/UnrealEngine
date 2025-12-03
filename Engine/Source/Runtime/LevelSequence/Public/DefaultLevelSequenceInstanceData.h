@@ -35,12 +35,4 @@ public:
 	/** Specifies a transform that offsets all absolute transform sections in this sequence. Scale is ignored. Not applied to Relative or Additive sections. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="General")
 	FTransform TransformOrigin;
-
-#if WITH_EDITOR
-	DECLARE_MULTICAST_DELEGATE(FTransformOriginChanged);
-	FTransformOriginChanged TransformOriginChangedEvent;
-
-	//~ Begin UObject interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif // WITH_EDITOR
 };
