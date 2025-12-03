@@ -277,15 +277,7 @@ void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Cont
 		return;
 	}
 
-	// Find the subobject owner and trigger the callback. 
-    // TODO: This should be moved to NetFactorFactory::SubObjectDetachedFromReplication
-	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
-	{
-		if (ensureMsgf(IsValid(ActorOwner) && !ActorOwner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
-		{
-			ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
-		}
-	}
+	
 
 	Context.DestroyedInstance->PreDestroyFromReplication();
 	Context.DestroyedInstance->MarkAsGarbage();

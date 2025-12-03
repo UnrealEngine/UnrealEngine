@@ -489,6 +489,23 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
+void UNetActorFactory::SubObjectDetachedFromReplication(const FDestroyedContext& Context)
+{
+	if (!Context.DestroyedInstance)
+	{
+		return;
+	}
+
+	// Find the subobject owner and trigger the callback. 
+	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
+	{
+		if (ensureMsgf(IsValid(ActorOwner) && !ActorOwner->IsUnreachable(), TEXT("Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
+		{
+			ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
+		}
+	}
+}
+
 void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
 	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
