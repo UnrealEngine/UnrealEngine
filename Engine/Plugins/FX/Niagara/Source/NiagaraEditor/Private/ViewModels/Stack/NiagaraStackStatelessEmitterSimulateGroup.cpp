@@ -19,6 +19,7 @@
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "ViewModels/Stack/NiagaraStackItemPropertyHeaderValueShared.h"
 #include "ViewModels/Stack/NiagaraStackObject.h"
+#include "ViewModels/Stack/NiagaraStackStatelessCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackStatelessEmitterSimulateGroup)
 
@@ -397,8 +398,8 @@ void UNiagaraStackStatelessModuleItem::RefreshChildrenInternal(const TArray<UNia
 		UNiagaraStackObject* ModuleObject = ModuleObjectWeak.Get();
 		if (ModuleObject == nullptr || ModuleObject->GetObject() != StatelessModule)
 		{
-			bool bIsInTopLevelObject = true;
-			bool bHideTopLevelCategories = true;
+			const bool bIsInTopLevelObject = true;
+			const bool bHideTopLevelCategories = FNiagaraStackStatelessCommon::ShouldHideTopLevelCategories(StatelessModule->GetClass());
 			ModuleObject = NewObject<UNiagaraStackObject>(this);
 			ModuleObject->Initialize(CreateDefaultChildRequiredData(), StatelessModule, bIsInTopLevelObject, bHideTopLevelCategories, GetStackEditorDataKey());
 			ModuleObject->SetOnFilterDetailNodes(FNiagaraStackObjectShared::FOnFilterDetailNodes::CreateStatic(&UNiagaraStackStatelessModuleItem::FilterDetailNodes), UNiagaraStackObject::EDetailNodeFilterMode::FilterAllNodes);
