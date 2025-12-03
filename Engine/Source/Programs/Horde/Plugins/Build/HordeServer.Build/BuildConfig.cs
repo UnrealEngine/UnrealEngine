@@ -101,6 +101,11 @@ namespace HordeServer
 		public IssueConfig? Issues { get; set; }
 
 		/// <summary>
+		/// Whether to allow notifications for Root Cause Analysis to be sent
+		/// </summary>
+		public bool EnableIssueRootCauseAnalysisNotifications { get; set; }
+
+		/// <summary>
 		/// Issue channel groupings
 		/// </summary>
 		[JsonIgnore]

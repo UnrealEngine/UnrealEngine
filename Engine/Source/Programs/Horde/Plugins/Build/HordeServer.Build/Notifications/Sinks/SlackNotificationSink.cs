@@ -3153,6 +3153,12 @@ namespace HordeServer.Notifications.Sinks
 				return null;
 			}
 
+			if (!_buildConfig.CurrentValue.EnableIssueRootCauseAnalysisNotifications)
+			{
+				// When notifications are disabled still allow notifications to resume for issues if enabled later
+				return GetNextEscalationTime(issue, issue.ResolvedAt.Value, utcNow, workflow.EscalateRootCauseAnalysisTimes, notificationName);
+			}
+
 			if (DateTime.Now.DayOfWeek == DayOfWeek.Saturday || DateTime.Now.DayOfWeek == DayOfWeek.Sunday)
 			{
 				_logger.LogInformation("Skipping escalation message for {NotificationName} {IssueId} since it's a weekend", notificationName, issueId);
