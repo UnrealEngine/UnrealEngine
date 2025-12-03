@@ -1037,9 +1037,42 @@ namespace uba
 		LinearWriterMem destination(compressedData, mappingSize);
 		if (!CompressFromMemOrFile(destination, hint, InvalidFileHandle, readMem, fileSize))
 			return false;
+
+		unmapGuard.Execute();
 		destGuard.Cancel();
+
+		u64 written = destination.GetWritten();
+		m_allocator.TrimMemory(destMapping, written);
+
 		outMappingHandle = destMapping;
-		outMappingSize = destination.GetWritten();
+		outMappingSize = written;
+		return true;
+	}
+
+	bool CompressWriter::CompressToMappingFromFile(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, FileHandle readHandle, u64 fileSize, const tchar* hint)
+	{
+		u64 mappingSize = fileSize + 1024;
+
+		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
+		m_allocator.ExtendMemory(destMapping, mappingSize);
+		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
+		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
+		if (!compressedData)
+			return false;
+		auto unmapGuard = MakeGuard([&]() { m_allocator.UnmapView(destMapping, compressedData); });
+
+		LinearWriterMem destination(compressedData, mappingSize);
+		if (!CompressFromMemOrFile(destination, hint, readHandle, nullptr, fileSize))
+			return false;
+
+		unmapGuard.Execute();
+		destGuard.Cancel();
+
+		u64 written = destination.GetWritten();
+		m_allocator.TrimMemory(destMapping, written);
+
+		outMappingHandle = destMapping;
+		outMappingSize = written;
 		return true;
 	}
 

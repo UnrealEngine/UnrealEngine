@@ -895,7 +895,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageClient::HasCasFile(const CasKey& casKey, CasEntry** out)
+	bool StorageClient::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping)
 	{
 		CasKey localKey = AsCompressed(casKey, false);
 		SCOPED_READ_LOCK(m_localStorageFilesLock, lock);

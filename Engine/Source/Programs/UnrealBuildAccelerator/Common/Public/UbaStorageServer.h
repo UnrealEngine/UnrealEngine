@@ -50,8 +50,6 @@ namespace uba
 		virtual bool HasProxy(u32 clientId) override;
 
 		void OnDisconnected(u32 clientId);
-		void ReleaseCasEntry(CasEntry& casEntry);
-		void ReleaseCasEntryNoLock(CasEntry& casEntry);
 		void ReleaseActiveRefCount(const CasKey& casKey, u32 clientId);
 		void UpdateWaitEntries(const CasKey& casKey, bool success);
 		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);

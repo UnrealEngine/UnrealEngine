@@ -355,7 +355,7 @@ namespace uba
 		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
 	}
 
-	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed)
+	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping)
 	{
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
@@ -436,10 +436,40 @@ namespace uba
 		}
 
 		if (!readIsCompressed && storeCompressed)
+		{
+			if (useMapping)
+			{
+				CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
+				out.memoryOffset = 0;
+				out.isIndependent = true;
+				out.dropAfterUse = true; // This is only used for cache client right now.. so we know this is an output file that can be dropped
+				return w.CompressToMappingFromFile(out.memoryHandle, out.storedSize, readHandle, readFileSize, fileName);
+			}
 			return WriteCompressedFile(out, fileName, readHandle, 0, readFileSize, casFile, nullptr, 0);
-
+		}
 		if (readIsCompressed && !storeCompressed)
 			return m_logger.Error(TC("[WriteCasFileNoCheck] Writing compressed file to non-compressed storage not supported (%s)"), fileName);
+
+		if (useMapping)
+		{
+			SharedMemoryHandle destMapping = m_sharedMemory.CreateHandle(m_logger, fileName);
+			auto destGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, destMapping, fileName); });
+			m_sharedMemory.ExtendMemory(destMapping, readFileSize);
+			u8* destData = m_sharedMemory.MapView(destMapping, fileName, SharedMemoryMapType_ReadWrite);
+			if (!destData)
+				return false;
+			auto unmapGuard = MakeGuard([&]() { m_sharedMemory.UnmapView(destMapping, destData); });
+			if (!ReadFile(m_logger, fileName, readHandle, destData, readFileSize))
+				return false;
+			destGuard.Cancel();
+
+			out.memoryHandle = destMapping;
+			out.storedSize = readFileSize;
+			out.memoryOffset = 0;
+			out.isIndependent = true;
+			out.dropAfterUse = true; // This is only used for cache client right now.. so we know this is an output file that can be dropped
+			return true;
+		}
 
 		FileAccessor destinationFile(m_logger, casFile);
 		if (!destinationFile.CreateWrite(false, DefaultAttributes(), readFileSize, m_tempPath.data))
@@ -467,7 +497,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey)
+	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping)
 	{
 		UBA_ASSERT(IsCompressed(casKey) == m_storeCompressed);
 		StringBuffer<> casFile;
@@ -481,7 +511,7 @@ namespace uba
 		if (CaseInsensitiveFs)
 			temp.MakeLower();
 		StringKey fileNameKey = ToStringKey(temp);
-		return WriteCasFileNoCheck(out, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey));
+		return WriteCasFileNoCheck(out, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), useMapping);
 	}
 
 	void StorageImpl::CasEntryAccessed(const CasKey& casKey)
@@ -640,7 +670,7 @@ namespace uba
 		casEntry.exists = false;
 
 		WriteCasResult res;
-		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey)))
+		if (!WriteCasFileNoCheck(res, fileNameKey, fileName, casKey, casFile.data, IsCompressed(casKey), false))
 			return false;
 		casEntry.memoryHandle = res.memoryHandle;
 		casEntry.memoryOffset = res.memoryOffset;
@@ -1822,6 +1852,29 @@ namespace uba
 		return m_casLookup.find(casKey) != m_casLookup.end();
 	}
 
+	void StorageImpl::ReleaseCasEntry(CasEntry& casEntry, bool dropIfZero)
+	{
+		CasEntryWriteLock casEntryLock(casEntry);
+		ReleaseCasEntryNoLock(casEntry, dropIfZero);
+	}
+
+	void StorageImpl::ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero)
+	{
+		if (--casEntry.refCount)
+			return;
+		if (!casEntry.dropped || !dropIfZero)
+			return;
+		if (!casEntry.memoryHandle.IsValid() || !m_casDataBuffer.IsIndependent(casEntry.memoryHandle))
+			return;
+		SharedMemoryHandle memoryHandle = casEntry.memoryHandle;
+		casEntry.memoryHandle = {};
+		casEntry.verified = true;
+		casEntry.exists = false;
+		casEntry.dropped = false;
+
+		m_casDataBuffer.CloseIndependent(memoryHandle, casEntry.memorySize, TC("ReleaseCasEntryNoLock"));
+	}
+
 	bool StorageImpl::StoreCasKey(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride)
 	{
 		StringBuffer<> forKey;
@@ -1929,7 +1982,7 @@ namespace uba
 		return false;
 	}
 
-	bool StorageImpl::HasCasFile(const CasKey& casKey, CasEntry** out)
+	bool StorageImpl::HasCasFile(const CasKey& casKey, CasEntry** out, bool useMapping)
 	{
 		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
 		auto it = m_casLookup.find(casKey);
@@ -1973,7 +2026,7 @@ namespace uba
 		casEntry.verified = true;
 		deferredLock.Leave();
 		WriteCasResult res;
-		if (!WriteCasFile(res, deferredCreation.data, casKey))
+		if (!WriteCasFile(res, deferredCreation.data, casKey, useMapping))
 			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 		casEntry.dropped = res.dropAfterUse;
 
@@ -2047,7 +2100,7 @@ namespace uba
 		if (!fileName)
 			return false;
 		WriteCasResult res;
-		if (!WriteCasFile(res, fileName, casKey))
+		if (!WriteCasFile(res, fileName, casKey, false))
 			return false;
 		casEntry.exists = true;
 		casEntryLock.Leave();

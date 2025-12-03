@@ -184,7 +184,7 @@ namespace uba
 			memoryBegin = nullptr;
 		}
 
-		server.ReleaseCasEntry(*casEntry);
+		server.ReleaseCasEntry(*casEntry, server.m_dropIndependentMappingsOnCopy);
 	}
 
 	void StorageServer::OnDisconnected(u32 clientId)
@@ -284,7 +284,7 @@ namespace uba
 				m_activeRefCounts.erase(findIt);
 				refCountLock.Leave();
 				for (CasEntry* casEntry : refCounts)
-					ReleaseCasEntry(*casEntry);
+					ReleaseCasEntry(*casEntry, m_dropIndependentMappingsOnCopy);
 			}
 		}
 
@@ -292,29 +292,6 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_connectionInfoLock, lock);
 			m_connectionInfo.erase(clientId);
 		}
-	}
-
-	void StorageServer::ReleaseCasEntry(CasEntry& casEntry)
-	{
-		CasEntryWriteLock casEntryLock(casEntry);
-		ReleaseCasEntryNoLock(casEntry);
-	}
-
-	void StorageServer::ReleaseCasEntryNoLock(CasEntry& casEntry)
-	{
-		if (--casEntry.refCount)
-			return;
-		if (!casEntry.dropped || !m_dropIndependentMappingsOnCopy)
-			return;
-		if (!casEntry.memoryHandle.IsValid() || !m_casDataBuffer.IsIndependent(casEntry.memoryHandle))
-			return;
-		SharedMemoryHandle memoryHandle = casEntry.memoryHandle;
-		casEntry.memoryHandle = {};
-		casEntry.verified = true;
-		casEntry.exists = false;
-		casEntry.dropped = false;
-
-		m_casDataBuffer.CloseIndependent(memoryHandle, casEntry.memorySize, TC("ReleaseCasEntryNoLock"));
 	}
 
 	void StorageServer::ReleaseActiveRefCount(const CasKey& casKey, u32 clientId)
@@ -330,7 +307,7 @@ namespace uba
 				continue;
 			findIt->second.erase(it);
 			refCountLock.Leave();
-			ReleaseCasEntry(*casEntry);
+			ReleaseCasEntry(*casEntry, m_dropIndependentMappingsOnCopy);
 			break;
 		}
 	}
@@ -683,7 +660,7 @@ namespace uba
 				if (!casEntry.refCount)
 					m_logger.Error(TC("CasEntry refcount wrap-around during fetch. This is bad, report to uba devs"));
 				casEntryLock.Leave();
-				auto rlg = MakeGuard([&]() { casEntryLock.Enter(); ReleaseCasEntryNoLock(casEntry); });
+				auto rlg = MakeGuard([&]() { casEntryLock.Enter(); ReleaseCasEntryNoLock(casEntry, m_dropIndependentMappingsOnCopy); });
 
 				if (!casEntry.exists)
 				{
