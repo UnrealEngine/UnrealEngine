@@ -49,8 +49,6 @@ class SWebBrowserView;
 	bool bNeedsAddToView;
 	bool Is3DBrowser;
 	bool bVideoTextureValid;
-	bool bSupportsMetal;
-	bool bSupportsMetalMRT;
 	bool bUsingIndirectRendering;
 	bool bAllowScreenshots;
 }
@@ -72,7 +70,7 @@ class SWebBrowserView;
 @property CGRect DesiredFrame;
 
 -(void)create:(SAppleWebBrowserWidget*)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
-supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
+enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)didRotate;
 -(void)close;
 -(void)showFloatingCloseButton:(BOOL)bShow setDraggable:(BOOL)bDraggable;

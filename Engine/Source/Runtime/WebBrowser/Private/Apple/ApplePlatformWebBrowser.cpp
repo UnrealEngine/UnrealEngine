@@ -68,14 +68,6 @@ class SAppleWebBrowserWidget : public SViewport
 
 	void Construct(const FArguments& Args)
 	{
-		bool bSupportsMetalMRT = false;
-		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetalMRT"), bSupportsMetalMRT, GEngineIni);
-
-		bool bSupportsMetal = false;
-		GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("bSupportsMetal"), bSupportsMetal, GEngineIni);
-		// At this point we MUST be a Metal renderer.
-		check(bSupportsMetal);
-
 		WebBrowserWindowPtr = Args._WebBrowserWindow;
 		Is3DBrowser = false;
 		bAcquiredInitialFocus = false;
@@ -85,7 +77,7 @@ class SAppleWebBrowserWidget : public SViewport
 		GConfig->GetBool(TEXT("Browser"), TEXT("bEnableFloatingCloseButton"), bEnableFloatingCloseButton, GEngineIni);
 
 		WebViewWrapper = [AppleWebViewWrapper alloc];
-		[WebViewWrapper create : this userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency supportsMetal : bSupportsMetal supportsMetalMRT : bSupportsMetalMRT enableFloatingCloseButton : bEnableFloatingCloseButton];
+		[WebViewWrapper create : this userAgentApplication : Args._UserAgentApplication.GetNSString() useTransparency : Args._UseTransparency  enableFloatingCloseButton : bEnableFloatingCloseButton];
 
 #if !PLATFORM_TVOS
 		OnSafeFrameChangedEventHandle = FCoreDelegates::OnSafeFrameChangedEvent.AddLambda( [this]()
@@ -787,8 +779,7 @@ private:
 @synthesize GameWindowView;
 #endif
 
--(void)create:(SAppleWebBrowserWidget*)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency
-supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMRT enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
+-(void)create:(SAppleWebBrowserWidget*)InWebBrowserWidget userAgentApplication: (NSString*)UserAgentApplication useTransparency : (bool)InUseTransparency enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 {
 	WebBrowserWidget = InWebBrowserWidget;
 	NextURL = nil;
@@ -797,8 +788,6 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 	bNeedsAddToView = true;
 	Is3DBrowser = false;
 	bVideoTextureValid = false;
-	bSupportsMetal = InSupportsMetal;
-	bSupportsMetalMRT = InSupportsMetalMRT;
 	
 #if !UE_BUILD_SHIPPING
 	BOOL Inspectable = CVarWebViewEnableInspectable.GetValueOnAnyThread()? YES : NO;
