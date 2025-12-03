@@ -827,6 +827,8 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 		CommonParameters.RefractionVarianceCoverageTexture = RefractionVarianceCoverage;
 		CommonParameters.RefractionClosestDepthMeterMSAATexture = RefractionClosestDepthMeter;
 		CommonParameters.RefractionClosestDepthMeterTexture = RefractionClosestDepthMeter;
+		FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+		CommonParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 	}
 	CommonParameters.SceneColorTextureSampler = bUseRoughRefraction ? TStaticSamplerState<SF_Trilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
 	CommonParameters.SceneDepthMeterTextureSampler = bUseRoughRefraction ? TStaticSamplerState<SF_Trilinear>::GetRHI() : TStaticSamplerState<>::GetRHI();
@@ -837,9 +839,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	CommonParameters.StandardTranslucentTransmittanceTextureSampler = TStaticSamplerState<>::GetRHI();
 	CommonParameters.StandardDevInPixelForMip0 = FilterSigmaPixel;
 	CommonParameters.BlurDitheringScaleFactor = FMath::Clamp(CVarRefractionBlurDitheringScaleFactor.GetValueOnRenderThread(), 0.0f, 1.0f);
-
-	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-	CommonParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
 	const bool bAllowStandardTranslucencySeparated = ViewFamily.AllowStandardTranslucencySeparated();
 	FDistortionScreenPS::FPermutationDomain PermutationVector;
