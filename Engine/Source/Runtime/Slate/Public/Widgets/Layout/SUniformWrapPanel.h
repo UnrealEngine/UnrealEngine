@@ -27,20 +27,24 @@ class SUniformWrapPanel : public SPanel
 
 public:
 	/** Stores the per-child info for this panel type */
-	struct FSlot : public TSlotBase<FSlot>, public TAlignmentWidgetSlotMixin<FSlot>
+	struct FSlot : public TWidgetSlotWithAttributeSupport<FSlot>, public TAlignmentWidgetSlotMixin<FSlot>
 	{
 		FSlot()
-			: TSlotBase<FSlot>()
+			: TWidgetSlotWithAttributeSupport<FSlot>()
 			, TAlignmentWidgetSlotMixin<FSlot>(HAlign_Fill, VAlign_Fill)
 		{ }
 
-		SLATE_SLOT_BEGIN_ARGS_OneMixin(FSlot, TSlotBase<FSlot>, TAlignmentWidgetSlotMixin<FSlot>)
+		SLATE_SLOT_BEGIN_ARGS_OneMixin(FSlot, TWidgetSlotWithAttributeSupport<FSlot>, TAlignmentWidgetSlotMixin<FSlot>)
 		SLATE_SLOT_END_ARGS()
 
 		void Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 		{
 			TSlotBase<FSlot>::Construct(SlotOwner, MoveTemp(InArgs));
 			TAlignmentWidgetSlotMixin<FSlot>::ConstructMixin(SlotOwner, MoveTemp(InArgs));
+		}
+		static void RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer)
+		{
+			TWidgetSlotWithAttributeSupport::RegisterAttributes(AttributeInitializer);
 		}
 	};
 
