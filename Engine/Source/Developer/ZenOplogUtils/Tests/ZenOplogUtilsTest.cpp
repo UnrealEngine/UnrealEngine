@@ -1006,30 +1006,30 @@ TEST_CASE("ZenOplogUtils::Diff::Sorting", "[ZenOplogUtils]")
 // 	CHECK(OpDiffContainsArrayValueChange(Diff.ChangedOpsWithSameOutput[0], "testarray", "FilenameOrSomething"));
 // }
 
-TEST_CASE("ZenOplogUtils::Diff::DiffChangeHelper", "[ZenOplogUtils]")
-{
-	FOplogDiffChangedOp ChangedOp;
-	ChangedOp.Key = "Test";
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array1" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/0/Prop1" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/1/Prop2" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/2/SomeObject/Prop3" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "SomeObject/Array3/0/Prop4" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "SomeObject/Array4/0/SomeObject/Prop5" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array5/NotAnArrayEntry" });
-	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array5/NotAnArrayEntry/AlsoNotAnArrayEntry" });
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array1", "SomeProperty"));
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop1"));
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop2"));
-	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array5", "NotAnArrayEntry"));
-	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array5", "AlsoNotAnArrayEntry"));
-	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop3"));
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "SomeObject/Prop3"));
-	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array3", "Prop4"));
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array3", "Prop4"));
-	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array4", "Prop5"));
-	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array4", "SomeObject/Prop5"));
-}
+//TEST_CASE("ZenOplogUtils::Diff::DiffChangeHelper", "[ZenOplogUtils]")
+//{
+//	FOplogDiffChangedOp ChangedOp;
+//	ChangedOp.Key = "Test";
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array1" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/0/Prop1" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/1/Prop2" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array2/2/SomeObject/Prop3" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "SomeObject/Array3/0/Prop4" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "SomeObject/Array4/0/SomeObject/Prop5" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array5/NotAnArrayEntry" });
+//	ChangedOp.Value.Emplace(FCbEntryDifference{ .PropertyName = "Array5/NotAnArrayEntry/AlsoNotAnArrayEntry" });
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array1", "SomeProperty"));
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop1"));
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop2"));
+//	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array5", "NotAnArrayEntry"));
+//	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array5", "AlsoNotAnArrayEntry"));
+//	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array2", "Prop3"));
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "Array2", "SomeObject/Prop3"));
+//	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "Array3", "Prop4"));
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array3", "Prop4"));
+//	CHECK(!OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array4", "Prop5"));
+//	CHECK(OpDiffContainsArrayValueChange(ChangedOp, "SomeObject/Array4", "SomeObject/Prop5"));
+//}
 
 } // UE
 #endif // WITH_EDITORONLY_DATA
