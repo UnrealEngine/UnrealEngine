@@ -82,7 +82,8 @@ FText UPCGTextureSamplerSettings::GetNodeTooltipText() const
 TArray<FPCGPinProperties> UPCGTextureSamplerSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
-	Properties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::BaseTexture);
+	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::BaseTexture);
+	Pin.bAllowMultipleData = false;
 
 	return Properties;
 }
