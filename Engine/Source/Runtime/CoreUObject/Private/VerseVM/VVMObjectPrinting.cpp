@@ -119,7 +119,7 @@ AUTORTFM_DISABLE void AppendFieldToString(FAllocationContext Context, void* Data
 			}
 			else
 			{
-				// TODO: This doesn't work anymore, because LoadField actively runtime errors.
+				// TODO: This doesn't work anymore, because LoadField actively runtime errors. #jira SOL-8818
 				Builder << "\"(error)\"";
 			}
 			break;
