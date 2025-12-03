@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using HordeCommon.Rpc.Messages;
+using Microsoft.Extensions.Logging;
 
 namespace JobDriver.Execution;
 
@@ -85,6 +86,13 @@ public interface IWorkspaceMaterializer : IDisposable
 	/// It's *highly* recommended to set this to false for any new implementations of IWorkspaceMaterializer.
 	/// </summary>
 	bool IsPerforceWorkspace { get; }
+
+	/// <summary>
+	/// Get a logger capable of decorating log lines with materializer specific hints (resolving of paths or change numbers)
+	/// </summary>
+	/// <param name="logger">Base logger to wrap</param>
+	/// <returns>A wrapped logger</returns>
+	ILogger GetLogger(ILogger logger);
 
 	/// <summary>
 	/// Materialize (or sync) a Perforce stream at a given change number

@@ -135,11 +135,13 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private PerforceSettings? _perforceSettings;
 	private IPerforceConnection? _perforceWithoutClient;
 	private IPerforceConnection? _perforceWithClient;
+	private List<string>? _streamView;
 	private const string StateFilename = "State.json";
 	private const bool PreferNativePerforceClient = true;
 	private const int MaxFilesLogged = 100;
 	private readonly string _stateFile;
 	private readonly string _stateTempFile;
+	private PerforceMetadataLogger? _perforceLogger;
 
 	/// <summary>
 	/// Constructor
@@ -215,11 +217,21 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			}
 		}
 		
+		StreamRecord stream = await _perforceWithoutClient.GetStreamAsync(_options.AgentWorkspace.Stream, true, cancellationToken);
+		_streamView = stream.View;
+		
 		string clientName = $"Horde+PM+{WorkspaceInfo.GetNormalizedHostName(hostName)}+{raw.Identifier}{edgeSuffix}";
 		_perforceSettings = new PerforceSettings(_perforceWithoutClient.Settings) { ClientName = clientName, PreferNativeClient = PreferNative };
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 	}
-	
+
+	/// <inheritdoc/>
+	public ILogger GetLogger(ILogger logger)
+	{
+		_perforceLogger = new PerforceMetadataLogger(logger);
+		return _perforceLogger;
+	}
+
 	/// <inheritdoc/>
 	public async Task SyncAsync(int changeNum, int shelveChangeNum, SyncOptions options, CancellationToken cancellationToken)
 	{
@@ -239,8 +251,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			|| state.Identifier != Identifier
 			|| state.Stream != _options.AgentWorkspace.Stream;
 		
-		_logger.LogInformation("Status: {Status}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
+		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
 			state?.Status,
+			state?.Version,
+			CurrentStateVersion,
 			state?.Client, _perforceSettings.ClientName,
 			state?.Identifier, Identifier,
 			state?.Stream, _options.AgentWorkspace.Stream,
@@ -295,6 +309,11 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			}
 			
 			changeNum = changesRecords[0].Number;
+		}
+
+		if (_streamView != null)
+		{
+			_perforceLogger?.AddClientView(SyncDir, PerforceViewMap.Parse(_streamView), changeNum);
 		}
 
 		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, [], cancellationToken);

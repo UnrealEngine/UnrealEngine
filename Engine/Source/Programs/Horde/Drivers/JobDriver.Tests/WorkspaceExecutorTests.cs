@@ -24,6 +24,8 @@ internal class MaterializerStub(string name) : IWorkspaceMaterializer
 	public string Identifier { get; } = "not-set";
 	public IReadOnlyDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 	public bool IsPerforceWorkspace { get; } = false;
+	public ILogger GetLogger(ILogger logger) => logger;
+
 	public Task SyncAsync(int changeNum, int shelveChangeNum, SyncOptions options, CancellationToken cancellationToken)
 	{
 		throw new NotImplementedException();

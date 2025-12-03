@@ -4,8 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.Perforce.Fixture;
 using HordeCommon.Rpc.Messages;
@@ -17,6 +19,19 @@ using OpenTelemetry.Trace;
 using SyncOptions = JobDriver.Execution.SyncOptions;
 
 namespace JobDriver.Tests;
+
+public record TestLoggerEntry(LogLevel LogLevel, EventId EventId, object? State);
+public class TestLogger : ILogger
+{
+	public List<TestLoggerEntry> Entries { get; } = [];
+	public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+	{
+		Entries.Add(new TestLoggerEntry(logLevel, eventId, state));
+	}
+
+	public bool IsEnabled(LogLevel logLevel) => true;
+	public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+}
 
 [TestClass]
 public class PerforceMaterializerTests : BasePerforceFixtureTest
@@ -52,6 +67,35 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		await pm.FinalizeAsync(CancellationToken.None);
 
 		Assert.IsTrue(true, "Submit went through without exception being thrown");
+	}
+
+	[TestMethod]
+	public async Task Logger_RelativeDepotPath_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+
+		TestLogger baseLogger = new();
+		ILogger materializerLogger = pm.GetLogger(baseLogger);
+		Assert.AreNotEqual(baseLogger, materializerLogger);
+		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+
+		FileReference source = FileReference.Combine(pm.SyncDir, "Sub1", "Sub2", "MyFile.txt");
+		LogValue fileValue = LogValue.SourceFile(source, source.GetFileName());
+		materializerLogger.LogError(KnownLogEvents.Compiler, "Testing path resolution {File}", fileValue);
+		Assert.AreEqual(1, baseLogger.Entries.Count);
+
+		if (baseLogger.Entries[0].State is JsonLogEvent jle)
+		{
+			JsonDocument document = JsonDocument.Parse(jle.Data);
+			JsonElement fileElement = document.RootElement.GetProperty("properties").GetProperty("File");
+			Assert.AreEqual("MyFile.txt", fileElement.GetProperty("$text").GetString());
+			Assert.AreEqual("Sub1/Sub2/MyFile.txt", fileElement.GetProperty("relativePath").GetString());
+			Assert.AreEqual("//Foo/Main/Sub1/Sub2/MyFile.txt@9", fileElement.GetProperty("depotPath").GetString());
+		}
+		else
+		{
+			Assert.Fail("Unable to find JsonLogEvent");
+		}
 	}
 
 	[TestMethod]

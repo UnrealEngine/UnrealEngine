@@ -127,21 +127,7 @@ namespace JobDriver.Execution
 
 		private ILogger GetLogger(ILogger logger)
 		{
-			if (_workspace.IsPerforceWorkspace)
-			{
-				// Try resolve a PerforceLogger using assumptions about the materializer.
-				// This is to remain compatible with PerforceExecutor.
-				// These Perforce-specific references should ideally not exist in WorkspaceExecutor.
-				WorkspaceInfo? workspaceInfo = (_workspace as ManagedWorkspaceMaterializer)?.GetWorkspaceInfo();
-				WorkspaceInfo? autoSdkWorkspaceInfo = (_autoSdkWorkspace as ManagedWorkspaceMaterializer)?.GetWorkspaceInfo();
-
-				if (workspaceInfo != null)
-				{
-					return PerforceExecutor.CreatePerforceLogger(logger, Batch.Change, workspaceInfo, autoSdkWorkspaceInfo);
-				}
-			}
-
-			return logger;
+			return _workspace.GetLogger(logger);
 		}
 	}
 
