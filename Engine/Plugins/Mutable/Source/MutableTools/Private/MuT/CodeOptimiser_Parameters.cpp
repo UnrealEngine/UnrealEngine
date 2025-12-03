@@ -1910,7 +1910,7 @@ namespace UE::Mutable::Private
 								fop->FormatIfAlpha = uncompressedFormat;
 								fop->Source = ImageOp;
 
-								Parameter.Value = ASTChild(NewOp, fop);
+								Parameter.Value = fop;
 							}
 						}
 					}

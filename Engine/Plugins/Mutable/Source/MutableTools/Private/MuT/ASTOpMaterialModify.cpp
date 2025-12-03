@@ -61,7 +61,8 @@ namespace UE::Mutable::Private
 		Result->ParametersToModify.Reserve(ParametersToModify.Num());
 		for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
 		{
-			Result->ParametersToModify.Add(Parameter.Key, ASTChild(Result, MapChild(Parameter.Value.child())));
+			ASTChild& ClonedParam = Result->ParametersToModify.Emplace(Parameter.Key, Result.get());
+			ClonedParam = MapChild(Parameter.Value.child());
 		}
 
 		Result->ImagePropertyIndexMap = ImagePropertyIndexMap;
