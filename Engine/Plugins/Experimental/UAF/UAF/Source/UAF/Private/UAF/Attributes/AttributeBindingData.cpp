@@ -65,10 +65,7 @@ namespace UE::UAF
 
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
 			{
-				if (!AttributeBinding.SetName.IsNone())
-				{
-					AttributeTypes.AddUnique(AttributeBinding.Attribute.GetType());
-				}
+				AttributeTypes.AddUnique(AttributeBinding.Attribute.GetType());
 			}
 
 			return AttributeTypes;
