@@ -3056,6 +3056,8 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	DestroyPendingVirtualTextures(false);
 	ReleasePendingSpaces(false);
 
+	UpdateResidencyTracking();
+
 	// Early out when no allocated VTs
 	if (AllocatedVTs.Num() == 0)
 	{
@@ -3148,7 +3150,6 @@ void FVirtualTextureSystem::EndUpdate(FRDGBuilder& GraphBuilder, TUniquePtr<FVir
 		SubmitThrottledRequests(GraphBuilder.RHICmdList, Updater.Get(), EUpdatePhase::End);
 	}
 
-	UpdateResidencyTracking();
 	GrowPhysicalPools();
 
 #if !UE_BUILD_SHIPPING
