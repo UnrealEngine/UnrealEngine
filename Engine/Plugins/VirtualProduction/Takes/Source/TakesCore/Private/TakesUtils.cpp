@@ -190,6 +190,11 @@ void SaveAsset(UObject* InObject, bool bIsPossessable)
 		SaveArgs.SaveFlags = SaveArgs.SaveFlags | SAVE_NoError;
 	}
 
+	if (!Package->IsFullyLoaded())
+	{
+		Package->FullyLoad();
+	}
+
 	if (UPackage::SavePackage(Package, NULL, *PackageFileName, SaveArgs))
 	{
 		UPackage::WaitForAsyncFileWrites();
