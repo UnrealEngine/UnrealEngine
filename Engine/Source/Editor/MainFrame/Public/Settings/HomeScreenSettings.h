@@ -5,14 +5,15 @@
 #include "UObject/Object.h"
 #include "HomeScreenSettings.generated.h"
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnLoadAtStartupChanged, EAutoLoadProject)
-
 // Load on Startup setting is registered with the FEditorLoadingSavingSettingsCustomization in the Loading & Saving Section
 
 UCLASS(MinimalAPI, config=EditorSettings)
 class UHomeScreenSettings : public UObject
 {
 	GENERATED_BODY()
+
+public:
+	UHomeScreenSettings();
 
 public:
 	UPROPERTY()
@@ -22,11 +23,17 @@ public:
 	MAINFRAME_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	MAINFRAME_API virtual void PostInitProperties() override;
 
+	UE_DEPRECATED(5.8, "Use the GetLoadAtStartupSetting instead")
 	FOnLoadAtStartupChanged& OnLoadAtStartupChanged() { return OnLoadAtStartupChangedDelegate; }
+
+	MAINFRAME_API FHomeScreenLoadAtStartupSetting& GetLoadAtStartupSetting();
 
 private:
 	void OnMostRecentProjectEditorSettingChanged(bool bInAutoLoad);
+	void SetLoadAtStartupChanged(bool bInAutoLoad);
+	bool GetLoadAtStartupChanged() const;
 
 private:
+	FHomeScreenLoadAtStartupSetting HomeScreenLoadAtStartupSetting;
 	FOnLoadAtStartupChanged OnLoadAtStartupChangedDelegate;
 };
