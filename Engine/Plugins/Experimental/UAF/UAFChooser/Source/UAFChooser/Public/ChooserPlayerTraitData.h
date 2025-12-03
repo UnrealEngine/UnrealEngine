@@ -16,6 +16,8 @@ struct FUAFChooserPlayerTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
+private:
+
 	/** The chooser to play. */
 	UPROPERTY(EditAnywhere, Category = "Chooser", meta=(ExportAsReference="true", FactorySource, OnBecomeRelevant))
 	TObjectPtr<const UUAFAnimChooserTable> Chooser;
@@ -23,6 +25,12 @@ struct FUAFChooserPlayerTraitSharedData : public FAnimNextTraitSharedData
 	// How often the chooser should be evaluated
 	UPROPERTY(EditAnywhere, Category = "Chooser")
 	EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
+
+public:
+	void SetChooser(const UUAFAnimChooserTable* InChooser)
+	{
+		Chooser = InChooser;
+	}
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \

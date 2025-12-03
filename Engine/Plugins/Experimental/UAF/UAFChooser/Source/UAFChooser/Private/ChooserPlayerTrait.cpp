@@ -47,8 +47,10 @@ namespace UE::UAF
         
        	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
        	check(InstanceData);
+		
+		const UUAFAnimChooserTable* Chooser = SharedData->GetChooser(Binding);
         	
-		if (SharedData->Chooser)
+		if (Chooser)
 		{
 			FChooserEvaluationContext ChooserContext;
 			ChooserContext.AddStructViewParam(FStructView::Make(Binding.GetTraitPtr().GetNodeInstance()->GetOwner()));
@@ -60,7 +62,7 @@ namespace UE::UAF
 			ChooserContext.AddObjectParam(const_cast<UObject*>(Context.GetHostObject()));
 
 			UObject* Result = nullptr;
-			UChooserTable::EvaluateChooser(ChooserContext, SharedData->Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
+			UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&Result](UObject* InResult)
 			{
 				if (InResult)
 				{
@@ -124,7 +126,7 @@ namespace UE::UAF
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
         check(SharedData);
 			
-		if (SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnBecomeRelevant)
+		if (SharedData->GetEvaluationFrequency(Binding) == EChooserEvaluationFrequency::OnBecomeRelevant)
 		{
 			EvaluateChooser(Context, Binding, TraitState);
 		}
@@ -138,12 +140,14 @@ namespace UE::UAF
         
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		check(InstanceData);
+
+		EChooserEvaluationFrequency EvaluationFrequency = SharedData->GetEvaluationFrequency(Binding);
 	
-		if (InstanceData->CurrentSelection == nullptr || SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
+		if (InstanceData->CurrentSelection == nullptr || EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
 		{
 			EvaluateChooser(Context, Binding, TraitState);
 		}
-		else if (SharedData->EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
+		else if (EvaluationFrequency == EChooserEvaluationFrequency::OnLoop)
 		{
 			TTraitBinding<IBlendStack> BlendStackTrait;
          	Binding.GetStackInterface(BlendStackTrait);

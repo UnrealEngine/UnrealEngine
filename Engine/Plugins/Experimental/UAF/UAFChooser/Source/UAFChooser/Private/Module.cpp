@@ -42,7 +42,7 @@ public:
 				{
 					ensure(InContext.AccessStruct<FChooserPlayerData>([&InContext](FChooserPlayerData& InStruct)
 					{
-						InStruct.Chooser = CastChecked<UUAFAnimChooserTable>(InContext.GetObject());
+						InStruct.SetChooser(CastChecked<UUAFAnimChooserTable>(InContext.GetObject()));
 					}));
 				});
 		}
