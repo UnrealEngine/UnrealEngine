@@ -47,7 +47,7 @@ public:
 		return ClothSimulationModelIndex;
 	}
 
-	bool HasAnySimulationMeshData(const int32 LODIndex) const;
+	UE_API bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
 private:
 	//~ Begin UObject Interface
