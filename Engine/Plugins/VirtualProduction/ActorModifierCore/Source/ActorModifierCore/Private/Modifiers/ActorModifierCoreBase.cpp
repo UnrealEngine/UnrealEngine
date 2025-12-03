@@ -318,28 +318,35 @@ const UActorModifierCoreBase* UActorModifierCoreBase::GetNextNameModifier(const 
 	return NextNameModifier;
 }
 
-void UActorModifierCoreBase::MarkModifierDirty(bool bExecute)
+bool UActorModifierCoreBase::CanMarkModifierDirty() const
 {
 	const UActorModifierCoreStack* Stack = GetRootModifierStack();
 
 	// Do not mark dirty if stack is in execution
 	if (!Stack || !Stack->IsModifierIdle() || !Stack->IsModifierInitialized() || !IsModifierInitialized())
 	{
-		return;
+		return false;
 	}
 
 	// When modifier is disabled but applied, we need to mark it dirty for it to be restored
 	if (!IsModifierEnabled() && !IsModifierApplied())
 	{
-		return;
+		return false;
 	}
 
-	if (!bModifierDirty || bExecute)
+	// Can't mark modifier dirty. It's already dirtied.
+	return !bModifierDirty;
+}
+
+bool UActorModifierCoreBase::MarkModifierDirty(bool bExecute)
+{
+	if (CanMarkModifierDirty() || bExecute)
 	{
 		bModifierDirty = true;
-
 		OnModifierDirty(this, bExecute);
+		return true;
 	}
+	return false;
 }
 
 bool UActorModifierCoreBase::IsModifierEnabled() const
