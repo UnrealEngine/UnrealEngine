@@ -641,11 +641,11 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 
 			if (bIsNewStyleEnabled)
 			{
-				FToolMenuSection& AssetCountSection = NavigationBarMenu->FindOrAddSection("AssetCount", { }, FToolMenuInsert("History", EToolMenuInsertType::Last));
-				AssetCountSection.Alignment = EToolMenuSectionAlign::Last;
+				FToolMenuSection& AssetViewInfoSection = NavigationBarMenu->FindOrAddSection("AssetViewInfo", { }, FToolMenuInsert("History", EToolMenuInsertType::Last));
+				AssetViewInfoSection.Alignment = EToolMenuSectionAlign::Last;
 
-				AssetCountSection.AddDynamicEntry(
-					"AssetCount",
+				AssetViewInfoSection.AddDynamicEntry(
+					"AssetViewInfo",
 					FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 					{
 						if (const UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>())
@@ -654,18 +654,35 @@ FDelayedAutoRegisterHelper SAssetView::NavigationBarMenuExtensionRegistration(
 							{
 								const TSharedRef<SAssetView> AssetView = Context->AssetView.Pin().ToSharedRef();
 
-								FToolMenuEntry& AssetCountEntry = InSection.AddEntry(
+								FToolMenuEntry& AssetViewInfoEntry = InSection.AddEntry(
 									FToolMenuEntry::InitWidget(
-										"AssetCount",
+										"AssetViewInfo",
 										SNew(SBox)
-										.Padding(FMargin(4, 0, 0, 0))
+										.Padding(FMargin(4, 0, 4, 0))
 										[
-											SNew(STextBlock)
-											.Text(AssetView, &SAssetView::GetAssetCountText)
+											SNew(SHorizontalBox)
+											+ SHorizontalBox::Slot()
+											.HAlign(HAlign_Left)
+											.FillWidth(1.0f)
+											[
+												SNew(STextBlock)
+												.Text(AssetView, &SAssetView::GetAssetCountText)
+											]
+											+ SHorizontalBox::Slot()
+											.HAlign(HAlign_Right)
+											.FillWidth(1.0f)
+											[
+												SNew(STextBlock)
+												.Text(AssetView, &SAssetView::GetMajorityAssetTypeText)
+												.Visibility(AssetView, &SAssetView::GetMajorityAssetTypeTextVisibility)
+												.ToolTipText(AssetView, &SAssetView::GetMajorityAssetTypeToolTipText)
+											]
 										],
 										FText::GetEmpty()));
-
-								AssetCountEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+								AssetViewInfoEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+								AssetViewInfoEntry.WidgetData.StyleParams.HorizontalAlignment = HAlign_Fill;
+								AssetViewInfoEntry.WidgetData.StyleParams.FillSize = 1.0f;
+								AssetViewInfoEntry.WidgetData.StyleParams.SizeRule = FSizeParam::SizeRule_Stretch;
 							}
 						}
 					}));

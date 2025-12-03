@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Containers/UnrealString.h"
 #include "Containers/VersePath.h"
+#include "ContentBrowserDataSource.h"
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserItemData.h"
 #include "HAL/Platform.h"
@@ -150,6 +151,21 @@ void FAssetViewItem::CacheVersePathTextForTextFiltering()
 		CacheVersePathText();
 		bHasCachedVersePathText = true;
 	}
+}
+
+FText FAssetViewItem::GetAssetClassText() const
+{
+	if (IsFolder())
+	{
+		return LOCTEXT("FolderName", "Folder");
+	}
+
+	FContentBrowserItemDataAttributeValue DisplayNameAttributeValue = Item.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeDisplayName);
+	if (!DisplayNameAttributeValue.IsValid())
+	{
+		DisplayNameAttributeValue = Item.GetItemAttribute(ContentBrowserItemAttributes::ItemTypeName);
+	}
+	return DisplayNameAttributeValue.IsValid() ? DisplayNameAttributeValue.GetValue<FText>() : FText();
 }
 
 const FText& FAssetViewItem::GetAssetPathText() const

@@ -3,6 +3,7 @@
 #include "SAssetView.h"
 
 #include "Algo/AnyOf.h"
+#include "Algo/Count.h"
 #include "Algo/Compare.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
@@ -4097,6 +4098,7 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 		UE_LOG(LogContentBrowser, Verbose, TEXT("The majority of assets in the view are of type: %s"), *NewMajorityAssetType.ToString());
 
 		MajorityAssetType = NewMajorityAssetType;
+		MajorityAssetTypeText = FText::GetEmpty();
 
 		TArray<FName> AddedColumns;
 		TSharedPtr<SListView<TSharedPtr<FAssetViewItem>>> ViewToUse = ColumnView;
@@ -4195,6 +4197,8 @@ void SAssetView::SetMajorityAssetType(FName NewMajorityAssetType)
 					}
 				}
 			}
+
+			MajorityAssetTypeText = MajorityAssetItem ? MajorityAssetItem->GetAssetClassText() : FText::GetEmpty();
 
 			// Determine the columns by querying the reference item
 			if (MajorityAssetItem)
@@ -6007,6 +6011,36 @@ FText SAssetView::GetAssetCountText() const
 	}
 
 	return AssetCount;
+}
+
+EVisibility SAssetView::GetMajorityAssetTypeTextVisibility() const
+{
+	return (CurrentViewType == EAssetViewType::Column) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FText SAssetView::GetMajorityAssetTypeText() const
+{
+	if ((CurrentViewType != EAssetViewType::Column) || MajorityAssetType.IsNone() || MajorityAssetTypeText.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	const uint32 NumVisibleColumns = IntCastChecked<uint32>(Algo::CountBy(ColumnView->GetHeaderRow()->GetColumns(), /*InValue = */true, &SHeaderRow::FColumn::bIsVisible));
+
+	return FText::Format(LOCTEXT("MajorityAssetTypeText", "Showing {0} {0}|plural(one=column,other=columns) for asset type \"{1}\""), 
+		FText::AsNumber(NumVisibleColumns), MajorityAssetTypeText);
+}
+
+FText SAssetView::GetMajorityAssetTypeToolTipText() const
+{
+	if ((CurrentViewType != EAssetViewType::Column) || MajorityAssetType.IsNone() || MajorityAssetTypeText.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
+	return LOCTEXT("MajorityAssetTypeTooltip", "This view shows columns for the asset type with the most occurrences. \n\r"
+		"\n\r"
+		"If you need to see data for a different asset type, try filtering the view to show only assets of that type.");
 }
 
 EVisibility SAssetView::GetEditModeLabelVisibility() const

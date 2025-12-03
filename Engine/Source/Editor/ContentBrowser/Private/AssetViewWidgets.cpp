@@ -617,17 +617,7 @@ FText SAssetViewItem::GetAssetClassText() const
 		return FText();
 	}
 	
-	if (AssetItem->IsFolder())
-	{
-		return LOCTEXT("FolderName", "Folder");
-	}
-
-	FContentBrowserItemDataAttributeValue DisplayNameAttributeValue = AssetItem->GetItem().GetItemAttribute(ContentBrowserItemAttributes::ItemTypeDisplayName);
-	if (!DisplayNameAttributeValue.IsValid())
-	{
-		DisplayNameAttributeValue = AssetItem->GetItem().GetItemAttribute(ContentBrowserItemAttributes::ItemTypeName);
-	}
-	return DisplayNameAttributeValue.IsValid() ? DisplayNameAttributeValue.GetValue<FText>() : FText();
+	return AssetItem->GetAssetClassText();
 }
 
 void SAssetViewItem::HandleSourceControlProviderChanged(ISourceControlProvider& OldProvider, ISourceControlProvider& NewProvider)

@@ -506,6 +506,15 @@ public:
 	/** Gets the text for the asset count label */
 	UE_API FText GetAssetCountText() const;
 
+	/** Gets the visibility for the majority asset type label */
+	EVisibility GetMajorityAssetTypeTextVisibility() const;
+
+	/** Gets the text for the majority asset type label */
+	UE_API FText GetMajorityAssetTypeText() const;
+
+	/** Gets the tooltip text for the majority asset type label */
+	UE_API FText GetMajorityAssetTypeToolTipText() const;
+
 	/** Gets text name for given thumbnail */
 	static UE_API FText ThumbnailSizeToDisplayName(EThumbnailSize InSize);
 
@@ -1219,6 +1228,9 @@ private:
 
 	/** When in columns view, this is the name of the asset type which is most commonly found in the recent results */
 	FName MajorityAssetType;
+
+	/** When in columns view, this is the display name of the asset type which is most commonly found in the recent results */
+	FText MajorityAssetTypeText;
 
 	/** The manager responsible for sorting assets in the view */
 	TSharedPtr<FAssetViewSortManager> SortManager;
