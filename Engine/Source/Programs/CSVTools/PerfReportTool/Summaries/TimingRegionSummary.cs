@@ -193,7 +193,7 @@ namespace PerfSummaries
 			List<CsvEvent> csvEvents = new List<CsvEvent>(csvStats.Events);
 			csvEvents.Sort((a, b) => a.Timestamp.CompareTo(b.Timestamp));
 
-			foreach (CsvEvent ev in csvStats.Events)
+			foreach (CsvEvent ev in csvEvents)
 			{
 				RegionEvent regionEvent = RegionEvent.TryCreateFromCsvEvent(ev);
 				if (regionEvent != null && TryGetRegionFilterInfo(regionEvent, out regionEvent.filterInfo))
