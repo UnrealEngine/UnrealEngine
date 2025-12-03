@@ -18,10 +18,6 @@
 
 #include "/Engine/Public/DualPixelVectorization.ush"
 
-#if !DEBUG_MODE && VALID_HISTORY
-	//MAX_OCCUPANCY
-#endif
-
 #if PLATFORM_SUPPORTS_REAL_TYPES
 #define PACKED_LIGHTING_TYPE half4x2
 #define PACKED_LIGHTING_SQUARE_TYPE half3x2
@@ -291,10 +287,11 @@ void DenoiserTemporalCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-	LIGHTING_TYPE ResolvedLighting;
-	FNeighborhood Neighborhood;
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
+		LIGHTING_TYPE ResolvedLighting;
+		FNeighborhood Neighborhood;
+
 	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1 && !NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
 		// We can load directly from LDS when downsampling is disabled
 		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER];
@@ -325,10 +322,7 @@ void DenoiserTemporalCS(
 			Print(DebugContext, TEXT("CenterSpecular      : "));
 			Print(DebugContext, dpv_hi(ResolvedLighting), FontValue);
 		}
-	}
 
-	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
-	{
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
 		
