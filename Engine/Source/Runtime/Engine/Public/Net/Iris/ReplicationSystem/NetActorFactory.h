@@ -187,7 +187,6 @@ public:
 	ENGINE_API virtual void PostInit(const FPostInitContext& Context) override;
 
 	ENGINE_API virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
-	ENGINE_API virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) override;
 
 	ENGINE_API virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
 
