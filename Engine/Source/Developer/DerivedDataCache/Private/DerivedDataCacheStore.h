@@ -350,6 +350,7 @@ struct TCacheRequestTraits<FCachePutRequest>
 	using FOnComplete = FOnCachePutComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::Put;
 	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::Put;
+	static const FCacheKey& GetKey(const FCachePutRequest& Request) { return Request.Record.GetKey(); }
 };
 
 template <>
@@ -360,6 +361,7 @@ struct TCacheRequestTraits<FCacheGetRequest>
 	using FOnComplete = FOnCacheGetComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::Get;
 	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::Get;
+	static const FCacheKey& GetKey(const FCacheGetRequest& Request) { return Request.Key; }
 };
 
 template <>
@@ -370,6 +372,7 @@ struct TCacheRequestTraits<FCachePutValueRequest>
 	using FOnComplete = FOnCachePutValueComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::PutValue;
 	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::PutValue;
+	static const FCacheKey& GetKey(const FCachePutValueRequest& Request) { return Request.Key; }
 };
 
 template <>
@@ -380,6 +383,7 @@ struct TCacheRequestTraits<FCacheGetValueRequest>
 	using FOnComplete = FOnCacheGetValueComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::GetValue;
 	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::GetValue;
+	static const FCacheKey& GetKey(const FCacheGetValueRequest& Request) { return Request.Key; }
 };
 
 template <>
@@ -390,6 +394,7 @@ struct TCacheRequestTraits<FCacheGetChunkRequest>
 	using FOnComplete = FOnCacheGetChunkComplete;
 	constexpr static ECacheMethod Method = ECacheMethod::GetChunks;
 	constexpr static void (ICacheStore::*Function)(TConstArrayView<FRequest>, IRequestOwner&, FOnComplete&&) = &ICacheStore::GetChunks;
+	static const FCacheKey& GetKey(const FCacheGetChunkRequest& Request) { return Request.Key; }
 };
 
 } // Private
@@ -405,5 +410,11 @@ template <typename RequestType> inline constexpr auto CacheMethodFor = Private::
 
 /** Alias for the cache function corresponding to the request type. */
 template <typename RequestType> inline constexpr auto CacheFunctionFor = Private::TCacheRequestTraits<RequestType>::Function;
+
+template <typename RequestType>
+inline const FCacheKey& GetCacheKey(const RequestType& Request)
+{
+	return Private::TCacheRequestTraits<RequestType>::GetKey(Request);
+}
 
 } // UE::DerivedData
