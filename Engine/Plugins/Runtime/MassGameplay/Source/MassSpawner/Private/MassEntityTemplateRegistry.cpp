@@ -23,6 +23,7 @@ namespace UE::Mass::Debug
 {
 	const FName TraitFailedValidation(TEXT("TraitFailedValidation"));
 	const FName TraitIgnored(TEXT("TraitIgnored"));
+	const FName TraitOverridden(TEXT("TraitOverridden"));
 
 	static bool bReportDuplicatedFragmentsAsWarnings = false;
 	// anonymous namespace to force CVars's uniqueness - we use the same name in many places, sometimes withing same namespaces
@@ -112,11 +113,14 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 	ensureMsgf(bBuildInProgress == false, TEXT("Unexpected occurrence - it suggests FMassEntityTemplateBuildContext::BuildFromTraits "
 		"has been called as a consequence of some UMassEntityTraitBase::BuildTemplate call. Check the callstack."));
 
+	const EProcessorExecutionFlags WorldProcessingFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
+
 	bBuildInProgress = true;
 	for (const UMassEntityTraitBase* Trait : Traits)
 	{
 		check(Trait);
-		if (SetTraitBeingProcessed(Trait))
+		if (static_cast<bool>(Trait->ValidTargetConfig & WorldProcessingFlags)
+			&& SetTraitBeingProcessed(Trait))
 		{
 			Trait->BuildTemplate(*this, World);
 		}
@@ -163,6 +167,7 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 
 	int32 ErrorCount = 0;
 	int32 WarningCount = 0;
+	int32 InfosCount = 0;
 
 	// Doing the trait-specific validation first since it can add required elements to the build context
 	for (FTraitData& TraitData : TraitsData)
@@ -252,6 +257,14 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		);
 		++WarningCount;
 	}
+
+	for (const UMassEntityTraitBase* Trait : OverriddenTraits)
+	{
+		IF_MESSAGES(
+			FMassDebugger::DebugEvent(UE::Mass::Debug::TraitOverridden, FConstStructView::Make(FMassGenericDebugEvent{Trait}));
+		);
+		++InfosCount;
+	}
 	
 	// @todo add dependencies on trait classes? might be hard if traits are unrelated, like requiring UMassLODCollectorTrait 
 	// or UMassDistanceLODCollectorTrait - both supply alternative implementations of a given functionality, but are unrelated.
@@ -259,10 +272,10 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 	// not worth it since we don't even have a use case for it right now.
 
 #if WITH_UNREAL_DEVELOPER_TOOLS && WITH_EDITOR
-	if (GEditor && (ErrorCount || WarningCount))
+	if (GEditor && (ErrorCount || WarningCount || InfosCount))
 	{
 		FMassEditorNotification Notification;
-		Notification.Message = FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found"), ErrorCount, WarningCount);
+		Notification.Message = FText::FormatOrdered(LOCTEXT("TraitResult", "Mass Entity Template validation:\n{0} errors and {1} warnings found. {2} notes."), ErrorCount, WarningCount, InfosCount);
 		Notification.Severity = ErrorCount ? EMessageSeverity::Error : EMessageSeverity::Warning;
 		Notification.bIncludeSeeOutputLogForDetails = true;
 		Notification.Show();

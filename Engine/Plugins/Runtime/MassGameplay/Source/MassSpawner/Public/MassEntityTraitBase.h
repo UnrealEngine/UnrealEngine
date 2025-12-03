@@ -5,6 +5,7 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassProcessingTypes.h"
 #include "MassEntityTraitBase.generated.h"
 
 struct FMassEntityTemplateBuildContext;
@@ -84,4 +85,9 @@ protected:
 private:
 	static MASSSPAWNER_API FOnNewTraitType OnNewTraitTypeEvent;
 #endif // WITH_EDITOR
+
+public:
+	/** Configures which configurations are targeted by this trait. Use it to have different configurations for client and server, for example.*/
+	UPROPERTY(EditAnywhere, Category=Mass)
+	EProcessorExecutionFlags ValidTargetConfig = EProcessorExecutionFlags::AllNetModes;
 };

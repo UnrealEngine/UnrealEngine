@@ -52,6 +52,7 @@ namespace UE::Mass::Debug
 {
 	extern MASSSPAWNER_API const FName TraitFailedValidation;
 	extern MASSSPAWNER_API const FName TraitIgnored;
+	extern MASSSPAWNER_API const FName TraitOverridden;
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -292,6 +293,10 @@ struct FMassEntityTemplateBuildContext
 	}
 #endif // WITH_EDITORONLY_DATA
 
+	void RegisterOverriddenTrait(TNotNull<UMassEntityTraitBase*> Trait)
+	{
+		OverriddenTraits.Add(Trait);
+	}
 
 protected:
 
@@ -335,6 +340,7 @@ protected:
 	TArray<FTraitData> TraitsData;
 	TSet<const UMassEntityTraitBase*> TraitsProcessed;
 	TSet<const UMassEntityTraitBase*> IgnoredTraits;
+	TSet<const UMassEntityTraitBase*> OverriddenTraits;
 
 	struct FRemovedType
 	{

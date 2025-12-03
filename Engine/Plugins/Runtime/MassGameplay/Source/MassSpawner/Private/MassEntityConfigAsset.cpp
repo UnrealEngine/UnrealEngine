@@ -122,15 +122,15 @@ const FMassEntityTemplate* FMassEntityConfig::GetEntityTemplateInternal(const UW
 	return TemplateFound ? &TemplateFound->Get() : nullptr;
 }
 
-void FMassEntityConfig::GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits) const
+void FMassEntityConfig::GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits, FMassEntityTemplateBuildContext* BuildContext) const
 {
 	TArray<const UObject*> Visited;
 	OutTraits.Reset();
 	Visited.Add(ConfigOwner);
-	GetCombinedTraitsInternal(OutTraits, Visited);
+	GetCombinedTraitsInternal(OutTraits, Visited, BuildContext);
 }
 
-void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited) const
+void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited, FMassEntityTemplateBuildContext* BuildContext) const
 {
 	if (Parent)
 	{
@@ -148,7 +148,7 @@ void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>&
 		else
 		{
 			Visited.Add(Parent);
-			Parent->GetConfig().GetCombinedTraitsInternal(OutTraits, Visited);
+			Parent->GetConfig().GetCombinedTraitsInternal(OutTraits, Visited, nullptr);
 		}
 	}
 
@@ -159,9 +159,21 @@ void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>&
 			continue;
 		}
 		// Allow only one feature per type. This is also used to allow child configs override parent features.
-		const int32 Index = OutTraits.IndexOfByPredicate([Trait](const UMassEntityTraitBase* ExistingFeature) -> bool { return Trait->GetClass() == ExistingFeature->GetClass(); });
+		const int32 Index = OutTraits.IndexOfByPredicate([Trait](const UMassEntityTraitBase* ExistingFeature) -> bool
+		{
+			return Trait->GetClass() == ExistingFeature->GetClass()
+				// we allow duplicating trait's that are configured for different targets
+				&& static_cast<bool>(Trait->ValidTargetConfig & ExistingFeature->ValidTargetConfig);
+		});
+
 		if (Index != INDEX_NONE)
 		{
+			UE_LOG(LogMassSpawner, Warning, TEXT("%s: Overriding %s trait with another instance")
+				, *GetNameSafe(ConfigOwner), *Trait->GetName());
+			if (BuildContext)
+			{
+				BuildContext->RegisterOverriddenTrait(Trait);
+			}
 			OutTraits[Index] = Trait;
 		}
 		else
@@ -178,11 +190,10 @@ void FMassEntityConfig::AddTrait(UMassEntityTraitBase& Trait)
 
 bool FMassEntityConfig::ValidateEntityTemplate(const UWorld& World)
 {
-	TArray<UMassEntityTraitBase*> CombinedTraits;
-	GetCombinedTraits(CombinedTraits);
-
 	FMassEntityTemplateData Template;
 	FMassEntityTemplateBuildContext BuildContext(Template);
+	TArray<UMassEntityTraitBase*> CombinedTraits;
+	GetCombinedTraits(CombinedTraits, &BuildContext);
 
 	return BuildContext.BuildFromTraits(CombinedTraits, World);
 }

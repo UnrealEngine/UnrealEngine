@@ -14,6 +14,7 @@
 
 class UMassEntityConfigAsset;
 class UMassEntityTraitBase;
+struct FMassEntityTemplateBuildContext;
 
 /**
  * Describes a Mass agent to spawn. The struct can be embedded to allow last minute changes to the agent (i.e. for debugging).
@@ -77,8 +78,11 @@ struct FMassEntityConfig
 #endif // WITH_EDITOR
 	
 protected:
-	/** Combines traits based on the config hierarchy and returns list of unique traits */
-	MASSSPAWNER_API void GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits) const;
+	/**
+	 * Combines traits based on the config hierarchy and returns list of unique traits
+	 * @param BuildContext if provided, will be used to store additional information for reporting back to the user
+	 */
+	MASSSPAWNER_API void GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits, FMassEntityTemplateBuildContext* BuildContext = nullptr) const;
 
 	/** Looks for a trait of the indicated type, accepting all child classes as well, unless bExactMatch == true */
 	MASSSPAWNER_API UMassEntityTraitBase* FindTraitInternal(TSubclassOf<UMassEntityTraitBase> TraitClass, const bool bExactMatch = false) const;
@@ -99,7 +103,7 @@ private:
 	FGuid ConfigGuid;
 
 private:
-	MASSSPAWNER_API void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited) const;
+	MASSSPAWNER_API void GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited, FMassEntityTemplateBuildContext* BuildContext) const;
 	MASSSPAWNER_API const FMassEntityTemplate* GetEntityTemplateInternal(const UWorld& World, FMassEntityTemplateID& TemplateIDOut) const;
 };
 

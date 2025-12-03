@@ -230,6 +230,17 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 				->AddToken(FTextToken::Create(LOCTEXT("TraitIgnoredTrait", "trait was ignored. Check if it's not a duplicate.")));
 		}
 	}
+	else if (EventName == UE::Mass::Debug::TraitOverridden)
+	{
+		if (const FMassGenericDebugEvent* GenericEvent = Payload.GetPtr<const FMassGenericDebugEvent>())
+		{
+			const UMassEntityTraitBase* Trait = Cast<UMassEntityTraitBase>(GenericEvent->Context);
+			FMessageLog MessageLog(UE::Mass::Editor::MessageLogPageName);
+			MessageLog.AddMessage(FTokenizedMessage::Create(OVERRIDABLE_SEVERITY(EMessageSeverity::Info)))
+				->AddToken(FUObjectToken::Create(Trait))
+				->AddToken(FTextToken::Create(LOCTEXT("TraitOverridden", "trait was overridden by another instance. Make sure that's intended.")));
+		}
+	}
 	else if (EventName == DuplicateElementsMessageName)
 	{
 		if (const FMassDuplicateElementsMessage* DuplicateElementsMessage = Payload.GetPtr<const FMassDuplicateElementsMessage>())
