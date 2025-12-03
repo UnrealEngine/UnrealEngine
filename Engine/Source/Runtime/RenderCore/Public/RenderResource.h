@@ -443,7 +443,7 @@ public:
 
 /** Used to declare a render resource that is initialized/released by static initialization/destruction. */
 template<class ResourceType, FRenderResource::EInitPhase InInitPhase = FRenderResource::EInitPhase::Default>
-class TGlobalResource : public ResourceType
+class TGlobalResource final : public ResourceType
 {
 public:
 	/** Default constructor. */
