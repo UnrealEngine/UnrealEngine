@@ -34,25 +34,6 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	struct IndexContainer
-	{
-		struct iterator
-		{
-			iterator() : index(0) {}
-			iterator(u32 i) : index(i) {}
-			iterator operator++(int) { return iterator(index++); }
-			bool operator==(const iterator& o) const { return index == o.index; }
-			u32 index;
-		};
-		IndexContainer(u64 c) : count(u32(c)) {}
-		iterator begin() const { return iterator(0); }
-		iterator end() const { return iterator(count); }
-		u32 size() const { return count; }
-		u32 count;
-	};
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	u8 GetCompressor(const tchar* str)
 	{
 		#define OODLE_COMPRESSOR(x) if (Equals(str, TC(#x))) return u8(OodleLZ_Compressor_##x);
