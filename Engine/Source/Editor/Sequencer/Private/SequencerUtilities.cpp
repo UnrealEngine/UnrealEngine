@@ -5249,8 +5249,14 @@ void FSequencerUtilities::SyncSectionsUsingSourceTimecode(TSharedRef<ISequencer>
 
 void FSequencerUtilities::FixActorReferences(TSharedRef<ISequencer> Sequencer)
 {
-	UWorld* PlaybackContext = Sequencer->GetPlaybackContext()->GetWorld();
+	UObject* PlaybackContext = Sequencer->GetPlaybackContext();
 	if (!PlaybackContext)
+	{
+		return;
+	}
+
+	UWorld* World = PlaybackContext->GetWorld();
+	if (!World)
 	{
 		return;
 	}
@@ -5277,7 +5283,7 @@ void FSequencerUtilities::FixActorReferences(TSharedRef<ISequencer> Sequencer)
 
 	TMap<FString, AActor*> ActorNameToActorMap;
 
-	for (TActorIterator<AActor> ActorItr(PlaybackContext); ActorItr; ++ActorItr)
+	for (TActorIterator<AActor> ActorItr(World); ActorItr; ++ActorItr)
 	{
 		// Same as with the Object Iterator, access the subclass instance with the * or -> operators.
 		AActor* Actor = *ActorItr;

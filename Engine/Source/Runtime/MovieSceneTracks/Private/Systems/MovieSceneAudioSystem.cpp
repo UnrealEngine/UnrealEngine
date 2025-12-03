@@ -400,27 +400,30 @@ private:
 			{
 				// Initialize the sound
 				UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-				EvaluationData = AudioSystem->AddRootAudioComponent(InstanceHandle, AudioSection, World);
-				UAudioComponent* AudioComponent = EvaluationData ? EvaluationData->AudioComponent.Get() : nullptr;
-
-				if (ensure(AudioComponent))
+				if (World)
 				{
-					AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bWantsRestoreState, RootInstanceHandle, AudioComponent);
-					AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
-						FCachePreAnimatedValueParams(), AudioComponent,
-						[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
+					EvaluationData = AudioSystem->AddRootAudioComponent(InstanceHandle, AudioSection, World);
+					UAudioComponent* AudioComponent = EvaluationData ? EvaluationData->AudioComponent.Get() : nullptr;
 
-					if (AudioSection->GetOnQueueSubtitles().IsBound())
+					if (ensure(AudioComponent))
 					{
-						AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
-					}
-					if (AudioSection->GetOnAudioFinished().IsBound())
-					{
-						AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
-					}
-					if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
-					{
-						AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
+						AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, bWantsRestoreState, RootInstanceHandle, AudioComponent);
+						AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
+							FCachePreAnimatedValueParams(), AudioComponent,
+							[](FObjectKey InKey) { return EPreAnimatedAudioStateType::AudioComponentLifespan; });
+
+						if (AudioSection->GetOnQueueSubtitles().IsBound())
+						{
+							AudioComponent->OnQueueSubtitles = AudioSection->GetOnQueueSubtitles();
+						}
+						if (AudioSection->GetOnAudioFinished().IsBound())
+						{
+							AudioComponent->OnAudioFinished = AudioSection->GetOnAudioFinished();
+						}
+						if (AudioSection->GetOnAudioPlaybackPercent().IsBound())
+						{
+							AudioComponent->OnAudioPlaybackPercent = AudioSection->GetOnAudioPlaybackPercent();
+						}
 					}
 				}
 			}

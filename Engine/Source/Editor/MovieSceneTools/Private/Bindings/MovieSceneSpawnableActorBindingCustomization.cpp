@@ -69,7 +69,13 @@ void FMovieSceneSpawnableActorBindingBaseCustomization::RefreshComboList()
 
 		if (SequencerPtr.IsValid())
 		{
-			UWorld* World = SequencerPtr.Pin()->GetPlaybackContext()->GetWorld();
+			UObject* PlaybackContext = SequencerPtr.Pin()->GetPlaybackContext();
+			if (!PlaybackContext)
+			{
+				return;
+			}
+
+			UWorld* World = PlaybackContext->GetWorld();
 			if (!World)
 			{
 				return;

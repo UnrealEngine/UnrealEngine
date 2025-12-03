@@ -315,7 +315,11 @@ void FMaterialParameterCollectionTrackEditor::AddScalarParameter(UMovieSceneMate
 	}
 
 	float Value = Parameter.DefaultValue;
-	if (UWorld* World = GetSequencer()->GetPlaybackContext()->GetWorld())
+
+	UObject* PlaybackContext = GetSequencer()->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+
+	if (World)
 	{
 		if (UMaterialParameterCollectionInstance* Instance = World->GetParameterCollectionInstance(Track->MPC))
 		{
@@ -340,7 +344,11 @@ void FMaterialParameterCollectionTrackEditor::AddVectorParameter(UMovieSceneMate
 	}
 
 	FLinearColor Value = Parameter.DefaultValue;
-	if (UWorld* World = GetSequencer()->GetPlaybackContext()->GetWorld())
+
+	UObject* PlaybackContext = GetSequencer()->GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+
+	if (World)
 	{
 		if (UMaterialParameterCollectionInstance* Instance = World->GetParameterCollectionInstance(Track->MPC))
 		{

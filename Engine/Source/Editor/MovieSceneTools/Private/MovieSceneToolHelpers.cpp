@@ -3758,7 +3758,8 @@ private:
 		// Import static cameras first
 		ImportFBXCamera(FbxImporter, Sequence, *Sequencer, ObjectBindingMap, bMatchByNameOnly, bCreateCameras.IsSet() ? bCreateCameras.GetValue() : ImportFBXSettings->bCreateCameras);
 
-		UWorld* World = Sequencer->GetPlaybackContext()->GetWorld();
+		UObject* PlaybackContext = Sequencer->GetPlaybackContext();
+		UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 		bool bValid = MovieSceneToolHelpers::ImportFBXIfReady(World, Sequence, Sequencer, Sequencer->GetFocusedTemplateID(), ObjectBindingMap, ImportFBXSettings, InOutParams, Sequencer);
 	
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
@@ -4081,16 +4082,19 @@ bool MovieSceneToolHelpers::ExportFBX(UWorld* World, const FAnimExportSequencePa
 	Exporter->SetTransformBaking(false);
 	Exporter->SetKeepHierarchy(true);
 
-	ExportLevelMesh(Exporter, World->PersistentLevel, AESP.Player, Bindings, NodeNameAdapter, Template);
-
-	// Export streaming levels and actors
-	for (ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
+	if (World)
 	{
-		if (StreamingLevel)
+		ExportLevelMesh(Exporter, World->PersistentLevel, AESP.Player, Bindings, NodeNameAdapter, Template);
+
+		// Export streaming levels and actors
+		for (ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
 		{
-			if (ULevel* Level = StreamingLevel->GetLoadedLevel())
+			if (StreamingLevel)
 			{
-				ExportLevelMesh(Exporter, Level, AESP.Player, Bindings, NodeNameAdapter, Template);
+				if (ULevel* Level = StreamingLevel->GetLoadedLevel())
+				{
+					ExportLevelMesh(Exporter, Level, AESP.Player, Bindings, NodeNameAdapter, Template);
+				}
 			}
 		}
 	}

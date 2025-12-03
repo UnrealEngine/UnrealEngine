@@ -194,7 +194,13 @@ void FLevelVisibilityTrackEditor::OnAddNewSection( UMovieSceneTrack* LevelVisibi
 
 void FLevelVisibilityTrackEditor::GetCurrentLevelVisibility(TArray<FName>& OutVisibleLevelNames, TArray<FName>& OutHiddenLevelNames)
 {
-	UWorld* World = GetSequencer()->GetPlaybackContext()->GetWorld();
+	UObject* PlaybackContext = GetSequencer()->GetPlaybackContext();
+	if (!PlaybackContext)
+	{
+		return;
+	}
+
+	UWorld* World = PlaybackContext->GetWorld();
 	if (!World)
 	{
 		return;
