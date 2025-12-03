@@ -215,7 +215,11 @@ FOnDemandIoStore::~FOnDemandIoStore()
 	if (FHttpIoDispatcher::IsInitialized())
 	{
 		FHttpIoDispatcher::OnHostGroupRegistered().RemoveAll(this);
-		FHttpIoDispatcher::Shutdown();
+		if (FIoStatus Status = FHttpIoDispatcher::Shutdown(); Status.IsOk() == false)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to shutdown HTTP I/O dispatcher, reason: %s"),
+				*Status.ToString());
+		}
 	}
 }
 
