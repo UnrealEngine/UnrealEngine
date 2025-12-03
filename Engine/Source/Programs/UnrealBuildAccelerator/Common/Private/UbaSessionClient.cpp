@@ -1723,13 +1723,15 @@ namespace uba
 		
 		response.done.IsSet(); // Wait forever (until message trigger error or finishes)
 
+		bool asyncRes = msg.ProcessAsyncResults(reader);
+
 		if (reportPing)
 		{
 			LoggerWithWriter logger(g_consoleLogWriter);
-			logger.Info(TC("Ping finished after %s"), TimeToText(GetTime() - time).str);
+			logger.Info(TC("Ping finished after %s (%u)"), TimeToText(GetTime() - time).str, msg.GetError());
 		}
 
-		if (!msg.ProcessAsyncResults(reader) || msg.GetError())
+		if (!asyncRes || msg.GetError())
 		{
 			m_loop = false;
 			return;
@@ -2074,7 +2076,9 @@ namespace uba
 
 					void* env = GetProcessEnvironmentVariables();
 
-					auto process = new ProcessImpl(*this, startInfo.processId, nullptr, true);
+					bool detourEnabled = !StringView(startInfo.applicationStr).GetFileName().Contains(TCV("ubatest.exe"));
+
+					auto process = new ProcessImpl(*this, startInfo.processId, nullptr, detourEnabled);
 
 					activeProcesses.emplace_back(process);
 					ProcessRec* rec = &activeProcesses.back();

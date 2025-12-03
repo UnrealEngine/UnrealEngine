@@ -1245,9 +1245,6 @@ namespace uba
 			if (!networkServer.StartListen(networkBackend, port, listenIp.data))
 				return false;
 		}
-		auto stopServer = MakeGuard([&]() { networkServer.DisconnectClients(); });
-
-		auto stopListen = MakeGuard([&]() { networkBackend.StopListen(); });
 
 		auto RunLocal = [&](const TString& app, const TString& arg, bool enableDetour)
 		{
@@ -1340,6 +1337,7 @@ namespace uba
 		};
 
 		CoordinatorWrapper coordinator;
+		auto cg = MakeGuard([&]() { coordinator.Destroy(); });
 
 		auto CreateCoordinator = [&](Scheduler* scheduler)
 			{
@@ -1363,6 +1361,9 @@ namespace uba
 					return false;
 				return true;
 			};
+
+		auto stopServer = MakeGuard([&]() { networkServer.DisconnectClients(); });
+		auto stopListen = MakeGuard([&]() { networkBackend.StopListen(); });
 
 		auto RunScheduler = [&](const TString& app, const TString& arg)
 		{
@@ -1407,7 +1408,6 @@ namespace uba
 
 			if (!CreateCoordinator(&scheduler))
 				return false;
-
 
 			if (StringView(app).EndsWith(TCV(".yaml")))
 			{
@@ -1486,8 +1486,6 @@ namespace uba
 			else
 				return RunQueue();
 		};
-
-		auto cg = MakeGuard([&]() { coordinator.Destroy(); });
 
 #if PLATFORM_WINDOWS	// Annoying that link.exe/lld-link.exe needs path to windows folder.. 
 		if (!useScheduler)

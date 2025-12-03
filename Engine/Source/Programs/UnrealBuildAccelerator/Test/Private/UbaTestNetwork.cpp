@@ -19,7 +19,7 @@ namespace uba
 		Thread t([&]()
 			{
 				logger.Info(TC("Starting to Listen"));
-				tcp.StartListen(logger, port, TC("127.0.0.1"), [&](void* connection, const sockaddr& remoteSocketAddr)
+				if (!tcp.StartListen(logger, port, TC("127.0.0.1"), [&](void* connection, const sockaddr& remoteSocketAddr)
 					{
 						logger.Info(TC("Listen got connection"));
 						tcp.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
@@ -32,21 +32,25 @@ namespace uba
 							},
 							nullptr, TC(""));
 						return true;
-					});
+					}))
+					logger.Error(TC("Failed to listen"));
+
 				return 0;
 			});
 
 		Sleep(100);
 		logger.Info(TC("Starting to Connect"));
-		tcp.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
+		if (!tcp.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr& remoteSocketAddr, bool* timedOut)
 			{
 				tcp.SetDisconnectCallback(connection, nullptr, [](void*, const Guid&, void*) {});
 				tcp.SetRecvCallbacks(connection, &tcp, 1, [](void* context, const Guid& connectionUid, u8* headerData, void*& outBodyContext, u8*& outBodyData, u32& outBodySize) { return true; }, nullptr, TC(""));
 				u8 b = 42;
 				NetworkBackend::SendContext sc;
-				tcp.Send(logger, connection, &b, 1, sc, TC(""));
+				if (!tcp.Send(logger, connection, &b, 1, sc, TC("")))
+					logger.Error(TC("Failed to send"));
 				return true;
-			}, port);
+			}, port))
+			return logger.Error(TC("Failed to connect"));
 
 		Sleep(200);
 		t.Wait();

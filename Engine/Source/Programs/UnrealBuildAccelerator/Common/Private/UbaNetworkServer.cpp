@@ -21,6 +21,7 @@ namespace uba
 		table.GetValueAsU32(sendBufferSize, TC("SendBufferSize"));
 		table.GetValueAsU32(workerCount, TC("WorkerCount"));
 		table.GetValueAsU32(sendSize, TC("SendSize"));
+		table.GetValueAsU32(receiveTimeoutSeconds, TC("ReceiveTimeoutSeconds"));
 		table.GetValueAsBool(logConnections, TC("LogConnections"));
 		table.GetValueAsBool(useKeepAlive, TC("UseKeepAlive"));
 		table.GetValueAsBool(useMessagePriority, TC("UseMessagePriority"));

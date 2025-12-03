@@ -1079,6 +1079,19 @@ namespace uba
 		if (!GetBinaryModules(modules, applicationName.data))
 			return false;
 
+		#if PLATFORM_WINDOWS
+		if (applicationName.EndsWith(TCV("ubatest.exe"))) // Since we don't detour ubatest.exe we need to make sure to transfer all the files needed to do the unit tests
+		{
+			StringBuffer<> extra;
+			extra.AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaWine.dll.so"));
+			modules.emplace_back(TC("UbaWine.dll.so"), extra.data, DefaultAttributes());
+			extra.Clear().AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaDetours.dll"));
+			modules.emplace_back(TC("UbaDetours.dll"), extra.data, DefaultAttributes());
+			extra.Clear().AppendDir(applicationName).EnsureEndsWithSlash().Append(TCV("UbaTestApp.exe"));
+			modules.emplace_back(TC("UbaTestApp.exe"), extra.data, DefaultAttributes());
+		}
+		#endif
+
 		writer.WriteU32(m_systemPath.count);
 		writer.WriteU32(u32(modules.size()));
 		for (BinaryModule& m : modules)
