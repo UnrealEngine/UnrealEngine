@@ -225,9 +225,15 @@ void UCSGMeshesTool::ConvertInputsAndSetPreviewMaterials(bool bSetPreviewMesh)
 		OriginalDynamicMeshes[ComponentIdx]->EnableAttributes();
 		OriginalDynamicMeshes[ComponentIdx]->Attributes()->EnableMaterialID();
 		FDynamicMeshMaterialAttribute* MaterialIDs = OriginalDynamicMeshes[ComponentIdx]->Attributes()->GetMaterialID();
-		for (int TID : OriginalDynamicMeshes[ComponentIdx]->TriangleIndicesItr())
+		int32 NumComponentMaterials = MaterialRemap[ComponentIdx].Num();
+		// If component had valid materials, remap them. (If it had no materials, no IDs are valid, so just leave them as they were.)
+		if (NumComponentMaterials > 0)
 		{
-			MaterialIDs->SetValue(TID, MaterialRemap[ComponentIdx][MaterialIDs->GetValue(TID)]);
+			for (int TID : OriginalDynamicMeshes[ComponentIdx]->TriangleIndicesItr())
+			{
+				int32 MID = MaterialIDs->GetValue(TID);
+				MaterialIDs->SetValue(TID, MaterialRemap[ComponentIdx][MID >= 0 && MID < NumComponentMaterials ? MID : 0]);
+			}
 		}
 
 		if (bSetPreviewMesh)

@@ -123,9 +123,15 @@ void UCutMeshWithMeshTool::ConvertInputsAndSetPreviewMaterials(bool bSetPreviewM
 		Mesh->EnableAttributes();
 		Mesh->Attributes()->EnableMaterialID();
 		FDynamicMeshMaterialAttribute* MaterialIDs = Mesh->Attributes()->GetMaterialID();
-		for (int TID : Mesh->TriangleIndicesItr())
+		int32 NumComponentMaterials = MaterialRemap[ComponentIdx].Num();
+		// If component had valid materials, remap them. (If it had no materials, no IDs are valid, so just leave them as they were.)
+		if (NumComponentMaterials > 0)
 		{
-			MaterialIDs->SetValue(TID, MaterialRemap[ComponentIdx][MaterialIDs->GetValue(TID)]);
+			for (int TID : Mesh->TriangleIndicesItr())
+			{
+				int32 MID = MaterialIDs->GetValue(TID);
+				MaterialIDs->SetValue(TID, MaterialRemap[ComponentIdx][MID >= 0 && MID < NumComponentMaterials ? MID : 0]);
+			}
 		}
 
 		if (ComponentIdx == 0)
