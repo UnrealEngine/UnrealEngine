@@ -6,6 +6,8 @@
 #include "SocialQuery.h"
 #include "User/SocialUserList.h"
 #include "Chat/SocialChatManager.h"
+#include "Party/SocialParty.h"
+#include "Party/PartyMember.h"
 
 #include "OnlineSubsystemUtils.h"
 #include "Engine/LocalPlayer.h"
@@ -29,6 +31,13 @@ namespace FriendAcceptFailureReason
 {
 	const FString AcceptFailReason_NotPendingInbound = TEXT("NotPendingInbound");
 }
+
+bool bQueryRecentPlayersAfterPartyUpdates = true;
+static FAutoConsoleVariableRef CVarQueryRecentPlayersAfterPartyUpdates(
+	TEXT("Social.QueryRecentPlayersAfterPartyUpdates"), 
+	bQueryRecentPlayersAfterPartyUpdates,
+	TEXT("Query list of recent players when a player joins a party containing at least one non-friend, or a non-friend joins the player's existing party (unless all of the non-friended players are already in the list of recent players)"),
+	ECVF_Default);
 
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartRandomizeUserPresence, uint8 /*NumRandomUser*/, float /*TickerTimer*/);
@@ -702,6 +711,7 @@ void USocialToolkit::OnOwnerLoggedIn()
 				PartyInterface->AddOnPartyInviteRemovedExDelegate_Handle(FOnPartyInviteRemovedExDelegate::CreateUObject(this, &USocialToolkit::HandlePartyInviteRemoved));
 				PartyInterface->AddOnPartyRequestToJoinReceivedDelegate_Handle(FOnPartyRequestToJoinReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyRequestToJoinReceived));
 				PartyInterface->AddOnPartyRequestToJoinRemovedDelegate_Handle(FOnPartyRequestToJoinRemovedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyRequestToJoinRemoved));
+				PartyInterface->AddOnPartyDataReceivedDelegate_Handle(FOnPartyDataReceivedDelegate::CreateUObject(this, &USocialToolkit::HandlePartyDataReceived));
 			}
 
 			if (IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface())
@@ -782,6 +792,7 @@ void USocialToolkit::OnOwnerLoggedOut()
 				PartyInterface->ClearOnPartyInviteRemovedExDelegates(this);
 				PartyInterface->ClearOnPartyRequestToJoinReceivedDelegates(this);
 				PartyInterface->ClearOnPartyRequestToJoinRemovedDelegates(this);
+				PartyInterface->ClearOnPartyDataReceivedDelegates(this);
 			}
 
 			IOnlinePresencePtr PresenceInterface = OSS->GetPresenceInterface();
@@ -1350,6 +1361,40 @@ void USocialToolkit::HandlePartyInviteRemoved(const FUniqueNetId& LocalUserId, c
 		if (USocialUser* User = FindUser(Invite.GetSourceUserId()))
 		{
 			User->HandlePartyInviteRemoved(Invite, Reason);
+		}
+	}
+}
+
+void USocialToolkit::HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData)
+{
+	if (bQueryRecentPlayersAfterPartyUpdates)
+	{
+		if (LocalUserId == GetLocalUserNetId(ESocialSubsystem::Primary))
+		{
+			bool RecentPlayerListRequiresUpdate = false;
+			if (const USocialParty* SocialParty = GetSocialManager().GetParty(PartyId))
+			{
+				for (const UPartyMember* Member : SocialParty->GetPartyMembers())
+				{
+					const USocialUser& SocialUser = Member->GetSocialUser();
+					const FUniqueNetIdRepl SocialUserId = SocialUser.GetUserId(ESocialSubsystem::Primary);
+					if (!SocialUserId.IsValid() || *SocialUserId == LocalUserId)
+					{
+						continue;
+					}
+					if (!SocialUser.IsFriend() && !SocialUser.IsRecentPlayer())
+					{
+						RecentPlayerListRequiresUpdate = true;
+						break;
+					}
+				}
+			}
+
+			if (RecentPlayerListRequiresUpdate)
+			{
+				// Get the latest from the IOnlineFriends system
+				QueryRecentPlayers();
+			}
 		}
 	}
 }
