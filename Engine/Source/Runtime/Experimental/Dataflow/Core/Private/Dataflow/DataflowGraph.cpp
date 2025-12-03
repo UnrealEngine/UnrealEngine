@@ -17,6 +17,31 @@ DEFINE_LOG_CATEGORY_STATIC(DATAFLOW_LOG, Error, All);
 
 namespace UE::Dataflow
 {
+	namespace Private
+	{
+		FString GetConnectionFullName(const FDataflowConnection& Connection)
+		{
+			static const FName InvalidName("[Invalid]");
+
+			const FName NodeName = Connection.GetOwningNode()
+				? Connection.GetOwningNode()->GetName()
+				: InvalidName;
+			const FName ConnectionName = Connection.GetName();
+
+			return FString::Format(TEXT("{0}:{1}"), { NodeName.ToString(), ConnectionName.ToString() });
+		}
+
+		FLink MakeConnectionLink(FDataflowOutput& Output, FDataflowInput& Input)
+		{
+			return FLink(
+				Output.GetOwningNode()->GetGuid(),
+				Output.GetGuid(),
+				Input.GetOwningNode()->GetGuid(),
+				Input.GetGuid()
+			);
+		}
+	}
+
 	TSet<FName> FGraph::RegisteredFilters = {};
 
 	FGraph::FGraph(FGuid InGuid)
@@ -30,6 +55,15 @@ namespace UE::Dataflow
 		FilteredNodes.Reset();
 		Connections.Reset();
 		DisabledNodes.Reset();
+
+		// Empty graphs have a zero topology Guid
+		GraphTopologyGuid = FGuid();
+	}
+
+	void FGraph::OnChangeGraphTopology()
+	{
+		// Make sure we get a new topology Guid 
+		GraphTopologyGuid = FGuid::NewGuid();
 	}
 
 	const TArray<FGraph::FNodeSharedPtr>& FGraph::GetFilteredNodes(const FName& NodeFilter) const
@@ -54,6 +88,7 @@ namespace UE::Dataflow
 					FilteredNodes.FindOrAdd(RegisteredType).Add(NewNode);
 				}
 			}
+			OnChangeGraphTopology();
 		}
 		return NewNode;
 	}
@@ -120,108 +155,79 @@ namespace UE::Dataflow
 
 	void FGraph::RemoveNode(TSharedPtr<FDataflowNode> Node)
 	{
-		for (FDataflowOutput* Output : Node->GetOutputs())
+		if (Node)
 		{
-			if (Output)
+			for (FDataflowOutput* Output : Node->GetOutputs())
 			{
-				for (FDataflowInput* Input : Output->GetConnectedInputs())
-				{
-					if (Input)
-					{
-						Disconnect(Output, Input);
-					}
-				}
+				ClearConnections(Output);
 			}
-		}
-		for (FDataflowInput* Input : Node->GetInputs())
-		{
-			if (Input)
+			for (FDataflowInput* Input : Node->GetInputs())
 			{
-				TArray<FDataflowOutput*> Outputs = Input->GetConnectedOutputs();
-				for (FDataflowOutput* Output : Outputs)
-				{
-					if (Output)
-					{
-						Disconnect(Output, Input);
-					}
-				}
+				ClearConnections(Input);
 			}
-		}
-		Nodes.Remove(Node);
-		for(const FName& RegisteredType : RegisteredFilters)
-		{
-			if (Node->IsA(RegisteredType))
+
+			Nodes.Remove(Node);
+			OnChangeGraphTopology();
+
+			for (const FName& RegisteredType : RegisteredFilters)
 			{
-				if(TArray<FNodeSharedPtr>* FoundNodes = FilteredNodes.Find(RegisteredType))
+				if (Node->IsA(RegisteredType))
 				{
-					FoundNodes->Remove(Node);
+					if (TArray<FNodeSharedPtr>* FoundNodes = FilteredNodes.Find(RegisteredType))
+					{
+						FoundNodes->Remove(Node);
+					}
 				}
 			}
 		}
 	}
 
-	void FGraph::ClearConnections(FDataflowConnection* Connection)
+	void FGraph::ClearConnections(FDataflowConnection* InConnection)
 	{
-		// Todo(dataflow) : do this without triggering a invalidation. 
-		//            or implement a better sync for the EdGraph and DataflowGraph
-		if (Connection->GetDirection() == FPin::EDirection::INPUT)
+		if (InConnection)
 		{
-			FDataflowInput* ConnectionIn = static_cast<FDataflowInput*>(Connection);
-			TArray<FDataflowOutput*> BaseOutputs = ConnectionIn->GetConnectedOutputs();
-			for (FDataflowOutput* Output : BaseOutputs)
+			// Todo(dataflow) : do this without triggering a invalidation. 
+			//            or implement a better sync for the EdGraph and DataflowGraph
+			if (InConnection->GetDirection() == FPin::EDirection::INPUT)
 			{
-				Disconnect(Output, ConnectionIn);
+				FDataflowInput* Input = static_cast<FDataflowInput*>(InConnection);
+				TArray<FDataflowOutput*> Outputs = Input->GetConnectedOutputs();
+				for (FDataflowOutput* Output : Outputs)
+				{
+					Disconnect(Output, Input);
+				}
 			}
-		}
-		else if (Connection->GetDirection() == FPin::EDirection::OUTPUT)
-		{
-			FDataflowOutput* ConnectionOut = static_cast<FDataflowOutput*>(Connection);
-			TArray<FDataflowInput*> BaseInputs = ConnectionOut->GetConnectedInputs();
-			for (FDataflowInput* Input : BaseInputs)
+			else if (InConnection->GetDirection() == FPin::EDirection::OUTPUT)
 			{
-				Disconnect(ConnectionOut, Input);
+				FDataflowOutput* Output = static_cast<FDataflowOutput*>(InConnection);
+				TArray<FDataflowInput*> Inputs = Output->GetConnectedInputs();
+				for (FDataflowInput* Input : Inputs)
+				{
+					Disconnect(Output, Input);
+				}
 			}
 		}
 	}
 
 	void FGraph::ClearConnections(FDataflowInput* InConnection)
 	{
-		for (FDataflowOutput* Output : InConnection->GetConnectedOutputs())
+		if (InConnection)
 		{
-			Disconnect(Output, InConnection);
+			for (FDataflowOutput* Output : InConnection->GetConnectedOutputs())
+			{
+				Disconnect(Output, InConnection);
+			}
 		}
 	}
 
 	void FGraph::ClearConnections(FDataflowOutput* OutConnection)
 	{
-		for (FDataflowInput* Input : OutConnection->GetConnectedInputs())
+		if (OutConnection)
 		{
-			Disconnect(OutConnection, Input);
-		}
-	}
-
-	namespace Private
-	{
-		FString GetConnectionFullName(const FDataflowConnection& Connection)
-		{
-			static const FName InvalidName("Invalid");
-
-			const FName NodeName = Connection.GetOwningNode()
-				? Connection.GetOwningNode()->GetName()
-				: InvalidName;
-			const FName ConnectionName = Connection.GetName();
-
-			return FString::Format(TEXT("{0}:{1}"), { NodeName.ToString(), ConnectionName.ToString() });
-		}
-
-		FLink MakeConnectionLink(FDataflowOutput& Output, FDataflowInput& Input)
-		{
-			return FLink(
-				Output.GetOwningNode()->GetGuid(),
-				Output.GetGuid(),
-				Input.GetOwningNode()->GetGuid(),
-				Input.GetGuid()
-			);
+			for (FDataflowInput* Input : OutConnection->GetConnectedInputs())
+			{
+				Disconnect(OutConnection, Input);
+			}
 		}
 	}
 
@@ -390,22 +396,27 @@ namespace UE::Dataflow
 			Output.AddConnection(&Input);
 			Input.AddConnection(&Output);
 			Connections.Add(Private::MakeConnectionLink(Output, Input));
+
+			OnChangeGraphTopology();
 		}
 		return true;
 	}
 
 	void FGraph::Disconnect(FDataflowOutput* OutputConnection, FDataflowInput* InputConnection)
 	{
-		UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Disconnect(): Disconnecting output [%s:%s] from input [%s:%s]"),
-			OutputConnection->GetOwningNode() ? *OutputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-			*OutputConnection->GetName().ToString(),
-			InputConnection->GetOwningNode() ? *InputConnection->GetOwningNode()->GetName().ToString() : TEXT("Invalid"),
-			*InputConnection->GetName().ToString());
-		OutputConnection->RemoveConnection(InputConnection);
-		InputConnection->RemoveConnection(OutputConnection);
-		Connections.RemoveSwap(FLink(
-			OutputConnection->GetOwningNode()->GetGuid(), OutputConnection->GetGuid(),
-			InputConnection->GetOwningNode()->GetGuid(), InputConnection->GetGuid()));
+		if (OutputConnection && InputConnection)
+		{
+			UE_LOG(LogChaosDataflow, Verbose, TEXT("FGraph::Disconnect(): Disconnecting output [%s] from input [%s]"),
+				*Private::GetConnectionFullName(*OutputConnection),
+				*Private::GetConnectionFullName(*InputConnection)
+			);
+
+			OutputConnection->RemoveConnection(InputConnection);
+			InputConnection->RemoveConnection(OutputConnection);
+			Connections.RemoveSwap(Private::MakeConnectionLink(*OutputConnection, *InputConnection));
+
+			OnChangeGraphTopology();
+		}
 	}
 
 	void FGraph::AddReferencedObjects(FReferenceCollector& Collector)
@@ -434,9 +445,13 @@ namespace UE::Dataflow
 
 	void FGraph::SerializeForSaving(FArchive& Ar, FGraph* InGraph, TArray<TSharedPtr<FDataflowNode>>& InNodes, TArray<FLink>& InConnections)
 	{
+		check(InGraph);
+
 		FGuid ArGuid;
 		FName ArType, ArName;
 		int32 ArNum = InNodes.Num();
+
+		Ar << InGraph->GraphTopologyGuid;
 
 		Ar << ArNum;
 		for (TSharedPtr<FDataflowNode> Node : InNodes)
@@ -491,11 +506,14 @@ namespace UE::Dataflow
 
 	void FGraph::SerializeForLoading(FArchive& Ar, FGraph* InGraph, UObject* OwningObject)
 	{
+		check(InGraph);
+
 		InGraph->Reset();
 
 		const bool bDataflowSeparateInputOutputSerialization = (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::DataflowSeparateInputOutputSerialization);
 		const bool bDataflowAnyTypeSupport = (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DataflowAnyTypeSupport);
 		const bool bDataflowTemplateTypeFix = (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DataflowTemplatedTypeFix);
+		const bool bDataflowAddGraphTopologyGuid = (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::DataflowAddGraphTopologyGuid);
 
 		FGuid ArGuid;
 		FName ArType, ArName;
@@ -521,6 +539,15 @@ namespace UE::Dataflow
 				}
 				return false;
 			};
+
+		if (bDataflowAddGraphTopologyGuid)
+		{
+			Ar << InGraph->GraphTopologyGuid;
+		}
+		else
+		{
+			InGraph->GraphTopologyGuid = FGuid::NewGuid();
+		}
 
 		Ar << ArNum;
 		for (int32 Ndx = ArNum; Ndx > 0; Ndx--)

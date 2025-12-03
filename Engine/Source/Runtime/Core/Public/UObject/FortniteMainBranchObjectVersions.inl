@@ -718,6 +718,8 @@ FORTNITE_MAIN_VERSION(LiveLinkCompressSubSectionData, 234)
 // Added option to quantize chaos tri mesh BVH's per-face bounds
 FORTNITE_MAIN_VERSION(OptionalQuantizePerFaceBoundsInChaosTriMeshBVH, 235)
 
+// Add Dataflow Graph Topology Guid to UE::Dataflow:FGraph
+FORTNITE_MAIN_VERSION(DataflowAddGraphTopologyGuid, 236)
 
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

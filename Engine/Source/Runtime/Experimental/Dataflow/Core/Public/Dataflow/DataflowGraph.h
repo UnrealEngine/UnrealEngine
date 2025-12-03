@@ -87,6 +87,12 @@ namespace UE::Dataflow
 		TMap<FName, TArray<FNodeSharedPtr>> FilteredNodes;
 		TArray<FLink> Connections;
 		TSet<FName> DisabledNodes;
+
+		/** 
+		* This guid changes whenever the topology of the graph changes
+		* (Add/Remove nodes, Connect/Disconnect input and/or outputs)
+		*/
+		FGuid GraphTopologyGuid;
 		
 		/** Node filter type that could be used for fast access*/
 		static TSet<FName> RegisteredFilters;
@@ -193,8 +199,11 @@ namespace UE::Dataflow
 		UE_API static void SerializeForSaving(FArchive& Ar, FGraph* InGraph, TArray<TSharedPtr<FDataflowNode>>& InNodes, TArray<FLink>& InConnections);
 		UE_API static void SerializeForLoading(FArchive& Ar, FGraph* InGraph, UObject* OwningObject);
 
+		const FGuid& GetGraphTopologyGuid() const { return GraphTopologyGuid; }
+
 	private:
 		void Reset();
+		void OnChangeGraphTopology();
 	};
 
 	UE_API void RegisterNodeFilter(const FName& NodeFilter);
