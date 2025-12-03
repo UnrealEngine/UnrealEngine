@@ -147,6 +147,8 @@ namespace NiagaraStateless
 		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters0)
 		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters1)
 		SHADER_PARAMETER(FVector4f,		ShapeLocation_Parameters2)
+		SHADER_PARAMETER(FNiagaraStatelessBuiltDistributionType, ShapeLocation_TransformOffset)
+		SHADER_PARAMETER(FVector3f,		ShapeLocation_TransformOffsetScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FSolveVelocitiesAndForcesModule_ShaderParameters, NIAGARASHADER_API)
