@@ -13257,8 +13257,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 
 	float DPIScale = Canvas->GetDPIScale();
 	
-	const FIntPoint TextureSize = Canvas->GetRenderTarget()->GetSizeXY();
-	const int32 MaxY = TextureSize.Y;
+	FIntPoint TextureSize = Canvas->GetRenderTarget()->GetSizeXY();
 
 	//@todo joeg: Move this stuff to a function, make safe to use on consoles by
 	// respecting the various safe zones, and make it compile out.
@@ -13493,7 +13492,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 	// draw debug properties
 #if !UE_BUILD_SHIPPING
 
-	auto DrawDebugPropertiesForWorld = [&](UWorld* DebugWorld, int32& X, int32& Y)
+	auto DrawDebugPropertiesForWorld = [Canvas, CanvasObject, &DebugProperties](UWorld* DebugWorld, int32& X, int32& Y)
 	{
 		// construct a list of objects relevant to "getall" type elements, so that we only have to do the object iterator once
 		// we do the iterator each frame so that new objects will show up immediately
@@ -13552,7 +13551,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 				}
 			}
 		}
-
+		int32 MaxY = int32(Canvas->GetRenderTarget()->GetSizeXY().Y);
 		for (int32 i = 0; i < DebugProperties.Num() && Y < MaxY; i++)
 		{
 			// we removed entries with invalid Obj above so no need to check for that here
