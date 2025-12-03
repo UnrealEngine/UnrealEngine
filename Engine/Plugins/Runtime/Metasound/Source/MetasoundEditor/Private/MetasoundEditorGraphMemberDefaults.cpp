@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "AudioDefines.h"
 #include "AudioParameterControllerInterface.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "EdGraph/EdGraphNode.h"
 #include "GraphEditorSettings.h"
 #include "MetasoundDataReference.h"
@@ -614,26 +615,38 @@ void UMetasoundEditorGraphMemberDefaultFloat::InitDefault(const FGuid& InPageID)
 	MemberDefaultsPrivate::InitDefault<float>(*this, InPageID);
 }
 
-void UMetasoundEditorGraphMemberDefaultFloat::PostLoad()
+#if WITH_EDITORONLY_DATA
+bool UMetasoundEditorGraphMemberDefaultFloat::MigrateProperties()
 {
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	Super::PostLoad();
+	bool bMigrated = false;
 
 	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
 	const FMetasoundFrontendDocument& Document = MetaSound.GetConstDocumentChecked();
-	const bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
 
+	// Property migration occurs before document versioning, so check if either is true to
+	// ensure widget type is cleared irrespective of document version.
+	bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
+	if (!bIsPreset)
+	{
+		const UStruct* Struct = Document.Configuration.GetScriptStruct();
+		bIsPreset = Struct && Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct());
+	}
 	// Set default input widget type from settings. Widgets do not apply to presets
 	if (bIsPreset)
 	{
 		if (WidgetType != EMetasoundMemberDefaultWidget::None)
 		{
 			WidgetType = EMetasoundMemberDefaultWidget::None;
+			bMigrated = true;
 		}
 	}
+
+	return bMigrated;
 }
+#endif // WITH_EDITORONLY_DATA
 
 void UMetasoundEditorGraphMemberDefaultFloat::Initialize()
 {

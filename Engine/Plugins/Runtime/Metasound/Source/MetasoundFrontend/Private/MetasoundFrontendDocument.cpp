@@ -1713,6 +1713,17 @@ bool FMetasoundFrontendDocument::MigrateProperties()
 		InterfaceVersions.Reset();
 	}
 
+	for (TPair<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>& Pair : Metadata.MemberMetadata)
+	{
+		if (UMetaSoundFrontendMemberMetadata* MemberMetadata = Pair.Value.Get())
+		{
+			const bool bMigratedMetadata = MemberMetadata->MigrateProperties();
+			if (bMigratedMetadata)
+			{
+				bMigrated = true;
+			}
+		}
+	}
 	return bMigrated;
 }
 #endif // WITH_EDITORONLY_DATA

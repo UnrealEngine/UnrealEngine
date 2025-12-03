@@ -1485,6 +1485,8 @@ namespace Metasound
 
 		const FSlateBrush* FEditor::GetDefaultTabIcon() const
 		{
+			using namespace Frontend;
+
 			FString IconName = TEXT("MetasoundEditor");
 			if (IsPlaying())
 			{
@@ -1503,7 +1505,8 @@ namespace Metasound
 				}
 
 				TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = MetaSound;
-				if (DocInterface->GetConstDocument().RootGraph.PresetOptions.bIsPreset)
+				const UStruct* Struct = DocInterface->GetConstDocument().Configuration.GetScriptStruct();
+				if (Struct && Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct()))
 				{
 					IconName += TEXT(".Preset");
 				}
@@ -1852,14 +1855,14 @@ namespace Metasound
 			}
 
 			const FMetasoundFrontendGraphClass& ThisGraphClass = DocBuilder.GetConstDocumentChecked().RootGraph;
-			const FNodeRegistryKey ThisRegistryKey(ThisGraphClass);
+			const FNodeClassRegistryKey ThisRegistryKey(ThisGraphClass);
 
 			// Referenced assets
 			FMetasoundAssetBase& ThisAsset = DocBuilder.GetMetasoundAsset();
 			TArray<FMetasoundAssetBase*> ReferencedAssets;
 			IMetaSoundAssetManager::GetChecked().GetReferencedPresetHierarchy(ThisAsset, ReferencedAssets);
 
-			TArray<FNodeRegistryKey> ReferencedRegistryKeys;
+			TSet<FNodeClassRegistryKey> ReferencedRegistryKeys;
 			Algo::Transform(ReferencedAssets, ReferencedRegistryKeys, [](const FMetasoundAssetBase* ReferencedAsset)
 			{
 				if (ensure(ReferencedAsset))
@@ -1867,9 +1870,9 @@ namespace Metasound
 					TScriptInterface<const IMetaSoundDocumentInterface> RefDocInterface = ReferencedAsset->GetOwningAsset();
 					const FMetasoundFrontendDocument& ReferencedDocument = RefDocInterface->GetConstDocument();
 					const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
-					return FNodeRegistryKey(ReferencedGraphClass);
+					return FNodeClassRegistryKey(ReferencedGraphClass);
 				}
-				return FNodeRegistryKey();
+				return FNodeClassRegistryKey();
 			});
 
 			// Filter whether the widget supports this MetaSound

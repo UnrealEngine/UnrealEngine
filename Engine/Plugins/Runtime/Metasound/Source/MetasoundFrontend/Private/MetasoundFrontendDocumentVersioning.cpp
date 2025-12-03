@@ -729,7 +729,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				FMetasoundFrontendGraphClass Class = InDocument->GetRootGraphClass();
 				FMetasoundFrontendGraphClassPresetOptions PresetOptions = Class.PresetOptions;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Class.PresetOptions.bIsPreset = Class.Metadata.GetAndClearAutoUpdateManagesInterface_Deprecated();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 				InDocument->SetRootGraphClass(MoveTemp(Class));
 			}
 		};

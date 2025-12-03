@@ -2006,6 +2006,10 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FGuid MemberID;
+
+	// Enables migrating properties during asynchronous versioning safely. Favor using this
+	// over versioning properties on 'PostLoad' to avoid race conditions.
+	virtual bool MigrateProperties() { return false; }
 #endif // WITH_EDITORONLY_DATA
 };
 

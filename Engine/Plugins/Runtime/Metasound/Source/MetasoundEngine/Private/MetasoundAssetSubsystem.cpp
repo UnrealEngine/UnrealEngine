@@ -5,6 +5,7 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
+#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/AssetManager.h"
 #include "HAL/CriticalSection.h"
 #include "Metasound.h"
@@ -763,11 +764,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	bool FMetaSoundAssetManager::GetReferencedPresetHierarchy(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
 	{
+		using namespace Frontend;
+
 		OutReferencedAssets.Reset();
 
 		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = InAsset.GetOwningAsset();
 		check(DocInterface.GetObject());
-		if (!DocInterface->GetConstDocument().RootGraph.PresetOptions.bIsPreset)
+
+		const UStruct* Struct = DocInterface->GetConstDocument().Configuration.GetScriptStruct();
+		if (!Struct || !Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct()))
 		{
 			return false;
 		}
@@ -783,13 +788,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool FMetaSoundAssetManager::GetReferencedPresetHierarchyInternal(FMetasoundAssetBase& InAsset, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const
 	{
+		using namespace Frontend;
+
 		OutReferencedAssets.Add(&InAsset);
 
 		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = InAsset.GetOwningAsset();
-		const bool bIsPreset = DocInterface->GetConstDocument().RootGraph.PresetOptions.bIsPreset;
 
 		// Base case (found the first non preset referenced asset)
-		if (!bIsPreset)
+		const UStruct* Struct = DocInterface->GetConstDocument().Configuration.GetScriptStruct();
+		if (!Struct || !Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct()))
 		{
 			return true;
 		}
