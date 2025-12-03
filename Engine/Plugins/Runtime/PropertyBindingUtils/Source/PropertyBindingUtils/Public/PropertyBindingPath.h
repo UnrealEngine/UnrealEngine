@@ -289,10 +289,11 @@ struct FPropertyBindingPath
 	 * @param OutIndirections Indirections describing how the properties were accessed. 
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
+	 * @param bResetIndirectionsIfFailed If true, indirections resolved so far will be cleared if the path failed to resolve in the end. 
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 
 	/**
 	 * Resolves the property path against base value. The path is assumed to be relative to the BaseValueView.
@@ -300,10 +301,11 @@ struct FPropertyBindingPath
 	 * @param OutIndirections Indirections describing how the properties were accessed. 
 	 * @param OutError Optional, pointer to string where error will be logged if update fails.
 	 * @param bHandleRedirects If true, the method will try to resolve missing properties using core redirects, and properties on Blueprint and User Defined Structs by ID. Available only in editor builds!
+	 * @param bResetIndirectionsIfFailed If true, indirections resolved so far will be cleared if the path failed to resolve in the end.
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
-	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
-	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 
 	/**
 	 * Updates property segments from base struct type. The path is expected to be relative to the BaseStruct.
@@ -416,7 +418,7 @@ private:
 	TArray<FPropertyBindingPathSegment> Segments;
 
 	template<typename Allocator>
-	bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false, bool bResetIndirectionsIfFailed = true) const;
 };
 
 

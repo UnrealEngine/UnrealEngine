@@ -571,17 +571,20 @@ void UStateTreeEditorMode::HandleModelBringBindingPathToFocus(const UStateTreeSt
 
 	auto MakeHighlightPathFromIndirections = [](FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath, int32 InStartIndex = 0)
 		{
+			check(InStartIndex >= 0);
+
 			// We want it to be in sync with what we show
 			constexpr bool bHandleRedirects = false;
+			// We want to have partial path to find the most match one
+			constexpr bool bResetIndirectionsIfFailed = false;
 			TArray<FPropertyBindingPathIndirection> Indirections;
-			if (InPropertyBindingPath.ResolveIndirectionsWithValue(InValue, Indirections, nullptr, bHandleRedirects))
+
+			InPropertyBindingPath.ResolveIndirectionsWithValue(InValue, Indirections, nullptr, bHandleRedirects, bResetIndirectionsIfFailed);
+			for (int32 Idx = InStartIndex; Idx < Indirections.Num(); ++Idx)
 			{
-				for (int32 Idx = InStartIndex; Idx < Indirections.Num(); ++Idx)
-				{
-					const FPropertyBindingPathIndirection& Indirection = Indirections[Idx];
-					OutHighlightPath.AddProperty(FPropertyInfo(const_cast<FProperty*>(Indirection.GetProperty()), Indirection.GetArrayIndex()));
-				}
-			};
+				const FPropertyBindingPathIndirection& Indirection = Indirections[Idx];
+				OutHighlightPath.AddProperty(FPropertyInfo(const_cast<FProperty*>(Indirection.GetProperty()), Indirection.GetArrayIndex()));
+			}
 		};
 
 	auto MakeHighlightPathFromEvent = [&MakeHighlightPathFromIndirections](FProperty* InEventProperty, const FStateTreeBindableStructDesc& InDesc, FStateTreeDataView InValue, const FPropertyBindingPath& InPropertyBindingPath, FPropertyPath& OutHighlightPath)

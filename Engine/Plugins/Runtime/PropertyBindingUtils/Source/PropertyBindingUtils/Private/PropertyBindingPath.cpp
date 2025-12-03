@@ -227,19 +227,19 @@ bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
 	return true;
 }
 
-bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct,
-	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 template<typename Allocator>
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
 	OutIndirections.Reset();
 	if (OutError)
@@ -265,7 +265,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 				*OutError = FString::Printf(TEXT("Malformed path '%s'."),
 					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 			}
-			OutIndirections.Reset();
+
+			if (bResetIndirectionsIfFailed)
+			{
+				OutIndirections.Reset();
+			}
+
 			return false;
 		}
 
@@ -364,7 +369,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")),
 					CurrentStruct->GetPrefixCPP(), *CurrentStruct->GetName(), *Segment->GetName().ToString());
 			}
-			OutIndirections.Reset();
+
+			if (bResetIndirectionsIfFailed)
+			{
+				OutIndirections.Reset();
+			}
+
 			return false;
 		}
 
@@ -404,7 +414,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 						*OutError = FString::Printf(TEXT("Index %d out of range (num elements %d) trying to access dynamic array '%s'."),
 							Segment->GetArrayIndex(), Helper.Num(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 					}
-					OutIndirections.Reset();
+
+					if (bResetIndirectionsIfFailed)
+					{
+						OutIndirections.Reset();
+					}
+
 					return false;
 				}
 				CurrentAddress = Helper.GetRawPtr(Segment->GetArrayIndex());
@@ -426,7 +441,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 						*OutError = FString::Printf(TEXT("Index %d out of range %d trying to access static array '%s'."),
 							Segment->GetArrayIndex(), Property->ArrayDim, *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 					}
-					OutIndirections.Reset();
+
+					if (bResetIndirectionsIfFailed)
+					{
+						OutIndirections.Reset();
+					}
+
 					return false;
 				}
 				Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * FMath::Max(0, Segment->GetArrayIndex());
@@ -459,7 +479,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					// The property path is pointing into the instanced struct, it must be present.
 					// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
 					//			Omitting for now to have matching functionality in editor and runtime.
-					auto SetStructInstanceIndirection = [this, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
+					auto SetStructInstanceIndirection = [this, bResetIndirectionsIfFailed, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
 						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex, const UStruct* SegmentScriptStruct)
 						{
 							if (ScriptStruct == nullptr || StructMemory == nullptr)
@@ -469,7 +489,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 									*OutError = FString::Printf(TEXT("Expecting valid instanced struct value at path '%s'."),
 										*ToString(SegmentIndex, TEXT("<"), TEXT(">")));
 								}
-								OutIndirections.Reset();
+
+								if (bResetIndirectionsIfFailed)
+								{
+									OutIndirections.Reset();
+								}
+
 								return false;
 							}
 
@@ -620,7 +645,12 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					*OutError = FString::Printf(TEXT("Unsupported property indirection type %s in path '%s'."),
 						*Property->GetCPPType(), *ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
 				}
-				OutIndirections.Reset();
+
+				if (bResetIndirectionsIfFailed)
+				{
+					OutIndirections.Reset();
+				}
+
 				return false;
 			}
 		}
@@ -629,14 +659,14 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 	return true;
 }
 
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
-bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects, bool bResetIndirectionsIfFailed) const
 {
-	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects);
+	return ResolveIndirectionsWithValue<>(BaseValueView, OutIndirections, OutError, bHandleRedirects, bResetIndirectionsIfFailed);
 }
 
 bool FPropertyBindingPath::operator==(const FPropertyBindingPath& RHS) const
