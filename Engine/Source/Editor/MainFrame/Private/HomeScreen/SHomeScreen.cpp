@@ -81,6 +81,11 @@ SHomeScreen::SHomeScreen()
 
 SHomeScreen::~SHomeScreen()
 {
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
+	{
+		HomeScreenSettings->OnLoadAtStartupChanged().RemoveAll(this);
+	}
+
 	if (GEditor && GEditor->IsTimerManagerValid())
 	{
 		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
@@ -106,14 +111,12 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	WebBrowser = InWebBrowser;
 	WebObject = InWebObject;
 	SectionLinks = InArgs._SectionLinks;
-	OnGetStartupSettingDelegate = InArgs._OnGetStartupSetting;
 
 	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
-	if (OnGetStartupSettingDelegate.IsBound())
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
 	{
-		FHomeScreenLoadAtStartupSetting& LoadAtStartupSetting = OnGetStartupSettingDelegate.Execute();
-		LoadAtStartupSetting.OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
-		AutoLoadProjectComboBoxSelection = LoadAtStartupSetting.GetOnLoadAtStartup() ? EAutoLoadProject::LastProject : EAutoLoadProject::HomeScreen;
+		HomeScreenSettings->OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
+		AutoLoadProjectComboBoxSelection = HomeScreenSettings->LoadAtStartup;
 	}
 
 	if (WebObject.IsValid())
@@ -390,7 +393,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						.HAlign(HAlign_Left)
 						[
 							SNew(STextBlock)
-							.Visibility(OnGetStartupSettingDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 							.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
 							.Text(LOCTEXT("ProjectHomeLoad", "Load on Startup"))
 						]
@@ -400,7 +402,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 						.Padding(16.f, 8.f, 16.f, 36.f)
 						[
 							SAssignNew(AutoLoadProjectComboBox, SComboButton)
-							.Visibility(OnGetStartupSettingDelegate.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
 							.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("HomeScreen.ComboButton"))
 							.MenuPlacement(EMenuPlacement::MenuPlacement_CenteredAboveAnchor)
 							.HasDownArrow(true)
@@ -649,13 +650,18 @@ FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
 		return FReply::Handled();
 	}
 
-	// SetOnLoad should change the setting value and the setting class should call the OnChanged that will call out OnLoadAtStartupSettingChanged
-	// This is done so that the setting class will decide to change the setting or not since there may be more logic there
-	// If the Set is later on skipped for example we will still have the setting here and in the setting class synced
-	if (OnGetStartupSettingDelegate.IsBound())
+	// Do not change the option if we can't change the setting otherwise they are not synced, the PostEditChangeProperty will handle the call to set our ComboBoxSelection.
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
 	{
-		const FHomeScreenLoadAtStartupSetting& LoadAtStartupSetting = OnGetStartupSettingDelegate.Execute();
-		LoadAtStartupSetting.SetOnLoadAtStartup(InAutoLoadOption == EAutoLoadProject::LastProject);
+		HomeScreenSettings->LoadAtStartup = InAutoLoadOption;
+
+		// Manually trigger the property changed event so that the home screen editor settings UI updates to reflect the change
+		FProperty* LoadAtStartupProperty = FindFProperty<FProperty>(HomeScreenSettings->GetClass(), "LoadAtStartup");
+		if (LoadAtStartupProperty != NULL)
+		{
+			FPropertyChangedEvent PropertyUpdateStruct(LoadAtStartupProperty);
+			HomeScreenSettings->PostEditChangeProperty(PropertyUpdateStruct);
+		}
 	}
 
 	if (TSharedPtr<SWidget> ComboButtonMenu = ComboButtonMenuWeak.Pin())
