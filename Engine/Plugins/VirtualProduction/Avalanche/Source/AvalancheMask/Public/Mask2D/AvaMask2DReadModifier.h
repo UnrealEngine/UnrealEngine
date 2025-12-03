@@ -3,13 +3,14 @@
 #pragma once
 
 #include "AvaMask2DBaseModifier.h"
+#include "AvaMask2DMaskState.h"
 #include "AvaPropertyChangeDispatcher.h"
 #include "Modifiers/ActorModifierArrangeBaseModifier.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
-#include "UObject/WeakObjectPtr.h"
-
 #include "AvaMask2DReadModifier.generated.h"
+
+#define UE_API AVALANCHEMASK_API
 
 class AActor;
 class IAvaActorHandle;
@@ -21,8 +22,8 @@ class IGeometryMaskWriteInterface;
 class UActorComponent;
 class UAvaMaskMaterialInstanceSubsystem;
 class UAvaObjectHandleSubsystem;
-class UGeometryMaskCanvas;
 class UCanvasRenderTarget2D;
+class UGeometryMaskCanvas;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPrimitiveComponent;
@@ -30,10 +31,15 @@ class UTexture;
 struct FAvaShapeParametricMaterial;
 struct FMaterialParameterInfo;
 
+namespace UE::Ava
+{
+	class FMaterialBridgeWriteSlot;
+	class FMaterialBridgeWriteSlotContext;
+}
+
 /** Uses scene actors to create a mask texture and applies it to attached actors */
-UCLASS(BlueprintType)
-class AVALANCHEMASK_API UAvaMask2DReadModifier
-	: public UAvaMask2DBaseModifier
+UCLASS(BlueprintType, MinimalAPI)
+class UAvaMask2DReadModifier : public UAvaMask2DBaseModifier
 {
 	GENERATED_BODY()
 
@@ -42,40 +48,68 @@ class AVALANCHEMASK_API UAvaMask2DReadModifier
 public:
 	//~ Begin UObject
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
 
-	float GetBaseOpacity() const { return BaseOpacity; }
-	void SetBaseOpacity(float InBaseOpacity);
+	float GetBaseOpacity() const
+	{
+		return BaseOpacity;
+	}
+	UE_API void SetBaseOpacity(float InBaseOpacity);
 
 protected:
 	//~ Begin UActorModifierCoreBase
-	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
-	virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
-	virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
-	virtual void Apply() override;
+	UE_API virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
+	UE_API virtual void OnModifierEnabled(EActorModifierCoreEnableReason InReason) override;
+	UE_API virtual void OnModifierDisabled(EActorModifierCoreDisableReason InReason) override;
+	UE_API virtual void SavePreState() override;
+	UE_API virtual void RestorePreState() override;
+	UE_API virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
+	//~ Begin UAvaMask2DBaseModifier
+	UE_API virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) override;
+	UE_API virtual void RemoveFromActor(AActor* InActor) override;
+	//~ End UAvaMask2DBaseModifier
+
 	/** Get target blend mode dependent on modifier settings. */
-	EBlendMode GetBlendMode() const;
+	UE_API EBlendMode GetBlendMode() const;
 
-	void OnBaseOpacityChanged();
-
-	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
-	virtual void SetupMaskComponent(UActorComponent* InComponent) override;
+	UE_API void OnBaseOpacityChanged();
 
 	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
-	void SetupMaskReadComponent(IGeometryMaskReadInterface* InMaskReader);
+	UE_API virtual void SetupMaskComponent(UActorComponent* InComponent) override;
 
-	UE_DEPRECATED(5.7, "Use ApplyRead that takes in a fail reason")
-	bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
+	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
+	UE_API void SetupMaskReadComponent(IGeometryMaskReadInterface* InMaskReader);
 
-	bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason);
+	UE_API bool ApplyRead(TNotNull<UObject*> InMaterialContainer, TNotNull<const UGeometryMaskCanvas*> InCurrentCanvas);
+
+	void ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState);
+
+	UE_DEPRECATED(5.8, "Use ApplyRead that takes in a canvas instead")
+	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
+
+	UE_DEPRECATED(5.8, "Use ApplyRead that takes in a canvas instead")
+	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason);
 
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))
 	float BaseOpacity = 0.0f;
+
+	/** The state of the actors to their material containers to save / restore */
+	UPROPERTY()
+	TMap<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>> MaterialContainerStates;
+
+	/** 
+	 * State of the MID parameters prior to applying the mask parameters.
+	 * It is not transient because an MID could be non-transient (e.g. Material Designer).
+	 * Transient MIDs will be null on load, and it's ok since this will signify the saved prestate did not matter.
+	 * This could be optimized by not doing a cleanup prior to serializing removing all transient MIDs.
+	 */
+	UPROPERTY()
+	TArray<FAvaMask2DMaterialState> MaterialPreStates;
 
 private:
 #if WITH_EDITOR
@@ -86,3 +120,5 @@ private:
 	void OnPIEEnded(bool bInIsSimulating);
 #endif
 };
+
+#undef UE_API

@@ -33,26 +33,6 @@
 
 namespace UE::AvaMask::Private
 {
-	template <typename KeyType, typename ValueType>
-	ValueType& FindInPreviousOrAddToNew(
-		const TMap<KeyType, ValueType>& InPrevious
-		, TMap<KeyType, ValueType>& InNew
-		, const KeyType& InKey
-		, TIdentity_T<TUniqueFunction<ValueType()>>&& InValueFactory)
-	{
-		if (const ValueType* FoundValue = InPrevious.Find(InKey))
-		{
-			return InNew.Emplace(InKey, MoveTempIfPossible(*FoundValue));
-		}
-
-		if (ValueType* FoundValue = InNew.Find(InKey))
-		{
-			return *FoundValue;
-		}
-
-		return InNew.Emplace(InKey, InValueFactory());
-	}
-
 	// @note: It's crucial these remain in sync with the defaults in UGeometryMaskCanvas
 	namespace CanvasPropertyDefaults
 	{
@@ -192,11 +172,13 @@ void UAvaMask2DBaseModifier::UpdateCanvas()
 {
 	// Reset/invalidate cached
 	{
-		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData_DEPRECATED)
 		{
 			ActorDataPair.Value.CanvasTextureWeak.Reset();
 		}
-		
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		LastResolvedCanvasName = NAME_None;
 		CanvasWeak.Reset();
 	}
@@ -302,7 +284,9 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 	if (InReason == EActorModifierCoreEnableReason::Load)
 	{
 		LocalParamsToCanvas();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		RestoreActors();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
@@ -322,8 +306,10 @@ void UAvaMask2DBaseModifier::OnModifierRemoved(EActorModifierCoreDisableReason I
 	}
 
 	TArray<AActor*> ActorDataActors;
-	ActorDataActors.Reserve(ActorData.Num());	
-	Algo::Transform(ActorData, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActorDataActors.Reserve(ActorData_DEPRECATED.Num());	
+	Algo::Transform(ActorData_DEPRECATED, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return InActorDataPair.Key.Get();
 	});
@@ -344,44 +330,13 @@ void UAvaMask2DBaseModifier::OnModifiedActorTransformed()
 	// This is needed to override parent behavior (to disable it)
 }
 
-void UAvaMask2DBaseModifier::SavePreState()
-{
-	Super::SavePreState();
-
-	ScannedPrimitiveComponents.Empty();
-	TSet<AActor*> KeepActors;
-
-	ForEachActor<AActor>(
-		[this, &KeepActors](AActor* InActor)
-		{
-			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
-
-			// If first modifier in the hierarchy is not this modifier, then skip actor
-			if (MaskModifier == this)
-			{
-				SaveActorPreState(InActor, ActorData.FindOrAdd(InActor));
-				KeepActors.Add(InActor);
-			}
-
-			return true;
-		}
-		, EActorModifierCoreLookup::SelfAndAllChildren);
-
-	// Cleanup
-	for (TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData>::TIterator It(ActorData); It; ++It)
-	{
-		if (!KeepActors.Contains(It->Key.Get()))
-		{
-			It.RemoveCurrent();
-		}
-	}
-}
-
 void UAvaMask2DBaseModifier::RestorePreState()
 {
 	Super::RestorePreState();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RestoreActors();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaMask2DBaseModifier::Apply()
@@ -391,37 +346,11 @@ void UAvaMask2DBaseModifier::Apply()
 
 void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
-	// Get MaterialCollectionHandle
-	const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
-		UE::Ava::Internal::FindOrAddHandleByLambda(
-			MaterialCollectionHandles
-			, InActor
-			, [this, InActor]()
-			{
-				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeCollectionHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
-
-				if (!Handle->OnSourceMaterialsChanged().IsBoundToObject(this))
-				{
-					Handle->OnSourceMaterialsChanged().BindUObject(this, &UAvaMask2DBaseModifier::OnMaterialsChanged);
-				}
-
-				return Handle;
-			}
-		);
-
-	FInstancedStruct& HandleData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
-	MaterialCollectionHandle->SaveOriginalState(HandleData);
-
-	TArray<UPrimitiveComponent*> PrimitiveComponents;
-	InActor->GetComponents(PrimitiveComponents);
-	Algo::Transform(PrimitiveComponents, ScannedPrimitiveComponents, [](UPrimitiveComponent* InComponent)
-	{
-		return InComponent;
-	});
 }
 
 void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Get MaterialCollectionHandle
     const TSharedPtr<IAvaMaskMaterialCollectionHandle> MaterialCollectionHandle =
     	UE::Ava::Internal::FindOrAddHandleByLambda(
@@ -437,14 +366,16 @@ void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DAct
     		}
     	);
 
-    FInstancedStruct& MaterialCollectionData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
-    MaterialCollectionHandle->ApplyOriginalState(MaterialCollectionData);
+    FInstancedStruct* MaterialCollectionData = MaterialCollectionHandleData_DEPRECATED.Find(InActor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (MaterialCollectionData)
+	{
+		MaterialCollectionHandle->ApplyOriginalState(*MaterialCollectionData);
+	}
 }
 
-void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorParentChanged(
-	int32 InIdx
-	, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor
-	, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor)
+void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorParentChanged(int32 InIdx, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor)
 {
 	Super::OnSceneTreeTrackedActorParentChanged(InIdx, InPreviousParentActor, InNewParentActor);
 
@@ -475,53 +406,6 @@ void UAvaMask2DBaseModifier::OnSceneTreeTrackedActorChildrenChanged(int32 InIdx,
 void UAvaMask2DBaseModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
 {
 	Super::OnRenderStateUpdated(InActor, InComponent);
-
-	if (!IsValid(InActor) || !IsValid(InComponent))
-	{
-		return;
-	}
-
-	const AActor* ActorModified = GetModifiedActor();
-
-	if (!(ActorModified == InActor || InActor->IsAttachedTo(ActorModified)))
-	{
-		return;
-	}
-
-	if (!ActorSupportsMaskReadWrite(InActor))
-	{
-		return;
-	}
-
-	const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
-
-	// Only trigger update if first modifier found in the hierarchy above us is this modifier
-	if (MaskModifier != this)
-	{
-		return;
-	}
-
-	const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
-	if (!PrimitiveComponent)
-	{
-		return;
-	}
-
-	const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
-	if (MaterialCount != 0)
-	{
-		if (const FAvaMask2DActorData* MaskData = ActorData.Find(InActor))
-		{
-			if (CanvasWeak.IsValid()
-				&& MaskData->CanvasTextureWeak.IsValid()
-				&& ScannedPrimitiveComponents.Contains(PrimitiveComponent))
-			{
-				return;
-			}
-		}
-
-		MarkModifierDirty();
-	}
 }
 
 FName UAvaMask2DBaseModifier::GenerateUniqueMaskName() const
@@ -653,32 +537,16 @@ bool UAvaMask2DBaseModifier::TryResolveParentChannel()
 
 void UAvaMask2DBaseModifier::SetupMaskComponent(UActorComponent* InComponent)
 {
-	if (!InComponent)
-	{
-		return;
-	}
-
-	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
-	{
-		if (FAvaMask2DActorData* StoredActorData = ActorData.Find(InComponent->GetOwner()))
-		{
-			StoredActorData->CanvasTextureWeak = Canvas->GetTexture();
-		}
-	}
-	else
-	{
-		UE_LOG(LogAvaMask, Warning, TEXT("Expected canvas to be valid"));
-	}
 }
 
 void UAvaMask2DBaseModifier::RemoveFromActor(AActor* InActor)
 {
-	ActorData.Remove(InActor);
-	
-	MaterialCollectionHandleData.Remove(InActor);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	ActorData_DEPRECATED.Remove(InActor);
+	MaterialCollectionHandleData_DEPRECATED.Remove(InActor);
 	MaterialCollectionHandles.Remove(InActor);
-	
-	UE::AvaMask::Internal::RemoveComponentByInterface<UGeometryMaskWriteInterface>(InActor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (UAvaGizmoComponent* FoundComponent = InActor->FindComponentByClass<UAvaGizmoComponent>())
 	{
 		FoundComponent->DestroyComponent();
@@ -741,7 +609,9 @@ void UAvaMask2DBaseModifier::OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas
 		return;
 	}
 
-	if (FAvaMask2DActorData* StoredActorData = ActorData.Find(InActor))
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (FAvaMask2DActorData* StoredActorData = ActorData_DEPRECATED.Find(InActor))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Cache canvas texture
 		StoredActorData->CanvasTextureWeak = InCanvas->GetTexture();
@@ -812,6 +682,7 @@ UTexture* UAvaMask2DBaseModifier::TryResolveCanvasTexture(AActor* InActor, FAvaM
 
 UAvaObjectHandleSubsystem* UAvaMask2DBaseModifier::GetObjectHandleSubsystem()
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (UAvaObjectHandleSubsystem* Subsystem = ObjectHandleSubsystem.Get())
 	{
 		return Subsystem;
@@ -819,6 +690,7 @@ UAvaObjectHandleSubsystem* UAvaMask2DBaseModifier::GetObjectHandleSubsystem()
 
 	ObjectHandleSubsystem = GEngine->GetEngineSubsystem<UAvaObjectHandleSubsystem>();
 	return ObjectHandleSubsystem.Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UAvaMaskMaterialInstanceSubsystem* UAvaMask2DBaseModifier::GetMaterialInstanceSubsystem()
@@ -855,16 +727,17 @@ UGeometryMaskCanvas* UAvaMask2DBaseModifier::GetCurrentCanvas()
 
 void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles)
 {
-	if (!InMaterialHandles.IsEmpty())
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!InMaterialHandles.IsEmpty() && !ActorData_DEPRECATED.IsEmpty())
 	{
 		if (AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
 		{
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// Only trigger update if first modifier found in the hierarchy above us is this modifier
-			if (MaskModifier == this && ActorData.Contains(OwningActor))
+			if (MaskModifier == this && ActorData_DEPRECATED.Contains(OwningActor))
 			{
-				FInstancedStruct* HandleData = MaterialCollectionHandleData.Find(OwningActor);
+				FInstancedStruct* HandleData = MaterialCollectionHandleData_DEPRECATED.Find(OwningActor);
 				const TSharedPtr<IAvaMaskMaterialCollectionHandle>* CollectionHandle = MaterialCollectionHandles.Find(OwningActor);
 
 				if (HandleData && CollectionHandle && CollectionHandle->IsValid())
@@ -876,21 +749,21 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 			}
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaMask2DBaseModifier::RestoreActors()
 {
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorDataCopy = ActorData_DEPRECATED;
 	for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorDataCopy)
 	{
 		if (AActor* Actor = ActorDataPair.Key.Get())
 		{
 			RestoreActorPreState(Actor, ActorDataPair.Value);
-			RemoveFromActor(Actor);
 		}
 	}
-
-	ScannedPrimitiveComponents.Empty();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE

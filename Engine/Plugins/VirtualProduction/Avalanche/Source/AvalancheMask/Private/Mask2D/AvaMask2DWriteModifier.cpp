@@ -12,6 +12,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 
 #define LOCTEXT_NAMESPACE "AvaMask2DWriteModifier"
 
@@ -34,46 +35,58 @@ void UAvaMask2DWriteModifier::PostEditChangeProperty(FPropertyChangedEvent& InPr
 void UAvaMask2DWriteModifier::Apply()
 {
 	Super::Apply();
-	
-	if (GetCurrentCanvas())
+
+	if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
-		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
-		{
-			if (AActor* Actor = ActorDataPair.Key.Get())
+		ForEachActor<AActor>(
+			[This=this, Canvas](AActor* InActor)
 			{
-				if (!ApplyWrite(Actor, ActorDataPair.Value))
+				const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
+
+				// If first modifier in the hierarchy is not this modifier, then skip actor
+				if (MaskModifier == This)
 				{
-					return;
+					This->ApplyWrite(InActor, Canvas);
 				}
+				return true;
 			}
-		}
+			, EActorModifierCoreLookup::SelfAndAllChildren);
 	}
 
 	Next();
 }
 
-bool UAvaMask2DWriteModifier::ApplyWrite(AActor* InActor, FAvaMask2DActorData& InActorData)
+void UAvaMask2DWriteModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)
+{
+	Super::OnRenderStateUpdated(InActor, InComponent);
+
+	if (!CanMarkModifierDirty())
+	{
+		return;
+	}
+
+	const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
+
+	// Only trigger update if first modifier found in the hierarchy above us is this modifier
+	if (MaskModifier == this)
+	{
+		RemoveFromActor(InActor);
+		MarkModifierDirty();
+	}
+}
+
+bool UAvaMask2DWriteModifier::ApplyWrite(TNotNull<AActor*> InActor, TNotNull<UGeometryMaskCanvas*> InCanvas)
 {
 	// Only add read/write component to actors with primitives
 	if (ActorSupportsMaskReadWrite(InActor))
 	{
-		if (const UGeometryMaskCanvas* GeometryCanvas = GetCurrentCanvas())
+		if (UGeometryMaskWriteMeshComponent* WriteComponent = FindOrAddMaskComponent<UGeometryMaskWriteMeshComponent>(InActor))
 		{
-			const UTexture* CanvasTexture = TryResolveCanvasTexture(InActor, InActorData);
-			if (!CanvasTexture)
-			{
-				return true;
-			}
-		
-			if (UGeometryMaskWriteMeshComponent* WriteComponent = FindOrAddMaskComponent<UGeometryMaskWriteMeshComponent>(InActor))
-			{
-				FGeometryMaskWriteParameters Parameters = WriteComponent->GetParameters();
-				Parameters.CanvasName = Channel;
-				Parameters.ColorChannel = GeometryCanvas->GetColorChannel();
-				Parameters.OperationType = WriteOperation;
-
-				WriteComponent->SetParameters(Parameters);
-			}
+			FGeometryMaskWriteParameters Parameters = WriteComponent->GetParameters();
+			Parameters.CanvasName = Channel;
+			Parameters.ColorChannel = InCanvas->GetColorChannel();
+			Parameters.OperationType = WriteOperation;
+			WriteComponent->SetParameters(Parameters);
 		}
 	}
 
@@ -91,6 +104,18 @@ bool UAvaMask2DWriteModifier::ApplyWrite(AActor* InActor, FAvaMask2DActorData& I
 		VisualizationComponent->ApplyGizmoValues();
 	}
 
+	return true;
+}
+
+bool UAvaMask2DWriteModifier::ApplyWrite(AActor* InActor, FAvaMask2DActorData& InActorData)
+{
+	if (InActor)
+	{
+		if (UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
+		{
+			return ApplyWrite(InActor, Canvas);
+		}
+	}
 	return true;
 }
 

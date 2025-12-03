@@ -6,29 +6,27 @@
 #include "AvaPropertyChangeDispatcher.h"
 #include "GeometryMaskTypes.h"
 #include "Modifiers/ActorModifierArrangeBaseModifier.h"
-#include "StructUtils/StructView.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/ObjectPtr.h"
-
+#include "UObject/WeakObjectPtr.h"
 #include "AvaMask2DBaseModifier.generated.h"
 
-class AActor;
-class IAvaActorHandle;
-class IAvaComponentHandle;
+#define UE_API AVALANCHEMASK_API
+
+namespace UE::Ava
+{
+	class FMaterialBridge;
+}
+
 class IAvaMaskMaterialCollectionHandle;
 class IAvaMaskMaterialHandle;
-class IGeometryMaskReadInterface;
-class IGeometryMaskWriteInterface;
-class UActorComponent;
 class UAvaMaskMaterialInstanceSubsystem;
 class UAvaObjectHandleSubsystem;
-class UCanvasRenderTarget2D;
 class UGeometryMaskCanvas;
-class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPrimitiveComponent;
 class UTexture;
-struct FAvaShapeParametricMaterial;
-struct FMaterialParameterInfo;
+struct FAvaMaterialContainerState;
 
 UENUM(BlueprintType)
 enum class EAvaMask2DMode : uint8
@@ -53,9 +51,8 @@ struct FAvaMask2DActorData
 };
 
 /** Uses scene actors to create a mask texture and applies it to attached actors */
-UCLASS(Abstract)
-class AVALANCHEMASK_API UAvaMask2DBaseModifier
-	: public UActorModifierArrangeBaseModifier
+UCLASS(Abstract, MinimalAPI)
+class UAvaMask2DBaseModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 
@@ -64,116 +61,142 @@ class AVALANCHEMASK_API UAvaMask2DBaseModifier
 public:
 	//~ Begin UObject
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
 
-	bool UseParentChannel() const { return bUseParentChannel; }
-	void SetUseParentChannel(const bool bInUseParentChannel);
+	bool UseParentChannel() const
+	{
+		return bUseParentChannel;
+	}
+	UE_API void SetUseParentChannel(const bool bInUseParentChannel);
 
-	const FName GetChannel() const;
-	void SetChannel(FName InChannel);
+	UE_API const FName GetChannel() const;
+	UE_API void SetChannel(FName InChannel);
 
-	bool IsInverted() const { return bInverted; }
-	void SetIsInverted(const bool bInInvert);
+	bool IsInverted() const
+	{
+		return bInverted;
+	}
+	UE_API void SetIsInverted(const bool bInInvert);
 
-	bool UseBlur() const { return bUseBlur; }
-	void UseBlur(bool bInUseBlur);
+	bool UseBlur() const
+	{
+		return bUseBlur;
+	}
+	UE_API void UseBlur(bool bInUseBlur);
 
-	float GetBlurStrength() const { return BlurStrength; }
-	void SetBlurStrength(float InBlurStrength);
+	float GetBlurStrength() const
+	{
+		return BlurStrength;
+	}
+	UE_API void SetBlurStrength(float InBlurStrength);
 
-	bool UseFeathering() const { return bUseFeathering; }
-	void UseFeathering(bool bInUseFeathering);
+	bool UseFeathering() const
+	{
+		return bUseFeathering;
+	}
+	UE_API void UseFeathering(bool bInUseFeathering);
 
-	int32 GetOuterFeatherRadius() const { return OuterFeatherRadius; }
-	void SetOuterFeatherRadius(int32 InFeatherRadius);
+	int32 GetOuterFeatherRadius() const
+	{
+		return OuterFeatherRadius;
+	}
+	UE_API void SetOuterFeatherRadius(int32 InFeatherRadius);
 
-	int32 GetInnerFeatherRadius() const { return InnerFeatherRadius; }
-	void SetInnerFeatherRadius(int32 InFeatherRadius);
+	int32 GetInnerFeatherRadius() const
+	{
+		return InnerFeatherRadius;
+	}
+	UE_API void SetInnerFeatherRadius(int32 InFeatherRadius);
 
 	/** Utility to generate a unique mask name based on the associated Actor */
-	FName GenerateUniqueMaskName() const;
+	UE_API FName GenerateUniqueMaskName() const;
 
 	/** Utility to find an existing modifier on the provided actor or it's parent */
-	static UAvaMask2DBaseModifier* FindMaskModifierOnActor(const AActor* InActor);
+	UE_API static UAvaMask2DBaseModifier* FindMaskModifierOnActor(const AActor* InActor);
 
 protected:
 	//~ Begin UActorModifierCoreBase
-	virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
-	virtual void OnModifierAdded(EActorModifierCoreEnableReason InReason) override;
-	virtual void OnModifierRemoved(EActorModifierCoreDisableReason InReason) override;
-	virtual void OnModifiedActorTransformed() override;
-	virtual void SavePreState() override;
-	virtual void RestorePreState() override;
-	virtual void Apply() override;
+	UE_API virtual void OnModifierCDOSetup(FActorModifierCoreMetadata& InMetadata) override;
+	UE_API virtual void OnModifierAdded(EActorModifierCoreEnableReason InReason) override;
+	UE_API virtual void OnModifierRemoved(EActorModifierCoreDisableReason InReason) override;
+	UE_API virtual void OnModifiedActorTransformed() override;
+	UE_API virtual void RestorePreState() override;
+	UE_API virtual void Apply() override;
 	//~ End UActorModifierCoreBase
 
 	//~ Begin IAvaSceneTreeUpdateModifierExtension
-	virtual void OnSceneTreeTrackedActorParentChanged(int32 InIdx, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor) override;
-	virtual void OnSceneTreeTrackedActorChildrenChanged(int32 InIdx, const TSet<TWeakObjectPtr<AActor>>& InPreviousChildrenActors, const TSet<TWeakObjectPtr<AActor>>& InNewChildrenActors) override;
+	UE_API virtual void OnSceneTreeTrackedActorParentChanged(int32 InIdx, const TArray<TWeakObjectPtr<AActor>>& InPreviousParentActor, const TArray<TWeakObjectPtr<AActor>>& InNewParentActor) override;
+	UE_API virtual void OnSceneTreeTrackedActorChildrenChanged(int32 InIdx, const TSet<TWeakObjectPtr<AActor>>& InPreviousChildrenActors, const TSet<TWeakObjectPtr<AActor>>& InNewChildrenActors) override;
 	//~ End IAvaSceneTreeUpdateModifierExtension
 
 	//~ Begin IAvaRenderStateUpdateExtension
-	virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) override;
+	UE_API virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) override;
 	//~ End IAvaRenderStateUpdateExtension
 
-	virtual void SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
-	virtual void RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
+	UE_DEPRECATED(5.8, "Actor pre state logic has been moved to the Read modifier.")
+	UE_API virtual void SaveActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-	void OnUseParentChannelChanged();
-	void OnChannelChanged();
-	void OnInvertedChanged();
-	void OnBlurChanged();
-	void OnFeatherChanged();
-	void OnCanvasChanged();
+	UE_DEPRECATED(5.8, "Actor pre state logic has been moved to the Read modifier.")
+	UE_API virtual void RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-	void UpdateCanvas();
+	UE_API void OnUseParentChannelChanged();
+	UE_API void OnChannelChanged();
+	UE_API void OnInvertedChanged();
+	UE_API void OnBlurChanged();
+	UE_API void OnFeatherChanged();
+	UE_API void OnCanvasChanged();
+
+	UE_API void UpdateCanvas();
 
 	/** Stores specific properties on the canvas locally. */	
-	void CanvasParamsToLocal();
+	UE_API void CanvasParamsToLocal();
 
 	/** Apply locally stored parameters to the canvas. */
-	void LocalParamsToCanvas();
+	UE_API void LocalParamsToCanvas();
 
-	void SetupChannelName();
-	virtual void SetupMaskComponent(UActorComponent* InComponent);
-	virtual void RemoveFromActor(AActor* InActor);
+	UE_API void SetupChannelName();
+	UE_API virtual void SetupMaskComponent(UActorComponent* InComponent);
+	UE_API virtual void RemoveFromActor(AActor* InActor);
 
-	void OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas, AActor* InActor);
+	UE_DEPRECATED(5.8, "ActorData has been deprecated. Actor restore takes place in the Material Read Modifier directly.")
+	UE_API void OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas, AActor* InActor);
 
-	UActorComponent* FindOrAddMaskComponent(TSubclassOf<UActorComponent> InComponentClass, AActor* InActor);
+	UE_API UActorComponent* FindOrAddMaskComponent(TSubclassOf<UActorComponent> InComponentClass, AActor* InActor);
 
-	template<
-		typename InComponentClass
-		UE_REQUIRES(std::is_base_of_v<UActorComponent, InComponentClass>)>
+	template<typename InComponentClass UE_REQUIRES(std::is_base_of_v<UActorComponent, InComponentClass>)>
 	InComponentClass* FindOrAddMaskComponent(AActor* InActor)
 	{
 		return Cast<InComponentClass>(FindOrAddMaskComponent(InComponentClass::StaticClass(), InActor));
 	}
 
-	static bool ActorSupportsMaskReadWrite(const AActor* InActor);
+	UE_API static bool ActorSupportsMaskReadWrite(const AActor* InActor);
 
 	/** Returns true if parent channel was found */
-	bool TryResolveParentChannel();
+	UE_API bool TryResolveParentChannel();
 
-	void TryResolveCanvas();
-	UTexture* TryResolveCanvasTexture(AActor* InActor, FAvaMask2DActorData& InActorData);
+	UE_API void TryResolveCanvas();
+	UE_API UTexture* TryResolveCanvasTexture(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-	UAvaObjectHandleSubsystem* GetObjectHandleSubsystem();
-	UAvaMaskMaterialInstanceSubsystem* GetMaterialInstanceSubsystem();
+	UE_DEPRECATED(5.8, "Material Mask Handles have been deprecated. Material Bridge is used instead.")
+	UE_API UAvaObjectHandleSubsystem* GetObjectHandleSubsystem();
+
+	UE_API UAvaMaskMaterialInstanceSubsystem* GetMaterialInstanceSubsystem();
 
 	/** Returns or resolves the currently referenced canvas. */
-	UGeometryMaskCanvas* GetCurrentCanvas();
+	UE_API UGeometryMaskCanvas* GetCurrentCanvas();
 	
-	virtual void OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
+	UE_DEPRECATED(5.8, "Material Mask Handles have been deprecated. Material Bridge is used instead.")
+	UE_API virtual void OnMaterialsChanged(UObject* InMaterialOwner, const TArray<TSharedPtr<IAvaMaskMaterialHandle>>& InMaterialHandles);
 
 	/** Restores modified actors to their original state and clears cache data */
-	void RestoreActors();
+	UE_DEPRECATED(5.8, "ActorData has been deprecated. Actor restore takes place in the Material Read Modifier directly.")
+	UE_API void RestoreActors();
 
 #if WITH_EDITOR
 	UFUNCTION(CallInEditor, Category = "Mask2D")
-	void VisualizeMask();
+	UE_API void VisualizeMask();
 #endif
 
 	/** Whether to get the channel from the parent (first one that specifies a mask channel) */
@@ -207,9 +230,10 @@ protected:
 	UPROPERTY(BlueprintReadWrite, Getter, Setter, Category = "Mask2D|Shared", meta = (ClampMin = 0, AllowPrivateAccess = "true", EditCondition = "bUseFeathering", EditConditionHides))
 	int32 InnerFeatherRadius = 16;
 
+	UE_DEPRECATED(5.8, "Material Mask Handles have been deprecated. Material Bridge is used instead.")
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UAvaObjectHandleSubsystem> ObjectHandleSubsystem;
-	
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UAvaMaskMaterialInstanceSubsystem> MaterialInstanceSubsystem;
 
@@ -221,8 +245,9 @@ protected:
 	FName AutoChannelName;
 
 	/** Cached actor data to apply/restore */
+	UE_DEPRECATED(5.8, "ActorData has been deprecated. Material Container State is used instead.")
 	UPROPERTY(DuplicateTransient)
-	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorData;
+	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorData_DEPRECATED;
 
 	/** Reference to the last resolved canvas name, as stored in CanvasWeak */
 	UPROPERTY(Transient, DuplicateTransient)
@@ -232,20 +257,26 @@ protected:
 	UPROPERTY(EditAnywhere, Transient, DuplicateTransient, Category = "Mask2D|Shared", NoClear,	meta = (DisplayName = "Canvas", AllowPrivateAccess = "true", ShowInnerProperties, NoResetToDefault))
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
 
+	UE_DEPRECATED(5.8, "Material Collection Handles have been deprecated. Material Container State is used instead.")
 	UPROPERTY()
-	TMap<TWeakObjectPtr<UObject>, FInstancedStruct> MaterialCollectionHandleData;
+	TMap<TWeakObjectPtr<UObject>, FInstancedStruct> MaterialCollectionHandleData_DEPRECATED;
 
+	UE_DEPRECATED(5.8, "Material Handles have been deprecated. Material Pre State is used instead.")
 	UPROPERTY(DuplicateTransient)
-	TMap<TWeakObjectPtr<UMaterialInterface>, FInstancedStruct> MaterialHandleData;
+	TMap<TWeakObjectPtr<UMaterialInterface>, FInstancedStruct> MaterialHandleData_DEPRECATED;
 
+	UE_DEPRECATED(5.8, "Material Collection Handles have been deprecated. Material Container State is used instead.")
 	TMap<TObjectKey<UObject>, TSharedPtr<IAvaMaskMaterialCollectionHandle>> MaterialCollectionHandles;
 
 	/** Last scanned primitive components */
+	UE_DEPRECATED(5.8, "ScannedPrimitiveComponents has been deprecated. Material Container State is used instead.")
 	TSet<TObjectKey<UPrimitiveComponent>> ScannedPrimitiveComponents;
 
 private:
 #if WITH_EDITOR
 	/** Used for PECP */
-	static const TAvaPropertyChangeDispatcher<UAvaMask2DBaseModifier> PropertyChangeDispatcher;
+	UE_API static const TAvaPropertyChangeDispatcher<UAvaMask2DBaseModifier> PropertyChangeDispatcher;
 #endif
 };
+
+#undef UE_API

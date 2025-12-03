@@ -4,9 +4,9 @@
 
 #include "GeometryMaskTypes.h"
 #include "Materials/MaterialParameters.h"
-
 #include "AvaMaskTypes.generated.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture;
 
@@ -39,6 +39,8 @@ USTRUCT()
 struct FAvaMask2DMaterialParameters
 {
 	GENERATED_BODY()
+
+	AVALANCHEMASK_API bool HasSameParameters(const FAvaMask2DMaterialParameters& InOther) const;
 
 	/** Canvas/Channel name. */
 	UPROPERTY()
@@ -79,6 +81,9 @@ struct FAvaMask2DMaterialParameters
 
 	UPROPERTY()
 	TEnumAsByte<EBlendMode> BlendMode = EBlendMode::BLEND_Opaque;
+
+	bool ApplyToMID(UMaterialInstanceDynamic* InMaterial) const;
+	bool StoreFromMaterial(const UMaterialInterface* InMaterial);
 
 	/** Set current values from the input material and named parameters, return true if successful. */
 	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InChannelParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);

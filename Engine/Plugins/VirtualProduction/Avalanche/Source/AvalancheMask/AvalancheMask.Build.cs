@@ -10,6 +10,7 @@ public class AvalancheMask : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"AvalancheMaterial",
 				"AvalancheModifiers",
 				"AvalancheShapes",
 				"Core",

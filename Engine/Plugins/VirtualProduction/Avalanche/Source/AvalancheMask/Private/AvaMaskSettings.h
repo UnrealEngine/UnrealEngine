@@ -24,16 +24,15 @@ public:
     UAvaMaskSettings();
 
 #if WITH_EDITORONLY_DATA
-	/** Material Function to use to expect or add to a material. */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, NoClear, Category = "Material")
-	TSoftObjectPtr<UMaterialFunctionInterface> MaterialFunction;
-
 	/** Get the user specified or default material function. */
-	UMaterialFunctionInterface* GetMaterialFunction();
-#endif
+	UMaterialFunctionInterface* GetMaterialFunction() const;
 
 private:
-#if WITH_EDITORONLY_DATA
-	UMaterialFunctionInterface* GetDefaultMaterialFunction();
+	/** Material Function to use to expect or add to a material. */
+	UPROPERTY(Config, EditAnywhere, NoClear, Category = "Material", meta=(ConfigRestartRequired=true))
+	TSoftObjectPtr<UMaterialFunctionInterface> MaterialFunction;
+
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UMaterialFunctionInterface> ResolvedMaterialFunction;
 #endif
 };
