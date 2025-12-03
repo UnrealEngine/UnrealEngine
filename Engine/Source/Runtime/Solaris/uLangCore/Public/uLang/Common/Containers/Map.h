@@ -3,11 +3,10 @@
 #pragma once
 
 #include "uLang/Common/Containers/HashTable.h"
+#include "uLang/Common/Memory/Allocator.h"
 
 namespace uLang
 {
-    class CHeapRawAllocator;
-
 template<class KeyType, class ValueType, class HashTraits, class AllocatorType, typename... AllocatorArgsType>
 class TMapG
 {
