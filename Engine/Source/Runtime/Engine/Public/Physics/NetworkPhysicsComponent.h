@@ -1896,7 +1896,7 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 class FAsyncNetworkPhysicsComponent : public Chaos::TSimCallbackObject<
 	FAsyncNetworkPhysicsComponentInput,
 	FAsyncNetworkPhysicsComponentOutput,
-	Chaos::ESimCallbackOptions::Presimulate |Chaos::ESimCallbackOptions::PostIntegrate | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
+	Chaos::ESimCallbackOptions::Presimulate | Chaos::ESimCallbackOptions::PostIntegrate | Chaos::ESimCallbackOptions::PostSolve | Chaos::ESimCallbackOptions::PhysicsObjectUnregister>
 {
 	friend UNetworkPhysicsComponent;
 
@@ -1947,6 +1947,8 @@ private:
 	virtual void OnPreSimulate_Internal() override { }
 
 	virtual void OnPostIntegrate_Internal() override;
+
+	virtual void OnPostSolve_Internal() override;
 
 	virtual void OnPhysicsObjectUnregistered_Internal(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 
