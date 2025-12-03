@@ -2570,7 +2570,7 @@ int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHan
 			return FrameAndPhase.Frame;
 		}
 	}
-	return LatestFrame;
+	return INDEX_NONE;
 }
 
 void FRewindData::RequestResimulation(int32 Frame, Chaos::FGeometryParticleHandle* Particle)

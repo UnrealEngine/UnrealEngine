@@ -2009,6 +2009,8 @@ private:
 	int32 LastStateSendFrame = INDEX_NONE;
 	int32 NewImportantInputFrame = INT_MAX;
 
+	int32 LastReceivedStateFrame = INDEX_NONE;
+
 	// Component settings
 	TWeakPtr<const FNetworkPhysicsSettingsData> SettingsComponent;
 	static const FNetworkPhysicsSettingsNetworkPhysicsComponent SettingsNetworkPhysicsComponent_Default;
