@@ -8,12 +8,12 @@
 #include "UObject/WeakObjectPtr.h"
 
 
+class FMenuBuilder;
 class FSpawnTabArgs;
 class IDetailsView;
 class SDockTab;
 class SLiveLinkDeviceTable;
 class SWidget;
-
 
 class FLiveLinkDeviceModule : public ILiveLinkDeviceModule
 {
@@ -27,6 +27,10 @@ public:
 	//~ End IModuleInterface
 
 	FOnDeviceSelectionChangedDelegate& OnSelectionChanged() override { return OnDeviceSelectionChangedDelegate; }
+
+	//~ Begin ILiveLinkDeviceModule interface
+	virtual void CreateDeviceMenuEntries(FMenuBuilder& Builder) override;
+	//~ End ILiveLinkDeviceModule interface
 
 private:
 	TSharedRef<SWidget> OnGenerateAddDeviceMenu();

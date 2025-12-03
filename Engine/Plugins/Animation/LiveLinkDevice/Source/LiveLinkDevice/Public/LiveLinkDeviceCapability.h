@@ -90,6 +90,15 @@ protected:
 		return ColumnId;
 	}
 
+	/**
+	 * Call this from your derived class to register a handler for one of the existing columns in the combined subjects/sources/devices view.
+	 * For example, this can be used by a capability to allow generating a widget for the status or action column.
+	 */
+	void RegisterGlobalTableColumnHandler(const FName InGlobalColumnName)
+	{
+		TableColumns.Emplace(InGlobalColumnName, {});
+	}
+
 	FName ExpandColumnShortName(FName InShortName) const
 	{
 		FNameBuilder NameBuilder;

@@ -3,21 +3,31 @@
 #include "LiveLinkDevice.h"
 #include "Engine/Engine.h"
 #include "JsonObjectConverter.h"
+#include "LiveLinkDefaultColumns.h"
 #include "LiveLinkDeviceCapability.h"
 #include "LiveLinkDeviceModule.h"
 #include "LiveLinkDeviceSubsystem.h"
+#include "LiveLinkDeviceStyle.h"
 #include "Logging/StructuredLog.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/SNullWidget.h"
-
 
 
 TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColumnId, const FLiveLinkDeviceWidgetArguments& InArgs)
 {
+	// Handle generating a health widget for the status column.
+	if (InColumnId == UE::LiveLink::DefaultColumn::Status)
+	{
+		return SNew(SImage)
+			.Image_UObject(this, &ULiveLinkDevice::GetHealthImage)
+			.ToolTipText_UObject(this, &ULiveLinkDevice::GetHealthText);
+	}
+
 	// Check if the capability provides a default widget implementation.
 	ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	const TMap<FName, TSubclassOf<ULiveLinkDeviceCapability>>& ColumnIdToCapability = Subsystem->GetTableColumnIdToCapability();
 	const TSubclassOf<ULiveLinkDeviceCapability>* MaybeCapabilityClass = ColumnIdToCapability.Find(InColumnId);
-	if (ensure(MaybeCapabilityClass))
+	if (MaybeCapabilityClass)
 	{
 		ULiveLinkDeviceCapability* CapabilityCDO = MaybeCapabilityClass->GetDefaultObject();
 		if (TSharedPtr<SWidget> CapabilityWidget = CapabilityCDO->GenerateWidgetForColumn(InColumnId, InArgs, this))
@@ -27,10 +37,20 @@ TSharedRef<SWidget> ULiveLinkDevice::GenerateWidgetForColumn(const FName InColum
 	}
 
 	// Neither your device class nor the capability created a widget for this column.
-	ensure(false);
 	return SNullWidget::NullWidget;
 }
 
+const FSlateBrush* ULiveLinkDevice::GetHealthImage() const
+{
+	switch (GetDeviceHealth())
+	{
+		case EDeviceHealth::Good: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Good");
+		case EDeviceHealth::Info: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Info");
+		case EDeviceHealth::Warning: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Warning");
+		case EDeviceHealth::Error: return FLiveLinkDeviceStyle::Get()->GetBrush("LiveLinkHub.Devices.Status.Error");
+		default: return nullptr;
+	}
+}
 
 void ULiveLinkDevice::InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings)
 {

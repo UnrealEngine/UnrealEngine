@@ -81,15 +81,13 @@ void FLiveLinkDeviceModule::DeviceSelectionChanged(ULiveLinkDevice* InSelectedDe
 }
 
 
-TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
+void FLiveLinkDeviceModule::CreateDeviceMenuEntries(FMenuBuilder& MenuBuilder)
 {
 	ULiveLinkDeviceSubsystem* DeviceSubsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
 	check(DeviceSubsystem);
 
 	const TSet<TSubclassOf<ULiveLinkDevice>>& DeviceClasses = DeviceSubsystem->GetKnownDeviceClasses();
 
-	const bool bCloseAfterSelection_true = true;
-	FMenuBuilder MenuBuilder(bCloseAfterSelection_true, nullptr);
 	MenuBuilder.BeginSection("DevicesSection", LOCTEXT("DevicesSectionHeading", "Live Link Devices"));
 
 	for (const TSubclassOf<ULiveLinkDevice>& DeviceClass : DeviceClasses)
@@ -121,6 +119,15 @@ TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
 	}
 
 	MenuBuilder.EndSection();
+}
+
+TSharedRef<SWidget> FLiveLinkDeviceModule::OnGenerateAddDeviceMenu()
+{
+	const bool bCloseAfterSelection_true = true;
+	FMenuBuilder MenuBuilder(bCloseAfterSelection_true, nullptr);
+
+	CreateDeviceMenuEntries(MenuBuilder);
+
 	return MenuBuilder.MakeWidget();
 }
 

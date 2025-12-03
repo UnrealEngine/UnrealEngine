@@ -2,12 +2,18 @@
 
 #include "LiveLinkDeviceCapability_Recording.h"
 #include "Engine/Engine.h"
+#include "LiveLinkDefaultColumns.h"
 #include "LiveLinkDevice.h"
 #include "LiveLinkDeviceStyle.h"
 #include "LiveLinkDeviceSubsystem.h"
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "Widgets/Images/SImage.h"
 
+ULiveLinkDeviceCapability_Recording::ULiveLinkDeviceCapability_Recording()
+	: Column_RecordingStatus(RegisterTableColumn("RecordingStatus"))
+{
+	RegisterGlobalTableColumnHandler(UE::LiveLink::DefaultColumn::Action);
+}
 
 class SLiveLinkCapability_Recording : public SCompoundWidget
 {
@@ -110,7 +116,6 @@ TSharedPtr<SWidget> ULiveLinkDeviceCapability_Recording::GenerateWidgetForColumn
 			}
 		);
 }
-
 
 void ULiveLinkDeviceCapability_Recording::HandleRecordingStarted()
 {

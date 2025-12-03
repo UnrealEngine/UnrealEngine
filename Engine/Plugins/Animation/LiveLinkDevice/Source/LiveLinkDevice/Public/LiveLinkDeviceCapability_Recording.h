@@ -14,10 +14,7 @@ class LIVELINKDEVICE_API ULiveLinkDeviceCapability_Recording : public ULiveLinkD
 public:
 	const FName Column_RecordingStatus;
 
-	ULiveLinkDeviceCapability_Recording()
-		: Column_RecordingStatus(RegisterTableColumn("RecordingStatus"))
-	{
-	}
+	ULiveLinkDeviceCapability_Recording();
 
 	virtual void OnDeviceSubsystemInitialized() override;
 	virtual void OnDeviceSubsystemDeinitializing() override;

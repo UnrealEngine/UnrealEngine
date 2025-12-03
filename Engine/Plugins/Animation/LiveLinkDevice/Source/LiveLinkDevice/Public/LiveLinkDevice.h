@@ -87,6 +87,8 @@ public:
 private:
 	friend ULiveLinkDeviceSubsystem;
 	virtual void InternalDeviceAdded(const FGuid InDeviceGuid, ULiveLinkDeviceSettings* InSettings);
+	/** Provides an image for the status column in the combined list view. */
+	const struct FSlateBrush* GetHealthImage() const;
 
 	FGuid DeviceGuid;
 
