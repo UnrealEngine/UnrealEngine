@@ -31,9 +31,10 @@
 #include "Chaos/AsyncInitBodyHelper.h"
 
 #include "Chaos/DebugDraw/DebugDrawParticle.h"
-#include "ChaosDebugDraw/ChaosDDContext.h"
+#include "ChaosDebugDraw/ChaosDDContext.h" 
 #include "ChaosDebugDraw/ChaosDDScene.h"
 #include "ChaosDebugDraw/ChaosDDTimeline.h"
+#include "PhysicsReplication.h"
 
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -1883,6 +1884,36 @@ namespace Chaos
 			Callback->HasOption(ESimCallbackOptions::PostIntegrate);
 	}
 
+	void FPBDRigidsSolver::AddResimulationRequest_Internal(FPushPhysicsData& PushData)
+	{
+		if(!MRewindData)
+		{
+			return;
+		}
+
+		// Set all the input on the matching callbacks for future use (PhysicsReplication, RewindCallbacks...)
+		for (FSimCallbackInputAndObject& InputAndCallbackObj : PushData.SimCallbackInputs)
+		{
+			if(InputAndCallbackObj.CallbackObject)
+			{
+				InputAndCallbackObj.CallbackObject->SetCurrentInput_Internal(InputAndCallbackObj.Input);
+			}
+		}
+
+		// Add resimulation request from physics state replication
+		if (IPhysicsReplicationAsync* ReplicationCallback = GetPhysicsReplication_Internal())
+		{
+			ReplicationCallback->AddResimulationRequest_Internal((float)MLastDt);
+		}
+
+		// Add resimulation request from rewind callbacks inputs
+		if (!IsShuttingDown() && !bGameThreadFrozen && MRewindCallback)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+			MRewindCallback->AddResimulationRequest_Internal(PushData.InternalStep);
+		}
+	}
+
 	void FPBDRigidsSolver::ProcessPushedData_Internal(FPushPhysicsData& PushData)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosPushData);
@@ -2155,7 +2186,6 @@ namespace Chaos
 #if DEBUG_REWIND_DATA
 					UE_LOG(LogChaos, Warning, TEXT("CLIENT | PT | ConditionalApplyRewind_Internal | PERFORMING RESIMULATION | Resim From Frame = %d | Num Steps = %d | To Current Frame: %d"), ResimStep, NumResimSteps, CurrentFrame);
 #endif
-
 					SetIsResimming(true);
 					CurrentFrame = ResimStep;
 
@@ -2191,6 +2221,7 @@ namespace Chaos
 								}
 
 								FPushPhysicsData* PushData = RecordedPushData[LastStep - Step];	//push data is sorted as latest first
+		
 								if (bFirst)
 								{
 									SCOPED_NAMED_EVENT(ChaosRewindAndResim_ResetCollisions, FColor::Red);
