@@ -25,7 +25,7 @@ struct FInstancedActorsInstanceIndex
 	FInstancedActorsInstanceIndex() = default;
 	explicit FInstancedActorsInstanceIndex(const int32 InIndex)
 	{ 
-		check(InIndex >= 0 && InIndex < INSTANCED_INDEX_NONE);
+		check(InIndex >= 0 && InIndex <= INSTANCED_INDEX_MAX);
 		Index = InIndex;
 	}
 
@@ -88,7 +88,6 @@ struct TStructOpsTypeTraits<FInstancedActorsInstanceIndex> : public TStructOpsTy
 {
 	enum
 	{
-		WithZeroConstructor = true,
 		WithCopy = true,
 		WithIdenticalViaEquality = true,
 	};
