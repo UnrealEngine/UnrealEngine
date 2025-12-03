@@ -1918,6 +1918,11 @@ namespace EpicGames.Horde.Jobs
 		/// The message severity 
 		/// </summary>
 		string? Severity { get; }
+
+		/// <summary>
+		/// The message color
+		/// </summary>
+		string? Color { get; }
 	}
 
 	/// <summary>
@@ -1939,8 +1944,11 @@ namespace EpicGames.Horde.Jobs
 
 		/// <inheritdoc/>
 		public string? Message { get; set; }
-
+	
 		/// <inheritdoc/>
 		public string? Severity { get; set; }
+
+		/// <inheritdoc/>
+		public string? Color { get; set; }
 	}
 }

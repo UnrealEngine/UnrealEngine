@@ -983,6 +983,11 @@ namespace HordeServer.Jobs
 						reportMetaData.Add($"ReportStepSeverity={newReport.Severity}");
 					}
 
+					if (!String.IsNullOrEmpty(newReport.Color))
+					{
+						reportMetaData.Add($"ReportStepColor={newReport.Color}");
+					}
+
 					Dictionary<JobStepId, List<string>> stepMetaData = new Dictionary<JobStepId, List<string>>() { { stepId, reportMetaData } };					
 					
 					await _jobService.UpdateMetadataAsync(job.Id, null, stepMetaData, context.CancellationToken);
