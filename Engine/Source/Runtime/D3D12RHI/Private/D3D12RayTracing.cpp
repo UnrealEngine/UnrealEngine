@@ -1036,7 +1036,7 @@ public:
 			: Entry(InEntry)
 			, CacheKey(InCacheKey)
 			, Device(InDevice)
-			, RayTracingDevice(InDevice->GetDevice5())
+			, RayTracingDevice(InDevice->GetParentAdapter()->GetD3DDevice5())
 			, CollectionType(InCollectionType)
 			, bRequired(bInRequired)
 		{
@@ -2738,7 +2738,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 	TotalCreationTime -= FPlatformTime::Cycles64();
 
-	ID3D12Device5* RayTracingDevice = Device->GetDevice5();
+	ID3D12Device5* RayTracingDevice = Device->GetParentAdapter()->GetD3DDevice5();
 
 	TArrayView<FRHIRayTracingShader*> InitializerHitGroups = Initializer.GetHitGroupTable();
 	TArrayView<FRHIRayTracingShader*> InitializerMissShaders = Initializer.GetMissTable();
@@ -2967,7 +2967,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 			Desc.NumSubobjects = Subobjects.Num();
 			Desc.pSubobjects = Subobjects.GetData();
 
-			ID3D12Device7* Device7 = Device->GetDevice7();
+			ID3D12Device7* Device7 = Device->GetParentAdapter()->GetD3DDevice7();
 
 			VERIFYD3D12RESULT(Device7->AddToStateObject(&Desc,
 				BasePipeline->StateObject.GetReference(),

@@ -175,18 +175,6 @@ public:
 	void									  InitExplicitDescriptorHeap();
 	FD3D12ExplicitDescriptorHeapCache*		  GetExplicitDescriptorHeapCache() { return ExplicitDescriptorHeapCache; }
 
-#if D3D12_MAX_DEVICE_INTERFACE >= 5
-	ID3D12Device5*							  GetDevice5();
-#endif // D3D12_MAX_DEVICE_INTERFACE >= 5
-
-#if D3D12_MAX_DEVICE_INTERFACE >= 7
-	ID3D12Device7*							  GetDevice7();
-#endif // D3D12_MAX_DEVICE_INTERFACE >= 7
-
-#if D3D12_MAX_DEVICE_INTERFACE >= 9
-	ID3D12Device9*							  GetDevice9();
-#endif // D3D12_MAX_DEVICE_INTERFACE >= 9
-
 	// Ray Tracing
 #if D3D12_RHI_RAYTRACING
 	void									  InitRayTracing();

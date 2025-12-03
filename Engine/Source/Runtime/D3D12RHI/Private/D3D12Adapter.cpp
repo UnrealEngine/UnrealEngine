@@ -1575,7 +1575,7 @@ void FD3D12Adapter::InitializeRayTracing()
 #if D3D12_RHI_RAYTRACING
 	for (uint32 GPUIndex : FRHIGPUMask::All())
 	{
-		if (Devices[GPUIndex]->GetDevice5())
+		if (Devices[GPUIndex]->GetParentAdapter()->GetD3DDevice5())
 		{
 			Devices[GPUIndex]->InitRayTracing();
 		}
@@ -2199,7 +2199,7 @@ void FD3D12Adapter::SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDEN
 	checkf(GPUIndex <= 0xFF, TEXT("GPUIndex value must fit into a byte, as it's packed into private data ID"));
 
 	FD3D12Device* NodeDevice = GetDevice(GPUIndex);
-	ID3D12Device5* D3DDevice5 = NodeDevice->GetDevice5();
+	ID3D12Device5* D3DDevice5 = NodeDevice->GetParentAdapter()->GetD3DDevice5();
 	if (!D3DDevice5)
 	{
 		return;
