@@ -4,6 +4,7 @@
 
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
+#include "StateCentricView/View/SParentSelectionNode.h"
 #include "StateCentricView/View/SStateTreeExtendableNode.h"
 #include "StateCentricView/View/STransitionNode.h"
 #include "StateTreeEditorStyle.h"
@@ -60,6 +61,41 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 		}
 
 		TSharedRef<SVerticalBox> TransitionListBody = SNew(SVerticalBox);
+
+		if (ViewState == CentralState && TransitionDirection == EStateTransitionDirection::In)
+		{
+			if (const UStateTreeState* ParentState = ViewState->Parent)
+			{
+				if (ParentState->SelectionBehavior != EStateTreeStateSelectionBehavior::None
+					&& ParentState->SelectionBehavior != EStateTreeStateSelectionBehavior::TryEnterState
+					&& ParentState->SelectionBehavior != EStateTreeStateSelectionBehavior::TryFollowTransitions)
+				{
+					TSharedPtr<SWidget> ParenSelectionWidget = SNew(SParentSelectionNode, ViewModel, ViewState)
+						.Config({ .InitialLOD = LOD });
+
+					if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).bJustifyCentralViewTransitions)
+					{
+						TransitionListBody->AddSlot()
+						.FillContentHeight(1.0f)
+						.VAlign(VAlign_Center)
+						.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
+						[
+							ParenSelectionWidget.ToSharedRef()
+						];
+					}
+					else
+					{
+						TransitionListBody->AddSlot()
+						.AutoHeight()
+						.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
+						[
+							ParenSelectionWidget.ToSharedRef()
+						];
+					}
+				}
+			}
+		}
+
 		for (FStateTreeTransition* Transition : Transitions)
 		{
 			TSharedPtr<SWidget> TransitionNodeWidget;
@@ -591,11 +627,6 @@ TSharedPtr<FDeferredCleanupSlateBrush> FStateCentricViewUtils::MakeStateSubnodeB
 		Result.TintColor = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Dark);
 		Result.OutlineSettings.Color = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Dark);
 
-		if (bEnableDepthBasedOutline)
-		{
-			Result.OutlineSettings.Color = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Bright);
-		}
-
 		if (bDisableDarkenHeader)
 		{
 			Result.TintColor = ViewModel->GetHierarchyBasedBackgroundColor(State);
@@ -618,11 +649,6 @@ TSharedPtr<FDeferredCleanupSlateBrush> FStateCentricViewUtils::MakeStateCollapse
 	{
 		Result.TintColor = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Dark);
 		Result.OutlineSettings.Color = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Dark);
-
-		if (bEnableDepthBasedOutline)
-		{
-			Result.OutlineSettings.Color = ViewModel->GetHierarchyBasedBackgroundColor(State, EStateTreeViewModelColorAdjustment::Bright);
-		}
 
 		if (bDisableDarkenHeader)
 		{

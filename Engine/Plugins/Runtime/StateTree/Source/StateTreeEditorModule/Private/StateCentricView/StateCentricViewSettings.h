@@ -39,7 +39,7 @@ public:
 
 	/** True if central / leafmost view should have transitions justified instead of top aligned */
 	UPROPERTY(EditAnywhere, Category = "Layout")
-	bool bJustifyCentralViewTransitions = true;
+	bool bJustifyCentralViewTransitions = false;
 
 	/** True if state centric view allows for full detail expansion of parents, else max expansion is entry conditions */
 	UPROPERTY(EditAnywhere, Category="Layout")
