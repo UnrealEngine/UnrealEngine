@@ -486,7 +486,13 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 	check(Blackboard.Get());
 	FFloorCheckResult FloorResult;
 	bool FoundLastFloorResult = Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
-	if (FoundLastFloorResult && FloorResult.bBlockingHit)
+
+	bool bIsInGroundMode = false;
+	if (TStrongObjectPtr<const UBaseMovementMode> Mode = GetCurrentMovementMode().Pin())
+	{
+		bIsInGroundMode = Mode->HasGameplayTag(Mover_IsOnGround, true);
+	}
+	if (FoundLastFloorResult && FloorResult.bBlockingHit && bIsInGroundMode)
 	{
 		const FVector WorldSpaceDirectionIntent = PostSimDefaultSyncState->GetIntent_WorldSpace();
 		PostSimDefaultSyncState->SetTransforms_WorldSpace(
