@@ -1189,6 +1189,7 @@ void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
 			UDataflow* NewDataflowAsset = nullptr;
 			if (UE::DataflowAssetDefinitionHelpers::EmbedDataflowAsset(BoundAsset, NewDataflowAsset))
 			{
+				BoundAsset->Modify();
 				ResetEditor();
 			}
 		}
