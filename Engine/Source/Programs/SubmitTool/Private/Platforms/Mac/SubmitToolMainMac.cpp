@@ -6,6 +6,7 @@
 
 int RunSubmitToolWrapper(const TCHAR* Commandline)
 {
+	FCommandLine::Set(Commandline);
 	return RunSubmitTool(Commandline);
 }
 
