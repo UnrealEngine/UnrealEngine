@@ -261,6 +261,7 @@ void FChaosStanceModifier::NetSerialize(FArchive& Ar)
 	Ar << DefaultCapsuleGroundClearance;
 	Ar << AccelerationOverride;
 	Ar << MaxSpeedOverride;
+	Ar << CurrentModeName;
 }
 
 UScriptStruct* FChaosStanceModifier::GetScriptStruct() const
