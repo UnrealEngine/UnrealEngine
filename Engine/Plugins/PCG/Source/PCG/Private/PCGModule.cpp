@@ -14,6 +14,7 @@
 #include "Data/PCGPolyLineData.h"
 #include "Data/PCGSplineData.h"
 #include "Data/PCGPolygon2DData.h"
+#include "Data/DataView/PCGDataViewCSVConverter.h"
 #include "Data/DataView/PCGDataViewInterface.h"
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
@@ -189,6 +190,7 @@ void FPCGModule::StartupModule()
 
 	DataViewRegistry.RegisterConverter(UPCGParamData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
 	DataViewRegistry.RegisterConverter(UPCGSpatialData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
+	DataViewRegistry.RegisterConverter(UPCGData::StaticClass(), UPCGDataViewCSVConverter::StaticClass());
 
 	ChangeTrackingRegistry.RegisterGetExecutionSourcesFromSelectionKey(AActor::StaticClass(), FPCGGetExecutionSourcesFromSelectionKey::CreateStatic(&UPCGActorHelpers::GetExecutionSourcesFromSelectionKey));
 	
@@ -217,6 +219,7 @@ void FPCGModule::ShutdownModule()
 
 void FPCGModule::PreExit()
 {
+	DataViewRegistry.UnregisterConverter(UPCGData::StaticClass(), UPCGDataViewCSVConverter::StaticClass());
 	DataViewRegistry.UnregisterConverter(UPCGSpatialData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
 	DataViewRegistry.UnregisterConverter(UPCGParamData::StaticClass(), UPCGDataViewJsonConverter::StaticClass());
 

@@ -61,12 +61,17 @@ public:
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedMetadataDomainIDs() const override;
 	// Forwarding helper to the underlying metadata.
 	virtual const UPCGMetadata* ConstMetadata() const override;
+
+protected:
+	// Compute the Crc for the Data View and its underlying data.
+	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const override;
+	// Serialize the Data View selection components into the Crc.
+	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	//~ End UPCGData interface
 
+public:
 	// The selection is stored lazily. Get Selected Attributes will create the array of selectors. @todo_pcg: Look into caching results.
 	TArray<FPCGAttributePropertySelector> GetSelectedAttributes() const;
-
-	// @todo_pcg: Serialize to/from Archive (Binary)
 
 private:
 	UPROPERTY()

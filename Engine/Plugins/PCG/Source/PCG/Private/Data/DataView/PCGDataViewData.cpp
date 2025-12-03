@@ -4,8 +4,9 @@
 
 #include "PCGParamData.h"
 #include "Data/PCGSplineData.h"
-#include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 #include "Elements/PCGConvertToDataView.h"
+
+#include "Serialization/ArchiveCrc32.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataViewData)
 
@@ -112,6 +113,42 @@ const UPCGMetadata* UPCGDataViewData::ConstMetadata() const
 	}
 
 	return DataView.ViewedData->ConstMetadata();
+}
+
+FPCGCrc UPCGDataViewData::ComputeCrc(bool bFullDataCrc) const
+{
+	FArchiveCrc32 Ar;
+
+	AddToCrc(Ar, bFullDataCrc);
+
+	if (DataView.ViewedData)
+	{
+		Ar << DataView.ViewedData->GetOrComputeCrc(bFullDataCrc);
+	}
+
+	return FPCGCrc(Ar.GetCrc());
+}
+
+void UPCGDataViewData::AddToCrc(FArchiveCrc32& Ar, const bool bFullDataCrc) const
+{
+	Super::AddToCrc(Ar, bFullDataCrc);
+
+	if (!bFullDataCrc)
+	{
+		// Fallback to UID
+		AddUIDToCrc(Ar);
+		return;
+	}
+
+	uint8 AllAttributesByte = DataView.Selection.bAllAttributes ? 1 : 0;
+	Ar << AllAttributesByte;
+
+	for (FPCGAttributePropertySelector Selector : DataView.Selection.Attributes)
+	{
+		Ar << Selector;
+	}
+
+	// @todo_pcg: Add bLimitByDomain, Domain, and bIgnoreProperties when they are live.
 }
 
 TArray<FPCGAttributePropertySelector> UPCGDataViewData::GetSelectedAttributes() const
