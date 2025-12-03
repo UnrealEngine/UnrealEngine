@@ -82,7 +82,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 			SourceSkeleton, TargetSkeleton,
 			bUseSourceRetargetModes,
 			bDisableRetargeting,
-			RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs);
+			RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs);
 
 		RetargetPoseData.PairsInitForSourcePoseLOD = SourcePose.LODLevel;
 		RetargetPoseData.PairsInitForTargetPoseLOD = TargetPose.LODLevel;
@@ -101,7 +101,7 @@ FRigUnit_AnimNextRetargetPose_Execute()
 	FRetargetingTools::RetargetPose(
 		TargetRefPose,
 		SkeletonRemapping,
-		RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs,
+		RetargetPoseData.SkeletonPairs, RetargetPoseData.AnimScalePairs, RetargetPoseData.AnimRelativePairs, RetargetPoseData.OrientAndScalePairs,
 		SourceSkeleton->GetRefLocalPoses(),
 		TargetPose);
 }

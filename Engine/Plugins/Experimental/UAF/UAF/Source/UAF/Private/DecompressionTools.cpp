@@ -45,6 +45,7 @@ static bool GetForceRawData()
 
 struct FGetBonePoseScratchArea : public TThreadSingleton<FGetBonePoseScratchArea>
 {
+	BoneTrackArray SkeletonPairs;
 	BoneTrackArray RotationScalePairs;
 	BoneTrackArray TranslationPairs;
 	BoneTrackArray AnimScaleRetargetingPairs;
@@ -1067,6 +1068,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	const bool bDisableRetargeting = OutAnimationPoseData.GetDisableRetargeting();
 
 	FGetBonePoseScratchArea& ScratchArea = FGetBonePoseScratchArea::Get();
+	BoneTrackArray& SkeletonPairs = ScratchArea.SkeletonPairs;
 	BoneTrackArray& RotationScalePairs = ScratchArea.RotationScalePairs;
 	BoneTrackArray& TranslationPairs = ScratchArea.TranslationPairs;
 	BoneTrackArray& AnimScaleRetargetingPairs = ScratchArea.AnimScaleRetargetingPairs;
@@ -1074,6 +1076,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	BoneTrackArray& OrientAndScaleRetargetingPairs = ScratchArea.OrientAndScaleRetargetingPairs;
 
 	// build a list of desired bones
+	SkeletonPairs.Reset();
 	RotationScalePairs.Reset();
 	TranslationPairs.Reset();
 	AnimScaleRetargetingPairs.Reset();
@@ -1131,6 +1134,9 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 					// Skip extracting translation component for EBoneTranslationRetargetingMode::Skeleton.
 					switch (RetargetMode)
 					{
+					case EBoneTranslationRetargetingMode::Skeleton:
+						SkeletonPairs.Add(BoneTrackPair(LODBoneIndex, TrackIndex));
+						break;
 					case EBoneTranslationRetargetingMode::Animation:
 						TranslationPairs.Add(BoneTrackPair(LODBoneIndex, TrackIndex));
 						break;
@@ -1289,6 +1295,7 @@ void FDecompressionTools::DecompressPose(FLODPose& OutAnimationPoseData,
 	FRetargetingTools::RetargetPose(
 		ReferencePose,
 		SkeletonRemapping,
+		SkeletonPairs,
 		AnimScaleRetargetingPairs,
 		AnimRelativeRetargetingPairs,
 		OrientAndScaleRetargetingPairs,

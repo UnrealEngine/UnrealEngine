@@ -27,6 +27,7 @@ namespace UE::UAF
 		 * @param TargetSkeleton            Retargeting target skeleton.
 		 * @param bUseSourceRetargetModes   Set to true when you wish to extract the retarget mode from the source skeleton instead of the target skeleton.
 		 * @param bDisableRetargeting       Is translational retargeting disabled?
+		 * @param OutSkeletonPairs          Output pairs for EBoneTranslationRetargetingMode::Skeleton retargeting mode where bones use ref pose translation but rotate along with the source.
 		 * @param OutAnimScalePairs         Output pairs for AnimationScaled.
 		 * @param OutAnimRelativePairs      Output pairs for AnimationRelative.
 		 * @param OutOrientAndScalePairs    Output pairs for OrientAndScale.
@@ -39,6 +40,7 @@ namespace UE::UAF
 			const USkeleton* TargetSkeleton,
 			bool bUseSourceRetargetModes,
 			bool bDisableRetargeting,
+			BoneTrackArray& OutSkeletonPairs,
 			BoneTrackArray& OutAnimScalePairs,
 			BoneTrackArray& OutAnimRelativePairs,
 			BoneTrackArray& OutOrientAndScalePairs);
@@ -195,6 +197,7 @@ namespace UE::UAF
 		 * Work scales with number of pairs, not bones.
 		 * @param TargetReferencePose			Target reference pose.
 		 * @param SourceToTargetRemapping		Maps source and target skeleton bone indices.
+		 * @param SkeletonRetargetingPairs		Pairs used for retargeting where bones use ref pose translation but rotate along with the source.
 		 * @param AnimScaleRetargetingPairs		Pairs for AnimationScaled pass.
 		 * @param AnimRelativeRetargetingPairs	Pairs for AnimationRelative pass.
 		 * @param OrientAndScaleRetargetingPairs Pairs for OrientAndScale pass.
@@ -204,6 +207,7 @@ namespace UE::UAF
 		static UAF_API void RetargetPose(
 			const FReferencePose& TargetReferencePose,
 			const FSkeletonRemapping& SourceToTargetRemapping,
+			BoneTrackArray& SkeletonRetargetingPairs,
 			BoneTrackArray& AnimScaleRetargetingPairs,
 			BoneTrackArray& AnimRelativeRetargetingPairs,
 			BoneTrackArray& OrientAndScaleRetargetingPairs,

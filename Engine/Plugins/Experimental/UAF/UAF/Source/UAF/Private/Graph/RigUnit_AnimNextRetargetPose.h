@@ -20,6 +20,7 @@ struct FRetargetPoseData
 
 	FRemapPoseData RemapPoseData; // TODO: Store this per remap node or inside the data registry? We don't have ref counting ref poses and don't know when to remove these though.
 
+	BoneTrackArray SkeletonPairs;
 	BoneTrackArray AnimScalePairs;
 	BoneTrackArray AnimRelativePairs;
 	BoneTrackArray OrientAndScalePairs;

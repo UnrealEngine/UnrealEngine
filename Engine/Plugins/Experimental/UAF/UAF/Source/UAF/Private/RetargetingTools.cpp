@@ -15,10 +15,12 @@ namespace UE::UAF
 	    const USkeleton* TargetSkeleton,
 	    bool bUseSourceRetargetModes,
 	    bool bDisableRetargeting,
+		BoneTrackArray& OutSkeletonPairs,
 	    BoneTrackArray& OutAnimScalePairs,
 	    BoneTrackArray& OutAnimRelativePairs,
 	    BoneTrackArray& OutOrientAndScalePairs)
 	{
+		OutSkeletonPairs.Reset();
 	    OutAnimScalePairs.Reset();
 	    OutAnimRelativePairs.Reset();
 	    OutOrientAndScalePairs.Reset();
@@ -57,6 +59,13 @@ namespace UE::UAF
 
 	        switch (Mode)
 	        {
+				case EBoneTranslationRetargetingMode::Skeleton:
+				{
+					// (AtomIndex = Target LODPose, TrackIndex = Source Skeleton)
+					OutSkeletonPairs.Add(BoneTrackPair(TargetPoseBoneIndex, SourceSkeletonBoneIndex));
+					break;
+				}
+
 				case EBoneTranslationRetargetingMode::AnimationScaled:
 	        	{
 					// (AtomIndex = Target LODPose, TrackIndex = Source Skeleton)
@@ -275,6 +284,7 @@ namespace UE::UAF
 	void FRetargetingTools::RetargetPose(
 		const FReferencePose& TargetReferencePose,
 		const FSkeletonRemapping& SourceToTargetRemapping,
+		BoneTrackArray& SkeletonRetargetingPairs,
 		BoneTrackArray& AnimScaleRetargetingPairs,
 		BoneTrackArray& AnimRelativeRetargetingPairs,
 		BoneTrackArray& OrientAndScaleRetargetingPairs,
@@ -333,6 +343,16 @@ namespace UE::UAF
 					RetargetTransform);
 
 				OutPose.LocalTransformsView[LODBoneIndex] = RetargetTransform;
+			}
+		}
+
+		if (!SkeletonRetargetingPairs.IsEmpty())
+		{
+			for (const BoneTrackPair& BonePair : SkeletonRetargetingPairs)
+			{
+				const int32 LODBoneIndex(BonePair.AtomIndex);
+				const int32 SourceSkeletonBoneIndex = BonePair.TrackIndex;
+				OutPose.LocalTransformsView[LODBoneIndex].SetTranslation(OutPose.GetRefPose().GetRefPoseTransform(LODBoneIndex).GetTranslation());
 			}
 		}
 
