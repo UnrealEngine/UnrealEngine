@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMNativeStruct.h"
+#include "AutoRTFM.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/TypeHash.h"
 #include "UObject/UnrealType.h"
@@ -73,7 +74,7 @@ VNativeStruct& VNativeStruct::Duplicate(FAllocationContext Context)
 	void* Data = GetData(*EmergentType->CppClassInfo);
 	void* NewData = NewObject.GetData(*EmergentType->CppClassInfo);
 
-	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+	AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
 		ScriptStruct->CopyScriptStruct(NewData, Data);
 	});
 	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
@@ -96,7 +97,7 @@ ECompares VNativeStruct::EqualImpl(FAllocationContext Context, VCell* Other, con
 	VNativeStruct& OtherStruct = Other->StaticCast<VNativeStruct>();
 
 	bool bResult = false;
-	AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+	AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
 		bResult = ScriptStruct->CompareScriptStruct(GetData(*EmergentType->CppClassInfo), OtherStruct.GetData(*EmergentType->CppClassInfo), PPF_None);
 	});
 	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
@@ -114,7 +115,7 @@ uint32 VNativeStruct::GetTypeHashImpl()
 	{
 		uint32 Hash = 0;
 
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+		AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
 			Hash = CppStructOps->GetStructTypeHash(GetData(*EmergentType->CppClassInfo));
 		});
 		V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
