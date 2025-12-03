@@ -36,10 +36,10 @@ struct FSupportedAreaData
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas)
 	FString AreaClassName;
 
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas)
 	int32 AreaID;
 
 	UPROPERTY(transient)
@@ -1095,7 +1095,7 @@ protected:
 	TMap<UClass*,FSharedConstNavQueryFilter > QueryFilters;
 
 	/** serialized area class - ID mapping */
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, Category=Areas, meta=(TitleProperty="{AreaID}: {AreaClassName}"))
 	TArray<FSupportedAreaData> SupportedAreas;
 
 	/** mapping for SupportedAreas */

@@ -129,14 +129,12 @@ bool SPropertyEditorArrayItem::Supports( const TSharedRef< class FPropertyEditor
 
 	if (!CastField<const FClassProperty>(Property) && PropertyNode->HasNodeFlags(EPropertyNodeFlags::SingleSelectOnly))
 	{
-		if (Property->GetOwner<FArrayProperty>() &&
-			!(Property->GetOwner<FArrayProperty>()->PropertyFlags & CPF_EditConst))
+		if (Property->GetOwner<FArrayProperty>())
 		{
 			return true;
 		}
 
-		if (Property->GetOwner<FMapProperty>() &&
-			!(Property->GetOwner<FMapProperty>()->PropertyFlags & CPF_EditConst))
+		if (Property->GetOwner<FMapProperty>())
 		{
 			return true;
 		}
